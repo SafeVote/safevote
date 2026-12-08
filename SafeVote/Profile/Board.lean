@@ -89,15 +89,29 @@ structure Inclusion where
 inductive Admission | inSnapshot | inClose | awaiting | outsideClose | slotConflict
   deriving DecidableEq
 
+def validPath (r : Receipt) (cp : Checkpoint) (e : Inclusion) :=
+  e.entry.size == 32 && e.siblings.length ≤ 8 && e.siblings.all (·.size == 32) &&
+  pathRoot cp.size r.index (leaf e.entry) e.siblings == some cp.root
+
 def classifyReceipt (r : Receipt) (cp : Checkpoint) (evidence : Option Inclusion) : Check Admission := do
   if r.index >= cp.size then
     require evidence.isNone "unexpected-inclusion-path"
-    return if cp.phase == .close then .outsideClose else .awaiting
+    return if cp.phase = .close then .outsideClose else .awaiting
   let some e := evidence | throw "inclusion-proof-needed"
-  require (e.entry.size == 32 && e.siblings.length ≤ 8 && e.siblings.all (·.size == 32) &&
-    pathRoot cp.size r.index (leaf e.entry) e.siblings == some cp.root) "invalid-inclusion-proof"
+  require (validPath r cp e) "invalid-inclusion-proof"
   if e.entry != r.commitment then return .slotConflict
-  return if cp.phase == .close then .inClose else .inSnapshot
+  return if cp.phase = .close then .inClose else .inSnapshot
+
+theorem in_close_iff (r : Receipt) (cp : Checkpoint) (e : Inclusion) :
+    classifyReceipt r cp (some e) = .ok .inClose ↔
+    r.index < cp.size ∧ validPath r cp e = true ∧ e.entry = r.commitment ∧ cp.phase = .close := by
+  unfold classifyReceipt
+  by_cases hi : r.index ≥ cp.size
+  · simp [hi, require, Bind.bind, Except.bind, Nat.not_lt.mpr hi]
+  · have lt := Nat.lt_of_not_ge hi
+    cases hp : validPath r cp e <;> cases phase : cp.phase <;>
+      by_cases he : e.entry = r.commitment <;>
+      simp [hi, lt, hp, he, require, Bind.bind, Except.bind, pure, Except.pure]
 
 def checkReceipt (c : Config) (r : Receipt) (cp : Checkpoint) (e : Option Inclusion) : Check Admission := do
   checkCheckpoint c cp

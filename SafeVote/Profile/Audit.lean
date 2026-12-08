@@ -96,9 +96,7 @@ theorem checked_aggregate_iff (key xs blinder r) :
   unfold checkAggregate
   split <;> simp_all
 
-def checkPrivateAudit (c : Config) (cp : Checkpoint) (r : ResultData) (roll : List Bytes)
-    (xs : List Opening) (blinder : Nat) : Check Unit := do
-  checkResultData c cp r
+def checkOpenings (c : Config) (cp : Checkpoint) (roll : List Bytes) (xs : List Opening) : Check Unit := do
   let pin := c.pin
   require (roll.length ≤ maxRecords && roll.all (·.size == 32) && decide roll.Nodup &&
     rollDigest roll == c.roll) "roll-mismatch"
@@ -115,6 +113,18 @@ def checkPrivateAudit (c : Config) (cp : Checkpoint) (r : ResultData) (roll : Li
     require (signatureOK c.intake (domain "receipt" (pin ++ word i ++ entry)) s.intakeSignature)
       "invalid-intake-receipt"
     require (bitOK pin c.key s.ballot) "invalid-binary-proof"
-  checkAggregate c.key xs blinder r
+
+def checkPrivateAudit (c : Config) (cp : Checkpoint) (r : ResultData) (roll : List Bytes)
+    (xs : List Opening) (blinder : Nat) : Check Unit :=
+  match checkResultData c cp r, checkOpenings c cp roll xs with
+  | .error e, _ | _, .error e => .error e
+  | .ok (), .ok () => checkAggregate c.key xs blinder r
+
+theorem checked_private_aggregate {c cp r roll xs blinder}
+    (ok : checkPrivateAudit c cp r roll xs blinder = .ok ()) :
+    r.count = (winners xs).length ∧ r.ct = aggregate c.key xs blinder := by
+  unfold checkPrivateAudit at ok
+  split at ok <;> try contradiction
+  exact ((checked_aggregate_iff ..).mp ok).2.2
 
 end SafeVote.Profile
