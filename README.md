@@ -19,6 +19,8 @@ The example has two cast records and one challenged record. Ash receives one vot
 
 ## Repository guide
 
+Start with the [master plan](MASTER_PLAN.md) for the current milestone and its acceptance tests, and the [Belenios and ElectionGuard review](docs/protocol-review.md) for the protocol and license decisions behind it.
+
 | Path | Contents |
 | --- | --- |
 | [SafeVote/Core.lean](SafeVote/Core.lean) | Contest and ballot validation, proof-carrying batches, approval tally |
