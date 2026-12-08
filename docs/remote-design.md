@@ -2,6 +2,8 @@
 
 **Choose a distinct SafeVote remote protocol.** Use ElectionGuard 2.1.0 as the first candidate for the encrypted tally of selection contests. Specify the remote voting ceremony and its evidence separately. Keep Helios as a historical and arithmetic reference. Learn from Belenios’s credential, revoting and shuffle designs using the published specifications. The decision is an architecture for research. Selection of the remote credential and voter-verification schemes remains open.
 
+The proposed bulletin board gives voters and auditors a common ordered record of commitments. The remaining design work includes proving which authorized submission survives a revote and how a voter obtains a remedy for an accepted ballot that disappears. [Publication assumptions and open questions](publication-evidence.md)
+
 ## What each candidate contributes
 
 | Candidate | Fit for voting from home | Decision |

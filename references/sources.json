@@ -320,6 +320,38 @@
     "retrieved": "2026-12-08"
   },
   {
+    "path": "protocols/voteagain-2020.pdf",
+    "title": "Lueks, Querejeta-Azurmendi and Troncoso (2020), VoteAgain: A Scalable Coercion-Resistant Voting System",
+    "url": "https://www.usenix.org/system/files/sec20-lueks.pdf",
+    "pages": 19,
+    "sha256": "455f951ac1692221f52f235926d5aa698bd9c686957e1929c62871a5a04474d1",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/peered-bulletin-board.pdf",
+    "title": "Culnane and Schneider (2014), A Peered Bulletin Board for Robust Use in Verifiable Voting Systems",
+    "url": "https://arxiv.org/pdf/1401.4151",
+    "pages": 49,
+    "sha256": "d87711f3041a71360b9c325b130a091e4d26d7d9cc074f04d511f2a45375b563",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/bulletin-board-properties.pdf",
+    "title": "Kiayias, Kuldmaa, Lipmaa, Siim and Zacharias (2018), On the Security Properties of e-Voting Bulletin Boards",
+    "url": "https://www.pure.ed.ac.uk/ws/portalfiles/portal/68763110/bboard_SCN.pdf",
+    "pages": 30,
+    "sha256": "74be3734e6606d0edbdd1a6469a3ed579dc75bead711e4a57bba243789b3e557",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/open-vote-network.pdf",
+    "title": "McCorry, Shahandashti and Hao (2017), A Smart Contract for Boardroom Voting with Maximum Voter Privacy",
+    "url": "https://eprints.whiterose.ac.uk/id/eprint/117996/1/e_voting_over_ethereum.pdf",
+    "pages": 19,
+    "sha256": "c1ee7fe17c573727ba7db208a81c50f747c0e52b8a1c72c6365f02283a95b17e",
+    "retrieved": "2026-12-08"
+  },
+  {
     "path": "overview/Helios_Voting.html",
     "title": "Helios Voting — Wikipedia contributors",
     "url": "https://en.wikipedia.org/w/index.php?title=Helios_Voting&oldid=1388587641",

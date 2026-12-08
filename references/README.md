@@ -2,7 +2,7 @@
 
 Start with Adida’s 2008 Helios paper for cast-or-audit, then the Louvain deployment for homomorphic counting and trustees. Read the verifiability definitions and machine-checked privacy work before interpreting a successful tally check. Scantegrity II and STAR-Vote give two paper-based comparisons. ElectionGuard and Belenios supply written protocol specifications for a future offline verifier.
 
-The two requested articles are saved as attributed static HTML with their complete bibliographies (22 and 46 entries respectively). The full-text collection below contains 40 PDFs and four HTML documents. Other citations, including books, news reports and the Backes et al. client-analysis conference paper, remain linked from the articles. The ACM copy of that paper could not be retrieved during collection. [Publication record](https://doi.org/10.1145/2851613.2851800)
+The two requested articles are saved as attributed static HTML with their complete bibliographies (22 and 46 entries respectively). The full-text collection below contains 44 PDFs and four HTML documents. Other citations, including books, news reports and the Backes et al. client-analysis conference paper, remain linked from the articles. The ACM copy of that paper could not be retrieved during collection. [Publication record](https://doi.org/10.1145/2851613.2851800)
 
 [Source manifest](sources.json) records retrieval dates, original URLs, PDF page counts and SHA-256 digests of the local files. PDF bytes are preserved as downloaded. HTML snapshots retain article text and links, with website navigation and active content removed. Wikipedia snapshots carry contributor attribution, revision links and CC BY-SA notices. Other material retains its authors’ and publishers’ terms. [Helios source provenance](../third_party/README.md)
 
@@ -73,6 +73,17 @@ Josh Benaloh’s Yale dissertation *Verifiable Secret-Ballot Elections* develops
 | [Shahandashti and Hao, DRE-ip: A Verifiable E-Voting Scheme without Tallying Authorities](protocols/dre-ip.pdf) | [Source](https://eprints.whiterose.ac.uk/id/eprint/117997/1/DRE_ip.pdf) |
 | [Hao et al., End-to-End Verifiable E-Voting Trial for Polling Station Voting](protocols/dre-polling-station.pdf) | [Source](https://eprints.whiterose.ac.uk/id/eprint/161641/8/End_to_end_Verifiable_E_voting_Trial_for_Polling_Station_Voting.pdf) |
 | [Eldridge, A Trustworthy Electronic Voting System for Australian Federal Elections](protocols/australian-federal-elections.pdf) | [Source](https://arxiv.org/pdf/1805.02202) |
+
+## Remote revoting and public bulletin boards
+
+| Local copy | Design question | Original |
+| --- | --- | --- |
+| [Lueks, Querejeta-Azurmendi and Troncoso (2020), VoteAgain](protocols/voteagain-2020.pdf) | How can observers verify filtering while the public record conceals whether a voter replaced a ballot? | [USENIX](https://www.usenix.org/conference/usenixsecurity20/presentation/lueks) |
+| [Culnane and Schneider (2014), A Peered Bulletin Board for Robust Use in Verifiable Voting Systems](protocols/peered-bulletin-board.pdf) | What can independent peers attest about a shared record? | [Author preprint](https://arxiv.org/abs/1401.4151) |
+| [Kiayias et al. (2018), On the Security Properties of e-Voting Bulletin Boards](protocols/bulletin-board-properties.pdf) | Which guarantees cover both preservation of entries and evidence when a posting fails? | [Edinburgh Research Explorer](https://www.research.ed.ac.uk/en/publications/on-the-security-properties-of-e-voting-bulletin-boards/) |
+| [McCorry, Shahandashti and Hao (2017), A Smart Contract for Boardroom Voting with Maximum Voter Privacy](protocols/open-vote-network.pdf) | Which voting rules did the Open Vote Network enforce on Ethereum for a boardroom election? | [Authors’ paper](https://eprint.iacr.org/2017/110) |
+
+The Estonian IVXV specification describes independent registration and reconciliation. The Electis project describes an ElectionGuard deployment with a public chain pointing to its record archive. SafeVote’s comparison applies those precedents to an election in which a voter can cast and verify entirely from home. [IVXV v1.8.0, §§2.1 and 5.1](https://www.valimised.ee/sites/default/files/2023-02/IVXV-protocols.pdf) · [Electis](https://www.electis.app/static/landing/index.html) · [SafeVote design questions](../docs/publication-evidence.md)
 
 ## US and European guidance
 

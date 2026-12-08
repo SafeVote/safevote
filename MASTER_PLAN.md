@@ -6,6 +6,8 @@
 
 The [remote protocol design](docs/remote-design.md) records the candidate comparison, the at-home voter journey, the precise test for ElectionGuard compatibility, and the implementation sequence.
 
+For the remote evidence specification, assume an authenticated, append-only election bulletin board. Design the receipt, closing checkpoint and final-set proof so an auditor can check them offline. The proposed prototype uses independent witnesses and permits optional anchoring of the same checkpoint digest on public chains. The publication mechanism and the choice of chain remain outside this core milestone. [Open decisions, peer designs and worked revote example](docs/publication-evidence.md)
+
 ## Purpose and architecture
 
 SafeVote targets US and EU public elections where the jurisdiction authorizes the channel. Remote voters are the primary users. The first product is a deterministic offline verifier. An auditor should be able to take the same public evidence to a different machine and reproduce the result. Every success must say which claim the evidence supports.
@@ -66,7 +68,7 @@ Use the [remote design](docs/remote-design.md#first-at-home-prototype-to-study) 
 
 1. Choose a research electorate, a selection contest, and an authorized remote return policy. Specify digital enrollment, recovery and revocation, and who can link a credential with the voter or their submissions. Describe the independently authenticated election commitment a voter and an auditor receive.
 2. Walk through marking, verifying intent, confirming final inclusion and correcting an error, all from home. Compare the two-device and cast-or-challenge paths. Include a voter with a single phone and a voter using a screen reader. Record the guarantee available to each, the necessary trust, and the remedy for a missed or superseded ballot.
-3. Specify how an auditor verifies authorization, final ordering and the exact correspondence between effective submissions and ElectionGuard cast ciphertexts without learning voter identities. Account for challenged and replaced ballots separately. Use the Lean replacement model as the oracle for synthetic histories.
+3. Specify how an auditor verifies authorization, final ordering and the exact correspondence between effective submissions and ElectionGuard cast ciphertexts without learning voter identities. Account for challenged and replaced ballots separately. Use the Lean replacement model as the oracle for a declared order. Test the case where a voter’s older authorization reaches the board after the newer one. Compare VoteAgain’s private filtering with the evidence an unmodified ElectionGuard verifier needs. [Worked cases and peer designs](docs/publication-evidence.md)
 4. **Done when** the specification includes a complete worked example, expected outcomes for omission and substitution, the evidence that distinguishes those cases, and the remedy available to the voter. Record the assumptions to test in independent protocol review and voter studies.
 
 The completed context fixture uses the standard group, five guardians and a quorum of three. Its parameter hash matches the pinned upstream result. The tests recompute both hashes with an independent implementation, including arbitrary manifest bytes and invalid inputs. [External test value](docs/protocol-review.md#electionguard--what-the-verifier-can-establish) · [Fixture](examples/eg-context.json) · [Proof and test coverage](docs/assurance.md)
