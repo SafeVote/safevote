@@ -19,6 +19,7 @@ archive:
 
 test: proofs native archive
 	python3 tests/test_core.py
+	python3 tests/test_remote_profile.py
 
 clients: build native
 	./scripts/check-clients.sh

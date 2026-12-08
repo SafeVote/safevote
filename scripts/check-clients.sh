@@ -6,7 +6,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 compare() {
     python3 - "$@" <<'PY'
-import json, subprocess, sys
+import hashlib, json, subprocess, sys
 from pathlib import Path
 
 def check(name, document, expected):
@@ -26,6 +26,20 @@ history = json.loads(Path("examples/remote-last-authorized.json").read_bytes())
 history[3].append(history[3][0])
 check("replayed ballot", json.dumps(history).encode(),
       {"version": 1, "ok": False, "error": "duplicate-record"})
+
+base = Path("examples/remote-v1")
+receipt = json.loads((base / "remote-receipt.json").read_bytes())
+pin = receipt[2][0]
+_, size, root, _ = receipt[3][1]
+close = hashlib.sha256(b"SafeVote/remote-1/close\0" + bytes.fromhex(pin)
+                       + int(size).to_bytes(4, "big") + bytes.fromhex(root)).hexdigest()
+for op, fields in [("remote-receipt", {"status": "in-close", "position": 0}),
+                   ("remote-result", {"turnout": 2, "yes": 1, "no": 1})]:
+    check(op, (base / (op + ".json")).read_bytes(), {"version": 1, "ok": True, "result":
+          {"check": op, "electionPin": pin, "checkpoint": close, **fields}})
+receipt[2][0] = "00" * 32
+check("different trusted election", json.dumps(receipt).encode(),
+      {"version": 1, "ok": False, "error": "election-pin-mismatch"})
 PY
 }
 if [ "$#" -eq 0 ]; then set -- python swift rust typescript kotlin; fi

@@ -1,4 +1,4 @@
-import Lean.Data.Json
+import SafeVote.Profile.Wire
 import SafeVote.Core
 import SafeVote.Helios
 import SafeVote.ElectionGuard.Context
@@ -7,7 +7,6 @@ import SafeVote.Remote
 namespace SafeVote.Wire
 open Lean
 
-abbrev Decode := Except String
 def maxBytes : Nat := 1048576
 
 /-- Bound nesting and token sizes before entering the general JSON parser. v1 uses
@@ -36,21 +35,6 @@ private def lexicalCheck (bs : ByteArray) : Decode Unit := do
       throw "invalid-wire"
   if quoted || depth != 0 then throw "invalid-wire"
 
-private def string (j : Json) : Decode String := j.getStr?.mapError (fun _ => "invalid-wire")
-
-private def decimal (j : Json) : Decode Nat := do
-  let s ← string j
-  if s.isEmpty || (s.length > 1 && s.startsWith "0") || !s.toList.all Char.isDigit then
-    throw "invalid-decimal"
-  match s.toNat? with
-  | some n => return n
-  | none => throw "invalid-decimal"
-
-private def items (j : Json) (max : Nat) (decode : Json → Decode α) : Decode (List α) := do
-  let .arr xs := j | throw "invalid-wire"
-  if xs.size > max then throw "collection-limit"
-  return (← xs.mapM decode).toList
-
 private def contest : Json → Decode Contest
   | .arr #[name, limit, opts] => return ⟨← string name, ← items opts 64 string, ← decimal limit⟩
   | _ => .error "invalid-wire"
@@ -75,27 +59,6 @@ private def record : Json → Decode Record
 private def ciphertext : Json → Decode Helios.Ciphertext
   | .arr #[a, b] => return ⟨← decimal a, ← decimal b⟩
   | _ => .error "invalid-wire"
-
-private def hexBytes (j : Json) : Decode ByteArray := do
-  let some bytes := Hash.Sha256.Hex.decode? (← string j) | throw "invalid-hex"
-  return bytes
-
-private def hex32 (j : Json) : Decode ByteArray := do
-  let bytes ← hexBytes j
-  if bytes.size != 32 then throw "invalid-hex"
-  return bytes
-
-/-- Canonical 256-byte chunks keep the original v1 token and request bounds. -/
-private def hexChunks (j : Json) (max : Nat) : Decode ByteArray := do
-  let .arr xs := j | throw "invalid-wire"
-  if xs.size > (max + 255) / 256 then throw "collection-limit"
-  let mut result := ByteArray.empty
-  for h : i in [:xs.size] do
-    let chunk ← hexBytes xs[i]
-    if chunk.isEmpty || chunk.size > 256 || (i + 1 < xs.size && chunk.size != 256) then
-      throw "invalid-chunk"
-    result := result ++ chunk
-  return result
 
 private def electionGuardContext : Json → Json → Decode ElectionGuard.Context
   | .arr #[ver, .arr #[p, q, g], n, k, manifestBytes], .arr #[hp, hb] => do
@@ -134,6 +97,8 @@ private def dispatch : Json → Decode Json
     return Json.mkObj [("check", "remote-last-authorized-model"), ("election", toJson id),
       ("effective", toJson (final.map Remote.Submission.ballot)),
       ("superseded", toJson (history.submissions.length - final.length))]
+  | .arr #[.str "safevote-1", .str op, trust, body] =>
+    if ProfileWire.operations.contains op then ProfileWire.run op trust body else .error "unknown-operation"
   | .arr #[.str version, _, _, _] =>
     .error (if version == "safevote-1" then "unknown-operation" else "unknown-version")
   | _ => .error "invalid-wire"
