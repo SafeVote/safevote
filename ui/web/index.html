@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>SafeVote · Voting desk</title>
+    <link rel="stylesheet" href="desk.css" />
+    <script defer src="example.js"></script>
+    <script defer src="verifier.js"></script>
+    <script defer src="practice.js"></script>
+    <script defer src="desk.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#view">Skip to voting desk</a>
+    <header>
+      <div class="mast">
+        <div class="brand"><span class="mark" aria-hidden="true">✓</span>SafeVote</div>
+        <span class="environment">Practice election</span>
+      </div>
+    </header>
+    <div class="shell">
+      <nav aria-label="Voting desk">
+        <button type="button" data-page="ballot" aria-current="page">Ballot</button>
+        <button type="button" data-page="receipt">Receipt</button>
+        <button type="button" data-page="result">Result</button>
+      </nav>
+      <main id="view" tabindex="-1"></main>
+      <p id="live" class="live" role="status" aria-live="polite"></p>
+      <footer>SafeVote <span>Offline voting desk</span></footer>
+    </div>
+    <noscript>This local voting desk needs JavaScript to run its verifier.</noscript>
+  </body>
+</html>

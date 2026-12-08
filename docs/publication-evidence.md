@@ -1,5 +1,7 @@
 # What SafeVote can assume about a public election record
 
+The [implemented research profile](remote-profile.md) makes three choices from this comparison. It uses the greatest admitted authorization number, a three-of-four witnessed close, and a privately audited re-randomized aggregate. The analysis below records the alternatives and the public-proof question that remains.
+
 **Design the offline verifier around an authenticated, append-only election bulletin board.** A voter should be able to take a receipt and an inclusion proof to an independent verifier. An auditor should be able to check that a later snapshot preserves the earlier history and that the tally uses the effective ballots at the official close. The first two checks have standard Merkle-tree constructions. The third needs a voting protocol. This is a proposed evidence contract for research. [RFC 9162, §§2.1.3–2.1.4](https://www.rfc-editor.org/rfc/rfc9162.html#section-2.1.3) · [Voting bulletin-board security properties](https://www.research.ed.ac.uk/en/publications/on-the-security-properties-of-e-voting-bulletin-boards/)
 
 ## Open decisions and what peers suggest

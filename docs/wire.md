@@ -79,7 +79,7 @@ A future protocol with additional fields or signing requirements needs its own v
 
 These operations use the existing four-element envelope `["safevote-1", operation, [expectedPin, configuration], body]`. Supply the expected pin from an independent election configuration or an explicitly created local practice session. A pin copied from an untrusted evidence file authenticates nothing about its origin.
 
-All digests and scalars encode 32 bytes in hex. A group element is two 256-byte hex chunks in big-endian order. An RSA modulus or signature is one 256-byte hex string. Counters and positions are canonical decimal strings. In transcripts, integers use unsigned big-endian encoding. Positions, sizes, authorization numbers, turnout and the Yes count occupy four bytes. The group key and ciphertext coordinates occupy 512 bytes each. A scalar occupies 32. The function `D(label, fields)` hashes UTF-8 `SafeVote/remote-1/`, the ASCII label, a zero byte, and the concatenated binary fields with SHA-256. RSA-PSS signs that 32-byte message with SHA-256.
+All wire hex is lowercase. Digests and scalars encode 32 bytes. A group element is two 256-byte hex chunks in big-endian order. An RSA modulus or signature is one 256-byte hex string. Counters and positions are canonical decimal strings. In transcripts, integers use unsigned big-endian encoding. Positions, sizes, authorization numbers, turnout and the Yes count occupy four bytes. The group key and ciphertext coordinates occupy 512 bytes each. A scalar occupies 32. The function `D(label, fields)` hashes UTF-8 `SafeVote/remote-1/`, the ASCII label, a zero byte, and the concatenated binary fields with SHA-256. RSA-PSS signs that 32-byte message with SHA-256.
 
 | Value | Wire array, in order |
 | --- | --- |

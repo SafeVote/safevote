@@ -1,4 +1,8 @@
 /.lake/
 /build/
+/ui/kotlin/.gradle/
+/ui/kotlin/.kotlin/
+/ui/kotlin/build/
+/ui/kotlin/local.properties
 __pycache__/
 .DS_Store
