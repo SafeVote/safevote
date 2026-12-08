@@ -1,10 +1,12 @@
 # SafeVote
 
-SafeVote is an offline Lean 4 voting kernel. It answers two questions independently. What are the approval totals for a validated batch of cast and challenged records? Does an encrypted aggregate for one Helios selection equal the product of its input ciphertexts?
+**SafeVote's goal is to replace mail-in voting with a remote digital voting system.** A voter must be able to cast a secret ballot from home and verify it without visiting a polling place or returning paper. The system must be secure and easy to use, including for voters who need assistive technology or help recovering access.
+
+We use Lean 4 so auditors can inspect the counting and verification rules and machine-check proofs about the code that runs. A shared interface lets Swift, Kotlin, Rust, TypeScript and Python clients use the same verifier while offering interfaces suited to their users. [Client integration](docs/clients.md)
 
 **This is a research foundation.** The tally command reads plaintext selections and is suitable for synthetic records and controlled recount experiments. A public election would also need evidence of voter intent, eligibility, ballot secrecy, custody of the complete record set, and independent verification of decryption. The [assurance notes](docs/assurance.md) map those obligations to the current code and the US and European references.
 
-**SafeVote’s design premise is that conventional mail-in voting is the less secure remote option.** For voters who need to cast a ballot from home, we have chosen end-to-end verifiable online voting. Voters should be able to check that their ballot was recorded as cast, and anyone should be able to verify the tally while individual choices remain secret. Supervised in-person voting remains our preferred setting where available. [Remote voting design and acceptance criteria](MASTER_PLAN.md#remote-internet-casting)
+Conventional mail-in voting is the security baseline for this work. Voters should be able to check that their ballot was recorded as cast, and anyone should be able to verify the tally while individual choices remain secret. [Remote voting design and acceptance criteria](MASTER_PLAN.md#remote-internet-casting)
 
 ## Run it
 

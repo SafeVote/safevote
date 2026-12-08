@@ -1,10 +1,12 @@
 # SafeVote master plan
 
-**Current milestone.** Build the first offline election-context check for the ElectionGuard 2.1.0 design. Verify the parameter and manifest hashes against independent test values. Before designing the ballot interface in milestone 2, match its evidence to a concrete election rule using the public-election examples below. The existing Lean kernel implements a plaintext reference tally and a Helios arithmetic check. ElectionGuard verification is planned work.
+**SafeVote's goal is to replace mail-in voting with a remote digital voting system.** A voter must be able to cast a secret ballot from home and verify it without visiting a polling place or returning paper. Design the most secure, usable remote channel we can, with accessible clients and an independently auditable Lean 4 core.
+
+**Current milestone.** Select and document the remote protocol architecture, then exercise its first offline verifier check from the supported client languages. The existing Lean kernel implements a plaintext reference tally and a Helios arithmetic check.
 
 ## Purpose and architecture
 
-SafeVote’s long-term goal is independently checkable voting in US and EU national, state and municipal elections, with both supervised in-person casting and full remote internet casting. The first product is a deterministic offline verifier. An auditor should be able to take the same public evidence to a different machine and reproduce the result. Every success must say which claim the evidence supports.
+SafeVote targets US and EU public elections where the jurisdiction authorizes the channel. Remote voters are the primary users. The first product is a deterministic offline verifier. An auditor should be able to take the same public evidence to a different machine and reproduce the result. Every success must say which claim the evidence supports.
 
 | Layer | Responsibility | Entry point |
 | --- | --- | --- |
@@ -22,7 +24,7 @@ The kernel consumes local data. Network services, OpenAPI, publication and ledge
 
 ## Remote internet casting
 
-**Project decision.** SafeVote treats conventional mail-in voting as the less secure remote option and has chosen end-to-end verifiable online voting for voters who need to cast from home. The baseline is the mail-in process available to that voter in that jurisdiction. Supervised in-person voting remains the preferred setting where available, with a private booth and a direct handoff to election officials.
+**Project decision.** SafeVote treats conventional mail-in voting as the less secure remote option and has chosen end-to-end verifiable online voting for voters who need to cast from home. The baseline is the mail-in process available to that voter in that jurisdiction. The ordinary path through enrollment, casting, verification and recovery must work remotely.
 
 Postal tracking and signature checks alone cannot meet SafeVote’s requirement for end-to-end verification. A tracker can report that an envelope arrived or was accepted. The remote design must also give voters a way to check that their ballot reflects their intent and was recorded as cast, and give independent observers the evidence to verify the tally while preserving ballot secrecy. These are the properties the implementation must deliver. [Mail-in safeguards](https://www.cisa.gov/sites/default/files/publications/cisa-mail-in-voting-infrastructure-risk-assessment_508.pdf) · [End-to-end verifiability](references/protocols/e2e-verifiability.pdf)
 
