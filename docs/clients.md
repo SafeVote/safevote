@@ -1,0 +1,40 @@
+# Calling the Lean core
+
+Swift, Kotlin, Rust and Python use the same native entry point. The Node TypeScript client invokes the local executable. Validation and arithmetic run in Lean on both paths.
+
+```sh
+make native
+```
+
+This produces `build/libsafevote.dylib` on macOS or `build/libsafevote.so` on Linux. The host library links to the pinned toolchain's Lean shared runtime. Keep that runtime installed at the configured run path. A distributable mobile build will need a runtime built for its target CPU, operating system and SDK. The host binary, code signatures and run paths are platform-specific.
+
+## Native ownership and execution
+
+Include [safevote.h](../native/safevote.h). Pass a byte pointer, its length and two output slots to `safevote_eval_v1`. Null input with length zero is an empty document and produces a wire error. On status 0, inspect the JSON `ok` field, consume exactly the returned length and call `safevote_free_v1` once. The returned bytes have no trailing NUL. With valid output slots, a transport error clears both slots. Oversized native requests return status 2 before input copying.
+
+The bridge initializes Lean once per process and attaches calling POSIX threads. Concurrent calls have independent requests and responses. Keep the library loaded for the process lifetime, including until its calling threads have exited. The host build assumes SafeVote controls Lean runtime initialization. Embedding beside another independent Lean runtime owner requires a coordinated initializer. The core performs no file, device, clock or network I/O.
+
+## Host clients
+
+| Host | Entry point | Integration |
+| --- | --- | --- |
+| Swift | [SafeVote.evaluate(Data)](../clients/swift/SafeVote.swift) | Import the supplied [Clang module](../native/module.modulemap) and link the native library. The wrapper copies response bytes into Foundation Data. |
+| Kotlin/JVM | [SafeVote.evaluate(ByteArray)](../clients/kotlin/SafeVote.kt) | Compile the [JNI bridge](../clients/kotlin/safevote_jni.c) against JNI and the C header and link it to SafeVote. The host smoke test builds and loads both libraries. |
+| Rust | [evaluate](../clients/rust/safevote.rs) | The wrapper accepts a byte slice, copies the result to a Vec, and releases the native allocation. It uses the standard library. |
+| Python | [SafeVote](../clients/python/safevote.py) | Pass an absolute path to the shared library. `evaluate` accepts a JSON-compatible request, and `evaluate_bytes` accepts wire bytes. |
+| TypeScript on Node | [evaluate](../clients/typescript/safevote.ts) | Supply the executable path and a Uint8Array. The adapter uses a synchronous local subprocess. Use a worker when integrating with an interactive host. |
+
+The [client checks](../scripts/check-clients.sh) compile or load each wrapper, send the same two-contest election, and compare its complete response to the expected JSON.
+
+```sh
+make clients                         # all five host toolchains
+scripts/check-clients.sh python rust # selected hosts, after make build native
+```
+
+The checks use Python 3, Swift with Foundation, Rust with edition 2024 support, Node with native type stripping, and Kotlin with a JDK. For Kotlin, set `JAVA_HOME` to the JDK and put `kotlinc` on PATH. All five adapters were exercised on macOS arm64. The Linux build path requires a Linux toolchain test.
+
+## Device and browser targets
+
+For iOS, compile the Lean-generated C and matching runtime for each supported device and simulator ABI, link them behind the C header, then exercise the vectors from Swift on-device. For Android, package matching native libraries per NDK ABI and load the JNI bridge from the Kotlin wrapper. Target builds must also check runtime size, threading, allocation failure behavior, and handling of sensitive memory. The plaintext reference path offers no memory-erasure guarantee.
+
+A browser TypeScript adapter needs a WebAssembly module exposing a byte-buffer entry point, with explicit linear-memory ownership. Compile the same Lean implementation and apply the shared vectors at the Wasm boundary. This repository supplies host executables and buildable host bindings. Device packages and a browser Wasm binary are future targets.

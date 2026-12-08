@@ -1,0 +1,43 @@
+# Assurance and election scope
+
+The v1 kernel starts with an externally supplied manifest and a bounded batch of records. It validates a single ballot style containing one or more approval contests. Each record represents a final assessment by the host. A challenge is a terminal disposition in this input model. The code neither runs a voter challenge ceremony nor assigns that disposition itself.
+
+## What Lean checks
+
+| Property | Checked declaration |
+| --- | --- |
+| Every bounded batch satisfying the stated manifest, ID and ballot predicates is accepted with its original records. | `checkBatch_accepts` |
+| An accepted answer identifies a declared contest, includes only distinct declared options and respects its selection cap. The entire answer sequence covers every contest exactly once in manifest order. | `accepted_answer`, `answersFit_contests`, `Manifest.Valid` |
+| Every declared option has an output entry. A cast record adds exactly one to each selected option and zero to the others. A challenged record contributes zero. | `reported_count`, `cast_adds_selection`, `challenged_excluded` |
+| Reordering records preserves each option count. Counts on concatenated lists equal the sum of their counts. Each option count is bounded by cast turnout. | `votes_permutation`, `votes_append`, `votes_le_cast` |
+| Reported challenged turnout equals the number of records with that disposition. Cast plus challenged equals the input length. | `reported_challenged`, `accounted_records` |
+| Accepting an encrypted product implies that both claimed components equal the modular products of the input components. Acceptance also enforces the numerical subgroup and size checks. | `Helios.checked_product_exact`, `Helios.checkProduct_iff` |
+| Multiplying two modular encodings with the same base represents the sum of their exponents. | `Helios.encoded_sum` |
+
+The default build checks the proofs. `make proofs` also replays all project declarations using Lean's kernel. The formal statements apply to the functions called by the executable. The compiler, runtime, parser, byte encoding, C bridge and platform toolchains remain in the implementation trust base. The fixed Helios group parameters are inherited from the pinned implementation. The arithmetic lemmas establish no computational secrecy or proof-system soundness result. Native conformance tests exercise the byte and platform boundaries. [Tally proofs](../SafeVote/Proofs.lean) · [Encrypted arithmetic](../SafeVote/Helios.lean) · [Integration tests](../tests/test_core.py)
+
+## Threat model and evidence
+
+| Host action or threat | Consequence and outstanding obligation |
+| --- | --- |
+| Host changes a manifest or reuses an election ID | Wire equality checks the supplied label. A deployment needs authenticated immutable election parameters and cryptographic binding of records to that exact manifest. |
+| Host omits, adds, replays or relabels records | The proof counts the given input. Record-ID uniqueness is batch-local. Eligibility, one effective vote per voter, inclusion, and cast-versus-challenged evidence need an authenticated intake protocol. |
+| Host splits an election into precinct batches | Additivity is a mathematical property of counts. A canvass also needs common contest definitions, disjoint and complete batches, and validated roll-up evidence. The v1 interface provides no certified batch merge. |
+| A voting device observes or alters plaintext | The reference tally sees individual choices. Cast-as-intended verification, secrecy against corrupt devices or trustees, coercion resistance, logging controls and accessibility require explicit design and evaluation. |
+| A submitted ciphertext has a valid group element but encodes an invalid choice | The product operation checks public arithmetic for one selection. A complete verifier must check the election/key context, ballot inclusion, per-selection and contest-limit proofs, trustee proofs and the resulting plaintext tally. |
+| A trustee loses a key, or multiple trustees collude | Select a threshold and corruption model, prove the protocol properties under it, and test recovery ceremonies and availability. The IACR documented a key-loss incident in an actual Helios election. [IACR account](../references/helios/election-update-2025.html) |
+| Election authorities need evidence independent of software | A local recomputation cannot establish voter intent or chain of custody. An independently checkable election record or a voter-verifiable paper record with an appropriate audit must be designed into the overall system. |
+
+A separate verifier should be able to check the full election transcript against a written cryptographic specification and shared test vectors. The existing public-product check is one arithmetic step in that work. Publication, remote casting, networks and ledgers can be designed after the offline evidence format and verifier semantics are settled.
+
+## Public-election rules
+
+Count totals have a narrower meaning than a legal result. V1 permits abstention and rejects malformed input batches. It expects previously adjudicated records. Raw overvotes, write-ins, provisional and cured ballots, voter-specific district styles, revoting and tie resolution require explicit rules. Ranked-choice transfers, proportional seat allocation and multi-round outcomes need different counting specifications. Selecting a rule, setting its jurisdictional parameters and proving its accounting properties are independent of the client language.
+
+For a US target, map the complete voting system to the applicable state and local rules and the relevant testing and certification program. The EAC's VVSG 2.0 and its E2E protocol evaluation process identify system-level requirements for software independence and independent protocol assessment. [EAC guidelines](https://www.eac.gov/voting-equipment/voluntary-voting-system-guidelines) · [EAC protocol evaluation](https://www.eac.gov/voting-equipment/end-end-e2e-protocol-evaluation-process)
+
+For an EU target, identify the Member State, level of election, permitted voting channel, electoral law and evaluation authority. The European Commission services' compendium surveys practices. The Council of Europe's CM/Rec(2017)5 provides standards for e-voting, including independent evaluation. They are separate institutional sources. No jurisdiction-specific conformity or certification assessment has been performed for SafeVote. [Commission compendium](../references/standards/ec-compendium.pdf) · [Council of Europe recommendation](https://search.coe.int/cm?i=0900001680726f6f)
+
+## Next offline milestone
+
+Choose a published cryptographic profile and freeze a transcript schema with explicit election, contest, key and ballot binding. The verifier should accept public artifacts and compute a result only after checking ballot validity proofs, cast/challenged evidence, the encrypted tally and threshold decryption proofs. Use an independent implementation's complete public vectors alongside the existing Lean reference tally. A paper-based or remote voting channel would each require its own voter-intent, secrecy, accessibility and audit design.

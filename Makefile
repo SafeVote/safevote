@@ -1,0 +1,24 @@
+LAKE ?= $(or $(wildcard $(HOME)/.elan/bin/lake),lake)
+export PATH := $(HOME)/.elan/bin:$(PATH)
+
+.PHONY: build native demo test proofs archive clients
+build:
+	"$(LAKE)" build
+
+native: build
+	./scripts/build-native.sh
+
+demo: build
+	.lake/build/bin/safevote < examples/tally.json
+
+proofs: build
+	"$(LAKE)" env leanchecker SafeVote
+
+archive:
+	python3 scripts/verify-archive.py
+
+test: proofs native archive
+	python3 tests/test_core.py
+
+clients: build native
+	./scripts/check-clients.sh
