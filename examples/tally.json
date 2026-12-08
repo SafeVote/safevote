@@ -1,0 +1,11 @@
+["safevote-1", "tally",
+  ["demo", [
+    ["mayor", "1", ["ash", "elm"]],
+    ["council", "2", ["north", "south", "west"]]
+  ]],
+  [
+    ["demo", "b1", "cast", [["mayor", ["ash"]], ["council", ["south", "west"]]]],
+    ["demo", "b2", "cast", [["mayor", []], ["council", ["south"]]]],
+    ["demo", "b3", "challenged", [["mayor", ["elm"]], ["council", ["north"]]]]
+  ]
+]

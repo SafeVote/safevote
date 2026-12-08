@@ -1,0 +1,11 @@
+name = "safevote"
+version = "0.1.0"
+leanOptions = { warningAsError = true }
+defaultTargets = ["SafeVote", "safevote"]
+
+[[lean_lib]]
+name = "SafeVote"
+
+[[lean_exe]]
+name = "safevote"
+root = "Main"
