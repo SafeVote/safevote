@@ -13,3 +13,7 @@
 Start with [How Helios Works](helios-server/docs/how-helios-works.md), the [architecture](helios-server/docs/architecture.md), and the [user manual](helios-server/docs/user-manual.md). The [legacy election fixture](helios-server/helios/fixtures/legacy-data.json) supplies public ciphertexts and an expected aggregate for the SafeVote tests. Upstream test data is for historical comparison.
 
 Run `python3 scripts/verify-archive.py` from the SafeVote root to verify the snapshot and reference library offline.
+
+## SHA-256 used by the executable
+
+[lean4-hash](lean4-hash/) contains the nine unchanged Lean modules needed by `Hash.Sha256.Api` and their MIT license, from revision `ab7eda433f0390fde7aa240189761540c9744c79`. They are compiled as a local Lake library so a verifier build can run offline. The upstream theorem `Hash.Sha256.sha256_spec` relates the executable digest to the authors’ bit-level transcription of FIPS 180-4. We replay it under SafeVote’s pinned Lean toolchain. The library-scoped deprecation setting allows theorem names from the upstream Lean 4.33.1 toolchain. [Pinned sources](https://github.com/pure-algebra/lean4-hash/tree/ab7eda433f0390fde7aa240189761540c9744c79/Hash/Sha256) · [MIT notice](lean4-hash/LICENSE) · [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final)

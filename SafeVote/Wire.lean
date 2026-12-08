@@ -1,6 +1,8 @@
 import Lean.Data.Json
 import SafeVote.Core
 import SafeVote.Helios
+import SafeVote.ElectionGuard.Context
+import SafeVote.Remote
 
 namespace SafeVote.Wire
 open Lean
@@ -74,6 +76,38 @@ private def ciphertext : Json → Decode Helios.Ciphertext
   | .arr #[a, b] => return ⟨← decimal a, ← decimal b⟩
   | _ => .error "invalid-wire"
 
+private def hexBytes (j : Json) : Decode ByteArray := do
+  let some bytes := Hash.Sha256.Hex.decode? (← string j) | throw "invalid-hex"
+  return bytes
+
+private def hex32 (j : Json) : Decode ByteArray := do
+  let bytes ← hexBytes j
+  if bytes.size != 32 then throw "invalid-hex"
+  return bytes
+
+/-- Canonical 256-byte chunks keep the original v1 token and request bounds. -/
+private def hexChunks (j : Json) (max : Nat) : Decode ByteArray := do
+  let .arr xs := j | throw "invalid-wire"
+  if xs.size > (max + 255) / 256 then throw "collection-limit"
+  let mut result := ByteArray.empty
+  for h : i in [:xs.size] do
+    let chunk ← hexBytes xs[i]
+    if chunk.isEmpty || chunk.size > 256 || (i + 1 < xs.size && chunk.size != 256) then
+      throw "invalid-chunk"
+    result := result ++ chunk
+  return result
+
+private def electionGuardContext : Json → Json → Decode ElectionGuard.Context
+  | .arr #[ver, .arr #[p, q, g], n, k, manifestBytes], .arr #[hp, hb] => do
+    let group : ElectionGuard.Group := ⟨← hexChunks p 512, ← hex32 q, ← hexChunks g 512⟩
+    return ⟨← string ver, group, ← decimal n, ← decimal k,
+      ← hexChunks manifestBytes ElectionGuard.maxManifestBytes, ← hex32 hp, ← hex32 hb⟩
+  | _, _ => .error "invalid-wire"
+
+private def submission : Json → Decode Remote.Submission
+  | .arr #[election, credential, ballot] => return ⟨← string election, ← string credential, ← string ballot⟩
+  | _ => .error "invalid-wire"
+
 private def totalsJson (r : Result) : Json := Json.mkObj [
   ("election", toJson r.election), ("cast", toJson r.cast), ("challenged", toJson r.challenged),
   ("contests", toJson (r.contests.map fun c =>
@@ -87,6 +121,19 @@ private def dispatch : Json → Decode Json
     let factors ← items xs 1024 ciphertext
     Helios.checkProduct factors (← ciphertext claimed)
     return Json.mkObj [("check", "helios-product"), ("factors", toJson factors.length)]
+  | .arr #[.str "safevote-1", .str "eg-context", params, hashes] => do
+    let c ← electionGuardContext params hashes
+    ElectionGuard.checkContext c
+    return Json.mkObj [("check", "eg-context"), ("profile", toJson c.version),
+      ("parameterHash", toJson (Hash.Sha256.Hex.encode c.claimedParameterHash)),
+      ("baseHash", toJson (Hash.Sha256.Hex.encode c.claimedBaseHash))]
+  | .arr #[.str "safevote-1", .str "remote-last-authorized-model", election, rs] => do
+    let id ← string election
+    let history ← Remote.checkHistory id (← items rs 1024 submission)
+    let final := Remote.effective history.submissions
+    return Json.mkObj [("check", "remote-last-authorized-model"), ("election", toJson id),
+      ("effective", toJson (final.map Remote.Submission.ballot)),
+      ("superseded", toJson (history.submissions.length - final.length))]
   | .arr #[.str version, _, _, _] =>
     .error (if version == "safevote-1" then "unknown-operation" else "unknown-version")
   | _ => .error "invalid-wire"

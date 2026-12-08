@@ -5,13 +5,27 @@ lib="$PWD/build"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 compare() {
-    "$@" < examples/tally.json > "$out/result.json"
-    python3 - "$out/result.json" <<'PY'
-import json, sys
+    python3 - "$@" <<'PY'
+import json, subprocess, sys
 from pathlib import Path
-expected = json.loads(Path("examples/tally.expected.json").read_bytes())
-if json.loads(Path(sys.argv[1]).read_bytes()) != expected:
-    raise SystemExit("client result differs from the shared tally vector")
+
+def check(name, document, expected):
+    result = subprocess.run(sys.argv[1:], input=document, stdout=subprocess.PIPE, check=True)
+    if json.loads(result.stdout) != expected:
+        raise SystemExit(f"client response differs for {name}")
+
+for name in ("tally", "eg-context", "remote-last-authorized"):
+    check(name, Path(f"examples/{name}.json").read_bytes(),
+          json.loads(Path(f"examples/{name}.expected.json").read_bytes()))
+
+context = json.loads(Path("examples/eg-context.json").read_bytes())
+context[2][-1] = ["00"]
+check("changed manifest", json.dumps(context).encode(),
+      {"version": 1, "ok": False, "error": "base-hash-mismatch"})
+history = json.loads(Path("examples/remote-last-authorized.json").read_bytes())
+history[3].append(history[3][0])
+check("replayed ballot", json.dumps(history).encode(),
+      {"version": 1, "ok": False, "error": "duplicate-record"})
 PY
 }
 if [ "$#" -eq 0 ]; then set -- python swift rust typescript kotlin; fi

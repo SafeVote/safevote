@@ -24,7 +24,7 @@ The bridge initializes Lean once per process and attaches calling POSIX threads.
 | Python | [SafeVote](../clients/python/safevote.py) | Pass an absolute path to the shared library. `evaluate` accepts a JSON-compatible request, and `evaluate_bytes` accepts wire bytes. |
 | TypeScript on Node | [evaluate](../clients/typescript/safevote.ts) | Supply the executable path and a Uint8Array. The adapter uses a synchronous local subprocess. Use a worker when integrating with an interactive host. |
 
-The [client checks](../scripts/check-clients.sh) compile or load each wrapper, send the same two-contest election, and compare its complete response to the expected JSON.
+The client checks compile or load each wrapper, then compare responses to shared fixtures for the plaintext tally, ElectionGuard context and remote ballot replacement. Every host also sends a changed manifest and a replayed ballot and checks the error. To preserve the digest across clients, pass the original manifest file bytes as hex chunks. Lean performs the hashing. [Client checks](../scripts/check-clients.sh) · [Wire contract](wire.md#electionguard-210-context)
 
 ```sh
 make clients                         # all five host toolchains

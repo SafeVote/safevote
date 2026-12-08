@@ -1,5 +1,6 @@
 """Exercise the production Lean binary and ABI with an independent tally oracle."""
 import ctypes as c
+import hmac
 import json
 import random
 import subprocess
@@ -151,6 +152,94 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(self.api._lib.safevote_eval_v1(None, 1, c.byref(out), c.byref(size)), 1)
         self.assertIsNone(out.value)
         self.assertEqual(size.value, 0)
+
+    def test_electionguard_context(self):
+        path = ROOT / "examples/eg-context.json"
+        req = json.loads(path.read_bytes())
+        expected = json.loads((ROOT / "examples/eg-context.expected.json").read_bytes())
+        self.assertEqual(self.api.evaluate(req), expected)
+        self.assertEqual(json.loads(subprocess.check_output([CLI], input=path.read_bytes())), expected)
+        # External known answer for the standard group, five guardians, quorum three.
+        self.assertEqual(req[3][0], "944286970eafdb6f347f4eb93b30d48fa3edcc89bfbaea6f5ae8f29afb05ddce")
+
+        p, q, g = req[2][1]
+        group = bytes.fromhex("".join(p) + q + "".join(g))
+        key = b"v2.1.0".ljust(32, b"\0")
+
+        def hashes(n, k, data):
+            hp = hmac.digest(key, b"\0" + group + n.to_bytes(4, "big") + k.to_bytes(4, "big"), "sha256")
+            hb = hmac.digest(hp, b"\x01" + len(data).to_bytes(4, "big") + data, "sha256")
+            return [hp.hex(), hb.hex()]
+
+        self.assertEqual(hashes(5, 3, bytes.fromhex("".join(req[2][4]))), req[3])
+        rng = random.Random(21551)
+        for size in (0, 1, 50, 51, 59, 255, 256, 257, 65536):
+            # Independent HMAC oracle, including raw non-UTF8 bytes, SHA block
+            # boundaries, wire chunk boundaries and the maximum manifest.
+            data = rng.randbytes(size)
+            n = rng.randrange(1, 2**31)
+            k = rng.randrange(1, n + 1)
+            chunks = [data[i:i + 256].hex() for i in range(0, size, 256)]
+            req[2][2:] = [str(n), str(k), chunks]
+            req[3] = hashes(n, k, data)
+            with self.subTest(size=size):
+                response = self.api.evaluate(req)
+                self.assertTrue(response["ok"], response)
+                self.assertEqual(response["result"]["baseHash"], req[3][1])
+
+    def test_electionguard_rejects_wrong_context(self):
+        cases = [
+            ([2, 0], "2.0.0", "unsupported-eg-version"),
+            ([2, 1, 0], [], "nonstandard-group"),
+            ([2, 1, 1], "00" * 32, "nonstandard-group"),
+            ([2, 1, 2], ["ff" * 256, "ff" * 256], "nonstandard-group"),
+            ([2, 2], str(2**31), "invalid-quorum"),
+            ([2, 3], "0", "invalid-quorum"),
+            ([2, 3], "6", "invalid-quorum"),
+            ([2, 3], "4", "parameter-hash-mismatch"),
+            ([3, 0], "01" * 32, "parameter-hash-mismatch"),
+            ([3, 1], "ff" * 32, "base-hash-mismatch"),
+            ([3, 1], "01", "invalid-hex"),
+            ([2, 4], ["ff00"], "base-hash-mismatch"),
+            ([2, 4], ["00", "ff"], "invalid-chunk"),
+            ([2, 4], [""], "invalid-chunk"),
+            ([2, 4], ["ab" * 257], "invalid-chunk"),
+            ([2, 4], ["00" * 256] * 256 + ["00"], "collection-limit"),
+            ([2, 4], ["1"], "invalid-hex"),
+            ([2, 4], ["GG"], "invalid-hex"),
+        ]
+        for path, value, error in cases:
+            with self.subTest(path=path, error=error):
+                req = json.loads((ROOT / "examples/eg-context.json").read_bytes())
+                target = req
+                for i in path[:-1]:
+                    target = target[i]
+                target[path[-1]] = value
+                self.assertEqual(self.api.evaluate(req), {"version": 1, "ok": False, "error": error})
+
+    def test_remote_last_authorized_model(self):
+        req = json.loads((ROOT / "examples/remote-last-authorized.json").read_bytes())
+        expected = json.loads((ROOT / "examples/remote-last-authorized.expected.json").read_bytes())
+        self.assertEqual(self.api.evaluate(req), expected)
+        rng = random.Random(790)
+        for count in (0, 1, 2, 7, 23, 1024):
+            events = [[req[2], str(rng.randrange(17)), str(i)] for i in range(count)]
+            latest = {tag: ballot for _, tag, ballot in events}
+            req[3] = events
+            result = self.api.evaluate(req)["result"]
+            self.assertEqual(result["effective"], [b for _, t, b in events if latest[t] == b])
+            self.assertEqual(result["superseded"], count - len(latest))
+
+        event = [req[2], "tag", "ballot"]
+        for events, error in [
+            ([event, event], "duplicate-record"),
+            ([event, [req[2], "other", "ballot"]], "duplicate-record"),
+            ([event, ["other-election", "tag", "other-ballot"]], "election-mismatch"),
+            ([[req[2], "", "ballot"]], "invalid-remote-id"),
+            ([event] * 1025, "collection-limit"),
+        ]:
+            req[3] = events
+            self.assertEqual(self.api.evaluate(req), {"version": 1, "ok": False, "error": error})
 
 
 if __name__ == "__main__":

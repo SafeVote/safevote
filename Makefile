@@ -12,7 +12,7 @@ demo: build
 	.lake/build/bin/safevote < examples/tally.json
 
 proofs: build
-	"$(LAKE)" env leanchecker SafeVote
+	"$(LAKE)" env leanchecker SafeVote Hash.Sha256
 
 archive:
 	python3 scripts/verify-archive.py

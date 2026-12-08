@@ -30,6 +30,30 @@ The third field contains up to 1,024 public ciphertext pairs for a **single sele
 
 Success returns `{"version":1,"ok":true,"result":{"check":"helios-product","factors":1}}` for the example. This establishes equality for the supplied list. The caller supplies its election, key, selection, disposition and unique-ballot context. Subgroup membership alone gives no proof about encrypted choices. Proofs of ballot well-formedness, complete intake and correct threshold decryption are separate obligations. This operation uses public values only.
 
+## ElectionGuard 2.1.0 context
+
+```text
+["safevote-1", "eg-context",
+ ["2.1.0", [pChunks, qHex, gChunks], guardians, quorum, manifestChunks],
+ [parameterHashHex, baseHashHex]]
+```
+
+Supply the parameters and claims from the record being examined. The version in the tuple is the ElectionGuard design version. This tuple is SafeVote’s local byte interface. Read the manifest file as bytes, including any trailing newline. Hex-encode those bytes without parsing or reserializing them. A chunk array contains lowercase hex strings of 256 decoded bytes each, with 1–256 bytes in the final chunk. The empty byte string is `[]`. Each of `p` and `g` occupies 512 bytes, each digest and `q` occupies 32. The prototype supports up to 65,536 manifest bytes. Guardian count and quorum are canonical decimal strings satisfying `1 ≤ quorum ≤ guardians < 2³¹`.
+
+Success returns `check = "eg-context"`, `profile = "2.1.0"`, and the checked lowercase `parameterHash` and `baseHash`. This verifies consistency with the submitted bytes and the fixed group. A client identifying a real election needs an independently authenticated context. Even an empty byte string can have a correct digest. The check makes no assertion about a manifest’s contents, a joint key or a ballot. The fixture includes UTF-8 and a trailing newline. Python’s standard-library HMAC reproduces both expected digests in the tests. [Fixture](../examples/eg-context.json) · [Expected response](../examples/eg-context.expected.json) · [Specification §5.5.1](../references/protocols/electionguard-2.1.pdf)
+
+## Remote ballot replacement model
+
+```json
+["safevote-1","remote-last-authorized-model","demo-epoch",[
+  ["demo-epoch","credential-a","ballot-first"],
+  ["demo-epoch","credential-b","ballot-other"],
+  ["demo-epoch","credential-a","ballot-replacement"]
+]]
+```
+
+Supply a frozen, oldest-first sequence of up to 1,024 already-authorized submissions, each with an election ID, election-scoped credential handle and ballot ID. All three follow the v1 identifier grammar. A replay or ballot ID shared across credentials rejects the entire input. Repeated credentials with distinct ballot IDs are valid replacements. The example returns the effective IDs `["ballot-other","ballot-replacement"]` in final submission order and a superseded count of one. Empty input yields an empty list and zero. This private reference model trusts the authorization and order supplied by the caller. Use synthetic handles for tests. Publishing a real credential-to-ballot history could link votes or expose revoting. A public remote verifier will need separate privacy-preserving evidence for the selection of the final set. [Fixture](../examples/remote-last-authorized.json) · [Expected response](../examples/remote-last-authorized.expected.json) · [Lean model](../SafeVote/Remote.lean)
+
 ## Failure handling
 
 Domain errors return `{"version":1,"ok":false,"error":"invalid-ballot"}` or another code from the table. No partial count is returned. The CLI exits with status 0 for success and 1 for rejection. Native transport failures use the statuses in the [C header](../native/safevote.h).
@@ -44,5 +68,10 @@ Domain errors return `{"version":1,"ok":false,"error":"invalid-ballot"}` or anot
 | `duplicate-record` | Repeated record ID within this batch |
 | `batch-limit` | Typed Lean entry point exceeded the record or factor cap. The wire decoder detects oversized arrays earlier with `collection-limit`. |
 | `invalid-group-element`, `product-mismatch` | A group element failed validation or the aggregate differed |
+| `invalid-hex`, `invalid-chunk` | Invalid lowercase hex or fixed width, or a noncanonical chunk length |
+| `unsupported-eg-version`, `nonstandard-group`, `invalid-quorum` | ElectionGuard design, standard group or guardian constraints failed |
+| `parameter-hash-mismatch`, `base-hash-mismatch` | The claimed digest differs from the recomputed value |
+| `manifest-limit` | Typed context check exceeded the manifest byte limit. The wire decoder bounds the chunk count first. |
+| `invalid-remote-id`, `election-mismatch` | Invalid handle or a submission belongs to another election |
 
 A future protocol with additional fields or signing requirements needs its own version and canonical encoding. The v1 JSON representation is a local interchange format.

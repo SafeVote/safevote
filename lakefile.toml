@@ -6,6 +6,12 @@ defaultTargets = ["SafeVote", "safevote"]
 [[lean_lib]]
 name = "SafeVote"
 
+[[lean_lib]]
+name = "Hash"
+srcDir = "third_party/lean4-hash"
+globs = ["Hash.Sha256.+"]
+leanOptions = { linter.deprecated = false }
+
 [[lean_exe]]
 name = "safevote"
 root = "Main"

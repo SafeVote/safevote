@@ -2,7 +2,7 @@
 
 **SafeVote's goal is to replace mail-in voting with a remote digital voting system.** A voter must be able to cast a secret ballot from home and verify it without visiting a polling place or returning paper. Design the most secure, usable remote channel we can, with accessible clients and an independently auditable Lean 4 core.
 
-**Current milestone.** Select and document the remote protocol architecture, then exercise its first offline verifier check from the supported client languages. The existing Lean kernel implements a plaintext reference tally and a Helios arithmetic check.
+**Current milestone.** Specify how a voter privately verifies intent from home and how an auditor links the authorized final ballot set to the encrypted tally. The first two offline building blocks are complete. Lean checks ElectionGuard 2.1.0 context consistency and models the last authorized ballot per credential. Both run through five host-language adapters.
 
 The [remote protocol design](docs/remote-design.md) records the candidate comparison, the at-home voter journey, the precise test for ElectionGuard compatibility, and the implementation sequence.
 
@@ -13,7 +13,8 @@ SafeVote targets US and EU public elections where the jurisdiction authorizes th
 | Layer | Responsibility | Entry point |
 | --- | --- | --- |
 | Election rules | Validate the manifest and already-adjudicated ballots. Give cryptographic tally tests a simple, independently understandable counting rule. Today this covers approval contests, a single ballot style and one bounded batch. | [Core](SafeVote/Core.lean) · [Counting proofs](SafeVote/Proofs.lean) |
-| Protocol verification | Check public cryptographic evidence under an explicitly named protocol and version. Today the Helios operation checks the product of ciphertexts for one selection. The host supplies its context. | [Helios check](SafeVote/Helios.lean) · [Claim boundaries](docs/assurance.md) |
+| Protocol verification | Check ElectionGuard 2.1.0 parameters and manifest digests. Keep the Helios product operation scoped to one selection. | [ElectionGuard check](SafeVote/ElectionGuard/Context.lean) · [Helios check](SafeVote/Helios.lean) · [Claim boundaries](docs/assurance.md) |
+| Remote voting rules | Derive the effective ballot for each credential in a private sequence whose authorization and order the host supplies. | [Lean replacement model](SafeVote/Remote.lean) · [Example](examples/remote-last-authorized.json) |
 | Encoding and clients | Bound and decode input once. Keep validation and counting in Lean. Swift, Kotlin/JNI, Rust and Python call the C ABI. Node TypeScript calls the local executable. | [Wire contract](docs/wire.md) · [C header](native/safevote.h) · [Host clients](docs/clients.md) |
 
 The kernel consumes local data. Network services, OpenAPI, publication and ledgers are outside this phase. A transport decision cannot establish who was entitled to vote, which ballots reached the record, or whether a voter’s device captured their intent.
@@ -59,14 +60,16 @@ For a US study, select a named state, contest, election date and voter populatio
 
 Under VVSG 2.0, requirement 9.1.1-A allows paper-based and cryptographic end-to-end architectures, including both. The paper path requires voter-verifiable paper records under 9.1.5-A. The cryptographic path requires EAC protocol approval under 9.1.6-A and independent evaluation of its implementation under 9.1.6-B. System certification also evaluates applicable accessibility, privacy, security and audit requirements. State law determines where the voluntary federal standards are mandatory. For the chosen target, track each requirement, responsible component or operating procedure, supporting test or evidence, and unresolved gap. SafeVote currently has no such certification. [VVSG 2.0, Principle 9](references/standards/eac-vvsg-2.0.pdf) · [EAC protocol evaluation](https://www.eac.gov/voting-equipment/end-end-e2e-protocol-evaluation-process) · [EAC guidelines and state adoption](https://www.eac.gov/voting-equipment/voluntary-voting-system-guidelines)
 
-## Next agent task — bind the election context
+## Next agent task — specify the remote evidence
 
-Work from Verification 1 and §§3.1 and 5.5.1 of the [archived 2.1.0 design](references/protocols/electionguard-2.1.pdf). Implement a profile-specific Lean check with a narrow success result for election-context consistency.
+Use the [remote design](docs/remote-design.md#first-at-home-prototype-to-study) for the two candidate voter ceremonies and the trust boundaries. Write a versioned record specification before implementing ballot submission.
 
-1. Write down the input bytes, supported standard group, specification version, guardian count, quorum, raw manifest bytes and claimed digests. Require the fixed parameters for the profile and a valid quorum. Pick bounded input sizes and distinguish the SafeVote wire version from the ElectionGuard design and serialization versions. The v1 token limit is 617 characters. A standard ElectionGuard modulus spans 1,024 hex digits.
-2. Compute `H_P` from the specified domain and parameter encodings. Compute `H_B` from `H_P` and the length-prefixed manifest file bytes. Preserve those bytes through the client boundary. Record the hash implementation and what the formal argument assumes about it.
-3. Add the [independently reproduced five-guardian test value](docs/protocol-review.md#electionguard--what-the-verifier-can-establish) and a manifest fixture with an expected `H_B` produced independently of the Lean code. With claims held fixed, test a changed manifest byte, changed quorum, substituted group parameter and wrong version. Exercise the actual wire entry point as well as the typed functions.
-4. **Done when** Lean proves that acceptance entails the parameter checks and equality with both recomputed digests, the public examples pass, the altered examples reject, and `make test` still passes the original v1 examples. Document the result as context consistency. Ballot or election verification needs additional evidence.
+1. Choose a research electorate, a selection contest, and an authorized remote return policy. Specify digital enrollment, recovery and revocation, and who can link a credential with the voter or their submissions. Describe the independently authenticated election commitment a voter and an auditor receive.
+2. Walk through marking, verifying intent, confirming final inclusion and correcting an error, all from home. Compare the two-device and cast-or-challenge paths. Include a voter with a single phone and a voter using a screen reader. Record the guarantee available to each, the necessary trust, and the remedy for a missed or superseded ballot.
+3. Specify how an auditor verifies authorization, final ordering and the exact correspondence between effective submissions and ElectionGuard cast ciphertexts without learning voter identities. Account for challenged and replaced ballots separately. Use the Lean replacement model as the oracle for synthetic histories.
+4. **Done when** the specification includes a complete worked example, expected outcomes for omission and substitution, the evidence that distinguishes those cases, and the remedy available to the voter. Record the assumptions to test in independent protocol review and voter studies.
+
+The completed context fixture uses the standard group, five guardians and a quorum of three. Its parameter hash matches the pinned upstream result. The tests recompute both hashes with an independent implementation, including arbitrary manifest bytes and invalid inputs. [External test value](docs/protocol-review.md#electionguard--what-the-verifier-can-establish) · [Fixture](examples/eg-context.json) · [Proof and test coverage](docs/assurance.md)
 
 ## Subsequent milestones
 
