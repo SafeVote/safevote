@@ -6,7 +6,7 @@ We use Lean 4 so auditors can inspect the counting and verification rules and ma
 
 **This is a research foundation.** The tally command reads plaintext selections and is suitable for synthetic records and controlled recount experiments. A public election would also need evidence of voter intent, eligibility, ballot secrecy, custody of the complete record set, and independent verification of decryption. The [assurance notes](docs/assurance.md) map those obligations to the current code and the US and European references.
 
-Conventional mail-in voting is the security baseline for this work. Voters should be able to check that their ballot was recorded as cast, and anyone should be able to verify the tally while individual choices remain secret. [Remote voting design and acceptance criteria](MASTER_PLAN.md#remote-internet-casting)
+Conventional mail-in voting is the security baseline for this work. Voters should be able to check that their ballot was recorded as cast, and anyone should be able to verify the tally while individual choices remain secret. [Remote protocol decision and voter journey](docs/remote-design.md)
 
 ## Run it
 
