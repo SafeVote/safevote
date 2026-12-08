@@ -2,7 +2,7 @@
 
 **SafeVote's goal is to replace mail-in voting with a remote digital voting system.** A voter must be able to cast a secret ballot from home and verify it without visiting a polling place or returning paper. Design the most secure, usable remote channel we can, with accessible clients and an independently auditable Lean 4 core.
 
-**Current milestone.** Specify how a voter privately verifies intent from home and how an auditor links the authorized final ballot set to the encrypted tally. The first two offline building blocks are complete. Lean checks ElectionGuard 2.1.0 context consistency and models the last authorized ballot per credential. Both run through five host-language adapters.
+**Current milestone.** Build the [remote binary research profile](docs/remote-profile.md), then exercise its evidence in one-phone Swift, Kotlin and web interfaces. The profile chooses maximum issued authorization among admitted ballots, a witnessed admissions close and a privately reconciled encrypted aggregate. The earlier ElectionGuard context and replacement model remain available.
 
 The [remote protocol design](docs/remote-design.md) records the candidate comparison, the at-home voter journey, the precise test for ElectionGuard compatibility, and the implementation sequence.
 
