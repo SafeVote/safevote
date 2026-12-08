@@ -41,6 +41,8 @@ The two requested articles are saved as attributed static HTML with their comple
 
 ## Verification, audits and voting software
 
+Josh Benaloh’s Yale dissertation *Verifiable Secret-Ballot Elections* develops publicly checkable tallying while protecting individual votes under stated assumptions about the tellers and the cryptography. Microsoft Research dates the thesis to 1987. The linked PDF's title page bears December 1996. For the modern protocol, §2 of the ElectionGuard paper traces its design to Cohen–Fischer (1985) and Cramer–Gennaro–Schoenmakers (1997), a lineage shared with Helios 2.0 and Belenios. Use the versioned ElectionGuard design for implementation and proof obligations. [Thesis PDF](https://www.microsoft.com/en-us/research/wp-content/uploads/1987/01/thesis.pdf) · [Publication record](https://www.microsoft.com/en-us/research/publication/verifiable-secret-ballot-elections/) · [ElectionGuard paper](protocols/electionguard-2024.pdf) · [Design 2.1](protocols/electionguard-2.1.pdf)
+
 | Local copy | Original |
 | --- | --- |
 | [Benaloh (2006), Simple Verifiable Elections](protocols/simple-verifiable-elections-2006.pdf) | [Source](https://www.usenix.org/legacy/event/evt06/tech/full_papers/benaloh/benaloh.pdf) |

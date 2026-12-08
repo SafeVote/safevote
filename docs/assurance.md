@@ -28,7 +28,7 @@ The default build checks the proofs. `make proofs` also replays all project decl
 | A trustee loses a key, or multiple trustees collude | Select a threshold and corruption model, prove the protocol properties under it, and test recovery ceremonies and availability. The IACR documented a key-loss incident in an actual Helios election. [IACR account](../references/helios/election-update-2025.html) |
 | Election authorities need evidence independent of software | A local recomputation cannot establish voter intent or chain of custody. An independently checkable election record or a voter-verifiable paper record with an appropriate audit must be designed into the overall system. |
 
-A separate verifier should be able to check the full election transcript against a written cryptographic specification and shared test vectors. The existing public-product check is one arithmetic step in that work. Publication, remote casting, networks and ledgers can be designed after the offline evidence format and verifier semantics are settled.
+A separate verifier should be able to check the full election transcript against a written cryptographic specification and shared test vectors. The existing public-product check is one arithmetic step in that work. Full remote casting is a project goal. Its threat model and ballot-evidence requirements belong in the offline design now. Network delivery and publication follow that work. [Remote channel scope and first acceptance example](../MASTER_PLAN.md#remote-internet-casting)
 
 ## Public-election rules
 

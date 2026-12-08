@@ -4,7 +4,7 @@
 
 ## Purpose and architecture
 
-SafeVote’s long-term goal is an independently checkable voting implementation suitable for evaluation in US and EU national, state and municipal elections. The first product is a deterministic offline verifier. An auditor should be able to take the same public evidence to a different machine and reproduce the result. Every success must say which claim the evidence supports.
+SafeVote’s long-term goal is independently checkable voting in US and EU national, state and municipal elections, with both supervised in-person casting and full remote internet casting. The first product is a deterministic offline verifier. An auditor should be able to take the same public evidence to a different machine and reproduce the result. Every success must say which claim the evidence supports.
 
 | Layer | Responsibility | Entry point |
 | --- | --- | --- |
@@ -16,9 +16,17 @@ The kernel consumes local data. Network services, OpenAPI, publication and ledge
 
 ## Design decisions
 
-1. **Use ElectionGuard 2.1.0 as a research profile.** Its numbered checks supply a concrete verification sequence. Start with the exact election context because a mathematically correct proof or tally can refer to a different election. Keep the Helios operation under its existing name and parameters. The new profile has its own versioned decoder.
+1. **Choose ElectionGuard 2.1.0 for the first in-person verifier.** Its paper-compatible workflow, public election record and numbered checks fit the supervised target. Implement the specification independently in Lean with its own versioned decoder. Start with the exact election context because a valid proof can refer to a different election. Keep Helios as an archived reference with its existing arithmetic regression test. Further Helios server or protocol development has no current milestone. Keep shared election rules and client interfaces independent of the ElectionGuard record format.
 2. **Use Belenios to define trust assumptions.** Specify who issues credentials, which records attest to eligibility, and how final ballot dispositions are determined. The v1 record ID establishes uniqueness only within its input batch. The Belenios implementation is reference-only under the project’s reuse decision. [Review, license details and pinned sources](docs/protocol-review.md)
 3. **Separate consistency from authenticity.** Recomputing a digest proves a relationship among supplied bytes. An auditor also needs a trusted election identifier or commitment obtained independently of the submitted record. Record the source of that trust in any claim about a particular election.
+
+## Remote internet casting
+
+Full online support means an eligible voter can authenticate, mark and return a ballot from their own device, and independently check its inclusion. Give this channel its own protocol selection and threat model. ElectionGuard’s designers describe a Helios-like internet workflow and advise against its use for public elections. Belenios is a reference for remote credentials and ballot replacement. Its authors identify compromised voter devices and coercion as unresolved risks. In Estonia, an elector can replace an online ballot, and an in-person paper ballot takes precedence. That rule depends on national law. [ElectionGuard paper, §§3.3–3.4](references/protocols/electionguard-2024.pdf) · [Belenios FAQ](https://www.belenios.org/faq.html) · [Estonian State Electoral Office](https://www.valimised.ee/en/internet-voting/more-about-i-voting/introduction-i-voting)
+
+The next remote deliverable is a written protocol comparison and offline examples. For each candidate, identify the parties and devices the voter must trust to establish intent, verify inclusion and challenge an error. Compare its risks with postal return, including loss or delay, private marking, the physical record available for recount, compromise of a widely deployed voting app, and service disruption near the deadline. Include the ElectionGuard authors’ proposal for verifiable mail ballots as one comparator. Specify what happens when a voter cannot verify or cast, and how a dispute can be resolved without disclosing the vote. US federal guidance recommends paper return and rates electronic return as high risk even with controls. [ElectionGuard paper, §3.3](references/protocols/electionguard-2024.pdf) · [US interagency assessment of ballot return](https://www.ic3.gov/CSA/2024/240214.pdf) · [National Academies, chapter 5](https://www.nationalacademies.org/read/25120/chapter/7)
+
+For a first offline example, model two remote submissions by one eligible voter followed by an in-person ballot. Apply a named precedence rule and check that exactly one ballot contributes to the tally, including when an input is replayed. Trace which authority can see voter identity at each step and which evidence an auditor can see after the eligibility decision. State what a compromised client could still change or reveal. The common counting rule can consume the resulting anonymous ballot evidence only once the selected protocol justifies those claims. Remote transport and publication follow the offline work.
 
 ## How the verifier and the election rules fit together
 
