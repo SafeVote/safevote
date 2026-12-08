@@ -1,0 +1,350 @@
+[
+  {
+    "path": "helios/adida-2008.pdf",
+    "title": "Adida (2008), Helios: Web-based Open-Audit Voting",
+    "url": "https://www.usenix.org/legacy/event/sec08/tech/full_papers/adida/adida.pdf",
+    "pages": 14,
+    "sha256": "677b318b809d2ecee36c0d60036cd1ab8b74a7dbcbeb3618324ca9864d033218",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "helios/louvain-2009.pdf",
+    "title": "Adida, de Marneffe, Pereira and Quisquater (2009), Electing a University President Using Open-Audit Voting",
+    "url": "https://www.usenix.org/legacy/event/evtwote09/tech/full_papers/adida-helios.pdf",
+    "pages": 15,
+    "sha256": "d39be81b8a5ccb1b2cd718f94ecb9afba3a63da2311773cb9d80e927e3a632f6",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "helios/iacr-demo-2010.pdf",
+    "title": "Haber, Benaloh and Halevi (2010), The Helios e-Voting Demo for the IACR",
+    "url": "https://iacr.org/elections/eVoting/heliosDemo.pdf",
+    "pages": 7,
+    "sha256": "c6276d75d2f5e4f4caa5162c4494e05ca146f63306dd43c830cce64448a10496",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "helios/ballot-secrecy.pdf",
+    "title": "Smyth, Ballot Secrecy: Security Definition, Sufficient Conditions, and Analysis of Helios",
+    "url": "https://publications.bensmyth.com/files/Smyth15-ballot-secrecy.pdf",
+    "pages": 63,
+    "sha256": "4491547dc1eea319bfe032d00ab8f192a5efa17083781de75c5357f50b57fb89",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "helios/election-verifiability.pdf",
+    "title": "Smyth, Frink and Clarkson, Election Verifiability: Cryptographic Definitions and an Analysis of Helios, Helios-C, and JCJ",
+    "url": "https://publications.bensmyth.com/files/Smyth14-election-verifiability.pdf",
+    "pages": 49,
+    "sha256": "eba4beb5099038cad0f25bcb5a4cfd8ddcb0dcdbbfc8122977b76ecc1a45c5c5",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/multi-authority-1997.pdf",
+    "title": "Cramer, Gennaro and Schoenmakers (1997), A Secure and Optimally Efficient Multi-Authority Election Scheme",
+    "url": "https://crypto.ethz.ch/publications/files/CrGeSc97.pdf",
+    "pages": 17,
+    "sha256": "a2215a525d9fb3233b5297c2baa515d65138ab9d3319998748d354eb9d4e6734",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/simple-verifiable-elections-2006.pdf",
+    "title": "Benaloh (2006), Simple Verifiable Elections",
+    "url": "https://www.usenix.org/legacy/event/evt06/tech/full_papers/benaloh/benaloh.pdf",
+    "pages": 10,
+    "sha256": "2a8ed582721362fcd3bd48e251ee3404c27a74d250f5077a1d319d78695e505d",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/casting-assurance-2007.pdf",
+    "title": "Benaloh (2007), Ballot Casting Assurance via Voter-Initiated Poll Station Auditing",
+    "url": "https://www.usenix.org/legacy/event/evt07/tech/full_papers/benaloh/benaloh.pdf",
+    "pages": 8,
+    "sha256": "02cdfec0e45f8c9405e4c1ba89ef9990f0d1e87eb8c41ee49208fa615bb7ec4f",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/e2e-verifiability.pdf",
+    "title": "Benaloh et al., End-to-end Verifiability",
+    "url": "https://arxiv.org/pdf/1504.03778",
+    "pages": 7,
+    "sha256": "325ec5ef1c7a37ef196981c6fa3d0ae7ccf0d307f7ae996621271d4959c7a42d",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/e2e-overview.pdf",
+    "title": "Ali and Murray, An Overview of End-to-End Verifiable Voting Systems",
+    "url": "https://arxiv.org/pdf/1605.08554",
+    "pages": 49,
+    "sha256": "9b94f14baf768beb215353b5846495f7b620168545c1fb2d35817b75c0bc1f42",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/scantegrity-takoma-park-2010.pdf",
+    "title": "Carback et al. (2010), Scantegrity II Municipal Election at Takoma Park",
+    "url": "https://www.usenix.org/legacy/event/sec10/tech/full_papers/Carback.pdf",
+    "pages": 16,
+    "sha256": "35841dd6bf08cd58693bb9911ac1e2ff10ab2b8dbc2e6c9cf2c8448808805c36",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/star-vote-2013.pdf",
+    "title": "Bell et al. (2013), STAR-Vote: A Secure, Transparent, Auditable, and Reliable Voting System",
+    "url": "https://www.usenix.org/system/files/conference/evtwote13/jets-0101-bell.pdf",
+    "pages": 20,
+    "sha256": "1e755aa74ac5f05a1eaad8dcae3833ae919f17e904aa8553640c2efd92aa242b",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/electionguard-2.1.pdf",
+    "title": "ElectionGuard Design Specification 2.1",
+    "url": "https://github.com/microsoft/electionguard/releases/download/v2.1/EG_Spec_2_1.pdf",
+    "pages": 110,
+    "sha256": "a263ab3cd2cf28f05de324ecd2d9752ffed45f814709582b4c2bb23d1826b936",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/electionguard-2024.pdf",
+    "title": "Benaloh et al. (2024), ElectionGuard: a Cryptographic Toolkit to Enable Verifiable Elections",
+    "url": "https://www.usenix.org/system/files/usenixsecurity24-benaloh.pdf",
+    "pages": 19,
+    "sha256": "c8a69fd4fb93d18737f8dabfa4328310232829da1c12e6b6cb3745c16b39a270",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/belenios.pdf",
+    "title": "Glondu, Belenios Specification 3.0",
+    "url": "https://www.belenios.org/specification.pdf",
+    "pages": 40,
+    "sha256": "3714b6e1f71b32b6cdc54559f9489a40a27e0cc1b632ef251905d0f97bd74b22",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/dre-ip.pdf",
+    "title": "Shahandashti and Hao, DRE-ip: A Verifiable E-Voting Scheme without Tallying Authorities",
+    "url": "https://eprints.whiterose.ac.uk/id/eprint/117997/1/DRE_ip.pdf",
+    "pages": 20,
+    "sha256": "857d3badabf969db47e2ea1eaf97f1e805adec5fc819a139cc5ad005126df636",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/dre-polling-station.pdf",
+    "title": "Hao et al., End-to-End Verifiable E-Voting Trial for Polling Station Voting",
+    "url": "https://eprints.whiterose.ac.uk/id/eprint/161641/8/End_to_end_Verifiable_E_voting_Trial_for_Polling_Station_Voting.pdf",
+    "pages": 11,
+    "sha256": "f496fc9e41ac72244939e7791bb4312fa27f57f361c9c481a2180e966b6f78d6",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/dre-i.pdf",
+    "title": "Hao et al., Every Vote Counts: Ensuring Integrity in Large-Scale Electronic Voting",
+    "url": "https://www.usenix.org/system/files/jets/issues/0203/overview/jets-0203-hao.pdf",
+    "pages": 25,
+    "sha256": "0d15fb000dbac7e963394ca4cc89ddd6b893074895098a8892ea5b2b31e8d0db",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/australian-federal-elections.pdf",
+    "title": "Eldridge, A Trustworthy Electronic Voting System for Australian Federal Elections",
+    "url": "https://arxiv.org/pdf/1805.02202",
+    "pages": 133,
+    "sha256": "c16d636d702109ede80721aad34695f4384ac8207055fa961b9b67e59fcf311a",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/yee-voting-software.pdf",
+    "title": "Yee, Building Reliable Voting Machine Software",
+    "url": "https://www2.eecs.berkeley.edu/Pubs/TechRpts/2007/EECS-2007-167.pdf",
+    "pages": 326,
+    "sha256": "617271b37d01ed9f10d0dcc1c95f239c83cc7b5f2b3c0ef82b814bbc6cef8eab",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/e2e-paper.pdf",
+    "title": "Jones, Some Problems with End-to-End Voting",
+    "url": "https://homepage.cs.uiowa.edu/~jones/voting/E2E2009.pdf",
+    "pages": 3,
+    "sha256": "dc8ef02e4e57238dbb684fba4363c6471b590eef3bd3f5846f4b1bdb9a162ea0",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "standards/eac-vvsg-2.0.pdf",
+    "title": "U.S. Election Assistance Commission, Voluntary Voting System Guidelines 2.0",
+    "url": "https://www.eac.gov/sites/default/files/document_library/files/Voluntary_Voting_System_Guidelines_Version_2_0.pdf",
+    "pages": 327,
+    "sha256": "177753ccfb1b8131efe552dd3503ba64b8f63dfb8af481e2d07019243fd4d86c",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "standards/ec-compendium.pdf",
+    "title": "European Commission services, Compendium of e-voting and other ICT practices (non-paper)",
+    "url": "https://commission.europa.eu/system/files/2023-12/compendium.pdf",
+    "pages": 60,
+    "sha256": "f71d24e56e2ca7a19b3af76902abdb988ef210c6caee99db13b27dc9cf82dc24",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "standards/coe-digital-elections.pdf",
+    "title": "Council of Europe, Elections, Digital Technologies, Human Rights (includes CM/Rec(2017)5)",
+    "url": "https://www.echr.coe.int/documents/d/echr/COE-2020-Elections_Digital_technologies_and_HR",
+    "pages": 184,
+    "sha256": "902bfa30df4f19922351d132e345d24aaf39f0a97ffa469397442e5a54533c71",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "helios/improved-interfaces.pdf",
+    "title": "Karayumak et al., User Study of the Improved Helios Voting System Interfaces",
+    "url": "https://download.hrz.tu-darmstadt.de/media/FB20/Dekanat/Publikationen/SECUSO/UsabilityofNewHeliosInterfaces.pdf",
+    "pages": 9,
+    "sha256": "a821ffe832dc1d47990b7dd40650b5a5767494f7785adbc56db388b5b7928237",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "helios/usability.pdf",
+    "title": "Karayumak et al., Usability Analysis of Helios",
+    "url": "https://www.usenix.org/legacy/event/evtwote/tech/final_files/Karayumak7-27-11.pdf",
+    "pages": 16,
+    "sha256": "fe949de13762679b2705a1da620ede04f02022c6b62033c2eacd003f832a3f22",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "helios/iacr-election-report-2010.pdf",
+    "title": "IACR 2010 Election Committee, Election Report",
+    "url": "https://iacr.org/elections/2010/IACR2010ElectionReport.pdf",
+    "pages": 2,
+    "sha256": "85fae4b3bdba82759031de3722812accbd463993b1a8b1a1dc6b64d828e5b018",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/belenios-checked-proofs.pdf",
+    "title": "Cortier et al., Machine-checked Proofs for Electronic Voting: Privacy and Verifiability for Belenios",
+    "url": "https://members.loria.fr/VCortier/files/Papers/CSF18-Belenios.pdf",
+    "pages": 15,
+    "sha256": "b1cc9826a540fd381eaf840b41e400c3a2d5b8079eb22f2b4db6ce1040a2fe29",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "helios/cortier-smyth-ballot-secrecy.pdf",
+    "title": "Cortier and Smyth, Attacking and Fixing Helios: An Analysis of Ballot Secrecy",
+    "url": "https://members.loria.fr/VCortier/files/Papers/JCS2012-Ben.pdf",
+    "pages": 78,
+    "sha256": "29700c957c02455a9ee60eca879aa2912ac99659825d23fa5a62e50c58d07f4e",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "helios/machine-checked-privacy.pdf",
+    "title": "Cortier et al., Machine-Checked Proofs of Privacy for Electronic Voting Protocols",
+    "url": "https://www.ieee-security.org/TC/SP2017/papers/401.pdf",
+    "pages": 16,
+    "sha256": "802355aa5cb64f83a8f17c97a5acfcefc11f413c715d6e993d833144747f8d23",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/ballot-receipts.pdf",
+    "title": "Clark, Essex and Adams, On the Security of Ballot Receipts in E2E Voting Systems",
+    "url": "https://www.pulpspy.com/papers/2007_wote_receipts.pdf",
+    "pages": 8,
+    "sha256": "dbd41eaeff539d07e16f001921c69596d8025d9eb03170f298e48aaf2b0dcf32",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/punchscan.pdf",
+    "title": "Essex et al., Punchscan in Practice: an E2E Election Case Study",
+    "url": "https://www.pulpspy.com/papers/2007_wote_case.pdf",
+    "pages": 8,
+    "sha256": "06a4dea5a577d3dc3fb96f025642cba28ca259a9fd315db450bc539ac63f0ce4",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/simulation-based-e2e.pdf",
+    "title": "de Marneffe, Pereira and Quisquater, Simulation-Based Analysis of E2E Voting Systems",
+    "url": "https://drops.dagstuhl.de/storage/16dagstuhl-seminar-proceedings/dsp-vol07311/DagSemProc.07311.8/DagSemProc.07311.8.pdf",
+    "pages": 14,
+    "sha256": "70da95027d9f201c2b4af596bc610328f672cf037b8884bbac4ef10ecd778323",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/three-voting-protocols.pdf",
+    "title": "Rivest and Smith, Three Voting Protocols: ThreeBallot, VAV, and Twin",
+    "url": "https://www.usenix.org/legacy/event/evt07/tech/full_papers/rivest/rivest.pdf",
+    "pages": 14,
+    "sha256": "70970b2d3c9121c008f95367c6fe97b1eeb4ec67bc8d5b0a059bea18a3c51785",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/pret-a-voter.pdf",
+    "title": "Xia et al., Analysis, Improvement and Simplification of Prêt à Voter with Paillier Encryption",
+    "url": "https://www.usenix.org/legacy/event/evt08/tech/full_papers/xia/xia.pdf",
+    "pages": 15,
+    "sha256": "4021d242aace4cd82d6a5445c39230b493d9fad80f96551b3ce2cc3883dd87df",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/voting-systems-perspective.pdf",
+    "title": "Karlof, Sastry and Wagner, Cryptographic Voting Protocols: A Systems Perspective",
+    "url": "https://people.eecs.berkeley.edu/~daw/papers/neffchaum-usenix05.pdf",
+    "pages": 17,
+    "sha256": "09fee005963405bb0d10ceb096843a658a71a758ad504b65baf7890872fe0876",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/future-of-voting.pdf",
+    "title": "U.S. Vote Foundation, The Future of Voting: End-to-End Verifiable Internet Voting Specification and Feasibility Assessment Study",
+    "url": "https://usvotefoundation-drupal.s3.amazonaws.com/prod/E2EVIV_full_report.pdf",
+    "pages": 136,
+    "sha256": "27ba39dd7fe59a1297d11834b5fe4fdf2afaf5309b64e0baadfdfd128b93ed00",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/end-to-end-arguments.pdf",
+    "title": "Saltzer, Reed and Clark, End-to-End Arguments in System Design",
+    "url": "https://web.mit.edu/Saltzer/www/publications/endtoend/endtoend.pdf",
+    "pages": 10,
+    "sha256": "3204a1a562d9d3b72ba112f20caddfd34991d6e1e39939ace6a3e7c016519768",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/paper-trails.pdf",
+    "title": "Jones, Perspectives on Electronic Voting (From Power Outages to Paper Trails)",
+    "url": "https://homepage.cs.uiowa.edu/~jones/voting/IFES2007.pdf",
+    "pages": 15,
+    "sha256": "fb6f8baf42c00fb7e7b3ed179b2689571a47d2cc79850ae6b22af79afcbfd255",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "protocols/rivest-auditability.pdf",
+    "title": "Rivest (2015), Auditability and Verifiability of Elections (talk)",
+    "url": "https://people.csail.mit.edu/rivest/pubs/Riv15y.pdf",
+    "pages": 43,
+    "sha256": "9bbc22eb30c2712fe096cbbce86485c782063d18e0fe23efbc72f0afeaf6cfc5",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "overview/Helios_Voting.html",
+    "title": "Helios Voting — Wikipedia contributors",
+    "url": "https://en.wikipedia.org/w/index.php?title=Helios_Voting&oldid=1388587641",
+    "sha256": "21531cfba60dd404654dc8a58db7de7c1642270efd840890fa43038cd13b8964",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "overview/End-to-end_auditable_voting.html",
+    "title": "End-to-end auditable voting — Wikipedia contributors",
+    "url": "https://en.wikipedia.org/w/index.php?title=End-to-end_auditable_voting&oldid=1386257820",
+    "sha256": "0682d08ed34cde648ada4fa648364fe4acad9000d7be5591d47927a132328718",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "helios/committee-report-2010.html",
+    "title": "Final Report of IACR Electronic Voting Committee",
+    "url": "https://iacr.org/elections/eVoting/finalReportHelios_2010-09-27.html",
+    "sha256": "30bfd6a9e38e86a3c7595678182d51d4b3432911ea98b0114c7e50aba562d414",
+    "retrieved": "2026-12-08"
+  },
+  {
+    "path": "helios/election-update-2025.html",
+    "title": "IACR Election 2025 Update",
+    "url": "https://www.iacr.org/news/item/27138",
+    "sha256": "bbcdf1d2f6dffa13176acc79507d34345f73418288ffcc58d9a511befd2c4f15",
+    "retrieved": "2026-12-08"
+  }
+]

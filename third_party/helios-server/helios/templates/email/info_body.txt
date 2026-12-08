@@ -1,0 +1,11 @@
+Dear {{voter.name}},
+
+{{custom_message|safe}}
+
+--
+Helios
+
+{% if unsubscribe_url %}
+To stop receiving all emails from Helios, click here:
+{{ unsubscribe_url }}
+{% endif %}
