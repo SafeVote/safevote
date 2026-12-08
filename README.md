@@ -4,6 +4,8 @@ SafeVote is an offline Lean 4 voting kernel. It answers two questions independen
 
 **This is a research foundation.** The tally command reads plaintext selections and is suitable for synthetic records and controlled recount experiments. A public election would also need evidence of voter intent, eligibility, ballot secrecy, custody of the complete record set, and independent verification of decryption. The [assurance notes](docs/assurance.md) map those obligations to the current code and the US and European references.
 
+**Mail-in voting is the security benchmark for SafeVote’s planned online channel.** The goal is to improve on the postal ballot available to the same voter, including their ability to verify that their vote counted. Supervised in-person voting has its own design and evaluation. [Remote voting benchmark and acceptance criteria](MASTER_PLAN.md#remote-internet-casting)
+
 ## Run it
 
 Install the [Lean toolchain manager](https://lean-lang.org/install/). The repository pins Lean 4.36.0 and has no third-party Lake dependencies. The first toolchain download requires connectivity. Building, tallying and running the tests then work offline.
