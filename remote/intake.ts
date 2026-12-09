@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
+import { statement } from "./sqlite.ts";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { existsSync, linkSync, unlinkSync, openSync, writeSync, closeSync, fsyncSync } from "node:fs";
-import { B, W, read, verify, audit, publicKey, signature, checkEnvelope } from "./shared.mjs";
+import { B, W, read, verify, audit, publicKey, signature, checkEnvelope } from "./shared.ts";
 const { need } = B;
 const now = () => Math.floor(Date.now() / 1000);
 export const maximum = 1048576;
@@ -52,13 +53,24 @@ export async function openIntake(directory, clock = now, initialize = false) {
   const state = db.prepare("SELECT * FROM election WHERE id=1");
   need(state.get()?.pin === pin, "wrong-database");
   need(db.prepare("PRAGMA quick_check").get().quick_check === "ok", "damaged-database");
-  const { n, last } = db.prepare("SELECT COUNT(*) n, MAX(slot) last FROM admissions").get();
+  const { n, last } = statement<{ n: number; last: number }>(
+    db,
+    "SELECT COUNT(*) n, MAX(slot) last FROM admissions",
+  ).get();
   need(n === 0 || last === n - 1, "incomplete-database");
-  const find = db.prepare("SELECT packet,receipt FROM admissions WHERE voter=? AND revision=?");
-  const latest = db.prepare(
+  type Admission = { packet: string; receipt: string; revision: number };
+  const find = statement<Pick<Admission, "packet" | "receipt">>(
+    db,
+    "SELECT packet,receipt FROM admissions WHERE voter=? AND revision=?",
+  );
+  const latest = statement<Admission>(
+    db,
     "SELECT revision,receipt,packet FROM admissions WHERE voter=? ORDER BY revision DESC LIMIT 1",
   );
-  const head = db.prepare("SELECT slot,received FROM admissions ORDER BY slot DESC LIMIT 1");
+  const head = statement<{ slot: number; received: number }>(
+    db,
+    "SELECT slot,received FROM admissions ORDER BY slot DESC LIMIT 1",
+  );
   const insert = db.prepare("INSERT INTO admissions VALUES(?,?,?,?,?,?)");
   function lookup(voter) {
     need(keys.has(voter), "unknown-key");

@@ -8,7 +8,10 @@ function part(slot: string, style: string) {
     return <div data-slot={slot} class={cn(style, local.class)} {...rest} />;
   };
 }
-export const Card = part("card", "flex flex-col gap-5 rounded-2xl border border-solid border-border bg-card py-6 text-card-foreground shadow-sm");
+export const Card = part(
+  "card",
+  "flex flex-col gap-5 rounded-2xl border border-solid border-border bg-card py-6 text-card-foreground shadow-sm",
+);
 export const CardHeader = part("card-header", "grid items-start gap-1.5 px-6");
 export const CardTitle = part("card-title", "text-xl font-semibold leading-tight");
 export const CardDescription = part("card-description", "text-base text-muted-foreground");

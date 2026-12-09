@@ -68,13 +68,17 @@ async function walkthrough(page) {
   assert.equal(await page.getByRole("heading", { name: "Recorded in the closed log" }).count(), 0);
   await addHistory.setInputFiles(closingHistory);
   await title("Recorded in the closed log");
-  const upgraded = JSON.parse(fs.readFileSync(await download("Save receipt", "safevote-receipt.json"), "utf8"));
+  const upgraded = JSON.parse(
+    fs.readFileSync(await download("Save receipt", "safevote-receipt.json"), "utf8"),
+  );
   assert.deepEqual(upgraded[3][0], JSON.parse(fs.readFileSync(savedReceipt, "utf8"))[3][0]);
   assert.equal(upgraded[3][0][0], "0");
   assert.equal(upgraded[3][1][0], "close");
   await input.setInputFiles(path.join(root, "examples/remote-v1/remote-receipt.json"));
   await title("Recorded in the closed log");
-  const req = JSON.parse(fs.readFileSync(path.join(root, "examples/remote-v1/remote-receipt.json"), "utf8"));
+  const req = JSON.parse(
+    fs.readFileSync(path.join(root, "examples/remote-v1/remote-receipt.json"), "utf8"),
+  );
   req[3][0][2] = "00".repeat(256);
   await input.setInputFiles({
     name: "changed.json",

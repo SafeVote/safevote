@@ -7,14 +7,16 @@ const root = path.resolve(import.meta.dirname, "..");
 import "../ui/web/example.ts";
 import "../ui/web/verifier.ts";
 import "../ui/web/practice.ts";
+import type { DeskRequest } from "../ui/web/practice.ts";
 
-function lean(request) {
+function lean(request: unknown) {
   const p = spawnSync(path.join(root, ".lake/build/bin/safevote"), [], {
     input: JSON.stringify(request),
+    encoding: "utf8",
   });
   return JSON.parse(p.stdout);
 }
-async function compare(request, ok) {
+async function compare(request: unknown, ok: boolean) {
   const browser = await SafeVoteWeb.evaluate(request);
   const native = lean(request);
   assert.equal(browser.ok, ok);
@@ -24,7 +26,7 @@ async function compare(request, ok) {
 async function main() {
   for (const op of ["receipt", "result", "private-audit", "prefix"]) {
     const request = JSON.parse(
-      fs.readFileSync(path.join(root, "examples/remote-v1", "remote-" + op + ".json")),
+      fs.readFileSync(path.join(root, "examples/remote-v1", "remote-" + op + ".json"), "utf8"),
     );
     await compare(request, true);
     request[2][0] = "00".repeat(32);
@@ -36,7 +38,9 @@ async function main() {
     SafeVoteExample.trust,
     structuredClone(SafeVoteExample.receipt),
   ];
-  receipt[3][2][1].reverse();
+  const pathNodes = receipt[3][2][1];
+  assert.ok(Array.isArray(pathNodes));
+  pathNodes.reverse();
   await compare(receipt, false);
   const tally = [
     "safevote-1",
@@ -44,7 +48,9 @@ async function main() {
     SafeVoteExample.trust,
     structuredClone(SafeVoteExample.result),
   ];
-  tally[3][2][2] = tally[3][2][0];
+  const signatures = tally[3][2];
+  assert.ok(Array.isArray(signatures));
+  signatures[2] = signatures[0];
   await compare(tally, false);
   const inputScalar = SafeVoteWeb.scalar(0xabcdefn);
   await compare(
@@ -109,7 +115,12 @@ async function main() {
     assert.equal(updated.verified.position, 0);
     assert.deepEqual(updated.req[3][0], a[3][0]);
     await compare(updated.req, true);
-    const exampleReceipt = ["safevote-1", "remote-receipt", SafeVoteExample.trust, SafeVoteExample.receipt];
+    const exampleReceipt: DeskRequest<"remote-receipt"> = [
+      "safevote-1",
+      "remote-receipt",
+      [String(SafeVoteExample.trust[0]), SafeVoteExample.trust[1]],
+      SafeVoteExample.receipt,
+    ];
     await assert.rejects(SafeVoteDesk.updateReceipt(exampleReceipt, history), /election-pin-mismatch/);
     const changed = structuredClone(history);
     changed[3][2].reverse();

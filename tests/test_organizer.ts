@@ -6,12 +6,12 @@ import { randomBytes, generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { startOrganizer } from "../remote/organizer/server.mjs";
+import { startOrganizer } from "../remote/organizer/server.ts";
 const dir = mkdtempSync(join(tmpdir(), "sv-control-"));
 const google = { clientId: "demo-client", clientSecret: "example-secret" };
 let app;
 const stop = () => new Promise((resolve) => app.server.close(resolve));
-function send(path, body, origin = app.origin) {
+function send(path, body?: unknown, origin = app.origin) {
   return fetch(app.origin + path, {
     redirect: "manual",
     ...(body === undefined
@@ -125,28 +125,30 @@ try {
   await assert.rejects(startOrganizer(dir, { ...hosted, policy }), /practice-store-mismatch/);
   app = await startOrganizer(join(dir, "guarded"), { ...hosted, policy });
   const secure = (path, method = "GET") =>
-    new Promise((resolve, reject) => {
-      const req = request(
-        {
-          hostname: "127.0.0.1",
-          servername: "localhost",
-          port: app.server.address().port,
-          ca: readFileSync(cert),
-          path,
-          method,
-          headers: { host: "localhost", origin, "content-type": "application/json" },
-        },
-        (res) => {
-          let body = "";
-          res.setEncoding("utf8");
-          res.on("data", (d) => (body += d));
-          res.on("error", reject);
-          res.on("end", () => resolve({ code: res.statusCode, body, headers: res.headers }));
-        },
-      );
-      req.on("error", reject);
-      req.end(method === "POST" ? "{}" : undefined);
-    });
+    new Promise<{ code: number; body: string; headers: import("node:http").IncomingHttpHeaders }>(
+      (resolve, reject) => {
+        const req = request(
+          {
+            hostname: "127.0.0.1",
+            servername: "localhost",
+            port: app.server.address().port,
+            ca: readFileSync(cert),
+            path,
+            method,
+            headers: { host: "localhost", origin, "content-type": "application/json" },
+          },
+          (res) => {
+            let body = "";
+            res.setEncoding("utf8");
+            res.on("data", (d) => (body += d));
+            res.on("error", reject);
+            res.on("end", () => resolve({ code: res.statusCode, body, headers: res.headers }));
+          },
+        );
+        req.on("error", reject);
+        req.end(method === "POST" ? "{}" : undefined);
+      },
+    );
   assert.equal(JSON.parse((await secure("/manage/session")).body).boundOnly, true);
   for (const step of ["preview", "challenge", "enroll"])
     assert.equal((await secure("/join/" + step, "POST")).code, 401);

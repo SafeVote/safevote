@@ -35,7 +35,7 @@ export function verify(op, trust, body) {
   if (p.error) throw p.error;
   return result(p.stdout, p.status);
 }
-export function audit(mode, pin, file, receipt) {
+export function audit(mode: string, pin: string, file: string, receipt?: unknown) {
   const fd = openSync(file, "r");
   try {
     const args = [mode, pin];
@@ -48,7 +48,7 @@ export function audit(mode, pin, file, receipt) {
   }
 }
 export function checkEnvelope(trust, body) {
-  return new Promise((resolve, reject) => {
+  return new Promise<{ tracker: string; electionPin: string }>((resolve, reject) => {
     const p = spawn(exe, [], { timeout: 30000 });
     const chunks = [];
     p.on("error", reject);

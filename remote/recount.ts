@@ -99,7 +99,11 @@ const implementation = (() => {
     need(JSON.stringify(obj) === line && !/"[^"]{618}/.test(line), "noncanonical-record");
     return obj;
   }
-  async function recount(pin, lines, ticket) {
+  async function recount(
+    pin: string,
+    lines: AsyncIterable<string> | Iterable<string>,
+    ticket?: unknown,
+  ) {
     let e,
       rollHash = await B.empty(),
       previous = "",
@@ -202,6 +206,8 @@ const implementation = (() => {
   return { recount, tabulate, lines };
 })();
 
-declare global { var SafeVoteCount: typeof implementation; }
+declare global {
+  var SafeVoteCount: typeof implementation;
+}
 globalThis.SafeVoteCount = implementation;
 export {};

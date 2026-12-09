@@ -31,14 +31,14 @@ ui-test: build web
 	node tests/test_web.ts
 
 .PHONY: remote-test
-remote-test: build web
-	node tests/test_box.mjs
-	node tests/test_ceremony.mjs
-	node tests/test_control.mjs
+remote-test: build
+	node tests/test_box.ts
+	node tests/test_ceremony.ts
+	node tests/test_control.ts
 
 .PHONY: remote-browser-test
 remote-browser-test: build web
-	node tests/test_remote_browser.mjs
+	node tests/test_remote_browser.ts
 
 .PHONY: hosted-install hosted-test hosted-browser-test
 hosted-install:
@@ -47,23 +47,24 @@ hosted-install:
 	npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
 
 hosted-test: build web
-	node tests/test_control.mjs
-	node tests/test_organizer.mjs
-	node tests/test_federation.mjs
-	node deploy/test-aws.mjs
+	node tests/test_control.ts
+	node tests/test_organizer.ts
+	node tests/test_federation.ts
+	node deploy/test-aws.ts
 	./deploy/test-postgres.sh
-	./deploy/test-postgres.sh deploy/test-ingress.mjs
+	./deploy/test-postgres.sh deploy/test-ingress.ts
+	./deploy/test-postgres.sh deploy/postgres/test-recovery.ts
 
 hosted-browser-test: build web
-	node tests/test_hosted_browser.mjs
+	node tests/test_hosted_browser.ts
 
 .PHONY: browser-install accessibility-test
 browser-install:
 	npm ci --prefix tests --ignore-scripts --no-audit --no-fund
 
 accessibility-test: build web
-	SV_A11Y=1 node tests/test_hosted_browser.mjs
-	SV_A11Y=1 node tests/test_remote_browser.mjs
+	SV_A11Y=1 node tests/test_hosted_browser.ts
+	SV_A11Y=1 node tests/test_remote_browser.ts
 
 .PHONY: web typecheck
 node_modules/.safevote-stamp: package.json package-lock.json

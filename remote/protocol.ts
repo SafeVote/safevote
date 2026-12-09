@@ -38,8 +38,12 @@ const implementation = (() => {
   const pinFor = async (cfg) => hex(await hash("config", json(cfg)));
   const empty = () => hash("roll");
   const addKey = (previous, key) => hash("key", previous, rsaBytes(key));
-  const response = (c: bigint, w: bigint, secret: bigint) => [scalar(c), scalar((w + Q - ((c * secret) % Q)) % Q)];
-  const product = (cts: bigint[][]) => cts.reduce(([a, b], [x, y]) => [(a * x) % P, (b * y) % P], [1n, 1n]);
+  const response = (c: bigint, w: bigint, secret: bigint) => [
+    scalar(c),
+    scalar((w + Q - ((c * secret) % Q)) % Q),
+  ];
+  const product = (cts: bigint[][]) =>
+    cts.reduce(([a, b], [x, y]) => [(a * x) % P, (b * y) % P], [1n, 1n]);
   function text(h) {
     need(typeof h === "string" && h.length <= 616 && h.length % 2 === 0);
     const s = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw(h, h.length / 2));
@@ -59,7 +63,7 @@ const implementation = (() => {
     need(unique(keys) && number(start) < number(stop) && number(eligible) > 0);
     raw(roll, 32);
     need(Array.isArray(races) && races.length >= 1 && races.length <= 16);
-    const contests: {name: string; choices: string[]}[] = races.map((race) => {
+    const contests: { name: string; choices: string[] }[] = races.map((race) => {
       const [name, names] = arr(race, 2);
       need(Array.isArray(names) && names.length >= 2 && names.length <= 31);
       const choices = [...names.map(text), "Leave blank"];
@@ -194,7 +198,12 @@ const implementation = (() => {
   const tracker = (e, body) => hash("cast", e.bytes, json(body));
   const scope = (e, voter, revision, i) => cat(e.bytes, rsaBytes(voter), word(revision), word(i));
   const select = (ctx, j) => hash("selection", ctx, word(j));
-  async function prepare(e: Awaited<ReturnType<typeof election>>, voter: string, revision: number, marks: number[]) {
+  async function prepare(
+    e: Awaited<ReturnType<typeof election>>,
+    voter: string,
+    revision: number,
+    marks: number[],
+  ) {
     need(Number.isInteger(revision) && revision > 0 && revision < 2 ** 32);
     arr(marks, e.contests.length);
     const races = [],
@@ -320,6 +329,8 @@ const implementation = (() => {
   };
 })();
 
-declare global { var SafeVoteBox: typeof implementation; }
+declare global {
+  var SafeVoteBox: typeof implementation;
+}
 globalThis.SafeVoteBox = implementation;
 export {};

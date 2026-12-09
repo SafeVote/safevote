@@ -29,30 +29,30 @@ Use the pinned Lean toolchain and Node with built-in SQLite and Web Crypto. The 
 make build
 PIN=$(cat examples/box-1/fingerprint.txt)
 .lake/build/bin/safevote recount "$PIN" "$(cat examples/box-1/superseded.json)" < examples/box-1/record.ndjson
-node remote/cli.mjs verify "$PIN" examples/box-1/record.ndjson examples/box-1/counted.json
+node remote/cli.ts verify "$PIN" examples/box-1/record.ndjson examples/box-1/counted.json
 ```
 
-The sample contains three admissions, two participating credentials and one replacement. The first receipt is superseded and the second command reports a counted receipt. Totals are `[0,1,1,0]` for the representative contest and `[1,0,1]` for the measure. Each last position is a blank. Open [the browser verifier](../remote/index.html) locally, paste the fingerprint, select either receipt and the record and choose **Check result**. A real observer would obtain the fingerprint separately from the archive. To generate another random public example, run `node scripts/generate-box-example.mjs NEW_DIRECTORY`.
+The sample contains three admissions, two participating credentials and one replacement. The first receipt is superseded and the second command reports a counted receipt. Totals are `[0,1,1,0]` for the representative contest and `[1,0,1]` for the measure. Each last position is a blank. Open [the browser verifier](../remote/index.html) locally, paste the fingerprint, select either receipt and the record and choose **Check result**. A real observer would obtain the fingerprint separately from the archive. To generate another random public example, run `node scripts/generate-box-example.ts NEW_DIRECTORY`.
 
 **Run the voter service.** The convenience command creates three fictional participants, four witnesses and three guardians on one machine. It is for testing. Choose the duration in seconds when creating a fresh directory.
 
 ```sh
-node remote/cli.mjs init rehearsal 600
-node remote/cli.mjs serve rehearsal/intake 8080
+node remote/cli.ts init rehearsal 600
+node remote/cli.ts serve rehearsal/intake 8080
 ```
 
 1. Open the printed localhost address. Paste the fingerprint from `rehearsal/public/fingerprint.txt`. Use `rehearsal/voters/1.json` and the passphrase inside `rehearsal/voters/1.pass`. The generated examples put keys beside their passphrases for convenience. Treat the whole directory as confidential.
 2. Mark one choice or an explicit blank per contest, review, optionally check and discard a draft, then cast. Download the signed receipt. Reload and use the same key to replace that vote, then vote with a different test key. Reopening with the same credential permits saving the previous receipt. An interrupted return is stored as a signed encrypted packet on that device until it is confirmed or the voter clears the local retry.
-3. After the deadline, leave the server running. From a second terminal run `node remote/cli.mjs finish rehearsal`. It freezes intake, signs a close with witnesses 1, 2 and 3, uses guardians 1 and 3, recounts and makes the verified file available from the service.
+3. After the deadline, leave the server running. From a second terminal run `node remote/cli.ts finish rehearsal`. It freezes intake, signs a close with witnesses 1, 2 and 3, uses guardians 1 and 3, recounts and makes the verified file available from the service.
 4. Check the result from the phone or save `rehearsal/public/result.ndjson` to an independent machine. Check each receipt there. A voter can verify a file with no connection to intake. A missing or contradictory receipt requires preserving both signed artifacts. No automatic remedy is implemented.
 
 A custom rehearsal uses `init DIRECTORY SECONDS MANIFEST_JSON ROLL_JSON`. The manifest object has a `title` and `contests` in the form `[["Representative",["River Chen","Alex Taylor"]]]`. Supply a JSON array of fresh public moduli in the roll file. Each voter can generate one locally through **Set up a key** in the offline browser client. The public export is one JSON string. The private export wraps the PKCS#8 key using AES-256-GCM, a 96-bit IV, the public modulus as associated data and a PBKDF2-HMAC-SHA256 key derived with a 128-bit random salt and 600,000 iterations. Use strong, unique passphrases. The saved file and passphrase support recovery on another device. Compromised or completely lost keys still require a separately designed revocation and recovery process.
 
 ### Separate operators
 
-The following file exchange avoids handing all secrets to a coordinator. The [operator test](../tests/test_ceremony.mjs) runs the CLI in separate processes. Distribute only the named public artifacts. Use authenticated channels and verify the role roster, manifest, roll and times independently. Pinning a malicious starting roster would preserve the wrong election.
+The following file exchange avoids handing all secrets to a coordinator. The [operator test](../tests/test_ceremony.ts) runs the CLI in separate processes. Distribute only the named public artifacts. Use authenticated channels and verify the role roster, manifest, roll and times independently. Pinning a malicious starting roster would preserve the wrong election.
 
-| Step | Command after `node remote/cli.mjs` | Output and check |
+| Step | Command after `node remote/cli.ts` | Output and check |
 | --- | --- | --- |
 | Establish election | `epoch` | A fresh 32-byte hex epoch. Put it in the manifest with integer `start` and `stop` Unix seconds. |
 | Create each role locally | `operator DIR EPOCH ROLE INDEX` | Choose guardian 1–3, witness 1–4 or intake 1. Each role keeps its own fresh directory. Exchange only `public.json`. |

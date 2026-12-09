@@ -73,6 +73,15 @@ export function openLoginGovSandbox({
   keysExpireAt,
   file,
   clock = () => Math.floor(Date.now() / 1000),
+}: {
+  enabled?: boolean;
+  clock?: () => number;
+  issuer?: string;
+  clientId?: string;
+  requiredAcr?: string;
+  jwks?: unknown;
+  keysExpireAt?: number;
+  file?: string;
 } = {}) {
   requireCheck(enabled === true, "login-disabled");
   requireCheck(
@@ -138,7 +147,13 @@ export function openLoginGovSandbox({
     pending(state, binding, now());
     return true;
   }
-  async function verify({ state, binding, idToken, code, accessToken } = {}) {
+  async function verify({
+    state,
+    binding,
+    idToken,
+    code,
+    accessToken,
+  }: { state?: string; binding?: string; idToken?: string; code?: string; accessToken?: string } = {}) {
     const time = now(),
       row = pending(state, binding, time);
     requireCheck(opaque(idToken, 16384));

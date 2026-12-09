@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { setup, finish, witness, seal, decrypt, tally, publish } from "./operations.mjs";
-import { serve } from "./server.mjs";
-import { openIntake } from "./intake.mjs";
-import { createOperator, configure, deliver, activate } from "./ceremony.mjs";
-import { B, W, read, save, audit } from "./shared.mjs";
+import { setup, finish, witness, seal, decrypt, tally, publish } from "./operations.ts";
+import { serve } from "./server.ts";
+import { openIntake } from "./intake.ts";
+import { createOperator, configure, deliver, activate } from "./ceremony.ts";
+import { B, W, read, save, audit } from "./shared.ts";
 process.umask(0o077);
-async function run([cmd, a, b, c, ...rest]) {
+async function run([cmd, a, b, c, ...rest]: string[]) {
   switch (cmd) {
     case "epoch":
       return { epoch: W.hex(B.random(32)) };
@@ -18,7 +18,7 @@ async function run([cmd, a, b, c, ...rest]) {
     case "activate":
       return activate(a, b, c, rest.map(read));
     case "from-frozen": {
-      const { validateBundle } = await import("./control/index.mjs");
+      const { validateBundle } = await import("./control/index.ts");
       const { spec, roll } = validateBundle(read(b), c);
       return setup(a, {
         manifest: spec,
@@ -29,7 +29,7 @@ async function run([cmd, a, b, c, ...rest]) {
       });
     }
     case "configure-frozen": {
-      const { validateBundle } = await import("./control/index.mjs");
+      const { validateBundle } = await import("./control/index.ts");
       const { spec, roll } = validateBundle(read(b), c);
       return configure(a, spec, roll, rest.map(read));
     }

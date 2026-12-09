@@ -499,3 +499,25 @@ code {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* The shared Card supplies its border, radius and palette. This workspace
+   uses content-specific spacing and the HTML hidden state during review. */
+.panel[data-slot="card"] {
+  display: block;
+}
+.panel[data-slot="card"][hidden] {
+  display: none;
+}
+input[type="file"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+input[type="file"]::file-selector-button {
+  background: #e9f4ed;
+  color: var(--green);
+  border: 1px solid #90b1a2;
+  border-radius: 6px;
+  margin-right: 10px;
+  padding: 6px 10px;
+  cursor: pointer;
+}

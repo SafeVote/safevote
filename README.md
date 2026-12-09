@@ -12,7 +12,7 @@ We use Lean 4 so auditors can inspect the counting and verification rules and ma
 
 ```sh
 make build hosted-install
-node remote/organizer/start.mjs
+node remote/organizer/start.ts
 ```
 
 **Review the hosted design.** The [AWS and PostgreSQL architecture](docs/hosting.md) separates login, ballot intake, signing, archive and public verification. [Login.gov sandbox checks](docs/login-gov.md) run offline. The [technical readiness brief](docs/technical-readiness.md) gives election teams a test agenda and lists what still blocks binding use. No cloud deployment or blockchain is needed to run the local exercises.

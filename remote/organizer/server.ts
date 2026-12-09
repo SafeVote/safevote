@@ -1,12 +1,13 @@
 /* The identity and candidate roll service has no access to the ballot database,
    polling keys, signing shares, or a voter's private credential. */
+import type { AddressInfo } from "node:net";
 import { createServer as http } from "node:http";
 import { createServer as https } from "node:https";
 import { existsSync, readFileSync, mkdirSync, writeFileSync, createReadStream } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, createHmac } from "node:crypto";
-import { identity } from "./identity.mjs";
-import { openControl } from "../control/index.mjs";
+import { identity } from "./identity.ts";
+import { openControl } from "../control/index.ts";
 
 const assets = new Map([
   ["/", "index.html"],
@@ -48,7 +49,17 @@ async function input(req, limit = 65536) {
   return v;
 }
 
-export async function startOrganizer(directory, { port = 9090, tls, secret, google, policy } = {}) {
+type OrganizerOptions = {
+  port?: number;
+  tls?: { origin?: string; bind?: string; cert?: string; key?: string };
+  secret?: string;
+  google?: { clientId?: string; clientSecret?: string };
+  policy?: unknown;
+};
+export async function startOrganizer(
+  directory: string,
+  { port = 9090, tls, secret, google, policy }: OrganizerOptions = {},
+) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   if (tls && !secret) throw Error("missing-auth-secret");
   if (tls && !policy) throw Error("missing-roster-policy");
@@ -173,12 +184,7 @@ export async function startOrganizer(directory, { port = 9090, tls, secret, goog
         case "/manage/invite":
           return send(
             201,
-            controllers.invite(
-              actor,
-              id,
-              label,
-              data.reference ? recipient(data.reference) : undefined,
-            ),
+            controllers.invite(actor, id, label, data.reference ? recipient(data.reference) : undefined),
           );
         case "/manage/withdraw":
           return send(200, controllers.withdraw(actor, id, seatId));
@@ -203,11 +209,11 @@ export async function startOrganizer(directory, { port = 9090, tls, secret, goog
   const server = tls
     ? https({ ...options, key: readFileSync(tls.key), cert: readFileSync(tls.cert) }, handle)
     : http(options, handle);
-  await new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, tls ? tls.bind : "127.0.0.1", resolve);
   });
-  origin = tls ? host.origin : "http://localhost:" + server.address().port;
+  origin = tls ? host.origin : "http://localhost:" + (server.address() as AddressInfo).port;
   server.on("close", () => {
     controllers?.close();
     auth?.close();

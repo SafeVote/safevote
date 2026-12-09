@@ -3,7 +3,7 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { validateBundle } from "./index.mjs";
+import { validateBundle } from "./index.ts";
 import {
   digest,
   inspectReview,
@@ -11,7 +11,7 @@ import {
   rosterPolicy,
   verifyApproval,
   verifyRoster,
-} from "./roster.mjs";
+} from "./roster.ts";
 process.umask(0o077);
 const [action, ...files] = process.argv.slice(2);
 const read = (path) => readFileSync(path, "utf8");
@@ -23,10 +23,7 @@ const expected = (n) => {
 };
 function attest(keyFile, pin, value) {
   const key = createPrivateKey(read(keyFile));
-  if (
-    key.asymmetricKeyType !== "ed25519" ||
-    createPublicKey(key).export({ format: "jwk" }).x !== pin
-  )
+  if (key.asymmetricKeyType !== "ed25519" || createPublicKey(key).export({ format: "jwk" }).x !== pin)
     throw Error("wrong-signing-key");
   return sign(null, Buffer.from(value, "hex"), key).toString("base64url");
 }

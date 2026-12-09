@@ -151,6 +151,8 @@ const implementation = (() => {
   return Object.freeze({ available, has, save, forget, unlock });
 })();
 
-declare global { var SafeVoteVault: typeof implementation; }
+declare global {
+  var SafeVoteVault: typeof implementation;
+}
 globalThis.SafeVoteVault = implementation;
 export {};

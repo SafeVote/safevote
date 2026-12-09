@@ -1,7 +1,7 @@
 /* Reference distributed key ceremony. Each operator keeps its own secret inputs.
    Keep the authenticated public roster fixed throughout the exchange. */
 import { constants, privateDecrypt, publicEncrypt, createPublicKey } from "node:crypto";
-import { B, W, privateKey, publicKey } from "./shared.mjs";
+import { B, W, privateKey, publicKey } from "./shared.ts";
 const { Q, P, G, chunks, group, coin, pow, word, point, raw, hex, num, scalar, cipher, member } = W;
 const { need, hash, challenge, shareKey, response } = B;
 const index = (i) => need([1, 2, 3].includes(i), "invalid-guardian");

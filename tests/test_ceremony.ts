@@ -4,13 +4,13 @@ import { mkdtempSync, rmSync, readFileSync, statSync, unlinkSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { save } from "../remote/shared.mjs";
+import { save } from "../remote/shared.ts";
 import { get as getTLS } from "node:https";
-import { serve } from "../remote/server.mjs";
-import { openIntake } from "../remote/intake.mjs";
+import { serve } from "../remote/server.ts";
+import { openIntake } from "../remote/intake.ts";
 import "../remote/recount.ts";
 const run = (...args) => {
-  const result = execFileSync(process.execPath, ["remote/cli.mjs", ...args], {
+  const result = execFileSync(process.execPath, ["remote/cli.ts", ...args], {
     encoding: "utf8",
     stdio: "pipe",
   });
@@ -27,7 +27,7 @@ try {
     ["guardian", 3],
     ["witness", 4],
     ["intake", 1],
-  ]) {
+  ] as const) {
     for (let i = 1; i <= n; i++) {
       const dir = file(role + i);
       run("operator", dir, epoch, role, String(i));
@@ -116,7 +116,7 @@ try {
       getTLS(
         {
           hostname: "127.0.0.1",
-          port: hosted.server.address().port,
+          port: (hosted.server.address() as import("node:net").AddressInfo).port,
           path: "/record",
           headers: { host: "127.0.0.1" },
           ca: readFileSync(cert),

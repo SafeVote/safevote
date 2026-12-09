@@ -3,9 +3,9 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, copyFileSync, writeFileSy
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
-import { B, read, save, verify, audit } from "../remote/shared.mjs";
-import { setup, finish } from "../remote/operations.mjs";
-import { openIntake } from "../remote/intake.mjs";
+import { B, read, save, verify, audit } from "../remote/shared.ts";
+import { setup, finish } from "../remote/operations.ts";
+import { openIntake } from "../remote/intake.ts";
 const dest = process.argv[2];
 if (!dest) throw Error("Specify a fresh public output directory.");
 const tmp = mkdtempSync(join(tmpdir(), "safevote-vector-")),
@@ -20,7 +20,7 @@ try {
       [1, 1, [0, 1]],
       [2, 1, [1, 2]],
       [1, 2, [2, 0]],
-    ]) {
+    ] satisfies [number, number, number[]][]) {
       const file = join(root, "voters", String(id));
       const k = await B.unlock(read(file + ".json"), readFileSync(file + ".pass", "utf8").trim());
       const draft = await B.prepare(db.e, k.voter, rev, marks);
@@ -33,7 +33,10 @@ try {
   const summary = await finish(root);
   assert.deepEqual(summary.totals, [0, 1, 1, 0, 1, 0, 1]);
   const record = join(root, "public", "result.ndjson");
-  const rows = readFileSync(record, "utf8").trimEnd().split("\n").map(JSON.parse);
+  const rows = readFileSync(record, "utf8")
+    .trimEnd()
+    .split("\n")
+    .map((line) => JSON.parse(line));
   const expected = verify("box-recount", pin, [tickets[0], rows]);
   assert.equal(expected.receipt, "superseded");
   assert.deepEqual(expected, audit("recount", pin, record, tickets[0]));

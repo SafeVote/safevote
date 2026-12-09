@@ -1,13 +1,6 @@
 // The HTTP adapter supplies a verified session principal. This module never
 // accepts login tokens, authenticates an identity, or receives a private key.
-import {
-  constants,
-  createHash,
-  createPublicKey,
-  randomBytes,
-  randomUUID,
-  verify,
-} from "node:crypto";
+import { constants, createHash, createPublicKey, randomBytes, randomUUID, verify } from "node:crypto";
 import { closeSync, openSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -19,8 +12,29 @@ import {
   validateOrigin,
   verifyApproval,
   verifyRoster,
-} from "./roster.mjs";
+} from "./roster.ts";
 
+import { statement } from "../sqlite.ts";
+import type { StatementSync } from "node:sqlite";
+type ElectionRow = { id: string; spec: string; revision: number; digest: string | null };
+type RosterRow = { signed: string; digest: string };
+type SeatRow = ElectionRow & {
+  election: string;
+  token_hash: string;
+  recipient: string;
+  expires: number;
+  nonce: string;
+  proof_deadline: number;
+};
+type HistoryRow = {
+  revision: number;
+  at: number;
+  action: string;
+  seatId: string;
+  commitment: string;
+  previous: string;
+  digest: string;
+};
 const application = 0x53564331;
 const schema = readFileSync(new URL("schema.sql", import.meta.url), "utf8");
 const hex = (n) => randomBytes(n).toString("hex");
@@ -51,17 +65,10 @@ function specification(input, now, epoch = hex(32)) {
   const printable = (s) => typeof s === "string" && /^[ -~]{1,308}$/.test(s) && s.trim() === s;
   check(printable(title), "invalid-title");
   check(
-    Number.isInteger(start) &&
-      Number.isInteger(stop) &&
-      now < start &&
-      start < stop &&
-      stop < 2 ** 32,
+    Number.isInteger(start) && Number.isInteger(stop) && now < start && start < stop && stop < 2 ** 32,
     "invalid-window",
   );
-  check(
-    Array.isArray(contests) && contests.length >= 1 && contests.length <= 16,
-    "invalid-contests",
-  );
+  check(Array.isArray(contests) && contests.length >= 1 && contests.length <= 16, "invalid-contests");
   let width = 0;
   const names = new Set();
   for (const contest of contests) {
@@ -112,7 +119,7 @@ export function enrollmentMessage(challenge) {
   ]);
 }
 
-export function validateBundle(bundle, expectedDigest) {
+export function validateBundle(bundle, expectedDigest?: string) {
   const exact = (obj, fields) =>
     obj &&
     Object.keys(obj).length === fields.length &&
@@ -218,12 +225,16 @@ function openStore(filename, pin) {
 
 export function openControl(
   filename,
-  { clock = () => Math.floor(Date.now() / 1000), policy: configuration, origin } = {},
+  {
+    clock = () => Math.floor(Date.now() / 1000),
+    policy: configuration,
+    origin,
+  }: { clock?: () => number; policy?: unknown; origin?: string } = {},
 ) {
   const policy = configuration === undefined ? undefined : rosterPolicy(configuration);
   if (policy) validateOrigin(origin);
   const db = openStore(filename, policy && registrationDigest("store", [policy, origin]));
-  const sql = (text) => db.prepare(text);
+  const sql = <Row = ReturnType<StatementSync["get"]>>(text: string) => statement<Row>(db, text);
   function now() {
     const t = clock();
     check(Number.isSafeInteger(t) && t >= 0, "invalid-clock");
@@ -232,10 +243,9 @@ export function openControl(
   function owned(actor, id) {
     const owner = principal(actor);
     check(typeof id === "string", "not-found");
-    const row = sql("SELECT id,spec,revision,digest FROM elections WHERE owner=? AND id=?").get(
-      owner,
-      id,
-    );
+    const row = sql<ElectionRow>(
+      "SELECT id,spec,revision,digest FROM elections WHERE owner=? AND id=?",
+    ).get(owner, id);
     check(row, "not-found");
     return row;
   }
@@ -245,7 +255,7 @@ export function openControl(
   }
   function summary(row) {
     const counts = { invited: 0, enrolled: 0, withdrawn: 0 };
-    for (const { status, n } of sql(
+    for (const { status, n } of sql<{ status: keyof typeof counts; n: number }>(
       "SELECT status, count(*) n FROM seats WHERE election=? GROUP BY status",
     ).all(row.id))
       counts[status] = n;
@@ -259,12 +269,12 @@ export function openControl(
     };
   }
   function detail(row) {
-    const seats = sql(
-      "SELECT id,label,status,expires FROM seats WHERE election=? ORDER BY rowid",
-    ).all(row.id);
+    const seats = sql("SELECT id,label,status,expires FROM seats WHERE election=? ORDER BY rowid").all(
+      row.id,
+    );
     const result = { ...summary(row), seats: seats.map((s) => ({ ...s })) };
     if (policy) {
-      const stored = sql("SELECT digest,signed FROM rosters WHERE election=?").get(row.id);
+      const stored = sql<RosterRow>("SELECT digest,signed FROM rosters WHERE election=?").get(row.id);
       const records = stored?.signed ? verifiedRecords(row, stored) : [];
       const assigned = new Set(seats.filter((s) => s.status !== "withdrawn").map((s) => s.label));
       result.roster = {
@@ -287,13 +297,13 @@ export function openControl(
           ?.digest
       : "0".repeat(64);
     check(previous, "invalid-history");
-    const args = [row.id, row.revision + 1, at, action, seat, commitment, previous];
+    const args = [row.id, row.revision + 1, at, action, seat, commitment, previous] as const;
     sql("INSERT INTO history VALUES (?,?,?,?,?,?,?,?)").run(...args, eventDigest(...args));
     sql("UPDATE elections SET revision=revision+1 WHERE id=?").run(row.id);
   }
   function audit(actor, id) {
     const row = owned(actor, id);
-    const entries = sql(
+    const entries = sql<HistoryRow>(
       "SELECT revision,at,action,seat_id AS seatId,commitment,previous,digest FROM history WHERE election=? ORDER BY revision",
     ).all(id);
     let previous = "0".repeat(64);
@@ -321,11 +331,7 @@ export function openControl(
       at = now();
     const spec = specification(input, at),
       id = randomUUID();
-    sql("INSERT INTO elections (id,owner,spec) VALUES (?,?,?)").run(
-      id,
-      owner,
-      JSON.stringify(spec),
-    );
+    sql("INSERT INTO elections (id,owner,spec) VALUES (?,?,?)").run(id, owner, JSON.stringify(spec));
     record(owned(actor, id), at, "created", null, hash("spec", spec));
     return detail(owned(actor, id));
   }
@@ -341,7 +347,7 @@ export function openControl(
   }
   function verifiedRecords(
     row,
-    stored = sql("SELECT signed,digest FROM rosters WHERE election=?").get(row.id),
+    stored = sql<RosterRow>("SELECT signed,digest FROM rosters WHERE election=?").get(row.id),
   ) {
     check(stored?.signed, "roster-required");
     const signed = JSON.parse(stored.signed);
@@ -378,8 +384,7 @@ export function openControl(
       const record = verifiedRecords(row).find((item) => item.id === value);
       check(
         record &&
-          (recipient === undefined ||
-            matchedAccount(requestFor(row), recipient) === record.account),
+          (recipient === undefined || matchedAccount(requestFor(row), recipient) === record.account),
         "ineligible-voter",
       );
       target = record.account;
@@ -452,7 +457,7 @@ export function openControl(
   function lookup(token, recipient, at) {
     check(typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token), "invalid-invite");
     const seat =
-      sql(`SELECT s.*, e.spec,e.revision,e.digest FROM seats s JOIN elections e ON e.id=s.election
+      sql<SeatRow>(`SELECT s.*, e.spec,e.revision,e.digest FROM seats s JOIN elections e ON e.id=s.election
       WHERE s.token_hash=? AND s.status='invited'`).get(hash("invite", token));
     check(seat, "invalid-invite");
     if (policy) {
@@ -520,9 +525,7 @@ export function openControl(
     const { counts } = summary(row);
     check(!counts.invited, "pending-invites");
     check(counts.enrolled > 0, "empty-roll");
-    const roll = sql(
-      "SELECT voter FROM seats WHERE election=? AND status='enrolled' ORDER BY voter",
-    )
+    const roll = sql("SELECT voter FROM seats WHERE election=? AND status='enrolled' ORDER BY voter")
       .all(id)
       .map((s) => s.voter);
     for (const voter of roll) keyFingerprint(voter);
@@ -542,10 +545,7 @@ export function openControl(
       "incomplete-roster",
     );
     const rosterDigest = sql("SELECT digest FROM rosters WHERE election=?").get(id).digest;
-    check(
-      history[1]?.action === "roster" && history[1].commitment === rosterDigest,
-      "invalid-history",
-    );
+    check(history[1]?.action === "roster" && history[1].commitment === rosterDigest, "invalid-history");
     return reviewPacket(requestFor(row), revision, history.at(-1).digest, rosterDigest, bundle);
   }
   function review(actor, id, revision) {
@@ -571,24 +571,24 @@ export function openControl(
     // Drop the live mapping before sealing. Historical backups and WAL pages
     // still require operational protections and a retention policy.
     sql("UPDATE seats SET voter=NULL, recipient=NULL WHERE election=?").run(id);
-    sql("UPDATE elections SET frozen_roll=?,digest=? WHERE id=?").run(
-      JSON.stringify(roll),
-      digest,
-      id,
-    );
+    sql("UPDATE elections SET frozen_roll=?,digest=? WHERE id=?").run(JSON.stringify(roll), digest, id);
     return detail(owned(actor, id));
   }
   function exportElection(actor, id) {
     const row = owned(actor, id);
     check(row.digest !== null, "not-frozen");
     const history = audit(actor, id);
-    const list = sql("SELECT frozen_roll FROM elections WHERE id=?").get(id).frozen_roll;
+    const list = sql<{ frozen_roll: string }>("SELECT frozen_roll FROM elections WHERE id=?").get(
+      id,
+    ).frozen_roll;
     const bundle = validateBundle(
       { spec: JSON.parse(row.spec), roll: JSON.parse(list), digest: row.digest },
       row.digest,
     );
     if (policy) {
-      const stored = sql("SELECT digest,approval FROM rosters WHERE election=?").get(id);
+      const stored = sql<{ digest: string; approval: string }>(
+        "SELECT digest,approval FROM rosters WHERE election=?",
+      ).get(id);
       const approved = history.at(-2);
       check(
         stored?.approval &&
@@ -622,7 +622,7 @@ export function openControl(
     create: run(create),
     get: read((actor, id) => detail(owned(actor, id))),
     list: read((actor) =>
-      sql("SELECT id,spec,revision,digest FROM elections WHERE owner=? ORDER BY rowid DESC")
+      sql<ElectionRow>("SELECT id,spec,revision,digest FROM elections WHERE owner=? ORDER BY rowid DESC")
         .all(principal(actor))
         .map(summary),
     ),

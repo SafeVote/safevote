@@ -1,9 +1,10 @@
+import type { AddressInfo } from "node:net";
 import { createServer as httpServer } from "node:http";
 import { createServer as httpsServer } from "node:https";
 import { createReadStream, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { B } from "./shared.mjs";
-import { openIntake, maximum } from "./intake.mjs";
+import { B } from "./shared.ts";
+import { openIntake, maximum } from "./intake.ts";
 
 const assets = new Map(
   ["index.html", "style.css", "client.js", "vault.js", "protocol.js", "recount.js"].map((name) => [
@@ -43,9 +44,22 @@ async function body(req) {
   if (JSON.stringify(parsed) !== bytes) throw Error("invalid-wire");
   return parsed;
 }
+type LocalBox = Awaited<ReturnType<typeof openIntake>>;
+type BallotService = Pick<LocalBox, "trust" | "e" | "close"> & {
+  accept(packet: unknown): Promise<unknown>;
+  lookup(voter: string): unknown;
+  consumeStatus?(nonce: string, second: number): Promise<void>;
+};
+type ServeOptions = {
+  port?: number;
+  tls?: { cert: string; key: string; bind: string; origin: string };
+  clock?: () => number;
+  organizerUrl?: string | null;
+  hostedBox?: BallotService;
+};
 export async function serve(
   root,
-  { port = 8080, tls, clock, organizerUrl = null, hostedBox = null } = {},
+  { port = 8080, tls, clock, organizerUrl = null, hostedBox = null }: ServeOptions = {},
 ) {
   if (organizerUrl) {
     const u = new URL(organizerUrl);
@@ -59,7 +73,7 @@ export async function serve(
       throw Error("invalid-organizer-url");
     organizerUrl = u.href;
   }
-  const box = hostedBox ?? (await openIntake(root, clock));
+  const box: BallotService = hostedBox ?? (await openIntake(root, clock));
   const result = join(root, "result.ndjson");
   const seen = new Map();
   async function status(data) {
@@ -99,7 +113,8 @@ export async function serve(
     };
     const path = req.url;
     try {
-      const localhost = !tls && req.headers.host === "localhost:" + server.address().port;
+      const localhost =
+        !tls && req.headers.host === "localhost:" + (server.address() as AddressInfo).port;
       const requested = localhost ? "http://" + req.headers.host : origin;
       if (
         req.headers.host !== new URL(requested).host ||
@@ -128,7 +143,12 @@ export async function serve(
         try {
           const data = await body(req);
           const response = path === "/status" ? await status(data) : await box.accept(data);
-          if (response?.state === "pending") {
+          if (
+            response &&
+            typeof response === "object" &&
+            "state" in response &&
+            response.state === "pending"
+          ) {
             res.setHeader("Retry-After", "2");
             return reply(202, { state: "pending" });
           }
@@ -148,11 +168,13 @@ export async function serve(
     ? httpsServer({ ...options, cert: readFileSync(tls.cert), key: readFileSync(tls.key) }, handle)
     : httpServer(options, handle);
   server.on("close", box.close);
-  await new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, tls ? tls.bind : "127.0.0.1", resolve);
   });
-  origin = tls ? new URL(tls.origin).origin : "http://127.0.0.1:" + server.address().port;
+  origin = tls
+    ? new URL(tls.origin).origin
+    : "http://127.0.0.1:" + (server.address() as AddressInfo).port;
   if (tls && !origin.startsWith("https://")) {
     server.close();
     throw Error("https-required");

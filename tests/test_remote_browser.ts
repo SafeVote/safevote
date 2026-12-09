@@ -1,15 +1,15 @@
 // Optional real browser exercise. Point PLAYWRIGHT_CORE at the installed module entry point.
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE || "playwright-core");
 import assert from "node:assert/strict";
-import { checkPage } from "./accessibility.mjs";
+import { checkPage } from "./accessibility.ts";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 const { setup, witness, seal, decrypt, tally, publish } = await import(
-  process.cwd() + "/remote/operations.mjs"
+  process.cwd() + "/remote/operations.ts"
 );
-const { serve } = await import(process.cwd() + "/remote/server.mjs");
+const { serve } = await import(process.cwd() + "/remote/server.ts");
 const tmp = mkdtempSync(join(tmpdir(), "sv-web-"));
 const root = tmp + "/test";
 let context, srv, browser;
@@ -25,7 +25,7 @@ try {
   page.setDefaultTimeout(10000);
   const click = (name) => page.getByRole("button", { name, exact: true }).click();
   const heading = (name) => page.getByRole("heading", { name, exact: true }).waitFor();
-  const open = async (method) => {
+  const open = async (method?: "file" | "notice") => {
     await page.goto("about:blank");
     await page.goto(srv.origin + (method === "notice" ? "/#pin=" + pin : ""));
     if (method !== "notice") {
@@ -50,7 +50,7 @@ try {
   await checkPage(page, "marking the ballot");
   await click("Review ballot");
   await page.getByText("Choose one option or select Leave blank", { exact: false }).waitFor();
-  assert.equal(await page.evaluate(() => document.activeElement.name), "race0");
+  assert.equal(await page.evaluate(() => (document.activeElement as HTMLInputElement).name), "race0");
   await page.getByLabel("River Chen").check();
   await page.getByLabel("Yes").check();
   await click("Review ballot");

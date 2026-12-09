@@ -16,7 +16,7 @@ export const buttonVariants = cva(
         ghost: "bg-transparent text-primary hover:bg-secondary",
         link: "bg-transparent text-primary underline underline-offset-4",
       },
-      size: {default: "", sm: "px-3 text-sm", lg: "min-h-13 px-6", icon: "size-11 p-0"},
+      size: { default: "", sm: "px-3 text-sm", lg: "min-h-13 px-6", icon: "size-11 p-0" },
     },
     defaultVariants: { variant: "default", size: "default" },
   },
@@ -25,6 +25,12 @@ export const buttonVariants = cva(
 export type ButtonProps = ComponentProps<"button"> & VariantProps<typeof buttonVariants>;
 export function Button(props: ButtonProps) {
   const [local, rest] = splitProps(props, ["variant", "size", "class"]);
-  return <ButtonPrimitive data-slot="button" type="button"
-    class={cn(buttonVariants({ variant: local.variant, size: local.size }), local.class)} {...rest} />;
+  return (
+    <ButtonPrimitive
+      data-slot="button"
+      type="button"
+      class={cn(buttonVariants({ variant: local.variant, size: local.size }), local.class)}
+      {...rest}
+    />
+  );
 }

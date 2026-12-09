@@ -12,15 +12,24 @@ import {
   linkSync,
 } from "node:fs";
 import { join } from "node:path";
-import { B, W, read, save, verify, audit, signature, privateKey, publicKey } from "./shared.mjs";
-import { contribute, distribute, receive, release } from "./guardians.mjs";
-import { openIntake, checkFrozen } from "./intake.mjs";
+import { B, W, read, save, verify, audit, signature, privateKey, publicKey } from "./shared.ts";
+import { contribute, distribute, receive, release } from "./guardians.ts";
+import { openIntake, checkFrozen } from "./intake.ts";
 import "./recount.ts";
 const { need } = B;
 const now = () => Math.floor(Date.now() / 1000);
 const mkdir = (dir) => mkdirSync(dir, { mode: 0o700 });
 const label = (s) => W.hex(B.utf8(s));
-export const sample = {
+export type Manifest = { title: string; contests: [string, string[]][] };
+type RehearsalOptions = {
+  start?: number;
+  seconds?: number;
+  manifest?: Manifest;
+  registered?: string[];
+  participants?: number;
+  epoch?: string;
+};
+export const sample: Manifest = {
   title: "Cedar County rehearsal",
   contests: [
     ["Representative", ["River Chen", "Alex Taylor", "Morgan Reed"]],
@@ -71,7 +80,7 @@ export async function setup(
     registered,
     participants = 3,
     epoch = W.hex(B.random(32)),
-  } = {},
+  }: RehearsalOptions = {},
 ) {
   need(Number.isSafeInteger(seconds) && seconds >= 1 && start + seconds < 2 ** 32, "invalid-duration");
   mkdir(dir);
@@ -193,10 +202,10 @@ export function publish(root, file) {
     unlinkSync(tmp);
   }
 }
-export async function finish(dir) {
+export async function finish(dir: string, clock = now) {
   const root = join(dir, "intake"),
     out = join(dir, "public");
-  const db = await openIntake(root);
+  const db = await openIntake(root, clock);
   const pin = db.e.pin;
   const board = join(out, "board.ndjson"),
     sealed = join(out, "sealed.ndjson"),
@@ -208,13 +217,13 @@ export async function finish(dir) {
   }
   if (!existsSync(sealed)) {
     const sigs = await Promise.all(
-      [1, 2, 3].map((i) => witness(join(dir, "witnesses", i + ".json"), board)),
+      [1, 2, 3].map((i) => witness(join(dir, "witnesses", i + ".json"), board, clock)),
     );
     seal(pin, board, sealed, sigs);
   }
   if (!existsSync(final)) {
     const shares = await Promise.all(
-      [1, 3].map((i) => decrypt(join(dir, "guardians", i + ".json"), sealed)),
+      [1, 3].map((i) => decrypt(join(dir, "guardians", i + ".json"), sealed, clock)),
     );
     await tally(pin, sealed, final, shares);
   }

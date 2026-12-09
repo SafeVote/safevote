@@ -24,15 +24,8 @@
   background: var(--paper);
   color-scheme: light;
 }
-* {
-  box-sizing: border-box;
-}
 body {
   margin: 0;
-}
-button,
-input {
-  font: inherit;
 }
 button:not(:disabled),
 summary,
@@ -76,8 +69,7 @@ header {
   transform: rotate(-5deg);
 }
 .environment,
-.kicker,
-.meta-label {
+.kicker {
   font: 650 0.78rem/1.35 var(--sans);
   letter-spacing: 0.085em;
   text-transform: uppercase;
@@ -124,9 +116,6 @@ main {
   grid-template-columns: minmax(0, 1fr) minmax(215px, 0.48fr);
   gap: clamp(20px, 5vw, 74px);
   align-items: start;
-}
-.layout > section {
-  min-width: 0;
 }
 h1,
 h2,
@@ -196,42 +185,6 @@ legend {
   align-items: center;
   margin-top: 22px;
 }
-.primary,
-.secondary,
-.text-button,
-.file-button {
-  border-radius: 5px;
-  min-height: 46px;
-  padding: 10px 18px;
-  font-weight: 650;
-  border: 1px solid transparent;
-}
-.primary {
-  color: white;
-  background: var(--teal);
-}
-.primary:hover:enabled {
-  background: #063f39;
-}
-.primary:disabled {
-  color: #475952;
-  background: #d5ded7;
-}
-.secondary,
-.file-button {
-  color: var(--teal);
-  background: transparent;
-  border-color: #99aaa0;
-}
-.text-button {
-  color: var(--teal);
-  background: transparent;
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-.primary:focus-visible,
-.secondary:focus-visible,
-.text-button:focus-visible,
 button:focus-visible,
 summary:focus-visible,
 input:focus-visible,
@@ -254,8 +207,7 @@ aside h2 {
 dl {
   margin: 0;
 }
-dt,
-.meta-label {
+dt {
   color: var(--muted);
   font-size: 0.85rem;
 }
@@ -276,41 +228,37 @@ summary {
   color: var(--teal);
   padding: 8px 0;
 }
-code,
-.pin {
+code {
   overflow-wrap: anywhere;
   font:
     0.8rem/1.6 ui-monospace,
     monospace;
 }
-.card,
-.notice {
-  border: 1px solid var(--line);
-  padding: 20px;
-  border-radius: 6px;
-  background: #fffefa;
-  margin: 16px 0;
-}
-.card h2,
-.notice h2 {
-  margin-bottom: 8px;
-}
 .receipt-card {
   border-top: 4px solid var(--teal);
 }
 .notice {
+  margin: 16px 0;
+  border: 1px solid #dbbc83;
   border-left: 4px solid #ac711f;
+  border-radius: 8px;
   background: #fff5dc;
 }
+section.notice {
+  padding: 20px;
+}
+section.notice h2 {
+  margin-bottom: 8px;
+}
 .notice p,
-.card p {
+[data-slot="card-header"] p {
   color: var(--muted);
 }
 .score {
   display: grid;
   grid-template-columns: 1fr 1fr;
   border-block: 1px solid var(--line);
-  margin: 18px 0;
+  margin: 0 0 18px;
   padding: 12px 0;
 }
 .score strong {
@@ -319,26 +267,10 @@ code,
 }
 .file-button {
   position: relative;
-  display: inline-flex;
-  align-items: center;
 }
-.file-button input,
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.pin-input {
-  display: block;
-  width: 100%;
-  max-width: 580px;
-  min-height: 48px;
-  margin-top: 8px;
-  border: 1px solid #829087;
-  border-radius: 4px;
-  padding: 8px;
+.file-button:has(input:disabled) {
+  cursor: wait;
+  opacity: 0.6;
 }
 .help {
   font-size: 0.92rem;
@@ -346,8 +278,16 @@ code,
   margin-top: 12px;
 }
 .live:not(:empty) {
-  padding: 8px 0 18px;
-  color: var(--teal);
+  position: fixed;
+  inset: auto 12px max(16px, env(safe-area-inset-bottom));
+  margin-inline: auto;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: #173438;
+  color: white;
+  z-index: 2;
 }
 footer {
   border-top: 1px solid var(--line);
@@ -365,6 +305,7 @@ footer span {
   position: absolute;
   left: 12px;
   top: -100px;
+  z-index: 3;
   background: white;
   color: var(--teal);
   padding: 10px;
@@ -374,7 +315,7 @@ footer span {
 }
 @media (max-width: 700px) {
   .layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 30px;
   }
   .mast {
@@ -390,10 +331,16 @@ footer span {
     margin-top: 0;
   }
   h1 {
-    font-size: 2.65rem;
+    font-size: clamp(2.15rem, 11vw, 2.65rem);
   }
-  .actions .primary {
+  .actions > *,
+  [data-slot="card-footer"] button {
     flex-grow: 1;
+  }
+  [data-slot="card-header"],
+  [data-slot="card-content"],
+  [data-slot="card-footer"] {
+    padding-inline: 18px;
   }
   .shell {
     padding-bottom: env(safe-area-inset-bottom);

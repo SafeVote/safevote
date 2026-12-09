@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { B, W, read, verify, audit, signature } from "../remote/shared.mjs";
-import { setup, witness, seal, decrypt, tally, publish } from "../remote/operations.mjs";
-import { contribute, distribute, receive, release } from "../remote/guardians.mjs";
-import { serve } from "../remote/server.mjs";
-import { openIntake, checkFrozen } from "../remote/intake.mjs";
+import { B, W, read, verify, audit, signature } from "../remote/shared.ts";
+import { setup, witness, seal, decrypt, tally, publish } from "../remote/operations.ts";
+import { contribute, distribute, receive, release } from "../remote/guardians.ts";
+import { serve } from "../remote/server.ts";
+import { openIntake, checkFrozen } from "../remote/intake.ts";
 const C = SafeVoteCount;
 const tmp = mkdtempSync(join(tmpdir(), "sv-box-"));
 const file = (name) => join(tmp, name);
@@ -40,7 +40,7 @@ const credential = async (i) =>
 function* fragments(text) {
   for (let i = 0; i < text.length; i += 1297) yield text.slice(i, i + 1297);
 }
-const web = (pin, text, ticket) => C.recount(pin, C.lines(fragments(text)), ticket);
+const web = (pin, text, ticket?: unknown) => C.recount(pin, C.lines(fragments(text)), ticket);
 async function exercise() {
   const { pin, stop: deadline } = await setup(d, { start: time, seconds: 200 });
   await launch();
@@ -53,7 +53,7 @@ async function exercise() {
   wrong[1][7][0][0][1][0] = flip(wrong[1][7][0][0][1][0]);
   wrong[0] = await B.pinFor(wrong[1]);
   assert.throws(() => verify("box-config", wrong, []), /knowledge-proof/);
-  await assert.rejects(B.election(...wrong), /knowledge-proof/);
+  await assert.rejects(B.election(wrong[0], wrong[1]), /knowledge-proof/);
   const a = await credential(1),
     b = await credential(2);
   await assert.rejects(B.unlock(read(keyfile("voters", 1)), "wrong passphrase"));
@@ -130,7 +130,10 @@ async function exercise() {
     () => seal(pin, board, file("repeat"), [signatures[0], ...signatures.slice(0, 2)]),
     /invalid-quorum/,
   );
-  const rows = contents(board).trimEnd().split("\n").map(JSON.parse);
+  const rows = contents(board)
+    .trimEnd()
+    .split("\n")
+    .map((line) => JSON.parse(line));
   const short = file("short");
   writeFileSync(short, encode(rows.slice(0, -1)));
   await assert.rejects(witness(witnessKeys[0], short, clock), /conflicting-close/);
@@ -179,7 +182,10 @@ async function exercise() {
   assert.throws(() => audit("recount", flip(pin), final), /pin-mismatch/);
   assert.throws(() => audit("recount", pin, sealed), /wrong-record-stage/);
   assert.throws(() => audit("aggregate", pin, final), /wrong-record-stage/);
-  const all = record.trimEnd().split("\n").map(JSON.parse);
+  const all = record
+    .trimEnd()
+    .split("\n")
+    .map((line) => JSON.parse(line));
   const bad = async (edit, reason) => {
     const copy = structuredClone(all);
     edit(copy);
@@ -217,7 +223,7 @@ async function exercise() {
   for (const [s, reason] of [
     [record.slice(0, -1), /truncated-record/],
     ["0".repeat(1048577), /request-limit/],
-  ]) {
+  ] as const) {
     writeFileSync(file("bad"), s);
     assert.throws(() => audit("recount", pin, file("bad")), reason);
     await assert.rejects(web(pin, s));

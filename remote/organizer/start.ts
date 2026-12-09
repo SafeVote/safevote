@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { startOrganizer } from "./server.mjs";
+import { startOrganizer } from "./server.ts";
 process.umask(0o077);
 const [dir = "organizer-data", port = "9090", tlsFile] = process.argv.slice(2);
 const {

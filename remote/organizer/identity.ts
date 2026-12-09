@@ -28,7 +28,7 @@ export async function identity({ origin, file, secret, google }) {
       ipAddress: { ipAddressHeaders: ["x-safevote-peer"] },
       cookiePrefix: "sv-organizer",
       useSecureCookies: base.protocol === "https:",
-      defaultCookieAttributes: { httpOnly: true, sameSite: "lax", path: "/manage" },
+      defaultCookieAttributes: { httpOnly: true, sameSite: "lax" as const, path: "/manage" },
     },
     account: { accountLinking: { enabled: false }, encryptOAuthTokens: true },
     socialProviders: google ? { google } : {},
@@ -49,11 +49,14 @@ export async function identity({ origin, file, secret, google }) {
           afterVerification: async ({ ctx, user }) => {
             // Existing sessions cannot turn this sign-up flow into account linking.
             if (!/^pending-[0-9a-f]{40}$/.test(user.id)) throw Error("already-signed-in");
-            const created = await ctx.context.internalAdapter.createUser({
-              name: user.name,
-              email: user.id + "@organizer.invalid",
-              emailVerified: false,
-            });
+            const created = await ctx.context.internalAdapter.createUser(
+              {
+                name: user.name,
+                email: user.id + "@organizer.invalid",
+                emailVerified: false,
+              },
+              { method: "passkey" },
+            );
             return { userId: created.id };
           },
         },

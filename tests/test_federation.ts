@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { openLoginGovSandbox, sandboxIssuer } from "../remote/federation/login-gov.mjs";
+import { openLoginGovSandbox, sandboxIssuer } from "../remote/federation/login-gov.ts";
 const { SignJWT, generateKeyPair, exportJWK } = createRequire(
   new URL("../remote/federation/package.json", import.meta.url),
 )("jose");
@@ -64,13 +64,18 @@ try {
     { jwks: { keys: [{ ...keys[0], d: "private" }] } },
     { jwks: { keys: [{ ...keys[0], alg: "HS256" }] } },
     { jwks: { keys: [{ ...keys[0], n: "short" }] } },
-    { enabled: "true" },
+    { enabled: JSON.parse('"true"') },
   ])
     assert.throws(() => openLoginGovSandbox({ ...config, ...changes }));
   a = openLoginGovSandbox(config);
   b = openLoginGovSandbox(config);
   assert.equal(statSync(file).mode & 0o077, 0);
-  async function issue(tx, changes = {}, header = { kid: "current" }, key = current.privateKey) {
+  async function issue(
+    tx,
+    changes = {},
+    header: Record<string, unknown> = { kid: "current" },
+    key: CryptoKey | Uint8Array = current.privateKey,
+  ) {
     const payload = {
       iss: sandbox,
       aud: clientId,

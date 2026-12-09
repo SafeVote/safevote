@@ -1,6 +1,6 @@
 # Login.gov sandbox verification boundary
 
-**Status — disabled and offline.** The [verifier](../remote/federation/login-gov.mjs) checks the ID token returned by a future server-side authorization-code exchange. No sign-in route calls it. No provider account, live discovery, token exchange or production issuer is configured. [Tests](../tests/test_federation.mjs) use synthetic users and locally generated signing keys.
+**Status — disabled and offline.** The [verifier](../remote/federation/login-gov.ts) checks the ID token returned by a future server-side authorization-code exchange. No sign-in route calls it. No provider account, live discovery, token exchange or production issuer is configured. [Tests](../tests/test_federation.ts) use synthetic users and locally generated signing keys.
 
 A successful check returns only `{ actor: { issuer, subject }, acr }`. It grants no organizer permission, voter eligibility or voting credential. Never merge accounts by email. A future registration service can compare the authenticated principal to the intended recipient of a [bound invitation](../remote/control/README.md). Separately establish the person's eligibility and prevent duplicate registrations across providers and return channels.
 
@@ -27,5 +27,5 @@ Run the synthetic suite from the repository root. The install uses the committed
 
 ```sh
 npm ci --prefix remote/federation --ignore-scripts --no-audit --no-fund
-node tests/test_federation.mjs
+node tests/test_federation.ts
 ```

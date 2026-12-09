@@ -2,10 +2,10 @@
    leave an operator directory. Verify the election pin through another channel. */
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { B, W, privateKey, publicKey, read, save, verify } from "./shared.mjs";
-import { contribute, distribute, receive } from "./guardians.mjs";
-import { assemble } from "./operations.mjs";
-import { openIntake } from "./intake.mjs";
+import { B, W, privateKey, publicKey, read, save, verify } from "./shared.ts";
+import { contribute, distribute, receive } from "./guardians.ts";
+import { assemble } from "./operations.ts";
+import { openIntake } from "./intake.ts";
 const { need } = B;
 
 export async function createOperator(dir, epoch, role, index) {
@@ -58,7 +58,7 @@ async function bound(dir, pin, publicDir) {
     trust = read(join(publicDir, "election.json"));
   need(pin === trust[0] && local.epoch === trust[1][0], "wrong-election");
   verify("box-config", trust, []);
-  const e = await B.election(...trust);
+  const e = await B.election(trust[0], trust[1]);
   const peers = trust[1][7].map(([a, b, transport], k) => ({
     i: k + 1,
     epoch: local.epoch,

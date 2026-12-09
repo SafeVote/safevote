@@ -1,6 +1,6 @@
 # Election administration and enrollment
 
-Use this module on the private registration service. The authenticated organizer creates a ballot definition and invites participants. Eligible participants prove control of a fresh voting key. A separate operator takes the frozen manifest and public roll through the [key ceremony](../../docs/remote-box.md#separate-operators). The [ballot service](../intake.mjs) never needs an organizer session, an invitation, or a list of voter names.
+Use this module on the private registration service. The authenticated organizer creates a ballot definition and invites participants. Eligible participants prove control of a fresh voting key. A separate operator takes the frozen manifest and public roll through the [key ceremony](../../docs/remote-box.md#separate-operators). The [ballot service](../intake.ts) never needs an organizer session, an invitation, or a list of voter names.
 
 ## Trust boundary
 
@@ -28,7 +28,7 @@ Signatures use Ed25519 over the 32 SHA-256 digest bytes. The hash input is UTF-8
 4. The client itself must prepend the UTF-8 bytes `SafeVote/control-1/enrollment-proof` and one zero byte to the decoded challenge before signing. Sign the resulting bytes with RSA-PSS, SHA-256 and a 32-byte salt. This separate message format prevents the registration challenge from doubling as a signed ballot tracker. The client keeps its signing key and recovery material. Call `enroll(token,voter,signature,recipient?)` with a lowercase hex signature. A successful transaction accepts the key once, clears the token and records enrollment. A key previously used in this registrar store is rejected even after withdrawal.
 5. `reissue(actor,id,seatId)` replaces an unused invitation and invalidates outstanding proofs. `withdraw(actor,id,seatId)` revokes either an invitation or a completed enrollment before freeze. For a lost enrolled credential, withdraw the old seat and issue a new invitation for a fresh key. Reconcile enrollment with the organizer before retrying an apparently lost confirmation. The same invitation cannot be redeemed twice.
 6. Show the organizer the counts, private labels, ballot and window from `get`. Submit the reviewed revision to `freeze(actor,id,revision)`. A stale revision, outstanding invitation, empty roll or elapsed enrollment window blocks freeze. Resolve outstanding invitations explicitly. Freeze seals the sorted public moduli, removes the live seat-to-key fields, and returns a digest. There is no unfreeze operation.
-7. Use `exportElection(actor,id)` to obtain only `{spec,roll,digest}`. Compare the freeze digest over a separate authenticated channel. The operator calls `validateBundle(bundle,expectedDigest)`, then passes `spec` and `roll` into [configure](../ceremony.mjs) with the eight operator announcements. Distribute the resulting **election fingerprint** separately. It also commits to the election authority keys. The earlier freeze digest covers only the manifest and the roll.
+7. Use `exportElection(actor,id)` to obtain only `{spec,roll,digest}`. Compare the freeze digest over a separate authenticated channel. The operator calls `validateBundle(bundle,expectedDigest)`, then passes `spec` and `roll` into [configure](../ceremony.ts) with the eight operator announcements. Distribute the resulting **election fingerprint** separately. It also commits to the election authority keys. The earlier freeze digest covers only the manifest and the roll.
 
 ## Audit and operational limits
 
@@ -36,4 +36,4 @@ Use `audit(actor,id)` to read and check the private hash chain of creation, invi
 
 The private store holds labels, hashed principals and a temporary key-to-seat mapping. History, application logs, network metadata, SQLite journal files and backups can still identify participants or correlate registrations. Apply separate access controls and retention policies. Encrypted storage, database replication, external verification of the account-to-key matching step, post-freeze key recovery and coordination with alternate return channels remain engineering work. Reconstitute the same transaction and uniqueness guarantees in any production database implementation.
 
-Run `make build` followed by `node tests/test_control.mjs` from the repository root for private-store, enrollment, authorization and Lean ceremony coverage.
+Run `make build` followed by `node tests/test_control.ts` from the repository root for private-store, enrollment, authorization and Lean ceremony coverage.
