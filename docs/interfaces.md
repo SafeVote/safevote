@@ -18,16 +18,26 @@ SafeVote has four interfaces: the voter site, the organizer site, the practice d
 
 **State** is what the person can see.
 
-1. It is plain data that survives JSON unchanged. No functions, class instances, dates, byte arrays or `undefined`. A time is a number of seconds. Bytes are text.
-2. It holds codes, not words. The state says `cause: "outside-window"` and the view turns that into a sentence from the [catalogue](../ui/i18n/README.md).
-3. It holds only what is on screen. Keys, passphrases and the randomness of a ballot stay inside the session and never appear in a state. A state can therefore be logged, kept as a sample or photographed.
+1. It is plain data that survives JSON unchanged. No functions, class instances, dates, byte arrays or `undefined`. A time is a number of seconds. Bytes are text. Every field is always present, and `null` says that there is nothing.
+2. It holds codes, not words. The state says `cause: "outside-window"` and the view turns that into a sentence from the [catalogue](../ui/i18n/README.md). A count, a list and a time travel as they are, and the view writes the plural, the list and the date. A name that the election or the device supplies, such as a title, a choice or the name of a saved file, is data and travels as it is.
+3. It holds only what is on screen. Keys, passphrases and the randomness of a ballot stay inside the session and never appear in a state. A sample state can therefore be kept in the repository and photographed. A screen that shows the person's choices has them in its state, so a real state stays on the person's device. It is never logged and never sent.
 4. A question put to the person, progress, a problem at a field, where attention should go and whether leaving would lose something are all state. Every interface has to be able to show them, so none of them may live in one interface's code.
-5. It is one closed union tagged by screen. A view that forgets a screen does not compile.
+5. It is one closed union tagged by screen. A view that forgets a screen does not compile. What one screen alone has is a named record of its own, so the same state can be written in a language that has no unions.
+
+Every state of an interface has the same few fields beside the screen's own.
+
+- `visit` counts the screens shown. A view starts a screen afresh when it changes and forgets what it kept for itself.
+- `busy` says that the controls are locked: an intent is being carried out, or a question waits for its answer.
+- A question is answered by one of two intents, to stay or to go ahead.
+- A problem names the field it is about. When the person changes that field, the view sends an intent that says so and the logic withdraws the problem. A view never hides a problem by itself, because the screen would then disagree with the state.
+- A failure that belongs to no field names the intent that failed. The view shows it beside the control that sends that intent, and at the top of the screen when that control is gone.
+- Attention is a place and a turn. The turn rises with every call, so attention can be called to the same place twice.
 
 **An intent** is what the person asked for.
 
 1. It is plain data, named for what the person wants, such as `ballot.cast`, and not for the control that was pressed.
-2. It carries what the person typed. A file the person picked travels as a `Picked` reference. The host keeps the file and the logic reads it through a port.
+2. It carries what the person typed. That can be a passphrase, so an intent is never logged. A file the person picked travels as a `Picked` reference. The host keeps the file and the logic reads it through a port.
+3. Two kinds of intent come from no control. The host says that the page has opened or that the person went back or forward. The view says that a field with a problem was changed.
 
 ## Ports
 
@@ -37,11 +47,15 @@ Whatever the logic needs from the platform is passed in when the session is crea
 
 A view takes the state and `send`. Text that is still being typed, an open disclosure and hover belong to the view. Anything that decides what happens next, or that must survive leaving the screen, belongs to the state.
 
-Every control a test presses carries a `data-testid` named after the intent it sends. Tests find controls by that name or by role, never by wording.
+A view of a platform that hands a picked file to the view itself also takes `pick`. A browser does: a file input gives its file to the page and to nothing else. `pick` hands the file to the host and returns the `Picked` reference that an intent can carry.
+
+The logic can fill a field too, as when a code is read from a file. The state then holds the logic's text. The view takes it when the screen starts afresh and when the logic changes it, and otherwise keeps what the person typed.
+
+Every control a test presses carries a `data-testid`. A control that sends an intent is named after the intent, followed by whatever the control fixes of it: `ballot.cast`, `ballot.mark/0/2`. A control that sends nothing is named for what it does in the view: `field.` for a field, `fold.` for a disclosure, `goto.` for a jump to a place on the screen, `pick.` for a file chooser and `link.` for a link that leaves the page. Tests find controls by that name or by role, never by wording.
 
 ## Sample states and stories
 
-Each interface keeps named sample states in a `fixtures.ts`: plain data, synthetic, one for every screen and for every condition of a screen worth looking at. A story draws one sample state. Other interfaces draw the same samples in their own previews, which is how two interfaces are compared.
+Each interface keeps named sample states in a `fixtures.ts`: plain data, synthetic, one for every screen and for every condition of a screen worth looking at. A story draws one sample state. A condition the view keeps for itself, such as an open disclosure or text in a field, has a story that acts on the page after it is drawn. Other interfaces draw the same samples in their own previews, which is how two interfaces are compared.
 
 The stories live in [ui/storybook](../ui/storybook/), a [Storybook](https://storybook.js.org) with its own locked packages that the shipped pages do not use. Stories whose title starts with `Components/` show one shared component. Every other story shows a whole screen.
 
