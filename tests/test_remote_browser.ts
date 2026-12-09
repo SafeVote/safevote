@@ -123,6 +123,7 @@ try {
   assert.deepEqual(await saved(), []);
   await shot("receipt");
   const [download] = await Promise.all([page.waitForEvent("download"), click("Save receipt")]);
+  assert.equal(download.suggestedFilename(), "safevote-receipt.json");
   await download.saveAs(tmp + "/ticket.json");
   await page.route("**/status", pending, { times: 1 });
   await open();

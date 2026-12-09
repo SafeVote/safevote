@@ -345,7 +345,7 @@ function save(name, obj) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
-const saveReceipt = (r) => save("safevote-receipt-" + r[3].slice(0, 8), r);
+const saveReceipt = (r: Receipt) => save("safevote-receipt", r);
 function local(method: "getItem" | "setItem" | "removeItem", value?: string, voter = credential.voter) {
   try {
     const key = "sv.pending." + e.pin + "." + voter;
