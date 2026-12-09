@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import type { Browser, BrowserType } from "playwright-core";
 
-const engines = ["chromium", "webkit", "firefox"] as const;
+const engines = ["chromium", "webkit"] as const;
 /** A browser engine Playwright can drive. */
 export type Engine = (typeof engines)[number];
 const isEngine = (name: string): name is Engine => engines.some((engine) => engine === name);
@@ -34,17 +34,17 @@ export async function launchChromium(executable: string | undefined): Promise<Br
   });
 }
 
-/** The engine SV_ENGINE names: `chromium` unless it says `webkit` or `firefox`. */
+/** The engine SV_ENGINE names: `chromium` unless it says `webkit`. */
 export function chosenEngine(): Engine {
   const engine = process.env["SV_ENGINE"] || "chromium";
-  assert(isEngine(engine), "SV_ENGINE must be chromium, webkit or firefox");
+  assert(isEngine(engine), "SV_ENGINE must be chromium or webkit");
   return engine;
 }
 
 /**
  * Launches the headless browser that SV_ENGINE names. Chromium runs from the
- * given executable. WebKit and Firefox are Playwright’s own builds and ignore
- * it. `make browser-engines` installs them.
+ * given executable. WebKit is Playwright’s own build and ignores it.
+ * `make browser-engines` installs it.
  */
 export async function launchBrowser(executable: string | undefined): Promise<Browser> {
   const engine = chosenEngine();

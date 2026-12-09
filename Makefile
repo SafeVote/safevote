@@ -74,15 +74,14 @@ hosted-browser-test: build web hosted-install browser-install
 .PHONY: browser-install browser-engines engines-test accessibility-test
 browser-install: tests/node_modules/.safevote-stamp
 
-# Playwright's own WebKit and Firefox builds, kept in the user's cache. Name one
-# with ENGINES=webkit where the other has no build for the system. On Linux,
-# ENGINE_FLAGS=--with-deps also installs the system libraries they need.
-ENGINES ?= webkit firefox
+# Playwright's own WebKit build, kept in the user's cache. On Linux,
+# ENGINE_FLAGS=--with-deps also installs the system libraries it needs.
+ENGINES ?= webkit
 ENGINE_FLAGS ?=
 browser-engines: browser-install
 	cd tests && npx --no-install playwright-core install $(ENGINE_FLAGS) $(ENGINES)
 
-# The journeys that need no virtual authenticator, in the other two engines.
+# The journeys that need no virtual authenticator, in WebKit. Every browser on an iPhone runs on it.
 engines-test: build web browser-install
 	for engine in $(ENGINES); do \
 	  for journey in desk-browser test_remote_browser test_dev; do \

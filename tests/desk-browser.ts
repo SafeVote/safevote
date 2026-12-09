@@ -1,5 +1,5 @@
 /* Run with playwright-core and a Chromium-family executable supplied by the host,
-   or with SV_ENGINE naming one of Playwright’s own WebKit and Firefox builds. */
+   or with SV_ENGINE=webkit for Playwright’s own WebKit build. */
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

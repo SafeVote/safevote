@@ -84,7 +84,7 @@ jobs:
       - name: Accessibility checks
         if: ${{ !cancelled() }}
         run: make accessibility-test
-      - name: Install Playwright's WebKit and Firefox
+      - name: Install Playwright's WebKit
         if: ${{ !cancelled() }}
         timeout-minutes: 20
         run: |
@@ -98,6 +98,6 @@ jobs:
             sudo dpkg --configure -a || true
           done
           exit 1
-      - name: Voter, practice desk and rehearsal journeys in WebKit and Firefox
+      - name: Voter, practice desk and rehearsal journeys in WebKit
         if: ${{ !cancelled() }}
         run: make engines-test

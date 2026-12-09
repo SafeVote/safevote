@@ -52,9 +52,9 @@ await build({
   minify: true,
   logLevel: "warning",
 });
-// The clients support the browsers Tailwind 4 does: Chrome 111, Safari 16.4 and
-// Firefox 128. esbuild lowers syntax to its target but supplies no missing
-// library function, so refuse a bundle that names one those browsers lack.
+// The clients support Chrome 111 and Safari 16.4 or later. esbuild lowers syntax
+// to its target but supplies no missing library function, so refuse a bundle
+// that names one those browsers lack.
 const tooNew =
   /\b(?:URL\.(?:canParse|parse)|(?:Object|Map)\.groupBy|Array\.fromAsync|Promise\.(?:withResolvers|try)|AbortSignal\.any|RegExp\.escape|Iterator\.from|Error\.isError|Math\.sumPrecise|Uint8Array\.from(?:Hex|Base64)|Intl\.DurationFormat|Temporal\.[A-Z]\w+)\b|\.(?:toHex|toBase64|setFromHex|setFromBase64|isSubsetOf|isSupersetOf|isDisjointFrom|symmetricDifference|getOrInsert|getOrInsertComputed)\(/g;
 for (const file of readdirSync(out, { recursive: true, encoding: "utf8" })) {
