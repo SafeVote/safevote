@@ -8,6 +8,7 @@ import {
   generators,
   hash,
   listDigest,
+  listMembers,
   mixStage,
   pedersen,
   pedersenOver,
@@ -502,6 +503,12 @@ for (const outsider of [1n, nested.q, 2n * nested.q, 3n * nested.q])
     refusals += 4;
   }
   assert.equal(group.mul(half, half), group.one);
+  // The same test, on its own, for whoever takes a chain one stage at a time.
+  assert.equal(await listMembers(group, rows), true);
+  assert.equal(await listMembers(group, moved(rows, 77)), false);
+  assert.equal(await listMembers(group, moved(moved(rows, 3), 99)), false);
+  assert.equal(await listMembers(group, rows.slice(0, 4)), true);
+  assert.equal(await listMembers(group, moved(rows, 2).slice(0, 4)), false);
   assert.deepEqual(
     await verifyShuffle(mix, 1, input, moved(moved(rows, 3), 99), proof),
     refused("shuffle-membership"),

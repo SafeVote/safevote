@@ -458,11 +458,18 @@ async function batchOf<E, C>(
   return { seed, u };
 }
 
-interface Commitments<E, C> {
+/** The prover's first message of the argument. A proof carries the challenge in its place,
+    and the verifier computes it back. */
+export interface Commitments<E, C> {
+  /** t_1 */
   readonly t1: C;
+  /** t_2 */
   readonly t2: C;
+  /** t_3 */
   readonly t3: C;
+  /** t_4,1 … t_4,w */
   readonly t4: readonly Ciphertext<E>[];
+  /** t̂_1 … t̂_N */
   readonly links: readonly C[];
 }
 
@@ -800,6 +807,75 @@ async function allMembers<T>(
   return true;
 }
 
+/** Checks 6 and 7: the commitments that the lists, the batch challenges `u`, the challenge and
+    the responses determine. It tests no shape, range or membership, and it hashes nothing. */
+export function commitmentsOf<E, C>(
+  mix: Mix<E, C>,
+  input: readonly Row<E>[],
+  output: readonly Row<E>[],
+  proof: ShuffleProof<C>,
+  u: readonly bigint[],
+): Commitments<E, C> {
+  const { group, commitment: com, key } = mix;
+  const q = group.q;
+  const n = input.length;
+  // 6. The public values the argument is about.
+  const key0 = com.base(0);
+  const keys = bases(com, n);
+  const times = (a: C, b: C): C => com.mul(a, b);
+  const sum = com.mul(
+    proof.permutation.reduce(times, com.one),
+    com.exp(keys.reduce(times, com.one), q - 1n),
+  );
+  const total = u.reduce((a, b) => (a * b) % q, 1n);
+  const last = com.mul(at(proof.chain, n - 1), com.exp(key0, (q - total) % q));
+  const cu = windowFor(n, group.challengeBits);
+  const du = digitsOf(u, group.challengeBits, cu);
+  const weighted = product(com, proof.permutation, du, cu);
+  // 7. The commitments that the challenge and the responses determine.
+  const e = proof.challenge;
+  const bits = bitLength(q);
+  const cs = windowFor(n, bits);
+  const ds = digitsOf(proof.permuted, bits, cs);
+  const t4: Ciphertext<E>[] = [];
+  for (const [j, response] of proof.columns.entries()) {
+    const [a, b] = column(input, j);
+    const [a2, b2] = column(output, j);
+    t4.push([
+      group.mul(
+        group.mul(group.exp(product(group, a, du, cu), e), group.exp(group.g, response)),
+        product(group, a2, ds, cs),
+      ),
+      group.mul(
+        group.mul(group.exp(product(group, b, du, cu), e), group.exp(key, response)),
+        product(group, b2, ds, cs),
+      ),
+    ]);
+  }
+  const links: C[] = [];
+  let before = small(com, key0);
+  for (const [i, value] of proof.chain.entries()) {
+    const here = small(com, value);
+    links.push(
+      com.mul(
+        dual(com, here, e, before, at(proof.permuted, i), bits),
+        com.blind(at(proof.links, i)),
+      ),
+    );
+    before = here;
+  }
+  return {
+    t1: com.mul(com.exp(sum, e), com.blind(proof.sum)),
+    t2: com.mul(com.exp(last, e), com.blind(proof.product)),
+    t3: com.mul(
+      com.mul(com.exp(weighted, e), com.blind(proof.weighted)),
+      product(com, keys, ds, cs),
+    ),
+    t4,
+    links,
+  };
+}
+
 async function check<E, C>(
   mix: Mix<E, C>,
   stage: number,
@@ -866,66 +942,18 @@ async function check<E, C>(
   // 4 and 5. The statement and the batch challenges.
   const statement = await statementOf(mix, stage, n, width, inputDigest, outputDigest);
   const { seed, u } = await batchOf(mix, statement, proof.permutation);
-  // 6. The public values the argument is about.
-  const key0 = com.base(0);
-  const keys = bases(com, n);
-  const times = (a: C, b: C): C => com.mul(a, b);
-  const sum = com.mul(
-    proof.permutation.reduce(times, com.one),
-    com.exp(keys.reduce(times, com.one), q - 1n),
-  );
-  const total = u.reduce((a, b) => (a * b) % q, 1n);
-  const last = com.mul(at(proof.chain, n - 1), com.exp(key0, (q - total) % q));
-  const cu = windowFor(n, group.challengeBits);
-  const du = digitsOf(u, group.challengeBits, cu);
-  const weighted = product(com, proof.permutation, du, cu);
-  // 7. The commitments that the challenge and the responses determine.
-  const e = proof.challenge;
-  const bits = bitLength(q);
-  const cs = windowFor(n, bits);
-  const ds = digitsOf(proof.permuted, bits, cs);
-  const t4: Ciphertext<E>[] = [];
-  for (const [j, response] of proof.columns.entries()) {
-    const [a, b] = column(input, j);
-    const [a2, b2] = column(output, j);
-    t4.push([
-      group.mul(
-        group.mul(group.exp(product(group, a, du, cu), e), group.exp(group.g, response)),
-        product(group, a2, ds, cs),
-      ),
-      group.mul(
-        group.mul(group.exp(product(group, b, du, cu), e), group.exp(key, response)),
-        product(group, b2, ds, cs),
-      ),
-    ]);
-  }
-  const links: C[] = [];
-  let before = small(com, key0);
-  for (const [i, value] of proof.chain.entries()) {
-    const here = small(com, value);
-    links.push(
-      com.mul(
-        dual(com, here, e, before, at(proof.permuted, i), bits),
-        com.blind(at(proof.links, i)),
-      ),
-    );
-    before = here;
-  }
-  const t: Commitments<E, C> = {
-    t1: com.mul(com.exp(sum, e), com.blind(proof.sum)),
-    t2: com.mul(com.exp(last, e), com.blind(proof.product)),
-    t3: com.mul(
-      com.mul(com.exp(weighted, e), com.blind(proof.weighted)),
-      product(com, keys, ds, cs),
-    ),
-    t4,
-    links,
-  };
+  // 6 and 7. The commitments that the challenge and the responses determine.
+  const t = commitmentsOf(mix, input, output, proof, u);
   // 8 and 9. The challenge they hash to.
-  return (await challengeOf(mix, seed, proof.chain, t)) === e
+  return (await challengeOf(mix, seed, proof.chain, t)) === proof.challenge
     ? { ok: true }
     : refuse("shuffle-proof");
 }
+
+/** Whether every ciphertext of a list is in the group, tested as `verifyShuffle` tests its
+    lists. Whoever takes a chain one stage at a time tests the first input with this. */
+export const listMembers = async <E>(group: Group<E>, rows: readonly Row<E>[]): Promise<boolean> =>
+  allMembers(group, rows.flat(2), await listDigest(group, rows));
 
 /** Checks one proof of shuffle. `inputIsChecked` says that the caller has already tested every
     input ciphertext for membership, as a verifier of the previous stage has. */
