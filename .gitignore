@@ -6,3 +6,7 @@
 /ui/kotlin/local.properties
 __pycache__/
 .DS_Store
+/rehearsal/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal

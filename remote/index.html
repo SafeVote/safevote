@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>SafeVote · Remote ballot</title>
+    <link href="style.css" rel="stylesheet" />
+    <script defer src="../ui/web/example.js"></script>
+    <script defer src="../ui/web/verifier.js"></script>
+    <script defer src="protocol.js"></script>
+    <script defer src="recount.js"></script>
+    <script defer src="client.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="row">
+        <div class="brand">
+          <svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="none">
+            <rect x="1" y="1" width="30" height="30" rx="8" fill="#0b6155" />
+            <path d="M8 15l5 5L24 9M8 24h16" stroke="white" stroke-width="2.6" stroke-linecap="round" />
+          </svg>
+          SafeVote
+        </div>
+        <span class="badge">Rehearsal only</span>
+      </div>
+    </header>
+    <main>
+      <nav aria-label="Tasks">
+        <button id="vote">Vote</button><button id="verify">Verify a result</button
+        ><button id="enroll">Create a key</button>
+      </nav>
+      <section id="desk" aria-labelledby="heading"></section>
+      <p id="progress" role="status"></p>
+      <p id="error" role="alert"></p>
+      <noscript>Enable JavaScript to encrypt your ballot and verify the record.</noscript>
+    </main>
+    <footer>
+      Use fictional details only. This experimental system makes replacements visible under the same
+      public key. Keep your key file and passphrase private.
+    </footer>
+  </body>
+</html>

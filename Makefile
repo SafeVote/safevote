@@ -28,3 +28,7 @@ clients: build native
 ui-test: build
 	python3 scripts/bundle-ui-fixture.py --check
 	node tests/test_web.cjs
+
+.PHONY: remote-test
+remote-test: build
+	node tests/test_box.mjs
