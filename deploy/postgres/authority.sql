@@ -35,15 +35,19 @@ CREATE TABLE sv_guard.transition (
 );
 -- Held across each primary operation. A stop waits for admitted calls to
 -- complete. A disconnected authority fails closed at the application layer.
+-- The lock is taken first and the prefix is read by a second statement. One
+-- statement that waited for a retention would lock the new row version beside
+-- the record it had joined to the old one, and return no previous head.
 CREATE FUNCTION sv_guard.enter(p_pin text,p_token bytea)
 RETURNS TABLE(retained bigint,head bytea,previous_head bytea) LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
+  PERFORM 1 FROM sv_guard.writer p WHERE p.pin=p_pin
+    AND p.binding=encode(sha256(p_token),'hex') AND NOT p.stopped FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'writer-fenced'; END IF;
   RETURN QUERY SELECT p.retained,p.head,CASE WHEN p.retained=1 THEN sha256(decode(p.pin,'hex')) ELSE r.head END
     FROM sv_guard.writer p LEFT JOIN sv_guard.record r ON r.pin=p.pin AND r.slot=p.retained-2
-    WHERE p.pin=p_pin
-    AND p.binding=encode(sha256(p_token),'hex') AND NOT p.stopped FOR SHARE OF p;
-  IF NOT FOUND THEN RAISE EXCEPTION 'writer-fenced'; END IF;
+    WHERE p.pin=p_pin;
 END $$;
 -- Retain only short-lived random status nonces in the authority so a new
 -- primary can reject replays immediately without a post-handoff blackout.

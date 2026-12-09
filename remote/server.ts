@@ -38,9 +38,10 @@ const codes = new Map([
   ["invalid-selection-proof", 400],
 ]);
 // The service's own condition, not a fault in the request. The voter is told to try again.
-// A verifier ran out of time, or the writer gate found this database a step behind the
-// authority. That is its state for a moment each time the archive records a ballot, and its
-// state for as long as an operator must not let it write.
+// A verifier ran out of time, or the writer gate found that this database does not serve the
+// authority's prefix. The gate waits out the moment in which the archive worker records a
+// ballot. This is what remains: a worker that stopped between its two commits, or a database
+// that an operator must not let write.
 const conditions = new Set(["verifier-timeout", "authority-prefix-disagreement"]);
 // A slow sender may hold an upload slot, but never one of the verifier slots.
 // The per-address share equals the verifier limit, so a deployment whose

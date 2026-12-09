@@ -29,7 +29,7 @@ export type WriterGate = {
     catchupSlot?: number,
   ): Promise<T>;
   offer(slot: number, bytes: Buffer): Promise<Buffer>;
-  retain(slot: number, version: string, hash: Buffer): Promise<void>;
+  retain(primary: Pool, slot: number, version: string, hash: Buffer): Promise<void>;
   consumeStatus(primary: Pool, nonce: Buffer, second: number): Promise<void>;
 };
 // The verifier's proposed close plus the SHA-256 of the exact board bytes.

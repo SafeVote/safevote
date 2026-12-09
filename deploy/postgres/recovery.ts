@@ -7,6 +7,7 @@ import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { setTimeout as pause } from "node:timers/promises";
 import { join } from "node:path";
 import { B, W, verify, signature } from "../../remote/shared.ts";
 import { insertPoll, reconstruct, validateRoll } from "./intake.ts";
@@ -111,40 +112,70 @@ export async function initializeGate(owner: Pool, pin: string, token: string): P
   });
 }
 
+// The primary serves the authority's prefix, lacks exactly its last row, or neither.
+type Agreement = "current" | "behind" | "apart";
+// Milliseconds a caller waits before each further look at a primary that is one row behind.
+const patience = [10, 30, 90];
+
 // Only these methods are needed by running servers. All comparisons are to
-// independent state under the authority's shared writer lock.
-export function writerGate(pool: Pool, pin: string, token: string): WriterGate {
+// independent state under the authority's shared writer lock. `wait` is the
+// pause between two looks at a primary that is one row behind.
+export function writerGate(
+  pool: Pool,
+  pin: string,
+  token: string,
+  wait: (ms: number) => Promise<unknown> = pause,
+): WriterGate {
   const binding = bindingFor(token);
   const args = [pin, raw(token)];
+  // Takes the shared writer lock. `agreement` then compares the primary's own
+  // prefix with the authority's, and `last` is the authority's newest slot.
+  async function entered(
+    client: PoolClient,
+    primary: Pool,
+  ): Promise<{ last: number; agreement: () => Promise<Agreement> }> {
+    const [live] = await rows(client, "SELECT * FROM sv_guard.enter($1,$2)", args);
+    need(live, "writer-fenced");
+    const retained = text(live, "retained"),
+      head = bytea(live, "head"),
+      previous = optionalBytea(live, "previous_head");
+    const agreement = async (): Promise<Agreement> => {
+      const [stored] = await rows(primary, "SELECT * FROM sv_box.prefix($1,$2)", [pin, binding]);
+      if (!stored) return "apart";
+      const root = bytea(stored, "head");
+      if (stored["retained"] === retained && root.equals(head)) return "current";
+      const oneBehind =
+        Number(stored["retained"]) === Number(retained) - 1 && previous && root.equals(previous);
+      return oneBehind ? "behind" : "apart";
+    };
+    return { last: Number(retained) - 1, agreement };
+  }
+  // `catchupSlot` names the one slot the primary may still lack: the slot whose
+  // confirmation the caller is about to make. For every other caller a primary
+  // that is exactly one row behind is a confirmation in progress, which follows
+  // its retention within milliseconds. That caller lets go of the writer lock
+  // and looks again before it refuses, so a voter is not told to try again for
+  // a state that is about to pass. Any other disagreement is refused at once.
   async function run<T>(
     primary: Pool,
     action: (binding: string, client: PoolClient) => Promise<T>,
     catchupSlot?: number,
   ): Promise<T> {
-    return transaction(pool, async (client) => {
-      const [live] = await rows(client, "SELECT * FROM sv_guard.enter($1,$2)", args);
-      need(live, "writer-fenced");
-      const retained = text(live, "retained"),
-        head = bytea(live, "head"),
-        previous = optionalBytea(live, "previous_head");
-      async function assertPrefix(allowCatchup = false): Promise<void> {
-        const [stored] = await rows(primary, "SELECT * FROM sv_box.prefix($1,$2)", [pin, binding]);
-        const current =
-          stored && stored["retained"] === retained && bytea(stored, "head").equals(head);
-        const oneBehind =
-          allowCatchup &&
-          stored &&
-          catchupSlot === Number(retained) - 1 &&
-          Number(stored["retained"]) === catchupSlot &&
-          previous &&
-          bytea(stored, "head").equals(previous);
-        need(current || oneBehind, "authority-prefix-disagreement");
-      }
-      await assertPrefix(catchupSlot !== undefined);
-      const result = await action(binding, client);
-      await assertPrefix();
-      return result;
-    });
+    for (let attempt = 0; ; attempt++) {
+      const done = await transaction(pool, async (client): Promise<{ result: T } | null> => {
+        const { last, agreement } = await entered(client, primary);
+        const before = await agreement();
+        if (before === "behind" && catchupSlot !== last) return null;
+        need(before !== "apart", "authority-prefix-disagreement");
+        const result = await action(binding, client);
+        need((await agreement()) === "current", "authority-prefix-disagreement");
+        return { result };
+      });
+      if (done) return done.result;
+      const ms = patience[attempt];
+      need(ms !== undefined, "authority-prefix-disagreement");
+      await wait(ms);
+    }
   }
   async function offer(slot: number, bytes: Buffer): Promise<Buffer> {
     const [row] = await rows(pool, "SELECT sv_guard.offer($1,$2,$3,$4) AS bytes", [
@@ -155,8 +186,21 @@ export function writerGate(pool: Pool, pin: string, token: string): WriterGate {
     need(row, "invalid-database-row");
     return bytea(row, "bytes");
   }
-  async function retain(slot: number, version: string, hash: Buffer): Promise<void> {
-    await pool.query("SELECT sv_guard.retain($1,$2,$3,$4,$5)", [...args, slot, version, hash]);
+  // The authority's prefix moves only for a primary that still serves the slot
+  // before it. sv_guard.retain locks the writer row, so a stop waits for this
+  // commit, and a source that an interrupted stop has already retired is found
+  // here. Otherwise the authority could pass a retired source by one row, and
+  // neither a confirmation nor a repeated halt could bring the two together.
+  async function retain(primary: Pool, slot: number, version: string, hash: Buffer): Promise<void> {
+    await transaction(pool, async (client) => {
+      await client.query("SELECT sv_guard.retain($1,$2,$3,$4,$5)", [...args, slot, version, hash]);
+      const { last, agreement } = await entered(client, primary);
+      const after = await agreement();
+      need(
+        after === "current" || (after === "behind" && slot === last),
+        "authority-prefix-disagreement",
+      );
+    });
   }
   async function consumeStatus(primary: Pool, used: Buffer, second: number): Promise<void> {
     await run(primary, async (_, client) => {
@@ -183,7 +227,8 @@ export async function halt(
       client,
       `UPDATE sv_guard.writer w SET stopped=true,
       successor=$3,challenge=$4 WHERE pin=$1 AND binding=$2 AND NOT stopped
-      AND NOT EXISTS (SELECT 1 FROM sv_guard.transition t WHERE t.pin=w.pin AND t.binding=$3) RETURNING retained,head,intent`,
+      AND NOT EXISTS (SELECT 1 FROM sv_guard.transition t WHERE t.pin=w.pin AND t.binding=$3) RETURNING retained,head,intent,
+      (SELECT instance FROM sv_guard.transition t WHERE t.pin=w.pin AND t.generation=w.generation) AS instance`,
       [pin, oldBinding, successor, nonce()],
     );
     need(boundary, "writer-fenced");
@@ -194,11 +239,13 @@ export async function halt(
     // commits even direct, stale application SQL is rejected by the old primary.
     // If the process crashes between commits, the same halt can be retried.
     await transaction(primary, async (source) => {
+      // A candidate that lost an earlier promotion carries the same binding.
+      // Only the instance the authority bound to this generation is the source.
       const [old] = await rows(
         source,
-        `UPDATE sv_box.poll SET retired=true WHERE pin=$1 AND writer_hash=$2
+        `UPDATE sv_box.poll SET retired=true WHERE pin=$1 AND writer_hash=$2 AND instance=$3
          RETURNING slots,retained,archive_root,frozen`,
-        [pin, oldBinding],
+        [pin, oldBinding, text(boundary, "instance")],
       );
       need(old, "wrong-primary");
       need(!old["frozen"], "already-frozen");

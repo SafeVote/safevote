@@ -1,8 +1,8 @@
 // Run in the isolated cluster from deploy/test-postgres.sh. No cloud clients.
 import assert from "node:assert/strict";
-import type { Pool as PgPool } from "pg";
+import type { Pool as PgPool, PoolClient } from "pg";
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -69,6 +69,26 @@ const archive: Archive = {
   },
 };
 const secret = (): string => randomBytes(32).toString("hex");
+// A coordinator that is lost before its outer commit. Every COMMIT on this pool
+// fails, and the transaction is rolled back as the server would on a dropped
+// connection. What an inner transaction on another database committed stays.
+function losingCommits(source: PgPool): PgPool {
+  return new Proxy(source, {
+    get(target, name, receiver): unknown {
+      if (name !== "connect") return Reflect.get(target, name, receiver);
+      return async (): Promise<PoolClient> =>
+        new Proxy(await target.connect(), {
+          get(client, field, self): unknown {
+            if (field !== "query") return Reflect.get(client, field, self);
+            return (text: string, values?: unknown[]): unknown =>
+              text === "COMMIT"
+                ? Promise.reject(new Error("coordinator-lost"))
+                : client.query(text, values);
+          },
+        });
+    },
+  });
+}
 try {
   await primary.query(
     "CREATE ROLE sv_in LOGIN; CREATE ROLE sv_archive LOGIN; CREATE ROLE sv_close LOGIN; CREATE ROLE sv_gate_in LOGIN; CREATE ROLE sv_gate_archive LOGIN; CREATE ROLE sv_gate_observer LOGIN",
@@ -190,7 +210,47 @@ try {
   await primary.query("UPDATE sv_box.poll SET archive_root=decode($1,'hex')", [live[5]]);
   const next = await make(2);
   assert.deepEqual(await box.accept(next), { state: "pending" });
-  await retainNext(worker, trust, sign, archive, workerGate);
+  // A caller that enters while a retention holds the writer row waits for it,
+  // and must then see the prefix that retention left: the new count, the new
+  // head and the head before it. The worker's comparison with the primary is
+  // delayed here until the entering caller is waiting for the lock.
+  let late: Promise<unknown[]> | undefined;
+  const whileRetaining = new Proxy(worker, {
+    get(target, name, receiver): unknown {
+      if (name !== "query") return Reflect.get(target, name, receiver);
+      return async (text: string, values?: unknown[]): Promise<unknown> => {
+        if (text.includes("sv_box.prefix") && !late) {
+          late = rows(gateIn, "SELECT * FROM sv_guard.enter($1,$2)", [
+            pin,
+            Buffer.from(token, "hex"),
+          ]);
+          const blocked = async (): Promise<boolean> =>
+            (
+              await rows(
+                owner,
+                "SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%sv_guard.enter%'",
+              )
+            ).length === 1;
+          while (!(await blocked())) await wait(5);
+        }
+        return target.query(text, values);
+      };
+    },
+  });
+  await retainNext(worker, trust, sign, archive, {
+    ...workerGate,
+    retain: (_, slot, version, hash) => workerGate.retain(whileRetaining, slot, version, hash),
+  });
+  assert(late);
+  const [afterRetention] = await late;
+  const [before] = await rows(owner, "SELECT head FROM sv_guard.record WHERE slot=0");
+  const [now] = await rows(owner, "SELECT retained,head FROM sv_guard.writer");
+  assert(afterRetention && before && now && Buffer.isBuffer(before["head"]));
+  assert.deepEqual(afterRetention, {
+    retained: "2",
+    head: now["head"],
+    previous_head: before["head"],
+  });
   await attestBy(await challenge(observer, pin), 1);
   await assert.rejects(attestBy(live, 1), /checkpoint-rollback/);
   const third = await make(3);
@@ -218,8 +278,13 @@ try {
   });
   await locked.promise;
   let halted = false;
+  // This coordinator is lost between its two commits. The source is retired and
+  // the authority is not stopped.
   const stopping = (async (): Promise<void> => {
-    await halt(owner, primary, pin, binding, successor);
+    await assert.rejects(
+      halt(losingCommits(owner), primary, pin, binding, successor),
+      /coordinator-lost/,
+    );
     halted = true;
   })();
   await wait(35);
@@ -227,6 +292,23 @@ try {
   hold.resolve();
   await during;
   await stopping;
+  // A worker that was past its offer finishes its upload now. It must not move
+  // the authority beyond the retired source: no confirmation and no repeated
+  // halt could bring the two together again. The retention is refused and
+  // undone, the intent stays, and the same halt passes.
+  const authorityState = async (): Promise<unknown> =>
+    (
+      await rows(observer, "SELECT stopped,retained,pending FROM sv_guard.observation($1)", [pin])
+    )[0];
+  const offered = await workerGate.offer(2, Buffer.from("x"));
+  await assert.rejects(
+    workerGate.retain(worker, 2, "v2", createHash("sha256").update(offered).digest()),
+    /authority-prefix-disagreement/,
+  );
+  assert.deepEqual(await authorityState(), { stopped: false, retained: "2", pending: true });
+  await assert.rejects(box.lookup(voter.voter), /authority-prefix-disagreement/);
+  await halt(owner, primary, pin, binding, successor);
+  assert.deepEqual(await authorityState(), { stopped: true, retained: "2", pending: true });
   await assert.rejects(box.lookup(voter.voter), /writer-fenced/);
   // A halted writer says so. It never tells an enrolled voter the key is unknown.
   await assert.rejects(box.enrolled(voter.voter), /writer-fenced/);
@@ -294,6 +376,9 @@ try {
   assert.deepEqual(await latest(), fourth);
   await assert.rejects(box.accept(first), /writer-fenced/);
   await assert.rejects(halt(owner, target, pin, successor, binding), /writer-fenced/);
+  // The candidate that lost the promotion carries the new writer's binding too.
+  // It is not the source: only the instance the authority bound may be retired.
+  await assert.rejects(halt(owner, loser, pin, successor, bindingFor(secret())), /wrong-primary/);
   const resumed = await challenge(observer, pin);
   assert.equal(resumed[2], "2");
   assert.equal(resumed[4], "4");

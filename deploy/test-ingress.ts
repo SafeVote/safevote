@@ -138,7 +138,18 @@ try {
   // The operator is told why, at most once a second. Nothing else was refused without a reason.
   assert.equal(refusals[0], "Refused /cast authority-prefix-disagreement");
   assert(refusals.length <= 2);
-  await retainNext(worker, trust, sign, archive, workerGate);
+  // Those two answers came after the gate had looked four times. A confirmation
+  // normally follows within milliseconds, so the gate lets go of the writer lock
+  // and looks again before it refuses. Here the worker resumes during the first
+  // pause, which it could not do if the lock were still held, and the second
+  // look passes.
+  let pauses = 0;
+  const patient = writerGate(gateIn, pin, token, async () => {
+    pauses++;
+    await retainNext(worker, trust, sign, archive, workerGate);
+  });
+  await patient.run(intake, async () => {});
+  assert.equal(pauses, 1);
   const [code, ticket] = await post("/cast", packet);
   assert.equal(code, 200);
   await B.receipt(hostedBox.e, ticket);

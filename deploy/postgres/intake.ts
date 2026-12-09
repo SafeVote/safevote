@@ -348,7 +348,7 @@ export async function retainNext(
     "archive-conflict",
   );
   verify("box-receipt", trust, ticket);
-  if (gate) await gate.retain(slot, version, bodyHash);
+  if (gate) await gate.retain(worker, slot, version, bodyHash);
   const confirm = async (writer: string): Promise<void> => {
     await worker.query("SELECT sv_box.confirm($1,$2,$3,$4,$5,$6)", [
       pin,
