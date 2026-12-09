@@ -400,6 +400,7 @@ globalThis.SafeVoteWeb = (() => {
   }
   return {
     evaluate,
+    arr, count, rsaBytes, signed, member, pair, commit, prepare, bitOK, quorum,
     configPin,
     tree,
     tag,

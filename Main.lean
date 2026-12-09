@@ -1,4 +1,4 @@
-import SafeVote.Wire
+import SafeVote.Box.Stream
 
 open SafeVote.Wire
 
@@ -11,7 +11,12 @@ private def readRequest (s : IO.FS.Stream) : IO ByteArray := do
     if chunk.isEmpty || bytes.size > maxBytes then return bytes
   return bytes
 
-def main : IO UInt32 := do
-  let result := evaluate (← readRequest (← IO.getStdin))
+def main (args : List String) : IO UInt32 := do
+  let input ← IO.getStdin
+  let result ← match args with
+    | [] => do pure (evaluate (← readRequest input))
+    | [mode,pin] => SafeVote.Box.stream input mode pin none
+    | ["recount",pin,receipt] => SafeVote.Box.stream input "recount" pin (some receipt)
+    | _ => pure (.error "invalid-arguments")
   (← IO.getStdout).putStrLn (render result)
   return if result.isOk then 0 else 1

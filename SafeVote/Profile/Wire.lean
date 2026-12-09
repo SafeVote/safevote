@@ -4,33 +4,33 @@ import SafeVote.Wire.Decode
 namespace SafeVote.Wire.ProfileWire
 open Lean SafeVote.Profile
 
-private def rsa (j : Json) : Decode Bytes := do
+def rsa (j : Json) : Decode Bytes := do
   let b ← hexBytes j
   if b.size != 256 then throw "invalid-rsa-width"
   return b
 
-private def groupPoint (j : Json) : Decode Nat := do
+def groupPoint (j : Json) : Decode Nat := do
   let b ← hexChunks j 512
   if b.size != 512 then throw "invalid-group-width"
   return num b
 
-private def groupJson (n : Nat) : Json :=
+def groupJson (n : Nat) : Json :=
   let b := point n
   toJson [Hash.Sha256.Hex.encode (b.extract 0 256), Hash.Sha256.Hex.encode (b.extract 256 512)]
-private def hex (b : Bytes) := toJson (Hash.Sha256.Hex.encode b)
+def hex (b : Bytes) := toJson (Hash.Sha256.Hex.encode b)
 private def small (j : Json) : Decode Nat := return num (← hex32 j)
 private def choice : Json → Decode Bool
   | .str "yes" => .ok true | .str "no" => .ok false | _ => .error "invalid-choice"
-private def response : Json → Decode Response
+def response : Json → Decode Response
   | .arr #[c,v] => return ⟨← small c, ← small v⟩ | _ => .error "invalid-wire"
 private def responseJson (s : Response) := Json.arr #[hex (scalar s.c), hex (scalar s.v)]
 private def cipher : Json → Decode Cipher
   | .arr #[a,b] => return ⟨← groupPoint a, ← groupPoint b⟩ | _ => .error "invalid-wire"
-private def ballot : Json → Decode Ballot
+def ballot : Json → Decode Ballot
   | .arr #[ct,z,o] => return ⟨← cipher ct, ← response z, ← response o⟩ | _ => .error "invalid-wire"
 private def ballotJson (b : Ballot) :=
   Json.arr #[.arr #[groupJson b.ct.a, groupJson b.ct.b], responseJson b.zero, responseJson b.one]
-private def signer : Json → Decode Signature
+def signer : Json → Decode Signature
   | .arr #[i,s] => return ⟨← decimal i, ← rsa s⟩ | _ => .error "invalid-wire"
 private def checkpoint : Json → Decode Checkpoint
   | .arr #[ph,n,h,ss] => do

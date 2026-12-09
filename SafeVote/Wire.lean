@@ -1,4 +1,4 @@
-import SafeVote.Profile.Wire
+import SafeVote.Box.Protocol
 import SafeVote.Core
 import SafeVote.Helios
 import SafeVote.ElectionGuard.Context
@@ -11,7 +11,7 @@ def maxBytes : Nat := 1048576
 
 /-- Bound nesting and token sizes before entering the general JSON parser. v1 uses
     arrays and unescaped ASCII strings exclusively. Counts in requests are decimal strings. -/
-private def lexicalCheck (bs : ByteArray) : Decode Unit := do
+def lexicalCheck (bs : ByteArray) : Decode Unit := do
   if bs.size > maxBytes then throw "request-limit"
   let mut quoted := false
   let mut depth := 0
@@ -98,7 +98,8 @@ private def dispatch : Json → Decode Json
       ("effective", toJson (final.map Remote.Submission.ballot)),
       ("superseded", toJson (history.submissions.length - final.length))]
   | .arr #[.str "safevote-1", .str op, trust, body] =>
-    if ProfileWire.operations.contains op then ProfileWire.run op trust body else .error "unknown-operation"
+    if ["box-config", "box-envelope", "box-receipt"].contains op then Box.run op trust body
+    else if ProfileWire.operations.contains op then ProfileWire.run op trust body else .error "unknown-operation"
   | .arr #[.str version, _, _, _] =>
     .error (if version == "safevote-1" then "unknown-operation" else "unknown-version")
   | _ => .error "invalid-wire"
