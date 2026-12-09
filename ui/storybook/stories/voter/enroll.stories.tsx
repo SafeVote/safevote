@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "storybook-solidjs-vite";
-import { enroll, enrollDifferent } from "../../../../remote/client/fixtures.ts";
+import { enroll, enrollDifferent, enrollInvited } from "../../../../remote/client/fixtures.ts";
 import { filled, sample, voter, type Sample } from "./stage.tsx";
 
 const meta: Meta<typeof Sample> = { title: "Voter/Enroll", ...voter };
@@ -14,3 +14,4 @@ export const DifferentPassphrases: Story = {
     filled({ "new-passphrase": "a synthetic phrase", "repeat-passphrase": "another phrase" }),
   ],
 };
+export const Invited: Story = { args: sample(enrollInvited) };

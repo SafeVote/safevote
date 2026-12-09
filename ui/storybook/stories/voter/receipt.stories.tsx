@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from "storybook-solidjs-vite";
 import {
   receipt,
+  receiptCopyKept,
   receiptLeaving,
+  receiptPasskeySaved,
   receiptRecovered,
   receiptReturning,
   receiptSaved,
@@ -22,3 +24,5 @@ export const Details: Story = {
 export const Returning: Story = { args: sample(receiptReturning) };
 export const Recovered: Story = { args: sample(receiptRecovered) };
 export const Leaving: Story = { args: sample(receiptLeaving) };
+export const PasskeySaved: Story = { args: sample(receiptPasskeySaved) };
+export const CopyKept: Story = { args: sample(receiptCopyKept) };

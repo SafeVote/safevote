@@ -9,6 +9,8 @@ import { moment } from "./words.ts";
 
 const { t } = i18n;
 
+const notices = { "passkey-saved": "passkey.saved" } as const;
+
 export function Receipt(props: { state: On<"receipt"> }): JSX.Element {
   const unsaved = (): boolean => props.state.savedAs === null;
   return (
@@ -19,8 +21,8 @@ export function Receipt(props: { state: On<"receipt"> }): JSX.Element {
         props.state.origin === "returning" ? t("receipt.returning") : t("receipt.description")
       }
     >
-      <Show when={props.state.notice}>
-        <Callout kind="notice">{t("passkey.saved")}</Callout>
+      <Show when={props.state.notice} keyed>
+        {(notice) => <Callout kind="notice">{t(notices[notice])}</Callout>}
       </Show>
       <Show when={props.state.copyKept}>
         <Callout kind="warning">{t("receipt.retryLeft")}</Callout>

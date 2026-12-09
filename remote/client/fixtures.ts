@@ -119,6 +119,16 @@ export const early: On<"early"> = {
   notice: null,
 };
 
+/** The voter asked again, and voting has still not opened. */
+export const earlyStill: On<"early"> = { ...early, ...shown(3), notice: "still-early" };
+
+/** A ballot that was saved on this device has just been deleted. */
+export const earlyDeleted: On<"early"> = {
+  ...early,
+  ...shown(9),
+  notice: "saved-ballot-deleted",
+};
+
 export const closed: On<"closed"> = {
   ...calm,
   ...shown(2),
@@ -128,6 +138,13 @@ export const closed: On<"closed"> = {
   election,
   closes,
   notice: null,
+};
+
+/** A ballot that was saved on this device has just been deleted. */
+export const closedDeleted: On<"closed"> = {
+  ...closed,
+  ...shown(9),
+  notice: "saved-ballot-deleted",
 };
 
 export const open: On<"open"> = {
@@ -141,6 +158,9 @@ export const open: On<"open"> = {
   code,
   notice: null,
 };
+
+/** A ballot that was saved on this device has just been deleted. */
+export const openDeleted: On<"open"> = { ...open, ...shown(9), notice: "saved-ballot-deleted" };
 
 /* The voting key. */
 
@@ -193,6 +213,22 @@ export const unlockRemoveSavedKey: On<"unlock"> = {
 /** After the close the key only fetches the receipt of a ballot that was sent. */
 export const unlockForReceipt: On<"unlock"> = { ...unlock, step: null, purpose: "receipt" };
 
+/** This browser can keep the key behind a passkey and holds none yet. */
+export const unlockPasskeyOffered: On<"unlock"> = { ...unlock, passkey: "offered" };
+
+/** This browser could not say whether it holds the key, so it asks for the key file. */
+export const unlockSavedKeyUnchecked: On<"unlock"> = {
+  ...unlockPasskeyOffered,
+  notice: "saved-key-unchecked",
+};
+
+/** The saved key has just been removed from this browser. */
+export const unlockSavedKeyRemoved: On<"unlock"> = {
+  ...unlockPasskeyOffered,
+  ...shown(4),
+  notice: "saved-key-removed",
+};
+
 export const passkey: On<"passkey"> = {
   ...calm,
   ...shown(4),
@@ -244,6 +280,16 @@ export const markReplacing: On<"mark"> = { ...mark, ...shown(7), replaces: true 
 
 /** The voter asked to leave with choices marked and has not answered yet. */
 export const markLeaving: On<"mark"> = { ...markMarked, busy: true, question: "leave-ballot" };
+
+/** The key has just been saved behind a passkey, and the ballot comes next. */
+export const markPasskeySaved: On<"mark"> = { ...mark, notice: "passkey-saved" };
+
+/** A sealed draft was opened and matched the choices, which are still marked. */
+export const markDraftMatched: On<"mark"> = {
+  ...markMarked,
+  ...shown(8),
+  notice: "draft-matched",
+};
 
 export const review: On<"review"> = {
   ...calm,
@@ -315,6 +361,43 @@ export const savedDeleting: On<"saved"> = {
   question: "delete-saved-ballot",
 };
 
+/** The ballot was found on this device when the key was unlocked. Nothing has been tried yet. */
+export const savedFound: On<"saved"> = { ...savedNoAnswer, ...shown(4), cause: { code: "saved" } };
+
+/** The service answered with a receipt whose signature does not hold. */
+export const savedInvalidReceipt: On<"saved"> = {
+  ...savedNoAnswer,
+  cause: { code: "invalid-receipt" },
+};
+
+/** The service answered with a receipt for another ballot. */
+export const savedWrongReceipt: On<"saved"> = {
+  ...savedNoAnswer,
+  cause: { code: "wrong-receipt" },
+};
+
+/** The service turned the ballot away, and by its clock voting has not closed. */
+export const savedOutsideWindow: On<"saved"> = {
+  ...savedNoAnswer,
+  cause: { code: "outside-window" },
+};
+
+/** The service turned the ballot away because voting has closed. */
+export const savedClosed: On<"saved"> = { ...savedNoAnswer, cause: { code: "closed", closes } };
+
+/** The service was too busy to take the ballot. */
+export const savedBusy: On<"saved"> = { ...savedNoAnswer, cause: { code: "busy" } };
+
+/** The service answered with something this page does not know. */
+export const savedOther: On<"saved"> = { ...savedNoAnswer, cause: { code: "other" } };
+
+/** The voter asked again, and the archive was still confirming its copy. */
+export const savedWaitingAgain: On<"saved"> = {
+  ...savedWaiting,
+  ...shown(9),
+  cause: { code: "waiting", again: true },
+};
+
 export const pending: On<"pending"> = {
   ...calm,
   ...shown(4),
@@ -324,6 +407,9 @@ export const pending: On<"pending"> = {
   election,
   again: false,
 };
+
+/** The voter asked again, and the receipt was still not ready. */
+export const pendingAgain: On<"pending"> = { ...pending, ...shown(5), again: true };
 
 export const damaged: On<"damaged"> = {
   ...calm,
@@ -377,6 +463,16 @@ export const receiptRecovered: On<"receipt"> = {
 /** The voter asked to leave before saving the receipt and has not answered yet. */
 export const receiptLeaving: On<"receipt"> = { ...receipt, busy: true, question: "leave-receipt" };
 
+/** The key was saved behind a passkey, and it has sent a ballot before. */
+export const receiptPasskeySaved: On<"receipt"> = {
+  ...receiptReturning,
+  ...shown(5),
+  notice: "passkey-saved",
+};
+
+/** The copy kept for sending again could not be removed from this device. */
+export const receiptCopyKept: On<"receipt"> = { ...receipt, copyKept: true };
+
 export const noBallot: On<"no-ballot"> = {
   ...calm,
   ...shown(4),
@@ -408,6 +504,9 @@ export const checkNotPublished: On<"check"> = {
 
 /** A copy of the page opened from disk, which checks a record from a file. */
 export const checkOffline: On<"check"> = { ...check, ...shown(1), offline: true, code: "" };
+
+/** The receipt this page received last is the one to check. */
+export const checkSelected: On<"check"> = { ...check, ...shown(9), selected: true };
 
 /** The receipt matches a ballot in the count, which this website publishes. */
 export const resultCounted: On<"result"> = {
@@ -467,6 +566,9 @@ export const enrollDifferent: On<"enroll"> = {
   problems: [{ field: "repeat-passphrase", reason: "different-passphrases" }],
 };
 
+/** The organizer of this election asks for an account code, and the page says where to get one. */
+export const enrollInvited: On<"enroll"> = { ...enroll, organizer };
+
 /** Both files of the new key are saved. */
 export const backup: On<"backup"> = {
   ...calm,
@@ -480,6 +582,9 @@ export const backup: On<"backup"> = {
   publicKeySavedAs: "safevote-public-key.json",
   passkeyLater: false,
 };
+
+/** This browser can keep the key behind a passkey later, at the first unlock. */
+export const backupPasskeyLater: On<"backup"> = { ...backup, passkeyLater: true };
 
 /** The voter asked to leave before saving either file and has not answered yet. */
 export const backupLeaving: On<"backup"> = {

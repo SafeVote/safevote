@@ -8,12 +8,14 @@ import { moment } from "./words.ts";
 
 const { t } = i18n;
 
+const notices = { "saved-ballot-deleted": "retry.forgotten" } as const;
+
 export function Open(props: { state: On<"open"> }): JSX.Element {
   return (
     // The election is the heading here, so it is not named again below it.
     <Desk title={props.state.election} description={t("open.confirm")}>
-      <Show when={props.state.notice}>
-        <Callout kind="notice">{t("retry.forgotten")}</Callout>
+      <Show when={props.state.notice} keyed>
+        {(notice) => <Callout kind="notice">{t(notices[notice])}</Callout>}
       </Show>
       <Callout kind="done">{t("open.status", { stop: moment(props.state.closes) })}</Callout>
       <Actions>

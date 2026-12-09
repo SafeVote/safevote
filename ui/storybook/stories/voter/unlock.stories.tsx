@@ -2,9 +2,12 @@ import type { Meta, StoryObj } from "storybook-solidjs-vite";
 import {
   unlockForReceipt,
   unlockNothingEntered,
+  unlockPasskeyOffered,
   unlockRemoveSavedKey,
   unlockSavedKey,
   unlockSavedKeyMismatch,
+  unlockSavedKeyRemoved,
+  unlockSavedKeyUnchecked,
   unlockWrongPassphrase,
 } from "../../../../remote/client/fixtures.ts";
 import { filled, opened, sample, voter, type Sample } from "./stage.tsx";
@@ -32,3 +35,6 @@ export const RemoveSavedKey: Story = {
   decorators: [opened('[data-testid="fold.saved-key"]')],
 };
 export const ForReceipt: Story = { args: sample(unlockForReceipt) };
+export const PasskeyOffered: Story = { args: sample(unlockPasskeyOffered) };
+export const SavedKeyUnchecked: Story = { args: sample(unlockSavedKeyUnchecked) };
+export const SavedKeyRemoved: Story = { args: sample(unlockSavedKeyRemoved) };

@@ -8,6 +8,8 @@ import { moment } from "./words.ts";
 
 const { t } = i18n;
 
+const notices = { "saved-ballot-deleted": "retry.forgotten" } as const;
+
 export function Closed(props: { state: On<"closed"> }): JSX.Element {
   return (
     <Desk
@@ -15,8 +17,8 @@ export function Closed(props: { state: On<"closed"> }): JSX.Element {
       election={props.state.election}
       description={t("open.closed.description", { stop: moment(props.state.closes) })}
     >
-      <Show when={props.state.notice}>
-        <Callout kind="notice">{t("retry.forgotten")}</Callout>
+      <Show when={props.state.notice} keyed>
+        {(notice) => <Callout kind="notice">{t(notices[notice])}</Callout>}
       </Show>
       <p class="help">{t("open.closed.help")}</p>
       <Actions>
