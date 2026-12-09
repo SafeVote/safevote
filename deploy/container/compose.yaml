@@ -1,8 +1,8 @@
 # SafeVote local rehearsal stack. SYNTHETIC DATA ONLY. Not for a real election.
 #
-# The default services are rehearsed by .github/workflows/container.yml. The
-# "hosted" and "hosted-aws" profiles have never been started. Read README.md in
-# this directory before relying on any part of it.
+# The default services and the "hosted" profile are rehearsed by
+# .github/workflows/container.yml. The "hosted-aws" profile has never been
+# started. Read README.md in this directory before relying on any part of it.
 #
 #   docker compose -f deploy/container/compose.yaml up --build
 #

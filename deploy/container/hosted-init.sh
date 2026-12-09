@@ -1,6 +1,6 @@
 #!/bin/sh
 # Hosted-profile secrets for the local rehearsal. SYNTHETIC DATA ONLY.
-# UNTESTED: never run. See README.md in this directory.
+# Run by the hosted job of .github/workflows/container.yml. See README.md here.
 #
 # Runs once as root inside the rehearsal image. Generates throwaway database
 # passwords, a private certificate authority, server certificates and the

@@ -1,6 +1,6 @@
 # Local container stack
 
-**The default services are rehearsed in CI on Linux x86-64. The hosted profile and the development container have never been run.** The [container workflow](../../.github/workflows/container.yml) builds the image, starts the election, organizer and voter services, checks that both sites answer and report healthy, that each service runs as a non-root user and cannot write its own files, then closes a two-minute election with no ballots and recounts the served record with the verifier in the image. It runs whenever these files change. Nothing here has run on another architecture or with a ballot cast through a browser in a container.
+**The default services and the start of the hosted profile are rehearsed in CI on Linux x86-64. The development container has never been run.** The [container workflow](../../.github/workflows/container.yml) builds the image and runs two jobs whenever these files change. The first starts the election, organizer and voter services. It checks that both sites answer and report healthy and that each service runs as a non-root user and cannot write its own files. It then casts one practice ballot from the command line, verifies the signed receipt, closes a two-minute election and has the verifier in the image find that receipt counted in the served record. The second starts the hosted profile. The ingress must serve the provisioned election over TLS, reserve a signed ballot as `pending` and refuse an unsigned one. Nothing here has run on another architecture or with a ballot cast through a browser in a container.
 
 **Synthetic data only.** This is a research prototype. The stack co-locates every role's keys on one machine and generates throwaway secrets. Never enter a real name, roll, credential or ballot.
 
@@ -73,6 +73,12 @@ docker compose -f deploy/container/compose.yaml --profile hosted up --build
 
 This loads the synthetic election into PostgreSQL and starts the [hosted ingress](../serve.ts) at `https://localhost:8443` with a certificate from the generated CA. A browser will warn about it. The ingress verifies returns in Lean and reserves slots.
 
+Send it a practice ballot. The answer is `{"state":"pending"}`:
+
+```sh
+docker compose -f deploy/container/compose.yaml --profile hosted --profile hosted-cast run --rm --no-deps cast-hosted
+```
+
 **It cannot issue a receipt.** Every return stays `pending`, because nothing retains it. Precisely what is missing:
 
 1. **No local signer or archive.** [deploy/worker.ts](../worker.ts) constructs AWS KMS and S3 clients directly. The adapters in [deploy/aws.ts](../aws.ts) require a KMS key ARN, a twelve-digit bucket owner and Object Lock in compliance mode. The tests use in-memory doubles that are not reachable from a command. A local stand-in needs a small new entry point that calls `drainArchive` with a file-key signer and a directory-backed `read` and `createOnce`. That is a code change outside this directory and it must be tested against PostgreSQL first.
@@ -127,9 +133,7 @@ Also untested. Known risks:
 
 ## What is untested
 
-- The hosted profile: both shell scripts, PostgreSQL TLS and channel binding with the generated certificates, schema installation, provisioning and the ingress.
+- The hosted profile beyond a reserved ballot. Nothing retains a ballot, so no receipt, freeze, recovery or checkpoint has run in a container.
 - The development container.
 - The image on any architecture other than Linux x86-64.
-- A ballot cast, a receipt checked or an organizer account created in a browser against the containers. The workflow closes an election with no ballots.
-
-Checked without a container for the hosted profile: YAML and shell syntax, the certificate commands, types and lint for the two helpers, and a relay and probe run against a loopback server on macOS.
+- A ballot cast, a receipt checked or an organizer account created in a browser against the containers. The workflow casts its ballot from the command line.

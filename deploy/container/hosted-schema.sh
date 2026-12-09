@@ -1,6 +1,6 @@
 #!/bin/sh
 # Hosted-profile schema for the local rehearsal. SYNTHETIC DATA ONLY.
-# UNTESTED: never run. See README.md in this directory.
+# Run by the hosted job of .github/workflows/container.yml. See README.md here.
 #
 # Follows "Prepare a fresh deployment" in docs/recovery.md: install each schema
 # as its owner, create the distinct service logins, then apply the grant files.
