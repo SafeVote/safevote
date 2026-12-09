@@ -11,7 +11,9 @@ import { auditRecord, readReceipt } from "../remote/evidence.ts";
 import { openIntake } from "../remote/intake.ts";
 import { decrypt, finish, setup, tally } from "../remote/operations.ts";
 import { B, read } from "../remote/shared.ts";
+import type { CastRow, RecordRow } from "../remote/shared.ts";
 import { checkEvidence } from "../scripts/check-evidence.ts";
+import { fieldsOf, item, itemsOf, parse, recordRowsOf, tallyRow } from "./helpers.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "sv-disputes-"));
 const file = (name: string) => join(dir, name);
@@ -23,12 +25,17 @@ const write = (name: string, bytes: string) => {
 const hash = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 const flip = (s: string) => (s[0] === "0" ? "1" : "0") + s.slice(1);
 const sample = (n: string) => join("examples", "box-1", n);
-const native = (...args: string[]) => {
+type Fields = Record<string, unknown>;
+type Triage = { status: number | null; report: Fields; records: Fields[]; output: string };
+const native = (...args: string[]): Triage => {
   const run = spawnSync(process.execPath, ["scripts/check-evidence.ts", ...args], {
     encoding: "utf8",
   });
   assert.equal(run.stderr, "");
-  return { status: run.status, report: JSON.parse(run.stdout), output: run.stdout };
+  const report = fieldsOf(parse(run.stdout));
+  // A report on rejected arguments lists no records.
+  const records = "records" in report ? itemsOf(report["records"]).map(fieldsOf) : [];
+  return { status: run.status, report, records, output: run.stdout };
 };
 
 try {
@@ -73,11 +80,11 @@ try {
     later = write("current.json", JSON.stringify(current));
   const same = native(pin, ticket, original);
   assert.equal(same.status, 0);
-  assert.equal(same.report.finding, "counted");
-  assert.equal(same.report.records[0].sha256, hash(original));
-  assert.equal(same.report.records[0].close, real.close);
-  assert.deepEqual(Object.keys(same.report).sort(), ["electionPin", "finding", "records"]);
-  assert.deepEqual(Object.keys(same.report.records[0]).sort(), [
+  assert.equal(same.report["finding"], "counted");
+  assert.equal(item(same.records, 0)["sha256"], hash(original));
+  assert.equal(item(same.records, 0)["close"], real.close);
+  assert.deepEqual(Object.keys(same.report).toSorted(), ["electionPin", "finding", "records"]);
+  assert.deepEqual(Object.keys(item(same.records, 0)).toSorted(), [
     "close",
     "receipt",
     "sha256",
@@ -100,7 +107,7 @@ try {
   ])
     assert(!same.output.includes(sensitive));
   assert.equal(
-    native("--private-receipt-hash", pin, ticket, original).report.privateReceiptSha256,
+    native("--private-receipt-hash", pin, ticket, original).report["privateReceiptSha256"],
     hash(ticket),
   );
   assert.equal((await readReceipt(ticket)).sha256, hash(ticket));
@@ -117,18 +124,18 @@ try {
   ] as const) {
     const response = native(pin, path, record);
     assert.equal(response.status, status);
-    assert.equal(response.report.finding, finding);
-    assert.equal(response.report.records[0].sha256, hash(record));
+    assert.equal(response.report["finding"], finding);
+    assert.equal(item(response.records, 0)["sha256"], hash(record));
   }
   const conflict = native(pin, ticket, original, alternate);
   assert.equal(conflict.status, 2);
-  assert.equal(conflict.report.finding, "conflicting-witnessed-closes");
+  assert.equal(conflict.report["finding"], "conflicting-witnessed-closes");
   assert.deepEqual(
-    conflict.report.records.map((r) => r.receipt),
+    conflict.records.map((r) => r["receipt"]),
     ["counted", "counted"],
   );
   assert.deepEqual(
-    conflict.report.records.map((r) => r.close),
+    conflict.records.map((r) => r["close"]),
     [real.close, fork.close],
   );
   assert.equal(
@@ -145,25 +152,25 @@ try {
   await tally(pin, sealed, resealed, shares);
   const agreement = native(pin, ticket, original, resealed);
   assert.equal(agreement.status, 0);
-  assert.equal(agreement.report.finding, "counted");
+  assert.equal(agreement.report["finding"], "counted");
   assert.notEqual(hash(original), hash(resealed));
   assert.deepEqual(
-    agreement.report.records.map((r) => r.sha256),
+    agreement.records.map((r) => r["sha256"]),
     [hash(original), hash(resealed)],
   );
 
   const text = readFileSync(original, "utf8");
-  const bad = (name: string, change: (rows: any[]) => void) => {
-    const rows = text
-      .trimEnd()
-      .split("\n")
-      .map((line) => JSON.parse(line));
+  const bad = (name: string, change: (rows: RecordRow[]) => void): string => {
+    const rows = recordRowsOf(text);
     change(rows);
     return write(name, rows.map((row) => JSON.stringify(row) + "\n").join(""));
   };
-  const broken = bad("invalid-count", (rows) => (rows.at(-1)[2][0] = "0"));
+  const broken = bad("invalid-count", (rows) => {
+    tallyRow(rows)[2][0] = "0";
+  });
   const wrongRow = bad("invalid-ticket", (rows) => {
-    const row = rows.find((r) => r[0] === "cast");
+    const row = rows.find((r): r is CastRow => r[0] === "cast");
+    assert(row);
     row[2][4] = flip(row[2][4]);
   });
   const truncated = write("truncated", text.slice(0, -1));
@@ -185,8 +192,8 @@ try {
   }
   const corrupt = native(pin, ticket, original, wrongRow);
   assert.equal(corrupt.status, 1);
-  assert.equal(corrupt.report.finding, "invalid-record");
-  assert.equal(corrupt.report.records[1].reason, "invalid-record-receipt");
+  assert.equal(corrupt.report["finding"], "invalid-record");
+  assert.equal(item(corrupt.records, 1)["reason"], "invalid-record-receipt");
   assert.equal((await checkEvidence(pin, later, [alternate, truncated])).finding, "outside-close");
   for (const input of [
     forged,
@@ -209,7 +216,7 @@ try {
   ])
     await assert.rejects(auditRecord(invalid, original, a), /invalid-pin/);
   assert.equal(native("not-trusted", ticket, original).status, 1);
-  assert.equal(native(pin, ticket).report.finding, "invalid-arguments");
+  assert.equal(native(pin, ticket).report["finding"], "invalid-arguments");
   console.log(
     "Offline dispute checks passed including forked closes, signed omissions, disputed slots, private reporting and byte fingerprints.",
   );

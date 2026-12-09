@@ -6,53 +6,180 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { B, W, read, verify, audit, signature } from "../remote/shared.ts";
+import type {
+  CastRow,
+  CipherWire,
+  Credential,
+  Election,
+  Envelope,
+  RecordRow,
+  RecountSummary,
+} from "../remote/shared.ts";
 import { setup, witness, seal, decrypt, tally, publish } from "../remote/operations.ts";
 import { contribute, distribute, receive, release } from "../remote/guardians.ts";
+import type { GuardianKey } from "../remote/guardians.ts";
 import { serve } from "../remote/server.ts";
+import type { Served } from "../remote/server.ts";
 import { openIntake, checkFrozen } from "../remote/intake.ts";
+import {
+  boxTrustOf,
+  credentialFileOf,
+  fieldsOf,
+  item,
+  localBox,
+  parse,
+  receiptOf,
+  recordRowsOf,
+  tallyRow,
+  textOf,
+} from "./helpers.ts";
 const C = SafeVoteCount;
 const tmp = mkdtempSync(join(tmpdir(), "sv-box-"));
-const file = (name) => join(tmp, name);
+const file = (name: string): string => join(tmp, name);
 const d = file("poll"),
   intake = join(d, "intake");
-const contents = (f) => readFileSync(f, "utf8");
-const flip = (h) => (h[0] === "f" ? "0" : "f") + h.slice(1);
-const encode = (rows) => rows.map((r) => JSON.stringify(r) + "\n").join("");
+const contents = (f: string): string => readFileSync(f, "utf8");
+const flip = (h: string): string => (h[0] === "f" ? "0" : "f") + h.slice(1);
+const encode = (rows: readonly unknown[]): string =>
+  rows.map((r) => JSON.stringify(r) + "\n").join("");
 let time = 1700000000;
-const clock = () => time;
-let host;
-const launch = async () => {
+const clock = (): number => time;
+let host: Served | null = null;
+function live(): Served {
+  assert(host);
+  return host;
+}
+const closed = (served: Served): Promise<unknown> =>
+  new Promise((resolve) => served.server.close(resolve));
+const launch = async (): Promise<void> => {
   host = await serve(intake, { port: 0, clock });
 };
-const stop = async () => {
-  if (host) await new Promise((resolve) => host.server.close(resolve));
+const stop = async (): Promise<void> => {
+  if (host) await closed(host);
   host = null;
 };
-async function post(data, path = "/cast", extra = {}) {
-  const r = await fetch(host.origin + path, {
+type Reply = [status: number, body: unknown];
+async function send(
+  origin: string,
+  path: string,
+  data: unknown,
+  extra: Record<string, string> = {},
+): Promise<Reply> {
+  const r = await fetch(origin + path, {
     method: "POST",
     headers: { "content-type": "application/json", ...extra },
     body: JSON.stringify(data),
   });
-  return [r.status, await r.json()];
+  const body: unknown = await r.json();
+  return [r.status, body];
 }
-const keyfile = (role, i) => join(d, role, i + ".json");
-const credential = async (i) =>
+const post = (data: unknown, path = "/cast", extra: Record<string, string> = {}): Promise<Reply> =>
+  send(live().origin, path, data, extra);
+const refusal = ([, body]: Reply): unknown => fieldsOf(body)["error"];
+const keyfile = (role: string, i: number): string => join(d, role, i + ".json");
+const credential = async (i: number): Promise<Credential> =>
   B.unlock(read(keyfile("voters", i)), contents(join(d, "voters", i + ".pass")).trim());
-function* fragments(text) {
-  for (let i = 0; i < text.length; i += 1297) yield text.slice(i, i + 1297);
+// A well-formed voting key that no roll has ever listed.
+const outsider = async (): Promise<Credential> => {
+  const pass = W.hex(B.random(12));
+  return B.unlock(await B.register(pass), pass);
+};
+function guardianKey(path: string): GuardianKey {
+  const { id, secret } = fieldsOf(read(path));
+  assert(typeof id === "number" && typeof secret === "string");
+  return { id, secret };
 }
-const web = (pin, text, ticket?: unknown) => C.recount(pin, C.lines(fragments(text)), ticket);
-async function exercise() {
+function castRow(rows: readonly RecordRow[], index: number): CastRow {
+  const row = rows[index];
+  assert(row?.[0] === "cast");
+  return row;
+}
+function* fragments(whole: string): Generator<string, void, undefined> {
+  for (let i = 0; i < whole.length; i += 1297) yield whole.slice(i, i + 1297);
+}
+const web = (pin: string, record: string, ticket?: unknown): Promise<RecountSummary> =>
+  C.recount(pin, C.lines(fragments(record)), ticket);
+// A status request from a key outside the roll is refused as an unknown key
+// before its nonce can cost anything. Each one is sent twice: had the first been
+// remembered, the second would be refused as a replay instead, and enough of
+// them would fill the bounded replay table and lock enrolled voters out.
+async function refuseOutsiders(e: Election, enrolled: Credential): Promise<void> {
+  const refused = [403, { error: "unknown-key" }];
+  const keys = await Promise.all([outsider(), outsider(), outsider()]);
+  for (let round = 0; round < 32; round++) {
+    for (const key of keys) {
+      const stray = await B.statusRequest(e, key);
+      assert.deepEqual(await post(stray, "/status"), refused);
+      assert.deepEqual(await post(stray, "/status"), refused);
+    }
+  }
+  assert.deepEqual(await post(await B.statusRequest(e, enrolled), "/status"), [200, null]);
+  // A hosted box keeps its replay state in a database, behind consumeStatus.
+  // The same refusal must come before that write.
+  // Its lookup replays stored proofs, so a replayed request must stop at the nonce.
+  const spent: string[] = [];
+  let lookups = 0;
+  const hosted = await serve(intake, {
+    port: 0,
+    hostedBox: {
+      ...live().box,
+      consumeStatus: async (nonce) => {
+        if (spent.includes(nonce)) throw Error("invalid-status-proof");
+        spent.push(nonce);
+      },
+      lookup: (voter) => {
+        lookups++;
+        return live().box.lookup(voter);
+      },
+      close: () => undefined,
+    },
+  });
+  try {
+    const stray = await B.statusRequest(e, item(keys, 0));
+    assert.deepEqual(await send(hosted.origin, "/status", stray), refused);
+    assert.deepEqual(await send(hosted.origin, "/status", stray), refused);
+    assert.deepEqual(spent, []);
+    assert.equal(lookups, 0);
+    const fresh = await B.statusRequest(e, enrolled);
+    assert.deepEqual(await send(hosted.origin, "/status", fresh), [200, null]);
+    assert.deepEqual(spent, [fresh[2]]);
+    assert.deepEqual(await send(hosted.origin, "/status", fresh), [
+      403,
+      { error: "invalid-status-proof" },
+    ]);
+    assert.equal(lookups, 1);
+  } finally {
+    await closed(hosted);
+  }
+}
+// A verifier that runs out of time is the service’s condition. The voter is
+// told to try again, not that the ballot was wrong.
+async function reportTimeoutAsBusy(): Promise<void> {
+  const slow = await serve(intake, {
+    port: 0,
+    hostedBox: {
+      ...live().box,
+      accept: () => Promise.reject(new Error("verifier-timeout")),
+      close: () => undefined,
+    },
+  });
+  try {
+    assert.deepEqual(await send(slow.origin, "/cast", []), [503, { error: "busy" }]);
+  } finally {
+    await closed(slow);
+  }
+}
+async function exercise(): Promise<void> {
   const { pin, stop: deadline } = await setup(d, { start: time, seconds: 200 });
   await launch();
-  const trust = await (await fetch(host.origin + "/election")).json(),
+  const trust = boxTrustOf(await (await fetch(live().origin + "/election")).json()),
     e = await B.election(pin, trust[1]);
   assert.equal(W.group(verify("box-config", trust, []).key), e.key);
   const wrong = structuredClone(trust);
   wrong[1][1] = "44";
   assert.throws(() => verify("box-config", wrong, []), /pin-mismatch/);
-  wrong[1][7][0][0][1][0] = flip(wrong[1][7][0][0][1][0]);
+  const knowledge = item(wrong[1][7], 0)[0][1];
+  knowledge[0] = flip(knowledge[0]);
   wrong[0] = await B.pinFor(wrong[1]);
   assert.throws(() => verify("box-config", wrong, []), /knowledge-proof/);
   await assert.rejects(B.election(wrong[0], wrong[1]), /knowledge-proof/);
@@ -62,7 +189,7 @@ async function exercise() {
   const draft = await B.prepare(e, a.voter, 1, [0, 1]);
   await B.challengeDraft(e, draft, [0, 1]);
   await assert.rejects(B.challengeDraft(e, draft, [1, 1]), /opening-mismatch/);
-  const packet = async (v, r, marks) =>
+  const packet = async (v: Credential, r: number, marks: readonly number[]): Promise<Envelope> =>
     B.authorize(e, v, (await B.prepare(e, v.voter, r, marks)).body);
   const old = await packet(a, 1, [0, 1]),
     second = await packet(b, 1, [1, 2]);
@@ -74,6 +201,8 @@ async function exercise() {
   assert.equal((await post(await B.statusRequest(e, a, 1), "/status"))[0], 403);
   assert.deepEqual(await post(proof, "/status"), [200, null]);
   assert.equal((await post(proof, "/status"))[0], 403);
+  await refuseOutsiders(e, a);
+  await reportTimeoutAsBusy();
   assert.equal((await post(old, "/cast", { origin: "https://wrong.example" }))[0], 403);
   assert.equal((await post(next))[0], 409);
   const invalid = structuredClone(old);
@@ -81,17 +210,19 @@ async function exercise() {
   assert.equal((await post(invalid))[0], 403);
   assert.equal((await post([old[0], flip(old[1])]))[0], 400);
   const broken = structuredClone(old[0]);
-  broken[2][0][1][1] = flip(broken[2][0][1][1]);
-  assert.equal((await post(await B.authorize(e, a, broken)))[1].error, "invalid-contest-proof");
+  const contestProof = item(broken[2], 0)[1];
+  contestProof[1] = flip(contestProof[1]);
+  assert.equal(refusal(await post(await B.authorize(e, a, broken))), "invalid-contest-proof");
   const switched = structuredClone(old[0]);
-  switched[2][0][0].reverse();
-  assert.equal((await post(await B.authorize(e, a, switched)))[1].error, "invalid-selection-proof");
-  const [code, r1] = await post(old);
+  item(switched[2], 0)[0].reverse();
+  assert.equal(refusal(await post(await B.authorize(e, a, switched))), "invalid-selection-proof");
+  const [code, accepted] = await post(old);
   assert.equal(code, 200);
+  const r1 = receiptOf(accepted);
   assert.equal((await post([old[0], flip(old[1])]))[0], 400);
   assert.equal(verify("box-receipt", trust, r1).tracker, r1[3]);
   await B.receipt(e, r1, W.hex(await B.tracker(e, old[0])));
-  assert.throws(() => host.box.freeze(file("too-early")), /still-open/);
+  assert.throws(() => localBox(live()).freeze(file("too-early")), /still-open/);
   await stop();
   await launch();
   assert.deepEqual(await post(old), [200, r1]);
@@ -102,9 +233,12 @@ async function exercise() {
   assert.deepEqual(r2, r2retry);
   time++;
   const raced = await Promise.all([post(next), post(rival)]);
-  assert.deepEqual(raced.map((x) => x[0]).sort(), [200, 409]);
+  assert.deepEqual(
+    raced.map((x) => x[0]).toSorted((x, y) => x - y),
+    [200, 409],
+  );
   const which = raced.findIndex((x) => x[0] === 200),
-    r3 = raced[which][1];
+    r3 = receiptOf(item(raced, which)[1]);
   const expected = which === 0 ? [0, 1, 1, 0, 1, 0, 1] : [0, 1, 0, 1, 0, 1, 1];
   assert.equal(r3[1], "2");
   time = deadline;
@@ -112,19 +246,19 @@ async function exercise() {
   const board = file("board"),
     sealed = file("sealed"),
     final = file("final");
-  host.box.freeze(board);
+  localBox(live()).freeze(board);
   assert.deepEqual(await post(old), [200, r1]);
   await stop();
   await launch();
   const backup = file("backup");
-  host.box.freeze(backup);
+  localBox(live()).freeze(backup);
   assert.equal(contents(backup), contents(board));
   const first = audit("inspect", pin, board);
   assert.equal(first.admissions, 3);
   assert.equal(first.turnout, 2);
   const witnessKeys = [1, 2, 4].map((i) => keyfile("witnesses", i));
   await assert.rejects(
-    witness(witnessKeys[0], board, () => time - 1),
+    witness(item(witnessKeys, 0), board, () => time - 1),
     /wrong-witness-or-time/,
   );
   const signatures = await Promise.all(witnessKeys.map((k) => witness(k, board, clock)));
@@ -133,13 +267,10 @@ async function exercise() {
     () => seal(pin, board, file("repeat"), [signatures[0], ...signatures.slice(0, 2)]),
     /invalid-quorum/,
   );
-  const rows = contents(board)
-    .trimEnd()
-    .split("\n")
-    .map((line) => JSON.parse(line));
+  const rows = contents(board).trimEnd().split("\n").map(parse);
   const short = file("short");
   writeFileSync(short, encode(rows.slice(0, -1)));
-  await assert.rejects(witness(witnessKeys[0], short, clock), /conflicting-close/);
+  await assert.rejects(witness(item(witnessKeys, 0), short, clock), /conflicting-close/);
   assert.throws(() => seal(pin, short, file("omitted"), signatures), /invalid-quorum/);
   const aggregate = seal(pin, board, sealed, signatures);
   const guardians = [1, 2, 3].map((i) => keyfile("guardians", i));
@@ -148,7 +279,7 @@ async function exercise() {
     [0, 1],
     [1, 2],
     [2, 0],
-  ]) {
+  ] as const) {
     const s = pair.map((i) => shares[i]);
     const out = pair[0] === 0 ? final : file("pair" + pair[0]);
     const result = await tally(pin, sealed, out, s);
@@ -157,42 +288,43 @@ async function exercise() {
   }
   const record = contents(final);
   // The private line is an input to the verifier, never a row of the public record.
-  const streamTicket = (input: string) => {
+  const streamTicket = (input: string): Record<string, unknown> => {
     const child = spawnSync(".lake/build/bin/safevote", ["recount-with-receipt", pin], {
       input,
       encoding: "utf8",
     });
     assert.ifError(child.error);
-    const reply = JSON.parse(child.stdout);
-    assert.equal(child.status, reply.ok ? 0 : 1);
+    const reply = fieldsOf(parse(child.stdout));
+    assert.equal(child.status, reply["ok"] ? 0 : 1);
     return reply;
   };
-  assert.equal(streamTicket("").error, "invalid-receipt");
-  assert.equal(streamTicket("not-json\n" + record).error, "invalid-receipt");
-  assert.equal(streamTicket(" ".repeat(1048577) + "\n").error, "request-limit");
-  assert.equal(streamTicket(JSON.stringify(r1) + "\n").error, "empty-record");
+  assert.equal(streamTicket("")["error"], "invalid-receipt");
+  assert.equal(streamTicket("not-json\n" + record)["error"], "invalid-receipt");
+  assert.equal(streamTicket(" ".repeat(1048577) + "\n")["error"], "request-limit");
+  assert.equal(streamTicket(JSON.stringify(r1) + "\n")["error"], "empty-record");
   assert.equal(
-    streamTicket(JSON.stringify(r1) + "\n" + record.slice(0, -1)).error,
+    streamTicket(JSON.stringify(r1) + "\n" + record.slice(0, -1))["error"],
     "truncated-record",
   );
   assert.equal(
-    streamTicket(JSON.stringify([...r1.slice(0, 4), flip(r1[4])]) + "\n" + record).error,
+    streamTicket(JSON.stringify([...r1.slice(0, 4), flip(r1[4])]) + "\n" + record)["error"],
     "invalid-receipt",
   );
   for (const [r, status] of [
     [r1, "superseded"],
     [r2[1], "counted"],
     [r3, "counted"],
-  ]) {
+  ] as const) {
     const { result } = await auditRecord(pin, final, r);
     assert.equal(result.receipt, status);
-    assert.deepEqual(streamTicket(JSON.stringify(r) + "\n" + record).result, result);
+    assert.deepEqual(streamTicket(JSON.stringify(r) + "\n" + record)["result"], result);
     assert.deepEqual(await web(pin, record, r), result);
   }
+  const intakeKey = textOf(read(join(intake, "key.json")));
   for (const [position, status] of [
     [0, "slot-conflict"],
     [3, "outside-close"],
-  ]) {
+  ] as const) {
     const fake = W.hex(B.random(32)),
       t = time - 1;
     const signed = [
@@ -200,7 +332,7 @@ async function exercise() {
       String(position),
       String(t),
       fake,
-      signature(read(join(intake, "key.json")), await B.message(e, position, t, fake)),
+      signature(intakeKey, await B.message(e, position, t, fake)),
     ];
     assert.equal((await auditRecord(pin, final, signed)).result.receipt, status);
     assert.equal((await web(pin, record, signed)).receipt, status);
@@ -212,11 +344,8 @@ async function exercise() {
   assert.throws(() => audit("recount", flip(pin), final), /pin-mismatch/);
   assert.throws(() => audit("recount", pin, sealed), /wrong-record-stage/);
   assert.throws(() => audit("aggregate", pin, final), /wrong-record-stage/);
-  const all = record
-    .trimEnd()
-    .split("\n")
-    .map((line) => JSON.parse(line));
-  const bad = async (edit, reason) => {
+  const all = recordRowsOf(record);
+  const bad = async (edit: (rows: RecordRow[]) => void, reason: RegExp): Promise<void> => {
     const copy = structuredClone(all);
     edit(copy);
     const text = encode(copy);
@@ -225,31 +354,36 @@ async function exercise() {
     await assert.rejects(web(pin, text));
   };
   await bad((xs) => {
-    xs[2] = xs[1];
+    xs[2] = item(xs, 1);
   }, /invalid-roll/);
   await bad((xs) => {
-    [xs[4], xs[5]] = [xs[5], xs[4]];
+    [xs[4], xs[5]] = [item(xs, 5), item(xs, 4)];
   }, /invalid-order/);
   await bad((xs) => {
-    xs[4][2][4] = flip(xs[4][2][4]);
+    const receipt = castRow(xs, 4)[2];
+    receipt[4] = flip(receipt[4]);
   }, /invalid-receipt/);
   await bad((xs) => {
-    xs[4][1][1] = flip(xs[4][1][1]);
+    const envelope = castRow(xs, 4)[1];
+    envelope[1] = flip(envelope[1]);
   }, /voter-signature/);
   await bad((xs) => {
-    xs.at(-1)[2][0] = "2";
+    tallyRow(xs)[2][0] = "2";
   }, /wrong-total/);
   await bad((xs) => {
-    xs.at(-1)[1].pop();
+    tallyRow(xs)[1].pop();
   }, /need-two/);
   await bad((xs) => {
-    xs.at(-1)[1][1] = xs.at(-1)[1][0];
+    const released = tallyRow(xs)[1];
+    released[1] = item(released, 0);
   }, /duplicate-guardian/);
   await bad((xs) => {
-    const s = xs.at(-1)[1][1][1][0][1];
+    const s = item(item(tallyRow(xs)[1], 1)[1], 0)[1];
     s[1] = flip(s[1]);
   }, /invalid-share-proof/);
-  await bad((xs) => xs.push(xs.at(-1)), /unexpected-row/);
+  await bad((xs) => {
+    xs.push(item(xs, -1));
+  }, /unexpected-row/);
   for (const [s, reason] of [
     [record.slice(0, -1), /truncated-record/],
     ["0".repeat(1048577), /request-limit/],
@@ -261,14 +395,17 @@ async function exercise() {
 
   // Two malicious guardians can correctly decrypt a substituted aggregate using
   // A's first ballot. A verifier must independently derive the real inputs.
-  const xs = await B.checkBody(e, old[0]),
-    ys = await B.checkBody(e, second[0]);
+  const stale = await B.checkBody(e, old[0]),
+    kept = await B.checkBody(e, second[0]);
   const substituted = {
     ...aggregate,
-    aggregate: xs.map((ct, i) => B.product([ct, ys[i]]).map(W.chunks)),
+    aggregate: stale.map((ct, i): CipherWire => {
+      const [x, y] = B.product([ct, item(kept, i)]);
+      return [W.chunks(x), W.chunks(y)];
+    }),
   };
   const malicious = await Promise.all(
-    guardians.slice(0, 2).map((k) => release(e, substituted, read(k))),
+    guardians.slice(0, 2).map((k) => release(e, substituted, guardianKey(k))),
   );
   const wrongCounts = await C.tabulate(e, substituted, malicious);
   assert.deepEqual(wrongCounts, ["1", "1", "0", "0", "0", "1", "1"]);
@@ -280,15 +417,18 @@ async function exercise() {
     /wrong-frozen-board/,
   );
   assert.equal(publish(intake, final).close, first.close);
-  assert.equal(await (await fetch(host.origin + "/record")).text(), record);
-  assert.equal((await fetch(host.origin + "/key.json")).status, 404);
-  assert(!record.includes("PRIVATE KEY") && !record.includes(read(keyfile("voters", 1))[4]));
+  assert.equal(await (await fetch(live().origin + "/record")).text(), record);
+  assert.equal((await fetch(live().origin + "/key.json")).status, 404);
+  assert(
+    !record.includes("PRIVATE KEY") &&
+      !record.includes(credentialFileOf(read(keyfile("voters", 1)))[4]),
+  );
   await stop();
   console.log(
     "Public recount, replacement, retries, conflicts, close, all guardian pairs and alternate tally passed.",
   );
 }
-async function empty() {
+async function empty(): Promise<void> {
   const dir = file("zero");
   const { pin } = await setup(dir, { start: time - 60, seconds: 60, participants: 1 });
   const db = await openIntake(join(dir, "intake"), clock);
@@ -309,18 +449,20 @@ async function empty() {
   assert.deepEqual(result, await web(pin, contents(final)));
   console.log("Empty turnout passed.");
 }
-async function ceremony() {
+async function ceremony(): Promise<void> {
   const epoch = W.hex(B.random(32));
   const actors = await Promise.all([1, 2, 3].map((i) => contribute(epoch, i)));
+  const first = item(actors, 0).local,
+    second = item(actors, 1).local;
   const peers = actors.map((a) => a.announcement);
   const encrypted = await Promise.all(actors.map((a) => distribute(a.local, peers)));
-  const inbox = encrypted.map((row) => row[0]);
-  await receive(actors[0].local, peers, inbox);
-  await assert.rejects(receive(actors[1].local, peers, inbox));
-  await assert.rejects(receive(actors[0].local, peers, [flip(inbox[0]), ...inbox.slice(1)]));
-  actors[1].local.secrets[0] = W.scalar(2n);
-  inbox[1] = (await distribute(actors[1].local, peers))[0];
-  await assert.rejects(receive(actors[0].local, peers, inbox), /invalid-contribution/);
+  const inbox = encrypted.map((row) => item(row, 0));
+  await receive(first, peers, inbox);
+  await assert.rejects(receive(second, peers, inbox));
+  await assert.rejects(receive(first, peers, [flip(item(inbox, 0)), ...inbox.slice(1)]));
+  second.secrets[0] = W.scalar(2n);
+  inbox[1] = item(await distribute(second, peers), 0);
+  await assert.rejects(receive(first, peers, inbox), /invalid-contribution/);
   console.log("Guardian exchange rejected corrupt, misdirected and inconsistent contributions.");
 }
 try {

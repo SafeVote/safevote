@@ -1,28 +1,34 @@
 // Launch each role through its CLI. No subcommand gets another operator's secret file.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync, statSync, unlinkSync } from "node:fs";
+import type { IncomingHttpHeaders } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { save } from "../remote/shared.ts";
 import { get as getTLS } from "node:https";
 import { serve } from "../remote/server.ts";
+import type { Served } from "../remote/server.ts";
 import { openIntake } from "../remote/intake.ts";
+// oxlint-disable-next-line import/no-unassigned-import -- this classic script registers the SafeVoteCount global
 import "../remote/recount.ts";
-const run = (...args) => {
+import { fieldsOf, item, parse, textOf } from "./helpers.ts";
+const run = (...args: string[]): unknown => {
   const result = execFileSync(process.execPath, ["remote/cli.ts", ...args], {
     encoding: "utf8",
     stdio: "pipe",
   });
-  return result ? JSON.parse(result) : null;
+  return result ? parse(result) : null;
 };
+const closed = (served: Served): Promise<unknown> =>
+  new Promise((resolve) => served.server.close(resolve));
 const tmp = mkdtempSync(join(tmpdir(), "sv-roles-"));
-const file = (s) => join(tmp, s);
+const file = (s: string): string => join(tmp, s);
 try {
-  const { epoch } = run("epoch");
-  const ops = [],
-    gs = [],
-    ws = [];
+  const epoch = textOf(fieldsOf(run("epoch"))["epoch"]);
+  const ops: string[] = [],
+    gs: string[] = [],
+    ws: string[] = [];
   for (const [role, n] of [
     ["guardian", 3],
     ["witness", 4],
@@ -51,12 +57,13 @@ try {
   );
   save(file("roll"), roll);
   const pub = file("public");
-  const { pin } = run("configure", pub, file("spec"), file("roll"), ...ops.reverse());
-  assert.throws(() => run("deliver", gs[0], "00".repeat(32), pub), /wrong-election/);
+  const configured = run("configure", pub, file("spec"), file("roll"), ...ops.toReversed());
+  const pin = textOf(fieldsOf(configured)["pin"]);
+  assert.throws(() => run("deliver", item(gs, 0), "00".repeat(32), pub), /wrong-election/);
   for (const dir of gs) run("deliver", dir, pin, pub);
   const deliveries = gs.map((dir) => join(dir, "delivery.json"));
   assert.throws(
-    () => run("activate", gs[0], pin, pub, ...deliveries.slice(1)),
+    () => run("activate", item(gs, 0), pin, pub, ...deliveries.slice(1)),
     /invalid-delivery-set/,
   );
   for (const dir of gs) run("activate", dir, pin, pub, ...deliveries);
@@ -79,7 +86,7 @@ try {
     return out;
   });
   const result = run("tally", pin, sealed, final, ...factors);
-  assert.deepEqual(result.totals, [0, 0, 0]);
+  assert.deepEqual(fieldsOf(result)["totals"], [0, 0, 0]);
   assert.deepEqual(run("verify", pin, final), result);
   assert.deepEqual(run("publish", intake, final), result);
   assert.deepEqual(
@@ -102,7 +109,7 @@ try {
       "-subj",
       "/CN=127.0.0.1",
       "-addext",
-      "subjectAltName=IP:127.0.0.1",
+      "subjectAltName=IP:127.0.0.1,DNS:vote.example,DNS:localhost",
       "-keyout",
       key,
       "-out",
@@ -110,37 +117,80 @@ try {
     ],
     { stdio: "pipe" },
   );
-  const hosted = await serve(intake, {
-    port: 0,
-    tls: { bind: "127.0.0.1", origin: "https://127.0.0.1", cert, key },
-  });
-  try {
-    const data = await new Promise((resolve, reject) => {
+  // The certificate names the loopback address. The service answers for its
+  // configured origin, which the Host header carries.
+  type Reply = { code: number | undefined; body: string; headers: IncomingHttpHeaders };
+  const secureGet = (served: Served, host: string, path: string): Promise<Reply> => {
+    const address = served.server.address();
+    assert(address !== null && typeof address !== "string");
+    return new Promise((resolve, reject) => {
       getTLS(
         {
           hostname: "127.0.0.1",
-          port: (hosted.server.address() as import("node:net").AddressInfo).port,
-          path: "/record",
-          headers: { host: "127.0.0.1" },
+          port: address.port,
+          path,
+          headers: { host },
           ca: readFileSync(cert),
         },
         (res) => {
           let body = "";
           res.setEncoding("utf8");
-          res.on("data", (s) => (body += s));
-          res.on("end", () => resolve(body));
+          res.on("data", (s: string) => (body += s));
+          res.on("end", () => resolve({ code: res.statusCode, body, headers: res.headers }));
           res.on("error", reject);
         },
       ).on("error", reject);
     });
-    assert.equal(data, readFileSync(final, "utf8"));
+  };
+  const hosted = await serve(intake, {
+    port: 0,
+    tls: { bind: "127.0.0.1", origin: "https://vote.example", cert, key },
+  });
+  try {
+    const secure = (path: string): Promise<Reply> => secureGet(hosted, "vote.example", path);
+    const published = await secure("/record");
+    assert.equal(published.body, readFileSync(final, "utf8"));
+    // Every answer over TLS tells the browser to stay on HTTPS, a refusal included.
+    const hsts = "max-age=31536000; includeSubDomains";
+    assert.equal(published.headers["strict-transport-security"], hsts);
+    const refused = await secure("/key.json");
+    assert.equal(refused.code, 404);
+    assert.equal(refused.headers["strict-transport-security"], hsts);
   } finally {
-    await new Promise((resolve) => hosted.server.close(resolve));
+    await closed(hosted);
+  }
+  // A TLS rehearsal on localhost or an address pins nothing. A browser that
+  // trusts the rehearsal certificate would otherwise force HTTPS on every
+  // localhost port for a year, the plain HTTP rehearsals included.
+  for (const host of ["localhost", "127.0.0.1"]) {
+    const rehearsal = await serve(intake, {
+      port: 0,
+      tls: { bind: "127.0.0.1", origin: "https://" + host, cert, key },
+    });
+    try {
+      const reply = await secureGet(rehearsal, host, "/record");
+      assert.equal(reply.body, readFileSync(final, "utf8"));
+      assert.equal("strict-transport-security" in reply.headers, false);
+    } finally {
+      await closed(rehearsal);
+    }
+  }
+  // Plain loopback HTTP never carries that header: a browser must not be told to insist on TLS there.
+  const local = await serve(intake, { port: 0 });
+  try {
+    const plain = await fetch(local.origin + "/record");
+    assert.equal(await plain.text(), readFileSync(final, "utf8"));
+    assert.equal(plain.headers.has("strict-transport-security"), false);
+    const refused = await fetch(local.origin + "/key.json");
+    assert.equal(refused.status, 404);
+    assert.equal(refused.headers.has("strict-transport-security"), false);
+  } finally {
+    await closed(local);
   }
   unlinkSync(join(intake, "box.sqlite"));
   await assert.rejects(openIntake(intake), /missing-database/);
   console.log(
-    "Separate CLI operators, pinned delivery, TLS, >1 MiB replay and database-loss refusal passed.",
+    "Separate CLI operators, pinned delivery, TLS with HSTS, >1 MiB replay and database-loss refusal passed.",
   );
 } finally {
   rmSync(tmp, { recursive: true, force: true });

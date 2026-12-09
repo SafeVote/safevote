@@ -1,10 +1,15 @@
-import type { AddressInfo } from "node:net";
-import { createServer as httpServer } from "node:http";
-import { createServer as httpsServer } from "node:https";
+import {
+  createServer as httpServer,
+  type IncomingMessage,
+  type Server as HttpServer,
+  type ServerResponse,
+} from "node:http";
+import { createServer as httpsServer, type Server as HttpsServer } from "node:https";
 import { createReadStream, readFileSync, existsSync } from "node:fs";
+import { isIP } from "node:net";
 import { join } from "node:path";
 import { B } from "./shared.ts";
-import { openIntake, maximum } from "./intake.ts";
+import { openIntake, maximum, type Intake } from "./intake.ts";
 
 const assets = new Map(
   ["index.html", "style.css", "client.js", "vault.js", "protocol.js", "recount.js"].map((name) => [
@@ -19,51 +24,96 @@ for (const name of ["source-sans-3.woff2", "stix-two-text.woff2"])
     "/ui/web/fonts/" + name,
     new URL("../build/web/ui/web/fonts/" + name, import.meta.url),
   );
-const codes = {
-  "unknown-key": 403,
-  "invalid-status-proof": 403,
-  "status-expired": 403,
-  "revision-conflict": 409,
-  "outside-window": 410,
-  "too-large": 413,
-  busy: 503,
-  "wrong-origin": 403,
-  "invalid-voter-signature": 400,
-  "invalid-contest-proof": 400,
-  "invalid-selection-proof": 400,
-};
-async function body(req) {
+const codes = new Map([
+  ["unknown-key", 403],
+  ["invalid-status-proof", 403],
+  ["status-expired", 403],
+  ["revision-conflict", 409],
+  ["outside-window", 410],
+  ["too-large", 413],
+  ["busy", 503],
+  ["wrong-origin", 403],
+  ["invalid-voter-signature", 400],
+  ["invalid-contest-proof", 400],
+  ["invalid-selection-proof", 400],
+]);
+// A slow sender may hold an upload slot, but never one of the verifier slots.
+// The per-address share equals the verifier limit, so a deployment whose
+// clients all arrive from one proxy address keeps its full capacity.
+const limits = { verifying: 8, uploading: 32, uploadingPerAddress: 8 };
+
+const isList = (value: unknown): value is unknown[] => Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+async function body(req: IncomingMessage): Promise<unknown> {
   if (req.headers["content-type"] !== "application/json") throw Error("invalid-content");
-  const parts = [];
+  const parts: Buffer[] = [];
   let n = 0;
   for await (const chunk of req) {
-    n += chunk.length;
+    const part: unknown = chunk;
+    if (!Buffer.isBuffer(part)) throw Error("invalid-content");
+    n += part.length;
     if (n > maximum) throw Error("too-large");
-    parts.push(chunk);
+    parts.push(part);
   }
   const bytes = Buffer.concat(parts).toString("utf8");
-  if (/[^a-zA-Z0-9".,_[\]\-]/.test(bytes)) throw Error("invalid-wire");
-  const parsed = JSON.parse(bytes);
+  if (/[^a-zA-Z0-9".,_[\]-]/.test(bytes)) throw Error("invalid-wire");
+  const parsed: unknown = JSON.parse(bytes);
   if (JSON.stringify(parsed) !== bytes) throw Error("invalid-wire");
   return parsed;
 }
-type LocalBox = Awaited<ReturnType<typeof openIntake>>;
-type BallotService = Pick<LocalBox, "trust" | "e" | "close"> & {
+
+// The local SQLite box and the hosted PostgreSQL box both satisfy this interface.
+// `enrolled` rejects a key outside the roll with unknown-key. It is cheap and
+// writes nothing. `lookup` may replay stored proofs, so it runs last.
+export type BallotService = Pick<Intake, "trust" | "e"> & {
   accept(packet: unknown): Promise<unknown>;
+  enrolled(voter: string): unknown;
   lookup(voter: string): unknown;
   consumeStatus?(nonce: string, second: number): Promise<void>;
+  close(): unknown;
 };
-type ServeOptions = {
+export type TlsOptions = { cert: string; key: string; bind: string; origin: string };
+export type ServeOptions = {
   port?: number;
-  tls?: { cert: string; key: string; bind: string; origin: string };
+  tls?: TlsOptions;
   clock?: () => number;
   organizerUrl?: string | null;
   hostedBox?: BallotService;
 };
+export type Served = { server: HttpServer | HttpsServer; origin: string; box: BallotService };
+
+export function tlsOptions(value: unknown): TlsOptions {
+  if (isRecord(value)) {
+    const { cert, key, bind, origin } = value;
+    if (
+      typeof cert === "string" &&
+      typeof key === "string" &&
+      typeof bind === "string" &&
+      typeof origin === "string"
+    )
+      return { cert, key, bind, origin };
+  }
+  throw Error("invalid-tls-options");
+}
+
+function port(server: HttpServer | HttpsServer): number {
+  const address = server.address();
+  if (address === null || typeof address === "string") throw Error("not-listening");
+  return address.port;
+}
+
+/** Whether HSTS should name this host: a DNS name that is not a loopback name. */
+function pinnable(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  return isIP(host) === 0 && host !== "localhost" && !host.endsWith(".localhost");
+}
+
 export async function serve(
-  root,
-  { port = 8080, tls, clock, organizerUrl = null, hostedBox = null }: ServeOptions = {},
-) {
+  root: string,
+  { port: requestedPort = 8080, tls, clock, organizerUrl = null, hostedBox }: ServeOptions = {},
+): Promise<Served> {
   if (organizerUrl) {
     const u = new URL(organizerUrl);
     if (
@@ -78,24 +128,56 @@ export async function serve(
   }
   const box: BallotService = hostedBox ?? (await openIntake(root, clock));
   const result = join(root, "result.ndjson");
-  const seen = new Map();
-  async function status(data) {
+  // Browsers ignore HSTS over plain HTTP and for an address. A rehearsal on
+  // https://localhost with a trusted certificate would pin every localhost
+  // port to HTTPS for a year, the plain HTTP rehearsals included.
+  const strict = tls !== undefined && pinnable(new URL(tls.origin).hostname);
+  const seen = new Map<string, number>();
+  async function status(data: unknown): Promise<unknown> {
+    // The signature is checked first, so nothing below answers an unsigned guess.
     const voter = await B.statusVoter(box.e, data);
-    const nonce = data[2],
-      now = Date.now();
+    if (!isList(data)) throw Error("invalid-status-proof");
+    const [, second, nonce] = data;
+    if (typeof second !== "string" || typeof nonce !== "string")
+      throw Error("invalid-status-proof");
+    // Reject a key outside the roll before its nonce costs a replay entry or a
+    // database write. Then spend the nonce before the lookup, which on a hosted
+    // box replays stored proofs, so a replayed request is refused cheaply.
+    await box.enrolled(voter);
     if (box.consumeStatus) {
-      await box.consumeStatus(nonce, Number(data[1]));
+      await box.consumeStatus(nonce, Number(second));
       return box.lookup(voter);
     }
-    while (seen.size && seen.values().next().value < now) seen.delete(seen.keys().next().value);
+    const now = Date.now();
+    for (const [old, expires] of seen) {
+      if (expires >= now) break;
+      seen.delete(old);
+    }
     if (seen.has(nonce)) throw Error("invalid-status-proof");
     if (seen.size >= 32768) throw Error("busy");
     seen.set(nonce, now + 181000);
     return box.lookup(voter);
   }
-  let active = 0,
-    origin;
-  const handle = async (req, res) => {
+  const uploads = new Map<string, number>();
+  let uploading = 0,
+    verifying = 0,
+    origin = "";
+  async function upload(req: IncomingMessage): Promise<unknown> {
+    const address = req.socket.remoteAddress ?? "";
+    const held = uploads.get(address) ?? 0;
+    if (uploading >= limits.uploading || held >= limits.uploadingPerAddress) throw Error("busy");
+    uploading++;
+    uploads.set(address, held + 1);
+    try {
+      return await body(req);
+    } finally {
+      uploading--;
+      const left = (uploads.get(address) ?? 1) - 1;
+      if (left > 0) uploads.set(address, left);
+      else uploads.delete(address);
+    }
+  }
+  const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
@@ -104,20 +186,20 @@ export async function serve(
     );
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-    const reply = (code, value) => {
+    if (strict) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    const reply = (code: number, value: unknown): void => {
       res.writeHead(code, { "Content-Type": "application/json" });
       res.end(JSON.stringify(value));
     };
-    const send = (file, type) => {
+    const send = (file: string | URL, type: string): void => {
       res.setHeader("Content-Type", type);
       createReadStream(file)
         .on("error", () => res.destroy())
         .pipe(res);
     };
-    const path = req.url;
+    const path = req.url ?? "";
     try {
-      const localhost =
-        !tls && req.headers.host === "localhost:" + (server.address() as AddressInfo).port;
+      const localhost = !tls && req.headers.host === "localhost:" + port(server);
       const requested = localhost ? "http://" + req.headers.host : origin;
       if (
         req.headers.host !== new URL(requested).host ||
@@ -125,9 +207,10 @@ export async function serve(
       )
         throw Error("wrong-origin");
       if (req.method === "GET") {
-        if (assets.has(path))
+        const asset = assets.get(path);
+        if (asset)
           return send(
-            assets.get(path),
+            asset,
             path === "/"
               ? "text/html; charset=utf-8"
               : path.endsWith(".css")
@@ -140,11 +223,11 @@ export async function serve(
         if (path === "/election") return reply(200, box.trust);
         if (path === "/record" && existsSync(result)) return send(result, "application/x-ndjson");
       }
-      if (req.method === "POST" && ["/status", "/cast"].includes(path)) {
-        if (active >= 8) throw Error("busy");
-        active++;
+      if (req.method === "POST" && (path === "/status" || path === "/cast")) {
+        const data = await upload(req);
+        if (verifying >= limits.verifying) throw Error("busy");
+        verifying++;
         try {
-          const data = await body(req);
           const response = path === "/status" ? await status(data) : await box.accept(data);
           if (
             response &&
@@ -157,27 +240,32 @@ export async function serve(
           }
           return reply(200, response);
         } finally {
-          active--;
+          verifying--;
         }
       }
       reply(404, { error: "unavailable" });
     } catch (err) {
-      const known = Object.hasOwn(codes, err.message);
-      reply(known ? codes[err.message] : 400, { error: known ? err.message : "request-failed" });
+      const raised = err instanceof Error ? err.message : "";
+      // A verifier that ran out of time is the service’s condition, not a fault in the request.
+      const message = raised === "verifier-timeout" ? "busy" : raised;
+      const code = codes.get(message);
+      reply(code ?? 400, { error: code === undefined ? "request-failed" : message });
     }
   };
+  const listener = (req: IncomingMessage, res: ServerResponse): void => void handle(req, res);
   const options = { requestTimeout: 30000, headersTimeout: 10000, keepAliveTimeout: 5000 };
   const server = tls
-    ? httpsServer({ ...options, cert: readFileSync(tls.cert), key: readFileSync(tls.key) }, handle)
-    : httpServer(options, handle);
-  server.on("close", box.close);
+    ? httpsServer(
+        { ...options, cert: readFileSync(tls.cert), key: readFileSync(tls.key) },
+        listener,
+      )
+    : httpServer(options, listener);
+  server.on("close", () => void box.close());
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, tls ? tls.bind : "127.0.0.1", resolve);
+    server.listen(requestedPort, tls ? tls.bind : "127.0.0.1", resolve);
   });
-  origin = tls
-    ? new URL(tls.origin).origin
-    : "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+  origin = tls ? new URL(tls.origin).origin : "http://127.0.0.1:" + port(server);
   if (tls && !origin.startsWith("https://")) {
     server.close();
     throw Error("https-required");
