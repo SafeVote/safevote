@@ -3,23 +3,35 @@
 // Casts one practice ballot the way a voter's browser does. It checks the
 // election the service offers against the election code, seals the first
 // choice of every contest, signs the ballot with a practice voter's key, sends
-// it and verifies the signed receipt. It prints the receipt on one line, or
-// {"state":"pending"} when the service has taken the ballot but nothing has
-// retained it yet.
+// it and verifies the signed receipt. It prints the receipt on one line.
 //
-//   node deploy/container/cast.ts DIRECTORY ORIGIN [VOTER]
+// The hosted service answers {"state":"pending"} until its archive has
+// retained the ballot. With WAIT_SECONDS the helper sends the same ballot
+// again each second, as a browser does, and fails if no receipt arrives in
+// that time. Without it the helper prints the pending answer and stops.
+//
+//   node deploy/container/cast.ts DIRECTORY ORIGIN [VOTER] [WAIT_SECONDS]
 //
 // DIRECTORY is the rehearsal directory `node remote/cli.ts init` wrote. The
 // practice voter's key and passphrase are read from it, which only a rehearsal
 // with co-located keys allows.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { B, W, read } from "../../remote/shared.ts";
 
-const [directory, origin, voterText = "1"] = process.argv.slice(2);
-const voter = Number(voterText);
-if (!directory || !origin || !Number.isSafeInteger(voter) || voter < 1) {
-  console.error("Usage: node deploy/container/cast.ts DIRECTORY ORIGIN [VOTER]");
+const [directory, origin, voterText = "1", waitText = "0"] = process.argv.slice(2);
+const voter = Number(voterText),
+  wait = Number(waitText);
+if (
+  !directory ||
+  !origin ||
+  !Number.isSafeInteger(voter) ||
+  voter < 1 ||
+  !Number.isSafeInteger(wait) ||
+  wait < 0
+) {
+  console.error("Usage: node deploy/container/cast.ts DIRECTORY ORIGIN [VOTER] [WAIT_SECONDS]");
   process.exit(2);
 }
 
@@ -43,16 +55,31 @@ const draft = await B.prepare(
 const packet = await B.authorize(election, credential, draft.body);
 const tracker = W.hex(await B.tracker(election, packet[0]));
 
-const response = await fetch(origin + "/cast", {
-  method: "POST",
-  headers: { "content-type": "application/json", origin },
-  body: JSON.stringify(packet),
-});
-const answer: unknown = await response.json();
-if (response.status === 202) {
+const address = origin + "/cast",
+  request = {
+    method: "POST",
+    headers: { "content-type": "application/json", origin },
+    body: JSON.stringify(packet),
+  };
+/** Sends the ballot. The same bytes every time, so a repeat can only return the same answer. */
+async function send(): Promise<[status: number, answer: unknown]> {
+  const response = await fetch(address, request);
+  const answer: unknown = await response.json();
+  if (!response.ok) throw Error("The service refused the ballot: " + JSON.stringify(answer));
+  return [response.status, answer];
+}
+
+const until = performance.now() + wait * 1000;
+let [status, answer] = await send();
+while (status === 202 && performance.now() < until) {
+  await pause(1000);
+  [status, answer] = await send();
+}
+if (status === 202) {
+  if (wait > 0)
+    throw Error("No receipt after " + wait + " seconds. Is an archive retaining ballots?");
   console.log(JSON.stringify(answer));
 } else {
-  if (!response.ok) throw Error("The service refused the ballot: " + JSON.stringify(answer));
   // Throws unless the intake key signed a receipt for exactly this ballot.
   await B.receipt(election, answer, tracker);
   console.log(JSON.stringify(answer));

@@ -73,9 +73,10 @@ COPY --from=web /app /app
 COPY --from=lean /src/.lake/build/bin/safevote /app/.lake/build/bin/safevote
 # Fail the build here if the executable does not run on the runtime base image.
 RUN .lake/build/bin/safevote < examples/tally.json > /dev/null \
- && mkdir -p /data /public && chown node:node /data /public
+ && mkdir -p /data /public /archive && chown node:node /data /public /archive
 # Application files stay owned by root and read-only to the service user.
-# All state goes to /data, or to /public for the hosted profile's public inputs.
+# All state goes to /data. The hosted profile also uses /public for its public
+# inputs and /archive for the ballots its stand-in archive retains.
 # Run with a read-only root filesystem and a tmpfs /tmp.
 USER node
 VOLUME ["/data"]

@@ -8,8 +8,9 @@
 #
 # Default services: a synthetic election, the organizer portal on
 # http://localhost:9090 and the local voter service on http://localhost:8080.
-# The optional "hosted" profile adds two PostgreSQL servers and the hosted
-# ingress on https://localhost:8443. It cannot issue receipts: see README.md.
+# The optional "hosted" profile adds two PostgreSQL servers, the hosted
+# ingress on https://localhost:8443 and a stand-in for the signer and archive
+# that the hosted design keeps in AWS. See README.md.
 #
 # Every published port binds the host's loopback address. The host ports must
 # stay equal to the container ports because the services check the Host header.
@@ -117,10 +118,6 @@ services:
     volumes:
       - rehearsal:/data
 
-  # ---- Optional hosted profile: docker compose ... --profile hosted up ------
-
-  # One-shot, as root. Generates passwords, a throwaway CA, server certificates
-  # and the writer token, then hands each service only its own files.
   # One practice ballot from the command line, cast the way a voter's browser
   # casts it. Shares the voter service's network, so http://localhost:8080 is
   # the origin that service expects. Add a voter number to the command to cast
@@ -139,6 +136,10 @@ services:
     volumes:
       - rehearsal:/data:ro
 
+  # ---- Optional hosted profile: docker compose ... --profile hosted up ------
+
+  # One-shot, as root. Generates passwords, a throwaway CA, server certificates
+  # and the writer token, then hands each service only its own files.
   hosted-secrets:
     image: safevote-rehearsal:local
     build:
@@ -281,7 +282,7 @@ services:
       - secrets-admin:/secrets:ro
 
   # Hosted voter ingress with the restricted intake login: deploy/serve.ts.
-  # Returns "pending" for every return until an archive worker retains it.
+  # Returns "pending" for a return until the archive service has retained it.
   ingress:
     <<: *safevote
     profiles:
@@ -311,8 +312,38 @@ services:
       - hosted-public:/public:ro
       - secrets-ingress:/secrets:ro
 
-  # The same practice ballot, sent to the hosted ingress over TLS. The answer is
-  # "pending": nothing in this stack retains a ballot. See README.md.
+  # Stand-in for the KMS signer and the S3 archive: deploy/container/hosted.ts.
+  # Signs each reserved ballot's receipt with the rehearsal's intake key file
+  # and retains the ballot in a directory. Rehearsal only. See README.md.
+  archive:
+    <<: *safevote
+    profiles:
+      - hosted
+    restart: unless-stopped
+    depends_on:
+      hosted-provision:
+        condition: service_completed_successfully
+    environment:
+      <<: *hosted-environment
+      SV_DATABASE_URL_FILE: /secrets/url-sv_archive
+      SV_AUTHORITY_DATABASE_URL_FILE: /secrets/url-sv_gate_archive
+    command:
+      - sh
+      - -ec
+      - |
+        SV_ELECTION_PIN="$$(cat /public/fingerprint.txt)"
+        export SV_ELECTION_PIN
+        exec node deploy/container/hosted.ts retain /public /data/rehearsal/intake/key.json /archive
+    healthcheck:
+      disable: true
+    volumes:
+      - hosted-public:/public:ro
+      - secrets-worker:/secrets:ro
+      - rehearsal:/data:ro
+      - hosted-archive:/archive
+
+  # The same practice ballot, sent to the hosted ingress over TLS. Waits up to
+  # a minute for the archive service to retain it, then verifies the receipt.
   cast-hosted:
     <<: *safevote
     profiles:
@@ -326,16 +357,41 @@ services:
       - deploy/container/cast.ts
       - /data/rehearsal
       - https://localhost:8443
+      - "1"
+      - "60"
     volumes:
       - rehearsal:/data:ro
       - hosted-public:/public:ro
 
+  # One-shot close of the hosted rehearsal, after the deadline:
+  # deploy/container/hosted-finish.sh. Holds the close login and every role's
+  # key at once, which no real election may do.
+  hosted-finish:
+    <<: *safevote
+    profiles:
+      - hosted-close
+    restart: "no"
+    environment:
+      <<: *hosted-environment
+      SV_DATABASE_URL_FILE: /secrets/url-sv_close
+      SV_AUTHORITY_DATABASE_URL_FILE: /gate/url-sv_gate_in
+    command:
+      - sh
+      - deploy/container/hosted-finish.sh
+    volumes:
+      - rehearsal:/data
+      - hosted-public:/public
+      - hosted-archive:/archive:ro
+      - secrets-admin:/secrets:ro
+      - secrets-ingress:/gate:ro
+
   # ---- Not runnable locally: docker compose ... --profile hosted-aws --------
 
-  # Archive and signing worker: one bounded `deploy/worker.ts drain` batch.
-  # The code signs with AWS KMS and retains to S3 Object Lock only. It needs
-  # real AWS settings and an election whose intake key is that KMS key, so it
-  # cannot serve the synthetic election created above. See README.md.
+  # The production archive and signing worker: one bounded
+  # `deploy/worker.ts drain` batch. It signs with AWS KMS and retains to S3
+  # Object Lock only. It needs real AWS settings and an election whose intake
+  # key is that KMS key, so it cannot serve the synthetic election created
+  # above. The archive service stands in for it here. See README.md.
   worker:
     <<: *safevote
     profiles:
@@ -365,6 +421,7 @@ volumes:
   rehearsal:
   organizer:
   hosted-public:
+  hosted-archive:
   postgres-primary:
   postgres-authority:
   secrets-admin:

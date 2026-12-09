@@ -1,6 +1,6 @@
 # Local container stack
 
-**The default services and the start of the hosted profile are rehearsed in CI on Linux x86-64. The development container has never been run.** The [container workflow](../../.github/workflows/container.yml) builds the image and runs two jobs whenever these files change. The first starts the election, organizer and voter services. It checks that both sites answer and report healthy and that each service runs as a non-root user and cannot write its own files. It then casts one practice ballot from the command line, verifies the signed receipt, closes a two-minute election and has the verifier in the image find that receipt counted in the served record. The second starts the hosted profile. The ingress must serve the provisioned election over TLS, reserve a signed ballot as `pending` and refuse an unsigned one. Nothing here has run on another architecture or with a ballot cast through a browser in a container.
+**The default services and the hosted profile are rehearsed in CI on Linux x86-64. The development container has never been run.** The [container workflow](../../.github/workflows/container.yml) builds the image and runs two jobs whenever these files change. The first starts the election, organizer and voter services. It checks that both sites answer and report healthy and that each service runs as a non-root user and cannot write its own files. It then casts one practice ballot from the command line, verifies the signed receipt, closes a two-minute election and has the verifier in the image find that receipt counted in the served record. The second does the same through the hosted profile: the ingress serves the provisioned election over TLS, reserves a signed ballot and refuses an unsigned one, the stand-in archive retains the ballot and signs its receipt, and after the close the verifier finds that receipt counted in the record the ingress serves. Nothing here has run on another architecture or with a ballot cast through a browser in a container.
 
 **Synthetic data only.** This is a research prototype. The stack co-locates every role's keys on one machine and generates throwaway secrets. Never enter a real name, roll, credential or ballot.
 
@@ -39,7 +39,7 @@ docker compose -f deploy/container/compose.yaml --profile close run --rm finish
 Remove everything, including generated keys and secrets:
 
 ```sh
-docker compose -f deploy/container/compose.yaml --profile hosted --profile hosted-aws --profile hosted-cast --profile cast --profile close down -v
+docker compose -f deploy/container/compose.yaml --profile hosted --profile hosted-aws --profile hosted-cast --profile hosted-close --profile cast --profile close down -v
 ```
 
 The election created here is independent of any election made in the organizer workspace. To serve an organizer-frozen election instead, follow the [organizer guide](../../docs/organizer.md) and run its `from-frozen` and `serve` commands with `docker compose run`.
@@ -58,8 +58,10 @@ The election created here is independent of any election made in the organizer w
 | `hosted-schema` | `hosted` | One-shot [hosted-schema.sh](hosted-schema.sh). Installs the [schemas and grants](../postgres/) and six service logins. | None |
 | `hosted-provision` | `hosted` | One-shot `node deploy/recovery.ts init` and `node deploy/worker.ts provision` with the owner logins. | None |
 | `ingress` | `hosted` | `node deploy/serve.ts` with the `sv_in` and `sv_gate_in` logins. | `127.0.0.1:8443` |
-| `cast-hosted` | `hosted-cast` | The same [cast.ts](cast.ts) against the ingress over TLS. The answer is `pending`. | None |
-| `worker` | `hosted-aws` | One bounded `node deploy/worker.ts drain` batch. Needs AWS. | None |
+| `archive` | `hosted` | [hosted.ts](hosted.ts) with the `sv_archive` and `sv_gate_archive` logins. Signs receipts with the practice intake key and retains each ballot as a file. A stand-in for AWS KMS and S3. | None |
+| `cast-hosted` | `hosted-cast` | The same [cast.ts](cast.ts) against the ingress over TLS. Waits for the receipt and verifies it. | None |
+| `hosted-finish` | `hosted-close` | One-shot [hosted-finish.sh](hosted-finish.sh). Freeze, rebuild the board from the archive, witness, seal, decrypt, tally and release the record to the ingress. | None |
+| `worker` | `hosted-aws` | One bounded `node deploy/worker.ts drain` batch with AWS KMS and S3. Needs AWS. | None |
 
 Every SafeVote container runs as a non-root user with a read-only root filesystem, no added capabilities and a temporary `/tmp`. The exception is `hosted-secrets`, which runs as root once to set file ownership. All ports bind the host's loopback address. Keep the host port equal to the container port: the services compare the `Host` header with their own origin.
 
@@ -71,20 +73,27 @@ The practice services listen on `127.0.0.1` unless given a TLS configuration. [e
 docker compose -f deploy/container/compose.yaml --profile hosted up --build
 ```
 
-This loads the synthetic election into PostgreSQL and starts the [hosted ingress](../serve.ts) at `https://localhost:8443` with a certificate from the generated CA. A browser will warn about it. The ingress verifies returns in Lean and reserves slots.
+This loads the synthetic election into PostgreSQL and starts the [hosted ingress](../serve.ts) at `https://localhost:8443` with a certificate from the generated CA. A browser will warn about it. The ingress verifies returns in Lean and reserves slots. The `archive` service then signs each reserved ballot's receipt and retains the ballot, usually within a second.
 
-Send it a practice ballot. The answer is `{"state":"pending"}`:
+Send it a practice ballot. The command waits for the receipt, verifies it and prints it:
 
 ```sh
 docker compose -f deploy/container/compose.yaml --profile hosted --profile hosted-cast run --rm --no-deps cast-hosted
 ```
 
-**It cannot issue a receipt.** Every return stays `pending`, because nothing retains it. Precisely what is missing:
+Close the hosted election after its window. This freezes the hosted intake, rebuilds the board from the archive, signs and tallies as the default `finish` service does, and releases the record to `https://localhost:8443/record`:
 
-1. **No local signer or archive.** [deploy/worker.ts](../worker.ts) constructs AWS KMS and S3 clients directly. The adapters in [deploy/aws.ts](../aws.ts) require a KMS key ARN, a twelve-digit bucket owner and Object Lock in compliance mode. The tests use in-memory doubles that are not reachable from a command. A local stand-in needs a small new entry point that calls `drainArchive` with a file-key signer and a directory-backed `read` and `createOnce`. That is a code change outside this directory and it must be tested against PostgreSQL first.
-2. **The intake key does not match.** The synthetic election pins the local file key. The worker requires the pinned modulus to equal the KMS public key, so the `worker` service cannot serve this election. It is wired for an election configured from `node deploy/worker.ts announcement` through the [separate operator ceremony](../../docs/remote-box.md#separate-operators), with `AWS_REGION`, `SV_KEY_ARN`, `SV_ARCHIVE_BUCKET`, `SV_ARCHIVE_OWNER`, `SV_RETAIN_UNTIL` and AWS credentials supplied by you. An S3 or KMS emulator has not been tried.
-3. **No freeze, recovery or live checkpoint.** Those commands also need the archive.
-4. **Two ballot boxes for one election.** The `voter` service on port 8080 and the `ingress` on port 8443 keep separate records for the same pin. Use one or the other in a given rehearsal.
+```sh
+docker compose -f deploy/container/compose.yaml --profile hosted --profile hosted-close run --rm --no-deps hosted-finish
+```
+
+**The archive service is a stand-in.** The hosted design signs receipts with a key that never leaves AWS KMS and retains ballots in S3 under Object Lock. Here [standin.ts](standin.ts) signs with the practice election's intake key file and keeps each ballot as a file in a volume that this machine can rewrite. [hosted.ts](hosted.ts) runs the same `drainArchive` and `freeze` as [deploy/worker.ts](../worker.ts) with those two parts swapped. Use it for rehearsal only. What it leaves unexercised:
+
+1. **The AWS adapters.** [deploy/aws.ts](../aws.ts) requires a KMS key ARN, a twelve-digit bucket owner and Object Lock in compliance mode. It runs only against in-memory doubles in `make hosted-test`. The `worker` service is wired for an election configured from `node deploy/worker.ts announcement` through the [separate operator ceremony](../../docs/remote-box.md#separate-operators), with `AWS_REGION`, `SV_KEY_ARN`, `SV_ARCHIVE_BUCKET`, `SV_ARCHIVE_OWNER`, `SV_RETAIN_UNTIL` and AWS credentials supplied by you. An S3 or KMS emulator has not been tried.
+2. **Recovery and live checkpoints.** No writer handoff, recovery from the archive or witness checkpoint has run in a container.
+3. **Separation of duties.** `hosted-finish` holds the close login and every witness and guardian key in one process.
+
+**Two ballot boxes for one election.** The `voter` service on port 8080 and the `ingress` on port 8443 keep separate records for the same practice election. Use one or the other in a given rehearsal, and close only that one. The witnesses sign one close for an election and refuse a second.
 
 A failed first start can leave partial state. Remove the volumes and start again.
 
@@ -115,7 +124,7 @@ Secrets live only in named volumes: `rehearsal` and `organizer` for the practice
 | Verifier and intake tasks on Fargate | `ingress` | One container. No zone redundancy or capacity test. |
 | RDS PostgreSQL writer | `postgres` | Single server, no replication or failover. The owner login is a superuser. |
 | Separate writer authority | `authority` | Separate server, same host, same generated CA. |
-| KMS signing and S3 Object Lock archive worker | `worker` | Not runnable locally. See above. |
+| KMS signing and S3 Object Lock archive worker | `archive` | A key file and a directory on this machine. `worker` is the AWS version and is not runnable locally. |
 | Witnesses and guardians in separate custody | `election` volume | All keys co-located. This breaks the trust assumptions on purpose. |
 | Publication to independent mirrors | Not started | See the [publication interface](../../publication/README.md). |
 | Signed, digest-pinned images and SBOMs | Not done | Base images are tag-pinned. The Elan installer is fetched over TLS and not pinned by hash. |
@@ -133,7 +142,7 @@ Also untested. Known risks:
 
 ## What is untested
 
-- The hosted profile beyond a reserved ballot. Nothing retains a ballot, so no receipt, freeze, recovery or checkpoint has run in a container.
+- The hosted profile beyond one ballot and a close: the AWS adapters, writer handoff, recovery from the archive and witness checkpoints.
 - The development container.
 - The image on any architecture other than Linux x86-64.
 - A ballot cast, a receipt checked or an organizer account created in a browser against the containers. The workflow casts its ballot from the command line.

@@ -55,6 +55,7 @@ hosted-test: build web hosted-install
 	node tests/test_organizer.ts
 	node tests/test_federation.ts
 	node deploy/test-aws.ts
+	node deploy/container/test.ts
 	./deploy/test-postgres.sh
 	./deploy/test-postgres.sh deploy/test-ingress.ts
 	./deploy/test-postgres.sh deploy/postgres/test-recovery.ts
@@ -153,7 +154,7 @@ stack:
 	docker compose -f deploy/container/compose.yaml up --build
 
 stack-down:
-	docker compose -f deploy/container/compose.yaml --profile hosted --profile hosted-aws --profile hosted-cast --profile cast --profile close down -v
+	docker compose -f deploy/container/compose.yaml --profile hosted --profile hosted-aws --profile hosted-cast --profile hosted-close --profile cast --profile close down -v
 
 .PHONY: benchmark dev-test
 benchmark: build
