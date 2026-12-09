@@ -1,11 +1,15 @@
 // Publish only to a local static mount. No signing key, network or database.
 import { chmod, copyFile, link, mkdtemp, open, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { finalCommitment } from "./commitment.ts";
+import { finalCommitment, type FinalCommitment } from "./commitment.ts";
 
-async function release([pin, frozenClose, source, directory]: string[]) {
+const digest = /^[0-9a-f]{64}$/;
+async function release([pin, frozenClose, source, directory]: string[]): Promise<FinalCommitment> {
   if (
-    ![pin, frozenClose].every((v) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v)) ||
+    pin === undefined ||
+    frozenClose === undefined ||
+    !digest.test(pin) ||
+    !digest.test(frozenClose) ||
     !source ||
     !directory
   )

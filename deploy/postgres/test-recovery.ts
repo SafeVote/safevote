@@ -1,12 +1,15 @@
 // Run in the isolated cluster from deploy/test-postgres.sh. No cloud clients.
 import assert from "node:assert/strict";
-import type { PoolClient } from "pg";
+import type { Pool as PgPool } from "pg";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import { B, W, read, save, signature, audit } from "../../remote/shared.ts";
+import type { Envelope } from "../../remote/shared.ts";
+import type { Attestation } from "../../remote/witness-state.ts";
 import { setup, witness, seal } from "../../remote/operations.ts";
 import { provision, openHostedBox, retainNext } from "./intake.ts";
 import {
@@ -21,15 +24,27 @@ import {
   settle,
   stagePromotion,
   finishPromotion,
+  type LiveRequest,
 } from "./recovery.ts";
+import { at, checkedTrust, isCastRow, isPacket, record, rows, strings } from "./wire.ts";
+import type { Archive, Stored, WriterGate } from "./wire.ts";
 
-const { Pool } = createRequire(import.meta.url)(process.env.SAFEVOTE_TEST_PG || "pg");
-const socket = process.argv[2];
+// SAFEVOTE_TEST_PG may name another node-postgres build with the same Pool.
+type Driver = { Pool: typeof PgPool };
+const isDriver = (value: unknown): value is Driver =>
+  typeof value === "object" &&
+  value !== null &&
+  "Pool" in value &&
+  typeof value.Pool === "function";
+const driver: unknown = createRequire(import.meta.url)(process.env["SAFEVOTE_TEST_PG"] || "pg");
+assert(isDriver(driver));
+const { Pool } = driver;
+const socket = process.argv[2] ?? "";
 assert.match(socket, /^\/tmp\/safevote-pg-[a-zA-Z0-9]+$/);
-const path = (...names) => join(socket, "poll", ...names);
-const sql = (file) => readFileSync(new URL(file, import.meta.url), "utf8");
-const pools = [];
-function pool(user, database = "postgres") {
+const path = (...names: string[]): string => join(socket, "poll", ...names);
+const sql = (file: string): string => readFileSync(new URL(file, import.meta.url), "utf8");
+const pools: PgPool[] = [];
+function pool(user: string, database = "postgres"): PgPool {
   const p = new Pool({ host: socket, port: 5432, user, database, ssl: false, max: 6 });
   pools.push(p);
   return p;
@@ -43,19 +58,22 @@ const owner = pool("sv_owner", "authority"),
   observer = pool("sv_gate_observer", "authority");
 const names = ["replacement", "competitor"];
 const fresh = names.map((name) => pool("sv_owner", name));
+const [spare] = fresh;
+assert(spare);
 const roles = { intake: "sv_in", archive: "sv_archive", close: "sv_close" };
-const objects = new Map();
-const archive = {
+const objects = new Map<string, Stored>();
+const archive: Archive = {
   read: async (key) => objects.get(key) || null,
   createOnce: async (key, bytes) => {
     if (!objects.has(key)) objects.set(key, { bytes, version: "v" + objects.size });
   },
 };
-const secret = () => randomBytes(32).toString("hex");
+const secret = (): string => randomBytes(32).toString("hex");
 try {
   await primary.query(
     "CREATE ROLE sv_in LOGIN; CREATE ROLE sv_archive LOGIN; CREATE ROLE sv_close LOGIN; CREATE ROLE sv_gate_in LOGIN; CREATE ROLE sv_gate_archive LOGIN; CREATE ROLE sv_gate_observer LOGIN",
   );
+  // CREATE DATABASE and the migrations run one at a time.
   for (const db of ["authority", ...names]) await primary.query("CREATE DATABASE " + db);
   for (const db of [primary, ...fresh]) {
     await db.query(sql("001_intake.sql"));
@@ -71,16 +89,17 @@ try {
     participants: 2,
     manifest: { title: "Recovery", contests: [["Measure", ["Yes", "No"]]] },
   });
-  const trust = read(path("intake", "election.json")),
-    roll = read(path("intake", "roll.json"));
+  const trust = checkedTrust(read(path("intake", "election.json"))),
+    roll = strings(read(path("intake", "roll.json")), "invalid-roll");
   const e = await B.election(trust[0], trust[1]);
   const key = read(path("intake", "key.json"));
-  const sign = async (msg) => signature(key, msg);
+  assert(typeof key === "string");
+  const sign = async (msg: Uint8Array): Promise<string> => signature(key, msg);
   const voter = await B.unlock(
     read(path("voters", "1.json")),
     readFileSync(path("voters", "1.pass"), "utf8").trim(),
   );
-  const make = async (rev) =>
+  const make = async (rev: number): Promise<Envelope> =>
     B.authorize(e, voter, (await B.prepare(e, voter.voter, rev, [rev % 2])).body);
   const cli = (...args: string[]) =>
     execFileSync(process.execPath, ["deploy/recovery.ts", ...args], {
@@ -109,9 +128,9 @@ try {
   await assert.rejects(halt(owner, primary, pin, binding, successor), /drain-required/);
   // A lost reply after the authority commits but before the local DB confirms
   // must not release a ticket. The same worker resumes from immutable bytes.
-  const interrupted = {
+  const interrupted: WriterGate = {
     ...workerGate,
-    run: async <T>(db, fn: (binding: string, client: PoolClient) => Promise<T>, slot?: number) => {
+    run: async (db, fn, slot) => {
       if (slot === undefined) return workerGate.run(db, fn);
       throw Error("lost-confirm");
     },
@@ -122,8 +141,10 @@ try {
   const receipt = await box.accept(first);
   assert.deepEqual(await box.lookup(voter.voter), [first, receipt]);
   const options = { observer, trust, roll, archive };
-  const attestBy = (request, i) => attest({ ...options, request }, path("witnesses", i + ".json"));
-  const votes = (request) => Promise.all([1, 2, 3].map((i) => attestBy(request, i)));
+  const attestBy = (request: LiveRequest, i: number): Promise<Attestation> =>
+    attest({ ...options, request }, path("witnesses", i + ".json"));
+  const votes = (request: LiveRequest): Promise<Attestation[]> =>
+    Promise.all([1, 2, 3].map((i) => attestBy(request, i)));
   const live = await challenge(observer, pin),
     signatures = await votes(live);
   const liveCert = await certify(trust, live, signatures);
@@ -138,10 +159,8 @@ try {
   });
   cli("certify", path("intake"), requestFile, certificateFile, ...parts);
   assert.deepEqual(read(certificateFile), liveCert);
-  assert.equal(
-    JSON.parse(cli("verify", path("intake"), requestFile, certificateFile)).admissions,
-    1,
-  );
+  const verified: unknown = JSON.parse(cli("verify", path("intake"), requestFile, certificateFile));
+  assert.equal(record(verified)?.["admissions"], 1);
   await assert.rejects(
     certify(trust, live, [signatures[0], signatures[0], signatures[2]]),
     /checkpoint-quorum/,
@@ -151,7 +170,8 @@ try {
     verifyCheckpoint(trust, await challenge(observer, pin), liveCert),
     /checkpoint-disagreement/,
   );
-  const original = objects.values().next().value;
+  const [original] = objects.values();
+  assert(original);
   original.version = "forged";
   await assert.rejects(attestBy(live, 1), /archive-mismatch/);
   // Even a consistent rewrite of both the archive version and authority
@@ -185,33 +205,31 @@ try {
   };
   await assert.rejects(retainNext(worker, trust, sign, fault, workerGate), /lost-write/);
   await assert.rejects(halt(owner, primary, pin, binding, binding), /reused-writer/);
-  await assert.rejects(halt(owner, fresh[0], pin, binding, successor), /wrong-primary/);
+  await assert.rejects(halt(owner, spare, pin, binding, successor), /wrong-primary/);
   const proofNonce = secret(),
     proofSecond = Math.floor(Date.now() / 1000);
   await box.consumeStatus(proofNonce, proofSecond);
   // An already admitted operation holds the fence until it has returned.
-  let entered, release;
-  const locked = new Promise((resolve) => {
-    entered = resolve;
-  });
-  const hold = new Promise((resolve) => {
-    release = resolve;
-  });
+  const locked = Promise.withResolvers<void>(),
+    hold = Promise.withResolvers<void>();
   const during = gate.run(intake, async () => {
-    entered();
-    await hold;
+    locked.resolve();
+    await hold.promise;
   });
-  await locked;
+  await locked.promise;
   let halted = false;
-  const stopping = halt(owner, primary, pin, binding, successor).then(() => {
+  const stopping = (async (): Promise<void> => {
+    await halt(owner, primary, pin, binding, successor);
     halted = true;
-  });
-  await new Promise((resolve) => setTimeout(resolve, 35));
+  })();
+  await wait(35);
   assert.equal(halted, false);
-  release();
+  hold.resolve();
   await during;
   await stopping;
   await assert.rejects(box.lookup(voter.voter), /writer-fenced/);
+  // A halted writer says so. It never tells an enrolled voter the key is unknown.
+  await assert.rejects(box.enrolled(voter.voter), /writer-fenced/);
   await assert.rejects(box.accept(third), /writer-fenced/);
   await assert.rejects(
     intake.query("SELECT * FROM sv_box.reserve($1,$2,$3,$4)", [
@@ -232,10 +250,10 @@ try {
   const handoff = await certify(trust, stopped, await votes(stopped));
   const promote = { owner, roles, trust, roll, archive, certificate: handoff, token: generation2 };
   await assert.rejects(
-    stagePromotion({ ...promote, target: fresh[0], certificate: liveCert }),
+    stagePromotion({ ...promote, target: spare, certificate: liveCert }),
     /checkpoint-disagreement/,
   );
-  await assert.rejects(stagePromotion({ ...promote, target: fresh[0], token }), /wrong-successor/);
+  await assert.rejects(stagePromotion({ ...promote, target: spare, token }), /wrong-successor/);
   const race = await Promise.allSettled(
     fresh.map((target) => stagePromotion({ ...promote, target })),
   );
@@ -246,17 +264,17 @@ try {
   );
   const winner = race.findIndex((r) => r.status === "fulfilled");
   const target = fresh[winner],
-    newIntake = pool("sv_in", names[winner]),
-    newWorker = pool("sv_archive", names[winner]);
+    loser = fresh[1 - winner],
+    database = names[winner];
+  assert(target && loser && database);
+  const newIntake = pool("sv_in", database),
+    newWorker = pool("sv_archive", database);
   const newGate = writerGate(gateIn, pin, generation2);
   await assert.rejects(
     openHostedBox({ trust, intake: newIntake, gate: newGate }),
     /unknown-election/,
   );
-  await assert.rejects(
-    finishPromotion({ ...promote, target: fresh[1 - winner] }),
-    /wrong-candidate/,
-  );
+  await assert.rejects(finishPromotion({ ...promote, target: loser }), /wrong-candidate/);
   await target.query("UPDATE sv_box.evidence SET object_version='changed' WHERE slot=0");
   await assert.rejects(finishPromotion({ ...promote, target }), /damaged-candidate/);
   await target.query("UPDATE sv_box.evidence SET object_version='v0' WHERE slot=0");
@@ -265,11 +283,15 @@ try {
   await assert.rejects(restored.consumeStatus(proofNonce, proofSecond), /invalid-status-proof/);
   await restored.consumeStatus(secret(), Math.floor(Date.now() / 1000));
   assert.deepEqual(await restored.accept(first), receipt);
-  assert.deepEqual((await restored.lookup(voter.voter))[0], third);
+  const latest = async (): Promise<unknown> => {
+    const found = await restored.lookup(voter.voter);
+    return Array.isArray(found) ? found[0] : found;
+  };
+  assert.deepEqual(await latest(), third);
   const fourth = await make(4);
   assert.deepEqual(await restored.accept(fourth), { state: "pending" });
   await retainNext(newWorker, trust, sign, archive, writerGate(gateWorker, pin, generation2));
-  assert.deepEqual((await restored.lookup(voter.voter))[0], fourth);
+  assert.deepEqual(await latest(), fourth);
   await assert.rejects(box.accept(first), /writer-fenced/);
   await assert.rejects(halt(owner, target, pin, successor, binding), /writer-fenced/);
   const resumed = await challenge(observer, pin);
@@ -280,12 +302,16 @@ try {
   // shorter or different board is otherwise entirely valid in Lean.
   const witnessKey = (i: number) => path("witnesses", i + ".json");
   const afterClose = () => e.stop;
-  const retained = [...objects.values()].map(({ bytes }) => JSON.parse(bytes.toString("utf8")));
-  function board(name: string, rows: unknown[]) {
+  const retained = [...objects.values()].map(({ bytes }) => {
+    const row: unknown = JSON.parse(bytes.toString("utf8"));
+    assert(isCastRow(row));
+    return row;
+  });
+  function board(name: string, casts: unknown[]): string {
     const file = path(name + ".ndjson");
-    const all = [["sv-box-1", trust[1]], ...roll.map((v) => ["key", v]), ...rows];
+    const all = [["sv-box-1", trust[1]], ...roll.map((v) => ["key", v]), ...casts];
     writeFileSync(file, all.map((row) => JSON.stringify(row) + "\n").join(""), { flag: "wx" });
-    assert.equal(audit("inspect", pin, file).admissions, rows.length);
+    assert.equal(audit("inspect", pin, file).admissions, casts.length);
     return file;
   }
   const complete = board("complete", retained);
@@ -296,6 +322,7 @@ try {
   const fork = structuredClone(retained);
   const last = fork.at(-1),
     replacement = await make(4);
+  assert(last && isPacket(replacement));
   last[1] = replacement;
   last[2][3] = W.hex(await B.tracker(e, replacement[0]));
   last[2][4] = signature(key, await B.message(e, 3, +last[2][2], last[2][3]));
@@ -306,7 +333,8 @@ try {
   // Changing just a PSS salt preserves the ordinary close digest. The live cursor
   // must additionally protect the exact bytes that were independently witnessed.
   const resigned = structuredClone(retained);
-  const t = resigned[0][2];
+  const t = resigned[0]?.[2];
+  assert(t);
   t[4] = signature(key, await B.message(e, 0, +t[2], t[3]));
   const changed = board("different-signature", resigned);
   assert.equal(audit("inspect", pin, changed).close, audit("inspect", pin, complete).close);
@@ -317,9 +345,12 @@ try {
   await assert.rejects(witness(witnessKey(4), complete, afterClose), /unsupported-witness-cursor/);
   await assert.rejects(attestBy(resumed, 4), /unsupported-witness-cursor/);
   const cursor = witnessKey(3) + ".prefix";
+  // A saved cursor is [format, [statement, vote]]. Replace the statement's board hash.
   const originalCursor = readFileSync(cursor),
-    altered = JSON.parse(originalCursor.toString());
-  altered[1][0][2] = secret();
+    altered: unknown = JSON.parse(originalCursor.toString());
+  const savedStatement = at(at(altered, 1), 0);
+  assert(Array.isArray(savedStatement));
+  savedStatement[2] = secret();
   writeFileSync(cursor, JSON.stringify(altered));
   await assert.rejects(witness(witnessKey(3), complete, afterClose), /invalid-witness-cursor/);
   await assert.rejects(attestBy(resumed, 3), /invalid-witness-cursor/);
@@ -334,10 +365,10 @@ try {
       request: resumed,
       archive: {
         ...archive,
-        async read(key: string) {
+        async read(name: string) {
           reading.resolve();
           await resume.promise;
-          return archive.read(key);
+          return archive.read(name);
         },
       },
     },
@@ -358,18 +389,19 @@ try {
 
   // Race the other way. The clock runs inside the terminal critical section.
   // Witness 2's last checkpoint has three returns. The fourth is a valid extension.
-  let concurrent: Promise<void>;
+  const concurrent: Promise<void>[] = [];
   const extension = await witness(witnessKey(2), complete, () => {
-    concurrent = assert.rejects(attestBy(resumed, 2), /witness-busy/);
+    concurrent.push(assert.rejects(attestBy(resumed, 2), /witness-busy/));
     return e.stop;
   });
-  await concurrent;
+  await Promise.all(concurrent);
   await assert.rejects(attestBy(resumed, 2), /witness-closed/);
   await assert.rejects(attestBy(stopped, 2), /witness-closed/);
   await assert.rejects(witness(witnessKey(2), short, afterClose), /conflicting-close/);
   const retry = await witness(witnessKey(2), complete, afterClose);
   const closeDigest = W.raw(audit("inspect", pin, complete).close, 32);
   for (const [index, sig] of [extension, retry])
+    // Two assertions, in order.
     assert(await W.signed(e.witnesses[+index], closeDigest, sig));
   const terminalVotes = [
     await witness(witnessKey(1), complete, afterClose),
@@ -382,8 +414,7 @@ try {
   // slower destination must never get an unfrozen copy after this boundary.
   await target.query("UPDATE sv_box.poll SET frozen=true WHERE pin=$1", [pin]);
   await assert.rejects(halt(owner, target, pin, successor, bindingFor(secret())), /already-frozen/);
-  const source = (await target.query("SELECT frozen,retired FROM sv_box.poll WHERE pin=$1", [pin]))
-    .rows[0];
+  const [source] = await rows(target, "SELECT frozen,retired FROM sv_box.poll WHERE pin=$1", [pin]);
   assert.deepEqual(source, { frozen: true, retired: false });
   assert.deepEqual(await challenge(observer, pin, resumed[6]), resumed);
   console.log(

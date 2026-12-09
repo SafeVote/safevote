@@ -9,8 +9,23 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { B, W, verify, signature } from "../../remote/shared.ts";
-import type { Archive, Roles } from "./intake.ts";
 import { insertPoll, reconstruct, validateRoll } from "./intake.ts";
+import type { BoxTrust as Trust } from "../../remote/shared.ts";
+import type { Archive, Evidence, FrozenBoard, Link, Roles, WriterGate } from "./wire.ts";
+import {
+  at,
+  bytea,
+  isCastRow,
+  isPacket,
+  isTicket,
+  linkOf,
+  need,
+  optionalBytea,
+  optionalText,
+  rows,
+  text,
+  tuple,
+} from "./wire.ts";
 import {
   withWitness,
   checkRequest,
@@ -22,29 +37,46 @@ import {
   type Attestation,
 } from "../../remote/witness-state.ts";
 export type { LiveRequest } from "../../remote/witness-state.ts";
-type Certificate = [Statement, WitnessVote[]];
-type PrefixReader = {
-  trust: unknown;
+export type { WriterGate } from "./wire.ts";
+export type Certificate = [Statement, WitnessVote[]];
+export type CheckpointSummary = {
+  generation: number;
+  phase: "live" | "handoff";
+  admissions: number;
+  close: string;
+  boardHash: string;
+  turnout: number;
+};
+export type PrefixReader = {
+  trust: Trust;
   roll: string[];
   observer: Pool;
   archive: Archive;
   request: LiveRequest;
 };
-type Activation = { owner: Pool; target: Pool; trust: unknown; token: string };
-type Promotion = Activation & {
+export type Activation = { owner: Pool; target: Pool; trust: Trust; token: string };
+export type Promotion = Activation & {
   roles: Roles;
   roll: string[];
   archive: Archive;
-  certificate: Certificate;
+  certificate: unknown;
 };
-const { need } = B;
-const sha = (data) => createHash("sha256").update(data).digest();
-const nonce = () => randomBytes(32).toString("hex");
-const raw = (h) => Buffer.from(W.raw(h, 32));
-const initial = (pin) => sha(raw(pin));
-export const bindingFor = (token: string) => sha(raw(token)).toString("hex");
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-function extend(head, row) {
+type Replay = { board: string; statement: Statement; summary: FrozenBoard; head: Buffer };
+const sha = (data: Uint8Array | string): Buffer => createHash("sha256").update(data).digest();
+const nonce = (): string => randomBytes(32).toString("hex");
+const raw = (h: unknown): Buffer => Buffer.from(W.raw(h, 32));
+const initial = (pin: string): Buffer => sha(raw(pin));
+export const bindingFor = (token: string): string => sha(raw(token)).toString("hex");
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+// WebCrypto wants a view over a plain ArrayBuffer. The bytes are unchanged.
+const digest = (statement: Statement): Uint8Array<ArrayBuffer> =>
+  Uint8Array.from(message(statement));
+const isVote = (value: unknown): value is WitnessVote =>
+  Array.isArray(value) &&
+  value.length === 2 &&
+  typeof value[0] === "string" &&
+  typeof value[1] === "string";
+function extend(head: Buffer, row: Evidence): Buffer {
   const slot = Buffer.alloc(8);
   slot.writeBigUInt64BE(BigInt(row.slot));
   return sha(Buffer.concat([head, slot, row.body_hash, sha(row.object_version)]));
@@ -64,7 +96,7 @@ async function transaction<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>
   }
 }
 
-export async function initializeGate(owner: Pool, pin: string, token: string) {
+export async function initializeGate(owner: Pool, pin: string, token: string): Promise<void> {
   const binding = bindingFor(token);
   await transaction(owner, async (c) => {
     await c.query("INSERT INTO sv_guard.writer(pin,generation,binding,head) VALUES($1,1,$2,$3)", [
@@ -81,31 +113,31 @@ export async function initializeGate(owner: Pool, pin: string, token: string) {
 
 // Only these methods are needed by running servers. All comparisons are to
 // independent state under the authority's shared writer lock.
-export function writerGate(pool: Pool, pin: string, token: string) {
+export function writerGate(pool: Pool, pin: string, token: string): WriterGate {
   const binding = bindingFor(token);
   const args = [pin, raw(token)];
   async function run<T>(
     primary: Pool,
     action: (binding: string, client: PoolClient) => Promise<T>,
     catchupSlot?: number,
-  ) {
+  ): Promise<T> {
     return transaction(pool, async (client) => {
-      const {
-        rows: [live],
-      } = await client.query("SELECT * FROM sv_guard.enter($1,$2)", args);
-      async function assertPrefix(allowCatchup = false) {
-        const {
-          rows: [stored],
-        } = await primary.query("SELECT * FROM sv_box.prefix($1,$2)", [pin, binding]);
+      const [live] = await rows(client, "SELECT * FROM sv_guard.enter($1,$2)", args);
+      need(live, "writer-fenced");
+      const retained = text(live, "retained"),
+        head = bytea(live, "head"),
+        previous = optionalBytea(live, "previous_head");
+      async function assertPrefix(allowCatchup = false): Promise<void> {
+        const [stored] = await rows(primary, "SELECT * FROM sv_box.prefix($1,$2)", [pin, binding]);
         const current =
-          stored && stored.retained === live.retained && stored.head.equals(live.head);
+          stored && stored["retained"] === retained && bytea(stored, "head").equals(head);
         const oneBehind =
           allowCatchup &&
           stored &&
-          catchupSlot === Number(live.retained) - 1 &&
-          Number(stored.retained) === catchupSlot &&
-          live.previous_head &&
-          stored.head.equals(live.previous_head);
+          catchupSlot === Number(retained) - 1 &&
+          Number(stored["retained"]) === catchupSlot &&
+          previous &&
+          bytea(stored, "head").equals(previous);
         need(current || oneBehind, "authority-prefix-disagreement");
       }
       await assertPrefix(catchupSlot !== undefined);
@@ -115,17 +147,20 @@ export function writerGate(pool: Pool, pin: string, token: string) {
     });
   }
   async function offer(slot: number, bytes: Buffer): Promise<Buffer> {
-    const {
-      rows: [row],
-    } = await pool.query("SELECT sv_guard.offer($1,$2,$3,$4) AS bytes", [...args, slot, bytes]);
-    return row.bytes;
+    const [row] = await rows(pool, "SELECT sv_guard.offer($1,$2,$3,$4) AS bytes", [
+      ...args,
+      slot,
+      bytes,
+    ]);
+    need(row, "invalid-database-row");
+    return bytea(row, "bytes");
   }
-  async function retain(slot: number, version: string, hash: Buffer) {
+  async function retain(slot: number, version: string, hash: Buffer): Promise<void> {
     await pool.query("SELECT sv_guard.retain($1,$2,$3,$4,$5)", [...args, slot, version, hash]);
   }
-  async function consumeStatus(primary: Pool, nonce: Buffer, second: number) {
+  async function consumeStatus(primary: Pool, used: Buffer, second: number): Promise<void> {
     await run(primary, async (_, client) => {
-      await client.query("SELECT sv_guard.consume_status($1,$2,$3,$4)", [...args, nonce, second]);
+      await client.query("SELECT sv_guard.consume_status($1,$2,$3,$4)", [...args, used, second]);
     });
   }
   return { binding, run, offer, retain, consumeStatus };
@@ -139,66 +174,70 @@ export async function halt(
   pin: string,
   oldBinding: string,
   successor: string,
-) {
+): Promise<void> {
   raw(oldBinding);
   raw(successor);
   need(successor !== oldBinding, "reused-writer");
   await transaction(owner, async (client) => {
-    const {
-      rows: [boundary],
-    } = await client.query(
+    const [boundary] = await rows(
+      client,
       `UPDATE sv_guard.writer w SET stopped=true,
       successor=$3,challenge=$4 WHERE pin=$1 AND binding=$2 AND NOT stopped
       AND NOT EXISTS (SELECT 1 FROM sv_guard.transition t WHERE t.pin=w.pin AND t.binding=$3) RETURNING retained,head,intent`,
       [pin, oldBinding, successor, nonce()],
     );
     need(boundary, "writer-fenced");
+    const retained = text(boundary, "retained"),
+      head = bytea(boundary, "head"),
+      intent = optionalBytea(boundary, "intent");
     // Lock order is always authority, then primary. Once the independent fence
     // commits even direct, stale application SQL is rejected by the old primary.
     // If the process crashes between commits, the same halt can be retried.
     await transaction(primary, async (source) => {
-      const {
-        rows: [old],
-      } = await source.query(
+      const [old] = await rows(
+        source,
         `UPDATE sv_box.poll SET retired=true WHERE pin=$1 AND writer_hash=$2
          RETURNING slots,retained,archive_root,frozen`,
         [pin, oldBinding],
       );
       need(old, "wrong-primary");
-      need(!old.frozen, "already-frozen");
+      need(!old["frozen"], "already-frozen");
+      const local = text(old, "retained"),
+        slots = text(old, "slots");
       // A stale snapshot may trail the independent prefix. Never switch away
       // from an unexplained branch or a locally pending, unprotected return.
-      need(+old.retained <= +boundary.retained, "authority-rollback");
+      need(+local <= +retained, "authority-rollback");
       const expected =
-        old.retained === boundary.retained
-          ? boundary.head
-          : old.retained === "0"
+        local === retained
+          ? head
+          : local === "0"
             ? initial(pin)
             : (
-                await client.query("SELECT head FROM sv_guard.record WHERE pin=$1 AND slot=$2", [
+                await rows(client, "SELECT head FROM sv_guard.record WHERE pin=$1 AND slot=$2", [
                   pin,
-                  +old.retained - 1,
+                  +local - 1,
                 ])
-              ).rows[0]?.head;
-      need(expected && old.archive_root.equals(expected), "authority-prefix-disagreement");
-      if (old.slots !== old.retained) {
-        need(
-          old.retained === boundary.retained && +old.slots === +old.retained + 1 && boundary.intent,
-          "drain-required",
-        );
-        const {
-          rows: [pending],
-        } = await source.query(
+              )[0]?.["head"];
+      need(
+        Buffer.isBuffer(expected) && bytea(old, "archive_root").equals(expected),
+        "authority-prefix-disagreement",
+      );
+      if (slots !== local) {
+        need(local === retained && +slots === +local + 1 && intent, "drain-required");
+        const [pending] = await rows(
+          source,
           "SELECT packet,received,tracker FROM sv_box.admission WHERE pin=$1 AND slot=$2",
-          [pin, old.retained],
+          [pin, local],
         );
-        const [, packet, ticket] = JSON.parse(boundary.intent.toString("utf8"));
+        const row: unknown = JSON.parse(intent.toString("utf8")),
+          ticket = at(row, 2);
         need(
           pending &&
-            pending.packet === JSON.stringify(packet) &&
-            ticket[1] === old.retained &&
-            ticket[2] === pending.received &&
-            ticket[3] === pending.tracker,
+            pending["packet"] === JSON.stringify(at(row, 1)) &&
+            isTicket(ticket) &&
+            ticket[1] === local &&
+            ticket[2] === pending["received"] &&
+            ticket[3] === pending["tracker"],
           "authority-intent-conflict",
         );
       }
@@ -208,40 +247,46 @@ export async function halt(
 
 // Retrying a pending remote write after the old host disappears always uses
 // the byte-exact first offer. Approval later requires an independent Lean replay.
-export async function settle(owner: Pool, trust, archive: Archive) {
+export async function settle(owner: Pool, trust: Trust, archive: Archive): Promise<void> {
   const [pin] = trust;
   verify("box-config", trust, []);
-  const {
-    rows: [p],
-  } = await owner.query("SELECT * FROM sv_guard.writer WHERE pin=$1 AND stopped", [pin]);
+  const [p] = await rows(owner, "SELECT * FROM sv_guard.writer WHERE pin=$1 AND stopped", [pin]);
   need(p, "stop-required");
-  if (!p.intent) return;
-  const row = JSON.parse(p.intent.toString("utf8"));
+  const intent = optionalBytea(p, "intent");
+  if (!intent) return;
+  const retained = text(p, "retained"),
+    challenged = p["challenge"];
+  const row: unknown = JSON.parse(intent.toString("utf8"));
   need(
-    row[0] === "cast" &&
+    Array.isArray(row) &&
       row.length === 3 &&
-      row[2][1] === p.retained &&
-      verify("box-envelope", trust, row[1]).tracker ===
-        verify("box-receipt", trust, row[2]).tracker,
+      at(row, 0) === "cast" &&
+      at(at(row, 2), 1) === retained &&
+      verify("box-envelope", trust, at(row, 1)).tracker ===
+        verify("box-receipt", trust, at(row, 2)).tracker,
     "invalid-intent",
   );
-  const key = pin + "/slots/" + String(p.retained).padStart(10, "0");
-  if (!(await archive.read(key))) await archive.createOnce(key, p.intent);
+  const key = pin + "/slots/" + retained.padStart(10, "0");
+  if (!(await archive.read(key))) await archive.createOnce(key, intent);
   const stored = await archive.read(key);
-  need(stored?.version && stored.bytes.equals(p.intent), "archive-conflict");
+  need(stored?.version && stored.bytes.equals(intent), "archive-conflict");
   const version = stored.version,
     hash = sha(stored.bytes);
-  const newHead = extend(p.head, { slot: p.retained, body_hash: hash, object_version: version });
+  const newHead = extend(bytea(p, "head"), {
+    slot: retained,
+    body_hash: hash,
+    object_version: version,
+  });
   await transaction(owner, async (client) => {
     const { rowCount } = await client.query(
       `UPDATE sv_guard.writer SET retained=retained+1,
       intent=NULL,head=$5 WHERE pin=$1 AND stopped AND challenge=$2 AND retained=$3 AND intent=$4`,
-      [pin, p.challenge, p.retained, p.intent, newHead],
+      [pin, challenged, retained, intent, newHead],
     );
     need(rowCount === 1, "stale-intent");
     await client.query("INSERT INTO sv_guard.record VALUES($1,$2,$3,$4,$5)", [
       pin,
-      p.retained,
+      retained,
       hash,
       version,
       newHead,
@@ -252,42 +297,36 @@ export async function settle(owner: Pool, trust, archive: Archive) {
 export async function challenge(
   observer: Pool,
   pin: string,
-  requested = nonce(),
+  requested: string = nonce(),
 ): Promise<LiveRequest> {
   raw(requested);
-  const {
-    rows: [p],
-  } = await observer.query("SELECT * FROM sv_guard.observation($1)", [pin]);
-  need(p && (!p.stopped || !p.pending), "unsettled-authority");
+  const [p] = await rows(observer, "SELECT * FROM sv_guard.observation($1)", [pin]);
+  need(p && (!p["stopped"] || !p["pending"]), "unsettled-authority");
   return [
     "sv-live-1",
     pin,
-    p.generation,
-    p.stopped ? "handoff" : "live",
-    p.retained,
-    p.head.toString("hex"),
-    p.challenge ?? requested,
-    p.successor ?? "",
+    text(p, "generation"),
+    p["stopped"] ? "handoff" : "live",
+    text(p, "retained"),
+    bytea(p, "head").toString("hex"),
+    optionalText(p, "challenge") ?? requested,
+    optionalText(p, "successor") ?? "",
   ];
 }
-async function page(observer, pin, from, count) {
-  const { rows } = await observer.query(
+async function page(observer: Pool, pin: string, from: number, count: number): Promise<Link[]> {
+  const found = await rows(
+    observer,
     `SELECT slot,object_version,body_hash,head FROM sv_guard.record
     WHERE pin=$1 AND slot>=$2 AND slot<$3 ORDER BY slot LIMIT 512`,
     [pin, from, count],
   );
-  return rows;
+  return found.map(linkOf);
 }
 async function withBoard<T>(
   { trust, roll, observer, archive, request }: PrefixReader,
   prior: LiveRequest | null,
-  fn: (replay: {
-    board: string;
-    statement: Statement;
-    summary: Awaited<ReturnType<typeof reconstruct>>;
-    head: Buffer;
-  }) => Promise<T>,
-) {
+  fn: (replay: Replay) => Promise<T>,
+): Promise<T> {
   checkRequest(trust[0], request);
   const pin = trust[0],
     count = B.number(request[4]);
@@ -315,18 +354,18 @@ async function withBoard<T>(
     );
   }
   let head = initial(pin);
-  const checkPrior = (n) => {
+  const checkPrior = (n: number): void => {
     if (prior && n === +prior[4]) need(prior[5] === head.toString("hex"), "checkpoint-fork");
   };
   checkPrior(0);
-  const expected = async (offset) => {
-    const rows = await page(observer, pin, offset, count);
-    for (const row of rows) {
+  const expected = async (offset: number): Promise<Link[]> => {
+    const links = await page(observer, pin, offset, count);
+    for (const row of links) {
       head = extend(head, row);
       need(head.equals(row.head), "history-fork");
       checkPrior(Number(row.slot) + 1);
     }
-    return rows;
+    return links;
   };
   const dir = await mkdtemp(join(tmpdir(), "safevote-prefix-"));
   try {
@@ -356,7 +395,7 @@ export async function attest(options: PrefixReader, keyFile: string): Promise<At
       async ({ board, statement, summary }) => {
         if (prior) await requirePrefix(board, options.roll.length, summary.admissions, prior);
         const sig = signature(witness.key, message(statement));
-        need(await W.signed(trust[1][9][witness.i], message(statement), sig), "wrong-witness");
+        need(await W.signed(trust[1][9][witness.i], digest(statement), sig), "wrong-witness");
         const attestation: Attestation = [statement, [String(witness.i), sig]];
         await checkpoint(attestation);
         return attestation;
@@ -364,44 +403,68 @@ export async function attest(options: PrefixReader, keyFile: string): Promise<At
     );
   });
 }
+// The request and attestations may come straight from files. Everything the
+// returned certificate carries has been compared or parsed here.
 export async function certify(
-  trust,
-  request: LiveRequest,
-  attestations: Attestation[],
+  trust: Trust,
+  request: unknown,
+  attestations: unknown[],
 ): Promise<Certificate> {
   checkRequest(trust[0], request);
   verify("box-config", trust, []);
-  const statement = attestations[0]?.[0];
+  const statement = at(attestations[0], 0);
   need(
     request[0] === "sv-live-1" &&
       request[1] === trust[0] &&
-      same(statement?.[0], request) &&
-      attestations.every((a) => same(a[0], statement)),
+      same(at(statement, 0), request) &&
+      attestations.every((a) => same(at(a, 0), statement)),
     "checkpoint-disagreement",
   );
-  const [, close, boardHash, turnout] = W.arr(statement, 4);
-  raw(close);
-  raw(boardHash);
+  const [, close, boardHash, turnout] = tuple(statement, 4);
+  // Equal JSON to the attested statement: the request was compared above and
+  // the three remaining fields are canonical hex or decimal strings.
+  const checked: Statement = [
+    request,
+    W.digits(close, 32),
+    W.digits(boardHash, 32),
+    String(B.number(turnout)),
+  ];
+  need(same(checked, statement), "checkpoint-disagreement");
   need(B.number(turnout) <= B.number(request[4]), "impossible-turnout");
-  const signatures = attestations.map((a) => a[1]);
-  await W.quorum(trust[1][9], message(statement), signatures, "checkpoint-quorum");
-  return [statement, signatures];
+  const signatures = attestations.map((a) => at(a, 1));
+  await W.quorum(trust[1][9], digest(checked), signatures, "checkpoint-quorum");
+  need(signatures.every(isVote), "checkpoint-quorum");
+  return [checked, signatures];
 }
-export async function verifyCheckpoint(trust, request: LiveRequest, certificate: Certificate) {
-  const [statement, signatures] = W.arr(certificate, 2);
-  await certify(
+async function checkCertificate(
+  trust: Trust,
+  request: unknown,
+  certificate: unknown,
+): Promise<Certificate> {
+  const [statement, signatures] = tuple(certificate, 2);
+  const votes: unknown[] = Array.isArray(signatures) ? signatures : [];
+  return certify(
     trust,
     request,
-    signatures.map((s) => [statement, s]),
+    votes.map((s) => [statement, s]),
   );
+}
+function summarize([[request, close, boardHash, turnout]]: Certificate): CheckpointSummary {
   return {
     generation: +request[2],
     phase: request[3],
     admissions: +request[4],
-    close: statement[1],
-    boardHash: statement[2],
-    turnout: +statement[3],
+    close,
+    boardHash,
+    turnout: +turnout,
   };
+}
+export async function verifyCheckpoint(
+  trust: Trust,
+  request: unknown,
+  certificate: unknown,
+): Promise<CheckpointSummary> {
+  return summarize(await checkCertificate(trust, request, certificate));
 }
 
 // Rebuild a new, disabled primary from the public transcript. Claim a one-time
@@ -416,35 +479,39 @@ export async function stagePromotion({
   archive,
   certificate,
   token,
-}: Promotion) {
+}: Promotion): Promise<CheckpointSummary> {
   const pin = trust[0],
     binding = bindingFor(token),
     instance = nonce();
   const request = await challenge(owner, pin);
   need(request[3] === "handoff" && request[7] === binding, "wrong-successor");
-  const summary = await verifyCheckpoint(trust, request, certificate);
+  const checked = await checkCertificate(trust, request, certificate);
+  const summary = summarize(checked),
+    [certified] = checked;
   const e = await validateRoll(trust, roll);
   await withBoard(
     { trust, roll, observer: owner, archive, request },
     null,
     async ({ board, statement, head }) => {
-      need(same(statement, certificate[0]), "handoff-mismatch");
+      need(same(statement, certified), "handoff-mismatch");
       await transaction(target, async (client) => {
         await insertPoll(client, e, roll, roles, binding, instance);
         let index = 0,
           last = "0",
-          entries;
+          entries: Link[] = [];
         const lines = createInterface({ input: createReadStream(board), crlfDelay: Infinity });
         for await (const line of lines) {
           const i = index++ - 1 - roll.length;
           if (i < 0) continue;
           if (i % 512 === 0) entries = await page(owner, pin, i, summary.admissions);
-          const record = entries[i % 512];
+          const link = entries[i % 512];
           need(
-            record?.slot === String(i) && sha(line + "\n").equals(record.body_hash),
+            link?.slot === String(i) && sha(line + "\n").equals(link.body_hash),
             "changed-replay",
           );
-          const [, packet, ticket] = JSON.parse(line);
+          const row: unknown = JSON.parse(line);
+          need(isCastRow(row), "changed-replay");
+          const [, packet, ticket] = row;
           const [[voter, revision]] = packet;
           const [, slot, second, tracker] = ticket;
           await client.query("INSERT INTO sv_box.admission VALUES($1,$2,$3,$4,$5,$6,$7)", [
@@ -460,8 +527,8 @@ export async function stagePromotion({
             pin,
             slot,
             JSON.stringify(ticket),
-            record.object_version,
-            record.body_hash,
+            link.object_version,
+            link.body_hash,
           ]);
           last = second;
         }
@@ -473,9 +540,8 @@ export async function stagePromotion({
         );
       });
       await transaction(owner, async (client) => {
-        const {
-          rows: [claim],
-        } = await client.query(
+        const [claim] = await rows(
+          client,
           `UPDATE sv_guard.writer SET generation=generation+1,
         binding=$3,stopped=false,successor=NULL,challenge=NULL WHERE pin=$1 AND generation=$2
         AND stopped AND successor=$3 AND challenge=$4 AND head=$5 AND retained=$6 AND intent IS NULL RETURNING generation`,
@@ -484,7 +550,7 @@ export async function stagePromotion({
         need(claim, "handoff-consumed");
         await client.query("INSERT INTO sv_guard.transition VALUES($1,$2,$3,$4,$5)", [
           pin,
-          claim.generation,
+          claim["generation"],
           JSON.stringify(certificate),
           instance,
           binding,
@@ -498,84 +564,103 @@ export async function stagePromotion({
 // Resume after a crash between the authority claim and target activation.
 // Re-read the staged DB. Checking counters alone would let replaced rows,
 // versions, prior receipts or per-voter revision indices pass unnoticed.
-export async function finishPromotion({ owner, target, trust, token }: Activation) {
+export async function finishPromotion({
+  owner,
+  target,
+  trust,
+  token,
+}: Activation): Promise<CheckpointSummary> {
   const pin = trust[0],
     binding = bindingFor(token);
   return transaction(owner, async (guard) => {
-    const {
-      rows: [live],
-    } = await guard.query(
+    const [live] = await rows(
+      guard,
       `SELECT w.retained,w.generation,w.head,t.certificate,t.instance
       FROM sv_guard.writer w JOIN sv_guard.transition t USING(pin,generation,binding)
       WHERE pin=$1 AND binding=$2 AND NOT w.stopped AND w.generation>1 FOR SHARE OF w`,
       [pin, binding],
     );
     need(live, "writer-fenced");
-    const certificate = JSON.parse(live.certificate),
-      request = certificate[0][0];
-    const summary = await verifyCheckpoint(trust, request, certificate);
+    const retained = text(live, "retained"),
+      liveHead = bytea(live, "head");
+    const certificate: unknown = JSON.parse(text(live, "certificate"));
+    const checked = await checkCertificate(trust, at(at(certificate, 0), 0), certificate);
+    const summary = summarize(checked),
+      [[request]] = checked;
     need(
       summary.phase === "handoff" &&
-        BigInt(request[2]) + 1n === BigInt(live.generation) &&
+        BigInt(request[2]) + 1n === BigInt(text(live, "generation")) &&
         request[7] === binding &&
-        request[4] === live.retained &&
-        request[5] === live.head.toString("hex"),
+        request[4] === retained &&
+        request[5] === liveHead.toString("hex"),
       "stale-promotion",
     );
     await transaction(target, async (client) => {
-      const {
-        rows: [poll],
-      } = await client.query(
+      const [poll] = await rows(
+        client,
         `SELECT * FROM sv_box.poll WHERE pin=$1 AND writer_hash=$2
         AND instance=$3 AND retired AND NOT frozen FOR UPDATE`,
-        [pin, binding, live.instance],
+        [pin, binding, live["instance"]],
       );
       need(
         poll &&
-          poll.retained === live.retained &&
-          poll.slots === live.retained &&
-          poll.archive_root.equals(live.head),
+          poll["retained"] === retained &&
+          poll["slots"] === retained &&
+          bytea(poll, "archive_root").equals(liveHead),
         "wrong-candidate",
       );
-      const keys = await client.query("SELECT voter FROM sv_box.roll WHERE pin=$1 ORDER BY voter", [
+      const keys = await rows(client, "SELECT voter FROM sv_box.roll WHERE pin=$1 ORDER BY voter", [
         pin,
       ]);
       const e = await validateRoll(
         trust,
-        keys.rows.map((row) => row.voter),
+        keys.map((row) => text(row, "voter")),
       );
-      need(+poll.opens === e.start && +poll.stops === e.stop, "wrong-database");
+      need(Number(poll["opens"]) === e.start && Number(poll["stops"]) === e.stop, "wrong-database");
       let head = initial(pin),
         last = "0",
         count = 0;
       while (true) {
-        const { rows } = await client.query(
+        // Keyset pages in slot order inside one transaction.
+        const batch = await rows(
+          client,
           `SELECT a.*,t.receipt,t.body_hash,t.object_version
           FROM sv_box.admission a LEFT JOIN sv_box.evidence t USING(pin,slot)
           WHERE a.pin=$1 AND a.slot >= $2 ORDER BY a.slot LIMIT 512`,
           [pin, count],
         );
-        for (const row of rows) {
-          const packet = JSON.parse(row.packet),
-            ticket = JSON.parse(row.receipt);
+        for (const row of batch) {
+          const slot = text(row, "slot"),
+            stored = text(row, "packet"),
+            receipt = optionalText(row, "receipt"),
+            bodyHash = row["body_hash"];
+          const packet: unknown = JSON.parse(stored),
+            ticket: unknown = receipt === null ? null : JSON.parse(receipt);
           need(
-            row.slot === String(count++) &&
-              packet[0][0] === row.voter &&
-              packet[0][1] === row.revision &&
+            slot === String(count++) &&
+              isPacket(packet) &&
+              isTicket(ticket) &&
+              packet[0][0] === row["voter"] &&
+              packet[0][1] === row["revision"] &&
               ticket[0] === pin &&
-              ticket[1] === row.slot &&
-              ticket[2] === row.received &&
-              ticket[3] === row.tracker &&
-              sha('["cast",' + row.packet + "," + row.receipt + "]\n").equals(row.body_hash),
+              ticket[1] === slot &&
+              ticket[2] === row["received"] &&
+              ticket[3] === row["tracker"] &&
+              Buffer.isBuffer(bodyHash) &&
+              sha('["cast",' + stored + "," + receipt + "]\n").equals(bodyHash),
             "damaged-candidate",
           );
-          head = extend(head, row);
-          last = row.received;
+          head = extend(head, {
+            slot,
+            body_hash: bodyHash,
+            object_version: text(row, "object_version"),
+          });
+          last = ticket[2];
         }
-        if (rows.length < 512) break;
+        if (batch.length < 512) break;
       }
       need(
-        count === summary.admissions && last === poll.last_second && head.equals(live.head),
+        count === summary.admissions && last === poll["last_second"] && head.equals(liveHead),
         "damaged-candidate",
       );
       await client.query("UPDATE sv_box.poll SET retired=false WHERE pin=$1", [pin]);

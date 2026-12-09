@@ -1,5 +1,6 @@
 // Run only through ./deploy/test-postgres.sh deploy/test-ingress.ts.
 import { Pool } from "pg";
+import type { Served } from "../remote/server.ts";
 import { randomBytes } from "node:crypto";
 import { initializeGate, writerGate, bindingFor } from "./postgres/recovery.ts";
 import assert from "node:assert/strict";
@@ -10,7 +11,9 @@ import { connectionOptions, configuration } from "./runtime.ts";
 import { setup } from "../remote/operations.ts";
 import { read, B, signature } from "../remote/shared.ts";
 import { serve } from "../remote/server.ts";
-const socket = process.argv[2];
+import { strings } from "./postgres/wire.ts";
+import type { Archive, Stored } from "./postgres/wire.ts";
+const socket = process.argv[2] ?? "";
 assert.match(socket, /^\/tmp\/safevote-pg-[A-Za-z0-9]+$/);
 const dir = join(socket, "public-test");
 const cfg = connectionOptions({
@@ -20,7 +23,7 @@ assert.equal(cfg.ssl.rejectUnauthorized, true);
 assert.throws(() =>
   connectionOptions({ SV_DATABASE_URL: "postgres://name:secret@localhost/db?sslmode=disable" }),
 );
-const connect = (user, database = "postgres") =>
+const connect = (user: string, database = "postgres"): Pool =>
   new Pool({ host: socket, user, database, port: 5432, ssl: false });
 const owner = connect("sv_owner"),
   worker = connect("sv_archive"),
@@ -28,10 +31,15 @@ const owner = connect("sv_owner"),
   authority = connect("sv_owner", "authority"),
   gateIn = connect("sv_gate_in", "authority"),
   gateArchive = connect("sv_gate_archive", "authority");
-let host, replica;
+const closed = (service: Served): Promise<unknown> =>
+  new Promise((resolve) => {
+    service.server.close(resolve);
+  });
+let host: Served | undefined, replica: Served | undefined;
 try {
-  const install = (name, db = owner) =>
-    db.query(readFileSync(new URL("./postgres/" + name, import.meta.url), "utf8"));
+  const install = async (name: string, db = owner): Promise<void> => {
+    await db.query(readFileSync(new URL("./postgres/" + name, import.meta.url), "utf8"));
+  };
   await install("001_intake.sql");
   await owner.query(
     "CREATE ROLE sv_in LOGIN; CREATE ROLE sv_archive LOGIN; CREATE ROLE sv_close LOGIN",
@@ -53,7 +61,7 @@ try {
   await provision(
     owner,
     trust,
-    read(join(base, "roll.json")),
+    strings(read(join(base, "roll.json")), "invalid-roll"),
     {
       intake: "sv_in",
       archive: "sv_archive",
@@ -62,18 +70,20 @@ try {
     bindingFor(token),
   );
   const hostedBox = await openHostedBox({ trust, intake, gate });
-  host = await serve(join(dir, "public"), { port: 0, hostedBox });
+  const front = await serve(join(dir, "public"), { port: 0, hostedBox });
+  host = front;
   const file = read(join(dir, "voters", "1.json"));
   const key = await B.unlock(file, readFileSync(join(dir, "voters", "1.pass"), "utf8").trim());
   const { body } = await B.prepare(hostedBox.e, key.voter, 1, [1, 1]);
   const packet = await B.authorize(hostedBox.e, key, body);
-  async function post(path, data, service = host) {
+  async function post(path: string, data: unknown, service = front): Promise<[number, unknown]> {
     const r = await fetch(service.origin + path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
     });
-    return [r.status, await r.json()];
+    const reply: unknown = await r.json();
+    return [r.status, reply];
   }
   replica = await serve(join(dir, "public"), {
     port: 0,
@@ -81,22 +91,27 @@ try {
   });
   const status = await B.statusRequest(hostedBox.e, key);
   const both = await Promise.all([post("/status", status), post("/status", status, replica)]);
-  assert.deepEqual(both.map((x) => x[0]).sort(), [200, 403]);
-  assert.equal(both.find((x) => x[0] === 200)[1], null);
+  assert.deepEqual(
+    both.map((x) => x[0]).toSorted((a, b) => a - b),
+    [200, 403],
+  );
+  assert.equal(both.find((x) => x[0] === 200)?.[1], null);
   assert.equal((await post("/status", status, replica))[0], 403);
   assert.deepEqual(await post("/cast", packet), [202, { state: "pending" }]);
   assert.deepEqual(await post("/status", await B.statusRequest(hostedBox.e, key)), [
     202,
     { state: "pending" },
   ]);
-  const retained = new Map(),
-    archive = {
+  const retained = new Map<string, Stored>(),
+    archive: Archive = {
       read: async (k) => retained.get(k) || null,
       createOnce: async (k, bytes) => {
         retained.set(k, { bytes, version: "test-1" });
       },
     };
-  const sign = (msg) => signature(read(join(base, "key.json")), msg);
+  const intakeKey = read(join(base, "key.json"));
+  assert(typeof intakeKey === "string");
+  const sign = (msg: Uint8Array): string => signature(intakeKey, msg);
   await retainNext(worker, trust, sign, archive, writerGate(gateArchive, pin, token));
   const [code, ticket] = await post("/cast", packet);
   assert.equal(code, 200);
@@ -110,8 +125,8 @@ try {
     "HTTP /cast and /status withheld receipts until independent retention, then exact retry and verification passed.",
   );
 } finally {
-  if (replica) await new Promise((resolve) => replica.server.close(resolve));
-  if (host) await new Promise((resolve) => host.server.close(resolve));
+  if (replica) await closed(replica);
+  if (host) await closed(host);
   else await intake.end();
   await Promise.all([worker.end(), owner.end(), gateIn.end(), gateArchive.end(), authority.end()]);
 }

@@ -2,35 +2,56 @@
 // pool.query must be an autocommit statement on the primary. Do not pass a client
 // already inside a transaction to submit, retainNext or freeze.
 import type { Pool, PoolClient } from "pg";
-import type { writerGate } from "./recovery.ts";
 import { createHash } from "node:crypto";
 import { open, link, unlink } from "node:fs/promises";
 import { B, W, checkEnvelope, verify, audit } from "../../remote/shared.ts";
+import type { BoxTrust as Trust, Election, Receipt as Ticket } from "../../remote/shared.ts";
+import type { Archive, Evidence, FrozenBoard, Packet, Roles, Sign, WriterGate } from "./wire.ts";
+import {
+  evidenceOf,
+  isPacket,
+  isTicket,
+  need,
+  record,
+  retainedTicket,
+  rows,
+  text,
+  tuple,
+} from "./wire.ts";
+export type { Archive, Roles } from "./wire.ts";
 
-type Gate = ReturnType<typeof writerGate>;
-export type Roles = { intake: string; archive: string; close: string };
-export type Archive = {
-  read(key: string): Promise<{ bytes: Buffer; version: string } | null>;
-  createOnce(key: string, bytes: Buffer): Promise<void>;
+export type Pending = { state: "pending" };
+export type Submission = Pending | { state: "accepted"; ticket: Ticket };
+export type HostedBox = {
+  e: Election;
+  trust: Trust;
+  consumeStatus(nonce: string, second: number): Promise<void>;
+  /** Refuses a key outside the roll with `unknown-key`, without replaying any proof. */
+  enrolled(voter: unknown): Promise<void>;
+  lookup(voter: unknown): Promise<null | Pending | [Packet, Ticket]>;
+  accept(packet: unknown): Promise<Ticket | Pending>;
+  close(): Promise<void>;
 };
-type Sign = (message: Uint8Array) => Promise<string> | string;
-type HostedOptions = { trust: unknown; intake: Pool; gate?: Gate };
+export type DrainResult = { processed: number; reason: "aborted" | "budget" | "idle" | "limit" };
+type HostedOptions = { trust: Trust; intake: Pool; gate?: WriterGate };
 type BatchOptions = {
   worker: Pool;
-  gate?: Gate;
-  trust: unknown;
+  gate?: WriterGate;
+  trust: Trust;
   sign: Sign;
   archive: Archive;
   maxRows?: number;
   budgetMs?: number;
   signal?: AbortSignal;
 };
-const sha = (bytes) => createHash("sha256").update(bytes).digest();
-const bytes = (row) => Buffer.from(JSON.stringify(row) + "\n");
-const slotKey = (pin, slot) => pin + "/slots/" + String(slot).padStart(10, "0");
-const { need } = B;
+type Checkpoint = { close: string; boardHash: string; turnout: unknown };
+const sha = (data: Uint8Array): Buffer => createHash("sha256").update(data).digest();
+const bytes = (row: unknown): Buffer => Buffer.from(JSON.stringify(row) + "\n");
+const slotKey = (pin: string, slot: number): string =>
+  pin + "/slots/" + String(slot).padStart(10, "0");
+const voterKey = /^[a-f0-9]{512}$/;
 
-export async function validateRoll(trust, roll) {
+export async function validateRoll(trust: Trust, roll: string[]): Promise<Election> {
   const [pin, cfg] = trust;
   verify("box-config", trust, []);
   const e = await B.election(pin, cfg);
@@ -39,6 +60,7 @@ export async function validateRoll(trust, roll) {
     last = "";
   for (const voter of roll) {
     need(last < voter && !e.keys.includes(voter), "invalid-roll");
+    // Each key extends the previous roll hash.
     root = await B.addKey(root, voter);
     last = voter;
   }
@@ -48,7 +70,13 @@ export async function validateRoll(trust, roll) {
 
 // Call from a separate, privileged provisioning process. The independently
 // distributed public header and sorted roll must also be available for recovery.
-export async function provision(owner: Pool, trust, roll: string[], roles: Roles, binding = "") {
+export async function provision(
+  owner: Pool,
+  trust: Trust,
+  roll: string[],
+  roles: Roles,
+  binding = "",
+): Promise<void> {
   const e = await validateRoll(trust, roll);
   const client = await owner.connect();
   try {
@@ -63,16 +91,31 @@ export async function provision(owner: Pool, trust, roll: string[], roles: Roles
   }
 }
 
-const authorized = (gate, pool, fn) => (gate ? gate.run(pool, fn) : fn(""));
+const authorized = <T>(
+  gate: WriterGate | undefined,
+  pool: Pool,
+  fn: (writer: string) => Promise<T>,
+): Promise<T> => (gate ? gate.run(pool, fn) : fn(""));
+const entered = async (): Promise<void> => {};
+// One long-lived configuration per process. Parse it once, not once per return.
+const elections = new WeakMap<Trust, Promise<Election>>();
+function electionFor(trust: Trust): Promise<Election> {
+  let e = elections.get(trust);
+  if (!e) {
+    e = B.election(trust[0], trust[1]);
+    elections.set(trust, e);
+  }
+  return e;
+}
 
 export async function insertPoll(
   client: PoolClient,
-  e,
+  e: Election,
   roll: string[],
   roles: Roles,
   binding: string,
   instance = "",
-) {
+): Promise<void> {
   const logins = [roles.intake, roles.archive, roles.close];
   need(
     logins.every((s) => typeof s === "string" && /^[a-z][a-z0-9_]{0,62}$/.test(s)),
@@ -83,6 +126,7 @@ export async function insertPoll(
     [e.pin, e.start, e.stop, ...logins, binding, instance !== "", instance],
   );
   for (let i = 0; i < roll.length; i += 1000) {
+    // One transaction on one connection.
     await client.query("INSERT INTO sv_box.roll(pin,voter) SELECT $1,unnest($2::text[])", [
       e.pin,
       roll.slice(i, i + 1000),
@@ -92,30 +136,70 @@ export async function insertPoll(
 
 // A pending reservation has no externally valid receipt. An exact retry is
 // safe after timeout, process loss or the closing deadline.
-export async function submit(intake: Pool, trust, packet, gate?: Gate) {
+//
+// The roll never changes once provisioned, so membership needs no writer lock:
+// an enrolled key costs one indexed read. A refusal is repeated under the gate,
+// because a fenced or retired writer must say so and never tell an enrolled
+// voter that the key is unknown.
+async function requireEnrolled(
+  intake: Pool,
+  pin: string,
+  voter: string,
+  gate: WriterGate | undefined,
+): Promise<void> {
+  const latest = (writer: string): Promise<unknown> =>
+    rows(intake, "SELECT 1 FROM sv_box.latest($1,$2,$3)", [pin, voter, writer]);
+  if (!gate) {
+    await latest("");
+    return;
+  }
+  try {
+    await latest(gate.binding);
+  } catch {
+    await gate.run(intake, latest);
+  }
+}
+
+// Lean replays every proof in the envelope, so it runs last. The voter
+// signature costs one RSA verification and the roll one indexed query. Without
+// them anyone could occupy the verifier with unsigned or off-roll envelopes.
+// The signature comes first, so an unsigned request never reaches a database.
+// sv_box.reserve repeats the roll check under its own lock.
+export async function submit(
+  intake: Pool,
+  trust: Trust,
+  packet: unknown,
+  gate?: WriterGate,
+): Promise<Submission> {
   const [pin] = trust;
   const encoded = JSON.stringify(packet);
   need(Buffer.byteLength(encoded) <= 1048576, "request-limit");
-  const [body, signature] = W.arr(JSON.parse(encoded), 2);
+  const parsed: unknown = JSON.parse(encoded);
+  const [body, signature] = tuple(parsed, 2);
+  const [voter] = tuple(body, 3);
+  need(typeof voter === "string" && voterKey.test(voter), "unknown-key");
+  need(typeof signature === "string" && signature.length === 512, "invalid-envelope");
+  const id = W.hex(await B.tracker(await electionFor(trust), body));
+  need(await W.signed(voter, W.raw(id, 32), signature), "invalid-voter-signature");
+  await requireEnrolled(intake, pin, voter, gate);
   const checked = await checkEnvelope(trust, [body, signature]);
   need(checked.electionPin === pin, "pin-mismatch");
-  const {
-    rows: [row],
-  } = await authorized(gate, intake, (writer) =>
-    intake.query("SELECT * FROM sv_box.reserve($1,$2,$3,$4)", [
+  const [row] = await authorized(gate, intake, (writer) =>
+    rows(intake, "SELECT * FROM sv_box.reserve($1,$2,$3,$4)", [
       pin,
       JSON.stringify(body),
       signature,
       writer,
     ]),
   );
-  need(row.tracker === checked.tracker, "tracker-mismatch");
-  if (!row.receipt) return { state: "pending" };
-  const ticket = JSON.parse(row.receipt);
+  need(row && row["tracker"] === checked.tracker, "tracker-mismatch");
+  if (!row["receipt"]) return { state: "pending" };
+  const ticket: unknown = JSON.parse(text(row, "receipt"));
   verify("box-receipt", trust, ticket);
   need(
-    ticket[1] === String(row.slot) &&
-      ticket[2] === String(row.received) &&
+    isTicket(ticket) &&
+      ticket[1] === String(row["slot"]) &&
+      ticket[2] === String(row["received"]) &&
       ticket[3] === checked.tracker,
     "receipt-mismatch",
   );
@@ -124,55 +208,64 @@ export async function submit(intake: Pool, trust, packet, gate?: Gate) {
 
 // HTTP ingress interface. Its dedicated pool may reserve and look up only the
 // configured election. Startup checks the full sorted roll, timing and pin.
-export async function openHostedBox({ trust: input, intake, gate }: HostedOptions) {
+export async function openHostedBox({
+  trust: input,
+  intake,
+  gate,
+}: HostedOptions): Promise<HostedBox> {
   const trust = structuredClone(input);
-  const [pin, config] = W.arr(trust, 2);
+  tuple(trust, 2);
+  const [pin, config] = trust;
   verify("box-config", trust, []);
   const e = await B.election(pin, config);
-  const {
-    rows: [metadata],
-  } = await intake.query("SELECT * FROM sv_box.bound_poll($1)", [pin]);
+  const [metadata] = await rows(intake, "SELECT * FROM sv_box.bound_poll($1)", [pin]);
   need(
     metadata &&
-      Number(metadata.opens) === e.start &&
-      Number(metadata.stops) === e.stop &&
-      Number(metadata.eligible) === e.eligible &&
-      metadata.roll_hash === e.roll,
+      Number(metadata["opens"]) === e.start &&
+      Number(metadata["stops"]) === e.stop &&
+      Number(metadata["eligible"]) === e.eligible &&
+      metadata["roll_hash"] === e.roll,
     "wrong-database",
   );
-  need(metadata.writer_hash === (gate?.binding ?? ""), "writer-binding");
-  await authorized(gate, intake, async () => {});
-  async function consumeStatus(nonce, second) {
+  need(metadata["writer_hash"] === (gate?.binding ?? ""), "writer-binding");
+  await authorized(gate, intake, entered);
+  elections.set(trust, Promise.resolve(e));
+  async function consumeStatus(nonce: string, second: number): Promise<void> {
     if (gate) return gate.consumeStatus(intake, Buffer.from(nonce, "hex"), second);
-    await authorized(gate, intake, (writer) =>
-      intake.query("SELECT sv_box.consume_status($1,$2,$3,$4)", [
-        pin,
-        Buffer.from(nonce, "hex"),
-        second,
-        writer,
-      ]),
-    );
+    await intake.query("SELECT sv_box.consume_status($1,$2,$3,$4)", [
+      pin,
+      Buffer.from(nonce, "hex"),
+      second,
+      "",
+    ]);
   }
-  async function lookup(voter) {
-    need(typeof voter === "string" && /^[a-f0-9]{512}$/.test(voter), "unknown-key");
-    const {
-      rows: [row],
-    } = await authorized(gate, intake, (writer) =>
-      intake.query("SELECT * FROM sv_box.latest($1,$2,$3)", [pin, voter, writer]),
+  // sv_box.latest raises unknown-key for a key outside the roll.
+  async function enrolled(voter: unknown): Promise<void> {
+    need(typeof voter === "string" && voterKey.test(voter), "unknown-key");
+    await requireEnrolled(intake, pin, voter, gate);
+  }
+  async function lookup(voter: unknown): Promise<null | Pending | [Packet, Ticket]> {
+    need(typeof voter === "string" && voterKey.test(voter), "unknown-key");
+    const [row] = await authorized(gate, intake, (writer) =>
+      rows(intake, "SELECT * FROM sv_box.latest($1,$2,$3)", [pin, voter, writer]),
     );
     if (!row) return null;
-    if (!row.receipt) return { state: "pending" };
-    const packet = JSON.parse(row.packet),
-      ticket = JSON.parse(row.receipt);
+    if (!row["receipt"]) return { state: "pending" };
+    const packet: unknown = JSON.parse(text(row, "packet")),
+      ticket: unknown = JSON.parse(text(row, "receipt"));
     const checked = await checkEnvelope(trust, packet);
     need(
-      packet[0][0] === voter && checked.electionPin === pin && checked.tracker === ticket[3],
+      isPacket(packet) &&
+        isTicket(ticket) &&
+        packet[0][0] === voter &&
+        checked.electionPin === pin &&
+        checked.tracker === ticket[3],
       "receipt-mismatch",
     );
     verify("box-receipt", trust, ticket);
     return [packet, ticket];
   }
-  async function accept(packet) {
+  async function accept(packet: unknown): Promise<Ticket | Pending> {
     const result = await submit(intake, trust, packet, gate);
     return result.state === "accepted" ? result.ticket : result;
   }
@@ -180,6 +273,7 @@ export async function openHostedBox({ trust: input, intake, gate }: HostedOption
     e,
     trust: structuredClone(trust),
     consumeStatus,
+    enrolled,
     lookup,
     accept,
     close: () => intake.end(),
@@ -190,35 +284,45 @@ export async function openHostedBox({ trust: input, intake, gate }: HostedOption
 // archive.read(key) returns {bytes: Buffer, version: string} or null on verified
 // absence only. Timeouts, permission errors and unprotected versions must throw.
 // sign(message) returns a lowercase RSA-PSS signature over the message as bytes.
-export async function retainNext(worker: Pool, trust, sign: Sign, archive: Archive, gate?: Gate) {
+export async function retainNext(
+  worker: Pool,
+  trust: Trust,
+  sign: Sign,
+  archive: Archive,
+  gate?: WriterGate,
+): Promise<boolean> {
   const [pin] = trust;
-  const {
-    rows: [row],
-  } = await worker.query("SELECT * FROM sv_box.next_packet($1,$2)", [pin, gate?.binding ?? ""]);
+  const [row] = await rows(worker, "SELECT * FROM sv_box.next_packet($1,$2)", [
+    pin,
+    gate?.binding ?? "",
+  ]);
   if (!row) {
-    await authorized(gate, worker, async () => {});
+    await authorized(gate, worker, entered);
     return false;
   }
-  const packet = JSON.parse(row.packet);
+  const packet: unknown = JSON.parse(text(row, "packet")),
+    tracker = text(row, "tracker");
   const checked = await checkEnvelope(trust, packet);
-  need(checked.electionPin === pin && checked.tracker === row.tracker, "invalid-reservation");
+  need(checked.electionPin === pin && checked.tracker === tracker, "invalid-reservation");
   const e = await B.election(trust[0], trust[1]);
-  const slot = Number(row.slot),
-    second = Number(row.received);
+  const slot = Number(row["slot"]),
+    second = Number(row["received"]);
   need(e.start <= second && second < e.stop, "outside-window");
   const key = slotKey(pin, slot);
-  const fields = [pin, String(slot), String(second), row.tracker];
+  const fields = [pin, String(slot), String(second), tracker];
   let retained = await archive.read(key);
   if (!retained) {
-    if (gate) await gate.run(worker, async () => {});
-    const sig = await sign(await B.message(e, slot, second, row.tracker));
+    if (gate) await gate.run(worker, entered);
+    const sig = await sign(await B.message(e, slot, second, tracker));
     const ticket = [...fields, sig];
-    await B.receipt(e, ticket, row.tracker);
+    await B.receipt(e, ticket, tracker);
     const candidate = bytes(["cast", packet, ticket]);
     const proposed = gate ? await gate.offer(slot, candidate) : candidate;
-    const offered = JSON.parse(proposed.toString("utf8"))[2];
+    const offered = retainedTicket(proposed);
     need(
-      fields.every((v, i) => v === offered[i]) && bytes(["cast", packet, offered]).equals(proposed),
+      isTicket(offered) &&
+        fields.every((v, i) => v === offered[i]) &&
+        bytes(["cast", packet, offered]).equals(proposed),
       "authority-intent-conflict",
     );
     verify("box-receipt", trust, offered);
@@ -234,23 +338,27 @@ export async function retainNext(worker: Pool, trust, sign: Sign, archive: Archi
       retained.bytes.length <= 1048577,
     "missing-archive",
   );
-  const ticket = JSON.parse(retained.bytes.toString("utf8"))[2];
+  const { version } = retained,
+    bodyHash = sha(retained.bytes);
+  const ticket = retainedTicket(retained.bytes);
   need(
-    fields.every((v, i) => v === ticket[i]) &&
+    isTicket(ticket) &&
+      fields.every((v, i) => v === ticket[i]) &&
       bytes(["cast", packet, ticket]).equals(retained.bytes),
     "archive-conflict",
   );
   verify("box-receipt", trust, ticket);
-  if (gate) await gate.retain(slot, retained.version, sha(retained.bytes));
-  const confirm = (writer) =>
-    worker.query("SELECT sv_box.confirm($1,$2,$3,$4,$5,$6)", [
+  if (gate) await gate.retain(slot, version, bodyHash);
+  const confirm = async (writer: string): Promise<void> => {
+    await worker.query("SELECT sv_box.confirm($1,$2,$3,$4,$5,$6)", [
       pin,
       slot,
       ticket[4],
-      retained.version,
-      sha(retained.bytes),
+      version,
+      bodyHash,
       writer,
     ]);
+  };
   if (gate) await gate.run(worker, confirm, slot);
   else await confirm("");
   return true;
@@ -269,7 +377,7 @@ export async function drainArchive({
   maxRows = 16,
   budgetMs = 30000,
   signal,
-}: BatchOptions) {
+}: BatchOptions): Promise<DrainResult> {
   need(
     Number.isSafeInteger(maxRows) && maxRows > 0 && Number.isSafeInteger(budgetMs) && budgetMs >= 0,
     "invalid-work-budget",
@@ -279,6 +387,7 @@ export async function drainArchive({
   while (processed < maxRows) {
     if (signal?.aborted) return { processed, reason: "aborted" };
     if (performance.now() - started >= budgetMs) return { processed, reason: "budget" };
+    // Slots are retained strictly in order.
     if (!(await retainNext(worker, trust, sign, archive, gate)))
       return { processed, reason: "idle" };
     processed++;
@@ -288,42 +397,60 @@ export async function drainArchive({
 
 // Recovery must match the independently retained freeze summary. This
 // prevents accepting a valid but different board, including a shorter prefix.
-export async function recoverBoard(trust, roll, checkpoint, archive, output) {
+export async function recoverBoard(
+  trust: Trust,
+  roll: string[],
+  checkpoint: unknown,
+  archive: Archive,
+  output: string,
+): Promise<FrozenBoard> {
+  const fields = record(checkpoint) ?? {};
+  const { close, boardHash, turnout, admissions } = fields;
   need(
-    checkpoint?.check === "proposed-close" &&
-      checkpoint.electionPin === trust[0] &&
-      /^[a-f0-9]{64}$/.test(checkpoint.close) &&
-      /^[a-f0-9]{64}$/.test(checkpoint.boardHash),
+    fields["check"] === "proposed-close" &&
+      fields["electionPin"] === trust[0] &&
+      typeof close === "string" &&
+      /^[a-f0-9]{64}$/.test(close) &&
+      typeof boardHash === "string" &&
+      /^[a-f0-9]{64}$/.test(boardHash),
     "invalid-recovery-checkpoint",
   );
-  return reconstruct(trust, roll, checkpoint.admissions, archive, output, null, checkpoint);
+  need(typeof admissions === "number", "invalid-size");
+  return reconstruct(trust, roll, admissions, archive, output, null, {
+    close,
+    boardHash,
+    turnout,
+  });
 }
 export async function reconstruct(
-  trust,
-  roll,
-  count,
-  archive,
-  output,
-  expectedPage,
-  checkpoint = null,
+  trust: Trust,
+  roll: string[],
+  count: number,
+  archive: Archive,
+  output: string,
+  expectedPage: ((offset: number) => Promise<Evidence[]>) | null,
+  checkpoint: Checkpoint | null = null,
   live = false,
-) {
+): Promise<FrozenBoard> {
   need(Number.isSafeInteger(count) && count >= 0 && count <= 0xffffffff, "invalid-size");
   const e = await validateRoll(trust, roll);
   const tmp = output + "." + W.hex(B.random(12)) + ".tmp";
   const file = await open(tmp, "wx", 0o600);
   const hash = createHash("sha256");
-  const append = (data) => {
+  const append = (data: Buffer): Promise<void> => {
     hash.update(data);
     return file.writeFile(data);
   };
   try {
     try {
       await append(bytes(["sv-box-1", trust[1]]));
+      // Appends to one file in record order.
       for (const k of roll) await append(bytes(["key", k]));
-      let page;
+      let page: Evidence[] = [];
       for (let i = 0; i < count; i++) {
+        // The caller folds pages into a hash chain.
         if (expectedPage && i % 512 === 0) page = await expectedPage(i);
+        // Bounded memory, one archive object at a time.
         const saved = await archive.read(slotKey(e.pin, i));
         need(
           saved &&
@@ -344,6 +471,7 @@ export async function reconstruct(
             "archive-mismatch",
           );
         }
+        // Appends to one file in record order.
         await append(saved.bytes);
       }
       if (!live) need((await archive.read(slotKey(e.pin, count))) === null, "stale-primary");
@@ -369,24 +497,18 @@ export async function reconstruct(
 
 export async function freeze(
   closer: Pool,
-  trust,
+  trust: Trust,
   roll: string[],
   archive: Archive,
   output: string,
-  gate?: Gate,
-) {
-  const {
-    rows: [row],
-  } = await authorized(gate, closer, (writer) =>
-    closer.query("SELECT sv_box.freeze($1,$2) AS slots", [trust[0], writer]),
+  gate?: WriterGate,
+): Promise<FrozenBoard> {
+  const [row] = await authorized(gate, closer, (writer) =>
+    rows(closer, "SELECT sv_box.freeze($1,$2) AS slots", [trust[0], writer]),
   );
-  return reconstruct(
-    trust,
-    roll,
-    Number(row.slots),
-    archive,
-    output,
-    async (offset) =>
-      (await closer.query("SELECT * FROM sv_box.frozen_page($1,$2)", [trust[0], offset])).rows,
+  return reconstruct(trust, roll, Number(row?.["slots"]), archive, output, async (offset) =>
+    (await rows(closer, "SELECT * FROM sv_box.frozen_page($1,$2)", [trust[0], offset])).map(
+      evidenceOf,
+    ),
   );
 }

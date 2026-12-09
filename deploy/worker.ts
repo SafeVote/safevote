@@ -4,12 +4,21 @@ import { KMS } from "@aws-sdk/client-kms";
 import { S3 } from "@aws-sdk/client-s3";
 import { createPublicKey } from "node:crypto";
 import { join } from "node:path";
-import { read, save, B } from "../remote/shared.ts";
+import type { Pool } from "pg";
+import { read, save } from "../remote/shared.ts";
 import { bindingFor, writerGate } from "./postgres/recovery.ts";
 import { authorityDatabase, writerToken, configuration, database, guarded } from "./runtime.ts";
 import { kmsIntakeSigner, s3Archive } from "./aws.ts";
 import { drainArchive, provision, freeze, recoverBoard } from "./postgres/intake.ts";
-const { need } = B;
+import { need, strings } from "./postgres/wire.ts";
+
+const client = (
+  region: string,
+): { region: string; requestHandler: object; maxAttempts: number } => ({
+  region,
+  requestHandler: { connectionTimeout: 5000, requestTimeout: 15000, throwOnRequestTimeout: true },
+  maxAttempts: 2,
+});
 
 guarded(async () => {
   const [mode, dir, output, checkpoint] = process.argv.slice(2);
@@ -21,23 +30,25 @@ guarded(async () => {
     SV_RETAIN_UNTIL: retainUntil,
     SV_ELECTION_PIN: pin,
   } = process.env;
-  const settings = {
-    region,
-    requestHandler: { connectionTimeout: 5000, requestTimeout: 15000, throwOnRequestTimeout: true },
-    maxAttempts: 2,
-  };
   if (mode === "announcement") {
     // dir is the independently agreed epoch in this public-key-only mode.
-    need(/^[0-9a-f]{64}$/.test(dir) && keyArn && region, "invalid-key-configuration");
-    const kms = new KMS(settings);
+    need(
+      dir !== undefined && /^[0-9a-f]{64}$/.test(dir) && keyArn && region,
+      "invalid-key-configuration",
+    );
+    need(output, "missing-output");
+    const kms = new KMS(client(region));
     try {
       const response = await kms.getPublicKey({ KeyId: keyArn });
+      need(response.PublicKey, "wrong-signing-key");
       const key = createPublicKey({
         key: Buffer.from(response.PublicKey),
         format: "der",
         type: "spki",
       });
-      const modulus = Buffer.from(key.export({ format: "jwk" }).n, "base64url").toString("hex");
+      const { n } = key.export({ format: "jwk" });
+      need(n, "wrong-signing-key");
+      const modulus = Buffer.from(n, "base64url").toString("hex");
       await kmsIntakeSigner(kms, keyArn, modulus);
       save(output, { role: "intake", i: 1, epoch: dir, modulus });
     } finally {
@@ -45,16 +56,20 @@ guarded(async () => {
     }
     return;
   }
-  need(["provision", "drain", "freeze", "recover"].includes(mode), "unknown-command");
-  const trust = configuration(dir, pin),
-    pool = mode === "recover" ? null : database();
-  let kms, s3, authority;
-  try {
-    if (mode === "provision") {
+  need(
+    mode !== undefined && ["provision", "drain", "freeze", "recover"].includes(mode),
+    "unknown-command",
+  );
+  need(dir, "missing-argument");
+  const trust = configuration(dir, pin);
+  const roll = (): string[] => strings(read(join(dir, "roll.json")), "invalid-roll");
+  if (mode === "provision") {
+    const owned = database();
+    try {
       await provision(
-        pool,
+        owned,
         trust,
-        read(join(dir, "roll.json")),
+        roll(),
         {
           intake: "sv_in",
           archive: "sv_archive",
@@ -62,41 +77,35 @@ guarded(async () => {
         },
         bindingFor(writerToken()),
       );
-      return;
+    } finally {
+      await owned.end();
     }
+    return;
+  }
+  const pool = mode === "recover" ? null : database();
+  let kms: KMS | undefined, s3: S3 | undefined, authority: Pool | undefined;
+  try {
     need(
-      region && new Date(retainUntil).getTime() > Number(trust[1][4]) * 1000,
+      region && new Date(retainUntil ?? "").getTime() > Number(trust[1][4]) * 1000,
       "invalid-retention-window",
     );
-    s3 = new S3(settings);
+    s3 = new S3(client(region));
     const archive = s3Archive(s3, { bucket, owner, pin, retainUntil });
-    if (mode === "recover") {
+    if (!pool) {
       need(checkpoint && output, "missing-recovery-input");
-      const summary = await recoverBoard(
-        trust,
-        read(join(dir, "roll.json")),
-        read(checkpoint),
-        archive,
-        output,
-      );
+      const summary = await recoverBoard(trust, roll(), read(checkpoint), archive, output);
       console.log(JSON.stringify(summary));
       return;
     }
     authority = authorityDatabase();
-    const gate = writerGate(authority, pin, writerToken());
+    const gate = writerGate(authority, trust[0], writerToken());
     if (mode === "freeze") {
-      const summary = await freeze(
-        pool,
-        trust,
-        read(join(dir, "roll.json")),
-        archive,
-        output,
-        gate,
-      );
+      need(output, "missing-output");
+      const summary = await freeze(pool, trust, roll(), archive, output, gate);
       console.log(JSON.stringify(summary));
       return;
     }
-    kms = new KMS(settings);
+    kms = new KMS(client(region));
     const sign = await kmsIntakeSigner(kms, keyArn, trust[1][8]);
     const ac = new AbortController();
     process.once("SIGTERM", () => ac.abort());

@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { createPublicKey } from "node:crypto";
 import { B, W, privateKey, publicKey, signature } from "../remote/shared.ts";
 import { kmsIntakeSigner, s3Archive } from "./aws.ts";
+import type { GetObjectOutput, KmsClient, S3Client } from "./aws.ts";
 const sigKey = privateKey();
 const arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000";
 const modulus = publicKey(sigKey);
-const kms = {
+const kms: KmsClient = {
   getPublicKey: async ({ KeyId }) => ({
     KeyId,
     KeyUsage: "SIGN_VERIFY",
@@ -33,13 +34,15 @@ const params = {
 };
 const key = params.pin + "/slots/0000000000",
   body = Buffer.from("test");
-let stored,
+// SDK service errors are Error instances that carry $metadata and a modelled name.
+const serviceError = (fields: object): Error => Object.assign(new Error("service"), fields);
+let stored: GetObjectOutput | undefined,
   marker = false;
-const s3 = {
+const s3: S3Client = {
   async putObject(input) {
     assert.equal(input.IfNoneMatch, "*");
     assert.equal(input.ExpectedBucketOwner, params.owner);
-    if (stored) throw { $metadata: { httpStatusCode: 412 } };
+    if (stored) throw serviceError({ $metadata: { httpStatusCode: 412 } });
     stored = {
       ...input,
       VersionId: "protected-1",
@@ -51,7 +54,8 @@ const s3 = {
   async getObject({ Key, ChecksumMode }) {
     assert.equal(Key, key);
     assert.equal(ChecksumMode, "ENABLED");
-    if (!stored || marker) throw { name: "NoSuchKey", $metadata: { httpStatusCode: 404 } };
+    if (!stored || marker)
+      throw serviceError({ name: "NoSuchKey", $metadata: { httpStatusCode: 404 } });
     return stored;
   },
   async listObjectVersions() {
@@ -67,6 +71,7 @@ await assert.rejects(archive.read("another-key"), /wrong-archive-key/);
 marker = true;
 await assert.rejects(archive.read(key), /archive-history-present/);
 marker = false;
+assert(stored);
 stored.ObjectLockMode = "GOVERNANCE";
 await assert.rejects(archive.read(key), /insufficient-retention/);
 stored.ObjectLockMode = "COMPLIANCE";
