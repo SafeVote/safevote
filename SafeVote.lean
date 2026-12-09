@@ -5,5 +5,8 @@ import SafeVote.ElectionGuard.Context
 import SafeVote.Remote
 import SafeVote.Wire
 import SafeVote.Box.Stream
+import SafeVote.Box.Record
+import SafeVote.Box.Aggregate
+import SafeVote.Box.Receipt
 import SafeVote.Reconcile
 import SafeVote.Reconcile.Codec
