@@ -117,7 +117,7 @@ help:
 	  'make verify     Check two sample receipts in Lean, offline' \
 	  'make benchmark  Measure encrypted admission and independent recounts' \
 	  'make organizer  Start a persistent practice workspace on localhost' \
-	  'make stack      Start the container rehearsal (not yet tested)' \
+	  'make stack      Start the container rehearsal' \
 	  'make web        Build all offline browser assets' \
 	  'make check      Check formatting, lint rules and strict types' \
 	  'make format     Rewrite TypeScript and CSS in the project style' \
@@ -147,7 +147,7 @@ desk-browser-test: web browser-install
 publish-test:
 	node publication/test.ts
 
-# Untested container rehearsal. See deploy/container/README.md.
+# Container rehearsal. CI runs the default services. See deploy/container/README.md.
 stack:
 	docker compose -f deploy/container/compose.yaml up --build
 

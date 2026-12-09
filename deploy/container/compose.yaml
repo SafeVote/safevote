@@ -1,7 +1,8 @@
 # SafeVote local rehearsal stack. SYNTHETIC DATA ONLY. Not for a real election.
 #
-# UNTESTED: written on a machine without a container runtime. It has never been
-# started. Read README.md in this directory before relying on any part of it.
+# The default services are rehearsed by .github/workflows/container.yml. The
+# "hosted" and "hosted-aws" profiles have never been started. Read README.md in
+# this directory before relying on any part of it.
 #
 #   docker compose -f deploy/container/compose.yaml up --build
 #

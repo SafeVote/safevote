@@ -15,7 +15,7 @@ Use a macOS or Linux shell with Make, a C compiler, [Elan](https://lean-lang.org
 | `make format` | Rewrite TypeScript and CSS in the project style with oxfmt. | Changes tracked source files in place. |
 | `make lint` | Run type-aware oxlint with warnings treated as errors. | Nothing. |
 
-On first use each Make target installs its own pinned npm dependencies with install scripts disabled. Subsequent runs reuse them until the manifest or lock changes. For a clean reinstall remove only the applicable `node_modules/.safevote-stamp` and rerun the target. Use `make help` to list common commands. A [container stack and development container](../deploy/container/README.md) package the same toolchain. Neither has been built or run yet.
+On first use each Make target installs its own pinned npm dependencies with install scripts disabled. Subsequent runs reuse them until the manifest or lock changes. For a clean reinstall remove only the applicable `node_modules/.safevote-stamp` and rerun the target. Use `make help` to list common commands. A [container stack and development container](../deploy/container/README.md) package the same toolchain. CI builds the image and rehearses the default services. The hosted profile and the development container have not been run yet.
 
 The developer service gives its link holder control of one temporary election. Never expose the port, share the URL or supply personal data. Start a new rehearsal to generate fresh keys. A forced termination can leave temporary data behind. The development clock and co-located role keys are deliberately isolated from normal intake.
 

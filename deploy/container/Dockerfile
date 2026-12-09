@@ -2,9 +2,10 @@
 #
 # SafeVote local rehearsal image. SYNTHETIC DATA ONLY.
 #
-# UNTESTED: this file was written on a machine without a container runtime. It
-# has never been built. Every command mirrors the Makefile, scripts/doctor.sh
-# and .github/workflows/ci.yml. See README.md in this directory.
+# The runtime stage is built and rehearsed by .github/workflows/container.yml
+# on Linux x86-64. The dev stage has never been built. Every command mirrors
+# the Makefile, scripts/doctor.sh and .github/workflows/ci.yml. See README.md
+# in this directory.
 #
 # Build from the repository root:
 #   docker build -f deploy/container/Dockerfile -t safevote-rehearsal:local .

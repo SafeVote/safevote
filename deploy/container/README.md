@@ -1,6 +1,6 @@
 # Local container stack
 
-**Untested.** These files were written on a machine with no container runtime. The image has never been built and the stack has never been started. Each command mirrors the [Makefile](../../Makefile), the [CI workflow](../../.github/workflows/ci.yml) and the existing entry points, and the two TypeScript helpers were exercised outside a container. Expect to fix details on first use. Report what you change.
+**The default services are rehearsed in CI on Linux x86-64. The hosted profile and the development container have never been run.** The [container workflow](../../.github/workflows/container.yml) builds the image, starts the election, organizer and voter services, checks that both sites answer and report healthy, that each service runs as a non-root user and cannot write its own files, then closes a two-minute election with no ballots and recounts the served record with the verifier in the image. It runs whenever these files change. Nothing here has run on another architecture or with a ballot cast through a browser in a container.
 
 **Synthetic data only.** This is a research prototype. The stack co-locates every role's keys on one machine and generates throwaway secrets. Never enter a real name, roll, credential or ballot.
 
@@ -119,4 +119,9 @@ Also untested. Known risks:
 
 ## What is untested
 
-Everything that needs a container runtime: the image build on any architecture, whether the Lean executable runs on the runtime base image, `npm ci` and the browser build inside the image, read-only operation, volume ownership, the port relay under Docker networking, health checks, service ordering, both shell scripts, PostgreSQL TLS and channel binding with the generated certificates, and the development container. Checked without a container: YAML and shell syntax, the certificate commands, types and lint for the two helpers, and a relay and probe run against a loopback server on macOS.
+- The hosted profile: both shell scripts, PostgreSQL TLS and channel binding with the generated certificates, schema installation, provisioning and the ingress.
+- The development container.
+- The image on any architecture other than Linux x86-64.
+- A ballot cast, a receipt checked or an organizer account created in a browser against the containers. The workflow closes an election with no ballots.
+
+Checked without a container for the hosted profile: YAML and shell syntax, the certificate commands, types and lint for the two helpers, and a relay and probe run against a loopback server on macOS.
