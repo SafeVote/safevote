@@ -1,7 +1,7 @@
 # 7. The log
 
 The record is a **tiled Merkle log** with witness-cosigned checkpoints, served
-as static files (H2, H4). It replaces the NDJSON hash chain of `sv-box-1`. The
+as static files. It replaces the NDJSON hash chain of `sv-box-1`. The
 formats are the C2SP transparency-log formats, so off-the-shelf witnesses can
 serve and a receipt verifies offline in logarithmic time.
 
@@ -83,13 +83,12 @@ property. The concrete classical part is PENDING(signature-registry).
 A **receipt** is an entry index, an inclusion proof to a cosigned checkpoint,
 and that checkpoint. It verifies offline: recompute the leaf hash from the entry,
 follow the inclusion proof to the checkpoint root, check the log signature and
-the witness cosignatures. The cosignature timestamps are the independent time
-evidence the federal design note asks for. A pending submission receives a
+the witness cosignatures. The cosignature timestamps are independent evidence of the time. A pending submission receives a
 signed `received` row ([chapter 11](11-cast-as-intended.md)); the four
 `sv-box-1` receipt answers become the richer status set of
 [chapter 8](08-lifecycle.md).
 
-## 7.6 Static layout (H4)
+## 7.6 Static layout
 
 Immutable files any host can mirror; one contest or unit is verifiable by
 fetching its partition:
@@ -108,7 +107,7 @@ The C interface gains `open`, `feed` and `finish` entry points beside
 `safevote_eval_v1`, so all five bindings verify county-size records
 incrementally.
 
-## 7.7 Public rows, private file, retention and pruning (H5)
+## 7.7 Public rows, private file, retention and pruning
 
 The **public log** holds handles, credential keys, ciphertexts, proofs,
 checkpoints and cosignatures, coarse decision codes, tally and ceremony rows.

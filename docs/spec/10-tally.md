@@ -1,6 +1,6 @@
 # 10. Tally paths
 
-Each contest declares `tally: "sum"` or `tally: "open"` (C1). Both read exactly
+Each contest declares `tally: "sum"` or `tally: "open"`. Both read exactly
 the counted set ([chapter 8](08-lifecycle.md)).
 
 ## 10.1 The sum path (in full)
@@ -27,7 +27,7 @@ factors and proofs, and the canvass signatures.
 ## 10.2 The open path
 
 For `tally: "open"`, the counted ballots of the contest are shuffled and then
-each is decrypted (C2). Rows, in order:
+each is decrypted. Rows, in order:
 
 - `mix-row` per stage: `[contestId, stage, inputDigest, output, proof]`. Stage 0
   takes the counted set; each later stage takes the previous stage's output.
@@ -65,7 +65,7 @@ and share proof statements hold, the multiset of opened ballots equals the
 multiset of counted plaintexts — then special soundness of the shuffle proof,
 ported from the Coq developments.
 
-## 10.3 Cross-check between the paths (C6)
+## 10.3 Cross-check between the paths
 
 When a vote-for-N contest is on the open path, the verifier also computes its
 homomorphic totals (sum path) and requires that the number of opened ballots
@@ -76,7 +76,7 @@ ballots does. The open path may therefore be used before its own soundness proof
 is complete. For a ranked contest the same check gives the sum of ranks per
 candidate.
 
-## 10.4 Cast vote records and paper remake (C3)
+## 10.4 Cast vote records and paper remake
 
 From the `ballots-row` rows the engine exports:
 
@@ -94,7 +94,7 @@ remade ballot matches an opened ballot, and the opened ballots are the counted
 ballots). The audit id plays the part of the duplication serial number (confirm
 per state). How a state classifies the arrangement is for that state to say.
 
-## 10.5 Subtotals and privacy (C5)
+## 10.5 Subtotals and privacy
 
 Sum-path totals are produced per reporting unit and per ballot category by
 aggregating each group's ballots separately; unit and category come from the

@@ -187,7 +187,7 @@ policy = [
   limits: verifier-limits
 ]
 
-; A1/A5: size limits ride in the policy as verifier limits; the format itself
+; Size limits ride in the policy as verifier limits; the format itself
 ; sets no fixed ceiling on contests, options, columns or roll size.
 verifier-limits = [maxContests: uint, maxOptionsPerContest: uint,
                    maxColumns: uint, maxRoll: uint, maxRowBytes: uint,
@@ -234,7 +234,7 @@ ballot-header = [
   signature: sig                ; the voting-key signature over the tracker
 ]
 
-; F1/F2: the tag is the public handle today; an encrypted tag with a proof is
+; The tag is the public handle today; an encrypted tag with a proof is
 ; reserved for hidden replacement on the mix.
 voter-tag = ["public"] / ["enc", gelt, gelt, cp-proof]
 

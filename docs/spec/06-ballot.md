@@ -3,7 +3,7 @@
 ## 6.1 Header and parts
 
 A ballot is a small signed **header** plus one content-addressed **part** per
-contest (B5). The header (`ballot-header`, [schema](schema.cddl)) carries the
+contest. The header (`ballot-header`, [schema](schema.cddl)) carries the
 context `H_K`, the handle, the credential id, the revision, the style, the
 voter tag, the list of `[contestId, partDigest]` pairs, and the voting-key
 signature over the [tracker](03-context-hashing.md#34-the-tracker). The tracker
@@ -64,7 +64,7 @@ The prover simulates the false branch and runs the real branch honestly, as in
 
 A contest states `votesAllowed` = L. Besides the per-column 0/1 proofs, the part
 carries one **limit proof** over the contest aggregate
-`(A, B) = (∏ α, ∏ β)`, proving the encrypted sum lies in `{0, …, L}` (B1). It is
+`(A, B) = (∏ α, ∏ β)`, proving the encrypted sum lies in `{0, …, L}`. It is
 an (L+1)-branch disjunctive Chaum–Pedersen proof: branch t asserts that
 `(A, B / g^t)` encrypts zero. The verifier recomputes each branch's commitments
 `Rt, Tt` and requires
@@ -95,7 +95,7 @@ rank (0 unranked, 1..`ranksAllowed`), each with a range proof 0..`ranksAllowed`
 encrypted ballot proves ranges only; the jurisdiction's rule (transfers, ties,
 skipped or repeated rankings) runs in the clear on the
 [open path](10-tally.md), emitting a round-by-round certificate a small checker
-verifies (B3). A long ranking can act as a signature (the "Italian attack"), so
+verifies. A long ranking can act as a signature (the "Italian attack"), so
 the measures are a cap on `ranksAllowed`, per-contest independent shuffles where
 no whole-ballot paper is needed, and a reserved tally-path id for round-by-round
 encrypted counting. Ranked contests are specified here but are outside the
@@ -121,7 +121,7 @@ property (§1.3): small integers in the exponent on the integer suite (decoded b
 table lookup), a packing into points on a curve suite. `maxWriteInBytes` in the
 verifier limits bounds it.
 
-## 6.8 Marks and interpretation (B4)
+## 6.8 Marks and interpretation
 
 The encrypted ballot records the voter's **marks** (which option is marked, a
 rank, write-in text). The **count** is an interpretation function per contest

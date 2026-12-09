@@ -2,7 +2,7 @@
 
 Every verifier — Lean, TypeScript, and any written from this specification —
 runs the same numbered steps and reports the same refusal codes, so a refusal
-means the same thing everywhere (J5). `sv-box-1` fixed no codes; `sv2` does.
+means the same thing everywhere. `sv-box-1` fixed no codes; `sv2` does.
 
 ## 12.1 Refusal-code registry
 
@@ -48,14 +48,13 @@ from the public reason set (`reason.*`), whose detail stays private.
 | `ceremony.incomplete` | the ceremony record does not reconstruct K or a share key |
 | `tally.input` | the tally input is not the counted set |
 | `tally.range` | a decrypted count is outside `0..turnout` |
-| `tally.cross-check` | opened ballots do not match the homomorphic totals (C6) |
+| `tally.cross-check` | opened ballots do not match the homomorphic totals |
 | `reason.ineligible` · `reason.late` · `reason.duplicate` · `reason.affidavit` · `reason.superseded` · `reason.withdrawn` | public decision reasons |
 
 ## 12.2 Verification steps and the claim each establishes
 
 A verifier runs these in order and stops at the first refusal. Each line states,
-in one sentence, what passing the step establishes. The verification report
-([J5](../assurance.md)) lists each step, its claim, counts, and pass or code.
+in one sentence, what passing the step establishes. The verification report lists each step, its claim, counts, and pass or code.
 
 1. **Decode.** Every row decodes under the four-type deterministic subset — the
    bytes are a well-formed `sv2` record.

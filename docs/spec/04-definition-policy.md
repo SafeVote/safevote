@@ -5,7 +5,7 @@ positional fields of `sv-box-1`. The reviewer signs it with the roll and keys;
 the verifier enforces it. The grammar is `definition` in
 [schema.cddl](schema.cddl); this chapter gives each field's meaning, limits and
 validity rules. Names follow the NIST common data formats (SP 1500-100,
-SP 1500-20) so officials' exports load without retyping (A1).
+SP 1500-20) so officials' exports load without retyping.
 
 ## 4.1 Top level
 
@@ -43,7 +43,7 @@ choice; a contest with L = 1 and a `blank` option is today's behaviour.
 
 The encrypted ballot has one column per option **in the definition's canonical
 option order**. A style may show options in a different (rotated) order for
-display, but the encoding never changes (A3). Selection limits, write-in modes
+display, but the encoding never changes. Selection limits, write-in modes
 and ranked contests are specified in [chapter 6](06-ballot.md).
 
 ## 4.3 Styles
@@ -57,7 +57,7 @@ declared contest" to "one group per contest of the style".
 
 ## 4.4 The policy block
 
-One typed place for every rule that differs between jurisdictions (A4). The
+One typed place for every rule that differs between jurisdictions. The
 reviewer signs it; an unknown enumeration value is a refusal. Fields
 (`policy` in the schema):
 
@@ -110,7 +110,7 @@ The column layout a verifier uses for a ballot is computed from the ballot's
 style and the canonical option order; a verifier MUST NOT accept a ballot whose
 column count differs.
 
-## 4.6 Reserved for list systems (B6)
+## 4.6 Reserved for list systems
 
 So later work on European list systems is additive, the schema already carries:
 option kinds `list` and `list-candidate`; a `countingRule` registry with

@@ -24,13 +24,13 @@ of the format assumes a particular group, order size or scalar width.
   [chapter 3](03-context-hashing.md). An implementer should never have to guess
   a label or a field order.
 - Claims in this draft carry a source mark where the evidence is not internal:
-  no mark means checked against the primary text; *(helper)* read by a research
-  assistant and not re-checked; *(memory)* from memory; *(estimate)* a
-  calculation of ours; *(rumour)* unconfirmed reporting, flagged as such.
+  no mark means checked against the primary text; *(unverified)* not yet checked
+  against the primary text; *(estimate)* a calculation of ours; *(rumour)*
+  unconfirmed reporting, flagged as such.
 
 ## Pending clauses
 
-Some values wait on work running in parallel. Each is marked with a line that
+Some values wait on other work. Each is marked with a line that
 begins `PENDING(<id>)` and says in one sentence what it waits for. List them
 all with:
 
@@ -47,6 +47,51 @@ git grep -n 'PENDING(' docs/spec
 | `voter-credential` | the concrete hybrid algorithms of the default voter voting key, and the COSE set for the platform-signature type | the post-quantum and hybrid study |
 | `share-transport` | the concrete hybrid KEM for guardian share transport | the post-quantum and hybrid study |
 | `comfort-thresholds` | the numeric bound for "a wait the voter would notice" that caps client-side work and sizes | the benchmark |
+
+## Open review points
+
+A first review of this draft found the points below. Each stays open until the
+text is corrected.
+
+1. **Digest width.** `digest` is 32 bytes in the schema, in blob addresses and in
+   the log, while chapter 3 hashes with the suite's hash. Fix one rule: either
+   every structural digest is SHA-256 and only the derivation of a challenge
+   belongs to the suite, or the digest width follows the suite. The C2SP log
+   formats fix SHA-256.
+2. **Handle and voter tag.** The ballot header carries `handle` and a `voterTag`
+   whose public form is `["public"]`, while chapter 3 says the tag is the handle.
+   The public tag should carry the handle and the separate field should go, so
+   that `H_B` binds the handle.
+3. **Share proof input.** It names no contest, column or row. Say what `stage`
+   is on the sum path and add the position.
+4. **Guardian proof.** `ceremony-commit.proof` is one challenge and one response.
+   A proof over k coefficients needs k responses.
+5. **Guardian entries.** `authorities.guardians` is `[n, k]`. Chapter 9 needs
+   each guardian's identity key and affiliation there.
+6. **Range per column.** `ballot-part.selection` is two-branch only. A contest
+   with `optionRange` above 1 needs a range proof per column.
+7. **Validity rule 3** forbids real cases. Limited voting has `votesAllowed`
+   below `numberElected`, and cumulative voting has `votesAllowed` above the
+   option count.
+8. **Rows and entries.** Say which body types have a log entry of their own (a
+   ballot part does not), and whether `received` is a log row or a signed promise
+   given before one.
+9. **Derivations.** `credentialId`, `regCommit` and the affidavit commitment have
+   no stated derivation.
+10. **The roll tree.** Handles are the sort key, yet per-unit subtrees are
+    promised. State the exact tree.
+11. **Counted set.** Say what `acceptance: auto` means without decision rows, how
+    `revision` is assigned and ordered, and what the intake does with a second
+    ballot under `first-counts` and `none`.
+12. **Open path rows.** `ballots-row` has one `auditId` for many ballots, and
+    `open-row` does not say how its factors are ordered.
+13. **Codes and classes.** Steps 8, 9, 12 (the combination equation) and 15 have
+    no refusal code. The core conformance class lists steps 1 to 12 and 15, yet
+    it includes the open path, which is steps 13 and 14.
+14. **Ciphertext type.** Every column names its type. Consider naming it once in
+    the definition.
+15. **Unverified claims.** Each claim marked *(unverified)* is to be checked
+    against the primary text or removed.
 
 ## Chapters
 

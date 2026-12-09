@@ -3,8 +3,7 @@
 ## 1.1 Keywords and marks
 
 MUST, SHOULD, MAY and their negatives are as in RFC 2119 and RFC 8174. Source
-marks are as in the [README](README.md): no mark, *(helper)*, *(memory)*,
-*(estimate)*, *(rumour)*.
+marks are as in the [README](README.md): no mark, *(unverified)*, *(estimate)*, *(rumour)*.
 
 ## 1.2 Bytes and integers
 
@@ -82,7 +81,7 @@ the format may make.
 PENDING(curve-suite): the curve group's name and parameters, and the
 `orderBits`/`eltBytes`/`scalarBytes` of the curve suite, are fixed by the
 benchmark comparing P-256, ristretto255, P-384, P-521 and a 448-bit group on
-size and cost. The owner's direction is that `sv2` assume no 256-bit curve; the
+size and cost. `sv2` assumes no 256-bit curve; the
 benchmark chooses the size as well as the curve, so the second suite may be
 P-384, P-521 or a 448-bit group rather than a 256-bit curve. The registry entry,
 `h2g` (RFC 9380) and membership test are written here so the result plugs in

@@ -3,7 +3,7 @@
 `policy.castAsIntended` lists the methods an election offers. The default is the
 committed draft check; others are specified or reserved.
 
-## 11.1 Draft check (default, D1)
+## 11.1 Draft check (default)
 
 Before casting, the device builds a sealed draft and the voter may challenge it:
 the device reveals the draft's seed and marks, and the voter's own device (or a
@@ -17,7 +17,7 @@ The Lean verifier gains an operation that recomputes a ballot from seed and
 marks, with a theorem that a match means the logged ciphertexts encrypt exactly
 the displayed marks (`encryption_valid` and `lifted_number` are the base).
 
-## 11.2 Second-device inclusion check (D1)
+## 11.2 Second-device inclusion check
 
 A second device with an independent verifier fetches a ballot by tracker, checks
 its inclusion against a witness-cosigned checkpoint ([chapter 7](07-log.md)), and
@@ -39,7 +39,7 @@ would let a voter prove their selections. It becomes available only once hidden
 replacement ([§8.5](08-lifecycle.md#85-the-reserved-voter-tag-f2)) exists, and is
 a reserved method id until then.
 
-## 11.4 Mismatch reports and test mode (D2)
+## 11.4 Mismatch reports and test mode
 
 A verifier emits a typed, signed "check failed" report (tracker, checkpoint, no
 selections), logged and counted, with a `policy` threshold that starts the
@@ -49,7 +49,7 @@ observers cast and check known ballots through the whole pipeline before opening
 with a test deck generated from the definition. CoE standard 4 (a real election
 must be clearly distinguished) is met by the `mode` field.
 
-## 11.5 Dispute evidence (H6)
+## 11.5 Dispute evidence
 
 Every refusal by the intake is a signed `refusal` row with a `code` from the
 registry ([chapter 12](12-verification.md)). A pending submission gets a signed

@@ -10,10 +10,10 @@ pending clauses.
 **Options.** Assume 256-bit curves and 32-byte scalars (as `sv-box-1`'s box-wire
 does for its proofs); or make all sizes suite parameters.
 
-**Evidence.** The owner's direction: "increase the ECC size … but obviously also
-hybrid combine with lattice", and the threat model "weakening of RSA2048 and
-ECC256 as well as P=BQP … defend against both". On the ECC-weakening discussion
-itself, established before citing, rumour marked:
+**Evidence.** The threat model of [chapter 13](13-trust.md) names classical erosion of
+RSA-2048 and of 256-bit curves, and discrete logarithm and factoring becoming
+easy at every size. On the public discussion of elliptic-curve margins in
+December 2026, with rumour marked:
 - ePrint 2026/3187, "A Subexponential Time Algorithm for Elliptic Curve Discrete
   Logarithm" (received 2026-12-03): an asymptotic classical algorithm; its own
   abstract places the crossover with Pollard rho "far beyond the group sizes of
@@ -22,7 +22,7 @@ itself, established before citing, rumour marked:
 - A US advisory of 2 December 2026 telling national-security-system operators to
   accelerate post-quantum migration and to inventory DSA, EdDSA and elliptic
   curves other than P-384 and P-521, and naming RSA-3072 or P-384 for roots
-  *(secondary reporting; the advisory PDF not read by me)*.
+  *(secondary reporting; the advisory itself not read)*.
 - A machine-learning preprint (arXiv 2512.12483, "Mage") reported as cracking
   ECC; its own results show memorization, not a solver *(rumour; overstated in
   coverage)*.
@@ -49,16 +49,15 @@ benchmark (P-256, ristretto255, P-384, P-521, a 448-bit group).
 **Evidence.** RFC 8949: a map with duplicate keys "is not valid, and thus …
 causes indeterminate decoding" (§3.1); a protocol "MUST define what to do when a
 receiving application sees multiple identical keys" and "MUST NOT specify that
-changing the key/value pair order in a map changes the semantics" (§5.6). The
-parallel codec proves a round-trip and a uniqueness theorem; arrays have no
+changing the key/value pair order in a map changes the semantics" (§5.6). The codec work proves a round-trip and a uniqueness theorem; arrays have no
 key-ordering or duplicate-key case.
 
 **Choice.** Arrays only; four CBOR major types (uint, bstr, tstr, array);
-booleans as uint 0/1; optionals as a 0-or-1 array; enums as ASCII tokens. I did
-not need negative integers, maps, null, booleans-as-simple-values, floats or
-tags; none is used. (Note for the builders: if the lattice ciphertext or
-signature encodings turn out to want a map or a negative integer, that is a
-request to widen the subset — raise it rather than work around it.)
+booleans as uint 0/1; optionals as a 0-or-1 array; enums as ASCII tokens. Negative
+integers, maps, null, simple-value booleans, floats and tags are not needed and
+none is used. If a lattice ciphertext or signature encoding turns out to need a
+map or a negative integer, the subset is widened here by evidence, and the
+encoding is not worked around.
 
 ## D3. Text normalisation {#d3-text-normalisation}
 
@@ -67,7 +66,7 @@ normalise and the verifier checks bytes only.
 
 **Evidence.** RFC 8949 and RFC 8785 do not normalise Unicode — RFC 8785 "Unicode
 normalization is not applied, so strings are preserved as-is"; the dCBOR draft
-*does* require NFC *(memory)*. Every binding is over bytes, and the Lean verifier
+*does* require NFC *(unverified)*. Every binding is over bytes, and the Lean verifier
 has no Unicode tables.
 
 **Choice.** A producer rule: text MUST be NFC; the verifier checks well-formed
@@ -82,16 +81,16 @@ PRF extension (what [`remote/vault.ts`](../../remote/vault.ts) does today:
 PRF → HKDF-SHA-256 → AES-256-GCM wraps the key; UV and PRF required); (b) the
 passkey's own WebAuthn signature over the ballot.
 
-**Evidence.** The owner: defend against both adversaries; "No need to push beyond
-what phones can do … without lower user comfort"; "Passkey standards will be
-upgraded by their designers … we are consumers instead of creating a second
-standard." Code fact (coordinator-checked): today the passkey signs nothing the
-system verifies; the voting key is our own file. WebAuthn Level 3 confirms the
+**Evidence.** The threat model asks for a defence against both adversaries. On the
+voter's device the project does not go beyond what a current phone and browser
+can do and does not lower the voter's comfort. It consumes the passkey standards
+as their designers upgrade them and defines no second standard beside them. In
+the running code the passkey signs nothing the system verifies; the voting key
+is a key file of our own. WebAuthn Level 3 confirms the
 PRF extension (§10.1.4, over CTAP2 hmac-secret §16.17.1.2) and the assertion
 verification path (§5.8.1.2 "Limited Verification Algorithm", §7.2) — so (a) is
 feasible on current phones and (b) forces the verifier to parse a WebAuthn
-assertion, including the JSON `clientDataJSON` *(section anchors confirmed;
-field-level detail from general knowledge, marked (memory) in [chapter 5])*.
+assertion, including the JSON `clientDataJSON` *(section anchors confirmed; field-level detail unverified)*.
 Shape (b) today rests on ES256 (P-256) alone; shape (a)'s vote signature is our
 hybrid, answering both adversaries, with no change for the voter.
 
@@ -104,7 +103,7 @@ PENDING(voter-credential), capped by PENDING(comfort-thresholds).
 
 ## D5. Encoding
 
-Settled by the owner: deterministic CBOR, no compatibility to keep. Recorded as
+Deterministic CBOR. There is no compatibility to keep. Recorded as
 the four-type subset of §2.1. The rejected alternative is a strict JSON subset
 under RFC 8785 (JCS): it keeps text tooling but is larger, limits numbers to
 IEEE-754 doubles, and has a harder uniqueness proof.
@@ -115,18 +114,16 @@ Keep the integer 4096-bit group as the fully proven reference suite
 `sv2-int4096-sha256`. Add an elliptic-curve suite for short ballots and phones;
 its curve and size are PENDING(curve-suite) on the benchmark. Evidence for a
 curve at all: ballots about six times smaller and an order of magnitude less
-work *(estimate)*; NIST and EU catalogue coverage *(helper)*; shared arithmetic
-with platform credentials. The owner's size direction (D1) means the second
-suite may not be a 256-bit curve.
+work *(estimate)*; NIST and EU catalogue coverage *(unverified)*; shared arithmetic
+with platform credentials. By D1 the second suite may be larger than a 256-bit curve.
 
 ## D7. No RSA {#d7-no-rsa}
 
-**Options.** Keep an RSA type "for compatibility" (as the report suggested); or
-drop RSA entirely.
+**Options.** Keep an RSA type for compatibility; or drop RSA entirely.
 
-**Evidence.** There is no compatibility to keep (owner). EU catalogues no longer
-list RSA-2048 as agreed *(helper)*; NIST IR 8547 deprecates RSA after 2030; the
-December 2026 advisory names RSA-2048 among what to inventory *(secondary)*; the
+**Evidence.** There is no compatibility to keep. EU catalogues no longer
+list RSA-2048 as agreed *(unverified)*; NIST IR 8547 deprecates RSA after 2030; the
+December 2026 advisory names RSA-2048 among what to inventory *(secondary reporting)*; the
 threat model names RSA-2048 as first to fall.
 
 **Choice.** No RSA signature or transport type in `sv2`. Every role we control
@@ -142,14 +139,14 @@ registry entry whose parts all verify. Covers voter, issuer, reviewer,
 intake/log, witness, canvass and guardian-identity roles. Concrete algorithms
 PENDING(signature-registry). Evidence: the Anthropic-lattice review group and the
 December advisory both recommend hybrids across different mathematics
-*(secondary)*; NIST IR 8547; C2SP already defines ML-DSA-44 cosignatures.
+*(secondary reporting)*; NIST IR 8547; C2SP already defines ML-DSA-44 cosignatures.
 
 ## D9. Ciphertext registry
 
 Typed ciphertexts, so a hybrid (discrete-log + lattice) type and a
 commitment-consistent everlasting-privacy type are each one registry entry.
 Concrete types PENDING(ciphertext-registry). Evidence: harvest-now-decrypt-later
-(IR 8547); everlasting-privacy constructions *(memory)*.
+(IR 8547); everlasting-privacy constructions *(unverified)*.
 
 ## D10. Witness format and signature types
 
@@ -164,35 +161,34 @@ defines the type bytes.
 
 `2 ≤ k ≤ n`, per election. First-use default n = 5, k = 3. An affiliation rule:
 no one affiliation holds k or more shares. Evidence: CNIL minimum three
-holders/two needed *(helper)*; the Swiss four-components-one-honest model; the
-Basel-Stadt March 2026 availability incident *(search summary)*; ElectionGuard
+holders/two needed *(unverified)*; the Swiss four-components-one-honest model; the
+Basel-Stadt March 2026 availability incident *(unverified)*; ElectionGuard
 parameters.
 
 ## D12. Default US integration
 
 Open path with a verifiable shuffle, paper remake by the county's duplication
-board, signed cast vote records, and the sum cross-check (C6) for vote-for-N
-contests. Evidence: the HAVA paper-record rule *(helper)*; the joint federal
+board, signed cast vote records, and the sum cross-check for vote-for-N
+contests. Evidence: the HAVA paper-record rule *(unverified)*; the joint federal
 guidance ("printed or remade as a paper record"); Colorado Rule 16.2.6
 duplication; draft VVSG 2.1's paper record in E2E verification; NIST 2026 expert
-interviews; VoteSecure's print-to-ballot-blank plan. All read by me except as
-marked.
+interviews; VoteSecure's print-to-ballot-blank plan. Read in the primary text except as marked.
 
 ## D13. Replacement for a first use
 
 Support both office-mediated `reissue` (void and reissue, as with a mail ballot)
 and self-service `last-counts`, chosen per jurisdiction; `precedence` a required
 declared field with no engine default; hidden replacement reserved via the
-encrypted voter tag (F2). Evidence: VoteAgain (revoting protects only if
-replacement is hidden); the project's private-replacement note; CoE standard 25;
-OEV one-vote-per-credential *(helper)*.
+encrypted voter tag. Evidence: VoteAgain (revoting protects only if
+replacement is hidden); the [private-replacement note](../private-replacement.md); CoE standard 25;
+OEV one-vote-per-credential *(unverified)*.
 
 ## D14. Contest scope of a first use
 
 Core conformance class: plurality and n-of-m candidate contests, measures and
 retention; write-in modes `registered` and `open`; sum path and open path with
 the cross-check. Ranked contests specified ([chapter 6](06-ballot.md)) but
-outside the core class; list systems reserved (B6). Evidence: the master plan's
+outside the core class; list systems reserved. Evidence: the master plan's
 design cases (Kanawha County WV; Spain lists and Ireland STV as research cases);
 VVSG 1.1.8.
 
@@ -205,8 +201,8 @@ during the canvass then pruned from public serving (pre-shuffle ballot bodies
 with voter tags, roll leaves, decisions, amendments, mix inputs), retained
 offline until the archive date; never public (the eligibility file). Dates are
 absolute times in `policy.retention`; a US preset archive is 22 months
-(52 U.S.C. 20701 *(helper)*). Evidence: VVSG 10.1-A; GDPR Art. 5/17/25 and the
-EDPB 2026 guidance *(helper)*; OEV Annex 12.8; the C2SP pruning-policy rule.
+(52 U.S.C. 20701 *(unverified)*). Evidence: VVSG 10.1-A; GDPR Art. 5/17/25 and the
+EDPB 2026 guidance *(unverified)*; OEV Annex 12.8; the C2SP pruning-policy rule.
 
 ## D16. Share transport
 
@@ -221,14 +217,13 @@ witnessed log. A post-cast check of the cast ballot with its seed is **not**
 offered (it would let a voter prove selections; VVSG 9.1.6-E item 2, CoE
 standard 23) until hidden replacement exists. `mailed-codes` and
 `second-device-deniable` reserved as ids. Evidence: VVSG 9.1.6-C/-D; Estonia's
-verification app *(helper)*; OEV Art. 5(2)(a); Müller–Truderung deniable variant
-*(abstract)*.
+verification app *(unverified)*; OEV Art. 5(2)(a); Müller–Truderung deniable variant
+*(abstract only)*.
 
 ## D18. Mathlib
 
 The abstract-suite and random-oracle proofs may use Mathlib in a side package;
-the verifier binary keeps zero dependencies. (Report decision 7; no format
-effect.)
+the verifier binary keeps zero dependencies. (No format effect.)
 
 ## Left to the owner {#left-to-the-owner}
 
@@ -241,9 +236,7 @@ effect.)
   property statement, involve money and outside parties.
 - **Publishing / piloting.** Which jurisdiction, and declaring the format stable,
   are the owner's and need a pilot.
-- **Widening the CBOR subset**, if the lattice encodings need it (D2) — a
-  one-line confirmation, routed through the coordinator.
 
-The pending clauses (README) are **not** owner decisions: each is assigned to a
-parallel agent (benchmark, shuffle prototype, post-quantum study) and settled by
-its evidence.
+The pending clauses (README) are not owner decisions. Each is settled by the
+evidence of the work it waits for: the benchmark, the shuffle prototype and the
+post-quantum study.

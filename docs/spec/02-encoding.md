@@ -45,7 +45,7 @@ the key/value pair order in a map changes the semantics" (§5.6). Positional
 arrays have no key-ordering freedom and no duplicate-key case, so the
 uniqueness theorem (encoding is a function of value, and the only byte string
 that decodes to a value is its encoding) is short to state and to prove. This
-is the property the parallel codec work proves in Lean and TypeScript; keeping
+is the property the codec work proves in Lean and TypeScript; keeping
 to four types and to arrays is what keeps it small.
 
 See the [decision record](15-decisions.md#d2-arrays-not-maps) for the arrays /

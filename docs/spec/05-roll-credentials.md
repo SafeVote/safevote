@@ -4,7 +4,7 @@
 
 The roll is a Merkle tree ([chapter 7](07-log.md) hashing) over `roll-leaf`
 rows, with per-unit subtrees so counts per unit can be read and compared with
-registration statistics (E5). Its root and leaf count enter `H_R` (§3.2). A
+registration statistics. Its root and leaf count enter `H_R` (§3.2). A
 `roll-leaf` is:
 
 ```
@@ -12,15 +12,15 @@ registration statistics (E5). Its root and leaf count enter `H_R` (§3.2). A
 ```
 
 - `handle` is a 32-byte random **voter handle**: a stable pseudonym for one roll
-  row, independent of any key (E2). Ballots count per handle, not per key, so a
+  row, independent of any key. Ballots count per handle, not per key, so a
   credential can be replaced without changing who the voter is (§5.4).
 - `credentialId` is a 32-byte id of the voter's current credential (§5.3).
-- `styleId`, `unitId` are the voter's ballot style and reporting unit (A3).
+- `styleId`, `unitId` are the voter's ballot style and reporting unit.
 - `category` is the ballot category token (the SP 1500-100 count types include
   `uocava`, `absentee`, `absentee-mail`).
 - `regCommit` is a salted commitment to the voter's registration-record id, so
   an auditor with access to the voter file can sample rows without any
-  identifier appearing in the public record (E3, E5).
+  identifier appearing in the public record.
 
 Handles are the sort key and MUST be distinct; the roll is non-empty; no
 authority key appears as a credential.
@@ -87,8 +87,7 @@ the two hybrid types, whose passkey, where used, only unlocks the key and is not
 itself the voting key.
 
 **The decision.** The default is `voter-hybrid-prf`. Reasoning, recorded in
-full in the [decision record](15-decisions.md#d4-voter-credential): the owner's
-trust model requires the voter's vote signature to withstand both classical
+full in the [decision record](15-decisions.md#d4-voter-credential): the threat model requires the voter's vote signature to withstand both classical
 erosion of today's sizes and discrete-log/factoring becoming easy; only a
 hybrid of our own meets that today, and the project already wraps the voter's
 key behind the passkey PRF, so making that key a hybrid changes nothing for the
@@ -111,7 +110,7 @@ the COSE registry and the platform vendors publish.
 
 ## 5.4 Roll amendments
 
-After lock, a credential is replaced by a signed amendment row (E2):
+After lock, a credential is replaced by a signed amendment row:
 
 ```
 roll-amend = [handle, oldCredentialId, newCredential, effect, reason, signatures]
@@ -130,7 +129,7 @@ commitment, time]`, where `commitment` is a salted commitment to the identity
 evidence. The evidence itself — method (`mdl`, `login.gov-ial2`, `eudi-pid`,
 `in-person`, `signature-image`, `id-number`), issuer, digest, time — stays in a
 **private eligibility file** held by the election office, never in the public
-log (E3, H5). Knowledge-based verification is not used. The eligibility check is
+log. Knowledge-based verification is not used. The eligibility check is
 a separate service whose public output is only "this handle is eligible", which
 keeps identifying data out of the voting system (VVSG 10.1-A) and erasable under
 data-protection law.
@@ -140,7 +139,7 @@ data-protection law.
 - A voter gets a Merkle inclusion proof for their own roll leaf.
 - Anyone compares per-unit leaf counts with published registration statistics.
 - At the canvass close, a signed list of handles with a counted return is
-  published (E5), so a person who did not vote remotely can confirm nothing
+  published, so a person who did not vote remotely can confirm nothing
   counted for them, and participation can be exported to the voter-history
   system to catch a second vote in another channel. Because every ballot carries
   a signature under a listed credential, the intake alone cannot add ballots.

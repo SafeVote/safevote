@@ -13,7 +13,7 @@ definition is invalid if any one affiliation holds k or more shares (so no
 single affiliation can decrypt alone). First-use default: n = 5, k = 3. The
 Swiss trust model (four control components, one honest) is the case n = k = 4.
 
-## 9.2 Ceremony record (G2)
+## 9.2 Ceremony record
 
 The key-generation ceremony is a replayable sequence of signed rows:
 
@@ -45,7 +45,7 @@ adversary (b) ([chapter 13](13-trust.md)), not only the signatures.
 PENDING(share-transport): the concrete hybrid KEM (the discrete-log part per
 suite and the lattice KEM) is fixed by the post-quantum and hybrid study.
 
-## 9.4 Offline custody (G3)
+## 9.4 Offline custody
 
 The guardian tool runs offline. Its inputs and outputs are self-verifying files
 (`tally-request`, `tally-response`) carried on removable media. The tool runs
@@ -53,7 +53,7 @@ the verifier on a request and refuses unless it is the canvass-close aggregate o
 a final shuffle stage, enforcing VVSG 10.2.1-F in software. Shares are wrapped to
 hardware tokens.
 
-## 9.5 Readiness and zero report (G4)
+## 9.5 Readiness and zero report
 
 Before opening, each guardian publishes a `readiness` row: a partial decryption
 of a known test ciphertext with its share proof, showing the shares are usable.

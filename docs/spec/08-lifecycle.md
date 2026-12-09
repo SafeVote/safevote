@@ -46,7 +46,7 @@ amendment order and decision; `recount_sound` then reads "each total is the
 number of counted ballots that encrypt one" over this set. The tally
 ([chapter 10](10-tally.md)) MUST use exactly this set.
 
-## 8.4 Replacement and channel precedence (F1)
+## 8.4 Replacement and channel precedence
 
 `policy.replacement` and `policy.precedence` settle, per jurisdiction, what one
 admitted ballot per credential means and how channels rank:
@@ -65,7 +65,7 @@ reconciliation model already takes a policy order over channels; `sv2` exposes
 it and states the theorems for any declared order. No engine default is imposed;
 `precedence` is a required declared field.
 
-## 8.5 The reserved voter tag (F2)
+## 8.5 The reserved voter tag
 
 A ballot carries its handle as a typed `voter-tag` (§6, schema). Today the tag
 is `["public"]`: the handle in clear, so replacement is publicly checkable. The
@@ -77,5 +77,5 @@ voted (the VoteAgain construction). This keeps earlier choices secret
 (CoE standard 25) while the participation list stays public (§5.6). Reserving
 the tag type and a per-row order counter now makes it additive; it is built
 after the open path ([chapter 10](10-tally.md)) and needs the independent review
-the project's private-replacement note already calls for. The same tag-and-filter
+the [private-replacement note](../private-replacement.md) already calls for. The same tag-and-filter
 machinery leaves room for decoy-credential schemes; nothing more is built now.
