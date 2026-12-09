@@ -123,7 +123,7 @@ The voice, its pace and the description of the music are `brief` at the top of t
 
 **Captions.** `safevote.srt` and `safevote.vtt` are generated from the same lines, so they stay in step with the storyboard. Upload one beside the video.
 
-**Rights.** Commit only sound you may publish under the project's license, and say where it came from in the commit. For generated sound, check the service's terms for commercial use first.
+**Rights.** Commit only sound you may publish under the project's license, and say where it came from in the commit. For generated sound, check the service's terms for commercial use first. The sound in the repository was generated with Runway: [its guide](audio/README.md#where-this-sound-came-from) records the terms it was made under.
 
 ## Checks
 
