@@ -1,5 +1,5 @@
 // Shot 2. The standard. Five things happen at a polling place, each where people can see it.
-import { finger, padlock, person, plate, put, tick } from "../art/kit.ts";
+import { finger, plate, put, tick } from "../art/kit.ts";
 import { palette } from "../art/palette.ts";
 import { inOut } from "../engine/ease.ts";
 import type { Draw } from "../engine/stage.ts";
@@ -20,20 +20,40 @@ const alone =
   `<path d="M-42-42h84v66q-10.5 9-21 0t-21 0-21 0-21 0Z" fill="${palette.moss}" stroke="${palette.sage}" stroke-width="3" stroke-linejoin="round"/>` +
   `<path d="M-21-40v58M0-40v58M21-40v58" stroke="${palette.hill}" stroke-width="3" ${line}/>`;
 
-// A locked ballot box with a ballot going in, and someone standing on either side to watch.
-const watcher = (x: number, tone: "leaf" | "sage"): string =>
-  `<g transform="translate(${x} 24) scale(.32)">${person(tone)}</g>`;
+// Both observers face the slot. Mirror the profile, but give each a distinct silhouette.
+function watcher(side: "left" | "right"): string {
+  const left = side === "left";
+  const hair = left
+    ? `<path d="M-18-11C-43-30-35-78-1-73Q12-72 19-68T36-62Q35-44 7-47Q2-36-5-34C-17-43-20-26-14-24Z"/>`
+    : `<circle cx="-30" cy="-57" r="17"/><path d="M-18-9C-46-37-22-84 10-72Q35-64 32-44Q20-45 14-55Q4-41-7-38Q-8-23-18-9Z"/>`;
+  return (
+    `<g transform="translate(${left ? -51 : 51} -11) scale(${left ? 0.46 : -0.46} .46)" fill="${left ? palette.leaf : palette.sage}" stroke="${palette.abyss}" stroke-linejoin="round" stroke-width="4">` +
+    `<path d="M-18 5V-19C-48-63 22-83 27-44L33-29 26-27Q23-9 8-13L9 6Z" fill="${palette.flap}"/>` +
+    hair +
+    `<circle cx="16" cy="-35" r="3.6" stroke="none" fill="${palette.abyss}"/>` +
+    `<path d="M-48 76V51Q-48 8-19 2L9 2Q50 8 55 76Z" fill="${left ? palette.sage : palette.leaf}"/>` +
+    `<path d="${left ? "M-19 2 1 28 10 2" : "M-19 2Q-4 32 10 2"}" fill="${palette.flap}"/></g>`
+  );
+}
+
+// The near edge of the slot hides the paper as it drops through the lid.
 const box =
-  watcher(-61, "leaf") +
-  watcher(61, "sage") +
-  `<g transform="translate(0 4) scale(.85)">` +
-  `<g data-p="slip"><rect x="-15" y="-50" width="30" height="38" rx="3" fill="${palette.paper}" stroke="${palette.ink}" stroke-width="2.4"/>` +
-  `<path d="M-8-38h16m-16 10h10" stroke="${palette.ink}" stroke-width="2.4" opacity=".55" ${line}/></g>` +
-  `<rect x="-46" y="-2" width="92" height="52" rx="6" fill="${palette.hill}" stroke="${palette.sage}" stroke-width="3"/>` +
-  `<rect x="-52" y="-14" width="104" height="16" rx="5" fill="${palette.panel}" stroke="${palette.sage}" stroke-width="3"/>` +
-  `<path d="M-20-6h40" stroke="${palette.abyss}" stroke-width="5" ${line}/>` +
-  `<g transform="translate(0 24) scale(.62)">${padlock("ink", "gold")}</g>` +
-  `</g>`;
+  watcher("left") +
+  watcher("right") +
+  `<g transform="translate(0 5)">` +
+  `<path d="M-41-9-33-21H33L41-9Z" fill="${palette.leaf}" stroke="${palette.abyss}" stroke-width="2" stroke-linejoin="round"/>` +
+  `<path d="M-19-15H19" stroke="${palette.abyss}" stroke-width="5" ${line}/>` +
+  `<g transform="scale(.85)"><g data-p="slip">` +
+  `<rect x="-17" y="-47" width="34" height="38" rx="3" fill="${palette.paper}" stroke="${palette.ink}" stroke-width="2.4"/>` +
+  `<path d="M-8-33l5 5 11-11" stroke="${palette.ink}" stroke-width="3.5" ${line}/>` +
+  `<path d="M-8-21H8" stroke="${palette.sage}" stroke-width="2.4" ${line}/></g></g>` +
+  `<rect x="-36" y="-9" width="72" height="49" rx="6" fill="${palette.hill}" stroke="${palette.sage}" stroke-width="2.6"/>` +
+  `<path d="M-34 1H34V6H-34Z" fill="${palette.abyss}" opacity=".5"/>` +
+  `<path d="M-30-12.5H30V-7H-30Z" fill="${palette.leaf}"/>` +
+  `<rect x="-41" y="-10" width="82" height="11" rx="3" fill="${palette.moss}" stroke="${palette.abyss}" stroke-width="2"/>` +
+  `<path d="M-8 15V9a8 8 0 0 1 16 0v6" stroke="${palette.cream}" stroke-width="3.5" ${line}/>` +
+  `<rect x="-13" y="12" width="26" height="20" rx="4" fill="${palette.gold}" stroke="${palette.abyss}" stroke-width="2"/>` +
+  `<circle cy="20" r="2.6" fill="${palette.abyss}"/><path d="M0 21v5" stroke="${palette.abyss}" stroke-width="2.6" ${line}/></g>`;
 
 // Five tally marks under a moon: the count, that night.
 const count =

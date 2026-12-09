@@ -239,23 +239,33 @@ export function person(tone: Colour = "leaf"): string {
 }
 
 /**
- * An open hand, palm out, about 80 by 100. The election ink on the tip of its index finger is
- * the part `<name>.ink`.
+ * A raised index finger. The booth reveals the stain and its glints together. The small
+ * badge on the phone shot uses the same drawing with the ink already visible.
  */
 export function finger(name: string): string {
-  const skin = `fill="${palette.flap}" stroke="${palette.ink}" stroke-width="3" stroke-linejoin="round"`;
-  const digit = (x: number, top: number): string =>
-    `<rect x="${x - 6.5}" y="${top}" width="13" height="${14 - top}" rx="6.5" ${skin}/>`;
+  // Share the silhouette so the fingertip stays still as the ink appears.
+  const tip = "M-24.6-27-26-44C-27-56-11-58-10-46L-8.2-29";
   return (
-    `<g transform="translate(4 4)">` +
-    `<path d="M-22 30q-16-8-24-24-3-9 4-11 6-1 10 6l12 15" ${skin}/>` +
-    digit(-19.5, -38) +
-    digit(-6.5, -46) +
-    digit(6.5, -41) +
-    digit(19.5, -30) +
-    `<path data-p="${name}.ink" d="M-26-22v-9.5a6.5 6.5 0 0 1 13 0v9.5Z" fill="${palette.violet}" stroke="${palette.ink}" stroke-width="3" stroke-linejoin="round"/>` +
-    `<rect x="-27" y="0" width="54" height="46" rx="15" ${skin}/>` +
-    `</g>`
+    `<g fill="${palette.flap}" stroke="${palette.abyss}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">` +
+    `<path d="${tip}L-6-10 27 1 32 11Q31 21 22 29Q18 33 18 42L-17 44` +
+    `C-17 29-30 27-33 9Q-35-1-25-5L-23-5Z"/>` +
+    `<path d="M-22 24Q2 33 30 16Q28 22 21 28Q17 32 17 41H9Q12 33 2 32Q-15 31-22 24Z" fill="${palette.envelope}" stroke="none"/>` +
+    // The three curled fingers sit behind the thumb.
+    `<path d="M-7-6Q-7-15 1-14Q9-14 9-5L10 6Q10 16 2 15Q-5 15-6 7Z"/>` +
+    `<path d="M8-4Q9-12 16-10Q23-9 23-1V10Q22 19 15 18Q9 18 9 11Z"/>` +
+    `<path d="M22 1Q23-6 29-4Q36-3 35 5L34 13Q33 19 28 19Q22 19 22 13Z"/>` +
+    `<path d="M-33 9Q-35-1-25-5L-10-9Q-6-10-3-7L5-1C10 5 4 11-3 9L-11 6-17 10"/>` +
+    `<path d="M-11 6Q-3 11-4 20M-20-22L-14-23M-19-18L-15-19" fill="none" stroke="${palette.moss}" stroke-width="1.8"/>` +
+    `<path d="M-5-5Q-2-5 2-1Q5 2 1 4L-7 1Z" fill="${palette.paper}" stroke="none"/>` +
+    `<g data-p="${name}.ink">` +
+    `<path d="${tip}Q-13-27-17-29T-24.6-27Z" fill="${palette.violet}"/>` +
+    `<path d="M-22-42Q-23-49-18-49" fill="none" stroke="${palette.paper}" stroke-width="2" opacity=".8"/>` +
+    `<path d="M-37-31l-8 2M-38-41l-11-3M-1-45l7-5M0-35l9 1" stroke="${palette.amber}" fill="none" stroke-width="3"/>` +
+    `</g>` +
+    `<g transform="translate(0 45) rotate(-3)">` +
+    `<rect x="-22" y="-8" width="44" height="17" rx="4" fill="${palette.mint}"/>` +
+    `<path d="M-20-2H20" stroke="${palette.moss}" stroke-width="1.6"/>` +
+    `<circle cx="14" cy="3" r="2" fill="${palette.deep}" stroke="none"/></g></g>`
   );
 }
 
