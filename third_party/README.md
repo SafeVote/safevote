@@ -10,6 +10,12 @@
 | Retrieved | 2026-12-08 from upstream master |
 | Terms | [Upstream license](helios-server/LICENSE) and individual file notices |
 
+### License boundary for the Helios archive
+
+The root [license](helios-server/LICENSE) and [package metadata](helios-server/pyproject.toml) say Apache 2.0. The [Django app](helios-server/helios/README.txt), [voting booth](helios-server/heliosbooth/README.txt) and [verifier](helios-server/heliosverifier/README.txt) also carry GPLv3-or-later notices. Preserve those notices and the licenses of bundled libraries. We include the [GPLv3 text](GPL-3.0.txt) alongside the unmodified tree. Do not assume the root license supersedes the individual notices.
+
+The archive is a separate work for research. No SafeVote client or service executes, links or bundles it. Only a historical data fixture is read by a comparison test. See [GPLv3 sections 4 and 5](https://www.gnu.org/licenses/gpl-3.0.html#section4) on verbatim copies and aggregation. Review the component terms before reusing code or redistributing binaries. The archive's licenses do not grant rights to separately hosted papers.
+
 Start with [How Helios Works](helios-server/docs/how-helios-works.md), the [architecture](helios-server/docs/architecture.md), and the [user manual](helios-server/docs/user-manual.md). The [legacy election fixture](helios-server/helios/fixtures/legacy-data.json) supplies public ciphertexts and an expected aggregate for the SafeVote tests. Upstream test data is for historical comparison.
 
 Run `python3 scripts/verify-archive.py` from the SafeVote root to verify the snapshot and reference library offline.
