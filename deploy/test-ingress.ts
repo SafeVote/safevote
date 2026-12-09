@@ -12,7 +12,7 @@ import { setup } from "../remote/operations.ts";
 import { read, B, signature } from "../remote/shared.ts";
 import { serve } from "../remote/server.ts";
 import { strings } from "./postgres/wire.ts";
-import type { Archive, Stored } from "./postgres/wire.ts";
+import type { Archive, Stored, WriterGate } from "./postgres/wire.ts";
 const socket = process.argv[2] ?? "";
 assert.match(socket, /^\/tmp\/safevote-pg-[A-Za-z0-9]+$/);
 const dir = join(socket, "public-test");
@@ -70,7 +70,14 @@ try {
     bindingFor(token),
   );
   const hostedBox = await openHostedBox({ trust, intake, gate });
-  const front = await serve(join(dir, "public"), { port: 0, hostedBox });
+  const refusals: string[] = [];
+  const front = await serve(join(dir, "public"), {
+    port: 0,
+    hostedBox,
+    log: (line) => {
+      refusals.push(line);
+    },
+  });
   host = front;
   const file = read(join(dir, "voters", "1.json"));
   const key = await B.unlock(file, readFileSync(join(dir, "voters", "1.pass"), "utf8").trim());
@@ -112,10 +119,31 @@ try {
   const intakeKey = read(join(base, "key.json"));
   assert(typeof intakeKey === "string");
   const sign = (msg: Uint8Array): string => signature(intakeKey, msg);
-  await retainNext(worker, trust, sign, archive, writerGate(gateArchive, pin, token));
+  // The archive worker records a ballot with the authority and then with this
+  // database. A worker that stops between the two leaves this database one step
+  // behind, and the gate refuses the ingress until the worker resumes. That is
+  // the service's condition: the voter is told to try again and nothing is spent.
+  const workerGate = writerGate(gateArchive, pin, token);
+  const interrupted: WriterGate = {
+    ...workerGate,
+    run: async (db, fn, slot) => {
+      if (slot === undefined) return workerGate.run(db, fn);
+      throw Error("lost-confirm");
+    },
+  };
+  await assert.rejects(retainNext(worker, trust, sign, archive, interrupted), /lost-confirm/);
+  const lagging = await B.statusRequest(hostedBox.e, key);
+  assert.deepEqual(await post("/cast", packet), [503, { error: "busy" }]);
+  assert.deepEqual(await post("/status", lagging), [503, { error: "busy" }]);
+  // The operator is told why, at most once a second. Nothing else was refused without a reason.
+  assert.equal(refusals[0], "Refused /cast authority-prefix-disagreement");
+  assert(refusals.length <= 2);
+  await retainNext(worker, trust, sign, archive, workerGate);
   const [code, ticket] = await post("/cast", packet);
   assert.equal(code, 200);
   await B.receipt(hostedBox.e, ticket);
+  // The refused status request spent no nonce, so the same request is answered now.
+  assert.deepEqual(await post("/status", lagging), [200, [packet, ticket]]);
   assert.deepEqual(await post("/status", await B.statusRequest(hostedBox.e, key)), [
     200,
     [packet, ticket],
