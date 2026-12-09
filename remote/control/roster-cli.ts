@@ -23,7 +23,10 @@ const expected = (n) => {
 };
 function attest(keyFile, pin, value) {
   const key = createPrivateKey(read(keyFile));
-  if (key.asymmetricKeyType !== "ed25519" || createPublicKey(key).export({ format: "jwk" }).x !== pin)
+  if (
+    key.asymmetricKeyType !== "ed25519" ||
+    createPublicKey(key).export({ format: "jwk" }).x !== pin
+  )
     throw Error("wrong-signing-key");
   return sign(null, Buffer.from(value, "hex"), key).toString("base64url");
 }

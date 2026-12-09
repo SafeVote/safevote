@@ -58,7 +58,10 @@ try {
       ["Q", ["A", "B"]],
       ["Q", ["C", "D"]],
     ],
-    Array.from({ length: 5 }, (_, i) => [String(i), Array.from({ length: 31 }, (_, j) => String(j))]),
+    Array.from({ length: 5 }, (_, i) => [
+      String(i),
+      Array.from({ length: 31 }, (_, j) => String(j)),
+    ]),
   ])
     err("invalid-contests", () => db.create(owner, { ...manifest, contests }));
   for (const bad of [
@@ -130,8 +133,12 @@ try {
   const redone = peer.challenge(fresh.token, voter, recipient);
   const good = sign(redone.challenge);
   err("invalid-proof", () => db.enroll(fresh.token, voter, sign(proof.challenge), recipient));
-  err("invalid-proof", () => db.enroll(fresh.token, voter, sign(redone.challenge, backup), recipient));
-  err("invalid-proof", () => db.enroll(fresh.token, second, sign(redone.challenge, backup), recipient));
+  err("invalid-proof", () =>
+    db.enroll(fresh.token, voter, sign(redone.challenge, backup), recipient),
+  );
+  err("invalid-proof", () =>
+    db.enroll(fresh.token, second, sign(redone.challenge, backup), recipient),
+  );
   err("invalid-proof", () =>
     db.enroll(fresh.token, voter, signature(key, Buffer.from(redone.challenge, "hex")), recipient),
   );
@@ -257,7 +264,9 @@ try {
   assert.equal(newLink.expires, manifest.start);
   time = manifest.start;
   err("invite-expired", () => db.challenge(newLink.token, voter));
-  err("enrollment-closed", () => db.freeze(other, separate.id, db.get(other, separate.id).revision));
+  err("enrollment-closed", () =>
+    db.freeze(other, separate.id, db.get(other, separate.id).revision),
+  );
   assert.deepEqual(db.exportElection(owner, id), bundle);
   const raw = new DatabaseSync(file);
   try {
@@ -349,7 +358,9 @@ function testSignedRoll() {
   const service = openControl(filename, options);
   try {
     err("roster-policy-mismatch", () => openControl(filename));
-    err("roster-policy-mismatch", () => openControl(filename, { ...options, origin: other.issuer }));
+    err("roster-policy-mismatch", () =>
+      openControl(filename, { ...options, origin: other.issuer }),
+    );
     err("roster-policy-mismatch", () =>
       openControl(filename, { ...options, policy: { ...policy, style: "B3" } }),
     );
@@ -364,9 +375,15 @@ function testSignedRoll() {
     const alice = { id: id1, accountCode: a.subject, district: "D1", style: "B2" };
     const bob = { ...alice, id: id2, accountCode: b.subject };
     const issue = (changes) => issuePayload(policy, scope, [alice, { ...bob, ...changes }]);
-    for (const bad of [{ id: id1 }, { id: "name" }, { accountCode: a.subject }, { email: "forbidden" }])
+    for (const bad of [
+      { id: id1 },
+      { id: "name" },
+      { accountCode: a.subject },
+      { email: "forbidden" },
+    ])
       err("invalid-roster", () => issue(bad));
-    for (const bad of [{ district: "D2" }, { style: "B3" }]) err("wrong-ballot-style", () => issue(bad));
+    for (const bad of [{ district: "D2" }, { style: "B3" }])
+      err("wrong-ballot-style", () => issue(bad));
     err("invalid-reference", () => issue({ accountCode: "ambiguous" }));
     err("not-found", () => service.request(other, id));
     err("roster-required", () => service.invite(owner, id, id1, a));
@@ -479,10 +496,15 @@ function testSignedRoll() {
       assert(!JSON.stringify([bundle, events]).includes(secret));
     const check = new DatabaseSync(filename, { readOnly: true });
     try {
-      assert.equal(check.prepare("SELECT signed FROM rosters WHERE election=?").get(id).signed, null);
+      assert.equal(
+        check.prepare("SELECT signed FROM rosters WHERE election=?").get(id).signed,
+        null,
+      );
       assert.equal(
         check
-          .prepare("SELECT count(*) AS n FROM seats WHERE recipient IS NOT NULL OR voter IS NOT NULL")
+          .prepare(
+            "SELECT count(*) AS n FROM seats WHERE recipient IS NOT NULL OR voter IS NOT NULL",
+          )
           .get().n,
         0,
       );

@@ -45,13 +45,15 @@ const messages = {
     "The service is not accepting ballots now. Check the dates in your election notice. Keep any earlier receipt.",
   "revision-conflict":
     "A different ballot has already been accepted in this place. Reopen the election and check the previous receipt before trying again.",
-  unavailable: "The result is not available yet. Try after the count or open a saved election record.",
+  unavailable:
+    "The result is not available yet. Try after the count or open a saved election record.",
   "passphrase-too-short": "Use at least 12 characters for your passphrase.",
   "passkey-unsupported":
     "This device can’t protect a voting key with a passkey. You can still use your encrypted key file.",
   "passkey-cancelled": "The passkey prompt closed. Try again or use the key file.",
   "passkey-missing": "There is no saved voting key here. Use the original key file and passphrase.",
-  "passkey-unavailable": "Your saved key could not be opened. Try again or use the original key file.",
+  "passkey-unavailable":
+    "Your saved key could not be opened. Try again or use the original key file.",
   "passkey-mismatch": "That passkey does not match this voting key. Use your encrypted key file.",
   "invalid-receipt":
     "We couldn’t confirm this receipt. Check the election code and receipt file. Keep the original file and contact the organizer if the problem continues.",
@@ -63,7 +65,8 @@ const messages = {
   "invalid-draft":
     "The draft did not match your choices. It was discarded. Stop and contact the organizer before voting.",
   connection: "We couldn’t reach the election service. Check your connection and try again.",
-  retry: "We couldn’t confirm delivery. Keep the saved ballot and retry. You won’t cast a second vote.",
+  retry:
+    "We couldn’t confirm delivery. Keep the saved ballot and retry. You won’t cast a second vote.",
   "local-storage":
     "This browser can’t save a return for retry. Allow site storage or use another browser before sending.",
   record:
@@ -71,7 +74,8 @@ const messages = {
   "status-expired": "Check the time on your device, then open the ballot again.",
   "invalid-status":
     "We can’t confirm your previous return. Keep any receipt you saved and contact the organizer.",
-  "key-file": "Choose your encrypted key file. The public registration file cannot unlock your ballot.",
+  "key-file":
+    "Choose your encrypted key file. The public registration file cannot unlock your ballot.",
   "receipt-file": "Choose the receipt file you saved after voting.",
   "record-file": "Choose the full election record from the organizer or an independent archive.",
   "different-passphrases": "The passphrases differ. Enter the same passphrase twice.",
@@ -278,12 +282,12 @@ function PinHelp() {
     <details>
       <summary>Where do I find my code?</summary>
       <p>
-        Use the code or link from a trusted election notice. It lets your device check that the names,
-        options and voting dates match the election you intended to open.
+        Use the code or link from a trusted election notice. It lets your device check that the
+        names, options and voting dates match the election you intended to open.
       </p>
       <p>
-        The organizer may call this code a fingerprint. Get it separately from any results file you want
-        to check.
+        The organizer may call this code a fingerprint. Get it separately from any results file you
+        want to check.
       </p>
     </details>
   );
@@ -346,7 +350,11 @@ function save(name, obj) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 const saveReceipt = (r: Receipt) => save("safevote-receipt", r);
-function local(method: "getItem" | "setItem" | "removeItem", value?: string, voter = credential.voter) {
+function local(
+  method: "getItem" | "setItem" | "removeItem",
+  value?: string,
+  voter = credential.voter,
+) {
   try {
     const key = "sv.pending." + e.pin + "." + voter;
     if (method === "getItem") return localStorage.getItem(key);
@@ -370,8 +378,8 @@ function start() {
       offline ? (
         <>
           <p class="notice">
-            This local copy lets you check a saved record or create a key. Use the election website to
-            vote.
+            This local copy lets you check a saved record or create a key. Use the election website
+            to vote.
           </p>
           <div class="actions">
             <Do action={verify}>Check an election record</Do>
@@ -381,7 +389,11 @@ function start() {
         <>
           <PinField onEnter={findElection} />
           <div class="actions">
-            <Do progress="Checking the election code…" action={find} fallback="election-pin-mismatch">
+            <Do
+              progress="Checking the election code…"
+              action={find}
+              fallback="election-pin-mismatch"
+            >
               Find my election
             </Do>
           </div>
@@ -424,7 +436,10 @@ async function unlock(notice = "") {
     step: "Unlock your ballot",
     description:
       "Voting opens " +
-      new Date(e.start * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) +
+      new Date(e.start * 1000).toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }) +
       " and closes " +
       closes() +
       ". Use the voting key you registered for this election.",
@@ -486,11 +501,15 @@ function Unlock(props: { saved: boolean; notice: string }) {
       {props.saved ? (
         <>
           <p class="help">
-            This passkey opens the voting key saved in this browser. On a shared device, use your own key
-            file.
+            This passkey opens the voting key saved in this browser. On a shared device, use your
+            own key file.
           </p>
           <div class="actions">
-            <Do progress="Waiting for your passkey…" fallback="passkey-unavailable" action={useSaved}>
+            <Do
+              progress="Waiting for your passkey…"
+              fallback="passkey-unavailable"
+              action={useSaved}
+            >
               Use passkey
             </Do>
           </div>
@@ -501,8 +520,8 @@ function Unlock(props: { saved: boolean; notice: string }) {
           <details>
             <summary>Manage this device</summary>
             <p>
-              Removing the saved voting key clears this browser’s copy. Your passkey may remain in your
-              password manager. You’ll need your file and passphrase to vote again.
+              Removing the saved voting key clears this browser’s copy. Your passkey may remain in
+              your password manager. You’ll need your file and passphrase to vote again.
             </p>
             <div class="actions">
               <Do
@@ -520,16 +539,17 @@ function Unlock(props: { saved: boolean; notice: string }) {
         <>
           <Show when={vaultAvailable()}>
             <p class="help">
-              The first time you vote, open your key file. You can then save a copy here with a passkey.
+              The first time you vote, open your key file. You can then save a copy here with a
+              passkey.
             </p>
           </Show>
           <FileAccess />
           <details>
             <summary>I don’t have my key</summary>
             <p>
-              If you registered on another device, find the encrypted file and passphrase you saved. The
-              public registration file cannot unlock a ballot. If you’ve lost your key, contact the
-              organizer before creating another one.
+              If you registered on another device, find the encrypted file and passphrase you saved.
+              The public registration file cannot unlock a ballot. If you’ve lost your key, contact
+              the organizer before creating another one.
             </p>
           </details>
         </>
@@ -590,8 +610,8 @@ function pendingElsewhere(access: Credential) {
     body: () => (
       <>
         <p class="notice">
-          There’s no saved retry in this browser. Retry from the device you used to send your ballot, or
-          check here again. If the wait continues, contact the organizer.
+          There’s no saved retry in this browser. Retry from the device you used to send your
+          ballot, or check here again. If the wait continues, contact the organizer.
         </p>
         <div class="actions">
           <Do action={check} progress="Checking for a signed receipt…">
@@ -616,8 +636,9 @@ function offerPasskey(file: unknown[], phrase: string) {
     body: () => (
       <>
         <p class="notice">
-          Use this only on a personal device. This browser keeps a protected copy. Keep your original
-          file and passphrase somewhere safe in case you lose the device or clear your browser data.
+          Use this only on a personal device. This browser keeps a protected copy. Keep your
+          original file and passphrase somewhere safe in case you lose the device or clear your
+          browser data.
         </p>
         <div class="actions">
           <Do progress="Waiting for your passkey…" action={saveKey} fallback="passkey-unavailable">
@@ -665,7 +686,8 @@ function mark(notice = "", focusIndex?: number) {
     title: e.title,
     step: "Step 1 of 3 · Mark your ballot",
     focusIndex,
-    description: "Choose one option for each contest. You’ll review your choices before you send them.",
+    description:
+      "Choose one option for each contest. You’ll review your choices before you send them.",
     body: () => (
       <>
         <Show when={notice}>
@@ -673,8 +695,8 @@ function mark(notice = "", focusIndex?: number) {
         </Show>
         <Show when={ticket}>
           <p class="warning">
-            Your voting key has been used to send a ballot. Sending another will replace it. If you don’t
-            recognize that ballot, save the receipt and contact the organizer.
+            Your voting key has been used to send a ballot. Sending another will replace it. If you
+            don’t recognize that ballot, save the receipt and contact the organizer.
           </p>
           <div class="actions">
             <Do kind="secondary" action={() => saveReceipt(ticket)}>
@@ -738,7 +760,9 @@ function review() {
       });
       throw Error("invalid-draft");
     }
-    mark("The draft matched your choices and was discarded. Review again to prepare a fresh ballot.");
+    mark(
+      "The draft matched your choices and was discarded. Review again to prepare a fresh ballot.",
+    );
   }
   setPage({
     tab: "vote",
@@ -762,7 +786,8 @@ function review() {
         </For>
         {revision > 1 ? (
           <p class="warning">
-            Casting this ballot replaces your earlier ballot. Only the latest accepted ballot counts.
+            Casting this ballot replaces your earlier ballot. Only the latest accepted ballot
+            counts.
           </p>
         ) : (
           <p class="help">
@@ -777,8 +802,8 @@ function review() {
         <details>
           <summary>How can I check the encryption?</summary>
           <p>
-            You can open this draft on your device to check it against your choices. The draft will be
-            discarded. You’ll need to review a fresh one to cast.
+            You can open this draft on your device to check it against your choices. The draft will
+            be discarded. You’ll need to review a fresh one to cast.
           </p>
           <div class="actions">
             <Do kind="secondary" action={challenge} progress="Checking your draft…">
@@ -813,7 +838,8 @@ function retry(packet: Packet, waiting = false) {
       <>
         <Show when={waiting}>
           <p class="notice">
-            Your saved ballot is still here. Retry to get your receipt. This won’t create a second vote.
+            Your saved ballot is still here. Retry to get your receipt. This won’t create a second
+            vote.
           </p>
         </Show>
         <div class="actions">
@@ -863,7 +889,8 @@ function receiptPage(r: Receipt, retryLeft: boolean) {
       <>
         <Show when={retryLeft}>
           <p class="warning">
-            A retry copy remains on this device. Sending the same copy again will retrieve this receipt.
+            A retry copy remains on this device. Sending the same copy again will retrieve this
+            receipt.
           </p>
         </Show>
         <p class="help">
@@ -873,8 +900,8 @@ function receiptPage(r: Receipt, retryLeft: boolean) {
           <Do action={() => saveReceipt(r)}>Save receipt</Do>
         </div>
         <p class="help">
-          Keep the file private. It doesn’t contain your choices, but someone with it can see whether you
-          replaced this ballot.
+          Keep the file private. It doesn’t contain your choices, but someone with it can see
+          whether you replaced this ballot.
         </p>
         <details>
           <summary>Receipt details</summary>
@@ -972,8 +999,14 @@ function verify() {
             </Do>
           </div>
         </Show>
-        <Field id="receipt" label={ticket ? "Choose a different receipt" : "Receipt file (optional)"} />
-        <Field id="record" label={offline ? "Election record" : "Saved election record (optional)"} />
+        <Field
+          id="receipt"
+          label={ticket ? "Choose a different receipt" : "Receipt file (optional)"}
+        />
+        <Field
+          id="record"
+          label={offline ? "Election record" : "Saved election record (optional)"}
+        />
         <p class="help">
           {offline
             ? "Choose the full record you downloaded after the count."
@@ -995,7 +1028,10 @@ function verify() {
 }
 function showResult(result: Result, ballot: Election, fromFile: boolean) {
   const [title, explanation] = {
-    counted: ["Your ballot counted", "This receipt matches a ballot included in the verified totals."],
+    counted: [
+      "Your ballot counted",
+      "This receipt matches a ballot included in the verified totals.",
+    ],
     superseded: [
       "A later ballot replaced this one",
       "The ballot on this receipt was received. A later one from the same voting key counted instead. If you didn’t replace your ballot, contact the organizer.",
@@ -1029,8 +1065,8 @@ function showResult(result: Result, ballot: Election, fromFile: boolean) {
       <>
         <Show when={problem}>
           <p class="warning">
-            Keep the signed receipt and election record. Contact the election organizer to report this
-            problem. Never send your private key or passphrase.
+            Keep the signed receipt and election record. Contact the election organizer to report
+            this problem. Never send your private key or passphrase.
           </p>
           <div class="actions">
             <Do kind="secondary" action={() => saveReceipt(ticket)}>
@@ -1067,9 +1103,9 @@ function showResult(result: Result, ballot: Election, fromFile: boolean) {
         <details>
           <summary>What was checked?</summary>
           <p>
-            Your device checked which voting keys were registered, the signatures and encrypted ballots,
-            and which replacements counted. It also checked the witnesses’ closing record and the proofs
-            for the final totals.
+            Your device checked which voting keys were registered, the signatures and encrypted
+            ballots, and which replacements counted. It also checked the witnesses’ closing record
+            and the proofs for the final totals.
           </p>
           <p>Compare this closing code with an independent copy of the record.</p>
           <code>{result.close}</code>
@@ -1102,7 +1138,8 @@ function enroll() {
     setPage({
       tab: "enroll",
       title: "Save both files",
-      description: "One file is private. The other is safe to send to the person registering voters.",
+      description:
+        "One file is private. The other is safe to send to the person registering voters.",
       body: () => <Backups file={file} />,
     });
   }
@@ -1116,8 +1153,8 @@ function enroll() {
         <Show when={organizer()}>
           {(url) => (
             <p class="notice">
-              If you received an invitation, open it to enroll. If your organizer asked for your account
-              code,{" "}
+              If you received an invitation, open it to enroll. If your organizer asked for your
+              account code,{" "}
               <a href={new URL("/register", url()).href} target="_blank" rel="noreferrer noopener">
                 get your account code
               </a>{" "}
@@ -1127,8 +1164,8 @@ function enroll() {
         </Show>
         <Field id="newpass" label="New passphrase" password="new-password" />
         <p class="help">
-          Use at least 12 characters. Keep the passphrase in a password manager or somewhere separate
-          from your key file.
+          Use at least 12 characters. Keep the passphrase in a password manager or somewhere
+          separate from your key file.
         </p>
         <Field
           id="repeat"
@@ -1144,8 +1181,8 @@ function enroll() {
         <details>
           <summary>Already have a key?</summary>
           <p>
-            Use the file and passphrase you saved for this election. A new key can’t recover or replace a
-            registered one. If you’ve lost your original, contact the organizer.
+            Use the file and passphrase you saved for this election. A new key can’t recover or
+            replace a registered one. If you’ve lost your original, contact the organizer.
           </p>
         </details>
       </>
@@ -1159,8 +1196,8 @@ function Backups(props: { file: Awaited<ReturnType<typeof B.register>> }) {
     <>
       <h2>1. Keep your voting key</h2>
       <p>
-        Save this encrypted file somewhere private. You’ll need it and your passphrase to vote on another
-        device. No one here can recover a lost passphrase.
+        Save this encrypted file somewhere private. You’ll need it and your passphrase to vote on
+        another device. No one here can recover a lost passphrase.
       </p>
       <div class="actions">
         <Do
@@ -1210,7 +1247,10 @@ function navigate(action) {
     !confirm("Have you saved both files? Leaving now clears this page’s copy.")
   )
     return;
-  if (marks?.some((m) => m >= 0) && !confirm("Leave your ballot? Your unsent choices will be cleared."))
+  if (
+    marks?.some((m) => m >= 0) &&
+    !confirm("Leave your ballot? Your unsent choices will be cleared.")
+  )
     return;
   action();
 }

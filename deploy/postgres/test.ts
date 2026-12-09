@@ -62,7 +62,10 @@ try {
   await assert.rejects(provision(owner, trust, [...roll].reverse(), roles), /invalid-roll/);
   await assert.rejects(openHostedBox({ trust, intake }), /unknown-election/);
   await provision(owner, trust, roll, roles);
-  await assert.rejects(openHostedBox({ trust: ["00".repeat(32), trust[1]], intake }), /pin-mismatch/);
+  await assert.rejects(
+    openHostedBox({ trust: ["00".repeat(32), trust[1]], intake }),
+    /pin-mismatch/,
+  );
   await assert.rejects(
     worker.query("SELECT * FROM sv_box.latest($1,$2)", [pin, roll[0]]),
     /permission denied/,
@@ -104,7 +107,10 @@ try {
   assert.deepEqual(await box.lookup(alice.voter), { state: "pending" });
   assert.deepEqual(initial, [{ state: "pending" }, { state: "pending" }]);
   assert.equal((await owner.query("SELECT slots FROM sv_box.poll")).rows[0].slots, "1");
-  assert.deepEqual(await drainArchive({ ...work, budgetMs: 0 }), { processed: 0, reason: "budget" });
+  assert.deepEqual(await drainArchive({ ...work, budgetMs: 0 }), {
+    processed: 0,
+    reason: "budget",
+  });
   assert.deepEqual(await drainArchive({ ...work, signal: AbortSignal.abort() }), {
     processed: 0,
     reason: "aborted",
@@ -257,7 +263,13 @@ try {
   assert.deepEqual(JSON.parse(release(checked.close)), evidence);
   assert.deepEqual(readFileSync(path("poll", "public", "result.ndjson")), readFileSync(final));
   assert.throws(() => release(checked.close));
-  assert.deepEqual(Object.keys(evidence).sort(), ["close", "commitment", "kind", "pin", "recordHash"]);
+  assert.deepEqual(Object.keys(evidence).sort(), [
+    "close",
+    "commitment",
+    "kind",
+    "pin",
+    "recordHash",
+  ]);
   assert.equal(evidence.recordHash, createHash("sha256").update(readFileSync(final)).digest("hex"));
   await assert.rejects(finalCommitment(pin, final, W.hex(B.random(32))));
   writeFileSync(path("truncated"), readFileSync(final).subarray(0, -1));

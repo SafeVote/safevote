@@ -32,7 +32,11 @@ guarded(async () => {
     const kms = new KMS(settings);
     try {
       const response = await kms.getPublicKey({ KeyId: keyArn });
-      const key = createPublicKey({ key: Buffer.from(response.PublicKey), format: "der", type: "spki" });
+      const key = createPublicKey({
+        key: Buffer.from(response.PublicKey),
+        format: "der",
+        type: "spki",
+      });
       const modulus = Buffer.from(key.export({ format: "jwk" }).n, "base64url").toString("hex");
       await kmsIntakeSigner(kms, keyArn, modulus);
       save(output, { role: "intake", i: 1, epoch: dir, modulus });
@@ -81,7 +85,14 @@ guarded(async () => {
     authority = authorityDatabase();
     const gate = writerGate(authority, pin, writerToken());
     if (mode === "freeze") {
-      const summary = await freeze(pool, trust, read(join(dir, "roll.json")), archive, output, gate);
+      const summary = await freeze(
+        pool,
+        trust,
+        read(join(dir, "roll.json")),
+        archive,
+        output,
+        gate,
+      );
       console.log(JSON.stringify(summary));
       return;
     }

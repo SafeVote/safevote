@@ -98,7 +98,8 @@ export async function activate(dir, pin, publicDir, deliveries = []) {
   if (local.role === "guardian") {
     const rows = [...deliveries].sort((a, b) => a.i - b.i);
     need(
-      rows.length === 3 && rows.every((r, j) => r.pin === pin && r.i === j + 1 && r.values.length === 3),
+      rows.length === 3 &&
+        rows.every((r, j) => r.pin === pin && r.i === j + 1 && r.values.length === 3),
       "invalid-delivery-set",
     );
     const share = await receive(
@@ -106,7 +107,10 @@ export async function activate(dir, pin, publicDir, deliveries = []) {
       peers,
       rows.map((r) => r.values[i]),
     );
-    need(W.pow(W.G, W.num(W.raw(share.secret, 32))) === B.shareKey(e, local.i), "wrong-guardian-key");
+    need(
+      W.pow(W.G, W.num(W.raw(share.secret, 32))) === B.shareKey(e, local.i),
+      "wrong-guardian-key",
+    );
     save(join(dir, "guardian.json"), { pin, ...share });
   } else if (local.role === "witness") {
     save(join(dir, "witness.json"), { pin, i, key: local.key });

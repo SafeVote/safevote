@@ -96,7 +96,10 @@ export function openLoginGovSandbox({
   );
   const now = () => {
     const time = clock();
-    requireCheck(Number.isSafeInteger(time) && time > 0 && time < keysExpireAt, "expired-login-keys");
+    requireCheck(
+      Number.isSafeInteger(time) && time > 0 && time < keysExpireAt,
+      "expired-login-keys",
+    );
     return time;
   };
   now();
@@ -153,7 +156,13 @@ export function openLoginGovSandbox({
     idToken,
     code,
     accessToken,
-  }: { state?: string; binding?: string; idToken?: string; code?: string; accessToken?: string } = {}) {
+  }: {
+    state?: string;
+    binding?: string;
+    idToken?: string;
+    code?: string;
+    accessToken?: string;
+  } = {}) {
     const time = now(),
       row = pending(state, binding, time);
     requireCheck(opaque(idToken, 16384));

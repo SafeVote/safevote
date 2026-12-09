@@ -64,7 +64,9 @@ guarded(async () => {
     }
     if (mode === "finish") {
       target = database();
-      console.log(JSON.stringify(await finishPromotion({ owner, target, trust, token: writerToken() })));
+      console.log(
+        JSON.stringify(await finishPromotion({ owner, target, trust, token: writerToken() })),
+      );
       return;
     }
     need(
@@ -74,7 +76,11 @@ guarded(async () => {
     s3 = new S3({
       region,
       maxAttempts: 2,
-      requestHandler: { connectionTimeout: 5000, requestTimeout: 15000, throwOnRequestTimeout: true },
+      requestHandler: {
+        connectionTimeout: 5000,
+        requestTimeout: 15000,
+        throwOnRequestTimeout: true,
+      },
     });
     const archive = s3Archive(s3, { bucket, owner: account, pin, retainUntil });
     if (mode === "settle") return await settle(owner, trust, archive);
@@ -82,7 +88,10 @@ guarded(async () => {
     if (mode === "attest") {
       const [output] = rest;
       need(output, "missing-output");
-      save(output, await attest({ trust, roll, observer: owner, archive, request: read(file) }, other));
+      save(
+        output,
+        await attest({ trust, roll, observer: owner, archive, request: read(file) }, other),
+      );
       return;
     }
     target = database();

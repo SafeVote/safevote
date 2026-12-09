@@ -40,7 +40,8 @@ const replacements = count(
 );
 const admissions = voters + replacements;
 const widths = sample.contests.map(([, names]) => names.length + 1); // include the explicit blank
-const marks = (i: number, revision: number) => widths.map((width, j) => (i + j + revision - 1) % width);
+const marks = (i: number, revision: number) =>
+  widths.map((width, j) => (i + j + revision - 1) % width);
 
 // The expected count comes from the deterministic workload, independently of the record and both verifiers.
 function expectedTotals() {
@@ -75,7 +76,9 @@ async function measure<T>(work: () => T | Promise<T>, samples?: number[]): Promi
 
 async function environment() {
   const hash = createHash("sha256");
-  for await (const chunk of createReadStream(new URL("../.lake/build/bin/safevote", import.meta.url)))
+  for await (const chunk of createReadStream(
+    new URL("../.lake/build/bin/safevote", import.meta.url),
+  ))
     hash.update(chunk);
   return {
     platform: process.platform,

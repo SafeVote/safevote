@@ -33,7 +33,9 @@ try {
   const install = (name, db = owner) =>
     db.query(readFileSync(new URL("./postgres/" + name, import.meta.url), "utf8"));
   await install("001_intake.sql");
-  await owner.query("CREATE ROLE sv_in LOGIN; CREATE ROLE sv_archive LOGIN; CREATE ROLE sv_close LOGIN");
+  await owner.query(
+    "CREATE ROLE sv_in LOGIN; CREATE ROLE sv_archive LOGIN; CREATE ROLE sv_close LOGIN",
+  );
   await install("grants.sql");
   await owner.query("CREATE DATABASE authority");
   await owner.query(

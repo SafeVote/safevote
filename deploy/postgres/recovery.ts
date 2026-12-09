@@ -97,7 +97,8 @@ export function writerGate(pool: Pool, pin: string, token: string) {
         const {
           rows: [stored],
         } = await primary.query("SELECT * FROM sv_box.prefix($1,$2)", [pin, binding]);
-        const current = stored && stored.retained === live.retained && stored.head.equals(live.head);
+        const current =
+          stored && stored.retained === live.retained && stored.head.equals(live.head);
         const oneBehind =
           allowCatchup &&
           stored &&
@@ -220,7 +221,8 @@ export async function settle(owner: Pool, trust, archive: Archive) {
     row[0] === "cast" &&
       row.length === 3 &&
       row[2][1] === p.retained &&
-      verify("box-envelope", trust, row[1]).tracker === verify("box-receipt", trust, row[2]).tracker,
+      verify("box-envelope", trust, row[1]).tracker ===
+        verify("box-receipt", trust, row[2]).tracker,
     "invalid-intent",
   );
   const key = pin + "/slots/" + String(p.retained).padStart(10, "0");
@@ -247,7 +249,11 @@ export async function settle(owner: Pool, trust, archive: Archive) {
   });
 }
 
-export async function challenge(observer: Pool, pin: string, requested = nonce()): Promise<LiveRequest> {
+export async function challenge(
+  observer: Pool,
+  pin: string,
+  requested = nonce(),
+): Promise<LiveRequest> {
   raw(requested);
   const {
     rows: [p],
@@ -327,7 +333,12 @@ async function withBoard<T>(
     const board = join(dir, "board");
     const summary = await reconstruct(trust, roll, count, archive, board, expected, null, live);
     need(head.toString("hex") === request[5], "prefix-root-mismatch");
-    const statement: Statement = [request, summary.close, summary.boardHash, String(summary.turnout)];
+    const statement: Statement = [
+      request,
+      summary.close,
+      summary.boardHash,
+      String(summary.turnout),
+    ];
     return await fn({ board, statement, summary, head });
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -339,14 +350,18 @@ export async function attest(options: PrefixReader, keyFile: string): Promise<At
   return withWitness(keyFile, async ({ witness, prior, closed, checkpoint }) => {
     need(witness.pin === trust[0], "wrong-witness");
     need(!closed, "witness-closed");
-    return withBoard<Attestation>(options, prior?.[0] ?? null, async ({ board, statement, summary }) => {
-      if (prior) await requirePrefix(board, options.roll.length, summary.admissions, prior);
-      const sig = signature(witness.key, message(statement));
-      need(await W.signed(trust[1][9][witness.i], message(statement), sig), "wrong-witness");
-      const attestation: Attestation = [statement, [String(witness.i), sig]];
-      await checkpoint(attestation);
-      return attestation;
-    });
+    return withBoard<Attestation>(
+      options,
+      prior?.[0] ?? null,
+      async ({ board, statement, summary }) => {
+        if (prior) await requirePrefix(board, options.roll.length, summary.admissions, prior);
+        const sig = signature(witness.key, message(statement));
+        need(await W.signed(trust[1][9][witness.i], message(statement), sig), "wrong-witness");
+        const attestation: Attestation = [statement, [String(witness.i), sig]];
+        await checkpoint(attestation);
+        return attestation;
+      },
+    );
   });
 }
 export async function certify(

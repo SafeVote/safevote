@@ -32,7 +32,8 @@ const implementation = (() => {
   const utf8 = (s) => new TextEncoder().encode(s);
   const json = (j) => utf8(JSON.stringify(j));
   const hash = (tag, ...fields) => sha(cat(utf8("SafeVote/box-1/" + tag + "\0"), ...fields));
-  const challenge = async (tag: string, ...fields: Uint8Array[]) => num(await hash(tag, ...fields)) % Q;
+  const challenge = async (tag: string, ...fields: Uint8Array[]) =>
+    num(await hash(tag, ...fields)) % Q;
   const number = (s) => count(s, 0xffffffff);
   const random = (size) => crypto.getRandomValues(new Uint8Array(size));
   const pinFor = async (cfg) => hex(await hash("config", json(cfg)));
@@ -46,7 +47,9 @@ const implementation = (() => {
     cts.reduce(([a, b], [x, y]) => [(a * x) % P, (b * y) % P], [1n, 1n]);
   function text(h) {
     need(typeof h === "string" && h.length <= 616 && h.length % 2 === 0);
-    const s = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw(h, h.length / 2));
+    const s = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      raw(h, h.length / 2),
+    );
     need(/^[ -~]+$/.test(s) && s.trim() === s, "invalid-label");
     return s;
   }
@@ -83,7 +86,15 @@ const implementation = (() => {
         seen.add(x);
         const r = (pow(G, v) * pow(x, c)) % P;
         need(
-          c === (await challenge("knowledge", raw(epoch, 32), word(i + 1), word(j), point(x), point(r))),
+          c ===
+            (await challenge(
+              "knowledge",
+              raw(epoch, 32),
+              word(i + 1),
+              word(j),
+              point(x),
+              point(r),
+            )),
           "invalid-knowledge-proof",
         );
         coefficients[j] = (coefficients[j] * x) % P;
@@ -127,7 +138,9 @@ const implementation = (() => {
   };
   async function wrappingKey(password, salt) {
     need(typeof password === "string" && password.length >= 12, "passphrase-too-short");
-    const secret = await crypto.subtle.importKey("raw", utf8(password), "PBKDF2", false, ["deriveKey"]);
+    const secret = await crypto.subtle.importKey("raw", utf8(password), "PBKDF2", false, [
+      "deriveKey",
+    ]);
     return crypto.subtle.deriveKey(
       { name: "PBKDF2", salt, hash: "SHA-256", iterations: 600000 },
       secret,
@@ -183,7 +196,12 @@ const implementation = (() => {
     hash("status", e.bytes, rsaBytes(voter), word(second), raw(nonce, 32));
   async function statusRequest(e, { voter, key }, second = Math.floor(Date.now() / 1000)) {
     const nonce = hex(random(32));
-    return [voter, String(second), nonce, await sign(key, await statusHash(e, voter, second, nonce))];
+    return [
+      voter,
+      String(second),
+      nonce,
+      await sign(key, await statusHash(e, voter, second, nonce)),
+    ];
   }
   async function statusVoter(e, proof, now = Math.floor(Date.now() / 1000)) {
     const [voter, t, nonce, signature] = arr(proof, 4);
@@ -276,7 +294,10 @@ const implementation = (() => {
         const r = draft.openings[i][j],
           [a, b] = cts[k++];
         need(
-          r > 0n && r < Q && a === pow(G, r) && b === (pow(e.key, r) * (marks[i] === j ? G : 1n)) % P,
+          r > 0n &&
+            r < Q &&
+            a === pow(G, r) &&
+            b === (pow(e.key, r) * (marks[i] === j ? G : 1n)) % P,
           "opening-mismatch",
         );
       }
@@ -286,13 +307,17 @@ const implementation = (() => {
     need(credential.voter === body[0]);
     return [body, await sign(credential.key, await tracker(e, body))];
   }
-  const message = (e, slot, time, id) => hash("accepted", e.bytes, word(slot), word(time), raw(id, 32));
+  const message = (e, slot, time, id) =>
+    hash("accepted", e.bytes, word(slot), word(time), raw(id, 32));
   async function receipt(e, ticket, expected?: string) {
     const [pin, slot, t, id, sig] = arr(ticket, 5),
       pos = number(slot),
       time = number(t);
     need(
-      pin === e.pin && (expected === undefined || expected === id) && time >= e.start && time < e.stop,
+      pin === e.pin &&
+        (expected === undefined || expected === id) &&
+        time >= e.start &&
+        time < e.stop,
       "wrong-receipt",
     );
     const msg = await message(e, pos, time, id);

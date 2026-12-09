@@ -14,16 +14,25 @@ const tmp = mkdtempSync(join(tmpdir(), "sv-web-"));
 const root = tmp + "/test";
 let context, srv, browser;
 try {
-  const { pin, stop } = await setup(root, { start: Math.floor(Date.now() / 1000) - 1, seconds: 600 });
+  const { pin, stop } = await setup(root, {
+    start: Math.floor(Date.now() / 1000) - 1,
+    seconds: 600,
+  });
   let now = stop - 5;
   srv = await serve(root + "/intake", { port: 0, clock: () => now });
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM, headless: true });
-  context = await browser.newContext({ viewport: { width: 390, height: 844 }, acceptDownloads: true });
+  context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    acceptDownloads: true,
+  });
   const page = await context.newPage();
   const shot = async (name: string) => {
     if (!process.env.SV_SCREENSHOTS) return;
     await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({ path: join(process.env.SV_SCREENSHOTS, name + ".png"), fullPage: true });
+    await page.screenshot({
+      path: join(process.env.SV_SCREENSHOTS, name + ".png"),
+      fullPage: true,
+    });
   };
   const failures = [];
   page.on("pageerror", (e) => failures.push(e.message));
@@ -34,7 +43,8 @@ try {
     await page.goto("about:blank");
     await page.goto(srv.origin + (method === "notice" ? "/#pin=" + pin : ""));
     if (method !== "notice") {
-      if (method === "file") await page.setInputFiles("#code-file", root + "/public/fingerprint.txt");
+      if (method === "file")
+        await page.setInputFiles("#code-file", root + "/public/fingerprint.txt");
       else await page.fill("#pin", pin);
       await click("Find my election");
     }
@@ -61,14 +71,20 @@ try {
   await checkPage(page, "marking the ballot");
   await click("Review ballot");
   await page.getByText("Choose one option or select Leave blank", { exact: false }).waitFor();
-  assert.equal(await page.evaluate(() => (document.activeElement as HTMLInputElement).name), "race0");
+  assert.equal(
+    await page.evaluate(() => (document.activeElement as HTMLInputElement).name),
+    "race0",
+  );
   await page.getByLabel("River Chen").check();
   await page.getByLabel("Yes").check();
   await shot("ballot");
   await click("Review ballot");
   await shot("review");
   await click("Edit Representative");
-  assert.equal(await page.evaluate(() => (document.activeElement as HTMLInputElement).name), "race0");
+  assert.equal(
+    await page.evaluate(() => (document.activeElement as HTMLInputElement).name),
+    "race0",
+  );
   assert(await page.getByLabel("River Chen").isChecked());
   await click("Review ballot");
   await page.getByText("How can I check the encryption?").click();

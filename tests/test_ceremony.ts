@@ -55,7 +55,10 @@ try {
   assert.throws(() => run("deliver", gs[0], "00".repeat(32), pub), /wrong-election/);
   for (const dir of gs) run("deliver", dir, pin, pub);
   const deliveries = gs.map((dir) => join(dir, "delivery.json"));
-  assert.throws(() => run("activate", gs[0], pin, pub, ...deliveries.slice(1)), /invalid-delivery-set/);
+  assert.throws(
+    () => run("activate", gs[0], pin, pub, ...deliveries.slice(1)),
+    /invalid-delivery-set/,
+  );
   for (const dir of gs) run("activate", dir, pin, pub, ...deliveries);
   for (const dir of [...ws, file("intake1")]) run("activate", dir, pin, pub);
   const intake = file("intake1/service");

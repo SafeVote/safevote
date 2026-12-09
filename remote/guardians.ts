@@ -14,7 +14,14 @@ export async function contribute(epoch, i) {
   for (const [j, x] of secrets.entries()) {
     const k = pow(G, x),
       w = coin();
-    const c = await challenge("knowledge", raw(epoch, 32), word(i), word(j), point(k), point(pow(G, w)));
+    const c = await challenge(
+      "knowledge",
+      raw(epoch, 32),
+      word(i),
+      word(j),
+      point(k),
+      point(pow(G, w)),
+    );
     commitments.push([chunks(k), response(c, w, x)]);
   }
   return {
@@ -59,7 +66,9 @@ export async function receive(local, peers, inbox) {
   need(inbox.length === 3);
   let secret = 0n;
   for (const [i, encrypted] of inbox.entries()) {
-    const x = num(privateDecrypt(await params(local.transport, peers, i + 1, j), raw(encrypted, 256)));
+    const x = num(
+      privateDecrypt(await params(local.transport, peers, i + 1, j), raw(encrypted, 256)),
+    );
     const [a, b] = peers[i].commitments.map(([k]) => group(k));
     need(x < Q && pow(G, x) === (a * pow(b, BigInt(j))) % P, "invalid-contribution");
     secret = (secret + x) % Q;

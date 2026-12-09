@@ -33,7 +33,10 @@ export const checkpointMessage = (payload: Statement) =>
   createHash("sha256").update("SafeVote/live-1\0").update(JSON.stringify(payload)).digest();
 
 export function checkRequest(pin: string, request: unknown): asserts request is LiveRequest {
-  const [tag, election, generation, phase, retained, head, challenge, successor] = W.arr(request, 8);
+  const [tag, election, generation, phase, retained, head, challenge, successor] = W.arr(
+    request,
+    8,
+  );
   need(
     tag === "sv-live-1" &&
       election === pin &&
@@ -60,7 +63,10 @@ async function priorStatement(file: string, witness: Witness): Promise<Statement
   const saved = await optionalFile(file);
   if (saved === undefined) return null;
   // A legacy bare request knows the archival chain head, but lacks the signed board byte digest.
-  need(Array.isArray(saved) && saved.length === 2 && saved[0] === format, "unsupported-witness-cursor");
+  need(
+    Array.isArray(saved) && saved.length === 2 && saved[0] === format,
+    "unsupported-witness-cursor",
+  );
   const [statement, vote] = W.arr(saved[1], 2);
   const [request, close, boardHash, turnout] = W.arr(statement, 4);
   const [index, signature] = W.arr(vote, 2);

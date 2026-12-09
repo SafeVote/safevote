@@ -15,7 +15,10 @@ const assets = new Map(
 for (const name of ["verifier.js", "example.js"])
   assets.set("/ui/web/" + name, new URL("../build/web/ui/web/" + name, import.meta.url));
 for (const name of ["source-sans-3.woff2", "stix-two-text.woff2"])
-  assets.set("/ui/web/fonts/" + name, new URL("../build/web/ui/web/fonts/" + name, import.meta.url));
+  assets.set(
+    "/ui/web/fonts/" + name,
+    new URL("../build/web/ui/web/fonts/" + name, import.meta.url),
+  );
 const codes = {
   "unknown-key": 403,
   "invalid-status-proof": 403,

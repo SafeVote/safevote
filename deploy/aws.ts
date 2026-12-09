@@ -16,7 +16,11 @@ export async function kmsIntakeSigner(kms, keyArn, pinnedModulus) {
       info.SigningAlgorithms.includes(algorithm),
     "wrong-signing-key",
   );
-  const jwk = createPublicKey({ key: Buffer.from(info.PublicKey), format: "der", type: "spki" }).export({
+  const jwk = createPublicKey({
+    key: Buffer.from(info.PublicKey),
+    format: "der",
+    type: "spki",
+  }).export({
     format: "jwk",
   });
   need(
@@ -45,12 +49,18 @@ export async function kmsIntakeSigner(kms, keyArn, pinnedModulus) {
 export function s3Archive(s3, { bucket, owner, pin, retainUntil }) {
   const deadline = new Date(retainUntil);
   need(
-    bucket && /^\d{12}$/.test(owner) && /^[a-f0-9]{64}$/.test(pin) && deadline.getTime() > Date.now(),
+    bucket &&
+      /^\d{12}$/.test(owner) &&
+      /^[a-f0-9]{64}$/.test(pin) &&
+      deadline.getTime() > Date.now(),
     "invalid-archive-configuration",
   );
   const scope = { Bucket: bucket, ExpectedBucketOwner: owner };
   function key(k) {
-    need(k.startsWith(pin + "/slots/") && /^\d{10}$/.test(k.slice(pin.length + 7)), "wrong-archive-key");
+    need(
+      k.startsWith(pin + "/slots/") && /^\d{10}$/.test(k.slice(pin.length + 7)),
+      "wrong-archive-key",
+    );
     return { ...scope, Key: k };
   }
   const validVersion = (v) => typeof v === "string" && v.length > 0 && v !== "null";

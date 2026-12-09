@@ -59,7 +59,9 @@ const implementation = (() => {
     return [i, ds];
   }
   async function combine(e, close, cts, shares) {
-    const [[i, xs], [j, ys]] = await Promise.all(arr(shares, 2).map((s) => factors(e, close, cts, s)));
+    const [[i, xs], [j, ys]] = await Promise.all(
+      arr(shares, 2).map((s) => factors(e, close, cts, s)),
+    );
     need(i !== j, "duplicate-guardian");
     const u = (weight(i, j) + Q) % Q,
       v = (weight(j, i) + Q) % Q;
@@ -67,7 +69,12 @@ const implementation = (() => {
   }
   // Only the public combiner needs a bounded discrete logarithm. Verifiers check g^count.
   async function tabulate(e, aggregate, shares) {
-    const values = await combine(e, raw(aggregate.close, 32), aggregate.aggregate.map(cipher), shares);
+    const values = await combine(
+      e,
+      raw(aggregate.close, 32),
+      aggregate.aggregate.map(cipher),
+      shares,
+    );
     const m = Math.ceil(Math.sqrt(aggregate.turnout + 1)),
       table = new Map();
     let p = 1n;

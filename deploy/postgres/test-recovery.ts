@@ -138,7 +138,10 @@ try {
   });
   cli("certify", path("intake"), requestFile, certificateFile, ...parts);
   assert.deepEqual(read(certificateFile), liveCert);
-  assert.equal(JSON.parse(cli("verify", path("intake"), requestFile, certificateFile)).admissions, 1);
+  assert.equal(
+    JSON.parse(cli("verify", path("intake"), requestFile, certificateFile)).admissions,
+    1,
+  );
   await assert.rejects(
     certify(trust, live, [signatures[0], signatures[0], signatures[2]]),
     /checkpoint-quorum/,
@@ -157,7 +160,9 @@ try {
     head=sha256(sha256(decode(pin,'hex')) || int8send(slot) || body_hash || sha256(convert_to('forged','UTF8')))`);
   await owner.query("UPDATE sv_guard.writer SET head=(SELECT head FROM sv_guard.record)");
   await assert.rejects(attestBy(await challenge(observer, pin), 1), /checkpoint-fork/);
-  await owner.query("UPDATE sv_guard.record SET object_version='v0',head=decode($1,'hex')", [live[5]]);
+  await owner.query("UPDATE sv_guard.record SET object_version='v0',head=decode($1,'hex')", [
+    live[5],
+  ]);
   await owner.query("UPDATE sv_guard.writer SET head=(SELECT head FROM sv_guard.record)");
   original.version = "v0";
   await primary.query("UPDATE sv_box.poll SET archive_root=sha256(archive_root)");
@@ -231,7 +236,9 @@ try {
     /checkpoint-disagreement/,
   );
   await assert.rejects(stagePromotion({ ...promote, target: fresh[0], token }), /wrong-successor/);
-  const race = await Promise.allSettled(fresh.map((target) => stagePromotion({ ...promote, target })));
+  const race = await Promise.allSettled(
+    fresh.map((target) => stagePromotion({ ...promote, target })),
+  );
   assert.equal(
     race.filter((r) => r.status === "fulfilled").length,
     1,
@@ -242,8 +249,14 @@ try {
     newIntake = pool("sv_in", names[winner]),
     newWorker = pool("sv_archive", names[winner]);
   const newGate = writerGate(gateIn, pin, generation2);
-  await assert.rejects(openHostedBox({ trust, intake: newIntake, gate: newGate }), /unknown-election/);
-  await assert.rejects(finishPromotion({ ...promote, target: fresh[1 - winner] }), /wrong-candidate/);
+  await assert.rejects(
+    openHostedBox({ trust, intake: newIntake, gate: newGate }),
+    /unknown-election/,
+  );
+  await assert.rejects(
+    finishPromotion({ ...promote, target: fresh[1 - winner] }),
+    /wrong-candidate/,
+  );
   await target.query("UPDATE sv_box.evidence SET object_version='changed' WHERE slot=0");
   await assert.rejects(finishPromotion({ ...promote, target }), /damaged-candidate/);
   await target.query("UPDATE sv_box.evidence SET object_version='v0' WHERE slot=0");

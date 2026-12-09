@@ -20,7 +20,8 @@ const implementation = (() => {
     need(Array.isArray(x) && x.length <= max, "collection-limit");
     return x;
   };
-  const hex = (bytes: ArrayLike<number>) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  const hex = (bytes: ArrayLike<number>) =>
+    Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   function raw(s: string, n: number) {
     need(typeof s === "string" && s.length === n * 2 && !/[^0-9a-f]/.test(s), "invalid-hex");
     return Uint8Array.from(s.match(/../g), (b) => parseInt(b, 16));
@@ -59,7 +60,8 @@ const implementation = (() => {
     return out;
   }
   const sha = async (b) => new Uint8Array(await crypto.subtle.digest("SHA-256", b));
-  const tag = (label, ...args) => sha(cat(enc.encode("SafeVote/remote-1/" + label + "\0"), ...args));
+  const tag = (label, ...args) =>
+    sha(cat(enc.encode("SafeVote/remote-1/" + label + "\0"), ...args));
   function pow(a: bigint, n: bigint) {
     let r = 1n;
     while (n > 0n) {
@@ -149,7 +151,9 @@ const implementation = (() => {
       const row = [];
       for (let i = 0; i < layer.length; i += 2)
         row.push(
-          i + 1 < layer.length ? await sha(cat(Uint8Array.of(1), layer[i], layer[i + 1])) : layer[i],
+          i + 1 < layer.length
+            ? await sha(cat(Uint8Array.of(1), layer[i], layer[i + 1]))
+            : layer[i],
         );
       layer = row;
     }
@@ -171,7 +175,10 @@ const implementation = (() => {
     const [pos, commitment, sig] = arr(receipt, 3),
       i = count(pos, 255),
       entry = raw(commitment, 32);
-    need(await signed(c[5], await tag("receipt", pin, word(i), entry), sig), "invalid-intake-receipt");
+    need(
+      await signed(c[5], await tag("receipt", pin, word(i), entry), sig),
+      "invalid-intake-receipt",
+    );
     let status;
     if (i >= cp.size) {
       arr(evidence, 0);
@@ -189,13 +196,19 @@ const implementation = (() => {
         if (index % 2 || index + 1 < width) {
           need(consumed < path.length, "invalid-inclusion-proof");
           const sibling = raw(path[consumed++], 32);
-          hash = await sha(cat(Uint8Array.of(1), ...(index % 2 ? [sibling, hash] : [hash, sibling])));
+          hash = await sha(
+            cat(Uint8Array.of(1), ...(index % 2 ? [sibling, hash] : [hash, sibling])),
+          );
         }
         index = Math.floor(index / 2);
         width = Math.ceil(width / 2);
       }
       need(consumed === path.length && eq(hash, cp.root), "invalid-inclusion-proof");
-      status = !eq(entry, actual) ? "slot-conflict" : cp.phase === "close" ? "in-close" : "in-snapshot";
+      status = !eq(entry, actual)
+        ? "slot-conflict"
+        : cp.phase === "close"
+          ? "in-close"
+          : "in-snapshot";
     }
     return { status, position: i, checkpoint: hex(cp.digest) };
   }
@@ -400,7 +413,16 @@ const implementation = (() => {
   }
   return {
     evaluate,
-    arr, count, rsaBytes, signed, member, pair, commit, prepare, bitOK, quorum,
+    arr,
+    count,
+    rsaBytes,
+    signed,
+    member,
+    pair,
+    commit,
+    prepare,
+    bitOK,
+    quorum,
     configPin,
     tree,
     tag,
@@ -424,6 +446,8 @@ const implementation = (() => {
   };
 })();
 
-declare global { var SafeVoteWeb: typeof implementation; }
+declare global {
+  var SafeVoteWeb: typeof implementation;
+}
 globalThis.SafeVoteWeb = implementation;
 export {};

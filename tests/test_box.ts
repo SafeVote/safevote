@@ -62,7 +62,8 @@ async function exercise() {
   const draft = await B.prepare(e, a.voter, 1, [0, 1]);
   await B.challengeDraft(e, draft, [0, 1]);
   await assert.rejects(B.challengeDraft(e, draft, [1, 1]), /opening-mismatch/);
-  const packet = async (v, r, marks) => B.authorize(e, v, (await B.prepare(e, v.voter, r, marks)).body);
+  const packet = async (v, r, marks) =>
+    B.authorize(e, v, (await B.prepare(e, v.voter, r, marks)).body);
   const old = await packet(a, 1, [0, 1]),
     second = await packet(b, 1, [1, 2]);
   const next = await packet(a, 2, [2, 0]),
@@ -170,7 +171,10 @@ async function exercise() {
   assert.equal(streamTicket("not-json\n" + record).error, "invalid-receipt");
   assert.equal(streamTicket(" ".repeat(1048577) + "\n").error, "request-limit");
   assert.equal(streamTicket(JSON.stringify(r1) + "\n").error, "empty-record");
-  assert.equal(streamTicket(JSON.stringify(r1) + "\n" + record.slice(0, -1)).error, "truncated-record");
+  assert.equal(
+    streamTicket(JSON.stringify(r1) + "\n" + record.slice(0, -1)).error,
+    "truncated-record",
+  );
   assert.equal(
     streamTicket(JSON.stringify([...r1.slice(0, 4), flip(r1[4])]) + "\n" + record).error,
     "invalid-receipt",
@@ -201,7 +205,10 @@ async function exercise() {
     assert.equal((await auditRecord(pin, final, signed)).result.receipt, status);
     assert.equal((await web(pin, record, signed)).receipt, status);
   }
-  await assert.rejects(auditRecord(pin, final, [...r1.slice(0, 4), flip(r1[4])]), /invalid-receipt/);
+  await assert.rejects(
+    auditRecord(pin, final, [...r1.slice(0, 4), flip(r1[4])]),
+    /invalid-receipt/,
+  );
   assert.throws(() => audit("recount", flip(pin), final), /pin-mismatch/);
   assert.throws(() => audit("recount", pin, sealed), /wrong-record-stage/);
   assert.throws(() => audit("aggregate", pin, final), /wrong-record-stage/);

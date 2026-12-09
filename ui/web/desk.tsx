@@ -23,7 +23,11 @@ type Page = (typeof pages)[number];
 type EvidencePage = Exclude<Page, "ballot">;
 type Source = "practice" | "import" | "example";
 type PublicRequest = DeskRequest<"remote-receipt"> | DeskRequest<"remote-result">;
-type Evidence<Op extends PublicRequest[1]> = { req: DeskRequest<Op>; verified: Checked<Op>; source: Source };
+type Evidence<Op extends PublicRequest[1]> = {
+  req: DeskRequest<Op>;
+  verified: Checked<Op>;
+  source: Source;
+};
 type Session = Awaited<ReturnType<typeof desk.Practice.create>>;
 
 const messages: Record<string, string> = {
@@ -45,7 +49,8 @@ const messages: Record<string, string> = {
     "The history disagrees with the signed records. Keep both files for the election reviewer.",
   oversize: "Choose an evidence file of at most 1 MiB.",
   "invalid-pin": "Enter the 64 hexadecimal characters supplied for this election.",
-  "practice-closed": "This practice election has ended. Start a new practice election to cast again.",
+  "practice-closed":
+    "This practice election has ended. Start a new practice election to cast again.",
   "prepare-again": "Prepare and review a new ballot before casting.",
 };
 
@@ -168,7 +173,9 @@ function Desk() {
   function Heading(props: { title: string; description: string }) {
     return (
       <>
-        <p class="kicker">{page() === "ballot" ? "Reading Room Association" : "Public election evidence"}</p>
+        <p class="kicker">
+          {page() === "ballot" ? "Reading Room Association" : "Public election evidence"}
+        </p>
         <h1 tabindex="-1">{props.title}</h1>
         <p class="lead">{props.description}</p>
       </>
@@ -292,7 +299,10 @@ function Desk() {
         </Card>
         <details class="detail">
           <summary>Check and discard this preparation</summary>
-          <p>This opens the encryption to check your choice. You’ll need to prepare a new ballot to cast.</p>
+          <p>
+            This opens the encryption to check your choice. You’ll need to prepare a new ballot to
+            cast.
+          </p>
           <Action variant="link" class="px-0" onClick={challenge}>
             Check this preparation
           </Action>
@@ -321,7 +331,9 @@ function Desk() {
             title="Check your signed receipt"
             description="Your device saved a signed receipt. Check it again to confirm your entry."
           />
-          <Action onClick={() => run("Checking your receipt…", checkCast)}>Check my signed receipt</Action>
+          <Action onClick={() => run("Checking your receipt…", checkCast)}>
+            Check my signed receipt
+          </Action>
         </Match>
         <Match when={stage() === "review" && practice()?.prepared}>
           <ReviewBallot />
@@ -374,8 +386,8 @@ function Desk() {
         <CardHeader>
           <h2>Identify the election</h2>
           <p>
-            Use the fingerprint you obtained separately from the election organizer. Never copy it from the
-            file you’re checking.
+            Use the fingerprint you obtained separately from the election organizer. Never copy it
+            from the file you’re checking.
           </p>
         </CardHeader>
         <CardContent>
@@ -424,7 +436,11 @@ function Desk() {
     return (
       <>
         <div class="actions">
-          <FileAction label={"Import " + props.page} accessibleLabel="Import public evidence" read={load} />
+          <FileAction
+            label={"Import " + props.page}
+            accessibleLabel="Import public evidence"
+            read={load}
+          />
           <Action variant="outline" onClick={checkExample}>
             Check example {props.page}
           </Action>
@@ -455,7 +471,8 @@ function Desk() {
     const dispute = ["slot-conflict", "outside-close"].includes(verified.status);
     const applyHistory = async (history: unknown) => {
       const checked = await desk.updateReceipt(req, history);
-      if (!Object.hasOwn(receiptCopy, checked.verified.status)) throw new Error("wrong-verifier-response");
+      if (!Object.hasOwn(receiptCopy, checked.verified.status))
+        throw new Error("wrong-verifier-response");
       setReceipt({ ...checked, source });
     };
     return (
@@ -468,11 +485,16 @@ function Desk() {
           <CardContent class="grid gap-2 text-sm text-muted-foreground">
             <p>Log position {verified.position} · Positions start at zero.</p>
             <Show when={source === "practice"}>
-              <p>Save the election fingerprint separately to check this receipt after closing the app.</p>
+              <p>
+                Save the election fingerprint separately to check this receipt after closing the
+                app.
+              </p>
             </Show>
           </CardContent>
           <CardFooter>
-            <Action onClick={() => run("Preparing your receipt file…", () => desk.saveEvidence(req))}>
+            <Action
+              onClick={() => run("Preparing your receipt file…", () => desk.saveEvidence(req))}
+            >
               Save receipt
             </Action>
             <Show when={source === "practice" && !practice()?.sealed}>
@@ -482,7 +504,9 @@ function Desk() {
             </Show>
           </CardFooter>
         </Card>
-        <Show when={verified.status === "in-snapshot" || verified.status === "awaiting-publication"}>
+        <Show
+          when={verified.status === "in-snapshot" || verified.status === "awaiting-publication"}
+        >
           <div class="actions">
             <FileAction
               label="Add closing history"
@@ -556,8 +580,8 @@ function Desk() {
                   </div>
                 </div>
                 <p>
-                  {verified.turnout} effective ballot{verified.turnout === 1 ? "" : "s"}. The audit witnesses
-                  attest that replacements were handled correctly.
+                  {verified.turnout} effective ballot{verified.turnout === 1 ? "" : "s"}. The audit
+                  witnesses attest that replacements were handled correctly.
                 </p>
                 <Show when={source === "practice"}>
                   <p class="help">Your device simulated all witnesses for this practice count.</p>

@@ -1,6 +1,13 @@
 // The HTTP adapter supplies a verified session principal. This module never
 // accepts login tokens, authenticates an identity, or receives a private key.
-import { constants, createHash, createPublicKey, randomBytes, randomUUID, verify } from "node:crypto";
+import {
+  constants,
+  createHash,
+  createPublicKey,
+  randomBytes,
+  randomUUID,
+  verify,
+} from "node:crypto";
 import { closeSync, openSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -65,10 +72,17 @@ function specification(input, now, epoch = hex(32)) {
   const printable = (s) => typeof s === "string" && /^[ -~]{1,308}$/.test(s) && s.trim() === s;
   check(printable(title), "invalid-title");
   check(
-    Number.isInteger(start) && Number.isInteger(stop) && now < start && start < stop && stop < 2 ** 32,
+    Number.isInteger(start) &&
+      Number.isInteger(stop) &&
+      now < start &&
+      start < stop &&
+      stop < 2 ** 32,
     "invalid-window",
   );
-  check(Array.isArray(contests) && contests.length >= 1 && contests.length <= 16, "invalid-contests");
+  check(
+    Array.isArray(contests) && contests.length >= 1 && contests.length <= 16,
+    "invalid-contests",
+  );
   let width = 0;
   const names = new Set();
   for (const contest of contests) {
@@ -269,12 +283,14 @@ export function openControl(
     };
   }
   function detail(row) {
-    const seats = sql("SELECT id,label,status,expires FROM seats WHERE election=? ORDER BY rowid").all(
-      row.id,
-    );
+    const seats = sql(
+      "SELECT id,label,status,expires FROM seats WHERE election=? ORDER BY rowid",
+    ).all(row.id);
     const result = { ...summary(row), seats: seats.map((s) => ({ ...s })) };
     if (policy) {
-      const stored = sql<RosterRow>("SELECT digest,signed FROM rosters WHERE election=?").get(row.id);
+      const stored = sql<RosterRow>("SELECT digest,signed FROM rosters WHERE election=?").get(
+        row.id,
+      );
       const records = stored?.signed ? verifiedRecords(row, stored) : [];
       const assigned = new Set(seats.filter((s) => s.status !== "withdrawn").map((s) => s.label));
       result.roster = {
@@ -331,7 +347,11 @@ export function openControl(
       at = now();
     const spec = specification(input, at),
       id = randomUUID();
-    sql("INSERT INTO elections (id,owner,spec) VALUES (?,?,?)").run(id, owner, JSON.stringify(spec));
+    sql("INSERT INTO elections (id,owner,spec) VALUES (?,?,?)").run(
+      id,
+      owner,
+      JSON.stringify(spec),
+    );
     record(owned(actor, id), at, "created", null, hash("spec", spec));
     return detail(owned(actor, id));
   }
@@ -384,7 +404,8 @@ export function openControl(
       const record = verifiedRecords(row).find((item) => item.id === value);
       check(
         record &&
-          (recipient === undefined || matchedAccount(requestFor(row), recipient) === record.account),
+          (recipient === undefined ||
+            matchedAccount(requestFor(row), recipient) === record.account),
         "ineligible-voter",
       );
       target = record.account;
@@ -525,7 +546,9 @@ export function openControl(
     const { counts } = summary(row);
     check(!counts.invited, "pending-invites");
     check(counts.enrolled > 0, "empty-roll");
-    const roll = sql("SELECT voter FROM seats WHERE election=? AND status='enrolled' ORDER BY voter")
+    const roll = sql(
+      "SELECT voter FROM seats WHERE election=? AND status='enrolled' ORDER BY voter",
+    )
       .all(id)
       .map((s) => s.voter);
     for (const voter of roll) keyFingerprint(voter);
@@ -545,7 +568,10 @@ export function openControl(
       "incomplete-roster",
     );
     const rosterDigest = sql("SELECT digest FROM rosters WHERE election=?").get(id).digest;
-    check(history[1]?.action === "roster" && history[1].commitment === rosterDigest, "invalid-history");
+    check(
+      history[1]?.action === "roster" && history[1].commitment === rosterDigest,
+      "invalid-history",
+    );
     return reviewPacket(requestFor(row), revision, history.at(-1).digest, rosterDigest, bundle);
   }
   function review(actor, id, revision) {
@@ -571,7 +597,11 @@ export function openControl(
     // Drop the live mapping before sealing. Historical backups and WAL pages
     // still require operational protections and a retention policy.
     sql("UPDATE seats SET voter=NULL, recipient=NULL WHERE election=?").run(id);
-    sql("UPDATE elections SET frozen_roll=?,digest=? WHERE id=?").run(JSON.stringify(roll), digest, id);
+    sql("UPDATE elections SET frozen_roll=?,digest=? WHERE id=?").run(
+      JSON.stringify(roll),
+      digest,
+      id,
+    );
     return detail(owned(actor, id));
   }
   function exportElection(actor, id) {
@@ -622,7 +652,9 @@ export function openControl(
     create: run(create),
     get: read((actor, id) => detail(owned(actor, id))),
     list: read((actor) =>
-      sql<ElectionRow>("SELECT id,spec,revision,digest FROM elections WHERE owner=? ORDER BY rowid DESC")
+      sql<ElectionRow>(
+        "SELECT id,spec,revision,digest FROM elections WHERE owner=? ORDER BY rowid DESC",
+      )
         .all(principal(actor))
         .map(summary),
     ),

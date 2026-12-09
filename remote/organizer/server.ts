@@ -184,7 +184,12 @@ export async function startOrganizer(
         case "/manage/invite":
           return send(
             201,
-            controllers.invite(actor, id, label, data.reference ? recipient(data.reference) : undefined),
+            controllers.invite(
+              actor,
+              id,
+              label,
+              data.reference ? recipient(data.reference) : undefined,
+            ),
           );
         case "/manage/withdraw":
           return send(200, controllers.withdraw(actor, id, seatId));

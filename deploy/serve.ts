@@ -9,7 +9,11 @@ guarded(async () => {
   const [dir, tlsFile] = process.argv.slice(2);
   const trust = configuration(dir, process.env.SV_ELECTION_PIN);
   const tls = read(tlsFile);
-  if (!tls?.bind || !tls?.origin?.startsWith("https://") || new URL(tls.origin).origin !== tls.origin)
+  if (
+    !tls?.bind ||
+    !tls?.origin?.startsWith("https://") ||
+    new URL(tls.origin).origin !== tls.origin
+  )
     throw Error("invalid-ingress-origin");
   const token = writerToken();
   const intake = database();

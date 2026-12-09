@@ -176,7 +176,14 @@ export async function openHostedBox({ trust: input, intake, gate }: HostedOption
     const result = await submit(intake, trust, packet, gate);
     return result.state === "accepted" ? result.ticket : result;
   }
-  return { e, trust: structuredClone(trust), consumeStatus, lookup, accept, close: () => intake.end() };
+  return {
+    e,
+    trust: structuredClone(trust),
+    consumeStatus,
+    lookup,
+    accept,
+    close: () => intake.end(),
+  };
 }
 
 // archive.createOnce must retain exact bytes or leave an existing version alone.
@@ -221,12 +228,16 @@ export async function retainNext(worker: Pool, trust, sign: Sign, archive: Archi
   // Another worker may have written a different valid PSS salt. Publish exactly
   // the signed bytes read back from the archive, including after a lost response.
   need(
-    retained && retained.version && Buffer.isBuffer(retained.bytes) && retained.bytes.length <= 1048577,
+    retained &&
+      retained.version &&
+      Buffer.isBuffer(retained.bytes) &&
+      retained.bytes.length <= 1048577,
     "missing-archive",
   );
   const ticket = JSON.parse(retained.bytes.toString("utf8"))[2];
   need(
-    fields.every((v, i) => v === ticket[i]) && bytes(["cast", packet, ticket]).equals(retained.bytes),
+    fields.every((v, i) => v === ticket[i]) &&
+      bytes(["cast", packet, ticket]).equals(retained.bytes),
     "archive-conflict",
   );
   verify("box-receipt", trust, ticket);
@@ -268,7 +279,8 @@ export async function drainArchive({
   while (processed < maxRows) {
     if (signal?.aborted) return { processed, reason: "aborted" };
     if (performance.now() - started >= budgetMs) return { processed, reason: "budget" };
-    if (!(await retainNext(worker, trust, sign, archive, gate))) return { processed, reason: "idle" };
+    if (!(await retainNext(worker, trust, sign, archive, gate)))
+      return { processed, reason: "idle" };
     processed++;
   }
   return { processed, reason: "limit" };

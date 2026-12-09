@@ -1,7 +1,11 @@
 /* Disposable, on-device election authorities for the practice flow. */
 export type Choice = "yes" | "no";
 export type ReceiptStatus =
-  "in-close" | "in-snapshot" | "awaiting-publication" | "outside-close" | "slot-conflict";
+  | "in-close"
+  | "in-snapshot"
+  | "awaiting-publication"
+  | "outside-close"
+  | "slot-conflict";
 type Responses = {
   "remote-prepare": { ballot: unknown[] };
   "remote-challenge": { status: "challenge-matches" };
@@ -46,7 +50,9 @@ const implementation = (() => {
     let answer;
     switch (nativeKind()) {
       case "swift":
-        answer = JSON.parse(await webkit.messageHandlers.safeVote.postMessage(JSON.stringify(request)));
+        answer = JSON.parse(
+          await webkit.messageHandlers.safeVote.postMessage(JSON.stringify(request)),
+        );
         break;
       case "kotlin": {
         const text = await new Promise<string>((resolve, reject) => {
@@ -66,14 +72,18 @@ const implementation = (() => {
         answer = await W.evaluate(request);
     }
     if (answer.ok !== true) throw new Error(answer.error || "verification-unavailable");
-    if (answer.result.check !== request[1] || answer.result.electionPin !== request[2][0].toLowerCase())
+    if (
+      answer.result.check !== request[1] ||
+      answer.result.electionPin !== request[2][0].toLowerCase()
+    )
       throw new Error("wrong-verifier-response");
     return answer.result;
   }
   function saveEvidence(request: DeskRequest<"remote-prefix" | "remote-receipt">) {
-    const name = { "remote-receipt": "safevote-receipt", "remote-prefix": "safevote-closing-history" }[
-      request[1]
-    ];
+    const name = {
+      "remote-receipt": "safevote-receipt",
+      "remote-prefix": "safevote-closing-history",
+    }[request[1]];
     if (!name) throw new Error("wrong-evidence");
     const text = JSON.stringify(request);
     if (globalThis.webkit?.messageHandlers?.saveEvidence)
@@ -88,7 +98,12 @@ const implementation = (() => {
   }
   async function keyPair() {
     const pair = await crypto.subtle.generateKey(
-      { name: "RSA-PSS", modulusLength: 2048, publicExponent: Uint8Array.of(1, 0, 1), hash: "SHA-256" },
+      {
+        name: "RSA-PSS",
+        modulusLength: 2048,
+        publicExponent: Uint8Array.of(1, 0, 1),
+        hash: "SHA-256",
+      },
       false,
       ["sign", "verify"],
     );
@@ -144,7 +159,12 @@ const implementation = (() => {
         : [];
     if (!Array.isArray(receipt[3])) throw new Error("wrong-evidence");
     const [signedReceipt, snapshot] = receipt[3];
-    const req: Receipt = ["safevote-1", "remote-receipt", receipt[2], [signedReceipt, close, proof]];
+    const req: Receipt = [
+      "safevote-1",
+      "remote-receipt",
+      receipt[2],
+      [signedReceipt, close, proof],
+    ];
     const verified = await evaluate(req);
     if (verified.status === "in-close")
       await evaluate(["safevote-1", "remote-prefix", receipt[2], [snapshot, close, entries]]);
@@ -213,7 +233,12 @@ const implementation = (() => {
       try {
         const nonce = scalar(coin());
         const { ballot } = await evaluate(
-          this.request("remote-prepare", [option, nonce, scalar(coin()), [scalar(coin()), scalar(coin())]]),
+          this.request("remote-prepare", [
+            option,
+            nonce,
+            scalar(coin()),
+            [scalar(coin()), scalar(coin())],
+          ]),
         );
         this.prepared = { option, nonce, ballot };
       } finally {
@@ -230,12 +255,17 @@ const implementation = (() => {
       return evaluate(this.request("remote-challenge", [b.ballot, b.option, b.nonce]));
     }
     signatures(message: Bytes) {
-      return Promise.all(this.roles.slice(2, 5).map(async (k, i) => [String(i), await k.sign(message)]));
+      return Promise.all(
+        this.roles.slice(2, 5).map(async (k, i) => [String(i), await k.sign(message)]),
+      );
     }
     async checkpoint(phase: "snapshot" | "close", entries: Bytes[]): Promise<Checkpoint> {
       const root = await W.tree(entries);
       const digest = await tag(phase, this.pin, word(entries.length), root);
-      return { digest, wire: [phase, String(entries.length), hex(root), await this.signatures(digest)] };
+      return {
+        digest,
+        wire: [phase, String(entries.length), hex(root), await this.signatures(digest)],
+      };
     }
     cast() {
       if (this.lastCast) return this.lastCast;
@@ -331,7 +361,13 @@ const implementation = (() => {
       const { result, pad } = this.draft;
       if (!this.resultRequest) {
         const audit = await evaluate(
-          this.request("remote-private-audit", [cp.wire, result, [hex(this.handle)], this.rows, scalar(pad)]),
+          this.request("remote-private-audit", [
+            cp.wire,
+            result,
+            [hex(this.handle)],
+            this.rows,
+            scalar(pad),
+          ]),
         );
         const sigs = await this.signatures(raw(audit.resultMessage, 32));
         this.resultRequest = this.request("remote-result", [cp.wire, result, sigs]);

@@ -93,7 +93,10 @@ async function main() {
     await p.cast();
     const emptyClose = await p.checkpoint("close", []);
     const emptyHistory = p.request("remote-prefix", [emptyClose.wire, emptyClose.wire, []]);
-    assert.equal((await SafeVoteDesk.updateReceipt(a, emptyHistory)).verified.status, "outside-close");
+    assert.equal(
+      (await SafeVoteDesk.updateReceipt(a, emptyHistory)).verified.status,
+      "outside-close",
+    );
     const swapped = p.entries.slice().reverse();
     const forkClose = await p.checkpoint("close", swapped);
     const forkHistory = p.request("remote-prefix", [
@@ -101,7 +104,10 @@ async function main() {
       forkClose.wire,
       swapped.map(SafeVoteWeb.hex),
     ]);
-    assert.equal((await SafeVoteDesk.updateReceipt(a, forkHistory)).verified.status, "slot-conflict");
+    assert.equal(
+      (await SafeVoteDesk.updateReceipt(a, forkHistory)).verified.status,
+      "slot-conflict",
+    );
     const requests = await Promise.all([p.close(), p.close()]);
     assert.deepEqual(requests[0], requests[1]);
     await compare(requests[0], true);
@@ -121,7 +127,10 @@ async function main() {
       [String(SafeVoteExample.trust[0]), SafeVoteExample.trust[1]],
       SafeVoteExample.receipt,
     ];
-    await assert.rejects(SafeVoteDesk.updateReceipt(exampleReceipt, history), /election-pin-mismatch/);
+    await assert.rejects(
+      SafeVoteDesk.updateReceipt(exampleReceipt, history),
+      /election-pin-mismatch/,
+    );
     const changed = structuredClone(history);
     changed[3][2].reverse();
     await assert.rejects(SafeVoteDesk.updateReceipt(a, changed), /inconsistent-history/);

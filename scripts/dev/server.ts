@@ -46,7 +46,8 @@ class RequestError extends Error {
 }
 
 async function body(req: IncomingMessage): Promise<unknown> {
-  if (req.headers["content-type"] !== "application/json") throw new RequestError(415, "content-type");
+  if (req.headers["content-type"] !== "application/json")
+    throw new RequestError(415, "content-type");
   const chunks: Buffer[] = [];
   let n = 0;
   for await (const chunk of req) {
@@ -150,7 +151,10 @@ export async function startDev({ port = 0 } = {}) {
         !["1", "2"].includes(input[0][1])
       )
         throw new RequestError(400, "invalid-packet");
-      const box = await openIntake(join(run.dir, "intake"), () => openTime + run.receipts.length + 1);
+      const box = await openIntake(
+        join(run.dir, "intake"),
+        () => openTime + run.receipts.length + 1,
+      );
       try {
         const receipt = await box.accept(input);
         run.receipts[Number(receipt[1])] = receipt;

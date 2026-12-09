@@ -38,7 +38,16 @@ export const sample: Manifest = {
   ],
 };
 
-export async function assemble(epoch, manifest, start, seconds, registered, peers, intake, witnesses) {
+export async function assemble(
+  epoch,
+  manifest,
+  start,
+  seconds,
+  registered,
+  peers,
+  intake,
+  witnesses,
+) {
   need(Number.isInteger(start) && Number.isInteger(seconds) && seconds > 0, "invalid-window");
   need(
     peers.length === 3 && peers.every((p, i) => p.epoch === epoch && p.i === i + 1),
@@ -83,7 +92,10 @@ export async function setup(
     epoch = W.hex(B.random(32)),
   }: RehearsalOptions = {},
 ) {
-  need(Number.isSafeInteger(seconds) && seconds >= 1 && start + seconds < 2 ** 32, "invalid-duration");
+  need(
+    Number.isSafeInteger(seconds) && seconds >= 1 && start + seconds < 2 ** 32,
+    "invalid-duration",
+  );
   mkdir(dir);
   for (const d of ["voters", "guardians", "witnesses", "intake", "public"]) mkdir(join(dir, d));
   const root = join(dir, "intake");
@@ -123,7 +135,10 @@ export async function setup(
   );
   const pin = e.pin;
   for (const share of shares) {
-    need(W.pow(W.G, W.num(W.raw(share.secret, 32))) === B.shareKey(e, share.id), "wrong-guardian-key");
+    need(
+      W.pow(W.G, W.num(W.raw(share.secret, 32))) === B.shareKey(e, share.id),
+      "wrong-guardian-key",
+    );
     save(join(dir, "guardians", share.id + ".json"), { pin, ...share });
   }
   witnesses.forEach((key, i) => save(join(dir, "witnesses", i + 1 + ".json"), { pin, i, key }));

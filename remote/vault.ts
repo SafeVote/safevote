@@ -67,7 +67,8 @@ const implementation = (() => {
     return new Uint8Array(bytes);
   }
   function translate(err) {
-    if (err.name === "NotAllowedError" || err.name === "AbortError") return Error("passkey-cancelled");
+    if (err.name === "NotAllowedError" || err.name === "AbortError")
+      return Error("passkey-cancelled");
     if (err.name === "NotSupportedError" || err.name === "SecurityError")
       return Error("passkey-unsupported");
     return Error("passkey-unavailable");

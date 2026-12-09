@@ -24,8 +24,21 @@
 }
 
 @layer base {
-  *, *::before, *::after { box-sizing: border-box; }
-  button, input, textarea, select { font: inherit; }
-  button { border: 0; }
-  [hidden] { display: none !important; }
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+  button {
+    border: 0;
+  }
+  [hidden] {
+    display: none !important;
+  }
 }

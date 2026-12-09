@@ -90,7 +90,10 @@ async function walkthrough(page) {
 }
 async function main() {
   fs.mkdirSync(previews, { recursive: true });
-  const browser = await chromium.launch({ executablePath: process.env.BROWSER_BIN, headless: true });
+  const browser = await chromium.launch({
+    executablePath: process.env.BROWSER_BIN,
+    headless: true,
+  });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 840 } });
     const errors = [],

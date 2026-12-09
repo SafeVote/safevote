@@ -167,7 +167,12 @@ export function verifyApproval(policy, review, approval) {
       approval.reviewDigest === digest("review", review),
     "approval-required",
   );
-  verifySignature(policy.reviewerKey, approval.reviewDigest, approval.signature, "invalid-approval");
+  verifySignature(
+    policy.reviewerKey,
+    approval.reviewDigest,
+    approval.signature,
+    "invalid-approval",
+  );
 }
 
 // Offline reviewer validation. validateBundle checks the existing public format

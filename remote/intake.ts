@@ -2,7 +2,15 @@ import { createHash } from "node:crypto";
 import { statement } from "./sqlite.ts";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { existsSync, linkSync, unlinkSync, openSync, writeSync, closeSync, fsyncSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  unlinkSync,
+  openSync,
+  writeSync,
+  closeSync,
+  fsyncSync,
+} from "node:fs";
 import { B, W, read, verify, audit, publicKey, signature, checkEnvelope } from "./shared.ts";
 const { need } = B;
 const now = () => Math.floor(Date.now() / 1000);
@@ -83,7 +91,10 @@ export async function openIntake(directory, clock = now, initialize = false) {
     need(keys.has(voter), "unknown-key");
     const revision = B.number(rev);
     const bytes = JSON.stringify(packet);
-    need(bytes.length <= maximum && typeof sig === "string" && sig.length === 512, "invalid-envelope");
+    need(
+      bytes.length <= maximum && typeof sig === "string" && sig.length === 512,
+      "invalid-envelope",
+    );
     // A guessed revision must not reveal whether this key has voted.
     const id = W.hex(await B.tracker(e, body));
     need(await W.signed(voter, W.raw(id, 32), sig), "invalid-voter-signature");
@@ -136,7 +147,9 @@ export async function openIntake(directory, clock = now, initialize = false) {
         };
         line(JSON.stringify(["sv-box-1", cfg]));
         for (const k of roll) line(JSON.stringify(["key", k]));
-        for (const row of db.prepare("SELECT packet,receipt FROM admissions ORDER BY slot").iterate())
+        for (const row of db
+          .prepare("SELECT packet,receipt FROM admissions ORDER BY slot")
+          .iterate())
           line('["cast",' + row.packet + "," + row.receipt + "]");
         fsyncSync(fd);
       } finally {
