@@ -1,0 +1,93 @@
+import SafeVote.Reconcile
+import SafeVote.Wire
+
+/-! Isolated private format. No dispatch through the public ballot or recount API. -/
+namespace SafeVote.Reconcile.Codec
+open Lean SafeVote.Wire
+
+private def channel : Json → Decode Channel
+  | .str "remote" => .ok .remote
+  | .str "mail" => .ok .mail
+  | .str "in-person" => .ok .inPerson
+  | .str "backup" => .ok .backup
+  | .str "provisional" => .ok .provisional
+  | _ => .error "unknown-channel"
+
+private def voter : Json → Decode Elector
+  | .arr #[person,district,style,status] => do
+    let active ← match status with
+      | .str "eligible" => pure true
+      | .str "withdrawn" => pure false
+      | _ => throw "unknown-eligibility"
+    return ⟨← string person, ← string district, ← string style, active⟩
+  | _ => .error "invalid-elector"
+
+private def grant : Json → Decode Grant
+  | .arr #[token,person,c,start,stop] => do
+    return ⟨← string token, ← string person, ← channel c, ← decimal start, ← decimal stop⟩
+  | _ => .error "invalid-grant"
+
+private def plan : Json → Decode Plan
+  | .arr #[election,policy,start,stop,order,reviewers,roll,grants] => do
+    return ⟨← string election, ← string policy, ← decimal start, ← decimal stop,
+      ← items order 5 channel, ← items reviewers 32 string, ← items roll 256 voter,
+      ← items grants 1024 grant⟩
+  | _ => .error "invalid-plan"
+
+private def row : Json → Decode Return
+  | .arr #[election,id,person,district,style,c,token,epoch,serial,received] => do
+    return ⟨← string election, ← string id, ← string person, ← string district, ← string style,
+      ← channel c, ← string token, ← decimal epoch, ← decimal serial, ← decimal received⟩
+  | _ => .error "invalid-return"
+
+private def review : Json → Decode Review
+  | .arr #[election,ballot,person,reviewer,verdict,reason] => do
+    let approve ← match verdict with
+      | .str "accept" => pure true
+      | .str "reject" => pure false
+      | _ => throw "unknown-verdict"
+    return ⟨← string election, ← string ballot, ← string person, ← string reviewer,
+      approve, ← string reason⟩
+  | _ => .error "invalid-review"
+
+private def label : Disposition → String
+  | .effective => "effective"
+  | .superseded => "superseded"
+  | .otherChannel => "channel-precedence"
+  | .provisionalRejected => "provisional-rejected"
+
+private def digest (name : String) (j : Json) : String :=
+  Hash.Sha256.Hex.encode (Hash.Sha256.sha256
+    (("SafeVote/reconcile-1/" ++ name).toUTF8.push 0 ++ j.compress.toUTF8)).bytes
+
+private def report (b : Batch) : Json :=
+  let selected := effective b
+  let decision := disposition b
+  let decisions := b.rows.map fun r =>
+    let winner := selected.find? (fun t => t.person == r.person)
+    Json.arr #[toJson r.id, toJson (label (decision r)), toJson (winner.map Return.id)]
+  Json.mkObj [("check", toJson "private-reconciliation"), ("election", toJson b.plan.election),
+    ("policy", toJson b.plan.policy), ("effective", toJson (selected.map Return.id)),
+    ("decisions", toJson decisions)]
+
+/-- A custodian can calculate commitments without having a valid case. Checking
+    requires three separately trusted, ordered digests. Never infer trust from pins mode. -/
+def evaluate (args : List String) (bytes : ByteArray) : Decode Json := do
+  lexicalCheck bytes
+  let some input := String.fromUTF8? bytes | throw "invalid-wire"
+  let .arr #[.str "sv-reconcile-1",base,xs,rs] ← (Json.parse input).mapError (fun _ => "invalid-wire")
+    | throw "invalid-wire"
+  let p := digest "plan" base
+  let i := digest "inventory" (.arr #[toJson p,xs])
+  let d := digest "adjudication" (.arr #[toJson i,rs])
+  match args with
+  | ["pins"] => return Json.mkObj [("plan",toJson p), ("inventory",toJson i), ("adjudication",toJson d)]
+  | ["check",expectedPlan,expectedRows,expectedReviews] =>
+    if expectedPlan != p then throw "plan-mismatch"
+    if expectedRows != i then throw "inventory-mismatch"
+    if expectedReviews != d then throw "adjudication-mismatch"
+    let b ← check (← plan base) (← items xs 512 row) (← items rs 1024 review)
+    return report b
+  | _ => throw "expected-pins-or-check-with-three-digests"
+
+end SafeVote.Reconcile.Codec

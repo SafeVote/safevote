@@ -21,6 +21,7 @@ archive:
 test: proofs native archive remote-test
 	python3 tests/test_core.py
 	python3 tests/test_remote_profile.py
+	python3 tests/test_reconcile.py
 
 clients: build native
 	./scripts/check-clients.sh

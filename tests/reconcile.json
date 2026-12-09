@@ -1,0 +1,42 @@
+[
+  "sv-reconcile-1",
+  [
+    "demo-1", "example-precedence-1", "100", "200",
+    ["in-person", "mail", "remote", "backup", "provisional"],
+    ["review-east", "review-west", "review-north"],
+    [
+      ["person-a", "north", "style-n", "eligible"],
+      ["person-b", "south", "style-s", "eligible"],
+      ["person-c", "south", "style-s", "eligible"],
+      ["person-d", "north", "style-n", "eligible"],
+      ["person-e", "north", "style-n", "withdrawn"],
+      ["person-f", "south", "style-s", "eligible"]
+    ],
+    [
+      ["old-key", "person-a", "remote", "100", "140"],
+      ["new-key", "person-a", "remote", "140", "200"],
+      ["issued-mail", "person-b", "mail", "100", "200"],
+      ["backup-1", "person-b", "backup", "100", "200"],
+      ["desk-1", "person-b", "in-person", "100", "200"],
+      ["case-c", "person-c", "provisional", "100", "200"],
+      ["case-d", "person-d", "provisional", "100", "200"],
+      ["other-key", "person-e", "remote", "100", "200"]
+    ]
+  ],
+  [
+    ["demo-1", "a-latest", "person-a", "north", "style-n", "remote", "new-key", "140", "3", "161"],
+    ["demo-1", "a-delayed", "person-a", "north", "style-n", "remote", "new-key", "140", "1", "180"],
+    ["demo-1", "a-old", "person-a", "north", "style-n", "remote", "old-key", "100", "4294967295", "139"],
+    ["demo-1", "b-mail", "person-b", "south", "style-s", "mail", "issued-mail", "100", "1", "150"],
+    ["demo-1", "b-backup", "person-b", "south", "style-s", "backup", "backup-1", "100", "2", "160"],
+    ["demo-1", "b-desk", "person-b", "south", "style-s", "in-person", "desk-1", "100", "1", "120"],
+    ["demo-1", "c-hold", "person-c", "south", "style-s", "provisional", "case-c", "100", "1", "125"],
+    ["demo-1", "d-hold", "person-d", "north", "style-n", "provisional", "case-d", "100", "1", "126"]
+  ],
+  [
+    ["demo-1", "c-hold", "person-c", "review-east", "accept", "verified-roll"],
+    ["demo-1", "c-hold", "person-c", "review-west", "accept", "verified-roll"],
+    ["demo-1", "d-hold", "person-d", "review-east", "reject", "failed-check"],
+    ["demo-1", "d-hold", "person-d", "review-west", "reject", "failed-check"]
+  ]
+]
