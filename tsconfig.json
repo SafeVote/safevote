@@ -10,7 +10,22 @@
     "erasableSyntaxOnly": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["node"]
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "useUnknownInCatchVariables": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "isolatedDeclarations": true,
+    "declaration": true,
+    "forceConsistentCasingInFileNames": true
   },
   "include": ["scripts/**/*.ts", "scripts/**/*.tsx", "remote/**/*.ts", "remote/**/*.tsx", "ui/**/*.tsx", "ui/**/*.ts", "deploy/**/*.ts", "tests/**/*.ts"],
   "exclude": ["**/node_modules", "ui/kotlin/build"]

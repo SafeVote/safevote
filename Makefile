@@ -79,6 +79,19 @@ typecheck: node_modules/.safevote-stamp hosted-install browser-install
 	node scripts/check-source.ts
 	npm run typecheck
 
+# One gate for every TypeScript change: formatting, type-aware lint and strict types.
+.PHONY: format format-check lint check
+format: node_modules/.safevote-stamp
+	npm run format
+
+format-check: node_modules/.safevote-stamp
+	npm run format:check
+
+lint: node_modules/.safevote-stamp hosted-install browser-install
+	npm run lint
+
+check: format-check lint typecheck
+
 .PHONY: help doctor dev verify organizer desk-browser-test
 help:
 	@printf '%s\n' 'make doctor     Check local prerequisites' \
@@ -87,7 +100,8 @@ help:
 	  'make benchmark  Measure encrypted admission and independent recounts' \
 	  'make organizer  Start a persistent practice workspace on localhost' \
 	  'make web        Build all offline browser assets' \
-	  'make typecheck  Check the full TypeScript project' \
+	  'make check      Check formatting, lint rules and strict types' \
+	  'make format     Rewrite TypeScript and CSS in the project style' \
 	  'make test       Replay Lean proofs and core adversarial tests' \
 	  'make ui-test    Compare the web verifier with Lean'
 
