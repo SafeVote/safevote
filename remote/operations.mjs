@@ -14,7 +14,7 @@ import {
 import { join } from "node:path";
 import { B, W, read, save, verify, audit, signature, privateKey, publicKey } from "./shared.mjs";
 import { contribute, distribute, receive, release } from "./guardians.mjs";
-import { openIntake } from "./intake.mjs";
+import { openIntake, checkFrozen } from "./intake.mjs";
 import "./recount.js";
 const { need } = B;
 const now = () => Math.floor(Date.now() / 1000);
@@ -27,6 +27,39 @@ export const sample = {
     ["Library improvement measure", ["Yes", "No"]],
   ],
 };
+
+export async function assemble(epoch, manifest, start, seconds, registered, peers, intake, witnesses) {
+  need(Number.isInteger(start) && Number.isInteger(seconds) && seconds > 0, "invalid-window");
+  need(
+    peers.length === 3 && peers.every((p, i) => p.epoch === epoch && p.i === i + 1),
+    "invalid-guardian-roster",
+  );
+  const roll = [...registered].sort();
+  need(roll.length > 0 && new Set(roll).size === roll.length, "duplicate-or-empty-roll");
+  let h = await B.empty();
+  for (const key of roll) h = await B.addKey(h, key);
+  const cfg = [
+    epoch,
+    label(manifest.title),
+    manifest.contests.map(([s, opts]) => [label(s), opts.map(label)]),
+    String(start),
+    String(start + seconds),
+    String(roll.length),
+    W.hex(h),
+    peers.map((p) => [...p.commitments, p.transport]),
+    intake,
+    witnesses,
+  ];
+  const pin = await B.pinFor(cfg),
+    trust = [pin, cfg];
+  verify("box-config", trust, []);
+  const e = await B.election(pin, cfg);
+  need(
+    roll.every((key) => !e.keys.includes(key)),
+    "role-key-on-roll",
+  );
+  return { e, roll, trust };
+}
 
 // A rehearsal convenience. No operator should possess all of these files in a real ceremony.
 export async function setup(
@@ -48,10 +81,6 @@ export async function setup(
       credentials.push(file[1]);
     }
   }
-  const roll = [...(registered || credentials)].sort();
-  need(roll.length > 0 && new Set(roll).size === roll.length, "duplicate-or-empty-roll");
-  let h = await B.empty();
-  for (const key of roll) h = await B.addKey(h, key);
   const actors = await Promise.all([1, 2, 3].map((i) => contribute(epoch, i)));
   const peers = actors.map((a) => a.announcement);
   const encrypted = await Promise.all(actors.map((a) => distribute(a.local, peers)));
@@ -66,22 +95,17 @@ export async function setup(
   );
   const intake = privateKey(),
     witnesses = Array.from({ length: 4 }, privateKey);
-  const cfg = [
+  const { e, roll, trust } = await assemble(
     epoch,
-    label(manifest.title),
-    manifest.contests.map(([s, opts]) => [label(s), opts.map(label)]),
-    String(start),
-    String(start + seconds),
-    String(roll.length),
-    W.hex(h),
-    peers.map((p) => p.commitments),
+    manifest,
+    start,
+    seconds,
+    registered || credentials,
+    peers,
     publicKey(intake),
     witnesses.map(publicKey),
-  ];
-  const pin = await B.pinFor(cfg),
-    trust = [pin, cfg];
-  verify("box-config", trust, []);
-  const e = await B.election(pin, cfg);
+  );
+  const pin = e.pin;
   for (const share of shares) {
     need(W.pow(W.G, W.num(W.raw(share.secret, 32))) === B.shareKey(e, share.id), "wrong-guardian-key");
     save(join(dir, "guardians", share.id + ".json"), { pin, ...share });
@@ -92,7 +116,7 @@ export async function setup(
   save(join(root, "roll.json"), roll);
   save(join(dir, "public", "election.json"), trust);
   writeFileSync(join(dir, "public", "fingerprint.txt"), pin + "\n", { mode: 0o600, flag: "wx" });
-  const db = await openIntake(root);
+  const db = await openIntake(root, undefined, true);
   db.close();
   return { pin, stop: e.stop };
 }
@@ -156,6 +180,7 @@ export function publish(root, file) {
   copyFileSync(file, tmp, constants.COPYFILE_EXCL);
   try {
     const summary = audit("recount", pin, tmp);
+    checkFrozen(root, summary);
     linkSync(tmp, join(root, "result.ndjson"));
     return summary;
   } finally {

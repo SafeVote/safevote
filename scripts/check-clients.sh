@@ -27,6 +27,17 @@ history[3].append(history[3][0])
 check("replayed ballot", json.dumps(history).encode(),
       {"version": 1, "ok": False, "error": "duplicate-record"})
 
+box = Path("examples/box-1")
+rows = [json.loads(line) for line in (box / "record.ndjson").read_bytes().splitlines()]
+pin = (box / "fingerprint.txt").read_text().strip()
+ticket = json.loads((box / "superseded.json").read_text())
+request = ["safevote-1", "box-recount", pin, [ticket, rows]]
+check("public remote recount", json.dumps(request).encode(),
+      {"version": 1, "ok": True, "result": json.loads((box / "expected.json").read_text())})
+rows[-1][2][0] = "2"
+check("recount with wrong totals", json.dumps(request).encode(),
+      {"version": 1, "ok": False, "error": "wrong-total"})
+
 base = Path("examples/remote-v1")
 receipt = json.loads((base / "remote-receipt.json").read_bytes())
 pin = receipt[2][0]

@@ -47,7 +47,7 @@ def Board.register (b : Board) (j : Json) : Check Board := do
   let k ← rsa j
   let n := num k
   require (b.roll.size < b.e.eligible && rsaKey k && n > b.previous &&
-    !(b.e.intake :: b.e.witnesses).contains k) "invalid-roll"
+    !(b.e.intake :: b.e.witnesses ++ b.e.transport).contains k) "invalid-roll"
   let h := hash "key" (b.rollHash ++ k)
   if b.roll.size + 1 == b.e.eligible then require (h == b.e.roll) "roll-mismatch"
   return {b with previous := n, rollHash := h, roll := b.roll.insert n}
@@ -96,7 +96,7 @@ private def partialProof (e : Election) (close : Bytes) (i j : Nat) (ct : Cipher
     return d
   | _ => .error "invalid-share"
 
-private def decryption (b : Board) (cts : List Cipher) : Json → Check (Nat × List Nat)
+def decryption (b : Board) (cts : List Cipher) : Json → Check (Nat × List Nat)
   | .arr #[id,.arr factors] => do
     let i ← uint id
     require (i ≥ 1 && i ≤ 3 && factors.size == cts.length) "invalid-share-set"
@@ -109,24 +109,69 @@ private def decryption (b : Board) (cts : List Cipher) : Json → Check (Nat × 
 /-- Lagrange coefficient for evaluation at zero, with two distinct nonzero indices. -/
 def weight (i j : Nat) := j * Nat.powMod ((j + q - i) % q) (q - 2) q % q
 
-def verifyTotals (b : Board) (shares counts : Json) : Check (List Nat) := do
-  let .arr #[first,second] := shares | throw "need-two-guardians"
+/-- All four lists must end together. A short proof cannot truncate a count. -/
+def columnsOK (turnout u v : Nat) : List Cipher → List Nat → List Nat → List Nat → Bool
+  | [], [], [], [] => true
+  | ct :: cs, x :: xs, y :: ys, n :: ns =>
+    n ≤ turnout && mul (mul (power x u) (power y v)) (power g n) == ct.b &&
+    columnsOK turnout u v cs xs ys ns
+  | _, _, _, _ => false
+
+def sumsOK (turnout : Nat) : List Nat → List Nat → Bool
+  | [], totals => totals.isEmpty
+  | width :: rest, totals =>
+    (totals.take width).sum == turnout && sumsOK turnout rest (totals.drop width)
+
+theorem total_accounting {turnout : Nat} {widths totals : List Nat}
+    (h : sumsOK turnout widths totals = true) : totals.sum = widths.length * turnout := by
+  induction widths generalizing totals with
+  | nil => simp [sumsOK] at h; simp [h]
+  | cons w ws ih =>
+    simp only [sumsOK, Bool.and_eq_true, beq_iff_eq] at h
+    have eq := congrArg List.sum (List.take_append_drop w totals)
+    rw [List.sum_append, h.1, ih h.2] at eq
+    rw [← eq, List.length_cons, Nat.add_mul, Nat.one_mul, Nat.add_comm]
+
+def verifyPair (b : Board) (first second counts : Json) : Check (List Nat) :=
   let cts := b.aggregate
-  let (i,xs) ← decryption b cts first
-  let (j,ys) ← decryption b cts second
-  require (i != j) "duplicate-guardian"
-  let totals ← items counts cts.length uint
-  require (totals.length == b.e.widths.sum && cts.length == totals.length) "wrong-total-size"
-  let u := weight i j
-  let v := weight j i
-  for ct in cts, x in xs, y in ys, n in totals do
-    require (n ≤ b.effective.size &&
-      mul (mul (power x u) (power y v)) (power g n) == ct.b) "wrong-total"
-  let mut rest := totals
-  for width in b.e.widths do
-    require ((rest.take width).sum == b.effective.size) "contest-total-mismatch"
-    rest := rest.drop width
-  return totals
+  match decryption b cts first, decryption b cts second, items counts cts.length uint with
+  | .ok (i,xs), .ok (j,ys), .ok totals =>
+    if i = j then .error "duplicate-guardian"
+    else if totals.length != b.e.widths.sum then .error "wrong-total-size"
+    else if !columnsOK b.effective.size (weight i j) (weight j i) cts xs ys totals then .error "wrong-total"
+    else if !sumsOK b.effective.size b.e.widths totals then .error "contest-total-mismatch"
+    else .ok totals
+  | .error msg, _, _ | _, .error msg, _ | _, _, .error msg => .error msg
+
+def verifyTotals (b : Board) (shares counts : Json) : Check (List Nat) :=
+  match shares with
+  | .arr #[first, second] => verifyPair b first second counts
+  | _ => .error "need-two-guardians"
+
+/-- Acceptance binds both checked shares to the product derived from this
+    board, checks the plaintext relation column by column, and accounts for
+    exactly one selection (possibly blank) per contest per effective voter. -/
+theorem checked_recount {b : Board} {first second counts : Json} {ns : List Nat}
+    (h : verifyPair b first second counts = .ok ns) :
+    ∃ i j xs ys, i ≠ j ∧ decryption b b.aggregate first = .ok (i,xs) ∧
+      decryption b b.aggregate second = .ok (j,ys) ∧
+      columnsOK b.effective.size (weight i j) (weight j i) b.aggregate xs ys ns = true ∧
+      sumsOK b.effective.size b.e.widths ns = true ∧
+      ns.sum = b.e.widths.length * b.effective.size := by
+  unfold verifyPair at h
+  dsimp only at h
+  split at h <;> try contradiction
+  next i xs j ys totals ha hb _ =>
+    split at h <;> try contradiction
+    next hij =>
+      split at h <;> try contradiction
+      split at h <;> try contradiction
+      next hc =>
+        split at h <;> try contradiction
+        next hs =>
+          cases h
+          simp at hc hs
+          exact ⟨i,j,xs,ys,hij,ha,hb,hc,hs,total_accounting hs⟩
 
 inductive Stage where
   | rows
@@ -163,5 +208,19 @@ def summary (s : Recount) (mode : String) : Check Json := do
     | _, _ => throw "wrong-record-stage"
   return Json.mkObj ([("electionPin", hex b.e.pin), ("close", hex b.close),
     ("admissions", toJson b.count), ("turnout", toJson b.effective.size)] ++ fields)
+
+/-- Bounded archive adapter for the same native byte interface as the other checks.
+    Larger elections use the incremental reader and the identical state machine. -/
+def batch (pin body : Json) : Check Json := do
+  let .arr #[requested,.arr rows] := body | throw "invalid-wire"
+  let some header := rows[0]? | throw "empty-record"
+  let wanted := match requested with
+    | .arr #[] => none
+    | _ => some requested
+  let b ← beginBoard (← hex32 pin) wanted header
+  let mut state : Recount := { board := b }
+  for row in rows[1...*] do
+    state ← step state row
+  summary state "recount"
 
 end SafeVote.Box

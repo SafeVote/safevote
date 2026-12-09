@@ -54,7 +54,7 @@ globalThis.SafeVoteBox = (() => {
       10,
     );
     need((await pinFor(cfg)) === pin, "election-pin-mismatch");
-    const keys = [intake, ...arr(witnesses, 4)];
+    const keys = [intake, ...arr(witnesses, 4), ...arr(guardians, 3).map((g) => arr(g, 3)[2])];
     keys.forEach(rsaBytes);
     need(unique(keys) && number(start) < number(stop) && number(eligible) > 0);
     raw(roll, 32);
@@ -71,7 +71,7 @@ globalThis.SafeVoteBox = (() => {
     const coefficients = [1n, 1n],
       seen = new Set();
     for (const [i, guardian] of arr(guardians, 3).entries()) {
-      for (const [j, coefficient] of arr(guardian, 2).entries()) {
+      for (const [j, coefficient] of guardian.slice(0, 2).entries()) {
         const [value, proof] = arr(coefficient, 2),
           x = group(value),
           [c, v] = pair(proof);

@@ -2,10 +2,21 @@
 import { setup, finish, witness, seal, decrypt, tally, publish } from "./operations.mjs";
 import { serve } from "./server.mjs";
 import { openIntake } from "./intake.mjs";
-import { read, save, audit } from "./shared.mjs";
+import { createOperator, configure, deliver, activate } from "./ceremony.mjs";
+import { B, W, read, save, audit } from "./shared.mjs";
 process.umask(0o077);
 async function run([cmd, a, b, c, ...rest]) {
   switch (cmd) {
+    case "epoch":
+      return { epoch: W.hex(B.random(32)) };
+    case "operator":
+      return createOperator(a, b, c, Number(rest[0]));
+    case "configure":
+      return configure(a, read(b), read(c), rest.map(read));
+    case "deliver":
+      return deliver(a, b, c);
+    case "activate":
+      return activate(a, b, c, rest.map(read));
     case "init":
       return setup(a, {
         seconds: b === undefined ? 600 : Number(b),
@@ -22,8 +33,7 @@ async function run([cmd, a, b, c, ...rest]) {
     case "freeze": {
       const box = await openIntake(a);
       try {
-        box.freeze(b);
-        return audit("inspect", box.e.pin, b);
+        return box.freeze(b);
       } finally {
         box.close();
       }

@@ -18,7 +18,7 @@ proofs: build
 archive:
 	python3 scripts/verify-archive.py
 
-test: proofs native archive
+test: proofs native archive remote-test
 	python3 tests/test_core.py
 	python3 tests/test_remote_profile.py
 
@@ -32,3 +32,8 @@ ui-test: build
 .PHONY: remote-test
 remote-test: build
 	node tests/test_box.mjs
+	node tests/test_ceremony.mjs
+
+.PHONY: remote-browser-test
+remote-browser-test: build
+	node tests/test_remote_browser.mjs

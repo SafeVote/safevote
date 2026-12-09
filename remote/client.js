@@ -131,6 +131,7 @@
   const key = () => "sv.pending." + e.pin + "." + credential.voter;
   function start() {
     clear();
+    ticket = null;
     screen(
       "vote",
       "Open your ballot",
@@ -163,6 +164,7 @@
           "Invalid earlier return.",
         );
         await B.receipt(e, r, W.hex(id));
+        ticket = r;
         revision = B.number(body[1]) + 1;
       }
       const pending = localStorage.getItem(key());
@@ -189,6 +191,14 @@
         : "You already have a return on file. Casting this ballot will replace your previous one.",
     );
     node("p", "Closes " + new Date(e.stop * 1000).toLocaleString(), desk, "small");
+    if (ticket)
+      button(
+        actions(),
+        "Save previous receipt",
+        "",
+        () => save("safevote-receipt-" + ticket[3].slice(0, 8), ticket),
+        true,
+      );
     for (const [i, race] of e.contests.entries()) {
       const box = node("fieldset", undefined);
       node("legend", race.name, box);
@@ -384,6 +394,11 @@
           node("span", name, row);
           node("strong", String(result.totals[k++]), row);
         }
+      }
+      if (!f && !offline) {
+        const link = node("a", "Download the election record");
+        link.href = "/record";
+        link.download = "safevote-record.ndjson";
       }
       node("h2", "Verified closing digest");
       node("code", result.close);

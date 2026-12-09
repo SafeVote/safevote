@@ -26,6 +26,7 @@ structure Election where
   slope : Nat
   intake : Bytes
   witnesses : List Bytes
+  transport : List Bytes
 
 def Election.shareKey (e : Election) (i : Nat) := mul e.key (power e.slope i)
 
@@ -75,14 +76,17 @@ def election (expected : Bytes) (config : Json) : Check Election := do
   let mut a := 1
   let mut b := 1
   let mut seen := []
+  let mut transport := []
   for guardian in guardians, i in [1:4] do
-    let .arr #[k,l] := guardian | throw "invalid-guardians"
+    let .arr #[k,l,delivery] := guardian | throw "invalid-guardians"
+    transport := (← rsa delivery) :: transport
     let x ← coefficient epoch i 0 k
     let y ← coefficient epoch i 1 l
     a := mul a x
     b := mul b y
     seen := x :: y :: seen
-  let e : Election := ⟨pin, widths, start, stop, eligible, ← hex32 roll, a, b, intake, witnesses⟩
+  require (transport.all rsaKey && decide (keys ++ transport).Nodup) "invalid-transport-keys"
+  let e : Election := ⟨pin, widths, start, stop, eligible, ← hex32 roll, a, b, intake, witnesses, transport⟩
   require (decide seen.Nodup && a != 1 && b != 1 && [1,2,3].all (fun i => e.shareKey i != 1))
     "degenerate-election-key"
   return e

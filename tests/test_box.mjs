@@ -7,7 +7,7 @@ import { B, W, read, verify, audit, signature } from "../remote/shared.mjs";
 import { setup, witness, seal, decrypt, tally, publish } from "../remote/operations.mjs";
 import { contribute, distribute, receive, release } from "../remote/guardians.mjs";
 import { serve } from "../remote/server.mjs";
-import { openIntake } from "../remote/intake.mjs";
+import { openIntake, checkFrozen } from "../remote/intake.mjs";
 const C = SafeVoteCount;
 const tmp = mkdtempSync(join(tmpdir(), "sv-box-"));
 const file = (name) => join(tmp, name);
@@ -233,6 +233,10 @@ async function exercise() {
   await bad((xs) => {
     xs[xs.length - 1] = ["tally", malicious, wrongCounts];
   }, /invalid-share-proof/);
+  assert.throws(
+    () => checkFrozen(intake, { electionPin: pin, close: flip(first.close) }),
+    /wrong-frozen-board/,
+  );
   assert.equal(publish(intake, final).close, first.close);
   assert.equal(await (await fetch(host.origin + "/record")).text(), record);
   assert.equal((await fetch(host.origin + "/key.json")).status, 404);
