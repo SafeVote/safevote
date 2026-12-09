@@ -320,13 +320,18 @@ async function exercise(): Promise<void> {
   }
   const record = contents(final);
   // The private line is an input to the verifier, never a row of the public record.
+  // Lean stops reading at the first refusal and exits. If the rest of the input is not yet
+  // written, that write fails with EPIPE. Only a refusal may leave input unread.
   const streamTicket = (input: string): Record<string, unknown> => {
     const child = spawnSync(".lake/build/bin/safevote", ["recount-with-receipt", pin], {
       input,
       encoding: "utf8",
     });
-    assert.ifError(child.error);
+    const unread =
+      child.error !== undefined && "code" in child.error && child.error.code === "EPIPE";
+    if (!unread) assert.ifError(child.error);
     const reply = fieldsOf(parse(child.stdout));
+    if (unread) assert.equal(reply["ok"], false);
     assert.equal(child.status, reply["ok"] ? 0 : 1);
     return reply;
   };
