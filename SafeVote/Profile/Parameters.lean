@@ -5,7 +5,7 @@ import SafeVote.Profile.Prime
 
 `p`, `q` and `g` are three fixed numbers. This file proves the facts about them
 that the tally arithmetic uses. The computations are `decide +kernel`: Lean's
-kernel evaluates them itself and no axiom is added.
+kernel evaluates them itself, so they add nothing to what the proofs rest on.
 
 * `q` is `2 ^ 256 - 189` and it is prime. The proof is a Pratt certificate: a
   witness for Lucas's test for `q` and for every prime the test needs, down to
