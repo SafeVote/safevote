@@ -26,18 +26,18 @@ test: proofs native archive remote-test
 clients: build native
 	./scripts/check-clients.sh
 
-ui-test: build
+ui-test: build web
 	python3 scripts/bundle-ui-fixture.py --check
-	node tests/test_web.cjs
+	node tests/test_web.ts
 
 .PHONY: remote-test
-remote-test: build
+remote-test: build web
 	node tests/test_box.mjs
 	node tests/test_ceremony.mjs
 	node tests/test_control.mjs
 
 .PHONY: remote-browser-test
-remote-browser-test: build
+remote-browser-test: build web
 	node tests/test_remote_browser.mjs
 
 .PHONY: hosted-install hosted-test hosted-browser-test
@@ -46,7 +46,7 @@ hosted-install:
 	npm ci --prefix remote/federation --ignore-scripts --no-audit --no-fund
 	npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
 
-hosted-test: build
+hosted-test: build web
 	node tests/test_control.mjs
 	node tests/test_organizer.mjs
 	node tests/test_federation.mjs
@@ -54,13 +54,24 @@ hosted-test: build
 	./deploy/test-postgres.sh
 	./deploy/test-postgres.sh deploy/test-ingress.mjs
 
-hosted-browser-test: build
+hosted-browser-test: build web
 	node tests/test_hosted_browser.mjs
 
 .PHONY: browser-install accessibility-test
 browser-install:
 	npm ci --prefix tests --ignore-scripts --no-audit --no-fund
 
-accessibility-test: build
+accessibility-test: build web
 	SV_A11Y=1 node tests/test_hosted_browser.mjs
 	SV_A11Y=1 node tests/test_remote_browser.mjs
+
+.PHONY: web typecheck
+node_modules/.safevote-stamp: package.json package-lock.json
+	npm ci --ignore-scripts --no-audit --no-fund
+	@touch $@
+
+web: node_modules/.safevote-stamp
+	node scripts/build-web.ts
+
+typecheck: node_modules/.safevote-stamp
+	npm run typecheck

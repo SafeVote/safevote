@@ -17,8 +17,14 @@ android {
         versionCode = 1
         versionName = "0.1"
     }
-    sourceSets["main"].assets.srcDir("../web")
+    sourceSets["main"].assets.srcDir("../../build/web/ui/web")
     sourceSets["main"].java.srcDir("../../clients/kotlin")
 }
 
 kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+
+val buildSafeVoteWeb by tasks.registering(Exec::class) {
+    workingDir("../..")
+    commandLine("make", "web")
+}
+tasks.named("preBuild") { dependsOn(buildSafeVoteWeb) }

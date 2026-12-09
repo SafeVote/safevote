@@ -1,5 +1,5 @@
 /* Disposable, on-device election authorities for the practice flow. */
-globalThis.SafeVoteDesk = (() => {
+const implementation = (() => {
   "use strict";
   const W = SafeVoteWeb,
     { P, Q, G, pow, point, scalar, chunks, hex, raw, coin, word, tag } = W;
@@ -316,3 +316,7 @@ globalThis.SafeVoteDesk = (() => {
   }
   return { Practice, evaluate, nativeKind, saveEvidence, updateReceipt };
 })();
+
+declare global { var SafeVoteDesk: typeof implementation; }
+globalThis.SafeVoteDesk = implementation;
+export {};

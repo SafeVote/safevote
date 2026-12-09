@@ -1,5 +1,5 @@
 /* Shared browser and Node primitives. Only private status proofs read the wall clock. */
-globalThis.SafeVoteBox = (() => {
+const implementation = (() => {
   "use strict";
   const W = SafeVoteWeb;
   const {
@@ -32,14 +32,14 @@ globalThis.SafeVoteBox = (() => {
   const utf8 = (s) => new TextEncoder().encode(s);
   const json = (j) => utf8(JSON.stringify(j));
   const hash = (tag, ...fields) => sha(cat(utf8("SafeVote/box-1/" + tag + "\0"), ...fields));
-  const challenge = async (...fields) => num(await hash(...fields)) % Q;
+  const challenge = async (tag: string, ...fields: Uint8Array[]) => num(await hash(tag, ...fields)) % Q;
   const number = (s) => count(s, 0xffffffff);
   const random = (size) => crypto.getRandomValues(new Uint8Array(size));
   const pinFor = async (cfg) => hex(await hash("config", json(cfg)));
   const empty = () => hash("roll");
   const addKey = (previous, key) => hash("key", previous, rsaBytes(key));
-  const response = (c, w, secret) => [scalar(c), scalar((w + Q - ((c * secret) % Q)) % Q)];
-  const product = (cts) => cts.reduce(([a, b], [x, y]) => [(a * x) % P, (b * y) % P], [1n, 1n]);
+  const response = (c: bigint, w: bigint, secret: bigint) => [scalar(c), scalar((w + Q - ((c * secret) % Q)) % Q)];
+  const product = (cts: bigint[][]) => cts.reduce(([a, b], [x, y]) => [(a * x) % P, (b * y) % P], [1n, 1n]);
   function text(h) {
     need(typeof h === "string" && h.length <= 616 && h.length % 2 === 0);
     const s = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw(h, h.length / 2));
@@ -59,7 +59,7 @@ globalThis.SafeVoteBox = (() => {
     need(unique(keys) && number(start) < number(stop) && number(eligible) > 0);
     raw(roll, 32);
     need(Array.isArray(races) && races.length >= 1 && races.length <= 16);
-    const contests = races.map((race) => {
+    const contests: {name: string; choices: string[]}[] = races.map((race) => {
       const [name, names] = arr(race, 2);
       need(Array.isArray(names) && names.length >= 2 && names.length <= 31);
       const choices = [...names.map(text), "Leave blank"];
@@ -132,7 +132,7 @@ globalThis.SafeVoteBox = (() => {
       ["wrapKey", "unwrapKey"],
     );
   }
-  async function register(password) {
+  async function register(password: string): Promise<["sv-key-1", string, string, string, string]> {
     const keys = await generate(),
       voter = await modulus(keys.publicKey),
       salt = random(16),
@@ -194,7 +194,7 @@ globalThis.SafeVoteBox = (() => {
   const tracker = (e, body) => hash("cast", e.bytes, json(body));
   const scope = (e, voter, revision, i) => cat(e.bytes, rsaBytes(voter), word(revision), word(i));
   const select = (ctx, j) => hash("selection", ctx, word(j));
-  async function prepare(e, voter, revision, marks) {
+  async function prepare(e: Awaited<ReturnType<typeof election>>, voter: string, revision: number, marks: number[]) {
     need(Number.isInteger(revision) && revision > 0 && revision < 2 ** 32);
     arr(marks, e.contests.length);
     const races = [],
@@ -278,7 +278,7 @@ globalThis.SafeVoteBox = (() => {
     return [body, await sign(credential.key, await tracker(e, body))];
   }
   const message = (e, slot, time, id) => hash("accepted", e.bytes, word(slot), word(time), raw(id, 32));
-  async function receipt(e, ticket, expected) {
+  async function receipt(e, ticket, expected?: string) {
     const [pin, slot, t, id, sig] = arr(ticket, 5),
       pos = number(slot),
       time = number(t);
@@ -319,3 +319,7 @@ globalThis.SafeVoteBox = (() => {
     receipt,
   };
 })();
+
+declare global { var SafeVoteBox: typeof implementation; }
+globalThis.SafeVoteBox = implementation;
+export {};

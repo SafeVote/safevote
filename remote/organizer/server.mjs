@@ -99,7 +99,7 @@ export async function startOrganizer(directory, { port = 9090, tls, secret, goog
       if (req.method === "GET" && assets.has(path)) {
         const asset = assets.get(path);
         res.setHeader("Content-Type", mime[asset.split(".").at(-1)]);
-        createReadStream(new URL(asset, import.meta.url))
+        createReadStream(new URL("../../build/web/remote/organizer/" + asset, import.meta.url))
           .on("error", () => res.destroy())
           .pipe(res);
         return;

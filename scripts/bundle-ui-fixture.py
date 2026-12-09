@@ -14,8 +14,10 @@ assert receipt[2] == result[2]
 data = dict(p="".join(group[0]), q=group[1], g="".join(group[2]), trust=receipt[2],
             receipt=receipt[3], result=result[3])
 output = "// Generated from the public fixtures by scripts/bundle-ui-fixture.py.\n" + (
-    "globalThis.SafeVoteExample = " + json.dumps(data, indent=2) + ";\n")
-dest = root / "ui/web/example.js"
+    "const fixture = " + json.dumps(data, indent=2) + ";\n\n"
+    "declare global { var SafeVoteExample: typeof fixture; }\n"
+    "globalThis.SafeVoteExample = fixture;\nexport {};\n")
+dest = root / "ui/web/example.ts"
 if "--check" in sys.argv:
     if dest.read_text() != output:
         raise SystemExit("Stale public UI fixture")

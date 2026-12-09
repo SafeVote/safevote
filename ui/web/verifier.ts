@@ -1,5 +1,5 @@
 /* Independent offline implementation of the remote-1 wire contract. */
-globalThis.SafeVoteWeb = (() => {
+const implementation = (() => {
   "use strict";
   const { p, q, g } = SafeVoteExample;
   const P = BigInt("0x" + p),
@@ -20,8 +20,8 @@ globalThis.SafeVoteWeb = (() => {
     need(Array.isArray(x) && x.length <= max, "collection-limit");
     return x;
   };
-  const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  function raw(s, n) {
+  const hex = (bytes: ArrayLike<number>) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  function raw(s: string, n: number) {
     need(typeof s === "string" && s.length === n * 2 && !/[^0-9a-f]/.test(s), "invalid-hex");
     return Uint8Array.from(s.match(/../g), (b) => parseInt(b, 16));
   }
@@ -60,7 +60,7 @@ globalThis.SafeVoteWeb = (() => {
   }
   const sha = async (b) => new Uint8Array(await crypto.subtle.digest("SHA-256", b));
   const tag = (label, ...args) => sha(cat(enc.encode("SafeVote/remote-1/" + label + "\0"), ...args));
-  function pow(a, n) {
+  function pow(a: bigint, n: bigint) {
     let r = 1n;
     while (n > 0n) {
       if (n & 1n) r = (r * a) % P;
@@ -423,3 +423,7 @@ globalThis.SafeVoteWeb = (() => {
     G,
   };
 })();
+
+declare global { var SafeVoteWeb: typeof implementation; }
+globalThis.SafeVoteWeb = implementation;
+export {};

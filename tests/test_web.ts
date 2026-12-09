@@ -1,12 +1,12 @@
 /* Cross-check real browser-format transcripts with the native Lean executable. */
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const { spawnSync } = require("node:child_process");
-const root = path.resolve(__dirname, "..");
-require("../ui/web/example.js");
-require("../ui/web/verifier.js");
-require("../ui/web/practice.js");
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+const root = path.resolve(import.meta.dirname, "..");
+import "../ui/web/example.ts";
+import "../ui/web/verifier.ts";
+import "../ui/web/practice.ts";
 
 function lean(request) {
   const p = spawnSync(path.join(root, ".lake/build/bin/safevote"), [], {

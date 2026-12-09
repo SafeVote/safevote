@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+make web
 name="SafeVote Desk"
 case "${1:-macos}" in
   macos)
@@ -23,7 +24,7 @@ case "${1:-macos}" in
   *) echo "Use macos or ios-simulator." >&2; exit 2 ;;
 esac
 mkdir -p "$resources/web"
-cp -R ui/web/. "$resources/web/"
+cp -R build/web/ui/web/. "$resources/web/"
 cat >"$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { B, W, read, save, verify, audit, signature, privateKey, publicKey } from "./shared.mjs";
 import { contribute, distribute, receive, release } from "./guardians.mjs";
 import { openIntake, checkFrozen } from "./intake.mjs";
-import "./recount.js";
+import "./recount.ts";
 const { need } = B;
 const now = () => Math.floor(Date.now() / 1000);
 const mkdir = (dir) => mkdirSync(dir, { mode: 0o700 });

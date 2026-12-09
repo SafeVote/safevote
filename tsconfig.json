@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "jsx": "preserve",
+    "jsxImportSource": "solid-js",
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["scripts/**/*.ts", "scripts/**/*.tsx", "remote/**/*.ts", "remote/**/*.tsx", "ui/**/*.tsx", "ui/**/*.ts", "deploy/**/*.ts", "tests/**/*.ts"],
+  "exclude": ["**/node_modules", "ui/kotlin/build"]
+}

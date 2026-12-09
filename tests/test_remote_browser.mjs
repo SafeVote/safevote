@@ -116,7 +116,7 @@ try {
   await click("Check result");
   await heading("The totals checked out");
 
-  await page.goto(pathToFileURL(process.cwd() + "/remote/index.html").href);
+  await page.goto(pathToFileURL(process.cwd() + "/build/web/remote/index.html").href);
   await page.fill("#pin", pin);
   await page.setInputFiles("#receipt", tmp + "/ticket.json");
   await page.setInputFiles("#record", tmp + "/result");

@@ -1,5 +1,5 @@
 /* Independent web recount. Can run on a downloaded transcript without a network. */
-globalThis.SafeVoteCount = (() => {
+const implementation = (() => {
   "use strict";
   const {
     P,
@@ -201,3 +201,7 @@ globalThis.SafeVoteCount = (() => {
   }
   return { recount, tabulate, lines };
 })();
+
+declare global { var SafeVoteCount: typeof implementation; }
+globalThis.SafeVoteCount = implementation;
+export {};

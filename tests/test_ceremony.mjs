@@ -8,7 +8,7 @@ import { save } from "../remote/shared.mjs";
 import { get as getTLS } from "node:https";
 import { serve } from "../remote/server.mjs";
 import { openIntake } from "../remote/intake.mjs";
-import "../remote/recount.js";
+import "../remote/recount.ts";
 const run = (...args) => {
   const result = execFileSync(process.execPath, ["remote/cli.mjs", ...args], {
     encoding: "utf8",

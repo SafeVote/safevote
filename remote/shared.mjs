@@ -1,6 +1,6 @@
-import "../ui/web/example.js";
-import "../ui/web/verifier.js";
-import "./protocol.js";
+import "../ui/web/example.ts";
+import "../ui/web/verifier.ts";
+import "./protocol.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readFileSync, writeFileSync, openSync, closeSync } from "node:fs";

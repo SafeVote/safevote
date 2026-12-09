@@ -1,10 +1,10 @@
 /* Run with playwright-core and a Chromium-family executable supplied by the host. */
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const { pathToFileURL } = require("node:url");
-const { chromium } = require("playwright-core");
-const root = path.resolve(__dirname, "..");
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { chromium } from "playwright-core";
+const root = path.resolve(import.meta.dirname, "..");
 const previews = path.join(root, "build/previews");
 
 async function walkthrough(page) {
@@ -56,7 +56,7 @@ async function walkthrough(page) {
   await page.locator("#expected-pin").fill(knownPin);
   await click("Verify this file");
   await title("Recorded in the open log");
-  const history = JSON.parse(fs.readFileSync(closingHistory));
+  const history = JSON.parse(fs.readFileSync(closingHistory, "utf8"));
   history[3][2].reverse();
   const addHistory = page.getByLabel("Add closing history", { exact: true });
   await addHistory.setInputFiles({
@@ -68,13 +68,13 @@ async function walkthrough(page) {
   assert.equal(await page.getByRole("heading", { name: "Recorded in the closed log" }).count(), 0);
   await addHistory.setInputFiles(closingHistory);
   await title("Recorded in the closed log");
-  const upgraded = JSON.parse(fs.readFileSync(await download("Save receipt", "safevote-receipt.json")));
-  assert.deepEqual(upgraded[3][0], JSON.parse(fs.readFileSync(savedReceipt))[3][0]);
+  const upgraded = JSON.parse(fs.readFileSync(await download("Save receipt", "safevote-receipt.json"), "utf8"));
+  assert.deepEqual(upgraded[3][0], JSON.parse(fs.readFileSync(savedReceipt, "utf8"))[3][0]);
   assert.equal(upgraded[3][0][0], "0");
   assert.equal(upgraded[3][1][0], "close");
   await input.setInputFiles(path.join(root, "examples/remote-v1/remote-receipt.json"));
   await title("Recorded in the closed log");
-  const req = JSON.parse(fs.readFileSync(path.join(root, "examples/remote-v1/remote-receipt.json")));
+  const req = JSON.parse(fs.readFileSync(path.join(root, "examples/remote-v1/remote-receipt.json"), "utf8"));
   req[3][0][2] = "00".repeat(256);
   await input.setInputFiles({
     name: "changed.json",
@@ -95,7 +95,7 @@ async function main() {
     page.on("request", (r) => {
       if (/^https?:/.test(r.url())) external.push(r.url());
     });
-    await page.goto(pathToFileURL(path.join(root, "ui/web/index.html")).href);
+    await page.goto(pathToFileURL(path.join(root, "build/web/ui/web/index.html")).href);
     await page.getByRole("heading", { name: "Your ballot" }).waitFor();
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: path.join(previews, "web-ballot.png") });

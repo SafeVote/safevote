@@ -1,6 +1,6 @@
 /* A device-local, opt-in shortcut. This credential never reaches the identity
    service. User verification and PRF are both required, with no silent downgrade. */
-globalThis.SafeVoteVault = (() => {
+const implementation = (() => {
   "use strict";
   const B = SafeVoteBox,
     W = SafeVoteWeb;
@@ -15,9 +15,9 @@ globalThis.SafeVoteVault = (() => {
       (location.hostname === "localhost" ||
         (location.protocol === "https:" && /[a-z]/i.test(location.hostname)))
     );
-  function storage(pin, action) {
+  function storage<T>(pin: string, action: (store: IDBObjectStore, key: string) => IDBRequest<T>) {
     need(/^[0-9a-f]{64}$/.test(pin), "passkey-mismatch");
-    return new Promise((resolve, reject) => {
+    return new Promise<T>((resolve, reject) => {
       const db = indexedDB.open("safevote.device", 1);
       db.onupgradeneeded = () => db.result.createObjectStore("keys");
       db.onerror = () => reject(Error("passkey-unavailable"));
@@ -35,7 +35,13 @@ globalThis.SafeVoteVault = (() => {
       };
     });
   }
-  const read = (pin) => storage(pin, (s, k) => s.get(k));
+  type SavedKey = {
+    id: Uint8Array;
+    iv: Uint8Array;
+    salt: Uint8Array;
+    box: Awaited<ReturnType<typeof B.protect>>;
+  };
+  const read = (pin: string) => storage<SavedKey | undefined>(pin, (s, k) => s.get(k));
   const has = async (pin) => available() && !!(await read(pin).catch(() => null));
   const forget = (pin) => storage(pin, (s, k) => s.delete(k));
   async function prf(record) {
@@ -144,3 +150,7 @@ globalThis.SafeVoteVault = (() => {
   }
   return Object.freeze({ available, has, save, forget, unlock });
 })();
+
+declare global { var SafeVoteVault: typeof implementation; }
+globalThis.SafeVoteVault = implementation;
+export {};

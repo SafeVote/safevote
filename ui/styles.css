@@ -1,0 +1,31 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./components";
+@source "./web/*.tsx";
+@source "../remote/*.tsx";
+@source "../remote/organizer/*.tsx";
+@source "../scripts/dev/*.tsx";
+
+@theme {
+  --color-primary: #07594e;
+  --color-primary-foreground: #ffffff;
+  --color-foreground: #132f2c;
+  --color-background: #ffffff;
+  --color-card: #ffffff;
+  --color-card-foreground: #132f2c;
+  --color-muted-foreground: #465f5b;
+  --color-secondary: #e3f1eb;
+  --color-secondary-foreground: #16473e;
+  --color-border: #ccdad3;
+  --color-input: #728983;
+  --color-ring: #1768bf;
+  --color-destructive: #a02929;
+}
+
+@layer base {
+  *, *::before, *::after { box-sizing: border-box; }
+  button, input, textarea, select { font: inherit; }
+  button { border: 0; }
+  [hidden] { display: none !important; }
+}
