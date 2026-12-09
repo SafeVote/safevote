@@ -2,7 +2,19 @@
 
 **SafeVote's goal is to replace mail-in voting with a remote digital voting system.** A voter must be able to cast a secret ballot from home and verify it without visiting a polling place or returning paper. Design the most secure, usable remote channel we can, with accessible clients and an independently auditable Lean 4 core.
 
-**Current milestone.** The [organizer workspace](docs/organizer.md), [one-phone voter site](docs/screenshots/voter-mobile.png) and [hosted intake](docs/hosting.md) are working for synthetic rehearsals. An account can create an election, restrict enrollment to named accounts and lock a reviewed roster. A voter can restore the same encrypted key or unlock a saved copy with a passkey. PostgreSQL intake withholds a signed receipt until an independent archive confirms a copy. Lean and a separate browser implementation check the [public record](examples/box-1/). Three of four witnesses certify a close. Two of three guardians suffice to finish the aggregate.
+## Active engineering milestone
+
+Build an independently reviewable election rehearsal that a new developer can run locally. Each row below has an acceptance test. Keep the existing public record format stable and report any exercise that still depends on synthetic data or an external authority.
+
+| Work in progress | Test before marking complete |
+| --- | --- |
+| Independent eligibility | Verify a roster against pinned authority keys and reject duplicate people, wrong styles and stale approvals. Require a distinct reviewer for hosted freeze. Keep identities out of the exported public keys. |
+| Recovery during voting | Check independently retained prefixes. Block a stale or competing writer. Exercise a lost archive response and a recovery that refuses a missing or forked prefix. Distinguish unconfirmed work from an issued receipt. |
+| Competing return channels | Run a private Lean decision procedure on both arrival orders. Verify a rotated credential and provisional resolution. Prove at most one effective return per eligible person under the stated policy. Keep these experiments out of the public tally until their binding is verified. |
+| Accessible, offline clients | Use TypeScript for first-party scripts and SolidJS, Tailwind and shadcn-solid for the interfaces. Generate browser code into the build directory and retain offline verification and native packaging. Leave archived upstream files untouched. |
+| Developer experience and evidence | Start locally with one command, exercise a real encrypted return and replacement, compare the browser and Lean recounts and reject a changed total. Give contributors reproducible tests and honest measurements, with no managed services needed for the core. |
+
+**Starting point.** The [organizer workspace](docs/organizer.md), [one-phone voter site](docs/screenshots/voter-mobile.png) and [hosted intake](docs/hosting.md) are working for synthetic rehearsals. An account can create an election, restrict enrollment to named accounts and lock a reviewed roster. A voter can restore the same encrypted key or unlock a saved copy with a passkey. PostgreSQL intake withholds a signed receipt until an independent archive confirms a copy. Lean and a separate browser implementation check the [public record](examples/box-1/). Three of four witnesses certify a close. Two of three guardians suffice to finish the aggregate.
 
 **Readiness.** Local tests exercised virtual passkeys, Better Auth, two HTTP replicas, PostgreSQL, archive interruptions and recovery after freeze. The cloud adapters use test doubles. The [Login.gov sandbox boundary](docs/login-gov.md) checks synthetic tokens only. There is no live deployment. Start a federal-election engineering review with the [demonstration and acceptance gates](docs/technical-readiness.md). The next tasks are live recovery during voting, independently reconciled eligibility and private replacement. [Next engineering tasks](#next-agent-task)
 
