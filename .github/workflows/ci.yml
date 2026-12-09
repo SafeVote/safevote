@@ -12,39 +12,75 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Actions are pinned to a full commit. This repository uses SHA-256 object
+# names, which actions/checkout supports from v6.0.3.
 jobs:
   check:
     name: Format, lint and types
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: make check
 
   verify:
-    name: Lean proofs and adversarial tests
+    name: Lean proofs and tests
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - name: Install the pinned Lean toolchain
+      - name: Install Elan for the pinned Lean toolchain
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .lake
-          key: lake-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}
+          path: |
+            ~/.elan/toolchains
+            .lake
+          key: lean-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('**/*.lean') }}
+          restore-keys: |
+            lean-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
       - run: make doctor
-      - run: make test
-      - run: make ui-test
+      - name: Lean build, kernel replay and core tests
+        run: make test
+      - name: Web verifier against Lean
+        if: ${{ !cancelled() }}
+        run: make ui-test
+      - name: Locate PostgreSQL server binaries
+        if: ${{ !cancelled() }}
+        run: |
+          dir=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$dir" ]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends postgresql
+            dir=$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -n 1)
+          fi
+          echo "PG_BINDIR=$dir" >> "$GITHUB_ENV"
+      - name: Hosted intake and recovery on disposable PostgreSQL clusters
+        if: ${{ !cancelled() }}
+        run: make hosted-test
+      - name: Locate a Chromium browser
+        if: ${{ !cancelled() }}
+        run: |
+          bin=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          echo "CHROMIUM=$bin" >> "$GITHUB_ENV"
+          echo "BROWSER_BIN=$bin" >> "$GITHUB_ENV"
+          # Ubuntu restricts unprivileged user namespaces, which the browser sandbox needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Voter, organizer and practice desk journeys
+        if: ${{ !cancelled() }}
+        run: make dev-test desk-browser-test remote-browser-test hosted-browser-test
+      - name: Accessibility checks
+        if: ${{ !cancelled() }}
+        run: make accessibility-test
