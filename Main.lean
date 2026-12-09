@@ -1,5 +1,6 @@
 import SafeVote.Box.Stream
 import SafeVote.Cbor.Tool
+import SafeVote.Log.Command
 
 open SafeVote.Wire
 
@@ -15,6 +16,7 @@ private def readRequest (s : IO.FS.Stream) : IO ByteArray := do
 def main (args : List String) : IO UInt32 := do
   let input ← IO.getStdin
   if let "cbor" :: rest := args then return ← SafeVote.Cbor.command input rest
+  if args == ["log"] then return ← SafeVote.Log.Command.serve input (← IO.getStdout)
   let result ← match args with
     | [] => do pure (evaluate (← readRequest input))
     | [mode,pin] => SafeVote.Box.stream input mode pin none
