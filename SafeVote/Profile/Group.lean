@@ -4,7 +4,8 @@ import SafeVote.Profile.Parameters
 /-! # The fixed group, its arithmetic and its encoding
 
 The soundness proofs need a small number of facts about `mul` and `power` and
-about the fixed-width encoding `point`. This file collects them.
+about the fixed-width encoding `point`. This file collects them. They are the
+proofs behind `int4096_laws`, which says that the fixed group is a suite.
 
 They rest on what `Profile/Parameters.lean` proves about the fixed parameters
 `p`, `q` and `g`: `p` exceeds one and fits the 512 bytes of `point`, `q` is a

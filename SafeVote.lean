@@ -12,7 +12,7 @@ import SafeVote.Box.Accept
 import SafeVote.Box.Reader
 import SafeVote.Box.Framing
 import SafeVote.Box.Arithmetic
-import SafeVote.Profile.Group
+import SafeVote.Profile.Int4096
 import SafeVote.Box.Soundness
 import SafeVote.Box.Completeness
 import SafeVote.Box.Transcripts
