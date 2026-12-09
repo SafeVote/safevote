@@ -10,6 +10,7 @@ import SafeVote.Box.Aggregate
 import SafeVote.Box.Receipt
 import SafeVote.Box.Accept
 import SafeVote.Box.Reader
+import SafeVote.Box.Framing
 import SafeVote.Profile.Quorum
 import SafeVote.Reconcile
 import SafeVote.Reconcile.Codec
