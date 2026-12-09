@@ -131,8 +131,9 @@ theorem q_fermat {x : Nat} (h0 : 0 < x) (hx : x < q) : x ^ (q - 1) % q = 1 :=
   q_lucas.fermat h0 hx
 
 /-- `Nat.powMod x (q - 2) q` inverts every nonzero residue `x` of `q`.
-    `Box.weight` divides this way, and `Box.weight_recombines` and
-    `Box.challenge_inverse` take the inverse from here. -/
+    `Box.weight` divides this way, and `Box.weight_recombines` takes the
+    inverse from here. It is the law `inverse` of the suite `int4096`, which
+    special soundness uses to invert a difference of two challenges. -/
 theorem q_inverse : ∀ x, 0 < x → x < q → x * Nat.powMod x (q - 2) q % q = 1 := by
   intro x h0 hx
   rw [Nat.powMod_def]

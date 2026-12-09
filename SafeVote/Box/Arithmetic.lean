@@ -1,19 +1,21 @@
 import SafeVote.Box.Aggregate
-import SafeVote.Profile.Parameters
+import SafeVote.Profile.Int4096
 
 /-! # The arithmetic behind the tally
 
 `Board.aggregate` multiplies ciphertexts and `columnsOK` raises two shares to
 the weights from `weight`. This file states what that arithmetic computes.
 
-No theorem here takes a hypothesis about the fixed parameters `p`, `q` and
-`g`. The facts that are used are proven in `Profile/Parameters.lean`: `p`
-exceeds one, the `q`-th power of `g` is one, `Nat.powMod x (q - 2) q` inverts
-`x` modulo `q` because `q` is prime, and exponents of `g` below `q` are
-determined by the power. `p` is not proven prime and nothing here needs it.
+The group is the suite `int4096`. What holds for every suite is proven once
+under `Profile/Suite` and used here through `int4096_laws`. No theorem here
+takes a hypothesis about the fixed parameters `p`, `q` and `g`. The facts
+that are used are proven in `Profile/Parameters.lean`: `p` exceeds one, the
+`q`-th power of `g` is one, `Nat.powMod x (q - 2) q` inverts `x` modulo `q`
+because `q` is prime, and exponents of `g` below `q` are determined by the
+power. `p` is not proven prime and nothing here needs it.
 
 The hypotheses that remain are about the inputs and the record: bounds below
-`q`, that the `q`-th power of an element is one, that a ciphertext is a lifted
+`q`, that an element passes `member`, that a ciphertext is a lifted
 encryption and that a share is honest. Nothing in this file says that a share
 is honest, that a proof is sound or that a ciphertext hides its content. -/
 
@@ -22,43 +24,39 @@ open SafeVote.Profile
 
 /-! ## Encryptions multiply -/
 
-/-- A lifted ElGamal encryption of the number `m` under `key` with nonce `r`. -/
-def lifted (key r m : Nat) : Cipher := ⟨power g r, mul (power key r) (power g m)⟩
+/-- A lifted ElGamal encryption of the number `m` under `key` with nonce `r`:
+    the pair `g ^ r` and `key ^ r * g ^ m` in the fixed group. -/
+abbrev lifted (key r m : Nat) : Cipher := int4096.lifted key r m
 
-/-- The executable `encryption` is the lifted encryption of one or of zero. -/
+/-- The executable `product` is the product of the suite. -/
+theorem product_eq (xs : List Cipher) : product xs = int4096.product xs := rfl
+
+/-- A lifted encryption written with `mul` and `power`. -/
+theorem lifted_eq (key r m : Nat) :
+    lifted key r m = ⟨power g r, mul (power key r) (power g m)⟩ := rfl
+
+/-- The executable `encryption` is the lifted encryption of one or of zero.
+    The two branches are reduced by rewriting. Left to the kernel, the
+    comparison of `g` with `if true then g else 1` would evaluate `g` from its
+    bytes. -/
 theorem encryption_lifted (key nonce : Nat) (yes : Bool) :
     encryption key nonce yes = lifted key nonce (if yes then 1 else 0) := by
   cases yes
-  · simp only [encryption, lifted, Bool.false_eq_true, ↓reduceIte, power_zero]
-  · simp only [encryption, lifted, ↓reduceIte, mul, power, Nat.powMod_def, Nat.pow_one,
-      Nat.mul_mod_mod]
+  · simp only [encryption, Bool.false_eq_true, ↓reduceIte, lifted_eq, power_zero]
+  · simp only [encryption, ↓reduceIte, lifted_eq, power_one g_lt_p]
 
 /-- The product law. `Cipher.times` on two lifted encryptions under one key adds
-    the nonces and adds the encrypted numbers. This holds for any modulus and
-    any `g`. -/
-theorem lifted_times (key r₁ m₁ r₂ m₂ : Nat) :
-    (lifted key r₁ m₁).times (lifted key r₂ m₂) = lifted key (r₁ + r₂) (m₁ + m₂) := by
-  simp only [Cipher.times, lifted]
-  rw [mul_mul_mul_comm, power_add, power_add, power_add]
-
-private theorem lifted_zero (key : Nat) : lifted key 0 0 = ⟨1, 1⟩ := by
-  simp only [lifted, power_zero, mul, Nat.mul_one, Nat.mod_eq_of_lt one_lt_p]
-
-private theorem fold_lifted (key : Nat) (parts : List (Nat × Nat)) (r m : Nat) :
-    (parts.map fun x => lifted key x.1 x.2).foldl Cipher.times (lifted key r m) =
-      lifted key (r + (parts.map (·.1)).sum) (m + (parts.map (·.2)).sum) := by
-  induction parts generalizing r m with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.map_cons, List.foldl_cons, List.sum_cons]
-    rw [lifted_times, ih, Nat.add_assoc, Nat.add_assoc]
+    the nonces and adds the encrypted numbers. -/
+theorem lifted_times {key : Nat} (hkey : member key = true) (r₁ m₁ r₂ m₂ : Nat) :
+    (lifted key r₁ m₁).times (lifted key r₂ m₂) = lifted key (r₁ + r₂) (m₁ + m₂) :=
+  int4096_laws.lifted_times hkey r₁ m₁ r₂ m₂
 
 /-- The executable `product` of lifted encryptions under one key is the lifted
     encryption of the sum, with the sum of the nonces. -/
-theorem product_lifted (key : Nat) (parts : List (Nat × Nat)) :
+theorem product_lifted {key : Nat} (hkey : member key = true) (parts : List (Nat × Nat)) :
     product (parts.map fun x => lifted key x.1 x.2) =
-      lifted key (parts.map (·.1)).sum (parts.map (·.2)).sum := by
-  rw [product, ← lifted_zero key, fold_lifted, Nat.zero_add, Nat.zero_add]
+      lifted key (parts.map (·.1)).sum (parts.map (·.2)).sum :=
+  int4096_laws.product_lifted hkey parts
 
 /-- If column `j` of every voter's last admitted envelope is a lifted encryption
     under one key, column `j` of the aggregate is the lifted encryption of the
@@ -67,11 +65,11 @@ theorem product_lifted (key : Nat) (parts : List (Nat × Nat)) :
 theorem aggregate_lifted {pin : Bytes} {wanted : Option Lean.Json} {header : Lean.Json}
     {rows : List Lean.Json} {b : Board} {keys : List Bytes} {casts : List Admission}
     (h : Reached pin wanted header rows b keys casts) {j : Nat}
-    (hj : j < b.e.widths.sum) {key : Nat} {parts : List (Nat × Nat)}
+    (hj : j < b.e.widths.sum) {key : Nat} (hkey : member key = true) {parts : List (Nat × Nat)}
     (hparts : (lastBallots keys casts).filterMap (·.votes[j]?) =
       parts.map fun x => lifted key x.1 x.2) :
     b.aggregate[j]? = some (lifted key (parts.map (·.1)).sum (parts.map (·.2)).sum) := by
-  rw [aggregate_column h hj, hparts, product_lifted]
+  rw [aggregate_column h hj, hparts, product_lifted hkey]
 
 /-! ## Two shares recombine -/
 
@@ -199,7 +197,7 @@ theorem column_check_iff {i j : Nat} (hi : i < q) (hj : j < q) (hij : i ≠ j)
       (power (power (lifted (power g s) r m).a (s + c * j)) (weight j i))) (power g n) =
       (lifted (power g s) r m).b ↔ n = m := by
   have hb : (lifted (power g s) r m).b = power g (r * s + m) := by
-    simp only [lifted]
+    show mul (power (power g s) r) (power g m) = power g (r * s + m)
     rw [power_power, power_add, Nat.mul_comm s r]
   have ha : (lifted (power g s) r m).a = power g r := rfl
   rw [hb, ha, column_value hi hj hij]
@@ -261,7 +259,7 @@ theorem honest_total {pin : Bytes} {wanted : Option Lean.Json} {header : Lean.Js
     (hxs : x = power (power g (parts.map (·.1)).sum) (s + c * i))
     (hys : y = power (power g (parts.map (·.1)).sum) (s + c * j)) :
     n = (parts.map (·.2)).sum := by
-  have hagg := aggregate_lifted h hk hparts
+  have hagg := aggregate_lifted h hk (member_power g_member s) hparts
   obtain ⟨hle, heq⟩ := columnsOK_column hcheck hagg hx hy hn
   rw [hxs, hys] at heq
   exact (column_check_iff hi hj hij s c _ hsum (Nat.lt_of_le_of_lt hle hturnout)).mp heq

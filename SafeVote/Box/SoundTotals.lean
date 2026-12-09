@@ -36,82 +36,31 @@ open Lean SafeVote.Profile
 
 /-- Two lifted encryptions under one key that are the same ciphertext encrypt
     the same number, for numbers below `q`. -/
-theorem lifted_number {key : Nat} (hkey : power key q = 1) {r r' m m' : Nat}
-    (hm : m < q) (hm' : m' < q) (h : lifted key r m = lifted key r' m') : m = m' := by
-  have ha : power g r = power g r' := congrArg Cipher.a h
-  have hb : mul (power key r) (power g m) = mul (power key r') (power g m') := congrArg Cipher.b h
-  have hr : r % q = r' % q := by
-    apply g_log _ _ (Nat.mod_lt _ q_pos) (Nat.mod_lt _ q_pos)
-    rw [← power_order g_order, ← power_order g_order, ha]
-  rw [power_congr hkey hr] at hb
-  exact g_log m m' hm hm'
-    (mul_left_cancel (power_order_closed hkey r') (power_lt _ _) (power_lt _ _) hb)
+theorem lifted_number {key : Nat} (hkey : member key = true) {r r' m m' : Nat}
+    (hm : m < q) (hm' : m' < q) (h : lifted key r m = lifted key r' m') : m = m' :=
+  int4096_laws.lifted_number hkey hm hm' h
 
 /-- No ciphertext encrypts both zero and one. -/
-theorem not_both {key : Nat} (hkey : power key q = 1) {ct : Cipher}
-    (h0 : Encrypts key ct 0) (h1 : Encrypts key ct 1) : False := by
-  obtain ⟨r, rfl⟩ := h0
-  obtain ⟨r', h⟩ := h1
-  exact absurd (lifted_number hkey q_pos one_lt_q h) (by decide)
+theorem not_both {key : Nat} (hkey : member key = true) {ct : Cipher}
+    (h0 : Encrypts key ct 0) (h1 : Encrypts key ct 1) : False :=
+  int4096_laws.not_both hkey h0 h1
 
-open Classical in
 /-- The number of ciphertexts in the list that encrypt one under `key`. -/
-noncomputable def ones (key : Nat) (cts : List Cipher) : Nat :=
-  cts.countP fun ct => decide (Encrypts key ct 1)
+noncomputable abbrev ones (key : Nat) (cts : List Cipher) : Nat := int4096.ones key cts
 
 /-- Ciphertexts that each encrypt zero or one are lifted encryptions of
     numbers that are at most one. -/
 theorem bits_parts {key : Nat} {cts : List Cipher} (h : ∀ ct ∈ cts, EncryptsBit key ct) :
     ∃ parts : List (Nat × Nat), cts = parts.map (fun x => lifted key x.1 x.2) ∧
-      ∀ x ∈ parts, x.2 ≤ 1 := by
-  induction cts with
-  | nil => exact ⟨[], rfl, fun _ hx => absurd hx List.not_mem_nil⟩
-  | cons ct cts ih =>
-    obtain ⟨parts, hparts, hbits⟩ := ih (fun c hc => h c (List.mem_cons_of_mem _ hc))
-    have hcons : ∀ (r m : Nat), m ≤ 1 → ct = lifted key r m →
-        ∃ parts : List (Nat × Nat), ct :: cts = parts.map (fun x => lifted key x.1 x.2) ∧
-          ∀ x ∈ parts, x.2 ≤ 1 := by
-      intro r m hm hct
-      refine ⟨(r, m) :: parts, by rw [List.map_cons, ← hparts, hct], ?_⟩
-      intro x hx
-      rcases List.mem_cons.mp hx with rfl | hmem
-      · exact hm
-      · exact hbits x hmem
-    rcases h ct (List.mem_cons_self ..) with ⟨r, hr⟩ | ⟨r, hr⟩
-    · exact hcons r 0 (Nat.zero_le 1) hr
-    · exact hcons r 1 (Nat.le_refl 1) hr
-
-private theorem sum_le_length {parts : List (Nat × Nat)} (h : ∀ x ∈ parts, x.2 ≤ 1) :
-    (parts.map (·.2)).sum ≤ parts.length := by
-  induction parts with
-  | nil => exact Nat.le_refl 0
-  | cons x xs ih =>
-    have hx := h x (List.mem_cons_self ..)
-    have hxs := ih (fun y hy => h y (List.mem_cons_of_mem _ hy))
-    simp only [List.map_cons, List.sum_cons, List.length_cons]
-    omega
+      ∀ x ∈ parts, x.2 ≤ 1 :=
+  Suite.bits_parts h
 
 /-- For lifted encryptions of numbers that are at most one, the sum of the
     numbers is the number of ciphertexts that encrypt one. -/
-theorem ones_parts {key : Nat} (hkey : power key q = 1)
+theorem ones_parts {key : Nat} (hkey : member key = true)
     {parts : List (Nat × Nat)} (h : ∀ x ∈ parts, x.2 ≤ 1) :
-    ones key (parts.map fun x => lifted key x.1 x.2) = (parts.map (·.2)).sum := by
-  induction parts with
-  | nil => rfl
-  | cons x xs ih =>
-    have hx := h x (List.mem_cons_self ..)
-    have hxs := ih (fun y hy => h y (List.mem_cons_of_mem _ hy))
-    unfold ones at hxs ⊢
-    simp only [List.map_cons, List.sum_cons, List.countP_cons, hxs]
-    obtain ⟨r, m⟩ := x
-    have hm : m = 0 ∨ m = 1 := by
-      have : m ≤ 1 := hx
-      omega
-    rcases hm with rfl | rfl
-    · have hno : ¬ Encrypts key (lifted key r 0) 1 := fun h1 => not_both hkey ⟨r, rfl⟩ h1
-      simp [hno]
-    · have hyes : Encrypts key (lifted key r 1) 1 := ⟨r, rfl⟩
-      simp [hyes, Nat.add_comm]
+    ones key (parts.map fun x => lifted key x.1 x.2) = (parts.map (·.2)).sum :=
+  int4096_laws.ones_parts hkey h
 
 /-! ## The public share keys recombine to the election key -/
 
@@ -224,7 +173,7 @@ theorem sound_total (h : Reached pin wanted header rows b keys casts)
   have hkey := (member_iff.mp hkeym).2.2
   have hslope := (member_iff.mp hslopem).2.2
   obtain ⟨parts, hparts, hle⟩ := bits_parts hbits
-  have hagg := aggregate_lifted h hk hparts
+  have hagg := aggregate_lifted h hk hkeym hparts
   rw [hct] at hagg
   cases hagg
   obtain ⟨hnle, heq⟩ := columnsOK_column hcheck hct hx hy hn
@@ -234,8 +183,8 @@ theorem sound_total (h : Reached pin wanted header rows b keys casts)
     rw [List.length_map] at this
     rw [← this]
     exact List.length_filterMap_le _ _
-  have hsum := sum_le_length hle
-  rw [hparts, ones_parts hkey hle]
+  have hsum := Suite.sum_le_length hle
+  rw [hparts, ones_parts hkeym hle]
   exact honest_column hkey hslope hi hj hij hxs hys (by omega) (by omega) heq
 
 end
@@ -246,15 +195,15 @@ end
     encrypts one, exactly one selection encrypts one. The first condition is
     the statement of the selection proofs and the second the statement of the
     contest proof. -/
-theorem one_selection {key : Nat} (hkey : power key q = 1)
+theorem one_selection {key : Nat} (hkey : member key = true)
     {votes : List Cipher} (hlen : votes.length < q)
     (hbits : ∀ ct ∈ votes, EncryptsBit key ct) (hone : Encrypts key (product votes) 1) :
     ones key votes = 1 := by
   obtain ⟨parts, hparts, hle⟩ := bits_parts hbits
-  have hsum := sum_le_length hle
+  have hsum := Suite.sum_le_length hle
   have hplen : parts.length = votes.length := by rw [hparts, List.length_map]
   rw [hparts, ones_parts hkey hle]
-  rw [hparts, product_lifted] at hone
+  rw [hparts, product_lifted hkey] at hone
   obtain ⟨r, hr⟩ := hone
   exact lifted_number hkey (by omega) one_lt_q hr
 
@@ -281,7 +230,7 @@ theorem contest_one {expected : Bytes} {config : Json} {e : Election}
           ones e.key group = 1) := by
   obtain ⟨groups, hvotes, hwidths, hgood⟩ := envelope_checked h
   refine ⟨groups, hvotes, hwidths, fun group hgroup => ⟨hgood group hgroup, ?_⟩⟩
-  have hkey := (member_iff.mp (election_members he).1).2.2
+  have hkey := (election_members he).1
   have hmem : group.length ∈ e.widths := hwidths ▸ List.mem_map_of_mem hgroup
   have hsum := election_widths he
   have hle := mem_le_sum hmem
@@ -348,8 +297,8 @@ theorem counted_selected (h : Reached pin wanted header rows b keys casts) {k : 
   exact envelope_selected hpacket ct (List.mem_of_getElem? hk)
 
 /-- Column `k` of the aggregate is the product of the counted ciphertexts of
-    column `k`. Both components of that product are residues whose `q`-th
-    power is one, because `bitOK` checked each factor with `Cipher.valid`. -/
+    column `k`. Both components of that product pass `member`, because
+    `bitOK` checked each factor with `Cipher.valid`. -/
 theorem aggregate_counted (h : Reached pin wanted header rows b keys casts) {k : Nat}
     (hk : k < b.e.widths.sum) :
     b.aggregate[k]? = some (product (counted keys casts k)) ∧
@@ -433,10 +382,8 @@ theorem recount_forced (h : Reached pin wanted header rows b keys casts)
         ForgedShare b.e b.close j k (product (counted keys casts k)) y) := by
   obtain ⟨x, y, n, hx, hy, hn, hsel, ⟨s, hs⟩, ⟨s', hs'⟩, hsound⟩ :=
     recount_sound h hij hfirst hsecond hcheck hk
-  obtain ⟨hkeym, hslopem⟩ := reached_members h
-  have hkey := (member_iff.mp hkeym).2.2
-  have hslope := (member_iff.mp hslopem).2.2
-  obtain ⟨-, -, hin, -⟩ := aggregate_counted h hk
+  obtain ⟨hkey, hslope⟩ := reached_members h
+  obtain ⟨-, hin, -⟩ := aggregate_counted h hk
   refine ⟨x, y, n, hx, hy, hn, ?_⟩
   by_cases hbits : ∀ ct ∈ counted keys casts k, EncryptsBit b.e.key ct
   · by_cases hxs : HonestShare b.e i (product (counted keys casts k)) x

@@ -7,33 +7,21 @@ host. This file proves that `bitOK` accepts every ballot `prepare` returns,
 under the same pin and key, and that its ciphertext is the `encryption` of
 the choice.
 
-The key needs only a `q`-th power of one. That `g` raised to a nonce between
-zero and `q` is not one, which `Cipher.valid` checks, follows from `g_log`:
-exponents of `g` below `q` are determined by the power. -/
+The key must pass `member`. That the answer of an honest prover recomputes to
+its commitments is proven once for every suite
+(`Suite.Laws.honest_commitments`). That `g` raised to a nonce between zero and
+`q` is not one, which `Cipher.valid` checks, follows from `g_log`: exponents
+of `g` below `q` are determined by the power. -/
 
 namespace SafeVote.Box
 open SafeVote.Profile
 
-/-- The answer `prepare` computes, plus the nonce times the challenge, is the
-    witness modulo `q`. -/
-private theorem answer_exponent (w c n : Nat) :
-    ((w + q - c * n % q) % q + n * c) % q = w % q := by
-  have hr : c * n % q < q := Nat.mod_lt _ q_pos
-  have hdiv := Nat.div_add_mod (c * n) q
-  have hsum : w + q - c * n % q + c * n = w + q * (c * n / q + 1) := by
-    rw [Nat.mul_add, Nat.mul_one]
-    omega
-  rw [Nat.mod_add_mod, Nat.mul_comm n c, hsum, Nat.add_mul_mod_self_left]
-
 /-- The commitments a verifier recomputes from the answer of `prepare` are
     the ones made with the witness. -/
-private theorem honest_commitments {key : Nat} (hkey : power key q = 1) (n w c : Nat) :
+private theorem honest_commitments {key : Nat} (hkey : member key = true) (n w c : Nat) :
     commitments g key (power g n) (power key n) ⟨c, (w + q - c * n % q) % q⟩ =
-      point (power g w) ++ point (power key w) := by
-  have hexp := answer_exponent w c n
-  simp only [commitments]
-  rw [power_power, power_power, power_add, power_add, power_congr g_order hexp,
-    power_congr hkey hexp]
+      point (power g w) ++ point (power key w) :=
+  int4096_laws.honest_commitments g_member hkey n w c
 
 /-- The executable encryption of "no". -/
 theorem encryption_false (key nonce : Nat) :
@@ -46,22 +34,22 @@ theorem encryption_true (key nonce : Nat) :
   simp only [encryption, ↓reduceIte]
 
 /-- `encryption` with a nonce between zero and `q` passes `Cipher.valid`. -/
-theorem encryption_valid {key : Nat} (hkey : power key q = 1) {nonce : Nat}
+theorem encryption_valid {key : Nat} (hkey : member key = true) {nonce : Nat}
     (h0 : 0 < nonce) (hq : nonce < q) (yes : Bool) :
     (encryption key nonce yes).valid = true := by
-  have ha : power (power g nonce) q = 1 := power_order_closed g_order nonce
+  have ha : member (power g nonce) = true := member_power g_member nonce
   have hne : power g nonce ≠ 1 := by
     intro h1
     have := g_log nonce 0 hq q_pos (h1.trans (power_zero g).symm)
     omega
-  have hb : power (encryption key nonce yes).b q = 1 := by
+  have hb : member (encryption key nonce yes).b = true := by
     cases yes
     · rw [encryption_false]
-      exact power_order_closed hkey nonce
+      exact member_power hkey nonce
     · rw [encryption_true]
-      exact mul_order (power_order_closed hkey nonce) g_order
-  simp only [Cipher.valid, Bool.and_eq_true, bne_iff_ne, ne_eq, member_iff]
-  exact ⟨⟨hne, pos_of_order ha, power_lt _ _, ha⟩, pos_of_order hb, mul_lt _ _, hb⟩
+      exact member_mul (member_power hkey nonce) g_member
+  simp only [Cipher.valid, Bool.and_eq_true, bne_iff_ne, ne_eq]
+  exact ⟨⟨hne, ha⟩, hb⟩
 
 /-- The second component of an encryption of zero is the key raised to the
     nonce. -/
@@ -77,15 +65,9 @@ private theorem encryption_yes (key nonce : Nat) :
   show mul (mul (power key nonce) g) (power g (q - 1)) = power key nonce
   rw [mul_assoc, mul_comm g, g_inverse, mul_one (power_lt _ _)]
 
-/-- The challenge that completes a simulated one to the hash. -/
-private theorem challenge_sum {total c : Nat} (ht : total < q) (hc : c < q) :
-    ((total + q - c) % q + c) % q = total := by
-  rw [Nat.mod_add_mod, show total + q - c + c = total + q by omega, Nat.add_mod_right,
-    Nat.mod_eq_of_lt ht]
-
 /-- `bitOK` accepts a ballot for an encryption of zero whose first answer is
     computed as `prepare` computes it and whose second answer is simulated. -/
-private theorem accepts_zero {key : Nat} (hkey : power key q = 1) {pin : Bytes} {ct : Cipher}
+private theorem accepts_zero {key : Nat} (hkey : member key = true) {pin : Bytes} {ct : Cipher}
     {n w : Nat} {sim : Response} (hct : ct.valid = true) (ha : ct.a = power g n)
     (hb : ct.b = power key n) (hsim : sim.valid = true) :
     let other := commitments g key ct.a (mul ct.b (power g (q - 1))) sim
@@ -105,11 +87,11 @@ private theorem accepts_zero {key : Nat} (hkey : power key q = 1) {pin : Bytes} 
     show num (domain "bit" (pin ++ point key ++ ct.bytes ++ honest ++ other)) % q = total
     rw [ByteArray.append_assoc]
   rw [hchal]
-  exact challenge_sum (Nat.mod_lt _ q_pos) (response_valid.mp hsim).1
+  exact Suite.challenge_sum (Nat.mod_lt _ q_pos) (response_valid.mp hsim).1
 
 /-- `bitOK` accepts a ballot for an encryption of one whose second answer is
     computed as `prepare` computes it and whose first answer is simulated. -/
-private theorem accepts_one {key : Nat} (hkey : power key q = 1) {pin : Bytes} {ct : Cipher}
+private theorem accepts_one {key : Nat} (hkey : member key = true) {pin : Bytes} {ct : Cipher}
     {n w : Nat} {sim : Response} (hct : ct.valid = true) (ha : ct.a = power g n)
     (hb : mul ct.b (power g (q - 1)) = power key n) (hsim : sim.valid = true) :
     let other := commitments g key ct.a ct.b sim
@@ -129,13 +111,13 @@ private theorem accepts_one {key : Nat} (hkey : power key q = 1) {pin : Bytes} {
     show num (domain "bit" (pin ++ point key ++ ct.bytes ++ other ++ honest)) % q = total
     rw [ByteArray.append_assoc]
   rw [hchal, Nat.add_comm]
-  exact challenge_sum (Nat.mod_lt _ q_pos) (response_valid.mp hsim).1
+  exact Suite.challenge_sum (Nat.mod_lt _ q_pos) (response_valid.mp hsim).1
 
 /-- Completeness of the selection proof. Every ballot that `prepare` returns
     carries the `encryption` of the choice under the given nonce, and `bitOK`
-    accepts it under the same pin and key. The `q`-th power of the key must be
-    one, which holds for the election key of an accepted configuration. -/
-theorem prepare_accepted {key : Nat} (hkey : power key q = 1) {pin : Bytes}
+    accepts it under the same pin and key. The key must pass `member`, which
+    holds for the election key of an accepted configuration. -/
+theorem prepare_accepted {key : Nat} (hkey : member key = true) {pin : Bytes}
     {yes : Bool} {nonce witness : Nat} {sim : Response} {b : Ballot}
     (h : prepare pin key yes nonce witness sim = .ok b) :
     b.ct = encryption key nonce yes ∧ bitOK pin key b = true := by
