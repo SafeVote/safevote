@@ -10,8 +10,9 @@ kernel evaluates them itself, so they add nothing to what the proofs rest on.
 
 * `q` is `2 ^ 256 - 189` and it is prime. The proof is a Pratt certificate: a
   witness for Lucas's test for `q` and for every prime the test needs, down to
-  two. The certificate was found by factoring outside Lean. Nothing about that
-  search is trusted, because the kernel runs `Pratt.check` on every line.
+  two. The certificate was found by factoring outside Lean, and
+  `scripts/pratt-certificate.py` finds it again. Nothing about that search is
+  trusted, because the kernel runs `Pratt.check` on every line.
 * `q` lies between `2 ^ 32` and `2 ^ 256`.
 * `Nat.powMod x (q - 2) q` inverts every nonzero residue `x` of `q`.
 * `1 < g < p < 256 ^ 512`, and the `q`-th power of `g` is one modulo `p`.
@@ -30,8 +31,15 @@ namespace SafeVote.Profile
 /-- A Pratt certificate for `q`, largest prime first. Each line names a prime,
     a witness for Lucas's test, and the prime factors of the prime minus one
     with their exponents. Every factor other than two has its own line below.
-    The lines were found by factoring outside Lean. They are data, and
-    `qCertificate_ok` is what checks them. -/
+
+    The lines were found by factoring outside Lean. To find them again, run
+    `python3 scripts/pratt-certificate.py` from the repository root. It factors
+    each prime minus one by trial division and Pollard's `p - 1` method, takes
+    the least witness and prints the lines that stand between the brackets
+    here. It needs the Python standard library alone and a few seconds.
+
+    The script is not trusted and neither is any other search. The lines are
+    data, and `qCertificate_ok` is what checks them. -/
 def qCertificate : List Pratt.Line := [
   ⟨115792089237316195423570985008687907853269984665640564039457584007913129639747, 2,
     [(2, 1), (3, 1), (29, 1), (222587, 1), (1521613, 1), (4463413, 1),
