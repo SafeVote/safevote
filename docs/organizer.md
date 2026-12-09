@@ -150,6 +150,6 @@ make hosted-browser-test remote-browser-test
 make accessibility-test
 ```
 
-The browser install uses the pinned test dependencies only. It does not download a browser. The optional `PLAYWRIGHT_CORE` variable can override the module path. The accessibility target runs both browser suites with axe-core and horizontal overflow checks. Thirteen checks cover the organizer and hosted journey, including signed-list import and approval. It cannot measure screen reader comprehension, touch interaction, hardware authenticators or actual voter success.
+The browser install uses the pinned test dependencies only. It does not download a browser. The optional `PLAYWRIGHT_CORE` variable can override the module path. The accessibility target runs axe-core and horizontal overflow checks in 25 states. Thirteen cover the organizer and hosted journey, including signed-list import and approval, seven cover the voter site and five cover the local developer rehearsal. It cannot measure screen reader comprehension, touch interaction, hardware authenticators or actual voter success.
 
 The [browser exercise](../tests/test_hosted_browser.ts) uses virtual authenticators, isolated profiles and a synthetic election. It tests account restrictions, signed eligibility, independent approval, private package verification, backup, unsupported PRF fallback, ciphertext tampering, casting and local removal. No live identity provider, wallet, hosting account or real voter is needed.

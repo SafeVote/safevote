@@ -85,13 +85,13 @@ Intake validates a submitted signature, then runs Lean out of process. One SQLit
 
 ## Reproduce the engineering checks
 
-- `make remote-test` runs the service, public recount, attacks on evidence, guardian-loss cases, separate CLI roles, TLS loopback and a record over 1 MiB. That large record has 2,048 synthetic shape-only keys and no casts. It exercises the input framing. Election throughput remains unmeasured.
+- `make remote-test` runs the service, public recount, attacks on evidence, guardian-loss cases, separate CLI roles, TLS loopback and a record over 1 MiB. That large record has 2,048 synthetic shape-only keys and no casts. It exercises the input framing. The [local benchmark](benchmark.md) measures encrypted returns and recounts separately. Production capacity remains unmeasured.
 - `make test` adds kernel replay, native builds, earlier profiles and archive integrity. `make clients` sends the public record and a changed tally through each host binding.
 - Run `make browser-install` for pinned browser test tools. `make remote-browser-test` uses Playwright Core and an installed Chromium browser. Set `PLAYWRIGHT_CORE` to the absolute module entry point if necessary and `CHROMIUM` to the browser executable. The phone-sized browser test drops the response after admission, reloads, retries, replaces, counts and verifies the older receipt from local files. Physical mobile devices still need testing.
 
 ## Engineering boundaries
 
-This implementation supports a single shared style of 1–16 vote-for-one contests, 2–31 named options per contest and at most 128 encrypted columns including blanks. Labels are printable ASCII. It has no free-text write-ins, ballot-style assignment, adjudication, mixed paper/digital return reconciliation or tie resolution. Use the [wire specification](box-wire.md) to evaluate a second implementation.
+This implementation supports a single shared style of 1–16 vote-for-one contests, 2–31 named options per contest and at most 128 encrypted columns including blanks. Labels are printable ASCII. It has no free-text write-ins, ballot-style assignment, adjudication, mixed paper/digital return reconciliation or tie resolution. The [private reconciliation model](reconciliation.md) can resolve competing returns in a separate exercise. Connecting that decision to this tally requires [new evidence](private-replacement.md). Use the [wire specification](box-wire.md) to evaluate a second implementation.
 
 The credential roll is supplied externally. An ineligible addition, a duplicated person with two keys or an omitted eligible voter needs independent registration evidence. The board exposes the roll, participation, submission times, trackers and revision links. Short or unanimous results can disclose choices. The receipt itself contains neither selections nor openings. A person controlling the device can retain openings or alter the UI. This is not a receipt-freeness, coercion-resistance or compromised-device guarantee.
 

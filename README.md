@@ -28,7 +28,7 @@ The first run builds the pinned Lean toolchain’s executable and installs the l
 
 [![The running developer rehearsal shows a superseded receipt, a counted replacement and the rejected change.](docs/screenshots/dev-result.png)](docs/screenshots/dev-result.png)
 
-**Prefer the command line?** Run `make verify` with the Lean toolchain installed. It checks [the same public record](examples/box-1/record.ndjson) twice with two different sample receipts. Expect `superseded` then `counted`, with three accepted returns and two voters in both reports. This runs offline once Lean is installed.
+**Prefer the command line?** Run `make verify` with the Lean toolchain installed. It checks [the same public record](examples/box-1/record.ndjson) twice with two different sample receipts. Expect `superseded` then `counted`, with three accepted returns and two voters in both reports. This runs offline once Lean is installed. To investigate a missing return or compare two archives, [check a disputed receipt offline](docs/disputes.md).
 
 ## What can you check?
 
@@ -54,7 +54,7 @@ The fictional voter below first reviews a ballot for River Chen and Yes. They la
 
 ### Where trust remains
 
-A voter needs an authentic election code and a trustworthy device. An issuer can misidentify an eligible person. Two guardians working together could decrypt individual ballots. Public keys, timing and revisions can reveal participation and replacements. Independent operation, private replacement, coercion resistance and secure recovery of lost keys remain open work. The [assurance notes](docs/assurance.md) separate machine-checked statements from tested behavior and assumptions.
+A voter needs an authentic election code and a trustworthy device. An issuer can misidentify an eligible person. Two guardians working together could decrypt individual ballots. Public keys, timing and revisions can reveal participation and replacements. Independent operation, [private replacement](docs/private-replacement.md), coercion resistance and secure recovery of lost keys remain open work. The [assurance notes](docs/assurance.md) separate machine-checked statements from tested behavior and assumptions.
 
 ## Build with SafeVote
 

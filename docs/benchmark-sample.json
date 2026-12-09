@@ -1,0 +1,89 @@
+{
+  "schema": "safevote-local-benchmark-1",
+  "environment": {
+    "platform": "darwin",
+    "osRelease": "27.2.0",
+    "arch": "arm64",
+    "cpu": "Apple M5 Max",
+    "parallelism": 18,
+    "totalMemoryBytes": 137438953472,
+    "node": "v26.12.1",
+    "sqlite": "3.54.0",
+    "leanToolchain": "leanprover/lean4:v4.36.0",
+    "verifierSha256": "c4428efc87d441c230ccb2c1aa63aa33678b5146d7b5054f01ca8dcc55bcfcd4"
+  },
+  "workload": {
+    "profile": "sv-box-1",
+    "voters": 4,
+    "replacements": 2,
+    "admissions": 6,
+    "contestWidths": [
+      4,
+      3
+    ],
+    "concurrency": 1
+  },
+  "milliseconds": {
+    "setup": 1223.981,
+    "open": 125.37,
+    "unlock": {
+      "n": 6,
+      "sum": 378.948,
+      "min": 62.758,
+      "p50": 63.094,
+      "p95": 63.803,
+      "p99": 63.803,
+      "max": 63.803
+    },
+    "prepare": {
+      "n": 6,
+      "sum": 1563.073,
+      "min": 259.011,
+      "p50": 260.027,
+      "p95": 263.259,
+      "p99": 263.259,
+      "max": 263.259
+    },
+    "sign": {
+      "n": 6,
+      "sum": 5.137,
+      "min": 0.805,
+      "p50": 0.821,
+      "p95": 0.948,
+      "p99": 0.948,
+      "max": 0.948
+    },
+    "accept": {
+      "n": 6,
+      "sum": 726.686,
+      "min": 119.748,
+      "p50": 119.918,
+      "p95": 123.42,
+      "p99": 123.42,
+      "max": 123.42
+    },
+    "intakeBatch": 726.694,
+    "checkReceipts": 1.366,
+    "finish": 6440.331,
+    "leanRecount": 585.462,
+    "typescriptRecount": 2691.971
+  },
+  "batchAdmissionsPerSecond": 8.257,
+  "bytes": {
+    "signedPackets": 106194,
+    "publicRecord": 141930
+  },
+  "verified": {
+    "turnout": 4,
+    "firstReceipt": "superseded",
+    "totals": [
+      0,
+      1,
+      2,
+      1,
+      2,
+      1,
+      1
+    ]
+  }
+}

@@ -18,26 +18,26 @@ The selection schedule is deterministic. In contest j, zero-based voter i choose
 
 ## One measured run
 
-On 9 December 2026, the default workload ran on an Apple M5 Max with 128 GiB of memory, Darwin 27.2.0 arm64, 18 available logical CPUs, Node v26.12.1, SQLite 3.54.0 and Lean 4.36.0. The executable SHA-256 was `f4498c0c24c62f75d9d2e447a0eeb45fa5f57fada65d48ea818347beacbc3b8c`.
+On 9 December 2026, the [default workload](benchmark-sample.json) ran on an Apple M5 Max with 128 GiB of memory, Darwin 27.2.0 arm64, 18 available logical CPUs, Node v26.12.1, SQLite 3.54.0 and Lean 4.36.0. The executable SHA-256 was `c4428efc87d441c230ccb2c1aa63aa33678b5146d7b5054f01ca8dcc55bcfcd4`.
 
 | Per-return phase, six observations | Minimum ms | p50 ms | Maximum ms | Sum ms |
 | --- | ---: | ---: | ---: | ---: |
-| Read and unlock the voting key | 63.132 | 63.884 | 64.978 | 383.216 |
-| Encrypt selections and construct proofs | 260.439 | 261.402 | 267.080 | 1,575.384 |
-| Sign the packet | 0.820 | 0.842 | 0.949 | 5.202 |
-| Accept and commit a signed receipt | 121.033 | 121.480 | 123.607 | 732.096 |
+| Read and unlock the voting key | 62.758 | 63.094 | 63.803 | 378.948 |
+| Encrypt selections and construct proofs | 259.011 | 260.027 | 263.259 | 1,563.073 |
+| Sign the packet | 0.805 | 0.821 | 0.948 | 5.137 |
+| Accept and commit a signed receipt | 119.748 | 119.918 | 123.420 | 726.686 |
 
 | Whole phase | Elapsed ms |
 | --- | ---: |
-| Create credentials, election, role keys and database | 1,320.347 |
-| Open intake and check configuration and roll | 125.184 |
-| Accept the six already signed packets in sequence | 732.106 |
-| Verify all returned tickets against their trackers | 1.495 |
-| Freeze, witness, decrypt, tally, audit and install the local result | 6,567.239 |
-| Replay the final file with Lean | 569.795 |
-| Replay the final file with TypeScript | 2,654.579 |
+| Create credentials, election, role keys and database | 1,223.981 |
+| Open intake and check configuration and roll | 125.370 |
+| Accept the six already signed packets in sequence | 726.694 |
+| Verify all returned tickets against their trackers | 1.366 |
+| Freeze, witness, decrypt, tally, audit and install the local result | 6,440.331 |
+| Replay the final file with Lean | 585.462 |
+| Replay the final file with TypeScript | 2,691.971 |
 
-The contiguous intake batch processed **8.196 admissions per second** over its 732.106 ms interval. That interval contains the six acceptance calls in the first table. The signed packets totaled **106,194 bytes**. The complete public NDJSON record was **141,930 bytes**, including the configuration, roll, receipts, witness signatures, decryption shares and totals. Both verifiers found four effective votes, totals of `[0, 1, 2, 1]` and `[2, 1, 1]`, and a superseded first receipt. The last column in each contest is the blank count.
+The contiguous intake batch processed **8.257 admissions per second** over its 726.694 ms interval. That interval contains the six acceptance calls in the first table. The signed packets totaled **106,194 bytes**. The complete public NDJSON record was **141,930 bytes**, including the configuration, roll, receipts, witness signatures, decryption shares and totals. Both verifiers found four effective votes, totals of `[0, 1, 2, 1]` and `[2, 1, 1]`, and a superseded first receipt. The last column in each contest is the blank count.
 
 ## Measurement boundaries
 
