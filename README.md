@@ -4,9 +4,13 @@
 
 We use Lean 4 so auditors can inspect the counting and verification rules and machine-check proofs about the code that runs. A shared interface lets Swift, Kotlin, Rust, TypeScript and Python clients use the same verifier while offering interfaces suited to their users. [Client integration](docs/clients.md)
 
+**Run a remote election rehearsal.** The [remote ballot box](docs/remote-box.md) accepts encrypted returns from multiple voters on one shared ballot style. A voter can mark, review, check and discard a draft, cast, retry, replace and verify a saved receipt from home. Lean and a separate browser verifier independently recompute the effective ballots and check two-of-three guardian decryption. The public record makes revisions under a single election key linkable. Use synthetic votes only.
+
+**Check a finished election offline.** Open the [browser verifier](remote/index.html) locally. Paste the [example fingerprint](examples/box-1/fingerprint.txt) and select the [record](examples/box-1/record.ndjson) and [receipt](examples/box-1/superseded.json). Expect two voters, three accepted returns and a superseded receipt. Try the [replacement receipt](examples/box-1/counted.json) to see it counted. For a new election, follow the [operator walkthrough](docs/remote-box.md#run-a-complete-rehearsal).
+
 **Try the one-phone practice election.** Open the [voting desk](ui/web/index.html) in a modern browser. Choose a fictional vote, review and cast it, then check its signed receipt. You can replace the ballot and close the practice election to verify the final count. Everything runs locally. Swift and Kotlin hosts package the same accessible interface. [Platform build instructions](ui/README.md)
 
-**Available in Lean.** The remote binary profile checks encrypted ballots, intake receipts, witnessed history, private replacement and an aggregate decryption proof. The public trusts three of four independent auditors for filtering. The practice desk simulates those roles on one device. The independent ElectionGuard 2.1 context check, plaintext reference tally and Helios arithmetic check remain available. [Profile](docs/remote-profile.md) · [Proofs and trust assumptions](docs/assurance.md)
+**Earlier private-audit profile.** The remote binary profile checks encrypted ballots, intake receipts, witnessed history, private replacement and an aggregate decryption proof. The public trusts three of four independent auditors for filtering. The practice desk simulates those roles on one device. The independent ElectionGuard 2.1 context check, plaintext reference tally and Helios arithmetic check remain available. [Profile](docs/remote-profile.md) · [Proofs and trust assumptions](docs/assurance.md)
 
 Conventional mail-in voting is the security baseline for this work. Voters should be able to check that their ballot was recorded as cast, and anyone should be able to verify the tally while individual choices remain secret. [Remote protocol decision and voter journey](docs/remote-design.md)
 
@@ -16,6 +20,8 @@ Install the [Lean toolchain manager](https://lean-lang.org/install/). The reposi
 
 ```sh
 make demo
+PIN=$(cat examples/box-1/fingerprint.txt)
+.lake/build/bin/safevote recount "$PIN" < examples/box-1/record.ndjson
 make test
 .lake/build/bin/safevote < examples/eg-context.json
 .lake/build/bin/safevote < examples/remote-v1/remote-receipt.json
@@ -23,9 +29,9 @@ make test
 make ui-test
 ```
 
-The example has two cast records and one challenged record. Ash receives one vote for mayor. South and West receive two and one votes for council. The blank mayor response contributes to turnout. The challenged record contributes to the challenged count alone. [Input](examples/tally.json) · [Expected output](examples/tally.expected.json)
+The plaintext demo has two cast records and one challenged record. Ash receives one vote for mayor. South and West receive two and one votes for council. The blank mayor response contributes to turnout. The challenged record contributes to the challenged count alone. [Input](examples/tally.json) · [Expected output](examples/tally.expected.json)
 
-`make test` builds the executable and native library, replays project declarations in Lean's kernel, verifies the reference archive and runs the integration tests. It needs a POSIX host, a C compiler, make, Python 3 and OpenSSL 3. The command-line tool reads one request through end-of-file and writes one JSON response to standard output.
+`make test` builds the executable and native library, replays project declarations in Lean's kernel, verifies the reference archive and runs the integration tests. It needs a POSIX host, a C compiler, make, Python 3, OpenSSL 3 and Node with built-in SQLite and Web Crypto. The remote tests ran under Node 26.12.1. With no arguments, the command-line tool reads one request through end-of-file and writes one JSON response to standard output.
 
 ## Repository guide
 
@@ -38,6 +44,8 @@ Start with the [master plan](MASTER_PLAN.md) for the current milestone and its a
 | [SafeVote/Helios.lean](SafeVote/Helios.lean) | Fixed-group public product check and its arithmetic proofs |
 | [ElectionGuard context](SafeVote/ElectionGuard/Context.lean) | Parameter and manifest checks, HMAC refinement and acceptance theorem |
 | [Remote replacement model](SafeVote/Remote.lean) | Last-authorized-ballot rule and proofs about the effective set |
+| [Public remote recount](SafeVote/Box/) | Lean checks for the election, each signed envelope and revision, the witnessed close, threshold proofs and exact totals |
+| [Remote voting service and browser](remote/) | One-phone client, operator ceremonies, durable intake, CLI and separate web recount |
 | [Remote ballot verifier](SafeVote/Profile/) | Encrypted ballots, signed admissions, witnessed history, private replacement audit and public decryption |
 | [One-phone voting desk](ui/README.md) | Swift, Kotlin and web interfaces for casting, saving receipts and checking a closed election |
 | [Wire contract](docs/wire.md) | Input grammar, limits, errors and output semantics |

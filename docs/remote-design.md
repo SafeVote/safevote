@@ -2,7 +2,9 @@
 
 **Choose a distinct SafeVote remote protocol.** Use ElectionGuard 2.1.0 as the first candidate for the encrypted tally of selection contests. Specify the remote voting ceremony and its evidence separately. Keep Helios as a historical and arithmetic reference. Learn from Belenios’s credential, revoting and shuffle designs using the published specifications. The decision is an architecture for research. The first implemented profile uses a signed, election-scoped authorization and a one-phone casting and receipt workflow. [Remote binary profile](remote-profile.md)
 
-The proposed bulletin board gives voters and auditors a common ordered record of commitments. The remaining design work includes proving which authorized submission survives a revote and how a voter obtains a remedy for an accepted ballot that disappears. [Publication assumptions and open questions](publication-evidence.md)
+**Implemented remote return.** The [public ballot box](remote-box.md) now connects a one-phone browser client to a separate durable service. A signed, election-scoped public key authorizes each encrypted ballot. All observers can recompute which revisions survive. A three-of-four close and two-of-three tally provide separate checks. Revision links and signed acceptance times are public. The [private binary prototype](remote-profile.md) retains different disclosure and trust assumptions.
+
+The remaining design work includes private filtering, independent availability during voting and a remedy for an accepted ballot that disappears. [Publication assumptions and open questions](publication-evidence.md)
 
 ## What each candidate contributes
 

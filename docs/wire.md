@@ -4,6 +4,10 @@ Each call processes one UTF-8 document. Requests use JSON arrays and unescaped s
 
 The maximum input size is 1,048,576 bytes, nesting depth is 12, and an individual token can contain at most 617 characters. Decimal quantities in requests use strings of ASCII digits with no leading zero unless the value is zero. This preserves group elements across JavaScript, JVM and native callers. Response counts are small JSON integers. Response object order and whitespace carry no meaning.
 
+## Public remote ballot box
+
+Use [the box contract](box-wire.md) for `box-config`, `box-envelope`, `box-receipt` and `box-recount`, or the bounded-per-line CLI for larger records. A successful receipt check verifies admission. The recount separately reports whether that return counted.
+
 ## Tally
 
 ```text

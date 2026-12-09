@@ -23,6 +23,20 @@ The proof target runs the `SafeVote` and `Hash.Sha256` namespaces in separate ch
 
 The hash proof ends at a human transcription of FIPS 180-4. `make proofs` replays the nine vendored SHA-256 modules under the project toolchain. Known-answer tests include the external five-guardian parameter hash and Python standard-library HMAC over raw manifests up to the supported limit. Context success identifies consistent data even if the entire input was fabricated. The remote model treats credentials as opaque test handles and assumes authorization, a complete log and its order. An issuer creating extra credentials or a host hiding a final submission lies outside its guarantee. [SHA-256 provenance](../third_party/README.md#sha-256-used-by-the-executable) · [Wire and trust boundaries](wire.md#electionguard-210-context)
 
+## Public remote ballot box
+
+[The public profile](remote-box.md) adds executable checks at a different boundary from the private binary prototype. The checker authenticates a supplied fingerprint, validates an ordered public roll and verifies each signed encrypted one-of-N ballot. It derives the final set, verifies the witness signatures and checks two partial decryption proofs per column against the product it computed. [Protocol](../SafeVote/Box/Protocol.lean) · [Recount](../SafeVote/Box/Recount.lean) · [Wire format](box-wire.md)
+
+| Lean declaration | Scope |
+| --- | --- |
+| `Box.replaced` | A successful update requires the immediate next revision, replaces the entry for this voter and preserves every other key's entry. |
+| `Box.total_accounting` | If the contest sums check passes, the sum across all columns is the number of contests times effective turnout. Each blank has its own column. |
+| `Box.checked_recount` | Successful pair verification implies distinct guardian indices, both share checks on this board's computed aggregate, all checked column equations, all contest sums and total accounting. |
+
+These are statements about the executable definitions. There is no proof of the full implementation from parser to UI, of proof-system soundness, ballot secrecy, endpoint integrity, registration completeness or recovery. A signer quorum can endorse an incomplete board. Check each saved receipt independently. In particular, a verified count with a slot conflict is a disputed receipt. The active voter map and its revision links are public. A registrar can link its own mapping to the public log. Two compromised guardians could decrypt individual ballots. One honest witness shared between any two signing quorums prevents conflicting closes only if it preserves its one-close state. Three of four gives that intersection when at most one witness is dishonest.
+
+[Service tests](../tests/test_box.mjs) check concurrent returns, restart, deadline, empty turnout, valid and invalid thresholds, conflicting and missing receipts, and a valid decryption of the wrong final set. [Separate operator tests](../tests/test_ceremony.mjs) use fresh roles, encrypted evaluations, a 2,048-key abstaining roll, HTTPS and a missing database. The independent browser recount shares JavaScript primitives with the voter client. It is a second implementation relative to Lean. Independent authorship, a security evaluation and election-scale measurements remain outstanding.
+
 ## Threat model and evidence
 
 | Host action or threat | Consequence and outstanding obligation |
@@ -35,7 +49,7 @@ The hash proof ends at a human transcription of FIPS 180-4. `make proofs` replay
 | A trustee loses a key, or multiple trustees collude | Select a threshold and corruption model, prove the protocol properties under it, and test recovery ceremonies and availability. The IACR documented a key-loss incident in an actual Helios election. [IACR account](../references/helios/election-update-2025.html) |
 | Election authorities need evidence independent of software | A local recomputation cannot establish voter intent or chain of custody. An independently checkable election record or a voter-verifiable paper record with an appropriate audit must be designed into the overall system. |
 
-A separate verifier should be able to check the full election transcript against a written cryptographic specification and shared test vectors. The existing public-product check is one arithmetic step in that work. Full remote casting is a project goal. Its threat model and ballot-evidence requirements belong in the offline design now. Network delivery and publication follow that work. [Remote channel scope and first acceptance example](../MASTER_PLAN.md#remote-internet-casting)
+A separate verifier should be able to check the full election transcript against a written cryptographic specification and shared test vectors. The existing public-product check is one arithmetic step in that work. The new remote profile exercises digital return in a separate service. The following public-election references are background. Active software tasks are maintained in the master plan. [Remote channel scope and first acceptance example](../MASTER_PLAN.md#remote-internet-casting)
 
 ## Public-election rules
 

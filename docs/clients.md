@@ -8,6 +8,10 @@ make native
 
 This produces `build/libsafevote.dylib` on macOS or `build/libsafevote.so` on Linux. The host library links to the pinned toolchain's Lean shared runtime. Keep that runtime installed at the configured run path. A distributable mobile build will need a runtime built for its target CPU, operating system and SDK. The host binary, code signatures and run paths are platform-specific.
 
+## Remote recount
+
+Each host can send `["safevote-1","box-recount",pin,[ticket,rows]]` using its existing byte adapter. Obtain the pin independently, parse the public rows in order and supply an empty array instead of a ticket for a result-only check. Inspect both the verified count and the receipt disposition. [All five host tests](../scripts/check-clients.sh) replay the [sample](../examples/box-1/) and require rejection after changing the claimed total. The 1 MiB request cap still applies. Use the [incremental CLI](box-wire.md#interfaces-and-claims) for larger archives. The new voting flow runs in a browser. The native mobile shells still package the separate practice election.
+
 ## Native ownership and execution
 
 Include [safevote.h](../native/safevote.h). Pass a byte pointer, its length and two output slots to `safevote_eval_v1`. Null input with length zero is an empty document and produces a wire error. On status 0, inspect the JSON `ok` field, consume exactly the returned length and call `safevote_free_v1` once. The returned bytes have no trailing NUL. With valid output slots, a transport error clears both slots. Oversized native requests return status 2 before input copying.
