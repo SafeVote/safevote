@@ -159,6 +159,12 @@ The Lean theorems above are about what a verifier computes from a finished recor
 
 These are statements about hand-transcribed models. They say nothing about the code until a test ties the two together. The [intake replay](../specs/mbt/intake.ts) runs 300 simulated traces against the local intake with real encrypted returns, real receipts and the real Lean check, and compares every reply and every stored row. Ten deliberate changes to the model were each detected by it. A [second replay](../specs/mbt/handoff.ts) runs one handoff trace on PostgreSQL. The hosted and witness models are tied to the code by reading and by the existing tests. Every property is a safety property. Nothing here shows that a return is eventually retained or that a handoff completes. The exhaustive results trust Quint's translation and the model checker. The [findings](../specs/README.md#findings) list what the models showed about the code.
 
+## Verifiable shuffle
+
+The [shuffle](../engine/shuffle.ts) is not part of any record yet, and nothing in Lean covers it. A mixer re-encrypts and reorders rows of ciphertexts and proves that it did, by the proof of Terelius and Wikström. [Its tests](../tests/test_shuffle.ts) shuffle rows honestly in groups of three different widths, refuse each deviation by the check that should refuse it, and decrypt small cases to find the input's ballots in the output, each whole. The verifier's equations also reproduce the commitments of two proofs made by Verificatum. That comparison was run by hand and its data is not in the repository.
+
+Unlike the selection, contest and share proofs, this proof is an argument. An accepted proof shows a correct shuffle only while the mixer cannot find a discrete logarithm among the key elements, which every verifier hashes into the group itself. Two tests forge accepted proofs where those logarithms are known. One changes the totals. The other keeps every total and regroups the marks into different ballots, which a comparison with the totals counted by addition would not show. A long list is tested for membership as a whole, and a list with an element outside the group passes with probability at most 2^-128 over a hash of the list. The mixer's code does not branch on its secrets and is not constant time.
+
 ## Threat model and evidence
 
 | Host action or threat | Consequence and outstanding obligation |
