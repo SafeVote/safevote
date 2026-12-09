@@ -1,0 +1,91 @@
+name: Container rehearsal
+
+# Builds the rehearsal image and runs the default stack once. Both sites must
+# answer on the published ports, an election with no ballots must close, and the
+# Lean verifier inside the image must accept the record the voter site serves.
+# The hosted profile is not started here.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - deploy/container/**
+      - .devcontainer/**
+      - .dockerignore
+      - .github/workflows/container.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearsal:
+    name: Build the image and close an empty election
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      COMPOSE_FILE: deploy/container/compose.yaml
+      # The voting window, counted from the first start of the election service.
+      SV_REHEARSAL_SECONDS: "120"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the rehearsal image
+        run: docker compose build election
+      - name: Start the election, organizer and voter services
+        run: |
+          docker compose up --detach --no-build
+          date +%s > "$RUNNER_TEMP/started"
+      - name: Both sites answer on the published loopback ports
+        run: |
+          for url in http://localhost:9090/ http://localhost:8080/ http://localhost:8080/election; do
+            curl --fail --silent --show-error --output /dev/null \
+              --retry 45 --retry-delay 2 --retry-all-errors "$url"
+          done
+      - name: Health checks pass
+        run: |
+          for service in organizer voter; do
+            id=$(docker compose ps --quiet "$service")
+            state=starting
+            for _ in $(seq 1 60); do
+              state=$(docker inspect --format '{{.State.Health.Status}}' "$id")
+              [ "$state" = starting ] || break
+              sleep 2
+            done
+            echo "$service: $state"
+            [ "$state" = healthy ]
+          done
+      - name: Services run without root and cannot write their own files
+        run: |
+          for service in organizer voter; do
+            [ "$(docker compose exec -T "$service" id -u)" != 0 ]
+            if docker compose exec -T "$service" touch /app/probe; then
+              echo "$service can write to its application files"
+              exit 1
+            fi
+          done
+      - name: Close the election after its window
+        run: |
+          finish=$(( $(cat "$RUNNER_TEMP/started") + SV_REHEARSAL_SECONDS + 5 ))
+          wait=$(( finish - $(date +%s) ))
+          if [ "$wait" -gt 0 ]; then sleep "$wait"; fi
+          docker compose --profile close run --rm --no-deps finish
+      - name: The verifier in the image accepts the served record
+        run: |
+          curl --fail --silent --show-error --output "$RUNNER_TEMP/record.ndjson" http://localhost:8080/record
+          docker compose run --rm --no-deps -T election \
+            sh -c '.lake/build/bin/safevote recount "$(cat /data/rehearsal/public/fingerprint.txt)"' \
+            < "$RUNNER_TEMP/record.ndjson" | tee "$RUNNER_TEMP/summary.json"
+          grep -q '"ok":true' "$RUNNER_TEMP/summary.json"
+          grep -q '"check":"verified-recount"' "$RUNNER_TEMP/summary.json"
+          grep -q '"turnout":0' "$RUNNER_TEMP/summary.json"
+      - name: Service logs
+        if: ${{ always() }}
+        run: docker compose --profile close logs --no-color --tail 200
+      - name: Remove containers and volumes
+        if: ${{ always() }}
+        run: docker compose --profile hosted --profile hosted-aws --profile close down --volumes
