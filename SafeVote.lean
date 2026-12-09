@@ -8,5 +8,7 @@ import SafeVote.Box.Stream
 import SafeVote.Box.Record
 import SafeVote.Box.Aggregate
 import SafeVote.Box.Receipt
+import SafeVote.Box.Accept
+import SafeVote.Profile.Quorum
 import SafeVote.Reconcile
 import SafeVote.Reconcile.Codec
