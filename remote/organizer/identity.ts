@@ -6,14 +6,56 @@ import { betterAuth } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
 import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
 import { passkey } from "@better-auth/passkey";
+import type { BetterAuthOptions } from "better-auth";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Principal } from "../control/index.ts";
 
-export async function identity({ origin, file, secret, google }) {
+/** Both values come from the environment, so either may be missing until checked. */
+export interface GoogleConfig {
+  clientId?: string | undefined;
+  clientSecret?: string | undefined;
+}
+export interface IdentityOptions {
+  /** Canonical portal origin. It is the issuer of every organizer principal. */
+  origin: string;
+  /** SQLite file for accounts, passkeys and sessions. */
+  file: string;
+  /** At least 32 bytes. */
+  secret: string | undefined;
+  google?: GoogleConfig | undefined;
+}
+/** The header the portal overwrites with the client address it derived for rate limiting. */
+export const peerHeader = "x-safevote-peer";
+export interface OrganizerSession {
+  actor: Principal;
+  name: string;
+  /** Unix seconds at which this session was created by a sign-in. */
+  authenticatedAt: number;
+}
+export interface Identity {
+  /**
+   * Serves the allowed account routes under /manage/auth. The caller must
+   * first replace the `peerHeader` request header with one address it trusts:
+   * the limiter keys on it and never reads X-Forwarded-For itself.
+   */
+  handler(req: IncomingMessage, res: ServerResponse): Promise<void>;
+  resolve(req: IncomingMessage): Promise<OrganizerSession | null>;
+  close(): void;
+}
+
+export async function identity({
+  origin,
+  file,
+  secret,
+  google,
+}: IdentityOptions): Promise<Identity> {
   const base = new URL(origin);
   if (!secret || Buffer.byteLength(secret) < 32) throw Error("missing-auth-secret");
-  if (google && !(google.clientId && google.clientSecret)) throw Error("incomplete-google-config");
+  const { clientId, clientSecret } = google ?? {};
+  if (google && !(clientId && clientSecret)) throw Error("incomplete-google-config");
   const db = new DatabaseSync(file);
   db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
-  const settings = {
+  const settings: BetterAuthOptions = {
     appName: "SafeVote organizers",
     database: db,
     secret,
@@ -25,15 +67,19 @@ export async function identity({ origin, file, secret, google }) {
     telemetry: { enabled: false },
     session: { expiresIn: 8 * 3600, updateAge: 3600, cookieCache: { enabled: false } },
     advanced: {
-      ipAddress: { ipAddressHeaders: ["x-safevote-peer"] },
+      // One address per request, set by the portal. IPv6 clients share a limit per /64.
+      ipAddress: { ipAddressHeaders: [peerHeader], ipv6Subnet: 64 },
       cookiePrefix: "sv-organizer",
       useSecureCookies: base.protocol === "https:",
-      defaultCookieAttributes: { httpOnly: true, sameSite: "lax" as const, path: "/manage" },
+      defaultCookieAttributes: { httpOnly: true, sameSite: "lax", path: "/manage" },
     },
     account: { accountLinking: { enabled: false }, encryptOAuthTokens: true },
     // This service starts an authorization-code redirect. A caller-supplied
     // provider token must never mint a fresh organizer session.
-    socialProviders: google ? { google: { ...google, disableIdTokenSignIn: true } } : {},
+    socialProviders:
+      clientId && clientSecret
+        ? { google: { clientId, clientSecret, disableIdTokenSignIn: true } }
+        : {},
     rateLimit: { enabled: true, window: 60, max: 60 },
     plugins: [
       passkey({
@@ -82,7 +128,7 @@ export async function identity({ origin, file, secret, google }) {
   }
   return {
     handler: async (req, res) => {
-      const path = new URL(req.url, origin).pathname.slice("/manage/auth".length);
+      const path = new URL(req.url ?? "/", origin).pathname.slice("/manage/auth".length);
       if (!routes.has(req.method + " " + path)) {
         res.writeHead(404);
         res.end();

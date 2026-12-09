@@ -32,6 +32,8 @@ Signatures use Ed25519 over the 32 SHA-256 digest bytes. The hash input is UTF-8
 
 ## Audit and operational limits
 
+`openControl` takes `limits` for the number of elections one account may create (default 256) and the invitation links issued per election, including reissues (default 16,384). Further calls fail with `election-limit-reached` or `invitation-limit-reached`. Triggers forbid deleting elections, seats and history, so these caps bound the store.
+
 Use `audit(actor,id)` to read and check the private hash chain of creation, invitation, reissue, enrollment, withdrawal and freeze events. Entries contain the sequence, action, timestamp, opaque seat reference, commitment where applicable and chain digests. Keep this history private. Independent checkpoints are needed to detect deletion or restoration of the entire database. The application and SQL triggers protect normal writes. A malicious database owner can bypass them.
 
 The private store holds labels, hashed principals and a temporary key-to-seat mapping. History, application logs, network metadata, SQLite journal files and backups can still identify participants or correlate registrations. Apply separate access controls and retention policies. Encrypted storage, database replication, external verification of the account-to-key matching step, post-freeze key recovery and coordination with alternate return channels remain engineering work. Reconstitute the same transaction and uniqueness guarantees in any production database implementation.

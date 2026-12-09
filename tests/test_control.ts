@@ -7,10 +7,18 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, sign as signDigest } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { digest as registrationDigest, issuePayload } from "../remote/control/roster.ts";
+import {
+  digest as registrationDigest,
+  issuePayload,
+  rosterPolicy,
+  verifyRoster,
+} from "../remote/control/roster.ts";
+import type { RosterRecord } from "../remote/control/roster.ts";
 import { openControl, enrollmentMessage, validateBundle } from "../remote/control/index.ts";
-import { configure, createOperator } from "../remote/ceremony.ts";
+import type { Control, ControlOptions, Invitation, Principal } from "../remote/control/index.ts";
+import { announcementOf, configure, createOperator } from "../remote/ceremony.ts";
 import { B, W, read, privateKey, publicKey, signature, verify } from "../remote/shared.ts";
+import { statement } from "../remote/sqlite.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "sv-control-"));
 const file = join(dir, "registrar.sqlite");
@@ -32,12 +40,24 @@ const key = privateKey(),
   voter = publicKey(key);
 const backup = privateKey(),
   second = publicKey(backup);
-const sign = (challenge, k = key) => signature(k, enrollmentMessage(challenge));
-const err = (name, fn) => assert.throws(fn, { code: name });
-let db, peer;
+const sign = (challenge: string, k = key): string => signature(k, enrollmentMessage(challenge));
+const err = (name: string, fn: () => unknown): void => assert.throws(fn, { code: name });
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+// Every store still open when the test ends, on success or failure.
+const stores = new Set<Control>();
+const open = (filename: string, options?: ControlOptions): Control => {
+  const store = openControl(filename, options);
+  stores.add(store);
+  return store;
+};
+const close = (store: Control): void => {
+  stores.delete(store);
+  store.close();
+};
 try {
-  db = openControl(file, { clock });
-  peer = openControl(file, { clock });
+  const db = open(file, { clock }),
+    peer = open(file, { clock });
   assert.equal(statSync(file).mode & 0o077, 0);
   for (const actor of [
     null,
@@ -46,7 +66,10 @@ try {
     { issuer: "x", subject: "" },
     { issuer: "x", subject: "\0root" },
   ])
-    err("unauthenticated", () => db.create(actor, manifest));
+    // Reflect.apply stands in for an adapter that bypasses the Principal type.
+    err("unauthenticated", () => {
+      Reflect.apply(db.create, db, [actor, manifest]);
+    });
   for (const title of ["", " hello", "a".repeat(309), "Démo", "Test\nElection"])
     err("invalid-title", () => db.create(owner, { ...manifest, title }));
   for (const contests of [
@@ -58,9 +81,9 @@ try {
       ["Q", ["A", "B"]],
       ["Q", ["C", "D"]],
     ],
-    Array.from({ length: 5 }, (_, i) => [
+    Array.from({ length: 5 }, (_contest, i) => [
       String(i),
-      Array.from({ length: 31 }, (_, j) => String(j)),
+      Array.from({ length: 31 }, (_option, j) => String(j)),
     ]),
   ])
     err("invalid-contests", () => db.create(owner, { ...manifest, contests }));
@@ -204,6 +227,8 @@ try {
   }
   const review = peer.get(owner, id);
   const frozen = db.freeze(owner, id, review.revision);
+  const frozenDigest = frozen.digest;
+  assert(frozenDigest !== null);
   assert.equal(frozen.state, "frozen");
   assert.deepEqual(frozen.counts, { invited: 0, enrolled: 2, withdrawn: 2 });
   for (const action of [
@@ -214,24 +239,24 @@ try {
   ])
     err("election-frozen", action);
   const bundle = peer.exportElection(owner, id);
-  assert.deepEqual(bundle.roll, [voter, credential.voter].sort());
+  assert.deepEqual(bundle.roll, [voter, credential.voter].toSorted());
   assert.deepEqual(bundle.spec, { epoch, ...manifest });
-  assert.deepEqual(validateBundle(bundle, frozen.digest), bundle);
+  assert.deepEqual(validateBundle(bundle, frozenDigest), bundle);
   for (const invalid of [
     { ...bundle, spec: { ...bundle.spec, recipient } },
     { ...bundle, owner },
     { ...bundle, spec: { ...bundle.spec, title: "Altered" } },
-    { ...bundle, roll: [...bundle.roll].reverse() },
+    { ...bundle, roll: bundle.roll.toReversed() },
     { ...bundle, roll: [voter, voter] },
     { ...bundle, roll: [voter] },
     { ...bundle, roll: [] },
   ])
-    assert.throws(() => validateBundle(invalid, frozen.digest));
+    assert.throws(() => validateBundle(invalid, frozenDigest));
   err("invalid-frozen-roll", () => validateBundle(bundle));
   err("invalid-frozen-roll", () => validateBundle(bundle, "0".repeat(64)));
   const history = db.audit(owner, id);
   assert.equal(history.length, frozen.revision);
-  assert.equal(history.at(-1).commitment, bundle.digest);
+  assert.equal(history.at(-1)?.commitment, bundle.digest);
   const confidential = [
     owner.issuer,
     first.token,
@@ -253,30 +278,29 @@ try {
     sig,
   ])
     assert(!JSON.stringify([history, review, frozen]).includes(secret));
-  db.close();
-  db = openControl(file, { clock });
-  assert.deepEqual(db.exportElection(owner, id), bundle);
-  assert.deepEqual(db.audit(owner, id), history);
+  close(db);
+  const reopened = open(file, { clock });
+  assert.deepEqual(reopened.exportElection(owner, id), bundle);
+  assert.deepEqual(reopened.audit(owner, id), history);
   time = claimant.expires;
-  err("invite-expired", () => db.preview(claimant.token));
-  err("invite-expired", () => db.challenge(claimant.token, voter));
-  const newLink = db.reissue(other, separate.id, claimant.seatId);
+  err("invite-expired", () => reopened.preview(claimant.token));
+  err("invite-expired", () => reopened.challenge(claimant.token, voter));
+  const newLink = reopened.reissue(other, separate.id, claimant.seatId);
   assert.equal(newLink.expires, manifest.start);
   time = manifest.start;
-  err("invite-expired", () => db.challenge(newLink.token, voter));
+  err("invite-expired", () => reopened.challenge(newLink.token, voter));
   err("enrollment-closed", () =>
-    db.freeze(other, separate.id, db.get(other, separate.id).revision),
+    reopened.freeze(other, separate.id, reopened.get(other, separate.id).revision),
   );
-  assert.deepEqual(db.exportElection(owner, id), bundle);
+  assert.deepEqual(reopened.exportElection(owner, id), bundle);
   const raw = new DatabaseSync(file);
   try {
-    const hits = raw
-      .prepare(
-        `SELECT count(*) n FROM seats WHERE election=? AND
+    const hits = statement<{ n: number }>(
+      raw,
+      `SELECT count(*) n FROM seats WHERE election=? AND
       (token_hash IS NOT NULL OR voter IS NOT NULL OR recipient IS NOT NULL OR nonce IS NOT NULL)`,
-      )
-      .get(id);
-    assert.equal(hits.n, 0);
+    ).get(id);
+    assert.equal(hits?.n, 0);
     assert.throws(
       () => raw.prepare("UPDATE elections SET frozen_roll='[]' WHERE id=?").run(id),
       /immutable-election/,
@@ -302,46 +326,64 @@ try {
   unrelated.close();
   err("wrong-control-store", () => openControl(foreign));
   testSignedRoll();
+  testLimits();
   // Hand the exact exported files to the existing ceremony and verify the resulting config in Lean.
-  const announcements = [];
-  for (const [role, n] of [
+  // Each operator works in a directory of its own, so the eight can prepare together.
+  const operators = [
     ["guardian", 3],
     ["witness", 4],
     ["intake", 1],
-  ] as const) {
-    for (let i = 1; i <= n; i++) {
-      const path = join(dir, role + i);
-      await createOperator(path, bundle.spec.epoch, role, i);
-      announcements.push(read(join(path, "public.json")));
-    }
-  }
+  ] as const;
+  const announcements = await Promise.all(
+    operators.flatMap(([role, n]) =>
+      Array.from({ length: n }, async (_, i) => {
+        const operatorDir = join(dir, role + (i + 1));
+        await createOperator(operatorDir, bundle.spec.epoch, role, i + 1);
+        return announcementOf(read(join(operatorDir, "public.json")));
+      }),
+    ),
+  );
   const published = join(dir, "public");
   const { pin } = await configure(published, bundle.spec, bundle.roll, announcements);
   const trust = read(join(published, "election.json"));
   assert.equal(verify("box-config", trust, []).electionPin, pin);
   assert.deepEqual(read(join(published, "roll.json")), bundle.roll);
-  assert.equal((await B.election(trust[0], trust[1])).eligible, 2);
+  assert(Array.isArray(trust));
+  const parts: unknown[] = trust;
+  const [trustedPin, config] = parts;
+  assert(typeof trustedPin === "string");
+  assert.equal((await B.election(trustedPin, config)).eligible, 2);
   console.log(
     "Organizer isolation, invite rotation and expiry, enrollment proof, withdrawal, review, freeze and Lean ceremony passed.",
   );
 } finally {
-  db?.close();
-  peer?.close();
+  for (const store of stores) store.close();
   rmSync(dir, { recursive: true, force: true });
 }
 
 // Two offline workstations, one online registrar and a separate reviewing
 // operator. File-only transfer avoids deploying issuer or reviewer HTTP routes.
-function testSignedRoll() {
-  const clock = () => manifest.start - 600;
-  const path = (name) => join(dir, name);
-  const save = (name, value) => writeFileSync(path(name), JSON.stringify(value));
-  const offline = (...args) =>
-    execFileSync(process.execPath, [join(process.cwd(), "remote/control/roster-cli.ts"), ...args], {
-      cwd: dir,
-      stdio: "pipe",
-      encoding: "utf8",
-    });
+function path(name: string): string {
+  return join(dir, name);
+}
+function save(name: string, value: unknown): void {
+  writeFileSync(path(name), JSON.stringify(value));
+}
+function offline(...args: string[]): string {
+  return execFileSync(
+    process.execPath,
+    [join(process.cwd(), "remote/control/roster-cli.ts"), ...args],
+    { cwd: dir, stdio: "pipe", encoding: "utf8" },
+  );
+}
+function accountCode(): string {
+  return randomBytes(32).toString("base64url");
+}
+// Ten minutes before opening, while enrollment is still possible.
+function beforeOpening(): number {
+  return manifest.start - 600;
+}
+function testSignedRoll(): void {
   offline("keygen", "issuer");
   offline("keygen", "reviewer");
   assert.equal(statSync(path("issuer.pem")).mode & 0o077, 0);
@@ -351,9 +393,9 @@ function testSignedRoll() {
     /invalid-roster-policy/,
   );
   offline("policy", "D1", "B2", "issuer.pub", "reviewer.pub", "policy");
-  const policy = read(path("policy"));
+  const policy = rosterPolicy(read(path("policy")));
   const origin = owner.issuer,
-    options = { clock, origin, policy };
+    options = { clock: beforeOpening, origin, policy };
   const filename = path("guarded.sqlite");
   const service = openControl(filename, options);
   try {
@@ -369,12 +411,12 @@ function testSignedRoll() {
     const scope = service.request(owner, id);
     const id1 = "01".repeat(16),
       id2 = "02".repeat(16);
-    const code = () => randomBytes(32).toString("base64url");
-    const a = { issuer: origin + "/registration", subject: code() };
-    const b = { issuer: a.issuer, subject: code() };
+    const a = { issuer: origin + "/registration", subject: accountCode() };
+    const b = { issuer: a.issuer, subject: accountCode() };
     const alice = { id: id1, accountCode: a.subject, district: "D1", style: "B2" };
     const bob = { ...alice, id: id2, accountCode: b.subject };
-    const issue = (changes) => issuePayload(policy, scope, [alice, { ...bob, ...changes }]);
+    const issue = (changes: Record<string, string>) =>
+      issuePayload(policy, scope, [alice, { ...bob, ...changes }]);
     for (const bad of [
       { id: id1 },
       { id: "name" },
@@ -395,19 +437,29 @@ function testSignedRoll() {
     );
     offline("issue", "policy", "request", "people", "issuer.pem", "signed");
     const signed = read(path("signed"));
+    assert(isRecord(signed) && typeof signed["signature"] === "string");
+    const issuerSignature = signed["signature"];
     assert(!JSON.stringify(signed).includes(a.subject));
     assert(!JSON.stringify(signed).includes(b.subject));
     const another = service.create(owner, manifest);
     err("wrong-roster-scope", () => service.importRoster(owner, another.id, signed));
     err("not-found", () => service.importRoster(other, id, signed));
-    const invalid = structuredClone(signed);
-    invalid.roster.records[0].account = "ff".repeat(32);
-    err("invalid-roster-signature", () => service.importRoster(owner, id, invalid));
-    invalid.roster.records[0].style = "other";
-    err("wrong-ballot-style", () => service.importRoster(owner, id, invalid));
-    invalid.roster.records[0] = invalid.roster.records[1];
+    // Keep the issuer's signature and change what it is supposed to cover.
+    const { roster } = verifyRoster(policy, scope, signed);
+    const [one, two] = roster.records;
+    assert(one && two);
+    const altered = (records: RosterRecord[]) => ({
+      roster: { ...roster, records },
+      signature: issuerSignature,
+    });
+    const swapped = { ...one, account: "ff".repeat(32) };
+    err("invalid-roster-signature", () => service.importRoster(owner, id, altered([swapped, two])));
+    err("wrong-ballot-style", () =>
+      service.importRoster(owner, id, altered([{ ...swapped, style: "other" }, two])),
+    );
+    const invalid = altered([two, two]);
     err("invalid-roster", () => service.importRoster(owner, id, invalid));
-    assert.deepEqual(service.importRoster(owner, id, signed).roster.missing, [id1, id2]);
+    assert.deepEqual(service.importRoster(owner, id, signed).roster?.missing, [id1, id2]);
     err("roster-already-set", () => service.importRoster(owner, id, signed));
     err("ineligible-voter", () => service.invite(owner, id, "ff".repeat(16)));
     err("ineligible-voter", () => service.invite(owner, id, id1, b));
@@ -416,7 +468,7 @@ function testSignedRoll() {
     err("duplicate-label", () => service.invite(owner, id, id1));
     for (const account of [undefined, b, { ...a, issuer: "https://attacker.invalid" }])
       err("invalid-invite", () => service.preview(first.token, account));
-    const enroll = (invite, who, sk) => {
+    const enroll = (invite: Invitation, who: Principal, sk: string) => {
       const pk = publicKey(sk);
       const proof = service.challenge(invite.token, pk, who);
       return service.enroll(invite.token, pk, sign(proof.challenge, sk), who);
@@ -424,18 +476,21 @@ function testSignedRoll() {
     enroll(first, a, key);
     const revision = () => service.get(owner, id).revision;
     err("incomplete-roster", () => service.review(owner, id, revision()));
-    const second = service.invite(owner, id, id2, b);
+    const pending = service.invite(owner, id, id2, b);
     err("pending-invites", () => service.review(owner, id, revision()));
-    enroll(second, b, backup);
+    enroll(pending, b, backup);
     err("not-found", () => service.review(other, id, revision()));
-    const prepare = () => {
+    const prepare = (): string => {
       const packet = service.review(owner, id, revision());
       save("packet", packet);
-      const inspected = JSON.parse(offline("inspect", "policy", "signed", "packet"));
-      assert.deepEqual(inspected.voterIds, [id1, id2]);
-      assert.equal(inspected.enrolled, 2);
-      assert.equal(inspected.packageDigest, packet.bundle.digest);
-      return inspected.reviewDigest;
+      const inspected: unknown = JSON.parse(offline("inspect", "policy", "signed", "packet"));
+      assert(isRecord(inspected));
+      assert.deepEqual(inspected["voterIds"], [id1, id2]);
+      assert.equal(inspected["enrolled"], 2);
+      assert.equal(inspected["packageDigest"], packet.bundle.digest);
+      const reviewDigest = inspected["reviewDigest"];
+      assert(typeof reviewDigest === "string");
+      return reviewDigest;
     };
     const prior = revision();
     const digest = prepare();
@@ -446,13 +501,14 @@ function testSignedRoll() {
     );
     offline("approve", "policy", "signed", "packet", digest, "reviewer.pem", "old");
     const old = read(path("old"));
+    assert(isRecord(old));
     const forged = signDigest(
       null,
       Buffer.from(digest, "hex"),
       readFileSync(path("issuer.pem")),
     ).toString("base64url");
     err("invalid-approval", () => service.freeze(owner, id, prior, { ...old, signature: forged }));
-    service.withdraw(owner, id, second.seatId);
+    service.withdraw(owner, id, pending.seatId);
     err("stale-revision", () => service.freeze(owner, id, prior, old));
     err("incomplete-roster", () => service.freeze(owner, id, revision(), old));
     enroll(service.invite(owner, id, id2), b, privateKey());
@@ -464,17 +520,19 @@ function testSignedRoll() {
       /review-changed/,
     );
     const packet = read(path("packet"));
+    assert(isRecord(packet));
     save("tampered", { ...packet, rosterDigest: registrationDigest("roster", invalid.roster) });
     assert.throws(() => offline("inspect", "policy", "signed", "tampered"), /invalid-review/);
     offline("approve", "policy", "signed", "packet", reviewed, "reviewer.pem", "approval");
     const approval = read(path("approval"));
+    assert(isRecord(approval) && typeof approval["signature"] === "string");
     const closed = service.freeze(owner, id, revision(), approval);
     const events = service.audit(owner, id);
-    assert.equal(events.at(-2).commitment, reviewed);
-    assert.equal(events.at(-2).action, "approved");
-    assert.equal(events.at(-1).commitment, closed.digest);
+    assert.equal(events.at(-2)?.commitment, reviewed);
+    assert.equal(events.at(-2)?.action, "approved");
+    assert.equal(events.at(-1)?.commitment, closed.digest);
     const bundle = service.exportElection(owner, id);
-    assert.deepEqual(bundle, packet.bundle);
+    assert.deepEqual(bundle, packet["bundle"]);
     save("released", bundle);
     assert.equal(
       offline("verify", "policy", "signed", "packet", "approval", "released").trim(),
@@ -489,25 +547,24 @@ function testSignedRoll() {
       b.subject,
       id1,
       id2,
-      signed.signature,
-      approval.signature,
+      issuerSignature,
+      approval["signature"],
       policy.issuerKey,
     ])
       assert(!JSON.stringify([bundle, events]).includes(secret));
     const check = new DatabaseSync(filename, { readOnly: true });
     try {
-      assert.equal(
-        check.prepare("SELECT signed FROM rosters WHERE election=?").get(id).signed,
-        null,
-      );
-      assert.equal(
-        check
-          .prepare(
-            "SELECT count(*) AS n FROM seats WHERE recipient IS NOT NULL OR voter IS NOT NULL",
-          )
-          .get().n,
-        0,
-      );
+      const stored = statement<{ signed: string | null }>(
+        check,
+        "SELECT signed FROM rosters WHERE election=?",
+      ).get(id);
+      assert.equal(stored?.signed, null);
+      assert.notEqual(stored, undefined);
+      const mapped = statement<{ n: number }>(
+        check,
+        "SELECT count(*) AS n FROM seats WHERE recipient IS NOT NULL OR voter IS NOT NULL",
+      ).get();
+      assert.equal(mapped?.n, 0);
     } finally {
       check.close();
     }
@@ -523,4 +580,41 @@ function testSignedRoll() {
   console.log(
     "Signed cohort, scoped account matching, independent review and operator verification passed.",
   );
+}
+
+// Elections, seats and history are permanent, so each account's growth is capped.
+function testLimits(): void {
+  for (const limits of [{ elections: 0 }, { invitations: 1.5 }, { elections: -1 }])
+    err("invalid-limits", () => openControl(":memory:", { limits }));
+  const capped = openControl(":memory:", {
+    clock: beforeOpening,
+    limits: { elections: 2, invitations: 3 },
+  });
+  try {
+    const { id } = capped.create(owner, manifest);
+    capped.create(owner, manifest);
+    err("election-limit-reached", () => capped.create(owner, manifest));
+    assert.equal(capped.list(owner).length, 2);
+    // The cap belongs to one account. Invalid input still reports its own error.
+    const elsewhere = capped.create(other, manifest);
+    err("invalid-title", () => capped.create(owner, { ...manifest, title: "" }));
+    const first = capped.invite(owner, id, "Resident A");
+    const fresh = capped.reissue(owner, id, first.seatId);
+    const last = capped.invite(owner, id, "Resident B");
+    const before = capped.get(owner, id);
+    err("invitation-limit-reached", () => capped.invite(owner, id, "Resident C"));
+    err("invitation-limit-reached", () => capped.reissue(owner, id, last.seatId));
+    assert.deepEqual(capped.get(owner, id), before);
+    // Withdrawing frees no budget: the withdrawn seat and its history remain.
+    capped.withdraw(owner, id, last.seatId);
+    err("invitation-limit-reached", () => capped.invite(owner, id, "Resident B"));
+    // Outstanding links still work, and other elections have their own budget.
+    const proof = capped.challenge(fresh.token, voter);
+    assert.equal(capped.enroll(fresh.token, voter, sign(proof.challenge)).status, "enrolled");
+    assert.equal(capped.invite(other, elsewhere.id, "Resident A").bound, false);
+    assert.equal(capped.audit(owner, id).length, 6);
+  } finally {
+    capped.close();
+  }
+  console.log("Per-account election cap and per-election invitation cap passed.");
 }
