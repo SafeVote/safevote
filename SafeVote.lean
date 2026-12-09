@@ -12,6 +12,9 @@ import SafeVote.Box.Accept
 import SafeVote.Box.Reader
 import SafeVote.Box.Framing
 import SafeVote.Box.Arithmetic
+import SafeVote.Box.Group
+import SafeVote.Box.Soundness
+import SafeVote.Box.Completeness
 import SafeVote.Profile.Quorum
 import SafeVote.Reconcile
 import SafeVote.Reconcile.Codec
