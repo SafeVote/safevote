@@ -15,8 +15,8 @@ const screens = [
   ["ui/web", "desk", "desk"],
   ["remote", "client", "style"],
   ["remote/organizer", "organizer", "organizer"],
+  ["scripts/dev", "app", "style"],
 ];
-if (existsSync("scripts/dev/app.tsx")) screens.push(["scripts/dev", "app", "style"]);
 const entries = [
   "ui/web/example",
   "ui/web/verifier",

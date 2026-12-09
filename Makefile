@@ -37,16 +37,17 @@ remote-test: build
 	node tests/test_control.ts
 
 .PHONY: remote-browser-test
-remote-browser-test: build web
+remote-browser-test: build web browser-install
 	node tests/test_remote_browser.ts
 
 .PHONY: hosted-install hosted-test hosted-browser-test
-hosted-install:
-	npm ci --prefix remote/organizer --ignore-scripts --no-audit --no-fund
-	npm ci --prefix remote/federation --ignore-scripts --no-audit --no-fund
-	npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
+hosted-install: remote/organizer/node_modules/.safevote-stamp remote/federation/node_modules/.safevote-stamp deploy/node_modules/.safevote-stamp
 
-hosted-test: build web
+%/node_modules/.safevote-stamp: %/package-lock.json %/package.json
+	npm ci --prefix $* --ignore-scripts --no-audit --no-fund
+	@touch $@
+
+hosted-test: build web hosted-install
 	node tests/test_control.ts
 	node tests/test_organizer.ts
 	node tests/test_federation.ts
@@ -55,14 +56,13 @@ hosted-test: build web
 	./deploy/test-postgres.sh deploy/test-ingress.ts
 	./deploy/test-postgres.sh deploy/postgres/test-recovery.ts
 
-hosted-browser-test: build web
+hosted-browser-test: build web hosted-install browser-install
 	node tests/test_hosted_browser.ts
 
 .PHONY: browser-install accessibility-test
-browser-install:
-	npm ci --prefix tests --ignore-scripts --no-audit --no-fund
+browser-install: tests/node_modules/.safevote-stamp
 
-accessibility-test: build web
+accessibility-test: build web hosted-install browser-install
 	SV_A11Y=1 node tests/test_hosted_browser.ts
 	SV_A11Y=1 node tests/test_remote_browser.ts
 
@@ -74,5 +74,44 @@ node_modules/.safevote-stamp: package.json package-lock.json
 web: node_modules/.safevote-stamp
 	node scripts/build-web.ts
 
-typecheck: node_modules/.safevote-stamp
+typecheck: node_modules/.safevote-stamp hosted-install browser-install
+	node scripts/check-source.ts
 	npm run typecheck
+
+.PHONY: help doctor dev verify organizer desk-browser-test
+help:
+	@printf '%s\n' 'make doctor     Check local prerequisites' \
+	  'make dev        Start a temporary election on this computer' \
+	  'make verify     Check two sample receipts in Lean, offline' \
+	  'make benchmark  Measure encrypted admission and independent recounts' \
+	  'make organizer  Start a persistent practice workspace on localhost' \
+	  'make web        Build all offline browser assets' \
+	  'make typecheck  Check the full TypeScript project' \
+	  'make test       Replay Lean proofs and core adversarial tests' \
+	  'make ui-test    Compare the web verifier with Lean'
+
+doctor:
+	@LAKE="$(LAKE)" ./scripts/doctor.sh
+
+dev: doctor build web
+	node scripts/dev/server.ts
+
+verify: build
+	@for ticket in superseded counted; do \
+	  printf '%s\n' "Checking $$ticket.json"; \
+	  .lake/build/bin/safevote recount "$$(cat examples/box-1/fingerprint.txt)" \
+	    "$$(cat examples/box-1/$$ticket.json)" < examples/box-1/record.ndjson || exit 1; \
+	done
+
+organizer: doctor web remote/organizer/node_modules/.safevote-stamp
+	node remote/organizer/start.ts
+
+desk-browser-test: web browser-install
+	BROWSER_BIN="$${BROWSER_BIN:-$$CHROMIUM}" node tests/desk-browser.ts
+
+.PHONY: benchmark dev-test
+benchmark: build
+	node scripts/benchmark.ts
+
+dev-test: build web browser-install
+	node tests/test_dev.ts
