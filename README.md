@@ -51,7 +51,7 @@ The first run builds the pinned Lean toolchain’s executable and installs the l
 The fictional voter below first reviews a ballot for River Chen and Yes. They later replace it with Alex Taylor and No. The last screen shows the result after the replacement. In this one-voter example, the aggregate itself reveals the choice.
 
 <p align="center">
-  <a href="docs/screenshots/voter-mobile.png"><img src="docs/screenshots/voter-mobile.png" width="31%" alt="Find your ballot with a trusted election code on a phone"></a>
+  <a href="docs/screenshots/voter-mobile.png"><img src="docs/screenshots/voter-mobile.png" width="31%" alt="Find your ballot from the link in your election notice, and read how your vote is protected, on a phone"></a>
   <a href="docs/screenshots/review.png"><img src="docs/screenshots/review.png" width="31%" alt="Review local selections and edit an individual contest"></a>
   <a href="docs/screenshots/counted.png"><img src="docs/screenshots/counted.png" width="31%" alt="Verify a counted receipt and see the final totals"></a>
 </p>

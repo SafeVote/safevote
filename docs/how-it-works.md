@@ -46,7 +46,7 @@ sequenceDiagram
 
 The **election code** is a 64-character value computed from the ballot text, the voting dates, the list of voting keys and the public keys of the people who run the election. Your phone recomputes it from what the voting site sends and refuses to continue if the two differ. It works like checking the serial number on an official form against the number printed in a notice you already trust. Change one candidate name or one operator and the code changes.
 
-**What you can check yourself.** Open the voter site and paste the code, or follow a link ending in `#pin=…` from the notice. A mismatch blocks key entry. The sample code is in [examples/box-1/fingerprint.txt](../examples/box-1/fingerprint.txt). The calculation is in the [wire format](box-wire.md#hash-and-proof-statements).
+**What you can check yourself.** Follow a link ending in `#pin=…` from the notice, or open the voter site, choose **I have a code instead of a link** and paste the code. A mismatch blocks key entry. The sample code is in [examples/box-1/fingerprint.txt](../examples/box-1/fingerprint.txt). The calculation is in the [wire format](box-wire.md#hash-and-proof-statements).
 
 **What it relies on.** You must get the code through a channel you trust, separately from the site and from any results file. Someone who gives you both a false notice and a false election can mislead you. The code proves which election you opened. It does not prove who should be on the voter list.
 
@@ -82,7 +82,7 @@ The phone encrypts every option on the ballot as a hidden yes or no. It attaches
 
 On the review screen, choose **Check and discard draft**. The app opens that draft on your device, compares it with your marks and throws it away. To cast you review again and the device prepares a fresh encryption. This is a **draft check**. It works like a spot inspection: a draft that has been opened is never sent, and the device does not know in advance which draft you will inspect.
 
-**What you can check yourself.** Use the **How can I check the encryption?** section on the review screen during a `make dev` rehearsal. A draft that fails the check stops the flow with a warning. The idea comes from [Benaloh's voter-initiated auditing](../references/protocols/casting-assurance-2007.pdf).
+**What you can check yourself.** Use the **Test that this device recorded my choices** section on the review screen during a `make dev` rehearsal. A draft that fails the check stops the flow with a warning. The idea comes from [Benaloh's voter-initiated auditing](../references/protocols/casting-assurance-2007.pdf).
 
 **What it relies on.** The check runs in the same app on the same phone. It can catch a fault. It cannot catch software that lies about the result. The [design notes](remote-design.md#first-at-home-prototype-to-study) discuss independent checking as an option.
 

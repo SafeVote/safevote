@@ -43,7 +43,7 @@ node remote/cli.ts init rehearsal 600
 node remote/cli.ts serve rehearsal/intake 8080
 ```
 
-1. Open the printed localhost address. Paste the fingerprint from `rehearsal/public/fingerprint.txt`. Use `rehearsal/voters/1.json` and the passphrase inside `rehearsal/voters/1.pass`. The generated examples put keys beside their passphrases for convenience. Treat the whole directory as confidential.
+1. Open the printed localhost address. Choose **I have a code instead of a link** and paste the fingerprint from `rehearsal/public/fingerprint.txt`. Use `rehearsal/voters/1.json` and the passphrase inside `rehearsal/voters/1.pass`. The generated examples put keys beside their passphrases for convenience. Treat the whole directory as confidential.
 2. Mark one choice or an explicit blank per contest, review, optionally check and discard a draft, then cast. Download the signed receipt. Reload and use the same key to replace that vote, then vote with a different test key. Reopening with the same credential permits saving the previous receipt. An interrupted return is stored as a signed encrypted packet on that device until it is confirmed or the voter clears the local retry.
 3. After the deadline, leave the server running. From a second terminal run `node remote/cli.ts finish rehearsal`. It freezes intake, signs a close with witnesses 1, 2 and 3, uses guardians 1 and 3, recounts and makes the verified file available from the service.
 4. Check the result from the phone or save `rehearsal/public/result.ndjson` to an independent machine. Check each receipt there. A voter can verify a file with no connection to intake. A missing or contradictory receipt requires preserving both signed artifacts. No automatic remedy is implemented.

@@ -8,7 +8,7 @@ If you did not receive a signed receipt, save any pending return on the original
 
 Use an independently obtained copy of the software and the authenticated election fingerprint from the election notice. Confirm the fingerprint through a separate trusted channel. It must be exactly 64 lowercase hexadecimal characters. A code taken solely from the disputed files cannot establish their origin.
 
-Build the Lean verifier with `make build` in the repository root. Once the verifier is built, the checker works offline using Node and local files. Supply paths to the signed receipt and one or two complete `sv-box-1` final records. The optional second record should come from an independent archive. The voter site suggests `safevote-receipt.json` to keep tracker fragments out of download histories. Keep filenames neutral and use a private working directory because paths can appear in shell history or process listings.
+Build the Lean verifier with `make build` in the repository root. Once the verifier is built, the checker works offline using Node and local files. Supply paths to the signed receipt and one or two complete `sv-box-1` final records. The optional second record should come from an independent archive. The voter site names the file after the election and the day the ballot was accepted, as in `safevote-receipt-cedar-county-rehearsal-2026-12-09.json`. The name holds nothing from the tracker, which keeps tracker fragments out of download histories. Keep filenames neutral and use a private working directory because paths can appear in shell history or process listings.
 
 ```sh
 read -r PIN
