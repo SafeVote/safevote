@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light" />
     <meta name="referrer" content="no-referrer" />
     <title>SafeVote · Election workspace</title>
     <link rel="stylesheet" href="/organizer.css" />
@@ -12,6 +13,9 @@
     <script src="/organizer.js" defer></script>
   </head>
   <body>
+    <!-- The text below is what shows before the script runs. The script then
+         sets the same places from the message catalogue. -->
+    <a class="skip" id="skip" href="#screen">Skip to main content</a>
     <header>
       <div class="wrap mast">
         <div class="brand">
@@ -29,13 +33,15 @@
         </div>
         <span class="workspace" id="area">Election workspace</span>
         <nav id="account" aria-label="Account"></nav>
-        <span class="badge">Practice only</span>
+        <span class="badge" id="practice">Practice only</span>
       </div>
     </header>
     <main class="wrap">
       <div id="screen"></div>
       <noscript>This workspace needs JavaScript to use passkeys and create voting keys.</noscript>
     </main>
-    <footer class="wrap">Use fictional people and elections. Keep invitation links private.</footer>
+    <footer class="wrap" id="footer">
+      Use fictional people and elections. Keep invitation links private.
+    </footer>
   </body>
 </html>
