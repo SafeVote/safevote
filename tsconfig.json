@@ -27,6 +27,6 @@
     "declaration": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["scripts/**/*.ts", "scripts/**/*.tsx", "remote/**/*.ts", "remote/**/*.tsx", "ui/**/*.tsx", "ui/**/*.ts", "deploy/**/*.ts", "tests/**/*.ts", "publication/**/*.ts", "specs/**/*.ts"],
+  "include": ["scripts/**/*.ts", "scripts/**/*.tsx", "remote/**/*.ts", "remote/**/*.tsx", "ui/**/*.tsx", "ui/**/*.ts", "deploy/**/*.ts", "tests/**/*.ts", "publication/**/*.ts", "specs/**/*.ts", "video/**/*.ts"],
   "exclude": ["**/node_modules", "ui/kotlin/build"]
 }

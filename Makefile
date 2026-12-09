@@ -30,6 +30,7 @@ ui-test: build web
 	python3 scripts/bundle-ui-fixture.py --check
 	node tests/test_web.ts
 	node tests/test_i18n.ts
+	node tests/test_video.ts
 
 .PHONY: remote-test
 remote-test: build
@@ -124,6 +125,24 @@ screens-build: node_modules/.safevote-stamp screens-install
 screens-test: screens-build browser-install
 	node tests/screens.ts build/storybook build/screens $(if $(AGAINST),--against $(AGAINST))
 
+# The explainer film, in video/. `make video-preview` plays it and redraws as you edit.
+# `make video` renders build/video/safevote.mp4 with any sound files in video/audio/ mixed in.
+# It needs ffmpeg and CHROMIUM, as the browser tests do. Pass options to the renderer with
+# VIDEO, for example VIDEO="--shot sealed" or VIDEO="--at 12,40.5" for stills.
+.PHONY: video video-preview video-stills video-script
+VIDEO ?=
+video-preview: node_modules/.safevote-stamp
+	node video/preview.ts
+
+video: node_modules/.safevote-stamp browser-install
+	node video/render.ts $(VIDEO)
+
+video-stills: node_modules/.safevote-stamp browser-install
+	node video/render.ts --stills $(VIDEO)
+
+video-script: node_modules/.safevote-stamp
+	node video/script.ts
+
 .PHONY: web typecheck
 node_modules/.safevote-stamp: package.json package-lock.json
 	npm ci --ignore-scripts --no-audit --no-fund
@@ -165,7 +184,9 @@ help:
 	  'make fuzz       Compare the Lean and browser recounts on edited records' \
 	  'make ui-test    Compare the web verifier with Lean' \
 	  'make screens    Browse every component and screen as a story' \
-	  'make screens-test  Check every story and take its pictures'
+	  'make screens-test  Check every story and take its pictures' \
+	  'make video-preview  Play the explainer film and redraw it as you edit' \
+	  'make video      Render the explainer film to build/video/safevote.mp4'
 
 doctor:
 	@LAKE="$(LAKE)" ./scripts/doctor.sh

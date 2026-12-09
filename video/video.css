@@ -1,0 +1,673 @@
+/* The film's stylesheet: the frame, the type styles the shots share, and the preview's
+   controls. Colours come from video/art/palette.ts, which the stage sets as custom
+   properties. Sizes are pixels of the 1920 by 1080 frame. */
+
+@font-face {
+  font-family: "Source Sans 3";
+  src: url(../ui/web/fonts/source-sans-3.woff2) format("woff2");
+  font-weight: 200 900;
+  font-display: block;
+}
+@font-face {
+  font-family: "STIX Two Text";
+  src: url(../ui/web/fonts/stix-two-text.woff2) format("woff2");
+  font-weight: 400 700;
+  font-display: block;
+}
+
+:root {
+  --sans: "Source Sans 3", system-ui, sans-serif;
+  --serif: "STIX Two Text", Georgia, serif;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #061f1d;
+  color: #dce7dc;
+  font-family: var(--sans);
+}
+
+/* The frame. */
+
+.stage {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(120% 90% at 77% 50%, #124a43 0%, var(--deep) 46%, #0a322e 100%);
+  color: var(--cream);
+  font-family: var(--sans);
+  font-size: 40px;
+  line-height: 1.3;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: geometricPrecision;
+}
+
+.stage .defs {
+  position: absolute;
+}
+
+.stage .backdrop,
+.stage .shot,
+.stage .curtain,
+.stage .art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.stage .curtain {
+  background: #061f1d;
+  pointer-events: none;
+}
+
+.stage .mark {
+  position: absolute;
+  top: 54px;
+  right: 72px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 34px;
+  font-weight: 750;
+  letter-spacing: -0.04em;
+}
+
+.stage .mark svg {
+  width: 40px;
+  height: 40px;
+}
+
+/* A drawn part the motion engine moves turns and scales about its own middle, because every
+   drawing in video/art/kit.ts is centred on its origin. */
+.stage svg [data-p] {
+  transform-box: view-box;
+  transform-origin: 0 0;
+}
+
+.stage svg text {
+  white-space: pre;
+}
+
+.t-sans {
+  font-family: var(--sans);
+}
+.t-serif {
+  font-family: var(--serif);
+}
+.t-mono {
+  font-family: var(--mono);
+}
+
+/* Type styles for the words of a shot. */
+
+.stage h1,
+.stage h2,
+.stage p {
+  margin: 0;
+}
+
+.stage h2 {
+  font: inherit;
+}
+
+.stage em {
+  font-style: normal;
+  color: var(--glow);
+}
+
+.kicker {
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--leaf);
+}
+
+.display {
+  font-family: var(--serif);
+  font-size: 104px;
+  font-weight: 500;
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+}
+
+.heading {
+  font-family: var(--serif);
+  font-size: 78px;
+  font-weight: 500;
+  line-height: 1.06;
+  letter-spacing: -0.022em;
+}
+
+.lede {
+  font-size: 42px;
+  line-height: 1.28;
+  color: var(--mist);
+}
+
+.note {
+  font-size: 32px;
+  line-height: 1.3;
+  color: var(--sage);
+}
+
+.code {
+  font-family: var(--mono);
+  font-size: 30px;
+}
+
+/* The column of words beside a drawing, used by the seven steps and a few others. */
+.column {
+  position: absolute;
+  left: 120px;
+  top: 0;
+  bottom: 0;
+  width: 700px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 30px;
+}
+
+.column .lede {
+  max-width: 660px;
+}
+
+/* The seven dots under a step's words. */
+.rail {
+  display: flex;
+  gap: 14px;
+  margin-top: 26px;
+}
+
+.rail i {
+  width: 44px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--line);
+}
+
+.rail i.done {
+  background: var(--moss);
+}
+
+.rail i.now {
+  background: var(--mint);
+}
+
+/* Words centred on the frame. */
+.centre {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+/* The preview. Nothing below is in the rendered film. */
+
+.preview {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.preview .screen {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.preview .screen .stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform-origin: 0 0;
+}
+
+.capture .stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.capture {
+  overflow: hidden;
+}
+
+.desk {
+  padding: 10px 16px 14px;
+  background: #0a2a27;
+  border-top: 1px solid #1d4a44;
+  font-size: 15px;
+}
+
+.desk .row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 34px;
+}
+
+.desk button {
+  font: inherit;
+  font-weight: 650;
+  color: #0d3c37;
+  background: #a5dfc1;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 14px;
+  min-width: 76px;
+  cursor: pointer;
+}
+
+.desk button:focus-visible,
+.desk .strip:focus-visible {
+  outline: 3px solid #f3d487;
+  outline-offset: 2px;
+}
+
+.desk .clock {
+  font-family: var(--mono);
+  min-width: 150px;
+}
+
+.desk .where {
+  font-weight: 650;
+  color: #fffdf3;
+}
+
+.desk .caption {
+  flex: 1;
+  color: #b9e8ce;
+  font-style: italic;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.desk .keys {
+  color: #80b6a1;
+  white-space: nowrap;
+}
+
+.desk .strip {
+  position: relative;
+  display: flex;
+  height: 40px;
+  margin-top: 8px;
+  border-radius: 6px;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+}
+
+.desk .strip span {
+  overflow: hidden;
+  padding: 10px 8px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  color: #dce7dc;
+  background: #14483f;
+  border-right: 1px solid #0a2a27;
+  pointer-events: none;
+}
+
+.desk .strip span:nth-child(even) {
+  background: #1b534a;
+}
+
+.desk .strip .head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #f3d487;
+  pointer-events: none;
+}
+
+.desk .strip .beat {
+  position: absolute;
+  bottom: 0;
+  width: 1px;
+  height: 9px;
+  background: #80b6a1;
+  pointer-events: none;
+}
+
+/* Words that move must be boxes: a transform does nothing to inline text. */
+.stage span[data-p],
+.stage em[data-p] {
+  display: inline-block;
+}
+
+/* Words at the top left, above a drawing that spans the frame. */
+.top {
+  position: absolute;
+  left: 120px;
+  top: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* Shot: question. */
+#question .story {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 790px;
+  display: grid;
+  justify-items: center;
+  font-family: var(--serif);
+  font-size: 62px;
+  letter-spacing: -0.015em;
+}
+
+#question .story span {
+  grid-area: 1 / 1;
+}
+
+#question .asks {
+  gap: 34px;
+}
+
+/* Shot: mail. */
+#mail .tag {
+  position: absolute;
+  top: 296px;
+  width: 340px;
+  text-align: center;
+  font-size: 36px;
+  font-weight: 550;
+  line-height: 1.18;
+}
+
+/* Shot: title, and the end card of the outro. */
+.lockup {
+  display: flex;
+  align-items: center;
+  gap: 30px;
+  font-weight: 750;
+  letter-spacing: -0.045em;
+  line-height: 1;
+}
+
+.lockup.big {
+  font-size: 168px;
+}
+
+.lockup.big svg {
+  width: 150px;
+  height: 150px;
+}
+
+.column.wide {
+  width: 1010px;
+  gap: 44px;
+}
+
+.pillars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 16px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pillars li {
+  padding: 10px 26px 12px;
+  border: 2.5px solid var(--moss);
+  border-radius: 40px;
+  font-size: 30px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--glow);
+}
+
+/* Shot: receipt. */
+#receipt .aside {
+  position: absolute;
+  left: 1320px;
+  top: 762px;
+  width: 520px;
+  font-family: var(--serif);
+  font-size: 60px;
+  line-height: 1.1;
+}
+
+/* Shot: compare. */
+#compare .table {
+  position: absolute;
+  left: 110px;
+  right: 110px;
+  top: 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+#compare .row {
+  display: grid;
+  grid-template-columns: 290px 1fr 1fr;
+  gap: 28px;
+  align-items: stretch;
+  min-height: 140px;
+}
+
+#compare .head {
+  min-height: 150px;
+  align-items: end;
+  padding-bottom: 12px;
+}
+
+#compare .head .heading {
+  font-size: 58px;
+  white-space: nowrap;
+}
+
+#compare .head p {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding-left: 30px;
+  font-size: 42px;
+  font-weight: 700;
+}
+
+#compare .head svg {
+  width: auto;
+  height: 58px;
+}
+
+#compare .topic {
+  align-self: center;
+  font-size: 29px;
+  font-weight: 650;
+  letter-spacing: 0.1em;
+  line-height: 1.25;
+  text-transform: uppercase;
+  color: var(--leaf);
+}
+
+#compare .was,
+#compare .now {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 20px 32px;
+  border-radius: 22px;
+  font-size: 37px;
+  line-height: 1.22;
+}
+
+#compare .was {
+  background: rgb(9 45 43 / 60%);
+  color: var(--mist);
+}
+
+#compare .now {
+  background: var(--panel);
+  border: 2.5px solid var(--moss);
+  font-weight: 600;
+}
+
+#compare .now svg {
+  flex: none;
+  width: 52px;
+  height: 52px;
+}
+
+/* Shot: limits. */
+#limits .cards {
+  position: absolute;
+  left: 120px;
+  right: 120px;
+  top: 330px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 30px;
+}
+
+#limits .card {
+  min-height: 480px;
+  padding: 36px 34px 40px;
+  border: 3px dashed rgb(243 212 135 / 70%);
+  border-radius: 26px;
+  background: rgb(9 45 43 / 50%);
+}
+
+#limits .card svg {
+  width: 112px;
+  height: 112px;
+  margin: 0 0 20px -8px;
+}
+
+#limits .card h2 {
+  margin: 0 0 16px;
+  font-size: 43px;
+  font-weight: 700;
+  line-height: 1.12;
+}
+
+#limits .card p {
+  font-size: 32px;
+  line-height: 1.3;
+  color: var(--mist);
+}
+
+#limits .foot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 892px;
+  text-align: center;
+  font-size: 42px;
+}
+
+/* Shot: join. */
+#join .pillars li {
+  font-size: 33px;
+}
+
+#join .work {
+  position: absolute;
+  left: 855px;
+  top: 604px;
+  width: 1000px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* Shot: outro. */
+#outro .known {
+  position: absolute;
+  left: 330px;
+  top: 0;
+  bottom: 0;
+  width: 1320px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 48px;
+}
+
+#outro .lead {
+  font-family: var(--serif);
+  font-size: 50px;
+  color: var(--leaf);
+}
+
+#outro .know {
+  display: flex;
+  align-items: flex-start;
+  gap: 40px;
+}
+
+#outro .know svg {
+  flex: none;
+  width: 92px;
+  height: 92px;
+  margin-top: 2px;
+}
+
+#outro .know .heading {
+  font-size: 88px;
+}
+
+#outro .know .lede {
+  margin-top: 10px;
+  font-size: 38px;
+}
+
+#outro .card {
+  gap: 46px;
+}
+
+#outro .card .display {
+  font-size: 98px;
+}
+
+#outro .call {
+  display: flex;
+  align-items: center;
+  gap: 42px;
+  margin-top: 18px;
+}
+
+#outro .button {
+  padding: 16px 46px 20px;
+  border-radius: 60px;
+  background: var(--mint);
+  color: var(--deep);
+  font-size: 46px;
+  font-weight: 750;
+}
+
+#outro .code {
+  font-size: 44px;
+}
+
+#outro .small {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 54px;
+  text-align: center;
+  font-size: 28px;
+  color: var(--sage);
+}

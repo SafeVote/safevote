@@ -13,6 +13,7 @@ Use a macOS or Linux shell with Make, a C compiler, [Elan](https://lean-lang.org
 | `make benchmark` | Execute a fresh encrypted [workload](benchmark.md) and print checked metrics. | Temporary files removed on normal completion or a caught error. |
 | `make check` | Run the gate for every TypeScript change: `make format-check`, `make lint` and `make typecheck`. | Locked npm dependencies under each `node_modules/`. |
 | `make screens` | Serve every component and screen as a [story](interfaces.md#sample-states-and-stories) at `http://127.0.0.1:6006`. The page redraws as you edit. | Locked Storybook packages under `ui/storybook/node_modules/`, about 130 MB. The shipped pages do not use them. |
+| `make video-preview` | Play the [explainer film](../video/README.md) at `http://127.0.0.1:4173/` and redraw it as you edit. `make video` renders it with a Chromium-family browser and ffmpeg. | The page, pictures and video under `build/video/`. |
 | `make format` | Rewrite TypeScript and CSS in the project style with oxfmt. | Changes tracked source files in place. |
 | `make lint` | Run type-aware oxlint with warnings treated as errors. | Nothing. |
 
