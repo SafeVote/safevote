@@ -93,12 +93,6 @@ theorem mul_left_cancel {a x y : Nat} (ha : power a q = 1) (hx : x < p) (hy : y 
     rw [← mul_assoc, power_succ, Nat.sub_add_cancel q_pos, ha, one_mul hz]
   rw [← hinv x hx, ← hinv y hy, h]
 
-/-- Exponents can be shifted away: `a ^ (x + n) = a ^ (x + m)` gives `a ^ n = a ^ m`. -/
-theorem power_cancel {a : Nat} (ha : power a q = 1) {x n m : Nat}
-    (h : power a (x + n) = power a (x + m)) : power a n = power a m := by
-  rw [← power_add, ← power_add] at h
-  exact mul_left_cancel (power_order_closed ha x) (power_lt _ _) (power_lt _ _) h
-
 /-- For different numbers below `q`, the difference modulo `q` is not zero. -/
 theorem difference_pos {c c' : Nat} (hc : c < q) (hc' : c' < q) (hne : c ≠ c') :
     0 < (c' + q - c) % q ∧ (c' + q - c) % q < q := by

@@ -1,13 +1,20 @@
 import SafeVote.Box.Aggregate
+import SafeVote.Profile.Parameters
 
 /-! # The arithmetic behind the tally
 
 `Board.aggregate` multiplies ciphertexts and `columnsOK` raises two shares to
 the weights from `weight`. This file states what that arithmetic computes.
-Every assumption about the group is a hypothesis of the theorem that uses it:
-that `p` exceeds one, that `q`-th powers are one, that `Nat.powMod x (q - 2) q`
-inverts `x` modulo `q`, and that exponents of `g` below `q` are determined by
-the power. None of them is proven here. Nothing in this file says that a share
+
+No theorem here takes a hypothesis about the fixed parameters `p`, `q` and
+`g`. The facts that are used are proven in `Profile/Parameters.lean`: `p`
+exceeds one, the `q`-th power of `g` is one, `Nat.powMod x (q - 2) q` inverts
+`x` modulo `q` because `q` is prime, and exponents of `g` below `q` are
+determined by the power. `p` is not proven prime and nothing here needs it.
+
+The hypotheses that remain are about the inputs and the record: bounds below
+`q`, that the `q`-th power of an element is one, that a ciphertext is a lifted
+encryption and that a share is honest. Nothing in this file says that a share
 is honest, that a proof is sound or that a ciphertext hides its content. -/
 
 namespace SafeVote.Box
@@ -22,15 +29,6 @@ theorem power_power (a x y : Nat) : power (power a x) y = power a (x * y) := by
   simp only [power, Nat.powMod_def, Nat.pow_mul]
   exact (Nat.pow_mod _ _ _).symm
 
-private theorem one_mod_p {a : Nat} (ha : power a q = 1) : 1 % p = 1 := by
-  simp only [power, Nat.powMod_def] at ha
-  by_cases hp : p = 1
-  · rw [hp, Nat.mod_one] at ha
-    cases ha
-  · by_cases hp0 : p = 0
-    · rw [hp0]
-    · exact Nat.mod_eq_of_lt (by omega)
-
 /-- An element whose `q`-th power is one only sees exponents modulo `q`. -/
 theorem power_order {a : Nat} (ha : power a q = 1) (k : Nat) : power a k = power a (k % q) := by
   have hk : k = q * (k / q) + k % q := (Nat.div_add_mod k q).symm
@@ -42,9 +40,10 @@ theorem power_order {a : Nat} (ha : power a q = 1) (k : Nat) : power a k = power
   rw [h2, h1]
   simp only [mul, power, Nat.powMod_def, Nat.mod_mul_mod, Nat.one_mul, Nat.mod_mod]
 
-private theorem power_cancel {a : Nat} (ha : power a q = 1) (hq : 0 < q) {x n m : Nat}
+/-- Exponents can be shifted away: `a ^ (x + n) = a ^ (x + m)` gives `a ^ n = a ^ m`. -/
+theorem power_cancel {a : Nat} (ha : power a q = 1) {x n m : Nat}
     (h : power a (x + n) = power a (x + m)) : power a n = power a m := by
-  have hx : x < q * (x / q + 1) := Nat.lt_mul_div_succ x hq
+  have hx : x < q * (x / q + 1) := Nat.lt_mul_div_succ x q_pos
   have hshift : ∀ k, mul (power a (q * (x / q + 1) - x)) (power a (x + k)) = power a k := by
     intro k
     rw [power_add, show q * (x / q + 1) - x + (x + k) = q * (x / q + 1) + k by omega,
@@ -78,8 +77,9 @@ theorem lifted_times (key r₁ m₁ r₂ m₂ : Nat) :
   simp only [Cipher.times, lifted]
   rw [mul_mul_mul_comm, power_add, power_add, power_add]
 
-private theorem lifted_zero (hp : 1 < p) (key : Nat) : lifted key 0 0 = ⟨1, 1⟩ := by
-  simp only [lifted, mul, power, Nat.powMod_def, Nat.pow_zero, Nat.mod_eq_of_lt hp, Nat.mul_one]
+private theorem lifted_zero (key : Nat) : lifted key 0 0 = ⟨1, 1⟩ := by
+  simp only [lifted, mul, power, Nat.powMod_def, Nat.pow_zero, Nat.mod_eq_of_lt one_lt_p,
+    Nat.mul_one]
 
 private theorem fold_lifted (key : Nat) (parts : List (Nat × Nat)) (r m : Nat) :
     (parts.map fun x => lifted key x.1 x.2).foldl Cipher.times (lifted key r m) =
@@ -92,10 +92,10 @@ private theorem fold_lifted (key : Nat) (parts : List (Nat × Nat)) (r m : Nat) 
 
 /-- The executable `product` of lifted encryptions under one key is the lifted
     encryption of the sum, with the sum of the nonces. -/
-theorem product_lifted (hp : 1 < p) (key : Nat) (parts : List (Nat × Nat)) :
+theorem product_lifted (key : Nat) (parts : List (Nat × Nat)) :
     product (parts.map fun x => lifted key x.1 x.2) =
       lifted key (parts.map (·.1)).sum (parts.map (·.2)).sum := by
-  rw [product, ← lifted_zero hp key, fold_lifted, Nat.zero_add, Nat.zero_add]
+  rw [product, ← lifted_zero key, fold_lifted, Nat.zero_add, Nat.zero_add]
 
 /-- If column `j` of every voter's last admitted envelope is a lifted encryption
     under one key, column `j` of the aggregate is the lifted encryption of the
@@ -103,12 +103,12 @@ theorem product_lifted (hp : 1 < p) (key : Nat) (parts : List (Nat × Nat)) :
     something the verifier can check. The ballot proofs are meant to enforce it. -/
 theorem aggregate_lifted {pin : Bytes} {wanted : Option Lean.Json} {header : Lean.Json}
     {rows : List Lean.Json} {b : Board} {keys : List Bytes} {casts : List Admission}
-    (h : Reached pin wanted header rows b keys casts) (hp : 1 < p) {j : Nat}
+    (h : Reached pin wanted header rows b keys casts) {j : Nat}
     (hj : j < b.e.widths.sum) {key : Nat} {parts : List (Nat × Nat)}
     (hparts : (lastBallots keys casts).filterMap (·.votes[j]?) =
       parts.map fun x => lifted key x.1 x.2) :
     b.aggregate[j]? = some (lifted key (parts.map (·.1)).sum (parts.map (·.2)).sum) := by
-  rw [aggregate_column h hj, hparts, product_lifted hp]
+  rw [aggregate_column h hj, hparts, product_lifted]
 
 /-! ## Two shares recombine -/
 
@@ -167,17 +167,15 @@ private theorem difference {i j n : Nat} (hi : i < n) (hj : j < n) (hij : i ≠ 
 
 /-- The Lagrange identity for `weight`. Take a line with value `s` at zero and
     slope `c`. Its values at two different points `i` and `j`, weighted by
-    `weight i j` and `weight j i`, sum to `s` modulo `q`. The hypothesis `hinv`
-    says that `Nat.powMod x (q - 2) q` inverts `x` modulo `q`, which Fermat's
-    little theorem gives for a prime `q`. Neither that theorem nor the primality
-    of `q` is proven here. -/
-theorem weight_recombines {i j : Nat} (hi : i < q) (hj : j < q) (hij : i ≠ j)
-    (hinv : ∀ x, 0 < x → x < q → x * Nat.powMod x (q - 2) q % q = 1) (s c : Nat) :
+    `weight i j` and `weight j i`, sum to `s` modulo `q`. `weight` divides by
+    the difference of the points with `Nat.powMod x (q - 2) q`. That this
+    inverts `x` modulo `q` is `q_inverse`, which holds because `q` is prime. -/
+theorem weight_recombines {i j : Nat} (hi : i < q) (hj : j < q) (hij : i ≠ j) (s c : Nat) :
     (weight i j * (s + c * i) + weight j i * (s + c * j)) % q = s % q := by
   obtain ⟨hd0, hdq, hsum, kD, hkD⟩ := difference hi hj hij
   obtain ⟨hd0', hdq', -, -⟩ := difference hj hi (Ne.symm hij)
-  have hA := hinv _ hd0 hdq
-  have hB := hinv _ hd0' hdq'
+  have hA := q_inverse _ hd0 hdq
+  have hB := q_inverse _ hd0' hdq'
   unfold weight
   generalize (j + q - i) % q = d at *
   generalize (i + q - j) % q = d' at *
@@ -207,38 +205,34 @@ theorem weight_recombines {i j : Nat} (hi : i < q) (hj : j < q) (hij : i ≠ j)
     `q`, raising `a ^ (s + c * i)` and `a ^ (s + c * j)` to the two weights and
     multiplying gives `a ^ s`. -/
 theorem shares_recombine {a i j : Nat} (ha : power a q = 1) (hi : i < q) (hj : j < q)
-    (hij : i ≠ j) (hinv : ∀ x, 0 < x → x < q → x * Nat.powMod x (q - 2) q % q = 1)
-    (s c : Nat) :
+    (hij : i ≠ j) (s c : Nat) :
     mul (power (power a (s + c * i)) (weight i j)) (power (power a (s + c * j)) (weight j i)) =
       power a s := by
   have hexp : ((s + c * i) * weight i j + (s + c * j) * weight j i) % q = s % q := by
     rw [Nat.mul_comm (s + c * i), Nat.mul_comm (s + c * j)]
-    exact weight_recombines hi hj hij hinv s c
+    exact weight_recombines hi hj hij s c
   rw [power_power, power_power, power_add,
     power_order ha ((s + c * i) * weight i j + (s + c * j) * weight j i), hexp]
   exact (power_order ha s).symm
 
 /-- What the column check of `columnsOK` computes for a lifted encryption under
     the key `g ^ s` when both shares are the honest ones for a line through `s`. -/
-theorem column_value {i j : Nat} (hg : power g q = 1) (hi : i < q) (hj : j < q) (hij : i ≠ j)
-    (hinv : ∀ x, 0 < x → x < q → x * Nat.powMod x (q - 2) q % q = 1) (s c r n : Nat) :
+theorem column_value {i j : Nat} (hi : i < q) (hj : j < q) (hij : i ≠ j) (s c r n : Nat) :
     mul (mul (power (power (power g r) (s + c * i)) (weight i j))
       (power (power (power g r) (s + c * j)) (weight j i))) (power g n) =
       power g (r * s + n) := by
   have hone : power (power g r) q = 1 := by
-    rw [power_power, power_order hg, Nat.mul_mod_left]
+    rw [power_power, power_order g_order, Nat.mul_mod_left]
     simp only [power, Nat.powMod_def, Nat.pow_zero]
-    exact one_mod_p hg
-  rw [shares_recombine hone hi hj hij hinv, power_power, power_add]
+    exact Nat.mod_eq_of_lt one_lt_p
+  rw [shares_recombine hone hi hj hij, power_power, power_add]
 
-/-- With honest shares the column check accepts exactly the encrypted number.
-    `hlog` says that exponents of `g` below `q` are determined by the power, and
-    `hg` that `g` has order dividing `q`. Both are hypotheses. So is the honesty
-    of the shares, which the share proofs are meant to enforce. -/
-theorem column_check_iff {i j : Nat} (hg : power g q = 1)
-    (hlog : ∀ x y, x < q → y < q → power g x = power g y → x = y)
-    (hi : i < q) (hj : j < q) (hij : i ≠ j)
-    (hinv : ∀ x, 0 < x → x < q → x * Nat.powMod x (q - 2) q % q = 1)
+/-- With honest shares the column check accepts exactly the encrypted number,
+    both below `q`. The proof uses `g_order`, that the `q`-th power of `g` is
+    one, and `g_log`, that exponents of `g` below `q` are determined by the
+    power. The honesty of the shares is a hypothesis, written into the
+    statement. The share proofs are meant to enforce it. -/
+theorem column_check_iff {i j : Nat} (hi : i < q) (hj : j < q) (hij : i ≠ j)
     (s c r : Nat) {m n : Nat} (hm : m < q) (hn : n < q) :
     mul (mul (power (power (lifted (power g s) r m).a (s + c * i)) (weight i j))
       (power (power (lifted (power g s) r m).a (s + c * j)) (weight j i))) (power g n) =
@@ -247,10 +241,10 @@ theorem column_check_iff {i j : Nat} (hg : power g q = 1)
     simp only [lifted]
     rw [power_power, power_add, Nat.mul_comm s r]
   have ha : (lifted (power g s) r m).a = power g r := rfl
-  rw [hb, ha, column_value hg hi hj hij hinv]
+  rw [hb, ha, column_value hi hj hij]
   constructor
   · intro h
-    exact hlog n m hn hm (power_cancel hg (Nat.lt_of_le_of_lt (Nat.zero_le _) hn) h)
+    exact g_log n m hn hm (power_cancel g_order h)
   · intro h
     rw [h]
 
@@ -288,18 +282,15 @@ theorem columnsOK_column {turnout u v : Nat} {cts : List Cipher} {xs ys ns : Lis
 /-- The reported total of a column is the sum of the encrypted votes when the
     ballots are well formed and both shares are honest. The hypotheses spell
     out what that means: column `k` of every voter's last admitted envelope is
-    a lifted encryption under the key `g ^ s`, the two shares for that column
-    are the aggregate's first component raised to two points of a line through
-    `s`, and the group facts hold. The verifier checks none of these directly.
-    The ballot and share proofs are meant to enforce the first two. -/
+    a lifted encryption under the key `g ^ s`, and the two shares for that
+    column are the aggregate's first component raised to two points of a line
+    through `s`. The verifier checks neither directly. The ballot and share
+    proofs are meant to enforce them. -/
 theorem honest_total {pin : Bytes} {wanted : Option Lean.Json} {header : Lean.Json}
     {rows : List Lean.Json} {b : Board} {keys : List Bytes} {casts : List Admission}
     (h : Reached pin wanted header rows b keys casts) {turnout i j : Nat}
     {xs ys totals : List Nat}
     (hcheck : columnsOK turnout (weight i j) (weight j i) b.aggregate xs ys totals = true)
-    (hp : 1 < p) (hg : power g q = 1)
-    (hlog : ∀ x y, x < q → y < q → power g x = power g y → x = y)
-    (hinv : ∀ x, 0 < x → x < q → x * Nat.powMod x (q - 2) q % q = 1)
     (hi : i < q) (hj : j < q) (hij : i ≠ j) (hturnout : turnout < q)
     {k : Nat} (hk : k < b.e.widths.sum) {s c : Nat} {parts : List (Nat × Nat)}
     (hparts : (lastBallots keys casts).filterMap (·.votes[k]?) =
@@ -309,10 +300,9 @@ theorem honest_total {pin : Bytes} {wanted : Option Lean.Json} {header : Lean.Js
     (hxs : x = power (power g (parts.map (·.1)).sum) (s + c * i))
     (hys : y = power (power g (parts.map (·.1)).sum) (s + c * j)) :
     n = (parts.map (·.2)).sum := by
-  have hagg := aggregate_lifted h hp hk hparts
+  have hagg := aggregate_lifted h hk hparts
   obtain ⟨hle, heq⟩ := columnsOK_column hcheck hagg hx hy hn
   rw [hxs, hys] at heq
-  exact (column_check_iff hg hlog hi hj hij hinv s c _ hsum (Nat.lt_of_le_of_lt hle hturnout)).mp
-    heq
+  exact (column_check_iff hi hj hij s c _ hsum (Nat.lt_of_le_of_lt hle hturnout)).mp heq
 
 end SafeVote.Box

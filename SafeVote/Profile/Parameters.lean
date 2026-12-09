@@ -4,15 +4,17 @@ import SafeVote.Profile.Prime
 /-! # The fixed group parameters
 
 `p`, `q` and `g` are three fixed numbers. This file proves the facts about them
-that the tally arithmetic uses. The computations are `decide +kernel`: Lean's
+that the tally arithmetic and the soundness proofs use, so that no theorem
+about a record has to assume one. The computations are `decide +kernel`: Lean's
 kernel evaluates them itself, so they add nothing to what the proofs rest on.
 
 * `q` is `2 ^ 256 - 189` and it is prime. The proof is a Pratt certificate: a
   witness for Lucas's test for `q` and for every prime the test needs, down to
   two. The certificate was found by factoring outside Lean. Nothing about that
   search is trusted, because the kernel runs `Pratt.check` on every line.
+* `q` lies between `2 ^ 32` and `2 ^ 256`.
 * `Nat.powMod x (q - 2) q` inverts every nonzero residue `x` of `q`.
-* `1 < g < p`, and the `q`-th power of `g` is one modulo `p`.
+* `1 < g < p < 256 ^ 512`, and the `q`-th power of `g` is one modulo `p`.
 * An element whose `q`-th power is one modulo `p`, other than one itself, has
   order exactly `q`. Its powers with exponents below `q` are all different.
 
@@ -120,8 +122,9 @@ theorem q_dvd_mul {a b : Nat} (h : q ∣ a * b) : q ∣ a ∨ q ∣ b := q_prime
 theorem q_fermat {x : Nat} (h0 : 0 < x) (hx : x < q) : x ^ (q - 1) % q = 1 :=
   q_lucas.fermat h0 hx
 
-/-- `Nat.powMod x (q - 2) q` inverts every nonzero residue `x` of `q`. This is
-    the hypothesis `hinv` of `Box.weight_recombines`. -/
+/-- `Nat.powMod x (q - 2) q` inverts every nonzero residue `x` of `q`.
+    `Box.weight` divides this way, and `Box.weight_recombines` and
+    `Box.challenge_inverse` take the inverse from here. -/
 theorem q_inverse : ∀ x, 0 < x → x < q → x * Nat.powMod x (q - 2) q % q = 1 := by
   intro x h0 hx
   rw [Nat.powMod_def]
@@ -199,7 +202,7 @@ theorem g_pos : 0 < g := Nat.lt_trans (by decide) one_lt_g
 /-- `g` is not one. -/
 theorem g_ne_one : g ≠ 1 := Nat.ne_of_gt one_lt_g
 
-/-- `p` exceeds one. This is the hypothesis `hp` of `Box.product_lifted`. -/
+/-- `p` exceeds one, so one is its own residue modulo `p`. -/
 theorem one_lt_p : 1 < p := Nat.lt_trans one_lt_g g_lt_p
 
 /-- `p` is positive. -/
@@ -209,8 +212,7 @@ theorem p_pos : 0 < p := Nat.lt_trans Nat.zero_lt_one one_lt_p
     `point`. -/
 theorem p_fits : p < 256 ^ 512 := g_computed.2.2.1
 
-/-- The `q`-th power of `g` is one modulo `p`. This is the hypothesis `hg` of
-    `Box.column_check_iff`. -/
+/-- The `q`-th power of `g` is one modulo `p`. -/
 theorem g_order : power g q = 1 := g_computed.2.2.2
 
 /-! ## Elements of order `q`
@@ -255,8 +257,9 @@ theorem g_member : member g = true := member_iff.mpr ⟨g_pos, g_lt_p, g_order�
 theorem g_power_eq_iff (x y : Nat) : power g x = power g y ↔ x % q = y % q :=
   member_power_eq_power_iff g_member g_ne_one x y
 
-/-- Exponents of `g` below `q` are determined by the power. This is the
-    hypothesis `hlog` of `Box.column_check_iff`. -/
+/-- Exponents of `g` below `q` are determined by the power. This is how a total
+    below `q` is read off a power of `g`, in `Box.column_check_iff` and
+    `Box.honest_column`. -/
 theorem g_log : ∀ x y, x < q → y < q → power g x = power g y → x = y := by
   intro x y hx hy h
   have hmod := (g_power_eq_iff x y).mp h

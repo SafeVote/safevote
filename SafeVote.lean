@@ -17,7 +17,6 @@ import SafeVote.Box.Soundness
 import SafeVote.Box.Completeness
 import SafeVote.Box.Transcripts
 import SafeVote.Box.SoundTotals
-import SafeVote.Box.Standard
 import SafeVote.Profile.Quorum
 import SafeVote.Profile.Prime
 import SafeVote.Profile.Parameters

@@ -119,8 +119,8 @@ theorem ones_parts {key : Nat} (hkey : power key q = 1)
     sum to zero. -/
 theorem weight_sums {i j : Nat} (hi : i < q) (hj : j < q) (hij : i ≠ j) :
     (weight i j + weight j i) % q = 1 ∧ (weight i j * i + weight j i * j) % q = 0 := by
-  have h1 := weight_recombines hi hj hij q_inverse 1 0
-  have h0 := weight_recombines hi hj hij q_inverse 0 1
+  have h1 := weight_recombines hi hj hij 1 0
+  have h0 := weight_recombines hi hj hij 0 1
   simp only [Nat.zero_mul, Nat.add_zero, Nat.mul_one, Nat.one_mul, Nat.zero_add] at h1 h0
   exact ⟨by rw [h1, Nat.mod_eq_of_lt one_lt_q], by rw [h0, Nat.zero_mod]⟩
 
@@ -224,7 +224,7 @@ theorem sound_total (h : Reached pin wanted header rows b keys casts)
   have hkey := (member_iff.mp hkeym).2.2
   have hslope := (member_iff.mp hslopem).2.2
   obtain ⟨parts, hparts, hle⟩ := bits_parts hbits
-  have hagg := aggregate_lifted h one_lt_p hk hparts
+  have hagg := aggregate_lifted h hk hparts
   rw [hct] at hagg
   cases hagg
   obtain ⟨hnle, heq⟩ := columnsOK_column hcheck hct hx hy hn
@@ -254,7 +254,7 @@ theorem one_selection {key : Nat} (hkey : power key q = 1)
   have hsum := sum_le_length hle
   have hplen : parts.length = votes.length := by rw [hparts, List.length_map]
   rw [hparts, ones_parts hkey hle]
-  rw [hparts, product_lifted one_lt_p] at hone
+  rw [hparts, product_lifted] at hone
   obtain ⟨r, hr⟩ := hone
   exact lifted_number hkey (by omega) one_lt_q hr
 
