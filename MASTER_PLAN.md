@@ -2,7 +2,7 @@
 
 **SafeVote's goal is to replace mail-in voting with a remote digital voting system.** A voter must be able to cast a secret ballot from home and verify it without visiting a polling place or returning paper. Design the most secure, usable remote channel we can, with accessible clients and an independently auditable Lean 4 core.
 
-**Current milestone.** The [remote binary research profile](docs/remote-profile.md) and [one-phone practice desk](ui/README.md) are implemented. Lean checks ballot preparation and challenge, receipt inclusion, witnessed history, private filtering by authorization number and public decryption. The next protocol milestone is independent review of the private-auditor assumption and distributed key custody. Production enrollment and a public proof of private filtering remain open.
+**Current milestone.** Build and exercise the [remote ballot box](docs/remote-box.md) for multiple voters, replacements, interrupted returns, witnessed close and independently reproducible threshold counting. Work on the software and tests first. The separate [binary profile](docs/remote-profile.md) and [one-phone practice desk](ui/README.md) remain available. Preserve their private-auditor model while evaluating the linkability of publicly verifiable revisions.
 
 The [remote protocol design](docs/remote-design.md) records the candidate comparison, the at-home voter journey, the precise test for ElectionGuard compatibility, and the implementation sequence.
 
@@ -19,7 +19,7 @@ SafeVote targets US and EU public elections where the jurisdiction authorizes th
 | Remote voting rules | Verify the bounded binary profile and its signed intake and witness evidence. Compute exactly one maximum authorization per participating roll handle. | [Verifier](SafeVote/Profile/Audit.lean) · [Worked files](examples/remote-v1/) |
 | Encoding and clients | Bound and decode input once. Keep validation and counting in Lean. Swift, Kotlin/JNI, Rust and Python call the C ABI. Node TypeScript calls the local executable. | [Wire contract](docs/wire.md) · [C header](native/safevote.h) · [Host clients](docs/clients.md) |
 
-The kernel consumes local data. Network services, OpenAPI, publication and ledgers are outside this phase. A transport decision cannot establish who was entitled to vote, which ballots reached the record, or whether a voter’s device captured their intent.
+The kernel consumes local data. Keep intake, network transport, publication and any ledger outside the Lean kernel. A transport decision cannot establish who was entitled to vote, which ballots reached the record, or whether a voter’s device captured their intent.
 
 ## Design decisions
 
