@@ -39,27 +39,15 @@ export function Sample(props: { state: State }): JSX.Element {
 export const sample = (state: State): { state: State } => ({ state: structuredClone(state) });
 
 /**
- * The page a voter story stands in, made like the site's own page while the story is on screen.
- *
- * The voter stylesheet applies to no other story. Its rules for elements such as `header` and
- * `button` would restyle the stories of the other interfaces.
- *
- * The story also comes first in the document, as the site does in its page. Storybook keeps
- * hidden messages of its own above a story, with links in them. A link that skips to the content
- * is one only while no other link stands before it, and the accessibility check would otherwise
- * report it as text outside every landmark.
+ * The voter stylesheet, on the page while a voter story is on screen and for no other story. Its
+ * rules for elements such as `header` and `button` would restyle the stories of the other
+ * interfaces.
  */
-const paged: Decorator = createJSXDecorator((Story) => {
+const styled: Decorator = createJSXDecorator((Story) => {
   const sheet = document.createElement("style");
   sheet.textContent = style;
   document.head.append(sheet);
   onCleanup(() => sheet.remove());
-  const root = document.getElementById("storybook-root");
-  if (root) {
-    const after = root.nextSibling;
-    document.body.prepend(root);
-    onCleanup(() => document.body.insertBefore(root, after));
-  }
   return <Story />;
 });
 
@@ -67,7 +55,7 @@ const paged: Decorator = createJSXDecorator((Story) => {
 export const voter: Meta<typeof Sample> = {
   component: Sample,
   parameters: { layout: "fullscreen" },
-  decorators: [paged],
+  decorators: [styled],
 };
 
 /** Something a voter did on the page that the state does not hold, done once the story is drawn. */
