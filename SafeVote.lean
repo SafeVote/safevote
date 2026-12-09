@@ -15,6 +15,8 @@ import SafeVote.Box.Arithmetic
 import SafeVote.Box.Group
 import SafeVote.Box.Soundness
 import SafeVote.Box.Completeness
+import SafeVote.Box.Transcripts
+import SafeVote.Box.SoundTotals
 import SafeVote.Profile.Quorum
 import SafeVote.Reconcile
 import SafeVote.Reconcile.Codec
