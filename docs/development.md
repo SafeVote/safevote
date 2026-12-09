@@ -1,0 +1,36 @@
+# Developing SafeVote
+
+Use a macOS or Linux shell with Make, a C compiler, [Elan](https://lean-lang.org/install/) and Node 24.12 or later with npm. The root [toolchain file](../lean-toolchain) pins Lean. Run `make doctor` to check what is installed. Elan downloads the toolchain on first use if necessary. The Lean build uses the checked-in SHA-256 sources.
+
+## Pick a starting point
+
+| Command | What it does | What it stores |
+| --- | --- | --- |
+| `make dev` | Build the verifier and start the [guided rehearsal](../scripts/dev/) on a random loopback port. Use the complete URL printed in the terminal. | Fresh roles and SQLite files under the OS temporary directory. Stop with Ctrl-C to clean up. |
+| `make verify` | Replay the portable [sample record](../examples/box-1/) with two receipts. No service or npm packages needed. | Lean artifacts under `.lake/`. |
+| `make web` | Compile the three user interfaces and the guided rehearsal. Repeat after editing TypeScript, HTML or CSS. | Browser output under `build/web/`. No external scripts or fonts at runtime. |
+| `make organizer` | Open a persistent practice workspace at [localhost](http://localhost:9090). Follow the [organizer guide](organizer.md) to launch a separate voting origin. | A private SQLite store and session secret in `organizer-data/`. |
+| `make benchmark` | Execute a fresh encrypted [workload](benchmark.md) and print checked metrics. | Temporary files removed on normal completion or a caught error. |
+
+On first use each Make target installs its own pinned npm dependencies with install scripts disabled. Subsequent runs reuse them until the manifest or lock changes. For a clean reinstall remove only the applicable `node_modules/.safevote-stamp` and rerun the target. Use `make help` to list common commands.
+
+The developer service gives its link holder control of one temporary election. Never expose the port, share the URL or supply personal data. Start a new rehearsal to generate fresh keys. A forced termination can leave temporary data behind. The development clock and co-located role keys are deliberately isolated from normal intake.
+
+## Edit and test
+
+All project-owned Node scripts use erasable TypeScript run directly by Node. Include the explicit `.ts` suffix on imports. The browser build compiles SolidJS `.tsx` components and generates classic scripts so that offline file imports and the separate [Swift and Kotlin hosts](../ui/README.md) work without an origin server. Keep generated files out of Git. Only the [pinned Helios archive](../third_party/README.md) retains its original JavaScript. Never import it into a service or app.
+
+| Change | Check from the repository root |
+| --- | --- |
+| Core or wire | `make test` requires Python 3 and OpenSSL 3 in addition to the build tools. It includes the compiler, Lean kernel replay, archive hashes, host ABI, eligibility, private reconciliation and ballot-box tests. |
+| Browser or service TypeScript | `make typecheck ui-test` installs the locked test and service dependencies, checks tracked source extensions, checks types and replays shared examples. |
+| Local voter journey | Set `CHROMIUM` to an installed Chromium-family executable, then run `make dev-test desk-browser-test remote-browser-test`. The practice desk also accepts `BROWSER_BIN`. |
+| Hosted rehearsal | With the same browser, run `make hosted-browser-test` for passkeys and roster review or `make accessibility-test` to run browser flows with axe enabled. The authenticators are virtual. |
+| Storage or recovery | Set `PG_BINDIR` to the PostgreSQL directory containing `initdb` and `pg_ctl`. Run `make hosted-test` as a regular user. It creates disposable local clusters. See [hosting](hosting.md) for details. |
+| Native adapters | `make clients` requires all five host toolchains. Use `make native` and `scripts/check-clients.sh python swift` to run just the named clients. [Prerequisites](clients.md) |
+
+To capture the synthetic UI, set `SV_SCREENSHOTS` to a fresh directory and run the browser tests above. Review each image before sharing. Use only synthetic data. Keep credentials, session links, voter-to-key mappings and receipts out of issues and application logs.
+
+## How to read a result
+
+A draft check destroys the draft. A pending return has no released receipt. A signed receipt proves acceptance. A verified close establishes which accepted revision counted relative to that record. The separate [Lean checker](../SafeVote/Box/Stream.lean) and [browser implementation](../remote/recount.ts) must agree before the guided rehearsal reports success. Commitments, polling services and storage belong outside the pure verifier. Use the [master plan](../MASTER_PLAN.md) for open engineering work and [assurance notes](assurance.md) for the exact scope of each claim.

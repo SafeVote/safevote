@@ -1,68 +1,76 @@
-# SafeVote
+![SafeVote. A private ballot from home. A count anyone can check.](docs/screenshots/safevote.svg)
 
-**SafeVote's goal is to replace mail-in voting with a remote digital voting system.** A voter must be able to cast a secret ballot from home and verify it without visiting a polling place or returning paper. The system must be secure and easy to use, including for voters who need assistive technology or help recovering access.
+<p align="center">
+  <a href="#try-it-locally"><strong>Run a rehearsal</strong></a> ·
+  <a href="#what-can-you-check"><strong>How verification works</strong></a> ·
+  <a href="docs/assurance.md"><strong>Proofs and limits</strong></a> ·
+  <a href="MASTER_PLAN.md"><strong>Master plan</strong></a>
+</p>
 
-We use Lean 4 so auditors can inspect the counting and verification rules and machine-check proofs about the code that runs. A shared interface lets Swift, Kotlin, Rust, TypeScript and Python clients use the same verifier while offering interfaces suited to their users. [Client integration](docs/clients.md)
+**SafeVote’s goal is to replace mail-in voting with a remote digital voting system.** A voter should be able to cast a secret ballot from home, correct it and verify the count on one phone, without visiting a polling place or returning paper.
 
-**Start with the [voter experience](docs/screenshots/voter.png), [phone layout](docs/screenshots/voter-mobile.png) or [organizer workspace](docs/screenshots/roster.png).** A voter opens a trusted notice, makes choices locally and saves a receipt. The receipt confirms that a return was accepted. After voting closes, the voter can check whether it counted or a later ballot replaced it.
+A signed receipt answers *Did the service accept my ballot?* After voting closes, anyone with the election record can check the totals. Add your receipt to answer *Did my ballot count, or did a later one replace it?* Two implementations can check the same evidence, one in **Lean 4** and one in **TypeScript**.
 
-**Run a remote election rehearsal.** The [remote ballot box](docs/remote-box.md) accepts encrypted returns from multiple voters on one shared ballot style. A voter can mark, review, check and discard a draft, cast, retry, replace and verify a saved receipt from home. Lean and a separate browser verifier independently recompute the effective ballots and check two-of-three guardian decryption. The public record makes revisions under a single election key linkable. Use synthetic votes only.
+> [!IMPORTANT]
+> **Research software for synthetic elections.** Use fictional voters and choices. SafeVote is under development and has no approval for binding elections. [Technical readiness and open risks](docs/technical-readiness.md)
 
-**Create your own practice election.** With Lean and recent Node installed, run the commands below from the repository root, then open [the organizer workspace](http://localhost:9090/). Create a passkey account, write the ballot and invite fictional voters. The [walkthrough](docs/organizer.md) covers voter registration, key backup, locking the list and starting a separate ballot service.
+## Try it locally
 
-```sh
-make build hosted-install
-node remote/organizer/start.ts
-```
-
-**Review the hosted design.** The [AWS and PostgreSQL architecture](docs/hosting.md) separates login, ballot intake, signing, archive and public verification. [Login.gov sandbox checks](docs/login-gov.md) run offline. The [technical readiness brief](docs/technical-readiness.md) gives election teams a test agenda and lists what still blocks binding use. No cloud deployment or blockchain is needed to run the local exercises.
-
-**Check a finished election offline.** Open the [browser verifier](remote/index.html) locally. Paste the [example fingerprint](examples/box-1/fingerprint.txt) and select the [record](examples/box-1/record.ndjson) and [receipt](examples/box-1/superseded.json). Expect two voters, three accepted returns and a superseded receipt. Try the [replacement receipt](examples/box-1/counted.json) to see it counted. For a new election, follow the [operator walkthrough](docs/remote-box.md#run-a-complete-rehearsal).
-
-**Try the one-phone practice election.** Open the [voting desk](ui/web/index.html) in a modern browser. Choose a fictional vote, review and cast it, then check its signed receipt. You can replace the ballot and close the practice election to verify the final count. Everything runs locally. Swift and Kotlin hosts package the same accessible interface. [Platform build instructions](ui/README.md)
-
-**Earlier private-audit profile.** The remote binary profile checks encrypted ballots, intake receipts, witnessed history, private replacement and an aggregate decryption proof. The public trusts three of four independent auditors for filtering. The practice desk simulates those roles on one device. The independent ElectionGuard 2.1 context check, plaintext reference tally and Helios arithmetic check remain available. [Profile](docs/remote-profile.md) · [Proofs and trust assumptions](docs/assurance.md)
-
-Conventional mail-in voting is the security baseline for this work. Voters should be able to check that their ballot was recorded as cast, and anyone should be able to verify the tally while individual choices remain secret. [Remote protocol decision and voter journey](docs/remote-design.md)
-
-## Run it
-
-Install the [Lean toolchain manager](https://lean-lang.org/install/). The repository pins Lean 4.36.0 and includes the MIT-licensed Lean SHA-256 source it builds. Once the toolchain is installed, the first build and the verifier run offline. [Source provenance](third_party/README.md#sha-256-used-by-the-executable)
+Install [Elan for Lean](https://lean-lang.org/install/) and [Node.js](https://nodejs.org/) 24.12 or newer with npm. Use macOS or Linux with Make and a C compiler. From a fresh checkout, run
 
 ```sh
-make demo
-PIN=$(cat examples/box-1/fingerprint.txt)
-.lake/build/bin/safevote recount "$PIN" < examples/box-1/record.ndjson
-make test
-.lake/build/bin/safevote < examples/eg-context.json
-.lake/build/bin/safevote < examples/remote-v1/remote-receipt.json
-.lake/build/bin/safevote < examples/remote-v1/remote-result.json
-make ui-test
+make dev
 ```
 
-The plaintext demo has two cast records and one challenged record. Ash receives one vote for mayor. South and West receive two and one votes for council. The blank mayor response contributes to turnout. The challenged record contributes to the challenged count alone. [Input](examples/tally.json) · [Expected output](examples/tally.expected.json)
+Open the full private link printed by the terminal. Choose **Start rehearsal**, cast a ballot, replace it and select **Close and verify**. Try voting Yes and then No. You should see two receipts, one counted vote and a rejected copy of the result in which the total changed.
 
-`make test` builds the executable and native library, replays project declarations in Lean's kernel, verifies the reference archive and runs the integration tests. It needs a POSIX host, a C compiler, make, Python 3, OpenSSL 3 and Node with built-in SQLite and Web Crypto. The remote tests ran under Node 26.12.1. With no arguments, the command-line tool reads one request through end-of-file and writes one JSON response to standard output.
+The first run builds the pinned Lean toolchain’s executable and installs the locked web dependencies. No account, cloud credentials, database server or real voter data are needed. All roles run on this computer with a simulated clock. **Ctrl-C** stops the service and removes the temporary election. Download the examples you want to keep first.
 
-## Repository guide
+[![The running developer rehearsal shows a superseded receipt, a counted replacement and the rejected change.](docs/screenshots/dev-result.png)](docs/screenshots/dev-result.png)
 
-Start with the [master plan](MASTER_PLAN.md) for the current milestone and its acceptance tests, and the [Belenios and ElectionGuard review](docs/protocol-review.md) for the protocol and license decisions behind it.
+**Prefer the command line?** Run `make verify` with the Lean toolchain installed. It checks [the same public record](examples/box-1/record.ndjson) twice with two different sample receipts. Expect `superseded` then `counted`, with three accepted returns and two voters in both reports. This runs offline once Lean is installed.
 
-| Path | Contents |
+## What can you check?
+
+| Question | Evidence you can inspect |
 | --- | --- |
-| [SafeVote/Core.lean](SafeVote/Core.lean) | Contest and ballot validation, proof-carrying batches, approval tally |
-| [SafeVote/Proofs.lean](SafeVote/Proofs.lean) | Acceptance, accounting, cast and challenge semantics, tally bounds and order independence |
-| [SafeVote/Helios.lean](SafeVote/Helios.lean) | Fixed-group public product check and its arithmetic proofs |
-| [ElectionGuard context](SafeVote/ElectionGuard/Context.lean) | Parameter and manifest checks, HMAC refinement and acceptance theorem |
-| [Remote replacement model](SafeVote/Remote.lean) | Last-authorized-ballot rule and proofs about the effective set |
-| [Public remote recount](SafeVote/Box/) | Lean checks for the election, each signed envelope and revision, the witnessed close, threshold proofs and exact totals |
-| [Registration and administration](docs/organizer.md) | Better Auth, optional Google sign-in, account-bound invitations, passkey-protected local voting keys and the frozen public package |
-| [Hosted service](deploy/) | PostgreSQL reservations and replay protection, AWS KMS and S3 adapters, recovery and verified release |
-| [Remote voting service and browser](remote/) | One-phone client, operator ceremonies, durable intake, CLI and separate web recount |
-| [Remote ballot verifier](SafeVote/Profile/) | Encrypted ballots, signed admissions, witnessed history, private replacement audit and public decryption |
-| [One-phone voting desk](ui/README.md) | Swift, Kotlin and web interfaces for casting, saving receipts and checking a closed election |
-| [Wire contract](docs/wire.md) | Input grammar, limits, errors and output semantics |
-| [Client integration](docs/clients.md) | C ABI, Swift, Kotlin/JNI, Rust, TypeScript and Python |
-| [Assurance and election scope](docs/assurance.md) | Proof coverage, trusted inputs, election rules and remaining verification work |
-| [Reference library](references/README.md) | Helios papers, related protocols, public-election guidance and the two requested articles |
-| [Upstream snapshot](third_party/README.md) | Pinned Helios source, license, architecture and test fixtures |
+| **Who may vote?** | In the signed workflow, a registrar approves the eligible group for a district and style. Each participant proves control of a voting key. A separate reviewer signs the exact package before the list is locked. [Registration and review](docs/organizer.md#signed-roster-rehearsal) |
+| **What leaves my phone?** | Your device encrypts the choices and proves that each contest has one valid selection, including the blank option. Open and discard a draft to check it. Casting uses a fresh preparation after a challenge. [Voter client](remote/client.tsx) |
+| **What happens if the connection drops?** | The device saves the signed encrypted return before sending it. A retry requests the same receipt. Hosted intake waits for independent archive confirmation before releasing a receipt. [Interruption and recovery tests](docs/recovery.md) |
+| **Which ballot counts?** | The verifier checks the voter signature, registration and consecutive revisions. For each key, the last accepted revision contributes to the total. [Lean recount and proofs](SafeVote/Box/Recount.lean) |
+| **Could someone change a total?** | Three of four witnesses sign the closing record. Two of three guardians provide verifiable shares for the encrypted aggregate. Both checkers recompute that aggregate and reject a changed total, even a valid decryption of the wrong set of ballots. [Adversarial tests](tests/test_box.ts) |
+
+### From marking a ballot to checking the result
+
+The fictional voter below first reviews a ballot for River Chen and Yes. They later replace it with Alex Taylor and No. The last screen shows the result after the replacement. In this one-voter example, the aggregate itself reveals the choice.
+
+<p align="center">
+  <a href="docs/screenshots/voter-mobile.png"><img src="docs/screenshots/voter-mobile.png" width="31%" alt="Find your ballot with a trusted election code on a phone"></a>
+  <a href="docs/screenshots/review.png"><img src="docs/screenshots/review.png" width="31%" alt="Review local selections and edit an individual contest"></a>
+  <a href="docs/screenshots/counted.png"><img src="docs/screenshots/counted.png" width="31%" alt="Verify a counted receipt and see the final totals"></a>
+</p>
+
+[Desktop voter site](docs/screenshots/voter.png) · [Organizer workspace](docs/screenshots/organizer.png) · [Voter list and ballot preview](docs/screenshots/roster.png) · [Offline practice desk](ui/README.md)
+
+### Where trust remains
+
+A voter needs an authentic election code and a trustworthy device. An issuer can misidentify an eligible person. Two guardians working together could decrypt individual ballots. Public keys, timing and revisions can reveal participation and replacements. Independent operation, private replacement, coercion resistance and secure recovery of lost keys remain open work. The [assurance notes](docs/assurance.md) separate machine-checked statements from tested behavior and assumptions.
+
+## Build with SafeVote
+
+| Goal | Start here |
+| --- | --- |
+| Diagnose a first build | `make doctor` and `make help` |
+| Run the passkey organizer | `make organizer` and the [full voter journey](docs/organizer.md). The workspace persists in the ignored `organizer-data/` directory. |
+| Verify a file with no service | `make web`, then open `build/web/remote/index.html`. Use the sample [fingerprint](examples/box-1/fingerprint.txt), [record](examples/box-1/record.ndjson) and [receipt](examples/box-1/counted.json). Obtain a real fingerprint independently. |
+| Work on the web interfaces | [SolidJS, Tailwind and shadcn-solid](ui/components/README.md) · [Voter](remote/client.tsx) · [Organizer](remote/organizer/organizer.tsx) · [Practice desk](ui/web/desk.tsx) |
+| Integrate a client | [Swift, Kotlin/JNI, Rust, TypeScript and Python](docs/clients.md) · [Swift and Android hosts](ui/README.md) |
+| Check changes | `make test` replays Lean proofs and adversarial tests. `make typecheck ui-test` checks TypeScript and compares verifier results. See [contributor setup](docs/development.md) for prerequisites and browser tests. |
+| Measure a real encrypted workload | `make benchmark` runs four synthetic voters and two replacements. [Measured phases and limits](docs/benchmark.md) |
+| Evaluate hosting | [AWS and PostgreSQL design](docs/hosting.md) · [Controlled writer handoff](docs/recovery.md) · [Login.gov sandbox boundary](docs/login-gov.md) |
+
+The [pure Lean core](SafeVote/) has no network, cloud or ledger dependencies. The public format is [SafeVote’s own protocol](docs/box-wire.md). Its [ElectionGuard context check](SafeVote/ElectionGuard/Context.lean) is a separate interoperability test. The [private cross-channel model](docs/reconciliation.md) checks competing returns and credential rotation separately from the public count.
+
+### Research library
+
+Read the [design rationale](docs/remote-design.md), [peer comparison](docs/protocol-review.md), [publication options](docs/publication-evidence.md) and [paper catalog](references/README.md). The [archived Helios source](third_party/README.md) is kept byte-for-byte for comparison. SafeVote builds and runs independently of that archive.
