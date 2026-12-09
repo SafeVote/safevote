@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openIntake } from "../../remote/intake.ts";
 import { finish, setup, type Manifest } from "../../remote/operations.ts";
+import { auditRecord } from "../../remote/evidence.ts";
 import { audit, read } from "../../remote/shared.ts";
 
 const manifest: Manifest = {
@@ -45,8 +46,7 @@ class RequestError extends Error {
 }
 
 async function body(req: IncomingMessage): Promise<unknown> {
-  if (req.headers["content-type"] !== "application/json")
-    throw new RequestError(415, "content-type");
+  if (req.headers["content-type"] !== "application/json") throw new RequestError(415, "content-type");
   const chunks: Buffer[] = [];
   let n = 0;
   for await (const chunk of req) {
@@ -73,13 +73,15 @@ type Run = {
   voter: string;
   receipts: string[][];
   closed: boolean;
-  result?: ReturnType<typeof evidence>;
+  result?: Awaited<ReturnType<typeof evidence>>;
 };
 
-function evidence(run: Run) {
+async function evidence(run: Run) {
   const original = join(run.dir, "public", "result.ndjson");
   const record = readFileSync(original, "utf8");
-  const proofs = run.receipts.map((ticket) => audit("recount", run.pin, original, ticket));
+  const proofs = await Promise.all(
+    run.receipts.map(async (ticket) => (await auditRecord(run.pin, original, ticket)).result),
+  );
   if (
     proofs[0].receipt !== "superseded" ||
     proofs[1].receipt !== "counted" ||
@@ -148,10 +150,7 @@ export async function startDev({ port = 0 } = {}) {
         !["1", "2"].includes(input[0][1])
       )
         throw new RequestError(400, "invalid-packet");
-      const box = await openIntake(
-        join(run.dir, "intake"),
-        () => openTime + run.receipts.length + 1,
-      );
+      const box = await openIntake(join(run.dir, "intake"), () => openTime + run.receipts.length + 1);
       try {
         const receipt = await box.accept(input);
         run.receipts[Number(receipt[1])] = receipt;
@@ -167,7 +166,7 @@ export async function startDev({ port = 0 } = {}) {
     if (run.result) return run.result;
     run.closed = true;
     await finish(run.dir, () => run.stop);
-    run.result = evidence(run);
+    run.result = await evidence(run);
     return run.result;
   }
 

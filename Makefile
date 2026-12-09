@@ -34,6 +34,7 @@ ui-test: build web
 remote-test: build
 	node tests/test_box.ts
 	node tests/test_ceremony.ts
+	node tests/test_evidence.ts
 	node tests/test_control.ts
 
 .PHONY: remote-browser-test
@@ -65,6 +66,7 @@ browser-install: tests/node_modules/.safevote-stamp
 accessibility-test: build web hosted-install browser-install
 	SV_A11Y=1 node tests/test_hosted_browser.ts
 	SV_A11Y=1 node tests/test_remote_browser.ts
+	SV_A11Y=1 node tests/test_dev.ts
 
 .PHONY: web typecheck
 node_modules/.safevote-stamp: package.json package-lock.json

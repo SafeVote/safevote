@@ -5,6 +5,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startDev } from "../scripts/dev/server.ts";
+import { auditRecord } from "../remote/evidence.ts";
 import { audit } from "../remote/shared.ts";
 import { checkPage } from "./accessibility.ts";
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE || "playwright-core");
@@ -167,7 +168,7 @@ try {
     ["second", "counted"],
   ]) {
     const receipt = JSON.parse(readFileSync(join(files, name + ".json"), "utf8"));
-    const result = audit("recount", pin, original, receipt);
+    const { result } = await auditRecord(pin, original, receipt);
     assert.deepEqual(result.totals, [0, 1, 0]);
     assert.equal(result.receipt, expected);
   }

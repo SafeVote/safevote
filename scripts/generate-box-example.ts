@@ -3,7 +3,8 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, copyFileSync, writeFileSy
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
-import { B, read, save, verify, audit } from "../remote/shared.ts";
+import { auditRecord } from "../remote/evidence.ts";
+import { B, read, save, verify } from "../remote/shared.ts";
 import { setup, finish } from "../remote/operations.ts";
 import { openIntake } from "../remote/intake.ts";
 const dest = process.argv[2];
@@ -39,7 +40,7 @@ try {
     .map((line) => JSON.parse(line));
   const expected = verify("box-recount", pin, [tickets[0], rows]);
   assert.equal(expected.receipt, "superseded");
-  assert.deepEqual(expected, audit("recount", pin, record, tickets[0]));
+  assert.deepEqual(expected, (await auditRecord(pin, record, tickets[0])).result);
   mkdirSync(dest);
   copyFileSync(record, join(dest, "record.ndjson"));
   writeFileSync(join(dest, "fingerprint.txt"), pin + "\n");

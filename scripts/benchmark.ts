@@ -8,7 +8,8 @@ import { performance } from "node:perf_hooks";
 import { parseArgs } from "node:util";
 import { openIntake } from "../remote/intake.ts";
 import { finish, sample, setup } from "../remote/operations.ts";
-import { audit, B, W, read } from "../remote/shared.ts";
+import { auditRecord } from "../remote/evidence.ts";
+import { B, W, read } from "../remote/shared.ts";
 
 const { values } = parseArgs({
   options: {
@@ -171,7 +172,7 @@ try {
   const batch = await exercise(db).finally(() => db.close());
   const [finished, finishMs] = await measure(() => finish(dir, () => stop));
   const record = join(dir, "public", "result.ndjson");
-  const [lean, leanMs] = await measure(() => audit("recount", pin, record, batch.first));
+  const [{ result: lean }, leanMs] = await measure(() => auditRecord(pin, record, batch.first));
   const [typescript, tsMs] = await measure(async () => {
     const input = createReadStream(record, { encoding: "utf8" });
     try {

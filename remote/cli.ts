@@ -3,7 +3,8 @@ import { setup, finish, witness, seal, decrypt, tally, publish } from "./operati
 import { serve } from "./server.ts";
 import { openIntake } from "./intake.ts";
 import { createOperator, configure, deliver, activate } from "./ceremony.ts";
-import { B, W, read, save, audit } from "./shared.ts";
+import { B, W, read, save } from "./shared.ts";
+import { auditRecord, readReceipt } from "./evidence.ts";
 process.umask(0o077);
 async function run([cmd, a, b, c, ...rest]: string[]) {
   switch (cmd) {
@@ -68,7 +69,7 @@ async function run([cmd, a, b, c, ...rest]: string[]) {
     case "finish":
       return finish(a);
     case "verify":
-      return audit("recount", a, b, c ? read(c) : undefined);
+      return (await auditRecord(a, b, c ? (await readReceipt(c)).ticket : undefined)).result;
     default:
       throw Error("See docs/remote-box.md for commands and file formats.");
   }

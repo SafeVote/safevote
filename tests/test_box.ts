@@ -1,6 +1,7 @@
 /* A real loopback return and two offline recounts. No permanent test keys or network dependencies. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { auditRecord } from "../remote/evidence.ts";
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -179,7 +180,7 @@ async function exercise() {
     [r2[1], "counted"],
     [r3, "counted"],
   ]) {
-    const result = audit("recount", pin, final, r);
+    const { result } = await auditRecord(pin, final, r);
     assert.equal(result.receipt, status);
     assert.deepEqual(streamTicket(JSON.stringify(r) + "\n" + record).result, result);
     assert.deepEqual(await web(pin, record, r), result);
@@ -197,10 +198,10 @@ async function exercise() {
       fake,
       signature(read(join(intake, "key.json")), await B.message(e, position, t, fake)),
     ];
-    assert.equal(audit("recount", pin, final, signed).receipt, status);
+    assert.equal((await auditRecord(pin, final, signed)).result.receipt, status);
     assert.equal((await web(pin, record, signed)).receipt, status);
   }
-  assert.throws(() => audit("recount", pin, final, [...r1.slice(0, 4), flip(r1[4])]), /invalid-receipt/);
+  await assert.rejects(auditRecord(pin, final, [...r1.slice(0, 4), flip(r1[4])]), /invalid-receipt/);
   assert.throws(() => audit("recount", flip(pin), final), /pin-mismatch/);
   assert.throws(() => audit("recount", pin, sealed), /wrong-record-stage/);
   assert.throws(() => audit("aggregate", pin, final), /wrong-record-stage/);

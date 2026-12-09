@@ -35,11 +35,10 @@ export function verify(op, trust, body) {
   if (p.error) throw p.error;
   return result(p.stdout, p.status);
 }
-export function audit(mode: string, pin: string, file: string, receipt?: unknown) {
+export function audit(mode: string, pin: string, file: string) {
   const fd = openSync(file, "r");
   try {
     const args = [mode, pin];
-    if (receipt) args.push(JSON.stringify(receipt));
     const p = spawnSync(exe, args, { stdio: [fd, "pipe", "inherit"], timeout: 3600000 });
     if (p.error) throw p.error;
     return result(p.stdout, p.status);
