@@ -1,0 +1,102 @@
+// The organizer session is confined to this service. It is never a voter
+// credential. Only Better Auth's server-side session creates an actor.
+import { DatabaseSync } from "node:sqlite";
+import { randomBytes } from "node:crypto";
+import { betterAuth } from "better-auth";
+import { getMigrations } from "better-auth/db/migration";
+import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
+import { passkey } from "@better-auth/passkey";
+
+export async function identity({ origin, file, secret, google }) {
+  const base = new URL(origin);
+  if (!secret || Buffer.byteLength(secret) < 32) throw Error("missing-auth-secret");
+  if (google && !(google.clientId && google.clientSecret)) throw Error("incomplete-google-config");
+  const db = new DatabaseSync(file);
+  db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
+  const settings = {
+    appName: "SafeVote organizers",
+    database: db,
+    secret,
+    baseURL: origin,
+    basePath: "/manage/auth",
+    // Provider error strings can contain identifiers, callback URLs or invite data.
+    logger: { disabled: true },
+    trustedOrigins: [origin],
+    telemetry: { enabled: false },
+    session: { expiresIn: 8 * 3600, updateAge: 3600, cookieCache: { enabled: false } },
+    advanced: {
+      ipAddress: { ipAddressHeaders: ["x-safevote-peer"] },
+      cookiePrefix: "sv-organizer",
+      useSecureCookies: base.protocol === "https:",
+      defaultCookieAttributes: { httpOnly: true, sameSite: "lax", path: "/manage" },
+    },
+    account: { accountLinking: { enabled: false }, encryptOAuthTokens: true },
+    socialProviders: google ? { google } : {},
+    rateLimit: { enabled: true, window: 60, max: 60 },
+    plugins: [
+      passkey({
+        rpID: base.hostname,
+        rpName: "SafeVote organizers",
+        origin,
+        authenticatorSelection: { residentKey: "required", userVerification: "required" },
+        registration: {
+          requireSession: false,
+          resolveUser: async () => {
+            // No unverified email address or client-supplied subject can claim an existing account.
+            const handle = randomBytes(20).toString("hex");
+            return { id: "pending-" + handle, name: "Organizer " + handle.slice(0, 8) };
+          },
+          afterVerification: async ({ ctx, user }) => {
+            // Existing sessions cannot turn this sign-up flow into account linking.
+            if (!/^pending-[0-9a-f]{40}$/.test(user.id)) throw Error("already-signed-in");
+            const created = await ctx.context.internalAdapter.createUser({
+              name: user.name,
+              email: user.id + "@organizer.invalid",
+              emailVerified: false,
+            });
+            return { userId: created.id };
+          },
+        },
+      }),
+    ],
+  };
+  const migrations = await getMigrations(settings);
+  await migrations.runMigrations();
+  const auth = betterAuth(settings);
+  const nodeHandler = toNodeHandler(auth);
+  const routes = new Set([
+    "GET /passkey/generate-register-options",
+    "POST /passkey/verify-registration",
+    "GET /passkey/generate-authenticate-options",
+    "POST /passkey/verify-authentication",
+    "POST /sign-out",
+  ]);
+  if (google) {
+    routes.add("POST /sign-in/social");
+    routes.add("GET /callback/google");
+  }
+  return {
+    handler: async (req, res) => {
+      const path = new URL(req.url, origin).pathname.slice("/manage/auth".length);
+      if (!routes.has(req.method + " " + path)) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      await nodeHandler(req, res);
+    },
+    resolve: async (req) => {
+      const session = await auth.api.getSession({
+        headers: fromNodeHeaders(req.headers),
+        query: { disableCookieCache: true, disableRefresh: true },
+      });
+      if (!session || session.session.userId !== session.user.id) return null;
+      return {
+        actor: { issuer: origin, subject: session.user.id },
+        name: session.user.name,
+        authenticatedAt: Math.floor(+new Date(session.session.createdAt) / 1000),
+      };
+    },
+    close: () => db.close(),
+  };
+}

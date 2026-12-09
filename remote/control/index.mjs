@@ -303,7 +303,7 @@ export function openControl(filename, { clock = () => Math.floor(Date.now() / 10
       link.expires,
     );
     record(row, at, "invited", seat);
-    return { seatId: seat, token: link.token, expires: link.expires };
+    return { seatId: seat, token: link.token, expires: link.expires, bound: target !== null };
   }
   function invitation(row, at) {
     const token = randomBytes(32).toString("base64url");
@@ -315,7 +315,7 @@ export function openControl(filename, { clock = () => Math.floor(Date.now() / 10
   }
   function current(id, seat) {
     check(typeof seat === "string", "seat-unavailable");
-    const old = sql("SELECT status FROM seats WHERE id=? AND election=?").get(seat, id);
+    const old = sql("SELECT status,recipient FROM seats WHERE id=? AND election=?").get(seat, id);
     check(old && old.status !== "withdrawn", "seat-unavailable");
     return old;
   }
@@ -323,7 +323,8 @@ export function openControl(filename, { clock = () => Math.floor(Date.now() / 10
     const row = owned(actor, id),
       at = now();
     draft(row, at);
-    check(current(id, seat).status === "invited", "seat-unavailable");
+    const existing = current(id, seat);
+    check(existing.status === "invited", "seat-unavailable");
     const link = invitation(row, at);
     sql("UPDATE seats SET token_hash=?,expires=?,nonce=NULL,proof_deadline=NULL WHERE id=?").run(
       link.hash,
@@ -331,7 +332,12 @@ export function openControl(filename, { clock = () => Math.floor(Date.now() / 10
       seat,
     );
     record(row, at, "reissued", seat);
-    return { seatId: seat, token: link.token, expires: link.expires };
+    return {
+      seatId: seat,
+      token: link.token,
+      expires: link.expires,
+      bound: existing.recipient !== null,
+    };
   }
   function withdraw(actor, id, seat) {
     const row = owned(actor, id),

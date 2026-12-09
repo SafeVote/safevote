@@ -24,20 +24,34 @@ try {
   page.setDefaultTimeout(10000);
   const click = (name) => page.getByRole("button", { name, exact: true }).click();
   const heading = (name) => page.getByRole("heading", { name, exact: true }).waitFor();
-  const open = async () => {
-    await page.goto(srv.origin);
-    await page.fill("#pin", pin);
+  const open = async (method) => {
+    await page.goto("about:blank");
+    await page.goto(srv.origin + (method === "notice" ? "/#pin=" + pin : ""));
+    if (method !== "notice") {
+      if (method === "file") await page.setInputFiles("#code-file", root + "/public/fingerprint.txt");
+      else await page.fill("#pin", pin);
+      await click("Find my election");
+    }
     await page.setInputFiles("#key", root + "/voters/1.json");
     await page.fill("#pass", readFileSync(root + "/voters/1.pass", "utf8").trim());
     await click("Open ballot");
   };
   await page.goto(srv.origin);
-
-  await open();
+  await heading("Find your ballot");
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.fill("#pin", "0".repeat(64));
+  await click("Find my election");
+  await page.getByText("The election code does not match.", { exact: false }).waitFor();
+  assert.equal(await page.locator("#key").count(), 0);
+  await open("file");
   await heading("Cedar County rehearsal");
+  await click("Review ballot");
+  await page.getByText("Choose one option or select Leave blank", { exact: false }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.name), "race0");
   await page.getByLabel("River Chen").check();
   await page.getByLabel("Yes").check();
   await click("Review ballot");
+  await page.getByText("How can I check the encryption?").click();
   await click("Check and discard draft");
   await page.getByText("The draft matched", { exact: false }).waitFor();
   await click("Review ballot");
@@ -51,18 +65,32 @@ try {
   );
   await click("Cast ballot");
   await page.locator("#error:not(:empty)").waitFor();
+  const pending = (route) => route.fulfill({ status: 202, json: { state: "pending" } });
+  await page.route("**/status", pending, { times: 1 });
+  await open("notice");
+  await heading("Receipt pending");
+  assert.equal(await page.getByRole("button", { name: "Save receipt" }).count(), 0);
+  await page.route("**/cast", pending, { times: 1 });
+  await click("Retry return");
+  await page.getByText("Your saved ballot is still here.", { exact: false }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Save receipt" }).count(), 0);
   await open();
   await heading("Confirm your return");
   await click("Retry return");
-  await heading("Return accepted");
+  await heading("Ballot received");
   const [download] = await Promise.all([page.waitForEvent("download"), click("Save receipt")]);
   await download.saveAs(tmp + "/ticket.json");
+  await page.route("**/status", pending, { times: 1 });
+  await open();
+  await heading("Receipt pending");
+  await click("Check again");
+  await heading("Ballot received");
   await open();
   await page.getByLabel("Alex Taylor").check();
   await page.getByLabel("No", { exact: true }).check();
   await click("Review ballot");
   await click("Cast replacement");
-  await heading("Return accepted");
+  await heading("Ballot received");
   now = stop;
   srv.box.freeze(tmp + "/board");
   const sigs = await Promise.all(
@@ -74,20 +102,40 @@ try {
   );
   await tally(pin, tmp + "/sealed", tmp + "/result", shares);
   publish(root + "/intake", tmp + "/result");
-  await page.locator(".actions button").filter({ hasText: "Verify a result" }).click();
+  await page.locator(".actions button").filter({ hasText: "Check after the count" }).click();
   await click("Check result");
   await heading("Your ballot counted");
+  await click("Check another receipt");
+  await click("Check result");
+  await heading("The totals checked out");
 
   await page.goto(pathToFileURL(process.cwd() + "/remote/index.html").href);
   await page.fill("#pin", pin);
   await page.setInputFiles("#receipt", tmp + "/ticket.json");
   await page.setInputFiles("#record", tmp + "/result");
   await click("Check result");
-  await heading("A later ballot replaced this return");
+  await heading("A later ballot replaced this one");
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await click("Set up a key");
+  await page.fill("#newpass", "a synthetic phrase");
+  await page.fill("#repeat", "a different phrase");
+  await click("Create key");
+  await page.getByText("The passphrases differ.", { exact: false }).waitFor();
+  await page.fill("#repeat", "a synthetic phrase");
+  await click("Create key");
+  await heading("Save both files");
+  const downloadJSON = async (label) => {
+    const [artifact] = await Promise.all([page.waitForEvent("download"), click(label)]);
+    return JSON.parse(readFileSync(await artifact.path(), "utf8"));
+  };
+  const backup = await downloadJSON("Save encrypted key");
+  const share = await downloadJSON("Save public key");
+  assert.equal(backup[0], "sv-key-1");
+  assert.equal(backup[1], share);
+  assert.match(share, /^[0-9a-f]{512}$/);
   assert.deepEqual(failures, []);
   console.log(
-    "Mobile layout, offline challenge, lost response, retry after reload, replacement, result, offline receipt passed",
+    "Voter flow passed including code checks, archive delay, retry, replacement, recount, offline receipt and key backup.",
   );
 } finally {
   await browser?.close();

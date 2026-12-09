@@ -145,7 +145,7 @@ globalThis.SafeVoteBox = (() => {
     );
     return ["sv-key-1", voter, hex(salt), hex(iv), hex(new Uint8Array(wrapped))];
   }
-  async function unlock(file, password) {
+  async function openCredential(file, password, forRewrapping) {
     const [version, voter, salt, iv, blob] = arr(file, 5);
     need(
       version === "sv-key-1" && typeof blob === "string" && blob.length <= 4096,
@@ -157,12 +157,40 @@ globalThis.SafeVoteBox = (() => {
       await wrappingKey(password, raw(salt, 16)),
       { name: "AES-GCM", iv: raw(iv, 12), additionalData: rsaBytes(voter) },
       scheme,
-      false,
+      forRewrapping,
       ["sign"],
     );
+    const test = random(32);
+    need(await signed(voter, test, await sign(key, test)), "wrong-credential");
     return { voter, key };
   }
+  const unlock = (file, password) => openCredential(file, password, false);
+  // Only transiently allow WebCrypto to rewrap the backup. The raw RSA
+  // private key and the original passphrase never go into browser storage.
+  async function protect(file, password, aes, params) {
+    const { voter, key } = await openCredential(file, password, true);
+    const iv = random(12);
+    const wrapped = await crypto.subtle.wrapKey("pkcs8", key, aes, params);
+    const publicPart = await crypto.subtle.encrypt({ ...params, iv }, aes, rsaBytes(voter));
+    return { wrapped, publicPart, iv };
+  }
 
+  const statusHash = (e, voter, second, nonce) =>
+    hash("status", e.bytes, rsaBytes(voter), word(second), raw(nonce, 32));
+  async function statusRequest(e, { voter, key }, second = Math.floor(Date.now() / 1000)) {
+    const nonce = hex(random(32));
+    return [voter, String(second), nonce, await sign(key, await statusHash(e, voter, second, nonce))];
+  }
+  async function statusVoter(e, proof, now = Math.floor(Date.now() / 1000)) {
+    const [voter, t, nonce, signature] = arr(proof, 4);
+    const second = number(t);
+    need(Math.abs(now - second) <= 90, "status-expired");
+    need(
+      await signed(voter, await statusHash(e, voter, second, nonce), signature),
+      "invalid-status-proof",
+    );
+    return voter;
+  }
   const tracker = (e, body) => hash("cast", e.bytes, json(body));
   const scope = (e, voter, revision, i) => cat(e.bytes, rsaBytes(voter), word(revision), word(i));
   const select = (ctx, j) => hash("selection", ctx, word(j));
@@ -279,7 +307,10 @@ globalThis.SafeVoteBox = (() => {
     shareKey,
     register,
     unlock,
+    protect,
     tracker,
+    statusRequest,
+    statusVoter,
     prepare,
     checkBody,
     challengeDraft,

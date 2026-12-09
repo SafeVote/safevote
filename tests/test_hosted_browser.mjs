@@ -1,0 +1,260 @@
+// Fresh, isolated browser profiles, virtual user-verifying CTAP2 authenticators,
+// actual Better Auth server verification, and real encrypted ballot signing.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { startOrganizer } from "../remote/organizer/server.mjs";
+import { serve } from "../remote/server.mjs";
+import { read } from "../remote/shared.mjs";
+const { chromium } = await import(process.env.PLAYWRIGHT_CORE || "playwright-core");
+const root = mkdtempSync(join(tmpdir(), "sv-hosted-"));
+let admin, vote, browser;
+const failures = [];
+const shot = async (page, name) => {
+  if (process.env.SV_SCREENSHOTS)
+    await page.screenshot({ path: join(process.env.SV_SCREENSHOTS, name + ".png"), fullPage: true });
+};
+const button = (page, name) => page.getByRole("button", { name, exact: true }).click();
+const heading = (page, name) => page.getByRole("heading", { name, exact: true }).waitFor();
+async function device(prf = true) {
+  const context = await browser.newContext({
+    viewport: { width: 1190, height: 850 },
+    acceptDownloads: true,
+  });
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      ctap2Version: "ctap2_1",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+      hasPrf: prf,
+    },
+  });
+  page.setDefaultTimeout(9000);
+  page.on("pageerror", (e) => failures.push(e.message));
+  return page;
+}
+let page;
+try {
+  admin = await startOrganizer(join(root, "organizer"), { port: 0 });
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM, headless: true });
+  page = await device();
+  const a = page;
+  await a.goto(admin.origin);
+  await heading(a, "Run a vote people can check.");
+  await shot(a, "sign-in");
+  await button(a, "Create account with a passkey");
+  await heading(a, "Your elections");
+  await button(a, "Create election");
+  await a.getByLabel("Election name").fill("Maple Street library");
+  await a.getByLabel("Question or office").fill("Open on Sundays?");
+  await a.getByLabel("Choices, one per line").fill("Yes\nNo");
+  await shot(a, "create");
+  await button(a, "Review election");
+  await button(a, "Create election");
+  await a.getByLabel("Voter label").fill("Member 42");
+  await button(a, "Create invitation");
+  const link = await a.getByLabel("One-time invitation").inputValue();
+  assert(link.startsWith(admin.origin + "/#join="));
+  const person = await device();
+  page = person;
+  const secrets = [];
+  const pass = "synthetic key for test only";
+  person.on("request", (req) => {
+    const url = new URL(req.url());
+    if (
+      url.pathname.startsWith("/manage") ||
+      req.postData()?.includes(pass) ||
+      req.postData()?.includes("sv-key-1") ||
+      url.search
+    )
+      secrets.push(url.pathname);
+  });
+  await person.setViewportSize({ width: 390, height: 844 });
+  await person.goto(link);
+  await heading(person, "Make your voting key");
+  assert(!person.url().includes("#"));
+  await person.getByLabel("Passphrase, at least 12 characters").fill(pass);
+  await person.getByLabel("Repeat passphrase").fill(pass);
+  await button(person, "Create voting key");
+  const [backup] = await Promise.all([
+    person.waitForEvent("download"),
+    button(person, "Download encrypted key"),
+  ]);
+  const keyFile = join(root, "voter.json");
+  await backup.saveAs(keyFile);
+  await person.getByRole("checkbox").check();
+  await button(person, "Finish enrollment");
+  await heading(person, "You’re on the voter list");
+  assert.deepEqual(secrets, []);
+  page = a;
+  await button(a, "Refresh list");
+  await a.getByText("Enrolled", { exact: true }).first().waitFor();
+  await a.getByRole("button", { name: "Review and lock list" }).waitFor();
+  await shot(a, "roster");
+  // An account-restricted invitation cannot be redeemed by the organizer or
+  // opened anonymously. The private account reference stays out of the roll.
+  const member = await device();
+  page = member;
+  await member.setViewportSize({ width: 320, height: 740 });
+  await member.goto(admin.origin + "/register");
+  await heading(member, "Get your account code.");
+  await button(member, "Create account with a passkey");
+  await heading(member, "Your account code");
+  const fits = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  assert(await fits(member));
+  const reference = await member.locator("code").innerText();
+  assert.match(reference, /^[A-Za-z0-9_-]{43}$/);
+  assert(await fits(member));
+  page = a;
+  await a.getByLabel("Voter label").fill("Member 17");
+  await a.getByLabel(/Voter’s account code/).fill(reference);
+  await button(a, "Create invitation");
+  const restricted = await a.getByLabel("One-time invitation").inputValue();
+  assert(restricted.startsWith(admin.origin + "/#member="));
+  const token = restricted.split("=")[1];
+  const preview = (page, path) =>
+    page.evaluate(
+      async ([path, token]) =>
+        (
+          await fetch(path, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ token }),
+          })
+        ).status,
+      [path, token],
+    );
+  assert.equal(await preview(a, "/manage/join/preview"), 400);
+  assert.equal(await preview(member, "/join/preview"), 400);
+  await member.goto("about:blank");
+  await member.goto(restricted);
+  await heading(member, "Make your voting key");
+  assert(await fits(member));
+  await a.setViewportSize({ width: 320, height: 740 });
+  assert(await fits(a));
+  a.once("dialog", (d) => d.accept());
+  await a
+    .locator(".seat")
+    .filter({ hasText: "Member 17" })
+    .getByRole("button", { name: "Withdraw" })
+    .click();
+  await a.getByRole("button", { name: "Review and lock list" }).waitFor();
+  assert.equal(await preview(member, "/manage/join/preview"), 400);
+  await a.setViewportSize({ width: 1190, height: 850 });
+  await button(a, "Review and lock list");
+  await button(a, "Lock voter list");
+  const digest = await a.locator("code").innerText();
+  const [bundle] = await Promise.all([
+    a.waitForEvent("download"),
+    button(a, "Download election package"),
+  ]);
+  const bundleFile = join(root, "package.json");
+  await bundle.saveAs(bundleFile);
+  assert.deepEqual(read(bundleFile).roll, [read(keyFile)[1]]);
+  assert(!readFileSync(bundleFile, "utf8").includes("Member 42"));
+  assert(!readFileSync(bundleFile, "utf8").includes(reference));
+  await button(a, "Sign out");
+  await heading(a, "Run a vote people can check.");
+  await button(a, "Sign in with a passkey");
+  await a.getByText("Maple Street library", { exact: true }).waitFor();
+  const run = join(root, "election"),
+    cli = (digest) =>
+      JSON.parse(
+        execFileSync(process.execPath, ["remote/cli.mjs", "from-frozen", run, bundleFile, digest], {
+          stdio: "pipe",
+        }),
+      );
+  assert.throws(() => cli("00".repeat(32)), /invalid-frozen-roll/);
+  const { pin } = cli(digest);
+  vote = await serve(join(run, "intake"), {
+    port: 0,
+    clock: () => read(bundleFile).spec.start + 15,
+    organizerUrl: admin.origin,
+  });
+  const ballot = vote.origin.replace("127.0.0.1", "localhost") + "/#pin=" + pin;
+  const fallback = await device(false);
+  page = fallback;
+  await fallback.goto(ballot);
+  await fallback.setInputFiles("#key", keyFile);
+  await fallback.fill("#pass", pass);
+  await button(fallback, "Open ballot");
+  await button(fallback, "Save with a passkey");
+  await fallback.locator("#error:not(:empty)").waitFor();
+  assert.equal(await fallback.evaluate((pin) => SafeVoteVault.has(pin), pin), false);
+  await button(fallback, "Skip for now");
+  await fallback.getByLabel("Yes", { exact: true }).waitFor();
+  await fallback.context().close();
+  page = person;
+  await person.goto("about:blank");
+  await person.goto(ballot);
+  await person.setInputFiles("#key", keyFile);
+  await person.fill("#pass", pass);
+  await button(person, "Open ballot");
+  await button(person, "Save with a passkey");
+  await person.getByLabel("Yes", { exact: true }).waitFor();
+  await person.goto("about:blank");
+  await person.goto(ballot);
+  await button(person, "Use passkey");
+  await person.getByLabel("Yes", { exact: true }).check();
+  await button(person, "Review ballot");
+  await button(person, "Cast ballot");
+  await heading(person, "Ballot received");
+  assert.deepEqual(secrets, []);
+  await person.goto("about:blank");
+  await person.goto(ballot);
+  // A tampered local copy must fail authenticated decryption.
+  await person.evaluate(
+    (pin) =>
+      new Promise((resolve, reject) => {
+        const db = indexedDB.open("safevote.device", 1);
+        db.onsuccess = () => {
+          const tx = db.result.transaction("keys", "readwrite"),
+            store = tx.objectStore("keys");
+          const req = store.get(pin);
+          req.onsuccess = () => {
+            const record = req.result;
+            new Uint8Array(record.box.wrapped)[0] ^= 1;
+            store.put(record, pin);
+          };
+          tx.oncomplete = () => {
+            db.result.close();
+            resolve();
+          };
+          tx.onabort = () => reject(tx.error);
+        };
+        db.onerror = () => reject(db.error);
+      }),
+    pin,
+  );
+  await button(person, "Use passkey");
+  await person.getByText("That passkey does not match", { exact: false }).waitFor();
+  await person.getByText("Manage this device", { exact: true }).click();
+  person.once("dialog", (d) => d.accept());
+  await button(person, "Remove saved key");
+  await person.locator("#key").waitFor();
+  assert.equal(await person.evaluate((pin) => SafeVoteVault.has(pin), pin), false);
+  assert.deepEqual(failures, []);
+  console.log(
+    "Organizer passkey registration and login, invitation, voting key setup, frozen handoff, PRF save/unlock, cast and removal passed.",
+  );
+} catch (err) {
+  if (page) {
+    console.error((await page.locator("body").innerText()).slice(0, 450));
+    await shot(page, "failure");
+  }
+  throw err;
+} finally {
+  await browser?.close();
+  for (const service of [admin, vote])
+    if (service) await new Promise((resolve) => service.server.close(resolve));
+  rmSync(root, { recursive: true, force: true });
+}

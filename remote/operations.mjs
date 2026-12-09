@@ -64,13 +64,19 @@ export async function assemble(epoch, manifest, start, seconds, registered, peer
 // A rehearsal convenience. No operator should possess all of these files in a real ceremony.
 export async function setup(
   dir,
-  { start = now(), seconds = 600, manifest = sample, registered, participants = 3 } = {},
+  {
+    start = now(),
+    seconds = 600,
+    manifest = sample,
+    registered,
+    participants = 3,
+    epoch = W.hex(B.random(32)),
+  } = {},
 ) {
   need(Number.isSafeInteger(seconds) && seconds >= 1 && start + seconds < 2 ** 32, "invalid-duration");
   mkdir(dir);
   for (const d of ["voters", "guardians", "witnesses", "intake", "public"]) mkdir(join(dir, d));
-  const root = join(dir, "intake"),
-    epoch = W.hex(B.random(32));
+  const root = join(dir, "intake");
   const credentials = [];
   if (!registered) {
     for (let i = 1; i <= participants; i++) {

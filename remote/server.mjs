@@ -2,18 +2,23 @@ import { createServer as httpServer } from "node:http";
 import { createServer as httpsServer } from "node:https";
 import { createReadStream, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { B } from "./shared.mjs";
 import { openIntake, maximum } from "./intake.mjs";
 
 const assets = new Map(
-  ["index.html", "style.css", "client.js", "protocol.js", "recount.js"].map((name) => [
+  ["index.html", "style.css", "client.js", "vault.js", "protocol.js", "recount.js"].map((name) => [
     name === "index.html" ? "/" : "/" + name,
     new URL(name, import.meta.url),
   ]),
 );
 for (const name of ["verifier.js", "example.js"])
   assets.set("/ui/web/" + name, new URL("../ui/web/" + name, import.meta.url));
+for (const name of ["source-sans-3.woff2", "stix-two-text.woff2"])
+  assets.set("/ui/web/fonts/" + name, new URL("../ui/web/fonts/" + name, import.meta.url));
 const codes = {
   "unknown-key": 403,
+  "invalid-status-proof": 403,
+  "status-expired": 403,
   "revision-conflict": 409,
   "outside-window": 410,
   "too-large": 413,
@@ -38,9 +43,39 @@ async function body(req) {
   if (JSON.stringify(parsed) !== bytes) throw Error("invalid-wire");
   return parsed;
 }
-export async function serve(root, { port = 8080, tls, clock } = {}) {
-  const box = await openIntake(root, clock);
+export async function serve(
+  root,
+  { port = 8080, tls, clock, organizerUrl = null, hostedBox = null } = {},
+) {
+  if (organizerUrl) {
+    const u = new URL(organizerUrl);
+    if (
+      (u.protocol !== "https:" && !(u.protocol === "http:" && u.hostname === "localhost")) ||
+      u.username ||
+      u.password ||
+      u.hash ||
+      u.search
+    )
+      throw Error("invalid-organizer-url");
+    organizerUrl = u.href;
+  }
+  const box = hostedBox ?? (await openIntake(root, clock));
   const result = join(root, "result.ndjson");
+  const seen = new Map();
+  async function status(data) {
+    const voter = await B.statusVoter(box.e, data);
+    const nonce = data[2],
+      now = Date.now();
+    if (box.consumeStatus) {
+      await box.consumeStatus(nonce, Number(data[1]));
+      return box.lookup(voter);
+    }
+    while (seen.size && seen.values().next().value < now) seen.delete(seen.keys().next().value);
+    if (seen.has(nonce)) throw Error("invalid-status-proof");
+    if (seen.size >= 32768) throw Error("busy");
+    seen.set(nonce, now + 181000);
+    return box.lookup(voter);
+  }
   let active = 0,
     origin;
   const handle = async (req, res) => {
@@ -48,7 +83,7 @@ export async function serve(root, { port = 8080, tls, clock } = {}) {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
       "Content-Security-Policy",
-      "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+      "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
     );
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
@@ -64,9 +99,11 @@ export async function serve(root, { port = 8080, tls, clock } = {}) {
     };
     const path = req.url;
     try {
+      const localhost = !tls && req.headers.host === "localhost:" + server.address().port;
+      const requested = localhost ? "http://" + req.headers.host : origin;
       if (
-        req.headers.host !== new URL(origin).host ||
-        (req.headers.origin && req.headers.origin !== origin)
+        req.headers.host !== new URL(requested).host ||
+        (req.headers.origin && req.headers.origin !== requested)
       )
         throw Error("wrong-origin");
       if (req.method === "GET") {
@@ -77,8 +114,11 @@ export async function serve(root, { port = 8080, tls, clock } = {}) {
               ? "text/html; charset=utf-8"
               : path.endsWith(".css")
                 ? "text/css"
-                : "text/javascript",
+                : path.endsWith(".woff2")
+                  ? "font/woff2"
+                  : "text/javascript",
           );
+        if (path === "/directory") return reply(200, { organizerUrl });
         if (path === "/election") return reply(200, box.trust);
         if (path === "/record" && existsSync(result)) return send(result, "application/x-ndjson");
       }
@@ -87,8 +127,12 @@ export async function serve(root, { port = 8080, tls, clock } = {}) {
         active++;
         try {
           const data = await body(req);
-          if (path === "/status") return reply(200, box.lookup(data));
-          return reply(200, await box.accept(data));
+          const response = path === "/status" ? await status(data) : await box.accept(data);
+          if (response?.state === "pending") {
+            res.setHeader("Retry-After", "2");
+            return reply(202, { state: "pending" });
+          }
+          return reply(200, response);
         } finally {
           active--;
         }

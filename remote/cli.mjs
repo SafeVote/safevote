@@ -17,6 +17,22 @@ async function run([cmd, a, b, c, ...rest]) {
       return deliver(a, b, c);
     case "activate":
       return activate(a, b, c, rest.map(read));
+    case "from-frozen": {
+      const { validateBundle } = await import("./control/index.mjs");
+      const { spec, roll } = validateBundle(read(b), c);
+      return setup(a, {
+        manifest: spec,
+        epoch: spec.epoch,
+        start: spec.start,
+        seconds: spec.stop - spec.start,
+        registered: roll,
+      });
+    }
+    case "configure-frozen": {
+      const { validateBundle } = await import("./control/index.mjs");
+      const { spec, roll } = validateBundle(read(b), c);
+      return configure(a, spec, roll, rest.map(read));
+    }
     case "init":
       return setup(a, {
         seconds: b === undefined ? 600 : Number(b),
@@ -27,8 +43,9 @@ async function run([cmd, a, b, c, ...rest]) {
       const { origin } = await serve(a, {
         port: b === undefined ? 8080 : Number(b),
         tls: c ? read(c) : undefined,
+        organizerUrl: process.env.SAFEVOTE_ORGANIZER_URL || null,
       });
-      return { origin };
+      return { origin: origin.replace("http://127.0.0.1:", "http://localhost:") };
     }
     case "freeze": {
       const box = await openIntake(a);

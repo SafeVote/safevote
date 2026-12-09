@@ -72,6 +72,9 @@ export async function openIntake(directory, clock = now, initialize = false) {
     const revision = B.number(rev);
     const bytes = JSON.stringify(packet);
     need(bytes.length <= maximum && typeof sig === "string" && sig.length === 512, "invalid-envelope");
+    // A guessed revision must not reveal whether this key has voted.
+    const id = W.hex(await B.tracker(e, body));
+    need(await W.signed(voter, W.raw(id, 32), sig), "invalid-voter-signature");
     const retry = () => {
       const old = find.get(voter, revision);
       if (!old) return null;
@@ -81,8 +84,6 @@ export async function openIntake(directory, clock = now, initialize = false) {
     const existing = retry();
     if (existing) return existing;
     need(revision === (latest.get(voter)?.revision || 0) + 1, "revision-conflict");
-    const id = W.hex(await B.tracker(e, body));
-    need(await W.signed(voter, W.raw(id, 32), sig), "invalid-voter-signature");
     const checked = await checkEnvelope(trust, packet);
     need(checked.tracker === id && checked.electionPin === pin, "verifier-disagreement");
     // The receipt digest is computed synchronously inside the transaction.

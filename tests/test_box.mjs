@@ -65,7 +65,12 @@ async function exercise() {
     second = await packet(b, 1, [1, 2]);
   const next = await packet(a, 2, [2, 0]),
     rival = await packet(a, 2, [3, 1]);
-  assert.deepEqual(await post(a.voter, "/status"), [200, null]);
+  const proof = await B.statusRequest(e, a);
+  assert.equal((await post(a.voter, "/status"))[0], 400);
+  assert.equal((await post([b.voter, ...proof.slice(1)], "/status"))[0], 403);
+  assert.equal((await post(await B.statusRequest(e, a, 1), "/status"))[0], 403);
+  assert.deepEqual(await post(proof, "/status"), [200, null]);
+  assert.equal((await post(proof, "/status"))[0], 403);
   assert.equal((await post(old, "/cast", { origin: "https://wrong.example" }))[0], 403);
   assert.equal((await post(next))[0], 409);
   const invalid = structuredClone(old);
@@ -80,13 +85,14 @@ async function exercise() {
   assert.equal((await post(await B.authorize(e, a, switched)))[1].error, "invalid-selection-proof");
   const [code, r1] = await post(old);
   assert.equal(code, 200);
+  assert.equal((await post([old[0], flip(old[1])]))[0], 400);
   assert.equal(verify("box-receipt", trust, r1).tracker, r1[3]);
   await B.receipt(e, r1, W.hex(await B.tracker(e, old[0])));
   assert.throws(() => host.box.freeze(file("too-early")), /still-open/);
   await stop();
   await launch();
   assert.deepEqual(await post(old), [200, r1]);
-  assert.deepEqual(await post(a.voter, "/status"), [200, [old, r1]]);
+  assert.deepEqual(await post(await B.statusRequest(e, a), "/status"), [200, [old, r1]]);
   time++;
   const [r2, r2retry] = await Promise.all([post(second), post(second)]);
   assert.equal(r2[0], 200);
