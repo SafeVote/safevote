@@ -53,7 +53,8 @@
     "import/no-cycle": "error",
     "import/no-duplicates": "error",
     "promise/no-multiple-resolved": "error",
-    "unicorn/prefer-node-protocol": "error"
+    "unicorn/prefer-node-protocol": "error",
+    "no-await-in-loop": "off"
   },
   "ignorePatterns": [
     "ui/web/example.ts",
@@ -62,6 +63,7 @@
     "examples/**",
     "build/**",
     ".lake/**",
+    ".claude/**",
     "ui/kotlin/**",
     "ui/swift/**",
     "clients/**",

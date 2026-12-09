@@ -8,6 +8,7 @@
     "examples/**",
     "build/**",
     ".lake/**",
+    ".claude/**",
     "ui/kotlin/**",
     "ui/swift/**",
     "clients/**",
