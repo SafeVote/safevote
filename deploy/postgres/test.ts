@@ -6,8 +6,8 @@ import { createRequire } from "node:module";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { B, W, read, signature } from "../../remote/shared.mjs";
-import { setup, witness, seal, decrypt, tally } from "../../remote/operations.mjs";
+import { B, W, read, signature } from "../../remote/shared.ts";
+import { setup, witness, seal, decrypt, tally } from "../../remote/operations.ts";
 import {
   provision,
   openHostedBox,
@@ -16,8 +16,8 @@ import {
   drainArchive,
   freeze,
   recoverBoard,
-} from "./intake.mjs";
-import { finalCommitment } from "../commitment.mjs";
+} from "./intake.ts";
+import { finalCommitment } from "../commitment.ts";
 
 const { Pool } = createRequire(import.meta.url)(process.env.SAFEVOTE_TEST_PG || "pg");
 const socket = process.argv[2];
@@ -58,7 +58,7 @@ try {
   const dir = path("poll", "intake");
   const trust = read(join(dir, "election.json")),
     roll = read(join(dir, "roll.json"));
-  const e = await B.election(...trust);
+  const e = await B.election(trust[0], trust[1]);
   await assert.rejects(provision(owner, trust, [...roll].reverse(), roles), /invalid-roll/);
   await assert.rejects(openHostedBox({ trust, intake }), /unknown-election/);
   await provision(owner, trust, roll, roles);
@@ -249,7 +249,7 @@ try {
   const evidence = await finalCommitment(pin, final, checked.close);
   const publicDir = path("poll", "public");
   const release = (close) =>
-    execFileSync(process.execPath, ["deploy/release.mjs", pin, close, final, publicDir], {
+    execFileSync(process.execPath, ["deploy/release.ts", pin, close, final, publicDir], {
       encoding: "utf8",
       stdio: "pipe",
     });

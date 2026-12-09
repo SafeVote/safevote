@@ -1,13 +1,13 @@
-// Run only through ./deploy/test-postgres.sh deploy/test-ingress.mjs.
+// Run only through ./deploy/test-postgres.sh deploy/test-ingress.ts.
 import { Pool } from "pg";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
-import { openHostedBox, provision, retainNext } from "./postgres/intake.mjs";
-import { connectionOptions, configuration } from "./runtime.mjs";
-import { setup } from "../remote/operations.mjs";
-import { read, B, signature } from "../remote/shared.mjs";
-import { serve } from "../remote/server.mjs";
+import { openHostedBox, provision, retainNext } from "./postgres/intake.ts";
+import { connectionOptions, configuration } from "./runtime.ts";
+import { setup } from "../remote/operations.ts";
+import { read, B, signature } from "../remote/shared.ts";
+import { serve } from "../remote/server.ts";
 const socket = process.argv[2];
 assert.match(socket, /^\/tmp\/safevote-pg-[A-Za-z0-9]+$/);
 const dir = join(socket, "public-test");

@@ -1,8 +1,8 @@
 // Pure contract tests. No AWS SDK, network or accounts are used.
 import assert from "node:assert/strict";
 import { createPublicKey } from "node:crypto";
-import { B, W, privateKey, publicKey, signature } from "../remote/shared.mjs";
-import { kmsIntakeSigner, s3Archive } from "./aws.mjs";
+import { B, W, privateKey, publicKey, signature } from "../remote/shared.ts";
+import { kmsIntakeSigner, s3Archive } from "./aws.ts";
 const sigKey = privateKey();
 const arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000";
 const modulus = publicKey(sigKey);

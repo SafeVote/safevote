@@ -14,6 +14,10 @@ CREATE TABLE sv_box.poll (
   retained bigint NOT NULL DEFAULT 0 CHECK (retained BETWEEN 0 AND slots),
   last_second bigint NOT NULL DEFAULT 0,
   frozen boolean NOT NULL DEFAULT false,
+  writer_hash text COLLATE "C" NOT NULL DEFAULT '' CHECK (writer_hash='' OR writer_hash ~ '^[a-f0-9]{64}$'),
+  retired boolean NOT NULL DEFAULT false,
+  instance text COLLATE "C" NOT NULL DEFAULT '' CHECK(instance='' OR (writer_hash<>'' AND instance ~ '^[a-f0-9]{64}$')),
+  archive_root bytea NOT NULL CHECK (octet_length(archive_root)=32),
   CHECK (intake_role <> archive_role AND intake_role <> close_role AND archive_role <> close_role),
   CHECK (NOT frozen OR slots = retained)
 );
@@ -49,15 +53,15 @@ CREATE TABLE sv_box.evidence (
 -- Recheck the deployed key set against the authenticated pin on process start.
 -- The sorted fold matches H("roll") and H("key",previous,modulus) in Lean.
 CREATE FUNCTION sv_box.bound_poll(p_pin text)
-RETURNS TABLE (opens bigint, stops bigint, eligible bigint, roll_hash text)
+RETURNS TABLE (opens bigint, stops bigint, eligible bigint, roll_hash text, writer_hash text, retained bigint)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   k text;
   root bytea := sha256(convert_to('SafeVote/box-1/roll','UTF8') || decode('00','hex'));
   prefix bytea := convert_to('SafeVote/box-1/key','UTF8') || decode('00','hex');
 BEGIN
-  SELECT p.opens,p.stops INTO opens,stops FROM sv_box.poll p
-    WHERE p.pin=p_pin AND p.intake_role=session_user;
+  SELECT p.opens,p.stops,p.writer_hash,p.retained INTO opens,stops,writer_hash,retained FROM sv_box.poll p
+    WHERE p.pin=p_pin AND p.intake_role=session_user AND NOT p.retired;
   IF NOT FOUND THEN RAISE EXCEPTION 'unknown-election'; END IF;
   eligible := 0;
   FOR k IN SELECT r.voter FROM sv_box.roll r WHERE r.pin=p_pin ORDER BY r.voter LOOP
@@ -68,6 +72,12 @@ BEGIN
   RETURN NEXT;
 END $$;
 
+CREATE FUNCTION sv_box.prefix(p_pin text,p_writer text) RETURNS TABLE(retained bigint,head bytea)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT p.retained,p.archive_root FROM sv_box.poll p WHERE p.pin=p_pin AND NOT p.retired
+    AND p.writer_hash=p_writer AND session_user IN (p.intake_role,p.archive_role,p.close_role)
+$$;
+
 -- All intake replicas share replay protection. Only random values and expiry
 -- times are needed here, never the issuer, voter key or ballot.
 CREATE TABLE sv_box.used_nonce (
@@ -77,13 +87,14 @@ CREATE TABLE sv_box.used_nonce (
   PRIMARY KEY (pin,nonce)
 );
 CREATE INDEX used_nonce_expiry ON sv_box.used_nonce(pin, expires);
-CREATE FUNCTION sv_box.consume_status(p_pin text,p_nonce bytea,p_second bigint)
+CREATE FUNCTION sv_box.consume_status(p_pin text,p_nonce bytea,p_second bigint,p_writer text DEFAULT '')
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   v_now bigint := floor(extract(epoch FROM clock_timestamp()))::bigint;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM sv_box.poll p WHERE p.pin=p_pin AND p.intake_role=session_user)
-    THEN RAISE EXCEPTION 'unknown-election'; END IF;
+  PERFORM 1 FROM sv_box.poll p WHERE p.pin=p_pin AND p.intake_role=session_user AND NOT p.retired
+    AND p.writer_hash=p_writer FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'unknown-election'; END IF;
   IF p_second IS NULL OR p_second NOT BETWEEN v_now-90 AND v_now+90
     THEN RAISE EXCEPTION 'status-expired'; END IF;
   DELETE FROM sv_box.used_nonce WHERE pin=p_pin AND expires < v_now;
@@ -93,12 +104,12 @@ END $$;
 
 -- A pending replacement suppresses the older receipt. The caller must not
 -- mistake that receipt for evidence that the new packet has been retained.
-CREATE FUNCTION sv_box.latest(p_pin text, p_voter text)
+CREATE FUNCTION sv_box.latest(p_pin text, p_voter text,p_writer text DEFAULT '')
 RETURNS TABLE (packet text,receipt text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM sv_box.poll p JOIN sv_box.roll r ON p.pin=r.pin
-      WHERE p.pin=p_pin AND p.intake_role=session_user AND r.voter=p_voter)
+      WHERE p.pin=p_pin AND p.intake_role=session_user AND NOT p.retired AND p.writer_hash=p_writer AND r.voter=p_voter)
     THEN RAISE EXCEPTION 'unknown-key'; END IF;
   RETURN QUERY SELECT CASE WHEN t.receipt IS NOT NULL THEN a.packet ELSE NULL END,t.receipt
     FROM sv_box.admission a LEFT JOIN sv_box.evidence t ON a.pin=t.pin AND a.slot=t.slot
@@ -107,7 +118,7 @@ END $$;
 
 -- The caller is the verifier service after Lean checks the signed envelope.
 -- Canonical bytes and proof validity are checked again by the archive worker.
-CREATE FUNCTION sv_box.reserve(p_pin text, p_body text, p_signature text)
+CREATE FUNCTION sv_box.reserve(p_pin text, p_body text, p_signature text,p_writer text DEFAULT '')
 RETURNS TABLE (slot bigint, received bigint, tracker text, receipt text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -129,7 +140,7 @@ BEGIN
   v_hash := encode(sha256(convert_to('SafeVote/box-1/cast','UTF8') ||
     decode('00' || p_pin,'hex') || convert_to(p_body,'UTF8')), 'hex');
   SELECT * INTO p FROM sv_box.poll q
-    WHERE q.pin = p_pin AND q.intake_role = session_user FOR UPDATE;
+    WHERE q.pin = p_pin AND q.intake_role = session_user AND q.writer_hash=p_writer AND NOT q.retired FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'unknown-election'; END IF;
   IF NOT EXISTS (SELECT 1 FROM sv_box.roll r WHERE r.pin = p_pin AND r.voter = v_key)
     THEN RAISE EXCEPTION 'unknown-key'; END IF;
@@ -154,15 +165,15 @@ BEGIN
   RETURN QUERY SELECT p.slots, v_second, v_hash, NULL::text;
 END $$;
 
-CREATE FUNCTION sv_box.next_packet(p_pin text)
+CREATE FUNCTION sv_box.next_packet(p_pin text,p_writer text DEFAULT '')
 RETURNS TABLE (slot bigint, received bigint, tracker text, packet text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT a.slot,a.received,a.tracker,a.packet
     FROM sv_box.poll p JOIN sv_box.admission a ON a.pin=p.pin AND a.slot=p.retained
-    WHERE p.pin=p_pin AND p.archive_role=session_user AND NOT p.frozen
+    WHERE p.pin=p_pin AND p.archive_role=session_user AND NOT p.frozen AND NOT p.retired AND p.writer_hash=p_writer
 $$;
 
-CREATE FUNCTION sv_box.confirm(p_pin text,p_slot bigint,p_signature text,p_version text,p_hash bytea)
+CREATE FUNCTION sv_box.confirm(p_pin text,p_slot bigint,p_signature text,p_version text,p_hash bytea,p_writer text DEFAULT '')
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   p sv_box.poll%ROWTYPE;
@@ -171,7 +182,7 @@ DECLARE
   digest bytea;
 BEGIN
   SELECT * INTO p FROM sv_box.poll
-    WHERE pin=p_pin AND archive_role=session_user FOR UPDATE;
+    WHERE pin=p_pin AND archive_role=session_user AND NOT retired AND writer_hash=p_writer FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'unknown-election'; END IF;
   IF p_signature IS NULL OR p_signature !~ '^([a-f0-9]{128}){4}$' THEN RAISE EXCEPTION 'invalid-signature'; END IF;
   SELECT * INTO a FROM sv_box.admission WHERE pin=p_pin AND slot=p_slot;
@@ -186,14 +197,16 @@ BEGIN
     RETURN;
   END IF;
   INSERT INTO sv_box.evidence VALUES(p_pin,p_slot,ticket,p_version,digest);
-  UPDATE sv_box.poll SET retained = retained + 1 WHERE pin = p_pin;
+  UPDATE sv_box.poll SET retained = retained + 1,
+    archive_root=sha256(archive_root || int8send(p_slot) || digest || sha256(convert_to(p_version,'UTF8')))
+    WHERE pin = p_pin;
 END $$;
 
-CREATE FUNCTION sv_box.freeze(p_pin text) RETURNS bigint
+CREATE FUNCTION sv_box.freeze(p_pin text,p_writer text DEFAULT '') RETURNS bigint
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE p sv_box.poll%ROWTYPE;
 BEGIN
-  SELECT * INTO p FROM sv_box.poll WHERE pin=p_pin AND close_role=session_user FOR UPDATE;
+  SELECT * INTO p FROM sv_box.poll WHERE pin=p_pin AND close_role=session_user AND NOT retired AND writer_hash=p_writer FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'unknown-election'; END IF;
   IF floor(extract(epoch FROM clock_timestamp())) < p.stops THEN RAISE EXCEPTION 'still-open'; END IF;
   IF p.retained <> p.slots THEN RAISE EXCEPTION 'archive-pending'; END IF;

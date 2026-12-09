@@ -4,10 +4,11 @@ import { KMS } from "@aws-sdk/client-kms";
 import { S3 } from "@aws-sdk/client-s3";
 import { createPublicKey } from "node:crypto";
 import { join } from "node:path";
-import { read, save, B } from "../remote/shared.mjs";
-import { configuration, database, guarded } from "./runtime.mjs";
-import { kmsIntakeSigner, s3Archive } from "./aws.mjs";
-import { drainArchive, provision, freeze, recoverBoard } from "./postgres/intake.mjs";
+import { read, save, B } from "../remote/shared.ts";
+import { bindingFor, writerGate } from "./postgres/recovery.ts";
+import { authorityDatabase, writerToken, configuration, database, guarded } from "./runtime.ts";
+import { kmsIntakeSigner, s3Archive } from "./aws.ts";
+import { drainArchive, provision, freeze, recoverBoard } from "./postgres/intake.ts";
 const { need } = B;
 
 guarded(async () => {
@@ -43,14 +44,20 @@ guarded(async () => {
   need(["provision", "drain", "freeze", "recover"].includes(mode), "unknown-command");
   const trust = configuration(dir, pin),
     pool = mode === "recover" ? null : database();
-  let kms, s3;
+  let kms, s3, authority;
   try {
     if (mode === "provision") {
-      await provision(pool, trust, read(join(dir, "roll.json")), {
-        intake: "sv_in",
-        archive: "sv_archive",
-        close: "sv_close",
-      });
+      await provision(
+        pool,
+        trust,
+        read(join(dir, "roll.json")),
+        {
+          intake: "sv_in",
+          archive: "sv_archive",
+          close: "sv_close",
+        },
+        bindingFor(writerToken()),
+      );
       return;
     }
     need(
@@ -71,8 +78,10 @@ guarded(async () => {
       console.log(JSON.stringify(summary));
       return;
     }
+    authority = authorityDatabase();
+    const gate = writerGate(authority, pin, writerToken());
     if (mode === "freeze") {
-      const summary = await freeze(pool, trust, read(join(dir, "roll.json")), archive, output);
+      const summary = await freeze(pool, trust, read(join(dir, "roll.json")), archive, output, gate);
       console.log(JSON.stringify(summary));
       return;
     }
@@ -81,9 +90,12 @@ guarded(async () => {
     const ac = new AbortController();
     process.once("SIGTERM", () => ac.abort());
     console.log(
-      JSON.stringify(await drainArchive({ worker: pool, trust, archive, sign, signal: ac.signal })),
+      JSON.stringify(
+        await drainArchive({ worker: pool, gate, trust, archive, sign, signal: ac.signal }),
+      ),
     );
   } finally {
+    await authority?.end();
     await pool?.end();
     kms?.destroy();
     s3?.destroy();

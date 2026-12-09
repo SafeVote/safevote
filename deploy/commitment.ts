@@ -17,7 +17,7 @@ export async function finalCommitment(pin, file, frozenClose) {
   stream.on("data", (b) => digest.update(b));
   try {
     const [[code]] = await Promise.all([once(child, "close"), pipeline(stream, child.stdin)]);
-    const { ok, result } = JSON.parse(Buffer.concat(response));
+    const { ok, result } = JSON.parse(Buffer.concat(response).toString("utf8"));
     if (
       code !== 0 ||
       !ok ||

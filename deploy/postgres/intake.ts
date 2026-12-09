@@ -1,16 +1,36 @@
 // Hosted intake adapter for sv-box-1. Dependencies are injected per process.
 // pool.query must be an autocommit statement on the primary. Do not pass a client
 // already inside a transaction to submit, retainNext or freeze.
+import type { Pool, PoolClient } from "pg";
+import type { writerGate } from "./recovery.ts";
 import { createHash } from "node:crypto";
 import { open, link, unlink } from "node:fs/promises";
-import { B, W, checkEnvelope, verify, audit } from "../../remote/shared.mjs";
+import { B, W, checkEnvelope, verify, audit } from "../../remote/shared.ts";
 
+type Gate = ReturnType<typeof writerGate>;
+export type Roles = { intake: string; archive: string; close: string };
+export type Archive = {
+  read(key: string): Promise<{ bytes: Buffer; version: string } | null>;
+  createOnce(key: string, bytes: Buffer): Promise<void>;
+};
+type Sign = (message: Uint8Array) => Promise<string> | string;
+type HostedOptions = { trust: unknown; intake: Pool; gate?: Gate };
+type BatchOptions = {
+  worker: Pool;
+  gate?: Gate;
+  trust: unknown;
+  sign: Sign;
+  archive: Archive;
+  maxRows?: number;
+  budgetMs?: number;
+  signal?: AbortSignal;
+};
 const sha = (bytes) => createHash("sha256").update(bytes).digest();
 const bytes = (row) => Buffer.from(JSON.stringify(row) + "\n");
 const slotKey = (pin, slot) => pin + "/slots/" + String(slot).padStart(10, "0");
 const { need } = B;
 
-async function validateRoll(trust, roll) {
+export async function validateRoll(trust, roll) {
   const [pin, cfg] = trust;
   verify("box-config", trust, []);
   const e = await B.election(pin, cfg);
@@ -28,26 +48,12 @@ async function validateRoll(trust, roll) {
 
 // Call from a separate, privileged provisioning process. The independently
 // distributed public header and sorted roll must also be available for recovery.
-export async function provision(owner, trust, roll, roles) {
+export async function provision(owner: Pool, trust, roll: string[], roles: Roles, binding = "") {
   const e = await validateRoll(trust, roll);
-  const logins = [roles.intake, roles.archive, roles.close];
-  need(
-    logins.every((s) => typeof s === "string" && /^[a-z][a-z0-9_]{0,62}$/.test(s)),
-    "bad-login",
-  );
   const client = await owner.connect();
   try {
     await client.query("BEGIN");
-    await client.query(
-      "INSERT INTO sv_box.poll(pin,opens,stops,intake_role,archive_role,close_role) VALUES ($1,$2,$3,$4,$5,$6)",
-      [e.pin, e.start, e.stop, ...logins],
-    );
-    for (let i = 0; i < roll.length; i += 1000) {
-      await client.query("INSERT INTO sv_box.roll(pin,voter) SELECT $1,unnest($2::text[])", [
-        e.pin,
-        roll.slice(i, i + 1000),
-      ]);
-    }
+    await insertPoll(client, e, roll, roles, binding);
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK");
@@ -57,9 +63,36 @@ export async function provision(owner, trust, roll, roles) {
   }
 }
 
+const authorized = (gate, pool, fn) => (gate ? gate.run(pool, fn) : fn(""));
+
+export async function insertPoll(
+  client: PoolClient,
+  e,
+  roll: string[],
+  roles: Roles,
+  binding: string,
+  instance = "",
+) {
+  const logins = [roles.intake, roles.archive, roles.close];
+  need(
+    logins.every((s) => typeof s === "string" && /^[a-z][a-z0-9_]{0,62}$/.test(s)),
+    "bad-login",
+  );
+  await client.query(
+    "INSERT INTO sv_box.poll(pin,opens,stops,intake_role,archive_role,close_role,writer_hash,archive_root,retired,instance) VALUES ($1,$2,$3,$4,$5,$6,$7,sha256(decode($1,'hex')),$8,$9)",
+    [e.pin, e.start, e.stop, ...logins, binding, instance !== "", instance],
+  );
+  for (let i = 0; i < roll.length; i += 1000) {
+    await client.query("INSERT INTO sv_box.roll(pin,voter) SELECT $1,unnest($2::text[])", [
+      e.pin,
+      roll.slice(i, i + 1000),
+    ]);
+  }
+}
+
 // A pending reservation has no externally valid receipt. An exact retry is
 // safe after timeout, process loss or the closing deadline.
-export async function submit(intake, trust, packet) {
+export async function submit(intake: Pool, trust, packet, gate?: Gate) {
   const [pin] = trust;
   const encoded = JSON.stringify(packet);
   need(Buffer.byteLength(encoded) <= 1048576, "request-limit");
@@ -68,11 +101,14 @@ export async function submit(intake, trust, packet) {
   need(checked.electionPin === pin, "pin-mismatch");
   const {
     rows: [row],
-  } = await intake.query("SELECT * FROM sv_box.reserve($1,$2,$3)", [
-    pin,
-    JSON.stringify(body),
-    signature,
-  ]);
+  } = await authorized(gate, intake, (writer) =>
+    intake.query("SELECT * FROM sv_box.reserve($1,$2,$3,$4)", [
+      pin,
+      JSON.stringify(body),
+      signature,
+      writer,
+    ]),
+  );
   need(row.tracker === checked.tracker, "tracker-mismatch");
   if (!row.receipt) return { state: "pending" };
   const ticket = JSON.parse(row.receipt);
@@ -88,7 +124,7 @@ export async function submit(intake, trust, packet) {
 
 // HTTP ingress interface. Its dedicated pool may reserve and look up only the
 // configured election. Startup checks the full sorted roll, timing and pin.
-export async function openHostedBox({ trust: input, intake }) {
+export async function openHostedBox({ trust: input, intake, gate }: HostedOptions) {
   const trust = structuredClone(input);
   const [pin, config] = W.arr(trust, 2);
   verify("box-config", trust, []);
@@ -104,18 +140,26 @@ export async function openHostedBox({ trust: input, intake }) {
       metadata.roll_hash === e.roll,
     "wrong-database",
   );
+  need(metadata.writer_hash === (gate?.binding ?? ""), "writer-binding");
+  await authorized(gate, intake, async () => {});
   async function consumeStatus(nonce, second) {
-    await intake.query("SELECT sv_box.consume_status($1,$2,$3)", [
-      pin,
-      Buffer.from(nonce, "hex"),
-      second,
-    ]);
+    if (gate) return gate.consumeStatus(intake, Buffer.from(nonce, "hex"), second);
+    await authorized(gate, intake, (writer) =>
+      intake.query("SELECT sv_box.consume_status($1,$2,$3,$4)", [
+        pin,
+        Buffer.from(nonce, "hex"),
+        second,
+        writer,
+      ]),
+    );
   }
   async function lookup(voter) {
     need(typeof voter === "string" && /^[a-f0-9]{512}$/.test(voter), "unknown-key");
     const {
       rows: [row],
-    } = await intake.query("SELECT * FROM sv_box.latest($1,$2)", [pin, voter]);
+    } = await authorized(gate, intake, (writer) =>
+      intake.query("SELECT * FROM sv_box.latest($1,$2,$3)", [pin, voter, writer]),
+    );
     if (!row) return null;
     if (!row.receipt) return { state: "pending" };
     const packet = JSON.parse(row.packet),
@@ -129,7 +173,7 @@ export async function openHostedBox({ trust: input, intake }) {
     return [packet, ticket];
   }
   async function accept(packet) {
-    const result = await submit(intake, trust, packet);
+    const result = await submit(intake, trust, packet, gate);
     return result.state === "accepted" ? result.ticket : result;
   }
   return { e, trust: structuredClone(trust), consumeStatus, lookup, accept, close: () => intake.end() };
@@ -139,16 +183,19 @@ export async function openHostedBox({ trust: input, intake }) {
 // archive.read(key) returns {bytes: Buffer, version: string} or null on verified
 // absence only. Timeouts, permission errors and unprotected versions must throw.
 // sign(message) returns a lowercase RSA-PSS signature over the message as bytes.
-export async function retainNext(worker, trust, sign, archive) {
+export async function retainNext(worker: Pool, trust, sign: Sign, archive: Archive, gate?: Gate) {
   const [pin] = trust;
   const {
     rows: [row],
-  } = await worker.query("SELECT * FROM sv_box.next_packet($1)", [pin]);
-  if (!row) return false;
+  } = await worker.query("SELECT * FROM sv_box.next_packet($1,$2)", [pin, gate?.binding ?? ""]);
+  if (!row) {
+    await authorized(gate, worker, async () => {});
+    return false;
+  }
   const packet = JSON.parse(row.packet);
   const checked = await checkEnvelope(trust, packet);
   need(checked.electionPin === pin && checked.tracker === row.tracker, "invalid-reservation");
-  const e = await B.election(...trust);
+  const e = await B.election(trust[0], trust[1]);
   const slot = Number(row.slot),
     second = Number(row.received);
   need(e.start <= second && second < e.stop, "outside-window");
@@ -156,10 +203,19 @@ export async function retainNext(worker, trust, sign, archive) {
   const fields = [pin, String(slot), String(second), row.tracker];
   let retained = await archive.read(key);
   if (!retained) {
+    if (gate) await gate.run(worker, async () => {});
     const sig = await sign(await B.message(e, slot, second, row.tracker));
     const ticket = [...fields, sig];
     await B.receipt(e, ticket, row.tracker);
-    await archive.createOnce(key, bytes(["cast", packet, ticket]));
+    const candidate = bytes(["cast", packet, ticket]);
+    const proposed = gate ? await gate.offer(slot, candidate) : candidate;
+    const offered = JSON.parse(proposed.toString("utf8"))[2];
+    need(
+      fields.every((v, i) => v === offered[i]) && bytes(["cast", packet, offered]).equals(proposed),
+      "authority-intent-conflict",
+    );
+    verify("box-receipt", trust, offered);
+    await archive.createOnce(key, proposed);
     retained = await archive.read(key);
   }
   // Another worker may have written a different valid PSS salt. Publish exactly
@@ -174,13 +230,18 @@ export async function retainNext(worker, trust, sign, archive) {
     "archive-conflict",
   );
   verify("box-receipt", trust, ticket);
-  await worker.query("SELECT sv_box.confirm($1,$2,$3,$4,$5)", [
-    pin,
-    slot,
-    ticket[4],
-    retained.version,
-    sha(retained.bytes),
-  ]);
+  if (gate) await gate.retain(slot, retained.version, sha(retained.bytes));
+  const confirm = (writer) =>
+    worker.query("SELECT sv_box.confirm($1,$2,$3,$4,$5,$6)", [
+      pin,
+      slot,
+      ticket[4],
+      retained.version,
+      sha(retained.bytes),
+      writer,
+    ]);
+  if (gate) await gate.run(worker, confirm, slot);
+  else await confirm("");
   return true;
 }
 
@@ -190,13 +251,14 @@ export async function retainNext(worker, trust, sign, archive) {
 // leaving the same slot next in line for an idempotent retry.
 export async function drainArchive({
   worker,
+  gate,
   trust,
   sign,
   archive,
   maxRows = 16,
   budgetMs = 30000,
   signal,
-}) {
+}: BatchOptions) {
   need(
     Number.isSafeInteger(maxRows) && maxRows > 0 && Number.isSafeInteger(budgetMs) && budgetMs >= 0,
     "invalid-work-budget",
@@ -206,7 +268,7 @@ export async function drainArchive({
   while (processed < maxRows) {
     if (signal?.aborted) return { processed, reason: "aborted" };
     if (performance.now() - started >= budgetMs) return { processed, reason: "budget" };
-    if (!(await retainNext(worker, trust, sign, archive))) return { processed, reason: "idle" };
+    if (!(await retainNext(worker, trust, sign, archive, gate))) return { processed, reason: "idle" };
     processed++;
   }
   return { processed, reason: "limit" };
@@ -224,7 +286,16 @@ export async function recoverBoard(trust, roll, checkpoint, archive, output) {
   );
   return reconstruct(trust, roll, checkpoint.admissions, archive, output, null, checkpoint);
 }
-async function reconstruct(trust, roll, count, archive, output, expectedPage, checkpoint) {
+export async function reconstruct(
+  trust,
+  roll,
+  count,
+  archive,
+  output,
+  expectedPage,
+  checkpoint = null,
+  live = false,
+) {
   need(Number.isSafeInteger(count) && count >= 0 && count <= 0xffffffff, "invalid-size");
   const e = await validateRoll(trust, roll);
   const tmp = output + "." + W.hex(B.random(12)) + ".tmp";
@@ -263,7 +334,7 @@ async function reconstruct(trust, roll, count, archive, output, expectedPage, ch
         }
         await append(saved.bytes);
       }
-      need((await archive.read(slotKey(e.pin, count))) === null, "stale-primary");
+      if (!live) need((await archive.read(slotKey(e.pin, count))) === null, "stale-primary");
       await file.sync();
     } finally {
       await file.close();
@@ -284,10 +355,19 @@ async function reconstruct(trust, roll, count, archive, output, expectedPage, ch
   }
 }
 
-export async function freeze(closer, trust, roll, archive, output) {
+export async function freeze(
+  closer: Pool,
+  trust,
+  roll: string[],
+  archive: Archive,
+  output: string,
+  gate?: Gate,
+) {
   const {
     rows: [row],
-  } = await closer.query("SELECT sv_box.freeze($1) AS slots", [trust[0]]);
+  } = await authorized(gate, closer, (writer) =>
+    closer.query("SELECT sv_box.freeze($1,$2) AS slots", [trust[0], writer]),
+  );
   return reconstruct(
     trust,
     roll,

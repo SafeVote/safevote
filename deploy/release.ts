@@ -1,9 +1,9 @@
 // Publish only to a local static mount. No signing key, network or database.
 import { chmod, copyFile, link, mkdtemp, open, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { finalCommitment } from "./commitment.mjs";
+import { finalCommitment } from "./commitment.ts";
 
-async function release([pin, frozenClose, source, directory]) {
+async function release([pin, frozenClose, source, directory]: string[]) {
   if (
     ![pin, frozenClose].every((v) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v)) ||
     !source ||

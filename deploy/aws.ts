@@ -1,7 +1,7 @@
 // Narrow adapters for injected AWS SDK v3 aggregate KMS and S3 clients.
 // No credentials are loaded and no infrastructure is created on import.
 import { createHash, createPublicKey } from "node:crypto";
-import { B } from "../remote/shared.mjs";
+import { B } from "../remote/shared.ts";
 
 const { need } = B;
 const algorithm = "RSASSA_PSS_SHA_256";
@@ -45,7 +45,7 @@ export async function kmsIntakeSigner(kms, keyArn, pinnedModulus) {
 export function s3Archive(s3, { bucket, owner, pin, retainUntil }) {
   const deadline = new Date(retainUntil);
   need(
-    bucket && /^\d{12}$/.test(owner) && /^[a-f0-9]{64}$/.test(pin) && deadline > Date.now(),
+    bucket && /^\d{12}$/.test(owner) && /^[a-f0-9]{64}$/.test(pin) && deadline.getTime() > Date.now(),
     "invalid-archive-configuration",
   );
   const scope = { Bucket: bucket, ExpectedBucketOwner: owner };
@@ -57,7 +57,7 @@ export function s3Archive(s3, { bucket, owner, pin, retainUntil }) {
   return {
     async createOnce(k, body) {
       need(
-        Buffer.isBuffer(body) && body.length <= 1048577 && deadline > Date.now(),
+        Buffer.isBuffer(body) && body.length <= 1048577 && deadline.getTime() > Date.now(),
         "invalid-retention-request",
       );
       try {
@@ -96,7 +96,7 @@ export function s3Archive(s3, { bucket, owner, pin, retainUntil }) {
           validVersion(object.VersionId) &&
             object.ObjectLockMode === "COMPLIANCE" &&
             object.ObjectLockRetainUntilDate >= deadline &&
-            deadline > Date.now(),
+            deadline.getTime() > Date.now(),
           "insufficient-retention",
         );
         need(object.ContentLength > 0 && object.ContentLength <= 1048577, "invalid-object-size");
