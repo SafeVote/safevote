@@ -1,7 +1,7 @@
 // The domain accepts only principals supplied by the server session adapter.
 // Run after "make build" for the final handoff to the Lean ceremony checker.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -14,7 +14,12 @@ import {
   verifyRoster,
 } from "../remote/control/roster.ts";
 import type { RosterRecord } from "../remote/control/roster.ts";
-import { openControl, enrollmentMessage, validateBundle } from "../remote/control/index.ts";
+import {
+  openControl,
+  enrollmentMessage,
+  readsAsBlank,
+  validateBundle,
+} from "../remote/control/index.ts";
 import type { Control, ControlOptions, Invitation, Principal } from "../remote/control/index.ts";
 import { announcementOf, configure, createOperator } from "../remote/ceremony.ts";
 import { B, W, read, privateKey, publicKey, signature, verify } from "../remote/shared.ts";
@@ -76,7 +81,6 @@ try {
     [],
     [["Q", ["A"]]],
     [["Q", ["A", "A"]]],
-    [["Q", ["Leave blank", "No"]]],
     [
       ["Q", ["A", "B"]],
       ["Q", ["C", "D"]],
@@ -325,6 +329,7 @@ try {
   unrelated.exec("CREATE TABLE unrelated (id TEXT)");
   unrelated.close();
   err("wrong-control-store", () => openControl(foreign));
+  await testBlankChoice();
   testSignedRoll();
   testLimits();
   // Hand the exact exported files to the existing ceremony and verify the resulting config in Lean.
@@ -580,6 +585,70 @@ function testSignedRoll(): void {
   console.log(
     "Signed cohort, scoped account matching, independent review and operator verification passed.",
   );
+}
+
+// The protocol adds a last choice to every contest that leaves it blank, and
+// each page names it from its catalogue. A choice of the organizer's that spells
+// one of those names would show a voter two choices that mean the same thing.
+async function testBlankChoice(): Promise<void> {
+  const store = openControl(":memory:", { clock: beforeOpening });
+  try {
+    const offer = (choice: string) => () =>
+      store.create(owner, { ...manifest, contests: [["Q", ["Yes", choice]]] });
+    for (const choice of [
+      "Leave blank",
+      "leave blank",
+      "LEAVE BLANK",
+      "Leave  blank",
+      "Leave-blank",
+      "leave_blank",
+      "Leave blank.",
+      "(Leave blank)",
+      "Leaveblank",
+    ])
+      err("blank-choice", offer(choice));
+    // White space around a choice and letters outside plain English are refused as before.
+    for (const choice of [
+      " Leave blank",
+      "Leave blank ",
+      "Leave\tblank",
+      "Leave blank",
+      "Léave blank",
+      "Ｌｅａｖｅ ｂｌａｎｋ",
+    ])
+      err("invalid-contests", offer(choice));
+    // Other words stay the organizer's to use, whatever they mean.
+    for (const choice of ["Blank", "Leave", "Leave it blank", "Abstain", "None of the above"])
+      assert.equal(offer(choice)().contests[0]?.[1][1], choice);
+    assert.equal(store.list(owner).length, 5);
+    // The same rule guards a package on its way to the operators.
+    err("blank-choice", () =>
+      validateBundle({
+        spec: { ...manifest, epoch: "00".repeat(32), contests: [["Q", ["Yes", "leave blank"]]] },
+        roll: [voter],
+        digest: "00".repeat(32),
+      }),
+    );
+  } finally {
+    store.close();
+  }
+  // The name of the blank choice in every catalogue of every locale is one the registrar refuses.
+  const locales = new URL("../ui/i18n/locales/", import.meta.url);
+  const names: string[] = [];
+  for (const locale of readdirSync(locales))
+    for (const surface of readdirSync(new URL(locale + "/", locales))) {
+      const module: unknown = await import(new URL(locale + "/" + surface, locales).href);
+      for (const catalogue of isRecord(module) ? Object.values(module) : []) {
+        const name = isRecord(catalogue) ? catalogue["ballot.blank"] : undefined;
+        if (typeof name === "string") names.push(name);
+      }
+    }
+  assert(names.length >= 2, "the voter and organizer catalogues name the blank choice");
+  for (const name of names) {
+    assert.match(name, /[\p{L}\p{N}]/u, "a name for the blank choice needs a letter");
+    assert(readsAsBlank(name), "the registrar does not reserve “" + name + "”");
+  }
+  console.log("Choices that read as the blank choice were refused, in every catalogue’s words.");
 }
 
 // Elections, seats and history are permanent, so each account's growth is capped.

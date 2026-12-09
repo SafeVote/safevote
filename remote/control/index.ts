@@ -30,6 +30,8 @@ import type {
   RosterRequest,
 } from "./roster.ts";
 import { statement } from "../sqlite.ts";
+import { en as organizerWords } from "../../ui/i18n/locales/en/organizer.ts";
+import { en as voterWords } from "../../ui/i18n/locales/en/voter.ts";
 
 export type { Contest, ElectionBundle, ElectionSpec, ReviewPacket } from "./roster.ts";
 
@@ -219,6 +221,25 @@ function principal(actor: unknown): string {
 
 const printable = (s: unknown): s is string =>
   typeof s === "string" && /^[ -~]{1,308}$/.test(s) && s.trim() === s;
+
+// The protocol adds a last choice to every contest that leaves it blank, and
+// names it in English. Each page shows that choice in the reader's language,
+// from its catalogue. A new locale adds its catalogues to this list.
+const blankNames = ["Leave blank", voterWords["ballot.blank"], organizerWords["ballot.blank"]];
+// What a text spells: its letters and digits, whatever the case, accents, spacing or punctuation.
+const spelling = (text: string): string =>
+  text
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toUpperCase()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
+const blankSpellings = new Set(blankNames.map(spelling));
+/** Whether a choice spells a name of the blank choice. A voter would be shown that choice twice. */
+export function readsAsBlank(choice: string): boolean {
+  return blankSpellings.has(spelling(choice));
+}
+
 function specification(input: unknown, now: number, epoch: string = hex(32)): ElectionSpec {
   const title = field(input, "title"),
     contests = field(input, "contests"),
@@ -250,9 +271,10 @@ function specification(input: unknown, now: number, epoch: string = hex(32)): El
         options.length >= 2 &&
         options.length <= 31 &&
         options.every(printable) &&
-        new Set(["Leave blank", ...options]).size === options.length + 1,
+        new Set(options).size === options.length,
       "invalid-contests",
     );
+    check(!options.some(readsAsBlank), "blank-choice");
     names.add(name);
     width += options.length + 1;
     checked.push([name, options]);

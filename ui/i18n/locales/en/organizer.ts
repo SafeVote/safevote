@@ -43,6 +43,8 @@ export const en = {
     "Use plain English letters, numbers and punctuation in the election name. Accented letters, emoji and curly quotes can’t be used yet.",
   "error.invalid-contests":
     "Check each question. It needs its own wording and 2 to 31 different choices, in plain English letters, numbers and punctuation.",
+  "error.blank-choice":
+    "One of your choices reads as “Leave blank”. Take it out. Every question already lets a voter leave it blank.",
   "error.invalid-label": "That label can’t be used. Type it again, using 128 characters or fewer.",
   "error.duplicate-label": "That label or account code is already on the voter list.",
   "error.ineligible-voter":
