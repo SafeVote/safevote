@@ -18,7 +18,7 @@ proofs: build
 archive:
 	python3 scripts/verify-archive.py
 
-test: proofs native archive remote-test
+test: proofs native archive remote-test engine-test
 	python3 tests/test_core.py
 	python3 tests/test_remote_profile.py
 	python3 tests/test_reconcile.py
@@ -40,6 +40,11 @@ remote-test: build
 	node tests/test_control.ts
 	node publication/test.ts
 	node tests/fuzz_recount.ts --cases 300
+
+# The engine's own tests: plain Node scripts that need no build.
+.PHONY: engine-test
+engine-test:
+	node tests/test_shuffle.ts
 
 # The Lean recount and the browser's recount read the same edited records and must agree.
 # A longer campaign: make fuzz FUZZ="--seeds 1,2,3 --cases 5000"
