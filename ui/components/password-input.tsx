@@ -11,6 +11,8 @@ export type PasswordInputProps = Omit<ComponentProps<"input">, "type"> & {
   /** The full names a screen reader hears, such as “Show passphrase”. Each contains its visible word. */
   showLabel: string;
   hideLabel: string;
+  /** The `data-testid` of the toggle, for a test that has to press it. */
+  toggleTestId?: string;
 };
 
 /**
@@ -18,7 +20,14 @@ export type PasswordInputProps = Omit<ComponentProps<"input">, "type"> & {
  * toggle, and revealed text is kept out of spelling and capitalisation helpers.
  */
 export function PasswordInput(props: PasswordInputProps): JSX.Element {
-  const [local, rest] = splitProps(props, ["show", "hide", "showLabel", "hideLabel", "class"]);
+  const [local, rest] = splitProps(props, [
+    "show",
+    "hide",
+    "showLabel",
+    "hideLabel",
+    "toggleTestId",
+    "class",
+  ]);
   const [shown, setShown] = createSignal(false);
   return (
     <div data-slot="password-input" class={cn("flex items-stretch gap-2", local.class)}>
@@ -35,6 +44,7 @@ export function PasswordInput(props: PasswordInputProps): JSX.Element {
         class="shrink-0"
         disabled={rest.disabled}
         aria-label={shown() ? local.hideLabel : local.showLabel}
+        data-testid={local.toggleTestId}
         onClick={() => setShown(!shown())}
       >
         {shown() ? local.hide : local.show}

@@ -3,7 +3,8 @@
 // A control that sends an intent carries the type of that intent as its `data-testid`, followed by
 // whatever the control fixes: `task.choose/verify`, `ballot.mark/0/2`. A control that sends nothing
 // is named for what it does in the view: `field.` is a field, `fold.` a disclosure, `goto.` moves
-// to a place on the screen, `pick.` opens the file chooser and `link.` leaves the page.
+// to a place on the screen, `pick.` opens the file chooser, `link.` leaves the page and `reveal.`
+// shows or hides what a field holds.
 import type { Field, Intent, Problem } from "../logic/state.ts";
 
 /** What a control fixes of the intent it sends. What the voter types is not part of a name. */

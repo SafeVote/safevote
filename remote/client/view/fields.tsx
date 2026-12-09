@@ -137,6 +137,7 @@ export function SecretField(props: {
         aria-invalid={at.flagged() ? "true" : undefined}
         aria-describedby={at.describes()}
         data-testid={"field." + props.field}
+        toggleTestId={"reveal." + props.field}
         show={t("secret.show")}
         hide={t("secret.hide")}
         showLabel={t("secret.showLabel")}
