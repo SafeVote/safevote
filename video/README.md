@@ -1,6 +1,6 @@
 # The SafeVote film
 
-A motion-graphics explainer of about a minute and three quarters. It makes one argument in three parts: a ballot cast in a polling booth is the standard, a ballot in the mail leaves that room, and SafeVote makes a ballot from home checkable in three steps. It ends by inviting developers to help. What is not solved yet is left to the repository. It is written for people who might join the project.
+A motion-graphics explainer of about a minute and a half. It opens on a question, how do you know your vote was counted, and then makes one argument in three parts: a ballot cast in a polling booth is the standard, a ballot in the mail leaves that room, and SafeVote makes a ballot from home checkable in three steps. It ends by inviting developers to help. What is not solved yet is left to the repository. It is written for people who might join the project.
 
 The film is code. Every frame is a web page drawn at an exact second, so a change to a word, a time or a drawing is a text edit, and the same sources always give the same picture. No video editor or extra package is needed: the preview and the renderer use the esbuild, browser and ffmpeg the rest of the repository already uses.
 
@@ -115,7 +115,7 @@ The preview plays these in time with the picture, and `make video` mixes them in
 | `make video-sound VIDEO="--audition Eleanor,James,Rachel"` | Reads the film's opening in each voice into `build/video/voices/`, to choose one by ear |
 | `make video-sound` | Makes the narration and the music. Only lines that changed since the last run are made again |
 | `make video-sound VIDEO="--voice --force"` | A new take of every line |
-| `make video-sound VIDEO="--adopt"` | Records sound files already in place as made from the storyboard as it is, and sends nothing. For sound made with Runway by another route, such as its connector |
+| `make video-sound VIDEO="--adopt"` | Records sound files already in place as made from the storyboard as it is, ends each narration file just after its last word, and sends nothing. For sound made with Runway by another route, such as its connector |
 
 The voice, its pace and the description of the music are `brief` at the top of the storyboard. After each run the script lists how long every line came out against the time the storyboard gives it. Where a line runs over, move the lines and cues after it later and lengthen the shot. A sound file you recorded yourself is never replaced: `video/audio/made.json` records which files the script made.
 

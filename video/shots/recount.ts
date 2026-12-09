@@ -1,4 +1,4 @@
-// Shot 6, step 3 of 3. The public record is one file. Two verifiers in different languages
+// Shot 7, step 3 of 3. The public record is one file. Two verifiers in different languages
 // recount it and agree. When one number in the file is changed, both reject it. The rules
 // they count by are proven.
 import { pane, put, sheet, text, tick } from "../art/kit.ts";

@@ -1,4 +1,4 @@
-// Shot 5, step 2 of 3. The voter is handed a signed receipt with no choices on it. After the
+// Shot 6, step 2 of 3. The voter is handed a signed receipt with no choices on it. After the
 // close it is matched against the final record and the answer comes back: counted.
 import { put, slip, text, tick } from "../art/kit.ts";
 import { palette } from "../art/palette.ts";

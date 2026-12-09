@@ -11,9 +11,10 @@
 // there holds a time of its own beyond small offsets from a cue. To fit a recorded voice,
 // move the line's `at` and the cue beside it to where the words land.
 //
-// The film is one argument in three parts: the polling booth is the standard, a ballot in the
-// mail leaves that room, and SafeVote makes a ballot from home checkable in three steps. What
-// is not solved yet is in the repository, not in the film.
+// The film opens on a question: how do you know your vote was counted? Then it is one argument
+// in three parts: the polling booth is the standard, a ballot in the mail leaves that room, and
+// SafeVote makes a ballot from home checkable in three steps. What is not solved yet is in the
+// repository, not in the film.
 //
 // Every sentence must stay true of the software as it is. docs/how-it-works.md is the source.
 import type { Film } from "./engine/film.ts";
@@ -24,8 +25,8 @@ export const film: Film = {
   width: 1920,
   height: 1080,
   fps: 30,
-  pace: 2.6,
-  mix: { voice: 1.7, music: 0.36, effects: 0.6, duck: 5, musicIn: 1.5, musicOut: 3 },
+  pace: 3.2,
+  mix: { voice: 1.6, music: 0.33, effects: 0.6, duck: 5, musicIn: 1.5, musicOut: 3 },
   brief: {
     voice: "Elias",
     speed: 1,
@@ -37,16 +38,35 @@ export const film: Film = {
   },
   shots: [
     {
-      id: "booth",
-      title: "The polling booth",
-      seconds: 21.5,
+      id: "hook",
+      title: "The question",
+      seconds: 7.3,
       mark: false,
       voice: [
-        { at: 0.5, say: "Voting in person is still the gold standard." },
-        { at: 4, say: "Your name is checked. You vote alone." },
-        { at: 7.8, say: "Your ballot goes into a box everyone can watch." },
-        { at: 11.9, say: "In many countries, ink on your finger says: once." },
-        { at: 16.5, say: "And the count happens that night, in the open." },
+        { at: 0.35, say: "You voted. Was your vote counted?" },
+        { at: 3, say: "SafeVote is open-source software built to answer that." },
+      ],
+      words: {
+        you: "You voted.",
+        ask: "Was your vote *counted?*",
+        name: "SafeVote",
+        note: "Open-source software built to answer that.",
+      },
+      cues: { cast: 0.8, ask: 1.55, name: 3 },
+    },
+    {
+      id: "booth",
+      title: "The polling booth",
+      seconds: 18,
+      mark: false,
+      voice: [
+        { at: 0.35, say: "The gold standard is voting in person." },
+        {
+          at: 3.4,
+          say: "Your name is checked. You vote alone. Your ballot goes into a box everyone can watch.",
+        },
+        { at: 10.1, say: "In many countries, ink on your finger says: once." },
+        { at: 14.2, say: "And the count happens that night, in the open." },
       ],
       words: {
         kicker: "The gold standard",
@@ -58,23 +78,21 @@ export const film: Film = {
         count: "Counted that night, in the open",
         foot: "Everything happens where people can *see* it.",
       },
-      cues: { roll: 4, alone: 5.8, box: 7.8, ink: 11.9, count: 16.5, foot: 18.9 },
+      cues: { roll: 3.4, alone: 5.2, box: 6.8, ink: 10.1, count: 14.2, foot: 16.3 },
     },
     {
       id: "mail",
       title: "A ballot in the mail",
-      seconds: 21.5,
+      seconds: 18.3,
       mark: false,
       voice: [
-        { at: 0.5, say: "A ballot in the mail leaves that room." },
-        { at: 3.8, say: "It passes through other hands." },
-        { at: 6.4, say: "A handwriting check can reject it." },
-        { at: 9.2, say: "The count can run for days." },
+        { at: 0.35, say: "A ballot in the mail leaves that room." },
         {
-          at: 12,
-          say: "Tracking says an envelope arrived, not that your vote was counted.",
+          at: 3.1,
+          say: "It passes through other hands. A handwriting check can reject it. The count can run for days.",
         },
-        { at: 17.2, say: "What you cannot see, you have to trust." },
+        { at: 10.2, say: "Tracking says an envelope arrived, not that your vote was counted." },
+        { at: 14.8, say: "What you cannot see, you have to trust." },
       ],
       words: {
         kicker: "By mail",
@@ -87,18 +105,15 @@ export const film: Film = {
         counted: "Counted?",
         foot: "What you cannot see, you have to *trust*.",
       },
-      cues: { go: 1.2, hands: 3.8, match: 6.4, days: 9.2, arrive: 12, counted: 14.8, foot: 17.2 },
+      cues: { go: 0.9, hands: 3.1, match: 5.4, days: 7.9, arrive: 10.2, counted: 12.8, foot: 14.8 },
     },
     {
       id: "title",
       title: "SafeVote",
-      seconds: 7.5,
+      seconds: 5,
       mark: false,
       voice: [
-        {
-          at: 0.5,
-          say: "SafeVote asks: what if a ballot from home could be checked like one from the booth?",
-        },
+        { at: 0.35, say: "What if a ballot from home could be checked like one from the booth?" },
       ],
       words: {
         name: "SafeVote",
@@ -109,17 +124,16 @@ export const film: Film = {
         three: "Mathematically proven",
         four: "Open source",
       },
-      cues: { logo: 0.4, first: 1.8, second: 3.2, pillars: 4.6 },
+      cues: { logo: 0.3, first: 0.9, second: 2.1, pillars: 3.1 },
     },
     {
       id: "sealed",
       title: "Sealed and signed",
-      seconds: 12.7,
+      seconds: 9.9,
       mark: true,
       voice: [
-        { at: 0.5, say: "Your choices are sealed on your phone before they leave it." },
-        { at: 4.8, say: "Your own key signs them, and one ballot counts per key." },
-        { at: 9.6, say: "That is the ink on your finger." },
+        { at: 0.35, say: "Your choices are sealed on your phone and signed with your own key." },
+        { at: 4.85, say: "One ballot counts per key. That is the ink on your finger." },
       ],
       words: {
         kicker: "How it works · 1 of 3",
@@ -140,17 +154,17 @@ export const film: Film = {
         intakeNote: "holds no key",
         one: "One ballot counts per key",
       },
-      cues: { mark: 0.8, seal: 2.2, sign: 4.8, send: 6.8, locked: 8.4, one: 9.6 },
+      cues: { mark: 0.4, seal: 1.5, sign: 3, send: 4.2, locked: 5.6, one: 4.9 },
     },
     {
       id: "counted",
       title: "A receipt you can check",
-      seconds: 12,
+      seconds: 9.2,
       mark: true,
       voice: [
-        { at: 0.5, say: "You get a signed receipt that says nothing about how you voted." },
-        { at: 5.2, say: "After the close, you check it against the public record." },
-        { at: 9.3, say: "Counted." },
+        { at: 0.35, say: "You get a receipt that says nothing about how you voted." },
+        { at: 3.9, say: "After the close, you check it against the public record." },
+        { at: 7.5, say: "Counted." },
       ],
       words: {
         kicker: "How it works · 2 of 3",
@@ -163,20 +177,17 @@ export const film: Film = {
         record: "The final record",
         answer: "Counted",
       },
-      cues: { receipt: 0.8, none: 2.9, record: 5.2, match: 6.3, line: 7.7, counted: 9.3 },
+      cues: { receipt: 0.4, none: 1.9, record: 3.9, match: 5.2, line: 6.4, counted: 7.5 },
     },
     {
       id: "recount",
       title: "A count anyone can recount",
-      seconds: 17,
+      seconds: 13.8,
       mark: true,
       voice: [
-        { at: 0.5, say: "The whole election is one public file, and anyone can recount it." },
-        { at: 5.8, say: "Change one number, and both verifiers reject it." },
-        {
-          at: 10,
-          say: "The counting rules are proven in Lean 4, and a machine re-checks every proof.",
-        },
+        { at: 0.35, say: "The whole election is one public file, and anyone can recount it." },
+        { at: 5.1, say: "Change one number, and both verifiers reject it." },
+        { at: 8.9, say: "The counting rules are proven in Lean 4 and checked by machine." },
       ],
       words: {
         kicker: "How it works · 3 of 3",
@@ -195,26 +206,26 @@ export const film: Film = {
         proven: "The counting rules are proven in Lean 4",
       },
       cues: {
-        file: 0.7,
-        copy: 1.7,
-        run: 2.9,
-        verified: 4.3,
-        tamper: 5.8,
-        rejected: 7.5,
-        proven: 10,
+        file: 0.4,
+        copy: 1.3,
+        run: 2.3,
+        verified: 3.3,
+        tamper: 5.1,
+        rejected: 6.6,
+        proven: 8.9,
       },
     },
     {
       id: "outro",
       title: "We will know",
-      seconds: 14.5,
+      seconds: 11.8,
       mark: false,
       voice: [
         {
-          at: 0.5,
+          at: 0.35,
           say: "So you know your vote was counted, who voted, and what the outcome was.",
         },
-        { at: 5.9, say: "SafeVote is open-source research software. Help us build it." },
+        { at: 5.2, say: "SafeVote is open-source research software. Help us build it." },
       ],
       words: {
         lead: "An election you don’t have to take on trust",
@@ -227,10 +238,11 @@ export const film: Film = {
         name: "SafeVote",
         close: "Trust in democracy, *rebuilt on proof.*",
         call: "Help us build it",
+        site: "safevote.org",
         address: "github.com/SafeVote/safevote",
         small: "Research software for synthetic elections. Not approved for binding elections.",
       },
-      cues: { lead: 0.4, know1: 1.2, know2: 2.8, know3: 3.9, card: 5.9, call: 8.4 },
+      cues: { lead: 0.35, know1: 0.9, know2: 2.5, know3: 3.4, card: 5.2, call: 8.3 },
     },
   ],
 };

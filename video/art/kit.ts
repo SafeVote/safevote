@@ -239,18 +239,22 @@ export function person(tone: Colour = "leaf"): string {
 }
 
 /**
- * A hand with one finger raised, about 70 by 100. The election ink on the fingertip is the
- * part `<name>.ink`.
+ * An open hand, palm out, about 80 by 100. The election ink on the tip of its index finger is
+ * the part `<name>.ink`.
  */
 export function finger(name: string): string {
   const skin = `fill="${palette.flap}" stroke="${palette.ink}" stroke-width="3" stroke-linejoin="round"`;
+  const digit = (x: number, top: number): string =>
+    `<rect x="${x - 6.5}" y="${top}" width="13" height="${14 - top}" rx="6.5" ${skin}/>`;
   return (
-    `<g transform="translate(2 5)">` +
-    `<rect x="-10" y="-52" width="20" height="62" rx="10" ${skin}/>` +
-    `<path data-p="${name}.ink" d="M-10-30v-12a10 10 0 0 1 20 0v12Z" fill="${palette.violet}" stroke="${palette.ink}" stroke-width="3" stroke-linejoin="round"/>` +
-    `<path d="M-28 22q-16-3-15-18 1-9 9-7 6 2 8 12" ${skin}/>` +
-    `<rect x="-30" y="-4" width="56" height="46" rx="14" ${skin}/>` +
-    `<path d="M-7 8v14M8 8v14" stroke="${palette.ink}" stroke-width="2.4" stroke-linecap="round" opacity=".5"/>` +
+    `<g transform="translate(4 4)">` +
+    `<path d="M-22 30q-16-8-24-24-3-9 4-11 6-1 10 6l12 15" ${skin}/>` +
+    digit(-19.5, -38) +
+    digit(-6.5, -46) +
+    digit(6.5, -41) +
+    digit(19.5, -30) +
+    `<path data-p="${name}.ink" d="M-26-22v-9.5a6.5 6.5 0 0 1 13 0v9.5Z" fill="${palette.violet}" stroke="${palette.ink}" stroke-width="3" stroke-linejoin="round"/>` +
+    `<rect x="-27" y="0" width="54" height="46" rx="15" ${skin}/>` +
     `</g>`
   );
 }

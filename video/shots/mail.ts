@@ -1,4 +1,4 @@
-// Shot 2. A paper envelope leaves the room: it travels from a mailbox to the election office
+// Shot 3. A paper envelope leaves the room: it travels from a mailbox to the election office
 // past three things the voter cannot see, and arrives without an answer to "was it counted?".
 import { cross, mail, person, plate, put, text, tick } from "../art/kit.ts";
 import { palette } from "../art/palette.ts";

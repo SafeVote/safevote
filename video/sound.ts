@@ -14,12 +14,17 @@
                now, and sends nothing. For sound that came from Runway by another route, such
                as its connector: later runs then replace a file only when its line changes.
 
+   A generated line ends with a pause, and sometimes with a stray sound after it. Every
+   narration file this script makes or adopts is ended a tenth of a second after its last
+   word, so that a file is as long as what is said in it.
+
    The API key is RUNWAYML_API_SECRET, from the environment or from .env at the top of the
    repository. The narration and the music brief are all that is sent. RUNWAYML_BASE_URL
    points the script at another server, which is how it is tried out without spending. */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -155,6 +160,46 @@ function record(): Map<string, string> {
   return found;
 }
 
+/* Ends a narration file a tenth of a second after its last word. That drops the pause the
+   voice leaves there, so a file's length is the length of what is said, and with it the stray
+   sound that sometimes follows the pause. A file that already ends so is left as it is, so
+   tidying twice changes nothing. Says whether it cut. */
+function tidy(file: string): boolean {
+  const heard = spawnSync(
+    "ffmpeg",
+    ["-hide_banner", "-nostats", "-i", file, "-af", "silencedetect=noise=-38dB:d=0.18"].concat([
+      "-f",
+      "null",
+      "-",
+    ]),
+    { encoding: "utf8" },
+  );
+  assert(heard.status === 0, `ffmpeg could not read ${file}`);
+  const starts = [...heard.stderr.matchAll(/silence_start: ([\d.]+)/g)];
+  const ends = [...heard.stderr.matchAll(/silence_end: ([\d.]+)/g)];
+  const start = Number(starts.at(-1)?.[1]);
+  // A pause still open at the end of the file has no end reported.
+  const stop = ends.length < starts.length ? Infinity : Number(ends.at(-1)?.[1]);
+  if (Number.isNaN(start) || lasts(file) - stop > 0.15) return false;
+  const end = start + 0.1;
+  const cut = `${file}.cut${extname(file)}`;
+  const trimmed = spawnSync(
+    "ffmpeg",
+    ["-hide_banner", "-loglevel", "error", "-y", "-i", file, "-t", String(end)].concat([
+      "-af",
+      `afade=t=out:st=${end - 0.05}:d=0.05`,
+      "-q:a",
+      "2",
+      cut,
+    ]),
+    { encoding: "utf8" },
+  );
+  assert(trimmed.status === 0, `ffmpeg could not trim ${file}: ${trimmed.stderr}`);
+  renameSync(cut, file);
+  console.log(`Trimmed the end of ${file}`);
+  return true;
+}
+
 function save(files: ReadonlyMap<string, string>): void {
   const sorted = [...files].toSorted(([a], [b]) => a.localeCompare(b));
   writeFileSync(made, JSON.stringify(Object.fromEntries(sorted), null, 2) + "\n");
@@ -275,7 +320,9 @@ async function main(): Promise<void> {
       bodies.set(line.name, speech(line.text, film.brief.voice, line.before, line.after));
     for (const [name, body] of bodies) {
       const file = existing.find((sound) => stem(sound) === name);
-      if (file !== undefined) now.set(file, print(body));
+      if (file === undefined) continue;
+      if (name !== "music") tidy(join(audio, file));
+      now.set(file, print(body));
     }
     save(now);
     console.log(`Recorded ${now.size} files in ${made}`);
@@ -307,6 +354,7 @@ async function main(): Promise<void> {
     const file = job.name + ending;
     mkdirSync(dirname(join(audio, file)), { recursive: true });
     writeFileSync(join(audio, file), bytes);
+    if (job.path === "/v1/text_to_speech") tidy(join(audio, file));
     now.set(file, print(job.body));
     // Saved after every file, so a run that stops part way keeps what it paid for.
     save(now);

@@ -1,4 +1,4 @@
-// Shot 7. What we will know, then the end card.
+// Shot 8. What we will know, then the end card.
 import { shield, tick } from "../art/kit.ts";
 import type { Draw } from "../engine/stage.ts";
 
@@ -19,6 +19,7 @@ export const outro: Draw = ({ m, layer, say, cue }) => {
       `<svg viewBox="-22 -22 44 44" aria-hidden="true">${shield(40)}</svg><span>${say("name")}</span></div>` +
       `<h1 class="display" data-p="close">${say("close")}</h1>` +
       `<p class="call"><span class="button" data-p="call">${say("call")}</span>` +
+      `<span class="code" data-p="site">${say("site")}</span>` +
       `<span class="code" data-p="address">${say("address")}</span></p></div>` +
       `<p class="small" data-p="small">${say("small")}</p>`,
   );
@@ -34,6 +35,7 @@ export const outro: Draw = ({ m, layer, say, cue }) => {
   const card = cue("card");
   m.to("known", { opacity: 0, y: -30 }, card - 0.6, 0.5);
   m.pop("lockup", card, 0.7).appear("close", card + 0.6, 0.8, 34);
-  m.pop("call", cue("call"), 0.6).appear("address", cue("call") + 0.4, 0.6, 0);
+  m.pop("call", cue("call"), 0.6).appear("site", cue("call") + 0.4, 0.6, 0);
+  m.appear("address", cue("call") + 0.55, 0.6, 0);
   m.appear("small", cue("call") + 1.0, 0.8, 0);
 };

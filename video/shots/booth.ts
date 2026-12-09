@@ -1,5 +1,5 @@
-// Shot 1. The standard. Five things happen at a polling place, each where people can see it.
-import { finger, padlock, plate, put, tick } from "../art/kit.ts";
+// Shot 2. The standard. Five things happen at a polling place, each where people can see it.
+import { finger, padlock, person, plate, put, tick } from "../art/kit.ts";
 import { palette } from "../art/palette.ts";
 import { inOut } from "../engine/ease.ts";
 import type { Draw } from "../engine/stage.ts";
@@ -20,19 +20,20 @@ const alone =
   `<path d="M-42-42h84v66q-10.5 9-21 0t-21 0-21 0-21 0Z" fill="${palette.moss}" stroke="${palette.sage}" stroke-width="3" stroke-linejoin="round"/>` +
   `<path d="M-21-40v58M0-40v58M21-40v58" stroke="${palette.hill}" stroke-width="3" ${line}/>`;
 
-// A locked ballot box with a ballot going in, and an eye on either side.
-const eye = (x: number): string =>
-  `<path d="M${x - 15}-40q15-15 30 0-15 15-30 0Z" stroke="${palette.cream}" stroke-width="3" ${line}/>` +
-  `<circle cx="${x}" cy="-40" r="4.5" fill="${palette.cream}"/>`;
+// A locked ballot box with a ballot going in, and someone standing on either side to watch.
+const watcher = (x: number, tone: "leaf" | "sage"): string =>
+  `<g transform="translate(${x} 24) scale(.32)">${person(tone)}</g>`;
 const box =
-  eye(-40) +
-  eye(40) +
+  watcher(-61, "leaf") +
+  watcher(61, "sage") +
+  `<g transform="translate(0 4) scale(.85)">` +
   `<g data-p="slip"><rect x="-15" y="-50" width="30" height="38" rx="3" fill="${palette.paper}" stroke="${palette.ink}" stroke-width="2.4"/>` +
   `<path d="M-8-38h16m-16 10h10" stroke="${palette.ink}" stroke-width="2.4" opacity=".55" ${line}/></g>` +
   `<rect x="-46" y="-2" width="92" height="52" rx="6" fill="${palette.hill}" stroke="${palette.sage}" stroke-width="3"/>` +
   `<rect x="-52" y="-14" width="104" height="16" rx="5" fill="${palette.panel}" stroke="${palette.sage}" stroke-width="3"/>` +
   `<path d="M-20-6h40" stroke="${palette.abyss}" stroke-width="5" ${line}/>` +
-  `<g transform="translate(0 24) scale(.62)">${padlock("ink", "gold")}</g>`;
+  `<g transform="translate(0 24) scale(.62)">${padlock("ink", "gold")}</g>` +
+  `</g>`;
 
 // Five tally marks under a moon: the count, that night.
 const count =

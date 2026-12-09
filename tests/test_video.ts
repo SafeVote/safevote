@@ -158,4 +158,6 @@ assert.equal(problems(crowded).length, 2);
 // The storyboard itself is sound, and every shot has narration to record.
 assert.deepEqual(problems(film), []);
 assert(film.shots.every((shot) => shot.voice.length > 0));
-console.log(`The film's timing rules hold: ${film.shots.length} shots, ${lengthOf(film)} seconds.`);
+console.log(
+  `The film's timing rules hold: ${film.shots.length} shots, ${lengthOf(film).toFixed(1)} seconds.`,
+);

@@ -393,6 +393,38 @@ body {
   text-align: center;
 }
 
+/* Shot: hook. */
+#hook .words {
+  position: absolute;
+  left: 120px;
+  top: 0;
+  bottom: 0;
+  width: 1040px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 26px;
+}
+
+#hook [data-p="you"] {
+  color: var(--mist);
+}
+
+#hook .display {
+  white-space: nowrap;
+}
+
+#hook .lockup {
+  margin-top: 44px;
+  gap: 18px;
+  font-size: 76px;
+}
+
+#hook .lockup svg {
+  width: 68px;
+  height: 68px;
+}
+
 /* Shot: mail. */
 #mail .tag {
   top: 296px;
@@ -512,7 +544,13 @@ body {
 }
 
 #outro .code {
-  font-size: 44px;
+  font-size: 40px;
+}
+
+/* The two addresses sit side by side with a rule between them. */
+#outro [data-p="address"] {
+  padding-left: 42px;
+  border-left: 3px solid var(--moss);
 }
 
 #outro .small {

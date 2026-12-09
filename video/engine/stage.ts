@@ -1,6 +1,6 @@
 // The film as one element that can show any second. The stage stacks a backdrop that never
-// cuts, one layer for each shot, the small SafeVote mark and a curtain for the first and last
-// moments. `seek` shows the right layer and asks its motion for the frame.
+// cuts, one layer for each shot, the small SafeVote mark and a curtain for the last
+// moments. The film opens on its first picture, with no fade, so that a preview shows it. `seek` shows the right layer and asks its motion for the frame.
 import { patterns, safe, shield } from "../art/kit.ts";
 import { palette } from "../art/palette.ts";
 import { clamp } from "./ease.ts";
@@ -142,8 +142,6 @@ export class Stage {
     }
     this.mark.style.opacity = String(marked * 0.92);
     this.rings.style.transform = `rotate(${(now * 1.5).toFixed(3)}deg)`;
-    this.curtain.style.opacity = String(
-      Math.max(1 - clamp(now / 0.7), clamp((now - (this.seconds - 0.9)) / 0.9)),
-    );
+    this.curtain.style.opacity = String(clamp((now - (this.seconds - 0.9)) / 0.9));
   }
 }

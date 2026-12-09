@@ -1,4 +1,4 @@
-// Shot 3. The turn: the name, the question it asks and the four pillars, beside the
+// Shot 4. The turn: the name, the question it asks and the four pillars, beside the
 // banner's illustration.
 import { banner, put, shield } from "../art/kit.ts";
 import { inOut } from "../engine/ease.ts";
