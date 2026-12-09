@@ -51,13 +51,18 @@ A view of a platform that hands a picked file to the view itself also takes `pic
 
 The logic can fill a field too, as when a code is read from a file. The state then holds the logic's text. The view takes it when the screen starts afresh and when the logic changes it, and otherwise keeps what the person typed.
 
-Every control a test presses carries a `data-testid`. A control that sends an intent is named after the intent, followed by whatever the control fixes of it: `ballot.cast`, `ballot.mark/0/2`. A control that sends nothing is named for what it does in the view: `field.` for a field, `fold.` for a disclosure, `goto.` for a jump to a place on the screen, `pick.` for a file chooser and `link.` for a link that leaves the page. Tests find controls by that name or by role, never by wording.
+Every control a test presses carries a `data-testid`. A control that sends an intent is named after the intent, followed by whatever the control fixes of it: `ballot.cast`, `ballot.mark/0/2`. A control that sends nothing is named for what it does in the view: `field.` for a field, `fold.` for a disclosure, `goto.` for a jump to a place on the screen, `pick.` for a file chooser, `link.` for a link that leaves the page and `reveal.` for a toggle that shows what a field hides. Tests find controls by that name or by role, never by wording.
 
 ## Sample states and stories
 
 Each interface keeps named sample states in a `fixtures.ts`: plain data, synthetic, one for every screen and for every condition of a screen worth looking at. A story draws one sample state. A condition the view keeps for itself, such as an open disclosure or text in a field, has a story that acts on the page after it is drawn. Other interfaces draw the same samples in their own previews, which is how two interfaces are compared.
 
 The stories live in [ui/storybook](../ui/storybook/), a [Storybook](https://storybook.js.org) with its own locked packages that the shipped pages do not use. Stories whose title starts with `Components/` show one shared component. Every other story shows a whole screen.
+
+Two habits of Storybook shape every story. [The voter stories](../ui/storybook/stories/voter/stage.tsx) show both.
+
+- Storybook keeps the arguments of a story in a store of its own and writes to them. A story gives Storybook a copy of its sample, so that the sample in `fixtures.ts` is never written to, and hands the view a plain copy of the arguments, which is what a session would hand it.
+- A decorator that returns markup or sets something up on the page is made with `createJSXDecorator` from `storybook-solidjs-vite`. The renderer runs such a decorator once for each time the story is put on the page. It runs any other decorator again on every update, and what that one set up is then set up twice.
 
 ## Where things live
 
