@@ -4,7 +4,7 @@ import { createReadStream } from "node:fs";
 import { copyFile, link, mkdtemp, open, readFile, rename, rm, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { B, W, publicKey, read } from "./shared.ts";
+import { B, W, publicKey, read, type Need } from "./shared.ts";
 
 export type LiveRequest = [
   format: "sv-live-1",
@@ -19,17 +19,23 @@ export type LiveRequest = [
 export type Statement = [request: LiveRequest, close: string, boardHash: string, turnout: string];
 export type WitnessVote = [index: string, signature: string];
 export type Attestation = [Statement, WitnessVote];
-type Witness = { pin: string; i: number; key: string };
-type SigningState = {
+export type Witness = { pin: string; i: number; key: string };
+export type SigningState = {
   witness: Witness;
   prior: Statement | null;
   closed: boolean;
   checkpoint: (value: Attestation) => Promise<void>;
   close: (digest: string) => Promise<void>;
 };
-const { need } = B;
+const need: Need = B.need;
 const format = "sv-witness-cursor-1";
-export const checkpointMessage = (payload: Statement) =>
+const isList = (value: unknown): value is unknown[] => Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const hasCode = (err: unknown, code: string): boolean =>
+  err instanceof Error && "code" in err && err.code === code;
+
+export const checkpointMessage = (payload: Statement): Buffer =>
   createHash("sha256").update("SafeVote/live-1\0").update(JSON.stringify(payload)).digest();
 
 export function checkRequest(pin: string, request: unknown): asserts request is LiveRequest {
@@ -51,32 +57,50 @@ export function checkRequest(pin: string, request: unknown): asserts request is 
   else need(successor === "", "invalid-challenge");
 }
 
-async function optionalFile(path: string) {
+async function optionalFile(path: string): Promise<unknown> {
+  let text: string;
   try {
-    return JSON.parse(await readFile(path, "utf8"));
+    text = await readFile(path, "utf8");
   } catch (err) {
-    if (err.code !== "ENOENT") throw err;
+    if (hasCode(err, "ENOENT")) return undefined;
+    throw err;
   }
+  return JSON.parse(text);
+}
+
+function witnessFile(value: unknown): Witness {
+  if (isRecord(value)) {
+    const { pin, i, key } = value;
+    if (typeof pin === "string" && typeof i === "number" && typeof key === "string")
+      return { pin, i, key };
+  }
+  throw Error("invalid-witness-key");
 }
 
 async function priorStatement(file: string, witness: Witness): Promise<Statement | null> {
   const saved = await optionalFile(file);
   if (saved === undefined) return null;
   // A legacy bare request knows the archival chain head, but lacks the signed board byte digest.
-  need(
-    Array.isArray(saved) && saved.length === 2 && saved[0] === format,
-    "unsupported-witness-cursor",
-  );
-  const [statement, vote] = W.arr(saved[1], 2);
-  const [request, close, boardHash, turnout] = W.arr(statement, 4);
+  if (!isList(saved) || saved.length !== 2 || saved[0] !== format)
+    throw Error("unsupported-witness-cursor");
+  const [payload, vote] = W.arr(saved[1], 2);
+  const [request, close, boardHash, turnout] = W.arr(payload, 4);
   const [index, signature] = W.arr(vote, 2);
   checkRequest(witness.pin, request);
-  W.raw(close, 32);
-  W.raw(boardHash, 32);
+  const statement: Statement = [
+    request,
+    W.digits(close, 32),
+    W.digits(boardHash, 32),
+    String(B.number(turnout)),
+  ];
   need(
-    B.number(turnout) <= B.number(request[4]) &&
+    B.number(statement[3]) <= B.number(request[4]) &&
       index === String(witness.i) &&
-      (await W.signed(publicKey(witness.key), checkpointMessage(statement), signature)),
+      (await W.signed(
+        publicKey(witness.key),
+        Uint8Array.from(checkpointMessage(statement)),
+        signature,
+      )),
     "invalid-witness-cursor",
   );
   return statement;
@@ -107,16 +131,19 @@ async function persist(file: string, value: unknown, replace: boolean) {
 
 // The lock spans the prior state read, evidence verification and synchronized state update.
 // An abandoned lock requires operator review. Never guess its owner is dead based on its age.
-export async function withWitness<T>(keyFile: string, action: (state: SigningState) => Promise<T>) {
+export async function withWitness<T>(
+  keyFile: string,
+  action: (state: SigningState) => Promise<T>,
+): Promise<T> {
   const cursor = keyFile + ".prefix",
     terminal = keyFile + ".close",
     lockPath = cursor + ".lock";
-  const lock = await open(lockPath, "wx", 0o600).catch((err) => {
-    if (err.code === "EEXIST") throw Error("witness-busy");
+  const lock = await open(lockPath, "wx", 0o600).catch((err: unknown) => {
+    if (hasCode(err, "EEXIST")) throw Error("witness-busy");
     throw err;
   });
   try {
-    const witness: Witness = read(keyFile);
+    const witness = witnessFile(read(keyFile));
     const prior = await priorStatement(cursor, witness);
     const closed = await optionalFile(terminal);
     if (closed !== undefined) W.raw(closed, 32);
@@ -145,7 +172,7 @@ export async function withTerminalBoard<T>(
   board: string,
   prior: Statement | null,
   inspect: (file: string) => Promise<T>,
-) {
+): Promise<T> {
   if (!prior) return inspect(board);
   const directory = await mkdtemp(join(tmpdir(), "safevote-witness-"));
   try {
@@ -162,12 +189,14 @@ export async function requirePrefix(
   eligible: number,
   admissions: number,
   prior: Statement,
-) {
+): Promise<void> {
   const count = B.number(prior[0][4]);
   need(admissions >= count, "checkpoint-rollback");
   let lines = 1 + eligible + count;
   const hash = createHash("sha256");
-  for await (const chunk of createReadStream(board)) {
+  for await (const part of createReadStream(board)) {
+    const chunk: unknown = part;
+    if (!Buffer.isBuffer(chunk)) throw Error("checkpoint-rollback");
     for (let i = chunk.indexOf(10); i >= 0; i = chunk.indexOf(10, i + 1)) {
       if (--lines === 0) {
         hash.update(chunk.subarray(0, i + 1));

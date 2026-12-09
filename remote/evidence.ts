@@ -7,41 +7,75 @@ import { constants } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+import type { ReceiptOutcome, RecountSummary } from "./recount.ts";
 
-export type Recount = {
-  check: "verified-recount";
-  electionPin: string;
-  close: string;
-  admissions: number;
-  turnout: number;
-  totals: number[];
-  receipt: "counted" | "superseded" | "outside-close" | "slot-conflict" | "not-requested";
-};
+/** Lean's summary of a whole record, in the shape the TypeScript recount also returns. */
+export type Recount = RecountSummary;
+const outcomes: readonly ReceiptOutcome[] = [
+  "not-requested",
+  "counted",
+  "superseded",
+  "outside-close",
+  "slot-conflict",
+];
+export type AuditedRecord = { sha256: string; result: Recount };
+export type ReceiptFile = { ticket: unknown; sha256: string };
 const exe = fileURLToPath(new URL("../.lake/build/bin/safevote", import.meta.url));
-const hex = (s: unknown, n: number) =>
+const hex = (s: unknown, n: number): s is string =>
   typeof s === "string" && s.length === n && /^[0-9a-f]+$/.test(s);
-const decimal = (s: unknown) =>
+const decimal = (s: unknown): s is string =>
   typeof s === "string" && /^(0|[1-9][0-9]{0,9})$/.test(s) && Number(s) < 2 ** 32;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isList = (value: unknown): value is unknown[] => Array.isArray(value);
+const natural = (n: unknown): n is number =>
+  typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 
-export function validatePin(pin: string) {
+// The verifier's stdout is the only untrusted JSON here. Anything that is not
+// its documented envelope counts as a failed run.
+type Answer = { ok: boolean; error: unknown; result: unknown };
+function answerOf(text: string): Answer {
+  const value: unknown = JSON.parse(text);
+  if (!isRecord(value)) return { ok: false, error: undefined, result: undefined };
+  const { ok, error, result } = value;
+  return { ok: Boolean(ok), error, result };
+}
+function isRecount(value: unknown): value is Recount {
+  if (!isRecord(value)) return false;
+  const { check, electionPin, close, admissions, turnout, totals, receipt } = value;
+  return (
+    check === "verified-recount" &&
+    typeof electionPin === "string" &&
+    hex(close, 64) &&
+    natural(admissions) &&
+    natural(turnout) &&
+    isList(totals) &&
+    totals.every(natural) &&
+    outcomes.some((outcome) => outcome === receipt)
+  );
+}
+
+export function validatePin(pin: string): void {
   if (!hex(pin, 64)) throw Error("invalid-pin");
 }
 
-function ticketLine(pin: string, ticket: unknown) {
+function ticketLine(pin: string, ticket: unknown): Buffer {
+  const [election, slot, time, tracker, signature] = isList(ticket) ? ticket : [];
   if (
-    !Array.isArray(ticket) ||
+    !isList(ticket) ||
     ticket.length !== 5 ||
-    ticket[0] !== pin ||
-    !decimal(ticket[1]) ||
-    !decimal(ticket[2]) ||
-    !hex(ticket[3], 64) ||
-    !hex(ticket[4], 512)
+    election !== pin ||
+    !decimal(slot) ||
+    !decimal(time) ||
+    !hex(tracker, 64) ||
+    !hex(signature, 512)
   )
     throw Error("invalid-receipt");
-  return Buffer.from(JSON.stringify([...ticket]) + "\n");
+  return Buffer.from(JSON.stringify([election, slot, time, tracker, signature]) + "\n");
 }
 
-async function regularFile(path: string) {
+type FileIdentity = { size: bigint; mtimeNs: bigint; ctimeNs: bigint };
+async function regularFile(path: string): Promise<{ fd: FileHandle; info: FileIdentity }> {
   const fd = await open(path, constants.O_RDONLY | constants.O_NONBLOCK).catch(() => undefined);
   if (!fd) throw Error("input-unavailable");
   try {
@@ -54,10 +88,7 @@ async function regularFile(path: string) {
   }
 }
 
-async function unchanged(
-  fd: FileHandle,
-  before: { size: bigint; mtimeNs: bigint; ctimeNs: bigint },
-) {
+async function unchanged(fd: FileHandle, before: FileIdentity): Promise<void> {
   const after = await fd.stat({ bigint: true });
   if (
     before.size !== after.size ||
@@ -67,13 +98,14 @@ async function unchanged(
     throw Error("input-changed");
 }
 
-export async function readReceipt(file: string) {
+export async function readReceipt(file: string): Promise<ReceiptFile> {
   const { fd, info } = await regularFile(file);
   try {
     if (info.size < 1 || info.size > 4096) throw Error("invalid-receipt");
     const bytes = Buffer.alloc(Number(info.size));
     let position = 0;
     while (position < bytes.length) {
+      // Each read starts where the previous one ended.
       const { bytesRead } = await fd.read(bytes, position, bytes.length - position, position);
       if (!bytesRead) throw Error("input-changed");
       position += bytesRead;
@@ -93,9 +125,12 @@ export async function readReceipt(file: string) {
 // Both a bad claimant signature and a bad receipt inside a cast row can yield
 // invalid-receipt. Test the external receipt in isolation only on that error.
 // It uses the already parsed, pinned header from this very same input stream.
-function badReceipt(pin: string, firstLine: Buffer, prefix: Buffer) {
-  const [, config] = JSON.parse(firstLine.toString("utf8"));
-  const request = ["safevote-1", "box-receipt", [pin, config], JSON.parse(prefix.toString("utf8"))];
+function badReceipt(pin: string, firstLine: Buffer, prefix: Buffer): string {
+  const first: unknown = JSON.parse(firstLine.toString("utf8"));
+  if (!isList(first)) return "verifier-unavailable";
+  const config: unknown = first[1],
+    ticket: unknown = JSON.parse(prefix.toString("utf8"));
+  const request = ["safevote-1", "box-receipt", [pin, config], ticket];
   const check = spawnSync(exe, [], {
     input: JSON.stringify(request),
     timeout: 30000,
@@ -103,22 +138,23 @@ function badReceipt(pin: string, firstLine: Buffer, prefix: Buffer) {
     encoding: "utf8",
   });
   if (check.error || check.signal) return "verifier-unavailable";
-  const response = JSON.parse(check.stdout);
+  const { ok, error, result } = answerOf(check.stdout);
   if (
     check.status === 0 &&
-    response.ok &&
-    response.result?.check === "box-receipt" &&
-    response.result.electionPin === pin
+    ok &&
+    isRecord(result) &&
+    result["check"] === "box-receipt" &&
+    result["electionPin"] === pin
   )
     return "invalid-record-receipt";
-  return response.error === "invalid-receipt" ? "invalid-receipt" : "verifier-unavailable";
+  return error === "invalid-receipt" ? "invalid-receipt" : "verifier-unavailable";
 }
 
 export async function auditRecord(
   pin: string,
   file: string,
   ticket?: unknown,
-): Promise<{ sha256: string; result: Recount }> {
+): Promise<AuditedRecord> {
   validatePin(pin);
   const prefix = ticket === undefined ? undefined : ticketLine(pin, ticket);
   const { fd, info } = await regularFile(file);
@@ -143,10 +179,11 @@ export async function auditRecord(
     let used = 0,
       complete = false,
       position = 0;
-    async function* source() {
+    async function* source(): AsyncGenerator<Buffer, void, undefined> {
       if (prefix) yield prefix;
       while (position < Number(info.size)) {
         const bytes = Buffer.allocUnsafe(Math.min(65536, Number(info.size) - position));
+        // One ordered stream feeds Lean and the hash.
         const count = await fd.read(bytes, 0, bytes.length, position).then(
           (r) => r.bytesRead,
           () => 0,
@@ -178,30 +215,27 @@ export async function auditRecord(
     await unchanged(fd, info);
     if (readFailed) throw Error("input-changed");
     if (status === null) throw Error("verifier-unavailable");
-    let answer;
+    let answer: Answer;
     try {
-      answer = JSON.parse(output);
+      answer = answerOf(output);
     } catch {
       throw Error("verifier-unavailable");
     }
     if (status !== 0 || !answer.ok) {
       const code = answer.error;
-      if (code === "invalid-receipt" && prefix && complete)
-        throw Error(badReceipt(pin, header!.subarray(0, used), prefix));
+      if (code === "invalid-receipt" && prefix && header && complete)
+        throw Error(badReceipt(pin, header.subarray(0, used), prefix));
       throw Error(
         typeof code === "string" && /^[a-z0-9-]{1,64}$/.test(code) ? code : "verifier-unavailable",
       );
     }
-    const result: Recount = answer.result;
+    const { result } = answer;
     if (
       !sent ||
       position !== Number(info.size) ||
-      result?.check !== "verified-recount" ||
+      !isRecount(result) ||
       result.electionPin !== pin ||
-      !hex(result.close, 64) ||
-      !(prefix
-        ? ["counted", "superseded", "outside-close", "slot-conflict"].includes(result.receipt)
-        : result.receipt === "not-requested")
+      (result.receipt === "not-requested") !== (prefix === undefined)
     )
       throw Error("verifier-unavailable");
     return { sha256: hash.digest("hex"), result };

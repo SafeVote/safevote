@@ -2,7 +2,8 @@
 // Private, offline incident triage. Emit no filenames, ballot rows, signatures,
 // positions, timestamps, trackers, voting keys or plaintext totals.
 import { fileURLToPath } from "node:url";
-import { auditRecord, readReceipt, validatePin, type Recount } from "../remote/evidence.ts";
+import { auditRecord, readReceipt, validatePin } from "../remote/evidence.ts";
+import type { ReceiptOutcome } from "../remote/recount.ts";
 
 type Invalid =
   | "invalid-pin"
@@ -12,9 +13,25 @@ type Invalid =
   | "verifier-unavailable"
   | "incomplete-record"
   | "invalid-record";
-type Verified = { state: "verified"; receipt: Recount["receipt"]; sha256: string; close: string };
-type Rejected = { state: Invalid; reason?: string };
-type Check = Verified | Rejected;
+export type Verified = {
+  state: "verified";
+  receipt: ReceiptOutcome;
+  sha256: string;
+  close: string;
+};
+export type Rejected = { state: Invalid; reason?: string };
+export type Check = Verified | Rejected;
+export type Finding =
+  | Invalid
+  | ReceiptOutcome
+  | "conflicting-witnessed-closes"
+  | "invalid-arguments";
+export type EvidenceReport = {
+  finding: Finding;
+  electionPin?: string;
+  records?: Check[];
+  privateReceiptSha256?: string;
+};
 
 function classify(error: unknown): Rejected {
   const reason = error instanceof Error ? error.message : "";
@@ -42,18 +59,20 @@ function classify(error: unknown): Rejected {
       return { state: "invalid-record" };
   }
 }
-function verdict(records: Check[]) {
+function verdict(records: Check[]): Finding {
   const valid = records.filter((r): r is Verified => r.state === "verified");
+  const [first, second] = valid;
   // A pair of differently salted signatures or proofs can change the bytes for
   // a single valid close. Only two verified terminal commitments establish a fork.
-  if (valid.length === 2 && valid[0].close !== valid[1].close)
-    return "conflicting-witnessed-closes";
+  if (first && second && first.close !== second.close) return "conflicting-witnessed-closes";
   const disputed = valid.find(
     (r) => r.receipt === "outside-close" || r.receipt === "slot-conflict",
   );
   if (disputed) return disputed.receipt;
-  const rejected = records.find((r) => r.state !== "verified");
-  return rejected ? rejected.state : valid[0].receipt;
+  const rejected = records.find((r): r is Rejected => r.state !== "verified");
+  if (rejected) return rejected.state;
+  // The caller supplies at least one record, and every record here is verified.
+  return first ? first.receipt : "invalid-arguments";
 }
 
 export async function checkEvidence(
@@ -61,7 +80,7 @@ export async function checkEvidence(
   receiptFile: string,
   files: string[],
   privateHash = false,
-) {
+): Promise<EvidenceReport> {
   if (files.length < 1 || files.length > 2) return { finding: "invalid-arguments" };
   try {
     validatePin(pin);
@@ -72,6 +91,7 @@ export async function checkEvidence(
     const records: Check[] = [];
     for (const file of files) {
       try {
+        // One verifier process at a time, in argument order.
         const { sha256, result } = await auditRecord(pin, file, ticket);
         records.push({ state: "verified", sha256, close: result.close, receipt: result.receipt });
       } catch (error) {
@@ -91,6 +111,15 @@ export async function checkEvidence(
   }
 }
 
+function exitCode(finding: Finding): 0 | 1 | 2 {
+  if (finding === "counted" || finding === "superseded") return 0;
+  const disputed =
+    finding === "outside-close" ||
+    finding === "slot-conflict" ||
+    finding === "conflicting-witnessed-closes";
+  return disputed ? 2 : 1;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   if (args.length === 1 && args[0] === "--help") {
@@ -100,13 +129,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   } else {
     const privateHash = args[0] === "--private-receipt-hash";
     if (privateHash) args.shift();
-    const [pin, receipt, ...files] = args;
+    const [pin = "", receipt = "", ...files] = args;
     const report = await checkEvidence(pin, receipt, files, privateHash);
     console.log(JSON.stringify(report, null, 2));
-    process.exitCode = ["counted", "superseded"].includes(report.finding)
-      ? 0
-      : ["outside-close", "slot-conflict", "conflicting-witnessed-closes"].includes(report.finding)
-        ? 2
-        : 1;
+    process.exitCode = exitCode(report.finding);
   }
 }

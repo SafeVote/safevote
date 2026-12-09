@@ -1,4 +1,5 @@
 // Local sv-box-1 exercise. No network, permanent credentials or retained ballots.
+// The measured workload is one voter at a time (concurrency 1).
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createReadStream, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -6,10 +7,10 @@ import { availableParallelism, cpus, release, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { parseArgs } from "node:util";
-import { openIntake } from "../remote/intake.ts";
+import { openIntake, type Intake } from "../remote/intake.ts";
 import { finish, sample, setup } from "../remote/operations.ts";
 import { auditRecord } from "../remote/evidence.ts";
-import { B, W, read } from "../remote/shared.ts";
+import { B, W, read, type Envelope, type Receipt } from "../remote/shared.ts";
 
 const { values } = parseArgs({
   options: {
@@ -25,7 +26,7 @@ if (values.help) {
   );
   process.exit(0);
 }
-function count(raw: string, name: string, min: number, max: number) {
+function count(raw: string, name: string, min: number, max: number): number {
   const n = Number(raw);
   if (!/^(0|[1-9][0-9]*)$/.test(raw) || !Number.isSafeInteger(n) || n < min || n > max)
     throw new Error(`--${name} must be an integer between ${min} and ${max}`);
@@ -40,25 +41,34 @@ const replacements = count(
 );
 const admissions = voters + replacements;
 const widths = sample.contests.map(([, names]) => names.length + 1); // include the explicit blank
-const marks = (i: number, revision: number) =>
+const marks = (i: number, revision: number): number[] =>
   widths.map((width, j) => (i + j + revision - 1) % width);
 
 // The expected count comes from the deterministic workload, independently of the record and both verifiers.
-function expectedTotals() {
+function expectedTotals(): number[] {
   const totals = widths.map((width) => Array<number>(width).fill(0));
   for (let i = 0; i < voters; i++)
-    marks(i, i < replacements ? 2 : 1).forEach((choice, j) => totals[j][choice]++);
+    for (const [j, choice] of marks(i, i < replacements ? 2 : 1).entries()) {
+      const contest = totals[j];
+      if (contest) contest[choice] = (contest[choice] ?? 0) + 1;
+    }
   return totals.flat();
 }
 
-const round = (x: number) => Number(x.toFixed(3));
-function distribution(samples: number[]) {
-  const sorted = samples.slice().sort((a, b) => a - b);
-  const rank = (q: number) => round(sorted[Math.ceil(q * sorted.length) - 1]);
+const round = (x: number): number => Number(x.toFixed(3));
+type Distribution = Record<"n" | "sum" | "min" | "p50" | "p95" | "p99" | "max", number>;
+function distribution(samples: number[]): Distribution {
+  const sorted = samples.toSorted((a, b) => a - b);
+  const at = (i: number): number => {
+    const value = sorted[i];
+    assert.ok(value !== undefined, "no samples were measured");
+    return round(value);
+  };
+  const rank = (q: number): number => at(Math.ceil(q * sorted.length) - 1);
   return {
     n: sorted.length,
     sum: round(samples.reduce((sum, x) => sum + x, 0)),
-    min: round(sorted[0]),
+    min: at(0),
     p50: rank(0.5),
     p95: rank(0.95),
     p99: rank(0.99),
@@ -74,12 +84,15 @@ async function measure<T>(work: () => T | Promise<T>, samples?: number[]): Promi
   return [value, round(ms)];
 }
 
-async function environment() {
+async function environment(): Promise<Record<string, string | number | undefined>> {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(
     new URL("../.lake/build/bin/safevote", import.meta.url),
-  ))
-    hash.update(chunk);
+  )) {
+    const bytes: unknown = chunk;
+    assert.ok(Buffer.isBuffer(bytes));
+    hash.update(bytes);
+  }
   return {
     platform: process.platform,
     osRelease: release(),
@@ -88,23 +101,27 @@ async function environment() {
     parallelism: availableParallelism(),
     totalMemoryBytes: totalmem(),
     node: process.version,
-    sqlite: process.versions.sqlite,
+    sqlite: process.versions["sqlite"],
     leanToolchain: readFileSync(new URL("../lean-toolchain", import.meta.url), "utf8").trim(),
     verifierSha256: hash.digest("hex"),
   };
 }
 
-type Box = Awaited<ReturnType<typeof openIntake>>;
-type Packet = Awaited<ReturnType<typeof B.authorize>>;
-type Ticket = Awaited<ReturnType<Box["accept"]>>;
+type Batch = {
+  first: Receipt;
+  packetBytes: number;
+  timings: Record<"unlock" | "prepare" | "sign" | "accept", Distribution> &
+    Record<"intakeBatch" | "checkReceipts", number>;
+  batchAdmissionsPerSecond: number;
+};
 
-async function exercise(db: Box) {
+async function exercise(db: Intake): Promise<Batch> {
   const unlock: number[] = [],
     prepare: number[] = [],
     sign: number[] = [],
     accept: number[] = [];
-  const packets: Packet[] = [],
-    tickets: Ticket[] = [];
+  const packets: Envelope[] = [],
+    tickets: Receipt[] = [];
   const keys = new Set<string>();
   let packetBytes = 0;
   for (let n = 0; n < admissions; n++) {
@@ -118,7 +135,7 @@ async function exercise(db: Box) {
     if (revision === 1) {
       assert.ok(!keys.has(key.voter), "credential reused for a different voter");
       keys.add(key.voter);
-    } else assert.equal(key.voter, packets[i][0][0]);
+    } else assert.equal(key.voter, packets[i]?.[0][0]);
     const selections = marks(i, revision);
     const [draft] = await measure(() => B.prepare(db.e, key.voter, revision, selections), prepare);
     const [packet] = await measure(() => B.authorize(db.e, key, draft.body), sign);
@@ -139,12 +156,14 @@ async function exercise(db: Box) {
   const [, checkReceiptsMs] = await measure(async () => {
     for (const [i, ticket] of tickets.entries()) {
       assert.equal(ticket[1], String(i));
-      const id = W.hex(await B.tracker(db.e, packets[i][0]));
+      const id = W.hex(await B.tracker(db.e, packets[i]?.[0]));
       await B.receipt(db.e, ticket, id);
     }
   });
+  const [first] = tickets;
+  assert.ok(first, "no ballot was admitted");
   return {
-    first: tickets[0],
+    first,
     packetBytes,
     timings: {
       unlock: distribution(unlock),
