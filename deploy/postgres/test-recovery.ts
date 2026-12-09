@@ -4,10 +4,10 @@ import type { PoolClient } from "pg";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { B, read, save, signature } from "../../remote/shared.ts";
-import { setup } from "../../remote/operations.ts";
+import { B, W, read, save, signature, audit } from "../../remote/shared.ts";
+import { setup, witness, seal } from "../../remote/operations.ts";
 import { provision, openHostedBox, retainNext } from "./intake.ts";
 import {
   initializeGate,
@@ -263,8 +263,118 @@ try {
   assert.equal(resumed[2], "2");
   assert.equal(resumed[4], "4");
   await attestBy(resumed, 1);
+  // The terminal command must extend this key's own signed prefix, even when a
+  // shorter or different board is otherwise entirely valid in Lean.
+  const witnessKey = (i: number) => path("witnesses", i + ".json");
+  const afterClose = () => e.stop;
+  const retained = [...objects.values()].map(({ bytes }) => JSON.parse(bytes.toString("utf8")));
+  function board(name: string, rows: unknown[]) {
+    const file = path(name + ".ndjson");
+    const all = [["sv-box-1", trust[1]], ...roll.map((v) => ["key", v]), ...rows];
+    writeFileSync(file, all.map((row) => JSON.stringify(row) + "\n").join(""), { flag: "wx" });
+    assert.equal(audit("inspect", pin, file).admissions, rows.length);
+    return file;
+  }
+  const complete = board("complete", retained);
+  const short = board("short", retained.slice(0, 3));
+  await assert.rejects(witness(witnessKey(1), short, afterClose), /checkpoint-rollback/);
+
+  // Change the encrypted contents of the fourth return and sign a valid alternative.
+  const fork = structuredClone(retained);
+  const last = fork.at(-1),
+    replacement = await make(4);
+  last[1] = replacement;
+  last[2][3] = W.hex(await B.tracker(e, replacement[0]));
+  last[2][4] = signature(key, await B.message(e, 3, +last[2][2], last[2][3]));
+  const conflicting = board("conflicting", fork);
+  assert.notEqual(audit("inspect", pin, conflicting).close, audit("inspect", pin, complete).close);
+  await assert.rejects(witness(witnessKey(1), conflicting, afterClose), /checkpoint-fork/);
+
+  // Changing just a PSS salt preserves the ordinary close digest. The live cursor
+  // must additionally protect the exact bytes that were independently witnessed.
+  const resigned = structuredClone(retained);
+  const t = resigned[0][2];
+  t[4] = signature(key, await B.message(e, 0, +t[2], t[3]));
+  const changed = board("different-signature", resigned);
+  assert.equal(audit("inspect", pin, changed).close, audit("inspect", pin, complete).close);
+  await assert.rejects(witness(witnessKey(1), changed, afterClose), /checkpoint-fork/);
+
+  // The old cursor stored only a bare request. Neither path may silently forget it.
+  save(witnessKey(4) + ".prefix", resumed);
+  await assert.rejects(witness(witnessKey(4), complete, afterClose), /unsupported-witness-cursor/);
+  await assert.rejects(attestBy(resumed, 4), /unsupported-witness-cursor/);
+  const cursor = witnessKey(3) + ".prefix";
+  const originalCursor = readFileSync(cursor),
+    altered = JSON.parse(originalCursor.toString());
+  altered[1][0][2] = secret();
+  writeFileSync(cursor, JSON.stringify(altered));
+  await assert.rejects(witness(witnessKey(3), complete, afterClose), /invalid-witness-cursor/);
+  await assert.rejects(attestBy(resumed, 3), /invalid-witness-cursor/);
+  writeFileSync(cursor, originalCursor);
+
+  // Hold a live verification at the archive read, then try to sign the close with that key.
+  const reading = Promise.withResolvers<void>(),
+    resume = Promise.withResolvers<void>();
+  const observing = attest(
+    {
+      ...options,
+      request: resumed,
+      archive: {
+        ...archive,
+        async read(key: string) {
+          reading.resolve();
+          await resume.promise;
+          return archive.read(key);
+        },
+      },
+    },
+    witnessKey(1),
+  );
+  await Promise.race([
+    reading.promise,
+    observing.then(() => {
+      throw Error("expected-archive-read");
+    }),
+  ]);
+  try {
+    await assert.rejects(witness(witnessKey(1), complete, afterClose), /witness-busy/);
+  } finally {
+    resume.resolve();
+  }
+  await observing;
+
+  // Race the other way. The clock runs inside the terminal critical section.
+  // Witness 2's last checkpoint has three returns. The fourth is a valid extension.
+  let concurrent: Promise<void>;
+  const extension = await witness(witnessKey(2), complete, () => {
+    concurrent = assert.rejects(attestBy(resumed, 2), /witness-busy/);
+    return e.stop;
+  });
+  await concurrent;
+  await assert.rejects(attestBy(resumed, 2), /witness-closed/);
+  await assert.rejects(attestBy(stopped, 2), /witness-closed/);
+  await assert.rejects(witness(witnessKey(2), short, afterClose), /conflicting-close/);
+  const retry = await witness(witnessKey(2), complete, afterClose);
+  const closeDigest = W.raw(audit("inspect", pin, complete).close, 32);
+  for (const [index, sig] of [extension, retry])
+    assert(await W.signed(e.witnesses[+index], closeDigest, sig));
+  const terminalVotes = [
+    await witness(witnessKey(1), complete, afterClose),
+    retry,
+    await witness(witnessKey(3), complete, afterClose),
+  ];
+  assert.equal(seal(pin, complete, path("sealed.ndjson"), terminalVotes).admissions, 4);
+
+  // Model a committed freeze without waiting for the database wall clock. A
+  // slower destination must never get an unfrozen copy after this boundary.
+  await target.query("UPDATE sv_box.poll SET frozen=true WHERE pin=$1", [pin]);
+  await assert.rejects(halt(owner, target, pin, successor, bindingFor(secret())), /already-frozen/);
+  const source = (await target.query("SELECT frozen,retired FROM sv_box.poll WHERE pin=$1", [pin]))
+    .rows[0];
+  assert.deepEqual(source, { frozen: true, retired: false });
+  assert.deepEqual(await challenge(observer, pin, resumed[6]), resumed);
   console.log(
-    "Live prefix, interruption, independent witnesses, hard fence, competing restore and resumed voting passed",
+    "Live prefix, interruption, hard fence, competing restore, resume and witness continuity through close passed",
   );
 } finally {
   await Promise.all(pools.map((p) => p.end()));

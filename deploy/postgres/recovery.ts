@@ -5,25 +5,23 @@ import type { Pool, PoolClient } from "pg";
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
-import { open, readFile, rename, unlink, mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { B, W, verify, signature, read } from "../../remote/shared.ts";
+import { join } from "node:path";
+import { B, W, verify, signature } from "../../remote/shared.ts";
 import type { Archive, Roles } from "./intake.ts";
 import { insertPoll, reconstruct, validateRoll } from "./intake.ts";
-export type LiveRequest = [
-  format: "sv-live-1",
-  pin: string,
-  generation: string,
-  phase: "live" | "handoff",
-  retained: string,
-  head: string,
-  nonce: string,
-  successor: string,
-];
-type Statement = [request: LiveRequest, close: string, boardHash: string, turnout: string];
-type WitnessVote = [index: string, signature: string];
-type Attestation = [Statement, WitnessVote];
+import {
+  withWitness,
+  checkRequest,
+  checkpointMessage as message,
+  requirePrefix,
+  type LiveRequest,
+  type Statement,
+  type WitnessVote,
+  type Attestation,
+} from "../../remote/witness-state.ts";
+export type { LiveRequest } from "../../remote/witness-state.ts";
 type Certificate = [Statement, WitnessVote[]];
 type PrefixReader = {
   trust: unknown;
@@ -45,24 +43,7 @@ const nonce = () => randomBytes(32).toString("hex");
 const raw = (h) => Buffer.from(W.raw(h, 32));
 const initial = (pin) => sha(raw(pin));
 export const bindingFor = (token: string) => sha(raw(token)).toString("hex");
-const message = (payload) =>
-  sha(Buffer.concat([Buffer.from("SafeVote/live-1\0"), Buffer.from(JSON.stringify(payload))]));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-function checkRequest(pin: string, request: unknown): asserts request is LiveRequest {
-  const [format, election, generation, phase, retained, head, challenge, successor] = W.arr(request, 8);
-  need(
-    format === "sv-live-1" &&
-      election === pin &&
-      B.number(generation) > 0 &&
-      (phase === "live" || phase === "handoff"),
-    "invalid-challenge",
-  );
-  B.number(retained);
-  raw(head);
-  raw(challenge);
-  if (phase === "handoff") raw(successor);
-  else need(successor === "", "invalid-challenge");
-}
 function extend(head, row) {
   const slot = Buffer.alloc(8);
   slot.writeBigUInt64BE(BigInt(row.slot));
@@ -179,10 +160,11 @@ export async function halt(
         rows: [old],
       } = await source.query(
         `UPDATE sv_box.poll SET retired=true WHERE pin=$1 AND writer_hash=$2
-         RETURNING slots,retained,archive_root`,
+         RETURNING slots,retained,archive_root,frozen`,
         [pin, oldBinding],
       );
       need(old, "wrong-primary");
+      need(!old.frozen, "already-frozen");
       // A stale snapshot may trail the independent prefix. Never switch away
       // from an unexplained branch or a locally pending, unprotected return.
       need(+old.retained <= +boundary.retained, "authority-rollback");
@@ -352,49 +334,20 @@ async function withBoard<T>(
   }
 }
 
-// Serialize per-witness updates. A crash can leave a lock requiring operator
-// review. Never discard the witness cursor in order to make a signature pass.
 export async function attest(options: PrefixReader, keyFile: string): Promise<Attestation> {
-  const { trust, request } = options,
-    pin = trust[0];
-  const key = read(keyFile),
-    index = String(key.i);
-  need(key.pin === pin, "wrong-witness");
-  const state = keyFile + ".prefix",
-    lock = await open(state + ".lock", "wx", 0o600);
-  try {
-    let prior;
-    try {
-      prior = JSON.parse(await readFile(state, "utf8"));
-      checkRequest(pin, prior);
-    } catch (e) {
-      if (e.code !== "ENOENT") throw e;
-    }
-    return await withBoard<Attestation>(options, prior, async ({ statement }) => {
-      const sig = signature(key.key, message(statement));
-      need(await W.signed(trust[1][9][key.i], message(statement), sig), "wrong-witness");
-      const cursor = request;
-      const tmp = state + "." + nonce();
-      const out = await open(tmp, "wx", 0o600);
-      try {
-        await out.writeFile(JSON.stringify(cursor));
-        await out.sync();
-      } finally {
-        await out.close();
-      }
-      await rename(tmp, state);
-      const folder = await open(dirname(state), "r");
-      try {
-        await folder.sync();
-      } finally {
-        await folder.close();
-      }
-      return [statement, [index, sig]];
+  const { trust } = options;
+  return withWitness(keyFile, async ({ witness, prior, closed, checkpoint }) => {
+    need(witness.pin === trust[0], "wrong-witness");
+    need(!closed, "witness-closed");
+    return withBoard<Attestation>(options, prior?.[0] ?? null, async ({ board, statement, summary }) => {
+      if (prior) await requirePrefix(board, options.roll.length, summary.admissions, prior);
+      const sig = signature(witness.key, message(statement));
+      need(await W.signed(trust[1][9][witness.i], message(statement), sig), "wrong-witness");
+      const attestation: Attestation = [statement, [String(witness.i), sig]];
+      await checkpoint(attestation);
+      return attestation;
     });
-  } finally {
-    await lock.close();
-    await unlink(state + ".lock");
-  }
+  });
 }
 export async function certify(
   trust,

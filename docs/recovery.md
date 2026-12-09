@@ -59,6 +59,14 @@ certificate = [statement, [[witnessIndex, signature], ...]]
 
 All numbers in these arrays are canonical decimal strings. Hashes, 32-byte nonces and signatures use lowercase hex. A `live` request has a fresh observer nonce and an empty successor. A `handoff` binds the authority's one-use nonce, the stopped generation, its exact settled prefix and the next writer's public binding. An attestation signs SHA-256 of the UTF-8 domain `SafeVote/live-1`, a single zero byte and compact UTF-8 JSON of the statement, using RSA-PSS SHA-256 with 32-byte salt over that digest. The board hash includes the header, sorted key rows and each cast row with LF endings. Lean verifies the election transcript and computes the proposed close. The TypeScript layer checks the chain, quorum and handoff. A live certificate gives no authorization to close or decrypt.
 
+## Witness continuity through close
+
+Use the same protected witness key file and state directory for each live observation and the final signature. The [shared signer](../remote/witness-state.ts) takes one exclusive lock for both operations. It verifies the saved statement and signature in `KEY.prefix` before using them. The signed statement commits to the number of retained returns and the SHA-256 of the exact inspected board. The signer refuses the old unsigned cursor format. If migrating a prior rehearsal, recover the authentic signed checkpoint from the independent witness records and verify its provenance before resuming. Never clear a cursor to make an error go away.
+
+At close, Lean inspects a private snapshot of the proposed board. The witness hashes the header, all eligible key rows and the previously acknowledged number of cast rows from that snapshot. A shorter board, changed prefix or invalid prior signature stops signing. This also catches a different randomized receipt signature when the logical closing digest is unchanged. A valid extension can close. The signer persists `KEY.close` before releasing its signature, permits another signature for that same digest and refuses further live endorsements. A source already frozen cannot hand off to an open replacement.
+
+Treat the state files, key and lock as one custody unit. Filesystem synchronization protects against ordinary interrupted writes. It cannot prevent a privileged operator from deleting or rolling back a whole directory. Recover an abandoned lock only after verifying the process is gone and reconciling the last signed state with independent copies. Use separate operators, durable storage and rollback protection for any external exercise.
+
 ## Change writers while voting is open
 
 1. Quiesce new admissions and drain the reserve queue. Create a **new** token on the replacement host. Transfer only its public binding to the old side. Require independent operator review of the source, pin, destination, generation, latest witnessed prefix and both public bindings.

@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { B, W, read, save, verify, audit, signature, privateKey, publicKey } from "./shared.ts";
 import { contribute, distribute, receive, release } from "./guardians.ts";
 import { openIntake, checkFrozen } from "./intake.ts";
+import { withWitness, withTerminalBoard, requirePrefix } from "./witness-state.ts";
 import "./recount.ts";
 const { need } = B;
 const now = () => Math.floor(Date.now() / 1000);
@@ -160,15 +161,17 @@ function appendVerified(pin, input, out, row, mode) {
     unlinkSync(tmp);
   }
 }
-export async function witness(keyFile, board, clock = now) {
-  const { pin, i, key } = read(keyFile),
-    result = audit("inspect", pin, board);
-  const e = await B.election(pin, header(board));
-  need(clock() >= e.stop && e.witnesses[i] === publicKey(key), "wrong-witness-or-time");
-  const lock = keyFile + ".close";
-  if (!existsSync(lock)) save(lock, result.close);
-  need(read(lock) === result.close, "conflicting-close");
-  return [String(i), signature(key, W.raw(result.close, 32))];
+export async function witness(keyFile: string, board: string, clock = now) {
+  return withWitness(keyFile, async ({ witness: { pin, i, key }, prior, close }) =>
+    withTerminalBoard(board, prior, async (snapshot) => {
+      const result = audit("inspect", pin, snapshot);
+      const e = await B.election(pin, header(snapshot));
+      need(clock() >= e.stop && e.witnesses[i] === publicKey(key), "wrong-witness-or-time");
+      if (prior) await requirePrefix(snapshot, e.eligible, result.admissions, prior);
+      await close(result.close);
+      return [String(i), signature(key, W.raw(result.close, 32))];
+    }),
+  );
 }
 export function seal(pin, board, out, signatures) {
   return appendVerified(pin, board, out, ["close", signatures], "aggregate");
