@@ -235,6 +235,19 @@ async function chrome(page: Page): Promise<void> {
   const banner = page.getByRole("banner");
   await banner.getByText("SafeVote", { exact: true }).waitFor();
   await banner.getByText("Practice only", { exact: true }).waitFor();
+  // The Android host paints the band behind the system bars. It continues the masthead.
+  const band = /setBackgroundColor\(Color\.rgb\((\d+), (\d+), (\d+)\)\)/.exec(
+    fs.readFileSync(
+      path.join(root, "ui/kotlin/src/main/java/org/safevote/desk/VotingDesk.kt"),
+      "utf8",
+    ),
+  );
+  assert(band, "the Android host names the colour of its frame");
+  assert.equal(
+    `rgb(${band.slice(1).join(", ")})`,
+    await banner.evaluate((node) => getComputedStyle(node).backgroundColor),
+    "the Android host frames the page in the masthead’s colour",
+  );
   assert.deepEqual(await tabs(page).allTextContents(), ["Ballot", "Receipt", "Result"]);
   assert.equal(await tab(page, "Ballot").getAttribute("aria-current"), "page");
   await details(page).getByText("Practice election on this device").waitFor();

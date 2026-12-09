@@ -66,7 +66,7 @@ class VotingDesk : Activity() {
             }
         }
         val frame = FrameLayout(this)
-        frame.setBackgroundColor(Color.rgb(23, 52, 56))
+        frame.setBackgroundColor(Color.rgb(255, 255, 255))
         frame.addView(web, FrameLayout.LayoutParams(-1, -1))
         frame.setOnApplyWindowInsetsListener { v, insets ->
             @Suppress("DEPRECATION")
