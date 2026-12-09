@@ -17,6 +17,19 @@
   "env": {
     "es2024": true
   },
+  "settings": {
+    "jsx-a11y": {
+      "attributes": {
+        "for": [
+          "for"
+        ]
+      },
+      "components": {
+        "Input": "input",
+        "PasswordInput": "input"
+      }
+    }
+  },
   "rules": {
     "eqeqeq": [
       "error",
@@ -52,6 +65,14 @@
     "typescript/no-unsafe-return": "error",
     "import/no-cycle": "error",
     "import/no-duplicates": "error",
+    "import/no-unassigned-import": [
+      "error",
+      {
+        "allow": [
+          "**/*.css"
+        ]
+      }
+    ],
     "promise/no-multiple-resolved": "error",
     "unicorn/prefer-node-protocol": "error",
     "no-await-in-loop": "off"
@@ -68,5 +89,211 @@
     "ui/swift/**",
     "clients/**",
     "native/**"
+  ],
+  "overrides": [
+    {
+      "files": [
+        "**/logic/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "solid-js",
+                  "solid-js/*",
+                  "**/*.tsx",
+                  "**/components/*",
+                  "**/view/*",
+                  "**/view/**"
+                ],
+                "message": "Logic has no markup. It hands plain state to whatever draws it. See docs/interfaces.md."
+              },
+              {
+                "group": [
+                  "**/i18n/*",
+                  "**/i18n/**"
+                ],
+                "message": "Logic holds codes. The view turns a code into words. See docs/interfaces.md."
+              }
+            ]
+          }
+        ],
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "window",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "document",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "globalThis",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "self",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "location",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "history",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "navigator",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "localStorage",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "sessionStorage",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "indexedDB",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "caches",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "fetch",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "XMLHttpRequest",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "WebSocket",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "EventSource",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "crypto",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "Date",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "performance",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "setTimeout",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "setInterval",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "requestAnimationFrame",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "alert",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "confirm",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          },
+          {
+            "name": "prompt",
+            "message": "Logic reaches the outside world through a port its host passes in. See docs/interfaces.md."
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "**/view/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/logic/*",
+                  "**/logic/**"
+                ],
+                "allowTypeImports": true,
+                "message": "A view is given its state. It may import the types of the logic and nothing else from it. See docs/interfaces.md."
+              }
+            ]
+          }
+        ],
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "location",
+            "message": "A view does no input or output. Send an intent and let the logic do it. See docs/interfaces.md."
+          },
+          {
+            "name": "history",
+            "message": "A view does no input or output. Send an intent and let the logic do it. See docs/interfaces.md."
+          },
+          {
+            "name": "navigator",
+            "message": "A view does no input or output. Send an intent and let the logic do it. See docs/interfaces.md."
+          },
+          {
+            "name": "localStorage",
+            "message": "A view does no input or output. Send an intent and let the logic do it. See docs/interfaces.md."
+          },
+          {
+            "name": "sessionStorage",
+            "message": "A view does no input or output. Send an intent and let the logic do it. See docs/interfaces.md."
+          },
+          {
+            "name": "indexedDB",
+            "message": "A view does no input or output. Send an intent and let the logic do it. See docs/interfaces.md."
+          },
+          {
+            "name": "caches",
+            "message": "A view does no input or output. Send an intent and let the logic do it. See docs/interfaces.md."
+          },
+          {
+            "name": "fetch",
+            "message": "A view does no input or output. Send an intent and let the logic do it. See docs/interfaces.md."
+          },
+          {
+            "name": "XMLHttpRequest",
+            "message": "A view does no input or output. Send an intent and let the logic do it. See docs/interfaces.md."
+          },
+          {
+            "name": "WebSocket",
+            "message": "A view does no input or output. Send an intent and let the logic do it. See docs/interfaces.md."
+          },
+          {
+            "name": "EventSource",
+            "message": "A view does no input or output. Send an intent and let the logic do it. See docs/interfaces.md."
+          },
+          {
+            "name": "crypto",
+            "message": "A view does no input or output. Send an intent and let the logic do it. See docs/interfaces.md."
+          }
+        ]
+      }
+    }
   ]
 }

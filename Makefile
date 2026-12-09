@@ -106,6 +106,24 @@ accessibility-test: build web hosted-install browser-install
 	SV_A11Y=1 node tests/test_remote_browser.ts
 	SV_A11Y=1 node tests/test_dev.ts
 
+# Every component and screen as a story. `make screens` serves them while you edit.
+# `make screens-test` builds them, checks each one and writes its pictures to build/screens/.
+# With AGAINST=<the folder of an earlier run> it also writes build/screens/changes.html,
+# which shows each changed picture beside the one it replaced.
+.PHONY: screens-install screens screens-build screens-test
+screens-install: ui/storybook/node_modules/.safevote-stamp
+
+screens: node_modules/.safevote-stamp screens-install
+	cd ui/storybook && npx --no-install storybook dev -c config --host 127.0.0.1 -p 6006 \
+	  --ci --disable-telemetry --no-version-updates
+
+screens-build: node_modules/.safevote-stamp screens-install
+	cd ui/storybook && npx --no-install storybook build -c config -o ../../build/storybook \
+	  --quiet --disable-telemetry
+
+screens-test: screens-build browser-install
+	node tests/screens.ts build/storybook build/screens $(if $(AGAINST),--against $(AGAINST))
+
 .PHONY: web typecheck
 node_modules/.safevote-stamp: package.json package-lock.json
 	npm ci --ignore-scripts --no-audit --no-fund
@@ -114,7 +132,7 @@ node_modules/.safevote-stamp: package.json package-lock.json
 web: node_modules/.safevote-stamp
 	node scripts/build-web.ts
 
-typecheck: node_modules/.safevote-stamp hosted-install browser-install
+typecheck: node_modules/.safevote-stamp hosted-install browser-install screens-install
 	node scripts/check-source.ts
 	npm run typecheck
 
@@ -126,7 +144,7 @@ format: node_modules/.safevote-stamp
 format-check: node_modules/.safevote-stamp
 	npm run format:check
 
-lint: node_modules/.safevote-stamp hosted-install browser-install
+lint: node_modules/.safevote-stamp hosted-install browser-install screens-install
 	npm run lint
 
 check: format-check lint typecheck
@@ -145,7 +163,9 @@ help:
 	  'make test       Replay Lean proofs and core adversarial tests' \
 	  'make spec       Check the protocol models: types, scenarios and simulation' \
 	  'make fuzz       Compare the Lean and browser recounts on edited records' \
-	  'make ui-test    Compare the web verifier with Lean'
+	  'make ui-test    Compare the web verifier with Lean' \
+	  'make screens    Browse every component and screen as a story' \
+	  'make screens-test  Check every story and take its pictures'
 
 doctor:
 	@LAKE="$(LAKE)" ./scripts/doctor.sh

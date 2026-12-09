@@ -45,6 +45,13 @@ Run the checks for the kind of change you made. The table in the [developer guid
 - Write plain, short sentences. Use the public terms in the [glossary](docs/glossary.md), such as "election code".
 - Never tell a voter more than the evidence supports. Accepted, pending, counted and superseded are different states.
 
+## Interfaces
+
+- Keep what an interface does apart from what draws it. Logic goes under a `logic/` folder and views under a `view/` folder, and the linter refuses a file that crosses the line. Read [how the interfaces are built](docs/interfaces.md) before changing one.
+- Give every component, every screen and every condition of a screen worth looking at a story under [ui/storybook](ui/storybook/). `make screens-test` checks each story and writes its pictures to `build/screens/`.
+- A test of an interface asserts behaviour, security or accessibility. Do not assert wording, layout or colour, and do not find a control by its wording. Test behaviour on the logic, without a browser, wherever that is possible.
+- Show an interface change with pictures from before and after. `make screens-test AGAINST=<folder of an earlier run>` writes them side by side.
+
 ## Browsers
 
 - Browser code must run on Chrome 111 and Safari 16.4. A voter may hold an older phone, so prefer the plainer API.
@@ -56,7 +63,7 @@ Run the checks for the kind of change you made. The table in the [developer guid
 
 - Every flow must work with a keyboard and a screen reader on one phone-sized screen.
 - Use native controls, visible focus, text for every state and announcements for asynchronous progress. Follow the rules in the [interface guide](ui/README.md).
-- `make accessibility-test` must pass for interface changes. Automated checks do not replace testing with assistive technology, so describe what you tested by hand.
+- `make accessibility-test` and `make screens-test` must pass for interface changes. Automated checks do not replace testing with assistive technology, so describe what you tested by hand.
 
 ## Wire formats
 

@@ -12,6 +12,7 @@ Use a macOS or Linux shell with Make, a C compiler, [Elan](https://lean-lang.org
 | `make organizer` | Open a persistent practice workspace at [localhost](http://localhost:9090). Follow the [organizer guide](organizer.md) to launch a separate voting origin. | A private SQLite store and session secret in `organizer-data/`. |
 | `make benchmark` | Execute a fresh encrypted [workload](benchmark.md) and print checked metrics. | Temporary files removed on normal completion or a caught error. |
 | `make check` | Run the gate for every TypeScript change: `make format-check`, `make lint` and `make typecheck`. | Locked npm dependencies under each `node_modules/`. |
+| `make screens` | Serve every component and screen as a [story](interfaces.md#sample-states-and-stories) at `http://127.0.0.1:6006`. The page redraws as you edit. | Locked Storybook packages under `ui/storybook/node_modules/`, about 130 MB. The shipped pages do not use them. |
 | `make format` | Rewrite TypeScript and CSS in the project style with oxfmt. | Changes tracked source files in place. |
 | `make lint` | Run type-aware oxlint with warnings treated as errors. | Nothing. |
 
@@ -29,6 +30,7 @@ All project-owned Node scripts use erasable TypeScript run directly by Node. Inc
 | Core or wire | `make test` requires Python 3 and OpenSSL 3 in addition to the build tools. It includes the compiler, Lean kernel replay, archive hashes, host ABI, eligibility, private reconciliation and ballot-box tests. |
 | Either recount | `make test` gives the Lean recount and the browser's recount 300 edited records and fails if one accepts what the other refuses or if two accepted results differ. `make fuzz` runs 2,000. Pass `FUZZ="--seeds 1,2,3 --cases 5000"` for a longer campaign. A failing case is saved with its record, and `node tests/fuzz_recount.ts --seed N --case K` runs it again. |
 | Browser or service TypeScript | `make typecheck ui-test` installs the locked test and service dependencies, checks tracked source extensions, checks types and replays shared examples. |
+| A component or a screen | Set `CHROMIUM` as below and run `make screens-test`. It builds the stories, opens each one, runs the accessibility rules, requires it to fit a 320 px window and writes a phone and a desktop picture. Open `build/screens/index.html` to see them all. `make screens-test AGAINST=<folder of an earlier run>` also writes `build/screens/changes.html` with each changed picture beside the one it replaced. [How the interfaces are built](interfaces.md) |
 | Local voter journey | Set `CHROMIUM` to an installed Chromium-family executable, then run `make dev-test desk-browser-test remote-browser-test`. The practice desk also accepts `BROWSER_BIN`. |
 | Hosted rehearsal | With the same browser, run `make hosted-browser-test` for passkeys and roster review or `make accessibility-test` to run browser flows with axe enabled. The authenticators are virtual. |
 | Safari and iPhone browsers | `make browser-engines` downloads Playwright's WebKit build into your user cache. `make engines-test` then runs the voter, practice desk and rehearsal journeys in it. The hosted rehearsal stays on Chromium, because only it offers a virtual authenticator. |
@@ -40,7 +42,7 @@ To capture the synthetic UI, set `SV_SCREENSHOTS` to a fresh directory and run t
 
 ## Continuous integration
 
-The [CI workflow](../.github/workflows/ci.yml) runs on every pull request and on pushes to `main`. One job runs `make check`. Another runs `make spec`. A third installs the pinned Lean toolchain and runs `make doctor`, `make test`, `make ui-test`, `make spec-test`, `make hosted-test` on disposable PostgreSQL clusters, the four browser journeys, `make accessibility-test` and `make engines-test`. Native client tests are not in CI yet. Run them locally for the changes listed above.
+The [CI workflow](../.github/workflows/ci.yml) runs on every pull request and on pushes to `main`. One job runs `make check`. Another runs `make spec`. A third installs the pinned Lean toolchain and runs `make doctor`, `make test`, `make ui-test`, `make spec-test`, `make hosted-test` on disposable PostgreSQL clusters, the four browser journeys, `make accessibility-test`, `make screens-test` and `make engines-test`. It keeps the pictures of every story as the `screens` artifact of the run. Native client tests are not in CI yet. Run them locally for the changes listed above.
 
 The formatting commit that introduced oxfmt is listed in [.git-blame-ignore-revs](../.git-blame-ignore-revs). Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so that `git blame` skips it. See [CONTRIBUTING](../CONTRIBUTING.md) for the standard a change must meet.
 

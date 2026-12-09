@@ -1,0 +1,15 @@
+{
+  "name": "safevote-screens",
+  "private": true,
+  "type": "module",
+  "description": "Storybook for the web views, kept out of the shipped clients and the election services",
+  "devDependencies": {
+    "@storybook/addon-a11y": "11.0.3",
+    "@tailwindcss/vite": "4.3.5",
+    "solid-js": "1.9.20",
+    "storybook": "11.0.3",
+    "storybook-solidjs-vite": "11.0.1",
+    "vite": "8.4.2",
+    "vite-plugin-solid": "2.11.17"
+  }
+}

@@ -101,6 +101,16 @@ jobs:
       - name: Accessibility checks
         if: ${{ !cancelled() }}
         run: make accessibility-test
+      - name: Every story built, checked and photographed
+        if: ${{ !cancelled() }}
+        run: make screens-test
+      - name: Keep the pictures of every screen
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens
+          path: build/screens
+          if-no-files-found: ignore
       - name: Install Playwright's WebKit
         if: ${{ !cancelled() }}
         timeout-minutes: 20

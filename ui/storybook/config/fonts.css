@@ -1,0 +1,15 @@
+/* Each surface declares these two faces in its own stylesheet, with a path
+   that is right where that surface is served. This is the same pair for the
+   stories. */
+@font-face {
+  font-family: "Source Sans 3";
+  src: url(../../web/fonts/source-sans-3.woff2) format("woff2");
+  font-weight: 200 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "STIX Two Text";
+  src: url(../../web/fonts/stix-two-text.woff2) format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
