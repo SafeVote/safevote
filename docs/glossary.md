@@ -42,3 +42,16 @@ Plain definitions of the words used across SafeVote. For the story they fit into
 | --- | --- |
 | **Public ballot box** (`sv-box-1`, "the box") | The current profile and the one this glossary and the step-by-step guide describe. Replacement is publicly checkable: anyone can recompute which revision counted for each key. The cost is that revisions and timing for each pseudonymous key are public. [Remote ballot box](remote-box.md) |
 | **Private-audit profile** (`remote-v1`, "the binary profile") | The earlier research profile for a single Yes or No question. The public record holds only commitments. The witnesses check in private which ballots were last, and the public relies on them for that step. It is kept for comparison and for the native practice desk. [Research profile](remote-profile.md) · [Samples](../examples/remote-v1/) |
+
+## Format 2 draft terms
+
+These words are used by the draft [format 2 specification](spec/README.md). Format 2 is a design draft and is not yet implemented; the running code is the public ballot box above.
+
+| Term | Meaning |
+| --- | --- |
+| **Suite** | The named set of cryptographic parameters an election uses: the mathematical group, the sizes of its values, the hash and the related methods. One election uses one suite, and its name is part of the election code. |
+| **Voter handle** | A random name for one row of the voter list, kept steady even if the voting key is replaced. Ballots are counted per handle, so a lost or stolen key can be changed without changing who the voter is. |
+| **Reporting unit** | A place results are reported for, such as a precinct, a county or a state. A voter's list row names their reporting unit. |
+| **Tally path** | How a contest is counted. The **sum** path adds the sealed ballots and opens only the totals. The **open** path shuffles the counted ballots so no one can tell whose is whose, then opens each one; it is what makes write-ins, ranked contests and a paper copy possible. |
+| **Checkpoint** and **cosignature** | A **checkpoint** is a short signed statement of the record's size and contents at a moment. A **cosignature** is a witness's countersignature on a checkpoint, with an independent timestamp. A receipt points to a cosigned checkpoint. |
+| **Hybrid signature** | A signature made of parts from different kinds of mathematics, all of which must check. It stays sound as long as any one kind stays sound, so it holds even if one kind is later weakened. |
