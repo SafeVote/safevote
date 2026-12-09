@@ -99,8 +99,8 @@ dev: doctor build web
 verify: build
 	@for ticket in superseded counted; do \
 	  printf '%s\n' "Checking $$ticket.json"; \
-	  .lake/build/bin/safevote recount "$$(cat examples/box-1/fingerprint.txt)" \
-	    "$$(cat examples/box-1/$$ticket.json)" < examples/box-1/record.ndjson || exit 1; \
+	  cat examples/box-1/$$ticket.json examples/box-1/record.ndjson | \
+	    .lake/build/bin/safevote recount-with-receipt "$$(cat examples/box-1/fingerprint.txt)" || exit 1; \
 	done
 
 organizer: doctor web remote/organizer/node_modules/.safevote-stamp

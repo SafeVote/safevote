@@ -1,5 +1,6 @@
 /* A real loopback return and two offline recounts. No permanent test keys or network dependencies. */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -153,6 +154,26 @@ async function exercise() {
     assert.deepEqual(await web(pin, contents(out)), result);
   }
   const record = contents(final);
+  // The private line is an input to the verifier, never a row of the public record.
+  const streamTicket = (input: string) => {
+    const child = spawnSync(".lake/build/bin/safevote", ["recount-with-receipt", pin], {
+      input,
+      encoding: "utf8",
+    });
+    assert.ifError(child.error);
+    const reply = JSON.parse(child.stdout);
+    assert.equal(child.status, reply.ok ? 0 : 1);
+    return reply;
+  };
+  assert.equal(streamTicket("").error, "invalid-receipt");
+  assert.equal(streamTicket("not-json\n" + record).error, "invalid-receipt");
+  assert.equal(streamTicket(" ".repeat(1048577) + "\n").error, "request-limit");
+  assert.equal(streamTicket(JSON.stringify(r1) + "\n").error, "empty-record");
+  assert.equal(streamTicket(JSON.stringify(r1) + "\n" + record.slice(0, -1)).error, "truncated-record");
+  assert.equal(
+    streamTicket(JSON.stringify([...r1.slice(0, 4), flip(r1[4])]) + "\n" + record).error,
+    "invalid-receipt",
+  );
   for (const [r, status] of [
     [r1, "superseded"],
     [r2[1], "counted"],
@@ -160,6 +181,7 @@ async function exercise() {
   ]) {
     const result = audit("recount", pin, final, r);
     assert.equal(result.receipt, status);
+    assert.deepEqual(streamTicket(JSON.stringify(r) + "\n" + record).result, result);
     assert.deepEqual(await web(pin, record, r), result);
   }
   for (const [position, status] of [

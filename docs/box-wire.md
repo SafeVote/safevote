@@ -62,7 +62,7 @@ The hosted writer atomically consumes each nonce across ingress replicas and rec
 
 ## Interfaces and claims
 
-The native executable takes a mode and independently obtained pin, reading rows from stdin. `inspect` ends immediately before the close, `aggregate` ends immediately after that close, and `recount` requires a complete result. Only the last accepts a third argument containing the compact ticket. A valid count can have a disputed receipt. Check the returned `receipt` field explicitly.
+The native executable takes a mode and independently obtained pin, reading rows from stdin. `inspect` ends immediately before the close, `aggregate` ends immediately after that close, and `recount` requires a complete result. For a private check, use `recount-with-receipt PIN`. Send a single compact ticket followed by LF, then the unmodified public record, all through stdin. The first line has the same byte bound and strict parser as a row. It stays outside the board hash. The older `recount PIN TICKET` syntax remains compatible but puts the receipt in process listings. Avoid it for private evidence. A valid count can have a disputed receipt. Check the returned `receipt` field explicitly.
 
 | Value | Meaning |
 | --- | --- |
