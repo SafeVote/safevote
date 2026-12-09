@@ -19,5 +19,6 @@ import SafeVote.Box.Transcripts
 import SafeVote.Box.SoundTotals
 import SafeVote.Profile.Quorum
 import SafeVote.Profile.Prime
+import SafeVote.Profile.Parameters
 import SafeVote.Reconcile
 import SafeVote.Reconcile.Codec
