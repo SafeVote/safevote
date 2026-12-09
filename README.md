@@ -8,11 +8,18 @@
   <a href="MASTER_PLAN.md"><strong>Master plan</strong></a>
 </p>
 
-**SafeVote’s goal is the most secure way to vote remotely: more secure than a mail-in ballot, understandable, and easy to use.** The design takes the known weaknesses of a ballot in the mail and addresses each as well as software can. A voter casts an encrypted ballot from their own phone, gets a signed receipt and can replace the ballot until voting closes.
+**SafeVote lets you vote from your own phone and then check for yourself that your ballot was counted.**
 
-**New here? Read [How it works, step by step](docs/how-it-works.md).** It follows one ballot from a phone to the public count in twelve short scenes, with what you can check and what you still have to trust. The [glossary](docs/glossary.md) defines the terms.
+- **Nobody who handles your ballot can read it.** Your phone encrypts your choices before they leave your hands. The service that receives the ballot has no key to open it.
+- **You hold proof that it arrived.** The service signs a receipt for the exact encrypted ballot it accepted, and only after an independent archive confirms it holds a copy.
+- **You can change your mind.** Send a replacement until voting closes. Only your last ballot counts.
+- **No single person can open the box.** Two of three key holders must work together, and what they open is the total. Three of four independent witnesses sign the final list of ballots first.
+- **Anyone can recount.** The whole encrypted record is public. Two independent programs, one in **Lean 4** and one in **TypeScript**, must reach the same totals, and both reject a result that was changed.
+- **You can find your own ballot in the count.** Your receipt shows whether your ballot counted or a later one of yours replaced it, without revealing your choices.
 
-A signed receipt answers *Did the service accept my ballot?* After voting closes, anyone with the election record can check the totals. Add your receipt to answer *Did my ballot count, or did a later one replace it?* Two implementations can check the same evidence, one in **Lean 4** and one in **TypeScript**.
+A ballot in the mail is readable by whoever opens the envelope, and once posted it cannot be corrected or followed into the count. Here each of those steps leaves evidence that you or anyone else can check.
+
+**[How it works, step by step](docs/how-it-works.md)** follows one ballot from a phone to the public count in twelve short scenes, with what you can check and what you still have to trust. The [glossary](docs/glossary.md) defines the terms.
 
 > [!IMPORTANT]
 > **Research software for synthetic elections.** Use fictional voters and choices. SafeVote is under development and has no approval for binding elections. [Technical readiness and open risks](docs/technical-readiness.md)

@@ -1,6 +1,6 @@
 # How SafeVote works, step by step
 
-SafeVote's goal is the most secure way to vote remotely: more secure than a mail-in ballot, understandable, and easy to use. This page follows one ballot from a voter's phone to the public count. Each step says what happens, what you can check yourself and what you still have to trust.
+SafeVote lets you vote from your own phone and then check for yourself that your ballot was counted. This page follows one ballot from a voter's phone to the public count. Each step says what happens, what you can check yourself and what you still have to trust.
 
 > [!IMPORTANT]
 > **Research software for synthetic elections.** Everything below describes a design and a working rehearsal with fictional voters. Nothing here is approved for a binding election. The [assurance notes](assurance.md) separate what is machine-checked, what is tested and what is assumed. The [readiness review](technical-readiness.md) lists the open risks.
