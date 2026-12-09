@@ -1,5 +1,5 @@
-// How the voter client writes and reads an election code, and how it names a
-// saved file. Pure text handling with no state.
+// How the voter client writes and reads an election code, how it names a saved
+// file and how it names a choice. Pure text handling with no state.
 
 /** The 64 characters of an election code. */
 export const isCode = (text: string): boolean => /^[a-f0-9]{64}$/.test(text);
@@ -57,4 +57,17 @@ export function fileStem(title: string): string {
     .slice(0, 48)
     .replace(/-+$/, "");
   return stem || "election";
+}
+
+/**
+ * The words for one choice of a contest. The election names every choice but
+ * the last. The protocol adds that one, so that a voter can leave the contest
+ * blank, and names it in English. `blank` is its name in the reader’s
+ * language. Where the contest offers those same words as a choice of its own,
+ * the added choice keeps the protocol’s name, so no two choices read alike.
+ */
+export function choiceName(choices: readonly string[], index: number, blank: string): string {
+  const named = choices[index] ?? "";
+  if (index !== choices.length - 1) return named;
+  return choices.slice(0, -1).includes(blank) ? named : blank;
 }

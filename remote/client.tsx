@@ -18,6 +18,7 @@ import { i18n } from "../ui/i18n/voter.ts";
 import {
   caretAfter,
   charactersBefore,
+  choiceName,
   codeValue,
   dayStamp,
   fileStem,
@@ -38,6 +39,7 @@ import {
 import { createTrail, type Stop, type Trail } from "./client/trail.ts";
 import type {
   BoxProtocol,
+  Contest,
   Credential,
   CredentialFile,
   Draft,
@@ -1448,6 +1450,9 @@ function nothingSent() {
 
 /** The id of one contest’s group of options. */
 const group = (index: number): string => "race-" + index;
+/** What the voter reads for one choice of a contest. The blank choice is named by the catalogue. */
+const choiceWords = (race: Contest, index: number): string =>
+  choiceName(race.choices, index, t("ballot.blank"));
 function mark(options: { notice?: string | undefined; contest?: number | undefined } = {}) {
   draft = undefined;
   const chosen = held(marks, "marks"),
@@ -1504,7 +1509,7 @@ function mark(options: { notice?: string | undefined; contest?: number | undefin
               <legend id={group(i()) + "-name"}>{race.name}</legend>
               <FieldError field={group(i())} />
               <For each={race.choices}>
-                {(choice, j) => (
+                {(_, j) => (
                   <label class="choice">
                     <input
                       type="radio"
@@ -1516,7 +1521,7 @@ function mark(options: { notice?: string | undefined; contest?: number | undefin
                         forgive(group(i()));
                       }}
                     />
-                    <span>{choice}</span>
+                    <span>{choiceWords(race, j())}</span>
                   </label>
                 )}
               </For>
@@ -1576,7 +1581,7 @@ function review() {
             <div class="review-row">
               <p>{race.name}</p>
               <div class="pair">
-                <strong>{race.choices[chosen[i()] ?? -1]}</strong>
+                <strong>{choiceWords(race, chosen[i()] ?? -1)}</strong>
                 <Do
                   kind="text"
                   label={t("review.editContest", { contest: race.name })}
@@ -1984,8 +1989,8 @@ function showResult(result: Result, ballot: Election, fromFile: boolean) {
   let offset = 0;
   const rows = ballot.contests.map((race) => ({
     name: race.name,
-    choices: race.choices.map((name) => ({
-      name,
+    choices: race.choices.map((_, index) => ({
+      name: choiceWords(race, index),
       total: held(result.totals[offset++], "total"),
     })),
   }));

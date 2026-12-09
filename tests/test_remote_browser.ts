@@ -6,9 +6,12 @@ import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Page, Route } from "playwright-core";
+import { choiceName } from "../remote/client/format.ts";
 import { setup, witness, seal, decrypt, tally, publish } from "../remote/operations.ts";
 import { serve } from "../remote/server.ts";
 import type { Served } from "../remote/server.ts";
+import { createI18n, pseudoLocale } from "../ui/i18n/index.ts";
+import { en as voterMessages } from "../ui/i18n/locales/en/voter.ts";
 import { launchBrowser } from "./browser.ts";
 import { credentialFileOf, localBox, parse, receiptOf, textOf } from "./helpers.ts";
 const tmp = mkdtempSync(join(tmpdir(), "sv-web-"));
@@ -265,6 +268,39 @@ try {
   await unlock(olderPage);
   await text("This browser can’t keep a copy of your ballot to send again.", olderPage);
   await older.close();
+
+  // Another language. The election’s own names stay as the election wrote them.
+  // The blank choice that the protocol adds to each contest is named by the catalogue.
+  const words = createI18n({ en: voterMessages }, { locale: pseudoLocale });
+  const blank = words.t("ballot.blank");
+  assert.notEqual(blank, "Leave blank");
+  const translated = await browser.newContext({
+    viewport: phone,
+    storageState: {
+      cookies: [],
+      origins: [{ origin, localStorage: [{ name: "sv.locale", value: pseudoLocale }] }],
+    },
+  });
+  const foreign = await translated.newPage();
+  watch(foreign);
+  await foreign.goto(origin + "/#pin=" + pin);
+  await click(words.t("open.continue"), foreign);
+  await unlock(foreign, words.t("unlock.open"));
+  await foreign.locator("#race-1").waitFor();
+  const last = foreign.locator("label.choice:last-of-type span");
+  assert.deepEqual(await last.allInnerTexts(), [blank, blank]);
+  await foreign.getByLabel("River Chen", { exact: true }).waitFor();
+  await foreign.locator("#race-0").getByLabel(blank, { exact: true }).check();
+  await foreign.getByLabel("Yes", { exact: true }).check();
+  await click(words.t("mark.review"), foreign);
+  await foreign.locator(".review-row").first().waitFor();
+  assert.deepEqual(await foreign.locator(".review-row strong").allInnerTexts(), [blank, "Yes"]);
+  await foreign.close();
+  // A contest that offers those same words as a choice of its own keeps the
+  // protocol’s name for the choice it adds, so that no two choices read alike.
+  assert.equal(choiceName(["Yes", "En blanco", "Leave blank"], 2, "En blanco"), "Leave blank");
+  assert.equal(choiceName(["Yes", "No", "Leave blank"], 2, "En blanco"), "En blanco");
+  assert.equal(choiceName(["Yes", "No", "Leave blank"], 1, "En blanco"), "No");
 
   // The voting window is checked before the key is asked for. Each side of it has its own screen.
   let serviceNow = start - 3600;
@@ -690,6 +726,17 @@ try {
   // Back from a result returns to the form it came from.
   await page.goBack();
   await heading("Check a receipt");
+  // In another language the totals name the blank choice in that language as well.
+  const counted = await translated.newPage();
+  watch(counted);
+  await counted.goto(origin);
+  await counted.locator("#verify").click();
+  await counted.fill("#pin", pin);
+  await counted.locator("#check").click();
+  await counted.locator("table.totals").nth(1).waitFor();
+  const lastRows = counted.locator("table.totals tbody tr:last-child th");
+  assert.deepEqual(await lastRows.allInnerTexts(), [blank, blank]);
+  await translated.close();
 
   // After the close a voter who lost the receipt gets it again with the voting key.
   await early.goto("about:blank");

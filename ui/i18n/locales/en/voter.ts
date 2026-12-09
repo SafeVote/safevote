@@ -232,6 +232,11 @@ export const en = {
   "passkey.service": "SafeVote · Voting key",
   "passkey.account": "Voting key {code}",
 
+  // The last choice of every contest. A voter who chooses it sends no vote for
+  // that contest. `error.missing-choice` and `mark.skipped` name it in the
+  // same words.
+  "ballot.blank": "Leave blank",
+
   // Step 3.
   "mark.title": "Mark your ballot",
   "mark.description":
