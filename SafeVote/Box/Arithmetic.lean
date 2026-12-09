@@ -29,6 +29,13 @@ theorem power_power (a x y : Nat) : power (power a x) y = power a (x * y) := by
   simp only [power, Nat.powMod_def, Nat.pow_mul]
   exact (Nat.pow_mod _ _ _).symm
 
+/-- The zeroth power is one. The base is a variable on purpose. `Nat.pow_zero`
+    holds by computation, so on a term without variables, such as `power g 0`,
+    the kernel checks that step by evaluating `g` and `p` from their bytes.
+    That takes seconds each time. Rewriting with this theorem avoids it. -/
+theorem power_zero (a : Nat) : power a 0 = 1 := by
+  simp only [power, Nat.powMod_def, Nat.pow_zero, Nat.mod_eq_of_lt one_lt_p]
+
 /-- An element whose `q`-th power is one only sees exponents modulo `q`. -/
 theorem power_order {a : Nat} (ha : power a q = 1) (k : Nat) : power a k = power a (k % q) := by
   have hk : k = q * (k / q) + k % q := (Nat.div_add_mod k q).symm
@@ -59,8 +66,7 @@ def lifted (key r m : Nat) : Cipher := ⟨power g r, mul (power key r) (power g 
 theorem encryption_lifted (key nonce : Nat) (yes : Bool) :
     encryption key nonce yes = lifted key nonce (if yes then 1 else 0) := by
   cases yes
-  · simp only [encryption, lifted, Bool.false_eq_true, ↓reduceIte, mul, power, Nat.powMod_def,
-      Nat.pow_zero, Nat.mul_mod_mod]
+  · simp only [encryption, lifted, Bool.false_eq_true, ↓reduceIte, power_zero]
   · simp only [encryption, lifted, ↓reduceIte, mul, power, Nat.powMod_def, Nat.pow_one,
       Nat.mul_mod_mod]
 
@@ -78,8 +84,7 @@ theorem lifted_times (key r₁ m₁ r₂ m₂ : Nat) :
   rw [mul_mul_mul_comm, power_add, power_add, power_add]
 
 private theorem lifted_zero (key : Nat) : lifted key 0 0 = ⟨1, 1⟩ := by
-  simp only [lifted, mul, power, Nat.powMod_def, Nat.pow_zero, Nat.mod_eq_of_lt one_lt_p,
-    Nat.mul_one]
+  simp only [lifted, power_zero, mul, Nat.mul_one, Nat.mod_eq_of_lt one_lt_p]
 
 private theorem fold_lifted (key : Nat) (parts : List (Nat × Nat)) (r m : Nat) :
     (parts.map fun x => lifted key x.1 x.2).foldl Cipher.times (lifted key r m) =
@@ -222,9 +227,7 @@ theorem column_value {i j : Nat} (hi : i < q) (hj : j < q) (hij : i ≠ j) (s c 
       (power (power (power g r) (s + c * j)) (weight j i))) (power g n) =
       power g (r * s + n) := by
   have hone : power (power g r) q = 1 := by
-    rw [power_power, power_order g_order, Nat.mul_mod_left]
-    simp only [power, Nat.powMod_def, Nat.pow_zero]
-    exact Nat.mod_eq_of_lt one_lt_p
+    rw [power_power, power_order g_order, Nat.mul_mod_left, power_zero]
   rw [shares_recombine hone hi hj hij, power_power, power_add]
 
 /-- With honest shares the column check accepts exactly the encrypted number,

@@ -24,9 +24,6 @@ theorem power_lt (a x : Nat) : power a x < p := by
 
 theorem mul_lt (a b : Nat) : mul a b < p := Nat.mod_lt _ p_pos
 
-theorem power_zero (a : Nat) : power a 0 = 1 := by
-  simp only [power, Nat.powMod_def, Nat.pow_zero, Nat.mod_eq_of_lt one_lt_p]
-
 theorem power_one {a : Nat} (ha : a < p) : power a 1 = a := by
   simp only [power, Nat.powMod_def, Nat.pow_one, Nat.mod_eq_of_lt ha]
 
@@ -63,12 +60,13 @@ theorem power_order_closed {a : Nat} (ha : power a q = 1) (x : Nat) :
     power (power a x) q = 1 := by
   rw [power_power, Nat.mul_comm, ← power_power, ha, one_power]
 
-/-- An element whose `q`-th power is one is not zero. -/
+/-- An element whose `q`-th power is one is not zero. The proof rewrites step
+    by step. `simp` would take `0 % p = 0` as a computation, and the kernel
+    would then evaluate `p` from its bytes to check it. -/
 theorem pos_of_order {a : Nat} (ha : power a q = 1) : 0 < a := by
   apply Nat.pos_of_ne_zero
   intro h
-  rw [h] at ha
-  simp only [power, Nat.powMod_def, Nat.zero_pow q_pos, Nat.zero_mod] at ha
+  rw [h, power, Nat.powMod_def, Nat.zero_pow q_pos, Nat.zero_mod] at ha
   cases ha
 
 /-- Exponents that agree modulo `q` give the same power. -/
