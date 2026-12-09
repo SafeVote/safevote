@@ -16,3 +16,23 @@ node_modules/
 .env
 .env.*
 session-secret
+
+# Key material and operator state written by remote/cli.ts, deploy/recovery.ts
+# and local TLS setup, under any directory name. No tracked file matches these.
+# If a public fixture ever needs one of these names, add a narrow "!path" line.
+*.pem
+*.pass
+*.close
+*.prefix
+*.prefix.lock
+local.json
+key.json
+guardian.json
+witness.json
+bound.json
+delivery.json
+voters/[0-9]*.json
+guardians/[0-9]*.json
+witnesses/[0-9]*.json
+writer-token
+*.token

@@ -35,6 +35,7 @@ remote-test: build
 	node tests/test_ceremony.ts
 	node tests/test_evidence.ts
 	node tests/test_control.ts
+	node publication/test.ts
 
 .PHONY: remote-browser-test
 remote-browser-test: build web browser-install
@@ -99,6 +100,7 @@ help:
 	  'make verify     Check two sample receipts in Lean, offline' \
 	  'make benchmark  Measure encrypted admission and independent recounts' \
 	  'make organizer  Start a persistent practice workspace on localhost' \
+	  'make stack      Start the container rehearsal (not yet tested)' \
 	  'make web        Build all offline browser assets' \
 	  'make check      Check formatting, lint rules and strict types' \
 	  'make format     Rewrite TypeScript and CSS in the project style' \
@@ -123,6 +125,17 @@ organizer: doctor web remote/organizer/node_modules/.safevote-stamp
 
 desk-browser-test: web browser-install
 	BROWSER_BIN="$${BROWSER_BIN:-$$CHROMIUM}" node tests/desk-browser.ts
+
+.PHONY: publish-test stack stack-down
+publish-test:
+	node publication/test.ts
+
+# Untested container rehearsal. See deploy/container/README.md.
+stack:
+	docker compose -f deploy/container/compose.yaml up --build
+
+stack-down:
+	docker compose -f deploy/container/compose.yaml --profile hosted --profile hosted-aws --profile close down -v
 
 .PHONY: benchmark dev-test
 benchmark: build

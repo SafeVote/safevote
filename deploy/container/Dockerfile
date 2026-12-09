@@ -1,0 +1,101 @@
+# syntax=docker/dockerfile:1
+#
+# SafeVote local rehearsal image. SYNTHETIC DATA ONLY.
+#
+# UNTESTED: this file was written on a machine without a container runtime. It
+# has never been built. Every command mirrors the Makefile, scripts/doctor.sh
+# and .github/workflows/ci.yml. See README.md in this directory.
+#
+# Build from the repository root:
+#   docker build -f deploy/container/Dockerfile -t safevote-rehearsal:local .
+#
+# Stages: elan (pinned Lean toolchain), lean (verifier executable), web (browser
+# assets and locked service packages), runtime (default) and dev (contributor
+# toolchain for .devcontainer). No secret is copied into any stage.
+
+ARG NODE_IMAGE=node:24-bookworm-slim
+ARG DEBIAN_IMAGE=debian:bookworm-slim
+
+# --- Lean toolchain, pinned by the repository's lean-toolchain file ----------
+FROM ${DEBIAN_IMAGE} AS elan
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git build-essential \
+ && rm -rf /var/lib/apt/lists/*
+ENV ELAN_HOME=/opt/elan
+ENV PATH=/opt/elan/bin:$PATH
+# The same installer command as CI. It is fetched over TLS and is not pinned by hash.
+RUN curl --proto '=https' --tlsv1.2 -sSf https://elan.lean-lang.org/elan-init.sh \
+    | sh -s -- -y --default-toolchain none
+WORKDIR /src
+COPY lean-toolchain ./
+RUN elan toolchain install "$(cat lean-toolchain)"
+
+# --- Verifier executable: the equivalent of `make build` ---------------------
+FROM elan AS lean
+COPY lakefile.toml lake-manifest.json Main.lean ReconcileMain.lean SafeVote.lean ./
+COPY SafeVote ./SafeVote
+COPY third_party/lean4-hash ./third_party/lean4-hash
+RUN lake build
+COPY examples/tally.json ./examples/tally.json
+# The equivalent of `make demo`. Stops the build if the executable cannot run.
+RUN .lake/build/bin/safevote < examples/tally.json > /dev/null
+
+# --- Browser assets and service packages: `make web hosted-install` ----------
+FROM ${NODE_IMAGE} AS web
+# The same version rule as scripts/doctor.sh.
+RUN node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>24||(a===24&&b>=12)?0:1)'
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY remote/organizer/package.json remote/organizer/package-lock.json remote/organizer/
+RUN npm ci --prefix remote/organizer --ignore-scripts --no-audit --no-fund
+COPY remote/federation/package.json remote/federation/package-lock.json remote/federation/
+RUN npm ci --prefix remote/federation --ignore-scripts --no-audit --no-fund
+COPY deploy/package.json deploy/package-lock.json deploy/
+RUN npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
+COPY . .
+RUN node scripts/build-web.ts
+# Build tools are not needed to run a service. The three service package trees stay.
+RUN rm -rf node_modules
+
+# --- Runtime -----------------------------------------------------------------
+FROM ${NODE_IMAGE} AS runtime
+LABEL org.opencontainers.image.title="SafeVote local rehearsal" \
+      org.opencontainers.image.description="Research prototype. Synthetic data only. Not for a real election." \
+      org.safevote.data="synthetic-only"
+# OpenSSL creates throwaway certificates for the optional hosted profile.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates openssl \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=web /app /app
+COPY --from=lean /src/.lake/build/bin/safevote /app/.lake/build/bin/safevote
+# Fail the build here if the executable does not run on the runtime base image.
+RUN .lake/build/bin/safevote < examples/tally.json > /dev/null \
+ && mkdir -p /data /public && chown node:node /data /public
+# Application files stay owned by root and read-only to the service user.
+# All state goes to /data, or to /public for the hosted profile's public inputs.
+# Run with a read-only root filesystem and a tmpfs /tmp.
+USER node
+VOLUME ["/data"]
+# Checks nothing and succeeds unless SV_HEALTH_PORT names a loopback HTTP port.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD ["node", "deploy/container/healthcheck.ts"]
+CMD ["node", "-e", "console.log('SafeVote rehearsal image. Synthetic data only. See deploy/container/README.md.')"]
+
+# --- Contributor toolchain for .devcontainer ---------------------------------
+FROM ${NODE_IMAGE} AS dev
+# Make, a C compiler, Python 3 and OpenSSL 3 for `make test`. Chromium for the
+# browser tests. PostgreSQL server binaries for `make hosted-test`.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates curl git make build-essential python3 openssl chromium postgresql \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=elan --chown=node:node /opt/elan /opt/elan
+ENV ELAN_HOME=/opt/elan
+ENV PATH=/opt/elan/bin:$PATH
+ENV CHROMIUM=/usr/bin/chromium
+ENV BROWSER_BIN=/usr/bin/chromium
+# Debian 12 packages PostgreSQL 15. The reference run in docs/hosting.md used 17.
+ENV PG_BINDIR=/usr/lib/postgresql/15/bin
+USER node

@@ -1,0 +1,36 @@
+// SafeVote contributor environment: the pinned Lean toolchain, Node 24, Make,
+// a C compiler, Python 3, OpenSSL, Chromium and PostgreSQL server binaries.
+//
+// UNTESTED: written on a machine without a container runtime. It has never been
+// opened. See deploy/container/README.md, section "Development container".
+//
+// Open a fresh clone, or use "Clone Repository in Container Volume". A checkout
+// that already holds macOS or Windows build output in .lake/, build/ or any
+// node_modules/ will not work until those directories are removed.
+{
+  "name": "SafeVote (synthetic data only)",
+  "build": {
+    "dockerfile": "../deploy/container/Dockerfile",
+    "context": "..",
+    "target": "dev"
+  },
+  "remoteUser": "node",
+  "containerEnv": {
+    "CHROMIUM": "/usr/bin/chromium",
+    "BROWSER_BIN": "/usr/bin/chromium",
+    "PG_BINDIR": "/usr/lib/postgresql/15/bin"
+  },
+  // Forwarded to the local machine only: make organizer, remote/cli.ts serve.
+  "forwardPorts": [8080, 9090],
+  "portsAttributes": {
+    "8080": { "label": "Voter practice site", "onAutoForward": "silent" },
+    "9090": { "label": "Organizer practice workspace", "onAutoForward": "silent" }
+  },
+  // The same first steps as docs/development.md. Install scripts stay disabled.
+  "postCreateCommand": "make doctor && make build web hosted-install browser-install",
+  "customizations": {
+    "vscode": {
+      "extensions": ["leanprover.lean4", "oxc.oxc-vscode"]
+    }
+  }
+}

@@ -1,0 +1,44 @@
+# Build context for deploy/container/Dockerfile. Keep secrets, local state and
+# large files the image does not need out of the context.
+.git
+.github
+.lake
+build
+**/node_modules
+**/__pycache__
+**/.DS_Store
+
+# Local state and key material. Mirrors .gitignore.
+organizer-data
+rehearsal
+.env
+.env.*
+**/session-secret
+**/*.sqlite
+**/*.sqlite-shm
+**/*.sqlite-wal
+**/*.pem
+**/*.pass
+**/*.close
+**/*.prefix
+**/*.prefix.lock
+**/*.token
+**/writer-token
+**/local.json
+**/key.json
+**/guardian.json
+**/witness.json
+**/bound.json
+**/delivery.json
+**/voters/[0-9]*.json
+**/guardians/[0-9]*.json
+**/witnesses/[0-9]*.json
+
+# Not used by the verifier build, the browser build or a service.
+references
+third_party/helios-server
+docs/screenshots
+ui/kotlin/.gradle
+ui/kotlin/.kotlin
+ui/kotlin/build
+ui/kotlin/local.properties
