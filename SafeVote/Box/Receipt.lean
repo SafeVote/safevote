@@ -112,7 +112,7 @@ theorem found_eq (h : Reached pin wanted header rows b keys casts) :
   | register _ _ hb ih =>
     obtain ⟨_, _, _, _, _, _, _, rfl⟩ := register_ok hb
     exact ih
-  | @admit rows b b' keys casts packet receipt r a hreach hr ha hb ih =>
+  | @cast rows b b' keys casts packet receipt r a hreach hr ha hb ih =>
     obtain ⟨r', a', updated, hr', ha', _, _, hpos, _, _, _, _, rfl⟩ := admit_ok hb
     cases hr.symm.trans hr'
     cases ha.symm.trans ha'

@@ -58,7 +58,7 @@ theorem replay_iff {pin : Bytes} {wanted : Option Json} {header : Json} {rows : 
         cases hprev with
         | opened hreach =>
           obtain ⟨r, a, _, hr, ha, _⟩ := admit_ok hb
-          exact .opened (.admit hreach hr ha hb)
+          exact .opened (.cast hreach hr ha hb)
       | close hsigs hc hq =>
         cases hprev with
         | opened hreach => exact .closed hreach hsigs hc hq

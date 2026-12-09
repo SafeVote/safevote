@@ -253,7 +253,7 @@ inductive Reached (pin : Bytes) (wanted : Option Json) (header : Json) :
       {j : Json} {k : Bytes} : Reached pin wanted header rows b keys casts →
       rsa j = .ok k → b.register j = .ok b' →
       Reached pin wanted header (rows ++ [keyRow j]) b' (keys ++ [k]) casts
-  | admit {rows : List Json} {b b' : Board} {keys : List Bytes} {casts : List Admission}
+  | cast {rows : List Json} {b b' : Board} {keys : List Bytes} {casts : List Admission}
       {packet receipt : Json} {r : Ticket} {a : Envelope} :
       Reached pin wanted header rows b keys casts →
       ticket b.e receipt = .ok r → envelope b.e packet = .ok a →
@@ -295,7 +295,7 @@ theorem reached_iff_replay {pin : Bytes} {wanted : Option Json} {header : Json}
     | register _ _ hb ih =>
       rw [replay_append, ih]
       exact step_ok.mpr (.key hb)
-    | admit _ _ _ hb ih =>
+    | cast _ _ _ hb ih =>
       rw [replay_append, ih]
       exact step_ok.mpr (.cast hb)
   · intro h
@@ -316,7 +316,7 @@ theorem reached_iff_replay {pin : Bytes} {wanted : Option Json} {header : Json}
       | cast hb =>
         obtain ⟨keys, casts, hr⟩ := ih hs
         obtain ⟨r, a, _, hr', ha, _⟩ := admit_ok hb
-        exact ⟨_, _, .admit hr hr' ha hb⟩
+        exact ⟨_, _, .cast hr hr' ha hb⟩
 
 /-- The envelopes admitted for one voter, in admission order. -/
 def ballotsOf (voter : Nat) (casts : List Admission) : List Envelope :=
@@ -462,7 +462,7 @@ private theorem invariant {pin : Bytes} {wanted : Option Json} {header : Json}
       admitted := fun c hc => by simp at hc
       effective := ih.effective
       revisions := ih.revisions }
-  | @admit rows b b' keys casts packet receipt r a hreach hr ha hb ih =>
+  | @cast rows b b' keys casts packet receipt r a hreach hr ha hb ih =>
     obtain ⟨r', a', updated, hr', ha', hcomplete, hcount, hpos, htime, htracker, hvoter,
       hupdated, rfl⟩ := admit_ok hb
     cases hr.symm.trans hr'
@@ -645,7 +645,7 @@ theorem keys_then_casts (h : Reached pin wanted header rows b keys casts) :
     subst hcs
     obtain ⟨_, _, _, _, _, _, _, rfl⟩ := register_ok hb
     exact ⟨ks ++ [j], [], by simp [hrows], by simp [hks, hk], rfl, rfl⟩
-  | @admit rows b b' keys casts packet receipt r a hreach hr ha hb ih =>
+  | @cast rows b b' keys casts packet receipt r a hreach hr ha hb ih =>
     obtain ⟨ks, cs, hrows, hks, hts, hes⟩ := ih
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := admit_ok hb
     exact ⟨ks, cs ++ [(packet, receipt)], by simp [hrows], hks, by simp [hts, hr],
