@@ -430,6 +430,21 @@ async function exercise(): Promise<void> {
     assert.throws(() => audit("recount", pin, file("bad")), reason);
     await assert.rejects(web(pin, s));
   }
+  // A line the JSON parser cannot read and a label that is not UTF-8 are refused with the same
+  // code by both recounts. Neither answers with a parser's or a decoder's own message.
+  const unreadable = structuredClone(all);
+  const [start] = unreadable;
+  assert(start?.[0] === "sv-box-1");
+  start[1][1] = "80";
+  for (const [fingerprint, s, reason] of [
+    [pin, "[\n", /invalid-wire/],
+    [pin, record.replace("]\n", "\n"), /invalid-wire/],
+    [await B.pinFor(start[1]), encode(unreadable), /invalid-label/],
+  ] as const) {
+    writeFileSync(file("bad"), s);
+    assert.throws(() => audit("recount", fingerprint, file("bad")), reason);
+    await assert.rejects(web(fingerprint, s), reason);
+  }
 
   // Two malicious guardians can correctly decrypt a substituted aggregate using
   // A's first ballot. A verifier must independently derive the real inputs.

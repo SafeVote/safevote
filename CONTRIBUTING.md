@@ -23,7 +23,7 @@ SafeVote is research software for verifiable remote voting. A change is ready fo
 Run the checks for the kind of change you made. The table in the [developer guide](docs/development.md#edit-and-test) lists them by area. At a minimum run `make test` for core, wire or Lean changes and `make ui-test` for TypeScript that touches verification.
 
 - Add a test with every behavior change. For a verification rule, add a negative case that must be rejected.
-- The Lean and TypeScript verifiers must agree. Never change one without the other.
+- The Lean and TypeScript verifiers must agree. Never change one without the other. `make test` gives both recounts the same edited records and fails if one accepts what the other refuses. Run `make fuzz` after changing either.
 - Keep the counterexample in [tests/test_box.ts](tests/test_box.ts) in which both verifiers reject a valid decryption of the wrong set of ballots.
 
 ## Lean

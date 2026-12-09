@@ -38,6 +38,14 @@ remote-test: build
 	node tests/test_evidence.ts
 	node tests/test_control.ts
 	node publication/test.ts
+	node tests/fuzz_recount.ts --cases 300
+
+# The Lean recount and the browser's recount read the same edited records and must agree.
+# A longer campaign: make fuzz FUZZ="--seeds 1,2,3 --cases 5000"
+.PHONY: fuzz
+FUZZ ?= --seeds 1 --cases 2000
+fuzz: build
+	node tests/fuzz_recount.ts $(FUZZ)
 
 .PHONY: remote-browser-test
 remote-browser-test: build web browser-install
@@ -124,6 +132,7 @@ help:
 	  'make check      Check formatting, lint rules and strict types' \
 	  'make format     Rewrite TypeScript and CSS in the project style' \
 	  'make test       Replay Lean proofs and core adversarial tests' \
+	  'make fuzz       Compare the Lean and browser recounts on edited records' \
 	  'make ui-test    Compare the web verifier with Lean'
 
 doctor:

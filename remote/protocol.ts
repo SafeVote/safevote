@@ -183,9 +183,9 @@ const implementation: BoxProtocol = (() => {
     cts.reduce<Ciphertext>(([a, b], [x, y]) => [(a * x) % P, (b * y) % P], [1n, 1n]);
   function text(h: unknown): string {
     need(typeof h === "string" && h.length <= 616 && h.length % 2 === 0);
-    const s = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-      raw(h, h.length / 2),
-    );
+    // Bytes that are not UTF-8 decode to a replacement character, which is not printable
+    // ASCII, so the check below refuses them as it refuses any other label.
+    const s = new TextDecoder("utf-8", { ignoreBOM: true }).decode(raw(h, h.length / 2));
     need(/^[ -~]+$/.test(s) && s.trim() === s, "invalid-label");
     return s;
   }

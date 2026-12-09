@@ -27,6 +27,7 @@ All project-owned Node scripts use erasable TypeScript run directly by Node. Inc
 | --- | --- |
 | Any TypeScript, TSX or CSS | `make check` must pass. It checks formatting with oxfmt, runs type-aware oxlint and checks strict types, including `isolatedDeclarations`. Run `make format` to fix formatting. |
 | Core or wire | `make test` requires Python 3 and OpenSSL 3 in addition to the build tools. It includes the compiler, Lean kernel replay, archive hashes, host ABI, eligibility, private reconciliation and ballot-box tests. |
+| Either recount | `make test` gives the Lean recount and the browser's recount 300 edited records and fails if one accepts what the other refuses or if two accepted results differ. `make fuzz` runs 2,000. Pass `FUZZ="--seeds 1,2,3 --cases 5000"` for a longer campaign. A failing case is saved with its record, and `node tests/fuzz_recount.ts --seed N --case K` runs it again. |
 | Browser or service TypeScript | `make typecheck ui-test` installs the locked test and service dependencies, checks tracked source extensions, checks types and replays shared examples. |
 | Local voter journey | Set `CHROMIUM` to an installed Chromium-family executable, then run `make dev-test desk-browser-test remote-browser-test`. The practice desk also accepts `BROWSER_BIN`. |
 | Hosted rehearsal | With the same browser, run `make hosted-browser-test` for passkeys and roster review or `make accessibility-test` to run browser flows with axe enabled. The authenticators are virtual. |

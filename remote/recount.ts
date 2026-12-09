@@ -197,7 +197,13 @@ const implementation: Recounter = (() => {
       if (c === "[") need(++depth <= 12);
       if (c === "]") need(--depth >= 0);
     }
-    const obj: unknown = JSON.parse(line);
+    let obj: unknown;
+    try {
+      obj = JSON.parse(line);
+    } catch {
+      // The parser's own message would quote the record.
+      throw Error("invalid-wire");
+    }
     need(JSON.stringify(obj) === line && !/"[^"]{618}/.test(line), "noncanonical-record");
     return obj;
   }
