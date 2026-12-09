@@ -1,13 +1,16 @@
 ![SafeVote. A private ballot from home. A count anyone can check.](docs/screenshots/safevote.svg)
 
 <p align="center">
+  <a href="docs/how-it-works.md"><strong>How it works, step by step</strong></a> ·
   <a href="#try-it-locally"><strong>Run a rehearsal</strong></a> ·
-  <a href="#what-can-you-check"><strong>How verification works</strong></a> ·
+  <a href="#what-can-you-check"><strong>What you can check</strong></a> ·
   <a href="docs/assurance.md"><strong>Proofs and limits</strong></a> ·
   <a href="MASTER_PLAN.md"><strong>Master plan</strong></a>
 </p>
 
-**SafeVote’s goal is to replace mail-in voting with a remote digital voting system.** A voter should be able to cast a secret ballot from home, correct it and verify the count on one phone, without visiting a polling place or returning paper.
+**SafeVote’s goal is the most secure way to vote remotely: more secure than a mail-in ballot, understandable, and easy to use.** The design takes the known weaknesses of a ballot in the mail and addresses each as well as software can. A voter casts an encrypted ballot from their own phone, gets a signed receipt and can replace the ballot until voting closes.
+
+**New here? Read [How it works, step by step](docs/how-it-works.md).** It follows one ballot from a phone to the public count in twelve short scenes, with what you can check and what you still have to trust. The [glossary](docs/glossary.md) defines the terms.
 
 A signed receipt answers *Did the service accept my ballot?* After voting closes, anyone with the election record can check the totals. Add your receipt to answer *Did my ballot count, or did a later one replace it?* Two implementations can check the same evidence, one in **Lean 4** and one in **TypeScript**.
 
@@ -62,10 +65,10 @@ A voter needs an authentic election code and a trustworthy device. An issuer can
 | --- | --- |
 | Diagnose a first build | `make doctor` and `make help` |
 | Run the passkey organizer | `make organizer` and the [full voter journey](docs/organizer.md). The workspace persists in the ignored `organizer-data/` directory. |
-| Verify a file with no service | `make web`, then open `build/web/remote/index.html`. Use the sample [fingerprint](examples/box-1/fingerprint.txt), [record](examples/box-1/record.ndjson) and [receipt](examples/box-1/counted.json). Obtain a real fingerprint independently. |
+| Verify a file with no service | `make web`, then open `build/web/remote/index.html`. Use the sample [election code](examples/box-1/fingerprint.txt), [record](examples/box-1/record.ndjson) and [receipt](examples/box-1/counted.json). Obtain a real election code independently. |
 | Work on the web interfaces | [SolidJS, Tailwind and shadcn-solid](ui/components/README.md) · [Voter](remote/client.tsx) · [Organizer](remote/organizer/organizer.tsx) · [Practice desk](ui/web/desk.tsx) |
 | Integrate a client | [Swift, Kotlin/JNI, Rust, TypeScript and Python](docs/clients.md) · [Swift and Android hosts](ui/README.md) |
-| Check changes | `make test` replays Lean proofs and adversarial tests. `make typecheck ui-test` checks TypeScript and compares verifier results. See [contributor setup](docs/development.md) for prerequisites and browser tests. |
+| Check changes | `make check` runs the format check, type-aware lint and strict types. `make test` replays Lean proofs and adversarial tests. `make ui-test` compares verifier results. See [contributor setup](docs/development.md) for prerequisites and browser tests, and [CONTRIBUTING](CONTRIBUTING.md) for the standard a change must meet. |
 | Measure a real encrypted workload | `make benchmark` runs four synthetic voters and two replacements. [Measured phases and limits](docs/benchmark.md) |
 | Evaluate hosting | [AWS and PostgreSQL design](docs/hosting.md) · [Controlled writer handoff](docs/recovery.md) · [Login.gov sandbox boundary](docs/login-gov.md) |
 
@@ -73,4 +76,10 @@ The [pure Lean core](SafeVote/) has no network, cloud or ledger dependencies. Th
 
 ### Research library
 
-Read the [design rationale](docs/remote-design.md), [peer comparison](docs/protocol-review.md), [publication options](docs/publication-evidence.md) and [paper catalog](references/README.md). The [archived Helios source](third_party/README.md) is kept byte-for-byte for comparison. SafeVote builds and runs independently of that archive.
+Read [how it works](docs/how-it-works.md), the [design rationale](docs/remote-design.md), [peer comparison](docs/protocol-review.md), [publication options](docs/publication-evidence.md) and [paper catalog](references/README.md). The [archived Helios source](third_party/README.md) is kept byte-for-byte for comparison. SafeVote builds and runs independently of that archive.
+
+## Security, contributing and license
+
+- **Security.** Report a vulnerability privately. See [SECURITY.md](SECURITY.md).
+- **Contributing.** Changes must pass `make check` and the tests for the area they touch. See [CONTRIBUTING.md](CONTRIBUTING.md).
+- **License.** [MIT](LICENSE). The archived Helios source and the vendored components keep their own licenses. See the [third-party notices](third_party/README.md).

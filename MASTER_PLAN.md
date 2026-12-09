@@ -1,6 +1,18 @@
 # SafeVote master plan
 
-**SafeVote's goal is to replace mail-in voting with a remote digital voting system.** A voter must be able to cast a secret ballot from home and verify it without visiting a polling place or returning paper. Design the most secure, usable remote channel we can, with accessible clients and an independently auditable Lean 4 core.
+**SafeVote's goal is the most secure way to vote remotely: more secure than a mail-in ballot, understandable, and easy to use.** Address the weaknesses of a ballot in the mail as well as software can. A voter must be able to cast a secret ballot from home and verify it without visiting a polling place or returning paper. Build accessible clients on an independently auditable Lean 4 core. [How it works, step by step](docs/how-it-works.md) · [Glossary](docs/glossary.md)
+
+## Product priorities
+
+Work in this order when goals compete.
+
+1. **Auditable and secure technology.** Public evidence, independent verifiers, machine-checked rules and honest limits come first.
+2. **Understandable and easy to use.** Give a clear explanation on the way in, a carefully designed interface and accessible clients.
+3. **Multiple languages and platforms.**
+4. **Easy local development and deployment.**
+5. **Later integrations.** Logins and identity providers, election management systems, and public publication of verification data, including optional public ledgers or blockchains.
+
+**Engineering standard.** TypeScript is strict with `isolatedDeclarations`, linted with type-aware oxlint and formatted with oxfmt. `make check` runs all three and CI enforces it with the Lean proofs and tests. [Contributing](CONTRIBUTING.md) · [Developer guide](docs/development.md)
 
 ## Active engineering milestone
 
@@ -17,7 +29,7 @@
 | [Accessible web clients](ui/README.md) | SolidJS, Tailwind and shadcn-solid power the voter, organizer, local rehearsal and practice interfaces. `make accessibility-test` checks 25 browser states. `make desk-browser-test` exercises the offline desk without HTTP. | Assess with assistive technology users, physical phones and independent builds. Swift and Kotlin maintain separate host projects. |
 | [Repeatable measurements](docs/benchmark.md) | `make benchmark` encrypts real synthetic returns, measures admission, closure and two full recounts, and checks the expected totals. | A small local sample cannot yield county capacity, peak latency or disaster recovery targets. |
 
-**Deployment boundary.** No live election, cloud or identity provider is configured. AWS adapters have contract tests. The [Login.gov boundary](docs/login-gov.md) verifies synthetic tokens. Conventional mail-in voting is the comparison for the remote channel. This is a technical program. Jurisdictional authorization is separate.
+**Deployment boundary.** No live election, cloud or identity provider is configured. AWS adapters have contract tests. The [Login.gov boundary](docs/login-gov.md) verifies synthetic tokens. Mail-in voting is the technical security baseline for the remote channel. This is a technical program. Adoption and authorization are decisions for election authorities and are out of scope.
 
 The [remote protocol design](docs/remote-design.md) records the candidate comparison, the at-home voter journey, the precise test for ElectionGuard compatibility, and the implementation sequence.
 
@@ -50,7 +62,7 @@ The kernel consumes local data. Keep intake, network transport, publication and 
 
 ## Remote internet casting
 
-**Project decision.** SafeVote treats conventional mail-in voting as the less secure remote option and has chosen end-to-end verifiable online voting for voters who need to cast from home. The baseline is the mail-in process available to that voter in that jurisdiction. The ordinary path through enrollment, casting, verification and recovery must work remotely.
+**Security baseline.** SafeVote builds end-to-end verifiable online voting for voters who cast from home and measures it against a mail-in ballot. The baseline is the mail-in process available to that voter in that jurisdiction. The ordinary path through enrollment, casting, verification and recovery must work remotely. [Weakness-by-weakness comparison](docs/how-it-works.md#compared-with-a-ballot-in-the-mail)
 
 Postal tracking and signature checks alone cannot meet SafeVote’s requirement for end-to-end verification. A tracker can report that an envelope arrived or was accepted. The remote design must also give voters a way to check that their ballot reflects their intent and was recorded as cast, and give independent observers the evidence to verify the tally while preserving ballot secrecy. These are the properties the implementation must deliver. [Mail-in safeguards](https://www.cisa.gov/sites/default/files/publications/cisa-mail-in-voting-infrastructure-risk-assessment_508.pdf) · [End-to-end verifiability](references/protocols/e2e-verifiability.pdf)
 
@@ -84,7 +96,7 @@ The working software supports several encrypted vote-for-one contests with expli
 
 ## Next agent task
 
-1. Run `make verify test typecheck ui-test`. Preserve the counterexample in [test_box.ts](tests/test_box.ts) where both checkers reject a valid decryption of the wrong effective set. Use `make dev` to check the user-visible distinction between acceptance and counting.
+1. Run `make check verify test ui-test`. Preserve the counterexample in [test_box.ts](tests/test_box.ts) where both checkers reject a valid decryption of the wrong effective set. Use `make dev` to check the user-visible distinction between acceptance and counting.
 2. Start the [private selection experiment](docs/private-replacement.md). Define the binding between authenticated admission IDs, one person across rotated keys, each encrypted vector and the final aggregate. Build the independent enumerator and negative fixtures first. Stop if a later return can be detected using only an earlier receipt and public data under the proposed privacy goal.
 3. Exercise an authenticated roster correction and key compromise after lock. Require independent evidence of the exact mapping and a disposition for every return without publishing the mapping. Model enrolled nonparticipants, missing invitations and issuer corrections. Never use login alone as eligibility.
 4. Extend [recovery tests](deploy/postgres/test-recovery.ts) to a separately controlled archive, authority and primary. Test loss of the original writer, an unavailable authority, an outstanding unretained reservation and a deadline partition. Record what an observer can independently prove about every acknowledged return.
@@ -96,7 +108,7 @@ The earlier [ElectionGuard context fixture](examples/eg-context.json) continues 
 
 - Run `make dev` for a guided encrypted election, `make demo` for a plaintext example and `make test` for the Lean build, proof replay, remote service, role separation, native tests and archive integrity. Use `make remote-test` to isolate the new service tests and `make remote-browser-test` for the phone-sized browser journey. Run `make ui-test` for the standalone verifier, the shared transcripts and a saved receipt checked against a later close. For binding changes run `scripts/check-clients.sh` with the affected host names after building, or `make clients` with all toolchains installed. [Test suite](tests/test_core.py) · [Client prerequisites](docs/clients.md#host-clients)
 - Install the locked service dependencies with `make hosted-install`. Run `make hosted-test` with PostgreSQL server binaries on a non-root account. Run `make browser-install` for the pinned test dependencies and `make hosted-browser-test` with Chromium to exercise both sites, passkey registration, account matching, the handoff and local vault. Use `make accessibility-test` for automated checks on 25 organizer, voter and developer states. See the [test prerequisites](docs/organizer.md#regression-checks).
-- Use TypeScript for first-party scripts and TSX for SolidJS views. Run `make typecheck` and `make web`. Generated JavaScript stays under ignored build paths. Maintain Swift and Kotlin separately.
+- Use TypeScript for first-party scripts and TSX for SolidJS views. Run `make check` and `make web`. `make format` rewrites files in the project style. Generated JavaScript stays under ignored build paths. Maintain Swift and Kotlin separately.
 - Keep external research in the [catalog](references/README.md) and the pinned [Helios source](third_party/README.md) intact. Write original Lean from the selected public specification. For external test material record its origin, revision, terms and expected result. Use public or synthetic evidence free of voter identities and secret keys.
 - For each completed milestone, update the current milestone above and the [assurance notes](docs/assurance.md) with the implementation path, proof names, tests and remaining trust assumptions. Commit and push coherent checkpoints to the configured repository. Report the targets actually exercised.
 

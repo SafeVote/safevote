@@ -1,0 +1,44 @@
+# Glossary
+
+Plain definitions of the words used across SafeVote. For the story they fit into, read [How SafeVote works, step by step](how-it-works.md).
+
+## What a voter sees
+
+| Term | Meaning |
+| --- | --- |
+| **Election code** | A 64-character value that identifies one exact election: its ballot text, voting dates, voter list and operator keys. Voters get it from a trusted notice. Verifiers refuse a record that does not match it. Older documents, filenames and commands call the same value the **fingerprint** or the **pin** (`fingerprint.txt`, `#pin=…`, `PIN`). New writing uses "election code". [How it is computed](box-wire.md#hash-and-proof-statements) |
+| **Voting key** | A signing key made on the voter's device for one election. The public half goes on the voter list. The private half signs each encrypted ballot and never leaves the voter's control. It is separate from any account sign-in. [Key storage and loss](organizer.md#key-storage-and-loss) |
+| **Passkey** | A sign-in credential kept by a phone, computer or password manager and unlocked with the device's usual screen lock. SafeVote uses passkeys in two places: to sign in to an organizer or registration account, and optionally to unlock a saved voting key. A passkey is never the voting key. |
+| **Vault** | An optional encrypted copy of the voting key kept in the browser on a personal device and unlocked with a passkey. The original key file and passphrase remain the backup. [Implementation](../remote/vault.ts) |
+| **Draft check** | An optional test before casting. The device opens a sealed draft, compares it with the voter's choices and discards it. Casting then uses a fresh encryption. The research literature and some older documents call this a **challenge**. |
+| **Receipt** | A small file signed by the intake service. It names the election, a position in the record, the acceptance time and a tracker. It proves the service accepted that encrypted ballot. It contains no choices. Some technical documents call it a **ticket**. |
+| **Tracker** | A fingerprint (hash) of one signed encrypted ballot. It appears on the receipt and in the public record so the two can be matched. It reveals nothing about the choices. |
+| **Revision** and **replacement** | Each ballot from a voting key carries a revision number starting at 1. A replacement is the next revision from the same key. The last accepted revision counts and earlier ones are **superseded**. |
+| **Pending** | A ballot the service has received but not yet confirmed with a signed receipt. Keep the saved copy and check again. |
+
+## Who does what
+
+| Term | Meaning |
+| --- | --- |
+| **Voter list**, **roll** and **roster** | The **voter list** is the set of eligible participants. The **roll** is its public form inside the election record: a sorted list of voting-key public halves with no names. The **roster** is the private signed list of eligible people that an issuer gives the organizer before enrollment. [Signed roster rehearsal](organizer.md#signed-roster-rehearsal) |
+| **Organizer**, **issuer** and **reviewer** | The organizer sets up the ballot and invites voters. The issuer decides who is eligible and signs the roster. An independent reviewer signs the exact list and ballot before they are locked. |
+| **Intake** | The service that receives encrypted ballots. It checks the signature, voter list, proof, revision and deadline, assigns a position and signs the receipt. It holds no key that can read a ballot. |
+| **Archive** | A separately run store that keeps an exact copy of every accepted encrypted ballot. In the hosted design, intake releases a receipt only after the archive confirms its copy. [Recovery](recovery.md) |
+| **Witness** | One of four independent parties that replay the full record after the deadline and sign its final digest. Three must agree. |
+| **Guardian** | One of three independent parties that each hold a share of the decryption key. Any two can open the encrypted totals. Two together could also open individual ballots, so they must be independent. |
+
+## The count
+
+| Term | Meaning |
+| --- | --- |
+| **Close** | The moment the record is finished, and the signed statement that fixes it: at least three witness signatures over one digest of every accepted ballot in order. |
+| **Public record** | One file containing the election definition, the roll, every accepted encrypted ballot with its receipt data, the close and the guardians' decryption proofs and totals. [Format](box-wire.md) · [Sample](../examples/box-1/record.ndjson) |
+| **Recount** | Running a verifier over the public record to check every signature and proof, work out which ballots were last and confirm the totals. SafeVote has two verifiers, in Lean 4 and TypeScript. |
+| **Counted**, **superseded**, **outside-close**, **slot-conflict** | The four answers when a receipt is checked against a closed record: the ballot is in the totals; a later ballot from the same key counted; the receipt's position is beyond the closed record; a different ballot occupies the receipt's position. The last two are disputes. [Disputes](disputes.md) |
+
+## Two protocol profiles
+
+| Term | Meaning |
+| --- | --- |
+| **Public ballot box** (`sv-box-1`, "the box") | The current profile and the one this glossary and the step-by-step guide describe. Replacement is publicly checkable: anyone can recompute which revision counted for each key. The cost is that revisions and timing for each pseudonymous key are public. [Remote ballot box](remote-box.md) |
+| **Private-audit profile** (`remote-v1`, "the binary profile") | The earlier research profile for a single Yes or No question. The public record holds only commitments. The witnesses check in private which ballots were last, and the public relies on them for that step. It is kept for comparison and for the native practice desk. [Research profile](remote-profile.md) · [Samples](../examples/remote-v1/) |

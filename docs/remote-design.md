@@ -1,4 +1,6 @@
-# Designing a digital replacement for mail-in ballots
+# Designing verifiable remote voting from home
+
+SafeVote's goal is the most secure way to vote remotely, measured against a mail-in ballot. This page records the protocol comparison and the design decisions behind the at-home voter journey. For a plain walkthrough of the result, read [How it works, step by step](how-it-works.md).
 
 **Choose a distinct SafeVote remote protocol.** Use ElectionGuard 2.1.0 as the first candidate for the encrypted tally of selection contests. Specify the remote voting ceremony and its evidence separately. Keep Helios as a historical and arithmetic reference. Learn from Belenios’s credential, revoting and shuffle designs using the published specifications. The decision is an architecture for research. The first implemented profile uses a signed, election-scoped authorization and a one-phone casting and receipt workflow. [Remote binary profile](remote-profile.md)
 

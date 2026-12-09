@@ -11,6 +11,9 @@ Use a macOS or Linux shell with Make, a C compiler, [Elan](https://lean-lang.org
 | `make web` | Compile the three user interfaces and the guided rehearsal. Repeat after editing TypeScript, HTML or CSS. | Browser output under `build/web/`. No external scripts or fonts at runtime. |
 | `make organizer` | Open a persistent practice workspace at [localhost](http://localhost:9090). Follow the [organizer guide](organizer.md) to launch a separate voting origin. | A private SQLite store and session secret in `organizer-data/`. |
 | `make benchmark` | Execute a fresh encrypted [workload](benchmark.md) and print checked metrics. | Temporary files removed on normal completion or a caught error. |
+| `make check` | Run the gate for every TypeScript change: `make format-check`, `make lint` and `make typecheck`. | Locked npm dependencies under each `node_modules/`. |
+| `make format` | Rewrite TypeScript and CSS in the project style with oxfmt. | Changes tracked source files in place. |
+| `make lint` | Run type-aware oxlint with warnings treated as errors. | Nothing. |
 
 On first use each Make target installs its own pinned npm dependencies with install scripts disabled. Subsequent runs reuse them until the manifest or lock changes. For a clean reinstall remove only the applicable `node_modules/.safevote-stamp` and rerun the target. Use `make help` to list common commands.
 
@@ -22,6 +25,7 @@ All project-owned Node scripts use erasable TypeScript run directly by Node. Inc
 
 | Change | Check from the repository root |
 | --- | --- |
+| Any TypeScript, TSX or CSS | `make check` must pass. It checks formatting with oxfmt, runs type-aware oxlint and checks strict types, including `isolatedDeclarations`. Run `make format` to fix formatting. |
 | Core or wire | `make test` requires Python 3 and OpenSSL 3 in addition to the build tools. It includes the compiler, Lean kernel replay, archive hashes, host ABI, eligibility, private reconciliation and ballot-box tests. |
 | Browser or service TypeScript | `make typecheck ui-test` installs the locked test and service dependencies, checks tracked source extensions, checks types and replays shared examples. |
 | Local voter journey | Set `CHROMIUM` to an installed Chromium-family executable, then run `make dev-test desk-browser-test remote-browser-test`. The practice desk also accepts `BROWSER_BIN`. |
@@ -30,6 +34,12 @@ All project-owned Node scripts use erasable TypeScript run directly by Node. Inc
 | Native adapters | `make clients` requires all five host toolchains. Use `make native` and `scripts/check-clients.sh python swift` to run just the named clients. [Prerequisites](clients.md) |
 
 To capture the synthetic UI, set `SV_SCREENSHOTS` to a fresh directory and run the browser tests above. Review each image before sharing. Use only synthetic data. Keep credentials, session links, voter-to-key mappings and receipts out of issues and application logs.
+
+## Continuous integration
+
+The [CI workflow](../.github/workflows/ci.yml) runs on every pull request and on pushes to `main`. One job runs `make check`. A second installs the pinned Lean toolchain and runs `make doctor`, `make test` and `make ui-test`. Browser, hosted PostgreSQL and native client tests are not in CI yet. Run them locally for the changes listed above.
+
+The formatting commit that introduced oxfmt is listed in [.git-blame-ignore-revs](../.git-blame-ignore-revs). Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so that `git blame` skips it. See [CONTRIBUTING](../CONTRIBUTING.md) for the standard a change must meet.
 
 ## How to read a result
 
