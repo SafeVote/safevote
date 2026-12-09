@@ -1,9 +1,11 @@
 name: Container rehearsal
 
-# Builds the rehearsal image and runs the default stack once. Both sites must
-# answer on the published ports, an election with no ballots must close, and the
-# Lean verifier inside the image must accept the record the voter site serves.
-# The hosted profile is not started here.
+# Builds the rehearsal image and runs the stack. In the default services both
+# sites must answer, a practice voter must cast a ballot and hold a verified
+# receipt, the election must close, and the Lean verifier inside the image must
+# find that receipt counted in the record the voter site serves. The hosted
+# profile must come up on its two PostgreSQL servers and reserve a signed
+# ballot. It has no archive, so that ballot stays pending.
 on:
   workflow_dispatch:
   push:
@@ -23,7 +25,7 @@ concurrency:
 
 jobs:
   rehearsal:
-    name: Build the image and close an empty election
+    name: Build the image, cast a ballot and close the election
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -68,24 +70,87 @@ jobs:
               exit 1
             fi
           done
+      - name: A practice voter casts a ballot and holds a verified receipt
+        run: |
+          docker compose --profile cast run --rm --no-deps -T cast > "$RUNNER_TEMP/receipt.json"
+          cat "$RUNNER_TEMP/receipt.json"
+          # A receipt is a signed row. A pending answer would be an object.
+          grep -q '^\["' "$RUNNER_TEMP/receipt.json"
       - name: Close the election after its window
         run: |
           finish=$(( $(cat "$RUNNER_TEMP/started") + SV_REHEARSAL_SECONDS + 5 ))
           wait=$(( finish - $(date +%s) ))
           if [ "$wait" -gt 0 ]; then sleep "$wait"; fi
           docker compose --profile close run --rm --no-deps finish
-      - name: The verifier in the image accepts the served record
+      - name: The verifier in the image finds the receipt counted in the served record
         run: |
           curl --fail --silent --show-error --output "$RUNNER_TEMP/record.ndjson" http://localhost:8080/record
-          docker compose run --rm --no-deps -T election \
-            sh -c '.lake/build/bin/safevote recount "$(cat /data/rehearsal/public/fingerprint.txt)"' \
-            < "$RUNNER_TEMP/record.ndjson" | tee "$RUNNER_TEMP/summary.json"
+          # The private receipt is the first line. The public record follows.
+          cat "$RUNNER_TEMP/receipt.json" "$RUNNER_TEMP/record.ndjson" \
+            | docker compose run --rm --no-deps -T election \
+              sh -c '.lake/build/bin/safevote recount-with-receipt "$(cat /data/rehearsal/public/fingerprint.txt)"' \
+            | tee "$RUNNER_TEMP/summary.json"
           grep -q '"ok":true' "$RUNNER_TEMP/summary.json"
           grep -q '"check":"verified-recount"' "$RUNNER_TEMP/summary.json"
-          grep -q '"turnout":0' "$RUNNER_TEMP/summary.json"
+          grep -q '"turnout":1' "$RUNNER_TEMP/summary.json"
+          grep -q '"receipt":"counted"' "$RUNNER_TEMP/summary.json"
       - name: Service logs
         if: ${{ always() }}
         run: docker compose --profile close logs --no-color --tail 200
       - name: Remove containers and volumes
         if: ${{ always() }}
-        run: docker compose --profile hosted --profile hosted-aws --profile close down --volumes
+        run: docker compose --profile hosted --profile hosted-aws --profile hosted-cast --profile cast --profile close down --volumes
+
+  hosted:
+    name: Start the hosted profile and reserve a signed ballot
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      COMPOSE_FILE: deploy/container/compose.yaml
+      SV_REHEARSAL_SECONDS: "1800"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the rehearsal image
+        run: docker compose build election
+      - name: Start both PostgreSQL servers, install the schemas and provision the election
+        run: docker compose --profile hosted up --detach --no-build
+      - name: The ingress serves the provisioned election over TLS
+        run: |
+          docker compose --profile hosted run --rm --no-deps -T hosted-provision \
+            cat /public/ca.pem > "$RUNNER_TEMP/ca.pem"
+          curl --fail --silent --show-error --cacert "$RUNNER_TEMP/ca.pem" \
+            --retry 45 --retry-delay 2 --retry-all-errors \
+            --output "$RUNNER_TEMP/election.json" https://localhost:8443/election
+          pin=$(docker compose run --rm --no-deps -T election cat /data/rehearsal/public/fingerprint.txt)
+          grep -q "$pin" "$RUNNER_TEMP/election.json"
+      - name: The ingress runs without root and cannot write its own files
+        run: |
+          [ "$(docker compose --profile hosted exec -T ingress id -u)" != 0 ]
+          if docker compose --profile hosted exec -T ingress touch /app/probe; then
+            echo "ingress can write to its application files"
+            exit 1
+          fi
+      - name: A signed ballot is reserved and waits for an archive
+        run: |
+          docker compose --profile hosted --profile hosted-cast run --rm --no-deps -T cast-hosted \
+            | tee "$RUNNER_TEMP/answer.json"
+          grep -qx '{"state":"pending"}' "$RUNNER_TEMP/answer.json"
+          slots=$(docker compose --profile hosted exec -T postgres \
+            psql -X -U sv_owner -d safevote -Atc 'SELECT slots FROM sv_box.poll')
+          echo "reserved slots: $slots"
+          [ "$slots" = 1 ]
+      - name: An unsigned ballot is refused
+        run: |
+          code=$(curl --silent --cacert "$RUNNER_TEMP/ca.pem" --output "$RUNNER_TEMP/refusal.json" \
+            --write-out '%{http_code}' --header 'content-type: application/json' \
+            --data '[["00",1,[]],"00"]' https://localhost:8443/cast)
+          cat "$RUNNER_TEMP/refusal.json"
+          [ "$code" -ge 400 ] && [ "$code" -lt 500 ]
+      - name: Service logs
+        if: ${{ always() }}
+        run: docker compose --profile hosted logs --no-color --tail 200
+      - name: Remove containers and volumes
+        if: ${{ always() }}
+        run: docker compose --profile hosted --profile hosted-aws --profile hosted-cast --profile cast --profile close down --volumes

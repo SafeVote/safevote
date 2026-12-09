@@ -24,6 +24,12 @@ docker compose -f deploy/container/compose.yaml run --rm election cat /data/rehe
 docker compose -f deploy/container/compose.yaml run --rm election sh -c 'cat /data/rehearsal/voters/1.json; cat /data/rehearsal/voters/1.pass'
 ```
 
+Cast a practice ballot without a browser. The command prints the signed receipt after checking it:
+
+```sh
+docker compose -f deploy/container/compose.yaml --profile cast run --rm --no-deps cast
+```
+
 The window lasts one hour by default. Set `SV_REHEARSAL_SECONDS` before the first start to change it. After it ends, produce the verified record. The voter site then serves it at `/record`.
 
 ```sh
@@ -33,7 +39,7 @@ docker compose -f deploy/container/compose.yaml --profile close run --rm finish
 Remove everything, including generated keys and secrets:
 
 ```sh
-docker compose -f deploy/container/compose.yaml --profile hosted --profile hosted-aws --profile close down -v
+docker compose -f deploy/container/compose.yaml --profile hosted --profile hosted-aws --profile hosted-cast --profile cast --profile close down -v
 ```
 
 The election created here is independent of any election made in the organizer workspace. To serve an organizer-frozen election instead, follow the [organizer guide](../../docs/organizer.md) and run its `from-frozen` and `serve` commands with `docker compose run`.
@@ -46,11 +52,13 @@ The election created here is independent of any election made in the organizer w
 | `organizer` | default | `node remote/organizer/start.ts`, as `make organizer` does. Two SQLite stores and a generated session secret in the `organizer` volume. | `127.0.0.1:9090` |
 | `voter` | default | `node remote/cli.ts serve` on the SQLite intake. Signs receipts with the local file key. | `127.0.0.1:8080` |
 | `finish` | `close` | One-shot `node remote/cli.ts finish`. Freeze, witness, seal, decrypt, tally and install the record. | None |
+| `cast` | `cast` | One-shot [cast.ts](cast.ts). Casts one ballot for a practice voter on the voter service's own network and verifies the receipt. | None |
 | `hosted-secrets` | `hosted` | One-shot [hosted-init.sh](hosted-init.sh). Passwords, a throwaway CA, certificates and the writer token. | None |
 | `postgres`, `authority` | `hosted` | Two PostgreSQL 17 servers with TLS: the ballot writer and the separate writer authority. | None |
 | `hosted-schema` | `hosted` | One-shot [hosted-schema.sh](hosted-schema.sh). Installs the [schemas and grants](../postgres/) and six service logins. | None |
 | `hosted-provision` | `hosted` | One-shot `node deploy/recovery.ts init` and `node deploy/worker.ts provision` with the owner logins. | None |
 | `ingress` | `hosted` | `node deploy/serve.ts` with the `sv_in` and `sv_gate_in` logins. | `127.0.0.1:8443` |
+| `cast-hosted` | `hosted-cast` | The same [cast.ts](cast.ts) against the ingress over TLS. The answer is `pending`. | None |
 | `worker` | `hosted-aws` | One bounded `node deploy/worker.ts drain` batch. Needs AWS. | None |
 
 Every SafeVote container runs as a non-root user with a read-only root filesystem, no added capabilities and a temporary `/tmp`. The exception is `hosted-secrets`, which runs as root once to set file ownership. All ports bind the host's loopback address. Keep the host port equal to the container port: the services compare the `Host` header with their own origin.

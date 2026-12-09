@@ -121,6 +121,24 @@ services:
 
   # One-shot, as root. Generates passwords, a throwaway CA, server certificates
   # and the writer token, then hands each service only its own files.
+  # One practice ballot from the command line, cast the way a voter's browser
+  # casts it. Shares the voter service's network, so http://localhost:8080 is
+  # the origin that service expects. Add a voter number to the command to cast
+  # for another practice voter.
+  cast:
+    <<: *safevote
+    profiles:
+      - cast
+    restart: "no"
+    network_mode: service:voter
+    command:
+      - node
+      - deploy/container/cast.ts
+      - /data/rehearsal
+      - http://localhost:8080
+    volumes:
+      - rehearsal:/data:ro
+
   hosted-secrets:
     image: safevote-rehearsal:local
     build:
@@ -253,6 +271,7 @@ services:
         test -e /public/election.json || cp /data/rehearsal/intake/election.json /public/election.json
         test -e /public/roll.json || cp /data/rehearsal/intake/roll.json /public/roll.json
         test -e /public/fingerprint.txt || cp /data/rehearsal/public/fingerprint.txt /public/fingerprint.txt
+        test -e /public/ca.pem || cp /secrets/ca.pem /public/ca.pem
         SV_AUTHORITY_DATABASE_URL_FILE=/secrets/url-sv_gate_owner node deploy/recovery.ts init /public
         SV_DATABASE_URL_FILE=/secrets/url-sv_owner node deploy/worker.ts provision /public
         touch /public/provisioned
@@ -291,6 +310,25 @@ services:
     volumes:
       - hosted-public:/public:ro
       - secrets-ingress:/secrets:ro
+
+  # The same practice ballot, sent to the hosted ingress over TLS. The answer is
+  # "pending": nothing in this stack retains a ballot. See README.md.
+  cast-hosted:
+    <<: *safevote
+    profiles:
+      - hosted-cast
+    restart: "no"
+    network_mode: service:ingress
+    environment:
+      NODE_EXTRA_CA_CERTS: /public/ca.pem
+    command:
+      - node
+      - deploy/container/cast.ts
+      - /data/rehearsal
+      - https://localhost:8443
+    volumes:
+      - rehearsal:/data:ro
+      - hosted-public:/public:ro
 
   # ---- Not runnable locally: docker compose ... --profile hosted-aws --------
 

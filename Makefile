@@ -152,7 +152,7 @@ stack:
 	docker compose -f deploy/container/compose.yaml up --build
 
 stack-down:
-	docker compose -f deploy/container/compose.yaml --profile hosted --profile hosted-aws --profile close down -v
+	docker compose -f deploy/container/compose.yaml --profile hosted --profile hosted-aws --profile hosted-cast --profile cast --profile close down -v
 
 .PHONY: benchmark dev-test
 benchmark: build
