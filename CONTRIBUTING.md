@@ -24,6 +24,7 @@ Run the checks for the kind of change you made. The table in the [developer guid
 
 - Add a test with every behavior change. For a verification rule, add a negative case that must be rejected.
 - The Lean and TypeScript verifiers must agree. Never change one without the other. `make test` gives both recounts the same edited records and fails if one accepts what the other refuses. Run `make fuzz` after changing either.
+- The [protocol models](specs/README.md) transcribe the checks of intake, retention, witnessing and writer handoff. Change the model in the same commit as the check. `make spec` must pass, and `make spec-test` after a change to the local intake.
 - Keep the counterexample in [tests/test_box.ts](tests/test_box.ts) in which both verifiers reject a valid decryption of the wrong set of ballots.
 
 ## Lean

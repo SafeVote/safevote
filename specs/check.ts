@@ -1,0 +1,444 @@
+/* Runs every check of the Quint models and compares each outcome with the one written in the
+   tables below. `node specs/check.ts` needs Node only: it typechecks the models, runs their
+   scenario tests and simulates each step relation against the invariants that hold under it.
+   `node specs/check.ts verify` needs the Veil backend, which `npx quint veil install` sets up: it
+   visits every reachable state of the small instances, searches for each expected violation and
+   checks the witness proof. Seeds, samples and steps are fixed, so a run is repeatable. */
+import { spawnSync } from "node:child_process";
+import { homedir } from "node:os";
+import { delimiter, join } from "node:path";
+import { performance } from "node:perf_hooks";
+import { fileURLToPath } from "node:url";
+
+const specs = fileURLToPath(new URL(".", import.meta.url));
+const quint = join(specs, "node_modules", "@informalsystems", "quint", "dist", "src", "cli.js");
+// Veil runs Lean through elan, which installs into the home directory.
+const path = join(homedir(), ".elan", "bin") + delimiter + (process.env["PATH"] ?? "");
+
+/** A step relation of one model, what is true of it, and the instances it is checked on. */
+type Relation = {
+  file: string;
+  step: string;
+  /** Invariants that hold in every reachable state. */
+  holds: readonly string[];
+  /** Observations that some reachable state satisfies: the expected violations. Each is searched
+      for in the first instance listed under `enumerate`. */
+  reaches?: readonly string[];
+  /** The instance to simulate, with the number of samples and the steps in each. */
+  simulate?: readonly [main: string, samples: number, steps: number];
+  /** The instances whose reachable states are all visited. */
+  enumerate: readonly string[];
+};
+const without = (all: readonly string[], ...gone: string[]): string[] =>
+  all.filter((name) => !gone.includes(name));
+
+const intake = [
+  "slotsContiguous",
+  "revisionsInOrder",
+  "onlyTheRoll",
+  "verifierAccepts",
+  "retryReturnsTheReceipt",
+  "usedRevisionRefused",
+  "insideTheWindow",
+  "frozenBoardFixed",
+  "receiptOnlyForAdmittedSlot",
+  "everyRowHasItsReceipt",
+  "receiptsVerify",
+  "statusIsAdmitted",
+  "nothingAfterTheDeadline",
+];
+const hosted = [
+  "slotsContiguous",
+  "revisionsInOrder",
+  "insideTheWindow",
+  "verifierAccepts",
+  "reservesWhatLocalAdmits",
+  "evidenceIsArchived",
+  "archiveHoldsReservedRows",
+  "releasedIsRetained",
+  "pendingIsNotAccepted",
+  "oneReceiptPerSlot",
+  "receiptsVerify",
+  "frozenBoardIsComplete",
+  "recoveryReproducesTheBoard",
+  "recoveryNeverInvents",
+  "exportKeepsReleased",
+];
+/** What still holds of the hosted intake when the primary or the archive loses state. */
+const reserving = [
+  "slotsContiguous",
+  "revisionsInOrder",
+  "insideTheWindow",
+  "verifierAccepts",
+  "reservesWhatLocalAdmits",
+  "oneReceiptPerSlot",
+  "pendingIsNotAccepted",
+  "recoveryNeverInvents",
+];
+const witness = [
+  "oneCertifiedClose",
+  "certifiedPrefixesOrdered",
+  "closeExtendsCertifiedPrefixes",
+  "oneCloseEach",
+  "votesArePersisted",
+  "everyWitnessHasACursor",
+  "onlyHonestState",
+  "attestedBelowCursor",
+  "closeExtendsCursor",
+  "noCloseBeforeTheEnd",
+];
+const handoff = [
+  "oneReleasingWriter",
+  "fencedWriterIsIdle",
+  "staleDatabasesAreRetired",
+  "successorStartsFromCertificate",
+  "releasedIsRecorded",
+  "recordsAreArchived",
+  "servingKeepsReleased",
+  "reservedIsKept",
+  "certificateCoversReservations",
+  "witnessedIsKept",
+  "certificateKeepsReleased",
+  "certificateKeepsWitnessed",
+  "generationsAreCounted",
+  "retainedOnce",
+  "sourceNeverStranded",
+];
+
+/** What a fault leaves standing in handoff.qnt, written as what it breaks. */
+const standing = (...gone: string[]): string[] => without(handoff, ...gone);
+/** What fails once the authority is restored along with the ballot database. */
+const restored = [
+  "reservedIsKept",
+  "certificateCoversReservations",
+  "successorStartsFromCertificate",
+  "witnessedIsKept",
+  "releasedIsRecorded",
+  "servingKeepsReleased",
+];
+
+const relations: Relation[] = [
+  {
+    file: "intake",
+    step: "step",
+    holds: intake,
+    simulate: ["intake", 5000, 30],
+    enumerate: ["intakeSmall"],
+  },
+  {
+    // The clock may step back: an admission after the deadline has been seen.
+    file: "intake",
+    step: "stepSkew",
+    holds: without(intake, "nothingAfterTheDeadline"),
+    reaches: ["lateAdmission"],
+    simulate: ["intake", 3000, 30],
+    enumerate: ["intakeSmall"],
+  },
+  {
+    // The database file is restored to an earlier state: too many states to visit them all.
+    file: "intake",
+    step: "stepRollback",
+    holds: [],
+    reaches: ["receiptOutsideRecord", "receiptSlotConflict"],
+    enumerate: ["intakeSmall"],
+  },
+  {
+    file: "hosted",
+    step: "step",
+    holds: hosted,
+    reaches: ["adaptersDifferInCode"],
+    simulate: ["hosted", 2000, 40],
+    enumerate: ["hostedSmall", "hostedPair"],
+  },
+  {
+    file: "hosted",
+    step: "stepSkew",
+    holds: hosted,
+    simulate: ["hosted", 300, 40],
+    enumerate: ["hostedSmall"],
+  },
+  {
+    // The primary is restored without rows it had.
+    file: "hosted",
+    step: "stepRollback",
+    holds: [...reserving, "exportKeepsReleased"],
+    reaches: ["receiptMissingFromPrimary"],
+    simulate: ["hosted", 300, 40],
+    enumerate: ["hostedSmall"],
+  },
+  {
+    // The archive loses objects.
+    file: "hosted",
+    step: "stepLoss",
+    holds: [...reserving, "exportKeepsReleased", "releasedIsRetained"],
+    simulate: ["hosted", 300, 40],
+    enumerate: ["hostedSmall"],
+  },
+  {
+    // Both at once: a board can then lack a released receipt, and a slot can be signed again.
+    file: "hosted",
+    step: "stepBoth",
+    holds: without(reserving, "oneReceiptPerSlot"),
+    reaches: ["exportDropsReceipt", "slotSignedTwice"],
+    enumerate: ["hostedSmall"],
+  },
+  {
+    file: "witness",
+    step: "step",
+    holds: [...witness, "shapeIsThreeOfFour"],
+    simulate: ["witness", 200, 30],
+    enumerate: ["witness"],
+  },
+  { file: "witness", step: "step", holds: witness, enumerate: ["witnessHonest"] },
+  {
+    // Two faulty witnesses of four: every two quorums no longer share an honest one.
+    file: "witness",
+    step: "step",
+    holds: [],
+    reaches: ["twoClosesCertified"],
+    enumerate: ["witnessTwoFaulty"],
+  },
+  {
+    // An honest witness loses its files.
+    file: "witness",
+    step: "stepRollback",
+    holds: [],
+    reaches: ["twoClosesCertified", "forkedPrefixesCertified", "reopenedAfterClose"],
+    enumerate: ["witness"],
+  },
+  {
+    file: "handoff",
+    step: "step",
+    holds: handoff,
+    reaches: ["handoffCompleted"],
+    simulate: ["handoff", 200, 40],
+    enumerate: ["handoffSmall", "handoffSpare", "handoffTwice", "handoff"],
+  },
+  {
+    // A copy of the primary takes traffic with the same token. It carries the instance too, so
+    // a worker's retention and `halt` both accept it in place of the source.
+    file: "handoff",
+    step: "stepClone",
+    holds: standing(
+      "oneReleasingWriter",
+      "staleDatabasesAreRetired",
+      "reservedIsKept",
+      "certificateCoversReservations",
+      "sourceNeverStranded",
+    ),
+    reaches: [
+      "twoServers",
+      "reservationDiscarded",
+      "certificateOmitsReservation",
+      "sourceStranded",
+      "sourceNotRetired",
+    ],
+    simulate: ["handoff", 40, 40],
+    enumerate: ["handoffSpare"],
+  },
+  {
+    // The primary is restored to an earlier state of its own. A restored source is in service
+    // again, whatever `halt` did to it.
+    file: "handoff",
+    step: "stepPrimaryRollback",
+    holds: standing("reservedIsKept", "certificateCoversReservations", "staleDatabasesAreRetired"),
+    reaches: ["reservationDiscarded", "certificateOmitsReservation", "sourceNotRetired"],
+    simulate: ["handoff", 40, 40],
+    enumerate: ["handoffSmall", "handoffTwice"],
+  },
+  {
+    // The authority loses retained rows. A source that a lost `halt` retired can then lead it.
+    file: "handoff",
+    step: "stepAuthorityRollback",
+    holds: standing(
+      "successorStartsFromCertificate",
+      "witnessedIsKept",
+      "releasedIsRecorded",
+      "sourceNeverStranded",
+    ),
+    reaches: ["receiptUnknownToAuthority", "sourceStranded"],
+    simulate: ["handoff", 40, 40],
+    enumerate: ["handoffSmall", "handoffTwice"],
+  },
+  {
+    // A process signs and releases a receipt beside the gate.
+    file: "handoff",
+    step: "stepDirect",
+    holds: standing("releasedIsRecorded"),
+    reaches: ["receiptUnknownToAuthority"],
+    simulate: ["handoff", 40, 40],
+    enumerate: ["handoffSmall", "handoffTwice"],
+  },
+  {
+    // The witnesses lose their cursors and nothing else fails.
+    file: "handoff",
+    step: "stepWitnessRollback",
+    holds: standing("witnessedIsKept"),
+    simulate: ["handoff", 40, 40],
+    enumerate: ["handoffSmall", "handoffTwice"],
+  },
+  {
+    // The archive loses objects.
+    file: "handoff",
+    step: "stepArchiveLoss",
+    holds: standing("recordsAreArchived"),
+    reaches: ["recordMissingFromArchive"],
+    simulate: ["handoff", 40, 40],
+    enumerate: ["handoffSmall", "handoffTwice"],
+  },
+  {
+    // The authority is restored along with the ballot database.
+    file: "handoff",
+    step: "stepRestore",
+    holds: standing(...restored),
+    reaches: ["acknowledgedReturnLost", "receiptUnknownToAuthority"],
+    simulate: ["handoff", 40, 40],
+    enumerate: ["handoffSmall", "handoffTwice"],
+  },
+  {
+    // The same, and the archive loses objects. The witnesses still hold their cursors.
+    file: "handoff",
+    step: "stepRestoreAndLoss",
+    holds: standing(...restored, "recordsAreArchived", "certificateKeepsReleased", "retainedOnce"),
+    reaches: ["certificateDropsReceipt", "returnRetainedTwice"],
+    enumerate: ["handoffSmall"],
+  },
+  {
+    // The same, and the witnesses lose their cursors too. With two returns there are too many
+    // states to visit, so this one is enumerated with one.
+    file: "handoff",
+    step: "stepRestoreUnwitnessed",
+    holds: standing(
+      ...restored,
+      "recordsAreArchived",
+      "certificateKeepsReleased",
+      "retainedOnce",
+      "certificateKeepsWitnessed",
+    ),
+    reaches: ["certificateDropsWitnessed"],
+    enumerate: ["handoffTwice"],
+  },
+];
+const tests = [
+  ["intake", "intake"],
+  ["hosted", "hosted"],
+  ["witness", "witness"],
+  ["witness", "witnessTwoFaulty"],
+  ["handoff", "handoff"],
+] as const;
+const files = ["verifier", "admission", "intake", "hosted", "witness", "handoff"];
+/** Proved for every value of the constants of `witnessGeneral`, by proofs/witness.lean. */
+const proved = ["oneCertifiedClose", "certifiedPrefixesOrdered", "closeExtendsCertifiedPrefixes"];
+
+const verify = process.argv[2] === "verify";
+/** An optional model name after the mode, and an optional step relation of that model after it:
+    only those checks are run. */
+const [only, relation] = process.argv.slice(verify ? 3 : 2);
+if (only !== undefined && !files.includes(only))
+  throw Error("unknown model " + only + ": expected one of " + files.join(", "));
+if (relation !== undefined && !relations.some((r) => r.file === only && r.step === relation))
+  throw Error("unknown step relation " + relation + " of " + String(only));
+let failures = 0;
+/** Runs one Quint command and prints one line: whether its output is the expected one. */
+function check(file: string, label: string, args: readonly string[], expected: RegExp): void {
+  if (only !== undefined && only !== file) return;
+  const started = performance.now();
+  const done = spawnSync(process.execPath, [quint, ...args], {
+    cwd: specs,
+    env: { ...process.env, PATH: path },
+    encoding: "utf8",
+    maxBuffer: 1 << 28,
+  });
+  const text = done.stdout + done.stderr,
+    passed = done.status === 0 && expected.test(text),
+    states = /Explored (\d+) states/.exec(text)?.[1],
+    seconds = ((performance.now() - started) / 1000).toFixed(0);
+  const detail = (states === undefined ? "" : states + " states, ") + seconds + " s";
+  console.log((passed ? "ok    " : "FAIL  ") + label + " (" + detail + ")");
+  if (passed) return;
+  failures++;
+  console.log(text.slice(-2000));
+}
+
+for (const file of relation === undefined ? files : [])
+  check(file, "typecheck " + file, ["typecheck", file + ".qnt"], /^/);
+for (const [file, main] of relation === undefined ? tests : [])
+  check(
+    file,
+    "test " + main,
+    ["test", file + ".qnt", "--backend", "typescript", "--main", main],
+    /\d+ passing/,
+  );
+for (const { file, step, holds, reaches = [], simulate, enumerate } of relations) {
+  if (relation !== undefined && relation !== step) continue;
+  const model = file + ".qnt";
+  if (!verify) {
+    if (simulate === undefined || holds.length === 0) continue;
+    const [main, samples, steps] = simulate;
+    check(
+      file,
+      "simulate " + main + " " + step + ": " + String(samples) + " samples of " + String(steps),
+      [
+        "run",
+        model,
+        "--backend",
+        "typescript",
+        "--main",
+        main,
+        "--step",
+        step,
+        "--max-samples",
+        String(samples),
+        "--max-steps",
+        String(steps),
+        "--seed",
+        "0x5afe",
+        "--invariants",
+        ...holds,
+      ],
+      /No violation found/,
+    );
+    continue;
+  }
+  for (const main of enumerate) {
+    const veil = ["verify", model, "--backend", "veil", "--main", main, "--step", step];
+    if (holds.length > 0)
+      check(
+        file,
+        "every state of " + main + " " + step + ": " + String(holds.length) + " invariants",
+        [...veil, "--invariants", ...holds],
+        /No violation found/,
+      );
+    for (const name of main === enumerate[0] ? reaches : [])
+      check(
+        file,
+        "reached in " + main + " " + step + ": " + name,
+        [...veil, "--no-invariant", "--observation", name],
+        new RegExp("Observed " + name),
+      );
+  }
+}
+if (verify && relation === undefined)
+  check(
+    "witness",
+    "proof for every size: " + proved.join(", "),
+    [
+      "verify",
+      "witness.qnt",
+      "--backend",
+      "veil",
+      "--main",
+      "witnessGeneral",
+      "--proofs",
+      "proofs/witness.lean",
+      "--invariants",
+      ...proved,
+    ],
+    new RegExp(
+      proved.map((name) => "✓ " + name + " is proved\\n").join("") + ".*Every proof checks",
+    ),
+  );
+console.log(
+  failures === 0 ? "Every check gave the expected outcome" : String(failures) + " failed",
+);
+process.exitCode = failures === 0 ? 0 : 1;

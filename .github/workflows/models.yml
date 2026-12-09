@@ -1,0 +1,57 @@
+name: Exhaustive model checks
+
+# The CI workflow typechecks, tests and simulates the protocol models on every
+# change. This one visits every reachable state of the small instances, searches
+# for each expected violation and checks the witness proof in Lean's kernel. It
+# takes about an hour, so it runs when a model changes and on request.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "specs/*.qnt"
+      - "specs/check.ts"
+      - "specs/proofs/**"
+      - "specs/tla/**"
+      - "specs/package.json"
+      - "specs/package-lock.json"
+      - ".github/workflows/models.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: models-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Every state, each expected violation and the witness proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install Quint
+        run: make specs/node_modules/.safevote-stamp
+      - name: Install the model checker and its Lean toolchain
+        working-directory: specs
+        run: |
+          npx quint veil install
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          npx quint veil status
+      - name: Visit every state, find each expected violation and check the proof
+        run: make spec-verify
+      - name: The TLA+ exports are those of the models
+        if: ${{ !cancelled() }}
+        working-directory: specs
+        run: |
+          for model in intake hosted witness handoff; do
+            npx quint compile --target tlaplus "$model.qnt" --main "$model" \
+              | awk '/^-+ MODULE /{on=1} on' > "$RUNNER_TEMP/$model.tla"
+            diff -u "tla/$model.tla" "$RUNNER_TEMP/$model.tla"
+          done

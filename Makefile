@@ -47,6 +47,17 @@ FUZZ ?= --seeds 1 --cases 2000
 fuzz: build
 	node tests/fuzz_recount.ts $(FUZZ)
 
+# Protocol models. spec needs Node only. spec-verify needs `npx quint veil install` in specs/ once.
+.PHONY: spec spec-test spec-verify
+spec: specs/node_modules/.safevote-stamp
+	node specs/check.ts
+
+spec-test: build specs/node_modules/.safevote-stamp
+	node specs/mbt/intake.ts
+
+spec-verify: specs/node_modules/.safevote-stamp
+	node specs/check.ts verify
+
 .PHONY: remote-browser-test
 remote-browser-test: build web browser-install
 	node tests/test_remote_browser.ts
@@ -67,6 +78,7 @@ hosted-test: build web hosted-install
 	./deploy/test-postgres.sh
 	./deploy/test-postgres.sh deploy/test-ingress.ts
 	./deploy/test-postgres.sh deploy/postgres/test-recovery.ts
+	./deploy/test-postgres.sh specs/mbt/handoff.ts
 
 hosted-browser-test: build web hosted-install browser-install
 	node tests/test_hosted_browser.ts
@@ -131,6 +143,7 @@ help:
 	  'make check      Check formatting, lint rules and strict types' \
 	  'make format     Rewrite TypeScript and CSS in the project style' \
 	  'make test       Replay Lean proofs and core adversarial tests' \
+	  'make spec       Check the protocol models: types, scenarios and simulation' \
 	  'make fuzz       Compare the Lean and browser recounts on edited records' \
 	  'make ui-test    Compare the web verifier with Lean'
 

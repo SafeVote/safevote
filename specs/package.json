@@ -1,0 +1,12 @@
+{
+  "name": "safevote-specs",
+  "private": true,
+  "type": "module",
+  "description": "Quint models of intake, witnessing and writer handoff, kept out of the election services",
+  "engines": {
+    "node": ">=24.12"
+  },
+  "devDependencies": {
+    "@informalsystems/quint": "0.35.0"
+  }
+}

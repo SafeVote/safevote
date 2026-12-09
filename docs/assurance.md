@@ -111,6 +111,19 @@ The following checks run outside Lean. They add no formal claim about WebAuthn, 
 - The [AWS contract tests](../deploy/test-aws.ts) use doubles. The [final commitment](../deploy/commitment.ts) hashes the very bytes supplied to Lean and binds the election pin and proposed close. A later third-party anchor can corroborate that digest. It cannot establish eligibility, completeness or availability.
 - [Publication tests](../publication/test.ts) check tamper detection on a local hash-chained log and a static directory. They add no claim about any external target.
 
+## What the protocol models establish
+
+The Lean theorems above are about what a verifier computes from a finished record. The [protocol models](../specs/README.md) are about how a record is made while requests arrive twice or at once, replies are lost, processes stop, the clock passes the deadline, a second writer appears or a witness loses its files. Each is a Quint module that transcribes the checks the code makes, in the code's order, for the local intake, hosted retention, witnessing and the writer handoff.
+
+| Result | What it covers |
+| --- | --- |
+| Proved for every size | Two different closes are never both certified. Certified prefixes are ordered by extension. A certified close contains every certified prefix. [Lean's kernel checks the proof](../specs/proofs/witness.lean) on its standard axioms, for any set of witnesses whose quorums pairwise share an honest witness. |
+| Every state at a bound | 13 intake, 15 hosted, 10 witness and 15 handoff invariants on small instances. The largest has about seven million states. |
+| Simulated | The same invariants on larger instances, by random runs from a fixed seed. |
+| Expected violations | Each assumption the documents state is removed in turn, and the check fails unless the model checker reaches the damage: a clock that steps back, a restored database, a lost archive object, two faulty witnesses, a witness that loses its files and each [recovery assumption](recovery.md#stop-conditions-and-remaining-work). |
+
+These are statements about hand-transcribed models. They say nothing about the code until a test ties the two together. The [intake replay](../specs/mbt/intake.ts) runs 300 simulated traces against the local intake with real encrypted returns, real receipts and the real Lean check, and compares every reply and every stored row. Ten deliberate changes to the model were each detected by it. A [second replay](../specs/mbt/handoff.ts) runs one handoff trace on PostgreSQL. The hosted and witness models are tied to the code by reading and by the existing tests. Every property is a safety property. Nothing here shows that a return is eventually retained or that a handoff completes. The exhaustive results trust Quint's translation and the model checker. The [findings](../specs/README.md#findings) list what the models showed about the code.
+
 ## Threat model and evidence
 
 | Host action or threat | Consequence and outstanding obligation |

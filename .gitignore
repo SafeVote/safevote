@@ -12,6 +12,7 @@ __pycache__/
 *.sqlite-wal
 
 node_modules/
+/specs/_apalache-out/
 /organizer-data/
 /.claude/worktrees/
 .env
