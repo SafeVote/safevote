@@ -70,6 +70,8 @@ export const en = {
     "Sign in again to lock the voter list. Locking needs a sign-in from the last 15 minutes. Nothing has been locked, and your voter list is unchanged.",
   "error.sign-in-required":
     "You’ve been signed out. Sign in again to carry on. Everything you typed is still here.",
+  "error.already-signed-in":
+    "This browser is already signed in to an account, so no new account was made. Reload this page to open it.",
   "error.passphrase-too-short": "Use at least 12 characters for your passphrase.",
   "error.slow-down":
     "That was a lot of requests in a short time. Wait a minute, then try again. Nothing you typed is lost.",

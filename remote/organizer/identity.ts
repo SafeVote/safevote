@@ -3,7 +3,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { text } from "node:stream/consumers";
-import { betterAuth } from "better-auth";
+import { APIError, betterAuth } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
 import { fromNodeHeaders } from "better-auth/node";
 import { passkey } from "@better-auth/passkey";
@@ -27,6 +27,8 @@ export interface IdentityOptions {
 }
 /** The header the portal overwrites with the client address it derived for rate limiting. */
 export const peerHeader = "x-safevote-peer";
+// The refusal a browser meets when it asks for a new account while it is signed in to one.
+const signedIn = "already-signed-in";
 export interface OrganizerSession {
   actor: Principal;
   name: string;
@@ -97,7 +99,11 @@ export async function identity({
           },
           afterVerification: async ({ ctx, user }) => {
             // Existing sessions cannot turn this sign-up flow into account linking.
-            if (!/^pending-[0-9a-f]{40}$/.test(user.id)) throw Error("already-signed-in");
+            // The handler below refuses them before the browser asks for a passkey.
+            // Should one still arrive here, it meets the same coded refusal. A plain
+            // Error would be answered as a failure of the service.
+            if (!/^pending-[0-9a-f]{40}$/.test(user.id))
+              throw APIError.from("CONFLICT", { code: signedIn, message: signedIn });
             const created = await ctx.context.internalAdapter.createUser(
               {
                 name: user.name,
@@ -126,13 +132,39 @@ export async function identity({
     routes.add("POST /sign-in/social");
     routes.add("GET /callback/google");
   }
+  const signUp = new Set([
+    "GET /passkey/generate-register-options",
+    "POST /passkey/verify-registration",
+  ]);
+  const resolve = async (req: IncomingMessage): Promise<OrganizerSession | null> => {
+    const session = await auth.api.getSession({
+      headers: fromNodeHeaders(req.headers),
+      query: { disableCookieCache: true, disableRefresh: true },
+    });
+    if (!session || session.session.userId !== session.user.id) return null;
+    return {
+      actor: { issuer: origin, subject: session.user.id },
+      name: session.user.name,
+      authenticatedAt: Math.floor(+new Date(session.session.createdAt) / 1000),
+    };
+  };
   return {
     handler: async (req, res) => {
       const url = new URL(req.url ?? "/", origin);
       const path = url.pathname.slice("/manage/auth".length);
-      if (!routes.has(req.method + " " + path)) {
+      const route = req.method + " " + path;
+      if (!routes.has(route)) {
         res.writeHead(404);
         res.end();
+        return;
+      }
+      // An account is made only for a browser that is signed in to none. The
+      // library would begin the ceremony for the account of the session, the
+      // browser would ask its owner for a new passkey, and only then would the
+      // passkey be refused. Refuse before anything is asked of the person.
+      if (signUp.has(route) && (await resolve(req))) {
+        res.writeHead(409, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: signedIn }));
         return;
       }
       // The portal has already bounded the body and checked the host and the origin.
@@ -160,18 +192,7 @@ export async function identity({
       res.writeHead(response.status);
       res.end(Buffer.from(await response.arrayBuffer()));
     },
-    resolve: async (req) => {
-      const session = await auth.api.getSession({
-        headers: fromNodeHeaders(req.headers),
-        query: { disableCookieCache: true, disableRefresh: true },
-      });
-      if (!session || session.session.userId !== session.user.id) return null;
-      return {
-        actor: { issuer: origin, subject: session.user.id },
-        name: session.user.name,
-        authenticatedAt: Math.floor(+new Date(session.session.createdAt) / 1000),
-      };
-    },
+    resolve,
     close: () => db.close(),
   };
 }

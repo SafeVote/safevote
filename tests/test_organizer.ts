@@ -3,13 +3,15 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { request } from "node:https";
 import type { IncomingHttpHeaders } from "node:http";
-import { createHmac, randomBytes, generateKeyPairSync } from "node:crypto";
+import { createHash, createHmac, randomBytes, generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { clientAddress, clientNetwork, startOrganizer } from "../remote/organizer/server.ts";
 import type { Organizer } from "../remote/organizer/server.ts";
+import { statement } from "../remote/sqlite.ts";
+import { en as organizerMessages } from "../ui/i18n/locales/en/organizer.ts";
 const dir = mkdtempSync(join(tmpdir(), "sv-control-"));
 const google = { clientId: "demo-client", clientSecret: "example-secret" };
 let app: Organizer | undefined;
@@ -79,6 +81,62 @@ function signIn(directory: string, user: string): Record<string, string> {
 }
 const pin = (): string | undefined =>
   generateKeyPairSync("ed25519").publicKey.export({ format: "jwk" }).x;
+
+// A new passkey, made here in software and reported as a browser reports one
+// that carries no attestation. It lets the whole sign-up run over HTTP.
+const cborHead = (major: number, length: number): Buffer =>
+  length < 24 ? Buffer.from([major | length]) : Buffer.from([major | 24, length]);
+const cborBytes = (value: Uint8Array): Buffer =>
+  Buffer.concat([cborHead(0x40, value.length), value]);
+const cborText = (value: string): Buffer =>
+  Buffer.concat([cborHead(0x60, value.length), Buffer.from(value)]);
+function newPasskey(challenge: unknown, origin: string): Record<string, unknown> {
+  const { x = "", y = "" } = generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey.export({
+    format: "jwk",
+  });
+  const id = randomBytes(32);
+  const authenticatorData = Buffer.concat([
+    createHash("sha256").update(new URL(origin).hostname).digest(),
+    // The person was present and verified, and a new credential follows.
+    Buffer.from([0x45]),
+    Buffer.alloc(4),
+    Buffer.alloc(16),
+    Buffer.from([0, id.length]),
+    id,
+    // The public key as COSE: an ES256 key on P-256 with its two coordinates.
+    Buffer.from([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21]),
+    cborBytes(Buffer.from(x, "base64url")),
+    Buffer.from([0x22]),
+    cborBytes(Buffer.from(y, "base64url")),
+  ]);
+  const attestation = Buffer.concat([
+    Buffer.from([0xa3]),
+    cborText("fmt"),
+    cborText("none"),
+    cborText("attStmt"),
+    Buffer.from([0xa0]),
+    cborText("authData"),
+    cborBytes(authenticatorData),
+  ]);
+  const clientData = { type: "webauthn.create", challenge, origin, crossOrigin: false };
+  return {
+    id: id.toString("base64url"),
+    rawId: id.toString("base64url"),
+    type: "public-key",
+    response: {
+      clientDataJSON: Buffer.from(JSON.stringify(clientData)).toString("base64url"),
+      attestationObject: attestation.toString("base64url"),
+      transports: ["internal"],
+    },
+    authenticatorAttachment: "platform",
+  };
+}
+// The cookies a reply set, as the next request sends them back.
+const cookiesOf = (response: Response): string =>
+  response.headers
+    .getSetCookie()
+    .map((line) => line.split(";")[0])
+    .join("; ");
 
 try {
   // Rate limits are keyed on one address or, for IPv6, on the /64 a subscriber controls.
@@ -272,6 +330,53 @@ try {
   // An unrelated account at an unrelated address has its own allowance and its own cap.
   const elsewhere = { ...second, ...forwarded("203.0.113.52") };
   assert.equal(await status(manage("create", ballot, elsewhere)), 201);
+  await stop();
+
+  // A browser that is signed in to no account makes one with a passkey.
+  const accounts = join(dir, "accounts");
+  app = await startOrganizer(accounts, { port: 0 });
+  const offer = (cookie = ""): Promise<Response> =>
+    send("/manage/auth/passkey/generate-register-options", undefined, undefined, { cookie });
+  const register = (challenge: unknown, cookie: string): Promise<Response> =>
+    send(
+      "/manage/auth/passkey/verify-registration",
+      { response: newPasskey(challenge, live().origin), createSession: true },
+      undefined,
+      { cookie },
+    );
+  const stored = (table: string): number | undefined => {
+    const identities = new DatabaseSync(join(accounts, "identity.sqlite"), { readOnly: true });
+    try {
+      return statement<{ n: number }>(identities, "SELECT count(*) n FROM " + table).get()?.n;
+    } finally {
+      identities.close();
+    }
+  };
+  const offered = await offer();
+  const made = await register((await json(offered))["challenge"], cookiesOf(offered));
+  assert.equal(made.status, 200);
+  const signedIn = cookiesOf(made);
+  assert.match(signedIn, /sv-organizer\.session_token=/);
+  const account = await json(send("/manage/session", undefined, undefined, { cookie: signedIn }));
+  assert.match(String(account["name"]), /^Organizer [0-9a-f]{8}$/);
+  assert.deepEqual([stored("user"), stored("passkey")], [1, 1]);
+  // The same browser cannot make a second account. It is refused before a
+  // browser would ask its owner for a passkey, in words the page has.
+  const again = await offer(signedIn);
+  assert.equal(again.status, 409);
+  assert.deepEqual(await json(again), { error: "already-signed-in" });
+  assert.deepEqual(again.headers.getSetCookie(), []);
+  assert.equal(typeof organizerMessages["error.already-signed-in"], "string");
+  // A session that appeared while the passkey prompt was open is refused as
+  // well, and the passkey made meanwhile is not kept.
+  const prompt = await offer();
+  const late = await register(
+    (await json(prompt))["challenge"],
+    cookiesOf(prompt) + "; " + signedIn,
+  );
+  assert.equal(late.status, 409);
+  assert.deepEqual(await json(late), { error: "already-signed-in" });
+  assert.deepEqual([stored("user"), stored("passkey")], [1, 1]);
   await stop();
 
   app = await startOrganizer(dir, { port: 0, google });
