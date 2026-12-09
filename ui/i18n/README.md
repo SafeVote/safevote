@@ -6,7 +6,7 @@ Every string a person can read in the four browser surfaces lives in a catalogue
 | --- | --- | --- | --- |
 | Voter site | [locales/en/voter.ts](locales/en/voter.ts) | [voter.ts](voter.ts) | [remote/client.tsx](../../remote/client.tsx) |
 | Organizer workspace | [locales/en/organizer.ts](locales/en/organizer.ts) | [organizer.ts](organizer.ts) | [remote/organizer/organizer.tsx](../../remote/organizer/organizer.tsx) |
-| Voting desk | [locales/en/desk.ts](locales/en/desk.ts) | [desk.ts](desk.ts) | [ui/web/desk.tsx](../web/desk.tsx) |
+| Practice desk | [locales/en/desk.ts](locales/en/desk.ts) | [desk.ts](desk.ts) | [ui/web/desk.tsx](../web/desk.tsx) |
 | Developer rehearsal | [locales/en/dev.ts](locales/en/dev.ts) | [dev.ts](dev.ts) | [scripts/dev/app.tsx](../../scripts/dev/app.tsx) |
 
 ## Write a message
@@ -64,4 +64,4 @@ Two pseudo-locales are derived from English at run time. `en-XA` accents every l
 
 ## Not yet covered
 
-The static text in each `index.html`, the choice label “Leave blank” that [remote/protocol.ts](../../remote/protocol.ts) writes into every ballot, and server-side validation messages are still English only.
+Three things are still English only. Each `index.html` holds its page title, the sentence shown when JavaScript is off and, on the organizer page, the words of the frame until its script replaces them. [remote/protocol.ts](../../remote/protocol.ts) writes the choice label “Leave blank” into every ballot, though the voter and organizer pages show their own catalogue's words for it. Server-side validation messages are not translated.

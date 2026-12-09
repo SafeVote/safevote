@@ -121,7 +121,7 @@ struct VotingDesk: App {
                 if let url = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web") {
                     LocalDesk(saver: saver, index: url)
                 } else {
-                    Text("The local voting desk resources could not be opened.")
+                    Text("The local practice desk resources could not be opened.")
                 }
             }.fileExporter(isPresented: $saver.showing, document: saver.document, contentType: .json,
                            defaultFilename: saver.filename) { outcome in
