@@ -1,6 +1,9 @@
 // Real HTTP adapter with local-only credentials. Never follow a provider redirect.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { request } from "node:https";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { startOrganizer } from "../remote/organizer/server.mjs";
@@ -76,6 +79,69 @@ try {
   assert(url.searchParams.get("state"));
   assert(!url.href.includes(google.clientSecret));
   assert.equal((await signIn("https://untrusted.invalid/")).status, 403);
+  await stop();
+  const key = join(dir, "test-key.pem"),
+    cert = join(dir, "test-cert.pem");
+  execFileSync(
+    "openssl",
+    [
+      "req",
+      "-x509",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-days",
+      "1",
+      "-subj",
+      "/CN=localhost",
+      "-addext",
+      "subjectAltName=DNS:localhost",
+      "-keyout",
+      key,
+      "-out",
+      cert,
+    ],
+    { stdio: "pipe" },
+  );
+  const origin = "https://localhost";
+  app = await startOrganizer(dir, {
+    port: 0,
+    tls: { bind: "127.0.0.1", origin, key, cert },
+    secret: randomBytes(48).toString("hex"),
+  });
+  const secure = (path, method = "GET") =>
+    new Promise((resolve, reject) => {
+      const req = request(
+        {
+          hostname: "127.0.0.1",
+          servername: "localhost",
+          port: app.server.address().port,
+          ca: readFileSync(cert),
+          path,
+          method,
+          headers: { host: "localhost", origin, "content-type": "application/json" },
+        },
+        (res) => {
+          let body = "";
+          res.setEncoding("utf8");
+          res.on("data", (d) => (body += d));
+          res.on("error", reject);
+          res.on("end", () => resolve({ code: res.statusCode, body, headers: res.headers }));
+        },
+      );
+      req.on("error", reject);
+      req.end(method === "POST" ? "{}" : undefined);
+    });
+  assert.equal(JSON.parse((await secure("/manage/session")).body).boundOnly, true);
+  for (const step of ["preview", "challenge", "enroll"])
+    assert.equal((await secure("/join/" + step, "POST")).code, 401);
+  const registration = await secure("/manage/auth/passkey/generate-register-options");
+  assert.equal(registration.code, 200);
+  assert(
+    registration.headers["set-cookie"].some(
+      (s) => /; Secure/i.test(s) && /; HttpOnly/i.test(s) && /Path=\/manage/i.test(s),
+    ),
+  );
   console.log(
     "Organizer route isolation, session, origin, passkey policy and optional Google redirect checks passed.",
   );

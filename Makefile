@@ -33,7 +33,25 @@ ui-test: build
 remote-test: build
 	node tests/test_box.mjs
 	node tests/test_ceremony.mjs
+	node tests/test_control.mjs
 
 .PHONY: remote-browser-test
 remote-browser-test: build
 	node tests/test_remote_browser.mjs
+
+.PHONY: hosted-install hosted-test hosted-browser-test
+hosted-install:
+	npm ci --prefix remote/organizer --ignore-scripts --no-audit --no-fund
+	npm ci --prefix remote/federation --ignore-scripts --no-audit --no-fund
+	npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
+
+hosted-test: build
+	node tests/test_control.mjs
+	node tests/test_organizer.mjs
+	node tests/test_federation.mjs
+	node deploy/test-aws.mjs
+	./deploy/test-postgres.sh
+	./deploy/test-postgres.sh deploy/test-ingress.mjs
+
+hosted-browser-test: build
+	node tests/test_hosted_browser.mjs

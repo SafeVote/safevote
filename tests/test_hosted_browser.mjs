@@ -139,6 +139,19 @@ try {
   await member.goto(restricted);
   await heading(member, "Make your voting key");
   assert(await fits(member));
+  await member.getByLabel("Passphrase, at least 12 characters").fill(pass);
+  await member.getByLabel("Repeat passphrase").fill(pass);
+  await button(member, "Create voting key");
+  await Promise.all([member.waitForEvent("download"), button(member, "Download encrypted key")]);
+  await member.getByRole("checkbox").check();
+  await button(member, "Finish enrollment");
+  await heading(member, "You’re on the voter list");
+  await button(a, "Refresh list");
+  await a
+    .locator(".seat")
+    .filter({ hasText: "Member 17" })
+    .getByText("Enrolled", { exact: true })
+    .waitFor();
   await a.setViewportSize({ width: 320, height: 740 });
   assert(await fits(a));
   a.once("dialog", (d) => d.accept());
@@ -147,7 +160,11 @@ try {
     .filter({ hasText: "Member 17" })
     .getByRole("button", { name: "Withdraw" })
     .click();
-  await a.getByRole("button", { name: "Review and lock list" }).waitFor();
+  await a
+    .locator(".seat")
+    .filter({ hasText: "Member 17" })
+    .getByText("Withdrawn", { exact: true })
+    .waitFor();
   assert.equal(await preview(member, "/manage/join/preview"), 400);
   await a.setViewportSize({ width: 1190, height: 850 });
   await button(a, "Review and lock list");
