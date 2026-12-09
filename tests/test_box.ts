@@ -5,6 +5,7 @@ import { auditRecord } from "../remote/evidence.ts";
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { mock } from "node:test";
 import { B, W, read, verify, audit, signature } from "../remote/shared.ts";
 import type {
   CastRow,
@@ -523,7 +524,23 @@ async function ceremony(): Promise<void> {
   await assert.rejects(receive(first, peers, inbox), /invalid-contribution/);
   console.log("Guardian exchange rejected corrupt, misdirected and inconsistent contributions.");
 }
+// A passphrase that is too short is refused before any key is made. A phone
+// spends seconds on an RSA key, and this one could never be wrapped.
+async function passphrase(): Promise<void> {
+  const made = mock.method(crypto.subtle, "generateKey");
+  try {
+    await assert.rejects(B.register("eleven char"), /passphrase-too-short/);
+    assert.equal(made.mock.callCount(), 0);
+    const password = "twelve chars";
+    await B.unlock(await B.register(password), password);
+    assert.equal(made.mock.callCount(), 1);
+  } finally {
+    made.mock.restore();
+  }
+  console.log("A short passphrase was refused before a voting key was made.");
+}
 try {
+  await passphrase();
   await ceremony();
   await exercise();
   await empty();

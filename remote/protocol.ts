@@ -295,16 +295,17 @@ const implementation: BoxProtocol = (() => {
     );
   }
   async function register(password: string): Promise<CredentialFile> {
+    // The passphrase is refused here, before a device spends seconds on a key.
+    const salt = random(16),
+      iv = random(12),
+      wrapping = await wrappingKey(password, salt);
     const keys = await generate(),
-      voter = await modulus(keys.publicKey),
-      salt = random(16),
-      iv = random(12);
-    const wrapped = await crypto.subtle.wrapKey(
-      "pkcs8",
-      keys.privateKey,
-      await wrappingKey(password, salt),
-      { name: "AES-GCM", iv, additionalData: rsaBytes(voter) },
-    );
+      voter = await modulus(keys.publicKey);
+    const wrapped = await crypto.subtle.wrapKey("pkcs8", keys.privateKey, wrapping, {
+      name: "AES-GCM",
+      iv,
+      additionalData: rsaBytes(voter),
+    });
     return ["sv-key-1", voter, hex(salt), hex(iv), hex(new Uint8Array(wrapped))];
   }
   async function openCredential(
