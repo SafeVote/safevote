@@ -1,0 +1,2 @@
+# Preserve the pinned research tree and exclude it from GitHub language totals.
+third_party/helios-server/** -text linguist-vendored
