@@ -1,6 +1,7 @@
 /* The guided developer rehearsal. Tokens and element defaults come from
-   ui/tokens.css and ui/styles.css. Every rule here is layered so the shared
-   component variants always win. */
+   ui/tokens.css and ui/styles.css. The masthead, the ballot options and the
+   progress toast are shared components. Every rule here is layered so the
+   shared component variants always win. */
 @font-face {
   font-family: "Source Sans 3";
   src: url(/ui/web/fonts/source-sans-3.woff2) format("woff2");
@@ -19,10 +20,6 @@
   ul {
     margin: 0;
     padding: 0;
-  }
-  header {
-    background: var(--color-card);
-    border-block-end: 1px solid var(--color-border);
   }
   main {
     padding-block: clamp(1.5rem, 5vw, 3.6rem) calc(var(--spacing) * 9);
@@ -63,9 +60,21 @@
     word-break: break-all;
     white-space: pre-wrap;
   }
-  details[open] {
-    display: grid;
-    gap: calc(var(--spacing) * 2.5);
+  /* The padding makes the whole line a 44px target. */
+  summary {
+    padding-block: calc(var(--spacing) * 2.5);
+  }
+  details > :not(summary) + :not(summary) {
+    margin-block-start: calc(var(--spacing) * 2.5);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  caption,
+  th {
+    text-align: start;
+    font-weight: var(--font-weight-normal);
   }
   [tabindex="-1"]:focus {
     outline: none;
@@ -77,35 +86,37 @@
     width: min(var(--page-width), 100% - 3rem);
     margin-inline: auto;
   }
-  .mast,
-  .brand,
-  .local,
   .spaced,
-  .choice,
   .step,
-  .metric,
   .outcome {
     display: flex;
     align-items: center;
     gap: calc(var(--spacing) * 3);
   }
-  .mast {
-    min-height: 4.35rem;
-    gap: calc(var(--spacing) * 5);
+  /* A receipt’s name and state, with its download at the end of the row. */
+  .spaced {
+    flex-wrap: wrap;
+    row-gap: 0;
   }
-  .brand {
-    font-family: var(--font-serif);
-    font-size: var(--text-2xl);
-    font-weight: 650;
-    letter-spacing: -0.045em;
-    gap: calc(var(--spacing) * 2);
+  .save {
+    margin-inline-start: auto;
   }
+  /* The label and the value read as one line that wraps. */
+  .tracker {
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-semibold);
+  }
+  .tracker code {
+    display: inline;
+    font-weight: var(--font-weight-normal);
+  }
+  /* Which surface this is, beside the name in the masthead. */
   .workspace {
+    align-self: center;
     border-inline-start: 1px solid var(--color-border);
     padding-inline-start: calc(var(--spacing) * 5);
     color: var(--color-muted-foreground);
   }
-  .local,
   .tag {
     font-weight: var(--font-weight-semibold);
     font-size: var(--text-xs);
@@ -113,18 +124,6 @@
     background: var(--color-secondary);
     border-radius: var(--radius-md);
     padding: calc(var(--spacing) * 1.25) calc(var(--spacing) * 2.5);
-  }
-  .local {
-    margin-inline-start: auto;
-    gap: calc(var(--spacing) * 2);
-  }
-  .local::before {
-    content: "";
-    display: inline-block;
-    width: 0.45rem;
-    height: 0.45rem;
-    border-radius: 50%;
-    background: var(--color-primary);
   }
   .lead {
     max-width: 68ch;
@@ -149,7 +148,7 @@
     color: var(--color-primary);
     border-color: var(--color-primary);
   }
-  .step span {
+  .mark {
     width: 1.6rem;
     height: 1.6rem;
     display: grid;
@@ -158,12 +157,12 @@
     border-radius: 50%;
     font-size: var(--text-sm);
   }
-  .step[aria-current] span {
+  .step[aria-current] .mark {
     background: var(--color-primary);
     color: var(--color-primary-foreground);
     border-color: var(--color-primary);
   }
-  .step.complete span {
+  .step.complete .mark {
     border-color: var(--color-primary);
     background: var(--color-secondary);
   }
@@ -188,8 +187,13 @@
   .evidence h2 {
     font-size: var(--text-2xl);
   }
+  /* The step label sits above the heading and is part of its name. */
   .eyebrow {
+    display: block;
+    margin-block-end: calc(var(--spacing) * 4.5);
+    font-family: var(--font-sans);
     font-size: var(--text-xs);
+    line-height: var(--leading-normal);
     color: var(--color-primary);
     font-weight: var(--font-weight-bold);
     text-transform: uppercase;
@@ -198,31 +202,72 @@
   .small {
     font-size: var(--text-sm);
   }
-  .choice {
-    padding: calc(var(--spacing) * 3.5) calc(var(--spacing) * 4.5);
-    min-height: var(--choice-height);
-    background: var(--color-background);
-    border: 1px solid var(--color-input);
-    border-radius: var(--radius-lg);
-    font-size: 1.05rem;
-    cursor: pointer;
-    margin-block-start: calc(var(--spacing) * 2);
+  #choice {
+    display: grid;
+    gap: calc(var(--spacing) * 2);
   }
-  .choice:has(input:checked) {
-    background: var(--color-secondary);
-    border-color: var(--color-primary);
-    box-shadow: inset 0 0 0 1px var(--color-primary);
-    font-weight: var(--font-weight-semibold);
-  }
-  .choice:has(:focus-visible) {
-    outline: var(--ring-width) solid var(--color-ring);
-    outline-offset: var(--ring-offset);
-  }
-  .choice input:focus-visible {
-    outline: none;
+  #choice legend {
+    margin-block-end: calc(var(--spacing) * 0.5);
   }
   .main-action {
     justify-self: start;
+  }
+  /* What a step proves. Quieter than the step itself, and always in view. */
+  .proof {
+    display: grid;
+    gap: calc(var(--spacing) * 2);
+    padding-block-start: calc(var(--spacing) * 4.5);
+    border-block-start: 1px solid var(--color-border);
+    font-size: var(--text-sm);
+  }
+  .proof h3 {
+    font-size: var(--text-base);
+  }
+  .proof ul {
+    display: grid;
+    gap: calc(var(--spacing) * 1.5);
+    padding-inline-start: calc(var(--spacing) * 5);
+    color: var(--color-body);
+  }
+  .proof ul + h3 {
+    margin-block-start: calc(var(--spacing) * 2);
+  }
+  /* A stopped step. The title says which kind, so the colour is not the message. */
+  .failure,
+  .field-problem {
+    border-inline-start: 4px solid var(--color-destructive);
+    border-radius: var(--radius-md);
+    background: var(--color-destructive-surface);
+    color: var(--color-destructive-ink);
+  }
+  .failure {
+    display: grid;
+    gap: calc(var(--spacing) * 2);
+    padding: calc(var(--spacing) * 3.5) calc(var(--spacing) * 4);
+  }
+  .failure > * {
+    min-width: 0;
+  }
+  .failure p,
+  .failure code {
+    color: var(--color-destructive-ink);
+  }
+  .field-problem {
+    padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3.5);
+    font-weight: var(--font-weight-semibold);
+  }
+  /* The literal code of a failure, as the service or the verifier gave it. */
+  .literal {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: calc(var(--spacing) * 1) calc(var(--spacing) * 2.5);
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-semibold);
+  }
+  .literal code {
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-bold);
   }
   .illustration {
     width: 100%;
@@ -233,13 +278,9 @@
   }
   .receipt {
     display: grid;
-    gap: calc(var(--spacing) * 2);
-    padding-block: calc(var(--spacing) * 3);
+    gap: calc(var(--spacing) * 1.5);
+    padding-block: calc(var(--spacing) * 2.5);
     border-block-start: 1px solid var(--color-border);
-  }
-  .spaced {
-    justify-content: space-between;
-    flex-wrap: wrap;
   }
   /* A tag on the tinted evidence panel needs a step more contrast than the panel. */
   .evidence .tag {
@@ -249,29 +290,35 @@
     color: var(--color-muted-foreground);
     background: var(--color-background);
   }
-  .progress,
-  .alert {
-    display: block;
-    background: var(--color-warning-surface);
-    border-radius: var(--radius-lg);
-    padding: calc(var(--spacing) * 3.5) calc(var(--spacing) * 4);
-    color: var(--color-warning-ink);
-    margin-block-end: calc(var(--spacing) * 4.5);
+  .totals caption {
+    padding-block-end: calc(var(--spacing) * 2);
+    color: var(--color-muted-foreground);
+    font-size: var(--text-sm);
   }
-  .alert {
-    background: var(--color-destructive-surface);
-    color: var(--color-destructive-ink);
-  }
-  .metric {
-    justify-content: space-between;
+  .totals th,
+  .totals td {
     padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3.5);
     border-block-end: 1px solid var(--color-border);
   }
-  .metric.selected {
+  .totals td {
+    text-align: end;
+    font-weight: var(--font-weight-bold);
+    font-variant-numeric: tabular-nums;
+  }
+  /* The counted option is bold as well as tinted. */
+  .totals .selected th,
+  .totals .selected td {
     background: var(--color-secondary);
     color: var(--color-primary);
     font-weight: var(--font-weight-bold);
-    border-radius: var(--radius-lg);
+  }
+  .totals .selected th {
+    border-start-start-radius: var(--radius-lg);
+    border-end-start-radius: var(--radius-lg);
+  }
+  .totals .selected td {
+    border-start-end-radius: var(--radius-lg);
+    border-end-end-radius: var(--radius-lg);
   }
   .checks {
     display: grid;
@@ -291,19 +338,18 @@
     margin-block-start: calc(var(--spacing) * 1);
   }
 
+  /* Below this width the masthead puts the surface name on its second row. */
+  @media (width < 40rem) {
+    .workspace {
+      border: 0;
+      padding-inline-start: 0;
+      padding-block: calc(var(--spacing) * 1) calc(var(--spacing) * 2);
+      font-size: var(--text-sm);
+    }
+  }
   @media (max-width: 740px) {
     .frame {
       width: calc(100% - 2rem);
-    }
-    .mast {
-      min-height: 3.75rem;
-      gap: calc(var(--spacing) * 2);
-    }
-    .brand {
-      font-size: 1.34rem;
-    }
-    .workspace {
-      display: none;
     }
     .columns {
       grid-template-columns: minmax(0, 1fr);
@@ -322,18 +368,27 @@
     .main-action {
       width: 100%;
     }
+    /* The download takes its own row and keeps the reading edge. */
+    .save {
+      flex-basis: 100%;
+      margin-inline-start: 0;
+    }
     .sheet,
     .evidence {
       gap: calc(var(--spacing) * 4);
     }
   }
   @media (forced-colors: active) {
-    .choice:has(input:checked),
-    .metric.selected {
+    .totals .selected th,
+    .totals .selected td {
       outline: 2px solid Highlight;
     }
-    .step[aria-current] span {
+    .step[aria-current] .mark {
       border: 2px solid Highlight;
+    }
+    .failure,
+    .field-problem {
+      border: 1px solid CanvasText;
     }
   }
 }
