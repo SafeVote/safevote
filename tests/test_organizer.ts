@@ -78,6 +78,12 @@ try {
   await stop();
   app = await startOrganizer(dir, { port: 0, google });
   assert.equal((await (await send("/manage/session")).json()).google, true);
+  const direct = await send("/manage/auth/sign-in/social", {
+    provider: "google", idToken: { token: "unsupported-login-method" },
+  });
+  assert.equal(direct.status, 404);
+  assert.equal((await direct.json()).code, "ID_TOKEN_NOT_SUPPORTED");
+  assert.equal(direct.headers.has("set-cookie"), false);
   const signIn = (callbackURL) =>
     send("/manage/auth/sign-in/social", { provider: "google", callbackURL });
   const response = await signIn(app.origin + "/");

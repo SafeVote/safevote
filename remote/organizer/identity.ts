@@ -31,7 +31,9 @@ export async function identity({ origin, file, secret, google }) {
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax" as const, path: "/manage" },
     },
     account: { accountLinking: { enabled: false }, encryptOAuthTokens: true },
-    socialProviders: google ? { google } : {},
+    // This service starts an authorization-code redirect. A caller-supplied
+    // provider token must never mint a fresh organizer session.
+    socialProviders: google ? { google: { ...google, disableIdTokenSignIn: true } } : {},
     rateLimit: { enabled: true, window: 60, max: 60 },
     plugins: [
       passkey({

@@ -6,6 +6,8 @@
 
 For a quick trial, use the loopback steps below. For the hosted path, follow the [signed roster rehearsal](#signed-roster-rehearsal) with an issuer and an independent reviewer.
 
+Optional Google sign-in accepts only the server-initiated authorization code redirect. Direct provider tokens cannot start or refresh an organizer session. The [HTTP regression test](../tests/test_organizer.ts) checks both paths locally without sending credentials to Google.
+
 ## Try the complete journey
 
 Use fictional participants. Work from the repository root with the pinned Lean toolchain and recent Node with SQLite and Web Crypto. The development run used Node 26.12.1. Install the locked service dependencies once.
