@@ -228,7 +228,11 @@ export async function startDev({ port = 0 }: { port?: number } = {}): Promise<De
       }
     } catch (error) {
       if (error instanceof RequestError) send(error.status, { error: error.message });
-      else send(500, { error: "rehearsal-failed" });
+      else {
+        // The page is told only that the service failed. The cause belongs in this terminal.
+        console.error(error);
+        send(500, { error: "rehearsal-failed" });
+      }
     }
   }
   const server = createServer(
