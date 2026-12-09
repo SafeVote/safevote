@@ -20,6 +20,11 @@ try {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM, headless: true });
   context = await browser.newContext({ viewport: { width: 390, height: 844 }, acceptDownloads: true });
   const page = await context.newPage();
+  const shot = async (name: string) => {
+    if (!process.env.SV_SCREENSHOTS) return;
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: join(process.env.SV_SCREENSHOTS, name + ".png"), fullPage: true });
+  };
   const failures = [];
   page.on("pageerror", (e) => failures.push(e.message));
   page.setDefaultTimeout(10000);
@@ -40,6 +45,12 @@ try {
   await page.goto(srv.origin);
   await heading("Find your ballot");
   await checkPage(page, "voter home");
+  if (process.env.SV_SCREENSHOTS) {
+    await shot("voter-mobile");
+    await page.setViewportSize({ width: 1240, height: 850 });
+    await shot("voter");
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.fill("#pin", "0".repeat(64));
   await click("Find my election");
@@ -53,6 +64,12 @@ try {
   assert.equal(await page.evaluate(() => (document.activeElement as HTMLInputElement).name), "race0");
   await page.getByLabel("River Chen").check();
   await page.getByLabel("Yes").check();
+  await shot("ballot");
+  await click("Review ballot");
+  await shot("review");
+  await click("Edit Representative");
+  assert.equal(await page.evaluate(() => (document.activeElement as HTMLInputElement).name), "race0");
+  assert(await page.getByLabel("River Chen").isChecked());
   await click("Review ballot");
   await page.getByText("How can I check the encryption?").click();
   await checkPage(page, "review and challenge");
@@ -81,9 +98,30 @@ try {
   assert.equal(await page.getByRole("button", { name: "Save receipt" }).count(), 0);
   await open();
   await heading("Confirm your return");
+  // A bogus receipt must not clear the exact retry or claim success.
+  const saved = () =>
+    page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("sv.pending.")));
+  const pendingBefore = await saved();
+  assert.equal(pendingBefore.length, 1);
+  await page.route(
+    "**/cast",
+    async (route) => {
+      const reply = await route.fetch();
+      const ticket = await reply.json();
+      ticket[4] = "00".repeat(256);
+      await route.fulfill({ status: 200, json: ticket });
+    },
+    { times: 1 },
+  );
+  await click("Retry return");
+  await page.locator("#error:not(:empty)").waitFor();
+  assert.deepEqual(await saved(), pendingBefore);
+  assert.equal(await page.getByRole("heading", { name: "Ballot received" }).count(), 0);
   await click("Retry return");
   await heading("Ballot received");
   await checkPage(page, "signed receipt");
+  assert.deepEqual(await saved(), []);
+  await shot("receipt");
   const [download] = await Promise.all([page.waitForEvent("download"), click("Save receipt")]);
   await download.saveAs(tmp + "/ticket.json");
   await page.route("**/status", pending, { times: 1 });
@@ -112,10 +150,15 @@ try {
   await click("Check result");
   await heading("Your ballot counted");
   await checkPage(page, "successful recount");
+  await shot("counted");
   await click("Check another receipt");
   await click("Check result");
   await heading("The totals checked out");
 
+  const external: string[] = [];
+  page.on("request", (req) => {
+    if (/^https?:/.test(req.url())) external.push(req.url());
+  });
   await page.goto(pathToFileURL(process.cwd() + "/build/web/remote/index.html").href);
   await page.fill("#pin", pin);
   await page.setInputFiles("#receipt", tmp + "/ticket.json");
@@ -142,6 +185,7 @@ try {
   assert.equal(backup[1], share);
   assert.match(share, /^[0-9a-f]{512}$/);
   assert.deepEqual(failures, []);
+  assert.deepEqual(external, [], "offline verifier must never fetch a network resource");
   console.log(
     "Voter flow passed including code checks, archive delay, retry, replacement, recount, offline receipt and key backup.",
   );

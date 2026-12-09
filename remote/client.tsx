@@ -23,6 +23,7 @@ type Screen = {
   description: string;
   step?: string;
   home?: boolean;
+  focusIndex?: number;
   body: () => JSX.Element;
 };
 
@@ -99,7 +100,7 @@ function Desk() {
       else button.removeAttribute("aria-current");
     });
     queueMicrotask(() => {
-      if (screen !== page()) return;
+      if (screen !== page() || screen.focusIndex !== undefined) return;
       el("heading").focus({ preventScroll: true });
       window.scrollTo(0, 0);
     });
@@ -141,6 +142,7 @@ function invalid(input: HTMLElement, reason: string): never {
 }
 async function run(message: string, action: Action, fallback?: string) {
   if (busy()) return;
+  const previousPage = page();
   const active = document.activeElement as HTMLElement;
   setBusy(true);
   desk.setAttribute("aria-busy", "true");
@@ -168,6 +170,11 @@ async function run(message: string, action: Action, fallback?: string) {
       const target = desk.querySelector<HTMLElement>("[aria-invalid]") || el("error");
       target.focus({ preventScroll: true });
       target.scrollIntoView({ block: "center" });
+    } else if (previousPage !== page() && page()?.focusIndex !== undefined) {
+      // The selection cannot take focus until the busy state releases the inputs.
+      const box = el("race-" + page().focusIndex);
+      box.querySelector<HTMLInputElement>("input:checked").focus({ preventScroll: true });
+      box.scrollIntoView({ block: "center" });
     } else if (active?.isConnected && document.activeElement === document.body)
       active.focus({ preventScroll: true });
   }
@@ -657,6 +664,7 @@ function mark(notice = "", focusIndex?: number) {
     tab: "vote",
     title: e.title,
     step: "Step 1 of 3 · Mark your ballot",
+    focusIndex,
     description: "Choose one option for each contest. You’ll review your choices before you send them.",
     body: () => (
       <>
@@ -706,12 +714,6 @@ function mark(notice = "", focusIndex?: number) {
       </>
     ),
   });
-  if (focusIndex !== undefined)
-    queueMicrotask(() => {
-      const box = el("race-" + focusIndex);
-      box.querySelector<HTMLInputElement>("input:checked").focus({ preventScroll: true });
-      box.scrollIntoView({ block: "center" });
-    });
 }
 function review() {
   async function cast() {
