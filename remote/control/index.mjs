@@ -1,8 +1,25 @@
 // The HTTP adapter supplies a verified session principal. This module never
 // accepts login tokens, authenticates an identity, or receives a private key.
-import { constants, createHash, createPublicKey, randomBytes, randomUUID, verify } from "node:crypto";
+import {
+  constants,
+  createHash,
+  createPublicKey,
+  randomBytes,
+  randomUUID,
+  verify,
+} from "node:crypto";
 import { closeSync, openSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import {
+  accountCommitment,
+  digest as registrationDigest,
+  reviewPacket,
+  rosterPolicy,
+  rosterRequest,
+  validateOrigin,
+  verifyApproval,
+  verifyRoster,
+} from "./roster.mjs";
 
 const application = 0x53564331;
 const schema = readFileSync(new URL("schema.sql", import.meta.url), "utf8");
@@ -34,10 +51,17 @@ function specification(input, now, epoch = hex(32)) {
   const printable = (s) => typeof s === "string" && /^[ -~]{1,308}$/.test(s) && s.trim() === s;
   check(printable(title), "invalid-title");
   check(
-    Number.isInteger(start) && Number.isInteger(stop) && now < start && start < stop && stop < 2 ** 32,
+    Number.isInteger(start) &&
+      Number.isInteger(stop) &&
+      now < start &&
+      start < stop &&
+      stop < 2 ** 32,
     "invalid-window",
   );
-  check(Array.isArray(contests) && contests.length >= 1 && contests.length <= 16, "invalid-contests");
+  check(
+    Array.isArray(contests) && contests.length >= 1 && contests.length <= 16,
+    "invalid-contests",
+  );
   let width = 0;
   const names = new Set();
   for (const contest of contests) {
@@ -153,7 +177,7 @@ function transaction(db, fn, write = true) {
   }
 }
 
-function openStore(filename) {
+function openStore(filename, pin) {
   if (filename !== ":memory:") {
     try {
       closeSync(openSync(filename, "wx", 0o600));
@@ -170,11 +194,18 @@ function openStore(filename) {
         check(!db.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get(), "wrong-control-store");
         db.exec(schema);
         db.exec("PRAGMA application_id = " + application + "; PRAGMA user_version=1");
-      } else {
+      } else check(app === application, "wrong-control-store");
+      const version = db.prepare("PRAGMA user_version").get().user_version;
+      check(version === 1 || version === 2, "wrong-control-store");
+      if (version === 2) {
         check(
-          app === application && db.prepare("PRAGMA user_version").get().user_version === 1,
-          "wrong-control-store",
+          pin && db.prepare("SELECT pin FROM authority WHERE singleton=1").get()?.pin === pin,
+          "roster-policy-mismatch",
         );
+      } else if (pin) {
+        check(app === 0, "practice-store-mismatch");
+        db.exec(readFileSync(new URL("guard.sql", import.meta.url), "utf8"));
+        db.prepare("INSERT INTO authority VALUES (1,?)").run(pin);
       }
     });
     db.exec("PRAGMA secure_delete=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL");
@@ -185,8 +216,13 @@ function openStore(filename) {
   }
 }
 
-export function openControl(filename, { clock = () => Math.floor(Date.now() / 1000) } = {}) {
-  const db = openStore(filename);
+export function openControl(
+  filename,
+  { clock = () => Math.floor(Date.now() / 1000), policy: configuration, origin } = {},
+) {
+  const policy = configuration === undefined ? undefined : rosterPolicy(configuration);
+  if (policy) validateOrigin(origin);
+  const db = openStore(filename, policy && registrationDigest("store", [policy, origin]));
   const sql = (text) => db.prepare(text);
   function now() {
     const t = clock();
@@ -223,10 +259,22 @@ export function openControl(filename, { clock = () => Math.floor(Date.now() / 10
     };
   }
   function detail(row) {
-    const seats = sql("SELECT id,label,status,expires FROM seats WHERE election=? ORDER BY rowid").all(
-      row.id,
-    );
-    return { ...summary(row), seats: seats.map((s) => ({ ...s })) };
+    const seats = sql(
+      "SELECT id,label,status,expires FROM seats WHERE election=? ORDER BY rowid",
+    ).all(row.id);
+    const result = { ...summary(row), seats: seats.map((s) => ({ ...s })) };
+    if (policy) {
+      const stored = sql("SELECT digest,signed FROM rosters WHERE election=?").get(row.id);
+      const records = stored?.signed ? verifiedRecords(row, stored) : [];
+      const assigned = new Set(seats.filter((s) => s.status !== "withdrawn").map((s) => s.label));
+      result.roster = {
+        district: policy.district,
+        style: policy.style,
+        digest: stored?.digest ?? null,
+        missing: records.filter((r) => !assigned.has(r.id)).map((r) => r.id),
+      };
+    }
+    return result;
   }
 
   // The chain is an exportable consistency check. Independent checkpoints are
@@ -273,18 +321,69 @@ export function openControl(filename, { clock = () => Math.floor(Date.now() / 10
       at = now();
     const spec = specification(input, at),
       id = randomUUID();
-    sql("INSERT INTO elections (id,owner,spec) VALUES (?,?,?)").run(id, owner, JSON.stringify(spec));
+    sql("INSERT INTO elections (id,owner,spec) VALUES (?,?,?)").run(
+      id,
+      owner,
+      JSON.stringify(spec),
+    );
     record(owned(actor, id), at, "created", null, hash("spec", spec));
     return detail(owned(actor, id));
   }
 
+  function requestFor(row) {
+    check(policy, "roster-policy-required");
+    return rosterRequest(policy, origin, row.id, JSON.parse(row.spec));
+  }
+  function request(actor, id) {
+    const row = owned(actor, id);
+    draft(row, now());
+    return requestFor(row);
+  }
+  function verifiedRecords(
+    row,
+    stored = sql("SELECT signed,digest FROM rosters WHERE election=?").get(row.id),
+  ) {
+    check(stored?.signed, "roster-required");
+    const signed = JSON.parse(stored.signed);
+    check(verifyRoster(policy, requestFor(row), signed) === stored.digest, "invalid-roster");
+    return signed.roster.records;
+  }
+  function importRoster(actor, id, signed) {
+    const row = owned(actor, id),
+      at = now();
+    draft(row, at);
+    const scope = requestFor(row);
+    check(!sql("SELECT 1 FROM rosters WHERE election=?").get(id), "roster-already-set");
+    const commitment = verifyRoster(policy, scope, signed);
+    sql("INSERT INTO rosters (election,digest,signed) VALUES (?,?,?)").run(
+      id,
+      commitment,
+      JSON.stringify(signed),
+    );
+    record(row, at, "roster", null, commitment);
+    return detail(owned(actor, id));
+  }
+  function matchedAccount(scope, recipient) {
+    check(recipient?.issuer === scope.origin + "/registration", "invalid-invite");
+    return accountCommitment(scope, recipient.subject);
+  }
   function invite(actor, id, value, recipient) {
     const row = owned(actor, id),
       at = now();
     draft(row, at);
     const label = labelOf(value),
       labelKey = label.toLowerCase();
-    const target = recipient === undefined ? null : principal(recipient);
+    let target;
+    if (policy) {
+      const record = verifiedRecords(row).find((item) => item.id === value);
+      check(
+        record &&
+          (recipient === undefined ||
+            matchedAccount(requestFor(row), recipient) === record.account),
+        "ineligible-voter",
+      );
+      target = record.account;
+    } else target = recipient === undefined ? null : principal(recipient);
     const prior = sql(
       "SELECT 1 FROM seats WHERE election=? AND status<>'withdrawn' AND (label_key=? OR recipient=?)",
     );
@@ -355,10 +454,16 @@ export function openControl(filename, { clock = () => Math.floor(Date.now() / 10
     const seat =
       sql(`SELECT s.*, e.spec,e.revision,e.digest FROM seats s JOIN elections e ON e.id=s.election
       WHERE s.token_hash=? AND s.status='invited'`).get(hash("invite", token));
-    check(
-      seat && (seat.recipient === null || (recipient && principal(recipient) === seat.recipient)),
-      "invalid-invite",
-    );
+    check(seat, "invalid-invite");
+    if (policy) {
+      const scope = rosterRequest(policy, origin, seat.election, JSON.parse(seat.spec));
+      check(matchedAccount(scope, recipient) === seat.recipient, "invalid-invite");
+    } else {
+      check(
+        seat.recipient === null || (recipient && principal(recipient) === seat.recipient),
+        "invalid-invite",
+      );
+    }
     check(at < seat.expires, "invite-expired");
     draft(seat, at);
     return seat;
@@ -408,36 +513,102 @@ export function openControl(filename, { clock = () => Math.floor(Date.now() / 10
     return { title: JSON.parse(seat.spec).title, status: "enrolled" };
   }
 
-  function freeze(actor, id, revision) {
-    const row = owned(actor, id),
-      at = now();
+  function prepare(actor, row, revision, at) {
+    const id = row.id;
     draft(row, at);
     check(Number.isSafeInteger(revision) && revision === row.revision, "stale-revision");
     const { counts } = summary(row);
     check(!counts.invited, "pending-invites");
     check(counts.enrolled > 0, "empty-roll");
-    const roll = sql("SELECT voter FROM seats WHERE election=? AND status='enrolled' ORDER BY voter")
+    const roll = sql(
+      "SELECT voter FROM seats WHERE election=? AND status='enrolled' ORDER BY voter",
+    )
       .all(id)
       .map((s) => s.voter);
     for (const voter of roll) keyFingerprint(voter);
     const digest = hash("freeze", JSON.parse(row.spec), roll);
-    audit(actor, id);
+    const history = audit(actor, id);
+    const bundle = { spec: JSON.parse(row.spec), roll, digest };
+    if (!policy) return { bundle };
+    const records = verifiedRecords(row);
+    const enrolled = sql(
+      "SELECT label,recipient FROM seats WHERE election=? AND status='enrolled' ORDER BY label",
+    ).all(id);
+    check(
+      enrolled.length === records.length &&
+        enrolled.every(
+          (seat, i) => seat.label === records[i].id && seat.recipient === records[i].account,
+        ),
+      "incomplete-roster",
+    );
+    const rosterDigest = sql("SELECT digest FROM rosters WHERE election=?").get(id).digest;
+    check(
+      history[1]?.action === "roster" && history[1].commitment === rosterDigest,
+      "invalid-history",
+    );
+    return reviewPacket(requestFor(row), revision, history.at(-1).digest, rosterDigest, bundle);
+  }
+  function review(actor, id, revision) {
+    const row = owned(actor, id);
+    check(policy, "roster-policy-required");
+    return prepare(actor, row, revision, now());
+  }
+  function freeze(actor, id, revision, approval) {
+    const row = owned(actor, id),
+      at = now();
+    const packet = prepare(actor, row, revision, at);
+    const { roll, digest } = packet.bundle;
+    if (policy) {
+      verifyApproval(policy, packet, approval);
+      sql("UPDATE rosters SET signed=NULL,approval=? WHERE election=?").run(
+        JSON.stringify(approval),
+        id,
+      );
+      record(row, at, "approved", null, approval.reviewDigest);
+      row.revision++;
+    }
     record(row, at, "frozen", null, digest);
     // Drop the live mapping before sealing. Historical backups and WAL pages
     // still require operational protections and a retention policy.
     sql("UPDATE seats SET voter=NULL, recipient=NULL WHERE election=?").run(id);
-    sql("UPDATE elections SET frozen_roll=?,digest=? WHERE id=?").run(JSON.stringify(roll), digest, id);
+    sql("UPDATE elections SET frozen_roll=?,digest=? WHERE id=?").run(
+      JSON.stringify(roll),
+      digest,
+      id,
+    );
     return detail(owned(actor, id));
   }
   function exportElection(actor, id) {
     const row = owned(actor, id);
     check(row.digest !== null, "not-frozen");
-    audit(actor, id);
+    const history = audit(actor, id);
     const list = sql("SELECT frozen_roll FROM elections WHERE id=?").get(id).frozen_roll;
-    return validateBundle(
+    const bundle = validateBundle(
       { spec: JSON.parse(row.spec), roll: JSON.parse(list), digest: row.digest },
       row.digest,
     );
+    if (policy) {
+      const stored = sql("SELECT digest,approval FROM rosters WHERE election=?").get(id);
+      const approved = history.at(-2);
+      check(
+        stored?.approval &&
+          approved?.action === "approved" &&
+          history[1]?.action === "roster" &&
+          history[1].commitment === stored.digest,
+        "invalid-history",
+      );
+      const packet = reviewPacket(
+        requestFor(row),
+        row.revision - 2,
+        approved.previous,
+        stored.digest,
+        bundle,
+      );
+      const approval = JSON.parse(stored.approval);
+      verifyApproval(policy, packet, approval);
+      check(approved.commitment === approval.reviewDigest, "invalid-history");
+    }
+    return bundle;
   }
   const run =
     (fn) =>
@@ -455,6 +626,9 @@ export function openControl(filename, { clock = () => Math.floor(Date.now() / 10
         .all(principal(actor))
         .map(summary),
     ),
+    request: read(request),
+    importRoster: run(importRoster),
+    review: read(review),
     invite: run(invite),
     reissue: run(reissue),
     withdraw: run(withdraw),

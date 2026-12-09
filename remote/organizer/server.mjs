@@ -29,13 +29,13 @@ const now = () => Math.floor(Date.now() / 1000);
 function problem(code, status = 400) {
   throw Object.assign(Error(code), { status, publicCode: code });
 }
-async function input(req) {
+async function input(req, limit = 65536) {
   if (req.headers["content-type"] !== "application/json") problem("invalid-request", 415);
   const chunks = [];
   let n = 0;
   for await (const chunk of req) {
     n += chunk.length;
-    if (n > 65536) problem("request-too-large", 413);
+    if (n > limit) problem("request-too-large", 413);
     chunks.push(chunk);
   }
   let v;
@@ -48,9 +48,10 @@ async function input(req) {
   return v;
 }
 
-export async function startOrganizer(directory, { port = 9090, tls, secret, google } = {}) {
+export async function startOrganizer(directory, { port = 9090, tls, secret, google, policy } = {}) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   if (tls && !secret) throw Error("missing-auth-secret");
+  if (tls && !policy) throw Error("missing-roster-policy");
   if (!secret) {
     // Only for the loopback workspace. Hosted instances use a stable external secret.
     const path = join(directory, "session-secret");
@@ -120,7 +121,7 @@ export async function startOrganizer(directory, { port = 9090, tls, secret, goog
           const session = await auth.resolve(req);
           if (!session) problem("sign-in-required", 401);
           who = recipient(reference(session.actor));
-        } else if (tls) problem("sign-in-required", 401);
+        } else if (policy) problem("sign-in-required", 401);
         const ip = req.socket.remoteAddress;
         const bucket = Math.floor(now() / 60);
         if (hits.get(ip)?.bucket !== bucket) hits.set(ip, { bucket, count: 0 });
@@ -139,7 +140,7 @@ export async function startOrganizer(directory, { port = 9090, tls, secret, goog
       if (!path.startsWith("/manage/")) problem("not-found", 404);
       const session = await auth.resolve(req);
       if (req.method === "GET" && path === "/manage/session") {
-        return send(200, { name: session?.name ?? null, google: !!google, boundOnly: !!tls });
+        return send(200, { name: session?.name ?? null, google: !!google, boundOnly: !!policy });
       }
       if (!session) problem("sign-in-required", 401);
       const { actor } = session;
@@ -148,7 +149,7 @@ export async function startOrganizer(directory, { port = 9090, tls, secret, goog
       if (req.method === "GET" && path === "/manage/elections")
         return send(200, controllers.list(actor));
       if (req.method !== "POST") problem("not-found", 404);
-      const data = await input(req),
+      const data = await input(req, path === "/manage/import-roster" ? 1048576 : 65536),
         { id, label, seatId, revision } = data;
       switch (path) {
         case "/manage/create":
@@ -163,6 +164,12 @@ export async function startOrganizer(directory, { port = 9090, tls, secret, goog
           );
         case "/manage/view":
           return send(200, controllers.get(actor, id));
+        case "/manage/roster-request":
+          return send(200, controllers.request(actor, id));
+        case "/manage/import-roster":
+          return send(200, controllers.importRoster(actor, id, data.signed));
+        case "/manage/review":
+          return send(200, controllers.review(actor, id, revision));
         case "/manage/invite":
           return send(
             201,
@@ -170,7 +177,7 @@ export async function startOrganizer(directory, { port = 9090, tls, secret, goog
               actor,
               id,
               label,
-              data.reference || tls ? recipient(data.reference) : undefined,
+              data.reference ? recipient(data.reference) : undefined,
             ),
           );
         case "/manage/withdraw":
@@ -180,7 +187,7 @@ export async function startOrganizer(directory, { port = 9090, tls, secret, goog
         case "/manage/freeze":
           if (!Number.isFinite(session.authenticatedAt) || now() - session.authenticatedAt > 900)
             problem("fresh-sign-in-required", 403);
-          return send(200, controllers.freeze(actor, id, revision));
+          return send(200, controllers.freeze(actor, id, revision, data.approval));
         case "/manage/export":
           return send(200, controllers.exportElection(actor, id));
         default:
@@ -206,7 +213,7 @@ export async function startOrganizer(directory, { port = 9090, tls, secret, goog
     auth?.close();
   });
   try {
-    controllers = openControl(join(directory, "roll.sqlite"));
+    controllers = openControl(join(directory, "roll.sqlite"), { policy, origin });
     auth = await identity({ origin, file: join(directory, "identity.sqlite"), secret, google });
   } catch (err) {
     server.close();

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { request } from "node:https";
-import { randomBytes } from "node:crypto";
+import { randomBytes, generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -52,7 +52,17 @@ try {
     "/election",
   ])
     assert.equal((await send(path)).status, 404);
-  for (const path of ["invite", "freeze", "create", "export", "view", "join/preview"])
+  for (const path of [
+    "invite",
+    "freeze",
+    "create",
+    "export",
+    "view",
+    "join/preview",
+    "roster-request",
+    "import-roster",
+    "review",
+  ])
     assert.equal(
       (await send("/manage/" + path, { actor: { issuer: app.origin, subject: "spoofed" } })).status,
       401,
@@ -104,11 +114,16 @@ try {
     { stdio: "pipe" },
   );
   const origin = "https://localhost";
-  app = await startOrganizer(dir, {
+  const hosted = {
     port: 0,
     tls: { bind: "127.0.0.1", origin, key, cert },
     secret: randomBytes(48).toString("hex"),
-  });
+  };
+  const pin = () => generateKeyPairSync("ed25519").publicKey.export({ format: "jwk" }).x;
+  const policy = { issuerKey: pin(), reviewerKey: pin(), district: "Cedar", style: "North" };
+  await assert.rejects(startOrganizer(dir, hosted), /missing-roster-policy/);
+  await assert.rejects(startOrganizer(dir, { ...hosted, policy }), /practice-store-mismatch/);
+  app = await startOrganizer(join(dir, "guarded"), { ...hosted, policy });
   const secure = (path, method = "GET") =>
     new Promise((resolve, reject) => {
       const req = request(

@@ -1,10 +1,13 @@
 // The domain accepts only principals supplied by the server session adapter.
 // Run after "make build" for the final handoff to the Lean ceremony checker.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
+import { randomBytes, sign as signDigest } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { digest as registrationDigest, issuePayload } from "../remote/control/roster.mjs";
 import { openControl, enrollmentMessage, validateBundle } from "../remote/control/index.mjs";
 import { configure, createOperator } from "../remote/ceremony.mjs";
 import { B, W, read, privateKey, publicKey, signature, verify } from "../remote/shared.mjs";
@@ -55,7 +58,10 @@ try {
       ["Q", ["A", "B"]],
       ["Q", ["C", "D"]],
     ],
-    Array.from({ length: 5 }, (_, i) => [String(i), Array.from({ length: 31 }, (_, j) => String(j))]),
+    Array.from({ length: 5 }, (_, i) => [
+      String(i),
+      Array.from({ length: 31 }, (_, j) => String(j)),
+    ]),
   ])
     err("invalid-contests", () => db.create(owner, { ...manifest, contests }));
   for (const bad of [
@@ -127,8 +133,12 @@ try {
   const redone = peer.challenge(fresh.token, voter, recipient);
   const good = sign(redone.challenge);
   err("invalid-proof", () => db.enroll(fresh.token, voter, sign(proof.challenge), recipient));
-  err("invalid-proof", () => db.enroll(fresh.token, voter, sign(redone.challenge, backup), recipient));
-  err("invalid-proof", () => db.enroll(fresh.token, second, sign(redone.challenge, backup), recipient));
+  err("invalid-proof", () =>
+    db.enroll(fresh.token, voter, sign(redone.challenge, backup), recipient),
+  );
+  err("invalid-proof", () =>
+    db.enroll(fresh.token, second, sign(redone.challenge, backup), recipient),
+  );
   err("invalid-proof", () =>
     db.enroll(fresh.token, voter, signature(key, Buffer.from(redone.challenge, "hex")), recipient),
   );
@@ -254,7 +264,9 @@ try {
   assert.equal(newLink.expires, manifest.start);
   time = manifest.start;
   err("invite-expired", () => db.challenge(newLink.token, voter));
-  err("enrollment-closed", () => db.freeze(other, separate.id, db.get(other, separate.id).revision));
+  err("enrollment-closed", () =>
+    db.freeze(other, separate.id, db.get(other, separate.id).revision),
+  );
   assert.deepEqual(db.exportElection(owner, id), bundle);
   const raw = new DatabaseSync(file);
   try {
@@ -289,6 +301,7 @@ try {
   unrelated.exec("CREATE TABLE unrelated (id TEXT)");
   unrelated.close();
   err("wrong-control-store", () => openControl(foreign));
+  testSignedRoll();
   // Hand the exact exported files to the existing ceremony and verify the resulting config in Lean.
   const announcements = [];
   for (const [role, n] of [
@@ -315,4 +328,199 @@ try {
   db?.close();
   peer?.close();
   rmSync(dir, { recursive: true, force: true });
+}
+
+// Two offline workstations, one online registrar and a separate reviewing
+// operator. File-only transfer avoids deploying issuer or reviewer HTTP routes.
+function testSignedRoll() {
+  const clock = () => manifest.start - 600;
+  const path = (name) => join(dir, name);
+  const save = (name, value) => writeFileSync(path(name), JSON.stringify(value));
+  const offline = (...args) =>
+    execFileSync(
+      process.execPath,
+      [join(process.cwd(), "remote/control/roster-cli.mjs"), ...args],
+      { cwd: dir, stdio: "pipe", encoding: "utf8" },
+    );
+  offline("keygen", "issuer");
+  offline("keygen", "reviewer");
+  assert.equal(statSync(path("issuer.pem")).mode & 0o077, 0);
+  assert.throws(() => offline("keygen", "issuer"), /output-already-exists/);
+  assert.throws(
+    () => offline("policy", "D1", "B2", "issuer.pub", "issuer.pub", "bad"),
+    /invalid-roster-policy/,
+  );
+  offline("policy", "D1", "B2", "issuer.pub", "reviewer.pub", "policy");
+  const policy = read(path("policy"));
+  const origin = owner.issuer,
+    options = { clock, origin, policy };
+  const filename = path("guarded.sqlite");
+  const service = openControl(filename, options);
+  try {
+    err("roster-policy-mismatch", () => openControl(filename));
+    err("roster-policy-mismatch", () =>
+      openControl(filename, { ...options, origin: other.issuer }),
+    );
+    err("roster-policy-mismatch", () =>
+      openControl(filename, { ...options, policy: { ...policy, style: "B3" } }),
+    );
+    err("practice-store-mismatch", () => openControl(file, options));
+    const { id } = service.create(owner, manifest);
+    const scope = service.request(owner, id);
+    const id1 = "01".repeat(16),
+      id2 = "02".repeat(16);
+    const code = () => randomBytes(32).toString("base64url");
+    const a = { issuer: origin + "/registration", subject: code() };
+    const b = { issuer: a.issuer, subject: code() };
+    const alice = { id: id1, accountCode: a.subject, district: "D1", style: "B2" };
+    const bob = { ...alice, id: id2, accountCode: b.subject };
+    const issue = (changes) => issuePayload(policy, scope, [alice, { ...bob, ...changes }]);
+    for (const bad of [
+      { id: id1 },
+      { id: "name" },
+      { accountCode: a.subject },
+      { email: "forbidden" },
+    ])
+      err("invalid-roster", () => issue(bad));
+    for (const bad of [{ district: "D2" }, { style: "B3" }])
+      err("wrong-ballot-style", () => issue(bad));
+    err("invalid-reference", () => issue({ accountCode: "ambiguous" }));
+    err("not-found", () => service.request(other, id));
+    err("roster-required", () => service.invite(owner, id, id1, a));
+    save("request", scope);
+    save("people", [bob, alice]);
+    assert.throws(
+      () => offline("issue", "policy", "request", "people", "reviewer.pem", "bad"),
+      /wrong-signing-key/,
+    );
+    offline("issue", "policy", "request", "people", "issuer.pem", "signed");
+    const signed = read(path("signed"));
+    assert(!JSON.stringify(signed).includes(a.subject));
+    assert(!JSON.stringify(signed).includes(b.subject));
+    const another = service.create(owner, manifest);
+    err("wrong-roster-scope", () => service.importRoster(owner, another.id, signed));
+    err("not-found", () => service.importRoster(other, id, signed));
+    const invalid = structuredClone(signed);
+    invalid.roster.records[0].account = "ff".repeat(32);
+    err("invalid-roster-signature", () => service.importRoster(owner, id, invalid));
+    invalid.roster.records[0].style = "other";
+    err("wrong-ballot-style", () => service.importRoster(owner, id, invalid));
+    invalid.roster.records[0] = invalid.roster.records[1];
+    err("invalid-roster", () => service.importRoster(owner, id, invalid));
+    assert.deepEqual(service.importRoster(owner, id, signed).roster.missing, [id1, id2]);
+    err("roster-already-set", () => service.importRoster(owner, id, signed));
+    err("ineligible-voter", () => service.invite(owner, id, "ff".repeat(16)));
+    err("ineligible-voter", () => service.invite(owner, id, id1, b));
+    const first = service.invite(owner, id, id1);
+    assert(first.bound);
+    err("duplicate-label", () => service.invite(owner, id, id1));
+    for (const account of [undefined, b, { ...a, issuer: "https://attacker.invalid" }])
+      err("invalid-invite", () => service.preview(first.token, account));
+    const enroll = (invite, who, sk) => {
+      const pk = publicKey(sk);
+      const proof = service.challenge(invite.token, pk, who);
+      return service.enroll(invite.token, pk, sign(proof.challenge, sk), who);
+    };
+    enroll(first, a, key);
+    const revision = () => service.get(owner, id).revision;
+    err("incomplete-roster", () => service.review(owner, id, revision()));
+    const second = service.invite(owner, id, id2, b);
+    err("pending-invites", () => service.review(owner, id, revision()));
+    enroll(second, b, backup);
+    err("not-found", () => service.review(other, id, revision()));
+    const prepare = () => {
+      const packet = service.review(owner, id, revision());
+      save("packet", packet);
+      const inspected = JSON.parse(offline("inspect", "policy", "signed", "packet"));
+      assert.deepEqual(inspected.voterIds, [id1, id2]);
+      assert.equal(inspected.enrolled, 2);
+      assert.equal(inspected.packageDigest, packet.bundle.digest);
+      return inspected.reviewDigest;
+    };
+    const prior = revision();
+    const digest = prepare();
+    err("approval-required", () => service.freeze(owner, id, prior));
+    assert.throws(
+      () => offline("approve", "policy", "signed", "packet", digest, "issuer.pem", "bad"),
+      /wrong-signing-key/,
+    );
+    offline("approve", "policy", "signed", "packet", digest, "reviewer.pem", "old");
+    const old = read(path("old"));
+    const forged = signDigest(
+      null,
+      Buffer.from(digest, "hex"),
+      readFileSync(path("issuer.pem")),
+    ).toString("base64url");
+    err("invalid-approval", () => service.freeze(owner, id, prior, { ...old, signature: forged }));
+    service.withdraw(owner, id, second.seatId);
+    err("stale-revision", () => service.freeze(owner, id, prior, old));
+    err("incomplete-roster", () => service.freeze(owner, id, revision(), old));
+    enroll(service.invite(owner, id, id2), b, privateKey());
+    err("approval-required", () => service.freeze(owner, id, revision(), old));
+    const reviewed = prepare();
+    assert.notEqual(digest, reviewed);
+    assert.throws(
+      () => offline("approve", "policy", "signed", "packet", digest, "reviewer.pem", "bad"),
+      /review-changed/,
+    );
+    const packet = read(path("packet"));
+    save("tampered", { ...packet, rosterDigest: registrationDigest("roster", invalid.roster) });
+    assert.throws(() => offline("inspect", "policy", "signed", "tampered"), /invalid-review/);
+    offline("approve", "policy", "signed", "packet", reviewed, "reviewer.pem", "approval");
+    const approval = read(path("approval"));
+    const closed = service.freeze(owner, id, revision(), approval);
+    const events = service.audit(owner, id);
+    assert.equal(events.at(-2).commitment, reviewed);
+    assert.equal(events.at(-2).action, "approved");
+    assert.equal(events.at(-1).commitment, closed.digest);
+    const bundle = service.exportElection(owner, id);
+    assert.deepEqual(bundle, packet.bundle);
+    save("released", bundle);
+    assert.equal(
+      offline("verify", "policy", "signed", "packet", "approval", "released").trim(),
+      bundle.digest,
+    );
+    assert.throws(
+      () => offline("verify", "policy", "signed", "packet", "approval", "request"),
+      /package-mismatch/,
+    );
+    for (const secret of [
+      a.subject,
+      b.subject,
+      id1,
+      id2,
+      signed.signature,
+      approval.signature,
+      policy.issuerKey,
+    ])
+      assert(!JSON.stringify([bundle, events]).includes(secret));
+    const check = new DatabaseSync(filename, { readOnly: true });
+    try {
+      assert.equal(
+        check.prepare("SELECT signed FROM rosters WHERE election=?").get(id).signed,
+        null,
+      );
+      assert.equal(
+        check
+          .prepare(
+            "SELECT count(*) AS n FROM seats WHERE recipient IS NOT NULL OR voter IS NOT NULL",
+          )
+          .get().n,
+        0,
+      );
+    } finally {
+      check.close();
+    }
+    const reopened = openControl(filename, options);
+    try {
+      assert.deepEqual(reopened.exportElection(owner, id), bundle);
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    service.close();
+  }
+  console.log(
+    "Signed cohort, scoped account matching, independent review and operator verification passed.",
+  );
 }
