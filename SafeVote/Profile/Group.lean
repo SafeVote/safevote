@@ -1,5 +1,4 @@
-import SafeVote.Box.Arithmetic
-import SafeVote.Box.Framing
+import SafeVote.Profile.Bytes
 import SafeVote.Profile.Parameters
 
 /-! # The fixed group, its arithmetic and its encoding
@@ -13,8 +12,59 @@ prime between `2 ^ 32` and `2 ^ 256`, and `g` is a residue other than one
 whose `q`-th power is one. No assumption about the three numbers is left.
 `p` is not proven prime and nothing here needs it. -/
 
-namespace SafeVote.Box
-open SafeVote.Profile
+namespace SafeVote.Profile
+
+/-! ## Products -/
+
+theorem mul_comm (a b : Nat) : mul a b = mul b a := by
+  unfold mul
+  rw [Nat.mul_comm]
+
+theorem mul_assoc (a b c : Nat) : mul (mul a b) c = mul a (mul b c) := by
+  unfold mul
+  rw [Nat.mod_mul_mod, Nat.mul_mod_mod, Nat.mul_assoc]
+
+theorem mul_mul_mul_comm (a b c d : Nat) :
+    mul (mul a b) (mul c d) = mul (mul a c) (mul b d) := by
+  simp only [mul, Nat.mod_mul_mod, Nat.mul_mod_mod]
+  rw [Nat.mul_mul_mul_comm]
+
+/-! ## Exponents -/
+
+theorem power_add (a x y : Nat) : mul (power a x) (power a y) = power a (x + y) := by
+  simp only [mul, power, Nat.powMod_def, Nat.pow_add, Nat.mod_mul_mod, Nat.mul_mod_mod]
+
+theorem power_power (a x y : Nat) : power (power a x) y = power a (x * y) := by
+  simp only [power, Nat.powMod_def, Nat.pow_mul]
+  exact (Nat.pow_mod _ _ _).symm
+
+/-- The zeroth power is one. The base is a variable on purpose. `Nat.pow_zero`
+    holds by computation, so on a term without variables, such as `power g 0`,
+    the kernel checks that step by evaluating `g` and `p` from their bytes.
+    That takes seconds each time. Rewriting with this theorem avoids it. -/
+theorem power_zero (a : Nat) : power a 0 = 1 := by
+  simp only [power, Nat.powMod_def, Nat.pow_zero, Nat.mod_eq_of_lt one_lt_p]
+
+/-- An element whose `q`-th power is one only sees exponents modulo `q`. -/
+theorem power_order {a : Nat} (ha : power a q = 1) (k : Nat) : power a k = power a (k % q) := by
+  have hk : k = q * (k / q) + k % q := (Nat.div_add_mod k q).symm
+  have h1 : power a (q * (k / q)) = 1 % p := by
+    rw [← power_power, ha]
+    simp only [power, Nat.powMod_def, Nat.one_pow]
+  have h2 : power a k = mul (power a (q * (k / q))) (power a (k % q)) := by
+    rw [power_add, ← hk]
+  rw [h2, h1]
+  simp only [mul, power, Nat.powMod_def, Nat.mod_mul_mod, Nat.one_mul, Nat.mod_mod]
+
+/-- Exponents can be shifted away: `a ^ (x + n) = a ^ (x + m)` gives `a ^ n = a ^ m`. -/
+theorem power_cancel {a : Nat} (ha : power a q = 1) {x n m : Nat}
+    (h : power a (x + n) = power a (x + m)) : power a n = power a m := by
+  have hx : x < q * (x / q + 1) := Nat.lt_mul_div_succ x q_pos
+  have hshift : ∀ k, mul (power a (q * (x / q + 1) - x)) (power a (x + k)) = power a k := by
+    intro k
+    rw [power_add, show q * (x / q + 1) - x + (x + k) = q * (x / q + 1) + k by omega,
+      power_order ha, Nat.mul_add_mod, ← power_order ha]
+  rw [← hshift n, ← hshift m, h]
 
 /-! ## Residues -/
 
@@ -40,11 +90,6 @@ theorem one_mul {a : Nat} (ha : a < p) : mul 1 a = a := by
 theorem mul_power (a b x : Nat) : power (mul a b) x = mul (power a x) (power b x) := by
   simp only [mul, power, Nat.powMod_def]
   rw [← Nat.pow_mod, Nat.mul_pow, Nat.mul_mod]
-
-theorem mul_mul_mul_comm (a b c d : Nat) :
-    mul (mul a b) (mul c d) = mul (mul a c) (mul b d) := by
-  simp only [mul, Nat.mod_mul_mod, Nat.mul_mod_mod]
-  rw [Nat.mul_mul_mul_comm]
 
 theorem power_succ (a x : Nat) : mul (power a x) a = power a (x + 1) := by
   simp only [mul, power, Nat.powMod_def, Nat.mod_mul_mod, Nat.pow_succ]
@@ -101,38 +146,13 @@ theorem difference_pos {c c' : Nat} (hc : c < q) (hc' : c' < q) (hne : c ≠ c')
   · rw [Nat.mod_eq_of_lt (by omega)]
     omega
 
+/-- Dividing by `g` and multiplying by it cancel. -/
+theorem g_inverse : mul (power g (q - 1)) g = 1 := by
+  rw [power_succ, Nat.sub_add_cancel q_pos, g_order]
+
 /-! ## The fixed-width encoding -/
 
-theorem fixed_size (width n : Nat) : (fixed width n).size = width := by
-  simp [fixed, ByteArray.size]
-
 theorem point_size (n : Nat) : (point n).size = 512 := fixed_size 512 n
-
-private theorem fixed_byte {width x y : Nat} (h : fixed width x = fixed width y) (k : Nat)
-    (hk : k < width) : x >>> (8 * k) % 256 = y >>> (8 * k) % 256 := by
-  have hdata := congrArg ByteArray.data h
-  simp only [fixed] at hdata
-  have hbyte := Array.map_inj_left.mp hdata (width - 1 - k) (Array.mem_range.mpr (by omega))
-  rw [show width - 1 - (width - 1 - k) = k by omega] at hbyte
-  have hnat := congrArg UInt8.toNat hbyte
-  simpa only [Nat.toUInt8_eq, UInt8.toNat_ofNat', Nat.reducePow] using hnat
-
-private theorem low_bytes {x y : Nat} : ∀ width : Nat,
-    (∀ k, k < width → x >>> (8 * k) % 256 = y >>> (8 * k) % 256) →
-      x % 256 ^ width = y % 256 ^ width
-  | 0, _ => by simp only [Nat.pow_zero, Nat.mod_one]
-  | width + 1, h => by
-    have ih := low_bytes width (fun k hk => h k (Nat.lt_succ_of_lt hk))
-    have hw := h width (Nat.lt_succ_self width)
-    rw [Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow, Nat.pow_mul] at hw
-    rw [Nat.pow_succ, Nat.mod_mul, Nat.mod_mul, ih]
-    exact congrArg (fun t => y % 256 ^ width + 256 ^ width * t) hw
-
-/-- Below `256 ^ width` the fixed-width encoding determines the number. -/
-theorem fixed_injective {width x y : Nat} (hx : x < 256 ^ width) (hy : y < 256 ^ width)
-    (h : fixed width x = fixed width y) : x = y := by
-  have hlow := low_bytes width (fixed_byte h)
-  rwa [Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy] at hlow
 
 /-- `point` is injective on residues modulo `p`. The commitments of every proof
     are compared in this encoding. -/
@@ -146,4 +166,4 @@ theorem point_pair_injective {a b a' b' : Nat} (ha : a < p) (hb : b < p) (ha' : 
   obtain ⟨h1, h2⟩ := append_inj h (by rw [point_size, point_size])
   exact ⟨point_injective ha ha' h1, point_injective hb hb' h2⟩
 
-end SafeVote.Box
+end SafeVote.Profile

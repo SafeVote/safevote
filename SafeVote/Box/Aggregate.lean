@@ -1,4 +1,5 @@
 import SafeVote.Box.Record
+import SafeVote.Profile.Group
 
 /-! # The aggregate over the whole record
 
@@ -8,14 +9,6 @@ admitted envelope, and that the order of admission between voters cannot
 change it. -/
 
 namespace SafeVote.Profile
-
-theorem mul_comm (a b : Nat) : mul a b = mul b a := by
-  unfold mul
-  rw [Nat.mul_comm]
-
-theorem mul_assoc (a b c : Nat) : mul (mul a b) c = mul a (mul b c) := by
-  unfold mul
-  rw [Nat.mod_mul_mod, Nat.mul_mod_mod, Nat.mul_assoc]
 
 /-- Ciphertext multiplication commutes. This holds for any modulus. -/
 theorem Cipher.times_comm (x y : Cipher) : x.times y = y.times x := by

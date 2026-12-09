@@ -20,43 +20,6 @@ is honest, that a proof is sound or that a ciphertext hides its content. -/
 namespace SafeVote.Box
 open SafeVote.Profile
 
-/-! ## Exponents -/
-
-theorem power_add (a x y : Nat) : mul (power a x) (power a y) = power a (x + y) := by
-  simp only [mul, power, Nat.powMod_def, Nat.pow_add, Nat.mod_mul_mod, Nat.mul_mod_mod]
-
-theorem power_power (a x y : Nat) : power (power a x) y = power a (x * y) := by
-  simp only [power, Nat.powMod_def, Nat.pow_mul]
-  exact (Nat.pow_mod _ _ _).symm
-
-/-- The zeroth power is one. The base is a variable on purpose. `Nat.pow_zero`
-    holds by computation, so on a term without variables, such as `power g 0`,
-    the kernel checks that step by evaluating `g` and `p` from their bytes.
-    That takes seconds each time. Rewriting with this theorem avoids it. -/
-theorem power_zero (a : Nat) : power a 0 = 1 := by
-  simp only [power, Nat.powMod_def, Nat.pow_zero, Nat.mod_eq_of_lt one_lt_p]
-
-/-- An element whose `q`-th power is one only sees exponents modulo `q`. -/
-theorem power_order {a : Nat} (ha : power a q = 1) (k : Nat) : power a k = power a (k % q) := by
-  have hk : k = q * (k / q) + k % q := (Nat.div_add_mod k q).symm
-  have h1 : power a (q * (k / q)) = 1 % p := by
-    rw [← power_power, ha]
-    simp only [power, Nat.powMod_def, Nat.one_pow]
-  have h2 : power a k = mul (power a (q * (k / q))) (power a (k % q)) := by
-    rw [power_add, ← hk]
-  rw [h2, h1]
-  simp only [mul, power, Nat.powMod_def, Nat.mod_mul_mod, Nat.one_mul, Nat.mod_mod]
-
-/-- Exponents can be shifted away: `a ^ (x + n) = a ^ (x + m)` gives `a ^ n = a ^ m`. -/
-theorem power_cancel {a : Nat} (ha : power a q = 1) {x n m : Nat}
-    (h : power a (x + n) = power a (x + m)) : power a n = power a m := by
-  have hx : x < q * (x / q + 1) := Nat.lt_mul_div_succ x q_pos
-  have hshift : ∀ k, mul (power a (q * (x / q + 1) - x)) (power a (x + k)) = power a k := by
-    intro k
-    rw [power_add, show q * (x / q + 1) - x + (x + k) = q * (x / q + 1) + k by omega,
-      power_order ha, Nat.mul_add_mod, ← power_order ha]
-  rw [← hshift n, ← hshift m, h]
-
 /-! ## Encryptions multiply -/
 
 /-- A lifted ElGamal encryption of the number `m` under `key` with nonce `r`. -/
@@ -69,11 +32,6 @@ theorem encryption_lifted (key nonce : Nat) (yes : Bool) :
   · simp only [encryption, lifted, Bool.false_eq_true, ↓reduceIte, power_zero]
   · simp only [encryption, lifted, ↓reduceIte, mul, power, Nat.powMod_def, Nat.pow_one,
       Nat.mul_mod_mod]
-
-private theorem mul_mul_mul_comm (a b c d : Nat) :
-    mul (mul a b) (mul c d) = mul (mul a c) (mul b d) := by
-  simp only [mul, Nat.mod_mul_mod, Nat.mul_mod_mod]
-  rw [Nat.mul_mul_mul_comm]
 
 /-- The product law. `Cipher.times` on two lifted encryptions under one key adds
     the nonces and adds the encrypted numbers. This holds for any modulus and

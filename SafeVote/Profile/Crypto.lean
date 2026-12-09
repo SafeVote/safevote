@@ -20,6 +20,11 @@ def zeros (n : Nat) : Bytes := ⟨Array.replicate n 0⟩
 def p := num ElectionGuard.standardGroup.p
 def q := num ElectionGuard.standardGroup.q
 def g := num ElectionGuard.standardGroup.g
+/- A proof never needs the digits of these three numbers. Unfolding one of them
+   makes Lean evaluate it from its bytes, which takes seconds or runs out of
+   stack. The attribute stops the elaborator from doing that while it compares
+   terms. `Profile/Parameters.lean` proves the facts about the three numbers. -/
+attribute [irreducible] p q g
 def power (a x : Nat) := Nat.powMod a x p
 def mul (a b : Nat) := a * b % p
 def member (a : Nat) := 0 < a && a < p && power a q == 1
@@ -47,9 +52,12 @@ def signatureOK (key message signature : Bytes) : Bool := Id.run do
   return db.extract 0 190 == zeros 190 && db[190]! == 1 &&
     h == sha (zeros 8 ++ sha message ++ db.extract 191 223)
 
-structure Cipher where
-  a : Nat
-  b : Nat
+/-- A pair of group elements. `G` is the type the elements are written in. The
+    fixed 4096-bit group writes them as numbers, and that is the default, so
+    `Cipher` alone is the ciphertext of this profile. -/
+structure Cipher (G : Type := Nat) where
+  a : G
+  b : G
   deriving DecidableEq, BEq
 
 def Cipher.bytes (ct : Cipher) := point ct.a ++ point ct.b

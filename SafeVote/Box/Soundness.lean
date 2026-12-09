@@ -1,4 +1,5 @@
-import SafeVote.Box.Group
+import SafeVote.Box.Arithmetic
+import SafeVote.Box.Framing
 
 /-! # Soundness of the proof checks: the algebra
 
@@ -248,9 +249,6 @@ def Encrypts (key : Nat) (ct : Cipher) (m : Nat) : Prop := ∃ r, ct = lifted ke
     statement of the selection proof. -/
 def EncryptsBit (key : Nat) (ct : Cipher) : Prop := Encrypts key ct 0 ∨ Encrypts key ct 1
 
-theorem g_inverse : mul (power g (q - 1)) g = 1 := by
-  rw [power_succ, Nat.sub_add_cancel q_pos, g_order]
-
 theorem lifted_zero_eq (key r : Nat) : lifted key r 0 = ⟨power g r, power key r⟩ := by
   rw [lifted, power_zero, mul_one (power_lt _ _)]
 
@@ -493,12 +491,6 @@ No such theorem is stated for the contest proof. Its hash input holds the
 commitment, but not the key and not the product of the selections. Those are
 bound to it through two digests: the pin at the start of the scope, and the
 digest of the encoded selections. -/
-
-private theorem append_inj_right {a₁ a₂ b₁ b₂ : Bytes} (h : a₁ ++ b₁ = a₂ ++ b₂)
-    (hsize : b₁.size = b₂.size) : a₁ = a₂ ∧ b₁ = b₂ := by
-  have hs := congrArg ByteArray.size h
-  simp only [ByteArray.size_append] at hs
-  exact append_inj h (by omega)
 
 private theorem commitments_size (left right publicLeft publicRight : Nat) (s : Response) :
     (commitments left right publicLeft publicRight s).size = 1024 := by

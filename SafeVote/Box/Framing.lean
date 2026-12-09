@@ -33,17 +33,6 @@ theorem hash_size (label : String) (payload : Bytes) : (hash label payload).size
 
 theorem word_size (n : Nat) : (word n).size = 4 := rfl
 
-/-- Two concatenations that agree and are cut at the same place agree part by part. -/
-theorem append_inj {a₁ a₂ b₁ b₂ : Bytes} (h : a₁ ++ b₁ = a₂ ++ b₂) (hsize : a₁.size = a₂.size) :
-    a₁ = a₂ ∧ b₁ = b₂ := by
-  have hdata : a₁.data.toList ++ b₁.data.toList = a₂.data.toList ++ b₂.data.toList := by
-    rw [← Array.toList_append, ← Array.toList_append, ← ByteArray.data_append,
-      ← ByteArray.data_append, h]
-  have hlen : a₁.data.toList.length = a₂.data.toList.length := by
-    rw [Array.length_toList, Array.length_toList, ByteArray.size_data, ByteArray.size_data, hsize]
-  obtain ⟨ha, hb⟩ := List.append_inj hdata hlen
-  exact ⟨ByteArray.ext (Array.toList_inj.mp ha), ByteArray.ext (Array.toList_inj.mp hb)⟩
-
 theorem be32_injective {v w : UInt32} (h : ElectionGuard.be32 v = ElectionGuard.be32 w) :
     v = w := by
   have hlist := congrArg (fun b : ByteArray => b.data.toList) h
