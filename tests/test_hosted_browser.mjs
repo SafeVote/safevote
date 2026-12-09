@@ -1,6 +1,7 @@
 // Fresh, isolated browser profiles, virtual user-verifying CTAP2 authenticators,
 // actual Better Auth server verification, and real encrypted ballot signing.
 import assert from "node:assert/strict";
+import { checkPage } from "./accessibility.mjs";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -50,6 +51,7 @@ try {
   const a = page;
   await a.goto(admin.origin);
   await heading(a, "Run a vote people can check.");
+  await checkPage(a, "organizer sign-in");
   await shot(a, "sign-in");
   await button(a, "Create account with a passkey");
   await heading(a, "Your elections");
@@ -58,6 +60,7 @@ try {
   await a.getByLabel("Question or office").fill("Open on Sundays?");
   await a.getByLabel("Choices, one per line").fill("Yes\nNo");
   await shot(a, "create");
+  await checkPage(a, "election editor");
   await button(a, "Review election");
   await button(a, "Create election");
   await a.getByLabel("Voter label").fill("Member 42");
@@ -100,6 +103,7 @@ try {
   await a.getByText("Enrolled", { exact: true }).first().waitFor();
   await a.getByRole("button", { name: "Review and lock list" }).waitFor();
   await shot(a, "roster");
+  await checkPage(a, "voter list");
   // An account-restricted invitation cannot be redeemed by the organizer or
   // opened anonymously. The private account reference stays out of the roll.
   const member = await device();
@@ -107,8 +111,10 @@ try {
   await member.setViewportSize({ width: 320, height: 740 });
   await member.goto(admin.origin + "/register");
   await heading(member, "Get your account code.");
+  await checkPage(member, "voter sign-up");
   await button(member, "Create account with a passkey");
   await heading(member, "Your account code");
+  await checkPage(member, "account reference");
   const fits = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
   assert(await fits(member));
   const reference = await member.locator("code").innerText();
@@ -138,6 +144,7 @@ try {
   await member.goto("about:blank");
   await member.goto(restricted);
   await heading(member, "Make your voting key");
+  await checkPage(member, "invitation and key setup");
   assert(await fits(member));
   await member.getByLabel("Passphrase, at least 12 characters").fill(pass);
   await member.getByLabel("Repeat passphrase").fill(pass);
@@ -168,6 +175,7 @@ try {
   assert.equal(await preview(member, "/manage/join/preview"), 400);
   await a.setViewportSize({ width: 1190, height: 850 });
   await button(a, "Review and lock list");
+  await checkPage(a, "roster review");
   await button(a, "Lock voter list");
   const digest = await a.locator("code").innerText();
   const [bundle] = await Promise.all([
@@ -206,6 +214,7 @@ try {
   await button(fallback, "Open ballot");
   await button(fallback, "Save with a passkey");
   await fallback.locator("#error:not(:empty)").waitFor();
+  await checkPage(fallback, "unsupported passkey");
   assert.equal(await fallback.evaluate((pin) => SafeVoteVault.has(pin), pin), false);
   await button(fallback, "Skip for now");
   await fallback.getByLabel("Yes", { exact: true }).waitFor();
@@ -255,6 +264,7 @@ try {
   await button(person, "Use passkey");
   await person.getByText("That passkey does not match", { exact: false }).waitFor();
   await person.getByText("Manage this device", { exact: true }).click();
+  await checkPage(person, "saved key removal");
   person.once("dialog", (d) => d.accept());
   await button(person, "Remove saved key");
   await person.locator("#key").waitFor();

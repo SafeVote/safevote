@@ -37,6 +37,15 @@ These are statements about the executable definitions. There is no proof of the 
 
 [Service tests](../tests/test_box.mjs) check concurrent returns, restart, deadline, empty turnout, valid and invalid thresholds, conflicting and missing receipts, and a valid decryption of the wrong final set. [Separate operator tests](../tests/test_ceremony.mjs) use fresh roles, encrypted evaluations, a 2,048-key abstaining roll, HTTPS and a missing database. The independent browser recount shares JavaScript primitives with the voter client. It is a second implementation relative to Lean. Independent authorship, a security evaluation and election-scale measurements remain outstanding.
 
+## What the hosted service tests establish
+
+The following checks run outside Lean. They add no formal claim about WebAuthn, identity proofing, cryptographic secrecy, database durability or managed infrastructure.
+
+- [Administration tests](../tests/test_control.mjs) exercise issuer and subject isolation, stale review, one-use enrollment, key possession, withdrawal and a verified ceremony handoff. [HTTP tests](../tests/test_organizer.mjs) check origin, route, cookie and HTTPS restrictions. The owner can still select the wrong roster. A private history requires independent checkpoints to detect rollback.
+- [Virtual authenticator tests](../tests/test_hosted_browser.mjs) exercise account and invitation binding, encrypted backup, PRF unlock, local corruption, fallback and removal. The browser origin and platform remain trusted. [Federation tests](../tests/test_federation.mjs) use synthetic sandbox tokens. No provider identity establishes an elector's eligibility.
+- [Admission tests](../deploy/test-ingress.mjs) race a signed status request across two listeners against the same PostgreSQL writer. Exactly one succeeds. [Database tests](../deploy/postgres/test.mjs) exercise privilege separation, deadline lock waits, conflicting revisions, interrupted retention, a missing row, recovery without database access, digest comparison and verified local release. A signed receipt is issued only after readback in the tested hosted path. Independent custody, actual IAM and retention settings, operational time, disaster recovery while voting and performance at peak load remain unverified.
+- The [AWS contract tests](../deploy/test-aws.mjs) use doubles. The [final commitment](../deploy/commitment.mjs) hashes the very bytes supplied to Lean and binds the election pin and proposed close. A later third-party anchor can corroborate that digest. It cannot establish eligibility, completeness or availability.
+
 ## Threat model and evidence
 
 | Host action or threat | Consequence and outstanding obligation |

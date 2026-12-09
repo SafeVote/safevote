@@ -61,4 +61,15 @@ The [portal](../remote/organizer/server.mjs) serves account, enrollment and owne
 
 ## Regression checks
 
-After `make hosted-install`, run `make hosted-test` with local PostgreSQL server binaries and `make hosted-browser-test remote-browser-test` with Playwright Core and Chromium. Set `PG_BINDIR`, `PLAYWRIGHT_CORE` and `CHROMIUM` as needed. The [browser exercise](../tests/test_hosted_browser.mjs) uses virtual authenticators, isolated profiles and a synthetic election. It tests account restrictions, backup, unsupported PRF fallback, ciphertext tampering, casting and local removal. No live identity provider, wallet, hosting account or real voter is needed.
+After `make hosted-install`, run `make hosted-test` with local PostgreSQL server binaries. Set `PG_BINDIR` to the folder containing `pg_ctl` and `initdb` if `pg_config --bindir` does not locate them. Run as a non-root account. The database tests create and remove their own private cluster.
+
+```sh
+make browser-install
+# Set CHROMIUM to an installed Chromium-based browser executable when needed.
+make hosted-browser-test remote-browser-test
+make accessibility-test
+```
+
+The browser install uses the pinned test dependencies only. It does not download a browser. The optional `PLAYWRIGHT_CORE` variable can override the module path. The accessibility target runs both journeys with axe-core and horizontal overflow checks on 16 screens. It cannot measure screen reader comprehension, touch interaction, hardware authenticators or actual voter success.
+
+The [browser exercise](../tests/test_hosted_browser.mjs) uses virtual authenticators, isolated profiles and a synthetic election. It tests account restrictions, backup, unsupported PRF fallback, ciphertext tampering, casting and local removal. No live identity provider, wallet, hosting account or real voter is needed.

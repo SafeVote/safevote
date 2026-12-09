@@ -55,3 +55,11 @@ hosted-test: build
 
 hosted-browser-test: build
 	node tests/test_hosted_browser.mjs
+
+.PHONY: browser-install accessibility-test
+browser-install:
+	npm ci --prefix tests --ignore-scripts --no-audit --no-fund
+
+accessibility-test: build
+	SV_A11Y=1 node tests/test_hosted_browser.mjs
+	SV_A11Y=1 node tests/test_remote_browser.mjs

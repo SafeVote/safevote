@@ -4,7 +4,18 @@
 
 We use Lean 4 so auditors can inspect the counting and verification rules and machine-check proofs about the code that runs. A shared interface lets Swift, Kotlin, Rust, TypeScript and Python clients use the same verifier while offering interfaces suited to their users. [Client integration](docs/clients.md)
 
+**Start with the [voter experience](docs/screenshots/voter.png), [phone layout](docs/screenshots/voter-mobile.png) or [organizer workspace](docs/screenshots/roster.png).** A voter opens a trusted notice, makes choices locally and saves a receipt. The receipt confirms that a return was accepted. After voting closes, the voter can check whether it counted or a later ballot replaced it.
+
 **Run a remote election rehearsal.** The [remote ballot box](docs/remote-box.md) accepts encrypted returns from multiple voters on one shared ballot style. A voter can mark, review, check and discard a draft, cast, retry, replace and verify a saved receipt from home. Lean and a separate browser verifier independently recompute the effective ballots and check two-of-three guardian decryption. The public record makes revisions under a single election key linkable. Use synthetic votes only.
+
+**Create your own practice election.** With Lean and recent Node installed, run the commands below from the repository root, then open [the organizer workspace](http://localhost:9090/). Create a passkey account, write the ballot and invite fictional voters. The [walkthrough](docs/organizer.md) covers voter registration, key backup, locking the list and starting a separate ballot service.
+
+```sh
+make build hosted-install
+node remote/organizer/start.mjs
+```
+
+**Review the hosted design.** The [AWS and PostgreSQL architecture](docs/hosting.md) separates login, ballot intake, signing, archive and public verification. [Login.gov sandbox checks](docs/login-gov.md) run offline. The [technical readiness brief](docs/technical-readiness.md) gives election teams a test agenda and lists what still blocks binding use. No cloud deployment or blockchain is needed to run the local exercises.
 
 **Check a finished election offline.** Open the [browser verifier](remote/index.html) locally. Paste the [example fingerprint](examples/box-1/fingerprint.txt) and select the [record](examples/box-1/record.ndjson) and [receipt](examples/box-1/superseded.json). Expect two voters, three accepted returns and a superseded receipt. Try the [replacement receipt](examples/box-1/counted.json) to see it counted. For a new election, follow the [operator walkthrough](docs/remote-box.md#run-a-complete-rehearsal).
 
@@ -45,6 +56,8 @@ Start with the [master plan](MASTER_PLAN.md) for the current milestone and its a
 | [ElectionGuard context](SafeVote/ElectionGuard/Context.lean) | Parameter and manifest checks, HMAC refinement and acceptance theorem |
 | [Remote replacement model](SafeVote/Remote.lean) | Last-authorized-ballot rule and proofs about the effective set |
 | [Public remote recount](SafeVote/Box/) | Lean checks for the election, each signed envelope and revision, the witnessed close, threshold proofs and exact totals |
+| [Registration and administration](docs/organizer.md) | Better Auth, optional Google sign-in, account-bound invitations, passkey-protected local voting keys and the frozen public package |
+| [Hosted service](deploy/) | PostgreSQL reservations and replay protection, AWS KMS and S3 adapters, recovery and verified release |
 | [Remote voting service and browser](remote/) | One-phone client, operator ceremonies, durable intake, CLI and separate web recount |
 | [Remote ballot verifier](SafeVote/Profile/) | Encrypted ballots, signed admissions, witnessed history, private replacement audit and public decryption |
 | [One-phone voting desk](ui/README.md) | Swift, Kotlin and web interfaces for casting, saving receipts and checking a closed election |

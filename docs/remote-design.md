@@ -4,6 +4,8 @@
 
 **Implemented remote return.** The [public ballot box](remote-box.md) now connects a one-phone browser client to a separate durable service. A signed, election-scoped public key authorizes each encrypted ballot. All observers can recompute which revisions survive. A three-of-four close and two-of-three tally provide separate checks. Revision links and signed acceptance times are public. The [private binary prototype](remote-profile.md) retains different disclosure and trust assumptions.
 
+**Hosted journey.** An organizer signs in with Better Auth, sets the choices and window, and invites a checked account. The voter generates a separate key at home. At enrollment the voter saves an encrypted backup. On the voting site an optional passkey protects a browser copy. Only a locked public package moves to the operators. Casting and verification require no identity service. A hosted signed receipt follows independent retention. [Voter and organizer walkthrough](organizer.md) · [Deployment design](hosting.md)
+
 The remaining design work includes private filtering, independent availability during voting and a remedy for an accepted ballot that disappears. [Publication assumptions and open questions](publication-evidence.md)
 
 ## What each candidate contributes

@@ -1,4 +1,4 @@
-/* Same voter code in a browser or Node. No transport, clock or persistent storage. */
+/* Shared browser and Node primitives. Only private status proofs read the wall clock. */
 globalThis.SafeVoteBox = (() => {
   "use strict";
   const W = SafeVoteWeb;

@@ -2,7 +2,13 @@
 # Disposable local cluster only. Never read a connection URL or touch an installed server.
 set -eu
 cd "$(dirname "$0")/.."
-: "${PG_BINDIR:=$(pg_config --bindir)}"
+if [ -z "${PG_BINDIR:-}" ] && command -v pg_config >/dev/null 2>&1; then
+  PG_BINDIR=$(pg_config --bindir)
+fi
+if [ -z "${PG_BINDIR:-}" ] || [ ! -x "$PG_BINDIR/initdb" ] || [ ! -x "$PG_BINDIR/pg_ctl" ]; then
+  echo "Set PG_BINDIR to the PostgreSQL server bin directory containing initdb and pg_ctl. See docs/hosting.md." >&2
+  exit 2
+fi
 d=$(mktemp -d /tmp/safevote-pg-XXXXXXXX)
 cleanup() {
   if [ -f "$d/data/postmaster.pid" ]; then

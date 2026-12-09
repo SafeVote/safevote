@@ -54,6 +54,12 @@ Let (A,B) be the product of all ciphertexts in this contest. Prove equality of d
 
 **Decryption.** For column j and aggregate (A,B), guardian i releases F = A^share and proves equality of logs for (g,Yᵢ) and (A,F). Use challenge `H("share", D, i, j, Yᵢ, A, B, F, g^w, A^w)` and response w − c·share. Verify against g^v Yᵢ^c and A^v F^c. Check exactly two complete, distinct guardian vectors. For indices i and k the weight for i is k/(k−i) modulo q. For each count n require B = g^n Fᵢ^weightᵢ Fₖ^weightₖ and 0 ≤ n ≤ turnout. Each contest's counts must sum to turnout. No individual ballot decryption is needed.
 
+## Private status request
+
+This HTTP request is outside the public transcript. POST `[voter,second,nonce,signature]` as compact JSON to `/status`. Use canonical decimal Unix seconds, a fresh random 32-byte nonce encoded as 64 lowercase hex characters and the same voter signature scheme as admission. Sign the digest `H("status", pin, voter, second, nonce)` as a message. The voter modulus is 256 raw bytes and the second is a four-byte big-endian integer. A signature from a different election, an unsigned lookup or a timestamp more than 90 seconds from the verifier clock fails. Sign a new request for each check.
+
+The hosted writer atomically consumes each nonce across ingress replicas and rechecks the time window. The loopback adapter has a bounded in-memory replay cache that resets on restart. Keep signed requests private over TLS and out of telemetry. Neither the status request nor its response belongs in a public archive. A confirmed envelope and ticket are independently verifiable. Only a final recount can establish inclusion.
+
 ## Interfaces and claims
 
 The native executable takes a mode and independently obtained pin, reading rows from stdin. `inspect` ends immediately before the close, `aggregate` ends immediately after that close, and `recount` requires a complete result. Only the last accepts a third argument containing the compact ticket. A valid count can have a disputed receipt. Check the returned `receipt` field explicitly.

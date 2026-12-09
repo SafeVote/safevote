@@ -8,7 +8,7 @@ This is a separate experimental protocol. The [binary profile](remote-profile.md
 
 1. **Enrollment** accepts one fresh voter-generated public key for each eligible person, using a separate authenticated registration process. Freeze the sorted public roll, ballot text, election window, independent witnesses, intake key and guardian commitments in a fingerprint. Distribute that fingerprint independently. The proof starts at this roll. No mathematical check establishes who was allowed to enroll.
 2. **Voter** marks and reviews the complete ballot locally. Each selection uses randomized exponential ElGamal and a binary disjunction proof. The product of each contest must encrypt exactly one, including its blank. The voter signs the encrypted vector and its next revision. Never send a selection, opening, or signing secret to intake.
-3. **Intake** checks the authenticated envelope, roll, deadline and revision. Serialize admissions and commit evidence and a signed receipt together. Retrying an identical envelope must return the original receipt even after restart or close. Reuse of a revision with different content fails. The signed position and timestamp let an observer distinguish a conflicting receipt from a missing one.
+3. **Intake** checks the authenticated envelope, roll, deadline and revision. SQLite commits evidence and a signed receipt together. Hosted intake reserves a position, then confirms the receipt only after independent retention. Retrying an identical envelope must return the original receipt even after restart or close. Reuse of a revision with different content fails. The signed position and timestamp let an observer distinguish a conflicting receipt from a missing one.
 4. **Witnesses** replay the whole record and commit to one terminal digest after the deadline. Three of four must agree. Honest witnesses need durable state and independent views of the record. A receipt is the voter's evidence against omission. An internally consistent truncated record alone cannot prove absence of censorship.
 5. **Guardians** each contribute an independent degree-one polynomial, exchange encrypted evaluations and verify them against public commitments. Two of three can release checkable partial decryptions for the recomputed final aggregate after witnessing. Any two colluding share owners can also decrypt individual ciphertexts. Never run the rehearsal's co-located key setup as a real distributed ceremony.
 6. **Independent observers** check the supplied fingerprint, every registered public key, voter signature, selection proof, revision, receipt, close signature and decryption proof. They compute the effective encrypted vector themselves. Replacing it with an older vote must fail even if two guardians provide valid proofs for that alternate result.
@@ -21,7 +21,7 @@ Use synthetic credentials and a fresh election. Cast two different ballots, repl
 
 ## Run a complete rehearsal
 
-Use the pinned Lean toolchain and Node with built-in SQLite and Web Crypto. The tested host used Node 26.12.1. The server and browser need no npm packages. Work from the repository root. Keep every generated election directory outside version control. The default `rehearsal/` directory is ignored.
+Use the pinned Lean toolchain and Node with built-in SQLite and Web Crypto. The tested host used Node 26.12.1. The basic SQLite ballot service and browser need no npm packages. The optional [organizer workspace](organizer.md) and [hosted PostgreSQL path](hosting.md) have separate locked dependencies. Work from the repository root. Keep every generated election directory outside version control. The default `rehearsal/` directory is ignored.
 
 **Check an existing count immediately.** The [public sample](../examples/box-1/) contains only synthetic evidence. No server or secret material is needed.
 
@@ -41,12 +41,12 @@ node remote/cli.mjs init rehearsal 600
 node remote/cli.mjs serve rehearsal/intake 8080
 ```
 
-1. Open the printed loopback address. Paste the fingerprint from `rehearsal/public/fingerprint.txt`. Use `rehearsal/voters/1.json` and the passphrase inside `rehearsal/voters/1.pass`. The generated examples put keys beside their passphrases for convenience. Treat the whole directory as confidential.
+1. Open the printed localhost address. Paste the fingerprint from `rehearsal/public/fingerprint.txt`. Use `rehearsal/voters/1.json` and the passphrase inside `rehearsal/voters/1.pass`. The generated examples put keys beside their passphrases for convenience. Treat the whole directory as confidential.
 2. Mark one choice or an explicit blank per contest, review, optionally check and discard a draft, then cast. Download the signed receipt. Reload and use the same key to replace that vote, then vote with a different test key. Reopening with the same credential permits saving the previous receipt. An interrupted return is stored as a signed encrypted packet on that device until it is confirmed or the voter clears the local retry.
 3. After the deadline, leave the server running. From a second terminal run `node remote/cli.mjs finish rehearsal`. It freezes intake, signs a close with witnesses 1, 2 and 3, uses guardians 1 and 3, recounts and makes the verified file available from the service.
 4. Check the result from the phone or save `rehearsal/public/result.ndjson` to an independent machine. Check each receipt there. A voter can verify a file with no connection to intake. A missing or contradictory receipt requires preserving both signed artifacts. No automatic remedy is implemented.
 
-A custom rehearsal uses `init DIRECTORY SECONDS MANIFEST_JSON ROLL_JSON`. The manifest object has a `title` and `contests` in the form `[["Representative",["River Chen","Alex Taylor"]]]`. Supply a JSON array of fresh public moduli in the roll file. Each voter can generate one locally through **Create a key** in the offline browser client. The public export is one JSON string. The private export wraps the PKCS#8 key using AES-256-GCM, a 96-bit IV, the public modulus as associated data and a PBKDF2-HMAC-SHA256 key derived with a 128-bit random salt and 600,000 iterations. Use strong, unique passphrases. The saved file and passphrase support recovery on another device. Compromised or completely lost keys still require a separately designed revocation and recovery process.
+A custom rehearsal uses `init DIRECTORY SECONDS MANIFEST_JSON ROLL_JSON`. The manifest object has a `title` and `contests` in the form `[["Representative",["River Chen","Alex Taylor"]]]`. Supply a JSON array of fresh public moduli in the roll file. Each voter can generate one locally through **Set up a key** in the offline browser client. The public export is one JSON string. The private export wraps the PKCS#8 key using AES-256-GCM, a 96-bit IV, the public modulus as associated data and a PBKDF2-HMAC-SHA256 key derived with a 128-bit random salt and 600,000 iterations. Use strong, unique passphrases. The saved file and passphrase support recovery on another device. Compromised or completely lost keys still require a separately designed revocation and recovery process.
 
 ### Separate operators
 
@@ -67,7 +67,17 @@ The following file exchange avoids handing all secrets to a coordinator. The [op
 | Combine | `tally PIN SEALED FINAL SHARE_A SHARE_B` | Any two distinct valid shares suffice. Verify additional shares in separate pairs. Check the complete record before distributing it. |
 | Return evidence | `publish SERVICE FINAL`, then `verify PIN FINAL [RECEIPT]` | Intake only serves a record matching its frozen digest. Run the verifier independently on another copy. |
 
-The default listener binds to 127.0.0.1. For a controlled multi-device test, the TLS JSON supplies `bind`, `origin` including the public HTTPS port, and paths `cert` and `key` for a certificate chain and private key trusted by those clients. Keep private files off the HTTP asset allowlist. The host and origin must match. The four routes are `GET /election`, `POST /status` with a public modulus, `POST /cast` with a signed envelope and `GET /record` after finalization. Request bodies are compact JSON. Status returns a prior signed envelope and receipt, or null. A status reply can be stale. Verify the signed receipt against the close.
+The default listener binds to 127.0.0.1. For a controlled multi-device test, the TLS JSON supplies `bind`, `origin` including the public HTTPS port, and paths `cert` and `key` for a certificate chain and private key trusted by those clients. Keep private files off the HTTP asset allowlist. The host and origin must match. The site has the following application routes. Use compact JSON for request bodies.
+
+| Route | What to expect |
+| --- | --- |
+| `GET /directory` | Optional public organizer link. No voter identity, session or per-person query. |
+| `GET /election` | Election configuration and fingerprint. Check against a separately trusted election code. The notice fragment `#pin=...` fills it automatically. |
+| `POST /status` | A [fresh signed request](box-wire.md#private-status-request) from the voting key returns null, a pending state or the latest signed envelope and ticket. A bare public modulus is rejected. A status reply can be stale. Compare the receipt with the final close. |
+| `POST /cast` | Send a signed envelope. A hosted reservation awaiting archive confirmation returns HTTP 202 and `{"state":"pending"}`. Keep the exact packet and retry. Only HTTP 200 with a valid signed receipt confirms acceptance. |
+| `GET /record` | The verified final record once released. A voter can also check a separately saved record offline. |
+
+On HTTPS or localhost, a compatible browser can protect a local copy with a passkey after the first successful file unlock. Keep the original encrypted file and passphrase separately. See [key storage and loss](organizer.md#key-storage-and-loss) for shared devices and loss before and after roster lock.
 
 Intake validates a submitted signature, then runs Lean out of process. One SQLite immediate transaction rechecks the revision, frozen state and clock, assigns the next slot and stores the packet and signed ticket before replying. The acceptance time is the transaction's admission check after verification. The window includes the start and excludes the stop. A packet still being verified at cutoff can miss that window. Exact retries return their original receipt. A new packet at an occupied revision receives HTTP 409. Separate workers use the same database constraints. Local WAL and synchronous commits protect a restart on intact storage. They provide no independent replica, rollback detection or off-site disaster recovery.
 
@@ -75,7 +85,7 @@ Intake validates a submitted signature, then runs Lean out of process. One SQLit
 
 - `make remote-test` runs the service, public recount, attacks on evidence, guardian-loss cases, separate CLI roles, TLS loopback and a record over 1 MiB. That large record has 2,048 synthetic shape-only keys and no casts. It exercises the input framing. Election throughput remains unmeasured.
 - `make test` adds kernel replay, native builds, earlier profiles and archive integrity. `make clients` sends the public record and a changed tally through each host binding.
-- `make remote-browser-test` uses an installed Playwright Core and Chromium. Set `PLAYWRIGHT_CORE` to the absolute module entry point if necessary and `CHROMIUM` to the browser executable. The phone-sized browser test drops the response after admission, reloads, retries, replaces, counts and verifies the older receipt from local files. Physical mobile devices still need testing.
+- Run `make browser-install` for pinned browser test tools. `make remote-browser-test` uses Playwright Core and an installed Chromium browser. Set `PLAYWRIGHT_CORE` to the absolute module entry point if necessary and `CHROMIUM` to the browser executable. The phone-sized browser test drops the response after admission, reloads, retries, replaces, counts and verifies the older receipt from local files. Physical mobile devices still need testing.
 
 ## Engineering boundaries
 

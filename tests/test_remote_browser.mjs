@@ -1,6 +1,7 @@
 // Optional real browser exercise. Point PLAYWRIGHT_CORE at the installed module entry point.
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE || "playwright-core");
 import assert from "node:assert/strict";
+import { checkPage } from "./accessibility.mjs";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
@@ -38,6 +39,7 @@ try {
   };
   await page.goto(srv.origin);
   await heading("Find your ballot");
+  await checkPage(page, "voter home");
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.fill("#pin", "0".repeat(64));
   await click("Find my election");
@@ -45,6 +47,7 @@ try {
   assert.equal(await page.locator("#key").count(), 0);
   await open("file");
   await heading("Cedar County rehearsal");
+  await checkPage(page, "marking the ballot");
   await click("Review ballot");
   await page.getByText("Choose one option or select Leave blank", { exact: false }).waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.name), "race0");
@@ -52,6 +55,7 @@ try {
   await page.getByLabel("Yes").check();
   await click("Review ballot");
   await page.getByText("How can I check the encryption?").click();
+  await checkPage(page, "review and challenge");
   await click("Check and discard draft");
   await page.getByText("The draft matched", { exact: false }).waitFor();
   await click("Review ballot");
@@ -69,6 +73,7 @@ try {
   await page.route("**/status", pending, { times: 1 });
   await open("notice");
   await heading("Receipt pending");
+  await checkPage(page, "pending delivery");
   assert.equal(await page.getByRole("button", { name: "Save receipt" }).count(), 0);
   await page.route("**/cast", pending, { times: 1 });
   await click("Retry return");
@@ -78,6 +83,7 @@ try {
   await heading("Confirm your return");
   await click("Retry return");
   await heading("Ballot received");
+  await checkPage(page, "signed receipt");
   const [download] = await Promise.all([page.waitForEvent("download"), click("Save receipt")]);
   await download.saveAs(tmp + "/ticket.json");
   await page.route("**/status", pending, { times: 1 });
@@ -105,6 +111,7 @@ try {
   await page.locator(".actions button").filter({ hasText: "Check after the count" }).click();
   await click("Check result");
   await heading("Your ballot counted");
+  await checkPage(page, "successful recount");
   await click("Check another receipt");
   await click("Check result");
   await heading("The totals checked out");
@@ -115,6 +122,7 @@ try {
   await page.setInputFiles("#record", tmp + "/result");
   await click("Check result");
   await heading("A later ballot replaced this one");
+  await checkPage(page, "superseded receipt");
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await click("Set up a key");
   await page.fill("#newpass", "a synthetic phrase");
