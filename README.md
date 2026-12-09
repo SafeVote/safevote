@@ -8,18 +8,14 @@
   <a href="MASTER_PLAN.md"><strong>Master plan</strong></a>
 </p>
 
-**SafeVote lets you vote from your own phone and then check for yourself that your ballot was counted.**
+**SafeVote is secure, verifiable, open-source voting from your own phone.**
 
-- **Nobody who handles your ballot can read it.** Your phone encrypts your choices before they leave your hands. The service that receives the ballot has no key to open it.
-- **You hold proof that it arrived.** The service signs a receipt for the exact encrypted ballot it accepted, and only after an independent archive confirms it holds a copy.
-- **You can change your mind.** Send a replacement until voting closes. Only your last ballot counts.
-- **No single person can open the box.** Two of three key holders must work together, and what they open is the total. Three of four independent witnesses sign the final list of ballots first.
-- **Anyone can recount.** The whole encrypted record is public. Two independent programs, one in **Lean 4** and one in **TypeScript**, must reach the same totals, and both reject a result that was changed.
-- **You can find your own ballot in the count.** Your receipt shows whether your ballot counted or a later one of yours replaced it, without revealing your choices.
+- **Secure.** The server never sees how you voted. Your ballot is encrypted on your phone before it is sent, and no single person holds the key to the count.
+- **Verifiable.** You don’t have to trust anyone to count honestly. Your receipt shows that your ballot was counted, and anyone can recount the election and catch a changed result.
+- **Mathematically proven.** The counting rules are not just tested. They are proven in Lean 4 and re-checked by machine on every build.
+- **Open source.** Nothing about how your vote is handled is hidden. Every line is MIT-licensed and open to inspection.
 
-A ballot in the mail is readable by whoever opens the envelope, and once posted it cannot be corrected or followed into the count. Here each of those steps leaves evidence that you or anyone else can check.
-
-**[How it works, step by step](docs/how-it-works.md)** follows one ballot from a phone to the public count in twelve short scenes, with what you can check and what you still have to trust. The [glossary](docs/glossary.md) defines the terms.
+**[See how it works, step by step](docs/how-it-works.md)**
 
 > [!IMPORTANT]
 > **Research software for synthetic elections.** Use fictional voters and choices. SafeVote is under development and has no approval for binding elections. [Technical readiness and open risks](docs/technical-readiness.md)
