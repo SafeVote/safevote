@@ -218,7 +218,12 @@ try {
     send("/manage/auth/passkey/generate-register-options", undefined, undefined, forwarded(client));
   const flood = await statuses(times(80, () => registerOptions("203.0.113.20")));
   assert(flood.includes(200) && flood.includes(429));
-  assert.equal(await status(registerOptions("203.0.113.20")), 429);
+  // It answers with the portal’s own code, and says when to come back.
+  const flooded = await registerOptions("203.0.113.20");
+  assert.equal(flooded.status, 429);
+  assert.deepEqual(await json(flooded), { error: "slow-down" });
+  assert.match(flooded.headers.get("content-type") ?? "", /^application\/json/);
+  assert.match(flooded.headers.get("retry-after") ?? "", /^[1-9]\d?$/);
   assert.equal(await status(registerOptions("203.0.113.21")), 200);
 
   // Organizer writes are limited for each account and address, and capped in the store.

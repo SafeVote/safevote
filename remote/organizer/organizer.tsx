@@ -855,7 +855,8 @@ async function send(path: string, body?: unknown): Promise<Response> {
     if (cause instanceof TypeError) throw Error("connection", { cause });
     throw cause;
   }
-  // The account limiter answers 429 without a code of its own.
+  // The portal answers its own limits with this code. A proxy in front of it can
+  // answer 429 by itself, with no code at all.
   if (res.status === 429) throw Error("slow-down");
   if (!res.ok) throw Error(await failure(res));
   return res;

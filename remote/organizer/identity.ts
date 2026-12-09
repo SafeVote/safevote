@@ -2,9 +2,10 @@
 // credential. Only Better Auth's server-side session creates an actor.
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
+import { text } from "node:stream/consumers";
 import { betterAuth } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
-import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
+import { fromNodeHeaders } from "better-auth/node";
 import { passkey } from "@better-auth/passkey";
 import type { BetterAuthOptions } from "better-auth";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -114,7 +115,6 @@ export async function identity({
   const migrations = await getMigrations(settings);
   await migrations.runMigrations();
   const auth = betterAuth(settings);
-  const nodeHandler = toNodeHandler(auth);
   const routes = new Set([
     "GET /passkey/generate-register-options",
     "POST /passkey/verify-registration",
@@ -128,13 +128,37 @@ export async function identity({
   }
   return {
     handler: async (req, res) => {
-      const path = new URL(req.url ?? "/", origin).pathname.slice("/manage/auth".length);
+      const url = new URL(req.url ?? "/", origin);
+      const path = url.pathname.slice("/manage/auth".length);
       if (!routes.has(req.method + " " + path)) {
         res.writeHead(404);
         res.end();
         return;
       }
-      await nodeHandler(req, res);
+      // The portal has already bounded the body and checked the host and the origin.
+      const response = await auth.handler(
+        new Request(url, {
+          method: req.method ?? "GET",
+          headers: fromNodeHeaders(req.headers),
+          ...(req.method === "POST" && { body: await text(req) }),
+        }),
+      );
+      for (const [name, value] of response.headers)
+        if (name !== "set-cookie") res.setHeader(name, value);
+      const cookies = response.headers.getSetCookie();
+      if (cookies.length > 0) res.setHeader("Set-Cookie", cookies);
+      if (response.status === 429) {
+        // Better Auth's limiter answers with a sentence of its own and no code.
+        // Say what the portal's limiter says, and when to come back.
+        const wait = response.headers.get("x-retry-after");
+        if (wait !== null) res.setHeader("Retry-After", wait);
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.writeHead(429);
+        res.end(JSON.stringify({ error: "slow-down" }));
+        return;
+      }
+      res.writeHead(response.status);
+      res.end(Buffer.from(await response.arrayBuffer()));
     },
     resolve: async (req) => {
       const session = await auth.api.getSession({
