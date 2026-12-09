@@ -84,3 +84,9 @@ jobs:
       - name: Accessibility checks
         if: ${{ !cancelled() }}
         run: make accessibility-test
+      - name: Install Playwright's WebKit and Firefox
+        if: ${{ !cancelled() }}
+        run: make browser-engines ENGINE_FLAGS=--with-deps
+      - name: Voter, practice desk and rehearsal journeys in WebKit and Firefox
+        if: ${{ !cancelled() }}
+        run: make engines-test

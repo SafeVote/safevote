@@ -61,8 +61,24 @@ hosted-test: build web hosted-install
 hosted-browser-test: build web hosted-install browser-install
 	node tests/test_hosted_browser.ts
 
-.PHONY: browser-install accessibility-test
+.PHONY: browser-install browser-engines engines-test accessibility-test
 browser-install: tests/node_modules/.safevote-stamp
+
+# Playwright's own WebKit and Firefox builds, kept in the user's cache. Name one
+# with ENGINES=webkit where the other has no build for the system. On Linux,
+# ENGINE_FLAGS=--with-deps also installs the system libraries they need.
+ENGINES ?= webkit firefox
+ENGINE_FLAGS ?=
+browser-engines: browser-install
+	cd tests && npx --no-install playwright-core install $(ENGINE_FLAGS) $(ENGINES)
+
+# The journeys that need no virtual authenticator, in the other two engines.
+engines-test: build web browser-install
+	for engine in $(ENGINES); do \
+	  for journey in desk-browser test_remote_browser test_dev; do \
+	    SV_ENGINE=$$engine node tests/$$journey.ts || exit 1; \
+	  done; \
+	done
 
 accessibility-test: build web hosted-install browser-install
 	SV_A11Y=1 node tests/test_hosted_browser.ts

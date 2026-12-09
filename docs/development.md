@@ -30,6 +30,7 @@ All project-owned Node scripts use erasable TypeScript run directly by Node. Inc
 | Browser or service TypeScript | `make typecheck ui-test` installs the locked test and service dependencies, checks tracked source extensions, checks types and replays shared examples. |
 | Local voter journey | Set `CHROMIUM` to an installed Chromium-family executable, then run `make dev-test desk-browser-test remote-browser-test`. The practice desk also accepts `BROWSER_BIN`. |
 | Hosted rehearsal | With the same browser, run `make hosted-browser-test` for passkeys and roster review or `make accessibility-test` to run browser flows with axe enabled. The authenticators are virtual. |
+| Other browser engines | `make browser-engines` downloads Playwright's WebKit and Firefox builds into your user cache. `make engines-test` then runs the voter, practice desk and rehearsal journeys in both. Add `ENGINES=webkit` to either command where one engine has no build for your system. The hosted rehearsal stays on Chromium, because only it offers a virtual authenticator. |
 | Storage or recovery | Set `PG_BINDIR` to the PostgreSQL directory containing `initdb` and `pg_ctl`. Run `make hosted-test` as a regular user. It creates disposable local clusters. See [hosting](hosting.md) for details. |
 | Native adapters | `make clients` requires all five host toolchains. Use `make native` and `scripts/check-clients.sh python swift` to run just the named clients. [Prerequisites](clients.md) |
 
@@ -37,7 +38,7 @@ To capture the synthetic UI, set `SV_SCREENSHOTS` to a fresh directory and run t
 
 ## Continuous integration
 
-The [CI workflow](../.github/workflows/ci.yml) runs on every pull request and on pushes to `main`. One job runs `make check`. A second installs the pinned Lean toolchain and runs `make doctor`, `make test`, `make ui-test`, `make hosted-test` on disposable PostgreSQL clusters, the four browser journeys and `make accessibility-test`. Native client tests are not in CI yet. Run them locally for the changes listed above.
+The [CI workflow](../.github/workflows/ci.yml) runs on every pull request and on pushes to `main`. One job runs `make check`. A second installs the pinned Lean toolchain and runs `make doctor`, `make test`, `make ui-test`, `make hosted-test` on disposable PostgreSQL clusters, the four browser journeys, `make accessibility-test` and `make engines-test`. Native client tests are not in CI yet. Run them locally for the changes listed above.
 
 The formatting commit that introduced oxfmt is listed in [.git-blame-ignore-revs](../.git-blame-ignore-revs). Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so that `git blame` skips it. See [CONTRIBUTING](../CONTRIBUTING.md) for the standard a change must meet.
 

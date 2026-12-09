@@ -1,13 +1,16 @@
-/* Run with playwright-core and a Chromium-family executable supplied by the host. */
+/* Run with playwright-core and a Chromium-family executable supplied by the host,
+   or with SV_ENGINE naming one of Playwright’s own WebKit and Firefox builds. */
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Page } from "playwright-core";
-import { launchChromium } from "./browser.ts";
+import { chosenEngine, launchBrowser } from "./browser.ts";
 import { at, itemsOf, parse } from "./helpers.ts";
 const root = path.resolve(import.meta.dirname, "..");
-const previews = path.join(root, "build/previews");
+// Chromium’s screens are the reference. Another engine’s go in its own folder.
+const engine = chosenEngine();
+const previews = path.join(root, "build/previews", ...(engine === "chromium" ? [] : [engine]));
 const readJSON = (file: string): unknown => parse(fs.readFileSync(file, "utf8"));
 
 async function walkthrough(page: Page): Promise<void> {
@@ -92,7 +95,7 @@ async function walkthrough(page: Page): Promise<void> {
 }
 async function main(): Promise<void> {
   fs.mkdirSync(previews, { recursive: true });
-  const browser = await launchChromium(process.env["BROWSER_BIN"]);
+  const browser = await launchBrowser(process.env["BROWSER_BIN"]);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 840 } });
     const errors: string[] = [],

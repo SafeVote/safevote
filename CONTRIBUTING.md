@@ -49,6 +49,7 @@ Run the checks for the kind of change you made. The table in the [developer guid
 - Browser code must run on Chrome 111, Safari 16.4 and Firefox 128. A voter may hold an older phone, so prefer the plainer API.
 - `make web` rejects a bundle that names a library function those browsers lack. Extend the list in [scripts/build-web.ts](scripts/build-web.ts) when you learn of another.
 - Treat site storage, passkeys and each host bridge as possibly absent, and say so to the voter in words they can act on.
+- `make engines-test` runs the voter, practice desk and rehearsal journeys in WebKit and Firefox. Run it after changing client code.
 
 ## Accessibility
 

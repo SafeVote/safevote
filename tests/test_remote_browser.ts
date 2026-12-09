@@ -9,7 +9,7 @@ import type { Browser, Route } from "playwright-core";
 import { setup, witness, seal, decrypt, tally, publish } from "../remote/operations.ts";
 import { serve } from "../remote/server.ts";
 import type { Served } from "../remote/server.ts";
-import { launchChromium } from "./browser.ts";
+import { launchBrowser } from "./browser.ts";
 import { credentialFileOf, localBox, parse, receiptOf, textOf } from "./helpers.ts";
 const tmp = mkdtempSync(join(tmpdir(), "sv-web-"));
 const root = tmp + "/test";
@@ -24,7 +24,7 @@ try {
   let now = stop - 5;
   srv = await serve(root + "/intake", { port: 0, clock: () => now });
   const { origin } = srv;
-  browser = await launchChromium(process.env["CHROMIUM"]);
+  browser = await launchBrowser(process.env["CHROMIUM"]);
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     acceptDownloads: true,

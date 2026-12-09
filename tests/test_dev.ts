@@ -9,7 +9,7 @@ import { auditRecord } from "../remote/evidence.ts";
 import { audit } from "../remote/shared.ts";
 import type { Browser, Locator, Page } from "playwright-core";
 import { checkPage } from "./accessibility.ts";
-import { launchChromium } from "./browser.ts";
+import { launchBrowser } from "./browser.ts";
 import { envelopeOf, fieldsOf, item, itemsOf, parse, textOf } from "./helpers.ts";
 
 const app = await startDev();
@@ -66,7 +66,7 @@ try {
   assert.equal((await post("start", "too long".repeat(9000))).status, 413);
   assert.equal((await post("finish", "x")).status, 409);
   assert.deepEqual(readdirSync(app.directory), []);
-  browser = await launchChromium(process.env["CHROMIUM"]);
+  browser = await launchBrowser(process.env["CHROMIUM"]);
   const context = await browser.newContext({
     viewport: { width: 1190, height: 850 },
     acceptDownloads: true,

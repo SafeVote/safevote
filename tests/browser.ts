@@ -2,24 +2,53 @@
 import assert from "node:assert/strict";
 import type { Browser, BrowserType } from "playwright-core";
 
-const hasLauncher = (value: unknown): value is { chromium: BrowserType } =>
+const engines = ["chromium", "webkit", "firefox"] as const;
+/** A browser engine Playwright can drive. */
+export type Engine = (typeof engines)[number];
+const isEngine = (name: string): name is Engine => engines.some((engine) => engine === name);
+
+const isLauncher = (value: unknown): value is BrowserType =>
   typeof value === "object" &&
   value !== null &&
-  "chromium" in value &&
-  typeof value.chromium === "object" &&
-  value.chromium !== null &&
-  "launch" in value.chromium &&
-  typeof value.chromium.launch === "function";
+  "launch" in value &&
+  typeof value.launch === "function";
+
+/** PLAYWRIGHT_CORE may name the entry point of a playwright-core that is installed somewhere else. */
+async function launcher(engine: Engine): Promise<BrowserType> {
+  const playwright: unknown = await import(process.env["PLAYWRIGHT_CORE"] || "playwright-core");
+  assert(typeof playwright === "object" && playwright !== null, "playwright-core is unavailable");
+  const found: unknown = Reflect.get(playwright, engine);
+  assert(isLauncher(found), "playwright-core is unavailable");
+  return found;
+}
 
 /**
- * Launches headless Chromium from the given executable. PLAYWRIGHT_CORE may
- * name the entry point of a playwright-core that is installed somewhere else.
+ * Launches headless Chromium from the given executable. A test that needs the
+ * DevTools protocol, such as one with a virtual authenticator, starts here.
  */
 export async function launchChromium(executable: string | undefined): Promise<Browser> {
-  const playwright: unknown = await import(process.env["PLAYWRIGHT_CORE"] || "playwright-core");
-  assert(hasLauncher(playwright), "playwright-core is unavailable");
-  return playwright.chromium.launch({
+  const chromium = await launcher("chromium");
+  return chromium.launch({
     headless: true,
     ...(executable === undefined ? {} : { executablePath: executable }),
   });
+}
+
+/** The engine SV_ENGINE names: `chromium` unless it says `webkit` or `firefox`. */
+export function chosenEngine(): Engine {
+  const engine = process.env["SV_ENGINE"] || "chromium";
+  assert(isEngine(engine), "SV_ENGINE must be chromium, webkit or firefox");
+  return engine;
+}
+
+/**
+ * Launches the headless browser that SV_ENGINE names. Chromium runs from the
+ * given executable. WebKit and Firefox are Playwright’s own builds and ignore
+ * it. `make browser-engines` installs them.
+ */
+export async function launchBrowser(executable: string | undefined): Promise<Browser> {
+  const engine = chosenEngine();
+  if (engine === "chromium") return launchChromium(executable);
+  const other = await launcher(engine);
+  return other.launch({ headless: true });
 }
