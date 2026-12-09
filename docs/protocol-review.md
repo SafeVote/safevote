@@ -2,6 +2,10 @@
 
 **Decision, 2026-12-08.** Use Belenios to study eligibility, ballot replacement and verifiable shuffles for ranked contests. Use ElectionGuard 2.1.0 as the first candidate for an independently implemented offline verifier for supported selection contests. A Helios product check can establish an arithmetic relationship within its own input. It cannot validate an ElectionGuard ballot or authenticate a Belenios credential. The [master plan](../MASTER_PLAN.md#how-the-verifier-and-the-election-rules-fit-together) specifies where independently verified results can feed a common election rule.
 
+## Helios reference material
+
+The [pinned source and license notes](../third_party/README.md#license-boundary-for-the-helios-archive) distinguish the root Apache license, GPL notices and separately bundled libraries. The [comparison test](../tests/test_core.py) reads historical election data. The [Lean implementation](../SafeVote/Helios.lean) checks a mathematical relationship between supplied ciphertexts. The archived software stays outside the SafeVote build and runtime.
+
 ## Belenios — who gets counted
 
 - **A distinct record ID does little for eligibility.** In the Belenios design a credential authority issues credentials, trustees handle decryption, and the auditor derives the effective ballots under a published replacement rule. The privacy analysis found an explicit dependency on registrar honesty in the model it studied. For SafeVote, name the authority behind each eligibility or privacy claim, state what happens if it misbehaves, and specify which ballot survives a re-vote before adding a credential feature. A jurisdiction must choose its own replacement rule. [Protocol v3.0, §§3.1–3.5 and 4.17](../references/protocols/belenios.pdf) · [Authors’ security analysis](https://research-information.bris.ac.uk/en/publications/machine-checked-proofs-for-electronic-voting-privacy-and-verifiab/)

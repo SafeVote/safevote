@@ -16,6 +16,8 @@ The root [license](helios-server/LICENSE) and [package metadata](helios-server/p
 
 The archive is a separate work for research. No SafeVote client or service executes, links or bundles it. Only a historical data fixture is read by a comparison test. See [GPLv3 sections 4 and 5](https://www.gnu.org/licenses/gpl-3.0.html#section4) on verbatim copies and aggregation. Review the component terms before reusing code or redistributing binaries. The archive's licenses do not grant rights to separately hosted papers.
 
+**Before a public release**, verify the bundled dependencies separately. For example, Tom Wu's [jsbn.js](helios-server/heliosbooth/js/jscrypto/jsbn.js) and [jsbn2.js](helios-server/heliosbooth/js/jscrypto/jsbn2.js) point to a license file. The three copies of each in the Helios tree have no adjacent license file. The only file named `LICENSE` in that tree is the root Apache license. The [MIT-Wu license text](https://spdx.org/licenses/MIT-Wu.html) is a lead for checking provenance. Its existence alone does not establish which terms accompany these historical versions. Check the minified libraries and Java applet files too. Passing the archive integrity check confirms the upstream bytes and modes only.
+
 Start with [How Helios Works](helios-server/docs/how-helios-works.md), the [architecture](helios-server/docs/architecture.md), and the [user manual](helios-server/docs/user-manual.md). The [legacy election fixture](helios-server/helios/fixtures/legacy-data.json) supplies public ciphertexts and an expected aggregate for the SafeVote tests. Upstream test data is for historical comparison.
 
 Run `python3 scripts/verify-archive.py` from the SafeVote root to verify the snapshot and reference library offline.
