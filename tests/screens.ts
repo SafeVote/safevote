@@ -114,7 +114,13 @@ try {
       if (url.protocol !== "data:" && url.protocol !== "blob:" && url.origin !== origin)
         problems.push(`${story.id}: asked for ${url.origin}`);
     });
-    await page.goto(`${origin}/iframe.html?id=${encodeURIComponent(story.id)}&viewMode=story`);
+    // Storybook's accessibility addon checks every story by itself, with an engine of its own
+    // that takes the name `axe` in the page and refuses a second run while its own is under
+    // way. `a11y.manual` switches that check off, so the only engine in the page is the one
+    // this test puts there.
+    await page.goto(
+      `${origin}/iframe.html?id=${encodeURIComponent(story.id)}&viewMode=story&globals=a11y.manual:!true`,
+    );
     await page.locator("body.sb-show-main, body.sb-show-errordisplay").waitFor();
     if (await page.locator("body.sb-show-errordisplay").count())
       problems.push(`${story.id}: the story did not render`);
@@ -126,6 +132,8 @@ try {
     for (const size of widths) {
       const { context, page } = await opened(size, story);
       if (size.name === "phone") {
+        if (await page.evaluate(() => "axe" in globalThis))
+          problems.push(`${story.id}: Storybook ran an accessibility check of its own`);
         await page.evaluate(engine.source);
         const skipped = story.title.startsWith("Components/") ? pageRules : [];
         const findings = await page.evaluate(async (off) => {
