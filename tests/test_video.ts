@@ -10,6 +10,7 @@ import {
   place,
   problems,
   shotAt,
+  spoken,
   srt,
 } from "../video/engine/schedule.ts";
 import { Track } from "../video/engine/track.ts";
@@ -50,6 +51,7 @@ const sample: Film = {
   fps: 30,
   pace: 2,
   mix,
+  brief: { voice: "Sample", speed: 1, music: "Quiet." },
   shots: [
     { id: "one", title: "One", seconds: 4, mark: false, voice: [], words: {}, cues: { beat: 1.5 } },
     {
@@ -81,6 +83,35 @@ assert.deepEqual(captions(sample), [
   { start: 8, end: 9.6, text: "Two more." },
 ]);
 assert.match(srt(sample), /^1\n00:00:05,000 --> 00:00:07,600\nFour words are spoken\.\n/);
+
+// Each line of narration is one sound file, named so that it plays when its line starts.
+assert.deepEqual(spoken(sample), [
+  {
+    name: "voice/two.1",
+    shot: "two",
+    text: "Four words are spoken.",
+    before: "",
+    after: "Two more.",
+    start: 5,
+    room: 3,
+  },
+  {
+    name: "voice/two.2",
+    shot: "two",
+    text: "Two more.",
+    before: "Four words are spoken.",
+    after: "",
+    start: 8,
+    room: 2,
+  },
+]);
+assert.deepEqual(
+  clips(
+    sample,
+    spoken(sample).map((line) => line.name + ".mp3"),
+  ).clips.map((clip) => clip.start),
+  spoken(sample).map((line) => line.start),
+);
 
 // A sound file's name says when it plays.
 const found = clips(sample, [

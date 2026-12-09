@@ -238,6 +238,28 @@ export function person(tone: Colour = "leaf"): string {
   );
 }
 
+/**
+ * A hand with one finger raised, about 70 by 100. The election ink on the fingertip is the
+ * part `<name>.ink`.
+ */
+export function finger(name: string): string {
+  const skin = `fill="${palette.flap}" stroke="${palette.ink}" stroke-width="3" stroke-linejoin="round"`;
+  return (
+    `<g transform="translate(2 5)">` +
+    `<rect x="-10" y="-52" width="20" height="62" rx="10" ${skin}/>` +
+    `<path data-p="${name}.ink" d="M-10-30v-12a10 10 0 0 1 20 0v12Z" fill="${palette.violet}" stroke="${palette.ink}" stroke-width="3" stroke-linejoin="round"/>` +
+    `<path d="M-28 22q-16-3-15-18 1-9 9-7 6 2 8 12" ${skin}/>` +
+    `<rect x="-30" y="-4" width="56" height="46" rx="14" ${skin}/>` +
+    `<path d="M-7 8v14M8 8v14" stroke="${palette.ink}" stroke-width="2.4" stroke-linecap="round" opacity=".5"/>` +
+    `</g>`
+  );
+}
+
+/** A rounded plate, 220 by 170, with `inner` drawn on it a third larger: one station of a row. */
+export const plate = (inner: string): string =>
+  `<rect x="-110" y="-85" width="220" height="170" rx="24" fill="${palette.panel}" stroke="${palette.moss}" stroke-width="3"/>` +
+  `<g transform="scale(1.3)">${inner}</g>`;
+
 /** A paper slip with a torn lower edge, 340 wide. `rows` are drawn in a typewriter face. */
 export function slip(heading: string, rows: readonly string[]): string {
   const height = 100 + rows.length * 42;

@@ -1,4 +1,4 @@
-// Shot 15. What we will know, then the end card.
+// Shot 7. What we will know, then the end card.
 import { shield, tick } from "../art/kit.ts";
 import type { Draw } from "../engine/stage.ts";
 

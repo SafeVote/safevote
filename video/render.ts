@@ -8,7 +8,7 @@
    video/audio/ are mixed in at the times their names give them. Everything lands in
    build/video/. Set CHROMIUM to a Chromium-family browser, as for the browser tests. */
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
@@ -16,7 +16,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { launchChromium } from "../tests/browser.ts";
 import { type Clip, clips, lengthOf, place } from "./engine/schedule.ts";
-import { audio, check, out, serve, soundFiles, writeScript } from "./site.ts";
+import { audio, check, lasts, out, serve, soundFiles, writeScript } from "./site.ts";
 import { film } from "./storyboard.ts";
 
 type Browser = Awaited<ReturnType<typeof launchChromium>>;
@@ -149,18 +149,6 @@ async function piece(
   }
   pipe.end();
   assert((await finished) === 0, "ffmpeg could not encode " + file);
-}
-
-/** The length of a sound file in seconds. */
-function lasts(file: string): number {
-  const probe = spawnSync(
-    "ffprobe",
-    ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file],
-    { encoding: "utf8" },
-  );
-  const seconds = Number(probe.stdout);
-  assert(probe.status === 0 && seconds > 0, `ffprobe could not read ${file}`);
-  return seconds;
 }
 
 /** The ffmpeg inputs and filter that mix every sound in the window into one stereo track. */

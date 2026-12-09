@@ -1,6 +1,6 @@
 # The SafeVote film
 
-A motion-graphics explainer of about three and a half minutes. It shows what happens to a ballot in the mail, follows a SafeVote ballot through seven steps, compares the two, names what is not solved yet and invites developers to help. It is written for people who might join the project.
+A motion-graphics explainer of about a minute and three quarters. It makes one argument in three parts: a ballot cast in a polling booth is the standard, a ballot in the mail leaves that room, and SafeVote makes a ballot from home checkable in three steps. It ends by inviting developers to help. What is not solved yet is left to the repository. It is written for people who might join the project.
 
 The film is code. Every frame is a web page drawn at an exact second, so a change to a word, a time or a drawing is a text edit, and the same sources always give the same picture. No video editor or extra package is needed: the preview and the renderer use the esbuild, browser and ffmpeg the rest of the repository already uses.
 
@@ -48,6 +48,7 @@ A full render takes a few minutes. Nothing under `build/` is kept in Git.
 | [video.css](video.css) | Type styles and the layout of each shot's words | Change type or layout |
 | [audio/](audio/) | Voice-over, music and sound effects | Add sound. See below |
 | [engine/](engine/) | The timeline, the stage and the schedule. No film content | Rarely |
+| [sound.ts](sound.ts) | Generates the narration and the music from the storyboard | Rarely |
 | [player.ts](player.ts), [site.ts](site.ts), [preview.ts](preview.ts), [render.ts](render.ts) | The preview page and the renderer | Rarely |
 
 ### The storyboard
@@ -57,10 +58,10 @@ One entry a shot. A shot's `id` names its drawing in `shots/` and its sound file
 ```ts
 {
   id: "sealed",
-  seconds: 16,                       // how long the shot lasts
+  seconds: 12.5,                     // how long the shot lasts
   voice: [{ at: 0.5, say: "…" }],    // narration, and when each line starts
   words: { heading: "…" },           // every word on screen, *stars* for the accent colour
-  cues: { mark: 0.9, seal: 3.0 },    // when each beat of the drawing happens
+  cues: { mark: 0.8, seal: 2.2 },    // when each beat of the drawing happens
 }
 ```
 
@@ -102,15 +103,27 @@ Put sound files under [audio/](audio/). A file's name says when it plays, so not
 | `audio/music.mp3` | Under the whole film. Looped if short, faded in and out, lowered while a voice speaks |
 | `audio/effects/<shot>.<cue>.wav` | A sound effect at that cue of that shot |
 
-For example `audio/voice/sealed.wav`, `audio/voice/compare.3.wav` and `audio/effects/sealed.seal.wav`.
+For example `audio/voice/sealed.wav`, `audio/voice/mail.3.wav` and `audio/effects/sealed.seal.wav`.
 
 The preview plays these in time with the picture, and `make video` mixes them into the file. Restart the preview after adding a file. The levels, the fades and how far the music drops under a voice are the `mix` numbers at the top of the storyboard. A file whose name matches no shot, line or cue is named in the render's output and left out.
+
+**Generating the sound.** `make video-sound` asks [Runway](https://docs.dev.runwayml.com/) to read each line of narration and to compose the music, and saves them under the names above. It needs a Runway API key with credits, as `RUNWAYML_API_SECRET` in your shell or in a file named `.env` at the top of the repository, which Git ignores. The whole film costs well under a dollar.
+
+| Command | Does |
+| --- | --- |
+| `make video-sound VIDEO="--dry"` | Lists what would be made, and sends nothing |
+| `make video-sound VIDEO="--audition Eleanor,James,Rachel"` | Reads the film's opening in each voice into `build/video/voices/`, to choose one by ear |
+| `make video-sound` | Makes the narration and the music. Only lines that changed since the last run are made again |
+| `make video-sound VIDEO="--voice --force"` | A new take of every line |
+| `make video-sound VIDEO="--adopt"` | Records sound files already in place as made from the storyboard as it is, and sends nothing. For sound made with Runway by another route, such as its connector |
+
+The voice, its pace and the description of the music are `brief` at the top of the storyboard. After each run the script lists how long every line came out against the time the storyboard gives it. Where a line runs over, move the lines and cues after it later and lengthen the shot. A sound file you recorded yourself is never replaced: `video/audio/made.json` records which files the script made.
 
 **Recording the voice.** Run `make video-script` and read from `build/video/voiceover.md`, which lists each line with its time. Record one file a shot. Then play the preview and, where a sentence lands early or late, move that line's `at` and the cue beside it in the storyboard, or change the shot's `seconds`. The picture follows.
 
 **Captions.** `safevote.srt` and `safevote.vtt` are generated from the same lines, so they stay in step with the storyboard. Upload one beside the video.
 
-**Rights.** Commit only sound you may publish under the project's license, and say where it came from in the commit.
+**Rights.** Commit only sound you may publish under the project's license, and say where it came from in the commit. For generated sound, check the service's terms for commercial use first.
 
 ## Checks
 

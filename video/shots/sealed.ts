@@ -1,6 +1,6 @@
-// Shot 4, step 1 of 7. Choices are marked on the phone, sealed there with a proof that the
-// ballot is valid, and sent to a service that has no key to open them.
-import { envelope, key, machine, phone, put, text, tick } from "../art/kit.ts";
+// Shot 4, step 1 of 3. Choices are marked on the phone, sealed and signed there, and sent to
+// a service that has no key to open them. One ballot counts per key: the inked finger.
+import { envelope, finger, key, machine, phone, put, text, tick } from "../art/kit.ts";
 import { palette } from "../art/palette.ts";
 import { back, inOut } from "../engine/ease.ts";
 import type { Draw } from "../engine/stage.ts";
@@ -45,11 +45,15 @@ export const sealed: Draw = (take) => {
     `<g data-p="sent"><g transform="translate(0 -40)">${tick(34)}</g>` +
     text(plain("sent"), 0, 34, 26, "ink", { anchor: "middle", weight: 620 }) +
     `</g>`;
-  const proof =
+  const signed =
     `<rect x="-150" y="-44" width="300" height="88" rx="44" fill="${palette.mint}" stroke="${palette.ink}" stroke-width="2.4"/>` +
-    `<path d="M-116 -2l10 10 19-22" fill="none" stroke="${palette.deep}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>` +
-    text(plain("proof"), -78, -3, 29, "deep", { weight: 750 }) +
-    text(plain("proofNote"), -78, 24, 21, "ink", { weight: 550 });
+    `<g transform="translate(-106 0) scale(.42)">${key("private")}</g>` +
+    text(plain("signed"), -62, -3, 29, "deep", { weight: 750 }) +
+    text(plain("signedNote"), -62, 24, 21, "ink", { weight: 550 });
+  const one =
+    `<rect x="-262" y="-44" width="524" height="88" rx="44" fill="${palette.panel}" stroke="${palette.sage}" stroke-width="3"/>` +
+    `<g transform="translate(-212 0) scale(.62)">${finger("one")}</g>` +
+    text(plain("one"), -170, 11, 33, "cream", { weight: 620 });
   const noKey =
     `<circle r="50" fill="${palette.abyss}" stroke="${palette.coral}" stroke-width="4"/>` +
     `<g transform="translate(8 0) scale(.52)">${key("private")}</g>` +
@@ -58,9 +62,10 @@ export const sealed: Draw = (take) => {
     column(take, 1) +
       art(
         put("phone", 1110, 540, phone("sealed-screen", screen), 1.12) +
-          put("intake", 1630, 690, machine("intake", plain("intake"), plain("intakeNote"))) +
-          put("nokey", 1806, 606, noKey) +
-          put("parcel", 1110, 520, envelope("env") + put("proof", 0, 150, proof)),
+          put("intake", 1630, 600, machine("intake", plain("intake"), plain("intakeNote"))) +
+          put("nokey", 1806, 566, noKey) +
+          put("one", 1630, 905, one) +
+          put("parcel", 1110, 520, envelope("env") + put("signed", 0, 150, signed)),
       ),
   );
   enter(take, 1);
@@ -77,13 +82,13 @@ export const sealed: Draw = (take) => {
   m.set("env.down", { scaleY: 0 }).to("env.down", { scaleY: 1 }, seal + 0.6, 0.35);
   m.pop("env.seal", seal + 0.95);
   m.appear("encrypted", seal + 1.2, 0.5, 10);
-  m.pop("proof", cue("proof"), 0.6);
+  m.pop("signed", cue("sign"), 0.6);
 
   // It leaves the phone for the intake service, which cannot open it.
   const send = cue("send");
   m.appear("intake", send - 0.7);
   m.vanish("encrypted", send - 0.2, 0.3);
-  m.to("parcel", { x: 520, y: -160 }, send, 1.4, inOut);
+  m.to("parcel", { x: 520, y: -250 }, send, 1.4, inOut);
   m.pop("sent", send + 1.0);
   const locked = cue("locked");
   m.pop("nokey", locked);
@@ -91,4 +96,5 @@ export const sealed: Draw = (take) => {
     .to("env.seal", { rotate: 12 }, locked + 0.62, 0.14)
     .to("env.seal", { rotate: -7 }, locked + 0.76, 0.14)
     .to("env.seal", { rotate: 0 }, locked + 0.9, 0.3, back);
+  m.pop("one", cue("one"), 0.6);
 };

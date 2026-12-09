@@ -43,10 +43,10 @@ export function captions(film: Film): Caption[] {
   for (const { shot, start, end } of place(film))
     shot.voice.forEach((line, index) => {
       const next = shot.voice[index + 1];
-      const spoken = wordsIn(line.say) / film.pace + 0.6;
+      const said = wordsIn(line.say) / film.pace + 0.6;
       found.push({
         start: start + line.at,
-        end: Math.min(start + line.at + spoken, next === undefined ? end : start + next.at),
+        end: Math.min(start + line.at + said, next === undefined ? end : start + next.at),
         text: line.say,
       });
     });
@@ -129,6 +129,37 @@ export function problems(film: Film): string[] {
     });
   }
   return found;
+}
+
+/** One line of narration as a sound file of its own. */
+export type Spoken = {
+  /** The file's path below video/audio/ without its ending: `voice/<shot>.<n>`. */
+  readonly name: string;
+  readonly shot: string;
+  readonly text: string;
+  /** The lines spoken just before and after, for a voice that reads on from one to the next. */
+  readonly before: string;
+  readonly after: string;
+  /** When the line starts in the film. */
+  readonly start: number;
+  /** The seconds it has before the next line of its shot starts, or its shot ends. */
+  readonly room: number;
+};
+
+/** Every line of narration in order, as `make video-sound` generates them. */
+export function spoken(film: Film): Spoken[] {
+  const lines = place(film).flatMap(({ shot, start }) =>
+    shot.voice.map((line, index) => ({ shot, start, line, index })),
+  );
+  return lines.map(({ shot, start, line, index }, order) => ({
+    name: `voice/${shot.id}.${index + 1}`,
+    shot: shot.id,
+    text: line.say,
+    before: lines[order - 1]?.line.say ?? "",
+    after: lines[order + 1]?.line.say ?? "",
+    start: start + line.at,
+    room: (shot.voice[index + 1]?.at ?? shot.seconds) - line.at,
+  }));
 }
 
 /** A sound file with the moment it starts in the film. */

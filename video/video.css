@@ -162,7 +162,7 @@ body {
   font-size: 30px;
 }
 
-/* The column of words beside a drawing, used by the seven steps and a few others. */
+/* The column of words beside a drawing, used by the three steps. */
 .column {
   position: absolute;
   left: 120px;
@@ -179,7 +179,7 @@ body {
   max-width: 660px;
 }
 
-/* The seven dots under a step's words. */
+/* The three dots under a step's words. */
 .rail {
   display: flex;
   gap: 14px;
@@ -363,36 +363,44 @@ body {
   gap: 18px;
 }
 
-/* Shot: question. */
-#question .story {
+/* A label above or below one station of a row, centred on it. */
+.tag {
   position: absolute;
-  left: 0;
-  right: 0;
-  top: 790px;
-  display: grid;
-  justify-items: center;
-  font-family: var(--serif);
-  font-size: 62px;
-  letter-spacing: -0.015em;
-}
-
-#question .story span {
-  grid-area: 1 / 1;
-}
-
-#question .asks {
-  gap: 34px;
-}
-
-/* Shot: mail. */
-#mail .tag {
-  position: absolute;
-  top: 296px;
   width: 340px;
   text-align: center;
   font-size: 36px;
   font-weight: 550;
   line-height: 1.18;
+}
+
+/* The sentence a shot ends on. */
+.moral {
+  position: absolute;
+  font-family: var(--serif);
+  font-size: 64px;
+  letter-spacing: -0.015em;
+}
+
+/* Shot: booth. */
+#booth .tag {
+  top: 652px;
+}
+
+#booth .moral {
+  left: 0;
+  right: 0;
+  top: 868px;
+  text-align: center;
+}
+
+/* Shot: mail. */
+#mail .tag {
+  top: 296px;
+}
+
+#mail .moral {
+  left: 120px;
+  top: 928px;
 }
 
 /* Shot: title, and the end card of the outro. */
@@ -436,161 +444,6 @@ body {
   font-weight: 600;
   white-space: nowrap;
   color: var(--glow);
-}
-
-/* Shot: receipt. */
-#receipt .aside {
-  position: absolute;
-  left: 1320px;
-  top: 762px;
-  width: 520px;
-  font-family: var(--serif);
-  font-size: 60px;
-  line-height: 1.1;
-}
-
-/* Shot: compare. */
-#compare .table {
-  position: absolute;
-  left: 110px;
-  right: 110px;
-  top: 64px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-#compare .row {
-  display: grid;
-  grid-template-columns: 290px 1fr 1fr;
-  gap: 28px;
-  align-items: stretch;
-  min-height: 140px;
-}
-
-#compare .head {
-  min-height: 150px;
-  align-items: end;
-  padding-bottom: 12px;
-}
-
-#compare .head .heading {
-  font-size: 58px;
-  white-space: nowrap;
-}
-
-#compare .head p {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  padding-left: 30px;
-  font-size: 42px;
-  font-weight: 700;
-}
-
-#compare .head svg {
-  width: auto;
-  height: 58px;
-}
-
-#compare .topic {
-  align-self: center;
-  font-size: 29px;
-  font-weight: 650;
-  letter-spacing: 0.1em;
-  line-height: 1.25;
-  text-transform: uppercase;
-  color: var(--leaf);
-}
-
-#compare .was,
-#compare .now {
-  display: flex;
-  align-items: center;
-  gap: 22px;
-  padding: 20px 32px;
-  border-radius: 22px;
-  font-size: 37px;
-  line-height: 1.22;
-}
-
-#compare .was {
-  background: rgb(9 45 43 / 60%);
-  color: var(--mist);
-}
-
-#compare .now {
-  background: var(--panel);
-  border: 2.5px solid var(--moss);
-  font-weight: 600;
-}
-
-#compare .now svg {
-  flex: none;
-  width: 52px;
-  height: 52px;
-}
-
-/* Shot: limits. */
-#limits .cards {
-  position: absolute;
-  left: 120px;
-  right: 120px;
-  top: 330px;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 30px;
-}
-
-#limits .card {
-  min-height: 480px;
-  padding: 36px 34px 40px;
-  border: 3px dashed rgb(243 212 135 / 70%);
-  border-radius: 26px;
-  background: rgb(9 45 43 / 50%);
-}
-
-#limits .card svg {
-  width: 112px;
-  height: 112px;
-  margin: 0 0 20px -8px;
-}
-
-#limits .card h2 {
-  margin: 0 0 16px;
-  font-size: 43px;
-  font-weight: 700;
-  line-height: 1.12;
-}
-
-#limits .card p {
-  font-size: 32px;
-  line-height: 1.3;
-  color: var(--mist);
-}
-
-#limits .foot {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 892px;
-  text-align: center;
-  font-size: 42px;
-}
-
-/* Shot: join. */
-#join .pillars li {
-  font-size: 33px;
-}
-
-#join .work {
-  position: absolute;
-  left: 855px;
-  top: 604px;
-  width: 1000px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
 }
 
 /* Shot: outro. */

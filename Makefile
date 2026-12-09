@@ -127,9 +127,11 @@ screens-test: screens-build browser-install
 
 # The explainer film, in video/. `make video-preview` plays it and redraws as you edit.
 # `make video` renders build/video/safevote.mp4 with any sound files in video/audio/ mixed in.
+# `make video-sound` generates the narration and the music with Runway. It needs
+# RUNWAYML_API_SECRET, in the environment or in .env.
 # It needs ffmpeg and CHROMIUM, as the browser tests do. Pass options to the renderer with
 # VIDEO, for example VIDEO="--shot sealed" or VIDEO="--at 12,40.5" for stills.
-.PHONY: video video-preview video-stills video-script
+.PHONY: video video-preview video-stills video-script video-sound
 VIDEO ?=
 video-preview: node_modules/.safevote-stamp
 	node video/preview.ts
@@ -142,6 +144,9 @@ video-stills: node_modules/.safevote-stamp browser-install
 
 video-script: node_modules/.safevote-stamp
 	node video/script.ts
+
+video-sound: node_modules/.safevote-stamp
+	node video/sound.ts $(VIDEO)
 
 .PHONY: web typecheck
 node_modules/.safevote-stamp: package.json package-lock.json

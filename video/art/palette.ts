@@ -1,4 +1,5 @@
-// The film's colours, taken from the SafeVote banner in docs/screenshots/safevote.svg.
+// The film's colours, taken from the SafeVote banner in docs/screenshots/safevote.svg, and one
+// violet of its own for election ink.
 // The one place a colour is written. Drawings use these names, and the stylesheet reads the
 // same values as custom properties (--deep, --mint and so on) that the stage sets at start.
 
@@ -26,6 +27,7 @@ export const palette: Readonly<Record<Colour, string>> = {
   kraft: "#e4d3ad", // an envelope in the mail
   coral: "#f4a48f", // a problem, a rejection
   rust: "#c8503a", // the same, on paper
+  violet: "#8f7be8", // election ink on a finger
 };
 
 /** The name of a colour of the film. */
@@ -51,4 +53,5 @@ export type Colour =
   | "amber"
   | "kraft"
   | "coral"
-  | "rust";
+  | "rust"
+  | "violet";

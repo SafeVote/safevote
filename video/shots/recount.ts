@@ -1,6 +1,7 @@
-// Shot 9, step 6 of 7. The public record is one file. Two verifiers in different languages
-// recount it and agree. When one number in the file is changed, both reject it.
-import { pane, put, sheet, text } from "../art/kit.ts";
+// Shot 6, step 3 of 3. The public record is one file. Two verifiers in different languages
+// recount it and agree. When one number in the file is changed, both reject it. The rules
+// they count by are proven.
+import { pane, put, sheet, text, tick } from "../art/kit.ts";
 import { palette } from "../art/palette.ts";
 import type { Draw } from "../engine/stage.ts";
 import { column, enter } from "./parts.ts";
@@ -12,7 +13,7 @@ const panes = [
 ] as const;
 const width = 460;
 const height = 350;
-const paneY = 690;
+const paneY = 640;
 
 export const recount: Draw = (take) => {
   const { m, layer, art, plain, cue } = take;
@@ -34,7 +35,7 @@ export const recount: Draw = (take) => {
     }) +
     `<rect data-p="${name}.alarm" x="0" y="-54" width="${width}" height="${height}" rx="18" fill="none" stroke="${palette.coral}" stroke-width="5"/>`;
   layer(
-    column(take, 6) +
+    column(take, 3) +
       art(
         panes
           .map(
@@ -58,10 +59,18 @@ export const recount: Draw = (take) => {
             `<rect x="-172" y="-34" width="344" height="68" rx="34" fill="${palette.coral}"/>` +
               text(plain("changed"), 0, 10, 29, "abyss", { anchor: "middle", weight: 750 }) +
               `<path d="M172 0h34m-12-10 12 10-12 10" fill="none" stroke="${palette.coral}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`,
+          ) +
+          put(
+            "proven",
+            file.x,
+            930,
+            `<rect x="-345" y="-44" width="690" height="88" rx="44" fill="${palette.panel}" stroke="${palette.mint}" stroke-width="3"/>` +
+              `<g transform="translate(-296 0)">${tick(22)}</g>` +
+              text(plain("proven"), -254, 11, 33, "cream", { weight: 620 }),
           ),
       ),
   );
-  enter(take, 6);
+  enter(take, 3);
 
   m.pop("file", cue("file"), 0.6).appear("fileName", cue("file") + 0.3, 0.5, 0);
   const copy = cue("copy");
@@ -94,4 +103,5 @@ export const recount: Draw = (take) => {
   m.to("file", { rotate: -5 }, cue("tamper") + 0.1, 0.12)
     .to("file", { rotate: 4 }, cue("tamper") + 0.22, 0.12)
     .to("file", { rotate: 0 }, cue("tamper") + 0.34, 0.2);
+  m.pop("proven", cue("proven"), 0.6);
 };

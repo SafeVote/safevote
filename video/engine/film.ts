@@ -33,6 +33,16 @@ export type Mix = {
   readonly musicOut: number;
 };
 
+/** What `make video-sound` asks Runway to make. */
+export type Brief = {
+  /** The preset voice that reads the narration. */
+  readonly voice: string;
+  /** How fast it reads. 1 is the voice's own pace. */
+  readonly speed: number;
+  /** The music, described by its mood and instruments. */
+  readonly music: string;
+};
+
 /** The whole film. */
 export type Film = {
   readonly title: string;
@@ -42,5 +52,6 @@ export type Film = {
   /** The speaking rate the timing check assumes, in words a second. */
   readonly pace: number;
   readonly mix: Mix;
+  readonly brief: Brief;
   readonly shots: readonly Shot[];
 };

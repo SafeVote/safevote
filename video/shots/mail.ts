@@ -1,6 +1,6 @@
-// Shot 3. The baseline. A paper envelope travels from a mailbox to the election office past
-// three things that can happen to it, and arrives without an answer to "was it counted?".
-import { cross, mail, person, put, text, tick } from "../art/kit.ts";
+// Shot 2. A paper envelope leaves the room: it travels from a mailbox to the election office
+// past three things the voter cannot see, and arrives without an answer to "was it counted?".
+import { cross, mail, person, plate, put, text, tick } from "../art/kit.ts";
 import { palette } from "../art/palette.ts";
 import { back, inOut, linear } from "../engine/ease.ts";
 import type { Draw } from "../engine/stage.ts";
@@ -9,10 +9,10 @@ const road = 800;
 const stops = [480, 860, 1240] as const;
 const office = 1690;
 
+// A station above the road, with a dotted stem down to it.
 const card = (inner: string): string =>
-  `<rect x="-110" y="-85" width="220" height="170" rx="24" fill="${palette.panel}" stroke="${palette.moss}" stroke-width="3"/>` +
-  `<path d="M0 85v${road - 500 - 85 - 125}" stroke="${palette.moss}" stroke-width="3" stroke-dasharray="3 9" stroke-linecap="round"/>` +
-  `<g transform="scale(1.3)">${inner}</g>`;
+  plate(inner) +
+  `<path d="M0 85v${road - 500 - 85 - 125}" stroke="${palette.moss}" stroke-width="3" stroke-dasharray="3 9" stroke-linecap="round"/>`;
 
 const hands =
   `<g transform="translate(-36 8) scale(.5)">${person("leaf")}</g>` +
@@ -51,8 +51,8 @@ const building =
 export const mailShot: Draw = ({ m, layer, art, say, plain, cue }) => {
   const stations = [
     { name: "hands", x: stops[0], icon: hands, at: cue("hands") },
-    { name: "late", x: stops[1], icon: clock, at: cue("late") },
-    { name: "match", x: stops[2], icon: signatures, at: cue("match") },
+    { name: "match", x: stops[1], icon: signatures, at: cue("match") },
+    { name: "days", x: stops[2], icon: clock, at: cue("days") },
   ];
   layer(
     `<div class="top"><p class="kicker" data-p="kicker">${say("kicker")}</p>` +
@@ -71,12 +71,12 @@ export const mailShot: Draw = ({ m, layer, art, say, plain, cue }) => {
             1.3,
           ) +
           stations.map(({ name, x, icon }) => put(`${name}.card`, x, 500, card(icon))).join("") +
-          put("wrong", stops[2] + 100, 425, cross(30)) +
+          put("wrong", stops[1] + 100, 425, cross(30)) +
           put("letter", 190, road - 58, mail(), 0.8) +
           put(
             "tracking",
             office - 50,
-            545,
+            500,
             `<rect x="-235" y="-38" width="470" height="76" rx="38" fill="${palette.panel}" stroke="${palette.sage}" stroke-width="3"/>` +
               `<g transform="translate(-195 0)">${tick(21)}</g>` +
               text(plain("tracking"), -160, 11, 31, "mist"),
@@ -93,13 +93,14 @@ export const mailShot: Draw = ({ m, layer, art, say, plain, cue }) => {
           ({ name, x }) =>
             `<p class="tag" data-p="${name}.label" style="left:${x - 170}px">${say(name)}</p>`,
         )
-        .join(""),
+        .join("") +
+      `<p class="moral" data-p="foot">${say("foot")}</p>`,
   );
 
   m.appear("kicker", 0.15).appear("heading", 0.3);
   m.appear("mailbox", 0.8).appear("office", 1.0);
   const go = cue("go");
-  const [handled, late, match] = [cue("hands"), cue("late"), cue("match")];
+  const [handled, match, days] = [cue("hands"), cue("match"), cue("days")];
   const arrive = cue("arrive");
   m.stroke("reveal", go, arrive - go, linear);
 
@@ -107,23 +108,24 @@ export const mailShot: Draw = ({ m, layer, art, say, plain, cue }) => {
   m.set("letter", { opacity: 0, scale: 0.6 });
   m.to("letter", { opacity: 1, scale: 1 }, go - 0.3, 0.4, back);
   m.to("letter", { x: stops[0] - 190 }, go, handled - go - 0.1, inOut);
-  m.to("letter", { x: stops[1] - 190 }, handled + 1.0, late - handled - 1.1, inOut);
-  m.to("letter", { x: stops[2] - 190 }, match - 1.3, 1.2, inOut);
+  m.to("letter", { x: stops[1] - 190 }, handled + 0.9, match - handled - 1.0, inOut);
+  m.to("letter", { x: stops[2] - 190 }, match + 1.3, days - match - 1.4, inOut);
   m.to("letter", { x: office - 190, scale: 0.4 }, arrive - 1.0, 1.1, inOut);
   m.to("letter", { opacity: 0 }, arrive - 0.15, 0.25);
 
   for (const { name, at } of stations)
     m.pop(`${name}.card`, at).appear(`${name}.label`, at + 0.15, 0.5, 14);
+  m.pop("wrong", match + 0.8);
 
-  // Late, or not at all: the clock runs while the envelope fades and tilts, then recovers.
-  m.to("hand", { rotate: 720 }, late, match - late, linear);
-  m.to("letter", { rotate: -9, opacity: 0.35 }, late + 0.9, 0.7, inOut);
-  m.to("letter", { rotate: 0, opacity: 1 }, match - 1.7, 0.4, inOut);
+  // The count runs for days: the clock turns while the envelope waits, dimmed.
+  m.to("hand", { rotate: 720 }, days, arrive - days, linear);
+  m.to("letter", { opacity: 0.4 }, days + 0.4, 0.5, inOut);
+  m.to("letter", { opacity: 1 }, arrive - 1.4, 0.4, inOut);
 
-  m.pop("wrong", match + 0.9);
   m.pop("tracking", arrive + 0.4);
   const counted = cue("counted");
   m.pop("counted", counted, 0.7);
   m.to("counted", { scale: 1.07 }, counted + 1.3, 0.5, inOut);
   m.to("counted", { scale: 1 }, counted + 1.8, 0.5, inOut);
+  m.appear("foot", cue("foot"));
 };

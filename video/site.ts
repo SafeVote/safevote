@@ -1,5 +1,7 @@
 // Builds the page that shows the film and serves it on this computer. Used by the preview
 // (video/preview.ts) and by the renderer (video/render.ts), so both show the same thing.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { context } from "esbuild";
@@ -21,6 +23,18 @@ export function soundFiles(): string[] {
     .map((file) => file.replaceAll("\\", "/"))
     .filter((file) => /\.(?:wav|mp3|m4a|aac|flac|ogg|opus)$/i.test(file))
     .toSorted();
+}
+
+/** The length of a sound file in seconds. */
+export function lasts(file: string): number {
+  const probe = spawnSync(
+    "ffprobe",
+    ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file],
+    { encoding: "utf8" },
+  );
+  const seconds = Number(probe.stdout);
+  assert(probe.status === 0 && seconds > 0, `ffprobe could not read ${file}`);
+  return seconds;
 }
 
 /** Stops with a list of what is wrong if the storyboard's timings do not add up. */
