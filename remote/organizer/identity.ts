@@ -29,6 +29,24 @@ export interface IdentityOptions {
 export const peerHeader = "x-safevote-peer";
 // The refusal a browser meets when it asks for a new account while it is signed in to one.
 const signedIn = "already-signed-in";
+// Better Auth names its refusals in words of its own, and a release can add to
+// them. The portal answers each one in a code of its own, which its page has a
+// sentence for. These are the refusals a person can meet. Any other is answered
+// as invalid-request, or as request-failed when the fault is the service's.
+const refusals = new Map([
+  // No challenge is waiting for this step. It took too long, it was answered
+  // already, or the browser did not send the cookie that names it.
+  ["CHALLENGE_NOT_FOUND", "passkey-step-expired"],
+  // No account here holds the passkey that answered.
+  ["PASSKEY_NOT_FOUND", "unknown-passkey"],
+  // What the passkey sent does not verify.
+  ["AUTHENTICATION_FAILED", "passkey-refused"],
+  ["FAILED_TO_VERIFY_REGISTRATION", "passkey-refused"],
+  // A session appeared after the handler looked for one: the library's own
+  // check of the sign-up, and the one in afterVerification below.
+  ["YOU_ARE_NOT_ALLOWED_TO_REGISTER_THIS_PASSKEY", signedIn],
+  [signedIn, signedIn],
+]);
 export interface OrganizerSession {
   actor: Principal;
   name: string;
@@ -153,20 +171,17 @@ export async function identity({
       const url = new URL(req.url ?? "/", origin);
       const path = url.pathname.slice("/manage/auth".length);
       const route = req.method + " " + path;
-      if (!routes.has(route)) {
-        res.writeHead(404);
-        res.end();
-        return;
-      }
+      // Every refusal leaves as the rest of the portal's do: a status and one code.
+      const refuse = (status: number, code: string): void => {
+        res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: code }));
+      };
+      if (!routes.has(route)) return refuse(404, "not-found");
       // An account is made only for a browser that is signed in to none. The
       // library would begin the ceremony for the account of the session, the
       // browser would ask its owner for a new passkey, and only then would the
       // passkey be refused. Refuse before anything is asked of the person.
-      if (signUp.has(route) && (await resolve(req))) {
-        res.writeHead(409, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify({ error: signedIn }));
-        return;
-      }
+      if (signUp.has(route) && (await resolve(req))) return refuse(409, signedIn);
       // The portal has already bounded the body and checked the host and the origin.
       const response = await auth.handler(
         new Request(url, {
@@ -175,22 +190,31 @@ export async function identity({
           ...(req.method === "POST" && { body: await text(req) }),
         }),
       );
-      for (const [name, value] of response.headers)
-        if (name !== "set-cookie") res.setHeader(name, value);
+      // A refusal can still clear the cookie of the step it ended.
       const cookies = response.headers.getSetCookie();
       if (cookies.length > 0) res.setHeader("Set-Cookie", cookies);
+      if (response.status < 400) {
+        for (const [name, value] of response.headers)
+          if (name !== "set-cookie") res.setHeader(name, value);
+        res.writeHead(response.status);
+        res.end(Buffer.from(await response.arrayBuffer()));
+        return;
+      }
       if (response.status === 429) {
         // Better Auth's limiter answers with a sentence of its own and no code.
         // Say what the portal's limiter says, and when to come back.
         const wait = response.headers.get("x-retry-after");
         if (wait !== null) res.setHeader("Retry-After", wait);
-        res.setHeader("Content-Type", "application/json; charset=utf-8");
-        res.writeHead(429);
-        res.end(JSON.stringify({ error: "slow-down" }));
-        return;
+        return refuse(429, "slow-down");
       }
-      res.writeHead(response.status);
-      res.end(Buffer.from(await response.arrayBuffer()));
+      // A fault of the service is not put down to the passkey, whatever it is called.
+      if (response.status >= 500) return refuse(response.status, "request-failed");
+      const body: unknown = await response.json().catch(() => null);
+      const named = typeof body === "object" && body !== null && "code" in body ? body.code : null;
+      refuse(
+        response.status,
+        (typeof named === "string" ? refusals.get(named) : undefined) ?? "invalid-request",
+      );
     },
     resolve,
     close: () => db.close(),

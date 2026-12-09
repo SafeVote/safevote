@@ -30,6 +30,9 @@ export const en = {
   "error.wrong-ballot-style":
     "The district or ballot in this signed roster does not match this election.",
   "error.roster-already-set": "This election already has a signed roster. It is shown here now.",
+  "error.roster-required": "Import the signed roster first. Voters can be invited once it is here.",
+  "error.roster-policy-required":
+    "This SafeVote service isn’t set up for signed rosters, so that step can’t be done here.",
   "error.incomplete-roster":
     "Everyone on the signed roster must finish enrolling before the review.",
   "error.approval-required":
@@ -63,18 +66,46 @@ export const en = {
     "Nobody has enrolled yet. At least one invited voter must finish before you can lock the voter list.",
   "error.enrollment-closed": "Enrollment has ended for this election.",
   "error.election-frozen": "The voter list for this election is already locked.",
+  "error.not-frozen":
+    "The voter list isn’t locked yet. The election package can be downloaded once you lock it.",
+  "error.invalid-history":
+    "The record of changes to this election doesn’t add up, so SafeVote stopped. Don’t rely on this election until the person who runs this SafeVote service has looked at it.",
+  "error.invalid-frozen-roll":
+    "The locked voter list kept for this election doesn’t match its check code, so the election package can’t be downloaded. Tell the person who runs this SafeVote service.",
+  "error.invalid-bundle":
+    "The election package kept for this election is damaged, so it can’t be downloaded. Tell the person who runs this SafeVote service.",
   "error.challenge-expired": "That step timed out. Try again with the same invitation.",
   "error.key-already-used":
     "This voting key has been used before and can’t be enrolled again. Open your invitation again and make a new key.",
+  "error.invalid-voter-key":
+    "This voting key isn’t in the form SafeVote enrolls. Open your invitation again and make a new key.",
+  "error.invalid-proof":
+    "We couldn’t confirm that this device holds that voting key, so it wasn’t enrolled. Try again with the same invitation.",
   "error.fresh-sign-in-required":
     "Sign in again to lock the voter list. Locking needs a sign-in from the last 15 minutes. Nothing has been locked, and your voter list is unchanged.",
   "error.sign-in-required":
     "You’ve been signed out. Sign in again to carry on. Everything you typed is still here.",
   "error.already-signed-in":
     "This browser is already signed in to an account, so no new account was made. Reload this page to open it.",
+  "error.passkey-step-expired":
+    "That passkey step timed out before it finished. Try again. If this keeps happening, check that this browser allows cookies for this site.",
+  "error.unknown-passkey":
+    "No account here uses that passkey. Choose a different passkey, or create an account.",
+  "error.passkey-refused":
+    "We couldn’t verify what that passkey sent, so nothing was changed. Try again, or use a different passkey.",
   "error.passphrase-too-short": "Use at least 12 characters for your passphrase.",
   "error.slow-down":
     "That was a lot of requests in a short time. Wait a minute, then try again. Nothing you typed is lost.",
+  "error.starting": "SafeVote is still starting. Wait a moment, then try again.",
+  "error.invalid-request": "We couldn’t read what this page sent. Reload the page and try again.",
+  "error.request-too-large":
+    "That is more than SafeVote accepts at once. If you chose a file, check that it is the right one.",
+  "error.wrong-host":
+    "This page was opened at an address this SafeVote service doesn’t answer to. Open SafeVote again from the address you were given.",
+  "error.wrong-origin":
+    "We couldn’t confirm that this request came from this page, so it was refused. Reload the page and try again.",
+  "error.request-failed":
+    "Something went wrong at SafeVote’s end, not with what you entered. Wait a moment, then try again. If it keeps happening, tell the person who runs this SafeVote service.",
   "error.election-limit-reached":
     "This account has created as many elections as it is allowed, and elections can’t be deleted. Ask the person who runs this SafeVote service to raise the limit.",
   "error.invitation-limit-reached":

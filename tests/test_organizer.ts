@@ -4,14 +4,13 @@ import { execFileSync } from "node:child_process";
 import { request } from "node:https";
 import type { IncomingHttpHeaders } from "node:http";
 import { createHash, createHmac, randomBytes, generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { clientAddress, clientNetwork, startOrganizer } from "../remote/organizer/server.ts";
 import type { Organizer } from "../remote/organizer/server.ts";
 import { statement } from "../remote/sqlite.ts";
-import { en as organizerMessages } from "../ui/i18n/locales/en/organizer.ts";
 const dir = mkdtempSync(join(tmpdir(), "sv-control-"));
 const google = { clientId: "demo-client", clientSecret: "example-secret" };
 let app: Organizer | undefined;
@@ -138,7 +137,115 @@ const cookiesOf = (response: Response): string =>
     .map((line) => line.split(";")[0])
     .join("; ");
 
+// The source the portal runs: its own module and every module under remote/ that it imports.
+const remote = new URL("../remote/", import.meta.url);
+function serviceSource(file: URL, seen = new Map<string, string>()): Map<string, string> {
+  if (seen.has(file.href)) return seen;
+  const source = readFileSync(file, "utf8");
+  seen.set(file.href, source);
+  for (const [, specifier = ""] of source.matchAll(
+    /^(?:import|export)\b[^"]*?\bfrom "(\.[^"]+)"/gm,
+  )) {
+    const next = new URL(specifier, file);
+    if (next.href.startsWith(remote.href)) serviceSource(next, seen);
+  }
+  return seen;
+}
+// A code is lowercase words joined by hyphens. The portal passes on no other
+// shape from the registrar. Where the portal writes a refusal of its own, a
+// code can be a single word.
+function codeTexts(): Set<string> {
+  const texts = new Set<string>();
+  for (const source of serviceSource(new URL("organizer/server.ts", remote)).values())
+    for (const shape of [/"([a-z]+(?:-[a-z]+)+)"/g, /(?:\bproblem\(|\berror: )"([a-z]+)"/g])
+      for (const [, text = ""] of source.matchAll(shape)) texts.add(text);
+  return texts;
+}
+// Texts of that shape that are no codes: header names, a file, a cookie prefix and a module.
+const otherTexts = [
+  "better-auth",
+  "content-length",
+  "content-type",
+  "no-referrer",
+  "no-store",
+  "session-secret",
+  "set-cookie",
+  "sv-organizer",
+  "x-forwarded-for",
+  "x-retry-after",
+  "x-safevote-peer",
+];
+// Codes in that source that no request is answered with, and why.
+const startup = "The service does not start, and the person who started it reads the reason.";
+const unanswered: Readonly<Record<string, string>> = {
+  "incomplete-google-config": startup,
+  "invalid-limits": startup,
+  "invalid-origin": startup + " Requests reuse the origin that was checked then.",
+  "invalid-rate-limits": startup,
+  "invalid-roster-policy": startup,
+  "invalid-trusted-proxies": startup,
+  "missing-auth-secret": startup,
+  "missing-roster-policy": startup,
+  "missing-tls-files": startup,
+  "not-listening": startup,
+  "practice-store-mismatch": startup,
+  "roster-policy-mismatch": startup,
+  "wrong-control-store": startup,
+  "corrupt-control-store": "It is raised without a code, so the portal answers request-failed.",
+  "invalid-challenge": "The registrar hashes the challenge it checks, so its shape is never wrong.",
+  "invalid-clock": "The portal reads the system clock, which gives whole seconds.",
+  "invalid-review": "Only the reviewer’s own tool inspects a review. No route does.",
+  "invalid-roster-request": "The registrar names every election itself.",
+};
+const answerable = [...codeTexts()].filter(
+  (text) => !otherTexts.includes(text) && !Object.hasOwn(unanswered, text),
+);
+// The organizer catalogue of every locale.
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+const catalogues = new Map<string, Readonly<Record<string, unknown>>>();
+const locales = new URL("../ui/i18n/locales/", import.meta.url);
+for (const locale of readdirSync(locales)) {
+  const module: unknown = await import(new URL(locale + "/organizer.ts", locales).href);
+  const catalogue = isRecord(module) ? Object.values(module)[0] : undefined;
+  assert(isRecord(catalogue), locale);
+  catalogues.set(locale, catalogue);
+}
+// A refusal is a status and one code, and the page has a sentence for that code.
+async function refused(
+  response: Response | Promise<Response>,
+  expected: number,
+  code: string,
+): Promise<void> {
+  const answer = await response;
+  assert.equal(answer.status, expected, code);
+  assert.deepEqual(await json(answer), { error: code });
+  assert.match(answer.headers.get("content-type") ?? "", /^application\/json/);
+  assert(answerable.includes(code), code + " is read from the source of the service");
+}
+
 try {
+  // Every code the service can answer has a sentence in the organizer catalogue
+  // of every locale, so no refusal is shown as the page's fallback.
+  const texts = codeTexts();
+  for (const text of [...otherTexts, ...Object.keys(unanswered)])
+    assert(texts.has(text), text + " is no longer in the source of the service");
+  // The reading reaches each module of the service: the portal, the account
+  // routes, the registrar and its signed rosters.
+  for (const code of ["starting", "already-signed-in", "invalid-title", "invalid-approval"])
+    assert(answerable.includes(code), code + " was not read from the source of the service");
+  assert(catalogues.has("en"));
+  for (const [locale, catalogue] of catalogues) {
+    const lacking = answerable.filter((code) => {
+      const sentence = catalogue["error." + code];
+      return typeof sentence !== "string" || !/\p{L}/u.test(sentence);
+    });
+    assert.deepEqual(lacking, [], "codes without a sentence in " + locale);
+    // A sentence for a code that is never answered would only mislead its translators.
+    for (const code of Object.keys(unanswered))
+      assert(!Object.hasOwn(catalogue, "error." + code), locale + " has a sentence for " + code);
+  }
+
   // Rate limits are keyed on one address or, for IPv6, on the /64 a subscriber controls.
   assert.equal(clientNetwork("192.0.2.7"), "192.0.2.7");
   assert.equal(clientNetwork("::ffff:192.0.2.7"), "192.0.2.7");
@@ -234,10 +341,13 @@ try {
     ),
     times(9, () => 401),
   );
-  assert.equal((await send("/manage/create", {}, "https://untrusted.invalid")).status, 403);
-  assert.equal((await send("/manage/auth/sign-in/social", { provider: "google" })).status, 404);
-  assert.equal((await send("/manage/auth/sign-up/email", { email: "a@b.invalid" })).status, 404);
-  assert.equal((await send("/join/preview", { token: "x".repeat(65537) })).status, 413);
+  await refused(send("/manage/create", {}, "https://untrusted.invalid"), 403, "wrong-origin");
+  await refused(fetch("http://127.0.0.1:" + port() + "/manage/session"), 403, "wrong-host");
+  // An account route that is not offered is refused as any unknown path is.
+  await refused(send("/manage/auth/get-session"), 404, "not-found");
+  await refused(send("/manage/auth/sign-in/social", { provider: "google" }), 404, "not-found");
+  await refused(send("/manage/auth/sign-up/email", { email: "a@b.invalid" }), 404, "not-found");
+  await refused(send("/join/preview", { token: "x".repeat(65537) }), 413, "request-too-large");
   assert.partialDeepStrictEqual(
     await json(send("/manage/auth/passkey/generate-register-options")),
     {
@@ -248,9 +358,7 @@ try {
   // With no trusted proxy the header is ignored, so rotating it buys nothing.
   // The oversized request above was the first of three allowed for this peer.
   assert.deepEqual(await statuses([preview("203.0.113.1"), preview("203.0.113.2")]), [400, 400]);
-  const refused = await preview("203.0.113.3");
-  assert.equal(refused.status, 429);
-  assert.deepEqual(await json(refused), { error: "slow-down" });
+  await refused(preview("203.0.113.3"), 429, "slow-down");
   await stop();
 
   // One trusted proxy: the address it appended is the client, whatever the client claimed.
@@ -337,10 +445,10 @@ try {
   app = await startOrganizer(accounts, { port: 0 });
   const offer = (cookie = ""): Promise<Response> =>
     send("/manage/auth/passkey/generate-register-options", undefined, undefined, { cookie });
-  const register = (challenge: unknown, cookie: string): Promise<Response> =>
+  const register = (passkey: Record<string, unknown>, cookie: string): Promise<Response> =>
     send(
       "/manage/auth/passkey/verify-registration",
-      { response: newPasskey(challenge, live().origin), createSession: true },
+      { response: passkey, createSession: true },
       undefined,
       { cookie },
     );
@@ -353,7 +461,8 @@ try {
     }
   };
   const offered = await offer();
-  const made = await register((await json(offered))["challenge"], cookiesOf(offered));
+  const passkey = newPasskey((await json(offered))["challenge"], live().origin);
+  const made = await register(passkey, cookiesOf(offered));
   assert.equal(made.status, 200);
   const signedIn = cookiesOf(made);
   assert.match(signedIn, /sv-organizer\.session_token=/);
@@ -363,20 +472,77 @@ try {
   // The same browser cannot make a second account. It is refused before a
   // browser would ask its owner for a passkey, in words the page has.
   const again = await offer(signedIn);
-  assert.equal(again.status, 409);
-  assert.deepEqual(await json(again), { error: "already-signed-in" });
   assert.deepEqual(again.headers.getSetCookie(), []);
-  assert.equal(typeof organizerMessages["error.already-signed-in"], "string");
+  await refused(again, 409, "already-signed-in");
   // A session that appeared while the passkey prompt was open is refused as
   // well, and the passkey made meanwhile is not kept.
   const prompt = await offer();
-  const late = await register(
-    (await json(prompt))["challenge"],
-    cookiesOf(prompt) + "; " + signedIn,
-  );
-  assert.equal(late.status, 409);
-  assert.deepEqual(await json(late), { error: "already-signed-in" });
+  const late = newPasskey((await json(prompt))["challenge"], live().origin);
+  await refused(register(late, cookiesOf(prompt) + "; " + signedIn), 409, "already-signed-in");
   assert.deepEqual([stored("user"), stored("passkey")], [1, 1]);
+
+  // The account routes are Better Auth’s, and it names its refusals in its own
+  // words. The portal answers each of them in a code its page has a sentence for.
+  const signInWith = "/manage/auth/passkey/verify-authentication";
+  const answer = async (response: Record<string, unknown>): Promise<Response> => {
+    const asked = await send("/manage/auth/passkey/generate-authenticate-options");
+    return send(signInWith, { response }, undefined, { cookie: cookiesOf(asked) });
+  };
+  // No step is waiting for an answer that arrives without the cookie of one.
+  await refused(send(signInWith, { response: { id: "any" } }), 400, "passkey-step-expired");
+  // A passkey that no account here holds.
+  await refused(answer({ id: "unknown" }), 401, "unknown-passkey");
+  // A passkey of this account whose answer cannot be verified.
+  const { id: held } = passkey;
+  await refused(
+    answer({ id: held, rawId: held, type: "public-key", response: {} }),
+    400,
+    "passkey-refused",
+  );
+  // A new passkey that answers another challenge than the one it was given.
+  const other = await offer();
+  await refused(
+    register(newPasskey("another-challenge", live().origin), cookiesOf(other)),
+    400,
+    "passkey-refused",
+  );
+  assert.deepEqual([stored("user"), stored("passkey")], [1, 1]);
+  // A request the library cannot read.
+  await refused(send("/manage/auth/passkey/verify-registration", {}), 400, "invalid-request");
+
+  // So does the rest of the portal: for a request it cannot read, for a step
+  // this service does not offer, and for one that comes too early.
+  const own = { cookie: signedIn };
+  await refused(
+    send("/manage/create", {}, undefined, { ...own, "Content-Type": "text/plain" }),
+    415,
+    "invalid-request",
+  );
+  await refused(send("/manage/create", [], undefined, own), 400, "invalid-request");
+  const drafted = await json(send("/manage/create", ballot, undefined, own));
+  const draft = { id: drafted["id"] };
+  await refused(
+    send("/manage/roster-request", draft, undefined, own),
+    400,
+    "roster-policy-required",
+  );
+  await refused(send("/manage/export", draft, undefined, own), 400, "not-frozen");
+  // A voter who enrolls is told what is wrong with the key or with its proof.
+  const invitation = await json(
+    send("/manage/invite", { ...draft, label: "Resident A" }, undefined, own),
+  );
+  const token = invitation["token"];
+  await refused(send("/join/challenge", { token, voter: "00" }), 400, "invalid-voter-key");
+  const modulus = generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey.export({
+    format: "jwk",
+  }).n;
+  const voter = Buffer.from(modulus ?? "", "base64url").toString("hex");
+  assert.equal(await status(send("/join/challenge", { token, voter })), 200);
+  await refused(
+    send("/join/enroll", { token, voter, signature: "00".repeat(256) }),
+    400,
+    "invalid-proof",
+  );
   await stop();
 
   app = await startOrganizer(dir, { port: 0, google });
@@ -385,9 +551,8 @@ try {
     provider: "google",
     idToken: { token: "unsupported-login-method" },
   });
-  assert.equal(direct.status, 404);
   assert.equal(direct.headers.has("set-cookie"), false);
-  assert.equal((await json(direct))["code"], "ID_TOKEN_NOT_SUPPORTED");
+  await refused(direct, 404, "invalid-request");
   const social = (callbackURL: string): Promise<Response> =>
     send("/manage/auth/sign-in/social", { provider: "google", callbackURL });
   const response = await social(live().origin + "/");
@@ -403,7 +568,7 @@ try {
   );
   assert(url.searchParams.get("state"));
   assert(!url.href.includes(google.clientSecret));
-  assert.equal((await social("https://untrusted.invalid/")).status, 403);
+  await refused(social("https://untrusted.invalid/"), 403, "invalid-request");
   await stop();
   const key = join(dir, "test-key.pem"),
     cert = join(dir, "test-cert.pem");
@@ -500,7 +665,7 @@ try {
   assert.match(loopback.body, /"boundOnly":true/);
   assert.equal(loopback.headers["strict-transport-security"], undefined);
   console.log(
-    "Organizer route isolation, session, origin, passkey policy, client address, rate limits, growth caps, HSTS and optional Google redirect checks passed.",
+    "Organizer route isolation, session, origin, passkey policy, sign-up, a sentence for every code, client address, rate limits, growth caps, HSTS and optional Google redirect checks passed.",
   );
 } finally {
   if (app?.server.listening) await stop();
