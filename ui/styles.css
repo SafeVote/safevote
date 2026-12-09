@@ -1,5 +1,21 @@
+/* Shared foundation, compiled by Tailwind and prepended to every surface
+   stylesheet. Cascade order, weakest first:
+
+     theme       tokens from tokens.css
+     base        element defaults, here and in each surface
+     components  surface classes such as .actions or .panel
+     utilities   the classes of the shared components and their variants
+
+   Surface stylesheets must put every rule in `@layer base` or
+   `@layer components`. An unlayered rule would beat every layer and silently
+   override the variants of Button, Input and Card.
+
+   A surface class must not reuse a Tailwind utility name such as `grid`,
+   `inline`, `flex`, `block`, `hidden`, `border` or `outline`. The utility
+   of that name sits in a higher layer and would win. */
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
+@import "./tokens.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./components";
 @source "./web/*.tsx";
@@ -7,38 +23,169 @@
 @source "../remote/organizer/*.tsx";
 @source "../scripts/dev/*.tsx";
 
-@theme {
-  --color-primary: #07594e;
-  --color-primary-foreground: #ffffff;
-  --color-foreground: #132f2c;
-  --color-background: #ffffff;
-  --color-card: #ffffff;
-  --color-card-foreground: #132f2c;
-  --color-muted-foreground: #465f5b;
-  --color-secondary: #e3f1eb;
-  --color-secondary-foreground: #16473e;
-  --color-border: #ccdad3;
-  --color-input: #728983;
-  --color-ring: #1768bf;
-  --color-destructive: #a02929;
-}
-
 @layer base {
   *,
   *::before,
   *::after {
     box-sizing: border-box;
   }
+  html {
+    /* A percentage keeps the reader’s browser font size in charge. */
+    font-size: var(--text-root);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  :root {
+    font-family: var(--font-sans);
+    line-height: var(--leading-normal);
+    color: var(--color-foreground);
+    background: var(--color-page);
+    color-scheme: light;
+  }
+  body,
+  h1,
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+  h1,
+  h2 {
+    font-family: var(--font-serif);
+    line-height: var(--leading-tight);
+    letter-spacing: var(--tracking-heading);
+    text-wrap: balance;
+  }
+  p {
+    color: var(--color-body);
+  }
+  h1,
+  h2,
+  h3,
+  p,
+  li,
+  span,
+  strong,
+  summary,
+  legend,
+  label,
+  button,
+  a {
+    overflow-wrap: anywhere;
+  }
+  a {
+    color: var(--color-primary);
+    text-underline-offset: 0.16em;
+  }
+  fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  legend {
+    padding: 0;
+  }
   button,
   input,
   textarea,
   select {
     font: inherit;
+    color: inherit;
+    max-width: 100%;
   }
   button {
+    padding: 0;
     border: 0;
+    background: none;
+  }
+  button,
+  a,
+  summary,
+  input[type="radio"],
+  input[type="checkbox"],
+  input[type="file"]::file-selector-button {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  input[type="radio"],
+  input[type="checkbox"] {
+    flex: none;
+    width: var(--check-size);
+    height: var(--check-size);
+    margin: 0;
+    accent-color: var(--color-primary);
+  }
+  input[type="file"] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  input[type="file"]::file-selector-button {
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-semibold);
+    margin-block: calc(var(--spacing) * -1);
+    margin-inline: calc(var(--spacing) * -1) calc(var(--spacing) * 3);
+    padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-secondary);
+    color: var(--color-primary);
+  }
+  ::placeholder {
+    color: var(--color-muted-foreground);
+    opacity: 1;
+  }
+  code {
+    font-family: var(--font-mono);
+    overflow-wrap: anywhere;
+  }
+  summary {
+    color: var(--color-primary);
+    font-weight: var(--font-weight-semibold);
+  }
+  :focus-visible {
+    outline: var(--ring-width) solid var(--color-ring);
+    outline-offset: var(--ring-offset);
   }
   [hidden] {
     display: none !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Forced colours drop backgrounds and shadows, so state must show in borders
+   and outlines. This sits above the variants on purpose. */
+@layer utilities {
+  @media (forced-colors: active) {
+    button,
+    [data-slot="button"],
+    input[type="file"]::file-selector-button {
+      border: 2px solid ButtonText;
+    }
+    button:disabled {
+      border-color: GrayText;
+      color: GrayText;
+      opacity: 1;
+    }
+    [aria-current] {
+      border-block-end: 3px solid Highlight;
+    }
+    label:has(input[type="radio"]:checked) {
+      border: 3px solid Highlight;
+    }
+    :focus-visible {
+      outline-color: Highlight;
+    }
   }
 }

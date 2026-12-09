@@ -2,15 +2,14 @@
 // separate from deployed servers. No route accepts a path, command or key file.
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingMessage } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openIntake } from "../../remote/intake.ts";
 import { finish, setup, type Manifest } from "../../remote/operations.ts";
-import { auditRecord } from "../../remote/evidence.ts";
-import { audit, read } from "../../remote/shared.ts";
+import { auditRecord, type Recount } from "../../remote/evidence.ts";
+import { audit, read, type Receipt } from "../../remote/shared.ts";
 
 const manifest: Manifest = {
   title: "Cedar County library vote",
@@ -29,13 +28,14 @@ const assets = new Map([
     "ui/web/fonts/stix-two-text.woff2",
   ].map((name): [string, string] => ["/" + name, name]),
 ]);
-const types = {
-  html: "text/html; charset=utf-8",
-  css: "text/css; charset=utf-8",
-  js: "text/javascript; charset=utf-8",
-  woff2: "font/woff2",
-};
+const types = new Map([
+  ["html", "text/html; charset=utf-8"],
+  ["css", "text/css; charset=utf-8"],
+  ["js", "text/javascript; charset=utf-8"],
+  ["woff2", "font/woff2"],
+]);
 const openTime = 1_700_000_000;
+const isList = (value: unknown): value is unknown[] => Array.isArray(value);
 
 class RequestError extends Error {
   status: number;
@@ -51,52 +51,65 @@ async function body(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   let n = 0;
   for await (const chunk of req) {
-    n += chunk.length;
+    const part: unknown = chunk;
+    if (!Buffer.isBuffer(part)) throw new RequestError(400, "invalid-request");
+    n += part.length;
     if (n > 65536) throw new RequestError(413, "request-too-large");
-    chunks.push(chunk);
+    chunks.push(part);
   }
   const text = Buffer.concat(chunks).toString("utf8");
   // This demo only accepts canonical arrays and strings in the ballot protocol.
-  if (/[^a-zA-Z0-9".,_[\]\-]/.test(text)) throw new RequestError(400, "invalid-request");
+  if (/[^a-zA-Z0-9".,_[\]-]/.test(text)) throw new RequestError(400, "invalid-request");
   try {
-    const value = JSON.parse(text);
-    if (JSON.stringify(value) !== text) throw Error();
+    const value: unknown = JSON.parse(text);
+    if (JSON.stringify(value) !== text) throw Error("not-canonical");
     return value;
   } catch {
     throw new RequestError(400, "invalid-request");
   }
 }
 
+export type Evidence = { record: string; changed: string; proofs: Recount[]; rejection: string };
 type Run = {
   dir: string;
   pin: string;
   stop: number;
   voter: string;
-  receipts: string[][];
+  receipts: Receipt[];
   closed: boolean;
-  result?: Awaited<ReturnType<typeof evidence>>;
+  result?: Evidence;
+};
+export type DevServer = {
+  origin: string;
+  url: string;
+  server: Server;
+  close: () => Promise<void>;
+  directory: string;
 };
 
-async function evidence(run: Run) {
+async function evidence(run: Run): Promise<Evidence> {
   const original = join(run.dir, "public", "result.ndjson");
   const record = readFileSync(original, "utf8");
   const proofs = await Promise.all(
     run.receipts.map(async (ticket) => (await auditRecord(run.pin, original, ticket)).result),
   );
+  const [first, second] = proofs;
   if (
-    proofs[0].receipt !== "superseded" ||
-    proofs[1].receipt !== "counted" ||
-    proofs[1].turnout !== 1 ||
-    proofs[1].admissions !== 2
+    first?.receipt !== "superseded" ||
+    second?.receipt !== "counted" ||
+    second.turnout !== 1 ||
+    second.admissions !== 2
   )
     throw Error("unexpected-recount");
 
   // Preserve the sum, syntax, proofs and receipts. Only the claimed winner changes.
   const lines = record.trimEnd().split("\n");
-  const tally = JSON.parse(lines.pop()!);
-  const totals: string[] = tally[2];
+  const tally: unknown = JSON.parse(lines.pop() ?? "");
+  const totals = isList(tally) ? tally[2] : undefined;
+  if (!isList(tally) || tally[0] !== "tally" || !isList(totals) || totals.length !== 3)
+    throw Error("unexpected-tally");
   const winner = totals.indexOf("1");
-  if (tally[0] !== "tally" || totals.length !== 3 || winner < 0) throw Error("unexpected-tally");
+  if (winner < 0) throw Error("unexpected-tally");
   totals[winner] = "0";
   totals[(winner + 1) % totals.length] = "1";
   const changed = [...lines, JSON.stringify(tally), ""].join("\n");
@@ -112,14 +125,16 @@ async function evidence(run: Run) {
   throw Error("tampering-not-detected");
 }
 
-export async function startDev({ port = 0 } = {}) {
+export async function startDev({ port = 0 }: { port?: number } = {}): Promise<DevServer> {
   const root = mkdtempSync(join(tmpdir(), "safevote-dev-"));
   const token = randomBytes(32).toString("base64url");
   const expected = Buffer.from("Bearer " + token);
-  let active: Run | undefined, origin: string, host: string;
+  let active: Run | undefined,
+    origin = "",
+    host = "";
   let running: Promise<unknown> | undefined, closing: Promise<void> | undefined;
 
-  async function operate(path: string, input: unknown) {
+  async function operate(path: string, input: unknown): Promise<unknown> {
     if (path === "/api/start") {
       if (typeof input !== "string" || !/^[89a-f][0-9a-f]{510}[13579bdf]$/.test(input))
         throw new RequestError(400, "invalid-voter-key");
@@ -131,7 +146,7 @@ export async function startDev({ port = 0 } = {}) {
           start: openTime,
           seconds: 60,
         });
-        const trust = read(join(dir, "public", "election.json"));
+        const trust: unknown = read(join(dir, "public", "election.json"));
         if (active) rmSync(active.dir, { recursive: true, force: true });
         active = { dir, pin, stop, voter: input, receipts: [], closed: false };
         return trust;
@@ -144,12 +159,8 @@ export async function startDev({ port = 0 } = {}) {
     if (!run) throw new RequestError(409, "start-first");
     if (path === "/api/cast") {
       if (run.closed) throw new RequestError(409, "already-closed");
-      if (
-        !Array.isArray(input) ||
-        !Array.isArray(input[0]) ||
-        input[0][0] !== run.voter ||
-        !["1", "2"].includes(input[0][1])
-      )
+      const ballot = isList(input) ? input[0] : undefined;
+      if (!isList(ballot) || ballot[0] !== run.voter || !(ballot[1] === "1" || ballot[1] === "2"))
         throw new RequestError(400, "invalid-packet");
       const box = await openIntake(
         join(run.dir, "intake"),
@@ -174,53 +185,55 @@ export async function startDev({ port = 0 } = {}) {
     return run.result;
   }
 
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+    res.setHeader(
+      "Content-Security-Policy",
+      "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    );
+    function send(status: number, value: unknown): void {
+      res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify(value));
+    }
+    try {
+      if (req.headers.host !== host) throw new RequestError(403, "wrong-host");
+      const path = req.url ?? "";
+      const asset = assets.get(path);
+      if (req.method === "GET" && asset) {
+        const bytes = readFileSync(new URL("../../build/web/" + asset, import.meta.url));
+        const type = types.get(asset.slice(asset.lastIndexOf(".") + 1));
+        res.writeHead(200, type === undefined ? {} : { "Content-Type": type });
+        res.end(bytes);
+        return;
+      }
+      if (req.method !== "POST" || !["/api/start", "/api/cast", "/api/finish"].includes(path))
+        throw new RequestError(404, "not-found");
+      const credential = Buffer.from(req.headers.authorization ?? "");
+      if (
+        req.headers.origin !== origin ||
+        credential.length !== expected.length ||
+        !timingSafeEqual(credential, expected)
+      )
+        throw new RequestError(403, "unauthorized");
+      const input = await body(req);
+      if (running || closing) throw new RequestError(409, "busy");
+      running = operate(path, input);
+      try {
+        send(200, await running);
+      } finally {
+        running = undefined;
+      }
+    } catch (error) {
+      if (error instanceof RequestError) send(error.status, { error: error.message });
+      else send(500, { error: "rehearsal-failed" });
+    }
+  }
   const server = createServer(
     { requestTimeout: 15000, headersTimeout: 10000, keepAliveTimeout: 3000 },
-    async (req, res) => {
-      res.setHeader("Cache-Control", "no-store");
-      res.setHeader("Referrer-Policy", "no-referrer");
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
-      res.setHeader(
-        "Content-Security-Policy",
-        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-      );
-      function send(status: number, value: unknown) {
-        res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify(value));
-      }
-      try {
-        if (req.headers.host !== host) throw new RequestError(403, "wrong-host");
-        const path = req.url ?? "";
-        const asset = assets.get(path);
-        if (req.method === "GET" && asset) {
-          const bytes = readFileSync(new URL("../../build/web/" + asset, import.meta.url));
-          res.writeHead(200, { "Content-Type": types[asset.split(".").at(-1)!] });
-          res.end(bytes);
-          return;
-        }
-        if (req.method !== "POST" || !["/api/start", "/api/cast", "/api/finish"].includes(path))
-          throw new RequestError(404, "not-found");
-        const credential = Buffer.from(req.headers.authorization ?? "");
-        if (
-          req.headers.origin !== origin ||
-          credential.length !== expected.length ||
-          !timingSafeEqual(credential, expected)
-        )
-          throw new RequestError(403, "unauthorized");
-        const input = await body(req);
-        if (running || closing) throw new RequestError(409, "busy");
-        running = operate(path, input);
-        try {
-          send(200, await running);
-        } finally {
-          running = undefined;
-        }
-      } catch (error) {
-        if (error instanceof RequestError) send(error.status, { error: error.message });
-        else send(500, { error: "rehearsal-failed" });
-      }
-    },
+    (req, res) => void handle(req, res),
   );
   try {
     await new Promise<void>((resolve, reject) => {
@@ -231,9 +244,11 @@ export async function startDev({ port = 0 } = {}) {
     rmSync(root, { recursive: true, force: true });
     throw error;
   }
-  host = "127.0.0.1:" + (server.address() as AddressInfo).port;
+  const address = server.address();
+  if (address === null || typeof address === "string") throw Error("not-listening");
+  host = "127.0.0.1:" + address.port;
   origin = "http://" + host;
-  function close() {
+  function close(): Promise<void> {
     return (closing ??= (async () => {
       const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
       server.closeAllConnections();

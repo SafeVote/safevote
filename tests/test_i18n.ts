@@ -1,0 +1,194 @@
+// The message layer shared by the four browser surfaces. Runs under Node with no build.
+import assert from "node:assert/strict";
+import {
+  createI18n,
+  directionOf,
+  negotiate,
+  pseudo,
+  pseudoBidiLocale,
+  pseudoLocale,
+  type Catalogue,
+  type Params,
+  type Tags,
+} from "../ui/i18n/index.ts";
+import { en as deskMessages } from "../ui/i18n/locales/en/desk.ts";
+import { en as devMessages } from "../ui/i18n/locales/en/dev.ts";
+import { en as organizerMessages } from "../ui/i18n/locales/en/organizer.ts";
+import { en as voterMessages } from "../ui/i18n/locales/en/voter.ts";
+
+const en = {
+  greeting: "Hello {name}.",
+  closes: "Voting closes {stop, date}.",
+  voters: { one: "{count} voter", other: "{count} voters" },
+  signed: "Signed by {who, list}.",
+  either: "Choose {options, choice}.",
+  accepted: "Accepted {time, timestamp}.",
+  invite: "Open it, or <link>get your code for {title}</link> first.",
+} as const;
+
+const i = createI18n({ en }, { locale: "en", pseudo: false });
+assert.equal(i.locale, "en");
+assert.equal(i.direction, "ltr");
+
+// Values, plurals, dates and lists use the platform's own grammar.
+assert.equal(i.t("greeting", { name: "Ada" }), "Hello Ada.");
+assert.equal(i.t("voters", { count: 1 }), "1 voter");
+assert.equal(i.t("voters", { count: 2 }), "2 voters");
+assert.equal(
+  i.t("voters", { count: 1234 }),
+  new Intl.NumberFormat(i.formatLocale).format(1234) + " voters",
+);
+const stop = new Date(Date.UTC(2026, 11, 9, 12));
+assert.equal(
+  i.t("closes", { stop }),
+  "Voting closes " +
+    new Intl.DateTimeFormat(i.formatLocale, { dateStyle: "medium" }).format(stop) +
+    ".",
+);
+const people = ["Ada", "Grace", "Edsger"];
+assert.equal(
+  i.t("signed", { who: people }),
+  "Signed by " + new Intl.ListFormat(i.formatLocale, { type: "conjunction" }).format(people) + ".",
+);
+assert.equal(
+  i.t("either", { options: people }),
+  "Choose " + new Intl.ListFormat(i.formatLocale, { type: "disjunction" }).format(people) + ".",
+);
+
+// A timestamp names the month, so the order of day and month cannot be misread.
+const accepted = i.t("accepted", { time: stop });
+assert.equal(
+  accepted,
+  "Accepted " +
+    new Intl.DateTimeFormat(i.formatLocale, { dateStyle: "medium", timeStyle: "medium" }).format(
+      stop,
+    ) +
+    ".",
+);
+assert.match(accepted, /\p{L}{3}/u);
+assert.doesNotMatch(accepted, /\d+[/.-]\d+[/.-]\d+/);
+// An out-of-range time is shown as the platform names it. Formatting never throws.
+assert.equal(i.t("closes", { stop: new Date(Number.NaN) }), "Voting closes Invalid Date.");
+
+// A browser can report a malformed language tag. It is skipped, not passed to Intl.
+const reported = Object.getOwnPropertyDescriptor(globalThis.navigator, "languages");
+Object.defineProperty(globalThis.navigator, "languages", {
+  configurable: true,
+  value: ["en-", "en-us@posix", "en-GB", "en-US"],
+});
+try {
+  const regional = createI18n({ en }, { locale: "en", pseudo: false });
+  assert.equal(regional.formatLocale, "en-GB");
+  assert.equal(regional.t("voters", { count: 2 }), "2 voters");
+} finally {
+  if (reported) Object.defineProperty(globalThis.navigator, "languages", reported);
+  else Reflect.deleteProperty(globalThis.navigator, "languages");
+}
+
+// A tagged span reaches its wrapper as translated text. Plain formatting drops the tags.
+const link = (text: string): { link: string } => ({ link: text });
+assert.deepEqual(i.rich("invite", { link }, { title: "Cedar County" }), [
+  "Open it, or ",
+  { link: "get your code for Cedar County" },
+  " first.",
+]);
+assert.equal(
+  i.t("invite", { title: "Cedar County" }),
+  "Open it, or get your code for Cedar County first.",
+);
+
+// Tags and placeholders come from the catalogue only. A value that looks like
+// either one, such as an election title, stays literal text.
+assert.equal(i.t("greeting", { name: "<link>x</link> {name}" }), "Hello <link>x</link> {name}.");
+assert.deepEqual(i.rich("invite", { link }, { title: "</link><link>y" }), [
+  "Open it, or ",
+  { link: "get your code for </link><link>y" },
+  " first.",
+]);
+
+// Keys built from a server code go through `lookup`, which never reaches the prototype.
+assert.equal(i.lookup("invite"), "Open it, or get your code for  first.");
+for (const key of ["missing", "constructor", "toString", "__proto__", "hasOwnProperty"])
+  assert.equal(i.lookup(key), undefined, key);
+
+// An exact tag wins, then a shared language, then the fallback.
+assert.equal(negotiate(["en", "fr", "fr-CA"], ["fr-CA"], "en"), "fr-CA");
+assert.equal(negotiate(["en", "fr"], ["fr-CA", "en"], "en"), "fr");
+assert.equal(negotiate(["en", "pt-BR"], ["pt"], "en"), "pt-BR");
+assert.equal(negotiate(["pt-BR"], ["pt-br"], "en"), "pt-BR");
+assert.equal(negotiate(["en"], ["de"], "en"), "en");
+// A pseudo-locale is only ever chosen by its exact tag.
+assert.equal(negotiate([pseudoLocale, "en"], ["en-GB"], "fallback"), "en");
+assert.equal(negotiate([pseudoLocale], ["en-GB"], "fallback"), "fallback");
+assert.equal(createI18n({ en }, { locale: "zz", pseudo: false }).locale, "en");
+
+for (const tag of ["ar", "he", "fa", "ur", pseudoBidiLocale]) assert.equal(directionOf(tag), "rtl");
+for (const tag of ["en", "ja", "ru", pseudoLocale, "not a tag"])
+  assert.equal(directionOf(tag), "ltr");
+
+// The pseudo-locales keep every key, placeholder and tag, and flip direction for en-XB.
+const accented = createI18n({ en }, { locale: pseudoLocale });
+assert.equal(accented.locale, pseudoLocale);
+assert.equal(accented.direction, "ltr");
+const padded = accented.t("greeting", { name: "Ada" });
+assert(padded.startsWith("[") && padded.endsWith("]") && padded.includes("Ada"));
+assert.notEqual(padded, i.t("greeting", { name: "Ada" }));
+assert.deepEqual(accented.rich("invite", { link }, { title: "Ada" }).length, 3);
+const mirrored = createI18n({ en }, { locale: pseudoBidiLocale });
+assert.equal(mirrored.direction, "rtl");
+assert.equal(mirrored.t("voters", { count: 1 }), accented.t("voters", { count: 1 }));
+
+// Every shipped catalogue: well-formed tags, a plural fallback, and a pseudo
+// translation that preserves each placeholder and tag.
+const marks = (text: string): string[] =>
+  (text.match(/\{[^}]*\}|<\/?[A-Za-z][\w-]*>/g) ?? []).toSorted();
+const unpaired = (text: string): boolean =>
+  /<\/?[A-Za-z][\w-]*>/.test(text.replace(/<([A-Za-z][\w-]*)>(.*?)<\/\1>/gs, "$2"));
+const shipped: Readonly<Record<string, Catalogue>> = {
+  voter: voterMessages,
+  organizer: organizerMessages,
+  desk: deskMessages,
+  dev: devMessages,
+};
+for (const [surface, catalogue] of Object.entries(shipped)) {
+  const derived = pseudo(catalogue);
+  assert.deepEqual(Object.keys(derived), Object.keys(catalogue), surface);
+  for (const [key, message] of Object.entries(catalogue)) {
+    const where = surface + ":" + key;
+    const other = derived[key];
+    if (typeof message === "string") {
+      assert(typeof other === "string", where);
+      assert(!unpaired(message), where);
+      assert.deepEqual(marks(other), marks(message), where);
+      continue;
+    }
+    assert(typeof other === "object", where);
+    assert.deepEqual(Object.keys(other).toSorted(), Object.keys(message).toSorted(), where);
+    for (const [category, text] of Object.entries(message)) {
+      assert(!unpaired(text), where);
+      // Each plural form may omit the count, so compare form by form.
+      const twin: string | undefined = Object.entries(other).find(
+        ([name]) => name === category,
+      )?.[1];
+      assert(typeof twin === "string", where);
+      assert.deepEqual(marks(twin), marks(text), where);
+    }
+  }
+}
+
+// Compile-time checks. Each line fails `make typecheck` if the message types loosen.
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const proofs = [
+  true satisfies Same<Params<"Hello {name}.">, { name: string | number }>,
+  true satisfies Same<Params<"Voting closes {stop, date}.">, { stop: Date }>,
+  true satisfies Same<Params<"Signed by {who, list}.">, { who: readonly string[] }>,
+  true satisfies Params<(typeof en)["voters"]> extends { count: number } ? true : false,
+  true satisfies Same<keyof Params<"No placeholders here.">, never>,
+  true satisfies Same<Tags<"Open it, or <link>get your code</link> first.">, "link">,
+  true satisfies Same<Tags<"Plain text.">, never>,
+];
+assert(proofs.every(Boolean));
+
+console.log(
+  "Messages format with typed parameters, plural and list grammar, literal values and pseudo-locales.",
+);

@@ -3,14 +3,19 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { chromium } from "playwright-core";
+import type { Page } from "playwright-core";
+import { launchChromium } from "./browser.ts";
+import { at, itemsOf, parse } from "./helpers.ts";
 const root = path.resolve(import.meta.dirname, "..");
 const previews = path.join(root, "build/previews");
+const readJSON = (file: string): unknown => parse(fs.readFileSync(file, "utf8"));
 
-async function walkthrough(page) {
-  const click = (name) => page.getByRole("button", { name, exact: true }).click();
-  const title = (name) => page.getByRole("heading", { name, exact: true }).waitFor();
-  async function download(button, expectedName) {
+async function walkthrough(page: Page): Promise<void> {
+  const click = (name: string): Promise<void> =>
+    page.getByRole("button", { name, exact: true }).click();
+  const title = (name: string): Promise<void> =>
+    page.getByRole("heading", { name, exact: true }).waitFor();
+  async function download(button: string, expectedName: string): Promise<string> {
     const next = page.waitForEvent("download");
     await click(button);
     const file = await next;
@@ -44,6 +49,7 @@ async function walkthrough(page) {
   await click("Check my current receipt");
   await title("Recorded in the closed log");
   const knownPin = await page.locator("aside code").textContent();
+  assert(knownPin !== null);
   await page.reload();
   await click("Receipt");
   await input.setInputFiles(savedReceipt);
@@ -56,8 +62,8 @@ async function walkthrough(page) {
   await page.locator("#expected-pin").fill(knownPin);
   await click("Verify this file");
   await title("Recorded in the open log");
-  const history = JSON.parse(fs.readFileSync(closingHistory, "utf8"));
-  history[3][2].reverse();
+  const history = readJSON(closingHistory);
+  itemsOf(at(history, 3, 2)).reverse();
   const addHistory = page.getByLabel("Add closing history", { exact: true });
   await addHistory.setInputFiles({
     name: "changed-history.json",
@@ -68,18 +74,14 @@ async function walkthrough(page) {
   assert.equal(await page.getByRole("heading", { name: "Recorded in the closed log" }).count(), 0);
   await addHistory.setInputFiles(closingHistory);
   await title("Recorded in the closed log");
-  const upgraded = JSON.parse(
-    fs.readFileSync(await download("Save receipt", "safevote-receipt.json"), "utf8"),
-  );
-  assert.deepEqual(upgraded[3][0], JSON.parse(fs.readFileSync(savedReceipt, "utf8"))[3][0]);
-  assert.equal(upgraded[3][0][0], "0");
-  assert.equal(upgraded[3][1][0], "close");
+  const upgraded = readJSON(await download("Save receipt", "safevote-receipt.json"));
+  assert.deepEqual(at(upgraded, 3, 0), at(readJSON(savedReceipt), 3, 0));
+  assert.equal(at(upgraded, 3, 0, 0), "0");
+  assert.equal(at(upgraded, 3, 1, 0), "close");
   await input.setInputFiles(path.join(root, "examples/remote-v1/remote-receipt.json"));
   await title("Recorded in the closed log");
-  const req = JSON.parse(
-    fs.readFileSync(path.join(root, "examples/remote-v1/remote-receipt.json"), "utf8"),
-  );
-  req[3][0][2] = "00".repeat(256);
+  const req = readJSON(path.join(root, "examples/remote-v1/remote-receipt.json"));
+  itemsOf(at(req, 3, 0))[2] = "00".repeat(256);
   await input.setInputFiles({
     name: "changed.json",
     mimeType: "application/json",
@@ -88,16 +90,13 @@ async function walkthrough(page) {
   await title("Verification incomplete");
   assert.equal(await page.getByRole("heading", { name: "Recorded in the closed log" }).count(), 0);
 }
-async function main() {
+async function main(): Promise<void> {
   fs.mkdirSync(previews, { recursive: true });
-  const browser = await chromium.launch({
-    executablePath: process.env.BROWSER_BIN,
-    headless: true,
-  });
+  const browser = await launchChromium(process.env["BROWSER_BIN"]);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 840 } });
-    const errors = [],
-      external = [];
+    const errors: string[] = [],
+      external: string[] = [];
     page.on("pageerror", (e) => errors.push(String(e)));
     page.on("request", (r) => {
       if (/^https?:/.test(r.url())) external.push(r.url());
@@ -122,7 +121,7 @@ async function main() {
     await browser.close();
   }
 }
-main().catch((e) => {
+main().catch((e: unknown) => {
   console.error(e);
   process.exitCode = 1;
 });

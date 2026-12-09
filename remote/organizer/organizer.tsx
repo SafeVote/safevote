@@ -4,95 +4,135 @@ import { createSignal, For, Show, type Component, type JSX } from "solid-js";
 import { Dynamic, render } from "solid-js/web";
 import { Button } from "../../ui/components/button.tsx";
 import { Input } from "../../ui/components/input.tsx";
-import { Card } from "../../ui/components/card.tsx";
+import { Panel } from "../../ui/components/card.tsx";
+import { i18n } from "../../ui/i18n/organizer.ts";
+import type { Credential, CredentialFile } from "../protocol.ts";
 
-type Bytes = Uint8Array<ArrayBuffer>;
-type Credential = { voter: string; key: CryptoKey };
+const B = SafeVoteBox,
+  W = SafeVoteWeb;
+const { t, lookup } = i18n;
+
 type Manifest = { title: string; start: number; stop: number; contests: [string, string[]][] };
 type Session = { name: string | null; google: boolean; boundOnly: boolean };
 type Invitation = { token: string; bound: boolean; expires: number };
 type Preview = Pick<Manifest, "title" | "start" | "stop"> & { expires: number };
-type Seat = {
-  id: string;
-  status: "invited" | "enrolled" | "withdrawn";
-  label: string;
-  expires: number | null;
-};
+type Challenge = Preview & { challenge: string };
+type Status = "invited" | "enrolled" | "withdrawn";
+type Seat = { id: string; status: Status; label: string; expires: number | null };
 type Summary = Manifest & {
   id: string;
   state: "draft" | "frozen";
   revision: number;
   digest: string | null;
-  counts: Record<Seat["status"], number>;
+  counts: Record<Status, number>;
 };
 type Roster = { district: string; style: string; digest: string | null; missing: string[] };
 type Election = Summary & { seats: Seat[]; roster?: Roster };
 type Action = () => unknown;
-const { SafeVoteBox: B, SafeVoteWeb: W } = globalThis as unknown as {
-  SafeVoteBox: {
-    register(passphrase: string): Promise<unknown>;
-    unlock(file: unknown, passphrase: string): Promise<Credential>;
-    utf8(s: string): Bytes;
-  };
-  SafeVoteWeb: {
-    hex(bytes: Bytes): string;
-    raw(s: string, length: number): Bytes;
-    cat(...parts: Bytes[]): Bytes;
-  };
-};
+type Guard<T> = (value: unknown) => value is T;
+type Fields = Readonly<Record<string, unknown>>;
 
-const byId = (id: string) => document.getElementById(id)!;
-const date = (seconds: number) =>
-  new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+// Server replies are checked before use. A reply of the wrong shape stops the
+// step with the general failure message.
+const isFields = (value: unknown): value is Fields => typeof value === "object" && value !== null;
+const isText = (value: unknown): value is string => typeof value === "string";
+const isCount = (value: unknown): value is number => typeof value === "number";
+const isOptionalText = (value: unknown): value is string | null => value === null || isText(value);
+const isList = <T,>(value: unknown, item: Guard<T>): value is T[] =>
+  Array.isArray(value) && value.every(item);
+const isStatus = (value: unknown): value is Status =>
+  value === "invited" || value === "enrolled" || value === "withdrawn";
+const isContest = (value: unknown): value is [string, string[]] =>
+  Array.isArray(value) && value.length === 2 && isText(value[0]) && isList(value[1], isText);
+const isSchedule = (value: Fields): boolean =>
+  isText(value["title"]) && isCount(value["start"]) && isCount(value["stop"]);
+const isSession = (value: unknown): value is Session =>
+  isFields(value) &&
+  isOptionalText(value["name"]) &&
+  typeof value["google"] === "boolean" &&
+  typeof value["boundOnly"] === "boolean";
+const isInvitation = (value: unknown): value is Invitation =>
+  isFields(value) &&
+  isText(value["token"]) &&
+  typeof value["bound"] === "boolean" &&
+  isCount(value["expires"]);
+const isPreview = (value: unknown): value is Preview =>
+  isFields(value) && isSchedule(value) && isCount(value["expires"]);
+const isChallenge = (value: unknown): value is Challenge =>
+  isPreview(value) && "challenge" in value && isText(value.challenge);
+const isSeat = (value: unknown): value is Seat =>
+  isFields(value) &&
+  isText(value["id"]) &&
+  isStatus(value["status"]) &&
+  isText(value["label"]) &&
+  (value["expires"] === null || isCount(value["expires"]));
+const isRoster = (value: unknown): value is Roster =>
+  isFields(value) &&
+  isText(value["district"]) &&
+  isText(value["style"]) &&
+  isOptionalText(value["digest"]) &&
+  isList(value["missing"], isText);
+function isSummary(value: unknown): value is Summary {
+  if (!isFields(value) || !isSchedule(value)) return false;
+  const counts = value["counts"];
+  return (
+    isList(value["contests"], isContest) &&
+    isText(value["id"]) &&
+    (value["state"] === "draft" || value["state"] === "frozen") &&
+    isCount(value["revision"]) &&
+    isOptionalText(value["digest"]) &&
+    isFields(counts) &&
+    isCount(counts["invited"]) &&
+    isCount(counts["enrolled"]) &&
+    isCount(counts["withdrawn"])
+  );
+}
+const isSummaries = (value: unknown): value is Summary[] => isList(value, isSummary);
+const isElection = (value: unknown): value is Election =>
+  isSummary(value) &&
+  "seats" in value &&
+  isList(value.seats, isSeat) &&
+  (!("roster" in value) || value.roster === undefined || isRoster(value.roster));
+const isReference = (value: unknown): value is { reference: string } =>
+  isFields(value) && isText(value["reference"]);
+const isRedirect = (value: unknown): value is { url: string } =>
+  isFields(value) && isText(value["url"]);
+// The browser’s own WebAuthn parser validates the option fields.
+const isCreationOptions = (value: unknown): value is PublicKeyCredentialCreationOptionsJSON =>
+  isFields(value);
+const isRequestOptions = (value: unknown): value is PublicKeyCredentialRequestOptionsJSON =>
+  isFields(value);
+
+function byId(id: string): HTMLElement {
+  const element = document.getElementById(id);
+  if (!element) throw Error("missing-element: #" + id);
+  return element;
+}
+/** A field mounted by Solid. `set` is its `ref`. Reading before mount is a bug. */
+function mounted<T extends HTMLElement>() {
+  let element: T | undefined;
+  return {
+    set: (node: T) => {
+      element = node;
+    },
+    get el(): T {
+      if (!element) throw Error("unmounted-field");
+      return element;
+    },
+  };
+}
+const when = (seconds: number) => new Date(seconds * 1000);
 const registration = location.pathname === "/register";
 const fragment = new URLSearchParams(location.hash.slice(1));
 const bound = fragment.has("member"),
   token = fragment.get(bound ? "member" : "join");
 const enrollment = bound ? "/manage/join/" : "/join/";
 if (registration || token)
-  byId("area").textContent = token ? "Voter enrollment" : "Voter registration";
+  byId("area").textContent = token ? t("area.enrollment") : t("area.registration");
 if (location.hash) history.replaceState(null, "", location.pathname);
 window.addEventListener("hashchange", () => {
   if (/^#(member|join)=/.test(location.hash)) location.reload();
 });
-const failures: Record<string, string> = {
-  "invalid-file": "Choose the requested JSON file and try again.",
-  "invalid-roster": "Ask the issuer to check voter IDs, account matches and duplicate entries.",
-  "invalid-roster-signature": "This file wasn’t signed by the expected roster issuer.",
-  "wrong-roster-scope": "This roster belongs to a different election, policy or service.",
-  "wrong-ballot-style": "The district or ballot style does not match this election.",
-  "roster-already-set": "This election already has a signed list. Refresh to see it.",
-  "incomplete-roster": "Everyone on the signed list must finish enrollment before review.",
-  "approval-required":
-    "Choose the reviewer’s approval for this exact list. Request a new review if the list changed.",
-  "invalid-approval": "The independent reviewer’s signature could not be verified.",
-  "invalid-reference": "Ask the voter for their account code and paste the entire code.",
-  "invalid-window": "Choose a future opening time and a later closing time.",
-  "invalid-title":
-    "Use a short election title with simple English letters, numbers and punctuation.",
-  "invalid-contests":
-    "Each question needs a distinct title and 2 to 31 different choices. Use simple English text and leave out the automatic blank option.",
-  "invalid-label": "Choose a short, unique label for this voter.",
-  "duplicate-label": "That label is already on your roster. Check the existing invitation.",
-  "invalid-invite":
-    "This link has been used or withdrawn. Ask the organizer if you need a new one.",
-  "invite-expired": "This invitation has expired. Ask the organizer for a new link.",
-  "pending-invites":
-    "Wait for the remaining voters to enroll or withdraw their unused invitations.",
-  "stale-revision": "The roster changed. Go back and review the latest list before locking it.",
-  "empty-roll": "At least one invited voter must finish setting up a key.",
-  "enrollment-closed": "The enrollment period has ended.",
-  "challenge-expired": "Your setup timed out. Try again with the original invitation.",
-  "fresh-sign-in-required":
-    "Sign out and sign in again to confirm this sensitive action. Your roster has been saved.",
-  "sign-in-required": "Your session has ended. Reload the page to sign in.",
-  "passphrase-too-short": "Use at least 12 characters. A few unrelated words work well.",
-  "slow-down": "Please wait a minute before trying again.",
-  "no-passkeys": "Open this page in a current browser that supports passkeys.",
-  cancelled: "Your passkey prompt was cancelled. You can try again.",
-  "no-backup": "Save your voting key before enrolling.",
-  "password-mismatch": "The passphrases differ. Enter the same one twice.",
-};
 const [busy, setBusy] = createSignal(false);
 const [progress, setProgress] = createSignal("");
 const [notice, setNotice] = createSignal("");
@@ -117,12 +157,10 @@ async function task(fn: Action, message = "") {
   try {
     await fn();
   } catch (error) {
+    // Every failure is shown. Known codes get their own advice.
     const err = error instanceof Error ? error : Error();
     const reason = err.name === "NotAllowedError" ? "cancelled" : err.message;
-    setNotice(
-      failures[reason] ||
-        "We couldn’t complete that step. Please try again or return to your elections.",
-    );
+    setNotice(lookup("error." + reason) ?? t("error.fallback"));
     byId("notice").focus();
   } finally {
     setBusy(false);
@@ -133,18 +171,14 @@ function Act(props: {
   run: Action;
   children: JSX.Element;
   tone?: "link" | "secondary" | "danger";
+  size?: "sm";
   progress?: string;
 }) {
   return (
     <Button
       type="button"
-      variant={
-        props.tone === "danger"
-          ? "destructive"
-          : props.tone === "secondary"
-            ? "outline"
-            : (props.tone ?? "default")
-      }
+      variant={props.tone === "secondary" ? "outline" : (props.tone ?? "default")}
+      size={props.size ?? "default"}
       class={props.tone ?? ""}
       disabled={busy()}
       onClick={() => void task(props.run, props.progress)}
@@ -160,16 +194,33 @@ function download(name: string, value: unknown) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
-async function upload(field: HTMLInputElement) {
+async function upload(field: HTMLInputElement): Promise<unknown> {
   const file = field.files?.[0];
   if (!file || file.size > 1048576) throw Error("invalid-file");
+  let parsed: unknown;
   try {
-    return JSON.parse(await file.text());
-  } catch {
-    throw Error("invalid-file");
+    parsed = JSON.parse(await file.text());
+  } catch (cause) {
+    // An unreadable file or malformed JSON.
+    throw Error("invalid-file", { cause });
   }
+  return parsed;
 }
-async function api<T = unknown>(path: string, body?: unknown): Promise<T> {
+async function failure(res: Response): Promise<string> {
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch (error) {
+    // A proxy or crash can answer without a JSON body.
+    if (error instanceof SyntaxError) return "failed";
+    throw error;
+  }
+  if (!isFields(data)) return "failed";
+  if (isText(data["error"]) && data["error"]) return data["error"];
+  if (isText(data["code"]) && data["code"]) return data["code"];
+  return "failed";
+}
+async function send(path: string, body?: unknown): Promise<Response> {
   const init: RequestInit = { cache: "no-store", credentials: "same-origin" };
   if (body !== undefined)
     Object.assign(init, {
@@ -178,36 +229,51 @@ async function api<T = unknown>(path: string, body?: unknown): Promise<T> {
       body: JSON.stringify(body),
     });
   const res = await fetch(path, init);
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    throw Error(data?.error || data?.code || "failed");
-  }
-  if (res.status === 204) return null as T;
-  return res.json();
+  if (!res.ok) throw Error(await failure(res));
+  return res;
 }
+/** A request whose reply carries nothing this page reads. */
+async function post(path: string, body: unknown): Promise<void> {
+  await send(path, body);
+}
+/** A reply saved to a file as received. */
+async function fetchDocument(path: string, body: unknown): Promise<unknown> {
+  const parsed: unknown = await (await send(path, body)).json();
+  return parsed;
+}
+async function api<T>(path: string, expect: Guard<T>, body?: unknown): Promise<T> {
+  const parsed: unknown = await (await send(path, body)).json();
+  if (!expect(parsed)) throw Error("invalid-response");
+  return parsed;
+}
+/**
+ * A password manager can answer a passkey request with an object of its own,
+ * so ask for the one member used here and not for the browser’s class.
+ */
+const serializable = (credential: object): credential is { toJSON: () => unknown } =>
+  "toJSON" in credential && typeof credential.toJSON === "function";
 async function passkey(create: boolean) {
   const PK = globalThis.PublicKeyCredential;
   if (!PK?.parseCreationOptionsFromJSON || !PK?.parseRequestOptionsFromJSON || !PK.prototype.toJSON)
     throw Error("no-passkeys");
   const prefix = "/manage/auth/passkey/";
-  const credential = (
-    create
-      ? await navigator.credentials.create({
-          publicKey: PK.parseCreationOptionsFromJSON(
-            await api<PublicKeyCredentialCreationOptionsJSON>(prefix + "generate-register-options"),
-          ),
-        })
-      : await navigator.credentials.get({
-          publicKey: PK.parseRequestOptionsFromJSON(
-            await api<PublicKeyCredentialRequestOptionsJSON>(
-              prefix + "generate-authenticate-options",
-            ),
-          ),
-        })
-  ) as PublicKeyCredential | null;
-  if (!credential) throw Error("cancelled");
-  const { clientExtensionResults: _, ...proof } = credential.toJSON();
-  await api(
+  const credential = create
+    ? await navigator.credentials.create({
+        publicKey: PK.parseCreationOptionsFromJSON(
+          await api(prefix + "generate-register-options", isCreationOptions),
+        ),
+      })
+    : await navigator.credentials.get({
+        publicKey: PK.parseRequestOptionsFromJSON(
+          await api(prefix + "generate-authenticate-options", isRequestOptions),
+        ),
+      });
+  if (credential === null) throw Error("cancelled");
+  if (!serializable(credential)) throw Error("no-passkeys");
+  const serialized: unknown = credential.toJSON();
+  if (!isFields(serialized)) throw Error("no-passkeys");
+  const { clientExtensionResults: _, ...proof } = serialized;
+  await post(
     prefix + (create ? "verify-registration" : "verify-authentication"),
     create ? { response: proof, createSession: true } : { response: proof },
   );
@@ -215,7 +281,7 @@ async function passkey(create: boolean) {
   await home();
 }
 async function googleSignIn() {
-  const response = await api<{ url: string }>("/manage/auth/sign-in/social", {
+  const response = await api("/manage/auth/sign-in/social", isRedirect, {
     provider: "google",
     callbackURL: location.origin + location.pathname,
   });
@@ -224,70 +290,55 @@ async function googleSignIn() {
   location.assign(url.href);
 }
 function Welcome() {
+  const steps = registration
+    ? [t("welcome.voter.step.signIn"), t("welcome.voter.step.share"), t("welcome.voter.step.wait")]
+    : [
+        t("welcome.organizer.step.ballot"),
+        t("welcome.organizer.step.invite"),
+        t("welcome.organizer.step.lock"),
+      ];
   return (
     <div class="intro">
       <div>
-        <p class="eyebrow">{registration ? "For voters" : "For organizers"}</p>
-        <h1>{registration ? "Get your account code." : "Run a vote people can check."}</h1>
-        <p>
-          {registration
-            ? "Your election team uses this code to make sure only your account can open the invitation."
-            : "Set up a practice election. Voters can take part from home and check their receipt after the count."}
+        <p class="eyebrow">
+          {registration ? t("welcome.voter.eyebrow") : t("welcome.organizer.eyebrow")}
         </p>
+        <h1>{registration ? t("welcome.voter.title") : t("welcome.organizer.title")}</h1>
+        <p>{registration ? t("welcome.voter.lead") : t("welcome.organizer.lead")}</p>
         <ol class="steps">
-          <For
-            each={
-              registration
-                ? [
-                    "Sign in or create an account",
-                    "Share your code privately",
-                    "Wait for your invitation",
-                  ]
-                : [
-                    "Write the ballot",
-                    "Invite eligible voters",
-                    "Lock the list for the election team",
-                  ]
-            }
-          >
-            {(step) => <li>{step}</li>}
-          </For>
+          <For each={steps}>{(step) => <li>{step}</li>}</For>
         </ol>
       </div>
-      <Card class="panel">
-        <h2>{registration ? "Your voter account" : "Your election workspace"}</h2>
-        <p>
-          {registration
-            ? "Use your screen lock or security key. You’ll make a separate voting key when the invitation arrives."
-            : "Use your device’s screen lock or a security key. Your organizer account stays separate from voting."}
-        </p>
+      <Panel class="panel">
+        <h2>
+          {registration ? t("welcome.voter.panel.title") : t("welcome.organizer.panel.title")}
+        </h2>
+        <p>{registration ? t("welcome.voter.panel.body") : t("welcome.organizer.panel.body")}</p>
         <div class="stack">
-          <Act run={() => passkey(true)}>Create account with a passkey</Act>
+          <Act run={() => passkey(true)}>{t("welcome.createAccount")}</Act>
           <Act tone="secondary" run={() => passkey(false)}>
-            Sign in with a passkey
+            {t("welcome.signIn")}
           </Act>
           <Show when={session()?.google}>
             <Act tone="secondary" run={googleSignIn}>
-              Continue with Google
+              {t("welcome.google")}
             </Act>
           </Show>
         </div>
-        <p class="muted">
-          Keep access to your passkey. If you lose it, this workspace has no account reset yet.
-        </p>
-      </Card>
+        <p class="muted">{t("welcome.recovery")}</p>
+      </Panel>
     </div>
   );
 }
 async function home() {
-  const active = await api<Session>("/manage/session");
+  const active = await api("/manage/session", isSession);
   setSession(active);
   if (!active.name) return navigate(Welcome);
   if (registration) return myCode();
   await elections();
 }
 async function myCode() {
-  const { reference } = await api<{ reference: string }>("/manage/reference");
+  const { reference } = await api("/manage/reference", isReference);
   navigate(() => <AccountCode reference={reference} />);
 }
 function AccountCode(props: { reference: string }) {
@@ -296,16 +347,12 @@ function AccountCode(props: { reference: string }) {
     <div class="narrow">
       <Show when={!registration}>
         <Act tone="link" run={elections}>
-          All elections
+          {t("nav.allElections")}
         </Act>
       </Show>
-      <h1>Your account code</h1>
-      <p>
-        Share this code privately with{" "}
-        {session()?.boundOnly ? "the person preparing the signed voter list" : "the organizer"}. It
-        lets the election team check your account when you enroll.
-      </p>
-      <Card class="panel">
+      <h1>{t("code.title")}</h1>
+      <p>{session()?.boundOnly ? t("code.share.issuer") : t("code.share.organizer")}</p>
+      <Panel class="panel">
         <code>{props.reference}</code>
         <Act
           run={async () => {
@@ -313,44 +360,38 @@ function AccountCode(props: { reference: string }) {
             setCopied(true);
           }}
         >
-          {copied() ? "Copied" : "Copy account code"}
+          {copied() ? t("code.copied") : t("code.copy")}
         </Act>
-        <p class="muted">
-          This code identifies your account here. A separate invitation and voting key are still
-          required.
-        </p>
-      </Card>
+        <p class="muted">{t("code.note")}</p>
+      </Panel>
     </div>
   );
 }
 function Badge(props: { election: Summary }) {
   return (
     <span class={props.election.state === "frozen" ? "status" : "status invited"}>
-      {props.election.state === "frozen" ? "Roster locked" : "Enrolling"}
+      {props.election.state === "frozen" ? t("state.frozen") : t("state.draft")}
     </span>
   );
 }
 async function elections() {
-  const list = await api<Summary[]>("/manage/elections");
+  const list = await api("/manage/elections", isSummaries);
   navigate(() => <ElectionList list={list} />);
 }
 function ElectionList(props: { list: Summary[] }) {
   return (
     <>
       <div class="strip">
-        <h1>Your elections</h1>
+        <h1>{t("list.title")}</h1>
         <Show when={props.list.length}>
-          <Act run={() => navigate(Editor)}>New election</Act>
+          <Act run={() => navigate(Editor)}>{t("list.new")}</Act>
         </Show>
       </div>
-      <Card class={props.list.length ? "panel" : "panel empty"}>
+      <Panel class={props.list.length ? "panel" : "panel empty py-14"}>
         <Show when={!props.list.length}>
-          <h2>Plan your first election</h2>
-          <p>
-            Start with the ballot and voting dates. You’ll add voters before you hand the election
-            over to the people running the count.
-          </p>
-          <Act run={() => navigate(Editor)}>Create election</Act>
+          <h2>{t("list.empty.title")}</h2>
+          <p>{t("list.empty.body")}</p>
+          <Act run={() => navigate(Editor)}>{t("list.create")}</Act>
         </Show>
         <For each={props.list}>
           {(e) => (
@@ -358,31 +399,31 @@ function ElectionList(props: { list: Summary[] }) {
               <div>
                 <strong>{e.title}</strong>
                 <p class="muted">
-                  Opens {date(e.start)} · {e.counts.enrolled} enrolled
+                  {t("list.row.summary", { start: when(e.start), enrolled: e.counts.enrolled })}
                 </p>
               </div>
               <Badge election={e} />
               <Act tone="secondary" run={() => view(e.id)}>
-                Open
+                {t("list.row.open")}
               </Act>
             </div>
           )}
         </For>
-      </Card>
+      </Panel>
     </>
   );
 }
 function Description(props: { data: Manifest }) {
   return (
     <>
-      <p>Opens {date(props.data.start)}</p>
-      <p>Closes {date(props.data.stop)}</p>
+      <p>{t("ballot.opens", { when: when(props.data.start) })}</p>
+      <p>{t("ballot.closes", { when: when(props.data.stop) })}</p>
       <For each={props.data.contests}>
         {([question, choices]) => (
           <>
             <h3>{question}</h3>
             <ul>
-              <For each={[...choices, "Leave blank"]}>{(choice) => <li>{choice}</li>}</For>
+              <For each={[...choices, t("ballot.blank")]}>{(choice) => <li>{choice}</li>}</For>
             </ul>
           </>
         )}
@@ -394,16 +435,18 @@ function localTime(days: number) {
   const now = new Date(Date.now() + days * 86400000);
   return new Date(+now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
+const question = () => ({ name: "", choices: "" });
 function Editor() {
-  const question = () => ({ name: "", choices: "" });
   const [questions, setQuestions] = createSignal([question()]);
   const [review, setReview] = createSignal<Manifest>();
-  let title!: HTMLInputElement, start!: HTMLInputElement, stop!: HTMLInputElement;
+  const title = mounted<HTMLInputElement>(),
+    start = mounted<HTMLInputElement>(),
+    stop = mounted<HTMLInputElement>();
   function preview() {
     const data: Manifest = {
-      title: title.value.trim(),
-      start: Date.parse(start.value) / 1000,
-      stop: Date.parse(stop.value) / 1000,
+      title: title.el.value.trim(),
+      start: Date.parse(start.el.value) / 1000,
+      stop: Date.parse(stop.el.value) / 1000,
       contests: questions().map(({ name, choices }) => [
         name.trim(),
         choices
@@ -422,49 +465,45 @@ function Editor() {
   return (
     <div class="narrow">
       <Act tone="link" run={elections}>
-        Back to elections
+        {t("nav.backToElections")}
       </Act>
-      <h1>Create an election</h1>
-      <p>
-        Set the ballot and the voting window. You can review everything before you start inviting
-        people.
-      </p>
-      <Card class="panel" hidden={!!review()}>
+      <h1>{t("editor.title")}</h1>
+      <p>{t("editor.lead")}</p>
+      <Panel class="panel" hidden={!!review()}>
         <label>
-          Election name
-          <Input ref={title} autocomplete="off" placeholder="Cedar County practice election" />
+          {t("editor.name.label")}
+          <Input ref={title.set} autocomplete="off" placeholder={t("editor.name.placeholder")} />
         </label>
         <div class="dates">
           <label>
-            Voting opens
-            <Input type="datetime-local" ref={start} value={localTime(3)} />
+            {t("editor.opens.label")}
+            <Input type="datetime-local" ref={start.set} value={localTime(3)} />
           </label>
           <label>
-            Voting closes
-            <Input type="datetime-local" ref={stop} value={localTime(4)} />
+            {t("editor.closes.label")}
+            <Input type="datetime-local" ref={stop.set} value={localTime(4)} />
           </label>
         </div>
         <p class="muted">
-          Times are shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}. Lock the voter list
-          before voting opens.
+          {t("editor.timeZone", { zone: Intl.DateTimeFormat().resolvedOptions().timeZone })}
         </p>
         <For each={questions()}>
           {(q, index) => (
             <fieldset>
-              <legend>Choose one</legend>
+              <legend>{t("editor.question.legend")}</legend>
               <label>
-                Question or office
+                {t("editor.question.label")}
                 <Input
-                  placeholder="Should the library open on Sundays?"
+                  placeholder={t("editor.question.placeholder")}
                   autocomplete="off"
                   onInput={(event) => (q.name = event.currentTarget.value)}
                 />
               </label>
               <label>
-                Choices, one per line
+                {t("editor.choices.label")}
                 <textarea
                   rows={3}
-                  placeholder={"Yes\nNo"}
+                  placeholder={t("editor.choices.placeholder")}
                   onInput={(event) => (q.choices = event.currentTarget.value)}
                 />
               </label>
@@ -473,13 +512,13 @@ function Editor() {
                   tone="link"
                   run={() => setQuestions((old) => old.filter((item) => item !== q))}
                 >
-                  Remove question
+                  {t("editor.question.remove")}
                 </Act>
               </Show>
             </fieldset>
           )}
         </For>
-        <p class="muted">Every question also lets a voter leave it blank.</p>
+        <p class="muted">{t("editor.blankNote")}</p>
         <Act
           tone="link"
           run={() => {
@@ -488,35 +527,35 @@ function Editor() {
             document.querySelector<HTMLInputElement>("fieldset:last-of-type input")?.focus();
           }}
         >
-          Add another question
+          {t("editor.question.add")}
         </Act>
         <div class="actions">
-          <Act run={preview}>Review election</Act>
+          <Act run={preview}>{t("editor.review")}</Act>
         </div>
-      </Card>
+      </Panel>
       <Show when={review()} keyed>
         {(data) => (
-          <Card class="panel">
+          <Panel class="panel">
             <h2 id="preview" tabindex="-1">
               {data.title}
             </h2>
             <Description data={data} />
-            <p>This ballot and schedule will be fixed once you create the election.</p>
+            <p>{t("editor.fixedNote")}</p>
             <div class="actions">
-              <Act run={async () => detail(await api<Election>("/manage/create", data))}>
-                Create election
+              <Act run={async () => detail(await api("/manage/create", isElection, data))}>
+                {t("editor.create")}
               </Act>
               <Act
                 tone="secondary"
                 run={() => {
                   setReview(undefined);
-                  title.focus();
+                  title.el.focus();
                 }}
               >
-                Edit
+                {t("editor.edit")}
               </Act>
             </div>
-          </Card>
+          </Panel>
         )}
       </Show>
     </div>
@@ -524,28 +563,26 @@ function Editor() {
 }
 
 async function view(id: string, link?: Invitation) {
-  detail(await api<Election>("/manage/view", { id }), link);
+  detail(await api("/manage/view", isElection, { id }), link);
 }
 function detail(e: Election, link?: Invitation) {
   navigate(() => <ElectionDetail data={e} link={link} />);
 }
 function InviteBox(props: { link: Invitation }) {
-  let field!: HTMLTextAreaElement;
-  const [copy, setCopy] = createSignal("Copy link");
+  const link = mounted<HTMLTextAreaElement>();
+  const [copy, setCopy] = createSignal<"ready" | "copied" | "manual">("ready");
+  const expires = () => ({ expires: when(props.link.expires) });
   return (
     <div class="box">
-      <h2>Invitation ready</h2>
+      <h2>{t("invite.ready.title")}</h2>
       <p>
-        {props.link.bound
-          ? "Only the selected account can use this link."
-          : "Send this private link directly to the intended voter. Anyone who gets it first can use it."}{" "}
-        It expires {date(props.link.expires)}.
+        {props.link.bound ? t("invite.ready.bound", expires()) : t("invite.ready.open", expires())}
       </p>
       <label>
-        One-time invitation
+        {t("invite.link.label")}
         <textarea
           readOnly
-          ref={field}
+          ref={link.set}
           value={location.origin + (props.link.bound ? "/#member=" : "/#join=") + props.link.token}
         />
       </label>
@@ -553,54 +590,58 @@ function InviteBox(props: { link: Invitation }) {
         tone="secondary"
         run={async () => {
           try {
-            await navigator.clipboard.writeText(field.value);
-            setCopy("Copied");
-          } catch {
-            field.select();
-            setCopy("Select and copy the link");
+            await navigator.clipboard.writeText(link.el.value);
+            setCopy("copied");
+          } catch (error) {
+            // Clipboard access was refused or is absent on this origin. Offer manual copying.
+            if (!(error instanceof DOMException || error instanceof TypeError)) throw error;
+            link.el.select();
+            setCopy("manual");
           }
         }}
       >
-        {copy()}
+        {copy() === "copied"
+          ? t("invite.link.copied")
+          : copy() === "manual"
+            ? t("invite.link.manual")
+            : t("invite.link.copy")}
       </Act>
-      <p class="muted">This is the only time we show the link. If it’s lost, issue a new one.</p>
+      <p class="muted">{t("invite.link.once")}</p>
     </div>
   );
 }
 function PracticeInvite(props: { id: string }) {
-  let label!: HTMLInputElement, code!: HTMLInputElement;
+  const label = mounted<HTMLInputElement>(),
+    code = mounted<HTMLInputElement>();
   const [copied, setCopied] = createSignal(false),
     [manual, setManual] = createSignal(false);
   const registrationURL = location.origin + "/register";
   return (
     <>
       <label>
-        Voter label
-        <Input ref={label} autocomplete="off" placeholder="For example, Member 042" />
+        {t("invite.label.label")}
+        <Input ref={label.set} autocomplete="off" placeholder={t("invite.label.placeholder")} />
       </label>
-      <p class="muted">
-        Use a unique reference you can check against your list. It stays out of the public count.
-      </p>
+      <p class="muted">{t("invite.label.help")}</p>
       <label>
-        Voter’s account code · optional on this device
-        <Input ref={code} autocomplete="off" />
+        {t("invite.code.label")}
+        <Input ref={code.set} autocomplete="off" />
       </label>
-      <p class="muted">
-        Send the sign-up link first. Ask the voter to share their account code privately. Leave this
-        empty only for a practice link that anyone can use.
-      </p>
+      <p class="muted">{t("invite.code.help")}</p>
       <Act
         tone="link"
         run={async () => {
           try {
             await navigator.clipboard.writeText(registrationURL);
             setCopied(true);
-          } catch {
+          } catch (error) {
+            // Clipboard access was refused or is absent on this origin. Show the link instead.
+            if (!(error instanceof DOMException || error instanceof TypeError)) throw error;
             setManual(true);
           }
         }}
       >
-        {copied() ? "Sign-up link copied" : "Copy voter sign-up link"}
+        {copied() ? t("invite.signUp.copied") : t("invite.signUp.copy")}
       </Act>
       <Show when={manual()}>
         <code>{registrationURL}</code>
@@ -610,97 +651,90 @@ function PracticeInvite(props: { id: string }) {
           run={async () =>
             view(
               props.id,
-              await api<Invitation>("/manage/invite", {
+              await api("/manage/invite", isInvitation, {
                 id: props.id,
-                label: label.value,
-                reference: code.value.trim(),
+                label: label.el.value,
+                reference: code.el.value.trim(),
               }),
             )
           }
         >
-          Create invitation
+          {t("invite.create")}
         </Act>
         <Act tone="secondary" run={() => view(props.id)}>
-          Refresh list
+          {t("invite.refresh")}
         </Act>
       </div>
     </>
   );
 }
 function SignedInvite(props: { id: string; roster: Roster }) {
-  let file!: HTMLInputElement;
+  const file = mounted<HTMLInputElement>();
   const id = props.id;
   return (
     <>
-      <h3>
-        District {props.roster.district} · Ballot {props.roster.style}
-      </h3>
+      <h3>{t("roster.scope", { district: props.roster.district, style: props.roster.style })}</h3>
       <Show
         when={props.roster.digest}
         fallback={
           <>
-            <p>
-              Give the request to the person who checks eligibility. They’ll use the ballot and
-              dates to prepare a signed voter list.
-            </p>
+            <p>{t("roster.request.body")}</p>
             <div class="actions">
               <Act
                 tone="secondary"
                 run={async () =>
-                  download("safevote-request", await api("/manage/roster-request", { id }))
+                  download(
+                    "safevote-request",
+                    await fetchDocument("/manage/roster-request", { id }),
+                  )
                 }
               >
-                Download roster request
+                {t("roster.request.download")}
               </Act>
             </div>
             <p class="muted">
-              Voters can get an account code at {location.origin}/register. Share it privately with
-              the person preparing the list.
+              {t("roster.request.register", { url: location.origin + "/register" })}
             </p>
             <label>
-              Signed voter list
-              <Input type="file" accept=".json,application/json" ref={file} />
+              {t("roster.file.label")}
+              <Input type="file" accept=".json,application/json" ref={file.set} />
             </label>
-            <p class="muted">
-              You can use one signed list for this election. Check the district and ballot before
-              importing.
-            </p>
+            <p class="muted">{t("roster.file.help")}</p>
             <div class="actions">
               <Act
                 run={async () =>
                   detail(
-                    await api<Election>("/manage/import-roster", {
+                    await api("/manage/import-roster", isElection, {
                       id,
-                      signed: await upload(file),
+                      signed: await upload(file.el),
                     }),
                   )
                 }
               >
-                Import signed list
+                {t("roster.import")}
               </Act>
             </div>
           </>
         }
       >
-        <p>
-          The issuer’s signature was verified. Only the account assigned to each voter ID can use
-          its invitation.
-        </p>
+        <p>{t("roster.verified")}</p>
         <div class="actions">
           <Act tone="secondary" run={() => view(id)}>
-            Refresh list
+            {t("invite.refresh")}
           </Act>
         </div>
         <Show when={props.roster.missing.length}>
-          <h3>Still to invite</h3>
+          <h3>{t("roster.missing.title")}</h3>
           <For each={props.roster.missing}>
             {(label) => (
               <div class="seat">
                 <strong class="font-mono text-sm">{label}</strong>
                 <Act
-                  run={async () => view(id, await api<Invitation>("/manage/invite", { id, label }))}
+                  run={async () =>
+                    view(id, await api("/manage/invite", isInvitation, { id, label }))
+                  }
                 >
-                  Create invitation
+                  {t("invite.create")}
                 </Act>
               </div>
             )}
@@ -721,78 +755,79 @@ function SeatRow(props: { id: string; seat: Seat; editable: boolean; signed: boo
       </div>
       <span class={"status " + seat.status}>
         {pending
-          ? seat.expires! < Date.now() / 1000
-            ? "Expired"
-            : "Waiting"
+          ? (seat.expires ?? 0) < Date.now() / 1000
+            ? t("seat.expired")
+            : t("seat.waiting")
           : seat.status === "enrolled"
-            ? "Enrolled"
-            : "Withdrawn"}
+            ? t("seat.enrolled")
+            : t("seat.withdrawn")}
       </span>
       <Show when={props.editable && seat.status !== "withdrawn"}>
         <div class="actions">
           <Show when={pending}>
             <Act
               tone="secondary"
+              size="sm"
               run={async () => {
-                if (confirm("Cancel the old invitation and create a new one?"))
-                  await view(id, await api<Invitation>("/manage/reissue", transition));
+                if (confirm(t("seat.reissue.confirm")))
+                  await view(id, await api("/manage/reissue", isInvitation, transition));
               }}
             >
-              New link
+              {t("seat.reissue")}
             </Act>
           </Show>
           <Act
             tone="danger"
+            size="sm"
             run={async () => {
-              if (
-                confirm(
-                  "Withdraw the current invitation or key for " +
-                    seat.label +
-                    "?" +
-                    (props.signed
-                      ? " They must enroll again before you can lock the list."
-                      : " It will stop working."),
-                )
-              )
-                detail(await api<Election>("/manage/withdraw", transition));
+              const message = props.signed
+                ? t("seat.withdraw.confirm.signed", { label: seat.label })
+                : t("seat.withdraw.confirm.open", { label: seat.label });
+              if (confirm(message)) detail(await api("/manage/withdraw", isElection, transition));
             }}
           >
-            Withdraw
+            {t("seat.withdraw")}
           </Act>
         </div>
       </Show>
     </div>
   );
 }
-function ElectionDetail(props: { data: Election; link?: Invitation }) {
+function ElectionDetail(props: { data: Election; link: Invitation | undefined }) {
   const e = props.data,
     id = e.id;
   const editable = e.state === "draft" && e.start > Date.now() / 1000;
   const ready = !e.counts.invited && e.counts.enrolled > 0 && !e.roster?.missing.length;
+  const advice = () => {
+    if (e.roster)
+      return ready ? t("detail.before.signed.ready") : t("detail.before.signed.waiting");
+    if (e.counts.invited) return t("detail.before.invited");
+    return ready ? t("detail.before.ready") : t("detail.before.empty");
+  };
   return (
     <>
       <Act tone="link" run={elections}>
-        All elections
+        {t("nav.allElections")}
       </Act>
       <div class="strip">
         <h1>{e.title}</h1>
         <Badge election={e} />
       </div>
-      <div class="grid">
-        <Card class="panel">
-          <h2>Voter list</h2>
+      <div class="board">
+        <Panel class="panel">
+          <h2>{t("detail.voters.title")}</h2>
           <div class="summary">
             <div>
               <strong>{e.counts.enrolled}</strong>
-              <span>Enrolled</span>
+              <span>{t("seat.enrolled")}</span>
             </div>
             <div>
               <strong>{e.counts.invited}</strong>
-              <span>Waiting</span>
+              <span>{t("seat.waiting")}</span>
             </div>
             <div>
               <strong>{e.counts.withdrawn}</strong>
-              <span>Withdrawn</span>
+              <span>{t("seat.withdrawn")}</span>
             </div>
           </div>
           <Show when={props.link} keyed>
@@ -806,7 +841,7 @@ function ElectionDetail(props: { data: Election; link?: Invitation }) {
           <For each={e.seats}>
             {(s) => <SeatRow seat={s} id={id} signed={!!e.roster} editable={editable} />}
           </For>
-        </Card>
+        </Panel>
         <div>
           <div class="aside">
             <Show
@@ -816,55 +851,40 @@ function ElectionDetail(props: { data: Election; link?: Invitation }) {
                   when={editable}
                   fallback={
                     <>
-                      <h2>Enrollment ended</h2>
-                      <p>
-                        This list was never locked. Create a new election with a later opening time.
-                      </p>
+                      <h2>{t("detail.ended.title")}</h2>
+                      <p>{t("detail.ended.body")}</p>
                     </>
                   }
                 >
-                  <h2>Before voting opens</h2>
-                  <p>
-                    {e.roster
-                      ? ready
-                        ? "Send the list and ballot for independent review. You’ll need the reviewer’s approval to finish."
-                        : "Every person on the signed list must finish setting up their key. They can still choose whether to vote."
-                      : e.counts.invited
-                        ? "Wait for outstanding invitations or withdraw them before locking the list."
-                        : ready
-                          ? "Confirm that the right people are enrolled. Locking the list ends registration."
-                          : "Invite at least one person and let them finish enrollment."}
-                  </p>
+                  <h2>{t("detail.before.title")}</h2>
+                  <p>{advice()}</p>
                   <Show when={ready}>
                     <div class="actions">
-                      <Act run={() => navigate(() => <Lock data={e} />)}>Review and lock list</Act>
+                      <Act run={() => navigate(() => <Lock data={e} />)}>
+                        {t("detail.before.review")}
+                      </Act>
                     </div>
                   </Show>
                 </Show>
               }
             >
-              <h2>Ready for the election team</h2>
-              <p>
-                The roster is locked. Give the team the downloaded ballot and public keys. Confirm
-                this code with them separately.
-              </p>
+              <h2>{t("detail.frozen.title")}</h2>
+              <p>{t("detail.frozen.body")}</p>
               <code>{e.digest}</code>
               <Act
-                run={async () => download("safevote-election", await api("/manage/export", { id }))}
+                run={async () =>
+                  download("safevote-election", await fetchDocument("/manage/export", { id }))
+                }
               >
-                Download election package
+                {t("detail.frozen.download")}
               </Act>
               <p class="muted">
-                {e.roster
-                  ? "The team should compare the package with the reviewer’s signed approval before setup. "
-                  : ""}
-                The team must still set up the election and distribute the voting link. This code
-                only checks the package.
+                {e.roster ? t("detail.frozen.note.reviewed") : t("detail.frozen.note")}
               </p>
             </Show>
           </div>
           <div class="aside">
-            <h2>Ballot preview</h2>
+            <h2>{t("detail.preview.title")}</h2>
             <Description data={e} />
           </div>
         </div>
@@ -875,18 +895,15 @@ function ElectionDetail(props: { data: Election; link?: Invitation }) {
 function Lock(props: { data: Election }) {
   const e = props.data,
     reviewed = { id: e.id, revision: e.revision };
-  let approval!: HTMLInputElement;
+  const approval = mounted<HTMLInputElement>();
   return (
     <div class="narrow">
-      <h1>Lock the voter list?</h1>
-      <p>
-        You won’t be able to change the roster after this step. Check the ballot and everyone who
-        can vote.
-      </p>
-      <Card class="panel">
+      <h1>{t("lock.title")}</h1>
+      <p>{t("lock.lead")}</p>
+      <Panel class="panel">
         <h2>{e.title}</h2>
         <Description data={e} />
-        <h3>Enrolled voters</h3>
+        <h3>{t("lock.enrolled.title")}</h3>
         <ul>
           <For each={e.seats.filter((s) => s.status === "enrolled")}>
             {(seat) => <li>{seat.label}</li>}
@@ -895,27 +912,29 @@ function Lock(props: { data: Election }) {
         <Show when={e.roster} keyed>
           {(roster) => (
             <>
-              <h3>Independent review</h3>
+              <h3>{t("lock.review.title")}</h3>
               <p>
-                District {roster.district} · Ballot {roster.style} · Revision {e.revision}
+                {t("lock.review.scope", {
+                  district: roster.district,
+                  style: roster.style,
+                  // A revision is an identifier, so it is not digit-grouped.
+                  revision: String(e.revision),
+                })}
               </p>
-              <p>
-                Send this file privately to the reviewer. They’ll check the issuer’s list and the
-                exact ballot and keys. If enrollment changes, request a new review.
-              </p>
+              <p>{t("lock.review.body")}</p>
               <div class="actions">
                 <Act
                   tone="secondary"
                   run={async () =>
-                    download("safevote-review", await api("/manage/review", reviewed))
+                    download("safevote-review", await fetchDocument("/manage/review", reviewed))
                   }
                 >
-                  Download review packet
+                  {t("lock.review.download")}
                 </Act>
               </div>
               <label>
-                Reviewer’s approval
-                <Input ref={approval} type="file" accept=".json,application/json" />
+                {t("lock.approval.label")}
+                <Input ref={approval.set} type="file" accept=".json,application/json" />
               </label>
             </>
           )}
@@ -924,66 +943,65 @@ function Lock(props: { data: Election }) {
           <Act
             run={async () =>
               detail(
-                await api<Election>("/manage/freeze", {
+                await api("/manage/freeze", isElection, {
                   ...reviewed,
-                  approval: e.roster ? await upload(approval) : undefined,
+                  approval: e.roster ? await upload(approval.el) : undefined,
                 }),
               )
             }
           >
-            Lock voter list
+            {t("lock.confirm")}
           </Act>
           <Act tone="secondary" run={() => view(e.id)}>
-            Back to roster
+            {t("lock.back")}
           </Act>
         </div>
-      </Card>
+      </Panel>
     </div>
   );
 }
 
 async function join() {
-  if (bound && !(await api<Session>("/manage/session")).name) return navigate(SignInForInvite);
-  const info = await api<Preview>(enrollment + "preview", { token });
+  if (bound && !(await api("/manage/session", isSession)).name) return navigate(SignInForInvite);
+  const info = await api(enrollment + "preview", isPreview, { token });
   navigate(() => <Enrollment info={info} />);
 }
 function SignInForInvite() {
   return (
     <div class="narrow">
-      <h1>Sign in to enroll</h1>
-      <p>
-        Use the account whose code you gave the election team. You’ll need both that account and
-        this invitation.
-      </p>
+      <h1>{t("join.signIn.title")}</h1>
+      <p>{t("join.signIn.body")}</p>
       <div class="actions">
-        <Act run={() => passkey(false)}>Sign in with a passkey</Act>
+        <Act run={() => passkey(false)}>{t("join.signIn.action")}</Act>
       </div>
       <a href="/register" target="_blank" rel="noopener">
-        Open sign-in in another tab
+        {t("join.signIn.otherTab")}
       </a>
       <div class="actions">
         <Act tone="secondary" run={join}>
-          Check sign-in
+          {t("join.signIn.check")}
         </Act>
       </div>
     </div>
   );
 }
 function Enrollment(props: { info: Preview }) {
-  const [setup, setSetup] = createSignal<{ file: unknown; credential: Credential }>();
+  const [setup, setSetup] = createSignal<{ file: CredentialFile; credential: Credential }>();
   const [saved, setSaved] = createSignal(false),
     [done, setDone] = createSignal(false);
-  let pass!: HTMLInputElement, repeat!: HTMLInputElement, check!: HTMLInputElement;
+  const pass = mounted<HTMLInputElement>(),
+    repeat = mounted<HTMLInputElement>(),
+    check = mounted<HTMLInputElement>();
   async function makeKey() {
-    if (pass.value !== repeat.value) throw Error("password-mismatch");
-    const file = await B.register(pass.value);
-    const credential = await B.unlock(file, pass.value);
-    pass.value = repeat.value = "";
+    if (pass.el.value !== repeat.el.value) throw Error("password-mismatch");
+    const file = await B.register(pass.el.value);
+    const credential = await B.unlock(file, pass.el.value);
+    pass.el.value = repeat.el.value = "";
     setSetup({ file, credential });
   }
   async function enroll(credential: Credential) {
-    if (!saved() || !check.checked) throw Error("no-backup");
-    const proof = await api<Preview & { challenge: string }>(enrollment + "challenge", {
+    if (!saved() || !check.el.checked) throw Error("no-backup");
+    const proof = await api(enrollment + "challenge", isChallenge, {
       token,
       voter: credential.voter,
     });
@@ -1002,27 +1020,27 @@ function Enrollment(props: { info: Preview }) {
         await crypto.subtle.sign({ name: "RSA-PSS", saltLength: 32 }, credential.key, message),
       ),
     );
-    await api(enrollment + "enroll", { token, voter: credential.voter, signature });
+    await post(enrollment + "enroll", { token, voter: credential.voter, signature });
     setDone(true);
     setSetup(undefined);
   }
   return (
     <div class="narrow">
-      <p class="eyebrow">Invitation to vote</p>
+      <p class="eyebrow">{t("enroll.eyebrow")}</p>
       <h1>{props.info.title}</h1>
       <p>
-        Voting opens {date(props.info.start)}. Set up your key by {date(props.info.expires)}.
+        {t("enroll.schedule", {
+          start: when(props.info.start),
+          expires: when(props.info.expires),
+        })}
       </p>
-      <Card class="panel">
+      <Panel class="panel">
         <Show
           when={!done()}
           fallback={
             <>
-              <h2>You’re on the voter list</h2>
-              <p>
-                Keep your key and passphrase. The election team will provide the voting link and
-                election code before voting opens. You haven’t cast a ballot yet.
-              </p>
+              <h2>{t("enroll.done.title")}</h2>
+              <p>{t("enroll.done.body")}</p>
             </>
           }
         >
@@ -1031,22 +1049,19 @@ function Enrollment(props: { info: Preview }) {
             keyed
             fallback={
               <>
-                <h2>Make your voting key</h2>
-                <p>
-                  Choose a long passphrase and save the encrypted file. You’ll need both when voting
-                  opens. After that you can use a passkey on supported devices.
-                </p>
+                <h2>{t("enroll.key.title")}</h2>
+                <p>{t("enroll.key.body")}</p>
                 <label>
-                  Passphrase, at least 12 characters
-                  <Input ref={pass} type="password" autocomplete="new-password" />
+                  {t("enroll.pass.label")}
+                  <Input ref={pass.set} type="password" autocomplete="new-password" />
                 </label>
                 <label>
-                  Repeat passphrase
-                  <Input ref={repeat} type="password" autocomplete="new-password" />
+                  {t("enroll.repeat.label")}
+                  <Input ref={repeat.set} type="password" autocomplete="new-password" />
                 </label>
                 <div class="actions">
-                  <Act run={makeKey} progress="Creating a key on this device…">
-                    Create voting key
+                  <Act run={makeKey} progress={t("progress.creatingKey")}>
+                    {t("enroll.key.create")}
                   </Act>
                 </div>
               </>
@@ -1054,11 +1069,8 @@ function Enrollment(props: { info: Preview }) {
           >
             {(entry) => (
               <>
-                <h2>Keep a recovery copy</h2>
-                <p>
-                  Save this file somewhere private. Keep the passphrase separately. The organizer
-                  receives only your public key and proof you hold it.
-                </p>
+                <h2>{t("enroll.backup.title")}</h2>
+                <p>{t("enroll.backup.body")}</p>
                 <div class="actions">
                   <Act
                     tone="secondary"
@@ -1067,21 +1079,21 @@ function Enrollment(props: { info: Preview }) {
                       setSaved(true);
                     }}
                   >
-                    Download encrypted key
+                    {t("enroll.backup.download")}
                   </Act>
                 </div>
                 <label>
-                  <input ref={check} type="checkbox" />
-                  <span>I saved the file and can retrieve my passphrase.</span>
+                  <input ref={check.set} type="checkbox" />
+                  <span>{t("enroll.backup.confirm")}</span>
                 </label>
                 <div class="actions">
-                  <Act run={() => enroll(entry.credential)}>Finish enrollment</Act>
+                  <Act run={() => enroll(entry.credential)}>{t("enroll.finish")}</Act>
                 </div>
               </>
             )}
           </Show>
         </Show>
-      </Card>
+      </Panel>
     </div>
   );
 }
@@ -1091,17 +1103,17 @@ render(
     <Show when={session()?.name && !token}>
       <Show when={!registration}>
         <Act tone="link" run={myCode}>
-          My code
+          {t("account.myCode")}
         </Act>
       </Show>
       <Act
         tone="link"
         run={async () => {
-          await api("/manage/auth/sign-out", {});
+          await post("/manage/auth/sign-out", {});
           await home();
         }}
       >
-        Sign out
+        {t("account.signOut")}
       </Act>
     </Show>
   ),
@@ -1114,11 +1126,11 @@ render(
         {notice()}
       </p>
       <Dynamic component={screen()} />
-      <p id="busy" role="status" aria-live="polite">
+      <output id="busy" aria-live="polite">
         {progress()}
-      </p>
+      </output>
     </>
   ),
   byId("screen"),
 );
-void task(token ? join : home, "Opening SafeVote…");
+void task(token ? join : home, t("progress.opening"));

@@ -44,6 +44,12 @@ Run the checks for the kind of change you made. The table in the [developer guid
 - Write plain, short sentences. Use the public terms in the [glossary](docs/glossary.md), such as "election code".
 - Never tell a voter more than the evidence supports. Accepted, pending, counted and superseded are different states.
 
+## Browsers
+
+- Browser code must run on Chrome 111, Safari 16.4 and Firefox 128. A voter may hold an older phone, so prefer the plainer API.
+- `make web` rejects a bundle that names a library function those browsers lack. Extend the list in [scripts/build-web.ts](scripts/build-web.ts) when you learn of another.
+- Treat site storage, passkeys and each host bridge as possibly absent, and say so to the voter in words they can act on.
+
 ## Accessibility
 
 - Every flow must work with a keyboard and a screen reader on one phone-sized screen.

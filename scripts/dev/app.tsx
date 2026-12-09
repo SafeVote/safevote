@@ -3,18 +3,18 @@
 import { createSignal, For, Match, Show, Switch } from "solid-js";
 import { render } from "solid-js/web";
 import { Button } from "../../ui/components/button.tsx";
-import { Card } from "../../ui/components/card.tsx";
+import { Panel } from "../../ui/components/card.tsx";
+import { i18n } from "../../ui/i18n/dev.ts";
+import type { Credential, Election, Envelope, Receipt } from "../../remote/protocol.ts";
+import type { RecountSummary } from "../../remote/recount.ts";
 
-const B = globalThis.SafeVoteBox,
-  C = globalThis.SafeVoteCount,
-  W = globalThis.SafeVoteWeb;
-type Election = Awaited<ReturnType<typeof B.election>>;
-type Credential = Awaited<ReturnType<typeof B.unlock>>;
-type Ticket = [string, string, string, string, string];
-type Check = Awaited<ReturnType<typeof C.recount>>;
-type Evidence = { record: string; changed: string; proofs: Check[]; rejection: string };
-type Packet = Awaited<ReturnType<typeof B.authorize>>;
+const B = SafeVoteBox,
+  C = SafeVoteCount,
+  W = SafeVoteWeb;
+const { t, rich, lookup } = i18n;
+type Evidence = { record: string; changed: string; proofs: RecountSummary[]; rejection: string };
 type Step = 0 | 1 | 2 | 3 | 4;
+const steps = ["flow.setUp", "flow.cast", "flow.replace", "flow.verify"] as const;
 const session = new URLSearchParams(location.hash.slice(1)).get("session");
 if (location.hash) history.replaceState(null, "", location.pathname);
 // Pasting the terminal link into a previously opened tab may only change the fragment.
@@ -22,7 +22,7 @@ window.addEventListener("hashchange", () => {
   if (location.hash.startsWith("#session=")) location.reload();
 });
 
-async function request<T>(name: string, body: unknown): Promise<T> {
+async function request(name: string, body: unknown): Promise<unknown> {
   const response = await fetch("/api/" + name, {
     method: "POST",
     cache: "no-store",
@@ -31,7 +31,8 @@ async function request<T>(name: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
   if (!response.ok) throw Error("request-failed");
-  return response.json();
+  const reply: unknown = await response.json();
+  return reply;
 }
 function download(name: string, data: string) {
   const a = document.createElement("a");
@@ -40,45 +41,81 @@ function download(name: string, data: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
 }
-function check(ok: unknown) {
+function check(ok: unknown): asserts ok {
   if (!ok) throw Error("verification-failed");
 }
-async function checkResults(e: Election, evidence: Evidence, tickets: Ticket[], choice: number) {
+// Replies from the local service are untrusted until these shapes hold.
+const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null;
+const isStrings = (x: unknown): x is string[] =>
+  Array.isArray(x) && x.every((item) => typeof item === "string");
+const isReceipt = (x: unknown): x is Receipt => isStrings(x) && x.length === 5;
+function isSummary(x: unknown): x is RecountSummary {
+  return (
+    isRecord(x) &&
+    x["check"] === "verified-recount" &&
+    typeof x["electionPin"] === "string" &&
+    typeof x["close"] === "string" &&
+    typeof x["admissions"] === "number" &&
+    typeof x["turnout"] === "number" &&
+    typeof x["receipt"] === "string" &&
+    Array.isArray(x["totals"]) &&
+    x["totals"].every((n) => typeof n === "number")
+  );
+}
+function isEvidence(x: unknown): x is Evidence {
+  return (
+    isRecord(x) &&
+    typeof x["record"] === "string" &&
+    typeof x["changed"] === "string" &&
+    typeof x["rejection"] === "string" &&
+    Array.isArray(x["proofs"]) &&
+    x["proofs"].every(isSummary)
+  );
+}
+// The final tally row: its kind, the decryption shares and the claimed totals.
+function tallyRow(line: string | undefined): [unknown, unknown[]] {
+  const row: unknown = JSON.parse(line ?? "");
+  check(Array.isArray(row) && row[0] === "tally" && Array.isArray(row[2]));
+  return [row[1], row[2]];
+}
+async function checkResults(e: Election, evidence: Evidence, tickets: Receipt[], choice: number) {
   const { record, changed, proofs, rejection } = evidence;
   check(proofs.length === 2 && rejection === "wrong-total" && record !== changed);
-  for (const [i, ticket] of tickets.entries()) {
-    const web = await C.recount(e.pin, C.lines([record]), ticket);
-    const lean = proofs[i];
-    check(
-      web.check === "verified-recount" &&
-        web.electionPin === e.pin &&
-        web.admissions === 2 &&
-        web.turnout === 1 &&
-        web.receipt === (i === 0 ? "superseded" : "counted") &&
-        web.check === lean.check &&
-        web.electionPin === lean.electionPin &&
-        web.close === lean.close &&
-        web.admissions === lean.admissions &&
-        web.turnout === lean.turnout &&
-        web.receipt === lean.receipt &&
-        web.totals.length === 3 &&
-        web.totals.every((n, j) => n === Number(j === choice)) &&
-        JSON.stringify(web.totals) === JSON.stringify(lean.totals),
-    );
-  }
+  // Both receipts must trace through the same record. Either failure fails the step.
+  await Promise.all(
+    tickets.map(async (ticket, i) => {
+      const web = await C.recount(e.pin, C.lines([record]), ticket);
+      const lean = proofs[i];
+      check(
+        lean &&
+          web.check === "verified-recount" &&
+          web.electionPin === e.pin &&
+          web.admissions === 2 &&
+          web.turnout === 1 &&
+          web.receipt === (i === 0 ? "superseded" : "counted") &&
+          web.check === lean.check &&
+          web.electionPin === lean.electionPin &&
+          web.close === lean.close &&
+          web.admissions === lean.admissions &&
+          web.turnout === lean.turnout &&
+          web.receipt === lean.receipt &&
+          web.totals.length === 3 &&
+          web.totals.every((n, j) => n === Number(j === choice)) &&
+          JSON.stringify(web.totals) === JSON.stringify(lean.totals),
+      );
+    }),
+  );
   // Verify that the control differs only in the claimed result, and that its
   // plausible-looking total still adds up. A parse error is not a passing test.
   const lines = record.trimEnd().split("\n"),
     copy = changed.trimEnd().split("\n");
-  const last = JSON.parse(lines.pop()!),
-    edited = JSON.parse(copy.pop()!);
+  const [shares] = tallyRow(lines.pop()),
+    [editedShares, editedTotals] = tallyRow(copy.pop());
   check(
     JSON.stringify(lines) === JSON.stringify(copy) &&
-      last[0] === "tally" &&
-      edited[0] === "tally" &&
-      JSON.stringify(last[1]) === JSON.stringify(edited[1]) &&
-      edited[2].length === 3 &&
-      edited[2].every((n, j) => n === String(Number(j === (choice + 1) % 3))),
+      JSON.stringify(shares) === JSON.stringify(editedShares) &&
+      editedTotals.length === 3 &&
+      editedTotals.every((n, j) => n === String(Number(j === (choice + 1) % 3))),
   );
   try {
     await C.recount(e.pin, C.lines([changed]));
@@ -140,11 +177,12 @@ function Demo() {
   const [error, setError] = createSignal("");
   const [election, setElection] = createSignal<Election>();
   const [selection, setSelection] = createSignal<number>();
-  const [receipts, setReceipts] = createSignal<Ticket[]>([]);
+  const [receipts, setReceipts] = createSignal<Receipt[]>([]);
   const [result, setResult] = createSignal<Evidence>();
-  const [pending, setPending] = createSignal<{ packet: Packet; tracker: string }>();
+  const [pending, setPending] = createSignal<{ packet: Envelope; tracker: string }>();
   let key: Credential | undefined;
-  let finalChoice: number;
+  let finalChoice = 0;
+  const contest = () => election()?.contests[0];
   async function act(fn: () => Promise<void>) {
     if (working()) return;
     setError("");
@@ -152,27 +190,27 @@ function Demo() {
       await fn();
       document.getElementById("stage")?.focus();
     } catch (reason) {
-      setError(
-        reason instanceof Error && reason.message === "request-failed"
-          ? "The local service could not complete this step. Check the terminal and retry. Reopen its private link to start over."
-          : "This step could not be verified. Don’t rely on this result. Retry or reopen the private link to start over.",
-      );
+      // Only the named service failure has its own advice. Anything else is a failed check.
+      const code =
+        reason instanceof Error && reason.message === "request-failed" ? reason.message : "";
+      setError(lookup("error." + code) ?? t("error.fallback"));
     } finally {
       setWorking("");
     }
   }
   async function begin() {
-    setWorking("Creating a temporary voting key in this browser…");
+    setWorking(t("progress.key"));
     const secret = W.hex(B.random(32));
     const file = await B.register(secret);
     const credential = await B.unlock(file, secret);
-    setWorking("Preparing the election keys and checking the configuration with Lean…");
-    const [pin, cfg] = await request<[string, unknown]>("start", file[1]);
-    const e = await B.election(pin, cfg);
+    setWorking(t("progress.election"));
+    const started = await request("start", file[1]);
+    check(Array.isArray(started) && started.length === 2 && typeof started[0] === "string");
+    const e = await B.election(started[0], started[1]);
     check(
       e.eligible === 1 &&
         e.contests.length === 1 &&
-        JSON.stringify(e.contests[0].choices) === JSON.stringify(["Yes", "No", "Leave blank"]) &&
+        JSON.stringify(e.contests[0]?.choices) === JSON.stringify(["Yes", "No", "Leave blank"]) &&
         W.hex(await B.addKey(await B.empty(), credential.voter)) === e.roll,
     );
     key = credential;
@@ -184,21 +222,23 @@ function Demo() {
     setStep(1);
   }
   async function cast() {
-    const e = election()!,
-      mark = selection()!,
+    const e = election(),
+      mark = selection(),
       revision = receipts().length + 1;
+    check(e && mark !== undefined);
     let attempt = pending();
     if (!attempt) {
-      setWorking("Encrypting the choice and signing the return in your browser…");
-      const draft = await B.prepare(e, key!.voter, revision, [mark]);
-      const packet = await B.authorize(e, key!, draft.body);
+      check(key);
+      setWorking(t("progress.encrypt"));
+      const draft = await B.prepare(e, key.voter, revision, [mark]);
+      const packet = await B.authorize(e, key, draft.body);
       attempt = { packet, tracker: W.hex(await B.tracker(e, draft.body)) };
       setPending(attempt);
     }
-    setWorking("Checking the proof in Lean and verifying the signed receipt…");
-    const ticket = await request<Ticket>("cast", attempt.packet);
+    setWorking(t("progress.receipt"));
+    const ticket = await request("cast", attempt.packet);
     await B.receipt(e, ticket, attempt.tracker);
-    check(ticket[1] === String(revision - 1));
+    check(isReceipt(ticket) && ticket[1] === String(revision - 1));
     setReceipts((previous) => [...previous, ticket]);
     setPending(undefined);
     setSelection(undefined);
@@ -209,88 +249,78 @@ function Demo() {
     setStep(revision === 1 ? 2 : 3);
   }
   async function close() {
-    const e = election()!;
-    setWorking(
-      "Closing the election, collecting witness signatures and checking the tally with Lean…",
-    );
-    const evidence = await request<Evidence>("finish", e.pin);
-    setWorking("Recounting the same record and testing a changed copy in your browser…");
+    const e = election();
+    check(e);
+    setWorking(t("progress.close"));
+    const evidence = await request("finish", e.pin);
+    check(isEvidence(evidence));
+    setWorking(t("progress.recount"));
     await checkResults(e, evidence, receipts(), finalChoice);
     setResult(evidence);
     setStep(4);
   }
   return (
     <>
-      <h1>See which vote counts.</h1>
-      <p class="lead">
-        Cast a ballot, replace it, then see how Lean and your browser check the result. Everything
-        runs on this computer.
-      </p>
+      <h1>{t("intro.title")}</h1>
+      <p class="lead">{t("intro.lead")}</p>
       <Show
         when={session && /^[A-Za-z0-9_-]{43}$/.test(session)}
         fallback={
-          <Card class="sheet mt-8">
-            <h2>Open the private link</h2>
+          <Panel class="sheet mt-8">
+            <h2>{t("link.title")}</h2>
             <p>
-              Run <strong>make dev</strong> in the project folder and open the full link printed in
-              the terminal. Each new rehearsal uses a fresh voting key.
+              {rich(
+                "link.body",
+                { strong: (text) => <strong>{text}</strong> },
+                { command: "make dev" },
+              )}
             </p>
-          </Card>
+          </Panel>
         }
       >
-        <ol class="flow" aria-label="Rehearsal progress">
-          <For each={["Set up", "Cast", "Replace", "Verify"]}>
+        <ol class="flow" aria-label={t("flow.label")}>
+          <For each={steps}>
             {(label, i) => (
               <li
                 class="step"
                 classList={{ complete: i() < step() }}
                 aria-current={i() === step() ? "step" : undefined}
               >
-                <span aria-hidden="true">{i() < step() ? "✓" : i() + 1}</span>
-                {label}
+                <span aria-hidden="true">{i() < step() ? t("flow.done") : i() + 1}</span>
+                {t(label)}
               </li>
             )}
           </For>
         </ol>
-        <p class="progress" hidden={!working()} role="status" aria-live="polite">
+        <output class="progress" hidden={!working()} aria-live="polite">
           {working()}
-        </p>
+        </output>
         <p class="alert" hidden={!error()} role="alert">
           {error()}
         </p>
         <div class="columns">
-          <Card class="sheet" aria-busy={!!working()}>
+          <Panel class="sheet" aria-busy={!!working()}>
             <Switch>
               <Match when={step() === 0}>
-                <p class="eyebrow">Cedar County · Practice election</p>
+                <p class="eyebrow">{t("start.eyebrow")}</p>
                 <h2 id="stage" tabindex="-1">
-                  One voter, two receipts
+                  {t("start.title")}
                 </h2>
-                <p>
-                  You’ll vote on Sunday opening hours for a library. Try two different answers and
-                  check that only your last ballot counts.
-                </p>
-                <p class="small">
-                  Your browser creates a temporary voting key. No account, database setup or real
-                  voter information is needed.
-                </p>
+                <p>{t("start.body")}</p>
+                <p class="small">{t("start.note")}</p>
                 <Button class="main-action" disabled={!!working()} onClick={() => void act(begin)}>
-                  Start rehearsal
+                  {t("start.action")}
                 </Button>
               </Match>
               <Match when={step() === 1 || step() === 2}>
-                <p class="eyebrow">{step() === 1 ? "First ballot" : "Replacement ballot"}</p>
+                <p class="eyebrow">{t(step() === 1 ? "ballot.first" : "ballot.replacement")}</p>
                 <h2 id="stage" tabindex="-1">
-                  {election()!.contests[0].name}
+                  {contest()?.name}
                 </h2>
-                <p>
-                  {step() === 1
-                    ? "Your browser encrypts your selection before sending it to the local service."
-                    : "The first ballot has a signed receipt. Choose again to replace it. The first receipt will still be verifiable."}
-                </p>
+                <p>{t(step() === 1 ? "ballot.first.body" : "ballot.replacement.body")}</p>
                 <fieldset disabled={!!working() || !!pending()}>
-                  <legend>Choose one option</legend>
-                  <For each={election()!.contests[0].choices}>
+                  <legend>{t("ballot.legend")}</legend>
+                  <For each={contest()?.choices}>
                     {(name, i) => (
                       <label class="choice">
                         <input
@@ -310,46 +340,42 @@ function Demo() {
                   disabled={!!working() || selection() === undefined}
                   onClick={() => void act(cast)}
                 >
-                  {pending() && !working()
-                    ? "Retry same ballot"
-                    : step() === 1
-                      ? "Cast ballot"
-                      : "Cast replacement"}
+                  {t(
+                    pending() && !working()
+                      ? "ballot.retry"
+                      : step() === 1
+                        ? "ballot.cast"
+                        : "ballot.castReplacement",
+                  )}
                 </Button>
               </Match>
               <Match when={step() === 3}>
-                <p class="eyebrow">Ready to count</p>
+                <p class="eyebrow">{t("close.eyebrow")}</p>
                 <h2 id="stage" tabindex="-1">
-                  Both ballots were received.
+                  {t("close.title")}
                 </h2>
-                <p>
-                  Close the election now. A simulated clock advances to the deadline so you don’t
-                  have to wait.
-                </p>
-                <p>
-                  Lean and the browser will check both receipts, recount the election and test a
-                  copy with the winning option changed.
-                </p>
+                <p>{t("close.body")}</p>
+                <p>{t("close.checks")}</p>
                 <Button class="main-action" disabled={!!working()} onClick={() => void act(close)}>
-                  Close and verify
+                  {t("close.action")}
                 </Button>
               </Match>
               <Match when={result()} keyed>
                 {(proof) => (
                   <>
-                    <p class="eyebrow">Verified by Lean and the browser</p>
+                    <p class="eyebrow">{t("result.eyebrow")}</p>
                     <h2 id="stage" tabindex="-1">
-                      Only your replacement counted.
+                      {t("result.title")}
                     </h2>
                     <div>
-                      <For each={election()!.contests[0].choices}>
+                      <For each={contest()?.choices}>
                         {(name, i) => (
                           <div
                             class="metric"
-                            classList={{ selected: proof.proofs[1].totals[i()] === 1 }}
+                            classList={{ selected: proof.proofs[1]?.totals[i()] === 1 }}
                           >
                             <span>{name}</span>
-                            <strong>{proof.proofs[1].totals[i()]}</strong>
+                            <strong>{proof.proofs[1]?.totals[i()]}</strong>
                           </div>
                         )}
                       </For>
@@ -358,22 +384,23 @@ function Demo() {
                       <div class="outcome">
                         <CheckMark />
                         <div>
-                          <h3>Original record verified</h3>
-                          <p class="small">
-                            Both checks found two accepted ballots and one counted vote. The result
-                            matches your second selection.
-                          </p>
+                          <h3>{t("result.original.title")}</h3>
+                          <p class="small">{t("result.original.body")}</p>
                         </div>
                       </div>
                       <div class="outcome">
                         <CheckMark />
                         <div>
-                          <h3>Changed total rejected</h3>
+                          <h3>{t("result.changed.title")}</h3>
                           <p class="small">
-                            A separate copy moved the vote to “
-                            {election()!.contests[0].choices[(finalChoice + 1) % 3]}”. The turnout
-                            still matched. Lean and your browser both reported{" "}
-                            <strong>wrong-total</strong>.
+                            {rich(
+                              "result.changed.body",
+                              { strong: (text) => <strong>{text}</strong> },
+                              {
+                                choice: contest()?.choices[(finalChoice + 1) % 3] ?? "",
+                                code: proof.rejection,
+                              },
+                            )}
                           </p>
                         </div>
                       </div>
@@ -384,103 +411,91 @@ function Demo() {
                       disabled={!!working()}
                       onClick={() => void act(begin)}
                     >
-                      Start another rehearsal
+                      {t("result.restart")}
                     </Button>
                   </>
                 )}
               </Match>
             </Switch>
-          </Card>
-          <Card class="evidence">
+          </Panel>
+          <Panel class="evidence bg-secondary shadow-none">
             <Show
               when={step() > 0}
               fallback={
                 <>
                   <Diagram />
-                  <h2>What does a receipt prove?</h2>
-                  <p>
-                    It shows the election service accepted a specific encrypted ballot. It leaves
-                    out the choice.
-                  </p>
-                  <p class="small">
-                    After the count you can check whether that ballot counted or a later one
-                    replaced it.
-                  </p>
+                  <h2>{t("explain.title")}</h2>
+                  <p>{t("explain.body")}</p>
+                  <p class="small">{t("explain.note")}</p>
                 </>
               }
             >
-              <h2>Your receipts</h2>
-              <Show
-                when={receipts().length}
-                fallback={
-                  <p>
-                    After each ballot, the browser checks the service’s signature and matches the
-                    receipt to the encrypted return.
-                  </p>
-                }
-              >
+              <h2>{t("receipts.title")}</h2>
+              <Show when={receipts().length} fallback={<p>{t("receipts.empty")}</p>}>
                 <For each={receipts()}>
                   {(receipt, i) => (
                     <div class="receipt">
                       <div class="spaced">
-                        <h3>{i() === 0 ? "First ballot" : "Replacement"}</h3>
+                        <h3>{t(i() === 0 ? "receipts.first" : "receipts.replacement")}</h3>
                         <span class="tag" classList={{ old: !!result() && !i() }}>
-                          {result() ? (i() === 0 ? "Superseded" : "Counted") : "Received"}
+                          {t(
+                            result()
+                              ? i() === 0
+                                ? "receipts.superseded"
+                                : "receipts.counted"
+                              : "receipts.received",
+                          )}
                         </span>
                       </div>
                       <code>{receipt[3]}</code>
                       <Button
-                        class="download"
+                        class="justify-start"
                         variant="link"
+                        size="sm"
                         onClick={() =>
                           download("receipt-" + (i() + 1) + ".json", JSON.stringify(receipt))
                         }
                       >
-                        Save receipt {i() + 1}
+                        {t("receipts.save", { number: i() + 1 })}
                       </Button>
                     </div>
                   )}
                 </For>
               </Show>
               <details>
-                <summary>Election fingerprint</summary>
-                <code>{election()!.pin}</code>
-                <p class="small">
-                  The same code identifies the ballot, public keys and eligible roll in both
-                  verifiers.
-                </p>
+                <summary>{t("fingerprint.summary")}</summary>
+                <code>{election()?.pin}</code>
+                <p class="small">{t("fingerprint.body")}</p>
               </details>
               <Show when={result()} keyed>
                 {(proof) => (
                   <>
-                    <h3>Check the files yourself</h3>
-                    <p class="small">
-                      Each download contains the exact record checked by both verifiers.
-                    </p>
+                    <h3>{t("files.title")}</h3>
+                    <p class="small">{t("files.body")}</p>
                     <div class="flex flex-col items-start">
                       <Button
-                        class="download"
+                        class="justify-start"
                         variant="link"
+                        size="sm"
                         onClick={() => download("original.ndjson", proof.record)}
                       >
-                        Download original record
+                        {t("files.original")}
                       </Button>
                       <Button
-                        class="download"
+                        class="justify-start"
                         variant="link"
+                        size="sm"
                         onClick={() => download("changed.ndjson", proof.changed)}
                       >
-                        Download changed copy
+                        {t("files.changed")}
                       </Button>
                     </div>
                     <details>
-                      <summary>Run the Lean verifier</summary>
-                      <p class="small">
-                        From the repository root, supply the path to each downloaded file.
-                      </p>
+                      <summary>{t("files.lean.summary")}</summary>
+                      <p class="small">{t("files.lean.body")}</p>
                       <code>
                         {".lake/build/bin/safevote recount " +
-                          election()!.pin +
+                          (election()?.pin ?? "") +
                           " < original.ndjson"}
                       </code>
                     </details>
@@ -488,15 +503,15 @@ function Demo() {
                 )}
               </Show>
               <Show when={!result()}>
-                <p class="small">
-                  Keep this tab open. Reloading discards the temporary voting key.
-                </p>
+                <p class="small">{t("receipts.keepOpen")}</p>
               </Show>
             </Show>
-          </Card>
+          </Panel>
         </div>
       </Show>
     </>
   );
 }
-render(Demo, document.getElementById("app")!);
+const mount = document.getElementById("app");
+if (!mount) throw Error("missing-app-root");
+render(Demo, mount);

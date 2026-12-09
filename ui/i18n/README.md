@@ -1,0 +1,67 @@
+# Messages and locales
+
+Every string a person can read in the four browser surfaces lives in a catalogue under [locales](locales/). English is the source and the only shipped locale. The [message layer](index.ts) has no dependencies, is bundled into each classic script and works from `file://`.
+
+| Surface | Source catalogue | Registry | Used by |
+| --- | --- | --- | --- |
+| Voter site | [locales/en/voter.ts](locales/en/voter.ts) | [voter.ts](voter.ts) | [remote/client.tsx](../../remote/client.tsx) |
+| Organizer workspace | [locales/en/organizer.ts](locales/en/organizer.ts) | [organizer.ts](organizer.ts) | [remote/organizer/organizer.tsx](../../remote/organizer/organizer.tsx) |
+| Voting desk | [locales/en/desk.ts](locales/en/desk.ts) | [desk.ts](desk.ts) | [ui/web/desk.tsx](../web/desk.tsx) |
+| Developer rehearsal | [locales/en/dev.ts](locales/en/dev.ts) | [dev.ts](dev.ts) | [scripts/dev/app.tsx](../../scripts/dev/app.tsx) |
+
+## Write a message
+
+Keys are stable, dot-separated identifiers. Change the text freely and keep the key. A key under `error.` ends in the wire error code, so `error.bad-key` is shown for the code `bad-key`.
+
+```ts
+"mark.closes": "Voting closes {stop, datetime}.",
+"result.voters": { one: "{count} voter", other: "{count} voters" },
+"enroll.invitation": "Open it to enroll, or <link>get your account code</link> first.",
+```
+
+| Form | Meaning |
+| --- | --- |
+| `{name}` | A string, or a number formatted by `Intl.NumberFormat`. Pass an identifier as a string to keep it unformatted. |
+| `{name, datetime}`, `{name, date}`, `{name, timestamp}` | A `Date` formatted by `Intl.DateTimeFormat`: date and time to the minute, date alone, or date and time to the second. Each names the month, so the order of day and month cannot be misread. |
+| `{name, list}`, `{name, choice}` | A string array joined by `Intl.ListFormat` as “A, B and C” or “A, B or C”. |
+| `{ one: …, other: … }` | One text per `Intl.PluralRules` category of the `count` parameter. `other` is required. |
+| `<tag>…</tag>` | A span the caller wraps in an element with `rich`. |
+
+Write whole sentences. Never join translated fragments with `+`, because word order and inflection differ between languages.
+
+```ts
+const { t, rich, lookup } = i18n;
+t("mark.closes", { stop: new Date(election.stop * 1000) });
+rich("enroll.invitation", { link: (text) => <a href={url}>{text}</a> });
+lookup("error." + code) ?? t("error.fallback");
+```
+
+TypeScript rejects an unknown key, a missing or misspelled parameter, a parameter of the wrong type and a missing `rich` wrapper. `lookup` is the one untyped door, for keys built from a server code. It returns `undefined` when the key is absent.
+
+## Add a locale
+
+1. Copy each `locales/en/<surface>.ts` to `locales/<tag>/<surface>.ts`, using a BCP 47 tag such as `fr` or `pt-BR`. Export the translation with its type so a missing key fails `make typecheck`:
+
+   ```ts
+   import type { Translation } from "../../index.ts";
+   import type { en } from "../en/voter.ts";
+   export const fr: Translation<typeof en> = { … };
+   ```
+
+2. Register it beside English in the surface registry: `createI18n({ en, fr })`.
+3. Keep every placeholder and tag of the English message. Add plural categories the language needs, such as `few` and `many`. A plain English string may become a plural object when the target language inflects it.
+4. Run `make check web` and the browser tests, then review each surface in the new locale and in `en-XA`.
+
+## How a locale is chosen
+
+The first available match wins: an explicit `createI18n(…, { locale })` option, then the tag saved by `storeLocale(tag)` under the `sv.locale` site-storage key, then `navigator.languages`, then English. An exact tag beats a shared language, so `fr-CA` falls back to `fr`. The choice is fixed when the page loads. To switch, call `storeLocale` and reload. Nothing is stored unless a page calls `storeLocale`.
+
+The result is written to `<html lang dir>`. Dates and numbers keep the reader’s region when it shares the catalogue’s language, so an `en-GB` browser reads English messages with British dates.
+
+## Test layout without a translation
+
+Two pseudo-locales are derived from English at run time. `en-XA` accents every letter and pads each message by a third, which exposes clipped, hard-coded and concatenated text. `en-XB` is the same text with `dir="rtl"`, which exposes physical CSS. In the browser console run `localStorage.setItem("sv.locale", "en-XA")` and reload. Remove the key to return to English.
+
+## Not yet covered
+
+The static text in each `index.html`, the choice label “Leave blank” that [remote/protocol.ts](../../remote/protocol.ts) writes into every ballot, and server-side validation messages are still English only.

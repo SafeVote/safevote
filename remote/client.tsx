@@ -4,30 +4,80 @@ import { createEffect, createSignal, For, Show, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { Button } from "../ui/components/button.tsx";
 import { Input } from "../ui/components/input.tsx";
+import { i18n } from "../ui/i18n/voter.ts";
+import type {
+  BoxProtocol,
+  Credential,
+  CredentialFile,
+  Draft,
+  Election,
+  Envelope,
+  Receipt,
+} from "./protocol.ts";
 
-const B = SafeVoteBox,
+const B: BoxProtocol = SafeVoteBox,
   C = SafeVoteCount,
   W = SafeVoteWeb,
   V = SafeVoteVault;
-type Election = Awaited<ReturnType<typeof B.election>>;
-type Credential = Awaited<ReturnType<typeof B.unlock>>;
-type Draft = Awaited<ReturnType<typeof B.prepare>>;
-type Receipt = [string, string, string, string, string];
-type Packet = Awaited<ReturnType<typeof B.authorize>>;
+const { t, rich, lookup } = i18n;
 type Result = Awaited<ReturnType<typeof C.recount>>;
 type Action = () => void | Promise<void>;
 type Tab = "vote" | "verify" | "enroll";
+/** Wire and local error codes that an action may name as its default message. */
+type Fallback =
+  | "bad-code"
+  | "bad-key"
+  | "election-pin-mismatch"
+  | "passkey-unavailable"
+  | "record"
+  | "retry";
 type Screen = {
   tab: Tab;
   title: string;
   description: string;
   step?: string;
   home?: boolean;
-  focusIndex?: number;
+  /** Show the protection guide below the panel. */
+  guide?: boolean;
+  focusIndex?: number | undefined;
   body: () => JSX.Element;
 };
+const outcomes = [
+  "counted",
+  "superseded",
+  "outside-close",
+  "slot-conflict",
+  "not-requested",
+] as const;
 
-const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+function el(id: string): HTMLElement {
+  const node = document.getElementById(id);
+  if (!node) throw Error("missing-element-" + id);
+  return node;
+}
+function field<T extends HTMLElement>(id: string, kind: new () => T): T {
+  const node = el(id);
+  if (!(node instanceof kind)) throw Error("unexpected-element-" + id);
+  return node;
+}
+/** A value this step cannot run without. Its absence is a programming error. */
+function held<T>(value: T | undefined, name: string): T {
+  if (value === undefined) throw Error("missing-" + name);
+  return value;
+}
+const list = (value: unknown): value is unknown[] => Array.isArray(value);
+const isReceipt = (value: unknown): value is Receipt =>
+  list(value) && value.length === 5 && value.every((part) => typeof part === "string");
+// The signature check that follows covers the ballot contents.
+const isEnvelope = (value: unknown): value is Envelope =>
+  list(value) &&
+  value.length === 2 &&
+  typeof value[1] === "string" &&
+  list(value[0]) &&
+  value[0].length === 3 &&
+  typeof value[0][0] === "string" &&
+  typeof value[0][1] === "string" &&
+  list(value[0][2]);
 const desk = el("desk");
 const offline = location.protocol === "file:";
 const [page, setPage] = createSignal<Screen>();
@@ -36,55 +86,6 @@ const [organizer, setOrganizer] = createSignal<string>();
 let e: Election, credential: Credential | undefined, revision: number;
 let marks: number[] | undefined, draft: Draft | undefined, ticket: Receipt | undefined;
 let fingerprint = "";
-const messages = {
-  "election-pin-mismatch":
-    "The election code does not match. Check the code in your original notice. If it still differs, contact the organizer before voting.",
-  "unknown-key":
-    "This key is missing from the voter list. Check your file or ask the organizer to confirm your registration.",
-  "outside-window":
-    "The service is not accepting ballots now. Check the dates in your election notice. Keep any earlier receipt.",
-  "revision-conflict":
-    "A different ballot has already been accepted in this place. Reopen the election and check the previous receipt before trying again.",
-  unavailable:
-    "The result is not available yet. Try after the count or open a saved election record.",
-  "passphrase-too-short": "Use at least 12 characters for your passphrase.",
-  "passkey-unsupported":
-    "This device can’t protect a voting key with a passkey. You can still use your encrypted key file.",
-  "passkey-cancelled": "The passkey prompt closed. Try again or use the key file.",
-  "passkey-missing": "There is no saved voting key here. Use the original key file and passphrase.",
-  "passkey-unavailable":
-    "Your saved key could not be opened. Try again or use the original key file.",
-  "passkey-mismatch": "That passkey does not match this voting key. Use your encrypted key file.",
-  "invalid-receipt":
-    "We couldn’t confirm this receipt. Check the election code and receipt file. Keep the original file and contact the organizer if the problem continues.",
-  "wrong-receipt":
-    "This receipt does not match the election or ballot. Keep the original receipt and check your election notice.",
-  "bad-key": "We couldn’t open your voting key. Check the encrypted file and passphrase.",
-  "bad-code":
-    "Use the complete 64-character code in your election notice. You can paste it or choose the code file.",
-  "invalid-draft":
-    "The draft did not match your choices. It was discarded. Stop and contact the organizer before voting.",
-  connection: "We couldn’t reach the election service. Check your connection and try again.",
-  retry:
-    "We couldn’t confirm delivery. Keep the saved ballot and retry. You won’t cast a second vote.",
-  "local-storage":
-    "This browser can’t save a return for retry. Allow site storage or use another browser before sending.",
-  record:
-    "The election record failed a check. We can’t confirm this count. Keep your receipt and the original record and contact the organizer.",
-  "status-expired": "Check the time on your device, then open the ballot again.",
-  "invalid-status":
-    "We can’t confirm your previous return. Keep any receipt you saved and contact the organizer.",
-  "key-file":
-    "Choose your encrypted key file. The public registration file cannot unlock your ballot.",
-  "receipt-file": "Choose the receipt file you saved after voting.",
-  "record-file": "Choose the full election record from the organizer or an independent archive.",
-  "different-passphrases": "The passphrases differ. Enter the same passphrase twice.",
-  "short-pass": "Enter the passphrase you used when saving your voting key.",
-  "missing-choice": "Choose one option or select Leave blank for each contest.",
-  "corrupt-pending":
-    "We couldn’t confirm the saved return on this device. Keep your receipt and contact the organizer before voting again.",
-  busy: "The election service is busy. Try again in a moment.",
-};
 
 function clear() {
   credential = undefined;
@@ -96,9 +97,9 @@ function Desk() {
     const screen = page();
     if (!screen) return;
     el("intro").hidden = !screen.home;
-    el("guide").hidden = !screen.home && screen.step !== "Unlock your ballot";
+    el("guide").hidden = !screen.home && !screen.guide;
     el("error").textContent = "";
-    document.title = "SafeVote · " + screen.title;
+    document.title = t("page.title", { title: screen.title });
     document.querySelectorAll("nav button").forEach((button) => {
       if (button.id === screen.tab) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
@@ -111,7 +112,7 @@ function Desk() {
   });
   createEffect(() => {
     const url = organizer();
-    const link = el<HTMLAnchorElement>("organizer");
+    const link = field("organizer", HTMLAnchorElement);
     link.hidden = !url;
     if (url) link.href = url;
   });
@@ -139,47 +140,52 @@ function Desk() {
   );
 }
 
-function invalid(input: HTMLElement, reason: string): never {
+/** Mark the field and fail the running action with a catalogue error code. */
+function invalid(input: HTMLElement, reason: string, cause?: unknown): never {
   input.setAttribute("aria-invalid", "true");
   input.setAttribute("aria-describedby", "error");
-  throw Error(reason);
+  throw Error(reason, { cause });
 }
-async function run(message: string, action: Action, fallback?: string) {
+async function run(message: string, action: Action, fallback?: Fallback) {
   if (busy()) return;
   const previousPage = page();
-  const active = document.activeElement as HTMLElement;
+  const active = document.activeElement;
   setBusy(true);
   desk.setAttribute("aria-busy", "true");
   el("progress").textContent = message;
   el("error").textContent = "";
-  desk.querySelectorAll("[aria-invalid]").forEach((field) => {
-    field.removeAttribute("aria-invalid");
-    field.removeAttribute("aria-describedby");
+  desk.querySelectorAll("[aria-invalid]").forEach((invalidField) => {
+    invalidField.removeAttribute("aria-invalid");
+    invalidField.removeAttribute("aria-describedby");
   });
   let failed = false;
   try {
     await action();
   } catch (err) {
     failed = true;
-    const key = err instanceof Error ? err.message : "";
-    el("error").textContent =
-      (Object.hasOwn(messages, key) && messages[key]) ||
-      messages[fallback] ||
-      "We couldn’t complete this step. Try again. If the problem continues, contact the organizer.";
+    const known = lookup("error." + (err instanceof Error ? err.message : ""));
+    // An unlisted failure is a defect or an unexpected reply. Keep its cause visible.
+    if (known === undefined) console.error(err);
+    el("error").textContent = known ?? (fallback ? t(`error.${fallback}`) : t("error.fallback"));
   } finally {
     setBusy(false);
     desk.removeAttribute("aria-busy");
     el("progress").textContent = "";
+    const focusIndex = page()?.focusIndex;
     if (failed) {
       const target = desk.querySelector<HTMLElement>("[aria-invalid]") || el("error");
       target.focus({ preventScroll: true });
       target.scrollIntoView({ block: "center" });
-    } else if (previousPage !== page() && page()?.focusIndex !== undefined) {
+    } else if (previousPage !== page() && focusIndex !== undefined) {
       // The selection cannot take focus until the busy state releases the inputs.
-      const box = el("race-" + page().focusIndex);
-      box.querySelector<HTMLInputElement>("input:checked").focus({ preventScroll: true });
+      const box = el("race-" + focusIndex);
+      box.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true });
       box.scrollIntoView({ block: "center" });
-    } else if (active?.isConnected && document.activeElement === document.body)
+    } else if (
+      active instanceof HTMLElement &&
+      active.isConnected &&
+      document.activeElement === document.body
+    )
       active.focus({ preventScroll: true });
   }
 }
@@ -187,7 +193,7 @@ function Do(props: {
   action: Action;
   children: JSX.Element;
   progress?: string;
-  fallback?: string;
+  fallback?: Fallback;
   kind?: "primary" | "secondary" | "text";
   label?: string;
   unsaved?: boolean;
@@ -234,10 +240,10 @@ function enter(ev: KeyboardEvent, action?: () => void) {
 const codeValue = (s: string) => s.replace(/[\s-]+/g, "").toLowerCase();
 function PinField(props: { onEnter?: () => void }) {
   const [value, setValue] = createSignal(fingerprint);
-  let input: HTMLTextAreaElement, file: HTMLInputElement;
+  let input: HTMLTextAreaElement | undefined, file: HTMLInputElement | undefined;
   async function importCode() {
-    const f = file.files[0];
-    if (!f) return;
+    const f = file?.files?.[0];
+    if (!f || !input) return;
     if (f.size > 512) invalid(input, "bad-code");
     const text = codeValue(await f.text());
     if (!/^[a-f0-9]{64}$/.test(text)) invalid(input, "bad-code");
@@ -245,34 +251,38 @@ function PinField(props: { onEnter?: () => void }) {
   }
   return (
     <>
-      <label for="pin">Election code</label>
+      <label for="pin">{t("code.label")}</label>
       <textarea
         id="pin"
-        ref={input}
+        ref={(node) => {
+          input = node;
+        }}
         rows={2}
         spellcheck={false}
         autocapitalize="off"
         autocomplete="off"
         disabled={busy()}
-        placeholder="Paste your election code"
+        placeholder={t("code.placeholder")}
         value={value()}
         onInput={(ev) => setValue(ev.currentTarget.value)}
         onKeyDown={(ev) => enter(ev, props.onEnter)}
       />
       <div class="code-tools">
-        <Button variant="link" class="text" disabled={busy()} onClick={() => file.click()}>
-          Choose a code file
+        <Button variant="link" class="text" disabled={busy()} onClick={() => file?.click()}>
+          {t("code.chooseFile")}
         </Button>
         <input
-          ref={file}
+          ref={(node) => {
+            file = node;
+          }}
           id="code-file"
           hidden
           type="file"
           accept=".txt,text/plain"
-          aria-label="Election code file"
-          onChange={() => void run("Reading the election code…", importCode, "bad-code")}
+          aria-label={t("code.fileLabel")}
+          onChange={() => void run(t("code.reading"), importCode, "bad-code")}
         />
-        <output aria-live="off">{codeValue(value()).length} of 64</output>
+        <output aria-live="off">{t("code.length", { count: codeValue(value()).length })}</output>
       </div>
     </>
   );
@@ -280,121 +290,116 @@ function PinField(props: { onEnter?: () => void }) {
 function PinHelp() {
   return (
     <details>
-      <summary>Where do I find my code?</summary>
-      <p>
-        Use the code or link from a trusted election notice. It lets your device check that the
-        names, options and voting dates match the election you intended to open.
-      </p>
-      <p>
-        The organizer may call this code a fingerprint. Get it separately from any results file you
-        want to check.
-      </p>
+      <summary>{t("code.help.summary")}</summary>
+      <p>{t("code.help.notice")}</p>
+      <p>{t("code.help.fingerprint")}</p>
     </details>
   );
 }
 function pin() {
-  const input = el<HTMLTextAreaElement>("pin"),
+  const input = field("pin", HTMLTextAreaElement),
     code = codeValue(input.value);
   if (!/^[a-f0-9]{64}$/.test(code)) invalid(input, "bad-code");
   return code;
 }
-async function load(id, reason) {
-  const input = el<HTMLInputElement>(id),
-    f = input.files[0];
+async function load(id: string, reason: string): Promise<unknown> {
+  const input = field(id, HTMLInputElement),
+    f = input.files?.[0];
   if (!f || f.size > 16384) invalid(input, reason);
   try {
     return JSON.parse(await f.text());
-  } catch {
-    invalid(input, reason);
+  } catch (cause) {
+    // The file is not JSON, or the browser could no longer read it.
+    if (cause instanceof SyntaxError || cause instanceof DOMException)
+      invalid(input, reason, cause);
+    throw cause;
   }
 }
 const pendingArchive = Symbol("pending-archive");
-async function request(path: string, data?: unknown) {
-  let response;
+/** Resolves to the JSON reply, or `pendingArchive` while an archive copy is outstanding. */
+async function request(path: string, data?: unknown): Promise<unknown> {
+  const task = new AbortController();
+  const timeout = setTimeout(() => task.abort(), 60000);
+  let response: Response | undefined;
+  let value: unknown;
   try {
-    const task = new AbortController();
-    const timeout = setTimeout(() => task.abort(), 60000);
-    try {
-      response = await fetch(path, {
-        cache: "no-store",
-        signal: task.signal,
-        ...(data === undefined
-          ? {}
-          : {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(data),
-            }),
-      });
-      const value = await response.json();
-      if (response.status === 202) {
-        if ((path === "/cast" || path === "/status") && value?.state === "pending")
-          return pendingArchive;
-        throw Error(path === "/cast" ? "retry" : "invalid-status");
-      }
-      if (!response.ok) throw Error(value.error);
-      return value;
-    } finally {
-      clearTimeout(timeout);
-    }
-  } catch (err) {
-    if (err.name === "AbortError" || !response) throw Error("connection");
-    throw err;
+    response = await fetch(path, {
+      cache: "no-store",
+      signal: task.signal,
+      ...(data === undefined
+        ? {}
+        : {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(data),
+          }),
+    });
+    value = await response.json();
+  } catch (cause) {
+    // No reply at all, or the 60 second limit cut the reply short.
+    if (!response || (cause instanceof DOMException && cause.name === "AbortError"))
+      throw Error("connection", { cause });
+    throw cause;
+  } finally {
+    clearTimeout(timeout);
   }
+  const reply = typeof value === "object" && value !== null ? value : {};
+  if (response.status === 202) {
+    if ((path === "/cast" || path === "/status") && "state" in reply && reply.state === "pending")
+      return pendingArchive;
+    throw Error(path === "/cast" ? "retry" : "invalid-status");
+  }
+  if (!response.ok)
+    throw Error("error" in reply && typeof reply.error === "string" ? reply.error : "");
+  return value;
 }
-function save(name, obj) {
+function save(name: string, content: unknown) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(obj)], { type: "application/json" }));
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(content)], { type: "application/json" }));
   a.download = name + ".json";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 const saveReceipt = (r: Receipt) => save("safevote-receipt", r);
-function local(
-  method: "getItem" | "setItem" | "removeItem",
-  value?: string,
-  voter = credential.voter,
-) {
+/** The retry copy of one voter’s authorized ballot. Storage failures become `local-storage`. */
+const pendingKey = (voter: string) => "sv.pending." + e.pin + "." + voter;
+function stored<T>(action: () => T): T {
   try {
-    const key = "sv.pending." + e.pin + "." + voter;
-    if (method === "getItem") return localStorage.getItem(key);
-    if (method === "setItem") localStorage.setItem(key, value);
-    else localStorage.removeItem(key);
-  } catch {
-    throw Error("local-storage");
+    return action();
+  } catch (cause) {
+    // Blocked or full site storage raises SecurityError or QuotaExceededError.
+    // A web view without site storage raises TypeError. All mean the same to a voter.
+    throw Error("local-storage", { cause });
   }
 }
+const readPending = (voter: string) => stored(() => localStorage.getItem(pendingKey(voter)));
+const writePending = (voter: string, packet: Envelope) =>
+  stored(() => localStorage.setItem(pendingKey(voter), JSON.stringify(packet)));
+const removePending = (voter: string) => stored(() => localStorage.removeItem(pendingKey(voter)));
 
-const findElection = () => run("Checking the election code…", find, "election-pin-mismatch");
+const findElection = () => run(t("code.checking"), find, "election-pin-mismatch");
 function start() {
   clear();
   ticket = undefined;
   setPage({
     tab: "vote",
-    title: "Find your ballot",
-    description: "Use the code your organizer sent you to open the right election.",
+    title: t("start.title"),
+    description: t("start.description"),
     home: true,
     body: () =>
       offline ? (
         <>
-          <p class="notice">
-            This local copy lets you check a saved record or create a key. Use the election website
-            to vote.
-          </p>
+          <p class="notice">{t("start.offline")}</p>
           <div class="actions">
-            <Do action={verify}>Check an election record</Do>
+            <Do action={verify}>{t("start.checkRecord")}</Do>
           </div>
         </>
       ) : (
         <>
-          <PinField onEnter={findElection} />
+          <PinField onEnter={() => void findElection()} />
           <div class="actions">
-            <Do
-              progress="Checking the election code…"
-              action={find}
-              fallback="election-pin-mismatch"
-            >
-              Find my election
+            <Do progress={t("code.checking")} action={find} fallback="election-pin-mismatch">
+              {t("start.find")}
             </Do>
           </div>
           <PinHelp />
@@ -404,19 +409,20 @@ function start() {
 }
 async function find() {
   const expected = pin();
-  const [provided, cfg] = await request("/election");
+  const reply = await request("/election");
+  const [provided, cfg] = list(reply) ? reply : [];
   if (provided !== expected) invalid(el("pin"), "election-pin-mismatch");
   e = await B.election(expected, cfg);
   fingerprint = expected;
   await unlock();
 }
-const closes = () =>
-  new Date(e.stop * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 function vaultAvailable() {
   try {
-    return !offline && Boolean(V?.available());
-  } catch {
-    return false;
+    return !offline && V.available();
+  } catch (cause) {
+    // A browser that denies access to credentials or storage has no vault.
+    if (cause instanceof DOMException) return false;
+    throw cause;
   }
 }
 async function unlock(notice = "") {
@@ -425,70 +431,67 @@ async function unlock(notice = "") {
   if (vaultAvailable()) {
     try {
       saved = await V.has(e.pin);
-    } catch {
-      notice = "This browser couldn’t check for a saved key. Your key file will still work.";
+    } catch (cause) {
+      // The voter can continue with the key file, so say so instead of stopping.
+      console.warn(cause);
+      notice = t("unlock.savedCheckFailed");
     }
   }
 
   setPage({
     tab: "vote",
     title: e.title,
-    step: "Unlock your ballot",
-    description:
-      "Voting opens " +
-      new Date(e.start * 1000).toLocaleString(undefined, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }) +
-      " and closes " +
-      closes() +
-      ". Use the voting key you registered for this election.",
+    step: t("unlock.step"),
+    guide: true,
+    description: t("unlock.description", {
+      start: new Date(e.start * 1000),
+      stop: new Date(e.stop * 1000),
+    }),
     body: () => <Unlock saved={saved} notice={notice} />,
   });
+}
+async function useSaved() {
+  const opened = await V.unlock(e.pin);
+  credential = opened;
+  if (await checkReturn(opened)) await resume();
 }
 function Unlock(props: { saved: boolean; notice: string }) {
   async function openFile() {
     const file = await load("key", "key-file");
-    if (!Array.isArray(file) || file[0] !== "sv-key-1") invalid(el("key"), "key-file");
-    const pass = el<HTMLInputElement>("pass");
+    if (!list(file) || file[0] !== "sv-key-1") invalid(el("key"), "key-file");
+    const pass = field("pass", HTMLInputElement);
     if (!pass.value) invalid(pass, "short-pass");
     const phrase = pass.value;
     pass.value = "";
+    let opened: Credential;
     try {
-      credential = await B.unlock(file, phrase);
-    } catch {
-      invalid(pass, "bad-key");
+      opened = await B.unlock(file, phrase);
+    } catch (cause) {
+      // A wrong passphrase and a damaged file both fail to unwrap the key.
+      invalid(pass, "bad-key", cause);
     }
-    if (!(await checkReturn())) return;
-    if (vaultAvailable() && !props.saved && !local("getItem")) offerPasskey(file, phrase);
+    credential = opened;
+    if (!(await checkReturn(opened))) return;
+    if (vaultAvailable() && !props.saved && !readPending(opened.voter)) offerPasskey(file, phrase);
     else await resume();
   }
-  async function useSaved() {
-    credential = await V.unlock(e.pin);
-    if (await checkReturn()) await resume();
-  }
   async function remove() {
-    if (
-      !confirm(
-        "Do you have your encrypted file and passphrase? Removing this browser’s copy cannot be undone.",
-      )
-    )
-      return;
+    if (!confirm(t("unlock.confirmRemove"))) return;
     await V.forget(e.pin);
-    await unlock("The saved key was removed from this browser.");
+    await unlock(t("unlock.removed"));
   }
   const FileAccess = () => (
     <>
-      <Field id="key" label="Encrypted voting key file" />
+      <Field id="key" label={t("unlock.keyFile")} />
       <Field
         id="pass"
-        label="Key passphrase"
+        label={t("unlock.passphrase")}
         password="current-password"
-        onEnter={() => void run("Checking your voting key…", openFile, "bad-key")}
+        onEnter={() => void run(t("unlock.checking"), openFile, "bad-key")}
       />
       <div class="actions">
-        <Do progress="Checking your voting key…" fallback="bad-key" action={openFile}>
-          Open ballot
+        <Do progress={t("unlock.checking")} fallback="bad-key" action={openFile}>
+          {t("unlock.open")}
         </Do>
       </div>
     </>
@@ -500,37 +503,31 @@ function Unlock(props: { saved: boolean; notice: string }) {
       </Show>
       {props.saved ? (
         <>
-          <p class="help">
-            This passkey opens the voting key saved in this browser. On a shared device, use your
-            own key file.
-          </p>
+          <p class="help">{t("unlock.passkeyHelp")}</p>
           <div class="actions">
             <Do
-              progress="Waiting for your passkey…"
+              progress={t("unlock.waitingPasskey")}
               fallback="passkey-unavailable"
               action={useSaved}
             >
-              Use passkey
+              {t("unlock.usePasskey")}
             </Do>
           </div>
           <details>
-            <summary>Use a key file instead</summary>
+            <summary>{t("unlock.useFile")}</summary>
             <FileAccess />
           </details>
           <details>
-            <summary>Manage this device</summary>
-            <p>
-              Removing the saved voting key clears this browser’s copy. Your passkey may remain in
-              your password manager. You’ll need your file and passphrase to vote again.
-            </p>
+            <summary>{t("unlock.manage")}</summary>
+            <p>{t("unlock.manageHelp")}</p>
             <div class="actions">
               <Do
                 kind="secondary"
-                progress="Removing the saved key…"
+                progress={t("unlock.removing")}
                 fallback="passkey-unavailable"
                 action={remove}
               >
-                Remove saved key
+                {t("unlock.remove")}
               </Do>
             </div>
           </details>
@@ -538,19 +535,12 @@ function Unlock(props: { saved: boolean; notice: string }) {
       ) : (
         <>
           <Show when={vaultAvailable()}>
-            <p class="help">
-              The first time you vote, open your key file. You can then save a copy here with a
-              passkey.
-            </p>
+            <p class="help">{t("unlock.firstTime")}</p>
           </Show>
           <FileAccess />
           <details>
-            <summary>I don’t have my key</summary>
-            <p>
-              If you registered on another device, find the encrypted file and passphrase you saved.
-              The public registration file cannot unlock a ballot. If you’ve lost your key, contact
-              the organizer before creating another one.
-            </p>
+            <summary>{t("unlock.noKey.summary")}</summary>
+            <p>{t("unlock.noKey.help")}</p>
           </details>
         </>
       )}
@@ -562,33 +552,35 @@ function Unlock(props: { saved: boolean; notice: string }) {
             start();
           }}
         >
-          Use a different election code
+          {t("unlock.differentCode")}
         </Do>
       </div>
     </>
   );
 }
-async function confirmStatus(voter, last) {
+async function confirmStatus(voter: string, last: unknown) {
   try {
-    const [[body, sig], r] = last,
+    const [envelope, r] = list(last) ? last : [];
+    B.need(isEnvelope(envelope) && isReceipt(r));
+    const [body, sig] = envelope,
       id = await B.tracker(e, body);
     B.need(body[0] === voter && (await W.signed(voter, id, sig)));
     await B.receipt(e, r, W.hex(id));
     ticket = r;
     revision = B.number(body[1]) + 1;
-  } catch {
-    throw Error("invalid-status");
+  } catch (cause) {
+    throw Error("invalid-status", { cause });
   }
 }
-async function checkReturn() {
-  const last = await request("/status", await B.statusRequest(e, credential));
-  ticket = null;
+async function checkReturn(access: Credential) {
+  const last = await request("/status", await B.statusRequest(e, access));
+  ticket = undefined;
   revision = 1;
   if (last === pendingArchive) {
     await resume("", true);
     return false;
   }
-  if (last) await confirmStatus(credential.voter, last);
+  if (last) await confirmStatus(access.voter, last);
   return true;
 }
 
@@ -599,23 +591,19 @@ function pendingElsewhere(access: Credential) {
     if (last === pendingArchive) return pendingElsewhere(access);
     if (!last) throw Error("invalid-status");
     await confirmStatus(access.voter, last);
-    receiptPage(ticket, false);
+    receiptPage(held(ticket, "receipt"), false);
   }
   setPage({
     tab: "vote",
-    title: "Receipt pending",
-    step: "Delivery check",
-    description:
-      "An independent archive still needs to confirm it has a copy of the encrypted ballot. There is no signed receipt yet.",
+    title: t("pending.title"),
+    step: t("pending.step"),
+    description: t("pending.elsewhere.description"),
     body: () => (
       <>
-        <p class="notice">
-          There’s no saved retry in this browser. Retry from the device you used to send your
-          ballot, or check here again. If the wait continues, contact the organizer.
-        </p>
+        <p class="notice">{t("pending.elsewhere.notice")}</p>
         <div class="actions">
-          <Do action={check} progress="Checking for a signed receipt…">
-            Check again
+          <Do action={check} progress={t("pending.checking")}>
+            {t("pending.checkAgain")}
           </Do>
         </div>
       </>
@@ -625,27 +613,22 @@ function pendingElsewhere(access: Credential) {
 function offerPasskey(file: unknown[], phrase: string) {
   async function saveKey() {
     await V.save(e.pin, e.title, file, phrase);
-    await resume("Your voting key is protected by a passkey in this browser.");
+    await resume(t("passkey.saved"));
   }
   setPage({
     tab: "vote",
-    title: "Make it easier to return",
-    step: "Optional",
-    description:
-      "A passkey lets you unlock this election’s voting key here with your usual device unlock.",
+    title: t("passkey.title"),
+    step: t("passkey.step"),
+    description: t("passkey.description"),
     body: () => (
       <>
-        <p class="notice">
-          Use this only on a personal device. This browser keeps a protected copy. Keep your
-          original file and passphrase somewhere safe in case you lose the device or clear your
-          browser data.
-        </p>
+        <p class="notice">{t("passkey.notice")}</p>
         <div class="actions">
-          <Do progress="Waiting for your passkey…" action={saveKey} fallback="passkey-unavailable">
-            Save with a passkey
+          <Do progress={t("unlock.waitingPasskey")} action={saveKey} fallback="passkey-unavailable">
+            {t("passkey.save")}
           </Do>
           <Do kind="secondary" action={() => resume()}>
-            Skip for now
+            {t("passkey.skip")}
           </Do>
         </div>
       </>
@@ -653,58 +636,67 @@ function offerPasskey(file: unknown[], phrase: string) {
   });
 }
 async function resume(notice = "", waiting = false) {
-  const pending = local("getItem");
+  const access = held(credential, "credential");
+  const pending = readPending(access.voter);
   if (pending) {
-    let packet;
+    let packet: Envelope;
     try {
-      packet = JSON.parse(pending);
+      const saved: unknown = JSON.parse(pending);
+      B.need(isEnvelope(saved));
       B.need(
-        packet[0][0] === credential.voter &&
-          (await W.signed(credential.voter, await B.tracker(e, packet[0]), packet[1])),
+        saved[0][0] === access.voter &&
+          (await W.signed(access.voter, await B.tracker(e, saved[0]), saved[1])),
       );
-    } catch {
-      throw Error("corrupt-pending");
+      packet = saved;
+    } catch (cause) {
+      throw Error("corrupt-pending", { cause });
     }
     return retry(packet, waiting);
   }
-  if (waiting) return pendingElsewhere(credential);
+  if (waiting) return pendingElsewhere(access);
   marks = e.contests.map(() => -1);
   mark(notice);
 }
 
 function mark(notice = "", focusIndex?: number) {
   draft = undefined;
+  const chosen = held(marks, "marks"),
+    access = held(credential, "credential");
   async function prepare() {
-    const skipped = marks.indexOf(-1);
-    if (skipped >= 0) invalid(el("race-" + skipped).querySelector("input"), "missing-choice");
-    draft = await B.prepare(e, credential.voter, revision, marks);
-    await B.checkBody(e, draft.body);
+    const skipped = chosen.indexOf(-1);
+    if (skipped >= 0) {
+      const race = el("race-" + skipped);
+      invalid(race.querySelector("input") ?? race, "missing-choice");
+    }
+    const prepared = await B.prepare(e, access.voter, revision, chosen);
+    draft = prepared;
+    await B.checkBody(e, prepared.body);
     review();
   }
   setPage({
     tab: "vote",
     title: e.title,
-    step: "Step 1 of 3 · Mark your ballot",
+    step: t("mark.step"),
     focusIndex,
-    description:
-      "Choose one option for each contest. You’ll review your choices before you send them.",
+    description: t("mark.description"),
     body: () => (
       <>
         <Show when={notice}>
           <p class="notice">{notice}</p>
         </Show>
-        <Show when={ticket}>
-          <p class="warning">
-            Your voting key has been used to send a ballot. Sending another will replace it. If you
-            don’t recognize that ballot, save the receipt and contact the organizer.
-          </p>
-          <div class="actions">
-            <Do kind="secondary" action={() => saveReceipt(ticket)}>
-              Save previous receipt
-            </Do>
-          </div>
+        <Show when={ticket} keyed>
+          {(previous) => (
+            <>
+              <p class="warning">{t("mark.replacing")}</p>
+              <div class="actions">
+                <Do kind="secondary" action={() => saveReceipt(previous)}>
+                  {t("mark.savePrevious")}
+                </Do>
+              </div>
+            </>
+          )}
         </Show>
-        <p class="help">Voting closes {closes()}.</p>
+        <p class="help">{t("mark.closes", { stop: new Date(e.stop * 1000) })}</p>
         <For each={e.contests}>
           {(race, i) => (
             <fieldset id={"race-" + i()}>
@@ -716,9 +708,9 @@ function mark(notice = "", focusIndex?: number) {
                       type="radio"
                       name={"race" + i()}
                       disabled={busy()}
-                      checked={marks[i()] === j()}
+                      checked={chosen[i()] === j()}
                       onChange={() => {
-                        marks[i()] = j();
+                        chosen[i()] = j();
                       }}
                     />
                     <span>{choice}</span>
@@ -729,8 +721,8 @@ function mark(notice = "", focusIndex?: number) {
           )}
         </For>
         <div class="actions">
-          <Do progress="Sealing your choices on this device…" action={prepare}>
-            Review ballot
+          <Do progress={t("mark.sealing")} action={prepare}>
+            {t("mark.review")}
           </Do>
         </div>
       </>
@@ -738,76 +730,72 @@ function mark(notice = "", focusIndex?: number) {
   });
 }
 function review() {
+  const chosen = held(marks, "marks"),
+    access = held(credential, "credential");
   async function cast() {
-    const packet = await B.authorize(e, credential, draft.body);
+    const packet = await B.authorize(e, access, held(draft, "draft").body);
     // Persist the exact authorized bytes before any network send.
-    local("setItem", JSON.stringify(packet));
+    writePending(access.voter, packet);
     retry(packet);
     await send(packet);
   }
   async function challenge() {
-    const old = draft;
+    const old = held(draft, "draft");
     draft = undefined;
     try {
-      await B.challengeDraft(e, old, marks);
-    } catch {
+      await B.challengeDraft(e, old, chosen);
+    } catch (cause) {
       clear();
       setPage({
         tab: "vote",
-        title: "The draft failed its check",
-        description: "You have not sent this draft. Contact your organizer before trying again.",
+        title: t("review.challenge.failed.title"),
+        description: t("review.challenge.failed.description"),
         body: () => null,
       });
-      throw Error("invalid-draft");
+      throw Error("invalid-draft", { cause });
     }
-    mark(
-      "The draft matched your choices and was discarded. Review again to prepare a fresh ballot.",
-    );
+    mark(t("review.challenge.matched"));
   }
   setPage({
     tab: "vote",
-    title: "Review your choices",
+    title: t("review.title"),
     description: e.title,
-    step: "Step 2 of 3 · Review",
+    step: t("review.step"),
     body: () => (
       <>
         <For each={e.contests}>
           {(race, i) => (
             <div class="review-row">
               <p>{race.name}</p>
-              <div class="inline">
-                <strong>{race.choices[marks[i()]]}</strong>
-                <Do kind="text" label={"Edit " + race.name} action={() => mark("", i())}>
-                  Edit
+              <div class="pair">
+                <strong>{race.choices[chosen[i()] ?? -1]}</strong>
+                <Do
+                  kind="text"
+                  label={t("review.editContest", { contest: race.name })}
+                  action={() => mark("", i())}
+                >
+                  {t("review.edit")}
                 </Do>
               </div>
             </div>
           )}
         </For>
         {revision > 1 ? (
-          <p class="warning">
-            Casting this ballot replaces your earlier ballot. Only the latest accepted ballot
-            counts.
-          </p>
+          <p class="warning">{t("review.replaces")}</p>
         ) : (
-          <p class="help">
-            Your ballot is still on this device. Cast it to send your encrypted choices.
-          </p>
+          <p class="help">{t("review.stillHere")}</p>
         )}
         <div class="actions">
-          <Do action={cast} progress="Sending your encrypted ballot…" fallback="retry">
-            {revision > 1 ? "Cast replacement" : "Cast ballot"}
+          <Do action={cast} progress={t("review.sending")} fallback="retry">
+            {revision > 1 ? t("review.castReplacement") : t("review.cast")}
           </Do>
         </div>
         <details>
-          <summary>How can I check the encryption?</summary>
-          <p>
-            You can open this draft on your device to check it against your choices. The draft will
-            be discarded. You’ll need to review a fresh one to cast.
-          </p>
+          <summary>{t("review.challenge.summary")}</summary>
+          <p>{t("review.challenge.help")}</p>
           <div class="actions">
-            <Do kind="secondary" action={challenge} progress="Checking your draft…">
-              Check and discard draft
+            <Do kind="secondary" action={challenge} progress={t("review.challenge.checking")}>
+              {t("review.challenge.action")}
             </Do>
           </div>
         </details>
@@ -815,40 +803,30 @@ function review() {
     ),
   });
 }
-function retry(packet: Packet, waiting = false) {
+function retry(packet: Envelope, waiting = false) {
   clear();
   function forget() {
-    if (
-      !confirm(
-        "This removes the retry from this browser. It cannot cancel a ballot the service has accepted. Continue?",
-      )
-    )
-      return;
-    local("removeItem", undefined, packet[0][0]);
+    if (!confirm(t("retry.confirmForget"))) return;
+    removePending(packet[0][0]);
     start();
   }
   setPage({
     tab: "vote",
-    title: waiting ? "Receipt pending" : "Confirm your return",
-    step: "Delivery check",
-    description: waiting
-      ? "An independent archive still needs to confirm it has a copy of your encrypted ballot. There is no signed receipt yet."
-      : "Your device saved the encrypted ballot. Retrying sends the same ballot and asks for its original receipt.",
+    title: waiting ? t("pending.title") : t("retry.title"),
+    step: t("pending.step"),
+    description: waiting ? t("retry.waiting.description") : t("retry.description"),
     body: () => (
       <>
         <Show when={waiting}>
-          <p class="notice">
-            Your saved ballot is still here. Retry to get your receipt. This won’t create a second
-            vote.
-          </p>
+          <p class="notice">{t("retry.waiting.notice")}</p>
         </Show>
         <div class="actions">
-          <Do action={() => send(packet)} progress="Checking the saved ballot…" fallback="retry">
-            Retry return
+          <Do action={() => send(packet)} progress={t("retry.checking")} fallback="retry">
+            {t("retry.action")}
           </Do>
           <Show when={!waiting}>
             <Do kind="text" action={forget}>
-              Forget saved return
+              {t("retry.forget")}
             </Do>
           </Show>
         </div>
@@ -856,22 +834,25 @@ function retry(packet: Packet, waiting = false) {
     ),
   });
 }
-async function send(packet) {
+async function send(packet: Envelope) {
   const id = W.hex(await B.tracker(e, packet[0]));
-  let r;
+  let r: unknown;
   try {
     r = await request("/cast", packet);
-  } catch (err) {
-    if (err.message === "connection") throw Error("retry");
-    throw err;
+  } catch (cause) {
+    if (cause instanceof Error && cause.message === "connection") throw Error("retry", { cause });
+    throw cause;
   }
   if (r === pendingArchive) return retry(packet, true);
   await B.receipt(e, r, id);
+  if (!isReceipt(r)) throw Error("invalid-receipt");
   ticket = r;
   let retryLeft = false;
   try {
-    local("removeItem", undefined, packet[0][0]);
-  } catch {
+    removePending(packet[0][0]);
+  } catch (cause) {
+    // The receipt is valid. Only the stored retry copy could not be removed.
+    if (!(cause instanceof Error && cause.message === "local-storage")) throw cause;
     retryLeft = true;
   }
   receiptPage(r, retryLeft);
@@ -881,39 +862,29 @@ function receiptPage(r: Receipt, retryLeft: boolean) {
   clear();
   setPage({
     tab: "vote",
-    title: "Ballot received",
-    step: "Step 3 of 3 · Receipt",
-    description:
-      "Save your signed receipt. It confirms that the service accepted this ballot. Check it again after the count to see whether your vote counted.",
+    title: t("receipt.title"),
+    step: t("receipt.step"),
+    description: t("receipt.description"),
     body: () => (
       <>
         <Show when={retryLeft}>
-          <p class="warning">
-            A retry copy remains on this device. Sending the same copy again will retrieve this
-            receipt.
-          </p>
+          <p class="warning">{t("receipt.retryLeft")}</p>
         </Show>
         <p class="help">
-          {e.title} · {new Date(+r[2] * 1000).toLocaleString()}
+          {t("receipt.accepted", { election: e.title, time: new Date(Number(r[2]) * 1000) })}
         </p>
         <div class="actions">
-          <Do action={() => saveReceipt(r)}>Save receipt</Do>
+          <Do action={() => saveReceipt(r)}>{t("receipt.save")}</Do>
         </div>
-        <p class="help">
-          Keep the file private. It doesn’t contain your choices, but someone with it can see
-          whether you replaced this ballot.
-        </p>
+        <p class="help">{t("receipt.private")}</p>
         <details>
-          <summary>Receipt details</summary>
-          <p>
-            The tracker lets you identify this encrypted ballot in the public record. Keep the full
-            signed file for verification.
-          </p>
+          <summary>{t("receipt.details.summary")}</summary>
+          <p>{t("receipt.details.help")}</p>
           <code>{r[3]}</code>
         </details>
         <div class="actions">
           <Do kind="secondary" action={verify}>
-            Check after the count
+            {t("receipt.checkLater")}
           </Do>
           <Do
             kind="text"
@@ -922,19 +893,20 @@ function receiptPage(r: Receipt, retryLeft: boolean) {
               start();
             }}
           >
-            Finish
+            {t("receipt.finish")}
           </Do>
         </div>
       </>
     ),
   });
 }
-async function* textChunks(stream) {
+async function* textChunks(stream: ReadableStream<Uint8Array<ArrayBuffer>>) {
   const reader = stream
     .pipeThrough(new TextDecoderStream("utf-8", { fatal: true, ignoreBOM: true }))
     .getReader();
   try {
     for (;;) {
+      // A stream reader yields its chunks strictly in order.
       const { done, value } = await reader.read();
       if (done) break;
       yield value;
@@ -946,79 +918,80 @@ async function* textChunks(stream) {
 
 async function checkResult() {
   const expected = pin();
-  const r = el<HTMLInputElement>("receipt").files.length
-    ? await load("receipt", "receipt-file")
-    : ticket;
-  if (el<HTMLInputElement>("receipt").files.length && (!Array.isArray(r) || r.length !== 5))
-    invalid(el("receipt"), "receipt-file");
-  const file = el<HTMLInputElement>("record").files[0];
-  if (!file && offline) invalid(el("record"), "record-file");
-  const res = file ? null : await fetch("/record", { cache: "no-store" });
-  if (res && !res.ok) throw Error("unavailable");
-  let config;
+  const receiptInput = field("receipt", HTMLInputElement),
+    recordInput = field("record", HTMLInputElement);
+  const imported = Boolean(receiptInput.files?.length);
+  const r = imported ? await load("receipt", "receipt-file") : ticket;
+  if (imported && !(list(r) && r.length === 5)) invalid(receiptInput, "receipt-file");
+  const file = recordInput.files?.[0];
+  if (!file && offline) invalid(recordInput, "record-file");
+  let source: ReadableStream<Uint8Array<ArrayBuffer>>;
+  if (file) source = file.stream();
+  else {
+    const res = await fetch("/record", { cache: "no-store" });
+    if (!res.ok || !res.body) throw Error("unavailable");
+    source = res.body;
+  }
+  let config: unknown;
   async function* lines() {
     let received = 0;
-    for await (const line of C.lines(textChunks(file ? file.stream() : res.body))) {
-      if (config === undefined) config = JSON.parse(line)[1];
+    for await (const line of C.lines(textChunks(source))) {
+      if (config === undefined) {
+        const first: unknown = JSON.parse(line);
+        if (list(first)) config = first[1];
+      }
       if (line.startsWith('["cast",') && ++received % 25 === 0)
-        el("progress").textContent = "Checking ballot " + received + " on this device…";
+        el("progress").textContent = t("verify.progress", { count: received });
       yield line;
     }
   }
   const result = await C.recount(expected, lines(), r);
   const ballot = await B.election(expected, config);
   fingerprint = expected;
-  ticket = r;
+  ticket = isReceipt(r) ? r : undefined;
   showResult(result, ballot, !!file);
 }
 function verify() {
   clear();
   setPage({
     tab: "verify",
-    title: "Check a receipt",
-    description:
-      "After the count, your device can check what happened to your ballot. Without a receipt you can still check the totals.",
+    title: t("verify.title"),
+    description: t("verify.description"),
     body: () => (
       <>
         <Show when={offline}>
-          <p class="notice">You’re using the offline checker. Your files stay on this device.</p>
+          <p class="notice">{t("verify.offline")}</p>
         </Show>
         <PinField />
         <Show when={ticket}>
-          <p class="notice">Your most recent receipt is selected.</p>
+          <p class="notice">{t("verify.selected")}</p>
           <div class="actions">
             <Do
               kind="text"
               action={() => {
-                fingerprint = el<HTMLTextAreaElement>("pin").value;
+                fingerprint = field("pin", HTMLTextAreaElement).value;
                 ticket = undefined;
                 verify();
               }}
             >
-              Clear selected receipt
+              {t("verify.clear")}
             </Do>
           </div>
         </Show>
         <Field
           id="receipt"
-          label={ticket ? "Choose a different receipt" : "Receipt file (optional)"}
+          label={ticket ? t("verify.receipt.different") : t("verify.receipt.optional")}
         />
         <Field
           id="record"
-          label={offline ? "Election record" : "Saved election record (optional)"}
+          label={offline ? t("verify.record.required") : t("verify.record.optional")}
         />
         <p class="help">
-          {offline
-            ? "Choose the full record you downloaded after the count."
-            : "Leave the record empty to check the published count from this website."}
+          {offline ? t("verify.record.offlineHelp") : t("verify.record.onlineHelp")}
         </p>
         <div class="actions">
-          <Do
-            action={checkResult}
-            progress="Checking each ballot and the totals on this device…"
-            fallback="record"
-          >
-            Check result
+          <Do action={checkResult} progress={t("verify.checking")} fallback="record">
+            {t("verify.action")}
           </Do>
         </div>
         <PinHelp />
@@ -1027,56 +1000,43 @@ function verify() {
   });
 }
 function showResult(result: Result, ballot: Election, fromFile: boolean) {
-  const [title, explanation] = {
-    counted: [
-      "Your ballot counted",
-      "This receipt matches a ballot included in the verified totals.",
-    ],
-    superseded: [
-      "A later ballot replaced this one",
-      "The ballot on this receipt was received. A later one from the same voting key counted instead. If you didn’t replace your ballot, contact the organizer.",
-    ],
-    "outside-close": [
-      "Your receipt is missing from the count",
-      "The service accepted this ballot, but the public record ends before it appears.",
-    ],
-    "slot-conflict": [
-      "Your receipt conflicts with the count",
-      "A different ballot appears in the place on your signed receipt.",
-    ],
-    "not-requested": [
-      "The totals checked out",
-      "The public record matches these totals. Add a signed receipt to check an individual ballot.",
-    ],
-  }[result.receipt];
-
-  const problem = ["outside-close", "slot-conflict"].includes(result.receipt);
-  const plural = (n: number, s: string) => n + " " + s + (n === 1 ? "" : "s");
+  const outcome = held(
+    outcomes.find((status) => status === result.receipt),
+    "outcome",
+  );
+  const problem = outcome === "outside-close" || outcome === "slot-conflict";
   let offset = 0;
   const rows = ballot.contests.map((race) => ({
     name: race.name,
-    choices: race.choices.map((name) => ({ name, total: result.totals[offset++] })),
+    choices: race.choices.map((name) => ({
+      name,
+      total: held(result.totals[offset++], "total"),
+    })),
   }));
   setPage({
     tab: "verify",
-    title,
-    description: explanation,
+    title: t(`result.${outcome}.title`),
+    description: t(`result.${outcome}.description`),
     body: () => (
       <>
         <Show when={problem}>
-          <p class="warning">
-            Keep the signed receipt and election record. Contact the election organizer to report
-            this problem. Never send your private key or passphrase.
-          </p>
-          <div class="actions">
-            <Do kind="secondary" action={() => saveReceipt(ticket)}>
-              Save receipt
-            </Do>
-          </div>
+          <p class="warning">{t("result.problem")}</p>
+          <Show when={ticket} keyed>
+            {(disputed) => (
+              <div class="actions">
+                <Do kind="secondary" action={() => saveReceipt(disputed)}>
+                  {t("result.saveReceipt")}
+                </Do>
+              </div>
+            )}
+          </Show>
         </Show>
         <h2>{ballot.title}</h2>
         <p class="small">
-          {plural(result.turnout, "voter")} · {plural(result.admissions, "ballot")} received
+          {t("result.turnout", {
+            voters: t("result.voters", { count: result.turnout }),
+            ballots: t("result.ballots", { count: result.admissions }),
+          })}
         </p>
         <For each={rows}>
           {(race) => (
@@ -1096,18 +1056,14 @@ function showResult(result: Result, ballot: Election, fromFile: boolean) {
         <Show when={!fromFile && !offline}>
           <div class="actions">
             <a download="safevote-record.ndjson" href="/record">
-              Download the election record
+              {t("result.download")}
             </a>
           </div>
         </Show>
         <details>
-          <summary>What was checked?</summary>
-          <p>
-            Your device checked which voting keys were registered, the signatures and encrypted
-            ballots, and which replacements counted. It also checked the witnesses’ closing record
-            and the proofs for the final totals.
-          </p>
-          <p>Compare this closing code with an independent copy of the record.</p>
+          <summary>{t("result.checked.summary")}</summary>
+          <p>{t("result.checked.help")}</p>
+          <p>{t("result.checked.compare")}</p>
           <code>{result.close}</code>
         </details>
         <div class="actions">
@@ -1118,7 +1074,7 @@ function showResult(result: Result, ballot: Election, fromFile: boolean) {
               verify();
             }}
           >
-            Check another receipt
+            {t("result.another")}
           </Do>
         </div>
       </>
@@ -1129,76 +1085,70 @@ function enroll() {
   clear();
   ticket = undefined;
   async function createKey() {
-    const p = el<HTMLInputElement>("newpass"),
-      repeat = el<HTMLInputElement>("repeat");
+    const p = field("newpass", HTMLInputElement),
+      repeat = field("repeat", HTMLInputElement);
     if (p.value.length < 12) invalid(p, "passphrase-too-short");
     if (p.value !== repeat.value) invalid(repeat, "different-passphrases");
     const file = await B.register(p.value);
     p.value = repeat.value = "";
     setPage({
       tab: "enroll",
-      title: "Save both files",
-      description:
-        "One file is private. The other is safe to send to the person registering voters.",
+      title: t("backup.title"),
+      description: t("backup.description"),
       body: () => <Backups file={file} />,
     });
   }
   setPage({
     tab: "enroll",
-    title: "Set up a voting key",
-    description:
-      "Create a fresh key only if the organizer asked you to register. Creating a key does not add you to the voter list.",
+    title: t("enroll.title"),
+    description: t("enroll.description"),
     body: () => (
       <>
         <Show when={organizer()}>
           {(url) => (
             <p class="notice">
-              If you received an invitation, open it to enroll. If your organizer asked for your
-              account code,{" "}
-              <a href={new URL("/register", url()).href} target="_blank" rel="noreferrer noopener">
-                get your account code
-              </a>{" "}
-              before making a key.
+              {rich("enroll.invitation", {
+                link: (text) => (
+                  <a
+                    href={new URL("/register", url()).href}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                  >
+                    {text}
+                  </a>
+                ),
+              })}
             </p>
           )}
         </Show>
-        <Field id="newpass" label="New passphrase" password="new-password" />
-        <p class="help">
-          Use at least 12 characters. Keep the passphrase in a password manager or somewhere
-          separate from your key file.
-        </p>
+        <Field id="newpass" label={t("enroll.newPassphrase")} password="new-password" />
+        <p class="help">{t("enroll.passphraseHelp")}</p>
         <Field
           id="repeat"
-          label="Confirm passphrase"
+          label={t("enroll.confirmPassphrase")}
           password="new-password"
-          onEnter={() => void run("Creating your voting key on this device…", createKey)}
+          onEnter={() => void run(t("enroll.creating"), createKey)}
         />
         <div class="actions">
-          <Do action={createKey} progress="Creating your voting key on this device…">
-            Create key
+          <Do action={createKey} progress={t("enroll.creating")}>
+            {t("enroll.create")}
           </Do>
         </div>
         <details>
-          <summary>Already have a key?</summary>
-          <p>
-            Use the file and passphrase you saved for this election. A new key can’t recover or
-            replace a registered one. If you’ve lost your original, contact the organizer.
-          </p>
+          <summary>{t("enroll.existing.summary")}</summary>
+          <p>{t("enroll.existing.help")}</p>
         </details>
       </>
     ),
   });
 }
-function Backups(props: { file: Awaited<ReturnType<typeof B.register>> }) {
+function Backups(props: { file: CredentialFile }) {
   const [privateSaved, setPrivateSaved] = createSignal(false),
     [publicSaved, setPublicSaved] = createSignal(false);
   return (
     <>
-      <h2>1. Keep your voting key</h2>
-      <p>
-        Save this encrypted file somewhere private. You’ll need it and your passphrase to vote on
-        another device. No one here can recover a lost passphrase.
-      </p>
+      <h2>{t("backup.private.title")}</h2>
+      <p>{t("backup.private.help")}</p>
       <div class="actions">
         <Do
           unsaved={!privateSaved()}
@@ -1207,14 +1157,11 @@ function Backups(props: { file: Awaited<ReturnType<typeof B.register>> }) {
             setPrivateSaved(true);
           }}
         >
-          Save encrypted key
+          {t("backup.private.save")}
         </Do>
       </div>
-      <h2>2. Send your public key</h2>
-      <p>
-        Give the organizer only the public file. Wait for confirmation that you’ve been added to the
-        election.
-      </p>
+      <h2>{t("backup.public.title")}</h2>
+      <p>{t("backup.public.help")}</p>
       <div class="actions">
         <Do
           kind="secondary"
@@ -1224,66 +1171,82 @@ function Backups(props: { file: Awaited<ReturnType<typeof B.register>> }) {
             setPublicSaved(true);
           }}
         >
-          Save public key
+          {t("backup.public.save")}
         </Do>
       </div>
       <details>
-        <summary>View the public key</summary>
+        <summary>{t("backup.public.view")}</summary>
         <code class="compact">{props.file[1]}</code>
       </details>
       <Show when={vaultAvailable()}>
-        <p class="help">
-          When you open your ballot, you can use a passkey to protect a copy in this browser.
-        </p>
+        <p class="help">{t("backup.passkeyLater")}</p>
       </Show>
     </>
   );
 }
 render(Desk, desk);
-function navigate(action) {
+function navigate(action: () => void) {
   if (busy()) return;
-  if (
-    desk.querySelector("[data-unsaved]") &&
-    !confirm("Have you saved both files? Leaving now clears this page’s copy.")
-  )
-    return;
-  if (
-    marks?.some((m) => m >= 0) &&
-    !confirm("Leave your ballot? Your unsent choices will be cleared.")
-  )
-    return;
+  if (desk.querySelector("[data-unsaved]") && !confirm(t("leave.unsavedFiles"))) return;
+  if (marks?.some((m) => m >= 0) && !confirm(t("leave.ballot"))) return;
   action();
 }
-el("vote").onclick = () => navigate(start);
-el("verify").onclick = () => navigate(verify);
-el("enroll").onclick = () => navigate(enroll);
+const linkedCode = () => {
+  const code = new URLSearchParams(location.hash.slice(1)).get("pin");
+  return code && /^[a-f0-9]{64}$/i.test(code) ? code : undefined;
+};
+/** The organizer origin a directory names, if it is one a voter can safely be sent to. */
+function organizerLink(directory: unknown): string | undefined {
+  const organizerUrl =
+    typeof directory === "object" && directory !== null && "organizerUrl" in directory
+      ? directory.organizerUrl
+      : undefined;
+  if (typeof organizerUrl !== "string") return undefined;
+  let url: URL;
+  try {
+    url = new URL(organizerUrl);
+  } catch {
+    // Not a URL.
+    return undefined;
+  }
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (
+    url.username ||
+    url.password ||
+    !(url.protocol === "https:" || (loopback && url.protocol === "http:"))
+  )
+    return undefined;
+  return url.href;
+}
+/** Show the organizer link when the service names a safe organizer origin. */
+async function findOrganizer() {
+  let directory: unknown;
+  try {
+    directory = await request("/directory");
+  } catch {
+    // The directory is optional. Without it the organizer link stays hidden.
+    return;
+  }
+  const link = organizerLink(directory);
+  if (link !== undefined) setOrganizer(link);
+}
+el("vote").addEventListener("click", () => navigate(start));
+el("verify").addEventListener("click", () => navigate(verify));
+el("enroll").addEventListener("click", () => navigate(enroll));
 if (offline) verify();
 else {
-  const fragment = new URLSearchParams(location.hash.slice(1));
-  const code = fragment.get("pin");
-  if (code && /^[a-f0-9]{64}$/i.test(code)) fingerprint = code.toLowerCase();
+  const code = linkedCode();
+  if (code) fingerprint = code.toLowerCase();
   start();
-  if (fingerprint) void run("Checking your election link…", find, "election-pin-mismatch");
+  if (fingerprint) void run(t("code.checkingLink"), find, "election-pin-mismatch");
   // A trusted notice can also target an already open home screen.
   window.addEventListener("hashchange", () => {
-    const link = new URLSearchParams(location.hash.slice(1)).get("pin");
-    if (busy() || el("intro").hidden || !link || !/^[a-f0-9]{64}$/i.test(link)) return;
-    el<HTMLTextAreaElement>("pin").value = link;
-    el("pin").dispatchEvent(new Event("input", { bubbles: true }));
-    void run("Checking your election link…", find, "election-pin-mismatch");
+    const link = linkedCode();
+    if (busy() || el("intro").hidden || !link) return;
+    const input = field("pin", HTMLTextAreaElement);
+    input.value = link;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    void run(t("code.checkingLink"), find, "election-pin-mismatch");
   });
-  request("/directory")
-    .then(({ organizerUrl }) => {
-      if (!organizerUrl) return;
-      const url = new URL(organizerUrl);
-      const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-      if (
-        url.username ||
-        url.password ||
-        !(url.protocol === "https:" || (local && url.protocol === "http:"))
-      )
-        return;
-      setOrganizer(url.href);
-    })
-    .catch(() => {});
+  void findOrganizer();
 }

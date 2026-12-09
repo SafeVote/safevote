@@ -109,7 +109,7 @@ const fixture = {
       ]
     ]
   ]
-};
+} as const;
 
 declare global { var SafeVoteExample: typeof fixture; }
 globalThis.SafeVoteExample = fixture;

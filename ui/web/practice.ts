@@ -1,37 +1,159 @@
 /* Disposable, on-device election authorities for the practice flow. */
-export type Choice = "yes" | "no";
-export type ReceiptStatus =
-  | "in-close"
-  | "in-snapshot"
-  | "awaiting-publication"
-  | "outside-close"
-  | "slot-conflict";
-type Responses = {
-  "remote-prepare": { ballot: unknown[] };
-  "remote-challenge": { status: "challenge-matches" };
-  "remote-receipt": { status: ReceiptStatus; position: number; checkpoint: string };
-  "remote-private-audit": { resultMessage: string };
-  "remote-result": { turnout: number; yes: number; no: number; checkpoint: string };
-  "remote-prefix": { from: string; to: string };
-};
-type Operation = keyof Responses;
+import type {
+  BitWire,
+  Bytes,
+  CheckpointWire,
+  Choice,
+  CipherWire,
+  GroupWire,
+  Phase,
+  ProofWire,
+  QuorumSignature,
+  ReceiptStatus,
+  RemoteChecked,
+  RemoteOperation,
+} from "./verifier.ts";
+
+export type { Choice, ReceiptStatus };
+type Operation = RemoteOperation;
 export type DeskRequest<Op extends Operation = Operation, Body = unknown> = [
   "safevote-1",
   Op,
   [string, unknown],
   Body,
 ];
-export type Checked<Op extends Operation> = Responses[Op] & { check: Op; electionPin: string };
-type Bytes = Uint8Array<ArrayBuffer>;
-type Checkpoint = { digest: Bytes; wire: ["snapshot" | "close", string, string, string[][]] };
-type History = DeskRequest<"remote-prefix", [Checkpoint["wire"], Checkpoint["wire"], string[]]>;
-type Receipt = DeskRequest<"remote-receipt", [unknown, unknown, unknown]>;
+export type Checked<Op extends Operation> = RemoteChecked<Op>;
+/** A signed checkpoint together with the digest its witnesses signed. */
+export interface Checkpoint {
+  digest: Bytes;
+  wire: CheckpointWire;
+}
+export type History = DeskRequest<"remote-prefix", [CheckpointWire, CheckpointWire, string[]]>;
+export type Receipt = DeskRequest<"remote-receipt", [unknown, unknown, unknown]>;
+/** One practice authority: its public modulus and a signing function over its hidden key. */
+export interface Signer {
+  modulus: string;
+  sign: (message: Bytes) => Promise<string>;
+}
+/** One admitted practice ballot as the private audit reads it. */
+export type AdmissionRow = [
+  handle: string,
+  serial: string,
+  salt: string,
+  ballot: BitWire,
+  authorization: string,
+  receipt: string,
+];
+/** The intake's signed slot for one entry. */
+export type SlotWire = [position: string, entry: string, signature: string];
+/** Turnout, aggregate ciphertext, yes count and decryption proof. */
+export type ResultWire = [turnout: string, aggregate: CipherWire, yes: string, proof: ProofWire];
+export type NativeKind = "swift" | "kotlin" | "web";
 
-const implementation = (() => {
+/** A disposable election whose every authority lives in this page. */
+export interface PracticeSession {
+  readonly trust: [string, unknown[]];
+  readonly entries: Bytes[];
+  readonly receipts: SlotWire[];
+  readonly sealed: boolean;
+  readonly prepared?: { option: Choice; nonce: string; ballot: BitWire } | null;
+  readonly lastIssued?: Receipt | null;
+  readonly resultRequest?: DeskRequest<"remote-result">;
+  readonly closed?: { cp: Checkpoint; request: DeskRequest<"remote-result"> };
+  request: <Op extends Operation, Body>(op: Op, body: Body) => DeskRequest<Op, Body>;
+  prepare: (option: Choice) => Promise<void>;
+  discard: () => void;
+  challenge: () => Promise<Checked<"remote-challenge">>;
+  checkpoint: (phase: Phase, entries: Bytes[]) => Promise<Checkpoint>;
+  cast: () => Promise<Receipt>;
+  currentReceipt: () => Promise<Receipt>;
+  closingHistory: () => History;
+  close: () => Promise<DeskRequest<"remote-result">>;
+}
+/** The `SafeVoteDesk` global. */
+export interface PracticeDesk {
+  Practice: { create: () => Promise<PracticeSession> };
+  /** Runs one request in the native Lean verifier when hosted, else in this page. */
+  evaluate: <Op extends Operation>(request: DeskRequest<Op>) => Promise<Checked<Op>>;
+  nativeKind: () => NativeKind;
+  saveEvidence: (request: DeskRequest<"remote-prefix" | "remote-receipt">) => Promise<void>;
+  /** Rechecks a saved receipt against a later closing history. */
+  updateReceipt: (
+    receipt: DeskRequest<"remote-receipt">,
+    history: unknown,
+  ) => Promise<{ req: Receipt; verified: Checked<"remote-receipt"> }>;
+}
+
+type Fields = Record<string, unknown>;
+type ResultGuards = { [Op in Operation]: (r: Fields) => r is Fields & RemoteChecked<Op> };
+const list = (x: unknown): x is unknown[] => Array.isArray(x);
+const isFields = (x: unknown): x is Fields => typeof x === "object" && x !== null && !list(x);
+const isText = (x: unknown): x is string => typeof x === "string";
+const isCount = (x: unknown): x is number => Number.isSafeInteger(x);
+const isPair = (x: unknown): x is GroupWire & ProofWire =>
+  list(x) && x.length === 2 && x.every(isText);
+const isBit = (x: unknown): x is BitWire =>
+  list(x) &&
+  x.length === 3 &&
+  list(x[0]) &&
+  x[0].length === 2 &&
+  x[0].every(isPair) &&
+  isPair(x[1]) &&
+  isPair(x[2]);
+const statuses: readonly unknown[] = [
+  "in-close",
+  "in-snapshot",
+  "awaiting-publication",
+  "outside-close",
+  "slot-conflict",
+] satisfies ReceiptStatus[];
+// A native host answers in JSON, so each result is checked before it is trusted as typed.
+const isCheck = <Op extends Operation>(
+  r: Fields,
+  op: Op,
+): r is Fields & { check: Op; electionPin: string } =>
+  r["check"] === op && isText(r["electionPin"]);
+const results: ResultGuards = {
+  "remote-prepare": (r): r is Fields & RemoteChecked<"remote-prepare"> =>
+    isCheck(r, "remote-prepare") && isBit(r["ballot"]),
+  "remote-challenge": (r): r is Fields & RemoteChecked<"remote-challenge"> =>
+    isCheck(r, "remote-challenge") && r["status"] === "challenge-matches",
+  "remote-receipt": (r): r is Fields & RemoteChecked<"remote-receipt"> =>
+    isCheck(r, "remote-receipt") &&
+    statuses.includes(r["status"]) &&
+    isCount(r["position"]) &&
+    isText(r["checkpoint"]),
+  "remote-private-audit": (r): r is Fields & RemoteChecked<"remote-private-audit"> =>
+    isCheck(r, "remote-private-audit") && isText(r["resultMessage"]),
+  "remote-result": (r): r is Fields & RemoteChecked<"remote-result"> =>
+    isCheck(r, "remote-result") &&
+    isText(r["checkpoint"]) &&
+    isCount(r["turnout"]) &&
+    isCount(r["yes"]) &&
+    isCount(r["no"]),
+  "remote-prefix": (r): r is Fields & RemoteChecked<"remote-prefix"> =>
+    isCheck(r, "remote-prefix") && isText(r["from"]) && isText(r["to"]),
+};
+const evidenceNames: Partial<Record<Operation, string>> = {
+  "remote-receipt": "safevote-receipt",
+  "remote-prefix": "safevote-closing-history",
+};
+const random = (): Bytes => crypto.getRandomValues(new Uint8Array(32));
+const swiftHost = () => globalThis.webkit?.messageHandlers?.safeVote;
+const kotlinHost = () => {
+  const host = globalThis.SafeVoteAndroid;
+  return host?.available() ? host : undefined;
+};
+function nativeKind(): NativeKind {
+  if (swiftHost()) return "swift";
+  if (kotlinHost()) return "kotlin";
+  return "web";
+}
+
+const implementation: PracticeDesk = (() => {
   "use strict";
   const W = SafeVoteWeb,
     { P, Q, G, pow, point, scalar, chunks, hex, raw, coin, word, tag } = W;
-  const random = () => crypto.getRandomValues(new Uint8Array(32));
   const pending = new Map<number, (response: string) => void>();
   let next = 0;
   globalThis.safeVoteReply = (id, text) => {
@@ -41,54 +163,56 @@ const implementation = (() => {
       callback(text);
     }
   };
-  function nativeKind() {
-    if (globalThis.webkit?.messageHandlers?.safeVote) return "swift";
-    if (globalThis.SafeVoteAndroid?.available()) return "kotlin";
-    return "web";
+  async function ask(request: DeskRequest): Promise<unknown> {
+    const swift = swiftHost();
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a WKWebView message handler, not window.postMessage
+    if (swift) return JSON.parse(await swift.postMessage(JSON.stringify(request)));
+    const kotlin = kotlinHost();
+    if (!kotlin) return W.evaluate(request);
+    const text = await new Promise<string>((resolve, reject) => {
+      const id = ++next;
+      pending.set(id, resolve);
+      try {
+        kotlin.submit(id, JSON.stringify(request));
+      } catch (error) {
+        pending.delete(id);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+    return JSON.parse(text);
   }
   async function evaluate<Op extends Operation>(request: DeskRequest<Op>): Promise<Checked<Op>> {
-    let answer;
-    switch (nativeKind()) {
-      case "swift":
-        answer = JSON.parse(
-          await webkit.messageHandlers.safeVote.postMessage(JSON.stringify(request)),
-        );
-        break;
-      case "kotlin": {
-        const text = await new Promise<string>((resolve, reject) => {
-          const id = ++next;
-          pending.set(id, resolve);
-          try {
-            SafeVoteAndroid.submit(id, JSON.stringify(request));
-          } catch (error) {
-            pending.delete(id);
-            reject(error);
-          }
-        });
-        answer = JSON.parse(text);
-        break;
-      }
-      default:
-        answer = await W.evaluate(request);
-    }
-    if (answer.ok !== true) throw new Error(answer.error || "verification-unavailable");
-    if (
-      answer.result.check !== request[1] ||
-      answer.result.electionPin !== request[2][0].toLowerCase()
-    )
+    const answer = await ask(request);
+    if (!isFields(answer) || answer["ok"] !== true)
+      throw new Error(
+        (isFields(answer) && isText(answer["error"]) && answer["error"]) ||
+          "verification-unavailable",
+      );
+    const result = answer["result"],
+      op: Op = request[1];
+    const guard = results[op];
+    if (!isFields(result) || !guard(result) || result.electionPin !== request[2][0].toLowerCase())
       throw new Error("wrong-verifier-response");
-    return answer.result;
+    return result;
   }
-  function saveEvidence(request: DeskRequest<"remote-prefix" | "remote-receipt">) {
-    const name = {
-      "remote-receipt": "safevote-receipt",
-      "remote-prefix": "safevote-closing-history",
-    }[request[1]];
+  async function saveEvidence(
+    request: DeskRequest<"remote-prefix" | "remote-receipt">,
+  ): Promise<void> {
+    const name = evidenceNames[request[1]];
     if (!name) throw new Error("wrong-evidence");
     const text = JSON.stringify(request);
-    if (globalThis.webkit?.messageHandlers?.saveEvidence)
-      return webkit.messageHandlers.saveEvidence.postMessage(text);
-    if (globalThis.SafeVoteAndroid) return SafeVoteAndroid.saveEvidence(text);
+    const swift = globalThis.webkit?.messageHandlers?.saveEvidence,
+      kotlin = globalThis.SafeVoteAndroid;
+    if (swift) {
+      // The Swift host answers each message. A refusal rejects and must reach the caller.
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a WKWebView message handler, not window.postMessage
+      await swift.postMessage(text);
+      return;
+    }
+    if (kotlin) {
+      kotlin.saveEvidence(text);
+      return;
+    }
     const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
     const a = document.createElement("a");
     a.href = url;
@@ -96,7 +220,7 @@ const implementation = (() => {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
-  async function keyPair() {
+  async function keyPair(): Promise<Signer> {
     const pair = await crypto.subtle.generateKey(
       {
         name: "RSA-PSS",
@@ -108,6 +232,7 @@ const implementation = (() => {
       ["sign", "verify"],
     );
     const { n } = await crypto.subtle.exportKey("jwk", pair.publicKey);
+    if (n === undefined) throw new Error("practice-unavailable");
     const modulus = hex(
       Uint8Array.from(atob(n.replaceAll("-", "+").replaceAll("_", "/")), (v) => v.charCodeAt(0)),
     );
@@ -130,22 +255,28 @@ const implementation = (() => {
       ? [...(await merklePath(l, index)), hex(await W.tree(r))]
       : [...(await merklePath(r, index - k)), hex(await W.tree(l))];
   }
-  async function updateReceipt(receipt: DeskRequest<"remote-receipt">, history: unknown) {
+  async function updateReceipt(
+    receipt: DeskRequest<"remote-receipt">,
+    history: unknown,
+  ): Promise<{ req: Receipt; verified: Checked<"remote-receipt"> }> {
     if (
       receipt[1] !== "remote-receipt" ||
-      !Array.isArray(history) ||
+      !list(history) ||
       history.length !== 4 ||
       history[0] !== "safevote-1" ||
       history[1] !== "remote-prefix" ||
-      !Array.isArray(history[2]) ||
+      !list(history[2]) ||
       history[2].length !== 2
     )
       throw new Error("wrong-history");
     const original = await evaluate(receipt);
-    if (history[2][0] !== original.electionPin) throw new Error("election-pin-mismatch");
-    await evaluate(history as History);
-    const [, close, entries] = history[3];
-    if (close[0] !== "close") throw new Error("close-required");
+    const [pin, config] = history[2];
+    if (pin !== original.electionPin) throw new Error("election-pin-mismatch");
+    await evaluate(["safevote-1", "remote-prefix", [pin, config], history[3]]);
+    // The verifier has just accepted this body, so these shapes are known to hold.
+    const [, close, records] = W.arr(history[3], 3);
+    if (W.arr(close, 4)[0] !== "close") throw new Error("close-required");
+    const entries = W.arr(records, list(records) ? records.length : 0);
     const slot = original.position;
     const proof =
       slot < entries.length
@@ -157,7 +288,7 @@ const implementation = (() => {
             ),
           ]
         : [];
-    if (!Array.isArray(receipt[3])) throw new Error("wrong-evidence");
+    if (!list(receipt[3])) throw new Error("wrong-evidence");
     const [signedReceipt, snapshot] = receipt[3];
     const req: Receipt = [
       "safevote-1",
@@ -170,60 +301,75 @@ const implementation = (() => {
       await evaluate(["safevote-1", "remote-prefix", receipt[2], [snapshot, close, entries]]);
     return { req, verified };
   }
-  class Practice {
-    roles: Awaited<ReturnType<typeof keyPair>>[];
+  /** The keys that are destroyed once the practice election has closed. */
+  interface Authorities {
+    issuer: Signer;
+    intake: Signer;
+    witnesses: Signer[];
     secret: bigint;
-    key: bigint;
     handle: Bytes;
-    config: unknown[];
-    pin: Bytes;
-    trust: [string, unknown[]];
-    rows: [string, string, string, unknown[], string, string][] = [];
+  }
+  class Practice implements PracticeSession {
+    private authorities: Authorities | null;
+    private readonly key: bigint;
+    private readonly pin: Bytes;
+    readonly trust: [string, unknown[]];
+    private rows: AdmissionRow[] = [];
     entries: Bytes[] = [];
-    receipts: string[][] = [];
-    serial = 0;
+    receipts: SlotWire[] = [];
+    private serial = 0;
     sealed = false;
-    writing = false;
-    lastCast?: Promise<Receipt>;
-    lastIssued?: Receipt;
-    prepared?: { option: Choice; nonce: string; ballot: unknown[] };
-    snapshot?: Checkpoint;
-    terminal?: Checkpoint;
-    latestYes?: number;
-    draft?: { result: unknown[]; pad: bigint };
+    private writing = false;
+    private lastCast?: Promise<Receipt> | null;
+    lastIssued?: Receipt | null;
+    prepared?: { option: Choice; nonce: string; ballot: BitWire } | null;
+    private snapshot?: Checkpoint;
+    private terminal?: Checkpoint;
+    private latestYes?: number | null;
+    private draft?: { result: ResultWire; pad: bigint } | null;
     resultRequest?: DeskRequest<"remote-result">;
-    closing?: Promise<DeskRequest<"remote-result">>;
+    private closing?: Promise<DeskRequest<"remote-result">> | null;
     closed?: { cp: Checkpoint; request: DeskRequest<"remote-result"> };
 
-    private constructor() {}
+    private constructor(authorities: Authorities, key: bigint, pin: Bytes, config: unknown[]) {
+      this.authorities = authorities;
+      this.key = key;
+      this.pin = pin;
+      this.trust = [hex(pin), config];
+    }
 
-    static async create() {
-      const k = await Promise.all(Array.from({ length: 6 }, keyPair));
-      const d = new Practice();
-      d.roles = k;
-      d.secret = coin();
-      d.key = pow(G, d.secret);
-      d.handle = random();
+    static async create(): Promise<Practice> {
+      const [issuer, intake, witnesses] = await Promise.all([
+        keyPair(),
+        keyPair(),
+        Promise.all(Array.from({ length: 4 }, keyPair)),
+      ]);
+      const secret = coin(),
+        key = pow(G, secret),
+        handle = random();
       const manifest = new TextEncoder().encode(
         "Reading Room Association\nOpen the reading room on Sundays?\nNo\nYes\n",
       );
-      d.config = [
+      const config = [
         hex(random()),
         hex(await W.sha(manifest)),
-        hex(await tag("roll", word(1), d.handle)),
-        chunks(d.key),
-        k[0].modulus,
-        k[1].modulus,
-        k.slice(2).map((x) => x.modulus),
+        hex(await tag("roll", word(1), handle)),
+        chunks(key),
+        issuer.modulus,
+        intake.modulus,
+        witnesses.map((x) => x.modulus),
       ];
-      d.pin = await W.configPin(d.config);
-      d.trust = [hex(d.pin), d.config];
-      return d;
+      const pin = await W.configPin(config);
+      return new Practice({ issuer, intake, witnesses, secret, handle }, key, pin, config);
+    }
+    private live(): Authorities {
+      if (!this.authorities) throw new Error("practice-closed");
+      return this.authorities;
     }
     request<Op extends Operation, Body>(op: Op, body: Body): DeskRequest<Op, Body> {
       return ["safevote-1", op, this.trust, body];
     }
-    async prepare(option: Choice) {
+    async prepare(option: Choice): Promise<void> {
       if (this.sealed || this.rows.length >= 256) throw new Error("practice-closed");
       if (this.writing) throw new Error("operation-in-progress");
       this.writing = true;
@@ -245,21 +391,23 @@ const implementation = (() => {
         this.writing = false;
       }
     }
-    discard() {
+    discard(): void {
       this.prepared = null;
     }
-    async challenge() {
+    async challenge(): Promise<Checked<"remote-challenge">> {
       const b = this.prepared;
       if (this.writing || !b) throw new Error("prepare-again");
       this.discard();
       return evaluate(this.request("remote-challenge", [b.ballot, b.option, b.nonce]));
     }
-    signatures(message: Bytes) {
+    private signatures(message: Bytes): Promise<QuorumSignature[]> {
       return Promise.all(
-        this.roles.slice(2, 5).map(async (k, i) => [String(i), await k.sign(message)]),
+        this.live()
+          .witnesses.slice(0, 3)
+          .map(async (k, i): Promise<QuorumSignature> => [String(i), await k.sign(message)]),
       );
     }
-    async checkpoint(phase: "snapshot" | "close", entries: Bytes[]): Promise<Checkpoint> {
+    async checkpoint(phase: Phase, entries: Bytes[]): Promise<Checkpoint> {
       const root = await W.tree(entries);
       const digest = await tag(phase, this.pin, word(entries.length), root);
       return {
@@ -267,26 +415,28 @@ const implementation = (() => {
         wire: [phase, String(entries.length), hex(root), await this.signatures(digest)],
       };
     }
-    cast() {
+    cast(): Promise<Receipt> {
       if (this.lastCast) return this.lastCast;
       if (this.writing) throw new Error("operation-in-progress");
       this.writing = true;
-      this.lastCast = this.record()
-        .catch((e) => {
+      const casting = this.record()
+        .catch((e: unknown) => {
           this.lastCast = null;
           throw e;
         })
         .finally(() => {
           this.writing = false;
         });
-      return this.lastCast;
+      this.lastCast = casting;
+      return casting;
     }
-    async record(): Promise<Receipt> {
+    private async record(): Promise<Receipt> {
       if (this.lastIssued) {
         await evaluate(this.lastIssued);
         return this.lastIssued;
       }
       if (this.sealed || !this.prepared) throw new Error("prepare-again");
+      const { issuer, intake, handle } = this.live();
       const b = this.prepared,
         serial = this.serial + 1,
         index = this.rows.length,
@@ -295,21 +445,14 @@ const implementation = (() => {
         "submission",
         this.pin,
         salt,
-        this.handle,
+        handle,
         word(serial),
         W.ballotBytes(b.ballot),
       );
-      const auth = await this.roles[0].sign(await tag("authorize", this.pin, entry));
-      const ack = await this.roles[1].sign(await tag("receipt", this.pin, word(index), entry));
-      const row: Practice["rows"][number] = [
-          hex(this.handle),
-          String(serial),
-          hex(salt),
-          b.ballot,
-          auth,
-          ack,
-        ],
-        rec = [String(index), hex(entry), ack];
+      const auth = await issuer.sign(await tag("authorize", this.pin, entry));
+      const ack = await intake.sign(await tag("receipt", this.pin, word(index), entry));
+      const row: AdmissionRow = [hex(handle), String(serial), hex(salt), b.ballot, auth, ack],
+        rec: SlotWire = [String(index), hex(entry), ack];
       const entries = [...this.entries, entry],
         snapshot = await this.checkpoint("snapshot", entries);
       const request: Receipt = this.request("remote-receipt", [
@@ -329,13 +472,15 @@ const implementation = (() => {
       return request;
     }
     async currentReceipt(): Promise<Receipt> {
-      const i = this.receipts.length - 1;
-      if (i < 0) throw new Error("no-practice-receipt");
-      const cp = this.closed?.cp ?? this.snapshot;
+      const i = this.receipts.length - 1,
+        rec = this.receipts[i],
+        entry = this.entries[i],
+        cp = this.closed?.cp ?? this.snapshot;
+      if (!rec || !entry || !cp) throw new Error("no-practice-receipt");
       return this.request("remote-receipt", [
-        this.receipts[i],
+        rec,
         cp.wire,
-        [hex(this.entries[i]), await merklePath(this.entries, i)],
+        [hex(entry), await merklePath(this.entries, i)],
       ]);
     }
     closingHistory(): History {
@@ -343,50 +488,50 @@ const implementation = (() => {
       const close = this.closed.cp.wire;
       return this.request("remote-prefix", [close, close, this.entries.map(hex)]);
     }
-    close() {
+    close(): Promise<DeskRequest<"remote-result">> {
       if (this.writing) throw new Error("operation-in-progress");
       if (!this.closing) {
         this.sealed = true;
         this.discard();
-        this.closing = this.finish().catch((error) => {
+        this.closing = this.finish().catch((error: unknown) => {
           this.closing = null;
           throw error;
         });
       }
       return this.closing;
     }
-    async finish() {
+    private async finish(): Promise<DeskRequest<"remote-result">> {
       const cp = (this.terminal ??= await this.checkpoint("close", this.entries));
-      if (!this.draft) this.draft = await this.draftResult(cp);
-      const { result, pad } = this.draft;
-      if (!this.resultRequest) {
+      const { result, pad } = (this.draft ??= await this.draftResult(cp));
+      let request = this.resultRequest;
+      if (!request) {
         const audit = await evaluate(
           this.request("remote-private-audit", [
             cp.wire,
             result,
-            [hex(this.handle)],
+            [hex(this.live().handle)],
             this.rows,
             scalar(pad),
           ]),
         );
         const sigs = await this.signatures(raw(audit.resultMessage, 32));
-        this.resultRequest = this.request("remote-result", [cp.wire, result, sigs]);
+        request = this.request("remote-result", [cp.wire, result, sigs]);
+        this.resultRequest = request;
       }
-      await evaluate(this.resultRequest);
-      this.closed = { cp, request: this.resultRequest };
-      this.secret = null;
-      this.roles = null;
+      await evaluate(request);
+      this.closed = { cp, request };
+      this.authorities = null;
       this.rows = [];
-      this.handle = null;
       this.draft = null;
       this.latestYes = null;
-      return this.resultRequest;
+      return request;
     }
-    async draftResult(cp: Checkpoint) {
-      const turnout = this.rows.length ? 1 : 0,
+    private async draftResult(cp: Checkpoint): Promise<{ result: ResultWire; pad: bigint }> {
+      const last = this.rows.at(-1),
+        turnout = last ? 1 : 0,
         yes = this.latestYes ?? 0;
-      const [x, y] = turnout ? W.cipher(this.rows.at(-1)[3][0]) : [1n, 1n];
-      let pad, a;
+      const [x, y] = last ? W.cipher(last[3][0]) : [1n, 1n];
+      let pad: bigint, a: bigint;
       do {
         pad = coin();
         a = (pow(G, pad) * x) % P;
@@ -395,11 +540,11 @@ const implementation = (() => {
       const stmt = await tag("aggregate", cp.digest, word(turnout), point(a), point(b));
       const w = coin(),
         c = W.num(await tag("decrypt", stmt, word(yes), point(pow(G, w)), point(pow(a, w)))) % Q;
-      const result = [
+      const result: ResultWire = [
         String(turnout),
         [chunks(a), chunks(b)],
         String(yes),
-        [scalar(c), scalar((w + Q - ((c * this.secret) % Q)) % Q)],
+        [scalar(c), scalar((w + Q - ((c * this.live().secret) % Q)) % Q)],
       ];
       return { result, pad };
     }
@@ -408,7 +553,6 @@ const implementation = (() => {
 })();
 
 declare global {
-  var SafeVoteDesk: typeof implementation;
+  var SafeVoteDesk: PracticeDesk;
 }
 globalThis.SafeVoteDesk = implementation;
-export {};

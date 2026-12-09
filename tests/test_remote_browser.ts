@@ -1,18 +1,21 @@
 // Optional real browser exercise. Point PLAYWRIGHT_CORE at the installed module entry point.
-const { chromium } = await import(process.env.PLAYWRIGHT_CORE || "playwright-core");
 import assert from "node:assert/strict";
 import { checkPage } from "./accessibility.ts";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-const { setup, witness, seal, decrypt, tally, publish } = await import(
-  process.cwd() + "/remote/operations.ts"
-);
-const { serve } = await import(process.cwd() + "/remote/server.ts");
+import type { Browser, Route } from "playwright-core";
+import { setup, witness, seal, decrypt, tally, publish } from "../remote/operations.ts";
+import { serve } from "../remote/server.ts";
+import type { Served } from "../remote/server.ts";
+import { launchChromium } from "./browser.ts";
+import { credentialFileOf, localBox, parse, receiptOf, textOf } from "./helpers.ts";
 const tmp = mkdtempSync(join(tmpdir(), "sv-web-"));
 const root = tmp + "/test";
-let context, srv, browser;
+const pending = (route: Route): Promise<void> =>
+  route.fulfill({ status: 202, json: { state: "pending" } });
+let srv: Served | undefined, browser: Browser | undefined;
 try {
   const { pin, stop } = await setup(root, {
     start: Math.floor(Date.now() / 1000) - 1,
@@ -20,28 +23,35 @@ try {
   });
   let now = stop - 5;
   srv = await serve(root + "/intake", { port: 0, clock: () => now });
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM, headless: true });
-  context = await browser.newContext({
+  const { origin } = srv;
+  browser = await launchChromium(process.env["CHROMIUM"]);
+  const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     acceptDownloads: true,
   });
   const page = await context.newPage();
-  const shot = async (name: string) => {
-    if (!process.env.SV_SCREENSHOTS) return;
+  const shot = async (name: string): Promise<void> => {
+    const folder = process.env["SV_SCREENSHOTS"];
+    if (!folder) return;
     await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({
-      path: join(process.env.SV_SCREENSHOTS, name + ".png"),
-      fullPage: true,
-    });
+    await page.screenshot({ path: join(folder, name + ".png"), fullPage: true });
   };
-  const failures = [];
+  const failures: string[] = [];
   page.on("pageerror", (e) => failures.push(e.message));
   page.setDefaultTimeout(10000);
-  const click = (name) => page.getByRole("button", { name, exact: true }).click();
-  const heading = (name) => page.getByRole("heading", { name, exact: true }).waitFor();
-  const open = async (method?: "file" | "notice") => {
+  const click = (name: string): Promise<void> =>
+    page.getByRole("button", { name, exact: true }).click();
+  const heading = (name: string): Promise<void> =>
+    page.getByRole("heading", { name, exact: true }).waitFor();
+  // The name of the form field that holds keyboard focus.
+  const focusedField = (): Promise<string | null> =>
+    page.evaluate(() => {
+      const focused = document.activeElement;
+      return focused instanceof HTMLInputElement ? focused.name : null;
+    });
+  const open = async (method?: "file" | "notice"): Promise<void> => {
     await page.goto("about:blank");
-    await page.goto(srv.origin + (method === "notice" ? "/#pin=" + pin : ""));
+    await page.goto(origin + (method === "notice" ? "/#pin=" + pin : ""));
     if (method !== "notice") {
       if (method === "file")
         await page.setInputFiles("#code-file", root + "/public/fingerprint.txt");
@@ -52,10 +62,10 @@ try {
     await page.fill("#pass", readFileSync(root + "/voters/1.pass", "utf8").trim());
     await click("Open ballot");
   };
-  await page.goto(srv.origin);
+  await page.goto(origin);
   await heading("Find your ballot");
   await checkPage(page, "voter home");
-  if (process.env.SV_SCREENSHOTS) {
+  if (process.env["SV_SCREENSHOTS"]) {
     await shot("voter-mobile");
     await page.setViewportSize({ width: 1240, height: 850 });
     await shot("voter");
@@ -66,25 +76,42 @@ try {
   await click("Find my election");
   await page.getByText("The election code does not match.", { exact: false }).waitFor();
   assert.equal(await page.locator("#key").count(), 0);
+  // An older phone or an embedded web view: no URL.canParse and no site storage.
+  // The organizer link still appears, and a voter who cannot keep a retry copy
+  // is told so before anything is sent, not that the key is wrong.
+  const older = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await older.addInitScript(() => {
+    Reflect.deleteProperty(URL, "canParse");
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: null });
+  });
+  await older.route("**/directory", (route) =>
+    route.fulfill({ status: 200, json: { organizerUrl: "https://organizer.example/" } }),
+  );
+  const olderPage = await older.newPage();
+  olderPage.on("pageerror", (e) => failures.push(e.message));
+  olderPage.setDefaultTimeout(10000);
+  await olderPage.goto(origin + "/#pin=" + pin);
+  await olderPage.locator('#organizer[href="https://organizer.example/"]').waitFor();
+  await olderPage.setInputFiles("#key", root + "/voters/1.json");
+  await olderPage.fill("#pass", readFileSync(root + "/voters/1.pass", "utf8").trim());
+  await olderPage.getByRole("button", { name: "Open ballot", exact: true }).click();
+  await olderPage
+    .getByText("This browser can’t save a return for retry.", { exact: false })
+    .waitFor();
+  await older.close();
   await open("file");
   await heading("Cedar County rehearsal");
   await checkPage(page, "marking the ballot");
   await click("Review ballot");
   await page.getByText("Choose one option or select Leave blank", { exact: false }).waitFor();
-  assert.equal(
-    await page.evaluate(() => (document.activeElement as HTMLInputElement).name),
-    "race0",
-  );
+  assert.equal(await focusedField(), "race0");
   await page.getByLabel("River Chen").check();
   await page.getByLabel("Yes").check();
   await shot("ballot");
   await click("Review ballot");
   await shot("review");
   await click("Edit Representative");
-  assert.equal(
-    await page.evaluate(() => (document.activeElement as HTMLInputElement).name),
-    "race0",
-  );
+  assert.equal(await focusedField(), "race0");
   assert(await page.getByLabel("River Chen").isChecked());
   await click("Review ballot");
   await page.getByText("How can I check the encryption?").click();
@@ -102,7 +129,6 @@ try {
   );
   await click("Cast ballot");
   await page.locator("#error:not(:empty)").waitFor();
-  const pending = (route) => route.fulfill({ status: 202, json: { state: "pending" } });
   await page.route("**/status", pending, { times: 1 });
   await open("notice");
   await heading("Receipt pending");
@@ -115,7 +141,7 @@ try {
   await open();
   await heading("Confirm your return");
   // A bogus receipt must not clear the exact retry or claim success.
-  const saved = () =>
+  const saved = (): Promise<[string, unknown][]> =>
     page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("sv.pending.")));
   const pendingBefore = await saved();
   assert.equal(pendingBefore.length, 1);
@@ -123,7 +149,7 @@ try {
     "**/cast",
     async (route) => {
       const reply = await route.fetch();
-      const ticket = await reply.json();
+      const ticket = receiptOf(await reply.json());
       ticket[4] = "00".repeat(256);
       await route.fulfill({ status: 200, json: ticket });
     },
@@ -153,7 +179,7 @@ try {
   await click("Cast replacement");
   await heading("Ballot received");
   now = stop;
-  srv.box.freeze(tmp + "/board");
+  localBox(srv).freeze(tmp + "/board");
   const sigs = await Promise.all(
     [1, 2, 4].map((i) => witness(root + "/witnesses/" + i + ".json", tmp + "/board", () => now)),
   );
@@ -192,12 +218,12 @@ try {
   await page.fill("#repeat", "a synthetic phrase");
   await click("Create key");
   await heading("Save both files");
-  const downloadJSON = async (label) => {
+  const downloadJSON = async (label: string): Promise<unknown> => {
     const [artifact] = await Promise.all([page.waitForEvent("download"), click(label)]);
-    return JSON.parse(readFileSync(await artifact.path(), "utf8"));
+    return parse(readFileSync(await artifact.path(), "utf8"));
   };
-  const backup = await downloadJSON("Save encrypted key");
-  const share = await downloadJSON("Save public key");
+  const backup = credentialFileOf(await downloadJSON("Save encrypted key"));
+  const share = textOf(await downloadJSON("Save public key"));
   assert.equal(backup[0], "sv-key-1");
   assert.equal(backup[1], share);
   assert.match(share, /^[0-9a-f]{512}$/);

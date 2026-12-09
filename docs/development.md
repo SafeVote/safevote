@@ -21,7 +21,7 @@ The developer service gives its link holder control of one temporary election. N
 
 ## Edit and test
 
-All project-owned Node scripts use erasable TypeScript run directly by Node. Include the explicit `.ts` suffix on imports. The browser build compiles SolidJS `.tsx` components and generates classic scripts so that offline file imports and the separate [Swift and Kotlin hosts](../ui/README.md) work without an origin server. Keep generated files out of Git. Only the [pinned Helios archive](../third_party/README.md) retains its original JavaScript. Never import it into a service or app.
+All project-owned Node scripts use erasable TypeScript run directly by Node. Include the explicit `.ts` suffix on imports. The browser build compiles SolidJS `.tsx` components and generates classic scripts so that offline file imports and the separate [Swift and Kotlin hosts](../ui/README.md) work without an origin server. The clients support Chrome 111, Safari 16.4 and Firefox 128 or later, the floor Tailwind 4 sets. `make web` fails if a bundle names a library function those browsers lack. Keep generated files out of Git. Only the [pinned Helios archive](../third_party/README.md) retains its original JavaScript. Never import it into a service or app.
 
 | Change | Check from the repository root |
 | --- | --- |
@@ -37,7 +37,7 @@ To capture the synthetic UI, set `SV_SCREENSHOTS` to a fresh directory and run t
 
 ## Continuous integration
 
-The [CI workflow](../.github/workflows/ci.yml) runs on every pull request and on pushes to `main`. One job runs `make check`. A second installs the pinned Lean toolchain and runs `make doctor`, `make test` and `make ui-test`. Browser, hosted PostgreSQL and native client tests are not in CI yet. Run them locally for the changes listed above.
+The [CI workflow](../.github/workflows/ci.yml) runs on every pull request and on pushes to `main`. One job runs `make check`. A second installs the pinned Lean toolchain and runs `make doctor`, `make test`, `make ui-test`, `make hosted-test` on disposable PostgreSQL clusters, the four browser journeys and `make accessibility-test`. Native client tests are not in CI yet. Run them locally for the changes listed above.
 
 The formatting commit that introduced oxfmt is listed in [.git-blame-ignore-revs](../.git-blame-ignore-revs). Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so that `git blame` skips it. See [CONTRIBUTING](../CONTRIBUTING.md) for the standard a change must meet.
 

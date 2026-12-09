@@ -13,12 +13,12 @@ import { render } from "solid-js/web";
 import { Button, buttonVariants, type ButtonProps } from "../components/button.tsx";
 import { Card, CardContent, CardFooter, CardHeader } from "../components/card.tsx";
 import { Input } from "../components/input.tsx";
+import { i18n } from "../i18n/desk.ts";
 import type { Checked, Choice, DeskRequest, ReceiptStatus } from "./practice.ts";
 
 const desk = SafeVoteDesk,
   example = SafeVoteExample;
 const pages = ["ballot", "receipt", "result"] as const;
-const titles = { ballot: "Ballot", receipt: "Receipt", result: "Result" };
 type Page = (typeof pages)[number];
 type EvidencePage = Exclude<Page, "ballot">;
 type Source = "practice" | "import" | "example";
@@ -30,52 +30,28 @@ type Evidence<Op extends PublicRequest[1]> = {
 };
 type Session = Awaited<ReturnType<typeof desk.Practice.create>>;
 
-const messages: Record<string, string> = {
-  "election-pin-mismatch":
-    "This file belongs to a different election. Check the fingerprint you obtained separately.",
-  "inclusion-proof-needed":
-    "A proof linking the receipt to the log is missing. Ask an independent archive for a complete copy.",
-  "invalid-inclusion-proof":
-    "The proof does not lead to the signed record. Keep the receipt and try another copy.",
-  "invalid-intake-receipt":
-    "The receipt signature could not be verified. Keep the original and request a new copy.",
-  "checkpoint-quorum": "The record lacks three valid signatures from distinct witnesses.",
-  "result-quorum": "The result lacks three valid signatures from distinct auditors.",
-  "invalid-tally-decryption": "The proof failed. The totals in this file cannot be verified.",
-  "wrong-evidence": "Choose a SafeVote public file for this screen.",
-  "wrong-history": "Choose a SafeVote closing history for this election.",
-  "close-required": "This history needs a signed closing record.",
-  "inconsistent-history":
-    "The history disagrees with the signed records. Keep both files for the election reviewer.",
-  oversize: "Choose an evidence file of at most 1 MiB.",
-  "invalid-pin": "Enter the 64 hexadecimal characters supplied for this election.",
-  "practice-closed":
-    "This practice election has ended. Start a new practice election to cast again.",
-  "prepare-again": "Prepare and review a new ballot before casting.",
-};
-
-const receiptCopy: Record<ReceiptStatus, [string, string]> = {
-  "in-snapshot": [
-    "Recorded in the open log",
-    "The signature is valid and the receipt matches an entry. Check again after the election closes.",
-  ],
-  "in-close": [
-    "Recorded in the closed log",
-    "The entry matches your receipt in the final signed record. If you voted again, the count audit checks which ballot counted.",
-  ],
+const { t, lookup } = i18n;
+const titles = {
+  ballot: "nav.ballot",
+  receipt: "nav.receipt",
+  result: "nav.result",
+} as const satisfies Record<Page, string>;
+const receiptCopy = {
+  "in-snapshot": ["receipt.in-snapshot.title", "receipt.in-snapshot.description"],
+  "in-close": ["receipt.in-close.title", "receipt.in-close.description"],
   "awaiting-publication": [
-    "Awaiting publication",
-    "Your receipt is signed. This copy of the log ends before your entry. Keep the receipt and obtain a newer copy.",
+    "receipt.awaiting-publication.title",
+    "receipt.awaiting-publication.description",
   ],
-  "outside-close": [
-    "Receipt extends beyond the close",
-    "The signed closing record ends before the position on your receipt. Keep both records for the election reviewer.",
-  ],
-  "slot-conflict": [
-    "Two records disagree",
-    "The signed receipt and the log identify different submissions at the same position. Keep both for the election reviewer.",
-  ],
-};
+  "outside-close": ["receipt.outside-close.title", "receipt.outside-close.description"],
+  "slot-conflict": ["receipt.slot-conflict.title", "receipt.slot-conflict.description"],
+} as const satisfies Record<ReceiptStatus, readonly [string, string]>;
+const choiceLabel = (choice: Choice): string => t(choice === "yes" ? "ballot.yes" : "ballot.no");
+const tabClass =
+  "rounded-none px-1 py-3 text-muted-foreground hover:bg-transparent hover:text-primary aria-[current=page]:text-primary";
+const noticeCard =
+  "my-4 rounded-lg border-warning/50 border-s-4 border-s-warning bg-warning-surface";
+const receiptCard = "border-t-4 border-t-primary";
 
 async function readJSON(file: File): Promise<unknown> {
   if (file.size > 1048576) throw new Error("oversize");
@@ -99,8 +75,16 @@ function publicRequest(data: unknown, page: EvidencePage): PublicRequest {
 }
 
 // Keep mutable signing and ballot material out of the UI. Refresh these flags after failed operations too.
-function practiceStatus(session?: Session) {
-  if (!session) return;
+type Status = {
+  pin: string;
+  sealed: boolean;
+  closed: boolean;
+  hasReceipt: boolean;
+  prepared: boolean;
+  issued: boolean;
+};
+function practiceStatus(session?: Session): Status | undefined {
+  if (!session) return undefined;
   return {
     pin: session.trust[0],
     sealed: session.sealed,
@@ -111,9 +95,20 @@ function practiceStatus(session?: Session) {
   };
 }
 
+function focusHeading(): void {
+  queueMicrotask(() => {
+    document.querySelector<HTMLElement>("#error-title, #view h1")?.focus();
+  });
+}
+
 function Desk() {
   let session: Session | undefined;
-  const [practice, setPractice] = createSignal<ReturnType<typeof practiceStatus>>();
+  const [practice, setPractice] = createSignal<Status>();
+  // A screen that needs the practice election is only reachable once one exists.
+  const active = (): Session => {
+    if (!session) throw new Error("practice-missing");
+    return session;
+  };
   const [page, setPage] = createSignal<Page>("ballot");
   const [stage, setStage] = createSignal<"mark" | "review" | "challenged">("mark");
   const [selected, setSelected] = createSignal<Choice>();
@@ -125,12 +120,8 @@ function Desk() {
   const busy = () => !!progress();
 
   createEffect(() => {
-    document.title = titles[page()] + " · SafeVote";
+    document.title = t("title.page", { title: t(titles[page()]) });
   });
-  const focusHeading = () =>
-    queueMicrotask(() => {
-      document.querySelector<HTMLElement>("#error-title, #view h1")?.focus();
-    });
 
   function navigate(next: Page) {
     if (busy()) return;
@@ -142,7 +133,12 @@ function Desk() {
     focusHeading();
   }
 
-  async function run(message: string, operation: () => Promise<unknown> | void) {
+  type Operation = () => Promise<unknown> | void;
+  // Event handlers start work without awaiting it. Failures surface in the error notice.
+  const run = (message: string, operation: Operation): void => {
+    void attempt(message, operation);
+  };
+  async function attempt(message: string, operation: Operation) {
     if (busy()) return;
     setError("");
     setProgress(message);
@@ -151,11 +147,7 @@ function Desk() {
       await operation();
     } catch (e) {
       const key = e instanceof Error ? e.message : "";
-      setError(
-        Object.hasOwn(messages, key)
-          ? messages[key]
-          : "Keep the original evidence. Check the file and try again.",
-      );
+      setError(lookup("error." + key) ?? t("error.fallback"));
     } finally {
       batch(() => {
         setPractice(practiceStatus(session));
@@ -173,9 +165,7 @@ function Desk() {
   function Heading(props: { title: string; description: string }) {
     return (
       <>
-        <p class="kicker">
-          {page() === "ballot" ? "Reading Room Association" : "Public election evidence"}
-        </p>
+        <p class="kicker">{t(page() === "ballot" ? "kicker.ballot" : "kicker.evidence")}</p>
         <h1 tabindex="-1">{props.title}</h1>
         <p class="lead">{props.description}</p>
       </>
@@ -206,7 +196,7 @@ function Desk() {
   }
 
   async function checkCast() {
-    await showRequest(await session!.cast(), "practice");
+    await showRequest(await active().cast(), "practice");
     batch(() => {
       setSelected(undefined);
       setStage("mark");
@@ -215,9 +205,16 @@ function Desk() {
     });
   }
 
+  const discard = () => {
+    active().discard();
+    setPractice(practiceStatus(session));
+    setStage("mark");
+    focusHeading();
+  };
+
   function MarkBallot() {
     const prepare = () =>
-      run("Preparing your encrypted ballot…", async () => {
+      run(t("progress.prepare"), async () => {
         const choice = selected();
         if (!choice) throw new Error("prepare-again");
         session ??= await desk.Practice.create();
@@ -226,18 +223,15 @@ function Desk() {
       });
     return (
       <>
-        <Heading
-          title="Your ballot"
-          description="Try a fictional vote on this device. Nothing is sent to an election office."
-        />
+        <Heading title={t("mark.title")} description={t("mark.description")} />
         <Show when={stage() === "challenged"}>
           <section class="notice">
-            <h2>Preparation checked and discarded</h2>
-            <p>The encrypted choice matched your selection. Prepare a fresh ballot to cast.</p>
+            <h2>{t("mark.challenged.title")}</h2>
+            <p>{t("mark.challenged.body")}</p>
           </section>
         </Show>
         <fieldset disabled={busy()}>
-          <legend>Open the reading room on Sundays?</legend>
+          <legend>{t("ballot.question")}</legend>
           <For each={["yes", "no"] as const}>
             {(choice) => (
               <label class="option">
@@ -248,63 +242,49 @@ function Desk() {
                   checked={selected() === choice}
                   onChange={() => setSelected(choice)}
                 />
-                {choice === "yes" ? "Yes" : "No"}
+                {choiceLabel(choice)}
               </label>
             )}
           </For>
         </fieldset>
         <div class="actions">
           <Action id="review" disabled={!selected()} onClick={prepare}>
-            Review selection
+            {t("mark.review")}
           </Action>
         </div>
         <Show when={practice()?.hasReceipt}>
-          <p class="help">Casting again replaces your earlier practice ballot.</p>
+          <p class="help">{t("mark.replaces")}</p>
         </Show>
       </>
     );
   }
 
   function ReviewBallot() {
-    const discard = () => {
-      session!.discard();
-      setPractice(practiceStatus(session));
-      setStage("mark");
-      focusHeading();
-    };
     const challenge = () =>
-      run("Checking the private opening…", async () => {
-        await session!.challenge();
+      run(t("progress.challenge"), async () => {
+        await active().challenge();
         setStage("challenged");
       });
     return (
       <>
-        <Heading
-          title="Review your ballot"
-          description="Check your selection before casting this practice ballot."
-        />
+        <Heading title={t("review.title")} description={t("review.description")} />
         <Card class="gap-3">
           <CardHeader>
-            <h2>Open the reading room on Sundays?</h2>
-            <strong class="text-lg">{selected() === "yes" ? "Yes" : "No"}</strong>
+            <h2>{t("ballot.question")}</h2>
+            <strong class="text-lg">{choiceLabel(selected() === "yes" ? "yes" : "no")}</strong>
           </CardHeader>
           <CardFooter>
-            <Action onClick={() => run("Recording your practice ballot…", checkCast)}>
-              Cast practice ballot
-            </Action>
+            <Action onClick={() => run(t("progress.cast"), checkCast)}>{t("review.cast")}</Action>
             <Action variant="outline" onClick={discard}>
-              Change selection
+              {t("review.change")}
             </Action>
           </CardFooter>
         </Card>
         <details class="detail">
-          <summary>Check and discard this preparation</summary>
-          <p>
-            This opens the encryption to check your choice. You’ll need to prepare a new ballot to
-            cast.
-          </p>
-          <Action variant="link" class="px-0" onClick={challenge}>
-            Check this preparation
+          <summary>{t("review.challenge.summary")}</summary>
+          <p>{t("review.challenge.body")}</p>
+          <Action variant="link" onClick={challenge}>
+            {t("review.challenge.action")}
           </Action>
         </details>
       </>
@@ -315,24 +295,18 @@ function Desk() {
     return (
       <Switch fallback={<MarkBallot />}>
         <Match when={practice()?.sealed}>
-          <Heading
-            title="Practice voting closed"
-            description="Voting has ended on this device. Go to Result to finish or check the count."
-          />
+          <Heading title={t("closed.title")} description={t("closed.description")} />
           <div class="actions">
-            <Action onClick={() => navigate("result")}>View result</Action>
+            <Action onClick={() => navigate("result")}>{t("closed.view")}</Action>
             <Action variant="outline" onClick={resetPractice}>
-              New practice election
+              {t("closed.restart")}
             </Action>
           </div>
         </Match>
         <Match when={stage() === "review" && practice()?.issued && !practice()?.prepared}>
-          <Heading
-            title="Check your signed receipt"
-            description="Your device saved a signed receipt. Check it again to confirm your entry."
-          />
-          <Action onClick={() => run("Checking your receipt…", checkCast)}>
-            Check my signed receipt
+          <Heading title={t("issued.title")} description={t("issued.description")} />
+          <Action onClick={() => run(t("progress.checkReceipt"), checkCast)}>
+            {t("issued.action")}
           </Action>
         </Match>
         <Match when={stage() === "review" && practice()?.prepared}>
@@ -359,7 +333,7 @@ function Desk() {
           onChange={(e) => {
             const file = e.currentTarget.files?.[0];
             e.currentTarget.value = "";
-            if (file) void run("Reading evidence on this device…", () => props.read(file));
+            if (file) run(t("progress.readEvidence"), () => props.read(file));
           }}
         />
       </label>
@@ -375,7 +349,7 @@ function Desk() {
   function TrustPrompt(props: { req: PublicRequest }) {
     const [input, setInput] = createSignal("");
     const verify = () =>
-      run("Checking the fingerprint and evidence…", async () => {
+      run(t("progress.checkFingerprint"), async () => {
         const pin = input().trim().toLowerCase();
         if (!/^[0-9a-f]{64}$/.test(pin)) throw new Error("invalid-pin");
         if (pin !== props.req[2][0]) throw new Error("election-pin-mismatch");
@@ -384,15 +358,12 @@ function Desk() {
     return (
       <Card class="mt-5">
         <CardHeader>
-          <h2>Identify the election</h2>
-          <p>
-            Use the fingerprint you obtained separately from the election organizer. Never copy it
-            from the file you’re checking.
-          </p>
+          <h2>{t("trust.title")}</h2>
+          <p>{t("trust.body")}</p>
         </CardHeader>
         <CardContent>
           <label for="expected-pin" class="font-semibold">
-            Trusted election fingerprint
+            {t("trust.label")}
           </label>
           <Input
             id="expected-pin"
@@ -408,7 +379,7 @@ function Desk() {
           />
         </CardContent>
         <CardFooter>
-          <Action onClick={verify}>Verify this file</Action>
+          <Action onClick={verify}>{t("trust.verify")}</Action>
         </CardFooter>
       </Card>
     );
@@ -425,7 +396,7 @@ function Desk() {
       await showRequest(req, "import");
     };
     const checkExample = () =>
-      run("Checking public evidence…", async () => {
+      run(t("progress.checkEvidence"), async () => {
         clearEvidence();
         const req = publicRequest(
           ["safevote-1", "remote-" + props.page, example.trust, example[props.page]],
@@ -437,24 +408,26 @@ function Desk() {
       <>
         <div class="actions">
           <FileAction
-            label={"Import " + props.page}
-            accessibleLabel="Import public evidence"
+            label={t(
+              props.page === "receipt" ? "evidence.import.receipt" : "evidence.import.result",
+            )}
+            accessibleLabel={t("evidence.import.label")}
             read={load}
           />
           <Action variant="outline" onClick={checkExample}>
-            Check example {props.page}
+            {t(props.page === "receipt" ? "evidence.example.receipt" : "evidence.example.result")}
           </Action>
           <Show when={props.page === "receipt" && practice()?.hasReceipt}>
             <Action
               variant="outline"
               onClick={() =>
-                run("Checking your receipt…", async () => {
+                run(t("progress.checkReceipt"), async () => {
                   clearEvidence();
-                  await showRequest(await session!.currentReceipt(), "practice");
+                  await showRequest(await active().currentReceipt(), "practice");
                 })
               }
             >
-              Check my current receipt
+              {t("evidence.current")}
             </Action>
           </Show>
         </div>
@@ -468,6 +441,7 @@ function Desk() {
   function VerifiedReceipt(props: { evidence: Evidence<"remote-receipt"> }) {
     const { req, source, verified } = props.evidence;
     const [title, description] = receiptCopy[verified.status];
+    const position = String(verified.position);
     const dispute = ["slot-conflict", "outside-close"].includes(verified.status);
     const applyHistory = async (history: unknown) => {
       const checked = await desk.updateReceipt(req, history);
@@ -477,29 +451,24 @@ function Desk() {
     };
     return (
       <>
-        <Card class={dispute ? "notice" : "receipt-card"}>
+        <Card class={dispute ? noticeCard : receiptCard}>
           <CardHeader>
-            <h2>{title}</h2>
-            <p>{description}</p>
+            <h2>{t(title)}</h2>
+            <p>{t(description)}</p>
           </CardHeader>
           <CardContent class="grid gap-2 text-sm text-muted-foreground">
-            <p>Log position {verified.position} · Positions start at zero.</p>
+            <p>{t("receipt.position", { position })}</p>
             <Show when={source === "practice"}>
-              <p>
-                Save the election fingerprint separately to check this receipt after closing the
-                app.
-              </p>
+              <p>{t("receipt.saveFingerprint")}</p>
             </Show>
           </CardContent>
           <CardFooter>
-            <Action
-              onClick={() => run("Preparing your receipt file…", () => desk.saveEvidence(req))}
-            >
-              Save receipt
+            <Action onClick={() => run(t("progress.saveReceipt"), () => desk.saveEvidence(req))}>
+              {t("receipt.save")}
             </Action>
             <Show when={source === "practice" && !practice()?.sealed}>
               <Action variant="outline" onClick={() => navigate("ballot")}>
-                Cast a replacement
+                {t("receipt.replace")}
               </Action>
             </Show>
           </CardFooter>
@@ -509,20 +478,20 @@ function Desk() {
         >
           <div class="actions">
             <FileAction
-              label="Add closing history"
-              accessibleLabel="Add closing history"
+              label={t("receipt.addHistory")}
+              accessibleLabel={t("receipt.addHistory")}
               read={async (file) => applyHistory(await readJSON(file))}
             />
             <Show when={practice()?.closed && practice()?.pin === verified.electionPin}>
               <Action
                 variant="outline"
                 onClick={() =>
-                  run("Checking this receipt against the close…", () =>
-                    applyHistory(session!.closingHistory()),
+                  run(t("progress.checkAgainstClose"), () =>
+                    applyHistory(active().closingHistory()),
                   )
                 }
               >
-                Check against this close
+                {t("receipt.checkClose")}
               </Action>
             </Show>
           </div>
@@ -534,10 +503,7 @@ function Desk() {
   function Receipt() {
     return (
       <>
-        <Heading
-          title="Check a receipt"
-          description="Find a signed entry in the election log without revealing the vote."
-        />
+        <Heading title={t("receipt.title")} description={t("receipt.description")} />
         <Show when={receipt()} keyed>
           {(evidence) => <VerifiedReceipt evidence={evidence} />}
         </Show>
@@ -548,43 +514,39 @@ function Desk() {
 
   function Result() {
     const close = () =>
-      run("Reconciling ballots and checking the count…", async () => {
+      run(t("progress.close"), async () => {
         clearEvidence();
-        await showRequest(await session!.close(), "practice");
+        await showRequest(await active().close(), "practice");
       });
     const saveHistory = () =>
-      run("Preparing the closing history…", async () => {
-        const history = session!.closingHistory();
+      run(t("progress.saveHistory"), async () => {
+        const history = active().closingHistory();
         await desk.evaluate(history);
         await desk.saveEvidence(history);
       });
     return (
       <>
-        <Heading
-          title="Election result"
-          description="Check the witnesses’ signatures and the proof that the encrypted total was read correctly."
-        />
+        <Heading title={t("result.title")} description={t("result.description")} />
         <Show when={result()} keyed>
           {({ verified, source }) => (
-            <Card class="receipt-card">
+            <Card class={receiptCard}>
               <CardHeader>
-                <h2>Witnessed count</h2>
+                <h2>{t("result.count")}</h2>
               </CardHeader>
               <CardContent>
                 <div class="score">
                   <div>
-                    Yes<strong>{verified.yes}</strong>
+                    {t("ballot.yes")}
+                    <strong>{verified.yes}</strong>
                   </div>
                   <div>
-                    No<strong>{verified.no}</strong>
+                    {t("ballot.no")}
+                    <strong>{verified.no}</strong>
                   </div>
                 </div>
-                <p>
-                  {verified.turnout} effective ballot{verified.turnout === 1 ? "" : "s"}. The audit
-                  witnesses attest that replacements were handled correctly.
-                </p>
+                <p>{t("result.turnout", { count: verified.turnout })}</p>
                 <Show when={source === "practice"}>
-                  <p class="help">Your device simulated all witnesses for this practice count.</p>
+                  <p class="help">{t("result.simulated")}</p>
                 </Show>
               </CardContent>
             </Card>
@@ -593,11 +555,11 @@ function Desk() {
         <Show when={practice() && !practice()?.closed}>
           <Card class="mt-5">
             <CardHeader>
-              <h2>Finish your practice count</h2>
-              <p>Closing ends voting on this device and creates a result you can check.</p>
+              <h2>{t("result.finish.title")}</h2>
+              <p>{t("result.finish.body")}</p>
             </CardHeader>
             <CardFooter>
-              <Action onClick={close}>Close and check result</Action>
+              <Action onClick={close}>{t("result.finish.action")}</Action>
             </CardFooter>
           </Card>
         </Show>
@@ -605,19 +567,21 @@ function Desk() {
           <div class="actions">
             <Show when={result()?.source === "practice"}>
               <Action variant="outline" onClick={saveHistory}>
-                Save closing history
+                {t("result.saveHistory")}
               </Action>
             </Show>
             <Action
               variant="outline"
               onClick={() =>
-                run("Checking the closed count…", async () => {
+                run(t("progress.checkClosed"), async () => {
                   clearEvidence();
-                  await showRequest(session!.closed!.request, "practice");
+                  const closed = active().closed;
+                  if (!closed) throw new Error("close-required");
+                  await showRequest(closed.request, "practice");
                 })
               }
             >
-              Check my practice result
+              {t("result.checkPractice")}
             </Action>
           </div>
         </Show>
@@ -627,34 +591,36 @@ function Desk() {
   }
 
   function ElectionDetails() {
-    const details = createMemo(() => {
-      if (pending()) return { name: "Awaiting identification" };
-      if (page() === "ballot" && !practice()) return { name: "On-device practice" };
+    const details = createMemo((): { name: string; pin?: string } => {
+      if (pending()) return { name: t("details.pending") };
+      if (page() === "ballot" && !practice()) return { name: t("details.practice") };
       const shown = page() === "receipt" ? receipt() : page() === "result" ? result() : undefined;
-      const pin = shown?.verified.electionPin ?? practice()?.pin ?? String(example.trust[0]);
+      const pin = shown?.verified.electionPin ?? practice()?.pin ?? example.trust[0];
       const name =
         pin === example.trust[0]
-          ? "Bundled research example"
+          ? t("details.example")
           : pin === practice()?.pin
-            ? "Your on-device practice"
-            : "Imported binary election";
+            ? t("details.yourPractice")
+            : t("details.imported");
       return { name, pin };
     });
     return (
-      <aside aria-label="Election details">
-        <h2>Election details</h2>
+      <aside aria-label={t("details.label")}>
+        <h2>{t("details.title")}</h2>
         <dl>
-          <dt>Election</dt>
+          <dt>{t("details.election")}</dt>
           <dd>{details().name}</dd>
-          <dt>If you vote again</dt>
-          <dd>Your latest authorized ballot counts</dd>
-          <dt>Verifier</dt>
-          <dd>{desk.nativeKind() === "web" ? "Local web verifier" : "Local Lean 4 verifier"}</dd>
+          <dt>{t("details.revote")}</dt>
+          <dd>{t("details.revoteRule")}</dd>
+          <dt>{t("details.verifier")}</dt>
+          <dd>
+            {t(desk.nativeKind() === "web" ? "details.verifier.web" : "details.verifier.lean")}
+          </dd>
         </dl>
         <Show when={details().pin} keyed>
           {(pin) => (
             <details class="detail">
-              <summary>Election fingerprint</summary>
+              <summary>{t("details.fingerprint")}</summary>
               <code>{pin}</code>
             </details>
           )}
@@ -665,23 +631,24 @@ function Desk() {
 
   return (
     <>
-      <nav aria-label="Voting desk">
+      <nav aria-label={t("nav.label")}>
         <For each={pages}>
           {(p) => (
             <Action
               variant="ghost"
+              class={tabClass}
               data-page={p}
               aria-current={page() === p ? "page" : undefined}
               onClick={() => navigate(p)}
             >
-              {titles[p]}
+              {t(titles[p])}
             </Action>
           )}
         </For>
       </nav>
-      <p id="live" class="live" role="status" aria-live="polite">
+      <output id="live" class="live" aria-live="polite">
         {progress()}
-      </p>
+      </output>
       <main id="view" tabindex="-1" aria-busy={busy() || undefined}>
         <div class="layout">
           <section class="min-w-0">
@@ -689,7 +656,7 @@ function Desk() {
               {(message) => (
                 <section class="notice" role="alert">
                   <h2 id="error-title" tabindex="-1">
-                    Verification incomplete
+                    {t("error.title")}
                   </h2>
                   <p>{message()}</p>
                 </section>
@@ -714,4 +681,6 @@ function Desk() {
   );
 }
 
-render(Desk, document.getElementById("desk")!);
+const mount = document.getElementById("desk");
+if (!mount) throw new Error("missing-desk-root");
+render(Desk, mount);

@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light" />
     <meta name="referrer" content="no-referrer" />
+    <!-- The service sends the same policy as a header. This copy protects the
+         page when it is opened from disk. A browser that treats a local file as
+         its own origin matches nothing with 'self', so local files are named. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; font-src 'self' file:; connect-src 'self'; base-uri 'none'; form-action 'none'"
+    />
     <title>SafeVote · Vote from home</title>
     <link href="style.css" rel="stylesheet" />
     <script defer src="../ui/web/example.js"></script>

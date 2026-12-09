@@ -7,32 +7,39 @@ import { join } from "node:path";
 import { startDev } from "../scripts/dev/server.ts";
 import { auditRecord } from "../remote/evidence.ts";
 import { audit } from "../remote/shared.ts";
+import type { Browser, Locator, Page } from "playwright-core";
 import { checkPage } from "./accessibility.ts";
-const { chromium } = await import(process.env.PLAYWRIGHT_CORE || "playwright-core");
+import { launchChromium } from "./browser.ts";
+import { envelopeOf, fieldsOf, item, itemsOf, parse, textOf } from "./helpers.ts";
 
 const app = await startDev();
 const files = mkdtempSync(join(tmpdir(), "sv-dev-downloads-"));
-const secret = new URLSearchParams(new URL(app.url).hash.slice(1)).get("session")!;
-const post = (path: string, data: unknown, token = secret, origin = app.origin) =>
+const secret = new URLSearchParams(new URL(app.url).hash.slice(1)).get("session");
+assert(secret !== null);
+const post = (
+  path: string,
+  data: unknown,
+  token = secret,
+  origin = app.origin,
+): Promise<Response> =>
   fetch(app.origin + "/api/" + path, {
     method: "POST",
     credentials: "omit",
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + token, origin },
     body: JSON.stringify(data),
   });
-const shot = async (name: string) => {
-  if (process.env.SV_SCREENSHOTS)
-    await page.screenshot({
-      path: join(process.env.SV_SCREENSHOTS, "dev-" + name + ".png"),
-      fullPage: true,
-    });
+const shot = async (name: string): Promise<void> => {
+  const folder = process.env["SV_SCREENSHOTS"];
+  if (opened && folder)
+    await opened.screenshot({ path: join(folder, "dev-" + name + ".png"), fullPage: true });
 };
-let browser, page;
+// The catch and finally blocks below reach the browser and its page through these.
+let browser: Browser | undefined, opened: Page | undefined;
 try {
   assert.match(app.url, /^http:\/\/127\.0\.0\.1:\d+\/#session=[A-Za-z0-9_-]{43}$/);
   const landing = await fetch(app.origin);
   assert.equal(landing.status, 200);
-  assert.match(landing.headers.get("content-security-policy")!, /frame-ancestors 'none'/);
+  assert.match(landing.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
   assert(!(await landing.text()).includes(secret));
   for (const path of [
     "/scripts/dev/server.ts",
@@ -44,10 +51,10 @@ try {
   ]) {
     assert.equal((await fetch(app.origin + path)).status, 404);
   }
-  const hostCheck = await new Promise<number>((resolve, reject) => {
+  const hostCheck = await new Promise<number | undefined>((resolve, reject) => {
     const req = request(app.origin, { headers: { host: "forged.invalid" } }, (res) => {
       res.resume();
-      resolve(res.statusCode!);
+      resolve(res.statusCode);
     });
     req.on("error", reject);
     req.end();
@@ -59,12 +66,13 @@ try {
   assert.equal((await post("start", "too long".repeat(9000))).status, 413);
   assert.equal((await post("finish", "x")).status, 409);
   assert.deepEqual(readdirSync(app.directory), []);
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM, headless: true });
+  browser = await launchChromium(process.env["CHROMIUM"]);
   const context = await browser.newContext({
     viewport: { width: 1190, height: 850 },
     acceptDownloads: true,
   });
-  page = await context.newPage();
+  const page = await context.newPage();
+  opened = page;
   const errors: string[] = [],
     sent: { path: string; data: unknown }[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -77,12 +85,13 @@ try {
     const body = req.postData();
     if (!body || /sv-key-1|PRIVATE KEY|Leave blank|Yes|No|openings|passphrase/.test(body))
       errors.push("private-data");
-    sent.push({ path: url.pathname, data: JSON.parse(body) });
+    sent.push({ path: url.pathname, data: parse(body ?? "null") });
   });
   page.setDefaultTimeout(20000);
-  const button = (name: string) => page.getByRole("button", { name, exact: true });
-  const heading = (name: string) => page.getByRole("heading", { name, exact: true }).waitFor();
-  const save = async (name: string, filename: string) => {
+  const button = (name: string): Locator => page.getByRole("button", { name, exact: true });
+  const heading = (name: string): Promise<void> =>
+    page.getByRole("heading", { name, exact: true }).waitFor();
+  const save = async (name: string, filename: string): Promise<void> => {
     const [file] = await Promise.all([page.waitForEvent("download"), button(name).click()]);
     await file.saveAs(join(files, filename));
   };
@@ -96,9 +105,10 @@ try {
   await button("Start rehearsal").click();
   await heading("Should the library open on Sundays?");
   await checkPage(page, "developer ballot");
-  assert.equal(sent[0].path, "/api/start");
-  assert.match(sent[0].data as string, /^[89a-f][0-9a-f]{510}[13579bdf]$/);
-  const electionDir = join(app.directory, readdirSync(app.directory)[0]);
+  const started = item(sent, 0);
+  assert.equal(started.path, "/api/start");
+  assert.match(textOf(started.data), /^[89a-f][0-9a-f]{510}[13579bdf]$/);
+  const electionDir = join(app.directory, item(readdirSync(app.directory), 0));
   assert.deepEqual(readdirSync(join(electionDir, "voters")), []);
   assert(await button("Cast ballot").isDisabled());
   await page.getByLabel("Yes", { exact: true }).check();
@@ -130,8 +140,8 @@ try {
     "**/api/finish",
     async (route) => {
       const response = await route.fetch();
-      const json = await response.json();
-      json.proofs[1].turnout = 2;
+      const json: unknown = await response.json();
+      fieldsOf(item(itemsOf(fieldsOf(json)["proofs"]), 1))["turnout"] = 2;
       await route.fulfill({ response, json });
     },
     { times: 1 },
@@ -150,11 +160,12 @@ try {
     sent.map(({ path }) => path),
     ["/api/start", "/api/cast", "/api/cast", "/api/cast", "/api/finish", "/api/finish"],
   );
-  assert.match(sent.at(-1)!.data as string, /^[a-f0-9]{64}$/);
-  const pin = sent.at(-1)!.data as string;
-  for (const [i, request] of [sent[1], sent[3]].entries()) {
-    const [body, signature] = request.data as [unknown[], string];
-    assert.equal(body[0], sent[0].data);
+  const pin = textOf(item(sent, -1).data);
+  assert.match(pin, /^[a-f0-9]{64}$/);
+  const replacement = item(sent, 3);
+  for (const [i, cast] of [item(sent, 1), replacement].entries()) {
+    const [body, signature] = envelopeOf(cast.data);
+    assert.equal(body[0], started.data);
     assert.equal(body[1], String(i + 1));
     assert.match(signature, /^[a-f0-9]{512}$/);
   }
@@ -167,28 +178,28 @@ try {
     ["first", "superseded"],
     ["second", "counted"],
   ]) {
-    const receipt = JSON.parse(readFileSync(join(files, name + ".json"), "utf8"));
+    const receipt = parse(readFileSync(join(files, name + ".json"), "utf8"));
     const { result } = await auditRecord(pin, original, receipt);
     assert.deepEqual(result.totals, [0, 1, 0]);
     assert.equal(result.receipt, expected);
   }
   assert.throws(() => audit("recount", pin, join(files, "changed.ndjson")), /wrong-total/);
-  assert.equal((await post("cast", sent[3].data)).status, 409);
+  assert.equal((await post("cast", replacement.data)).status, 409);
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
   await button("Start another rehearsal").click();
   await heading("Should the library open on Sundays?");
   assert(!existsSync(electionDir));
   assert.equal(readdirSync(app.directory).length, 1);
-  assert.notEqual(sent.at(-1)!.data, sent[0].data);
+  assert.notEqual(item(sent, -1).data, started.data);
   assert.equal(await page.getByText("Superseded", { exact: true }).count(), 0);
-  assert.equal((await post("cast", sent[3].data)).status, 400);
+  assert.equal((await post("cast", replacement.data)).status, 400);
   assert.deepEqual(errors, []);
   console.log(
     "Developer rehearsal, encrypted retry, replacement, two recounts and changed-total rejection passed.",
   );
 } catch (error) {
-  if (page) {
-    console.error((await page.locator("body").innerText()).slice(0, 900));
+  if (opened) {
+    console.error((await opened.locator("body").innerText()).slice(0, 900));
     await shot("failure");
   }
   throw error;

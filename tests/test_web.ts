@@ -4,52 +4,53 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 const root = path.resolve(import.meta.dirname, "..");
+/* oxlint-disable import/no-unassigned-import -- these classic scripts register the SafeVote* globals when loaded */
 import "../ui/web/example.ts";
 import "../ui/web/verifier.ts";
 import "../ui/web/practice.ts";
+/* oxlint-enable import/no-unassigned-import */
 import type { DeskRequest } from "../ui/web/practice.ts";
+import { at, fieldsOf, itemsOf, parse } from "./helpers.ts";
 
-function lean(request: unknown) {
+function lean(request: unknown): Record<string, unknown> {
   const p = spawnSync(path.join(root, ".lake/build/bin/safevote"), [], {
     input: JSON.stringify(request),
     encoding: "utf8",
   });
-  return JSON.parse(p.stdout);
+  return fieldsOf(parse(p.stdout));
 }
-async function compare(request: unknown, ok: boolean) {
+const leanResult = (request: unknown): Record<string, unknown> => fieldsOf(lean(request)["result"]);
+async function compare(request: unknown, ok: boolean): Promise<void> {
   const browser = await SafeVoteWeb.evaluate(request);
   const native = lean(request);
   assert.equal(browser.ok, ok);
-  assert.equal(native.ok, ok);
-  if (ok) assert.deepEqual(browser.result, native.result);
+  assert.equal(native["ok"], ok);
+  if (browser.ok && ok) assert.deepEqual(browser.result, native["result"]);
 }
-async function main() {
+async function main(): Promise<void> {
   for (const op of ["receipt", "result", "private-audit", "prefix"]) {
-    const request = JSON.parse(
+    const request = parse(
       fs.readFileSync(path.join(root, "examples/remote-v1", "remote-" + op + ".json"), "utf8"),
     );
     await compare(request, true);
-    request[2][0] = "00".repeat(32);
+    itemsOf(at(request, 2))[0] = "00".repeat(32);
     await compare(request, false);
   }
-  const receipt = [
+  const receipt: unknown = [
     "safevote-1",
     "remote-receipt",
     SafeVoteExample.trust,
     structuredClone(SafeVoteExample.receipt),
   ];
-  const pathNodes = receipt[3][2][1];
-  assert.ok(Array.isArray(pathNodes));
-  pathNodes.reverse();
+  itemsOf(at(receipt, 3, 2, 1)).reverse();
   await compare(receipt, false);
-  const tally = [
+  const tally: unknown = [
     "safevote-1",
     "remote-result",
     SafeVoteExample.trust,
     structuredClone(SafeVoteExample.result),
   ];
-  const signatures = tally[3][2];
-  assert.ok(Array.isArray(signatures));
+  const signatures = itemsOf(at(tally, 3, 2));
   signatures[2] = signatures[0];
   await compare(tally, false);
   const inputScalar = SafeVoteWeb.scalar(0xabcdefn);
@@ -76,7 +77,7 @@ async function main() {
       globalThis.webkit = {
         messageHandlers: {
           safeVote: {
-            postMessage: async (s) => JSON.stringify(lean(JSON.parse(s))),
+            postMessage: async (s) => JSON.stringify(lean(parse(s))),
           },
         },
       };
@@ -97,7 +98,7 @@ async function main() {
       (await SafeVoteDesk.updateReceipt(a, emptyHistory)).verified.status,
       "outside-close",
     );
-    const swapped = p.entries.slice().reverse();
+    const swapped = p.entries.toReversed();
     const forkClose = await p.checkpoint("close", swapped);
     const forkHistory = p.request("remote-prefix", [
       forkClose.wire,
@@ -111,9 +112,9 @@ async function main() {
     const requests = await Promise.all([p.close(), p.close()]);
     assert.deepEqual(requests[0], requests[1]);
     await compare(requests[0], true);
-    assert.equal(lean(requests[0]).result.no, 1);
+    assert.equal(leanResult(requests[0])["no"], 1);
     const final = await p.currentReceipt();
-    assert.equal(lean(final).result.status, "in-close");
+    assert.equal(leanResult(final)["status"], "in-close");
     const history = p.closingHistory();
     await compare(history, true);
     const updated = await SafeVoteDesk.updateReceipt(a, history);
@@ -124,7 +125,7 @@ async function main() {
     const exampleReceipt: DeskRequest<"remote-receipt"> = [
       "safevote-1",
       "remote-receipt",
-      [String(SafeVoteExample.trust[0]), SafeVoteExample.trust[1]],
+      [SafeVoteExample.trust[0], SafeVoteExample.trust[1]],
       SafeVoteExample.receipt,
     ];
     await assert.rejects(
@@ -135,15 +136,15 @@ async function main() {
     changed[3][2].reverse();
     await assert.rejects(SafeVoteDesk.updateReceipt(a, changed), /inconsistent-history/);
     await assert.rejects(p.prepare("yes"), /practice-closed/);
-    delete globalThis.webkit;
+    globalThis.webkit = undefined;
   }
   const interrupted = await SafeVoteDesk.Practice.create();
-  let failedOperation = "remote-receipt";
+  let failedOperation: string | null = "remote-receipt";
   globalThis.webkit = {
     messageHandlers: {
       safeVote: {
         postMessage: async (text) => {
-          const req = JSON.parse(text);
+          const req = itemsOf(parse(text));
           if (req[1] === failedOperation) {
             failedOperation = null;
             throw new Error("interrupted");
@@ -163,7 +164,7 @@ async function main() {
   const signedResult = interrupted.resultRequest;
   await assert.rejects(interrupted.prepare("no"), /practice-closed/);
   assert.deepEqual(await interrupted.close(), signedResult);
-  delete globalThis.webkit;
+  globalThis.webkit = undefined;
   console.log(
     "Browser and Lean agreed on public and private fixtures, failures, and live cast/revote/close sessions.",
   );

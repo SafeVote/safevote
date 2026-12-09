@@ -1,52 +1,119 @@
 /* A device-local, opt-in shortcut. This credential never reaches the identity
    service. User verification and PRF are both required, with no silent downgrade. */
-const implementation = (() => {
+import type { Bytes } from "../ui/web/verifier.ts";
+import type { Credential, Need, ProtectedCredential } from "./protocol.ts";
+
+/** The `SafeVoteVault` global: a voter key wrapped under a passkey's PRF output. */
+export interface DeviceVault {
+  /** Whether this origin and browser can offer a passkey-protected key at all. */
+  readonly available: () => boolean;
+  readonly has: (pin: string) => Promise<boolean>;
+  /** Creates a passkey and stores the key file rewrapped under it. */
+  readonly save: (pin: string, title: string, file: unknown, password: string) => Promise<void>;
+  readonly forget: (pin: string) => Promise<undefined>;
+  readonly unlock: (pin: string) => Promise<Credential>;
+}
+
+/** What IndexedDB holds for one election on this device. */
+interface SavedKey {
+  id: Bytes;
+  iv: Bytes;
+  salt: Bytes;
+  box: ProtectedCredential;
+}
+
+const format = "SafeVote/device-vault/1";
+/** An older or embedded browser leaves a missing feature undefined or null. */
+const present = (feature: unknown): boolean => feature !== undefined && feature !== null;
+const available = (): boolean =>
+  present(globalThis.PublicKeyCredential) &&
+  present(navigator.credentials) &&
+  present(globalThis.indexedDB) &&
+  globalThis.isSecureContext &&
+  (location.hostname === "localhost" ||
+    (location.protocol === "https:" && /[a-z]/i.test(location.hostname)));
+/**
+ * A password manager can answer a passkey request with an object of its own,
+ * so test for the two members used here and not for the browser’s class.
+ */
+const isPasskey = (credential: unknown): credential is PublicKeyCredential =>
+  typeof credential === "object" &&
+  credential !== null &&
+  "rawId" in credential &&
+  "getClientExtensionResults" in credential &&
+  typeof credential.getClientExtensionResults === "function";
+/** The extension results, which such an object may leave out. */
+const extensionResults = (
+  credential: PublicKeyCredential,
+): AuthenticationExtensionsClientOutputs => {
+  const results: AuthenticationExtensionsClientOutputs | undefined =
+    credential.getClientExtensionResults();
+  return results ?? {};
+};
+const isBytes = (x: unknown): x is Bytes =>
+  x instanceof Uint8Array && x.buffer instanceof ArrayBuffer;
+// IndexedDB returns whatever an earlier page version stored, so check it before use.
+const isSavedKey = (x: unknown): x is SavedKey =>
+  typeof x === "object" &&
+  x !== null &&
+  "id" in x &&
+  isBytes(x.id) &&
+  "iv" in x &&
+  isBytes(x.iv) &&
+  "salt" in x &&
+  isBytes(x.salt) &&
+  "box" in x &&
+  typeof x.box === "object" &&
+  x.box !== null &&
+  "wrapped" in x.box &&
+  x.box.wrapped instanceof ArrayBuffer &&
+  "publicPart" in x.box &&
+  x.box.publicPart instanceof ArrayBuffer &&
+  "iv" in x.box &&
+  isBytes(x.box.iv);
+function translate(err: unknown): Error {
+  const name = typeof err === "object" && err !== null && "name" in err ? err.name : undefined;
+  if (name === "NotAllowedError" || name === "AbortError") return Error("passkey-cancelled");
+  if (name === "NotSupportedError" || name === "SecurityError") return Error("passkey-unsupported");
+  return Error("passkey-unavailable");
+}
+
+const implementation: DeviceVault = (() => {
   "use strict";
   const B = SafeVoteBox,
     W = SafeVoteWeb;
-  const { need, random, utf8 } = B;
-  const format = "SafeVote/device-vault/1";
-  const available = () =>
-    !!(
-      globalThis.isSecureContext &&
-      globalThis.PublicKeyCredential &&
-      navigator.credentials &&
-      globalThis.indexedDB &&
-      (location.hostname === "localhost" ||
-        (location.protocol === "https:" && /[a-z]/i.test(location.hostname)))
-    );
+  const { random, utf8 } = B;
+  const need: Need = B.need;
   function storage<T>(pin: string, action: (store: IDBObjectStore, key: string) => IDBRequest<T>) {
     need(/^[0-9a-f]{64}$/.test(pin), "passkey-mismatch");
     return new Promise<T>((resolve, reject) => {
       const db = indexedDB.open("safevote.device", 1);
-      db.onupgradeneeded = () => db.result.createObjectStore("keys");
-      db.onerror = () => reject(Error("passkey-unavailable"));
-      db.onsuccess = () => {
+      db.addEventListener("upgradeneeded", () => db.result.createObjectStore("keys"));
+      db.addEventListener("error", () => reject(Error("passkey-unavailable")));
+      db.addEventListener("success", () => {
         const tx = db.result.transaction("keys", "readwrite");
         const request = action(tx.objectStore("keys"), pin);
-        tx.oncomplete = () => {
+        tx.addEventListener("complete", () => {
           db.result.close();
           resolve(request.result);
-        };
-        tx.onabort = () => {
+        });
+        tx.addEventListener("abort", () => {
           db.result.close();
           reject(Error("passkey-unavailable"));
-        };
-      };
+        });
+      });
     });
   }
-  type SavedKey = {
-    id: Uint8Array;
-    iv: Uint8Array;
-    salt: Uint8Array;
-    box: Awaited<ReturnType<typeof B.protect>>;
-  };
-  const read = (pin: string) => storage<SavedKey | undefined>(pin, (s, k) => s.get(k));
-  const has = async (pin) => available() && !!(await read(pin).catch(() => null));
-  const forget = (pin) => storage(pin, (s, k) => s.delete(k));
-  async function prf(record) {
+  async function read(pin: string): Promise<SavedKey | undefined> {
+    const saved = await storage<unknown>(pin, (s, k) => s.get(k));
+    need(saved === undefined || isSavedKey(saved), "passkey-mismatch");
+    return saved;
+  }
+  const has = async (pin: string) => available() && !!(await read(pin).catch(() => null));
+  const forget = (pin: string) => storage(pin, (s, k) => s.delete(k));
+  async function prf(record: Pick<SavedKey, "id" | "salt">): Promise<Bytes> {
     const { id, salt } = record;
-    let assertion;
+    let assertion: globalThis.Credential | null;
     try {
       assertion = await navigator.credentials.get({
         publicKey: {
@@ -61,19 +128,20 @@ const implementation = (() => {
     } catch (err) {
       throw translate(err);
     }
-    need(assertion && W.hex(new Uint8Array(assertion.rawId)) === W.hex(id), "passkey-mismatch");
-    const bytes = assertion.getClientExtensionResults()?.prf?.results?.first;
+    need(
+      isPasskey(assertion) && W.hex(new Uint8Array(assertion.rawId)) === W.hex(id),
+      "passkey-mismatch",
+    );
+    const bytes = extensionResults(assertion).prf?.results?.first;
     need(bytes?.byteLength === 32, "passkey-unsupported");
-    return new Uint8Array(bytes);
+    return ArrayBuffer.isView(bytes)
+      ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength).slice()
+      : new Uint8Array(bytes);
   }
-  function translate(err) {
-    if (err.name === "NotAllowedError" || err.name === "AbortError")
-      return Error("passkey-cancelled");
-    if (err.name === "NotSupportedError" || err.name === "SecurityError")
-      return Error("passkey-unsupported");
-    return Error("passkey-unavailable");
-  }
-  async function wrapKey(pin, record) {
+  async function wrapKey(
+    pin: string,
+    record: Pick<SavedKey, "id" | "salt" | "iv">,
+  ): Promise<{ aes: CryptoKey; params: AesGcmParams }> {
     const output = await prf(record);
     try {
       const material = await crypto.subtle.importKey("raw", output, "HKDF", false, ["deriveKey"]);
@@ -90,10 +158,10 @@ const implementation = (() => {
       output.fill(0);
     }
   }
-  async function save(pin, _title, file, password) {
+  async function save(pin: string, _title: string, file: unknown, password: string): Promise<void> {
     need(available(), "passkey-unsupported");
     W.raw(pin, 32);
-    let created;
+    let created: globalThis.Credential | null;
     try {
       created = await navigator.credentials.create({
         publicKey: {
@@ -117,14 +185,17 @@ const implementation = (() => {
     } catch (err) {
       throw translate(err);
     }
-    need(created?.getClientExtensionResults()?.prf?.enabled === true, "passkey-unsupported");
+    need(
+      isPasskey(created) && extensionResults(created).prf?.enabled === true,
+      "passkey-unsupported",
+    );
     const record = { id: new Uint8Array(created.rawId), salt: random(32), iv: random(12) };
     const { aes, params } = await wrapKey(pin, record);
     const box = await B.protect(file, password, aes, params);
     // add() never overwrites another voter's key on a shared device.
     await storage(pin, (s, k) => s.add({ ...record, box }, k));
   }
-  async function unlock(pin) {
+  async function unlock(pin: string): Promise<Credential> {
     need(available(), "passkey-unsupported");
     const record = await read(pin);
     need(record, "passkey-missing");
@@ -153,7 +224,6 @@ const implementation = (() => {
 })();
 
 declare global {
-  var SafeVoteVault: typeof implementation;
+  var SafeVoteVault: DeviceVault;
 }
 globalThis.SafeVoteVault = implementation;
-export {};
