@@ -1,50 +1,20 @@
 import SafeVote.Box.Arithmetic
 import SafeVote.Box.Framing
+import SafeVote.Profile.Parameters
 
 /-! # The fixed group, its arithmetic and its encoding
 
-The soundness proofs need a small number of facts about the fixed parameters
-`p`, `q` and `g`, about `mul` and `power`, and about the fixed-width encoding
-`point`. This file collects them.
+The soundness proofs need a small number of facts about `mul` and `power` and
+about the fixed-width encoding `point`. This file collects them.
 
-The first section is computed by Lean's kernel from the parameter bytes. It
-shows that `p` exceeds one and fits the 512 bytes of `point`, that `q` lies
-between `2 ^ 32` and `2 ^ 256`, and that `g` is a residue other than one whose
-`q`-th power is one. Nothing here says that `p` or `q` is prime. The one
-assumption the later files carry is `Inverts`: that `Nat.powMod x (q - 2) q`
-inverts `x` modulo `q`, which Fermat's little theorem gives for a prime `q`. -/
+They rest on what `Profile/Parameters.lean` proves about the fixed parameters
+`p`, `q` and `g`: `p` exceeds one and fits the 512 bytes of `point`, `q` is a
+prime between `2 ^ 32` and `2 ^ 256`, and `g` is a residue other than one
+whose `q`-th power is one. No assumption about the three numbers is left.
+`p` is not proven prime and nothing here needs it. -/
 
 namespace SafeVote.Box
 open SafeVote.Profile
-
-/-! ## What the kernel computes about the parameters -/
-
-/-- Size and order facts about the fixed parameters, evaluated by the kernel:
-    `p` exceeds one and fits in 512 bytes, `q` lies strictly between `2 ^ 32`
-    and `2 ^ 256`, and `g` is a residue modulo `p` other than one whose `q`-th
-    power is one. -/
-theorem parameters :
-    1 < p ∧ p < 256 ^ 512 ∧ 2 ^ 32 < q ∧ q < 2 ^ 256 ∧ 1 < g ∧ g < p ∧ power g q = 1 := by
-  decide +kernel
-
-theorem p_gt_one : 1 < p := parameters.1
-theorem p_pos : 0 < p := Nat.lt_trans Nat.zero_lt_one p_gt_one
-theorem p_fits : p < 256 ^ 512 := parameters.2.1
-theorem q_large : 2 ^ 32 < q := parameters.2.2.1
-theorem q_fits : q < 2 ^ 256 := parameters.2.2.2.1
-theorem q_pos : 0 < q := Nat.lt_trans (Nat.two_pow_pos 32) q_large
-theorem q_gt_one : 1 < q := Nat.lt_trans (by decide) q_large
-theorem g_gt_one : 1 < g := parameters.2.2.2.2.1
-theorem g_lt : g < p := parameters.2.2.2.2.2.1
-
-/-- The `q`-th power of `g` is one. -/
-theorem g_order : power g q = 1 := parameters.2.2.2.2.2.2
-
-/-- The assumption that `q` behaves like a prime: `Nat.powMod x (q - 2) q`
-    inverts every `x` strictly between zero and `q`. `weight` computes its
-    inverse this way. Fermat's little theorem gives it for a prime `q`. It is
-    not proven for the fixed `q`. -/
-def Inverts : Prop := ∀ x, 0 < x → x < q → x * Nat.powMod x (q - 2) q % q = 1
 
 /-! ## Residues -/
 
@@ -55,13 +25,13 @@ theorem power_lt (a x : Nat) : power a x < p := by
 theorem mul_lt (a b : Nat) : mul a b < p := Nat.mod_lt _ p_pos
 
 theorem power_zero (a : Nat) : power a 0 = 1 := by
-  simp only [power, Nat.powMod_def, Nat.pow_zero, Nat.mod_eq_of_lt p_gt_one]
+  simp only [power, Nat.powMod_def, Nat.pow_zero, Nat.mod_eq_of_lt one_lt_p]
 
 theorem power_one {a : Nat} (ha : a < p) : power a 1 = a := by
   simp only [power, Nat.powMod_def, Nat.pow_one, Nat.mod_eq_of_lt ha]
 
 theorem one_power (x : Nat) : power 1 x = 1 := by
-  simp only [power, Nat.powMod_def, Nat.one_pow, Nat.mod_eq_of_lt p_gt_one]
+  simp only [power, Nat.powMod_def, Nat.one_pow, Nat.mod_eq_of_lt one_lt_p]
 
 theorem mul_one {a : Nat} (ha : a < p) : mul a 1 = a := by
   simp only [mul, Nat.mul_one, Nat.mod_eq_of_lt ha]
@@ -87,7 +57,7 @@ theorem power_succ (a x : Nat) : mul (power a x) a = power a (x + 1) := by
 theorem mul_order {a b : Nat} (ha : power a q = 1) (hb : power b q = 1) :
     power (mul a b) q = 1 := by
   rw [mul_power, ha, hb]
-  exact mul_one p_gt_one
+  exact mul_one one_lt_p
 
 theorem power_order_closed {a : Nat} (ha : power a q = 1) (x : Nat) :
     power (power a x) q = 1 := by
@@ -138,28 +108,6 @@ theorem difference_pos {c c' : Nat} (hc : c < q) (hc' : c' < q) (hne : c ≠ c')
     omega
   · rw [Nat.mod_eq_of_lt (by omega)]
     omega
-
-/-- Under `Inverts`, exponents of `g` below `q` are determined by the power.
-    This is the hypothesis `hlog` of `honest_total`. It follows because `g` is
-    not one and its `q`-th power is. -/
-theorem log_unique (hinv : Inverts) : ∀ x y, x < q → y < q → power g x = power g y → x = y := by
-  have key : ∀ x y, x < y → y < q → power g x = power g y → False := by
-    intro x y hxy hy h
-    have h0 : power g (x + 0) = power g (x + (y - x)) := by
-      rw [Nat.add_zero, Nat.add_sub_cancel' (Nat.le_of_lt hxy)]
-      exact h
-    have hd : power g (y - x) = 1 := by
-      rw [← power_cancel g_order h0, power_zero]
-    have hone : g = 1 := by
-      rw [← power_unit g_order g_lt (hinv (y - x) (by omega) (by omega)), ← power_power, hd,
-        one_power]
-    have := g_gt_one
-    omega
-  intro x y hx hy h
-  rcases Nat.lt_trichotomy x y with hlt | heq | hgt
-  · exact absurd h (fun h => key x y hlt hy h)
-  · exact heq
-  · exact absurd h.symm (fun h => key y x hgt hx h)
 
 /-! ## The fixed-width encoding -/
 

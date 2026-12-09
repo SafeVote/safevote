@@ -25,8 +25,9 @@ computed for the record equals a value fixed by the input of that hash.
 `contest_one` does the same for the contest proof: one selection per contest.
 
 None of this says that a false statement is unlikely to pass. That is the
-random-oracle argument, and it is not formalised. The only assumption is
-`Inverts`. -/
+random-oracle argument, and it is not formalised. No assumption about the
+group is left: `Profile/Parameters.lean` proves the facts about `p`, `q` and
+`g` that are used here. -/
 
 namespace SafeVote.Box
 open Lean SafeVote.Profile
@@ -35,23 +36,23 @@ open Lean SafeVote.Profile
 
 /-- Two lifted encryptions under one key that are the same ciphertext encrypt
     the same number, for numbers below `q`. -/
-theorem lifted_number (hinv : Inverts) {key : Nat} (hkey : power key q = 1) {r r' m m' : Nat}
+theorem lifted_number {key : Nat} (hkey : power key q = 1) {r r' m m' : Nat}
     (hm : m < q) (hm' : m' < q) (h : lifted key r m = lifted key r' m') : m = m' := by
   have ha : power g r = power g r' := congrArg Cipher.a h
   have hb : mul (power key r) (power g m) = mul (power key r') (power g m') := congrArg Cipher.b h
   have hr : r % q = r' % q := by
-    apply log_unique hinv _ _ (Nat.mod_lt _ q_pos) (Nat.mod_lt _ q_pos)
+    apply g_log _ _ (Nat.mod_lt _ q_pos) (Nat.mod_lt _ q_pos)
     rw [← power_order g_order, ← power_order g_order, ha]
   rw [power_congr hkey hr] at hb
-  exact log_unique hinv m m' hm hm'
+  exact g_log m m' hm hm'
     (mul_left_cancel (power_order_closed hkey r') (power_lt _ _) (power_lt _ _) hb)
 
 /-- No ciphertext encrypts both zero and one. -/
-theorem not_both (hinv : Inverts) {key : Nat} (hkey : power key q = 1) {ct : Cipher}
+theorem not_both {key : Nat} (hkey : power key q = 1) {ct : Cipher}
     (h0 : Encrypts key ct 0) (h1 : Encrypts key ct 1) : False := by
   obtain ⟨r, rfl⟩ := h0
   obtain ⟨r', h⟩ := h1
-  exact absurd (lifted_number hinv hkey q_pos q_gt_one h) (by decide)
+  exact absurd (lifted_number hkey q_pos one_lt_q h) (by decide)
 
 open Classical in
 /-- The number of ciphertexts in the list that encrypt one under `key`. -/
@@ -92,7 +93,7 @@ private theorem sum_le_length {parts : List (Nat × Nat)} (h : ∀ x ∈ parts, 
 
 /-- For lifted encryptions of numbers that are at most one, the sum of the
     numbers is the number of ciphertexts that encrypt one. -/
-theorem ones_parts (hinv : Inverts) {key : Nat} (hkey : power key q = 1)
+theorem ones_parts {key : Nat} (hkey : power key q = 1)
     {parts : List (Nat × Nat)} (h : ∀ x ∈ parts, x.2 ≤ 1) :
     ones key (parts.map fun x => lifted key x.1 x.2) = (parts.map (·.2)).sum := by
   induction parts with
@@ -107,7 +108,7 @@ theorem ones_parts (hinv : Inverts) {key : Nat} (hkey : power key q = 1)
       have : m ≤ 1 := hx
       omega
     rcases hm with rfl | rfl
-    · have hno : ¬ Encrypts key (lifted key r 0) 1 := fun h1 => not_both hinv hkey ⟨r, rfl⟩ h1
+    · have hno : ¬ Encrypts key (lifted key r 0) 1 := fun h1 => not_both hkey ⟨r, rfl⟩ h1
       simp [hno]
     · have hyes : Encrypts key (lifted key r 1) 1 := ⟨r, rfl⟩
       simp [hyes, Nat.add_comm]
@@ -116,23 +117,23 @@ theorem ones_parts (hinv : Inverts) {key : Nat} (hkey : power key q = 1)
 
 /-- The two weights sum to one modulo `q`, and weighted by their indices they
     sum to zero. -/
-theorem weight_sums (hinv : Inverts) {i j : Nat} (hi : i < q) (hj : j < q) (hij : i ≠ j) :
+theorem weight_sums {i j : Nat} (hi : i < q) (hj : j < q) (hij : i ≠ j) :
     (weight i j + weight j i) % q = 1 ∧ (weight i j * i + weight j i * j) % q = 0 := by
-  have h1 := weight_recombines hi hj hij hinv 1 0
-  have h0 := weight_recombines hi hj hij hinv 0 1
+  have h1 := weight_recombines hi hj hij q_inverse 1 0
+  have h0 := weight_recombines hi hj hij q_inverse 0 1
   simp only [Nat.zero_mul, Nat.add_zero, Nat.mul_one, Nat.one_mul, Nat.zero_add] at h1 h0
-  exact ⟨by rw [h1, Nat.mod_eq_of_lt q_gt_one], by rw [h0, Nat.zero_mod]⟩
+  exact ⟨by rw [h1, Nat.mod_eq_of_lt one_lt_q], by rw [h0, Nat.zero_mod]⟩
 
 /-- Two guardians' public share keys, raised to any exponent `r` and then to
     the two weights, multiply to the election key raised to `r`. This needs
     only that the `q`-th powers of the key and the slope are one. Neither has
     to be a power of `g`. -/
-theorem shareKeys_recombine (hinv : Inverts) {e : Election} (hkey : power e.key q = 1)
+theorem shareKeys_recombine {e : Election} (hkey : power e.key q = 1)
     (hslope : power e.slope q = 1) {i j : Nat} (hi : i < q) (hj : j < q) (hij : i ≠ j)
     (r : Nat) :
     mul (power (power (e.shareKey i) r) (weight i j))
       (power (power (e.shareKey j) r) (weight j i)) = power e.key r := by
-  obtain ⟨hsum, hzero⟩ := weight_sums hinv hi hj hij
+  obtain ⟨hsum, hzero⟩ := weight_sums hi hj hij
   have expand : ∀ n w : Nat, power (power (e.shareKey n) r) w =
       mul (power e.key (r * w)) (power e.slope (n * (r * w))) := by
     intro n w
@@ -150,7 +151,7 @@ theorem shareKeys_recombine (hinv : Inverts) {e : Election} (hkey : power e.key 
 
 /-- The column equation of `columnsOK` for a lifted encryption and two honest
     shares holds only for the encrypted number, both below `q`. -/
-theorem honest_column (hinv : Inverts) {e : Election} (hkey : power e.key q = 1)
+theorem honest_column {e : Election} (hkey : power e.key q = 1)
     (hslope : power e.slope q = 1) {i j : Nat} (hi : i < q) (hj : j < q) (hij : i ≠ j)
     {r m n x y : Nat} (hx : HonestShare e i (lifted e.key r m) x)
     (hy : HonestShare e j (lifted e.key r m) y) (hm : m < q) (hn : n < q)
@@ -162,8 +163,8 @@ theorem honest_column (hinv : Inverts) {e : Election} (hkey : power e.key q = 1)
     rw [hd, hw]
     show power (power g r) w = power (power g w) r
     rw [power_power, power_power, Nat.mul_comm]
-  rw [share hx, share hy, shareKeys_recombine hinv hkey hslope hi hj hij] at hcol
-  exact log_unique hinv n m hn hm
+  rw [share hx, share hy, shareKeys_recombine hkey hslope hi hj hij] at hcol
+  exact g_log n m hn hm
     (mul_left_cancel (power_order_closed hkey r) (power_lt _ _) (power_lt _ _) hcol)
 
 /-! ## The reported total -/
@@ -207,9 +208,9 @@ theorem turnout_lt (h : Reached pin wanted header rows b keys casts) :
     The two suppositions are the statements of the selection proof and of the
     share proof. `bitOK_forced` and `share_forced` say what follows when a
     check passed and its statement is false. The membership of the election
-    key, the turnout bound and every fact about the group are proven from the
-    accepted record. `Inverts` is the remaining assumption. -/
-theorem sound_total (hinv : Inverts) (h : Reached pin wanted header rows b keys casts)
+    key and the turnout bound are proven from the accepted record. The facts
+    about the group are proven in `Profile/Parameters.lean`. -/
+theorem sound_total (h : Reached pin wanted header rows b keys casts)
     {i j : Nat} {xs ys totals : List Nat}
     (hcheck : columnsOK (lastBallots keys casts).length (weight i j) (weight j i) b.aggregate
       xs ys totals = true)
@@ -223,7 +224,7 @@ theorem sound_total (hinv : Inverts) (h : Reached pin wanted header rows b keys 
   have hkey := (member_iff.mp hkeym).2.2
   have hslope := (member_iff.mp hslopem).2.2
   obtain ⟨parts, hparts, hle⟩ := bits_parts hbits
-  have hagg := aggregate_lifted h p_gt_one hk hparts
+  have hagg := aggregate_lifted h one_lt_p hk hparts
   rw [hct] at hagg
   cases hagg
   obtain ⟨hnle, heq⟩ := columnsOK_column hcheck hct hx hy hn
@@ -234,8 +235,8 @@ theorem sound_total (hinv : Inverts) (h : Reached pin wanted header rows b keys 
     rw [← this]
     exact List.length_filterMap_le _ _
   have hsum := sum_le_length hle
-  rw [hparts, ones_parts hinv hkey hle]
-  exact honest_column hinv hkey hslope hi hj hij hxs hys (by omega) (by omega) heq
+  rw [hparts, ones_parts hkey hle]
+  exact honest_column hkey hslope hi hj hij hxs hys (by omega) (by omega) heq
 
 end
 
@@ -245,17 +246,17 @@ end
     encrypts one, exactly one selection encrypts one. The first condition is
     the statement of the selection proofs and the second the statement of the
     contest proof. -/
-theorem one_selection (hinv : Inverts) {key : Nat} (hkey : power key q = 1)
+theorem one_selection {key : Nat} (hkey : power key q = 1)
     {votes : List Cipher} (hlen : votes.length < q)
     (hbits : ∀ ct ∈ votes, EncryptsBit key ct) (hone : Encrypts key (product votes) 1) :
     ones key votes = 1 := by
   obtain ⟨parts, hparts, hle⟩ := bits_parts hbits
   have hsum := sum_le_length hle
   have hplen : parts.length = votes.length := by rw [hparts, List.length_map]
-  rw [hparts, ones_parts hinv hkey hle]
-  rw [hparts, product_lifted p_gt_one] at hone
+  rw [hparts, ones_parts hkey hle]
+  rw [hparts, product_lifted one_lt_p] at hone
   obtain ⟨r, hr⟩ := hone
-  exact lifted_number hinv hkey (by omega) q_gt_one hr
+  exact lifted_number hkey (by omega) one_lt_q hr
 
 private theorem mem_le_sum {l : List Nat} {x : Nat} (h : x ∈ l) : x ≤ l.sum := by
   induction l with
@@ -271,7 +272,7 @@ private theorem mem_le_sum {l : List Nat} {x : Nat} (h : x ∈ l) : x ≤ l.sum 
     of the declared contests in order. Each contest carries accepted selection
     proofs and an accepted contest proof. If the statements of those proofs
     hold for a contest, exactly one of its selections encrypts one. -/
-theorem contest_one (hinv : Inverts) {expected : Bytes} {config : Json} {e : Election}
+theorem contest_one {expected : Bytes} {config : Json} {e : Election}
     (he : election expected config = .ok e) {j : Json} {a : Envelope}
     (h : envelope e j = .ok a) :
     ∃ groups : List (List Cipher), a.votes = groups.flatten ∧
@@ -285,7 +286,7 @@ theorem contest_one (hinv : Inverts) {expected : Bytes} {config : Json} {e : Ele
   have hsum := election_widths he
   have hle := mem_le_sum hmem
   have := q_large
-  exact one_selection hinv hkey (by omega)
+  exact one_selection hkey (by omega)
 
 /-! ## The chain from an accepted record
 
@@ -376,7 +377,7 @@ theorem aggregate_counted (h : Reached pin wanted header rows b keys casts) {k :
     form for each proof are `bitOK_sound`, `bitOK_forced`, `share_sound` and
     `share_forced`. The proofs named here are the ones the record carries.
     This theorem says only that such proofs exist. -/
-theorem recount_sound (hinv : Inverts) (h : Reached pin wanted header rows b keys casts)
+theorem recount_sound (h : Reached pin wanted header rows b keys casts)
     {first second : Json} {i j : Nat} {xs ys totals : List Nat} (hij : i ≠ j)
     (hfirst : decryption b b.aggregate first = .ok (i, xs))
     (hsecond : decryption b b.aggregate second = .ok (j, ys))
@@ -407,7 +408,7 @@ theorem recount_sound (hinv : Inverts) (h : Reached pin wanted header rows b key
   refine ⟨_, _, _, hx, hy, hn, fun _ hct => counted_selected h hct, ⟨s, hs⟩, ⟨s', hs'⟩, ?_⟩
   intro hbits hxs hys
   have := q_large
-  exact sound_total hinv h hcheck (by omega) (by omega) hij hk hbits hagg hx hy hn hxs hys
+  exact sound_total h hcheck (by omega) (by omega) hij hk hbits hagg hx hy hn hxs hys
 
 /-- The same chain with the failure cases named. For every tally column of an
     accepted record, the total is the number of counted ciphertexts that
@@ -418,7 +419,7 @@ theorem recount_sound (hinv : Inverts) (h : Reached pin wanted header rows b key
 
     This theorem does not say that the three cases are unlikely. That is the
     random-oracle argument, which is not formalised. -/
-theorem recount_forced (hinv : Inverts) (h : Reached pin wanted header rows b keys casts)
+theorem recount_forced (h : Reached pin wanted header rows b keys casts)
     {first second : Json} {i j : Nat} {xs ys totals : List Nat} (hij : i ≠ j)
     (hfirst : decryption b b.aggregate first = .ok (i, xs))
     (hsecond : decryption b b.aggregate second = .ok (j, ys))
@@ -431,7 +432,7 @@ theorem recount_forced (hinv : Inverts) (h : Reached pin wanted header rows b ke
         ForgedShare b.e b.close i k (product (counted keys casts k)) x ∨
         ForgedShare b.e b.close j k (product (counted keys casts k)) y) := by
   obtain ⟨x, y, n, hx, hy, hn, hsel, ⟨s, hs⟩, ⟨s', hs'⟩, hsound⟩ :=
-    recount_sound hinv h hij hfirst hsecond hcheck hk
+    recount_sound h hij hfirst hsecond hcheck hk
   obtain ⟨hkeym, hslopem⟩ := reached_members h
   have hkey := (member_iff.mp hkeym).2.2
   have hslope := (member_iff.mp hslopem).2.2
@@ -441,14 +442,14 @@ theorem recount_forced (hinv : Inverts) (h : Reached pin wanted header rows b ke
   · by_cases hxs : HonestShare b.e i (product (counted keys casts k)) x
     · by_cases hys : HonestShare b.e j (product (counted keys casts k)) y
       · exact .inl (hsound hbits hxs hys)
-      · exact .inr (.inr (.inr ⟨hys, s', hs', share_forced hinv hkey hslope hin hs' hys⟩))
-    · exact .inr (.inr (.inl ⟨hxs, s, hs, share_forced hinv hkey hslope hin hs hxs⟩))
+      · exact .inr (.inr (.inr ⟨hys, s', hs', share_forced hkey hslope hin hs' hys⟩))
+    · exact .inr (.inr (.inl ⟨hxs, s, hs, share_forced hkey hslope hin hs hxs⟩))
   · have hbad : ∃ ct, ct ∈ counted keys casts k ∧ ¬ EncryptsBit b.e.key ct :=
       Classical.byContradiction fun hno => hbits fun ct hct =>
         Classical.byContradiction fun hnot => hno ⟨ct, hct, hnot⟩
     obtain ⟨ct, hct, hnot⟩ := hbad
     obtain ⟨pin', bal, rfl, hbal⟩ := hsel _ hct
-    exact .inr (.inl ⟨_, hct, hnot, pin', bal, rfl, hbal, bitOK_forced hinv hkey hbal hnot⟩)
+    exact .inr (.inl ⟨_, hct, hnot, pin', bal, rfl, hbal, bitOK_forced hkey hbal hnot⟩)
 
 end
 

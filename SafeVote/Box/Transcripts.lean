@@ -476,9 +476,9 @@ theorem election_members {expected : Bytes} {config : Json} {e : Election}
     (h : election expected config = .ok e) : member e.key = true ∧ member e.slope = true := by
   obtain ⟨epoch, xs, ys, ha, hb, hxs, hys⟩ := election_keys h
   have hx := foldl_mul_member (xs := xs)
-    (fun x hx => by obtain ⟨_, _, hk⟩ := hxs x hx; exact hk.member) 1 p_gt_one (one_power q)
+    (fun x hx => by obtain ⟨_, _, hk⟩ := hxs x hx; exact hk.member) 1 one_lt_p (one_power q)
   have hy := foldl_mul_member (xs := ys)
-    (fun y hy => by obtain ⟨_, _, hk⟩ := hys y hy; exact hk.member) 1 p_gt_one (one_power q)
+    (fun y hy => by obtain ⟨_, _, hk⟩ := hys y hy; exact hk.member) 1 one_lt_p (one_power q)
   rw [← ha] at hx
   rw [← hb] at hy
   exact ⟨member_iff.mpr ⟨pos_of_order hx.2, hx.1, hx.2⟩,

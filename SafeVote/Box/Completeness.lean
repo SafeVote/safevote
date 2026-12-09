@@ -7,9 +7,9 @@ host. This file proves that `bitOK` accepts every ballot `prepare` returns,
 under the same pin and key, and that its ciphertext is the `encryption` of
 the choice.
 
-The key needs only a `q`-th power of one. `Inverts` is used once, to show
-that `g` raised to a nonce between zero and `q` is not one, which
-`Cipher.valid` checks. -/
+The key needs only a `q`-th power of one. That `g` raised to a nonce between
+zero and `q` is not one, which `Cipher.valid` checks, follows from `g_log`:
+exponents of `g` below `q` are determined by the power. -/
 
 namespace SafeVote.Box
 open SafeVote.Profile
@@ -46,13 +46,13 @@ theorem encryption_true (key nonce : Nat) :
   simp only [encryption, ↓reduceIte]
 
 /-- `encryption` with a nonce between zero and `q` passes `Cipher.valid`. -/
-theorem encryption_valid (hinv : Inverts) {key : Nat} (hkey : power key q = 1) {nonce : Nat}
+theorem encryption_valid {key : Nat} (hkey : power key q = 1) {nonce : Nat}
     (h0 : 0 < nonce) (hq : nonce < q) (yes : Bool) :
     (encryption key nonce yes).valid = true := by
   have ha : power (power g nonce) q = 1 := power_order_closed g_order nonce
   have hne : power g nonce ≠ 1 := by
     intro h1
-    have := log_unique hinv nonce 0 hq q_pos (h1.trans (power_zero g).symm)
+    have := g_log nonce 0 hq q_pos (h1.trans (power_zero g).symm)
     omega
   have hb : power (encryption key nonce yes).b q = 1 := by
     cases yes
@@ -135,7 +135,7 @@ private theorem accepts_one {key : Nat} (hkey : power key q = 1) {pin : Bytes} {
     carries the `encryption` of the choice under the given nonce, and `bitOK`
     accepts it under the same pin and key. The `q`-th power of the key must be
     one, which holds for the election key of an accepted configuration. -/
-theorem prepare_accepted (hinv : Inverts) {key : Nat} (hkey : power key q = 1) {pin : Bytes}
+theorem prepare_accepted {key : Nat} (hkey : power key q = 1) {pin : Bytes}
     {yes : Bool} {nonce witness : Nat} {sim : Response} {b : Ballot}
     (h : prepare pin key yes nonce witness sim = .ok b) :
     b.ct = encryption key nonce yes ∧ bitOK pin key b = true := by
@@ -144,13 +144,13 @@ theorem prepare_accepted (hinv : Inverts) {key : Nat} (hkey : power key q = 1) {
     simp only [bind_ok, require_ok, pure_ok, Bool.and_eq_true, decide_eq_true_eq,
       Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨-, ⟨⟨⟨⟨hn0, hnq⟩, -⟩, -⟩, hsim⟩, rfl⟩ := h
-    exact ⟨rfl, accepts_zero hkey (encryption_valid hinv hkey hn0 hnq false) rfl
+    exact ⟨rfl, accepts_zero hkey (encryption_valid hkey hn0 hnq false) rfl
       (encryption_no key nonce) hsim⟩
   · unfold prepare at h
     simp only [bind_ok, require_ok, pure_ok, Bool.and_eq_true, decide_eq_true_eq,
       ↓reduceIte] at h
     obtain ⟨-, ⟨⟨⟨⟨hn0, hnq⟩, -⟩, -⟩, hsim⟩, rfl⟩ := h
-    exact ⟨rfl, accepts_one hkey (encryption_valid hinv hkey hn0 hnq true) rfl
+    exact ⟨rfl, accepts_one hkey (encryption_valid hkey hn0 hnq true) rfl
       (encryption_yes key nonce) hsim⟩
 
 end SafeVote.Box

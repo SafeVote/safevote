@@ -24,17 +24,15 @@ random function hits a value fixed by its own input with probability about
 `1 / q` per attempt. That argument is not formalised here. Nothing in this
 file is a statement about SHA-256.
 
-The only assumption is `Inverts`. Every membership and range fact is taken
-from what the executable checks: `member`, `Cipher.valid` and
-`Response.valid`. -/
+No assumption about the group is left. The facts about `p`, `q` and `g` are
+proven in `Profile/Parameters.lean`, among them that `q` is prime. Every
+membership and range fact is taken from what the executable checks:
+`member`, `Cipher.valid` and `Response.valid`. -/
 
 namespace SafeVote.Box
 open SafeVote.Profile
 
 /-! ## What the validity checks give -/
-
-theorem member_iff {a : Nat} : member a = true ↔ 0 < a ∧ a < p ∧ power a q = 1 := by
-  simp only [member, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, and_assoc]
 
 theorem response_valid {s : Response} : s.valid = true ↔ s.c < q ∧ s.v < q := by
   simp only [Response.valid, Bool.and_eq_true, decide_eq_true_eq]
@@ -52,7 +50,7 @@ theorem valid_inGroup {ct : Cipher} (h : ct.valid = true) : InGroup ct := by
 theorem times_inGroup {x y : Cipher} (hx : InGroup x) (hy : InGroup y) : InGroup (x.times y) :=
   ⟨mul_lt _ _, mul_order hx.2.1 hy.2.1, mul_lt _ _, mul_order hx.2.2.2 hy.2.2.2⟩
 
-theorem one_inGroup : InGroup ⟨1, 1⟩ := ⟨p_gt_one, one_power q, p_gt_one, one_power q⟩
+theorem one_inGroup : InGroup ⟨1, 1⟩ := ⟨one_lt_p, one_power q, one_lt_p, one_power q⟩
 
 /-- The executable product of ciphertexts in the group is in the group. -/
 theorem product_inGroup {cts : List Cipher} (h : ∀ ct ∈ cts, InGroup ct) :
@@ -98,14 +96,14 @@ theorem extract_one {a y : Nat} (ha : power a q = 1) (hy : power y q = 1) (hlt :
       rw [← power_order ha, show s.v + q - s'.v = s.v + (q - s'.v) by omega]
     _ = power a (witness s s' d) := power_power _ _ _
 
-/-- Under `Inverts`, two different challenges below `q` have a difference that
-    `Nat.powMod _ (q - 2) q` inverts. -/
-theorem challenge_inverse (hinv : Inverts) {s s' : Response} (hs : s.valid = true)
-    (hs' : s'.valid = true) (hne : s.c ≠ s'.c) :
+/-- Two different challenges below `q` have a difference that
+    `Nat.powMod _ (q - 2) q` inverts, because `q` is prime. -/
+theorem challenge_inverse {s s' : Response} (hs : s.valid = true) (hs' : s'.valid = true)
+    (hne : s.c ≠ s'.c) :
     (s'.c + q - s.c) % q * Nat.powMod ((s'.c + q - s.c) % q) (q - 2) q % q = 1 := by
   rw [response_valid] at hs hs'
   obtain ⟨hpos, hlt⟩ := difference_pos hs.1 hs'.1 hne
-  exact hinv _ hpos hlt
+  exact q_inverse _ hpos hlt
 
 /-! ## The Chaum-Pedersen check -/
 
@@ -147,7 +145,7 @@ theorem chaum_pedersen_extract {left right publicLeft publicRight : Nat}
 
 /-- Special soundness of `commitments`. Two valid answers with different
     challenges and the same commitment bytes imply the statement. -/
-theorem chaum_pedersen_sound (hinv : Inverts) {left right publicLeft publicRight : Nat}
+theorem chaum_pedersen_sound {left right publicLeft publicRight : Nat}
     (hl : power left q = 1) (hr : power right q = 1)
     (hpl : power publicLeft q = 1) (hpr : power publicRight q = 1)
     (hll : publicLeft < p) (hrl : publicRight < p)
@@ -155,11 +153,11 @@ theorem chaum_pedersen_sound (hinv : Inverts) {left right publicLeft publicRight
     (h : commitments left right publicLeft publicRight s =
       commitments left right publicLeft publicRight s') :
     SameLog left right publicLeft publicRight :=
-  ⟨_, chaum_pedersen_extract hl hr hpl hpr hll hrl hs hs' (challenge_inverse hinv hs hs' hne) h⟩
+  ⟨_, chaum_pedersen_extract hl hr hpl hpr hll hrl hs hs' (challenge_inverse hs hs' hne) h⟩
 
 /-- The unique-challenge form. If the statement is false, two valid answers
     that recompute to the same commitment bytes carry the same challenge. -/
-theorem chaum_pedersen_unique (hinv : Inverts) {left right publicLeft publicRight : Nat}
+theorem chaum_pedersen_unique {left right publicLeft publicRight : Nat}
     (hl : power left q = 1) (hr : power right q = 1)
     (hpl : power publicLeft q = 1) (hpr : power publicRight q = 1)
     (hll : publicLeft < p) (hrl : publicRight < p)
@@ -168,7 +166,7 @@ theorem chaum_pedersen_unique (hinv : Inverts) {left right publicLeft publicRigh
     (h : commitments left right publicLeft publicRight s =
       commitments left right publicLeft publicRight s') : s.c = s'.c :=
   Classical.byContradiction fun hne =>
-    hfalse (chaum_pedersen_sound hinv hl hr hpl hpr hll hrl hs hs' hne h)
+    hfalse (chaum_pedersen_sound hl hr hpl hpr hll hrl hs hs' hne h)
 
 open Classical in
 /-- The challenge of some valid answer that recomputes to the commitment bytes
@@ -184,7 +182,7 @@ noncomputable def forcedChallenge (left right publicLeft publicRight : Nat) (t :
     value `forcedChallenge` assigns to its commitment bytes. A verifier that
     compares the challenge with a hash of those bytes accepts only if the hash
     equals that value. -/
-theorem chaum_pedersen_forced (hinv : Inverts) {left right publicLeft publicRight : Nat}
+theorem chaum_pedersen_forced {left right publicLeft publicRight : Nat}
     (hl : power left q = 1) (hr : power right q = 1)
     (hpl : power publicLeft q = 1) (hpr : power publicRight q = 1)
     (hll : publicLeft < p) (hrl : publicRight < p)
@@ -196,7 +194,7 @@ theorem chaum_pedersen_forced (hinv : Inverts) {left right publicLeft publicRigh
       commitments left right publicLeft publicRight s' =
         commitments left right publicLeft publicRight s := ⟨s, hs, rfl⟩
   rw [forcedChallenge, dite_eq_left h]
-  exact chaum_pedersen_unique hinv hl hr hpl hpr hll hrl hs h.choose_spec.1 hfalse
+  exact chaum_pedersen_unique hl hr hpl hpr hll hrl hs h.choose_spec.1 hfalse
     h.choose_spec.2.symm
 
 /-! ## The knowledge proof of a guardian coefficient -/
@@ -225,21 +223,21 @@ theorem schnorr_extract {x : Nat} (hx : member x = true) {s s' : Response} {d : 
 /-- Special soundness of `coefficient`. Two accepted proofs for the same
     coefficient with the same commitment and different challenges show that
     the coefficient is a power of `g`. -/
-theorem knowledge_sound (hinv : Inverts) {epoch epoch' : Bytes} {i j i' j' x : Nat}
+theorem knowledge_sound {epoch epoch' : Bytes} {i j i' j' x : Nat}
     {s s' : Response} (h : KnowledgeProof epoch i j x s) (h' : KnowledgeProof epoch' i' j' x s')
     (hne : s.c ≠ s'.c)
     (hsame : point (mul (power g s.v) (power x s.c)) = point (mul (power g s'.v) (power x s'.c))) :
     ∃ w, x = power g w :=
-  ⟨_, schnorr_extract h.member h.valid h'.valid (challenge_inverse hinv h.valid h'.valid hne) hsame⟩
+  ⟨_, schnorr_extract h.member h.valid h'.valid (challenge_inverse h.valid h'.valid hne) hsame⟩
 
 /-- The unique-challenge form for `coefficient`. If `x` is not a power of `g`,
     two valid answers with the same commitment carry the same challenge. -/
-theorem knowledge_unique (hinv : Inverts) {x : Nat} (hx : member x = true) {s s' : Response}
+theorem knowledge_unique {x : Nat} (hx : member x = true) {s s' : Response}
     (hs : s.valid = true) (hs' : s'.valid = true) (hfalse : ¬ ∃ w, x = power g w)
     (hsame : point (mul (power g s.v) (power x s.c)) = point (mul (power g s'.v) (power x s'.c))) :
     s.c = s'.c :=
   Classical.byContradiction fun hne =>
-    hfalse ⟨_, schnorr_extract hx hs hs' (challenge_inverse hinv hs hs' hne) hsame⟩
+    hfalse ⟨_, schnorr_extract hx hs hs' (challenge_inverse hs hs' hne) hsame⟩
 
 /-! ## Encryptions of zero and of one -/
 
@@ -257,7 +255,7 @@ theorem lifted_zero_eq (key r : Nat) : lifted key r 0 = ⟨power g r, power key 
   rw [lifted, power_zero, mul_one (power_lt _ _)]
 
 theorem lifted_one_eq (key r : Nat) : lifted key r 1 = ⟨power g r, mul (power key r) g⟩ := by
-  rw [lifted, power_one g_lt]
+  rw [lifted, power_one g_lt_p]
 
 /-- An encryption of zero is a pair with one exponent to the bases `g` and
     `key`. This is the statement of the first branch of the selection proof. -/
@@ -320,7 +318,7 @@ theorem bitOK_iff {pin : Bytes} {key : Nat} {b : Ballot} :
     carry the same two challenges, or the ciphertext encrypts zero or one.
     This is special soundness and the unique-challenge form in one statement.
     `key` needs only a `q`-th power of one. -/
-theorem bit_openings (hinv : Inverts) {key : Nat} (hkey : power key q = 1) {b b' : Ballot}
+theorem bit_openings {key : Nat} (hkey : power key q = 1) {b b' : Ballot}
     (hct : b.ct.valid = true) (hsame : b'.ct = b.ct)
     (hz : b.zero.valid = true) (ho : b.one.valid = true)
     (hz' : b'.zero.valid = true) (ho' : b'.one.valid = true)
@@ -336,21 +334,21 @@ theorem bit_openings (hinv : Inverts) {key : Nat} (hkey : power key q = 1) {b b'
   · by_cases h1 : b'.one.c = b.one.c
     · exact .inl ⟨h0, h1⟩
     · exact .inr (.inr ((encrypts_one_iff hbl).mpr
-        (chaum_pedersen_sound hinv g_order hkey ha hshift hal (mul_lt _ _) ho' ho h1 hone)))
+        (chaum_pedersen_sound g_order hkey ha hshift hal (mul_lt _ _) ho' ho h1 hone)))
   · exact .inr (.inl (encrypts_zero_iff.mpr
-      (chaum_pedersen_sound hinv g_order hkey ha hb hal hbl hz' hz h0 hzero)))
+      (chaum_pedersen_sound g_order hkey ha hb hal hbl hz' hz h0 hzero)))
 
 /-- Special soundness of `bitOK`. Two accepted ballots with the same
     ciphertext and the same recomputed commitments that split the challenge
     differently show that the ciphertext encrypts zero or one. -/
-theorem bitOK_sound (hinv : Inverts) {key : Nat} (hkey : power key q = 1) {pin pin' : Bytes}
+theorem bitOK_sound {key : Nat} (hkey : power key q = 1) {pin pin' : Bytes}
     {b b' : Ballot} (h : bitOK pin key b = true) (h' : bitOK pin' key b' = true)
     (hsame : b'.ct = b.ct) (hzero : zeroCommit key b' = zeroCommit key b)
     (hone : oneCommit key b' = oneCommit key b)
     (hsplit : b'.zero.c ≠ b.zero.c ∨ b'.one.c ≠ b.one.c) : EncryptsBit key b.ct := by
   obtain ⟨hct, hz, ho, -⟩ := bitOK_iff.mp h
   obtain ⟨-, hz', ho', -⟩ := bitOK_iff.mp h'
-  rcases bit_openings hinv hkey hct hsame hz ho hz' ho' hzero hone with ⟨h0, h1⟩ | henc
+  rcases bit_openings hkey hct hsame hz ho hz' ho' hzero hone with ⟨h0, h1⟩ | henc
   · rcases hsplit with hne | hne
     · exact absurd h0 hne
     · exact absurd h1 hne
@@ -370,7 +368,7 @@ noncomputable def forcedBit (key : Nat) (ct : Cipher) (zero one : Bytes) : Nat :
 
     That a hash equals a value fixed by its own input with probability about
     `1 / q` is the random-oracle argument. It is not formalised. -/
-theorem bitOK_forced (hinv : Inverts) {key : Nat} (hkey : power key q = 1) {pin : Bytes}
+theorem bitOK_forced {key : Nat} (hkey : power key q = 1) {pin : Bytes}
     {b : Ballot} (h : bitOK pin key b = true) (hfalse : ¬ EncryptsBit key b.ct) :
     bitChallenge pin key b = forcedBit key b.ct (zeroCommit key b) (oneCommit key b) := by
   obtain ⟨hct, hz, ho, hsum⟩ := bitOK_iff.mp h
@@ -381,8 +379,8 @@ theorem bitOK_forced (hinv : Inverts) {key : Nat} (hkey : power key q = 1) {pin 
   have h1 : ¬ SameLog g key b.ct.a (mul b.ct.b (power g (q - 1))) :=
     fun hs => hfalse (.inr ((encrypts_one_iff hbl).mpr hs))
   rw [← hsum, forcedBit, zeroCommit, oneCommit,
-    ← chaum_pedersen_forced hinv g_order hkey ha hb hal hbl hz h0,
-    ← chaum_pedersen_forced hinv g_order hkey ha hshift hal (mul_lt _ _) ho h1]
+    ← chaum_pedersen_forced g_order hkey ha hb hal hbl hz h0,
+    ← chaum_pedersen_forced g_order hkey ha hshift hal (mul_lt _ _) ho h1]
 
 /-! ## The contest proof -/
 
@@ -400,7 +398,7 @@ structure ContestProof (key : Nat) (statement : Bytes) (votes : List Cipher) (s 
 /-- Special soundness of the contest proof. Two accepted proofs for the same
     selections with the same recomputed commitments and different challenges
     show that the product of the selections encrypts one. -/
-theorem contest_sound (hinv : Inverts) {key : Nat} (hkey : power key q = 1)
+theorem contest_sound {key : Nat} (hkey : power key q = 1)
     {votes : List Cipher} (hvotes : ∀ ct ∈ votes, ct.valid = true) {statement statement' : Bytes}
     {s s' : Response} (h : ContestProof key statement votes s)
     (h' : ContestProof key statement' votes s') (hne : s.c ≠ s'.c)
@@ -408,7 +406,7 @@ theorem contest_sound (hinv : Inverts) {key : Nat} (hkey : power key q = 1)
       commitments g key (product votes).a (mul (product votes).b (power g (q - 1))) s') :
     Encrypts key (product votes) 1 := by
   obtain ⟨hal, ha, hbl, hb⟩ := product_inGroup (fun ct hct => valid_inGroup (hvotes ct hct))
-  exact (encrypts_one_iff hbl).mpr (chaum_pedersen_sound hinv g_order hkey ha
+  exact (encrypts_one_iff hbl).mpr (chaum_pedersen_sound g_order hkey ha
     (mul_order hb (power_order_closed g_order _)) hal (mul_lt _ _) h.valid h'.valid hne hsame)
 
 /-- The unique-challenge form of the contest proof. If the product of the
@@ -417,7 +415,7 @@ theorem contest_sound (hinv : Inverts) {key : Nat} (hkey : power key q = 1)
     product and the commitment. The commitment is part of the hash input. The
     key and the product enter it through the pin and the digest of the encoded
     selections that `checkContest` places in `statement`. -/
-theorem contest_forced (hinv : Inverts) {key : Nat} (hkey : power key q = 1)
+theorem contest_forced {key : Nat} (hkey : power key q = 1)
     {votes : List Cipher} (hvotes : ∀ ct ∈ votes, ct.valid = true) {statement : Bytes}
     {s : Response} (h : ContestProof key statement votes s)
     (hfalse : ¬ Encrypts key (product votes) 1) :
@@ -427,7 +425,7 @@ theorem contest_forced (hinv : Inverts) {key : Nat} (hkey : power key q = 1)
         (commitments g key (product votes).a (mul (product votes).b (power g (q - 1))) s) := by
   obtain ⟨hal, ha, hbl, hb⟩ := product_inGroup (fun ct hct => valid_inGroup (hvotes ct hct))
   rw [← h.challenge]
-  exact chaum_pedersen_forced hinv g_order hkey ha (mul_order hb (power_order_closed g_order _))
+  exact chaum_pedersen_forced g_order hkey ha (mul_order hb (power_order_closed g_order _))
     hal (mul_lt _ _) h.valid (fun hs => hfalse ((encrypts_one_iff hbl).mpr hs))
 
 /-! ## The share proof -/
@@ -459,21 +457,21 @@ def HonestShare (e : Election) (i : Nat) (ct : Cipher) (d : Nat) : Prop :=
 /-- Special soundness of the share proof. Two accepted proofs for the same
     factor with the same recomputed commitments and different challenges show
     that the factor is honest. -/
-theorem share_sound (hinv : Inverts) {e : Election} (hkey : power e.key q = 1)
+theorem share_sound {e : Election} (hkey : power e.key q = 1)
     (hslope : power e.slope q = 1) {close close' : Bytes} {i j j' : Nat} {ct : Cipher}
     (hct : power ct.a q = 1) {d : Nat} {s s' : Response} (h : ShareProof e close i j ct d s)
     (h' : ShareProof e close' i j' ct d s') (hne : s.c ≠ s'.c)
     (hsame : commitments g ct.a (e.shareKey i) d s = commitments g ct.a (e.shareKey i) d s') :
     HonestShare e i ct d := by
   obtain ⟨-, hdl, hd⟩ := member_iff.mp h.member
-  exact chaum_pedersen_sound hinv g_order hct (shareKey_order hkey hslope i) hd (shareKey_lt e i)
+  exact chaum_pedersen_sound g_order hct (shareKey_order hkey hslope i) hd (shareKey_lt e i)
     hdl h.valid h'.valid hne hsame
 
 /-- The unique-challenge form of the share proof. If the factor is not honest,
     the hash an accepted share proof was compared with equals
     `forcedChallenge`, a value fixed by the ciphertext, the share key, the
     factor and the commitment. All four are part of the hash input. -/
-theorem share_forced (hinv : Inverts) {e : Election} (hkey : power e.key q = 1)
+theorem share_forced {e : Election} (hkey : power e.key q = 1)
     (hslope : power e.slope q = 1) {close : Bytes} {i j : Nat} {ct : Cipher}
     (hct : power ct.a q = 1) {d : Nat} {s : Response} (h : ShareProof e close i j ct d s)
     (hfalse : ¬ HonestShare e i ct d) :
@@ -482,7 +480,7 @@ theorem share_forced (hinv : Inverts) {e : Election} (hkey : power e.key q = 1)
       forcedChallenge g ct.a (e.shareKey i) d (commitments g ct.a (e.shareKey i) d s) := by
   obtain ⟨-, hdl, hd⟩ := member_iff.mp h.member
   rw [← h.challenge]
-  exact chaum_pedersen_forced hinv g_order hct (shareKey_order hkey hslope i) hd (shareKey_lt e i)
+  exact chaum_pedersen_forced g_order hct (shareKey_order hkey hslope i) hd (shareKey_lt e i)
     hdl h.valid hfalse
 
 /-! ## The forced values are functions of the hash inputs

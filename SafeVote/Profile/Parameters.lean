@@ -99,6 +99,20 @@ theorem q_prime : Prime q := q_lucas.prime
 /-- `q` is positive. -/
 theorem q_pos : 0 < q := Nat.lt_of_lt_of_le (by decide) q_prime.1
 
+/-- `q` exceeds one. -/
+theorem one_lt_q : 1 < q := q_prime.1
+
+/-- `q` exceeds `2 ^ 32`, the bound on the declared roll and on a guardian
+    index. -/
+theorem q_large : 2 ^ 32 < q := by
+  rw [q_value]
+  decide
+
+/-- `q` is below `2 ^ 256`, so it fits in 32 bytes. -/
+theorem q_fits : q < 2 ^ 256 := by
+  rw [q_value]
+  decide
+
 /-- A product divisible by `q` has a factor divisible by `q`. -/
 theorem q_dvd_mul {a b : Nat} (h : q ∣ a * b) : q ∣ a ∨ q ∣ b := q_prime.dvd_mul h
 
@@ -157,35 +171,47 @@ theorem num_limbBytes (ws : Array UInt32) : num (limbBytes ws) = limbValue ws :=
   rw [limbBytes, limbValue, ← Array.foldl_toList, ← Array.foldl_toList, num_foldl_be32]
   rfl
 
-/-! ## The generator `g` -/
+/-! ## The modulus `p` and the generator `g` -/
 
-/-- What the kernel computes about `p` and `g`. `standardGroup` builds each byte
-    string with a function that unfolds to the same term as `limbBytes`. The
-    goal is restated with `limbBytes`, `num_limbBytes` turns both numbers into
-    the values of their limbs, and the kernel computes on those. -/
-private theorem g_computed : 1 < g ∧ g < p ∧ Nat.powMod g q p = 1 := by
+/-- What the kernel computes about `p` and `g`, in one evaluation. This is the
+    only place where the kernel raises `g` to `q`. `standardGroup` builds each
+    byte string with a function that unfolds to the same term as `limbBytes`.
+    The goal is restated with `limbBytes`, `num_limbBytes` turns both numbers
+    into the values of their limbs, and the kernel computes on those. -/
+private theorem g_computed :
+    1 < g ∧ g < p ∧ p < 256 ^ 512 ∧ Nat.powMod g q p = 1 := by
   unfold p g ElectionGuard.standardGroup
   dsimp only
   show 1 < num (limbBytes _) ∧ num (limbBytes _) < num (limbBytes _) ∧
-    Nat.powMod (num (limbBytes _)) q (num (limbBytes _)) = 1
+    num (limbBytes _) < 256 ^ 512 ∧ Nat.powMod (num (limbBytes _)) q (num (limbBytes _)) = 1
   rw [num_limbBytes, num_limbBytes]
   decide +kernel
+
+/-- `g` exceeds one. -/
+theorem one_lt_g : 1 < g := g_computed.1
 
 /-- `g` is below `p`. -/
 theorem g_lt_p : g < p := g_computed.2.1
 
 /-- `g` is positive. -/
-theorem g_pos : 0 < g := Nat.lt_trans (by decide) g_computed.1
+theorem g_pos : 0 < g := Nat.lt_trans (by decide) one_lt_g
 
 /-- `g` is not one. -/
-theorem g_ne_one : g ≠ 1 := Nat.ne_of_gt g_computed.1
+theorem g_ne_one : g ≠ 1 := Nat.ne_of_gt one_lt_g
 
 /-- `p` exceeds one. This is the hypothesis `hp` of `Box.product_lifted`. -/
-theorem one_lt_p : 1 < p := Nat.lt_trans g_computed.1 g_lt_p
+theorem one_lt_p : 1 < p := Nat.lt_trans one_lt_g g_lt_p
+
+/-- `p` is positive. -/
+theorem p_pos : 0 < p := Nat.lt_trans Nat.zero_lt_one one_lt_p
+
+/-- `p` is below `256 ^ 512`, so a residue modulo `p` fits the 512 bytes of
+    `point`. -/
+theorem p_fits : p < 256 ^ 512 := g_computed.2.2.1
 
 /-- The `q`-th power of `g` is one modulo `p`. This is the hypothesis `hg` of
     `Box.column_check_iff`. -/
-theorem g_order : power g q = 1 := g_computed.2.2
+theorem g_order : power g q = 1 := g_computed.2.2.2
 
 /-! ## Elements of order `q`
 
