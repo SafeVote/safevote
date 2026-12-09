@@ -104,7 +104,7 @@ try {
   const opened = async (
     viewport: { width: number; height: number },
     story: Story,
-  ): Promise<{ context: BrowserContext; page: Page }> => {
+  ): Promise<{ context: BrowserContext; page: Page; drawn: boolean }> => {
     const context = await browser.newContext({ viewport, reducedMotion: "reduce" });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
@@ -121,16 +121,32 @@ try {
     await page.goto(
       `${origin}/iframe.html?id=${encodeURIComponent(story.id)}&viewMode=story&globals=a11y.manual:!true`,
     );
-    await page.locator("body.sb-show-main, body.sb-show-errordisplay").waitFor();
-    if (await page.locator("body.sb-show-errordisplay").count())
-      problems.push(`${story.id}: the story did not render`);
+    // Storybook marks the page when it shows the story and when it gives up on it. A page that
+    // shows only the error has nothing in view, so the wait is for the mark and not for a sight.
+    const failed = page.locator("body.sb-show-errordisplay");
+    await page.locator("body.sb-show-main").or(failed).waitFor({ state: "attached" });
+    if (await failed.count()) {
+      const message = (await page.locator("#error-message").textContent()) ?? "";
+      problems.push(`${story.id}: the story did not render: ${message.trim()}`);
+      return { context, page, drawn: false };
+    }
+    await page.waitForFunction(
+      () => (document.getElementById("storybook-root")?.childNodes.length ?? 0) > 0,
+    );
     await page.evaluate(() => document.fonts.ready);
-    return { context, page };
+    return { context, page, drawn: true };
   };
   mkdirSync(out, { recursive: true });
   for (const story of stories) {
+    let drew = true;
     for (const size of widths) {
-      const { context, page } = await opened(size, story);
+      const { context, page, drawn } = await opened(size, story);
+      if (!drawn) {
+        // It is reported once. There is nothing to check or to picture.
+        drew = false;
+        await context.close();
+        break;
+      }
       if (size.name === "phone") {
         if (await page.evaluate(() => "axe" in globalThis))
           problems.push(`${story.id}: Storybook ran an accessibility check of its own`);
@@ -164,6 +180,7 @@ try {
       pictures.push({ story, width: size.name, file });
       await context.close();
     }
+    if (!drew) continue;
     const { context, page } = await opened(narrow, story);
     if (!(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)))
       problems.push(`${story.id}: wider than a ${narrow.width} px window`);
