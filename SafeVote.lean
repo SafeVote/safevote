@@ -22,3 +22,4 @@ import SafeVote.Profile.Prime
 import SafeVote.Profile.Parameters
 import SafeVote.Reconcile
 import SafeVote.Reconcile.Codec
+import SafeVote.Cbor
