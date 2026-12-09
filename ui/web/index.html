@@ -10,7 +10,8 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; font-src 'self' file:; img-src 'self' file: data:; connect-src 'none'; base-uri 'none'; form-action 'none'"
     />
-    <title>SafeVote · Voting desk</title>
+    <!-- desk.js sets the title of each screen from the message catalogue. -->
+    <title>SafeVote practice desk</title>
     <link rel="stylesheet" href="desk.css" />
     <script defer src="example.js"></script>
     <script defer src="verifier.js"></script>
@@ -18,17 +19,9 @@
     <script defer src="desk.js"></script>
   </head>
   <body>
-    <a class="skip" href="#view">Skip to voting desk</a>
-    <header>
-      <div class="mast">
-        <div class="brand"><span class="mark" aria-hidden="true">✓</span>SafeVote</div>
-        <span class="environment">Practice election</span>
-      </div>
-    </header>
-    <div class="shell">
-      <div id="desk"></div>
-      <footer>SafeVote <span>Offline voting desk</span></footer>
-    </div>
-    <noscript>This local voting desk needs JavaScript to run its verifier.</noscript>
+    <!-- The page, its masthead and its footer are drawn by desk.js with text
+         from ui/i18n/locales. -->
+    <div id="desk"></div>
+    <noscript>The practice desk needs JavaScript to check ballots on this device.</noscript>
   </body>
 </html>
