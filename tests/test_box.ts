@@ -152,19 +152,51 @@ async function refuseOutsiders(e: Election, enrolled: Credential): Promise<void>
     await closed(hosted);
   }
 }
-// A verifier that runs out of time is the service’s condition. The voter is
-// told to try again, not that the ballot was wrong.
-async function reportTimeoutAsBusy(): Promise<void> {
+// A verifier that runs out of time is the service’s condition, and so is a
+// writer gate that finds its database a step behind. The voter is told to try
+// again, not that the ballot was wrong. The operator's log names each reason
+// the voter was not told, once a second at most, and never quotes a request.
+async function reportServiceConditions(): Promise<void> {
+  const reasons = [
+    "verifier-timeout",
+    "authority-prefix-disagreement",
+    "authority-prefix-disagreement",
+    "revision-conflict",
+    "writer-fenced",
+    "Unexpected token 'x', \"secret\" is not valid JSON",
+    "authority-prefix-disagreement",
+  ];
+  const lines: string[] = [];
+  let second = 1000;
   const slow = await serve(intake, {
     port: 0,
+    clock: () => second,
+    log: (line) => lines.push(line),
     hostedBox: {
       ...live().box,
-      accept: () => Promise.reject(new Error("verifier-timeout")),
+      accept: () => Promise.reject(new Error(reasons.shift())),
       close: () => undefined,
     },
   });
   try {
-    assert.deepEqual(await send(slow.origin, "/cast", []), [503, { error: "busy" }]);
+    const busy = [503, { error: "busy" }],
+      failed = [400, { error: "request-failed" }];
+    const cast = (): Promise<unknown> => send(slow.origin, "/cast", []);
+    assert.deepEqual(await cast(), busy);
+    assert.deepEqual(await cast(), busy);
+    assert.deepEqual(await cast(), busy);
+    assert.deepEqual(await cast(), [409, { error: "revision-conflict" }]);
+    assert.deepEqual(await cast(), failed);
+    assert.deepEqual(await cast(), failed);
+    second++;
+    assert.deepEqual(await cast(), busy);
+    assert.deepEqual(lines, [
+      "Refused /cast verifier-timeout",
+      "Refused /cast authority-prefix-disagreement",
+      "Refused /cast writer-fenced",
+      "Refused /cast operation-failed",
+      "Refused /cast authority-prefix-disagreement and 1 more",
+    ]);
   } finally {
     await closed(slow);
   }
@@ -202,7 +234,7 @@ async function exercise(): Promise<void> {
   assert.deepEqual(await post(proof, "/status"), [200, null]);
   assert.equal((await post(proof, "/status"))[0], 403);
   await refuseOutsiders(e, a);
-  await reportTimeoutAsBusy();
+  await reportServiceConditions();
   assert.equal((await post(old, "/cast", { origin: "https://wrong.example" }))[0], 403);
   assert.equal((await post(next))[0], 409);
   const invalid = structuredClone(old);

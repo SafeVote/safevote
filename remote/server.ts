@@ -37,6 +37,11 @@ const codes = new Map([
   ["invalid-contest-proof", 400],
   ["invalid-selection-proof", 400],
 ]);
+// The service's own condition, not a fault in the request. The voter is told to try again.
+// A verifier ran out of time, or the writer gate found this database a step behind the
+// authority. That is its state for a moment each time the archive records a ballot, and its
+// state for as long as an operator must not let it write.
+const conditions = new Set(["verifier-timeout", "authority-prefix-disagreement"]);
 // A slow sender may hold an upload slot, but never one of the verifier slots.
 // The per-address share equals the verifier limit, so a deployment whose
 // clients all arrive from one proxy address keeps its full capacity.
@@ -81,6 +86,12 @@ export type ServeOptions = {
   clock?: () => number;
   organizerUrl?: string | null;
   hostedBox?: BallotService;
+  /**
+   * Receives one line for a request the service could not serve, when the voter was not told
+   * the reason. The line names the reason by its code and nothing about the voter or the
+   * request. At most one line a second is written for each reason.
+   */
+  log?: (line: string) => void;
 };
 export type Served = { server: HttpServer | HttpsServer; origin: string; box: BallotService };
 
@@ -112,7 +123,14 @@ function pinnable(hostname: string): boolean {
 
 export async function serve(
   root: string,
-  { port: requestedPort = 8080, tls, clock, organizerUrl = null, hostedBox }: ServeOptions = {},
+  {
+    port: requestedPort = 8080,
+    tls,
+    clock,
+    organizerUrl = null,
+    hostedBox,
+    log,
+  }: ServeOptions = {},
 ): Promise<Served> {
   if (organizerUrl) {
     const u = new URL(organizerUrl);
@@ -157,6 +175,27 @@ export async function serve(
     if (seen.size >= 32768) throw Error("busy");
     seen.set(nonce, now + 181000);
     return box.lookup(voter);
+  }
+  // A reason is one of this code's fixed codes. Any other message, a parser's or a database's
+  // included, may quote the request and is written as operation-failed.
+  const second = clock ?? ((): number => Math.floor(Date.now() / 1000));
+  const reported = new Map<string, { last: number; held: number }>();
+  function report(path: string, raised: string): void {
+    if (!log) return;
+    const known =
+      /^[a-z]+(?:-[a-z]+)+$/.test(raised) && (reported.has(raised) || reported.size < 64);
+    const reason = known ? raised : "operation-failed";
+    const entry = reported.get(reason) ?? { last: -1, held: 0 };
+    reported.set(reason, entry);
+    const now = second();
+    if (entry.last === now) {
+      entry.held++;
+      return;
+    }
+    const route = path === "/cast" || path === "/status" ? path : "request";
+    log("Refused " + route + " " + reason + (entry.held ? " and " + entry.held + " more" : ""));
+    entry.last = now;
+    entry.held = 0;
   }
   const uploads = new Map<string, number>();
   let uploading = 0,
@@ -246,9 +285,10 @@ export async function serve(
       reply(404, { error: "unavailable" });
     } catch (err) {
       const raised = err instanceof Error ? err.message : "";
-      // A verifier that ran out of time is the service’s condition, not a fault in the request.
-      const message = raised === "verifier-timeout" ? "busy" : raised;
+      const message = conditions.has(raised) ? "busy" : raised;
       const code = codes.get(message);
+      // The voter sees busy or request-failed. Only the operator sees why.
+      if (message !== raised || code === undefined) report(path, raised);
       reply(code ?? 400, { error: code === undefined ? "request-failed" : message });
     }
   };

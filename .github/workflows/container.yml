@@ -110,6 +110,8 @@ jobs:
       COMPOSE_FILE: deploy/container/compose.yaml
       # The voting window, counted from the first start of the election service.
       SV_REHEARSAL_SECONDS: "120"
+      # Both database servers log the text of every statement, without its parameters.
+      SV_REHEARSAL_SQL_LOG: all
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,6 +154,14 @@ jobs:
           retained=$(docker compose --profile hosted exec -T archive sh -c 'ls /archive/*/slots')
           echo "retained: $retained"
           [ "$retained" = 0000000000 ]
+      - name: Statements the two databases ran for that ballot
+        if: ${{ !cancelled() }}
+        run: |
+          docker compose --profile hosted logs --no-color --timestamps --since 60s ingress archive
+          for service in postgres authority; do
+            docker compose --profile hosted logs --no-color --since 60s "$service" \
+              | grep -E 'sv_(box|guard)\.|BEGIN|COMMIT|ROLLBACK|ERROR' | tail -n 120
+          done
       - name: An unsigned ballot is refused
         run: |
           code=$(curl --silent --cacert "$RUNNER_TEMP/ca.pem" --output "$RUNNER_TEMP/refusal.json" \

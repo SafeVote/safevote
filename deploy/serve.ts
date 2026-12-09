@@ -34,6 +34,7 @@ guarded(async () => {
       port: Number(process.env["PORT"] || 8443),
       organizerUrl: process.env["SAFEVOTE_ORGANIZER_URL"] || null,
       hostedBox,
+      log: (line) => console.error(line),
     });
     server.once("close", () => void gateway.end());
     console.log("Ready", ready);

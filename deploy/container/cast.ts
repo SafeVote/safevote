@@ -6,9 +6,11 @@
 // it and verifies the signed receipt. It prints the receipt on one line.
 //
 // The hosted service answers {"state":"pending"} until its archive has
-// retained the ballot. With WAIT_SECONDS the helper sends the same ballot
-// again each second, as a browser does, and fails if no receipt arrives in
-// that time. Without it the helper prints the pending answer and stops.
+// retained the ballot, and {"error":"busy"} while it cannot take a request.
+// With WAIT_SECONDS the helper sends the same ballot again each second, as a
+// voter does with the page's retry button, and fails if no receipt arrives in
+// that time. Without it the helper prints the pending answer and stops. Each
+// answer is noted on standard error.
 //
 //   node deploy/container/cast.ts DIRECTORY ORIGIN [VOTER] [WAIT_SECONDS]
 //
@@ -65,22 +67,26 @@ const address = origin + "/cast",
 async function send(): Promise<[status: number, answer: unknown]> {
   const response = await fetch(address, request);
   const answer: unknown = await response.json();
-  if (!response.ok) throw Error("The service refused the ballot: " + JSON.stringify(answer));
-  return [response.status, answer];
+  const { status } = response;
+  console.error("The service answered", status, status === 200 ? "with a receipt" : answer);
+  // Pending and busy both mean that the same ballot may be sent again.
+  if (status !== 200 && status !== 202 && status !== 503)
+    throw Error("The service refused the ballot: " + status + " " + JSON.stringify(answer));
+  return [status, answer];
 }
 
 const until = performance.now() + wait * 1000;
 let [status, answer] = await send();
-while (status === 202 && performance.now() < until) {
+while (status !== 200 && performance.now() < until) {
   await pause(1000);
   [status, answer] = await send();
 }
-if (status === 202) {
-  if (wait > 0)
-    throw Error("No receipt after " + wait + " seconds. Is an archive retaining ballots?");
-  console.log(JSON.stringify(answer));
-} else {
+if (status === 200) {
   // Throws unless the intake key signed a receipt for exactly this ballot.
   await B.receipt(election, answer, tracker);
-  console.log(JSON.stringify(answer));
+} else if (wait > 0 || status !== 202) {
+  throw Error(
+    "No receipt after " + wait + " seconds. The last answer was " + JSON.stringify(answer) + ".",
+  );
 }
+console.log(JSON.stringify(answer));

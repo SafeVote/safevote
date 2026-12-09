@@ -81,6 +81,8 @@ Send it a practice ballot. The command waits for the receipt, verifies it and pr
 docker compose -f deploy/container/compose.yaml --profile hosted --profile hosted-cast run --rm --no-deps cast-hosted
 ```
 
+Until the ballot is retained the ingress answers `pending`. While it cannot take a request it answers `busy`. The command sends the same ballot again after either. When the ingress refuses a request without telling the voter why, its log names the reason as a line such as `Refused /cast writer-fenced`, at most once a second for each reason and with nothing about the voter or the request.
+
 Close the hosted election after its window. This freezes the hosted intake, rebuilds the board from the archive, signs and tallies as the default `finish` service does, and releases the record to `https://localhost:8443/record`:
 
 ```sh
@@ -102,6 +104,7 @@ A failed first start can leave partial state. Remove the volumes and start again
 | Variable | Used by | Meaning |
 | --- | --- | --- |
 | `SV_REHEARSAL_SECONDS` | `election` | Length of the voting window from first start. Default 3600. |
+| `SV_REHEARSAL_SQL_LOG` | `postgres`, `authority` | Set to `all` to have both database servers log the text of every SQL statement, without its parameters. Default `none`. |
 | `SAFEVOTE_ORGANIZER_URL` | `voter`, `ingress` | Link back to the organizer. Fixed to `http://localhost:9090`. |
 | `SV_HEALTH_PORT` | health probe | Loopback HTTP port to probe. Unset means healthy. |
 | `SV_ELECTION_PIN` | hosted services | Read at start from `fingerprint.txt`. A real deployment pins it independently. |

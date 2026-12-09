@@ -76,6 +76,7 @@ async function run([cmd = "", a, b, c, ...rest]: string[]): Promise<unknown> {
       const options: ServeOptions = {
         port: b === undefined ? 8080 : Number(b),
         organizerUrl: process.env["SAFEVOTE_ORGANIZER_URL"] || null,
+        log: (line) => console.error(line),
       };
       if (c) options.tls = tlsOptions(read(c));
       const { origin } = await serve(required(a), options);

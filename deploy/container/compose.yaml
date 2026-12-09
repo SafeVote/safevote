@@ -188,6 +188,11 @@ services:
       - ssl_cert_file=/tls/server.pem
       - -c
       - ssl_key_file=/tls/server-key.pem
+      # Statement text only, never a parameter. Off unless SV_REHEARSAL_SQL_LOG is set.
+      - -c
+      - log_statement=${SV_REHEARSAL_SQL_LOG:-none}
+      - -c
+      - log_parameter_max_length=0
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "sv_owner", "-d", "safevote"]
       interval: 5s
@@ -218,6 +223,11 @@ services:
       - ssl_cert_file=/tls/server.pem
       - -c
       - ssl_key_file=/tls/server-key.pem
+      # Statement text only, never a parameter. Off unless SV_REHEARSAL_SQL_LOG is set.
+      - -c
+      - log_statement=${SV_REHEARSAL_SQL_LOG:-none}
+      - -c
+      - log_parameter_max_length=0
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "sv_gate_owner", "-d", "authority"]
       interval: 5s
