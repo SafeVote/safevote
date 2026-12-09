@@ -10,3 +10,8 @@ __pycache__/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+
+node_modules/
+/organizer-data/
+.env
+.env.*
