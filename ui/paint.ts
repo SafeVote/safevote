@@ -9,12 +9,18 @@
  */
 export function painted(): Promise<void> {
   return new Promise((resolve) => {
-    // A hidden page gets no animation frame. This timer keeps the work moving.
-    const hidden = setTimeout(resolve, 120);
+    // A hidden page gets no animation frame, and nobody is reading it.
+    if (document.visibilityState === "hidden") {
+      setTimeout(resolve, 0);
+      return;
+    }
+    // A busy device can take a while to give a visible page its frame. The
+    // timer only keeps the work moving if no frame comes at all.
+    const stalled = setTimeout(resolve, 500);
     requestAnimationFrame(() => {
       // A frame callback runs before the paint. A task queued from it runs after.
       setTimeout(() => {
-        clearTimeout(hidden);
+        clearTimeout(stalled);
         resolve();
       }, 0);
     });
