@@ -1,5 +1,7 @@
 // Run only through ./deploy/test-postgres.sh deploy/test-ingress.ts.
 import { Pool } from "pg";
+import { randomBytes } from "node:crypto";
+import { initializeGate, writerGate, bindingFor } from "./postgres/recovery.ts";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
@@ -18,27 +20,46 @@ assert.equal(cfg.ssl.rejectUnauthorized, true);
 assert.throws(() =>
   connectionOptions({ SV_DATABASE_URL: "postgres://name:secret@localhost/db?sslmode=disable" }),
 );
-const connect = (user) => new Pool({ host: socket, user, database: "postgres", port: 5432, ssl: false });
+const connect = (user, database = "postgres") =>
+  new Pool({ host: socket, user, database, port: 5432, ssl: false });
 const owner = connect("sv_owner"),
   worker = connect("sv_archive"),
-  intake = connect("sv_in");
+  intake = connect("sv_in"),
+  authority = connect("sv_owner", "authority"),
+  gateIn = connect("sv_gate_in", "authority"),
+  gateArchive = connect("sv_gate_archive", "authority");
 let host, replica;
 try {
-  const install = (name) =>
-    owner.query(readFileSync(new URL("./postgres/" + name, import.meta.url), "utf8"));
+  const install = (name, db = owner) =>
+    db.query(readFileSync(new URL("./postgres/" + name, import.meta.url), "utf8"));
   await install("001_intake.sql");
   await owner.query("CREATE ROLE sv_in LOGIN; CREATE ROLE sv_archive LOGIN; CREATE ROLE sv_close LOGIN");
   await install("grants.sql");
+  await owner.query("CREATE DATABASE authority");
+  await owner.query(
+    "CREATE ROLE sv_gate_in LOGIN; CREATE ROLE sv_gate_archive LOGIN; CREATE ROLE sv_gate_observer LOGIN",
+  );
+  await install("authority.sql", authority);
+  await install("authority-grants.sql", authority);
   const { pin } = await setup(dir, { participants: 1 });
   const base = join(dir, "intake"),
     trust = configuration(base, pin);
   assert.throws(() => configuration(base, "00".repeat(32)), /wrong-deployment-pin/);
-  await provision(owner, trust, read(join(base, "roll.json")), {
-    intake: "sv_in",
-    archive: "sv_archive",
-    close: "sv_close",
-  });
-  const hostedBox = await openHostedBox({ trust, intake });
+  const token = randomBytes(32).toString("hex");
+  await initializeGate(authority, pin, token);
+  const gate = writerGate(gateIn, pin, token);
+  await provision(
+    owner,
+    trust,
+    read(join(base, "roll.json")),
+    {
+      intake: "sv_in",
+      archive: "sv_archive",
+      close: "sv_close",
+    },
+    bindingFor(token),
+  );
+  const hostedBox = await openHostedBox({ trust, intake, gate });
   host = await serve(join(dir, "public"), { port: 0, hostedBox });
   const file = read(join(dir, "voters", "1.json"));
   const key = await B.unlock(file, readFileSync(join(dir, "voters", "1.pass"), "utf8").trim());
@@ -54,7 +75,7 @@ try {
   }
   replica = await serve(join(dir, "public"), {
     port: 0,
-    hostedBox: await openHostedBox({ trust, intake: connect("sv_in") }),
+    hostedBox: await openHostedBox({ trust, intake: connect("sv_in"), gate }),
   });
   const status = await B.statusRequest(hostedBox.e, key);
   const both = await Promise.all([post("/status", status), post("/status", status, replica)]);
@@ -74,7 +95,7 @@ try {
       },
     };
   const sign = (msg) => signature(read(join(base, "key.json")), msg);
-  await retainNext(worker, trust, sign, archive);
+  await retainNext(worker, trust, sign, archive, writerGate(gateArchive, pin, token));
   const [code, ticket] = await post("/cast", packet);
   assert.equal(code, 200);
   await B.receipt(hostedBox.e, ticket);
@@ -90,5 +111,5 @@ try {
   if (replica) await new Promise((resolve) => replica.server.close(resolve));
   if (host) await new Promise((resolve) => host.server.close(resolve));
   else await intake.end();
-  await Promise.all([worker.end(), owner.end()]);
+  await Promise.all([worker.end(), owner.end(), gateIn.end(), gateArchive.end(), authority.end()]);
 }
