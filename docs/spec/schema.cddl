@@ -1,0 +1,310 @@
+; SafeVote format 2 (sv2) schema, CDDL (RFC 8610).
+; Draft, not yet implemented. The prose in docs/spec governs where it differs.
+;
+; Encoding subset (see 02-encoding.md): deterministic CBOR (RFC 8949 4.2),
+; restricted to four major types only:
+;   uint   (major 0)     non-negative integers
+;   bstr   (major 2)     byte strings
+;   tstr   (major 3)     UTF-8 text strings
+;   array  (major 4)     arrays
+; No negative integers, maps, tags, booleans, null, floats, or indefinite
+; lengths appear in any sv2 object. Booleans are uint .le 1. An optional value
+; is an array of zero or one element. Enumerations are short ASCII tstr drawn
+; from the registries in this specification.
+
+start = row
+
+; ---------------------------------------------------------------------------
+; Primitives
+; ---------------------------------------------------------------------------
+
+bool01 = uint .le 1
+opt<a0> = [? a0]                ; zero or one element
+
+digest  = bstr .size 32         ; SHA-256 output
+oct32   = bstr .size 32
+
+; Group element and scalar widths are fixed by the suite, not by the format
+; (see 01-notation-suites.md). They are byte strings of a suite-fixed length.
+gelt   = bstr                   ; one group element, suite-fixed width
+scalar = bstr                   ; one scalar mod group order, suite-fixed width
+
+; token: a restricted ASCII identifier, compared bytewise. 1..64 bytes from
+; [A-Za-z0-9] plus '-', '.', '_', ':'. (Enforced by the verifier, 02-encoding.)
+token = tstr .size (1..64)
+
+; Internationalised text: a non-empty list of [BCP 47 tag, string] pairs.
+i18n   = [+ [tag: tstr, str: tstr]]
+
+; External identifier: [type, value]. type in the SP 1500-100 set.
+extid  = [etype: ("fips" / "ocd-id" / "state-level" / "local-level"
+                  / "national-level" / "other"), value: tstr]
+extids = [* extid]
+
+; A sigma-protocol transcript element: challenge and response scalars.
+; (Commitments are recomputed by the verifier; see 03-context-hashing.md.)
+cp-proof = [challenge: scalar, response: scalar]
+
+; ---------------------------------------------------------------------------
+; Row framing and the log
+; ---------------------------------------------------------------------------
+; A row body is a typed object, encoded on its own and stored content-addressed
+; at blob/<hex(sha256(body))>. A log entry (the uint16-length-prefixed unit of
+; an entry bundle, see 07-log.md) names the type, the body digest and the few
+; public fields the log can be processed from without fetching the body.
+
+row = [rtype: token, version: uint, body: body-blob]
+
+critical = bool01               ; 1: a verifier that does not know rtype refuses
+
+log-entry = [rtype: token, version: uint, critical, bodydig: digest,
+             public: [* any]]
+
+body-blob = definition / policy-preset / roll-leaf / credential
+          / ballot-header / ballot-part / affidavit-commit
+          / decision / roll-amend / close-row
+          / ceremony-commit / ceremony-share / ceremony-final
+          / readiness / zero-report
+          / mix-row / open-row / ballots-row / count-row
+          / attestation / refusal / received
+
+; ---------------------------------------------------------------------------
+; Suite (01-notation-suites.md)
+; ---------------------------------------------------------------------------
+
+suite = [id: token,                 ; e.g. "sv2-int4096-sha256"
+         group: group-params,
+         orderBits: uint,           ; bit length of the group order
+         eltBytes: uint,            ; width of a group element, bytes
+         scalarBytes: uint,         ; width of a scalar, bytes
+         hash: token,               ; e.g. "sha256"
+         h2s: token,                ; hash-to-scalar method id
+         h2g: token,                ; hash-to-group method id
+         transport: token]          ; share-transport method id
+
+group-params = int-group / curve-group
+
+int-group  = ["int", p: bstr, q: bstr, g: bstr]
+; PENDING(curve-suite): curve-group parameters and the eltBytes/scalarBytes
+; above are fixed by the benchmark comparing P-256, ristretto255, P-384, P-521
+; and a 448-bit group.
+curve-group = ["curve", name: token]
+
+; ---------------------------------------------------------------------------
+; Definition and policy (04-definition-policy.md)
+; ---------------------------------------------------------------------------
+
+definition = [
+  format: "sv2",
+  suiteId: token,
+  mode: ("live" / "test"),
+  election: election-meta,
+  units:      [* unit],
+  parties:    [* party],
+  candidates: [* candidate],
+  contests:   [+ contest],
+  styles:     [+ style],
+  authorities: authorities,
+  policy:     policy,
+  externalIds: extids
+]
+
+election-meta = [id: token, name: i18n, etype: tstr, date: tstr,
+                 opens: uint, closes: uint, externalIds: extids]
+unit      = [id: token, utype: tstr, name: i18n, parentIds: [* token],
+             externalIds: extids]
+party     = [id: token, name: i18n, abbreviation: i18n, externalIds: extids]
+candidate = [id: token, ballotName: i18n, partyIds: [* token],
+             externalIds: extids]
+
+contest = [
+  id: token,
+  kind: ("candidate" / "measure" / "retention" / "party"),
+  name: i18n,
+  districtId: token,
+  variation: ("plurality" / "n-of-m" / "approval" / "cumulative" / "rcv"
+              / "majority" / "proportional" / "range" / "borda"
+              / "super-majority" / "other"),
+  votesAllowed: uint,            ; L
+  numberElected: uint,
+  ranksAllowed: uint,            ; 0 unless a ranked variation
+  optionRange: uint,             ; R; 1 for plain mark, >1 for cumulative/score
+  options: [+ option],
+  writeIns: opt<writeins>,
+  tally: ("sum" / "open"),
+  countingRule: [id: token, params: [* [token, tstr]]],
+  controls: opt<[contestIds: [* token], rule: token]>,
+  externalIds: extids
+]
+
+option = [
+  id: token,
+  kind: ("candidate" / "choice" / "write-in" / "party" / "list"
+         / "list-candidate" / "blank"),
+  candidateIds: [* token],
+  endorsementPartyIds: [* token],
+  name: i18n,
+  externalIds: extids
+]
+
+writeins = [slots: uint, mode: ("registered" / "counter" / "open"),
+            maxBytes: uint]
+
+style = [id: token, unitIds: [+ token], partyIds: [* token],
+         languages: [+ tstr],
+         content: [+ [contestId: token, optionIds: [+ token]]],
+         externalIds: extids]
+
+authorities = [
+  issuer:   sigkey,
+  reviewer: sigkey,
+  intake:   sigkey,
+  witnesses: quorum,
+  canvass:   quorum,
+  guardians: [n: uint, k: uint]
+]
+
+quorum = [keys: [+ sigkey], threshold: uint]
+
+; A signing key: a type id from the signature registry plus its public key.
+; Hybrid types carry one public key that is itself a sequence of parts.
+; PENDING(signature-registry): the concrete type ids and their default per
+; role are fixed by the post-quantum and hybrid study.
+sigkey = [sigtype: token, pub: bstr]
+sig    = [sigtype: token, value: bstr]
+
+policy = [
+  replacement: ("last-counts" / "first-counts" / "reissue" / "none"),
+  precedence: [* token],
+  acceptance: ("auto" / "reviewed"),
+  cureDeadline: opt<uint>,
+  castAsIntended: [* ("draft-check" / "second-device"
+                      / "second-device-deniable" / "mailed-codes")],
+  writeInModes: [* ("registered" / "counter" / "open")],
+  credentialTypes: [+ token],
+  minimumGroupSize: uint,
+  retention: [publicUntil: uint, archiveUntil: uint, pruneBodiesAfter: uint],
+  limits: verifier-limits
+]
+
+; A1/A5: size limits ride in the policy as verifier limits; the format itself
+; sets no fixed ceiling on contests, options, columns or roll size.
+verifier-limits = [maxContests: uint, maxOptionsPerContest: uint,
+                   maxColumns: uint, maxRoll: uint, maxRowBytes: uint,
+                   maxBallotBytes: uint, maxWriteInBytes: uint]
+
+policy-preset = [name: token, jurisdiction: tstr, policy: policy,
+                 signatures: [+ sig]]
+
+; ---------------------------------------------------------------------------
+; Roll, credentials, eligibility (05-roll-credentials.md)
+; ---------------------------------------------------------------------------
+
+roll-leaf = [handle: oct32, credentialId: digest, styleId: token,
+             unitId: token, category: token, regCommit: digest]
+
+; A credential binds a credential id to a public key of a registered type.
+; The default voter type is a hybrid voting key held behind the voter's
+; passkey (see 05 and 15); a platform-signature type is also registered.
+; PENDING(voter-credential): the concrete hybrid algorithms of the default
+; voter type and the COSE algorithm set of the platform-signature type are
+; fixed by the post-quantum and hybrid study.
+credential = [credentialId: digest, ctype: token, pub: bstr,
+              rpIdHash: opt<oct32>]      ; rpIdHash present for platform types
+
+affidavit-commit = [handle: oct32, tracker: digest, commitment: digest,
+                    time: uint]
+
+roll-amend = [handle: oct32, oldCredentialId: digest, newCredential: credential,
+              effect: ("void-earlier" / "keep-earlier"), reason: token,
+              signatures: [+ sig]]
+
+; ---------------------------------------------------------------------------
+; Ballot (06-ballot.md)
+; ---------------------------------------------------------------------------
+
+ballot-header = [
+  context: digest,              ; H_K, the election code
+  handle: oct32,
+  credentialId: digest,
+  revision: uint,
+  styleId: token,
+  voterTag: voter-tag,
+  parts: [+ [contestId: token, partDigest: digest]],
+  signature: sig                ; the voting-key signature over the tracker
+]
+
+; F1/F2: the tag is the public handle today; an encrypted tag with a proof is
+; reserved for hidden replacement on the mix.
+voter-tag = ["public"] / ["enc", gelt, gelt, cp-proof]
+
+ballot-part = [contestId: token,
+               columns: [+ ciphertext],
+               selection: [+ cp2],           ; one 0/1 proof per column
+               limit: opt<range-proof>,       ; L+1 branch proof over aggregate
+               ranks: opt<[+ range-proof]>,   ; ranked contests
+               writeIn: opt<writein-field>]
+
+; A ciphertext is typed so that hybrid or everlasting-privacy types are one
+; entry. The dl type is exponential ElGamal: (alpha, beta).
+; PENDING(ciphertext-registry): hybrid (discrete-log + lattice) and
+; commitment-consistent ciphertext types are fixed by the post-quantum study.
+ciphertext = [ctype: token, parts: [+ gelt]]
+
+cp2 = [r0: scalar, c0: scalar, r1: scalar, c1: scalar]   ; two-branch 0/1 proof
+range-proof = [bound: uint, branches: [+ cp-proof]]       ; L+1 branches
+
+writein-field = [ciphertext: [+ ciphertext], length: uint]
+
+; ---------------------------------------------------------------------------
+; Lifecycle (08-lifecycle.md)
+; ---------------------------------------------------------------------------
+
+decision = [handle: oct32, tracker: digest,
+            status: ("accepted" / "rejected" / "cured" / "not-counted"),
+            reason: token, signatures: [+ sig]]
+
+close-row = [kind: ("voting" / "canvass"), size: uint, root: digest,
+             signatures: [+ sig]]
+
+; ---------------------------------------------------------------------------
+; Guardians (09-guardians.md)
+; ---------------------------------------------------------------------------
+
+ceremony-commit = [i: uint, n: uint, k: uint,
+                   commitments: [+ gelt], transportPub: bstr,
+                   proof: cp-proof, signature: sig]
+ceremony-share  = [from: uint, to: uint, wrapped: bstr, signature: sig]
+ceremony-final  = [i: uint, guardianRecord: digest, signature: sig]
+readiness       = [i: uint, column: uint, factor: gelt, proof: cp-proof,
+                   signature: sig]
+zero-report     = [totals: [* uint], signatures: [+ sig]]
+
+; ---------------------------------------------------------------------------
+; Tally (10-tally.md)
+; ---------------------------------------------------------------------------
+
+; sum path
+count-row = [contestId: token, path: ("sum" / "open"),
+             totals: [* uint],
+             factors: opt<[+ [guardian: uint, [+ [gelt, cp-proof]]]]>,
+             certificate: opt<bstr>, signatures: [+ sig]]
+
+; open path
+mix-row = [contestId: token, stage: uint, inputDigest: digest,
+           output: [+ [+ ciphertext]], proof: shuffle-proof]
+open-row = [contestId: token, guardian: uint, [+ [gelt, cp-proof]]]
+ballots-row = [contestId: token, auditId: digest,
+               marks: [+ [+ uint]], writeIns: [* [pos: uint, text: tstr]]]
+
+; PENDING(shuffle-algorithm): the shuffle-proof structure is fixed by the
+; prototype comparing Terelius–Wikström and Bayer–Groth.
+shuffle-proof = bstr
+
+; ---------------------------------------------------------------------------
+; Disputes and evidence (11, 12)
+; ---------------------------------------------------------------------------
+
+received    = [handle: oct32, tracker: digest, time: uint, signature: sig]
+refusal     = [code: token, where: token, detail: opt<tstr>, signature: sig]
+attestation = [who: token, checkpoint: digest, steps: [+ uint], signature: sig]
