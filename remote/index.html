@@ -12,7 +12,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; font-src 'self' file:; connect-src 'self'; base-uri 'none'; form-action 'none'"
     />
-    <title>SafeVote · Vote from home</title>
+    <title>SafeVote</title>
     <link href="style.css" rel="stylesheet" />
     <script defer src="../ui/web/example.js"></script>
     <script defer src="../ui/web/verifier.js"></script>
@@ -21,8 +21,11 @@
     <script defer src="recount.js"></script>
     <script defer src="client.js"></script>
   </head>
+  <!-- Every word a person reads here comes from ui/i18n/locales/en/voter.ts and
+       is written in by client.js. Only the product name and the sentence for a
+       browser without scripts are fixed. -->
   <body>
-    <a class="skip" href="#heading">Skip to main content</a>
+    <a id="skip" class="skip" href="#heading"></a>
     <header>
       <div class="mast wrap">
         <div class="identity">
@@ -38,20 +41,18 @@
           </svg>
           SafeVote
         </div>
-        <nav aria-label="Voter tasks">
-          <button id="vote" type="button">Vote</button>
-          <button id="verify" type="button">Check a receipt</button>
-          <button id="enroll" type="button">Set up a key</button>
+        <nav id="tasks" hidden>
+          <button id="vote" type="button"></button>
+          <button id="verify" type="button"></button>
         </nav>
-        <span class="badge">Practice only</span>
+        <span id="badge" class="badge"></span>
       </div>
     </header>
 
     <main>
       <div class="layout wrap">
         <div id="intro" hidden>
-          <h1>Vote from home.<br /><em>See that it counted.</em></h1>
-          <p>Make your choices in private. Save a receipt to check your ballot after the election.</p>
+          <div id="intro-words"></div>
           <svg
             class="art"
             aria-hidden="true"
@@ -118,68 +119,21 @@
           </svg>
         </div>
         <div id="panel">
-          <section id="desk" aria-labelledby="heading"></section>
+          <section id="desk" aria-labelledby="heading">
+            <div class="waiting" aria-hidden="true"><span></span><span></span><span></span></div>
+          </section>
           <p id="progress" role="status" aria-live="polite"></p>
-          <p id="error" role="alert" tabindex="-1"></p>
           <noscript>Enable JavaScript to encrypt your ballot and check the count.</noscript>
         </div>
       </div>
-      <section id="guide" hidden aria-labelledby="why">
-        <div class="wrap">
-          <h2 id="why">How your vote is protected</h2>
-          <div class="explain">
-            <div>
-              <svg aria-hidden="true" viewBox="0 0 28 28">
-                <rect x="5" y="11" width="18" height="14" rx="3" />
-                <path d="M9 11V8a5 5 0 0 1 10 0v3m-5 6v3" />
-              </svg>
-              <h3>Your device seals the ballot</h3>
-              <p>
-                Your choices are scrambled before you send them. The server that receives the ballot has
-                no key to read it.
-              </p>
-            </div>
-            <div>
-              <svg aria-hidden="true" viewBox="0 0 28 28">
-                <path d="M6 3h16v22l-4-3-4 3-4-3-4 3ZM10 9h8m-8 5 3 3 6-6" />
-              </svg>
-              <h3>You get a signed receipt</h3>
-              <p>
-                It proves the service accepted your ballot without listing your choices. Keep it to check
-                the count later.
-              </p>
-            </div>
-            <div>
-              <svg aria-hidden="true" viewBox="0 0 28 28">
-                <circle cx="12" cy="12" r="9" />
-                <path d="m19 19 6 6M7 12l3 3 6-6" />
-              </svg>
-              <h3>Anyone can check the count</h3>
-              <p>
-                After voting closes, you can use the public election record to check the totals. Add your
-                receipt to check your ballot.
-              </p>
-            </div>
-          </div>
-          <details>
-            <summary>What still depends on trust?</summary>
-            <p>
-              Use a device you trust. It sees your choices as you mark them. The organizer decides who
-              can vote. Separate people oversee the count, and two of the three people holding parts of
-              the election key could work together to read individual ballots.
-            </p>
-            <p>
-              The public record shows when a voting key was used and whether it was used again. Someone
-              who connects that key to you can see that activity. Very small groups or unanimous results
-              can also reveal choices.
-            </p>
-          </details>
-        </div>
-      </section>
+      <section id="guide" hidden aria-labelledby="why"></section>
     </main>
     <footer class="wrap">
-      <p>Use fictional details only. This practice election has no official effect.</p>
-      <a id="organizer" hidden target="_blank" rel="noreferrer noopener">Organize an election ↗</a>
+      <p id="practice"></p>
+      <div id="links" hidden>
+        <button id="enroll" type="button"></button>
+        <a id="organizer" hidden target="_blank" rel="noreferrer noopener"></a>
+      </div>
     </footer>
   </body>
 </html>

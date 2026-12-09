@@ -246,23 +246,61 @@ try {
     clock: () => spec.start + 15,
     organizerUrl: admin.origin,
   });
-  const ballot = vote.origin.replace("127.0.0.1", "localhost") + "/#pin=" + pin;
+  const site = vote.origin.replace("127.0.0.1", "localhost");
+  const ballot = site + "/#pin=" + pin;
+  // The voter page reads the service clock from the Date header of the election
+  // reply. Intake runs on its own clock here, so the header is set to match it.
+  const onServiceClock = async (page: Page): Promise<void> => {
+    await page.route(site + "/election", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        headers: { ...response.headers(), date: new Date((spec.start + 15) * 1000).toUTCString() },
+      });
+    });
+  };
+  // The voter screens only this journey reaches. Each fits a 320px window, and
+  // is pictured on a phone and on a desktop when captures are asked for.
+  const voterShot = async (page: Page, name: string): Promise<void> => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    assert(await fits(page), name + " reflows at 320px");
+    if (process.env["SV_SCREENSHOTS"])
+      for (const [suffix, size] of [
+        ["", { width: 390, height: 844 }],
+        ["-desktop", { width: 1240, height: 850 }],
+      ] as const) {
+        await page.setViewportSize(size);
+        // A capture taken in the same moment as a viewport change can repeat part of the old frame.
+        await page.evaluate(
+          () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+        );
+        await shot(page, "voter-" + name + suffix);
+      }
+    await page.setViewportSize({ width: 1190, height: 850 });
+  };
   const fallback = await device(false);
   current = fallback;
+  await onServiceClock(fallback);
   await fallback.goto(ballot);
+  await button(fallback, "Continue");
   await fallback.setInputFiles("#key", keyFile);
   await fallback.fill("#pass", pass);
   await button(fallback, "Open ballot");
+  await heading(fallback, "Step 2 of 5 Make it easier to return");
+  await voterShot(fallback, "passkey-offer");
   await button(fallback, "Save with a passkey");
   await fallback.locator("#error:not(:empty)").waitFor();
   await checkPage(fallback, "unsupported passkey");
+  await voterShot(fallback, "passkey-unsupported");
   assert.equal(await fallback.evaluate((code) => SafeVoteVault.has(code), pin), false);
   await button(fallback, "Skip for now");
   await fallback.getByLabel("Yes", { exact: true }).waitFor();
   await fallback.context().close();
   current = person;
+  await onServiceClock(person);
   await person.goto("about:blank");
   await person.goto(ballot);
+  await button(person, "Continue");
   await person.setInputFiles("#key", keyFile);
   await person.fill("#pass", pass);
   await button(person, "Open ballot");
@@ -270,11 +308,16 @@ try {
   await person.getByLabel("Yes", { exact: true }).waitFor();
   await person.goto("about:blank");
   await person.goto(ballot);
+  await button(person, "Continue");
+  await heading(person, "Step 2 of 5 Unlock your ballot");
+  await person.getByRole("button", { name: "Use passkey", exact: true }).waitFor();
+  await checkPage(person, "unlock with a passkey");
+  await voterShot(person, "passkey-unlock");
   await button(person, "Use passkey");
   await person.getByLabel("Yes", { exact: true }).check();
   await button(person, "Review ballot");
   await button(person, "Cast ballot");
-  await heading(person, "Ballot received");
+  await heading(person, "Step 5 of 5 Ballot received");
   assert.deepEqual(secrets, []);
   await person.goto("about:blank");
   await person.goto(ballot);
@@ -313,13 +356,25 @@ try {
       }),
     pin,
   );
+  await button(person, "Continue");
   await button(person, "Use passkey");
   await person.getByText("That passkey does not match", { exact: false }).waitFor();
   await person.getByText("Manage this device", { exact: true }).click();
   await checkPage(person, "saved key removal");
-  person.once("dialog", (d) => d.accept());
+  await voterShot(person, "passkey-manage");
   await button(person, "Remove saved key");
+  // The page asks in its own dialog before it removes the saved key.
+  const removal = person.getByRole("dialog", {
+    name: "Remove the saved key from this browser?",
+    exact: true,
+  });
+  await removal.waitFor();
+  // Nothing is removed, and nothing says so, until the voter has answered.
+  assert.equal(await person.locator("#progress").innerText(), "");
+  await voterShot(person, "passkey-remove");
+  await removal.getByRole("button", { name: "Remove the saved key", exact: true }).click();
   await person.locator("#key").waitFor();
+  await person.getByText("The saved key was removed from this browser.").waitFor();
   assert.equal(await person.evaluate((code) => SafeVoteVault.has(code), pin), false);
   await signedRehearsal();
   assert.deepEqual(failures, []);

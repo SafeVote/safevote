@@ -3,13 +3,30 @@
 import type { Bytes } from "../ui/web/verifier.ts";
 import type { Credential, Need, ProtectedCredential } from "./protocol.ts";
 
+/**
+ * What a phone or password manager lists the passkey under. The voter client
+ * supplies both from its message catalogue. Neither is a secret or an input
+ * to any key.
+ */
+export interface PasskeyNames {
+  /** The name of the service that asks for the passkey. */
+  readonly service: string;
+  /** The name of this passkey among the others kept for the site. */
+  readonly account: string;
+}
+
 /** The `SafeVoteVault` global: a voter key wrapped under a passkey's PRF output. */
 export interface DeviceVault {
   /** Whether this origin and browser can offer a passkey-protected key at all. */
   readonly available: () => boolean;
   readonly has: (pin: string) => Promise<boolean>;
   /** Creates a passkey and stores the key file rewrapped under it. */
-  readonly save: (pin: string, title: string, file: unknown, password: string) => Promise<void>;
+  readonly save: (
+    pin: string,
+    names: PasskeyNames,
+    file: unknown,
+    password: string,
+  ) => Promise<void>;
   readonly forget: (pin: string) => Promise<undefined>;
   readonly unlock: (pin: string) => Promise<Credential>;
 }
@@ -158,19 +175,20 @@ const implementation: DeviceVault = (() => {
       output.fill(0);
     }
   }
-  async function save(pin: string, _title: string, file: unknown, password: string): Promise<void> {
+  async function save(
+    pin: string,
+    names: PasskeyNames,
+    file: unknown,
+    password: string,
+  ): Promise<void> {
     need(available(), "passkey-unsupported");
     W.raw(pin, 32);
     let created: globalThis.Credential | null;
     try {
       created = await navigator.credentials.create({
         publicKey: {
-          rp: { id: location.hostname, name: "SafeVote · Voting key" },
-          user: {
-            id: random(32),
-            name: "Voting key " + pin.slice(0, 8),
-            displayName: "Voting key " + pin.slice(0, 8),
-          },
+          rp: { id: location.hostname, name: names.service },
+          user: { id: random(32), name: names.account, displayName: names.account },
           challenge: random(32),
           pubKeyCredParams: [
             { type: "public-key", alg: -7 },

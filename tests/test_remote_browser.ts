@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Browser, Route } from "playwright-core";
+import type { Browser, Page, Route } from "playwright-core";
 import { setup, witness, seal, decrypt, tally, publish } from "../remote/operations.ts";
 import { serve } from "../remote/server.ts";
 import type { Served } from "../remote/server.ts";
@@ -15,71 +15,240 @@ const tmp = mkdtempSync(join(tmpdir(), "sv-web-"));
 const root = tmp + "/test";
 const pending = (route: Route): Promise<void> =>
   route.fulfill({ status: 202, json: { state: "pending" } });
+const refuse =
+  (error: string) =>
+  (route: Route): Promise<void> =>
+    route.fulfill({ status: 409, json: { error } });
+// The page reads the service clock from the Date header of the election reply.
+// Rewriting that header is how a test moves the voting window around the page.
+const serviceTime =
+  (seconds: () => number) =>
+  async (route: Route): Promise<void> => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), date: new Date(seconds() * 1000).toUTCString() },
+    });
+  };
+const phone = { width: 390, height: 844 };
+// A code as the page writes it: groups of four, four groups to a line.
+const grouped = (code: string): string =>
+  (code.match(/.{1,16}/g) ?? []).map((line) => (line.match(/.{1,4}/g) ?? []).join(" ")).join("\n");
+const fits = (target: Page): Promise<boolean> =>
+  target.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+// The controls on the page that a finger could miss: smaller than 44 CSS pixels
+// in either direction. A link inside a sentence is exempt, as is the dot of an
+// option whose whole label is the target.
+const smallTargets = (target: Page): Promise<string[]> =>
+  target.evaluate(() => {
+    const controls = document.querySelectorAll(
+      "button, a[href], summary, input, textarea, label.choice",
+    );
+    const small: string[] = [];
+    for (const control of controls) {
+      const { width, height } = control.getBoundingClientRect();
+      if (width === 0 && height === 0) continue;
+      if (control.matches(".choice input, p a, .skip")) continue;
+      if (width < 44 || height < 44)
+        small.push(
+          `${control.tagName.toLowerCase()} "${(control.textContent || control.id).trim()}" ${Math.round(width)}x${Math.round(height)}`,
+        );
+    }
+    return small;
+  });
+// A capture taken in the same moment as a viewport change can repeat part of the old frame.
+const resized = async (target: Page, size: { width: number; height: number }): Promise<void> => {
+  await target.setViewportSize(size);
+  await target.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+};
+// A button that has just changed colour is pictured in its new colour, not on the way there.
+const settled = (target: Page): Promise<void> =>
+  target.evaluate(async () => {
+    const changing = document.getAnimations().filter((one) => one instanceof CSSTransition);
+    await Promise.allSettled(changing.map((one) => one.finished));
+  });
 let srv: Served | undefined, browser: Browser | undefined;
 try {
-  const { pin, stop } = await setup(root, {
-    start: Math.floor(Date.now() / 1000) - 1,
-    seconds: 600,
-  });
+  const start = Math.floor(Date.now() / 1000) - 1;
+  const { pin, stop } = await setup(root, { start, seconds: 600 });
   let now = stop - 5;
   srv = await serve(root + "/intake", { port: 0, clock: () => now });
   const { origin } = srv;
+  const passphrase = readFileSync(root + "/voters/1.pass", "utf8").trim();
   browser = await launchBrowser(process.env["CHROMIUM"]);
-  const context = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-    acceptDownloads: true,
-  });
+  const context = await browser.newContext({ viewport: phone, acceptDownloads: true });
   const page = await context.newPage();
-  const shot = async (name: string): Promise<void> => {
+  const failures: string[] = [];
+  const watch = (target: Page): void => {
+    target.on("pageerror", (e) => failures.push(e.message));
+    target.setDefaultTimeout(10000);
+  };
+  watch(page);
+  // A phone and a desktop picture of the screen, and a check that it still fits a 320px window.
+  const shot = async (
+    name: string,
+    target: Page = page,
+    desktop = name + "-desktop",
+  ): Promise<void> => {
+    await target.setViewportSize({ width: 320, height: 700 });
+    assert(await fits(target), name + " reflows at 320px");
+    assert.deepEqual(await smallTargets(target), [], name + " targets at 320px");
+    await resized(target, phone);
+    assert.deepEqual(await smallTargets(target), [], name + " targets on a phone");
     const folder = process.env["SV_SCREENSHOTS"];
     if (!folder) return;
-    await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({ path: join(folder, name + ".png"), fullPage: true });
+    await target.evaluate(() => document.fonts.ready);
+    await settled(target);
+    await target.screenshot({ path: join(folder, name + ".png"), fullPage: true });
+    await resized(target, { width: 1240, height: 850 });
+    await target.screenshot({ path: join(folder, desktop + ".png"), fullPage: true });
+    await resized(target, phone);
   };
-  const failures: string[] = [];
-  page.on("pageerror", (e) => failures.push(e.message));
-  page.setDefaultTimeout(10000);
-  const click = (name: string): Promise<void> =>
-    page.getByRole("button", { name, exact: true }).click();
-  const heading = (name: string): Promise<void> =>
-    page.getByRole("heading", { name, exact: true }).waitFor();
+  const click = (name: string, target: Page = page): Promise<void> =>
+    target.getByRole("button", { name, exact: true }).click();
+  const heading = (name: string, target: Page = page): Promise<void> =>
+    target.getByRole("heading", { name, exact: true }).waitFor();
+  const text = (words: string, target: Page = page): Promise<void> =>
+    target.getByText(words, { exact: false }).first().waitFor();
+  const buttons = (name: string, target: Page = page): Promise<number> =>
+    target.getByRole("button", { name, exact: true }).count();
+  // An answer to a question the page asks in its own dialog. The page acts on it once the dialog is gone.
+  const answer = async (name: string, target: Page = page): Promise<void> => {
+    const dialog = target.getByRole("dialog");
+    await dialog.getByRole("button", { name, exact: true }).click();
+    await dialog.waitFor({ state: "detached" });
+    await target.locator("#desk:not([aria-busy])").waitFor();
+  };
+  const asked = (title: string, target: Page = page): Promise<void> =>
+    target.getByRole("dialog", { name: title, exact: true }).waitFor();
+  const focusedId = (target: Page = page): Promise<string> =>
+    target.evaluate(() => document.activeElement?.id ?? "");
   // The name of the form field that holds keyboard focus.
   const focusedField = (): Promise<string | null> =>
     page.evaluate(() => {
       const focused = document.activeElement;
       return focused instanceof HTMLInputElement ? focused.name : null;
     });
-  const open = async (method?: "file" | "notice"): Promise<void> => {
+  // Whether closing or reloading the page now would ask the voter first.
+  const guardsUnload = (target: Page = page): Promise<boolean> =>
+    target.evaluate(() => {
+      const leaving = new Event("beforeunload", { cancelable: true });
+      dispatchEvent(leaving);
+      return leaving.defaultPrevented;
+    });
+  // Where the page stands in the history entries it wrote.
+  const position = (): Promise<unknown> =>
+    page.evaluate(() => {
+      const state: unknown = history.state;
+      return typeof state === "object" && state !== null && "at" in state ? state.at : undefined;
+    });
+  const opened = "Step 1 of 5 Cedar County rehearsal";
+  const unlock = async (target: Page = page, label = "Open ballot"): Promise<void> => {
+    await target.setInputFiles("#key", root + "/voters/1.json");
+    await target.fill("#pass", passphrase);
+    await click(label, target);
+  };
+  const open = async (method?: "notice"): Promise<void> => {
     await page.goto("about:blank");
     await page.goto(origin + (method === "notice" ? "/#pin=" + pin : ""));
     if (method !== "notice") {
-      if (method === "file")
-        await page.setInputFiles("#code-file", root + "/public/fingerprint.txt");
-      else await page.fill("#pin", pin);
+      await page.getByText("I have a code instead of a link", { exact: true }).click();
+      await page.fill("#pin", pin);
       await click("Find my election");
     }
-    await page.setInputFiles("#key", root + "/voters/1.json");
-    await page.fill("#pass", readFileSync(root + "/voters/1.pass", "utf8").trim());
-    await click("Open ballot");
+    await heading(opened);
+    await click("Continue");
+    await unlock();
   };
+
+  // The first screen points to the link. The code is the fallback behind a disclosure.
   await page.goto(origin);
   await heading("Find your ballot");
+  await text("Open the link in your election notice.");
+  assert.equal(await page.locator("#pin").isVisible(), false);
+  for (const assurance of ["Secure", "Verifiable", "Proven", "Open source"])
+    await page.getByRole("heading", { name: assurance, exact: true }).waitFor();
+  assert.match(
+    (await page.getByRole("link", { name: "How it works, step by step" }).getAttribute("href")) ??
+      "",
+    /^https:\/\/.+\/docs\/how-it-works\.md$/,
+  );
+  assert.equal(await buttons("Set up a key"), 1);
+  assert.equal(await page.locator("header").getByRole("button").count(), 2);
   await checkPage(page, "voter home");
-  if (process.env["SV_SCREENSHOTS"]) {
-    await shot("voter-mobile");
-    await page.setViewportSize({ width: 1240, height: 850 });
-    await shot("voter");
-    await page.setViewportSize({ width: 390, height: 844 });
-  }
-  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await shot("voter-mobile", page, "voter");
+  // What the voter still has to trust is one tap away, not hidden.
+  await page.getByText("What still depends on trust?", { exact: true }).click();
+  await text("Use a device you trust.");
+  await shot("trust");
+  await page.getByText("What still depends on trust?", { exact: true }).click();
+  await page.getByText("I have a code instead of a link", { exact: true }).click();
+  await page.locator("#pin").waitFor();
+  // The code is written in groups of four, four groups to a line, as it is typed.
+  await page.locator("#pin").pressSequentially("0123456789ABCDEF0");
+  assert.equal(await page.inputValue("#pin"), "0123 4567 89ab cdef\n0");
+  await text("17 of 64 characters");
+  await page.locator("#pin").press("Backspace");
+  await page.locator("#pin").press("Backspace");
+  assert.equal(await page.inputValue("#pin"), "0123 4567 89ab cde");
+  // A pasted link gives up the code it carries.
+  await page.fill("#pin", "https://vote.example/#pin=" + pin);
+  assert.equal(await page.inputValue("#pin"), grouped(pin));
+  await text("64 of 64 characters");
+  await checkPage(page, "election code entry");
+  await shot("code");
+  // A wrong code is reported at the field, and no key is asked for.
   await page.fill("#pin", "0".repeat(64));
-  await click("Find my election");
-  await page.getByText("The election code does not match.", { exact: false }).waitFor();
+  assert.equal(await page.inputValue("#pin"), grouped("0".repeat(64)));
+  await page.locator("#pin").press("Enter");
+  await page.locator("#pin-error").getByText("The election code does not match.").waitFor();
+  assert.equal(await page.getAttribute("#pin", "aria-invalid"), "true");
+  assert.match((await page.getAttribute("#pin", "aria-describedby")) ?? "", /\bpin-error\b/);
+  assert.equal(await focusedId(), "pin");
   assert.equal(await page.locator("#key").count(), 0);
+  await checkPage(page, "wrong election code");
+  await shot("code-wrong");
+  // A failure that belongs to no field is reported beside the button that was pressed.
+  await page.fill("#pin", pin);
+  await page.route("**/election", (route) => route.abort(), { times: 1 });
+  await click("Find my election");
+  await page.locator("#error").getByText("We couldn’t reach the election service.").waitFor();
+  assert.equal(await focusedId(), "error");
+  assert.equal(await page.locator("#error + .actions #find").count(), 1);
+  assert.equal(await page.inputValue("#pin"), grouped(pin));
+
+  // A link that names another election, or a service that cannot be reached, each say so and keep a way on.
+  await page.goto("about:blank");
+  await page.goto(origin + "/#pin=" + "0".repeat(64));
+  await heading("We couldn’t open this election");
+  await text("This link does not match the election on this website.");
+  assert.equal(await page.locator("#key").count(), 0);
+  // The same link would get the same answer, so only the code is offered.
+  assert.equal(await buttons("Try again"), 0);
+  await checkPage(page, "link for another election");
+  await shot("link-wrong");
+  await click("Enter a code instead");
+  await heading("Find your ballot");
+  assert.equal(await page.inputValue("#pin"), grouped("0".repeat(64)));
+  await page.goto("about:blank");
+  await page.route("**/election", (route) => route.abort(), { times: 1 });
+  await page.goto(origin + "/#pin=" + pin);
+  await heading("We couldn’t open this election");
+  await text("We couldn’t reach the election service.");
+  await shot("link-unreachable");
+  await click("Try again");
+  await heading(opened);
+  await click("This is not my election");
+  await heading("Find your ballot");
+  assert.equal(await page.evaluate(() => location.hash), "");
+  await page.getByText("I have a code instead of a link", { exact: true }).click();
+
   // An older phone or an embedded web view: no URL.canParse and no site storage.
   // The organizer link still appears, and a voter who cannot keep a retry copy
   // is told so before anything is sent, not that the key is wrong.
-  const older = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const older = await browser.newContext({ viewport: phone });
   await older.addInitScript(() => {
     Reflect.deleteProperty(URL, "canParse");
     Object.defineProperty(globalThis, "localStorage", { configurable: true, value: null });
@@ -88,63 +257,304 @@ try {
     route.fulfill({ status: 200, json: { organizerUrl: "https://organizer.example/" } }),
   );
   const olderPage = await older.newPage();
-  olderPage.on("pageerror", (e) => failures.push(e.message));
-  olderPage.setDefaultTimeout(10000);
+  watch(olderPage);
   await olderPage.goto(origin + "/#pin=" + pin);
   await olderPage.locator('#organizer[href="https://organizer.example/"]').waitFor();
-  await olderPage.setInputFiles("#key", root + "/voters/1.json");
-  await olderPage.fill("#pass", readFileSync(root + "/voters/1.pass", "utf8").trim());
-  await olderPage.getByRole("button", { name: "Open ballot", exact: true }).click();
-  await olderPage
-    .getByText("This browser can’t save a return for retry.", { exact: false })
-    .waitFor();
+  await heading(opened, olderPage);
+  await click("Continue", olderPage);
+  await unlock(olderPage);
+  await text("This browser can’t keep a copy of your ballot to send again.", olderPage);
   await older.close();
-  await open("file");
-  await heading("Cedar County rehearsal");
+
+  // The voting window is checked before the key is asked for. Each side of it has its own screen.
+  let serviceNow = start - 3600;
+  const timed = await browser.newContext({ viewport: phone, acceptDownloads: true });
+  await timed.route(
+    "**/election",
+    serviceTime(() => serviceNow),
+  );
+  const early = await timed.newPage();
+  watch(early);
+  await early.goto(origin + "/#pin=" + pin);
+  await heading("Voting has not opened yet", early);
+  await text("Cedar County rehearsal", early);
+  assert.equal(await early.locator("#key").count(), 0);
+  assert.equal(await buttons("Continue", early), 0);
+  assert.equal(await early.locator(".steps").count(), 0);
+  await checkPage(early, "voting not open yet");
+  await shot("not-open", early);
+  await click("Check again", early);
+  await text("Voting has still not opened.", early);
+  serviceNow = start + 60;
+  await click("Check again", early);
+  await heading(opened, early);
+  await text("Voting is open.", early);
+  serviceNow = stop + 60;
+  await early.reload();
+  await heading("Voting has closed", early);
+  assert.equal(await early.locator("#key").count(), 0);
+  assert.equal(await buttons("Continue", early), 0);
+  await checkPage(early, "voting closed");
+  await shot("closed", early);
+  // After the close the key still asks the service for a receipt. This one has sent nothing.
+  await click("Get my receipt again", early);
+  await heading("Get your receipt again", early);
+  assert.equal(await early.locator(".steps").count(), 0);
+  await checkPage(early, "receipt after the close");
+  await shot("recover", early);
+  await unlock(early, "Get my receipt");
+  await heading("No ballot from this voting key", early);
+  await checkPage(early, "no ballot after the close");
+  await shot("recover-none", early);
+  await click("Back to the election", early);
+  await heading("Voting has closed", early);
+  await early
+    .locator("#desk")
+    .getByRole("button", { name: "Check a receipt", exact: true })
+    .click();
+  await heading("Check a receipt", early);
+  assert.equal(await early.inputValue("#pin"), grouped(pin));
+  // The saved record is an extra, so its field stays folded away online.
+  assert.equal(await early.locator("#record").isVisible(), false);
+  await click("Check result", early);
+  await text("but the result is not published yet", early);
+  await checkPage(early, "result not published");
+  await shot("check", early);
+
+  // Step 1: the election, whether voting is open, and why voting this way is safe.
+  // A code file fills the field in place of typing.
+  await page.setInputFiles("#code-file", root + "/public/fingerprint.txt");
+  await click("Find my election");
+  await heading(opened);
+  assert.equal(await focusedId(), "heading");
+  assert.equal(await page.locator(".steps [aria-current=step] .name").innerText(), "Open");
+  assert.equal(await page.locator(".steps li").count(), 5);
+  await text("Step 1, Open: this step");
+  await text("Voting is open. It closes");
+  await page.getByRole("heading", { name: "How your vote is protected", exact: true }).waitFor();
+  await checkPage(page, "election opened");
+  await shot("open");
+  await page.getByText("Compare the election code", { exact: true }).click();
+  assert.equal(await page.locator(".code-groups").textContent(), pin);
+  assert.equal(await page.locator(".code-groups span").count(), 16);
+  await shot("open-code");
+  // The skip link moves focus without writing a new address.
+  await page.locator("#skip").focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await focusedId(), "heading");
+  assert.equal(await page.evaluate(() => location.hash), "#pin=" + pin);
+  await click("Continue");
+
+  // Back and Forward move between the steps, and so does the page’s own way back.
+  await heading("Step 2 of 5 Unlock your ballot");
+  await page.goBack();
+  await heading(opened);
+  await page.goForward();
+  await heading("Step 2 of 5 Unlock your ballot");
+  await click("Go back");
+  await heading(opened);
+  await click("Continue");
+
+  // Step 2: every problem is named at its field, and several are listed at the top.
+  await heading("Step 2 of 5 Unlock your ballot");
+  await click("Open ballot");
+  await page.locator("#problems").getByText("There are 2 problems").waitFor();
+  assert.equal(await focusedId(), "problems");
+  await page.locator("#key-error").getByText("Choose your voting key file").waitFor();
+  await page.locator("#pass-error").getByText("Enter the passphrase").waitFor();
+  assert.equal(await page.getAttribute("#key", "aria-invalid"), "true");
+  await checkPage(page, "unlock problems");
+  await shot("unlock-problems");
+  await page.locator("#problems").getByRole("button").nth(1).click();
+  assert.equal(await focusedId(), "pass");
+  // The passphrase can be shown, and it stays in the field after a wrong try.
+  await page.setInputFiles("#key", root + "/voters/1.json");
+  await page.fill("#pass", "not the synthetic phrase");
+  assert.equal(await page.getAttribute("#pass", "type"), "password");
+  await click("Show passphrase");
+  assert.equal(await page.getAttribute("#pass", "type"), "text");
+  await click("Hide passphrase");
+  assert.equal(await page.getAttribute("#pass", "type"), "password");
+  await page.locator("#pass").press("Enter");
+  await page.locator("#pass-error").getByText("We couldn’t open your voting key.").waitFor();
+  assert.equal(await page.inputValue("#pass"), "not the synthetic phrase");
+  assert.equal(await focusedId(), "pass");
+  assert.equal(await page.locator("#problems").count(), 0);
+  await shot("unlock");
+  await page.fill("#pass", passphrase);
+  await click("Open ballot");
+
+  // Step 3: a skipped contest is marked on its group.
+  await heading("Step 3 of 5 Mark your ballot");
+  assert.equal(await focusedId(), "heading");
   await checkPage(page, "marking the ballot");
+  assert.equal(await guardsUnload(), false);
   await click("Review ballot");
-  await page.getByText("Choose one option or select Leave blank", { exact: false }).waitFor();
-  assert.equal(await focusedField(), "race0");
+  await page.locator("#problems").getByText("There are 2 problems").waitFor();
+  await page
+    .locator("#problems")
+    .getByText("Representative: choose one option, or choose Leave blank.")
+    .waitFor();
+  assert.equal(await focusedId(), "problems");
+  assert.equal(await page.getAttribute("#race-0", "aria-invalid"), "true");
+  assert.equal(await page.getAttribute("#race-1", "aria-invalid"), "true");
+  await checkPage(page, "skipped contests");
+  await shot("ballot-problems");
   await page.getByLabel("River Chen").check();
-  await page.getByLabel("Yes").check();
-  await shot("ballot");
+  assert.equal(await page.getAttribute("#race-0", "aria-invalid"), null);
   await click("Review ballot");
+  await page
+    .locator("#race-1 #race-1-error")
+    .getByText("Choose one option, or choose Leave blank.")
+    .waitFor();
+  assert.equal(await page.getAttribute("#race-1", "aria-invalid"), "true");
+  assert.equal(await page.getAttribute("#race-1", "aria-describedby"), "race-1-error");
+  assert.equal(await page.locator("#problems").count(), 0);
+  assert.equal(await focusedField(), "race1");
+  await page.getByLabel("Yes").check();
+  assert.equal(await page.locator("#race-1-error").count(), 0);
+  await shot("ballot");
+  // Marks that have not been sent are guarded against a reload or a closed tab.
+  assert.equal(await guardsUnload(), true);
+  await click("Review ballot");
+
+  // Step 4. Back returns to marking and keeps every mark.
+  await heading("Step 4 of 5 Review your choices");
   await shot("review");
-  await click("Edit Representative");
-  assert.equal(await focusedField(), "race0");
+  await page.goBack();
+  await heading("Step 3 of 5 Mark your ballot");
+  assert(await page.getByLabel("River Chen").isChecked());
+  assert(await page.getByLabel("Yes").isChecked());
+  // Forward cannot bring back a sealed draft that was dropped.
+  const marking = await position();
+  await page.goForward();
+  await page.waitForFunction((at) => {
+    const state: unknown = history.state;
+    return typeof state === "object" && state !== null && "at" in state && state.at === at;
+  }, marking);
+  await heading("Step 3 of 5 Mark your ballot");
+  await click("Review ballot");
+  await heading("Step 4 of 5 Review your choices");
+  await click("Back to ballot");
+  await heading("Step 3 of 5 Mark your ballot");
   assert(await page.getByLabel("River Chen").isChecked());
   await click("Review ballot");
-  await page.getByText("How can I check the encryption?").click();
+  await click("Edit Representative");
+  await heading("Step 3 of 5 Mark your ballot");
+  assert.equal(await focusedField(), "race0");
+  assert(await page.getByLabel("River Chen").isChecked());
+  // Leaving the ballot asks first, from the page’s own buttons and from Back.
+  await click("Check a receipt");
+  await asked("Leave your ballot?");
+  await checkPage(page, "leave ballot question");
+  await shot("leave-ballot");
+  await answer("Stay on my ballot");
+  await heading("Step 3 of 5 Mark your ballot");
+  await page.goBack();
+  await asked("Leave your ballot?");
+  await answer("Stay on my ballot");
+  await page.waitForFunction((at) => {
+    const state: unknown = history.state;
+    return typeof state === "object" && state !== null && "at" in state && state.at === at;
+  }, marking);
+  await heading("Step 3 of 5 Mark your ballot");
+  assert(await page.getByLabel("Yes").isChecked());
+  await click("Review ballot");
+  await page.getByText("Test that this device recorded my choices", { exact: true }).click();
   await checkPage(page, "review and challenge");
   await click("Check and discard draft");
-  await page.getByText("The draft matched", { exact: false }).waitFor();
+  await text("The draft matched");
+  await heading("Step 3 of 5 Mark your ballot");
   await click("Review ballot");
+  // A draft that does not open to the voter’s choices stops the ballot. Nothing is sent, and there is a way to start again.
+  await page.evaluate(() =>
+    Reflect.set(SafeVoteBox, "challengeDraft", () => Promise.reject(new Error("invalid-draft"))),
+  );
+  await page.getByText("Test that this device recorded my choices", { exact: true }).click();
+  await click("Check and discard draft");
+  await heading("The draft failed its check");
+  await text("Nothing was sent.");
+  await text("The draft did not match your choices.");
+  assert.equal(await guardsUnload(), false);
+  await checkPage(page, "failed draft check");
+  await shot("draft-failed");
+  await page.goBack();
+  await heading(opened);
+  await page.goForward();
+  await heading(opened);
+  await open();
+  await page.getByLabel("River Chen").check();
+  await page.getByLabel("Yes").check();
+  await click("Review ballot");
+
+  // Sending has a screen of its own. The way to send again appears only when sending fails.
+  const lost = Promise.withResolvers<undefined>();
   await page.route(
     "**/cast",
     async (route) => {
       await route.fetch();
+      await lost.promise;
       await route.abort();
     },
     { times: 1 },
   );
   await click("Cast ballot");
-  await page.locator("#error:not(:empty)").waitFor();
+  await heading("Step 4 of 5 Sending your ballot");
+  assert.equal(await buttons("Send again"), 0);
+  assert.equal(await page.locator("#desk button").count(), 0);
+  await checkPage(page, "sending the ballot");
+  await shot("sending");
+  lost.resolve(undefined);
+  await heading("Step 4 of 5 We are not sure your ballot arrived");
+  await text("We couldn’t reach the election service, or its answer did not arrive.");
+  await text("This cannot create a second vote.");
+  assert.equal(await focusedId(), "heading");
+  await checkPage(page, "delivery not confirmed");
+  await shot("retry");
   await page.route("**/status", pending, { times: 1 });
   await open("notice");
-  await heading("Receipt pending");
+  await heading("Step 5 of 5 Receipt pending");
   await checkPage(page, "pending delivery");
-  assert.equal(await page.getByRole("button", { name: "Save receipt" }).count(), 0);
+  await shot("pending");
+  assert.equal(await buttons("Save receipt"), 0);
   await page.route("**/cast", pending, { times: 1 });
-  await click("Retry return");
-  await page.getByText("Your saved ballot is still here.", { exact: false }).waitFor();
-  assert.equal(await page.getByRole("button", { name: "Save receipt" }).count(), 0);
+  await click("Check again");
+  await text("The receipt is still not ready.");
+  await text("Your sealed ballot is still saved on this device.");
+  assert.equal(await buttons("Save receipt"), 0);
   await open();
-  await heading("Confirm your return");
+  await heading("Step 4 of 5 We are not sure your ballot arrived");
   // A bogus receipt must not clear the exact retry or claim success.
-  const saved = (): Promise<[string, unknown][]> =>
-    page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("sv.pending.")));
+  const saved = (): Promise<[string, string][]> =>
+    page.evaluate(() =>
+      Object.entries(localStorage).flatMap(([name, value]): [string, string][] =>
+        name.startsWith("sv.pending.") && typeof value === "string" ? [[name, value]] : [],
+      ),
+    );
   const pendingBefore = await saved();
   assert.equal(pendingBefore.length, 1);
+  // A saved copy that cannot be read is never sent. The voter is told, and can delete it to go on.
+  const [kept] = pendingBefore;
+  assert(kept);
+  await page.evaluate((name) => localStorage.setItem(name, "{"), kept[0]);
+  await open();
+  await heading("The saved ballot cannot be read");
+  await text("We couldn’t confirm the ballot saved on this device.");
+  await checkPage(page, "unreadable saved ballot");
+  await shot("damaged");
+  await click("Delete the saved ballot from this device");
+  await asked("Delete the saved ballot?");
+  await answer("Keep the saved ballot");
+  await heading("The saved ballot cannot be read");
+  assert.equal((await saved()).length, 1);
+  // Deleting it leads on to what the service holds from this voting key.
+  await click("Delete the saved ballot from this device");
+  await answer("Delete the saved ballot");
+  await heading("Ballot received");
+  assert.deepEqual(await saved(), []);
+  await page.evaluate(([name, value]) => localStorage.setItem(name, value), kept);
+  await open();
+  await heading("Step 4 of 5 We are not sure your ballot arrived");
   await page.route(
     "**/cast",
     async (route) => {
@@ -155,29 +565,104 @@ try {
     },
     { times: 1 },
   );
-  await click("Retry return");
-  await page.locator("#error:not(:empty)").waitFor();
+  await click("Send again");
+  await text("The answer from the election service failed a check on this device.");
   assert.deepEqual(await saved(), pendingBefore);
-  assert.equal(await page.getByRole("heading", { name: "Ballot received" }).count(), 0);
-  await click("Retry return");
-  await heading("Ballot received");
+  assert.equal(await page.getByRole("heading", { name: /Ballot received/ }).count(), 0);
+  // A ballot the service turns away says so in its own words, and keeps a way on.
+  await page.route("**/cast", refuse("outside-window"), { times: 1 });
+  await click("Send again");
+  await heading("Step 4 of 5 This ballot was not accepted");
+  await text("The election service is not accepting ballots now.");
+  assert.equal(await buttons("Send again"), 1);
+  await page.route("**/cast", refuse("revision-conflict"), { times: 1 });
+  await click("Send again");
+  await text("The election service already holds a different ballot from this voting key.");
+  assert.equal(await buttons("Send again"), 0);
+  await checkPage(page, "ballot not accepted");
+  await shot("refused");
+  await click("Delete the saved ballot from this device");
+  await asked("Delete the saved ballot?");
+  await checkPage(page, "delete saved ballot question");
+  await shot("delete-saved");
+  await answer("Keep the saved ballot");
+  assert.deepEqual(await saved(), pendingBefore);
+  // Deleting it returns to the election and says what was done.
+  await click("Delete the saved ballot from this device");
+  await answer("Delete the saved ballot");
+  await heading(opened);
+  await text("The saved ballot was deleted from this device.");
+  assert.deepEqual(await saved(), []);
+  await page.evaluate(([name, value]) => localStorage.setItem(name, value), kept);
+  await open();
+  await click("Send again");
+
+  // Step 5: the receipt is hard to lose.
+  await heading("Step 5 of 5 Ballot received");
   await checkPage(page, "signed receipt");
   assert.deepEqual(await saved(), []);
+  await text("open your ballot again with your voting key to get this receipt again");
   await shot("receipt");
+  assert.equal(await guardsUnload(), true);
+  await click("Finish");
+  await asked("You have not saved your receipt");
+  await checkPage(page, "unsaved receipt question");
+  await shot("leave-receipt");
+  await answer("Go back and save it");
+  await heading("Step 5 of 5 Ballot received");
+  await page.goBack();
+  await asked("You have not saved your receipt");
+  await answer("Go back and save it");
+  await heading("Step 5 of 5 Ballot received");
   const [download] = await Promise.all([page.waitForEvent("download"), click("Save receipt")]);
-  assert.equal(download.suggestedFilename(), "safevote-receipt.json");
+  const receiptFile = download.suggestedFilename();
+  assert.match(receiptFile, /^safevote-receipt-cedar-county-rehearsal-\d{4}-\d\d-\d\d\.json$/);
+  await page.locator("#saved").getByText(`Saved as ${receiptFile}.`).waitFor();
+  assert.equal(await buttons("Save again"), 1);
+  assert.equal(await buttons("Save receipt"), 0);
+  assert.equal(await guardsUnload(), false);
+  await shot("receipt-saved");
   await download.saveAs(tmp + "/ticket.json");
+  await page.getByText("Receipt details", { exact: true }).click();
+  assert.equal(await page.locator(".code-groups span").count(), 16);
+  await shot("receipt-details");
   await page.route("**/status", pending, { times: 1 });
   await open();
-  await heading("Receipt pending");
+  await heading("Step 5 of 5 Receipt pending");
   await click("Check again");
-  await heading("Ballot received");
+  await heading("Step 5 of 5 Ballot received");
+  // A voter who comes back sees the ballot the service holds before anything else.
   await open();
+  await heading("Ballot received");
+  await text("This voting key has already sent a ballot. If you did not send it");
+  assert.equal(await buttons("Save receipt"), 1);
+  assert.equal(await guardsUnload(), false);
+  await checkPage(page, "returning voter");
+  await shot("returning");
+  await click("Mark a new ballot");
+  await heading("Step 3 of 5 Mark your ballot");
+  await text("If you cast a new ballot, it replaces the earlier one.");
+  await page.getByLabel("Alex Taylor").check();
+  await page.getByLabel("No", { exact: true }).check();
+  // A reload asks first. After it the address still names the election.
+  await page.reload();
+  await heading(opened);
+  await click("Continue");
+  await unlock();
+  await click("Mark a new ballot");
   await page.getByLabel("Alex Taylor").check();
   await page.getByLabel("No", { exact: true }).check();
   await click("Review ballot");
   await click("Cast replacement");
-  await heading("Ballot received");
+  await heading("Step 5 of 5 Ballot received");
+  // Before the count there is no result, and the page says when voting closes.
+  await click("Check after the count");
+  await asked("You have not saved your receipt");
+  await answer("Leave without saving");
+  await heading("Check a receipt");
+  assert.equal(await page.inputValue("#pin"), grouped(pin));
+  await click("Check result");
+  await text("The result is not published yet. Voting closes");
   now = stop;
   localBox(srv).freeze(tmp + "/board");
   const sigs = await Promise.all(
@@ -189,48 +674,95 @@ try {
   );
   await tally(pin, tmp + "/sealed", tmp + "/result", shares);
   publish(root + "/intake", tmp + "/result");
-  await page.locator(".actions button").filter({ hasText: "Check after the count" }).click();
   await click("Check result");
   await heading("Your ballot counted");
+  assert.equal(await page.locator("table.totals").count(), 2);
+  assert.equal(await page.locator("table.totals caption").first().innerText(), "Representative");
+  assert.equal(await page.getByRole("row", { name: "Alex Taylor 1", exact: true }).count(), 1);
+  await text("1 voter counted.");
+  await text("2 ballots were received.");
+  await text("Only the latest ballot from each voting key is counted.");
   await checkPage(page, "successful recount");
   await shot("counted");
   await click("Check another receipt");
   await click("Check result");
-  await heading("The totals checked out");
+  await heading("The totals match the public record");
+  // Back from a result returns to the form it came from.
+  await page.goBack();
+  await heading("Check a receipt");
+
+  // After the close a voter who lost the receipt gets it again with the voting key.
+  await early.goto("about:blank");
+  await early.goto(origin + "/#pin=" + pin);
+  await heading("Voting has closed", early);
+  await click("Get my receipt again", early);
+  await unlock(early, "Get my receipt");
+  await heading("Ballot received", early);
+  assert.equal(await buttons("Mark a new ballot", early), 0);
+  assert.equal(await buttons("Save receipt", early), 1);
+  await checkPage(early, "receipt fetched again");
+  await timed.close();
 
   const external: string[] = [];
   page.on("request", (req) => {
     if (/^https?:/.test(req.url())) external.push(req.url());
   });
   await page.goto(pathToFileURL(process.cwd() + "/build/web/remote/index.html").href);
+  await heading("Check a receipt");
+  // Opened from disk there is no service to ask, so the saved record is a field of its own.
+  assert.equal(await page.locator("#record").isVisible(), true);
+  await checkPage(page, "check form opened from disk");
+  await shot("check-offline");
   await page.fill("#pin", pin);
   await page.setInputFiles("#receipt", tmp + "/ticket.json");
   await page.setInputFiles("#record", tmp + "/result");
   await click("Check result");
   await heading("A later ballot replaced this one");
   await checkPage(page, "superseded receipt");
-  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert(await fits(page));
+  await shot("superseded");
   await click("Set up a key");
-  await page.fill("#newpass", "a synthetic phrase");
+  await heading("Set up a voting key");
+  await page.fill("#newpass", "too short");
   await page.fill("#repeat", "a different phrase");
   await click("Create key");
-  await page.getByText("The passphrases differ.", { exact: false }).waitFor();
-  await page.fill("#repeat", "a synthetic phrase");
+  await page.locator("#problems").getByText("There are 2 problems").waitFor();
+  await page.locator("#newpass-error").getByText("Use at least 12 characters").waitFor();
+  await page.fill("#newpass", "a synthetic phrase");
   await click("Create key");
+  await page.locator("#repeat-error").getByText("The passphrases differ.").waitFor();
+  assert.equal(await focusedId(), "repeat");
+  await checkPage(page, "key setup");
+  await shot("enroll");
+  await page.fill("#repeat", "a synthetic phrase");
+  await page.locator("#repeat").press("Enter");
   await heading("Save both files");
-  const downloadJSON = async (label: string): Promise<unknown> => {
+  // The new key exists only on this page, so leaving before both files are saved asks first.
+  assert.equal(await guardsUnload(), true);
+  await click("Vote");
+  await asked("Have you saved both files?");
+  await answer("Stay and save them");
+  await heading("Save both files");
+  const downloadJSON = async (label: string, name: string): Promise<unknown> => {
     const [artifact] = await Promise.all([page.waitForEvent("download"), click(label)]);
+    assert.equal(artifact.suggestedFilename(), name);
     return parse(readFileSync(await artifact.path(), "utf8"));
   };
-  const backup = credentialFileOf(await downloadJSON("Save encrypted key"));
-  const share = textOf(await downloadJSON("Save public key"));
+  const backup = credentialFileOf(
+    await downloadJSON("Save encrypted key", "safevote-voting-key.json"),
+  );
+  await text("Saved as safevote-voting-key.json.");
+  assert.equal(await guardsUnload(), true);
+  const share = textOf(await downloadJSON("Save public key", "safevote-public-key.json"));
+  assert.equal(await guardsUnload(), false);
+  await shot("backup");
   assert.equal(backup[0], "sv-key-1");
   assert.equal(backup[1], share);
   assert.match(share, /^[0-9a-f]{512}$/);
   assert.deepEqual(failures, []);
   assert.deepEqual(external, [], "offline verifier must never fetch a network resource");
   console.log(
-    "Voter flow passed including code checks, archive delay, retry, replacement, recount, offline receipt and key backup.",
+    "Voter flow passed including the link and code ways in, the voting window, field errors, history, sending, archive delay, retry, replacement, recount, offline receipt and key backup.",
   );
 } finally {
   await browser?.close();
