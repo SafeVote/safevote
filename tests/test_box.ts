@@ -387,6 +387,12 @@ async function exercise(): Promise<void> {
   for (const [s, reason] of [
     [record.slice(0, -1), /truncated-record/],
     ["0".repeat(1048577), /request-limit/],
+    // Every line is one canonical row. Other line endings and blank lines are refused.
+    [record.replaceAll("\n", "\r\n"), /noncanonical-record/],
+    [record.replace("\n", " \n"), /noncanonical-record/],
+    [record.replace("\n", "\n\n"), /invalid-wire/],
+    ["\n" + record, /invalid-wire/],
+    [record + "\n", /invalid-wire/],
   ] as const) {
     writeFileSync(file("bad"), s);
     assert.throws(() => audit("recount", pin, file("bad")), reason);

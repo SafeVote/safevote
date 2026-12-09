@@ -29,7 +29,7 @@ Run the checks for the kind of change you made. The table in the [developer guid
 ## Lean
 
 - No `sorry`, no new `axiom` and no `native_decide`.
-- `make proofs` must replay the library in a fresh kernel. Keep new modules reachable from [SafeVote.lean](SafeVote.lean).
+- `make proofs` must replay the library in a fresh kernel and pass the [axiom check](scripts/check-axioms.lean): no `axiom`, `sorry` or `native_decide`. Keep new modules reachable from [SafeVote.lean](SafeVote.lean).
 - Keep the core pure: no network, clock, database or ledger dependency.
 
 ## Data and secrets

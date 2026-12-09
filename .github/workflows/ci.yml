@@ -86,7 +86,18 @@ jobs:
         run: make accessibility-test
       - name: Install Playwright's WebKit and Firefox
         if: ${{ !cancelled() }}
-        run: make browser-engines ENGINE_FLAGS=--with-deps
+        timeout-minutes: 20
+        run: |
+          # The package mirror sometimes slows to a crawl. Start over instead of waiting it out.
+          for attempt in 1 2 3; do
+            if timeout --kill-after=15 360 make browser-engines ENGINE_FLAGS=--with-deps; then exit 0; fi
+            echo "::warning::Browser install attempt $attempt did not finish."
+            # The package installer runs as root and outlives the timeout. Stop it and repair its state.
+            sudo pkill -x apt-get || true
+            sleep 5
+            sudo dpkg --configure -a || true
+          done
+          exit 1
       - name: Voter, practice desk and rehearsal journeys in WebKit and Firefox
         if: ${{ !cancelled() }}
         run: make engines-test

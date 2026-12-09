@@ -118,7 +118,7 @@ The **receipt** names the election, a numbered position in the record, the accep
 
 A replacement is a new encrypted ballot signed by the same voting key with the next **revision** number. The service accepts only the immediate next revision. Every verifier later works out for itself which revision was last for each key. You get a new receipt each time. Earlier receipts still prove acceptance and will read as superseded.
 
-**What you can check yourself.** In `make dev`, vote Yes, then No, then close. You should see two receipts and one counted vote. The rule is proved for the executable definition in Lean as `Box.replaced` in [Recount.lean](../SafeVote/Box/Recount.lean).
+**What you can check yourself.** In `make dev`, vote Yes, then No, then close. You should see two receipts and one counted vote. The rule is proved for the executable definition in Lean as `Box.replaced` in [Recount.lean](../SafeVote/Box/Recount.lean) for one step and as `Box.effective_is_last` in [Record.lean](../SafeVote/Box/Record.lean) for a whole record.
 
 **What it relies on.** Anyone holding a usable copy of your voting key can replace your ballot, so protect the backup file and passphrase. Replacements are visible in the public record. Someone who saw an earlier tracker can tell that the same key voted again. Hiding that link is [open design work](private-replacement.md).
 

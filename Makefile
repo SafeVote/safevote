@@ -13,6 +13,7 @@ demo: build
 
 proofs: build
 	"$(LAKE)" env leanchecker --fresh SafeVote
+	"$(LAKE)" env lean scripts/check-axioms.lean
 
 archive:
 	python3 scripts/verify-archive.py
