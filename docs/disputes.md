@@ -1,30 +1,44 @@
 # Check a disputed receipt offline
 
-**Preserve the original receipt, signed record and election notice.** Work on copies. Keep the receipt and any report private. Never send a voting key, recovery file, passphrase or ballot choices to a reviewer.
+**You saved two receipts. Did both votes count?** In the [library vote](../examples/sv2/rehearsal/), you chose **Yes**, then replaced it with **No**. Both ballots appear in the signed record. Only **No** counted.
+
+Your receipt gives you a tracking code. The signed record tells you [which ballots counted](spec/tally-wire.md#check-which-ballots-counted). You can check both on your own computer without uploading either file.
 
 ## Check a Format 2 receipt
 
-The current test poll saves a JSON reference to a ballot. A receipt alone cannot prove acceptance or omission. Obtain the definition pin and election code independently of the disputed files. Check the provenance of the software as well.
+Keep the original receipts, signed record and election notice. Work on copies. Keep your receipts and any report private. If you need help, never send your voting key, recovery file, passphrase or ballot choices.
 
-1. Run `make receipt` on a trusted checkout. Open `build/web/remote/offline.html` from disk. The [offline checker](../ui/receipt/README.md) can be moved to a separate computer after the build.
-2. Enter both identifiers, choose the saved JSON receipt and signed `.svt` record, then select **Check my receipt**. The checker replays the tally and matches the tracker and signed revision. Run `make verify` to try both outcomes on the [bundled sample](../examples/sv2/rehearsal/).
-3. A **counted** ballot contributed to the contests on its style. A **recorded but excluded** ballot appears in the verified history but did not count. This result alone does not explain why. A **missing** tracker is a discrepancy. Never infer replacement from absence. A mismatch or failed verification leaves the receipt unresolved.
+1. Run `make receipt` from a trusted copy of SafeVote. Open the [offline checker](../ui/receipt/README.md) at `build/web/remote/offline.html` from disk. You can copy that one file to another computer.
+2. Enter the **Definition pin** and **Election code** you saved at setup or confirmed through a separate trusted source. Codes copied from the disputed files alone can’t confirm you have the right election.
+3. Choose your receipt (`.json`) and the complete final record (`.svt`). Select **Check my receipt**. To check another receipt, leave the record in place, choose the next receipt and select **Check my receipt** again.
 
-Preserve each archive copy separately with its source and acquisition time. Ask an independent reviewer to [compare both signed records](spec/tally-wire.md#compare-two-completed-records) under the same pins. Equal totals can conceal different histories. Different file hashes can reflect renewed witness signatures on the same history. Neither a successful [disposition check](spec/tally-wire.md#check-which-ballots-counted) nor agreement establishes that a copy is the latest one.
+The checker recounts the election and looks for your tracking code and ballot revision in the signed record.
+
+| What you see | What to do |
+| --- | --- |
+| **Your ballot counted** | This ballot contributed to the result. The receipt itself doesn’t show your choice. |
+| **Recorded, but not counted** | The checker found your ballot. If you voted again, check the later receipt. If you expected this ballot to count, ask the organizer why it was excluded. |
+| **Tracker not found** | The record passed verification, but your tracker is missing. Keep both files and ask the organizer to investigate privately. The missing tracker alone can’t tell you whether a later ballot replaced yours. |
+| **Receipt does not match** | Check that the receipt, codes and record belong to the same election. The codes or ballot revision may differ. |
+| **Record not verified** or **Could not complete the check** | No ballot status is available. Check both codes, try again with a complete copy of the record and keep the failed copy too. |
+
+To see both outcomes from the library vote in the terminal, run `make verify`.
+
+**What if two copies of the record disagree?** Keep each copy separately and note where and when you obtained it. Ask an independent reviewer to [compare both signed records](spec/tally-wire.md#compare-two-completed-records) using the same definition pin and election code. Two different histories can give the same total. New witness signatures can change a file’s hash even when the history stays the same. Even if both copies agree, a newer record may exist.
 
 ## Historical Format 1 tickets
 
-The remaining instructions apply only to signed `sv-box-1` tickets and newline-delimited records. The commands, findings and exit codes below do not apply to Format 2.
+Use this section only if you have a signed `sv-box-1` ticket and a newline-delimited final record. These older tickets carry a signature confirming that the ballot was accepted. The commands and exit codes below apply only to Format 1.
 
-In Format 1 a signed receipt is evidence of acceptance. The final record lets a reviewer check whether that return counted, a later one replaced it, or the signed evidence conflicts.
-
-If you did not receive a signed receipt, save any pending return on the original device. Ask the election team to check its status through the designated private support channel. A screenshot, timeout or pending response alone cannot establish a signed omission.
+If you never received a signed ticket, keep any pending return on the original device. Ask the election team to check its status privately. A screenshot or timeout alone cannot show that an accepted ballot was left out.
 
 ### Run a check
 
-Use an independently obtained copy of the software and the authenticated election fingerprint from the election notice. Confirm the fingerprint through a separate trusted channel. It must be exactly 64 lowercase hexadecimal characters. A code taken solely from the disputed files cannot establish their origin.
+Get the software independently. Find the election fingerprint on the election notice and confirm it through a separate trusted channel. The fingerprint has 64 lowercase hexadecimal characters.
 
-Build the Format 1 reference checker with `make reference-cli` in the repository root. Once the verifier is built, the checker works offline using Node and local files. Supply paths to the signed receipt and one or two complete `sv-box-1` final records. The optional second record should come from an independent archive. Keep filenames neutral and use a private working directory because paths can appear in shell history or process listings.
+Run `make reference-cli` from the repository root. You can then work offline with Node. Use a private directory and neutral filenames because paths can appear in shell history or process listings.
+
+Enter the fingerprint when `read` waits for input. Run the first check for one complete record. Use the second if you also have a copy from an independent archive.
 
 ```sh
 read -r PIN
@@ -32,7 +46,7 @@ node scripts/check-evidence.ts "$PIN" private/receipt.json private/first.ndjson
 node scripts/check-evidence.ts "$PIN" private/receipt.json private/first.ndjson private/second.ndjson
 ```
 
-For a local exercise, the bundled examples give `counted` and `superseded` respectively. Use this bundled fingerprint only for the exercise.
+To try both outcomes, run these commands with the sample fingerprint. The first receipt should give `counted` and the second `superseded`. Use this fingerprint only for the exercise.
 
 ```sh
 SAMPLE=examples/box-1

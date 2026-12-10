@@ -1,23 +1,45 @@
-# Hosted Format 2 test ballot
+# How do I know my ballot arrived?
 
-Run [`make run-election`](../../docs/organizer.md#run-a-complete-format-2-test-election) to run the two sites locally with test devices. Run `make voter-web` to build the standalone voter site in `build/format2-voter`. Run `make hosted-format2-browser-test` with the [PostgreSQL prerequisites](../../docs/hosting.md) to exercise the site. Set `SV_ENGINE=webkit` for WebKit or `SV_A11Y=1` for accessibility checks. The test starts a private loopback origin and temporary signing processes. The build alone does not provision an election.
+When SafeVote finds your ballot in the signed election record, you’ll see **Ballot recorded**. Select **Save receipt** to [check whether it counted](../receipt/README.md) after the election closes.
 
-Use fictional data only. The guardian secrets in this rehearsal are public. The file handoff exercises an external signer interface. It does not require a second phone in the eventual product.
+Lost your connection after submitting? [Retry the same ballot](#if-you-lose-your-connection).
 
 ## From assignment to receipt
 
-1. Get the [private assignment file](../../scripts/dev/assignment.ts) from the organizer. Obtain its SHA-256 code separately through a trusted channel. In the rehearsal the trusted terminal prints the code just below the file path. While voting is open, enter the active device name (`primary`, `second` or `replacement`) alone to show its path and original code again. Keep both private.
-2. Paste all 64 lowercase hexadecimal digits into **Assignment code (SHA-256)**, without spaces or line breaks. Then select **Open assignment file** and choose the matching file. If verification fails, choose **Try again** and check the original file and code with the organizer. Once the file matches, the [session](session.ts) can read the current public history. Lean checks the pinned presentation, any prefix extension and any credential replacement. The page supports one yes/no question in either display order. Nothing is selected initially. Leaving the question blank is an explicit choice.
-3. Review the answer, seal the ballot and download the signing request. Keep the page visible. The [file signer](../../scripts/dev/file-signer.ts) asks you to compare a second digest, this time for the signing request, before authorizing the [device process](../../remote/format2/device-child.ts) outside HTTP. The [browser test](../../tests/format2-browser-voter.ts) transfers the two files. A persistent, voter-controlled signer and trusted enrollment channel are still open work.
-4. Selecting the returned signature submits the ballot after Lean checks it and the browser saves an encrypted pending return. If recording is uncertain, choose **Retry the same ballot**. If you left the page, return to the same address in the original browser profile, paste the same assignment code and reopen the original file first. Retry sends the original signed bytes without preparing another ballot. A changed origin, lost file or cleared site data can prevent recovery.
-5. Save the receipt once Lean finds the tracker in the witnessed record. Use the [offline checker](../receipt/README.md) with independent election pins and the final signed record to learn whether it counted. The test checks that the first receipt is excluded and its replacement counts.
+Ask the organizer for the voter site address and your [private assignment file](../../scripts/dev/assignment.ts). Get the assignment code separately through a trusted channel. Keep both private and save them for retries.
 
-## Boundaries
+1. Paste all 64 characters into **Assignment code (SHA-256)**. Use digits 0–9 and lowercase letters a–f, without spaces or line breaks. Select **Open assignment file** and choose your file.
+2. Choose **Yes**, **No** or **Leave blank**. Select **Review answer**, then **Change answer** if you need to make a correction.
+3. Select **Seal ballot for signing**, then **Download signing request**. Keep the voter page visible while you sign. Hiding it can clear your draft.
+4. Compare the entire SHA-256 digest of the request with the one on the [signing terminal](#sign-with-the-local-poll-terminal). Sign only if they match.
+5. Select **Choose signature file and submit**. Picking the returned signature file sends your ballot immediately. Save your receipt and keep it private.
 
-The [file reader](assignment.ts) checks the exact bytes before parsing them or opening the retry store. The file contains the definition pin, election code, handle, credential, witnessed history and a private 32-byte retry key. A replacement also includes the previous credential and history. The signing key stays outside the file.
+If you see **We couldn’t verify this assignment**, select **Try again** and try the original code and file. If they still don’t match, contact the organizer. Never calculate the expected code from the file you received.
 
-A match identifies the exact file vouched for by the code’s source. Never derive the expected code from the file you received. Someone who replaces both can pass the check. The rehearsal runs on one machine and cannot authenticate the delivery channel, the voter’s identity or their eligibility.
+## If you lose your connection
 
-The [host](app.tsx) loads the two Lean workers, handles downloads and clears the screen when the page goes into the background. Hiding the page also clears an entered assignment code. Only the [head and cast requests](transport.ts) go to the service. The assignment file, assignment code, signing key, retry key, seed and plaintext choice stay out of those requests.
+If you see **Recording unconfirmed**, your ballot may already have arrived. Choose **Retry the same ballot** to resend the original without signing again.
 
-The [retry store](retry.ts) saves the expected head, signed return and tracker in IndexedDB under AES-GCM. Its scope binds the election, handle and credential. An atomic insert prevents two tabs from replacing an outstanding return. Only verified recording triggers conditional deletion. Encryption does not protect against a compromised page while the file is open, storage rollback or deletion. A permanently stale submission needs a separate reconciliation procedure. Never silently reseal a vote after an uncertain response.
+If you left the page, open the same voter address in the same browser profile. Paste the same code, reopen the original file and choose **Retry the same ballot**. Keep the browser’s site data. If you can’t recover the saved ballot, ask the organizer for help before preparing another one.
+
+## Sign with the local poll terminal
+
+Keep the terminal beside the voter page. For the first voter, type `primary` followed by a space and the full request path. Keep any spaces in the path and omit quotation marks. Compare the terminal digest with the one on the page. If they match, type `sign` and use the signature file at the printed path.
+
+Use `second` for the second voter or `replacement` for a replacement ballot. While voting is open, enter the active device name alone to see its assignment path and original code again.
+
+## Privacy and recovery
+
+Your [assignment](assignment.ts) contains the election codes, voter handle, credential, witnessed history and a private retry key. A replacement also holds the previous credential and history. Your signing key stays on the [signing device](../../remote/format2/device-child.ts).
+
+Someone who replaces both the file and its code can pass the assignment check. The local poll uses public guardian secrets, so your vote is visible to anyone with the record. It cannot confirm who delivered the file, who you are or whether you’re eligible. The [signer’s digest](../../scripts/dev/file-signer.ts) identifies the request bytes. It cannot tell you how the device interpreted your choice.
+
+Hiding the [page](app.tsx) clears the screen and assignment code. The [voter page’s requests](transport.ts) leave out your assignment file and code, private keys, random seed and plain-text choice.
+
+Before submitting, the browser [saves an encrypted copy](retry.ts) of your signed ballot, tracker and expected record position. A second tab cannot overwrite it. SafeVote deletes it once recording is verified. A compromised page can read an open ballot. Lost or restored browser data can prevent recovery.
+
+## Run and test the voter site
+
+Run [`make run-election`](../../docs/organizer.md#run-a-complete-format-2-test-election) for both sites and the local signing devices. `make voter-web` builds the site in `build/format2-voter` without starting an election. The [session](session.ts) checks the question, election history and any credential replacement with Lean before showing the ballot. It supports one yes/no question in either display order.
+
+Run `make hosted-format2-browser-test` with the [PostgreSQL prerequisites](../../docs/hosting.md). The [browser test](../../tests/format2-browser-voter.ts) transfers the signing files and checks that the replacement counts and the first ballot is excluded. Set `SV_ENGINE=webkit` for WebKit or `SV_A11Y=1` for accessibility checks.

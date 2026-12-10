@@ -1,114 +1,93 @@
-# How SafeVote works, step by step
+# How SafeVote works
 
-A voter answers **Yes** to a library measure. Later, the registrar issues the voter a replacement key. The voter uses it to submit a new ballot, this time choosing **No**. When the election closes, the voter has [two receipts](../examples/sv2/rehearsal/). Which ballot counted?
+**You voted from home. How do you know your vote made it into the final count?**
 
-SafeVote lets the voter follow each ballot from the moment it was sealed to the final count. The browser gives each sealed ballot a **tracker**, a reference you can save on a receipt. After voting closes, anyone can use the signed election record to check the totals. The voter can use the trackers to find out how the count treated each ballot while keeping the choices off the receipts.
+Save your receipt. It gives you a tracking code for your ballot. When the results come in, you can look up that code and see whether your vote counted. You can even check the whole election on your own computer.
 
-Here’s how that works in the Format 2 test election. We’ll follow the first ballot, see what changes when the key is replaced, then check both receipts offline.
+[Try the demo](../README.md#try-it-locally) · [Check two sample receipts](#6-check-your-own-receipt-offline)
 
-## The journey at a glance
+<a id="the-journey-at-a-glance"></a>
+<a id="1-check-that-you-have-the-right-election"></a>
 
-```mermaid
-sequenceDiagram
-    actor V as Voter
-    participant B as Voter's browser
-    participant D as Test signing device
-    participant P as Poll
-    participant C as Offline checker
-    V->>B: Check assignment, mark and review
-    B->>B: Encrypt the answer and prove it follows the rules
-    B->>D: Download a signing request for approval
-    D-->>B: Return the signature file
-    B->>P: Submit the signed, sealed ballot
-    P-->>B: Return the witnessed voting history
-    B->>V: Find the ballot and save a receipt
-    opt Voting key replaced in this test
-        V->>B: Open the new assignment and vote again
-        Note over V,P: Repeat signing and recording. Keep both receipts.
-    end
-    P->>P: Freeze the history, select ballots and check the totals
-    P-->>V: Download the signed election record
-    V->>C: Supply the two opening codes, record and one receipt
-    C-->>V: Check the count and report the ballot's status
-```
+## Should the library open on Sundays?
 
-## 1. Check that you have the right election
+You get a private ballot assignment and a separate code from the organizer. The [voter page](../ui/format2-voter/README.md) uses the code to check that you have the right file. Open it and you’ll see the library question.
 
-> [!IMPORTANT]
-> **Use fictional choices only.** One computer runs the rehearsal. Its test decryption keys are public, so anyone can read the test ballots.
+Suppose you choose **Yes**. Before you send it, you can read the question again and review your answer.
 
-In the [supervised poll](organizer.md#run-a-complete-format-2-test-election), two organizers sign in with passkeys. The registrar reviews the question and three fictional registrations. A separate signing process holds each voter’s key. The other organizer will close voting.
+<a id="2-mark-review-and-sign"></a>
 
-You’ll use three codes at different points in the election.
+When you seal the ballot, your browser encrypts your answer. It also creates a proof that you followed the rules. For the library vote, the proof lets anyone check that you picked at most one answer while the choice itself stays encrypted.
 
-| What you receive | When you use it |
-| --- | --- |
-| **Assignment code** | Paste this private code from the trusted terminal before opening your assignment file on the [voter page](../ui/format2-voter/README.md). The browser checks that you have the exact file the organizer issued. |
-| **Definition pin** | Save this at setup. It identifies the approved ballot text and rules. |
-| **Election code** | Save this alongside the pin. It ties those rules to the opening voter list and the keys used for this election. |
+You sign the sealed ballot with your voting key. The signature lets the election office check that the ballot came from an enrolled key and arrived unchanged.
 
-Keep the pin and election code somewhere you trust. After voting closes, the checker will use them to recognize the election you started with.
+<a id="3-save-evidence-that-the-poll-recorded-your-ballot"></a>
 
-## 2. Mark, review and sign
+## Your receipt takes you back to your ballot
 
-Choose **Yes**, **No** or **Leave blank**. In our example the voter starts with **Yes**. Review the question and answer, then seal the ballot.
+The election keeps an ordered list of the sealed ballots it receives. Witnesses sign a summary of that list as it grows. Your browser checks their signatures and finds your ballot on the list. That’s when you see **Save receipt**.
 
-The browser runs [SafeVote’s Lean code](shared-core.md) locally through WebAssembly. It encrypts the answer and attaches a proof that the selection follows the rules. This is how the poll can check that the voter chose at most one option while the answer stays encrypted.
+The receipt carries a unique tracking code for that ballot. Keep it until the results come in.
 
-Download the signing request. The voter page and the terminal each display a fingerprint of that request. Compare the two fingerprints before approving it. The signing process uses the voter’s key to authorize the ballot. Select the returned signature file in the browser to submit the signed, sealed ballot.
+<a id="4-see-why-two-receipts-can-lead-to-one-vote"></a>
 
-## 3. Save evidence that the poll recorded your ballot
+## What happens if you vote again?
 
-The poll adds each accepted ballot to an ordered history. Witnesses sign a checkpoint identifying the history so far. Your browser checks those signatures and looks for your ballot’s tracker. When it finds a match, it offers a receipt.
+In the [library demo](../README.md#try-it-locally), you get a replacement voting key before the polls close. Under the rules for this election, that retires your first ballot. This time you choose **No**. Save the new receipt alongside the first.
 
-**Save the receipt file.** It holds the tracker, the ballot’s revision number and the two election identifiers. Together they tell the offline checker exactly which entry to look up in the signed record.
+<p align="center">
+  <a href="screenshots/voter-ballot.png"><img src="screenshots/voter-ballot.png" width="30%" alt="The library question with Yes, No and Leave blank available"></a>
+  <a href="screenshots/voter-review.png"><img src="screenshots/voter-review.png" width="30%" alt="Review screen showing where to change an answer or seal a ballot"></a>
+  <a href="screenshots/voter-recorded.png"><img src="screenshots/voter-recorded.png" width="30%" alt="Ballot recorded, with a tracker and Save receipt button"></a>
+</p>
 
-If the reply gets lost, choose **Retry the same ballot**. The browser saves an encrypted copy before sending the signed ballot, so it can repeat the original submission. Keep the site data and use the same browser profile, voter site and assignment to resume.
+When voting closes, look up each receipt. Here’s what you’ll find.
 
-## 4. See why two receipts can lead to one vote
+| Receipt | What you’ll see | Why |
+| --- | --- | --- |
+| First | **Recorded, but not counted** | Your original ballot stays in the record so you can see what happened to it. The key replacement took it out of the count. |
+| Second | **Your ballot counted** | Your replacement ballot contributed one vote for No. |
 
-Now the registrar approves a replacement key. Under this election’s rules, that change takes the first ballot out of the count. Its entry stays in the history so anyone checking the result can follow the decision.
+You know which way you voted each time. The receipts themselves show the tracking codes and leave out both answers.
 
-The voter opens the new assignment, chooses **No** and repeats the signing and recording steps. The second receipt has a different tracker. The record now contains two ballots from the same voter, with one eligible to count.
+<a id="5-close-voting-and-check-the-total"></a>
 
-The [saved example](../examples/sv2/rehearsal/) stops there so you can check the arithmetic yourself. In the [full poll walkthrough](organizer.md#run-a-complete-format-2-test-election), a second voter participates too.
+## Anyone can check the result
 
-## 5. Close voting and check the total
+How do you add up votes without reading each one? SafeVote uses a kind of encryption that lets you add the answers **while they’re still sealed**. The people entrusted with the election keys, called guardians, open the totals and provide proof that those numbers match the encrypted sum.
 
-The closing organizer reviews the exact history. If another ballot arrives during review, the organizer must review the new history. Once voting is frozen, the rules determine which ballots count. The tally combines the selected answers while they are encrypted. Guardians supply evidence that lets the verifier check the opened totals against that combination.
+The signed election record contains the evidence for every step of the count. You can download it and have SafeVote check the signatures, apply the rules that decide which ballots count, and verify the totals. A neighbor, journalist or election observer can do the same with their own copy. They don’t need your receipt.
 
-Download the signed election record (a `.svt` file). Anyone with the record and trusted opening codes can replay the checks, including the signatures, ballot proofs, selection and totals. You need a receipt only to look up a particular ballot.
+<a id="6-check-your-own-receipt-offline"></a>
 
-## 6. Check your own receipt offline
+## Try both receipts yourself
 
-Build the [standalone checker](../ui/receipt/README.md) with `make receipt` and open `build/web/remote/offline.html`. You can disconnect before opening the files. Use a copy of the checker you trust.
+The [sample election](../examples/sv2/rehearsal/) has just one voter, so you can tell at a glance whether the result adds up. Once you have the files and the [offline checker](../ui/receipt/README.md), you can disconnect from the internet.
 
-1. For the [saved example](../examples/sv2/rehearsal/), enter the contents of `definition.txt` and `election.txt` as the definition pin and election code.
-2. Choose `record.svt` and `receipt-1.json`. Select **Check my receipt**.
-3. Keep the same record and use `receipt-2.json`. Check again.
+1. Open the checker. Enter the two codes from `definition.txt` and `election.txt`. Together they identify the election and its rules.
+2. Select `record.svt` and `receipt-1.json`. Choose **Check my receipt**.
+3. Keep the same election record and repeat with `receipt-2.json`.
 
-| What you see | What it means |
-| --- | --- |
-| **Recorded, but not counted** | The first tracker is present. The replacement rule explains its exclusion in this example. |
-| **Your ballot counted** | The second tracker identifies the ballot that contributed to the total. The verified result is zero Yes votes and one No vote. |
-| **Tracker not found** | The record passed verification, but the ballot could not be found. Keep the files and ask the organizer to investigate. |
-| **Record not verified** | No ballot status can be confirmed. Check both opening codes and obtain the complete record. |
+The result is **zero Yes votes and one No vote**. You can also run `make verify` from the project folder to check both receipts at once.
 
-The receipt check tells you the outcome for one ballot. To understand an unexpected exclusion, keep the record and receipts for [review with the organizer](disputes.md). Developers can run `make verify` to check the same example with native Lean.
+[![The library result shows both receipts, one counted ballot and a failed check on an altered record.](screenshots/dev-result.png)](screenshots/dev-result.png)
 
-## Compared with a ballot in the mail
+If a tracker is missing or the record fails verification, keep your files. [Here’s how to follow up](disputes.md).
 
-SafeVote aims to replace mail-in voting. The design gives you two distinct checks at home. You can confirm that the poll recorded your sealed ballot, then check its treatment in the count after voting closes. Anyone can recheck the arithmetic from the same evidence. See the [mail-in comparison](mail-in.md) for the safeguards and their limits.
+<a id="compared-with-a-ballot-in-the-mail"></a>
 
-### What this design does not solve
+## From the mailbox to the count
 
-The checks above start with a trusted assignment, a device you control and a copy of the election record. Each needs its own safeguards.
+With mail tracking you can follow an envelope to the election office. SafeVote’s goal is to let you follow your ballot through the count, from home. [See how the two approaches compare](mail-in.md).
 
-- **Enrollment and delivery.** People still have to establish eligibility and decide when to replace a key. Someone who supplies both a false assignment and a matching code can pass the file check.
-- **Voter intent.** A compromised device could display one answer and seal another valid answer. The proof checks the ballot rules. Knowing the voter’s intention, or whether someone pressured them, is beyond its scope.
-- **Privacy.** The rehearsal uses public test keys. A real poll needs protected keys and independent guardians. The public voter identifier also links a voter’s ballots across key changes.
-- **A common final record.** The checker verifies the file you give it. The rehearsal keeps a second copy of the voting history on the same computer. Restoring both databases together could hide a rollback. Independently held copies would help voters check that everyone saw the same final history.
+<a id="what-this-design-does-not-solve"></a>
 
-## Where to go next
+## What still depends on trust?
 
-[Run the poll](organizer.md#run-a-complete-format-2-test-election) · [Glossary](glossary.md) · [Format 2 specification](spec/README.md) · [Proofs and assumptions](assurance.md) · [Technical readiness](technical-readiness.md) · [Open work](open-work.md)
+**Your device and the election office.** You rely on your device to show the right question and seal the answer you picked. Election officials still need to confirm who can vote, deliver the right ballot and handle lost keys. Voting at home also means someone nearby could pressure you.
+
+**Your privacy.** The demo runs on one computer and uses public decryption keys. Anyone can read the demo ballots. A real election needs independent guardians to protect those keys. The public record also lets people link replacement ballots to the same voter identifier.
+
+**The copy you check.** Get the election codes from a source you trust, separately from the results. The checker can verify the file in front of you. To know that everyone saw the same final result, voters and observers need independent copies they can compare.
+
+[Glossary](glossary.md) · [Run a poll](organizer.md) · [What the proofs cover](assurance.md) · [Read the Format 2 specification](spec/README.md)

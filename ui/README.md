@@ -1,19 +1,35 @@
 # Offline Format 2 practice ballot
 
-Try marking and reviewing a synthetic ballot without an account or network connection. The browser, SwiftUI apps for macOS and iOS, and Kotlin app for Android all load the same self-contained page. Lean runs in a WebAssembly worker inside the page. The native shells provide a WebView with no native voting bridge.
+**Want to try the ballot before you vote?** Mark an answer, check it on the review screen and change your mind. You can also see what happens if the question changes or you need a new voting key.
+
+Practice runs on your device without an account or internet connection. Nothing is signed or sent. You can repeat the exercise as often as you like.
 
 ## Try it in a browser
 
-Install the [Wasm build tools](../wasm/README.md#build), run `make wasm-practice` and open `build/wasm/draft.html` directly. Pick a choice or explicitly skip the question. Review the labels, then edit or check for updates and finish. Editing discards the previous encrypted draft. A correction clears the choices and a key change requires explicit acceptance of the replacement key.
+If you already have the practice page, open `draft.html` directly in your browser. To build it yourself, install the [Wasm build tools](../wasm/README.md#build), run `make wasm-practice` from the repository root and open `build/wasm/draft.html`.
 
-The [practice guide](draft/README.md) walks through each scenario. The exercise ends without signing, casting or saving evidence. For a complete test election, see the [developer rehearsal](../docs/development.md).
+| What you want to try | Choose |
+| --- | --- |
+| Change an answer or leave the question blank | **Start practice** |
+| Review a corrected question before answering again | **Practice with a correction** |
+| Start over with a replacement voting key | **Practice with a new voting key** |
+
+The [practice guide](draft/README.md) walks through each screen. Keep the page visible while you work. Switching away clears your choices.
+
+To cast a ballot, get a receipt and see which vote counted after a replacement, try the [developer rehearsal](../docs/development.md).
 
 ## Run the same page in a native shell
 
-Both builds run `make wasm-practice` and copy the result into the app as `web/index.html` on Apple platforms and `assets/index.html` on Android.
+The macOS, iOS and Android apps include the same offline ballot. Choose your platform to try the controls and review screen on that device.
 
-- On a Mac with Xcode, run `scripts/build-swift-desk.sh macos` and `open "build/SafeVote Desk.app"`.
-- For iOS Simulator on Apple silicon, boot a simulator and run the following commands.
+**Mac.** With Xcode installed, run these commands from the repository root.
+
+```sh
+scripts/build-swift-desk.sh macos
+open "build/SafeVote Desk.app"
+```
+
+**iOS Simulator.** On an Apple silicon Mac, boot a simulator, then run these commands.
 
 ```sh
 scripts/build-swift-desk.sh ios-simulator
@@ -21,12 +37,18 @@ xcrun simctl install booted "build/ios-simulator/SafeVote Desk.app"
 xcrun simctl launch booted org.safevote.practice
 ```
 
-- For Android, use JDK 17, Android SDK 35 and Gradle 8.10.2. Run `gradle -p ui/kotlin assembleDebug` and install the APK from `ui/kotlin/build/outputs/apk/debug/` on a device or emulator with a current Android WebView.
+**Android.** Use JDK 17, Android SDK 35 and Gradle 8.10.2. Run `gradle -p ui/kotlin assembleDebug` and install the APK from `ui/kotlin/build/outputs/apk/debug/` on a device or emulator with a current Android WebView.
+
+Both the SwiftUI and Kotlin builds run `make wasm-practice`. They bundle the page as `web/index.html` on Apple platforms and `assets/index.html` on Android. Lean runs in a WebAssembly worker inside the page. The native apps display it in a WebView without a native voting bridge.
 
 ## Check a change
 
-`make wasm-practice-test` runs the session tests and offline browser journeys in Chromium and WebKit. `make ui-test` covers hosted voter sessions, transport and asset integrity. Run `make screens-test` for the shared components, practice screens and [hosted voter screens](storybook/stories/voter/ballot.stories.tsx).
+On each native device, try editing an answer, handling a correction and accepting a new key. Switch away during review and check that the session clears. Test keyboard and screen reader navigation, visible focus, status announcements and reflow at 320 pixels. Each state should be clear from the text alone.
 
-On each native device, also try editing, a correction, a key replacement and switching away during review. Check that backgrounding clears the practice session. Check keyboard and screen reader navigation, visible focus, status announcements and reflow at 320 pixels. Convey each state with text as well as color.
+| Command | What it checks |
+| --- | --- |
+| `make wasm-practice-test` | Practice sessions and offline journeys in Chromium and WebKit |
+| `make screens-test` | Shared components, practice screens and [hosted voter screens](storybook/stories/voter/ballot.stories.tsx) |
+| `make ui-test` | Hosted voter sessions, transport and asset integrity |
 
 Keep decisions in [session.ts](draft/session.ts), presentation in [view.tsx](draft/view.tsx), and worker and browser access in [host.tsx](draft/host.tsx). See the [interface guide](../docs/interfaces.md).
