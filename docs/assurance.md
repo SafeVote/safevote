@@ -543,6 +543,44 @@ exercise the reader, rule order, key separation, rotated options and
 early refusals. The earlier signed lock fixture uses a synthetic digest
 and does not exercise this wrapper end to end.
 
+### Signed ceremony replay
+
+[Public ceremony replay](../SafeVote/Format2/Ceremony.lean) takes
+the pinned definition, public entries and ceremony bodies in order. It
+bounds the number of rows and commitment cells before cryptographic work.
+For n guardians it checks n commitments, n(n−1) directed
+[share statements](../SafeVote/Format2/CeremonyShare.lean) in sender and
+recipient order and n [final statements](../SafeVote/Format2/CeremonyFinal.lean)
+in guardian order. Each entry must bind the exact canonical body and
+public fields. Commitments and shares use row keys. Finals require all three
+record-signature components and must match the derived keys and guardian
+record. Both ordered digests use statement IDs as specified in
+[§3.6](spec/03-context-hashing.md#36-derived-identifiers-and-commitments).
+
+`Ceremony.verify` uses the same raw prefix for replay and the checkpoint.
+It obtains the roll-head digest from the personal path and passes the
+derived keys and ceremony digest to the signed lock check. `Verified.pins`
+ties the exact definition and roll-head bytes to the lock and the resulting
+election code to the external expectation. The host must independently
+authenticate its expected mode, definition digest and election code.
+
+The [compiled test](../tests/Ceremony.lean) reads a [public synthetic
+election](../tests/fixtures/ceremony.txt). Python computed independent
+CBOR, hashes, integer proofs and log roots. Node/OpenSSL signed with
+ephemeral keys. Each line is one base64 value. The first ten are definition,
+definition digest, election code, guardian record, ceremony digest, roll
+head, leaf, credential, part and witnessed note. Eight entries and their
+eight bodies follow in matching order. With a two-of-two roster the
+recorded ballot is at index seven. Tests reorder each stage, omit or add
+evidence, substitute a body, exceed resource budgets and change the
+expected election code.
+
+Only the public transcript is checked. The synthetic transport keys and
+wrapped-share digests are placeholders. The signatures attest to private
+processing. They cannot show whether each guardian actually received,
+decrypted or erased a share. Private HPKE transport, eligibility, a full
+audit of all handles, closing and counting remain separate work.
+
 ## Witnessed log of the format 2 draft
 
 The [format 2 draft](spec/07-log.md) keeps a record in a Merkle log whose checkpoints witnesses cosign. `SafeVote/Log` holds the verification of such a log: the tree of RFC 6962, the signed notes, checkpoints, cosignatures and tiles of the C2SP documents, and a quorum rule. The running record is still `sv-box-1` and nothing in it uses this yet. `Collide x y` says that x and y are different inputs to SHA-256 with the same digest. `CollideIn xs ys` says that such a pair exists with x in the first list and y in the second. `mthInputs`, `inclusionInputs` and `consistencyInputs` list every input hashed for a tree and when a proof is checked. A policy names a log, its witnesses and a threshold. A signer has one name and any number of keys, and has signed only if every one of its keys has. [Tree](../SafeVote/Log/Merkle.lean) · [Proofs](../SafeVote/Log/Sound.lean) · [Signature types](../SafeVote/Log/Signature.lean) · [Policy](../SafeVote/Log/Policy.lean) · [Accepted checkpoints](../SafeVote/Log/Quorum.lean) · [Tiles](../SafeVote/Log/Tiles.lean)
