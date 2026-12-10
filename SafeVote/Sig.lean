@@ -13,9 +13,9 @@ import SafeVote.Sig.Composite
 One entry, `verify`: a signature type, the bytes of a public key, of a message and of a
 signature, and a context string for the types that have one. It accepts or refuses.
 
-The verifiers behind it are tested code, not theorems. What is proved is how they are put
-together: a type made of parts accepts only if each part accepts, and nothing of the wrong
-length is accepted by such a type. See `docs/assurance.md`.
+The proofs cover the lengths and how the verifiers are put together. Every fixed-width
+type refuses keys and signatures of the wrong size. A type made of parts accepts only if
+each part accepts. Cryptographic correctness remains open. See `docs/assurance.md`.
 
 Every type takes exactly one encoding of a signature. Where two encodings of an ECDSA
 signature are in use, each is its own type, and a caller names the one its bytes are in:
@@ -165,6 +165,110 @@ theorem parts_of_compositeSlhDsa {algorithm : Composite.Algorithm} {p : SlhDsa.P
         signature) :
     part.1.verify part.2.1 (Composite.representative algorithm M ctx) part.2.2 = true :=
   Composite.further_of_VerifyFixed accepted member
+
+/-- Both the public key and signature have the lengths required by the ML-DSA parameters. -/
+theorem MlDsa.size_of_Verify {p : MlDsa.Params} {pk M σ ctx : Bytes}
+    (accepted : MlDsa.Verify p pk M σ ctx = true) :
+    pk.size = MlDsa.publicKeyLength p ∧ σ.size = MlDsa.signatureLength p := by
+  unfold MlDsa.Verify at accepted
+  split at accepted
+  · contradiction
+  · simp only [MlDsa.Verify_internal, Bool.and_eq_true, beq_iff_eq] at accepted
+    split at accepted
+    · assumption
+    · contradiction
+
+/-- The SLH-DSA key and signature lengths are checked before the hash tree is verified. -/
+theorem SlhDsa.size_of_slh_verify {p : SlhDsa.Params} {pk M σ ctx : Bytes}
+    (accepted : SlhDsa.slh_verify p M σ ctx pk = true) :
+    pk.size = SlhDsa.publicKeyLength p ∧ σ.size = SlhDsa.signatureLength p := by
+  unfold SlhDsa.slh_verify at accepted
+  split at accepted
+  · contradiction
+  · simp only [SlhDsa.slh_verify_internal, beq_iff_eq, bne_iff_ne] at accepted
+    split at accepted
+    · next key =>
+        split at accepted
+        · contradiction
+        · next sig => exact ⟨key, Decidable.of_not_not sig⟩
+    · contradiction
+
+/-- Ed25519 accepts only a 32-byte public key and a 64-byte signature. -/
+theorem Ed25519.size_of_verify {pk M σ : Bytes}
+    (accepted : Ed25519.verify pk M σ = true) : pk.size = 32 ∧ σ.size = 64 := by
+  simp only [Ed25519.verify, Bool.and_eq_true, beq_iff_eq] at accepted
+  split at accepted
+  · assumption
+  · contradiction
+
+/-- Fixed-width ECDSA requires both the uncompressed key and the complete pair of scalars. -/
+theorem Ecdsa.size_of_verifyFixed {c : Ecdsa.Curve} {hash : Bytes → Bytes}
+    {pk M σ : Bytes} (accepted : Ecdsa.verifyBytes c hash c.decodeFixed pk M σ = true) :
+    pk.size = c.publicKeyLength ∧ σ.size = c.fixedLength := by
+  obtain ⟨_, _, _, point, pair, _⟩ := Ecdsa.verify_of_verifyBytes accepted
+  exact ⟨Ecdsa.size_of_decodePoint point, Ecdsa.size_of_decodeFixed pair⟩
+
+/-- Every fixed-width type enforces the sizes declared by its scheme. A caller-supplied
+    `Scheme` alone would carry no such guarantee. -/
+theorem size_of_verify {type : SigType} {ctx : Bytes} {scheme : Scheme}
+    (made : type.scheme ctx = some scheme) {pk M σ : Bytes}
+    (accepted : verify type pk M σ ctx = true) :
+    pk.size = scheme.keySize ∧ σ.size = scheme.signatureSize := by
+  cases type <;> simp only [SigType.scheme] at made <;>
+    simp only [verify, Bool.and_eq_true, Composite.VerifyFixed] at accepted
+  case mlDsa => cases made; exact MlDsa.size_of_Verify accepted
+  case slhDsa => cases made; exact SlhDsa.size_of_slh_verify accepted
+  case ecdsa =>
+    split at made
+    · cases made
+      exact Ecdsa.size_of_verifyFixed accepted.2
+    · cases made
+  case ed25519 =>
+    split at made
+    · cases made
+      exact Ed25519.size_of_verify accepted.2
+    · cases made
+  case composite =>
+    cases made
+    exact size_of_all accepted.2
+  case compositeSlhDsa =>
+    cases made
+    exact size_of_all accepted.2
+  all_goals cases made
+
+/-- A truncated or extended key or signature always fails at the public entry point. -/
+theorem verify_eq_false_of_wrong_size {type : SigType} {ctx : Bytes} {scheme : Scheme}
+    (made : type.scheme ctx = some scheme) {pk M σ : Bytes}
+    (wrong : pk.size ≠ scheme.keySize ∨ σ.size ≠ scheme.signatureSize) :
+    verify type pk M σ ctx = false := by
+  apply Bool.eq_false_iff.mpr
+  intro accepted
+  have sizes := size_of_verify made accepted
+  exact wrong.elim (· sizes.1) (· sizes.2)
+
+/-- DER signatures vary in length. The key still has a fixed size, and the entire
+    signature must decode as a pair. -/
+theorem size_of_ecdsaDer {algorithm : Ecdsa.Algorithm} {pk M σ ctx : Bytes}
+    (accepted : verify (.ecdsaDer algorithm) pk M σ ctx = true) :
+    pk.size = algorithm.curve.publicKeyLength ∧
+    ∃ r s, Ecdsa.decodeDer σ = some (r, s) := by
+  simp only [verify, Bool.and_eq_true] at accepted
+  obtain ⟨_, r, s, point, pair, _⟩ := Ecdsa.verify_of_verifyBytes accepted.2
+  exact ⟨Ecdsa.size_of_decodePoint point, r, s, pair⟩
+
+/-- The RFC composite requires the complete public key, a full ML-DSA signature prefix
+    and a remaining suffix that the DER decoder accepts. -/
+theorem size_of_compositeDer {algorithm : Composite.Algorithm} {pk M σ ctx : Bytes}
+    (accepted : verify (.compositeDer algorithm) pk M σ ctx = true) :
+    pk.size = MlDsa.publicKeyLength algorithm.MLDSA + algorithm.Trad.curve.publicKeyLength ∧
+    MlDsa.signatureLength algorithm.MLDSA ≤ σ.size ∧
+    ∃ r s, Ecdsa.decodeDer (σ.extract (MlDsa.signatureLength algorithm.MLDSA) σ.size) =
+      some (r, s) := by
+  obtain ⟨prefixKey, prefixSig⟩ := MlDsa.size_of_Verify (Composite.mldsa_of_Verify accepted)
+  obtain ⟨_, r, s, point, decoded, _⟩ := Composite.ecdsa_of_Verify accepted
+  have suffixKey := Ecdsa.size_of_decodePoint point
+  simp only [Composite.DeserializePublicKey, ByteArray.size_extract] at prefixKey prefixSig suffixKey
+  exact ⟨by omega, by omega, r, s, decoded⟩
 
 -- The sizes of the two types of the record format.
 #guard (SigType.composite Composite.MLDSA65_ECDSA_P384_SHA512).scheme .empty |>.any fun scheme =>
