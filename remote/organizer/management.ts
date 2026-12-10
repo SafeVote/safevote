@@ -1,3 +1,4 @@
+import type { AccessCheckpoint } from "./access-checkpoint.ts";
 import type { PollBinding, PollDirectory } from "./approval-store.ts";
 import type { ManageFormat2 } from "./format2.ts";
 
@@ -5,21 +6,29 @@ type Role = "registrar" | "operator";
 
 // One supervisor remembers every withdrawal it has observed for its poll.
 // Keep this object across directory reopenings, even when all grants retire.
-export function pollAccess(): {
+export function pollAccess(checkpoint: AccessCheckpoint): {
   active(directory: PollDirectory, poll: PollBinding, role: Role): boolean;
   revoke(directory: PollDirectory, poll: PollBinding, role: Role): void;
 } {
   const revoked = new Set<Role>();
+  function active(directory: PollDirectory, poll: PollBinding, role: Role): boolean {
+    const authorized = directory.active(poll, role);
+    if (!authorized) revoked.add(role);
+    const withdrawn = checkpoint.revoked(poll, role);
+    if (withdrawn) revoked.add(role);
+    if (withdrawn !== !authorized) throw Error("role-rollback");
+    if (authorized && revoked.has(role)) throw Error("role-rollback");
+    return authorized;
+  }
   return {
-    active(directory, poll, role) {
-      const authorized = directory.active(poll, role);
-      if (!authorized) revoked.add(role);
-      if (authorized && revoked.has(role)) throw Error("role-rollback");
-      return authorized;
-    },
+    active,
     revoke(directory, poll, role) {
-      directory.revoke(poll, role);
+      if (!active(directory, poll, role)) return;
+      // Commit withdrawal to the separate copy first. An interrupted pair
+      // must stop access even after the supervisor loses its in-memory set.
+      checkpoint.revoke(poll, role);
       revoked.add(role);
+      directory.revoke(poll, role);
     },
   };
 }

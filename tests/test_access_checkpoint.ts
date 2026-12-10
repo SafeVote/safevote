@@ -1,0 +1,257 @@
+import assert from "node:assert/strict";
+import { copyFileSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { openAccessCheckpoint } from "../remote/organizer/access-checkpoint.ts";
+import { openApprovalStore, type PollBinding } from "../remote/organizer/approval-store.ts";
+import { pollAccess } from "../remote/organizer/management.ts";
+
+const roles = ["registrar", "operator"] as const;
+const poll: PollBinding = {
+  id: "sample",
+  issuer: "http://localhost:9090",
+  registrar: Buffer.alloc(32, 1).toString("base64url"),
+  operator: Buffer.alloc(32, 2).toString("base64url"),
+  scope: { definition: "12".repeat(32), roll: "34".repeat(32), code: "56".repeat(32) },
+  body: Buffer.of(1, 0, 2),
+  credential: Buffer.of(3, 0, 4),
+};
+const other = Buffer.alloc(32, 3).toString("base64url");
+const mismatch = /access-checkpoint-mismatch/;
+
+function createOnce(path: string) {
+  assert.throws(() => openAccessCheckpoint(path, false), { code: "ENOENT" });
+  writeFileSync(path, "");
+  assert.throws(() => openAccessCheckpoint(path, true), { code: "EEXIST" });
+  assert.throws(() => openAccessCheckpoint(path, false), /wrong-access-checkpoint/);
+  assert.equal(statSync(path).size, 0);
+  rmSync(path);
+
+  const checkpoint = openAccessCheckpoint(path, true);
+  try {
+    if (process.platform !== "win32") assert.equal(statSync(path).mode & 0o077, 0);
+    assert.throws(() => openAccessCheckpoint(path, true), { code: "EEXIST" });
+    for (const role of roles) {
+      assert.throws(() => checkpoint.revoked(poll, role), mismatch);
+      assert.throws(() => checkpoint.revoke(poll, role), mismatch);
+    }
+    assert.throws(
+      () => checkpoint.initialize({ ...poll, operator: poll.registrar }),
+      /invalid-access-checkpoint/,
+    );
+    const original = structuredClone(poll);
+    checkpoint.initialize(original);
+    original.body.fill(0);
+    original.credential.fill(0);
+    assert.throws(() => checkpoint.initialize(poll), mismatch);
+
+    for (const difference of [
+      { id: "different" },
+      { issuer: "https://organizer.example" },
+      { registrar: other },
+      { operator: other },
+      { registrar: poll.operator, operator: poll.registrar },
+      ...["definition", "roll", "code"].map((field) => ({
+        scope: { ...poll.scope, [field]: "00".repeat(32) },
+      })),
+      { body: Buffer.of(1, 0, 3) },
+      { credential: Buffer.of(3, 0, 5) },
+    ]) {
+      const changed = { ...poll, ...difference };
+      assert.throws(() => checkpoint.initialize(changed), mismatch);
+      for (const role of roles) {
+        assert.throws(() => checkpoint.revoked(changed, role), mismatch);
+        assert.throws(() => checkpoint.revoke(changed, role), mismatch);
+      }
+    }
+    for (const method of ["revoked", "revoke"] as const) {
+      // @ts-expect-error A JavaScript caller may pass an unknown role.
+      assert.throws(() => checkpoint[method](poll, "viewer"), /invalid-access-checkpoint/);
+    }
+    for (const role of roles) assert.equal(checkpoint.revoked(poll, role), false);
+  } finally {
+    checkpoint.close();
+  }
+}
+
+// Close both databases before copying the journal. Each reopening has a new
+// supervisor, so only the separate checkpoint remembers a withdrawn role.
+function rollback(dir: string) {
+  const journal = join(dir, "approvals.sqlite");
+  const snapshot = join(dir, "before.sqlite");
+  const current = join(dir, "after.sqlite");
+  const path = join(dir, "access.sqlite");
+  createOnce(path);
+  const initial = openApprovalStore(journal);
+  try {
+    initial.stage(poll.id, poll.registrar, poll.scope);
+    initial.approve(poll.id, poll.registrar, poll.scope);
+    initial.bindPoll(poll);
+  } finally {
+    initial.close();
+  }
+  copyFileSync(journal, snapshot);
+
+  function reopen(
+    check: (
+      db: ReturnType<typeof openApprovalStore>,
+      access: ReturnType<typeof pollAccess>,
+    ) => void,
+  ) {
+    const db = openApprovalStore(journal, false);
+    const checkpoint = openAccessCheckpoint(path, false);
+    try {
+      assert.throws(() => checkpoint.initialize(poll), mismatch);
+      check(db, pollAccess(checkpoint));
+    } finally {
+      checkpoint.close();
+      db.close();
+    }
+  }
+
+  reopen((db, access) => {
+    for (const role of roles) assert.equal(access.active(db, poll, role), true);
+    access.revoke(db, poll, "registrar");
+    access.revoke(db, poll, "registrar");
+    assert.equal(access.active(db, poll, "registrar"), false);
+    assert.equal(access.active(db, poll, "operator"), true);
+  });
+  copyFileSync(journal, current);
+  copyFileSync(snapshot, journal);
+  reopen((db, access) => {
+    assert.equal(db.active(poll, "registrar"), true);
+    assert.throws(() => access.revoke(db, poll, "registrar"), /role-rollback/);
+    assert.throws(() => access.active(db, poll, "registrar"), /role-rollback/);
+    assert.equal(db.active(poll, "registrar"), true);
+    assert.equal(access.active(db, poll, "operator"), true);
+
+    // The reverse disagreement (journal alone records a withdrawal) also
+    // blocks use and must not be silently repaired by another withdrawal.
+    db.revoke(poll, "operator");
+    assert.throws(() => access.active(db, poll, "operator"), /role-rollback/);
+    assert.throws(() => access.revoke(db, poll, "operator"), /role-rollback/);
+  });
+
+  copyFileSync(current, journal);
+  reopen((db, access) => {
+    assert.equal(access.active(db, poll, "registrar"), false);
+    assert.equal(access.active(db, poll, "operator"), true);
+    access.revoke(db, poll, "operator");
+    access.revoke(db, poll, "operator");
+  });
+  reopen((db, access) => {
+    for (const role of roles) assert.equal(access.active(db, poll, role), false);
+  });
+  const final = openAccessCheckpoint(path, false);
+  try {
+    for (const role of roles) {
+      assert.equal(final.revoked(poll, role), true);
+      final.revoke(poll, role);
+      assert.equal(final.revoked(poll, role), true);
+    }
+  } finally {
+    final.close();
+  }
+
+  interruptedWrite(snapshot, join(dir, "interrupted.sqlite"));
+  liveSupervisor(journal, path);
+}
+
+// Model simultaneous restoration while the supervisor still remembers both
+// withdrawals. The files agree, so only that memory can prevent reactivation.
+function liveSupervisor(journal: string, path: string) {
+  const checkpoint = openAccessCheckpoint(path, false);
+  const db = openApprovalStore(journal, false);
+  const access = pollAccess(checkpoint);
+  try {
+    for (const role of roles) assert.equal(access.active(db, poll, role), false);
+    for (const [file, table] of [
+      [journal, "poll_bindings"],
+      [path, "access_checkpoint"],
+    ] as const) {
+      const raw = new DatabaseSync(file);
+      try {
+        raw.exec("UPDATE " + table + " SET registrar_revoked=0, operator_revoked=0");
+      } finally {
+        raw.close();
+      }
+    }
+    for (const role of roles) {
+      assert.equal(db.active(poll, role), true);
+      assert.equal(checkpoint.revoked(poll, role), false);
+      assert.throws(() => access.active(db, poll, role), /role-rollback/);
+    }
+  } finally {
+    db.close();
+    checkpoint.close();
+  }
+}
+
+// The checkpoint must already contain the withdrawal when the journal
+// write fails, even if the supervisor then exits.
+function interruptedWrite(journal: string, path: string) {
+  const checkpoint = openAccessCheckpoint(path, true);
+  const db = openApprovalStore(journal, false);
+  try {
+    checkpoint.initialize(poll);
+    const failing = {
+      ...db,
+      revoke() {
+        throw Error("journal-write-failed");
+      },
+    };
+    assert.throws(
+      () => pollAccess(checkpoint).revoke(failing, poll, "operator"),
+      /journal-write-failed/,
+    );
+    assert.equal(db.active(poll, "operator"), true);
+  } finally {
+    db.close();
+    checkpoint.close();
+  }
+  const recovered = openAccessCheckpoint(path, false);
+  try {
+    assert.equal(recovered.revoked(poll, "operator"), true);
+    assert.equal(recovered.revoked(poll, "registrar"), false);
+  } finally {
+    recovered.close();
+  }
+}
+
+function damaged(path: string) {
+  const checkpoint = openAccessCheckpoint(path, true);
+  const raw = new DatabaseSync(path);
+  try {
+    checkpoint.initialize(poll);
+    checkpoint.revoke(poll, "registrar");
+    raw.exec("PRAGMA ignore_check_constraints=ON");
+    for (const sql of [
+      "UPDATE access_checkpoint SET registrar_revoked=2",
+      "UPDATE access_checkpoint SET registrar_revoked=1, operator_revoked=-1",
+      "DELETE FROM access_checkpoint",
+    ]) {
+      raw.exec(sql);
+      for (const role of roles) {
+        assert.throws(() => checkpoint.revoked(poll, role), mismatch);
+        assert.throws(() => checkpoint.revoke(poll, role), mismatch);
+      }
+      assert.throws(() => checkpoint.initialize(poll), mismatch);
+      assert.throws(() => openAccessCheckpoint(path, false), mismatch);
+    }
+  } finally {
+    raw.close();
+    checkpoint.close();
+  }
+}
+
+const dir = mkdtempSync(join(tmpdir(), "sv-access-"));
+try {
+  rollback(dir);
+  damaged(join(dir, "damaged.sqlite"));
+  console.log(
+    "Poll access checkpoints bind one election and detect journal rollback after reopen.",
+  );
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}

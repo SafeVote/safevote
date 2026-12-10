@@ -2,7 +2,7 @@
 
 Lean implements ballot preparation, admission and the public verifier. Its proofs cover specific computations, including how a signed append preserves the prior log. Quint models how the service coordinates those operations while requests arrive twice or at once, replies are lost, processes stop, the clock passes the deadline, a second writer appears or a witness loses its files.
 
-Each model is a [Quint](https://quint-lang.org) module that transcribes the checks the code makes, in the order the code makes them. A model checker then visits the states those checks allow. Three kinds of result appear below and they are not the same thing.
+Most [Quint](https://quint-lang.org) models transcribe the checks in the running code. The [assignment recovery model](assignment-recovery.qnt) explores a proposed design for replacing an organizer after access is withdrawn. Its results apply only to that design. The tables distinguish three kinds of evidence.
 
 | Result | Meaning |
 | --- | --- |
@@ -14,8 +14,9 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 
 ## What is modelled
 
-| Model | Code it describes | Left out |
+| Model | Code or design it describes | Left out |
 | --- | --- | --- |
+| [assignment-recovery.qnt](assignment-recovery.qnt) | Proposed recovery of registrar and operator assignments from an independent checkpoint | Authentication, how the authority keeps its checkpoint durable and the implementation of the proposed service |
 | [management.qnt](management.qnt) | [Organizer access](../remote/organizer/management.ts) during role withdrawal and supervised restart | Account authentication, durable storage failures and the contents of a signed operation |
 | [recording.qnt](recording.qnt) | [Format 2 local recording](../remote/format2/store.ts), including reservation before signing, optimistic head checks, recovery and exact retries | Authentication and byte checks are Lean verdicts. Storage rollback, witness equivocation, clock policy and liveness are outside the model. |
 | [freeze.qnt](freeze.qnt) | [RecordingStore.freeze](../remote/format2/store.ts), the reservation check in the write transaction and retries across freeze | One coordinator. The verified head is an exact prefix. Storage rollback and publication are outside the model. |
@@ -27,10 +28,11 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [witness.qnt](witness.qnt) | `withWitness` and `requirePrefix` in [remote/witness-state.ts](../remote/witness-state.ts), `witness` in [remote/operations.ts](../remote/operations.ts), `attest` and `certify` in [deploy/postgres/recovery.ts](../deploy/postgres/recovery.ts), the three-of-four quorum rule | Signatures. A board is a name in a tree of prefixes. |
 | [handoff.qnt](handoff.qnt) | `writerGate`, `halt`, `settle`, `challenge`, `stagePromotion` and `finishPromotion` in deploy/postgres/recovery.ts, `sv_guard.enter`, `offer` and `retain` in [authority.sql](../deploy/postgres/authority.sql), the gated paths of deploy/postgres/intake.ts | The admission rule, racing signatures, the witnesses as individuals, the gate's pauses before it refuses a primary that is one row behind, a restore that moves the authority back a generation |
 
-Each file opens with the code it follows and the abstraction it makes. The failure actions are part of the models.
+Each file describes its assumptions. The models include the following failures.
 
 | Model | Failure actions |
 | --- | --- |
+| assignmentRecovery | A local copy can lag behind the authority, disappear or return with stale or conflicting assignments. A caller can try a retained grant after a restart. |
 | management | A lookup can finish after revocation. A request can retain an old grant while the binding drains. Work already started can finish. |
 | recording | Two workers competing for the same head, identical and rival submissions, stale requests, lost or malformed witness replies, restart and a lost answer after commit. |
 | freeze | The coordinator may stop or be overtaken by a reservation or commit after inspecting the head. Proposals can finish after freeze. A restart loses the pending head check but keeps the freeze. |
@@ -42,7 +44,24 @@ Each file opens with the code it follows and the abstraction it makes. The failu
 
 ## Properties
 
-The first column is the name of the invariant in the model. The last column names the existing test that exercises the same behaviour in the code, by the refusal or state it asserts.
+The first column names the invariant. Where an implementation test exists, the table or accompanying text identifies it.
+
+### Proposed assignment recovery
+
+The [recovery model](assignment-recovery.qnt) fixes one election, issuer, approved scope and signer roster. Accounts A and B start as registrar and operator. Each role can be withdrawn once, then assigned once to C or D. The host can restart once and a caller can retain one grant. Six scenarios cover succession, competing changes, restart, rollback, swapped assignments with the same serial number and loss of the local copy.
+
+The design assumes authenticated accounts and an independent authority that survives host loss, never rolls back and serializes checkpoint changes with admission of new work. Reopening requires contact with the authority, availability of the original signers and an exact local copy. The model treats signer availability as a yes or no answer. It leaves signer custody, cryptography and work already in progress outside the check.
+
+| Invariant | What the check requires |
+| --- | --- |
+| `rolesSeparated` | The two roles cannot belong to the same account. |
+| `withdrawBeforeTakeover` | Each original holder stays until withdrawal and cannot return afterwards. |
+| `currentServiceOnly` | At each opening, grant issue or invocation, the host must be ready and match the authority's serial number and both assignments. |
+| `noStaleGrants` | Each admitted grant belongs to the current host generation and checkpoint serial number. |
+| `onlyAssignedAccount` | Each admitted grant names the account currently assigned to the requested role. |
+| `serializedCheckpoints` | The serial number equals both the count of accepted writes and the total number of withdrawals and reassignments implied by the two roles. |
+
+These checks cover the proposed design only. There is no replay against a running service.
 
 ### Organizer access
 
@@ -144,9 +163,9 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 ## What was checked
 
-`node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The counts are from one run of each.
+`node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-All ten files typecheck. The 76 scenario tests cover 4 for management, 4 for recording, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 25 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All eleven files typecheck. The 83 scenario tests cover 6 for assignment recovery, 4 for management, 4 for recording, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -154,6 +173,7 @@ Random walks from a fixed seed. None violated an invariant.
 
 | Instance | Relation | Walks | Steps | Invariants |
 | --- | --- | --- | --- | --- |
+| `assignmentRecovery` | `step` | 1000 | 40 | 6 |
 | `management` | `step` | 1000 | 40 | 5 |
 | `recording` | `step` | 1000 | 40 | 7 |
 | `freeze` | `stepFreeze` | 1000 | 40 | 11 |
@@ -166,12 +186,13 @@ Random walks from a fixed seed. None violated an invariant.
 | `handoff` | `step` | 200 | 40 | 16 |
 | `handoff` | Seven fault relations | 40 each | 40 | Those that hold under each |
 
-Management, recording, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
+Assignment recovery, management, recording, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
 
 ### Every state at a bound
 
 | Instance | Relation | States | Invariants that hold |
 | --- | --- | --- | --- |
+| `assignmentRecovery` | `step` | 2,546 | All 6 |
 | `management` | `step` | 1,460 | All 5 |
 | `recording` | `step` | 5,243 | All 7 |
 | `freeze` | `stepFreeze` | 26,281 | All 11 |
@@ -256,13 +277,14 @@ node specs/mbt/intake.ts       # model-based test of the local intake: needs `ma
 
 (cd specs && npx quint veil install)        # once: a Lean toolchain and Veil, in your home directory
 node specs/check.ts verify                  # every state at the bounds, expected violations, the proof
+node specs/check.ts verify assignment-recovery # proposed design only
 node specs/check.ts verify witness          # one model
 node specs/check.ts verify handoff stepClone   # one step relation of one model
 
 PG_BINDIR=... ./deploy/test-postgres.sh specs/mbt/handoff.ts
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` makes 58 model checker runs, compiles a checker for each, and then checks the proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 35 exhaustive checks and 27 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
 
 One check by hand, from `specs/`:
 
@@ -276,7 +298,7 @@ Put the model file before `--invariants`. Pass `--backend typescript` to `run` a
 
 ## How the models are tied to the code
 
-[mbt/management.ts](mbt/management.ts) replays the 14 states of `retainedRevocationTest` and 17 states of `drainTest` against the organizer binding and SQLite approval journal. A saved grant must stop working after withdrawal. The supervisor rejects a directory snapshot that would restore it. A second trace holds a lookup and callback open during shutdown, then tries old grants against the reopened service. The test substitutes stand-ins for the election operations behind the ports.
+[mbt/management.ts](mbt/management.ts) replays the 14 states of `retainedRevocationTest` and 17 states of `drainTest` against the organizer binding, SQLite approval journal and [separate local checkpoint](../remote/organizer/access-checkpoint.ts). A saved grant must stop working after withdrawal. The supervisor rejects a directory snapshot that would restore it. A second trace holds a lookup and callback open during shutdown, then tries old grants against the reopened service. The test substitutes stand-ins for the election operations behind the ports.
 
 [mbt/recording.ts](mbt/recording.ts) asks Quint for the eleven states of `concurrentRetryTest`. Two connections to the real SQLite store pause at the signing callback. A third connection inspects the pending and committed bytes. Lean checks two valid line orders of the same signed note. Releasing the workers in model commit order must give the first committed history to both and to a stale-head retry. The test observes transaction boundaries and checks both signatures separately, without instrumenting the verifier. This is one concrete trace, not all 5,243 model states.
 
@@ -290,7 +312,7 @@ The hosted and witness models are tied to the code by reading and by the existin
 
 ## Limits
 
-- A model is a transcription made by reading. Where no replay exists, a difference between model and code goes unnoticed until someone reads both again. A paired adapter test covers admission ordering, while the full trace replay still targets SQLite.
+- Models of the running code are transcriptions made by reading. Where no replay exists, a difference between model and code goes unnoticed until someone reads both again. A paired adapter test covers admission ordering, while the full trace replay still targets SQLite.
 - The bounds are small. Two voters and two revisions do not show a fault that needs three.
 - The exhaustive results trust Quint's translation to Veil and Veil's model checker. The proof trusts Quint's translation and Lean's kernel. It is a proof about the model.
 - The properties are safety properties. Nothing here shows that a return is eventually retained or that a handoff completes. `sourceNeverStranded` says that `halt` would pass, not that it is run.
@@ -302,7 +324,7 @@ The hosted and witness models are tied to the code by reading and by the existin
 
 ## Generated files
 
-[tla/](tla) holds one TLA+ module for each model, written by `quint compile --target tlaplus` from the `intake`, `hosted`, `witness` and `handoff` instances. Do not edit them. They use Apalache's `Variants` and `Apalache` modules and its type annotations. The command needs Java 17 or later:
+[tla/](tla) holds four TLA+ modules, written by `quint compile --target tlaplus` from the `intake`, `hosted`, `witness` and `handoff` instances. Do not edit them. They use Apalache's `Variants` and `Apalache` modules and its type annotations. The command needs Java 17 or later:
 
 ```sh
 cd specs

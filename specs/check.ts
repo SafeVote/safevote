@@ -135,6 +135,21 @@ const recording = [
 ];
 const relations: Relation[] = [
   {
+    // Proposed independent assignment authority. No implementation replay yet.
+    file: "assignment-recovery",
+    step: "step",
+    holds: [
+      "rolesSeparated",
+      "withdrawBeforeTakeover",
+      "currentServiceOnly",
+      "noStaleGrants",
+      "onlyAssignedAccount",
+      "serializedCheckpoints",
+    ],
+    simulate: ["assignmentRecovery", 1000, 40],
+    enumerate: ["assignmentRecovery"],
+  },
+  {
     file: "management",
     step: "step",
     holds: [
@@ -388,6 +403,7 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["assignment-recovery", "assignmentRecovery"],
   ["management", "management"],
   ["recording", "recording"],
   ["freeze", "freeze"],
@@ -399,6 +415,7 @@ const tests = [
   ["handoff", "handoff"],
 ] as const;
 const files = [
+  "assignment-recovery",
   "management",
   "verifier",
   "admission",

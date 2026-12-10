@@ -64,6 +64,7 @@ export function copyPollFiles(destination: string): void {
       "review-port",
       "lifecycle",
       "approval-store",
+      "access-checkpoint",
       "proposal",
     ].map((name) => "remote/organizer/" + name + ".ts"),
     "scripts/web-notices.ts",

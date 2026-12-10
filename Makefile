@@ -163,6 +163,7 @@ hosted-format2-test: poll-cli hosted-install
 	./deploy/test-postgres.sh deploy/postgres/test-poll-store.ts
 	node tests/test_format2_assignments.ts
 	node tests/test_approval_store.ts
+	node tests/test_access_checkpoint.ts
 	node tests/test_format2_voter_server.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-routes.ts

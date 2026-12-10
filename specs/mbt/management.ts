@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { setImmediate } from "node:timers/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { openAccessCheckpoint } from "../../remote/organizer/access-checkpoint.ts";
 import { openApprovalStore, type PollBinding } from "../../remote/organizer/approval-store.ts";
 import { assignedManagement } from "../../remote/organizer/assignments.ts";
 import type { ManageFormat2 } from "../../remote/organizer/format2.ts";
@@ -71,7 +72,9 @@ async function replay(dir: string, scenario: "retainedRevocationTest" | "drainTe
     initial.close();
   }
   copyFileSync(path, prior);
-  const access = pollAccess();
+  const checkpoint = openAccessCheckpoint(path + ".access", true);
+  checkpoint.initialize(poll);
+  const access = pollAccess(checkpoint);
   let db = openApprovalStore(path, false);
   // The schedules have at most one suspended lookup and one running
   // operation. Pause inside the real guards so drain must track both.
@@ -252,6 +255,7 @@ async function replay(dir: string, scenario: "retainedRevocationTest" | "drainTe
     await Promise.allSettled([looking?.work, running?.work]);
     await Promise.all(bindings.map((binding) => binding.drain()));
     db.close();
+    checkpoint.close();
   }
 }
 

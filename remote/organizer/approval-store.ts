@@ -39,7 +39,14 @@ function validReference(reference: string): boolean {
   );
 }
 
-function binding(id: string, reference: string, scope: EnrollmentScope): string[] {
+type ApprovalValues = [
+  id: string,
+  registrar: string,
+  definition: string,
+  roll: string,
+  code: string,
+];
+function binding(id: string, reference: string, scope: EnrollmentScope): ApprovalValues {
   if (
     typeof id !== "string" ||
     !/^[a-zA-Z0-9_-]{1,80}$/.test(id) ||
@@ -52,6 +59,29 @@ function binding(id: string, reference: string, scope: EnrollmentScope): string[
   for (const pin of [definition, roll, code])
     if (typeof pin !== "string" || !/^[a-f0-9]{64}$/.test(pin)) throw Error("invalid-approval");
   return [id, reference, definition, roll, code];
+}
+
+// Both private stores compare the complete immutable assignment in this order.
+export function pollValues(
+  b: PollBinding,
+): [...ApprovalValues, issuer: string, operator: string, body: Buffer, credential: Buffer] {
+  if (!b) throw Error("invalid-approval");
+  const { id, scope, issuer, registrar, operator, body, credential } = b;
+  const approved = binding(id, registrar, scope);
+  const source = typeof issuer === "string" && URL.parse(issuer);
+  if (
+    !source ||
+    source.origin !== issuer ||
+    (source.protocol !== "https:" &&
+      !(source.protocol === "http:" && source.hostname === "localhost")) ||
+    !validReference(operator) ||
+    registrar === operator
+  )
+    throw Error("invalid-approval");
+  for (const bytes of [body, credential])
+    if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > 1048576)
+      throw Error("invalid-approval");
+  return [...approved, issuer, operator, Buffer.from(body), Buffer.from(credential)];
 }
 
 function transaction<T>(db: DatabaseSync, write: boolean, action: () => T): T {
@@ -159,22 +189,8 @@ export function openApprovalStore(
     function access(b: PollBinding, action: "bind" | "active" | "revoke", role?: Role): boolean {
       if (!b || (action !== "bind" && role !== "registrar" && role !== "operator"))
         throw Error("invalid-approval");
-      const { id, scope, issuer, registrar, operator, body, credential } = b;
-      const approved = binding(id, registrar, scope);
-      const source = typeof issuer === "string" && URL.parse(issuer);
-      if (
-        !source ||
-        source.origin !== issuer ||
-        (source.protocol !== "https:" &&
-          !(source.protocol === "http:" && source.hostname === "localhost")) ||
-        !validReference(operator) ||
-        registrar === operator
-      )
-        throw Error("invalid-approval");
-      for (const bytes of [body, credential])
-        if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > 1048576)
-          throw Error("invalid-approval");
-      const values = [...approved, issuer, operator, Buffer.from(body), Buffer.from(credential)];
+      const values = pollValues(b);
+      const approved = values.slice(0, 5);
       return transaction(db, action !== "active", () => {
         const row = lookup.get(...approved);
         if (row?.approved !== 1) throw Error("approval-mismatch");
@@ -192,7 +208,7 @@ export function openApprovalStore(
         )
           throw Error("approval-mismatch");
         if (!role) return true;
-        if (action === "revoke" && revoke[role].run(id).changes !== 1)
+        if (action === "revoke" && revoke[role].run(values[0]).changes !== 1)
           throw Error("approval-mismatch");
         return (role === "registrar" ? flags.registrar_revoked : flags.operator_revoked) === 0;
       });

@@ -19,7 +19,11 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { backup, DatabaseSync } from "node:sqlite";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
+import { openAccessCheckpoint } from "../remote/organizer/access-checkpoint.ts";
+import { openApprovalStore } from "../remote/organizer/approval-store.ts";
+import { pollAccess } from "../remote/organizer/management.ts";
 import { copyPollFiles } from "../scripts/package-poll.ts";
 import { launchChromium, type Page } from "./browser.ts";
 import { checkReceipts } from "./format2-browser-voter.ts";
@@ -143,6 +147,26 @@ async function revoke(role: "registrar" | "operator", confirm: boolean) {
   await expectLine(confirm ? new RegExp("^Revoked " + role) : /^Role unchanged/);
 }
 
+// Snapshot the open journal before either withdrawal. Only the immutable
+// replacement bytes and local poll ID are missing from the public workflow.
+async function snapshotApproval(path: string) {
+  const journal = new DatabaseSync(join(cwd, "organizer-data", "approvals.sqlite"), {
+    readOnly: true,
+  });
+  try {
+    await backup(journal, path);
+    const row = journal.prepare("SELECT id, body, credential FROM poll_bindings").get();
+    assert(row);
+    const { id, body, credential } = row;
+    assert(
+      typeof id === "string" && body instanceof Uint8Array && credential instanceof Uint8Array,
+    );
+    return { id, body, credential };
+  } finally {
+    journal.close();
+  }
+}
+
 async function expectNoOperation(page: Page) {
   const reply = await page.evaluate(async () => {
     const response = await fetch("/manage/operation", { cache: "no-store" });
@@ -216,8 +240,13 @@ try {
     assert.equal(crossOrigin.status(), 403);
     assert.deepEqual(parse(await crossOrigin.text()), { error });
   }
-  async function restart() {
+  async function restart(registrarRevoked = false) {
     send("restart");
+    if (registrarRevoked)
+      assert.equal(
+        await expectLine(/^(Access remains revoked|Poll reopened)/),
+        "Access remains revoked for registrar.",
+      );
     assert.equal(await valueAfter("Poll reopened"), site);
   }
   let ballotDatabase: string | undefined;
@@ -233,7 +262,7 @@ try {
     assert(isAbsolute(assignment));
     if (role === "replacement") {
       const issued = readFileSync(assignment);
-      await restart();
+      await restart(true);
       await expectNoOperation(admin);
       send("primary /unavailable");
       await expectLine(/^That device is not active/);
@@ -305,7 +334,16 @@ try {
   const history = verify("verify-admissions", await operate(admin, 8, handle));
   assert.equal(history["size"], 9);
   assert.equal(history["replacements"], 1);
+  assert(ballotDatabase);
+  const checkpointPath = join(dirname(ballotDatabase), "access.sqlite");
+  const snapshot = join(cwd, "before-revocation.sqlite");
+  const saved = postgres ? undefined : await snapshotApproval(snapshot);
   await revoke("registrar", true);
+  if (!postgres) {
+    const file = lstatSync(checkpointPath);
+    assert(file.isFile() && file.size > 0);
+    if (process.platform !== "win32") assert.equal(file.mode & 0o077, 0);
+  }
   await expectNoOperation(admin);
   const replacement = await vote("replacement");
   const second = await vote("second");
@@ -324,7 +362,7 @@ try {
   assert.equal(await operator.page.getByTestId("operation.total").textContent(), "2");
   assert.equal(await operator.page.getByTestId("operation.column/1").textContent(), "0");
   assert.equal(await operator.page.getByTestId("operation.column/2").textContent(), "2");
-  await restart();
+  await restart(true);
   send("second /unavailable");
   await expectLine(/^Voting has closed/);
   assert((await operate(operator.page, 11)).equals(tally));
@@ -364,6 +402,29 @@ try {
     tally,
     ["excluded", "counted", "counted"],
   );
+  if (saved) {
+    // A new supervisor has no in-memory record of either withdrawal. Pair
+    // the actual checkpoint with the old journal without touching the original.
+    const binding = {
+      ...saved,
+      issuer: origin,
+      registrar: registrar.account,
+      operator: operator.account,
+      scope: { definition, roll, code: election },
+    };
+    const stale = openApprovalStore(snapshot, false);
+    const checkpoint = openAccessCheckpoint(checkpointPath, false);
+    try {
+      const access = pollAccess(checkpoint);
+      for (const role of ["registrar", "operator"] as const) {
+        assert.equal(stale.active(binding, role), true);
+        assert.throws(() => access.active(stale, binding, role), /role-rollback/);
+      }
+    } finally {
+      checkpoint.close();
+      stale.close();
+    }
+  }
   console.log(
     "Poll CLI: two passkey accounts, three file signatures, replacement, role revocation, verified count, clean shutdown and offline receipts passed.",
   );
