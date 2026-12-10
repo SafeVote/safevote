@@ -6,7 +6,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Fields } from "../../remote/results.ts";
+import type { Fields } from "../../remote/fields.ts";
 import {
   RequestError,
   invalid,

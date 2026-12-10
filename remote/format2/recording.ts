@@ -2,7 +2,7 @@
 // authenticates both histories and returns the exact next SVA1 bytes.
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { isFields, type Fields } from "../results.ts";
+import { isFields, type Fields } from "../fields.ts";
 
 export interface Pins {
   definition: string;

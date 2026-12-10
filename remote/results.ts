@@ -1,9 +1,8 @@
+import { isFields, type Fields } from "./fields.ts";
+export { isFields, type Fields } from "./fields.ts";
 import type { CipherWire, GroupWire } from "../ui/web/verifier.ts";
 import type { BoardSummary, RecountSummary } from "./recount.ts";
 export type Guard<T> = (value: unknown) => value is T;
-export type Fields = Record<string, unknown>;
-export const isFields = (x: unknown): x is Fields =>
-  typeof x === "object" && x !== null && !Array.isArray(x);
 export const isText = (x: unknown): x is string => typeof x === "string";
 export const isCount = (x: unknown): x is number => Number.isSafeInteger(x);
 export const isGroup = (x: unknown): x is GroupWire =>

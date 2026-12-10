@@ -80,7 +80,7 @@ export async function buildDev(theme: string): Promise<void> {
     format: "esm",
   });
   for (const path of Object.keys(server.metafile.inputs))
-    if (!/^(scripts\/dev\/|remote\/format2\/|remote\/(results|sqlite)\.ts$)/.test(path))
+    if (!/^(scripts\/dev\/|remote\/format2\/|remote\/(fields|sqlite)\.ts$)/.test(path))
       throw Error("Unexpected rehearsal server dependency: " + path);
   const folder = "build/web/scripts/dev";
   mkdirSync(folder, { recursive: true });

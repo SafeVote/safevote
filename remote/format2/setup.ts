@@ -9,7 +9,7 @@ import {
 import { signWithCheckpointPorts, type CheckpointSigner } from "./checkpoint-ports.ts";
 import type { AuthoritySigner, TestAuthorities } from "./authorities.ts";
 import { frame, operatorBytes, setupReport, type Pins } from "./recording.ts";
-import { isFields } from "../results.ts";
+import { isFields } from "../fields.ts";
 import type { Operators } from "./operator.ts";
 
 export interface PublicAccount {

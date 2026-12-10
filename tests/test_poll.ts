@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, symlinkSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -16,9 +16,40 @@ import { virtualPasskey } from "./virtual-passkey.ts";
 
 const browser = await launchChromium(process.env["CHROMIUM"]);
 const cwd = mkdtempSync(join(tmpdir(), "sv-poll-"));
+// Exercise the actual host without the old protocol, control service,
+// verifier, fixtures or test oracles in its source tree. The native CLI
+// still includes both command families. Reuse it and installed dependencies.
+const root = join(cwd, "app");
+for (const name of [
+  "package.json",
+  "remote/fields.ts",
+  "remote/sqlite.ts",
+  "remote/format2",
+  ...[
+    "server",
+    "identity",
+    "format2",
+    "assignments",
+    "review",
+    "review-port",
+    "lifecycle",
+    "approval-store",
+    "proposal",
+  ].map((x) => "remote/organizer/" + x + ".ts"),
+  "scripts/web-notices.ts",
+  ...["organizer-review", "assignment", "file-signer", "poll", "voter-assets"].map(
+    (x) => "scripts/dev/" + x + ".ts",
+  ),
+  "build/organizer-review",
+  "build/format2-voter",
+])
+  cpSync(name, join(root, name), { recursive: true });
+mkdirSync(join(root, ".lake/build/bin"), { recursive: true });
+for (const name of [".lake/build/bin/safevote", "remote/organizer/node_modules"])
+  symlinkSync(resolve(name), join(root, name));
 const child = spawn(
   process.execPath,
-  [resolve("scripts/dev/organizer-review.ts"), "--ephemeral", "--vote"],
+  [join(root, "scripts/dev/organizer-review.ts"), "--ephemeral", "--vote"],
   {
     cwd,
     timeout: 240000,

@@ -1,6 +1,6 @@
 // Transport for public, test-mode sum operations. Only Lean interprets
 // a response, combines shares or derives totals from the verified close.
-import { isFields, type Fields } from "../results.ts";
+import { isFields, type Fields } from "../fields.ts";
 import { frame, operatorBytes, sumReport, type Pins } from "./recording.ts";
 
 interface Summary {

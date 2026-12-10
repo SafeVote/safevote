@@ -1,7 +1,7 @@
 // Test-mode transport. Hosts authenticate before reading a request body.
 // The caller cannot choose a database, signer, guardian mode or election.
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { isFields, type Fields } from "../results.ts";
+import { isFields, type Fields } from "../fields.ts";
 import type { Head, Pins, Reissued } from "./recording.ts";
 import type { ElectionService } from "./service.ts";
 import type { Outcome } from "./operator.ts";

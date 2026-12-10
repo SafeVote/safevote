@@ -20,7 +20,7 @@ const recording = "remote/format2/recording.ts";
 const finalize = "remote/format2/finalize.ts";
 const close = "remote/format2/close.ts";
 const sum = "remote/format2/sum.ts";
-const fields = "remote/results.ts";
+const fields = "remote/fields.ts";
 const allowed = new Map<string, readonly string[]>([
   [
     "remote/format2/setup.ts",
