@@ -47,7 +47,7 @@ make clients                         # all five host toolchains
 scripts/check-clients.sh python rust # selected hosts, after make build native
 ```
 
-The checks use Python 3, Swift with Foundation, Rust with edition 2024 support, Node with native type stripping, and Kotlin with a JDK. For Kotlin, set `JAVA_HOME` to the JDK and put `kotlinc` on PATH. All five adapters were exercised on macOS arm64. The Linux build path requires a Linux toolchain test.
+The checks use Python 3, Swift with Foundation, Rust with edition 2024 support, Node with native type stripping, and Kotlin with a JDK. On macOS, `brew install kotlin` installs the compiler and OpenJDK. The smoke test locates that JDK automatically. Elsewhere set `JAVA_HOME` to the JDK and put `kotlinc` on PATH. An explicit `JAVA_HOME` always wins. All five adapters were exercised on macOS arm64. The Linux build path requires a Linux toolchain test.
 
 ## Device and browser targets
 

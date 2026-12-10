@@ -103,6 +103,13 @@ sys.stdout.buffer.write(api.seal_bytes(pathlib.Path(fixture).read_bytes()) if fi
         typescript)
             compare node tests/clients/main.ts "$PWD/.lake/build/bin/safevote" ;;
         kotlin)
+            # Homebrew installs a private JDK without registering it system-wide.
+            if [ -z "${JAVA_HOME:-}" ] && [ "$(uname -s)" = Darwin ] && command -v brew >/dev/null 2>&1; then
+                jdk=$(brew --prefix openjdk 2>/dev/null || true)
+                if [ -n "$jdk" ] && [ -f "$jdk/libexec/openjdk.jdk/Contents/Home/include/jni.h" ]; then
+                    export JAVA_HOME="$jdk/libexec/openjdk.jdk/Contents/Home"
+                fi
+            fi
             : "${JAVA_HOME:?Set JAVA_HOME to a JDK with JNI headers}"
             case $(uname -s) in
                 Darwin) platform=darwin; extension=dylib ;;
@@ -113,7 +120,12 @@ sys.stdout.buffer.write(api.seal_bytes(pathlib.Path(fixture).read_bytes()) if fi
                 -I "$JAVA_HOME/include/$platform" clients/kotlin/safevote_jni.c \
                 -L "$lib" -lsafevote "-Wl,-rpath,$lib" -o "$out/libsafevote_jni.$extension"
             kotlinc clients/kotlin/SafeVote.kt tests/clients/Main.kt -include-runtime -d "$out/test.jar"
-            compare "$JAVA_HOME/bin/java" "-Djava.library.path=$out" -jar "$out/test.jar" ;;
+            # Permit JNI only in this test process on JDKs with the native-access flag.
+            if "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -version >/dev/null 2>&1; then
+                compare "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED "-Djava.library.path=$out" -jar "$out/test.jar"
+            else
+                compare "$JAVA_HOME/bin/java" "-Djava.library.path=$out" -jar "$out/test.jar"
+            fi ;;
         *) echo "Unknown client $client" >&2; exit 2 ;;
     esac
     echo "Passed $client"
