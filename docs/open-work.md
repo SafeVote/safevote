@@ -100,7 +100,7 @@ The [format 2 draft](spec/README.md) is the contract for the next record format.
 
 ## Private replacement and selection
 
-- **Keep replacement links private.** The [two-history test](private-replacement.md#what-the-current-public-record-reveals) distinguishes replacements in `sv-box-1` even at identical public totals. Require a new transcript to pass that privacy test. Keep private decisions out of the public tally. The [independent enumerator](../tests/test_private_selection.py) agrees with Lean on 16,250 synthetic reports. Bind the effective returns to the exact encrypted aggregate and design independently verifiable private selection. Large.
+- **Keep replacement links private.** The [two-history test](private-replacement.md#what-the-current-public-record-reveals) distinguishes replacements in `sv-box-1` even at identical public totals. Require a new transcript to pass that privacy test. Keep private decisions out of the public tally. The [independent enumerator](../tests/test_private_selection.py) agrees with Lean on 16,250 synthetic reports. The [private Lean relation](../SafeVote/Reconcile/Selection.lean) checks an exact encrypted aggregate for one style and district. Authenticate the snapshot against witnessed admissions, verify the input ballot proofs and design a publicly verifiable proof that keeps the selection private. Large.
 
 ## Long-term secrecy of the ballot
 

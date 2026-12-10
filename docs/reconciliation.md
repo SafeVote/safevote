@@ -64,4 +64,6 @@ The `pins` command prints commitments even for an unresolved case. It establishe
 
 The checker assumes authentic person identifiers, grants, timestamps, decisions and independent digests. It cannot detect one person assigned two authoritative identifiers, forged evidence endorsed by its custodians, or an omitted return absent from every trusted inventory. Reviewer names represent external attestations. The model does not authenticate reviewers cryptographically.
 
+The [private encrypted experiment](private-replacement.md#first-experiment-and-rejection-tests) checks one district and style under an independently supplied full snapshot. It keeps the winning IDs private. Its vectors are outside the three CLI digests above. Neither those digests nor the experimental relation authenticate a submission on their own.
+
 A future composition needs signed source records, verifiable coverage of all channel inventories, a confidential mapping to encrypted ballot commitments, protected adjudication and a proof that exactly the authorized winners entered the aggregate. It also needs a correction mechanism for disputes. Keep the private mapping and reviewer records out of voter-facing and public artifacts.

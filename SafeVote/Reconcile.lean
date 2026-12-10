@@ -42,6 +42,7 @@ structure Plan where
   reviewers : List String
   roll : List Elector
   grants : List Grant
+  deriving DecidableEq
 
 structure Return where
   election : String
@@ -144,7 +145,8 @@ def validateReviews (p : Plan) (rows : List Return) (reviews : List Review) : Ch
       | [] | [_] => throw "pending-review"
       | _ => throw "excess-reviews"
 
-def check (p : Plan) (rows : List Return) (reviews : List Review) : Check Batch := do
+private def checkBound (p : Plan) (rows : List Return) (reviews : List Review) :
+    Check { b : Batch // b.plan = p ∧ b.rows = rows ∧ b.reviews = reviews } := do
   validatePlan p
   ensure (rows.all (fun r => validId r.id)) "invalid-return-id"
   ensure (rows.all (fun r => r.election == p.election)) "wrong-election"
@@ -157,11 +159,23 @@ def check (p : Plan) (rows : List Return) (reviews : List Review) : Check Batch 
       if hg : ∀ r ∈ rows, Authorized p r then
         if hu : (rows.map (fun r => (r.person, score p r))).Nodup then
           validateReviews p rows reviews
-          return ⟨p, rows, reviews, hv, hg, hu, hid⟩
+          return ⟨⟨p, rows, reviews, hv, hg, hu, hid⟩, rfl, rfl, rfl⟩
         else throw "conflicting-authorization"
       else throw "wrong-or-inactive-credential"
     else throw "wrong-district-or-style"
   else throw "duplicate-return"
+
+def check (p : Plan) (rows : List Return) (reviews : List Review) : Check Batch :=
+  (checkBound p rows reviews).map Subtype.val
+
+theorem check_inputs {p : Plan} {rows : List Return} {reviews : List Review} {b : Batch}
+    (h : check p rows reviews = .ok b) : b.plan = p ∧ b.rows = rows ∧ b.reviews = reviews := by
+  unfold check at h
+  cases e : checkBound p rows reviews with
+  | error => simp [e, Except.map] at h
+  | ok checked =>
+    simp only [e, Except.map, Except.ok.injEq] at h
+    exact h ▸ checked.property
 
 /-- Rejected provisional returns remain in the decision log but cannot displace another return. -/
 def contenders (b : Batch) := b.rows.filter (approved b.reviews)
