@@ -15,7 +15,7 @@ A build is reproducible when anyone can build the published source and get the s
 
 On macOS 27 on Apple silicon all four parts pass: 45 files, the same bytes in both builds. The web files are also the same bytes under Node 24.24.0 and Node 26.12.1. On macOS the host library and the desk app name no folder of the machine that built them. The library looks for the Lean runtime in the folder it was loaded from, and the app carries both.
 
-At commit `b101b80`, [two clean Linux builds](https://github.com/SafeVote/safevote/actions/runs/48491095799) matched. Comparing the Linux and macOS manifests for that commit with the `web` argument below found the same bytes in all 24 web files. This comparison predates the change to ship the Linux runtime alongside the host library.
+At commit `b101b80`, [two clean Linux builds](https://github.com/SafeVote/safevote/actions/runs/48491095799) matched. Comparing the Linux and macOS manifests for that commit with the `web` argument below found the same bytes in all 24 web files. After packaging the runtime beside the Linux host library, [two Linux builds at `2a78966`](https://github.com/SafeVote/safevote/actions/runs/48491853177) matched again, including both shared objects.
 
 The [Linux workflow](../.github/workflows/reproduce.yml) now runs two clean builds on changes to the toolchain and packaging, or on demand. Check its result for the exact commit before making a reproducibility claim. [Open work](#open-work) says what is left.
 

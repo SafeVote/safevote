@@ -121,13 +121,13 @@ These instances are larger than the enumerated ones. `intake` and `hosted` have 
 | --- | --- | --- | --- |
 | `intakeSmall` | `step` | 557,792 | All 13 |
 | `intakeSmall` | `stepSkew` | 1,763,232 | All 13 |
-| `hostedSmall` | `step` | 113,180 | All 16 |
-| `hostedPair` | `step` | 6,678,532 | All 16 |
+| `hostedSmall` | `step` | 113,180 | All 17 |
+| `hostedPair` | `step` | 6,678,532 | All 17 |
 | `hostedSmall` | `stepSkew` | 311,073 | All 17 |
 | `hostedRace` | `stepInterleaved` | 6,932 | All 17 |
-| `hostedSmall` | `stepRollback` | 464,422 | 10 |
-| `hostedSmall` | `stepLoss` | 906,334 | 11 |
-| `hostedSmall` | `stepBoth` | 10,183,052 | 8 |
+| `hostedSmall` | `stepRollback` | 464,422 | 11 |
+| `hostedSmall` | `stepLoss` | 906,334 | 12 |
+| `hostedSmall` | `stepBoth` | 10,183,052 | 9 |
 | `witness` | `step` | 66,744 | All 10, and `shapeIsThreeOfFour` |
 | `witnessHonest` | `step` | 2,598,416 | All 10 |
 | `handoffSmall` | `step` | 1,130 | All 16 |
@@ -135,7 +135,7 @@ These instances are larger than the enumerated ones. `intake` and `hosted` have 
 | `handoffTwice` | `step` | 1,797 | All 16 |
 | `handoff` | `step` | 214,669 | All 16 |
 
-The hosted rows other than `stepSkew` and `stepInterleaved` are previous measurements. Rerun them with the added agreement invariant. The ten previously checked when the hosted primary loses rows are the reservation properties `slotsContiguous`, `revisionsInOrder`, `insideTheWindow`, `verifierAccepts`, `reservesWhatLocalAdmits`, `nothingAfterTheDeadline`, `pendingIsNotAccepted` and `oneReceiptPerSlot`, with `recoveryNeverInvents` and `exportKeepsReleased`. When the archive loses objects, `releasedIsRetained` holds as well. When both lose state, `oneReceiptPerSlot` and `exportKeepsReleased` fail and the other eight hold. A restored primary loses the latch with its rows. `nothingAfterTheDeadline` holds under these relations because their clock does not go back. The fault relations of handoff.qnt are in the [last table of this section](#what-breaks-without-each-assumption).
+The [exhaustive run at `b844c5e`](https://github.com/SafeVote/safevote/actions/runs/48479739525) includes `adaptersAgree` in every hosted row. The eleven properties that hold when the hosted primary loses rows are `adaptersAgree`, the reservation properties `slotsContiguous`, `revisionsInOrder`, `insideTheWindow`, `verifierAccepts`, `reservesWhatLocalAdmits`, `nothingAfterTheDeadline`, `pendingIsNotAccepted` and `oneReceiptPerSlot`, with `recoveryNeverInvents` and `exportKeepsReleased`. When the archive loses objects, `releasedIsRetained` holds as well. When both lose state, `oneReceiptPerSlot` and `exportKeepsReleased` fail and the other nine hold. A restored primary loses the latch with its rows. `nothingAfterTheDeadline` holds under these relations because their clock does not go back. The fault relations of handoff.qnt are in the [last table of this section](#what-breaks-without-each-assumption).
 
 The bounds are small on purpose. `intakeSmall` has two voters, two revisions each, two ballots and two requests in flight. `hostedSmall` has one voter and two workers, `hostedPair` two voters. `witness` has four witnesses, every three a quorum, the first of them faulty, and a tree of five boards. `witnessHonest` has no faulty witness. `handoffSmall` has two bindings, two databases and two returns. `handoffSpare` adds a third database, `handoffTwice` has three bindings, three databases and one return, and `handoff` has three of each.
 
