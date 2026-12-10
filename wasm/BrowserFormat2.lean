@@ -69,6 +69,11 @@ private def unpack (count threshold : Nat) (input : ByteArray) :
   guard (input.size - pos ≤ Log.maxNoteBytes)
   return (⟨origin, intake, witnesses.toList, threshold⟩, input.extract pos input.size)
 
+private def accepted (v : Log.Verified) : String :=
+  let root := Hash.Sha256.Hex.encode v.checkpoint.root
+  let ids := String.intercalate "," (v.cosigners.map toString)
+  s!"accept {v.checkpoint.size} {root} {ids}"
+
 /-- Lean alone decides policy validity, signature checks and quorum. Signer
     positions refer to the supplied list, never to the order of note lines. -/
 @[export sv_format2_checkpoint]
@@ -78,9 +83,30 @@ def checkpoint (count threshold : UInt32) (input : ByteArray) : String :=
   | some (trust, note) =>
     match trust.verify note with
     | .error code => "refuse " ++ code
+    | .ok v => accepted v
+
+/-- Receipt transport: a complete entry, consecutive proof hashes, then
+    the same independent policy and signed note as the checkpoint operation.
+    Use the same entry limits as LockedLog before checking log inclusion. -/
+@[export sv_format2_receipt]
+def receipt (count threshold : UInt32) (index : UInt64) (length steps : UInt32)
+    (input : ByteArray) : String := Id.run do
+  let n := length.toNat
+  let endPath := n + steps.toNat * 32
+  if index.toNat > Log.maxNumber || n > 1048576 || steps.toNat > 64 || endPath > input.size then
+    return "refuse invalid-wire"
+  let some (trust, note) := unpack count.toNat threshold.toNat (input.extract endPath input.size)
+    | return "refuse invalid-wire"
+  let entry := input.extract 0 n
+  match Format2.LogEntry.decode ⟨16, Log.maxEntryBytes⟩ entry with
+  | .error code => return "refuse " ++ code
+  | .ok _ =>
+    let path := (List.range steps.toNat).map fun i =>
+      input.extract (n + i * 32) (n + (i + 1) * 32)
+    match trust.receipt entry index.toNat path note with
+    | .error code => return "refuse " ++ code
     | .ok v =>
-      let root := Hash.Sha256.Hex.encode v.checkpoint.root
-      let ids := String.intercalate "," (v.cosigners.map toString)
-      s!"accept {v.checkpoint.size} {root} {ids}"
+      let leaf := Hash.Sha256.Hex.encode (Log.leafHash entry)
+      return s!"receipt {index.toNat} {leaf} {accepted v}"
 
 end SafeVote.BrowserFormat2

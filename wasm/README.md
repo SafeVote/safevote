@@ -50,11 +50,11 @@ import { createFormat2Worker } from "./wasm/format2-worker.ts";
 
 const verifier = await createFormat2Worker(moduleBytes, workerSource, { signal });
 try {
-  const entry = await verifier.check("log-entry", { depth: 16, size: 65536 }, entryBytes);
-  const checkpoint = await verifier.verifyCheckpoint(pinnedTrust, signedNote);
-  const included = checkpoint.ok && entry.ok && entry.leaf !== undefined &&
-    await verifier.verifyInclusion(index, checkpoint.size, entry.leaf, path, checkpoint.root);
-  // Use the decision here while the caller still has the trusted root.
+  const receipt = await verifier.verifyReceipt(pinnedTrust, entryBytes, index, path, signedNote);
+  if (receipt.ok) {
+    // The exact entry was included at receipt.index under receipt.root.
+    // Compare this checkpoint with earlier observations separately.
+  }
 } finally {
   verifier.close();
 }
@@ -65,6 +65,7 @@ One worker reuses one Lean instance. Await each request before the next. A concu
 Aborting the session signal rejects outstanding work with `AbortError`, including startup. Closing the session, a timeout, a runtime fault or an invalid reply also terminates the worker. Start a fresh session to continue. An ordinary Lean refusal or an invalid proof leaves the worker usable. The [direct host](format2.ts) remains available for callers that already own an isolated thread. Its checks run synchronously.
 
 - `check` accepts `item`, `prefix`, `token`, `text` or `log-entry`. Lean returns the consumed byte count or a refusal code. Only `prefix` permits trailing bytes. A valid log entry also returns its leaf hash. An entry passing the codec still needs row-type, version, criticality and body checks.
+- `verifyReceipt(trust, entryBytes, index, path, note)` checks one canonical log entry against a witnessed checkpoint. Pass the full entry bytes, its zero-based index, the ordered path of sibling hashes and the signed note. Lean applies the same entry limits as the locked log (depth 16 and 65,535 bytes), then checks the pinned policy, signatures, quorum and inclusion. Success returns the checkpoint fields plus the index and leaf hash. A refusal returns its Lean code. Malformed transport inputs such as an unsafe index or a short hash throw. Inclusion alone says nothing about the row body, voter eligibility, later replacement or the final count.
 - `verifyCheckpoint(trust, note)` invokes Lean’s [checkpoint policy](../SafeVote/Log/Policy.lean). Supply the independently authenticated origin, intake public key, ordered witness names and public keys as byte arrays, plus the numeric threshold. The signed note cannot supply its own policy. Success returns the tree size, root and zero-based cosigner indices in policy order. Refusal returns the Lean error code. Checkpoints alone do not establish freshness or consistency with an earlier observation.
 - The transport allows up to 256 witnesses, names through 255 bytes, public keys through 4,096 bytes, a threshold from 0 to 256 and a note through 1 MiB. Lean enforces the actual key lengths, a positive threshold, key separation within the policy and the composite signatures. The caller remains responsible for the rest of the election definition and separation from other roles.
 - `verifyInclusion` and `verifyConsistency(oldSize, newSize, oldRoot, newRoot, path)` check Merkle proofs against supplied roots. Neither establishes signature validity, witness agreement or root trust. Invalid proofs and malformed proof arguments return false.
@@ -86,6 +87,8 @@ Add `--fetch` on the first build if the pinned inputs are missing. The [disposab
 
 - For the [encoding vectors](../examples/sv2/encoding/vectors.txt), both browsers and native Lean must give the recorded answer exactly, including consumed lengths and refusal codes.
 - For the [witnessed-log vectors](../tests/log/vectors.json), native Lean must give the recorded JSON value for every request, including invalid inputs. Each browser must then match the native reply byte for byte. This covers tree proofs, signed checkpoints, witness policies, receipts, tiles and bundles.
+
+The [receipt test](test-receipt.ts) runs the same [signed lock fixture](../tests/fixtures/lock.txt) as native Lean. It also rejects a signed tree containing an opaque leaf that passes the generic inclusion check but fails the log-entry codec.
 
 The [checkpoint test](test-checkpoint.ts) signs synthetic notes in Node and sends only public inputs to the page. It compares both client paths with native Lean on valid quorums, changes to either signature component, missing witnesses, malformed notes and invalid policies. The same test then loads the [public recording fixture](../tests/fixtures/lock.txt)
 also checked by native Lean. Using the two verified roots, it checks the

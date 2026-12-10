@@ -4,6 +4,7 @@
 extern lean_object *initialize_BrowserFormat2(uint8_t builtin);
 extern lean_object *sv_format2_cbor(uint32_t, uint32_t, uint32_t, lean_object *);
 extern lean_object *sv_format2_checkpoint(uint32_t, uint32_t, lean_object *);
+extern lean_object *sv_format2_receipt(uint32_t, uint32_t, uint64_t, uint32_t, uint32_t, lean_object *);
 extern uint8_t sv_format2_proof(uint32_t, uint64_t, uint64_t, lean_object *);
 extern void vir_set_io_initializing(uint8_t);
 
@@ -43,13 +44,27 @@ uint32_t verify_proof(uint32_t op, uint64_t a, uint64_t b,
     return sv_format2_proof(op, a, b, copy(raw, length));
 }
 
+#define MAX_CHECKPOINT_BYTES (257 * (4 + 255 + 4096) + 1048576)
+
 /* Up to 257 framed key/name pairs and a 1 MiB note. Lean checks each
    field bound and the caller-supplied policy before verifying signatures. */
 const char *verify_checkpoint(uint32_t count, uint32_t threshold,
                               const uint8_t *raw, size_t length) {
-    if (count > 256 || threshold > 256 || length > 257 * (4 + 255 + 4096) + 1048576)
+    if (count > 256 || threshold > 256 || length > MAX_CHECKPOINT_BYTES)
         return NULL;
     if (answer) lean_dec(answer);
     answer = sv_format2_checkpoint(count, threshold, copy(raw, length));
+    return lean_string_cstr(answer);
+}
+
+const char *verify_receipt(uint32_t count, uint32_t threshold, uint64_t index,
+                           uint32_t entry_len, uint32_t steps,
+                           const uint8_t *raw, size_t length) {
+    if (count > 256 || threshold > 256 || entry_len > 1048576 || steps > 64 ||
+        length < entry_len + steps * 32 ||
+        length - entry_len - steps * 32 > MAX_CHECKPOINT_BYTES)
+        return NULL;
+    if (answer) lean_dec(answer);
+    answer = sv_format2_receipt(count, threshold, index, entry_len, steps, copy(raw, length));
     return lean_string_cstr(answer);
 }

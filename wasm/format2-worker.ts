@@ -9,6 +9,8 @@ import {
   snapshot,
   checkpointInput,
   checkpointResult,
+  receiptInput,
+  receiptResult,
 } from "./format2-input.ts";
 
 export type WorkerFormat2 = {
@@ -16,6 +18,14 @@ export type WorkerFormat2 = {
 } & { close(): void };
 
 export type Job =
+  | {
+      kind: "receipt";
+      trust: CheckpointTrust;
+      entry: Uint8Array;
+      index: number;
+      proof: Uint8Array[];
+      note: Uint8Array;
+    }
   | { kind: "checkpoint"; trust: CheckpointTrust; note: Uint8Array }
   | { kind: "init"; binary: Uint8Array<ArrayBuffer> }
   | { kind: "check"; entry: Entry; depth: number; size: number; bytes: Uint8Array<ArrayBuffer> }
@@ -184,7 +194,7 @@ export async function createFormat2Worker(
   } finally {
     URL.revokeObjectURL(url);
   }
-  async function proof(
+  async function verifyProof(
     kind: "inclusion" | "consistency",
     a: number,
     b: number,
@@ -232,8 +242,23 @@ export async function createFormat2Worker(
         [note.buffer],
       );
     },
-    verifyInclusion: (i, n, leaf, path, root) => proof("inclusion", i, n, leaf, root, path),
-    verifyConsistency: (a, b, x, y, path) => proof("consistency", a, b, x, y, path),
+    async verifyReceipt(policy, raw, index, path, signed) {
+      available();
+      const { trust, note, entry, proof } = receiptInput(policy, raw, index, path, signed);
+      return request(
+        { kind: "receipt", trust, entry, index, proof, note },
+        (value) => {
+          const checkpoint = checkpointReply(value, trust.witnesses.length, trust.threshold);
+          if (!checkpoint.ok) return checkpoint;
+          if (!value || typeof value !== "object" || !("index" in value) || !("leaf" in value))
+            throw Error("wasm-reply");
+          return receiptResult(checkpoint, index, value.index, value.leaf);
+        },
+        [entry.buffer, note.buffer],
+      );
+    },
+    verifyInclusion: (i, n, leaf, path, root) => verifyProof("inclusion", i, n, leaf, root, path),
+    verifyConsistency: (a, b, x, y, path) => verifyProof("consistency", a, b, x, y, path),
     close: () => stop(Error("wasm-closed")),
   };
 }

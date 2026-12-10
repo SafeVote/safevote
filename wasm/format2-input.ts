@@ -1,5 +1,5 @@
 // Shared transport checks run before copying into either the worker or Wasm.
-import type { Entry, CheckpointTrust, CheckpointResult } from "./format2.ts";
+import type { Entry, CheckpointTrust, CheckpointResult, ReceiptResult } from "./format2.ts";
 
 const entries: readonly Entry[] = ["item", "prefix", "token", "text", "log-entry"];
 export const maxBytes: number = 1048576;
@@ -34,15 +34,19 @@ export function proofInputs(
   if (
     !bounded(a, Number.MAX_SAFE_INTEGER) ||
     !bounded(b, Number.MAX_SAFE_INTEGER) ||
-    !Array.isArray(path) ||
-    path.length > 64 ||
     !(first instanceof Uint8Array) ||
     first.byteLength !== 32 ||
     !(second instanceof Uint8Array) ||
     second.byteLength !== 32
   )
     return undefined;
-  const hashes: [Uint8Array, Uint8Array, ...Uint8Array[]] = [first, second];
+  const hashes = proofPath(path);
+  return hashes ? [first, second, ...hashes] : undefined;
+}
+
+function proofPath(path: readonly Uint8Array[]): Uint8Array[] | undefined {
+  if (!Array.isArray(path) || path.length > 64) return undefined;
+  const hashes: Uint8Array[] = [];
   const count = path.length;
   for (let i = 0; i < count; i++) {
     const hash: unknown = path[i];
@@ -125,4 +129,41 @@ export function checkpointResult(
     previous = index;
   }
   return { ok: true, size, root: snapshot(root, 32), cosigners };
+}
+
+export function receiptInput(
+  policy: CheckpointTrust,
+  raw: Uint8Array,
+  index: number,
+  path: readonly Uint8Array[],
+  signed: Uint8Array,
+): {
+  trust: CheckpointTrust;
+  note: Uint8Array<ArrayBuffer>;
+  entry: Uint8Array<ArrayBuffer>;
+  proof: Uint8Array[];
+} {
+  const hashes = proofPath(path);
+  if (!hashes || !bounded(index, Number.MAX_SAFE_INTEGER))
+    throw RangeError("invalid-format2-input");
+  const entry = snapshot(raw, maxBytes);
+  const proof = hashes.map((h) => snapshot(h, 32));
+  return { ...checkpointInput(policy, signed), entry, proof };
+}
+
+export function receiptResult(
+  checkpoint: CheckpointResult,
+  expected: number,
+  index: unknown,
+  leaf: unknown,
+): ReceiptResult {
+  if (!checkpoint.ok) return checkpoint;
+  if (
+    index !== expected ||
+    expected >= checkpoint.size ||
+    !(leaf instanceof Uint8Array) ||
+    leaf.byteLength !== 32
+  )
+    throw Error("wasm-reply");
+  return { ...checkpoint, index: expected, leaf: snapshot(leaf, 32) };
 }

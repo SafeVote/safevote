@@ -6,6 +6,8 @@ import {
   proofInputs,
   checkpointInput,
   checkpointResult,
+  receiptInput,
+  receiptResult,
 } from "./format2-input.ts";
 import { instantiate } from "./reactor.ts";
 
@@ -22,7 +24,17 @@ export type CheckpointTrust = {
 export type CheckpointResult =
   | { ok: false; error: string }
   | { ok: true; size: number; root: Uint8Array; cosigners: number[] };
+export type ReceiptResult =
+  | { ok: false; error: string }
+  | (Extract<CheckpointResult, { ok: true }> & { index: number; leaf: Uint8Array });
 export type Format2 = {
+  verifyReceipt(
+    trust: CheckpointTrust,
+    entry: Uint8Array,
+    index: number,
+    proof: readonly Uint8Array[],
+    note: Uint8Array,
+  ): ReceiptResult;
   verifyCheckpoint(trust: CheckpointTrust, note: Uint8Array): CheckpointResult;
   check(
     this: void,
@@ -60,6 +72,16 @@ type Reactor = {
     address: number,
     length: number,
   ): number;
+  verify_receipt(
+    this: void,
+    count: number,
+    threshold: number,
+    index: bigint,
+    entryLength: number,
+    steps: number,
+    address: number,
+    length: number,
+  ): number;
   verify_checkpoint(
     this: void,
     count: number,
@@ -86,6 +108,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "check_cbor",
     "verify_proof",
     "verify_checkpoint",
+    "verify_receipt",
   ];
   return (
     e["memory"] instanceof WebAssembly.Memory &&
@@ -132,13 +155,49 @@ function parseReply(entry: Entry, size: number, reply: string): Check {
   return { ok: true, consumed, leaf: digest(hex) };
 }
 
+function checkpointBytes(
+  trust: CheckpointTrust,
+  note: Uint8Array,
+  prefix: readonly Uint8Array[] = [],
+): Uint8Array {
+  const fields = [trust.origin, trust.intake, ...trust.witnesses.flatMap((w) => [w.name, w.key])];
+  const bytes = new Uint8Array(
+    fields.reduce(
+      (n, f) => n + 2 + f.length,
+      note.length + prefix.reduce((n, f) => n + f.length, 0),
+    ),
+  );
+  const view = new DataView(bytes.buffer);
+  let offset = 0;
+  for (const part of prefix) {
+    bytes.set(part, offset);
+    offset += part.length;
+  }
+  for (const field of fields) {
+    view.setUint16(offset, field.length, false);
+    bytes.set(field, offset + 2);
+    offset += field.length + 2;
+  }
+  bytes.set(note, offset);
+  return bytes;
+}
+
 /** Supply checkpoint trust independently of the note. Merkle proof methods
  * alone cannot authenticate a supplied root. */
 export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Format2> {
   const reactor = await instantiate(binary);
   if (!isReactor(reactor)) throw Error("wasm-abi");
-  const { memory, _initialize, start, malloc, free, check_cbor, verify_proof, verify_checkpoint } =
-    reactor;
+  const {
+    memory,
+    _initialize,
+    start,
+    malloc,
+    free,
+    check_cbor,
+    verify_proof,
+    verify_checkpoint,
+    verify_receipt,
+  } = reactor;
   _initialize();
   if (start() !== 1) throw Error("wasm-init");
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -162,7 +221,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     usable = true;
     return result;
   }
-  function proof(
+  function verifyProof(
     op: number,
     a: number,
     b: number,
@@ -190,27 +249,40 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     },
     verifyCheckpoint(policy, signed) {
       const { trust, note } = checkpointInput(policy, signed);
-      const fields = [
-        trust.origin,
-        trust.intake,
-        ...trust.witnesses.flatMap((w) => [w.name, w.key]),
-      ];
-      const bytes = new Uint8Array(fields.reduce((n, f) => n + 2 + f.length, note.length));
-      const view = new DataView(bytes.buffer);
-      let offset = 0;
-      for (const field of fields) {
-        view.setUint16(offset, field.length, false);
-        bytes.set(field, offset + 2);
-        offset += field.length + 2;
-      }
-      bytes.set(note, offset);
+      const bytes = checkpointBytes(trust, note);
       const count = trust.witnesses.length;
       return withInput(bytes, (address, length) => {
         const result = verify_checkpoint(count, trust.threshold, address, length);
         return parseCheckpoint(read(result, 1200), count, trust.threshold);
       });
     },
-    verifyInclusion: (index, size, leaf, path, root) => proof(0, index, size, leaf, root, path),
-    verifyConsistency: (m, n, first, second, path) => proof(1, m, n, first, second, path),
+    verifyReceipt(policy, raw, index, path, signed) {
+      const { trust, note, entry, proof } = receiptInput(policy, raw, index, path, signed);
+      const bytes = checkpointBytes(trust, note, [entry, ...proof]);
+      const count = trust.witnesses.length;
+      return withInput(bytes, (address, length) => {
+        const result = verify_receipt(
+          count,
+          trust.threshold,
+          BigInt(index),
+          entry.length,
+          proof.length,
+          address,
+          length,
+        );
+        const reply = read(result, 1280);
+        const match = /^receipt (0|[1-9][0-9]*) ([0-9a-f]{64}) (accept .+)$/.exec(reply);
+        const checkpoint = parseCheckpoint(match?.[3] ?? reply, count, trust.threshold);
+        return receiptResult(
+          checkpoint,
+          index,
+          Number(match?.[1]),
+          match?.[2] ? digest(match[2]) : undefined,
+        );
+      });
+    },
+    verifyInclusion: (index, size, leaf, path, root) =>
+      verifyProof(0, index, size, leaf, root, path),
+    verifyConsistency: (m, n, first, second, path) => verifyProof(1, m, n, first, second, path),
   };
 }

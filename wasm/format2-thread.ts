@@ -13,6 +13,8 @@ async function execute(job: Job): Promise<unknown> {
   }
   if (!verifier) throw Error("wasm-init");
   switch (job.kind) {
+    case "receipt":
+      return verifier.verifyReceipt(job.trust, job.entry, job.index, job.proof, job.note);
     case "checkpoint":
       return verifier.verifyCheckpoint(job.trust, job.note);
     case "check":

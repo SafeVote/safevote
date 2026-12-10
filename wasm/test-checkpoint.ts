@@ -6,12 +6,14 @@ import { chosenEngine, type Page } from "../tests/browser.ts";
 import { fieldsOf, item, itemsOf, textOf } from "../tests/helpers.ts";
 import { hex, unhex } from "../tests/log/answer.ts";
 import { makeComposite } from "../tests/log/checkpoint.ts";
+import { testReceipts } from "./test-receipt.ts";
 import { leanReplies } from "../tests/log/lean.ts";
 import type { CheckpointResult, CheckpointTrust } from "./format2.ts";
 
 const utf8 = (text: string): log.Bytes => new TextEncoder().encode(text);
 const origin = "log.example/wasm";
-const root = log.leafHash(utf8("public test leaf"));
+const opaque = Uint8Array.of(0); // Canonical CBOR, but not a six-field log entry.
+const root = log.leafHash(opaque);
 const head = log.printCheckpoint({ origin, size: 1, root, extensions: [] });
 const time = 1796083200;
 const intake = makeComposite(head, time, origin);
@@ -79,6 +81,7 @@ export async function testCheckpoints(page: Page, wasm: string, thread: string):
   // The same lock, replacement and recorded ballot as the compiled Lean test.
   const fixture = readFileSync("tests/fixtures/lock.txt", "utf8").trim().split(/\r?\n/);
   assert.equal(fixture.length, 9);
+  await testReceipts(page, wasm, thread, fixture, { trust: policy, entry: opaque, note: valid });
   const answers = await page.evaluate(
     async ({ requests, encoded, source, recording }) => {
       const binary = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
