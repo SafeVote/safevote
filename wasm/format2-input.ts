@@ -5,6 +5,7 @@ import type {
   CheckpointResult,
   ReceiptResult,
   RecordedResult,
+  MyRecordingResult,
 } from "./format2.ts";
 
 const entries: readonly Entry[] = ["item", "prefix", "token", "text", "log-entry"];
@@ -225,4 +226,19 @@ export function recordedResult(
   )
     throw Error("wasm-reply");
   return { ok: true, tracker: snapshot(tracker, 32), root: snapshot(root, 32), index };
+}
+
+// Capture the local receipt before dispatch. Only the public evidence goes
+// to the verifier. A failed Lean check always keeps its original refusal.
+export function savedTrackerCheck(
+  saved: Uint8Array,
+): (result: RecordedResult) => MyRecordingResult {
+  if (!(saved instanceof Uint8Array) || saved.byteLength !== 32)
+    throw RangeError("invalid-format2-input");
+  const expected = new Uint8Array(new Uint8Array(saved.buffer, saved.byteOffset, 32));
+  return (result) => {
+    if (result.ok && !expected.every((byte, i) => byte === result.tracker[i]))
+      return { ok: false, source: "host", error: "host.tracker-mismatch" };
+    return result;
+  };
 }

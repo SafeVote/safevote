@@ -9,7 +9,7 @@ import { fieldsOf, item, itemsOf, textOf } from "../tests/helpers.ts";
 import type * as Client from "./format2.ts";
 import type * as WorkerClient from "./format2-worker.ts";
 import { testCheckpoints } from "./test-checkpoint.ts";
-import { testRecorded } from "./test-recorded.ts";
+import { testRecorded, testRevision } from "./test-recorded.ts";
 import { testWorkerLifecycle } from "./test-format2-worker.ts";
 import { expected, requests, vectors } from "./format2-fixtures.ts";
 
@@ -77,6 +77,10 @@ try {
   await testWorkerLifecycle(page, wasm, thread);
   await testCheckpoints(page, wasm, thread);
   await testRecorded(page, wasm, thread);
+  await testRevision(page, wasm, thread);
+  console.log(
+    chosenEngine() + ": verified both revisions, tracker checks and earlier part refusal.",
+  );
   const answers = await page.evaluate(
     async ({ wasm: encoded, inputs: encoding, cases: checks, thread: source }) => {
       const { createFormat2 } = SafeVoteFormat2;

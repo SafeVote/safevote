@@ -40,6 +40,9 @@ and position with independently computed values. It rejects changes to the
 mode, pins, framing, ceremony order and encrypted part. The [history extension](assurance.md#recorded-ballot-history)
 also carries earlier headers and credential changes. An earlier ballot
 can still be verified as recorded after a later change voids it.
+The direct and worker clients both offer `verifyMyRecording`. The host
+copies the saved tracker before dispatch and only compares after a successful
+Lean result. A different ballot under the same checkpoint fails that check.
 
 The checkpoint vectors exposed a wasm32 compiler configuration error. The
 pinned Lean header writes an eight-byte scalar literal into one pointer

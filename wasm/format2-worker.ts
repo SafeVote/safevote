@@ -21,6 +21,7 @@ import {
   recordedInput,
   requestedPosition,
   recordedResult,
+  savedTrackerCheck,
 } from "./format2-input.ts";
 
 export type WorkerFormat2 = {
@@ -254,6 +255,19 @@ export async function createFormat2Worker(
       },
     );
   }
+  const verifyRecorded: WorkerFormat2["verifyRecorded"] = async (
+    mode,
+    definitionPin,
+    electionCode,
+    evidence,
+  ) => {
+    available();
+    const bytes = recordedInput(mode, definitionPin, electionCode, evidence);
+    const expected = requestedPosition(bytes);
+    return request({ kind: "recorded", mode, bytes }, (value) => recordedReply(value, expected), [
+      bytes.buffer,
+    ]);
+  };
   return {
     async check(entry, { depth, size }, input) {
       available();
@@ -275,13 +289,10 @@ export async function createFormat2Worker(
         [note.buffer],
       );
     },
-    async verifyRecorded(mode, definitionPin, electionCode, evidence) {
-      available();
-      const bytes = recordedInput(mode, definitionPin, electionCode, evidence);
-      const expected = requestedPosition(bytes);
-      return request({ kind: "recorded", mode, bytes }, (value) => recordedReply(value, expected), [
-        bytes.buffer,
-      ]);
+    verifyRecorded,
+    async verifyMyRecording(mode, definitionPin, electionCode, evidence, savedTracker) {
+      const compare = savedTrackerCheck(savedTracker);
+      return compare(await verifyRecorded(mode, definitionPin, electionCode, evidence));
     },
     async verifyReceipt(policy, raw, index, path, signed) {
       available();

@@ -87,6 +87,16 @@ freshness and consistency separately. A successful replay says nothing
 about later replacement or the final count. On refusal the result contains
 `ok: false` and an error code.
 
+For an individual voter, call
+`verifyMyRecording(mode, definitionPin, electionCode, evidence, savedTracker)`.
+Both the direct and worker clients copy the voter’s 32-byte tracker before
+starting verification. The saved copy stays in the calling context. A
+valid recording for a different tracker returns
+`{ ok: false, source: "host", error: "host.tracker-mismatch" }`.
+A refusal by Lean retains its original error code. Treat a mismatch as
+a failure to match this receipt. It does not show that the saved ballot
+is missing from the log.
+
 Run `make verify-recorded` from the repository root for the native
 [positive and negative cases](../tests/test_recorded.ts). For your own
 bundle use the same [Lean reader](../SafeVote/Format2/Recorded.lean)
