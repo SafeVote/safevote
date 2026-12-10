@@ -2,7 +2,41 @@ import Foundation
 
 let response: Data
 let environment = ProcessInfo.processInfo.environment
-if let directory = environment["SAFEVOTE_TEST_TALLY"] {
+if let directory = environment["SAFEVOTE_TEST_AGREEMENT"] {
+    let base = URL(fileURLWithPath: directory, isDirectory: true)
+    let pin = try Data(contentsOf: base.appendingPathComponent("definition.bin"))
+    let code = try Data(contentsOf: base.appendingPathComponent("election.bin"))
+    let left = try Data(contentsOf: base.appendingPathComponent("left.bin"))
+    let right = try Data(contentsOf: base.appendingPathComponent("right.bin"))
+    func compare(_ a: Data, _ b: Data) throws -> Data {
+        try SafeVote.verifyAgreement(mode: .test, definitionPin: pin, electionCode: code,
+                                     left: a, right: b)
+    }
+    response = try compare(left, right)
+    if response.starts(with: "agreed ".utf8) {
+        for (a, b) in [(Data(count: 31), code), (pin, Data(count: 33))] {
+            do {
+                _ = try SafeVote.verifyAgreement(mode: .test, definitionPin: a, electionCode: b,
+                                                  left: left, right: right)
+                fatalError("accepted malformed agreement pin")
+            } catch SafeVoteError.transport(1) {}
+        }
+        let live = try SafeVote.verifyAgreement(mode: .live, definitionPin: pin, electionCode: code,
+                                                left: left, right: right)
+        precondition(live == Data("refuse definition.invalid".utf8))
+        let limit = 16 * 1024 * 1024
+        for bad in [Data(), Data(count: limit + 1)] {
+            for (a, b) in [(bad, right), (left, bad)] {
+                do {
+                    _ = try compare(a, b)
+                    fatalError("accepted invalid agreement packet length")
+                } catch SafeVoteError.transport(let status) {
+                    precondition(status == (bad.isEmpty ? 1 : 2))
+                }
+            }
+        }
+    }
+} else if let directory = environment["SAFEVOTE_TEST_TALLY"] {
     let base = URL(fileURLWithPath: directory, isDirectory: true)
     let pin = try Data(contentsOf: base.appendingPathComponent("definition.bin"))
     let code = try Data(contentsOf: base.appendingPathComponent("election.bin"))

@@ -23,6 +23,14 @@ object SafeVote {
                                evidence: ByteArray): ByteArray =
         verifyTallyNative(mode.code, definitionPin, electionCode, evidence)
 
+    /** Independently verify two SVT1 packets under the same trusted pins.
+     * Returns "agreed <rootHex> <size>" or "refuse <code>" as UTF-8 bytes. */
+    @JvmStatic fun verifyAgreement(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                                   left: ByteArray, right: ByteArray): ByteArray {
+        require(left.isNotEmpty() && right.isNotEmpty()) { "Expected two nonempty tally packets" }
+        return verifyAgreementNative(mode.code, definitionPin, electionCode, left, right)
+    }
+
     /** Replay both recordings. Equal logs are consistent. No freshness claim. */
     @JvmStatic fun verifyExtension(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
                                    earlier: ByteArray, later: ByteArray): ByteArray {
@@ -45,6 +53,10 @@ object SafeVote {
 
     @JvmStatic private external fun verifyTallyNative(mode: Int, definitionPin: ByteArray,
                                                       electionCode: ByteArray, evidence: ByteArray): ByteArray
+
+    @JvmStatic private external fun verifyAgreementNative(mode: Int, definitionPin: ByteArray,
+                                                          electionCode: ByteArray, left: ByteArray,
+                                                          right: ByteArray): ByteArray
 
     @JvmStatic private external fun verifyExtensionNative(mode: Int, definitionPin: ByteArray,
                                                           electionCode: ByteArray, earlier: ByteArray,

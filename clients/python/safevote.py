@@ -16,10 +16,9 @@ class SafeVote:
         for operation in (self._lib.safevote_verify_recorded_v1, self._lib.safevote_verify_tally_v1):
             operation.argtypes = [*pins, *signature]
             operation.restype = c.c_int
-        self._lib.safevote_verify_extension_v1.argtypes = [
-            *pins, c.c_char_p, c.c_size_t, *signature
-        ]
-        self._lib.safevote_verify_extension_v1.restype = c.c_int
+        for operation in (self._lib.safevote_verify_extension_v1, self._lib.safevote_verify_agreement_v1):
+            operation.argtypes = [*pins, c.c_char_p, c.c_size_t, *signature]
+            operation.restype = c.c_int
         self._lib.safevote_free_v1.argtypes = [c.c_void_p]
         self._lib.safevote_free_v1.restype = None
 
@@ -48,6 +47,15 @@ class SafeVote:
         """
         return self._verify(self._lib.safevote_verify_tally_v1, mode,
                             definition_pin, election_code, evidence)
+
+    def verify_agreement(self, mode: str, definition_pin: bytes, election_code: bytes,
+                         left: bytes, right: bytes) -> bytes:
+        """Replay two SVT1 packets. Return 'agreed <rootHex> <size>' or 'refuse <code>'.
+
+        Agreement establishes neither freshness nor independent sources.
+        """
+        return self._verify(self._lib.safevote_verify_agreement_v1, mode,
+                            definition_pin, election_code, left, right)
 
     def verify_extension(self, mode: str, definition_pin: bytes, election_code: bytes,
                          earlier: bytes, later: bytes) -> bytes:

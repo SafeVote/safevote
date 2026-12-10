@@ -16,6 +16,7 @@ os.environ.pop("SAFEVOTE_TEST_SEAL_FIXTURE", None)
 os.environ.pop("SAFEVOTE_TEST_RECORDING", None)
 os.environ.pop("SAFEVOTE_TEST_EXTENSION", None)
 os.environ.pop("SAFEVOTE_TEST_TALLY", None)
+os.environ.pop("SAFEVOTE_TEST_AGREEMENT", None)
 
 def check(name, document, expected):
     result = subprocess.run(command, input=document, stdout=subprocess.PIPE, check=True)
@@ -126,6 +127,22 @@ with tempfile.TemporaryDirectory() as directory:
     tally(data[:-1], b"refuse invalid-wire")
     tally(bytes(16 * 1024 * 1024), b"refuse invalid-wire")
 
+    def agreement(left, right, expected):
+        (files / "left.bin").write_bytes(left)
+        (files / "right.bin").write_bytes(right)
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                env={**os.environ, "SAFEVOTE_TEST_AGREEMENT": directory}, check=True)
+        if result.stdout != expected:
+            raise SystemExit(f"{client} returned a different agreement verdict: {result.stdout!r}")
+    valid = (files / "valid.bin").read_bytes()
+    report = json.loads(subprocess.check_output(
+        [".lake/build/bin/safevote", "verify-tally", "test", pin, code], input=valid))
+    agreement(valid, valid, f"agreed {report['root']} {report['size']}".encode())
+    agreement(valid, (files / "empty.bin").read_bytes(), b"refuse log.canvass-conflict")
+    agreement((files / "wrongTotal.bin").read_bytes(), valid, b"refuse tally.combine")
+    agreement(valid, valid[:-1], b"refuse invalid-wire")
+    agreement(bytes(16 * 1024 * 1024), bytes(16 * 1024 * 1024), b"refuse invalid-wire")
+
 # Test executables only. Supply a known public fixture, never private stdin or
 # real ballot data. The Node CLI remains a public evidence verifier.
 if client != "typescript":
@@ -196,6 +213,13 @@ for client in "$@"; do
 import os,pathlib,sys
 lib = next(pathlib.Path("build").resolve().glob("libsafevote.*"))
 api = SafeVote(lib)
+agreement = os.getenv("SAFEVOTE_TEST_AGREEMENT")
+if agreement:
+    root = pathlib.Path(agreement)
+    sys.stdout.buffer.write(api.verify_agreement("test", (root / "definition.bin").read_bytes(),
+        (root / "election.bin").read_bytes(), (root / "left.bin").read_bytes(),
+        (root / "right.bin").read_bytes()))
+    sys.exit(0)
 tally = os.getenv("SAFEVOTE_TEST_TALLY")
 if tally:
     root = pathlib.Path(tally)

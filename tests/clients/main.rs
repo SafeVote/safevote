@@ -3,7 +3,25 @@ pub mod safevote;
 use std::io::{self, Read, Write};
 
 fn main() {
-    let response = if let Some(dir) = std::env::var_os("SAFEVOTE_TEST_TALLY") {
+    let response = if let Some(dir) = std::env::var_os("SAFEVOTE_TEST_AGREEMENT") {
+        let dir = std::path::PathBuf::from(dir);
+        let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
+        let pin = read("definition.bin").try_into().unwrap();
+        let code = read("election.bin").try_into().unwrap();
+        let left = read("left.bin");
+        let right = read("right.bin");
+        let compare = |a: &[u8], b: &[u8]| {
+            safevote::verify_agreement(safevote::Mode::Test, &pin, &code, a, b)
+        };
+        let result = compare(&left, &right).unwrap();
+        if result.starts_with(b"agreed ") {
+            for (bad, status) in [(vec![], 1), (vec![0; 16 * 1024 * 1024 + 1], 2)] {
+                assert_eq!(compare(&bad, &right), Err(status));
+                assert_eq!(compare(&left, &bad), Err(status));
+            }
+        }
+        Ok(result)
+    } else if let Some(dir) = std::env::var_os("SAFEVOTE_TEST_TALLY") {
         let dir = std::path::PathBuf::from(dir);
         let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
         let pin = read("definition.bin").try_into().unwrap();

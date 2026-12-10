@@ -1,5 +1,5 @@
 // Shared transport checks run before copying into either the worker or Wasm.
-import { tallyLimit } from "../clients/typescript/tally-response.ts";
+import { tallyLimit, tallyShape } from "../clients/typescript/tally-response.ts";
 import type {
   Entry,
   CheckpointTrust,
@@ -199,10 +199,10 @@ function pinnedFrame(
   return bytes;
 }
 
-function evidenceLength(evidence: Uint8Array): number {
+function evidenceLength(evidence: Uint8Array, limit = 4 * maxBytes): number {
   if (!(evidence instanceof Uint8Array)) throw RangeError("invalid-format2-input");
   const length = evidence.byteLength;
-  if (length > 4 * maxBytes) throw RangeError("invalid-format2-input");
+  if (length > limit) throw RangeError("invalid-format2-input");
   return length;
 }
 
@@ -212,9 +212,7 @@ export function tallyInput(
   electionCode: Uint8Array,
   evidence: Uint8Array,
 ): Uint8Array<ArrayBuffer> {
-  if (!(evidence instanceof Uint8Array) || evidence.byteLength > tallyLimit)
-    throw RangeError("invalid-format2-input");
-  const length = evidence.byteLength;
+  const length = evidenceLength(evidence, tallyLimit);
   const bytes = pinnedFrame(mode, definitionPin, electionCode, length);
   bytes.set(new Uint8Array(evidence.buffer, evidence.byteOffset, length), 64);
   return bytes;
@@ -232,6 +230,42 @@ export function recordedInput(
   return bytes;
 }
 
+// Both comparisons frame the first length as a big-endian u32. Validate
+// both packet sizes before allocating or copying either packet.
+function pairInput(
+  mode: "test" | "live",
+  definitionPin: Uint8Array,
+  electionCode: Uint8Array,
+  earlier: Uint8Array,
+  later: Uint8Array,
+  limit: number,
+): { bytes: Uint8Array<ArrayBuffer>; a: number; b: number } {
+  const a = evidenceLength(earlier, limit);
+  const b = evidenceLength(later, limit);
+  if (!a || !b) throw RangeError("invalid-format2-input");
+  const bytes = pinnedFrame(mode, definitionPin, electionCode, 4 + a + b);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(64, a);
+  bytes.set(new Uint8Array(earlier.buffer, earlier.byteOffset, a), 68);
+  bytes.set(new Uint8Array(later.buffer, later.byteOffset, b), 68 + a);
+  return { bytes, a, b };
+}
+
+export function agreementInput(
+  mode: "test" | "live",
+  definitionPin: Uint8Array,
+  electionCode: Uint8Array,
+  left: Uint8Array,
+  right: Uint8Array,
+): { bytes: Uint8Array<ArrayBuffer>; leftSize: number; rightSize: number } {
+  const { bytes, a } = pairInput(mode, definitionPin, electionCode, left, right, tallyLimit);
+  return {
+    bytes,
+    leftSize: tallyShape(bytes.subarray(68, 68 + a)).size,
+    rightSize: tallyShape(bytes.subarray(68 + a)).size,
+  };
+}
+
 // Mirror the native verify-extension framing. Capture the two advertised
 // entry counts from the bounded snapshot before transferring its buffer.
 export function extensionInput(
@@ -241,14 +275,15 @@ export function extensionInput(
   earlier: Uint8Array,
   later: Uint8Array,
 ): { bytes: Uint8Array<ArrayBuffer>; first: number; second: number } {
-  const a = evidenceLength(earlier);
-  const b = evidenceLength(later);
-  if (!a || !b) throw RangeError("invalid-format2-input");
-  const bytes = pinnedFrame(mode, definitionPin, electionCode, 4 + a + b);
+  const { bytes, a, b } = pairInput(
+    mode,
+    definitionPin,
+    electionCode,
+    earlier,
+    later,
+    4 * maxBytes,
+  );
   const view = new DataView(bytes.buffer);
-  view.setUint32(64, a);
-  bytes.set(new Uint8Array(earlier.buffer, earlier.byteOffset, a), 68);
-  bytes.set(new Uint8Array(later.buffer, later.byteOffset, b), 68 + a);
   return {
     bytes,
     first: a < 24 ? -1 : view.getUint32(72),

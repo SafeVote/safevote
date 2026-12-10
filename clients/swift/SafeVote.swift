@@ -53,6 +53,25 @@ public enum SafeVote {
         }
     }
 
+    /// Independently verify two SVT1 packets under the same trusted pins.
+    /// Returns "agreed <rootHex> <size>" or "refuse <code>" as UTF-8 bytes.
+    public static func verifyAgreement(mode: Mode, definitionPin: Data, electionCode: Data,
+                                       left: Data, right: Data) throws -> Data {
+        try definitionPin.withUnsafeBytes { pin in
+            try electionCode.withUnsafeBytes { code in
+                try left.withUnsafeBytes { first in
+                    try call(right) { bytes, length, response, count in
+                        safevote_verify_agreement_v1(
+                            mode.rawValue, pin.bindMemory(to: UInt8.self).baseAddress, pin.count,
+                            code.bindMemory(to: UInt8.self).baseAddress, code.count,
+                            first.bindMemory(to: UInt8.self).baseAddress, first.count,
+                            bytes, length, response, count)
+                    }
+                }
+            }
+        }
+    }
+
     /// Replay both recordings. Equal logs are consistent. No freshness claim.
     public static func verifyExtension(mode: Mode, definitionPin: Data, electionCode: Data,
                                        earlier: Data, later: Data) throws -> Data {

@@ -273,10 +273,10 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
         # Share the CLI's signed fixture and packet writer. No Python SVT1 encoder.
         fixture = subprocess.check_output(["node", "--input-type=module", "-e", """
             import { tallyFixture } from "./tests/tally-fixture.ts";
-            const { pin, election, valid, wrongTotal } = tallyFixture();
-            console.log(pin, election, valid.toString("base64"), wrongTotal.toString("base64"));
+            const { pin, election, valid, wrongTotal, empty } = tallyFixture();
+            console.log(pin, election, ...[valid, wrongTotal, empty].map(b => b.toString("base64")));
         """], cwd=ROOT)
-        digest, election, valid, wrong = fixture.decode("ascii").split()
+        digest, election, valid, wrong, other = fixture.decode("ascii").split()
         pin, code = bytes.fromhex(digest), bytes.fromhex(election)
         data = base64.b64decode(valid, validate=True)
         call = self.tally_operation()
@@ -292,12 +292,22 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
         report = json.loads(reply)
         self.assertEqual(report["counted"], 2)
         self.assertEqual(report["contests"][0]["groups"][0]["totals"], [1, 1])
-        self.assertEqual(verify(0, pin, code, base64.b64decode(wrong, validate=True)),
-                         b"refuse tally.combine")
+        invalid = base64.b64decode(wrong, validate=True)
+        self.assertEqual(verify(0, pin, code, invalid), b"refuse tally.combine")
         self.assertEqual(verify(1, pin, code, data), b"refuse definition.invalid")
         self.assertEqual(verify(0, code, code, data), b"refuse row.body-digest")
         self.assertEqual(verify(0, pin, pin, data), b"refuse lock.code")
         self.assertEqual(verify(0, pin, code, data[:-1]), b"refuse invalid-wire")
+
+        compare = self.api.verify_agreement
+        agreed = f"agreed {report['root']} {report['size']}".encode("ascii")
+        self.assertEqual(compare("test", pin, code, data, data), agreed)
+        self.assertEqual(compare("test", pin, code, data, base64.b64decode(other, validate=True)),
+                         b"refuse log.canvass-conflict")
+        self.assertEqual(compare("test", pin, code, data, invalid), b"refuse tally.combine")
+        self.assertEqual(compare("test", pin, code, data[:-1], data), b"refuse invalid-wire")
+        self.assertEqual(compare("test", pin, code, data, data[:-1]), b"refuse invalid-wire")
+        self.assertEqual(compare("live", pin, code, data, data), b"refuse definition.invalid")
 
     def test_tally_arguments_and_ownership(self):
         call = self.tally_operation()
@@ -331,7 +341,18 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
             verify("other", pin, pin, b"x", b"y")
         with self.assertRaises(TypeError):
             verify("test", pin, pin, b"x", "y")
-        call = self.api._lib.safevote_verify_extension_v1
+        self.check_pair_arguments(self.api._lib.safevote_verify_extension_v1, limit)
+
+    def test_agreement_arguments_and_ownership(self):
+        pin = bytes(32)
+        limit = 16 * 1024 * 1024
+        packet = bytes(limit)
+        self.assertEqual(self.api.verify_agreement("test", pin, pin, packet, packet),
+                         b"refuse invalid-wire")
+        self.check_pair_arguments(self.api._lib.safevote_verify_agreement_v1, limit)
+
+    def check_pair_arguments(self, call, limit):
+        pin = bytes(32)
         huge = c.c_size_t(-1).value
         for mode, d, dl, e, el, a, al, b, bl, expected in (
                 (2, pin, 32, pin, 32, b"x", 1, b"y", 1, 1),
@@ -343,6 +364,8 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
                 (0, pin, 32, pin, 32, b"x", 1, None, 1, 1),
                 (0, pin, 32, pin, 32, b"", 0, b"y", 1, 1),
                 (0, pin, 32, pin, 32, b"x", 1, b"", 0, 1),
+                (0, pin, 32, pin, 32, b"x", limit + 1, b"y", 1, 2),
+                (0, pin, 32, pin, 32, b"x", 1, b"y", limit + 1, 2),
                 (0, pin, 32, pin, 32, b"x", huge, b"y", 1, 2),
                 (0, pin, 32, pin, 32, b"x", 1, b"y", huge, 2)):
             out, size = c.c_void_p(1), c.c_size_t(1)

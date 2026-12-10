@@ -188,6 +188,22 @@ reply. The timed fixture has three registrations and two counted ballots.
 The same test replays both valid orders and four refusals from the
 [two-contest fixture](../tests/districts-fixture.ts) in each browser API. Use larger records and physical phones to estimate capacity.
 
+### Compare two completed elections
+
+Use `await verifier.verifyAgreement("test", definitionPin, electionCode, left, right)`
+with two independently obtained [SVT1 packets](../docs/spec/tally-wire.md#compare-two-completed-records).
+The direct client accepts the same arguments synchronously. Both return
+owned UTF-8 bytes containing `agreed <rootHex> <size>` or `refuse <reason>`.
+Both packets are verified in Lean. Equal totals alone cannot establish
+that the two signed histories match. Check the freshness of each source
+separately.
+
+Each packet is limited to 16 MiB. Allow memory for both originals, the
+worker transfer, the Wasm input and the two replays. This byte limit
+does not bound total process memory. Two large recounts can exceed the
+normal 30-second worker timeout. Treat cancellation and timeouts as
+incomplete checks. Never display them as a conflict or a successful count.
+
 ### Profile the signed recount locally
 
 Run `python3 wasm/build.py --fetch --profile-tally` with the pinned Node

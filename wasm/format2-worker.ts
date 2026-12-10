@@ -1,5 +1,6 @@
 // Async host for a trusted, bundled format2-thread.ts. No network, implicit
 // fallback to the caller thread, or queue of pending public records.
+import { agreementResponse } from "../clients/typescript/agreement-response.ts";
 import { tallyResponse, tallyShape } from "../clients/typescript/tally-response.ts";
 import type {
   Check,
@@ -19,6 +20,7 @@ import {
   checkpointResult,
   receiptInput,
   receiptResult,
+  agreementInput,
   tallyInput,
   recordedInput,
   extensionInput,
@@ -34,7 +36,7 @@ export type WorkerFormat2 = {
 
 export type Job =
   | {
-      kind: "recorded" | "extension" | "tally";
+      kind: "recorded" | "extension" | "tally" | "agreement";
       mode: "test" | "live";
       bytes: Uint8Array<ArrayBuffer>;
     }
@@ -305,6 +307,21 @@ export async function createFormat2Worker(
       return request({ kind: "tally", mode, bytes }, (value) => tallyResponse(value, shape), [
         bytes.buffer,
       ]);
+    },
+    async verifyAgreement(mode, definitionPin, electionCode, left, right) {
+      available();
+      const { bytes, leftSize, rightSize } = agreementInput(
+        mode,
+        definitionPin,
+        electionCode,
+        left,
+        right,
+      );
+      return request(
+        { kind: "agreement", mode, bytes },
+        (value) => agreementResponse(value, leftSize, rightSize),
+        [bytes.buffer],
+      );
     },
     async verifyExtension(mode, definitionPin, electionCode, earlier, later) {
       available();

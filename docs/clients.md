@@ -88,6 +88,29 @@ executable with a valid result, an empty contest, an incorrect signed
 total, truncation and the 16 MiB input boundary. These host tests run
 on the developer machine. Mobile packaging and measurements remain open.
 
+## Compare two completed elections
+
+Use the same independently authenticated pins and two complete [SVT1
+records](spec/tally-wire.md#compare-two-completed-records) from separate
+sources. Each packet must be nonempty and at most 16 MiB. The C entry
+point `safevote_verify_agreement_v1` takes two pointers and lengths.
+The host clients return owned UTF-8 bytes without a newline.
+
+| Host | Compare two records for the same election |
+| --- | --- |
+| Swift | `try SafeVote.verifyAgreement(mode: .test, definitionPin: pin, electionCode: code, left: a, right: b)` |
+| Kotlin | `SafeVote.verifyAgreement(SafeVote.Mode.TEST, pin, code, a, b)` |
+| Rust | `safevote::verify_agreement(Mode::Test, &pin, &code, &a, &b)` |
+| Python | `api.verify_agreement("test", pin, code, a, b)` |
+| Node | `verifyAgreement(executable, "test", pin, code, a, b)` |
+| [Browser worker](../wasm/README.md#compare-two-completed-elections) | `await verifier.verifyAgreement("test", pin, code, a, b)` |
+
+`agreed <rootHex> <size>` identifies the common final checkpoint. A
+`refuse <reason>` can indicate a failed replay or a conflict between
+valid records. Preserve both copies for investigation. Use the single
+recount for totals and unchecked fingerprint names. Agreement cannot
+establish whether the records came from independent sources or are current.
+
 ## Remote recount
 
 Each host can send `["safevote-1","box-recount",pin,[ticket,rows]]` using its existing byte adapter. Obtain the pin independently, parse the public rows in order and supply an empty array instead of a ticket for a result-only check. Inspect both the verified count and the receipt disposition. [All five host tests](../scripts/check-clients.sh) replay the [sample](../examples/box-1/) and require rejection after changing the claimed total. The 1 MiB request cap still applies. Use the [incremental CLI](box-wire.md#interfaces-and-claims) for larger archives. The new voting flow runs in a browser. The native mobile shells still package the separate practice election.

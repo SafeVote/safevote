@@ -22,7 +22,7 @@ declare global {
 }
 
 async function testTally(page: Page, wasm: string, thread: string): Promise<void> {
-  const { pin: definition, election, valid, wrongTotal } = tallyFixture();
+  const { pin: definition, election, valid, wrongTotal, empty } = tallyFixture();
   const districts = districtsFixture();
   const oracle = (input: Buffer, refusal?: string, pin = definition, code = election) => {
     const { status, stdout, stderr } = spawnSync(
@@ -45,6 +45,8 @@ async function testTally(page: Page, wasm: string, thread: string): Promise<void
     oracle(wrongTotal, "tally.combine"),
     oracle(valid.subarray(0, -1), "invalid-wire"),
   ];
+  const report = fieldsOf(parse(Buffer.from(item(expectedReplies, 0)).toString()));
+  const agreed = "agreed " + textOf(report["root"]) + " " + String(report["size"]);
   const districtCases: [Buffer, string | undefined][] = [
     [districts.valid, undefined],
     [districts.reordered, undefined],
@@ -107,15 +109,53 @@ async function testTally(page: Page, wasm: string, thread: string): Promise<void
           }
           const districtPin = bytes("districtPin");
           const districtCode = bytes("districtCode");
-          for (const packet of data.districtCases)
-            replies.push(
-              await client.verifyTally(
-                "test",
-                districtPin,
-                districtCode,
-                Uint8Array.from(atob(packet), (c) => c.charCodeAt(0)),
-              ),
-            );
+          const packets = data.districtCases.map((packet) =>
+            Uint8Array.from(atob(packet), (c) => c.charCodeAt(0)),
+          );
+          for (const packet of packets)
+            replies.push(await client.verifyTally("test", districtPin, districtCode, packet));
+
+          // A refusal must identify an invalid view before comparing the signed logs.
+          const [one, reordered] = packets;
+          if (!one || !reordered) throw Error("missing district views");
+          const zero = new Uint8Array();
+          for (const [d, e, left, right] of [
+            [pin.slice(1), code, input, input],
+            [pin, new Uint8Array(33), input, input],
+            [pin, code, zero, input],
+            [pin, code, input, zero],
+            [pin, code, large, input],
+            [pin, code, input, large],
+          ] as const) {
+            try {
+              await client.verifyAgreement("test", d, e, left, right);
+              throw Error("accepted invalid agreement input");
+            } catch (error) {
+              if (!(error instanceof RangeError) || error.message !== "invalid-format2-input")
+                throw error;
+            }
+          }
+          const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+          const copy = input.slice();
+          const pending = client.verifyAgreement("test", pin, code, input, copy);
+          copy.fill(0);
+          const same = await pending;
+          for (const [d, e, left, right, reason] of [
+            [pin, code, input.subarray(1), input, "invalid-wire"],
+            [pin, code, input, wrong, "tally.combine"],
+            [pin, code, input, bytes("empty"), "log.canvass-conflict"],
+            [districtPin, districtCode, one, bytes("alternateVoting"), "log.voting-conflict"],
+            [districtPin, districtCode, one, reordered, "log.tally-conflict"],
+          ] as const) {
+            const reply =
+              client === direct
+                ? direct.verifyAgreement("test", d, e, left, right)
+                : await worker.verifyAgreement("test", d, e, right, left);
+            if (decoder.decode(reply) !== "refuse " + reason)
+              throw Error("expected agreement refusal " + reason);
+          }
+          if (decoder.decode(same) !== data.agreed)
+            throw Error("agreement differs from native tally");
           // Subsequent calls must not overwrite an earlier caller-owned reply.
           answers.push(replies.map((reply) => Array.from(reply)));
         }
@@ -131,6 +171,9 @@ async function testTally(page: Page, wasm: string, thread: string): Promise<void
       code: Buffer.from(election, "hex").toString("base64"),
       valid: valid.toString("base64"),
       wrong: wrongTotal.toString("base64"),
+      empty: empty.toString("base64"),
+      alternateVoting: districts.alternateVoting.toString("base64"),
+      agreed,
       districtPin: Buffer.from(districts.pin, "hex").toString("base64"),
       districtCode: Buffer.from(districts.election, "hex").toString("base64"),
       districtCases: districtCases.map(([input]) => input.toString("base64")),
@@ -198,7 +241,10 @@ try {
   await page.addScriptTag({ content: await bundle("format2-worker", "Format2Worker") });
   await testWorkerLifecycle(page, wasm, thread);
   await testTally(page, wasm, thread);
-  console.log(chosenEngine() + ": direct and worker tally replies match native Lean.");
+  console.log(
+    chosenEngine() +
+      ": verified tally replies and distinguished voting, canvass and count-row conflicts.",
+  );
   await testViews(page, wasm, thread);
   console.log(chosenEngine() + ": verified signed extensions and refused a fork and rollback.");
   await testCheckpoints(page, wasm, thread);

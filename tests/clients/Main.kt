@@ -2,11 +2,40 @@ import org.safevote.SafeVote
 import java.io.File
 
 fun main() {
+    val agreement = System.getenv("SAFEVOTE_TEST_AGREEMENT")
     val tally = System.getenv("SAFEVOTE_TEST_TALLY")
     val extension = System.getenv("SAFEVOTE_TEST_EXTENSION")
     val directory = System.getenv("SAFEVOTE_TEST_RECORDING")
     val fixture = System.getenv("SAFEVOTE_TEST_SEAL_FIXTURE")
     val response = when {
+        agreement != null -> {
+            val pin = File(agreement, "definition.bin").readBytes()
+            val code = File(agreement, "election.bin").readBytes()
+            val left = File(agreement, "left.bin").readBytes()
+            val right = File(agreement, "right.bin").readBytes()
+            fun compare(a: ByteArray, b: ByteArray) =
+                SafeVote.verifyAgreement(SafeVote.Mode.TEST, pin, code, a, b)
+            val result = compare(left, right)
+            if (result.decodeToString().startsWith("agreed ")) {
+                for ((a, b) in listOf(ByteArray(31) to code, pin to ByteArray(33))) {
+                    try {
+                        SafeVote.verifyAgreement(SafeVote.Mode.TEST, a, b, left, right)
+                        error("accepted malformed agreement pin")
+                    } catch (_: IllegalArgumentException) {}
+                }
+                val live = SafeVote.verifyAgreement(SafeVote.Mode.LIVE, pin, code, left, right)
+                check(live.decodeToString() == "refuse definition.invalid")
+                for (bad in listOf(ByteArray(0), ByteArray(16 * 1024 * 1024 + 1))) {
+                    for ((a, b) in listOf(bad to right, left to bad)) {
+                        try {
+                            compare(a, b)
+                            error("accepted invalid agreement packet length")
+                        } catch (_: IllegalArgumentException) {}
+                    }
+                }
+            }
+            result
+        }
         tally != null -> {
             val pin = File(tally, "definition.bin").readBytes()
             val code = File(tally, "election.bin").readBytes()

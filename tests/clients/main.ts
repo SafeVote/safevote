@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   evaluate,
   verifyTally,
+  verifyAgreement,
   verifyExtension,
   verifyMyRecording,
   verifyRecorded,
@@ -15,7 +16,19 @@ if (executable === undefined)
 const directory = process.env["SAFEVOTE_TEST_RECORDING"];
 const extension = process.env["SAFEVOTE_TEST_EXTENSION"];
 const tally = process.env["SAFEVOTE_TEST_TALLY"];
-if (tally !== undefined) {
+const agreement = process.env["SAFEVOTE_TEST_AGREEMENT"];
+if (agreement !== undefined) {
+  const read = (name: string): Buffer => readFileSync(join(agreement, name));
+  const pin = read("definition.bin"),
+    code = read("election.bin");
+  const left = read("left.bin"),
+    right = read("right.bin");
+  for (const bad of [Buffer.alloc(0), Buffer.alloc(16 * 1024 * 1024 + 1)]) {
+    assert.throws(() => verifyAgreement(executable, "test", pin, code, bad, right), RangeError);
+    assert.throws(() => verifyAgreement(executable, "test", pin, code, left, bad), RangeError);
+  }
+  process.stdout.write(verifyAgreement(executable, "test", pin, code, left, right));
+} else if (tally !== undefined) {
   const read = (name: string): Buffer => readFileSync(join(tally, name));
   const pin = read("definition.bin");
   const code = read("election.bin");

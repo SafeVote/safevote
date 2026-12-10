@@ -56,6 +56,19 @@ int safevote_verify_tally_v1(uint32_t mode,
                              const uint8_t *evidence, size_t evidence_len,
                              uint8_t **response, size_t *response_len);
 
+/* Verify two public SVT1 packets under the same independently authenticated
+   mode and pins, then compare both closes and the full ordered entry log.
+   Supply 1 through SAFEVOTE_MAX_TALLY_BYTES_V1 bytes per packet. Same status
+   and ownership as safevote_verify_tally_v1. Replies are "refuse <code>" or
+   "agreed <rootHex> <size>". Agreement establishes no freshness or source
+   independence. */
+int safevote_verify_agreement_v1(uint32_t mode,
+                                 const uint8_t *definition_pin, size_t definition_pin_len,
+                                 const uint8_t *election_code, size_t election_code_len,
+                                 const uint8_t *left, size_t left_len,
+                                 const uint8_t *right, size_t right_len,
+                                 uint8_t **response, size_t *response_len);
+
 /* Verify two public recordings against the same pins and compare their logs.
    Each evidence buffer must contain 1 through 4194304 bytes. Same status and
    ownership as safevote_verify_recorded_v1. Replies are "refuse <code>" or

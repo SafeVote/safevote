@@ -69,7 +69,7 @@ JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_seal(
     return call(env, request, safevote_seal_v1);
 }
 
-enum verification { VERIFY_RECORDED, VERIFY_EXTENSION, VERIFY_TALLY };
+enum verification { VERIFY_RECORDED, VERIFY_EXTENSION, VERIFY_TALLY, VERIFY_AGREEMENT };
 
 static jbyteArray verify(JNIEnv *env, enum verification operation, jint mode,
                          jbyteArray definition, jbyteArray election, jbyteArray evidence, jbyteArray later) {
@@ -86,19 +86,21 @@ static jbyteArray verify(JNIEnv *env, enum verification operation, jint mode,
     if ((*env)->ExceptionCheck(env)) return NULL;
     uint8_t *input, *output = NULL;
     size_t input_len, output_len = 0;
-    const jsize limit = operation == VERIFY_TALLY
+    const jsize limit = (operation == VERIFY_TALLY || operation == VERIFY_AGREEMENT)
         ? SAFEVOTE_MAX_TALLY_BYTES_V1 : SAFEVOTE_MAX_RECORDED_BYTES_V1;
     if (!copy_input(env, evidence, limit, &input, &input_len)) return NULL;
     int status;
-    if (operation == VERIFY_EXTENSION) {
+    if (operation == VERIFY_EXTENSION || operation == VERIFY_AGREEMENT) {
         uint8_t *second;
         size_t second_len;
-        if (!copy_input(env, later, SAFEVOTE_MAX_RECORDED_BYTES_V1, &second, &second_len)) {
+        if (!copy_input(env, later, limit, &second, &second_len)) {
             free(input);
             return NULL;
         }
-        status = safevote_verify_extension_v1((uint32_t)mode, pin, sizeof pin, code, sizeof code,
-                                               input, input_len, second, second_len, &output, &output_len);
+        status = (operation == VERIFY_AGREEMENT ? safevote_verify_agreement_v1
+                                                : safevote_verify_extension_v1)(
+            (uint32_t)mode, pin, sizeof pin, code, sizeof code,
+            input, input_len, second, second_len, &output, &output_len);
         free(second);
     } else if (operation == VERIFY_TALLY) {
         status = safevote_verify_tally_v1((uint32_t)mode, pin, sizeof pin, code, sizeof code,
@@ -131,4 +133,11 @@ JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyTallyNative(
         jbyteArray evidence) {
     (void)cls;
     return verify(env, VERIFY_TALLY, mode, definition, election, evidence, NULL);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyAgreementNative(
+        JNIEnv *env, jclass cls, jint mode, jbyteArray definition, jbyteArray election,
+        jbyteArray left, jbyteArray right) {
+    (void)cls;
+    return verify(env, VERIFY_AGREEMENT, mode, definition, election, left, right);
 }

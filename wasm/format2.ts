@@ -1,7 +1,9 @@
 // Experimental, synchronous public-data checks. Supply authenticated module
 // bytes and run in a dedicated worker for isolation and cancellation.
+import { agreementResponse } from "../clients/typescript/agreement-response.ts";
 import { tallyLimit, tallyResponse, tallyShape } from "../clients/typescript/tally-response.ts";
 import {
+  agreementInput,
   tallyInput,
   bounded,
   checkOperation,
@@ -66,6 +68,14 @@ export type Format2 = {
     electionCode: Uint8Array,
     evidence: Uint8Array,
   ): Uint8Array;
+  /** Check both SVT1 views under the same independent pins. Return the original Lean reply. */
+  verifyAgreement(
+    mode: "test" | "live",
+    definitionPin: Uint8Array,
+    electionCode: Uint8Array,
+    left: Uint8Array,
+    right: Uint8Array,
+  ): Uint8Array;
   verifyRecorded(
     mode: "test" | "live",
     definitionPin: Uint8Array,
@@ -124,6 +134,7 @@ type Reactor = {
     address: number,
     length: number,
   ): number;
+  verify_agreement(this: void, mode: number, address: number, length: number): number;
   verify_tally(this: void, mode: number, address: number, length: number): number;
   verify_extension(this: void, mode: number, address: number, length: number): number;
   verify_recorded(this: void, mode: number, address: number, length: number): number;
@@ -166,6 +177,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_receipt",
     "verify_recorded",
     "verify_extension",
+    "verify_agreement",
     "verify_tally",
   ];
   return (
@@ -257,16 +269,20 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_receipt,
     verify_recorded,
     verify_extension,
+    verify_agreement,
     verify_tally,
   } = reactor;
   _initialize();
   if (start() !== 1) throw Error("wasm-init");
   const decoder = new TextDecoder("utf-8", { fatal: true });
-  function read(result: number, bound: number): string {
+  function replyView(result: number, bound: number): Uint8Array {
     const view = new Uint8Array(memory.buffer).subarray(result, result + bound);
     const end = view.indexOf(0);
     if (result <= 0 || end < 0) throw Error("wasm-reply");
-    return decoder.decode(view.subarray(0, end));
+    return view.subarray(0, end);
+  }
+  function read(result: number, bound: number): string {
+    return decoder.decode(replyView(result, bound));
   }
   let usable = true;
   function withInput<T>(bytes: Uint8Array, run: (address: number, length: number) => T): T {
@@ -343,10 +359,23 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
       const bytes = tallyInput(mode, definitionPin, electionCode, evidence);
       return withInput(bytes, (address, length) => {
         const result = verify_tally(mode === "test" ? 0 : 1, address, length);
-        const view = new Uint8Array(memory.buffer).subarray(result, result + tallyLimit + 1);
-        const end = view.indexOf(0);
-        if (result <= 0 || end < 0) throw Error("wasm-reply");
-        return tallyResponse(view.slice(0, end), tallyShape(bytes.subarray(64)));
+        return tallyResponse(
+          replyView(result, tallyLimit + 1).slice(),
+          tallyShape(bytes.subarray(64)),
+        );
+      });
+    },
+    verifyAgreement(mode, definitionPin, electionCode, left, right) {
+      const { bytes, leftSize, rightSize } = agreementInput(
+        mode,
+        definitionPin,
+        electionCode,
+        left,
+        right,
+      );
+      return withInput(bytes, (address, length) => {
+        const result = verify_agreement(mode === "test" ? 0 : 1, address, length);
+        return agreementResponse(replyView(result, 256).slice(), leftSize, rightSize);
       });
     },
     verifyExtension(mode, definitionPin, electionCode, earlier, later) {

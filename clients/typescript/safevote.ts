@@ -1,3 +1,4 @@
+import { agreementResponse } from "./agreement-response.ts";
 import { tallyLimit, tallyResponse, tallyShape } from "./tally-response.ts";
 import { spawnSync } from "node:child_process";
 import { runPublicVerifier } from "./public-input.ts";
@@ -66,6 +67,21 @@ export function verifyTally(
   return checkViews(executable, mode, definitionPin, electionCode, "verify-tally", evidence);
 }
 
+/** Compare complete witnessed elections from two public sources. */
+export function verifyAgreement(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, left: Uint8Array, right: Uint8Array,
+): Uint8Array {
+  for (const packet of [left, right]) {
+    if (!(packet instanceof Uint8Array) || !packet.byteLength || packet.byteLength > tallyLimit)
+      throw RangeError("invalid agreement input");
+  }
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(left.byteLength);
+  return checkViews(executable, mode, definitionPin, electionCode, "verify-agreement",
+    Buffer.concat([length,left,right]));
+}
+
 const maxEvidence = 4 * 1024 * 1024;
 
 function checkViews(
@@ -73,7 +89,7 @@ function checkViews(
   mode: "test" | "live",
   definitionPin: Uint8Array,
   electionCode: Uint8Array,
-  command: "verify-recorded" | "verify-extension" | "verify-tally",
+  command: "verify-recorded" | "verify-extension" | "verify-tally" | "verify-agreement",
   input: Uint8Array,
 ): Uint8Array {
   if (
@@ -88,6 +104,12 @@ function checkViews(
   const code = Buffer.from(electionCode).toString("hex");
   const result = runPublicVerifier(executable, [command, mode, pin, code], input, command === "verify-tally" ? tallyLimit + 1 : 1024);
   if (result.error) throw result.error;
+  if (command === "verify-agreement") {
+    if (result.stdout.at(-1) !== 10) throw Error("incomplete agreement response");
+    const split = 4 + new DataView(input.buffer, input.byteOffset, 4).getUint32(0);
+    return agreementResponse(result.stdout.subarray(0,-1), tallyShape(input.subarray(4, split)).size,
+      tallyShape(input.subarray(split)).size, result.status);
+  }
   if (command === "verify-tally") {
     if (result.stdout.at(-1) !== 10) throw Error("incomplete tally response");
     return tallyResponse(result.stdout.subarray(0, -1), tallyShape(input), result.status);
