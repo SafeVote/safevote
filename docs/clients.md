@@ -34,10 +34,10 @@ The bridge initializes Lean once per process and attaches calling POSIX threads.
 
 | Host | Entry point | Integration |
 | --- | --- | --- |
-| Swift | [SafeVote.evaluate(Data)](../clients/swift/SafeVote.swift) | Import the supplied [Clang module](../native/module.modulemap) and link the native library. The wrapper copies response bytes into Foundation Data. |
-| Kotlin/JVM | [SafeVote.evaluate(ByteArray)](../clients/kotlin/SafeVote.kt) | Compile the [JNI bridge](../clients/kotlin/safevote_jni.c) against JNI and the C header and link it to SafeVote. The host smoke test builds and loads both libraries. |
-| Rust | [evaluate](../clients/rust/safevote.rs) | The wrapper accepts a byte slice, copies the result to a Vec, and releases the native allocation. It uses the standard library. |
-| Python | [SafeVote](../clients/python/safevote.py) | Pass an absolute path to the shared library. `evaluate` accepts a JSON-compatible request, and `evaluate_bytes` accepts wire bytes. |
+| Swift | [SafeVote.evaluate(Data) and SafeVote.seal(Data)](../clients/swift/SafeVote.swift) | Import the supplied [Clang module](../native/module.modulemap) and link the native library. The wrapper copies response bytes into Foundation Data. |
+| Kotlin/JVM | [SafeVote.evaluate(ByteArray) and SafeVote.seal(ByteArray)](../clients/kotlin/SafeVote.kt) | Compile the [JNI bridge](../clients/kotlin/safevote_jni.c) against JNI and the C header and link it to SafeVote. The host smoke test builds and loads both libraries. |
+| Rust | [evaluate and seal](../clients/rust/safevote.rs) | The wrapper accepts a byte slice, copies the result to a Vec, and releases the native allocation. It uses the standard library. |
+| Python | [SafeVote](../clients/python/safevote.py) | Pass an absolute path to the shared library. `evaluate` accepts a JSON-compatible request, `evaluate_bytes` accepts wire bytes and `seal_bytes` accepts the private preparation packet. |
 | TypeScript on Node | [evaluate](../clients/typescript/safevote.ts) | Supply the executable path and a Uint8Array. The adapter uses a synchronous local subprocess. Use a worker when integrating with an interactive host. |
 
 The client checks compile or load each wrapper, then compare responses to shared fixtures for the plaintext tally, ElectionGuard context and remote ballot replacement. Every host also sends a changed manifest and a replayed ballot and checks the error. To preserve the digest across clients, pass the original manifest file bytes as hex chunks. Lean performs the hashing. [Client checks](../scripts/check-clients.sh) · [Wire contract](wire.md#electionguard-210-context)

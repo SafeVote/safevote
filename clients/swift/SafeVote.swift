@@ -7,11 +7,22 @@ public enum SafeVoteError: Error {
 
 public enum SafeVote {
     public static func evaluate(_ request: Data) throws -> Data {
+        try call(request, safevote_eval_v1)
+    }
+
+    /// Local synthetic drafts only. Never log or transmit the private packet.
+    public static func seal(_ request: Data) throws -> Data {
+        try call(request, safevote_seal_v1)
+    }
+
+    private static func call(_ request: Data, _ operation: (
+        UnsafePointer<UInt8>?, Int, UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?,
+        UnsafeMutablePointer<Int>?
+    ) -> Int32) throws -> Data {
         var response: UnsafeMutablePointer<UInt8>?
         var count = 0
         let status = request.withUnsafeBytes { bytes in
-            safevote_eval_v1(bytes.bindMemory(to: UInt8.self).baseAddress,
-                             bytes.count, &response, &count)
+            operation(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &response, &count)
         }
         guard status == 0, let response else { throw SafeVoteError.transport(status) }
         defer { safevote_free_v1(response) }

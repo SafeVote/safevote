@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "clients/python"))
 from safevote import SafeVote
+from seal_fixture import BODY_SHA256, compact, synthetic_packet
 
 LIB = ROOT / "build" / ("libsafevote.dylib" if sys.platform == "darwin" else "libsafevote.so")
 CLI = ROOT / ".lake/build/bin/safevote"
@@ -147,44 +148,23 @@ class CoreTests(unittest.TestCase):
     def test_local_sealing_boundary(self):
         # Same public fixture as tests/Seal.lean and tests/test_seal.ts. No
         # production entropy, private credential or subprocess is involved.
-        box = ROOT / "examples/box-1"
-        rows = (box / "record.ndjson").read_bytes().splitlines()
-        pin = (box / "fingerprint.txt").read_text().strip()
-        config = json.loads(rows[0])[1]
-        voter = json.loads(rows[1])[1]
-        q = 2**256 - 189
-        draws = [f"{q-i:064x}" for i in range(1, 31)]
-        packet = ["safevote-1", "box-seal", [pin, config],
-                  [voter, "4294967295", ["1", "2"], draws]]
-        seal = self.api._lib.safevote_seal_v1
-        seal.argtypes = self.api._lib.safevote_eval_v1.argtypes
-        seal.restype = c.c_int
-
-        def compact(value):
-            return json.dumps(value, separators=(",", ":")).encode("utf8")
-
-        def invoke():
-            data = compact(packet)
-            out, size = c.c_void_p(), c.c_size_t()
-            self.assertEqual(seal(data, len(data), c.byref(out), c.byref(size)), 0)
-            try:
-                return json.loads(c.string_at(out, size.value))
-            finally:
-                self.api._lib.safevote_free_v1(out)
+        packet = synthetic_packet()
+        pin = packet[2][0]
 
         # The verification entry point cannot dispatch a private request.
         self.assertEqual(self.api.evaluate(packet)["error"], "unknown-operation")
-        reply = invoke()
+        reply = json.loads(self.api.seal_bytes(compact(packet)))
         body = reply["result"]["body"]
         self.assertEqual(reply, {"version": 1, "ok": True, "result": {
             "check": "box-seal", "electionPin": pin, "body": body}})
-        self.assertEqual(hashlib.sha256(compact(body)).hexdigest(),
-                         "2366e1a4e7704339cca45615330a9fe11868951de849c12bbdbd86d0497d5bea")
-        draws[0] = "00" * 32
-        self.assertEqual(invoke(), {"version": 1, "ok": False, "error": "invalid-randomness"})
+        self.assertEqual(hashlib.sha256(compact(body)).hexdigest(), BODY_SHA256)
+        packet[3][3][0] = "00" * 32
+        self.assertEqual(json.loads(self.api.seal_bytes(compact(packet))),
+                         {"version": 1, "ok": False, "error": "invalid-randomness"})
         out, size = c.c_void_p(1), c.c_size_t(1)
         data = bytes(1048577)
-        self.assertEqual(seal(data, len(data), c.byref(out), c.byref(size)), 2)
+        status = self.api._lib.safevote_seal_v1(data, len(data), c.byref(out), c.byref(size))
+        self.assertEqual(status, 2)
         self.assertIsNone(out.value)
         self.assertEqual(size.value, 0)
 

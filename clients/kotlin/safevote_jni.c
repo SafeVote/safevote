@@ -8,9 +8,8 @@ static jbyteArray fail(JNIEnv *env, const char *type, const char *message) {
     return NULL;
 }
 
-JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_evaluate(
-        JNIEnv *env, jclass cls, jbyteArray request) {
-    (void)cls;
+static jbyteArray call(JNIEnv *env, jbyteArray request,
+                       int (*operation)(const uint8_t *, size_t, uint8_t **, size_t *)) {
     if (!request) return fail(env, "java/lang/NullPointerException", "request");
     jsize size = (*env)->GetArrayLength(env, request);
     if (size > SAFEVOTE_MAX_REQUEST_BYTES_V1)
@@ -27,7 +26,7 @@ JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_evaluate(
 
     uint8_t *output = NULL;
     size_t output_len = 0;
-    int status = safevote_eval_v1(input, (size_t)size, &output, &output_len);
+    int status = operation(input, (size_t)size, &output, &output_len);
     free(input);
     if (status) return fail(env, "java/lang/IllegalStateException", "SafeVote ABI failure");
     if (output_len > INT32_MAX) {
@@ -38,4 +37,16 @@ JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_evaluate(
     if (result) (*env)->SetByteArrayRegion(env, result, 0, (jsize)output_len, (jbyte *)output);
     safevote_free_v1(output);
     return result;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_evaluate(
+        JNIEnv *env, jclass cls, jbyteArray request) {
+    (void)cls;
+    return call(env, request, safevote_eval_v1);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_seal(
+        JNIEnv *env, jclass cls, jbyteArray request) {
+    (void)cls;
+    return call(env, request, safevote_seal_v1);
 }

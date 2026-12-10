@@ -6,17 +6,26 @@ import json
 class SafeVote:
     def __init__(self, library):
         self._lib = c.CDLL(str(library))
-        self._lib.safevote_eval_v1.argtypes = [
+        signature = [
             c.c_char_p, c.c_size_t, c.POINTER(c.c_void_p), c.POINTER(c.c_size_t)
         ]
-        self._lib.safevote_eval_v1.restype = c.c_int
+        for operation in (self._lib.safevote_eval_v1, self._lib.safevote_seal_v1):
+            operation.argtypes = signature
+            operation.restype = c.c_int
         self._lib.safevote_free_v1.argtypes = [c.c_void_p]
         self._lib.safevote_free_v1.restype = None
 
     def evaluate_bytes(self, request: bytes) -> bytes:
+        return self._call(self._lib.safevote_eval_v1, request)
+
+    def seal_bytes(self, request: bytes) -> bytes:
+        """Local synthetic drafts only. Never log or transmit the private packet."""
+        return self._call(self._lib.safevote_seal_v1, request)
+
+    def _call(self, operation, request: bytes) -> bytes:
         output = c.c_void_p()
         size = c.c_size_t()
-        status = self._lib.safevote_eval_v1(
+        status = operation(
             request, len(request), c.byref(output), c.byref(size)
         )
         if status:

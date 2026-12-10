@@ -5,14 +5,42 @@ lib="$PWD/build"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 compare() {
-    python3 - "$@" <<'PY'
-import hashlib, json, subprocess, sys
+    python3 - "$client" "$@" <<'PY'
+import hashlib, json, os, subprocess, sys, tempfile
 from pathlib import Path
+sys.path.insert(0, "tests")
+from seal_fixture import BODY_SHA256, compact, synthetic_packet
+
+client, command = sys.argv[1], sys.argv[2:]
+os.environ.pop("SAFEVOTE_TEST_SEAL_FIXTURE", None)
 
 def check(name, document, expected):
-    result = subprocess.run(sys.argv[1:], input=document, stdout=subprocess.PIPE, check=True)
+    result = subprocess.run(command, input=document, stdout=subprocess.PIPE, check=True)
     if json.loads(result.stdout) != expected:
         raise SystemExit(f"client response differs for {name}")
+
+# Test executables only. Supply a known public fixture, never private stdin or
+# real ballot data. The Node CLI remains a public evidence verifier.
+if client != "typescript":
+    with tempfile.TemporaryDirectory() as directory:
+        fixture = Path(directory) / "synthetic-seal.json"
+        def run_seal(packet):
+            fixture.write_bytes(compact(packet))
+            result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    env={**os.environ, "SAFEVOTE_TEST_SEAL_FIXTURE": str(fixture)},
+                                    check=True)
+            return json.loads(result.stdout)
+
+        packet = synthetic_packet()
+        reply = run_seal(packet)
+        body = reply["result"]["body"]
+        if reply != {"version": 1, "ok": True, "result": {
+                "check": "box-seal", "electionPin": packet[2][0], "body": body}} or (
+                hashlib.sha256(compact(body)).hexdigest() != BODY_SHA256):
+            raise SystemExit("client returned the wrong synthetic ballot")
+        packet[3][3][0] = "00" * 32
+        if run_seal(packet) != {"version": 1, "ok": False, "error": "invalid-randomness"}:
+            raise SystemExit("client failed to reject a zero nonce")
 
 for name in ("tally", "eg-context", "remote-last-authorized"):
     check(name, Path(f"examples/{name}.json").read_bytes(),
@@ -58,9 +86,12 @@ for client in "$@"; do
     case "$client" in
         python)
             PYTHONPATH=clients/python compare python3 -c 'from safevote import SafeVote
-import pathlib,sys
+import os,pathlib,sys
 lib = next(pathlib.Path("build").resolve().glob("libsafevote.*"))
-sys.stdout.buffer.write(SafeVote(lib).evaluate_bytes(sys.stdin.buffer.read()))' ;;
+api = SafeVote(lib)
+fixture = os.getenv("SAFEVOTE_TEST_SEAL_FIXTURE")
+sys.stdout.buffer.write(api.seal_bytes(pathlib.Path(fixture).read_bytes()) if fixture
+                        else api.evaluate_bytes(sys.stdin.buffer.read()))' ;;
         swift)
             swiftc -I native -L "$lib" -lsafevote -Xlinker -rpath -Xlinker "$lib" \
                 clients/swift/SafeVote.swift tests/clients/main.swift -o "$out/swift"
