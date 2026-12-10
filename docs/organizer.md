@@ -8,6 +8,8 @@ For a quick trial, use the loopback steps below. For the hosted path, follow the
 
 Optional Google sign-in accepts only the server-initiated authorization code redirect. Direct provider tokens cannot start or refresh an organizer session. The [HTTP regression test](../tests/test_organizer.ts) checks both paths locally without sending credentials to Google.
 
+The workspace below still creates format 1 elections. For the format 2 integration run `make hosted-format2-browser-test` with [these prerequisites](development.md#check-the-postgresql-path). It uses the same passkey registration screen for two distinct accounts. A test host assigns the registrar and operator separately. It invokes their [management requests](hosting.md#format-2-service-roles) from the authenticated pages. The buttons for these actions are still open work.
+
 ## Try the complete journey
 
 Use fictional participants. Work from the repository root with the pinned Lean toolchain and recent Node with SQLite and Web Crypto. The development run used Node 26.12.1. Install the locked service dependencies once.

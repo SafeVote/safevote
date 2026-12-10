@@ -1,6 +1,7 @@
 // Fresh, isolated browser profiles, virtual user-verifying CTAP2 authenticators,
 // actual Better Auth server verification, and real encrypted ballot signing.
 import assert from "node:assert/strict";
+import { virtualPasskey } from "./virtual-passkey.ts";
 import { checkPage } from "./accessibility.ts";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
@@ -63,20 +64,7 @@ async function device(prf = true): Promise<Page> {
     acceptDownloads: true,
   });
   const page = await context.newPage();
-  const cdp = await context.newCDPSession(page);
-  await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      ctap2Version: "ctap2_1",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-      hasPrf: prf,
-    },
-  });
+  await virtualPasskey(page, prf);
   page.setDefaultTimeout(9000);
   page.on("pageerror", (e) => failures.push(e.message));
   return page;

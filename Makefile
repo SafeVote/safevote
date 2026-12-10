@@ -164,7 +164,8 @@ hosted-format2-test: build hosted-install
 	./deploy/test-postgres.sh deploy/postgres/test-format2-routes.ts
 
 .PHONY: hosted-format2-browser-test
-hosted-format2-browser-test: build dev-web hosted-install browser-install
+hosted-format2-browser-test: build web hosted-install browser-install
+	./deploy/test-postgres.sh deploy/postgres/test-format2-origins.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-browser.ts
 
 hosted-test: build web hosted-install hosted-format2-test

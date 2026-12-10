@@ -16,7 +16,7 @@ Run `make dev-test` for service and browser checks. Use `SV_ENGINE=webkit make d
 
 Use `make hosted-format2-test` for the service and HTTP role checks. Set `PG_BINDIR` to a local PostgreSQL server bin directory containing `initdb` and `pg_ctl` if `pg_config` cannot find them. The harness starts a disposable cluster with no TCP listener. Run as an ordinary user.
 
-Run `make hosted-format2-browser-test` for the same guided rehearsal against PostgreSQL. Use `SV_ENGINE=webkit make hosted-format2-browser-test` for WebKit. The test shuts the service down, opens a new pool, disables every signing callback and compares both signed artifacts byte for byte. This tests recovery of a completed election. It does not recover a browser draft or the private keys of an unfinished election.
+Run `make hosted-format2-browser-test` for two PostgreSQL journeys. The [separate sites](../tests/format2-origins.ts) use the real organizer sign-up page and two Chromium virtual passkeys. The voter uses a separate browser and test-only signing callbacks. Use `SV_ENGINE=webkit make hosted-format2-browser-test` for a WebKit voter. Both runs need Chromium for organizer passkeys. The second journey uses the guided rehearsal, shuts the service down, opens a new pool, disables every signing callback and compares both signed artifacts byte for byte. This tests recovery of a completed election. It does not recover a browser draft or the private keys of an unfinished election.
 
 ## Pick a starting point
 
