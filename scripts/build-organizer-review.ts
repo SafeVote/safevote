@@ -38,7 +38,11 @@ const theme = execFileSync("node_modules/.bin/tailwindcss", ["-i", "ui/styles.cs
 });
 writeFileSync(
   join(out, "organizer.css"),
-  theme + "\n" + readFileSync("remote/organizer/organizer.css", "utf8"),
+  theme +
+    "\n" +
+    readFileSync("remote/organizer/organizer.css", "utf8") +
+    "\n" +
+    readFileSync("remote/organizer/operation.css", "utf8"),
 );
 copyFileSync("ui/web/fonts/source-sans-3.woff2", join(out, "sans.woff2"));
 copyFileSync("ui/web/fonts/stix-two-text.woff2", join(out, "serif.woff2"));

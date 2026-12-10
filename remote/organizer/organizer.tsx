@@ -28,6 +28,7 @@ import {
   type Proposal,
 } from "./logic/review.ts";
 import type { ElectionReview as Review, ProposalInput } from "./review-port.ts";
+import { OperationHost } from "./operation-host.tsx";
 import { readsAsBlank } from "../control/blank.ts";
 import type { Credential, CredentialFile } from "../protocol.ts";
 
@@ -1097,7 +1098,7 @@ async function elections() {
       () => (
         <>
           <h1>{t("list.title")}</h1>
-          <AssignedReview />
+          <AssignedDashboard />
         </>
       ),
       t("list.title"),
@@ -1111,7 +1112,19 @@ const newElection = () => navigate(Editor, t("editor.title"));
 // A review belongs to one mounted dashboard and one authenticated account.
 // Refresh on return from another tab. A late GET or POST may never revive
 // a previous account's panel or confirm a different list.
-function AssignedReview() {
+function AssignedDashboard() {
+  const owner = session();
+  const [assigned, setAssigned] = createSignal(false);
+  return (
+    <>
+      <Show when={session() === owner && !lapsed()}>
+        <OperationHost reference={accountReference} assigned={setAssigned} />
+      </Show>
+      <AssignedReview hideUnassigned={assigned()} />
+    </>
+  );
+}
+function AssignedReview(props: { hideUnassigned: boolean }) {
   type ProblemCode =
     | "unassigned"
     | "unavailable"
@@ -1211,7 +1224,15 @@ function AssignedReview() {
     });
   });
   return (
-    <Show when={session() === owner && !lapsed() && data()} keyed>
+    <Show
+      when={
+        session() === owner &&
+        !lapsed() &&
+        !(props.hideUnassigned && data() === "unassigned") &&
+        data()
+      }
+      keyed
+    >
       {(value) => (
         <Panel class="panel assigned-review" data-testid="review.panel">
           {value === "propose" ? (

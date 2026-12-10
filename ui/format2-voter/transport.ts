@@ -100,6 +100,19 @@ async function bounded(response: Response) {
   }
 }
 
+/** Same compact, bounded JSON framing on the two separate origins. */
+export async function boundedJson(response: Response): Promise<unknown> {
+  try {
+    const text = await bounded(response);
+    const value: unknown = JSON.parse(text);
+    if (JSON.stringify(value) !== text) invalid();
+    return value;
+  } catch {
+    void response.body?.cancel().catch(() => undefined);
+    return invalid();
+  }
+}
+
 async function post(path: "/api/head" | "/api/cast", body: string) {
   let response: Response;
   try {
@@ -117,24 +130,16 @@ async function post(path: "/api/head" | "/api/cast", body: string) {
   } catch {
     throw Error("unavailable");
   }
-  try {
-    const text = await bounded(response);
-    const value: unknown = JSON.parse(text);
-    if (
-      !value ||
-      typeof value !== "object" ||
-      Array.isArray(value) ||
-      !("history" in value) ||
-      typeof value.history !== "string" ||
-      JSON.stringify(value) !== text
-    )
-      invalid();
-    return { ...value, history: value.history };
-  } catch {
-    // Don't expose error pages, server messages or request bytes to the UI.
-    void response.body?.cancel().catch(() => undefined);
-    return invalid();
-  }
+  const value = await boundedJson(response);
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    !("history" in value) ||
+    typeof value.history !== "string"
+  )
+    invalid();
+  return { ...value, history: value.history };
 }
 
 export async function readHead(pins: Pins): Promise<{ head: Head; history: Uint8Array }> {

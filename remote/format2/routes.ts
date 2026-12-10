@@ -136,7 +136,14 @@ export async function body(req: IncomingMessage, path: string): Promise<Fields> 
 export type Grant = { pins: Pins } & (
   | { role: "voter"; port: ElectionService["voter"] }
   | { role: "registrar"; port: { readonly replace: (expected: Head) => Promise<Reissued> } }
-  | { role: "operator"; port: { readonly finish: (expected: Head) => Promise<Outcome> } }
+  | {
+      role: "operator";
+      port: { readonly finish: (expected: Head) => Promise<Outcome> };
+      report?: (
+        expected: Head,
+        tally: Uint8Array,
+      ) => Promise<{ counted: number; totals: number[] }>;
+    }
 );
 export type Authorize = (req: IncomingMessage) => Promise<Grant | undefined>;
 const roles = new Map([
@@ -168,7 +175,12 @@ async function dispatch(path: string, grant: Grant, input: Fields) {
   const expected = head(input["head"]);
   if (grant.role === "operator") {
     const result = await grant.port.finish(expected);
-    return { tally: result.tally.toString("base64") };
+    const tally = Buffer.from(result.tally);
+    if (grant.report) {
+      const { counted, totals } = await grant.report(expected, tally);
+      return { tally: tally.toString("base64"), counted, totals };
+    }
+    return { tally: tally.toString("base64") };
   }
   const result =
     grant.role === "voter"

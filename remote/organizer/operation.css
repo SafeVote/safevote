@@ -1,0 +1,69 @@
+@layer components {
+  .operation-panel {
+    overflow-wrap: anywhere;
+  }
+  .operation-panel h2 {
+    scroll-margin-block: 1rem;
+  }
+  .operation-panel h3 {
+    margin-bottom: 0;
+  }
+  .operation-panel output {
+    display: block;
+    color: var(--color-body);
+  }
+  .operation-effect,
+  .operation-totals {
+    padding: 0.85rem 1rem;
+    border-radius: var(--radius-lg);
+    background: var(--color-secondary);
+    color: var(--color-secondary-foreground);
+  }
+  .operation-panel:is([data-phase="confirm"], [data-phase="uncertain"], [data-phase="stale"])
+    .operation-effect {
+    background: var(--color-warning-surface);
+    border-inline-start: 0.25rem solid var(--color-warning);
+    color: var(--color-warning-ink);
+  }
+  .operation-details,
+  .operation-totals {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+    gap: 1rem 1.5rem;
+    margin-block: 1.25rem 0;
+  }
+  .operation-details dt {
+    font-weight: var(--font-weight-semibold);
+  }
+  .operation-panel dd {
+    margin: 0.35rem 0 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .operation-details code {
+    margin: 0;
+    user-select: all;
+    -webkit-user-select: all;
+  }
+  .operation-totals {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  }
+  .operation-totals dd,
+  .operation-details .operation-size {
+    font-size: var(--text-xl);
+    font-weight: var(--font-weight-semibold);
+  }
+  .operation-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 1.25rem;
+  }
+  .operation-actions:empty {
+    display: none;
+  }
+  @media (max-width: 32rem) {
+    .operation-actions > button {
+      width: 100%;
+    }
+  }
+}

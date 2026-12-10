@@ -2,7 +2,7 @@
 // root enrolls public keys. No origin has an HTTP signing endpoint.
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openApprovalStore } from "../remote/organizer/approval-store.ts";
@@ -10,7 +10,7 @@ import { stageReview } from "../remote/organizer/review.ts";
 import { checkPage } from "./accessibility.ts";
 import { startOrganizer, type Organizer } from "../remote/organizer/server.ts";
 import type { ManageFormat2 } from "../remote/organizer/format2.ts";
-import { assignedManagement } from "../remote/organizer/assignments.ts";
+import { bindLifecycle } from "../remote/organizer/lifecycle.ts";
 import { startVoterServer } from "../remote/format2/voter-server.ts";
 import { electionService } from "../remote/format2/service.ts";
 import type { RecordingStore } from "../remote/format2/coordinator.ts";
@@ -49,18 +49,19 @@ async function manage(
   pins: Pins,
   expected: Head,
   status = 200,
+  condition?: string,
 ) {
   const { size, root } = expected;
   const reply = await page.evaluate(
-    async ({ action: operation, pins: context, head }) => {
+    async ({ action: operation, pins: context, head, condition: match }) => {
       const res = await fetch("/manage/api/" + operation, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...(match ? { "If-Match": match } : {}) },
         body: JSON.stringify({ ...context, head }),
       });
       return { status: res.status, text: await res.text() };
     },
-    { action, pins, head: { size, root } },
+    { action, pins, head: { size, root }, condition },
   );
   const data = fieldsOf(parse(reply.text));
   assert.equal(reply.status, status, action + " " + String(data["error"]));
@@ -83,6 +84,44 @@ async function approval(page: Page, body: unknown, status: number, path = "/mana
   const data = fieldsOf(parse(response.text));
   if (status !== 200) assert.deepEqual(Object.keys(data), ["error"]);
   return data;
+}
+async function operationPhase(page: Page, phase: string) {
+  const panel = page.locator('[data-testid="operation.panel"][data-phase="' + phase + '"]');
+  await panel.waitFor({ timeout: 120000 });
+  await checkPage(page, "organizer " + phase);
+}
+async function reviewAction(page: Page, expected: Head, pins: Pins, handle?: string) {
+  await page.bringToFront();
+  await page.setViewportSize({ width: 375, height: 810 });
+  await page.reload();
+  await operationPhase(page, "review");
+  const panel = page.getByTestId("operation.panel");
+  const contents = await panel.textContent();
+  assert(contents?.includes(pins.definition) && contents.includes(pins.election));
+  assert.equal(await page.getByTestId("operation.root").textContent(), expected.root);
+  assert.equal(await page.getByTestId("operation.size").textContent(), String(expected.size));
+  if (handle) {
+    assert.equal(await page.getByTestId("operation.target").textContent(), handle);
+    assert.match(
+      (await page.getByTestId("operation.replacement").textContent()) ?? "",
+      /^[a-f0-9]{64}$/,
+    );
+  } else {
+    assert.equal(await page.getByTestId("operation.target").count(), 0);
+    assert.equal(await page.getByTestId("operation.replacement").count(), 0);
+  }
+  await page.getByTestId("operation.review").click();
+  await page.getByTestId("operation.cancel").click();
+  await operationPhase(page, "review");
+  await page.getByTestId("operation.review").click();
+  await operationPhase(page, "confirm");
+}
+async function confirmAction(page: Page) {
+  await page.getByTestId("operation.confirm").click();
+  await operationPhase(page, "done");
+  const download = page.waitForEvent("download");
+  await page.getByTestId("operation.download").click();
+  return readFileSync(await (await download).path());
 }
 export async function runOrigins(
   createStore: (pins: Pins, initial: Buffer) => Promise<RecordingStore>,
@@ -226,27 +265,26 @@ export async function runOrigins(
         const binding = {
           issuer: admin.origin,
           pins,
+          title: input.title,
+          question: input.question,
+          head: service.voter.head,
           registrar: {
             reference: registerRef,
-            port: {
-              replace: (head: Head) =>
-                service.registrar.replace(head, election.reissue, election.replacement.credential),
-            },
+            body: election.reissue,
+            credential: election.replacement.credential,
+            replace: service.registrar.replace,
           },
           operator: {
             reference: closeRef,
-            port: { finish: (head: Head) => service.operator.finish(head, operators, "rehearsal") },
+            finish: (head: Head) => service.operator.finish(head, operators, "rehearsal"),
           },
         };
-        assert.throws(
-          () =>
-            assignedManagement({
-              ...binding,
-              operator: { ...binding.operator, reference: registerRef },
-            }),
+        await assert.rejects(
+          bindLifecycle({ ...binding, operator: { ...binding.operator, reference: registerRef } }),
           /invalid-assignment/,
         );
-        grants = assignedManagement(binding);
+        grants = await bindLifecycle(binding);
+        await manage(registrar, "replace", pins, initial, 409);
         await manage(registrar, "finish", pins, initial, 403);
         await manage(operator, "replace", pins, initial, 403);
         await manage(operator, "finish", { ...pins, election: "00".repeat(32) }, initial, 409);
@@ -272,10 +310,52 @@ export async function runOrigins(
               },
               (message) => roll.primary.sign(message),
               async (expected) => {
-                const result = await manage(registrar, "replace", pins, expected);
-                assert.deepEqual(await manage(registrar, "replace", pins, expected), result);
+                await reviewAction(
+                  registrar,
+                  expected,
+                  pins,
+                  election.primary.handle.toString("hex"),
+                );
+                const target = election.primary.handle.toString("hex");
+                const replacement = await registrar
+                  .getByTestId("operation.replacement")
+                  .textContent();
+                assert(replacement);
+                const condition = '"' + target + "." + replacement + '"';
+                await manage(
+                  registrar,
+                  "replace",
+                  pins,
+                  expected,
+                  409,
+                  '"' + target + "." + "00".repeat(32) + '"',
+                );
+                await manage(
+                  registrar,
+                  "replace",
+                  pins,
+                  expected,
+                  409,
+                  '"' + "00".repeat(32) + "." + replacement + '"',
+                );
+                const history = await confirmAction(registrar);
+                const repeated = await manage(registrar, "replace", pins, expected, 200, condition);
+                assert.deepEqual(Buffer.from(textOf(repeated["history"]), "base64"), history);
+                await manage(
+                  registrar,
+                  "replace",
+                  pins,
+                  { ...expected, root: "aa".repeat(32) },
+                  409,
+                  condition,
+                );
+                const changed = await store.head();
+                assert.deepEqual(changed.history, history);
+                // Leave the operator looking at this exact head while the
+                // replacement ballot arrives on a separate browser origin.
+                await reviewAction(operator, changed, pins);
                 return {
-                  history: Buffer.from(textOf(result["history"]), "base64"),
+                  history,
                   credential: election.replacement.credential,
                   sign: (message) => roll.replacement.sign(message),
                 };
@@ -284,11 +364,18 @@ export async function runOrigins(
             );
             await lost.check();
             await manage(operator, "finish", pins, initial, 409);
-            const result = await manage(operator, "finish", pins, head);
-            assert.deepEqual(await manage(operator, "finish", pins, head), result);
+            await operator.getByTestId("operation.confirm").click();
+            await operationPhase(operator, "stale");
+            assert.equal(await operator.getByTestId("operation.confirm").count(), 0);
+            await operator.getByTestId("operation.refresh").click();
+            await operationPhase(operator, "review");
+            assert.equal(await operator.getByTestId("operation.root").textContent(), head.root);
+            await operator.getByTestId("operation.review").click();
+            const tally = await confirmAction(operator);
+            const replay = await manage(operator, "finish", pins, head);
+            assert.deepEqual(Buffer.from(textOf(replay["tally"]), "base64"), tally);
             grants = undefined;
             await manage(operator, "finish", pins, head, 403);
-            const tally = Buffer.from(textOf(result["tally"]), "base64");
             const verdict = runPublicVerifier(
               ".lake/build/bin/safevote",
               ["verify-disposition", "test", pins.definition, pins.election],
@@ -298,6 +385,19 @@ export async function runOrigins(
             assert.equal(verdict.status, 0);
             const report = fieldsOf(parse(verdict.stdout.toString()));
             assert.equal(report["counted"], 1);
+            const contest = fieldsOf(item(itemsOf(report["contests"]), 0));
+            const group = fieldsOf(item(itemsOf(contest["groups"]), 0));
+            const totals = itemsOf(group["totals"]);
+            assert.deepEqual(totals, [0, 1]);
+            assert.equal(
+              await operator.getByTestId("operation.total").textContent(),
+              String(report["counted"]),
+            );
+            for (const [i, total] of totals.entries())
+              assert.equal(
+                await operator.getByTestId("operation.column/" + (i + 1)).textContent(),
+                String(total),
+              );
             const ballots = itemsOf(report["ballots"]);
             assert.equal(ballots.length, 2);
             assert.equal(trackers.length, 2);
@@ -311,7 +411,7 @@ export async function runOrigins(
             }
             await checkReceipts(voters, pins, receipts, tally);
             console.log(
-              "Independent origins: dashboard-created election and approval survived portal restart, two passkey accounts, file signing, lost-response recovery, approved reissue and two offline receipts matched native Lean.",
+              "Independent origins: dashboard-created election and approval survived portal restart, two passkey accounts, file signing, recovered cast, reviewed reissue, stale close refusal, displayed totals and two offline receipts matched native Lean.",
             );
           } finally {
             await site.close();

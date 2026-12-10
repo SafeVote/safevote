@@ -154,8 +154,8 @@ function serviceSource(file: URL, seen = new Map<string, string>()): Map<string,
     /^(?:import|export)\b[^"]*?\bfrom "(\.[^"]+)"/gm,
   )) {
     const next = new URL(specifier, file);
-    // The optional Format 2 transport has its own wire errors. The organizer
-    // page does not invoke it. Keep checking the bridge and every portal route.
+    // The Format 2 panel maps transport status codes to review states.
+    // Check the bridge and the other portal routes against the catalogue.
     if (
       file.href === new URL("organizer/format2.ts", remote).href &&
       next.href === new URL("format2/routes.ts", remote).href
@@ -178,6 +178,7 @@ function codeTexts(): Set<string> {
 // Texts of that shape that are no codes: header names, a file, a cookie prefix and a module.
 const otherTexts = [
   "better-auth",
+  "if-match",
   "content-length",
   "content-type",
   "no-referrer",

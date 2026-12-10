@@ -8,7 +8,7 @@ import { existsSync, readFileSync, mkdirSync, writeFileSync, createReadStream } 
 import { join } from "node:path";
 import { randomBytes, createHmac } from "node:crypto";
 import { proposalInput, type ResolveProposal, type ResolveReview } from "./review-port.ts";
-import { manageFormat2, type ManageFormat2 } from "./format2.ts";
+import { manageFormat2, readOperation, type ManageFormat2 } from "./format2.ts";
 import { identity, peerHeader } from "./identity.ts";
 import type { GoogleConfig, Identity } from "./identity.ts";
 import type { Control, ControlLimits, Principal } from "../control/index.ts";
@@ -376,6 +376,10 @@ export async function startOrganizer(
       }
       if (!session) problem("sign-in-required", 401);
       const { actor } = session;
+      if (req.method === "GET" && req.url === "/manage/operation") {
+        const operation = format2 ? await readOperation(format2, actor, reference(actor)) : null;
+        return send(200, { operation });
+      }
       if (req.method === "GET" && req.url === "/manage/review") {
         const ref = reference(actor);
         const assigned = review?.(actor.issuer, ref);

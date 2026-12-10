@@ -167,6 +167,7 @@ hosted-format2-test: build hosted-install
 
 .PHONY: hosted-format2-browser-test
 hosted-format2-browser-test: build review-web voter-web receipt dev-web hosted-install browser-install
+	node tests/test_operation_session.ts
 	node tests/test_voter_transport.ts
 	node tests/test_hosted_voter_session.ts
 	node tests/test_voter_retry.ts

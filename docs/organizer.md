@@ -21,7 +21,7 @@ The command saves `admissions.sva` and `pins.json` under `build/reviews/<id>/`. 
 
 ## Test the hosted election flow
 
-The older workspace below still creates format 1 elections. For the format 2 integration run `make hosted-format2-browser-test` with [these prerequisites](development.md#check-the-postgresql-path). It uses the same passkey registration screen for two distinct accounts. A test host assigns the registrar and operator separately. It invokes their [management requests](hosting.md#format-2-service-roles) from the authenticated pages. The buttons for these actions are still open work.
+The older workspace below still creates format 1 elections. For the format 2 integration run `make hosted-format2-browser-test` with [these prerequisites](development.md#check-the-postgresql-path). It uses the same passkey registration screen for two distinct accounts. A test host assigns the registrar and operator separately. The registrar reviews the assigned public handle and key change. The operator separately reviews the exact record before freezing and counting. If another ballot arrives, the operator must refresh and confirm the new record. The [management requests](hosting.md#format-2-service-roles) return the signed files for independent checks.
 
 ## Try the complete journey
 
