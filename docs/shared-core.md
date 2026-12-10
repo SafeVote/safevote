@@ -63,7 +63,7 @@ call and one worker call took 5,162 and 5,142 ms in Chromium, 4,390 and
 These are local observations. The worker keeps the page responsive.
 The public module was 3,882,060 bytes, 585,683 bytes with gzip -9.
 Run the [browser regression test](../wasm/README.md#check-the-format-2-encoding-in-browsers)
-to repeat. Larger synthetic elections and phone measurements remain open.
+to repeat. See the larger synthetic runs below. Physical phone measurements remain open.
 
 A [local V8 profile](../wasm/README.md#profile-the-signed-recount-locally)
 on the same fixture at `d90908b` found modular exponentiation on 81.6%

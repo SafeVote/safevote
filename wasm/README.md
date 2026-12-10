@@ -231,6 +231,11 @@ python3 wasm/build.py --fetch --profile-tally --tally-ballots 4 --tally-ballots 
 The [benchmark](benchmark-tally.ts) runs offline with a fresh worker per size.
 It checks byte equality with native Lean, records initialization separately,
 and flags times above 30 seconds. Only this benchmark allows ten minutes.
+To compare two trusted local builds with the same exports, save the old
+module outside the build directory, rebuild and run
+`SV_ENGINE=webkit node wasm/benchmark-tally.ts --compare /tmp/baseline.wasm 4 16`.
+Each size uses one packet and four fresh workers in baseline, current,
+current, baseline order. The report includes both module and packet hashes.
 To inspect a generated packet, run `node tests/generate-views.ts --scale 16 NEW_DIRECTORY`.
 Remove that directory when finished.
 
