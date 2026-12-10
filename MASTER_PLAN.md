@@ -22,7 +22,7 @@ Work in this order when goals compete.
 
 **Next milestone — replace format 1 outright.** There are no deployed consumers. Freeze `sv-box-1` and spend new protocol work on a single format 2 integer election. No migration reader, dual writes or format selector. The [cutover checklist](docs/open-work.md#replace-format-1) defines the first rehearsal and the deletion commit. Keep the old rehearsal runnable only until its replacement can run independently. Git history preserves it.
 
-**First connection in place.** [Candidate intake](SafeVote/Format2/Submission.lean) reads the actual signed bytes emitted by the private draft and checks them against a witnessed history using the account transition from public replay. Next persist a conditional append and return a witnessed receipt. A candidate verdict alone is never a cast vote.
+**Witnessed append in Lean.** [Candidate intake](SafeVote/Format2/Submission.lean) checks the exact signed return from private draft completion. [Recording](SafeVote/Format2/Recording.lean) constructs the next history, checks the signed checkpoint and replays every admission. Run `make check-submission` for two exact signed extensions. The next step is durable reservation and recovery around witness signing. A candidate verdict alone is never a cast vote.
 
 | Path | What runs today | What changes next |
 | --- | --- | --- |

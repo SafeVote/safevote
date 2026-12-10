@@ -27,6 +27,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	python3 tests/test_native_draft.py
 	node tests/test_recorded.ts
 	node tests/test_submission.ts
+	node tests/test_recording.ts
 	node tests/test_tally.ts
 	node tests/test_definition.ts
 	node tests/test_amended.ts
@@ -405,6 +406,7 @@ verify-amended-canvass: build
 .PHONY: check-submission
 check-submission: build
 	node tests/test_submission.ts
+	node tests/test_recording.ts
 
 .PHONY: verify-admissions
 verify-admissions: build

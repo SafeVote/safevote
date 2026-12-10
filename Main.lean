@@ -1,5 +1,5 @@
 import SafeVote.Box.Tabulate
-import SafeVote.Format2.Submission
+import SafeVote.Format2.Recording
 import SafeVote.Box.Seal
 import SafeVote.Cbor.Tool
 import SafeVote.Log.Command
@@ -32,7 +32,7 @@ private def digest (hex : String) : Option ByteArray := do
   return b
 
 private inductive Evidence where
-  | submission | recording | extension | tally | agreement | definition | amendedBallot | admissions | amendedCanvass | amendedTally
+  | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | amendedCanvass | amendedTally
   | review (policy : ByteArray)
   | amendedAgreement | agreementReport | amendedAgreementReport
 
@@ -47,7 +47,8 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     return (mode, ← digest d, ← digest e) : Option (UInt32 × ByteArray × ByteArray))
     | IO.println "refuse invalid-arguments"; return 1
   let limit := match kind with
-    | .submission => 4 + 2 * DefinitionWire.maxBytes
+    | .appendBallot => Recording.maxBytes
+    | .submission | .proposal => 4 + 2 * DefinitionWire.maxBytes
     | .review _ => Review.maxPair
     | .recording => Recorded.maxBytes
     | .extension => 4 + 2 * Recorded.maxBytes
@@ -57,6 +58,8 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .agreement | .agreementReport => 4 + 2 * TallyWire.maxBytes
   let evidence ← readRequest input limit
   let result := match kind with
+    | .appendBallot => Recording.check mode definitionPin electionCode evidence
+    | .proposal => Submission.check mode definitionPin electionCode evidence true
     | .submission => Submission.check mode definitionPin electionCode evidence
     | .review policy => Review.check mode definitionPin electionCode policy evidence
     | .recording => Recorded.check mode (definitionPin ++ electionCode ++ evidence)
@@ -88,6 +91,8 @@ private def privateBox (bytes : ByteArray) : SafeVote.Wire.Decode Lean.Json := d
 
 def main (args : List String) : IO UInt32 := do
   let input ← IO.getStdin
+  if let "check-recording" :: rest := args then return ← verify input rest .appendBallot
+  if let "propose-recording" :: rest := args then return ← verify input rest .proposal
   if let "check-submission" :: rest := args then return ← verify input rest .submission
   if let "verify-review" :: rest := args then
     if let [mode,pin,code,hex] := rest then

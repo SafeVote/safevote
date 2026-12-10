@@ -1,5 +1,5 @@
 import SafeVote.Box.Tabulate
-import SafeVote.Format2.Submission
+import SafeVote.Format2.Recording
 import SafeVote.Core
 import SafeVote.Helios
 import SafeVote.Proofs

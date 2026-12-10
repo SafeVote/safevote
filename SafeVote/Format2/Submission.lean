@@ -51,7 +51,18 @@ def validate (v : AdmissionReport.Checked .test pin code x false) (s : Submissio
     | .error e => throw e
     | .ok kept => return ⟨header,update,kept,selected⟩
 
-def check (mode : UInt32) (definition election input : Bytes) : Check String := do
+/-- Signers receive the exact next checkpoint text. The prior root alone
+    cannot identify the next entry or the election's origin. -/
+def proposal (history : AdmissionWire.Input) (ballot : SubmissionWire.Input)
+    (checkpoint : Log.Checkpoint) : Check Bytes := do
+  require (checkpoint.extensions.isEmpty && checkpoint.size == history.rules.entries.length)
+    "log.checkpoint"
+  let entries := history.rules.entries ++ [ballot.entry]
+  let some text := Log.printCheckpoint ⟨checkpoint.origin, entries.length, Log.mth entries, []⟩
+    | throw "log.checkpoint"
+  return text
+
+def check (mode : UInt32) (definition election input : Bytes) (propose := false) : Check String := do
   require (mode == 0) "invalid-arguments"
   let pin ← DefinitionReport.digest definition
   let code ← DefinitionReport.digest election
@@ -61,9 +72,14 @@ def check (mode : UInt32) (definition election input : Bytes) : Check String := 
   let verified ← AdmissionReport.verify .test pin code history
   let candidate ← validate verified ballot
   let checkpoint := verified.timeline.checkpoint.checkpoint
-  return (Json.mkObj [("check", toJson "candidate"),
+  let mut fields := []
+  if propose then
+    let text ← proposal history ballot checkpoint
+    let some encoded := String.fromUTF8? (Log.base64 text) | throw "log.checkpoint"
+    fields := [("checkpoint", toJson encoded)]
+  return (Json.mkObj (fields ++ [("check", toJson "candidate"),
     ("root", toJson (Hash.Sha256.Hex.encode checkpoint.root)),
     ("position", toJson checkpoint.size), ("revision", toJson candidate.header.revision.toNat),
-    ("tracker", toJson (Hash.Sha256.Hex.encode ballot.decoded.id.val))]).compress
+    ("tracker", toJson (Hash.Sha256.Hex.encode ballot.decoded.id.val))])).compress
 
 end SafeVote.Format2.Submission
