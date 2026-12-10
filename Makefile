@@ -18,7 +18,7 @@ proofs: build
 archive:
 	python3 scripts/verify-archive.py
 
-test: proofs native archive remote-test engine-test sig-test
+test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	python3 tests/test_core.py
@@ -32,10 +32,20 @@ test: proofs native archive remote-test engine-test sig-test
 	"$(LAKE)" env lean --run tests/DraftBallot.lean
 	"$(LAKE)" env lean --run tests/ElectionContext.lean
 	"$(LAKE)" env lean --run tests/Credential.lean
-	"$(LAKE)" env lean --run tests/SignedBallot.lean
 	"$(LAKE)" env lean --run tests/Roll.lean
-	"$(LAKE)" env lean --run tests/RollEvidence.lean
-	"$(LAKE)" env lean --run tests/RollAmendment.lean
+
+# The signed fixtures do substantial 4096-bit arithmetic. Compile their
+# drivers against the same archives as the native clients.
+.PHONY: signed-ballot-test
+signed-ballot-test: native
+	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+	for test in SignedBallot RollEvidence RollAmendment; do \
+		echo "Checking $$test with compiled Lean"; \
+		"$(LAKE)" env lean -c "$$work/$$test.c" "tests/$$test.lean"; \
+		"$(LAKE)" env leanc -O3 -o "$$work/$$test" "$$work/$$test.c" \
+			.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a; \
+		"$$work/$$test"; \
+	done
 
 sig-test: build
 	node tests/test_sig.ts $(SIG)

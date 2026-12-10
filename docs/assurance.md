@@ -469,6 +469,11 @@ These verifiers are tested code, not theorems. No statement in this section says
 
 Lean gives the published answer to every published case. Wycheproof leaves 29 of its Ed25519 cases to the verifier and ed25519-speccheck publishes no verdict for its 12. For those the expected answer is the rule stated below, and Node 26 gives the same. The last column is from runs of 9 December 2026 with Node 26.12.1 and OpenSSL 3.5.9, and no case differed. `make sig-test SIG='--cases 100000'` runs that many for every type. `make test` runs the published cases, the known cases and 200 edited cases for every type.
 
+The default campaign also passed on 10 December 2026 with Node 24.24.0,
+OpenSSL 3.5.10 and seed 1. All families ran the 200-case comparisons.
+The longer runs in the table remain specific to Node 26. The harness
+accounts for the key encoding differences described below.
+
 The edits are bit flips in each part of a signature, a key, a message and a context, truncation and extension, values out of range, encodings that are not the canonical one, parts of a composite swapped or taken from another message, another key or a standalone signature, and contexts from empty to 256 bytes. Node has no composite, so the test assembles one from Node's ML-DSA, ECDSA and SLH-DSA as RFC 10073 says, and the vectors of the RFC run through that assembly as well as through Lean. The [vector files](../tests/sig/vectors/manifest.json) name their sources, versions and digests. A Node without one of the algorithms still runs the published cases and names in its last lines each comparison it left out.
 
 Lean proves how the verifiers are put together, not what they compute. A type made of parts accepts only a key and a signature of exactly the summed lengths, and only if every part accepts its slice: `size_of_all`, `part_of_all`. Both forms of the composite accept only if ML-DSA accepts the message representative with the label as its context and ECDSA accepts the same representative: `Composite.mldsa_of_Verify`, `Composite.ecdsa_of_Verify` and their `VerifyFixed` counterparts. The three-part type accepts only if all three parts accept that representative: `parts_of_compositeSlhDsa`. A context longer than 255 bytes is refused: `Composite.context_of_Verify`. That ML-DSA, SLH-DSA and Ed25519 refuse a key or a signature of the wrong length is tested, not proved.
