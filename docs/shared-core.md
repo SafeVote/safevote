@@ -48,6 +48,8 @@ We repeated the comparison in the browser, keeping Lean, the streaming reader, w
 | Reject a changed total | 3.21 s | 3.18 s |
 | Seal two contests | 0.85 s | 0.79 s |
 
+In another run, allowing the Wasm compiler to use a single 64-bit product for two 32-bit limbs in GMP reduced the counted case to **2.07 s in Chromium and 2.00 s in WebKit**. Sealing took 0.55 s and 0.48 s respectively. Both browsers still matched native Lean on the original cases. The [expanded browser suite](../wasm/test-browser.ts) also checks all five receipt outcomes on the regular portable module, rejects forged and cross-election receipts and a wrong pin, and runs concurrent checks in isolated workers.
+
 Changing the arithmetic backend alone removed most of the delay. This experiment cannot separate the remaining costs of Wasm, the Lean runtime, compilation, the integer algorithms and the browser. Portable GMP still uses variable-time operations here. The numbers describe one run on a development machine. The classic TypeScript sealer took 0.35–0.36 s in Chromium and 0.27–0.33 s in WebKit over three trials. That path already had a checked configuration. The Lean operation rechecks the pin and configuration. Neither sealing measurement includes the separate local self-check.
 
 ## Conditions for switching the default

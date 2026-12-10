@@ -45,6 +45,17 @@ sdk="${WASI_SDK_PATH:-$PWD/build/wasm-deps/wasi-sdk}/bin"
 ) && python3 wasm/build.py --benchmark-gmp "$GMP"
 ```
 
+For the faster comparison use a second fresh source tree with 32-bit limbs and zero nail bits. In that tree create `flags.h` with the following contents. The hook lets the compiler emit one widening product using Wasm integer multiplication.
+
+```c
+#if defined(__wasm32__)
+#define UDWtype unsigned long long
+#define __umulsidi3(u,v) ((unsigned long long)(unsigned int)(u)*(unsigned int)(v))
+#endif
+```
+
+Point `GMP` at this second directory and repeat the commands with `-include $PWD/flags.h` appended inside the double quotes of `CFLAGS`. Check the generated `gmp.h` for `GMP_LIMB_BITS 32` and `GMP_NAIL_BITS 0` before using this configuration.
+
 The build links the test module in a temporary directory, runs the same native comparisons and timings in both engines and discards the module. It leaves the website and regular Wasm file untouched. Repeat on an idle machine to estimate variance. Neither backend establishes constant-time behavior.
 
 ## Calling the module

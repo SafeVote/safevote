@@ -7,6 +7,9 @@ import { join } from "node:path";
 import { build } from "esbuild";
 import { W } from "../remote/shared.ts";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
+import { buildBase, catalogue, poolKey, poolOf, poolSize } from "../tests/fuzz/corpus.ts";
+import { ticketFor } from "../tests/fuzz/forge.ts";
+import { serialize } from "../tests/fuzz/wire.ts";
 import { item, recordRowsOf } from "../tests/helpers.ts";
 import type * as Client from "./client.ts";
 
@@ -27,6 +30,28 @@ tally[2][0] = "2";
 const edited = rows.map((row) => JSON.stringify(row) + "\n").join("");
 const counted = read("counted.json").trim();
 const superseded = read("superseded.json");
+// The public example has no signing keys. Use a synthetic one-cast election
+// to sign evidence of a different ballot at the same slot and past the close.
+// Only the public record and receipts go to the browser.
+const seed = 42;
+const pool = poolOf(Array.from({ length: poolSize }, (_, i) => poolKey(seed, i)));
+const index = catalogue([]).findIndex((candidate) => candidate.name === "first-second");
+const base = await buildBase(seed, index, [], pool);
+assert.equal(base.summary.admissions, 1);
+const other = base.rows.join("\n") + "\n";
+const signed = async (slot: number): Promise<string> =>
+  serialize(await ticketFor(base.pin, slot, 0, "02".repeat(32), pool.intake));
+const conflict = await signed(0);
+const outside = await signed(1);
+const forged = conflict.replace(/.(?="\]$)/, (digit) => (digit === "0" ? "1" : "0"));
+assert.notEqual(forged, conflict);
+const isolated = [
+  { name: "slot-conflict", text: other, pin: base.pin, ticket: conflict },
+  { name: "outside-close", text: other, pin: base.pin, ticket: outside },
+  { name: "invalid-receipt", text: other, pin: base.pin, ticket: forged },
+  { name: "election-pin-mismatch", text: other, pin, ticket: undefined },
+  { name: "invalid-receipt", text: other, pin: base.pin, ticket: counted },
+];
 const cases = [
   { name: "counted", text: record, ticket: counted },
   { name: "superseded", text: record, ticket: superseded },
@@ -35,20 +60,24 @@ const cases = [
   { name: "empty-record", text: "" },
   { name: "invalid-wire", text: "[0]\n" },
 ];
-const expected = cases.map(({ name, text, ticket }) => {
-  const args = ticket === undefined ? ["recount", pin] : ["recount-with-receipt", pin];
-  const native = spawnSync(".lake/build/bin/safevote", args, {
-    encoding: "utf8",
-    input: ticket === undefined ? text : ticket.trimEnd() + "\n" + text,
-  });
-  assert.equal(
-    native.status,
-    ["counted", "superseded", "not-requested"].includes(name) ? 0 : 1,
-    native.stderr,
-  );
-  assert(native.stdout.includes(JSON.stringify(name)));
-  return native.stdout.trimEnd();
-});
+const expected = [...cases.map((c) => ({ ...c, pin })), ...isolated].map(
+  ({ name, text, ticket, pin: checkPin }) => {
+    const args = ticket === undefined ? ["recount", checkPin] : ["recount-with-receipt", checkPin];
+    const native = spawnSync(".lake/build/bin/safevote", args, {
+      encoding: "utf8",
+      input: ticket === undefined ? text : ticket.trimEnd() + "\n" + text,
+    });
+    assert.equal(
+      native.status,
+      ["counted", "superseded", "not-requested", "slot-conflict", "outside-close"].includes(name)
+        ? 0
+        : 1,
+      native.stderr,
+    );
+    assert(native.stdout.includes(JSON.stringify(name)));
+    return native.stdout.trimEnd();
+  },
+);
 
 // The deterministic draws in tests/Seal.lean are only for this public fixture.
 const draws = Array.from({ length: 30 }, (_, i) => W.scalar(W.Q - BigInt(i + 1)));
@@ -83,7 +112,7 @@ try {
   await page.addScriptTag({ content: item(bundle.outputFiles, 0).text });
   page.on("console", (msg) => console.log(chosenEngine(), msg.text()));
   const result = await page.evaluate(
-    async ({ source, recordCases, expectedPin, sealRequest }) => {
+    async ({ source, recordCases, expectedPin, sealRequest, parallel }) => {
       const api = globalThis.SafeVoteLean;
       const bytes = Uint8Array.from(atob(source), (c) => c.charCodeAt(0));
       const encoder = new TextEncoder();
@@ -101,6 +130,8 @@ try {
       // A valid module requesting x.y, outside the host's WASI subset.
       const foreign = Uint8Array.of(...invalid, 1, 4, 1, 96, 0, 0, 2, 7, 1, 1, 120, 1, 121, 0, 0);
       await refusal(api.seal(invalid, invalid));
+      // A broken reactor must fail even when the record would otherwise pass.
+      await refusal(api.recount(invalid, expectedPin, encode(recordCases[0]?.text ?? "")));
       await refusal(api.seal(foreign, invalid));
       await refusal(api.seal(bytes, new Uint8Array(1048577)));
       await refusal(api.recount(bytes, expectedPin, invalid, new Uint8Array(1048577)));
@@ -138,6 +169,19 @@ try {
         console.log(name, Math.round(performance.now() - started), "ms");
         results.push(reply);
       }
+      // Concurrent checks deliberately share one Wasm byte array. Each reader
+      // must keep its own election pin and receipt even when another refuses.
+      const concurrent = await Promise.all(
+        parallel.map(({ pin: checkPin, text, ticket }) =>
+          api.recount(
+            bytes,
+            checkPin,
+            encode(text),
+            ticket === undefined ? undefined : encode(ticket),
+          ),
+        ),
+      );
+      results.push(...concurrent);
       const payload = encode(sealRequest);
       const started = performance.now();
       const sealed = await api.seal(bytes, payload);
@@ -146,10 +190,17 @@ try {
       const refusedSeal = await api.seal(bytes, encode("[]"));
       return { errors, results, sealed, refusedSeal };
     },
-    { source: wasm.toString("base64"), recordCases: cases, expectedPin: pin, sealRequest: request },
+    {
+      source: wasm.toString("base64"),
+      recordCases: cases,
+      parallel: isolated,
+      expectedPin: pin,
+      sealRequest: request,
+    },
   );
   assert.deepEqual(requests, []);
   assert.deepEqual(result.errors, [
+    "wasm-abi",
     "wasm-abi",
     "wasm-import",
     "request-limit",
