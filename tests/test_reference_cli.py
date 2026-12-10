@@ -11,8 +11,8 @@ SAMPLE = ROOT / "examples/box-1"
 
 
 class ReferenceCliTests(unittest.TestCase):
-    def cli_bytes(self, data):
-        run = subprocess.run([REFERENCE], input=data, capture_output=True)
+    def cli_bytes(self, data, *args):
+        run = subprocess.run([REFERENCE, *args], input=data, capture_output=True)
         self.assertEqual(run.stderr, b"")
         response = json.loads(run.stdout)
         self.assertEqual(response["version"], 1)
@@ -54,6 +54,30 @@ class ReferenceCliTests(unittest.TestCase):
         self.assertEqual(run.returncode, 1)
         self.assertEqual(json.loads(run.stdout),
                          {"version": 1, "ok": False, "error": "invalid-arguments"})
+
+    def test_sample_recount(self):
+        pin = (SAMPLE / "fingerprint.txt").read_text().strip()
+        record = (SAMPLE / "record.ndjson").read_bytes()
+        expected = json.loads((SAMPLE / "expected.json").read_bytes())
+        self.assertEqual(expected["receipt"], "superseded")
+        for status in ("not-requested", "counted", "superseded"):
+            with self.subTest(receipt=status):
+                if status == "not-requested":
+                    reply = self.cli_bytes(record, "recount", pin)
+                else:
+                    ticket = (SAMPLE / f"{status}.json").read_bytes()
+                    reply = self.cli_bytes(ticket + record, "recount-with-receipt", pin)
+                self.assertEqual(reply["result"], {**expected, "receipt": status})
+
+    def test_streamed_row_limit(self):
+        pin = (SAMPLE / "fingerprint.txt").read_text().strip()
+        with (SAMPLE / "record.ndjson").open("rb") as record:
+            at_limit = next(record) + bytes(1 << 20)
+        for tail, code in ((b"\n", "invalid-wire"), (b"", "truncated-record"),
+                           (b"x", "request-limit")):
+            with self.subTest(tail=tail):
+                reply = self.cli_bytes(at_limit + tail, "recount", pin)
+                self.assertEqual(reply, {"version": 1, "ok": False, "error": code})
 
     def test_public_checks(self):
         pin = (SAMPLE / "fingerprint.txt").read_text().strip()
