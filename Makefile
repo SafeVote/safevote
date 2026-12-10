@@ -194,6 +194,20 @@ ui-test: integrity-test
 integrity-browser-test: web browser-install
 	node tests/test_integrity_browser.ts
 
+# Reproducible builds: docs/reproducible-builds.md. manifest builds everything
+# this platform ships and writes build/manifest.json: the commit, the tools and
+# the SHA-256 of every shipped file. reproduce-test checks the tool that writes
+# and compares manifests. It needs Node only, and ui-test runs it too.
+.PHONY: manifest reproduce-test
+manifest: build web native
+	$(if $(filter Darwin,$(shell uname -s)),./scripts/build-swift-desk.sh)
+	node scripts/manifest.ts write build/manifest.json $(if $(COMMIT),--commit "$(COMMIT)")
+
+reproduce-test:
+	node tests/test_manifest.ts
+
+ui-test: reproduce-test
+
 # One gate for every TypeScript change: formatting, type-aware lint and strict types.
 .PHONY: format format-check lint check
 format: node_modules/.safevote-stamp
