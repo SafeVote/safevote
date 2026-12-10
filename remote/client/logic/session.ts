@@ -1434,6 +1434,8 @@ export function createSession(ports: Ports): Session<State, Intent> {
     fromFile: boolean,
     checked: Receipt | undefined,
   ): void {
+    // A voter who comes back to a result has left the ballot they were marking.
+    clear();
     const outcome = held(
       outcomes.find((status) => status === result.receipt),
       "outcome",

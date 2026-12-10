@@ -302,4 +302,33 @@ export const history: readonly Case[] = [
     assert.equal(run.state(), receipt);
     assert.deepEqual(run.world.position(), before);
   }),
+
+  test("a marked ballot that was left for a result checked earlier is left for good", async (t) => {
+    const run = t.open();
+    await run.world.admit(run.world.voter(), [0, 0]);
+    run.world.publish();
+    // The record is a file the voter has, and voting is open.
+    const record = run.world.file("record.ndjson", (run.world.record ?? []).join(""));
+    run.world.record = null;
+    await run.send({ type: "start" });
+    await run.send({ type: "election.find", code: cedar.pin });
+    await run.send({ type: "task.choose", task: "verify" });
+    await run.send({ type: "result.check", code: cedar.pin, receipt: null, record });
+    run.on("result");
+    await run.send({ type: "task.choose", task: "vote" });
+    await run.send({ type: "election.confirm" });
+    await run.send(unlocking(run.world.voter()));
+    await mark(run);
+    assert.equal(run.on("mark").unsaved, "ballot");
+
+    await run.travel(-3);
+    assert.equal(run.on("mark").question, "leave-ballot");
+    await run.send({ type: "question.proceed" });
+    assert.equal(run.on("result").unsaved, null);
+    // Nothing is asked when the voter goes on from the result, and Forward does not bring the ballot back.
+    await run.travel(3);
+    run.on("result");
+    await run.send({ type: "task.choose", task: "enroll" });
+    assert.equal(run.on("enroll").question, null);
+  }),
 ];
