@@ -1,4 +1,4 @@
-import SafeVote.Cbor.Nodes
+import SafeVote.Cbor.NodeBounds
 import SafeVote.Format2.BallotHeader
 
 /-! # Format 2 ballot part binding
@@ -110,6 +110,89 @@ def nodeBudget (s : ContestShape) : Nat :=
     (if !s.ranked && s.votesAllowed < s.columns * s.bound then proof s.votesAllowed else 0) +
     (if s.textCiphertexts == 0 then 0 else 1 + 3 * s.textCiphertexts) + 32
 
+private theorem all_bounds {p : Value → Bool} {d cost : Nat} {xs : List Value}
+    (each : ∀ {v}, p v = true → v.depth ≤ d ∧ nodes v = cost)
+    (ok : xs.all p = true) :
+    depths xs ≤ d ∧ nodesAll xs = xs.length * cost := by
+  induction xs with
+  | nil => simp [depths, nodesAll]
+  | cons v vs ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at ok
+    obtain ⟨head, tail⟩ := ok
+    obtain ⟨hd, hn⟩ := each head
+    obtain ⟨td, tn⟩ := ih tail
+    simp only [depths, nodesAll, List.length_cons, Nat.succ_mul, hn, tn]
+    exact ⟨Nat.max_le.mpr ⟨hd, td⟩, Nat.add_comm _ _⟩
+
+private theorem pair_bounds {v : Value} (ok : pair v = true) : v.depth ≤ 1 ∧ nodes v = 3 := by
+  unfold pair at ok
+  split at ok
+  · simp [Value.depth, depths, nodes, nodesAll]
+  · cases ok
+
+private theorem branches_bounds {n : Nat} {v : Value} (ok : branches n v = true) :
+    v.depth ≤ 2 ∧ nodes v = 1 + 3 * (n + 1) := by
+  unfold branches at ok
+  split at ok
+  · rename_i xs
+    simp only [Bool.and_eq_true, beq_iff_eq] at ok
+    obtain ⟨d, c⟩ := all_bounds pair_bounds ok.2
+    simp only [Value.depth, nodes, c, ok.1, Nat.mul_comm (n + 1)]
+    exact ⟨Nat.succ_le_succ d, trivial⟩
+  · cases ok
+
+private theorem limit_bounds {s : ContestShape} {v : Value} (ok : limitOK s v = true) :
+    v.depth ≤ 3 ∧ nodes v ≤ 1 +
+      (if !s.ranked && s.votesAllowed < s.columns * s.bound then 1 + 3 * (s.votesAllowed + 1)
+       else 0) := by
+  unfold limitOK at ok
+  split at ok
+  · simp [Value.depth, depths, nodes, nodesAll]
+  · simp only [Bool.and_eq_true] at ok
+    obtain ⟨d, c⟩ := branches_bounds ok.2
+    simp only [Value.depth, depths, nodes, nodesAll, c, ok.1.1, ok.1.2, Bool.and_self, ite_true]
+    omega
+  · cases ok
+
+private theorem text_bounds {s : ContestShape} {v : Value} (ok : textOK s v = true) :
+    v.depth ≤ 3 ∧ nodes v ≤ 1 +
+      (if s.textCiphertexts == 0 then 0 else 1 + 3 * s.textCiphertexts) := by
+  unfold textOK at ok
+  split at ok
+  · simp [Value.depth, depths, nodes, nodesAll]
+  · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at ok
+    obtain ⟨d, c⟩ := all_bounds pair_bounds ok.2
+    simp only [Value.depth, depths, nodes, nodesAll, c, ok.1.2, beq_iff_eq,
+      ite_eq_right (Nat.ne_of_gt ok.1.1), Nat.mul_comm s.textCiphertexts]
+    omega
+  · cases ok
+
+/-- A structurally valid part fits the decoder's depth and allocation
+    limits, including the optional limit proof and text ciphertexts. -/
+theorem inspect_bounds {s : ContestShape} {v : Value} (ok : inspect s v = .ok ()) :
+    v.depth ≤ 16 ∧ nodes v ≤ nodeBudget s := by
+  unfold inspect at ok
+  split at ok
+  · rename_i name columns proofs limit text
+    split at ok
+    · cases ok
+    split at ok
+    · cases ok
+    rename_i hc
+    split at ok
+    · rename_i h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      have len : columns.length = s.columns := by simpa using hc
+      obtain ⟨cd, cn⟩ := all_bounds pair_bounds h.1.1.1.1.2
+      obtain ⟨pd, pn⟩ := all_bounds branches_bounds h.1.1.2
+      obtain ⟨ld, ln⟩ := limit_bounds h.1.2
+      obtain ⟨td, tn⟩ := text_bounds h.2
+      simp only [Value.depth, depths, nodes, nodesAll, nodeBudget, cn, pn, len, h.1.1.1.2,
+        Nat.mul_add s.columns 3]
+      omega
+    · cases ok
+  · cases ok
+
 /-- Verify one fetched body before releasing its value for proof checking. -/
 def bind (s : ContestShape) (expected : Digest) (raw : ByteArray) : Except String Value :=
   if raw.size > maxBytes then .error "row.oversize"
@@ -121,6 +204,19 @@ def bind (s : ContestShape) (expected : Digest) (raw : ByteArray) : Except Strin
       match inspect s part with
       | .error e => .error e
       | .ok () => .ok part
+
+/-- For a structurally correct part that fits the wire limit, binding its
+    canonical bytes succeeds precisely at the digest of those bytes. -/
+theorem bind_encode {s : ContestShape} {v : Value}
+    (ok : inspect s v = .ok ()) (size : (encode v).size ≤ maxBytes) (expected : Digest) :
+    bind s expected (encode v) =
+      if sha (encode v) = expected.val then .ok v else .error "ballot.part" := by
+  obtain ⟨depth, count⟩ := inspect_bounds ok
+  have small : maxBytes < 2^64 := by decide
+  have guard := withinNodes_encode (Nat.lt_of_le_of_lt size small) count
+  have decoded := decode_encode (limits := ⟨16, maxBytes⟩) small depth size
+  by_cases same : sha (encode v) = expected.val <;>
+    simp [bind, Nat.not_lt_of_ge size, same, guard, decoded, ok]
 
 theorem bind_ok {s : ContestShape} {expected : Digest} {raw : ByteArray} {part : Value}
     (ok : bind s expected raw = .ok part) :

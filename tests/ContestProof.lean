@@ -261,6 +261,12 @@ def main : IO Unit := do
   let raw ← unwrap (sealPart city caps hb key seed [0,1,2])
   expect (raw.size == partSize && Hash.Sha256.Hex.encode raw == partHex) "independent ballot bytes"
   expect (Hash.Sha256.Hex.encode (digest raw).val == partDigest) "part digest"
+  -- Six outer nodes, three ciphertext pairs, three 3-branch proofs
+  -- and one 4-branch aggregate proof. Payload bytes cost no extra nodes.
+  let body ← unwrap (BallotPart.bind city (digest raw) raw)
+  expect (nodes body == 58 && BallotPart.nodeBudget city == 90) "part node count"
+  expect (withinNodes raw 58 1 0) "exact node budget"
+  expect (!withinNodes raw 57 1 0) "one node short"
   checkVerifier verify raw
   checkVerifier verifyPortable raw
   checkReread raw

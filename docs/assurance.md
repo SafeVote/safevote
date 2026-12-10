@@ -355,6 +355,18 @@ The caller supplies the verified group key, ballot context and contest shape.
   allocation guard has enough fuel for every canonical value smaller than
   2⁶⁴ bytes when given at least one node per array and leaf. Passing that
   guard alone says nothing about validity. The decoder still runs.
+- [`inspect_bounds` and `bind_encode`](../SafeVote/Format2/BallotPart.lean)
+  connect the ballot shape to both the decoder depth and the allocation
+  budget. A structurally valid part that fits the byte limit binds exactly
+  at its own digest. This structural result includes text slots.
+- [`sealPart_accepted`](../SafeVote/Format2/SealComplete.lean) starts at a
+  successful integer seal, before any self-check. Its emitted arrays satisfy
+  inspection, including the exact number of branches and the presence or
+  absence of a limit proof. The native and portable verifier definitions
+  accept those bytes with their own digest under the same shape, budget,
+  ballot digest and key. `verify_sealed_digest` also proves the precise
+  `ballot.part` refusal for a different digest. The integer sealer rejects
+  text slots. These proofs do not imply that sealing always succeeds.
 - `verify_bound` connects a successful part verification to canonical bytes,
   the committed digest, shape checks and the proof checker.
 
@@ -362,9 +374,8 @@ The caller supplies the verified group key, ballot context and contest shape.
 three-column part, the four challenge inputs by size and digest, each reduced
 challenge and each response. Mutation tests change the trusted context,
 key, ordering, branch bytes and encodings. These results cover the integer
-suite. The remaining completeness step is to show that binding always
-succeeds for a sealed part and its own digest, including the node budget,
-decoding limits and shape inspection. Secrecy and host security remain open.
+suite. The vector also passes the allocation guard at exactly 58 nodes
+and fails with one fewer. Secrecy and host security remain open.
 
 ### Offline integer ballot
 
