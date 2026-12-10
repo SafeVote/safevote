@@ -72,7 +72,7 @@ Before the subgroup change and without a receipt, `make wasm-profile` observed 1
 
 ### Reducing public products
 
-The [public product implementation](../SafeVote/Box/Joint.lean) estimates a quotient by multiplying the high bits of the product by a fixed reciprocal. It checks the multiple before subtracting and uses an ordinary remainder when the estimate is outside its fast path. Lean proves the correction gives the exact remainder for **every** estimate. Only the portable verifier’s joint products use this shortcut. Its branches depend on public values.
+The [public product implementation](../SafeVote/Box/Joint.lean) estimates a quotient by multiplying the high bits of the product by a fixed reciprocal. It checks the multiple before subtracting and uses an ordinary remainder when the estimate is outside its fast path. Lean proves the correction gives the exact remainder for **every** estimate. The portable verifier uses this shortcut for joint products and fixed public subgroup powers. Its branches depend on public values.
 
 On the developer recount without a receipt, the runtime probes counted 70,256 long divisions after this change, down from 121,316. Multiplications rose from 134,984 to 237,884. Two alternating uninstrumented Node 24.24.0 pairs with the superseded receipt used 6.37 and 7.67 thread CPU seconds before and 5.46 and 5.45 after on the M5 Max. Baseline load varied. Both modules refused the changed tally and matched native Lean on the original record. These samples do not predict phone latency.
 
@@ -91,7 +91,7 @@ The following paired measurements use the superseded receipt, Node 24.24.0 and t
 | 3 | 6.52 | 4.75 | 9.37 | 9.93 |
 | 4 | 6.54 | 4.73 | 13.98 | 5.21 |
 
-Thread CPU fell 25–28%. The host was busy, and elapsed time increased in one pair. In the separate no-receipt profile, 51 standalone powers, 130 joint products and 62 subgroup checks account for the original 373 powers. Long divisions fell to 38,822. CI checks operation counts on fixed public data, without a timing threshold.
+Thread CPU fell 25–28%. The host was busy, and elapsed time increased in one pair. In the separate no-receipt profile, 51 standalone powers, 130 joint products and 62 subgroup checks account for the original 373 powers. Long divisions fell to 38,822. CI checks the exact joint and subgroup counts and requires more than two multiplications per division on this fixture. It reports standalone powers and timings without enforcing a speed threshold.
 
 ### Sealing through the local check
 
@@ -104,7 +104,16 @@ Thread CPU fell 25–28%. The host was busy, and elapsed time increased in one p
 | Chromium 158 | 16 | 5.09 | 6.05 | 11.14 | 6.02 |
 | WebKit 27.2 | 16 | 4.63 | 5.68 | 10.31 | 5.53 |
 
-After the subgroup change, a separate run of the portable module (`8af40b59`) on the M5 Max under load measured the same 16-contest shape. Chromium took 12.37 seconds to seal and 5.35 to check (17.72 total, classic 4.01). WebKit took 11.06 and 5.46 (16.52 total, classic 2.60). Both unsigned ballots matched native Lean. These single samples exceed the 10-second target even on this laptop. Compare backends in alternating runs before attributing a difference between sessions to the backend.
+After the subgroup change, the portable module (`8af40b59`) ran on the same M5 Max under load. Each row again shows one sample in seconds. In all four cases, the unsigned ballot matched native Lean.
+
+| Browser | Contests | Lean seal | Lean check | Lean total | Classic total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chromium 158 | 5 | 4.20 | 1.88 | 6.09 | 1.27 |
+| WebKit 27.2 | 5 | 3.67 | 1.86 | 5.54 | 0.82 |
+| Chromium 158 | 16 | 12.37 | 5.35 | 17.72 | 4.01 |
+| WebKit 27.2 | 16 | 11.06 | 5.46 | 16.52 | 2.60 |
+
+The 16-contest samples exceed the 10-second target even on this laptop. The two tables were measured in different sessions with different loads. Compare backends in alternating runs before attributing differences to the backend.
 
 The running format caps contests at 16. These desktop samples leave the draft’s larger phone workloads untested. Prioritize the modular arithmetic backend and measure verification separately from secret operations.
 

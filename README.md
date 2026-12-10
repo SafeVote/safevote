@@ -15,9 +15,9 @@
 https://github.com/user-attachments/assets/dd598447-97bb-4034-9284-2815b684b33f
 
 - **Secure.** The server never sees how you voted. Your ballot is encrypted on your phone before it is sent, and no single person holds the key to the count.
-- **Verifiable.** You don’t have to trust anyone to count honestly. Your receipt shows that your ballot was counted, and anyone can recount the election and catch a changed result.
-- **Mathematically proven.** The counting rules are not just tested. They are proven in Lean 4 and re-checked by machine on every build.
-- **Open source.** Nothing about how your vote is handled is hidden. Every line is MIT-licensed and open to inspection.
+- **Verifiable.** You don’t have to trust anyone to count honestly. Your receipt shows that the service accepted your ballot. Check it against the election record to see whether it counted, was replaced, or needs investigation. Anyone can recount the election.
+- **Mathematically proven.** Lean 4 proves [what an accepted record tells you about the count](docs/assurance.md). The kernel rechecks those proofs in CI.
+- **Open source.** You can inspect the voting and verification code. SafeVote’s own code uses the [MIT license](LICENSE). [Third-party components](third_party/README.md) retain their own licenses.
 
 **[See how it works, step by step](docs/how-it-works.md)**
 
