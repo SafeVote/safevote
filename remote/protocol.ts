@@ -469,8 +469,11 @@ const implementation: BoxProtocol = (() => {
     }
   }
   async function authorize(e: Election, credential: Credential, body: CastBody): Promise<Envelope> {
-    need(credential.voter === body[0]);
-    return [body, await sign(credential.key, await tracker(e, body))];
+    // Sign and return one snapshot, even if the caller edits its input while
+    // WebCrypto computes the tracker or awaits a signature.
+    const snapshot = structuredClone(body);
+    need(credential.voter === snapshot[0]);
+    return [snapshot, await sign(credential.key, await tracker(e, snapshot))];
   }
   const message = (e: Election, slot: number, time: number, id: unknown) =>
     hash("accepted", e.bytes, word(slot), word(time), raw(id, 32));

@@ -35,6 +35,8 @@ The opt-in browser build runs the [same contest loop](../SafeVote/Box/Protocol.l
 
 For a discarded draft, [`Seal.challenge_ok`](../SafeVote/Box/SealProofs.lean) proves that successful opening requires exactly the declared dimensions, in-range marks and nonzero nonces below the group order. The checked ciphertexts equal the encryptions of those marks under those nonces, including the blank position. The theorem relates the inputs supplied to Lean. It cannot establish what a voter saw, that the device supplied honest inputs or that the draft was discarded.
 
+Both browser paths [snapshot the unsigned body](../remote/client/logic/lifetime.ts) and check its voter and revision before checking proofs. The same frozen nested arrays are used for review, signing and any challenge. [Authorization](../remote/protocol.ts) also makes a private copy before awaiting WebCrypto, so a caller editing the original cannot change the returned envelope. This protects against mutation across asynchronous steps. It does not defend against a malicious device.
+
 [Deterministic tests](../tests/test_seal.ts) compare both contests byte for byte with an independent implementation, open the draft and reject a different choice or changed revision. [Native tests](../tests/test_core.py) exercise the dedicated sealing ABI and its input bound. The theorem covers one successfully generated contest. Parsing, serialization round trips, the user's intent, signing, randomness, constant-time behavior, memory erasure and compilation remain outside it. [Shared-core rollout](shared-core.md)
 
 ## Public remote ballot box

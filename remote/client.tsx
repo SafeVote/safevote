@@ -37,7 +37,7 @@ import {
   Totals,
   type StepNumber,
 } from "./client/parts.tsx";
-import { discardDraft, sameInstance } from "./client/logic/lifetime.ts";
+import { checkedDraft, discardDraft, sameInstance } from "./client/logic/lifetime.ts";
 import { createTrail, type Stop, type Trail } from "./client/trail.ts";
 import type {
   BoxProtocol,
@@ -1471,13 +1471,7 @@ function mark(options: { notice?: string | undefined; contest?: number | undefin
     );
     if (skipped.length) throw new Invalid(skipped);
     const prepared = await B.prepare(e, access.voter, revision, chosen);
-    try {
-      await B.checkBody(e, prepared.body);
-    } catch (cause) {
-      discardDraft(prepared);
-      throw cause;
-    }
-    draft = prepared;
+    draft = await checkedDraft(B, e, access.voter, revision, prepared);
     forward(places.review());
     review();
   }

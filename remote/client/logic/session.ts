@@ -35,7 +35,7 @@ import type {
   Task,
   Unsaved,
 } from "./state.ts";
-import { discardDraft, sameInstance } from "./lifetime.ts";
+import { checkedDraft, discardDraft, sameInstance } from "./lifetime.ts";
 import { createTrail, type Stop, type Trail } from "./trail.ts";
 
 type Kind = Intent["type"];
@@ -1120,13 +1120,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
       );
       if (skipped.length) throw new Invalid(skipped);
       const prepared = await box.prepare(vote, access.voter, revision, chosen);
-      try {
-        await box.checkBody(vote, prepared.body);
-      } catch (cause) {
-        discardDraft(prepared);
-        throw cause;
-      }
-      draft = prepared;
+      draft = await checkedDraft(box, vote, access.voter, revision, prepared);
       forward(places.review());
       review();
     }

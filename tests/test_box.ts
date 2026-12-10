@@ -227,8 +227,14 @@ async function exercise(): Promise<void> {
   await assert.rejects(B.challengeDraft(e, draft, [1, 1]), /opening-mismatch/);
   const packet = async (v: Credential, r: number, marks: readonly number[]): Promise<Envelope> =>
     B.authorize(e, v, (await B.prepare(e, v.voter, r, marks)).body);
-  const old = await packet(a, 1, [0, 1]),
-    second = await packet(b, 1, [1, 2]);
+  const original = (await B.prepare(e, a.voter, 1, [0, 1])).body;
+  const editable = structuredClone(original);
+  const signing = B.authorize(e, a, editable);
+  editable[1] = "2";
+  item(editable[2], 0)[0].reverse();
+  const old = await signing;
+  assert.deepEqual(old[0], original, "signing returned a body changed after dispatch");
+  const second = await packet(b, 1, [1, 2]);
   const next = await packet(a, 2, [2, 0]),
     rival = await packet(a, 2, [3, 1]);
   const proof = await B.statusRequest(e, a);

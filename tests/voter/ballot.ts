@@ -1,5 +1,6 @@
 /* Cases: the ballot is marked, sealed, checked, saved and sent. */
 import assert from "node:assert/strict";
+import type { CastBody } from "../../remote/protocol.ts";
 import type { SavedCause } from "../../remote/client/logic/state.ts";
 import { cedar, secrets, type Voter, type World } from "./fakes.ts";
 import {
@@ -269,6 +270,68 @@ export const ballot: readonly Case[] = [
     // Nothing has left the device, and nothing was saved on it.
     assert.deepEqual(sent(run.world), []);
     assert.equal(run.world.kept.size, 0);
+  }),
+
+  test("the voter signs the same nested ballot that passed inspection", async (t) => {
+    const { run } = await marking(t);
+    await mark(run);
+    const box = run.world.ports.box;
+    const { prepare, checkBody, authorize } = box;
+    let editable: CastBody | undefined;
+    let inspected: unknown;
+    box.prepare = async (...args) => {
+      const created = await prepare(...args);
+      editable = created.body;
+      return created;
+    };
+    box.checkBody = async (e, body) => {
+      assert(editable);
+      assert.notEqual(body, editable);
+      inspected = body;
+      editable[1] = "9";
+      editable[2].reverse();
+      return checkBody(e, body);
+    };
+    box.authorize = async (e, key, body) => {
+      assert.equal(body, inspected);
+      assert.equal(body[1], "1");
+      assert(Object.isFrozen(body));
+      assert(Object.isFrozen(body[2]));
+      const contest = body[2][0];
+      assert(contest);
+      assert.throws(() => {
+        contest[1][0] = "changed";
+      }, TypeError);
+      return authorize(e, key, body);
+    };
+    await run.send({ type: "ballot.review" });
+    run.on("review");
+    await run.send({ type: "ballot.cast" });
+    run.on("receipt");
+    assert.equal(sent(run.world).length, 1);
+  }),
+
+  test("a draft for a different voter or revision cannot reach signing", async (t) => {
+    for (const index of [0, 1]) {
+      const { run } = await marking(t);
+      await mark(run);
+      const box = run.world.ports.box;
+      const prepare = box.prepare;
+      let rows: bigint[][] = [];
+      box.prepare = async (...args) => {
+        const created = await prepare(...args);
+        if (index === 0) created.body[0] = "different";
+        else created.body[1] = "2";
+        rows = created.openings.slice();
+        return created;
+      };
+      await run.send({ type: "ballot.review" });
+      run.on("mark");
+      assert(rows.length && rows.every((row) => row.every((nonce) => nonce === 0n)));
+      assert.equal(run.world.called("box.authorize").length, 0);
+      assert.equal(run.logged()[0]?.kind, "defect");
+      assert.deepEqual(sent(run.world), []);
+    }
   }),
 
   test("a sealed ballot that fails its own check is not shown for review", async (t) => {
