@@ -93,6 +93,17 @@ The following paired measurements use the superseded receipt, Node 24.24.0 and t
 
 Thread CPU fell 25–28%. The host was busy, and elapsed time increased in one pair. In the separate no-receipt profile, 51 standalone powers, 130 joint products and 62 subgroup checks account for the original 373 powers. Long divisions fell to 38,822. CI checks the exact joint and subgroup counts and requires more than two multiplications per division on this fixture. It reports standalone powers and timings without enforcing a speed threshold.
 
+### Combined recount result
+
+Once the other local builds finished, we repeated the paired comparison on a quieter machine. This time we compared the joint-products baseline directly with both changes together. This avoids multiplying speedups from different runs. The same Node 24.24.0 harness used the superseded receipt, verified the original tally against native Lean and required the altered tally to fail.
+
+| Module SHA-256 prefix | Thread CPU seconds, pairs 1–4 | Elapsed seconds, pairs 1–4 |
+| --- | --- | --- |
+| `d6d918ff` with joint products | 6.411, 6.416, 6.409, 6.416 | 6.412, 6.433, 6.417, 6.421 |
+| `8af40b59` with both optimizations | 3.545, 3.559, 3.548, 3.570 | 3.546, 3.571, 3.549, 3.590 |
+
+Thread CPU fell 44–45% for this example. Each run ended at 9,306,112 bytes of Wasm linear memory. Module size increased by 6,258 bytes. These figures exclude startup and cover one synthetic record on one desktop.
+
 ### Sealing through the local check
 
 [Paired browser measurements](../wasm/benchmark-seal.md) on an Apple M5 Max used the experimental widening GMP build, two named choices and a blank per contest. Each row is one sample in seconds. Native Lean produced identical ballot bytes. Totals are rounded separately.
@@ -113,7 +124,7 @@ After the subgroup change, the portable module (`8af40b59`) ran on the same M5 M
 | Chromium 158 | 16 | 12.37 | 5.35 | 17.72 | 4.01 |
 | WebKit 27.2 | 16 | 11.06 | 5.46 | 16.52 | 2.60 |
 
-The 16-contest samples exceed the 10-second target even on this laptop. The two tables were measured in different sessions with different loads. Compare backends in alternating runs before attributing differences to the backend.
+Two more 16-contest trials per engine on a quieter machine alternated which implementation ran first. Chromium took 17.63 and 17.48 seconds with portable Wasm, and 3.99 and 3.99 with the classic path. WebKit took 15.29 and 15.30 with Wasm, and 2.63 and 2.62 with the classic path. The 16-contest samples exceed the 10-second target even on this laptop. The two tables were measured in different sessions with different loads. Compare backends in alternating runs before attributing differences to the backend.
 
 The running format caps contests at 16. These desktop samples leave the draft’s larger phone workloads untested. Prioritize the modular arithmetic backend and measure verification separately from secret operations.
 
