@@ -329,9 +329,10 @@ if client != "typescript":
         if run_seal(packet) != {"version": 1, "ok": False, "error": "invalid-randomness"}:
             raise SystemExit("client failed to reject a zero nonce")
 
-for name in ("tally", "eg-context", "remote-last-authorized"):
-    check(name, Path(f"examples/{name}.json").read_bytes(),
-          json.loads(Path(f"examples/{name}.expected.json").read_bytes()))
+for base in (Path("tests/fixtures/tally"), Path("examples/eg-context"),
+             Path("examples/remote-last-authorized")):
+    check(base.name, base.with_suffix(".json").read_bytes(),
+          json.loads(base.with_suffix(".expected.json").read_bytes()))
 
 context = json.loads(Path("examples/eg-context.json").read_bytes())
 context[2][-1] = ["00"]
