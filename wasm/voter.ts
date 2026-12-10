@@ -4,7 +4,8 @@ import type { BoxProtocol, CastBody, Election } from "../remote/protocol.ts";
 import type { Recounter } from "../remote/recount.ts";
 import { lines } from "../remote/record-lines.ts";
 import { isFields, isRecount } from "../remote/results.ts";
-import { recount, seal } from "./client.ts";
+import { challengeWith } from "../remote/openings.ts";
+import { checkBody, recount, seal } from "./client.ts";
 
 declare const SAFE_VOTE_WASM: string;
 let binary: Uint8Array | undefined;
@@ -32,19 +33,42 @@ function isBody(value: unknown, voter: string, rev: number): value is CastBody {
     Array.isArray(value[2])
   );
 }
-const configs = new WeakMap<Election, unknown>();
+const configs = new WeakMap<Election, { pin: string; cfg: unknown }>();
+function context(e: Election): [string, unknown] {
+  const saved = configs.get(e);
+  if (!saved || saved.pin !== e.pin) throw Error("invalid-election");
+  return [saved.pin, saved.cfg];
+}
+const verifyBody: BoxProtocol["checkBody"] = async (e, body) => {
+  const input = platform.json(["safevote-1", "box-check-body", context(e), body]);
+  try {
+    const result = answer(await checkBody(core(), input), e.pin);
+    const ciphertexts: unknown = result["ciphertexts"];
+    if (
+      result["check"] !== "box-check-body" ||
+      !Array.isArray(ciphertexts) ||
+      ciphertexts.length !== e.width
+    )
+      throw Error("verifier-failure");
+    return ciphertexts.map(web.cipher);
+  } finally {
+    input.fill(0);
+  }
+};
 const web = SafeVoteWeb;
 const platform = SafeVoteBox;
 const box: BoxProtocol = {
   ...platform,
   async election(pin, cfg) {
-    const e = await platform.election(pin, cfg);
-    configs.set(e, cfg);
+    const snapshot = structuredClone(cfg);
+    const e = await platform.election(pin, snapshot);
+    configs.set(e, { pin, cfg: snapshot });
     return e;
   },
+  checkBody: verifyBody,
+  challengeDraft: challengeWith(verifyBody),
   async prepare(e, voter, revision, marks) {
-    const cfg = configs.get(e);
-    if (!cfg) throw Error("invalid-election");
+    const trust = context(e);
     const draws: string[] = [];
     const openings = e.contests.map((race) => {
       const nonces = race.choices.map(() => {
@@ -63,7 +87,7 @@ const box: BoxProtocol = {
     const input = SafeVoteBox.json([
       "safevote-1",
       "box-seal",
-      [e.pin, cfg],
+      trust,
       [voter, String(revision), marks.map(String), draws],
     ]);
     try {

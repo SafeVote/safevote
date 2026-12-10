@@ -24,7 +24,7 @@ We also tried the [matching Lean VIR interpreter](https://github.com/leanprover/
 
 ## Measured browser prototype
 
-Run [the pinned build](../wasm/README.md) with `make wasm-test`. The voter bundle embeds the module inside its integrity-checked script and works from disk. The platform still handles configuration display, challenge openings, local proof cross-checks, tracker authorization and credential operations. The Wasm rehearsal compares two builds of the same algorithm. The classic rehearsal compares different implementations.
+Run [the pinned build](../wasm/README.md) with `make wasm-test`. The voter bundle embeds the module inside its integrity-checked script and works from disk. A fresh Lean worker checks the actual unsigned ballot before review and again on challenge. The platform still handles configuration display, comparison with private openings, tracker authorization and credential operations. The Wasm rehearsal compares two builds of the same algorithm. The classic rehearsal compares different implementations.
 
 For the streaming module, the 86,276-byte sample with three admissions gave these wall times. Each case ran once per engine with a new worker. This is a development baseline on the same Mac. Browser timings include worker startup and exclude download.
 

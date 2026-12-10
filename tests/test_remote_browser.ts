@@ -503,12 +503,15 @@ try {
   }, marking);
   await heading("Step 3 of 5 Mark your ballot");
   assert(await page.getByLabel("Yes").isChecked());
+  const beforeDraft = workers;
   await click("Review ballot");
   await page.getByText("Test that this device recorded my choices", { exact: true }).click();
   await checkPage(page, "review and challenge");
+  if (wasm) assert(workers >= beforeDraft + 2, "sealing and the proof check use separate workers");
+  const beforeChallenge = workers;
   await click("Check and discard draft");
   await text("The draft matched");
-  if (wasm) assert(workers > 0, "sealing must run in a local Lean worker");
+  if (wasm) assert(workers > beforeChallenge, "a challenge must recheck the draft in Lean");
   await heading("Step 3 of 5 Mark your ballot");
   await click("Review ballot");
   // A draft that does not open to the voter’s choices stops the ballot. Nothing is sent, and there is a way to start again.

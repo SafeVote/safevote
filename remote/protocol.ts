@@ -1,4 +1,5 @@
 /* Shared browser and Node primitives. Only private status proofs read the wall clock. */
+import { challengeWith } from "./openings.ts";
 import type { BitWire, Bytes, Ciphertext, GroupWire, ProofWire } from "../ui/web/verifier.ts";
 
 /** One guardian polynomial coefficient with its proof of knowledge. */
@@ -445,29 +446,6 @@ const implementation: BoxProtocol = (() => {
     }
     return cts;
   }
-  async function challengeDraft(
-    e: Election,
-    draft: Draft,
-    marks: readonly number[],
-  ): Promise<void> {
-    const cts = await checkBody(e, draft.body);
-    let k = 0;
-    for (const [i, race] of e.contests.entries()) {
-      for (const j of race.choices.keys()) {
-        const r = draft.openings[i]?.[j],
-          ct = cts[k++];
-        need(
-          r !== undefined &&
-            ct &&
-            r > 0n &&
-            r < Q &&
-            ct[0] === pow(G, r) &&
-            ct[1] === (pow(e.key, r) * (marks[i] === j ? G : 1n)) % P,
-          "opening-mismatch",
-        );
-      }
-    }
-  }
   async function authorize(e: Election, credential: Credential, body: CastBody): Promise<Envelope> {
     need(credential.voter === body[0]);
     return [body, await sign(credential.key, await tracker(e, body))];
@@ -512,7 +490,7 @@ const implementation: BoxProtocol = (() => {
     statusVoter,
     prepare,
     checkBody,
-    challengeDraft,
+    challengeDraft: challengeWith(checkBody),
     authorize,
     message,
     receipt,

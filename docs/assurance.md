@@ -27,6 +27,8 @@ The hash proof ends at a human transcription of FIPS 180-4. `make proofs` replay
 
 [Seal.contest_accepted](../SafeVote/Box/SealProofs.lean) assumes a group-member election key and successful preparation by [Seal.contest](../SafeVote/Box/Seal.lean). It connects the returned JSON value to a vector of the required width. Each ciphertext encrypts the indicator of the requested index under its supplied nonce. Each scoped bit proof verifies, the product encrypts one, and the contest proof binds that product to the encoded vector. It reuses `prepare_accepted`. The draft's limit proof belongs to a different protocol.
 
+The opt-in browser build runs the [same contest loop](../SafeVote/Box/Protocol.lean) for an unsigned draft as the verifier does for a signed envelope. [`Box.checkContests_checked`](../SafeVote/Box/Transcripts.lean) gives a partition of its output ciphertexts into checked contests whose widths match the election. The draft check revalidates the election under the pin and checks the proofs against the voter and revision. It grants no authorization and does not check that the voter intended these selections.
+
 [Deterministic tests](../tests/test_seal.ts) compare both contests byte for byte with an independent implementation, open the draft and reject a different choice or changed revision. [Native tests](../tests/test_core.py) exercise the dedicated sealing ABI and its input bound. The theorem covers one successfully generated contest. Parsing, serialization round trips, the user's intent, signing, randomness, constant-time behavior, memory erasure and compilation remain outside it. [Shared-core rollout](shared-core.md)
 
 ## Public remote ballot box

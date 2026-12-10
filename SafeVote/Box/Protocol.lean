@@ -119,19 +119,27 @@ structure Envelope where
   tracker : Bytes
   votes : List Cipher
 
+/-- Selection and contest proofs shared by the local draft check and signed
+    envelopes. Bind the proofs to the original election, voter, revision and
+    contest index. No draft check establishes authorization to cast. -/
+def checkContests (e : Election) (key : Bytes) (version : Nat) (cs : Array Json) :
+    Check (List Cipher) := do
+  require (version > 0 && cs.size == e.widths.length) "invalid-ballot-shape"
+  let scope := e.pin ++ key ++ word version
+  let mut votes := #[]
+  for c in cs, width in e.widths, i in [:cs.size] do
+    votes := votes ++ (← checkContest e (scope ++ word i) width c).toArray
+  return votes.toList
+
 def envelope (e : Election) (j : Json) : Check Envelope := do
   let .arr #[body,sig] := j | throw "invalid-envelope"
   let .arr #[voter,rev,.arr cs] := body | throw "invalid-envelope"
   let key ← rsa voter
   let version ← uint rev
   require (version > 0 && cs.size == e.widths.length) "invalid-ballot-shape"
-  let scope := e.pin ++ key ++ word version
   let tracker := hash "cast" (e.pin ++ body.compress.toUTF8)
   require (signatureOK key tracker (← rsa sig)) "invalid-voter-signature"
-  let mut votes := #[]
-  for c in cs, width in e.widths, i in [:cs.size] do
-    votes := votes ++ (← checkContest e (scope ++ word i) width c).toArray
-  return ⟨num key, version, tracker, votes.toList⟩
+  return ⟨num key, version, tracker, ← checkContests e key version cs⟩
 
 structure Ticket where
   position : Nat
@@ -281,7 +289,7 @@ private theorem pair_elim {α : Sort u} {P : α → Prop} (j : Json) (hit : Json
 private theorem body_elim {α : Sort u} {P : α → Prop} (j : Json)
     (hit : Json → Json → Array Json → α) (miss : Json → α)
     (onHit : ∀ voter rev cs, j = .arr #[voter, rev, .arr cs] → P (hit voter rev cs))
-    (onMiss : P (miss j)) : P (envelope.match_3 (fun _ => α) j hit miss) := by
+    (onMiss : P (miss j)) : P (envelope.match_1 (fun _ => α) j hit miss) := by
   cases j with
   | arr elems =>
     by_cases hs : elems.size = 3
@@ -289,8 +297,8 @@ private theorem body_elim {α : Sort u} {P : α → Prop} (j : Json)
       cases c with
       | arr cs => exact onHit a b cs rfl
       | _ => exact onMiss
-    · have : envelope.match_3 (fun _ => α) (.arr elems) hit miss = miss (.arr elems) := by
-        delta envelope.match_3
+    · have : envelope.match_1 (fun _ => α) (.arr elems) hit miss = miss (.arr elems) := by
+        delta envelope.match_1
         exact dite_eq_right hs
       rw [this]
       exact onMiss
@@ -381,6 +389,8 @@ theorem envelope_ok {e : Election} {j : Json} {a : Envelope} (h : envelope e j =
   simp only [bind_ok, require_ok, pure_ok, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
   obtain ⟨key, hkey, version, hver, _, ⟨hpos, hshape⟩, signature, hsig, _, hsigok, out, hloop, rfl⟩ := h
   refine ⟨voter, rev, cs, sig, key, signature, hj, hkey, rfl, hver, hpos, rfl, hsig, hsigok, ?_⟩
+  simp only [checkContests, bind_ok, pure_ok] at hloop
+  obtain ⟨_, _, out, hloop, rfl⟩ := hloop
   rw [← Array.forIn_toList] at hloop
   have hlen : cs.toList.length = e.widths.length := by simpa using hshape
   have := forIn_ok (f := _)

@@ -21,7 +21,7 @@ private def reject (code : String) (test : Check Json) : IO Unit := do
   | .error actual => unless code == actual do throw (IO.userError actual)
   | .ok _ => throw (IO.userError s!"accepted a case expected to fail with {code}")
 
-def main : IO Unit := do
+def main (args : List String) : IO Unit := do
   let record ← IO.FS.lines "examples/box-1/record.ndjson"
   let pin ← IO.FS.readFile "examples/box-1/fingerprint.txt"
   let .arr #[.str "sv-box-1", config] ← accept (Json.parse record[0]!)
@@ -65,4 +65,22 @@ def main : IO Unit := do
   reject "election-pin-mismatch" (request (packet (.arr #[hex (zeros 32), config]) scalars))
   reject "noncanonical-record" (request (input.push 10))
   reject "request-limit" (request (zeros (maxBytes + 1)))
+  let check := fun (source draft : Json) =>
+    (Json.arr #[.str "safevote-1", .str "box-check-body", source, draft]).compress.toUTF8
+  let raw := check trust unsigned
+  let checked ← accept (checkBodyRequest raw)
+  let .arr #[_, _, .arr cs] := unsigned | throw (IO.userError "wrong draft shape")
+  let wrongRevision := Json.arr #[key, .str "1", .arr cs]
+  let badContest := Json.arr #[.arr #[], .arr #[]]
+  reject "invalid-selection-proof" (checkBodyRequest (check trust wrongRevision))
+  reject "wrong-contest-size" (checkBodyRequest (check trust
+    (.arr #[key, .str "1", .arr (cs.set! 0 badContest)])))
+  reject "invalid-ballot-shape" (checkBodyRequest (check trust (.arr #[key, .str "0", .arr cs])))
+  reject "election-pin-mismatch" (checkBodyRequest (check (.arr #[hex (zeros 32), config]) unsigned))
+  reject "invalid-wire" (checkBodyRequest input)
+  reject "noncanonical-record" (checkBodyRequest (raw.push 10))
+  reject "request-limit" (checkBodyRequest (zeros (maxBytes + 1)))
+  unless checkBodyResponse raw == SafeVote.Wire.render (.ok checked) do
+    throw (IO.userError "unexpected browser check result")
   IO.println unsigned.compress
+  if args == ["with-check"] then IO.println (checkBodyResponse raw)

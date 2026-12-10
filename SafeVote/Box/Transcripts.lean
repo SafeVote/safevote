@@ -61,7 +61,7 @@ private theorem pair_elim {α : Sort u} {P : α → Prop} (j : Json) (hit : Json
 private theorem body_elim {α : Sort u} {P : α → Prop} (j : Json)
     (hit : Json → Json → Array Json → α) (miss : Json → α)
     (onHit : ∀ voter rev cs, j = .arr #[voter, rev, .arr cs] → P (hit voter rev cs))
-    (onMiss : P (miss j)) : P (envelope.match_3 (fun _ => α) j hit miss) :=
+    (onMiss : P (miss j)) : P (envelope.match_1 (fun _ => α) j hit miss) :=
   (private_decl% SafeVote.Box.Protocol SafeVote.Box.body_elim) j hit miss onHit onMiss
 
 private theorem config_elim {α : Sort u} {P : α → Prop} (j : Json)
@@ -210,23 +210,15 @@ theorem checkContest_ok {e : Election} {scope : Bytes} {width : Nat} {j : Json}
   obtain ⟨pin, hpin⟩ := hall b hb
   exact ⟨pin, b, rfl, hpin⟩
 
-/-- The ciphertexts of an accepted envelope are the selections of its
-    contests, one group per declared contest and in that order. Every group
-    passed `checkContest` under the election key. -/
-theorem envelope_checked {e : Election} {j : Json} {a : Envelope} (h : envelope e j = .ok a) :
-    ∃ groups : List (List Cipher), a.votes = groups.flatten ∧
+/-- Shared by local unsigned drafts and signed envelopes. Each group passes
+    the selection and contest checks under the pinned election key, and the
+    returned list follows the declared widths and contest order. -/
+theorem checkContests_checked {e : Election} {key : Bytes} {version : Nat} {cs : Array Json}
+    {votes : List Cipher} (h : checkContests e key version cs = .ok votes) :
+    ∃ groups : List (List Cipher), votes = groups.flatten ∧
       groups.map List.length = e.widths ∧ ∀ group ∈ groups, ContestChecked e.key group := by
-  revert h
-  unfold envelope
-  refine pair_elim (α := Check Envelope) (P := fun res => res = .ok a → _) j _ _ ?_
-    (fun h => absurd h throw_ne_ok)
-  intro body sig hj
-  refine body_elim (α := Check Envelope) (P := fun res => res = .ok a → _) body _ _ ?_
-    (fun h => absurd h throw_ne_ok)
-  intro voter rev cs hbody h
-  subst hbody
-  simp only [bind_ok, require_ok, pure_ok, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
-  obtain ⟨key, -, version, -, -, ⟨-, hshape⟩, signature, -, -, -, out, hloop, rfl⟩ := h
+  simp only [checkContests, bind_ok, require_ok, pure_ok, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨_, ⟨_, hshape⟩, out, hloop, rfl⟩ := h
   rw [← Array.forIn_toList] at hloop
   have hlen : cs.toList.length = e.widths.length := by simpa using hshape
   refine forIn_ok (f := _)
@@ -275,6 +267,25 @@ theorem envelope_checked {e : Election} {j : Json} {a : Envelope} (h : envelope 
     · rfl
     · intro group hgroup
       simp at hgroup
+
+/-- The ciphertexts of an accepted envelope are the selections of its
+    contests, one group per declared contest and in that order. Every group
+    passed `checkContest` under the election key. -/
+theorem envelope_checked {e : Election} {j : Json} {a : Envelope} (h : envelope e j = .ok a) :
+    ∃ groups : List (List Cipher), a.votes = groups.flatten ∧
+      groups.map List.length = e.widths ∧ ∀ group ∈ groups, ContestChecked e.key group := by
+  revert h
+  unfold envelope
+  refine pair_elim (α := Check Envelope) (P := fun res => res = .ok a → _) j _ _ ?_
+    (fun h => absurd h throw_ne_ok)
+  intro body sig hj
+  refine body_elim (α := Check Envelope) (P := fun res => res = .ok a → _) body _ _ ?_
+    (fun h => absurd h throw_ne_ok)
+  intro voter rev cs hbody h
+  subst hbody
+  simp only [bind_ok, require_ok, pure_ok, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+  obtain ⟨_, -, _, -, -, -, _, -, -, -, _, checked, rfl⟩ := h
+  exact checkContests_checked checked
 
 /-- Every ciphertext of an accepted envelope carries a selection proof that
     `bitOK` accepted under the election key. -/

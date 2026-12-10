@@ -96,4 +96,22 @@ def request (input : Bytes) : Check Json := do
 @[export safevote_lean_seal_v1]
 def sealResponse (input : ByteArray) : String := Wire.render (request input)
 
+/-- Check a draft before it is signed. The private request contains the public
+    election and unsigned body only, never the opening nonces or selected marks.
+    Return just the verified ciphertexts in contest and selection order. -/
+def checkBodyRequest (input : Bytes) : Check Json := do
+  let .arr #[.str "safevote-1", .str "box-check-body", trust, body] ←
+    parse input | throw "invalid-wire"
+  let e ← fromTrust trust
+  let .arr #[voter, revision, .arr cs] := body | throw "invalid-ballot-shape"
+  let key ← rsa voter
+  require (rsaKey key) "invalid-election-keys"
+  let votes ← checkContests e key (← uint revision) cs
+  let ciphertexts := votes.map fun ct => Json.arr #[groupJson ct.a, groupJson ct.b]
+  return Json.mkObj [("check", .str "box-check-body"), ("electionPin", hex e.pin),
+    ("ciphertexts", toJson ciphertexts)]
+
+@[export safevote_lean_check_body_v1]
+def checkBodyResponse (input : ByteArray) : String := Wire.render (checkBodyRequest input)
+
 end SafeVote.Box.Seal

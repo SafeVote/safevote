@@ -169,7 +169,7 @@ def build(work, lean, vir, sdk, jobs, gmp=None):
     target = work / "safevote.wasm"
     run(sdk / "bin/clang++", "--target=wasm32-wasip1", "-mexec-model=reactor", *objects,
         "-Wl,--export=start,--export=stream_start,--export=stream_feed,--export=stream_finish",
-        "-Wl,--export=seal,--export=malloc,--export=free,--max-memory=268435456",
+        "-Wl,--export=seal,--export=check_body,--export=malloc,--export=free,--max-memory=268435456",
         "-Wl,--gc-sections,--strip-all,-z,stack-size=8388608", "-o", target)
     if gmp:
         # Local measurements only. Never replace the voter artifact or feed

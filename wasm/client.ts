@@ -59,7 +59,7 @@ async function call(
       active.addEventListener("error", failed);
       const job: Job = { wasm: new Uint8Array(wasm), operation };
       const transfer = [job.wasm.buffer];
-      if (operation.kind === "seal") transfer.push(operation.input.buffer);
+      if (operation.kind !== "recount") transfer.push(operation.input.buffer);
       active.postMessage(job, transfer);
     });
   } finally {
@@ -68,7 +68,7 @@ async function call(
     worker = undefined;
     // A blocked source must never keep the worker alive or delay cancellation.
     if (stream) void stream.return().catch(() => undefined);
-    if (operation.kind === "seal" && operation.input.byteLength) operation.input.fill(0);
+    if (operation.kind !== "recount" && operation.input.byteLength) operation.input.fill(0);
     URL.revokeObjectURL(url);
   }
 }
@@ -105,13 +105,27 @@ export async function recount(
   }
 }
 
-/** Send a prepared sealing request. The caller owns its original random bytes. */
-export async function seal(
+async function local(
+  kind: "seal" | "check-body",
   wasm: Uint8Array,
   request: Uint8Array,
   signal?: AbortSignal,
 ): Promise<string> {
   signal?.throwIfAborted();
   if (request.length > maxLine) throw Error("request-limit");
-  return call(wasm, { kind: "seal", input: new Uint8Array(request) }, undefined, signal);
+  return call(wasm, { kind, input: new Uint8Array(request) }, undefined, signal);
+}
+
+/** Send a prepared sealing request. The caller owns its original random bytes. */
+export function seal(wasm: Uint8Array, request: Uint8Array, signal?: AbortSignal): Promise<string> {
+  return local("seal", wasm, request, signal);
+}
+
+/** Check the unsigned body in a fresh worker, with no marks or opening nonces. */
+export function checkBody(
+  wasm: Uint8Array,
+  request: Uint8Array,
+  signal?: AbortSignal,
+): Promise<string> {
+  return local("check-body", wasm, request, signal);
 }

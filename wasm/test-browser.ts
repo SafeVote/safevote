@@ -87,11 +87,15 @@ const request = JSON.stringify([
   [pin, header[1]],
   [voter[1], "4294967295", ["1", "2"], draws],
 ]);
-const body = execFileSync(
+const fixture = execFileSync(
   process.env["LAKE"] ?? "lake",
-  ["env", "lean", "--run", "tests/Seal.lean"],
+  ["env", "lean", "--run", "tests/Seal.lean", "with-check"],
   { encoding: "utf8" },
-).trimEnd();
+)
+  .trimEnd()
+  .split("\n");
+const body = item(fixture, 0);
+const checked = item(fixture, 1);
 const bundle = await build({
   entryPoints: [join(import.meta.dirname, "client.ts")],
   bundle: true,
@@ -101,6 +105,7 @@ const bundle = await build({
   minify: true,
   write: false,
 });
+const expectedRefusal = (error: string): string => JSON.stringify({ error, ok: false, version: 1 });
 const browser = await launchBrowser(process.env["CHROMIUM"]);
 try {
   const page = await browser.newPage();
@@ -225,8 +230,51 @@ try {
       version: 1,
     }),
   );
+  const packet = JSON.stringify([
+    "safevote-1",
+    "box-check-body",
+    [pin, header[1]],
+    JSON.parse(body) as unknown,
+  ]);
+  const proofResults = await page.evaluate(
+    async ({ source, inputs }) => {
+      const api = globalThis.SafeVoteLean;
+      const bytes = Uint8Array.from(atob(source), (c) => c.charCodeAt(0));
+      const out: string[] = [];
+      for (const input of inputs) {
+        const original = new TextEncoder().encode(input);
+        out.push(await api.checkBody(bytes, original));
+        if (new TextDecoder().decode(original) !== input) throw Error("changed check request");
+      }
+      try {
+        await api.checkBody(bytes, new Uint8Array(1048577));
+        throw Error("oversize request accepted");
+      } catch (error) {
+        if (!(error instanceof Error && error.message === "request-limit")) throw error;
+      }
+      return out;
+    },
+    {
+      source: wasm.toString("base64"),
+      inputs: [
+        packet,
+        packet.replace('"4294967295"', '"1"'),
+        packet.replace(pin, "0".repeat(64)),
+        packet + "\n",
+        request,
+      ],
+    },
+  );
+  assert.deepEqual(proofResults, [
+    checked,
+    expectedRefusal("invalid-selection-proof"),
+    expectedRefusal("election-pin-mismatch"),
+    expectedRefusal("noncanonical-record"),
+    expectedRefusal("invalid-wire"),
+  ]);
+  assert.deepEqual(requests, []);
   console.log(
-    "Lean Wasm matches native ballot sealing and recount in",
+    "Lean Wasm matches native ballot sealing, proof checks and recount in",
     chosenEngine(),
     browser.version(),
   );
