@@ -1,5 +1,6 @@
 /* Cases: Back, Forward, a typed address and a reload. */
 import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
 import { cedar, maple } from "./fakes.ts";
 import {
   asked,
@@ -13,6 +14,69 @@ import {
 } from "./harness.ts";
 
 export const history: readonly Case[] = [
+  test("history releases the passkey offer and pending receipt when the voter goes Back", async (t) => {
+    for (const screen of ["passkey", "pending"] as const) {
+      // Observe the freshly parsed file and the opened credential without keeping either alive.
+      const observed: WeakRef<object>[] = [];
+      const run = t.open({ linked: cedar.pin, passkeys: true }, (world) => ({
+        ...world.ports,
+        box: {
+          ...world.ports.box,
+          async unlock(file, phrase) {
+            const access = await world.ports.box.unlock(file, phrase);
+            assert(file !== null && typeof file === "object");
+            observed.push(new WeakRef(file), new WeakRef(access));
+            return access;
+          },
+        },
+      }));
+      const voter = run.world.voter();
+      if (screen === "pending") {
+        run.world.archiveSlow = true;
+        await run.world.admit(voter, [0, 0]);
+      }
+      await run.send({ type: "start" });
+      await run.send({ type: "election.confirm" });
+      await run.send(unlocking(voter));
+      run.on(screen);
+      await run.travel(-1);
+      const unlock = run.on("unlock");
+      const before = run.world.position();
+      assert.equal(observed.length, 2);
+      // make ui-test exposes V8's collector. Weak references live at least until the next turn.
+      if (globalThis.gc) {
+        for (let turn = 0; turn < 5; turn++) {
+          await setImmediate();
+          globalThis.gc();
+        }
+        assert(
+          observed.every((ref) => ref.deref() === undefined),
+          screen,
+        );
+      }
+      await run.travel(1);
+      assert.equal(run.state(), unlock);
+      assert.deepEqual(run.world.position(), before);
+      // Old screen actions cannot sign a new status request or save the voter's key.
+      const from = run.world.calls.length;
+      await run.send({ type: "receipt.fetch" });
+      await run.send({ type: "passkey.save" });
+      assert.deepEqual(run.world.names(from), []);
+      await run.send(unlocking(voter));
+      run.on(screen);
+      if (screen === "passkey") {
+        await run.send({ type: "passkey.save" });
+        run.on("mark");
+      } else {
+        await run.send({ type: "receipt.fetch" });
+        assert.equal(run.on("pending").again, true);
+        run.world.archiving.clear();
+        await run.send({ type: "receipt.fetch" });
+        run.on("receipt");
+      }
+    }
+  }),
+
   test("every screen a voter can return to has its own entry, and its address names the election", async (t) => {
     const run = await t.start();
     assert.deepEqual(run.world.position(), { at: 0, length: 1, linked: null });

@@ -750,6 +750,11 @@ function place(
     },
   };
 }
+/** Only the active screen may hold a credential or passphrase for retry. Leave a
+ * position in the trail, with no way to re-enter it or retain its actions. */
+function thisVisitOnly(kind: "unlock" | "after"): Place {
+  return place(kind, () => undefined, { alive: () => false, passing: true });
+}
 /** The page address without an election, and with one. A reload opens what the address names. */
 const bare = location.pathname + location.search;
 const linkTo = (code: string): string => bare + "#pin=" + code;
@@ -1144,12 +1149,7 @@ async function unlocked(
   credential = access;
   if (!(await checkReturn(access, recover))) return;
   if (offer && vaultAvailable() && !readPending(access.voter)) {
-    forward(
-      place("unlock", () => offerPasskey(offer.file, offer.phrase, recover), {
-        alive: sameKey(),
-        passing: true,
-      }),
-    );
+    forward(thisVisitOnly("unlock"));
     return offerPasskey(offer.file, offer.phrase, recover);
   }
   await resume({ recover });
@@ -1374,7 +1374,7 @@ async function resume(options: { notice?: string; waiting?: boolean; recover?: b
     return retry(packet, options.waiting ? "waiting" : "saved");
   }
   if (options.waiting) {
-    forward(place("after", () => pendingElsewhere(access), { passing: true }));
+    forward(thisVisitOnly("after"));
     return pendingElsewhere(access);
   }
   const r = ticket;

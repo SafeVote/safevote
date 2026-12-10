@@ -227,6 +227,11 @@ function place(
     progress: options.progress === undefined ? null : { work: options.progress },
   };
 }
+/** Only the active screen may hold a credential or passphrase for retry. Leave a
+ * position in the trail, with no way to re-enter it or retain its actions. */
+function thisVisitOnly(kind: "unlock" | "after"): Place {
+  return place(kind, () => undefined, { alive: () => false, passing: true });
+}
 /** The address without an election, and with one. A reload opens what the address names. */
 const bare: Address = { election: null };
 const linkTo = (code: string): Address => ({ election: code });
@@ -950,12 +955,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
     const vote = election();
     if (!(await checkReturn(access, recover))) return;
     if (keep && vaultAvailable() && !readPending(vote, access.voter)) {
-      forward(
-        place("unlock", () => offerPasskey(keep.file, keep.phrase, recover), {
-          alive: sameKey(),
-          passing: true,
-        }),
-      );
+      forward(thisVisitOnly("unlock"));
       return offerPasskey(keep.file, keep.phrase, recover);
     }
     await resume({ recover });
@@ -1046,7 +1046,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
       return retry(packet, options.waiting ? "waiting" : "saved");
     }
     if (options.waiting) {
-      forward(place("after", () => pendingElsewhere(access), { passing: true }));
+      forward(thisVisitOnly("after"));
       return pendingElsewhere(access);
     }
     const r = ticket;

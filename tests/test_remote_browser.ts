@@ -735,9 +735,22 @@ try {
   await page.getByText("Receipt details", { exact: true }).click();
   assert.equal(await page.locator(".code-groups span").count(), 16);
   await shot("receipt-details");
-  await page.route("**/status", pending, { times: 1 });
+  // The service holds a pending ballot but this device has no saved copy. Only the
+  // current screen may use the opened key to ask again. Forward cannot recover it.
+  await page.route("**/status", pending, { times: 3 });
   await open();
   await heading("Step 5 of 5 Receipt pending");
+  await page.goBack();
+  await heading("Step 2 of 5 Unlock your ballot");
+  const lockedAt = await position();
+  await page.goForward();
+  await restored(lockedAt);
+  await heading("Step 2 of 5 Unlock your ballot");
+  assert.equal(await buttons("Check again"), 0);
+  await unlock();
+  await heading("Step 5 of 5 Receipt pending");
+  await click("Check again");
+  await text("The receipt is still not ready.");
   await click("Check again");
   await heading("Step 5 of 5 Ballot received");
   // A voter who comes back sees the ballot the service holds before anything else.

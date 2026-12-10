@@ -898,6 +898,19 @@ try {
   await fallback.fill("#pass", pass);
   await button(fallback, "Open ballot");
   await heading(fallback, "Step 2 of 5 Make it easier to return");
+  // Going Back drops the offer. Forward cannot restore a file and passphrase to save.
+  await fallback.goBack();
+  await heading(fallback, "Step 2 of 5 Unlock your ballot");
+  const locked = await fallback.evaluate(() => JSON.stringify(history.state));
+  await fallback.goForward();
+  await fallback.waitForFunction((mark) => JSON.stringify(history.state) === mark, locked);
+  await heading(fallback, "Step 2 of 5 Unlock your ballot");
+  assert.equal(await fallback.inputValue("#pass"), "");
+  assert.equal(await fallback.inputValue("#key"), "");
+  await fallback.setInputFiles("#key", keyFile);
+  await fallback.fill("#pass", pass);
+  await button(fallback, "Open ballot");
+  await heading(fallback, "Step 2 of 5 Make it easier to return");
   await voterShot(fallback, "passkey-offer");
   await button(fallback, "Save with a passkey");
   await fallback.locator("#error:not(:empty)").waitFor();
