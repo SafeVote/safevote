@@ -25,6 +25,7 @@ test: proofs native archive remote-test engine-test sig-test
 	python3 tests/test_remote_profile.py
 	python3 tests/test_reconcile.py
 	"$(LAKE)" env lean --run tests/CborRows.lean
+	"$(LAKE)" env lean --run tests/Format2Suite.lean
 
 sig-test: build
 	node tests/test_sig.ts $(SIG)
