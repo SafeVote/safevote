@@ -6,7 +6,7 @@ Swift, Kotlin, Rust and Python use the same native entry point. The Node TypeScr
 make native
 ```
 
-This produces `build/libsafevote.dylib` on macOS or `build/libsafevote.so` on Linux. The host library links to the pinned toolchain's Lean shared runtime. Keep that runtime installed at the configured run path. A distributable mobile build will need a runtime built for its target CPU, operating system and SDK. The host binary, code signatures and run paths are platform-specific.
+This produces `build/libsafevote.dylib` on macOS or `build/libsafevote.so` on Linux. The host library links to the pinned toolchain's Lean shared runtime. On macOS the build puts a copy of that runtime beside the library, and the library looks for it in the folder it was loaded from, so keep the two files together. On Linux keep that runtime installed at the configured run path. A distributable mobile build will need a runtime built for its target CPU, operating system and SDK. The host binary, code signatures and run paths are platform-specific.
 
 ## Remote recount
 

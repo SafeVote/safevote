@@ -34,7 +34,7 @@ The [SolidJS desk](web/desk.tsx) uses [shared components](components/README.md),
 | Target | Run from the repository root | Verifier in the supplied build |
 | --- | --- | --- |
 | Browser | Run `make web` and open `build/web/ui/web/index.html` on disk in a current browser with Web Crypto. The scripts, fonts and signed example are bundled. | Independent TypeScript verifier. |
-| SwiftUI on macOS | Run `scripts/build-swift-desk.sh macos`, then open `build/SafeVote Desk.app`. Keep this checkout and its pinned Lean runtime in place. | Native Lean through the public C ABI. |
+| SwiftUI on macOS | Run `scripts/build-swift-desk.sh macos`, then open `build/SafeVote Desk.app`. The app carries the library and the Lean runtime, so it does not depend on this checkout. | Native Lean through the public C ABI. |
 | SwiftUI on iOS Simulator | Run `scripts/build-swift-desk.sh ios-simulator` on Apple silicon, then `xcrun simctl install booted "build/ios-simulator/SafeVote Desk.app"` and `xcrun simctl launch booted org.safevote.practice`. | Bundled web verifier. The Swift bridge selects Lean when the target includes a linked CSafeVote module. |
 | Kotlin on Android | Open [the Android project](kotlin/) in Android Studio, or use Gradle 8.10.2, JDK 17 or 21 and SDK 35 to run `gradle -p ui/kotlin assembleDebug`. Install the generated APK on an emulator or device with a current WebView. | Bundled web verifier. The Kotlin bridge selects Lean when matching native and JNI libraries are packaged for the device ABI. |
 

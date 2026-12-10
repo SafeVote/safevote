@@ -9,11 +9,22 @@ case "${1:-macos}" in
     app="build/$name.app"
     bin="$app/Contents/MacOS"
     resources="$app/Contents/Resources"
+    frameworks="$app/Contents/Frameworks"
     plist="$app/Contents/Info.plist"
-    mkdir -p "$bin" "$resources"
-    swiftc -parse-as-library -I native -L build -lsafevote -Xlinker -rpath -Xlinker "$PWD/build" \
+    # The oldest macOS the app runs on. scripts/build-native.sh builds the
+    # library for the same one, so neither records this machine's version.
+    macos=13.0
+    # Start from nothing, so that no file of an earlier build stays in the app.
+    rm -rf "$app"
+    mkdir -p "$bin" "$resources" "$frameworks"
+    # The library and the Lean runtime travel inside the app. The executable
+    # looks for them in Frameworks, relative to itself, and names no folder of
+    # the machine that built it.
+    cp -c build/libsafevote.dylib build/libleanshared.dylib "$frameworks/"
+    swiftc -parse-as-library -target "$(uname -m)-apple-macos$macos" -I native -L build -lsafevote \
+      -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
       clients/swift/SafeVote.swift ui/swift/VotingDesk.swift -o "$bin/SafeVoteDesk"
-    platform="<key>LSMinimumSystemVersion</key><string>13.0</string>" ;;
+    platform="<key>LSMinimumSystemVersion</key><string>$macos</string>" ;;
   ios-simulator)
     app="build/ios-simulator/$name.app"
     bin="$app"; resources="$app"; plist="$app/Info.plist"
