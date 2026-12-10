@@ -754,7 +754,8 @@ try {
   page.on("request", (req) => {
     if (/^https?:/.test(req.url())) external.push(req.url());
   });
-  await page.goto(pathToFileURL(process.cwd() + "/build/web/remote/index.html").href);
+  // offline.html is the voter page without integrity values, which a browser cannot check from disk.
+  await page.goto(pathToFileURL(process.cwd() + "/build/web/remote/offline.html").href);
   await heading("Check a receipt");
   // Opened from disk there is no service to ask, so the saved record is a field of its own.
   assert.equal(await page.locator("#record").isVisible(), true);

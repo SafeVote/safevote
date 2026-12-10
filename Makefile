@@ -181,6 +181,19 @@ typecheck: node_modules/.safevote-stamp hosted-install browser-install screens-i
 	node scripts/check-source.ts
 	npm run typecheck
 
+# A page that a service sends names the SHA-256 of each script and stylesheet, and
+# a browser refuses a file that does not match. integrity-test checks the built
+# pages, and ui-test runs it too. integrity-browser-test opens the pages in a
+# browser and changes one byte: Chromium, or WebKit with SV_ENGINE=webkit.
+.PHONY: integrity-test integrity-browser-test
+integrity-test: web
+	node tests/test_integrity.ts
+
+ui-test: integrity-test
+
+integrity-browser-test: web browser-install
+	node tests/test_integrity_browser.ts
+
 # One gate for every TypeScript change: formatting, type-aware lint and strict types.
 .PHONY: format format-check lint check
 format: node_modules/.safevote-stamp

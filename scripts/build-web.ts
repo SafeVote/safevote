@@ -8,9 +8,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { build } from "esbuild";
 import { solidPlugin } from "esbuild-plugin-solid";
+import { withIntegrity } from "./integrity.ts";
 
 // Classic scripts also load from file:// and the two packaged WebViews.
 // Only emit the named public assets. No server code, secrets or source maps.
@@ -19,12 +20,37 @@ process.chdir(root);
 const out = join(root, "build/web");
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-const screens: [path: string, page: string, css: string][] = [
-  ["ui/web", "desk", "desk"],
-  ["remote", "client", "style"],
-  ["remote/organizer", "organizer", "organizer"],
-  ["scripts/dev", "app", "style"],
+// How each page reaches a browser. A page that a service sends carries an
+// integrity value on every script and stylesheet tag. Chromium and WebKit
+// refuse every file that has one when the page was opened from disk, so a page
+// that runs from disk is written without them. The voter page does both: its
+// service sends index.html, and offline.html is the copy to open from disk.
+type Reach = "disk" | "service" | "both";
+const screens: [path: string, page: string, css: string, reach: Reach][] = [
+  ["ui/web", "desk", "desk", "disk"],
+  ["remote", "client", "style", "both"],
+  ["remote/organizer", "organizer", "organizer", "service"],
+  ["scripts/dev", "app", "style", "service"],
 ];
+// The organizer service sends these files from the top of its origin, so its
+// page names them without their folders: remote/organizer/server.ts.
+const organizerFiles = new Map([
+  ["/organizer.css", "remote/organizer/organizer.css"],
+  ["/organizer.js", "remote/organizer/organizer.js"],
+  ["/protocol.js", "remote/protocol.js"],
+  ["/verifier.js", "ui/web/verifier.js"],
+  ["/example.js", "ui/web/example.js"],
+]);
+/** The built file behind an address on a page: beside the page, or from the top of the site. */
+function builtFile(folder: string, address: string): Buffer {
+  const file = !address.startsWith("/")
+    ? join(folder, address)
+    : ((folder === "remote/organizer" ? organizerFiles.get(address) : undefined) ??
+      address.slice(1));
+  if (relative(out, join(out, file)).startsWith("..") || !existsSync(join(out, file)))
+    throw Error(`${folder}/index.html names ${address}, which is not a built file`);
+  return readFileSync(join(out, file));
+}
 function source(path: string): string {
   for (const ext of [".tsx", ".ts"]) if (existsSync(path + ext)) return path + ext;
   throw Error("Missing browser entry " + path);
@@ -66,13 +92,22 @@ for (const file of readdirSync(out, { recursive: true, encoding: "utf8" })) {
 const theme = execFileSync("node_modules/.bin/tailwindcss", ["-i", "ui/styles.css", "--minify"], {
   encoding: "utf8",
 });
-for (const [path, , css] of screens) {
-  cpSync(join(path, "index.html"), join(out, path, "index.html"));
+for (const [path, , css] of screens)
   writeFileSync(
     join(out, path, css + ".css"),
     theme + "\n" + readFileSync(join(path, css + ".css"), "utf8"),
   );
-}
 cpSync("ui/web/fonts", join(out, "ui/web/fonts"), { recursive: true });
 cpSync("ui/components/LICENSE.md", join(out, "ui/web/shadcn-solid-LICENSE.md"));
+// Pages come last: an integrity value is the hash of a file that is already written.
+for (const [path, , , reach] of screens) {
+  const page = join(path, "index.html");
+  if (reach === "disk") cpSync(page, join(out, page));
+  else
+    writeFileSync(
+      join(out, page),
+      withIntegrity(readFileSync(page, "utf8"), (address) => builtFile(path, address)),
+    );
+  if (reach === "both") cpSync(page, join(out, path, "offline.html"));
+}
 console.log("Built local interfaces in build/web");
