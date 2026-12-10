@@ -1,0 +1,8 @@
+<resources>
+    <style name="SafeVoteDesk" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <!-- Android 15 draws the status bar over the white inset in VotingDesk.
+             Earlier releases use the explicit white background below. -->
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">@android:color/white</item>
+    </style>
+</resources>
