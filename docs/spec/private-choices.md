@@ -62,6 +62,23 @@ history. Obtain that evidence independently. Discard the prior draft and
 clear answers on change. Stop on any failed check. Never silently accept
 a different credential.
 
+### Explicit credential replacement
+
+`checkReissue` takes the original account, a later SVA1 history and the
+proposed replacement credential body. Lean authorizes the same handle
+under both histories. It checks the full prefix, requires at least one
+additional entry and requires different authenticated credential IDs.
+Success includes the new presentation. An ordinary refresh never switches
+credentials. The caller must retire the old review, clear selections and
+require explicit confirmation before starting again with the new account.
+Neither this check nor a public credential demonstrates possession of a key.
+
+The synthetic fixture is generated with
+`node tests/generate-views.ts --practice-reissue`. Its seven base64 lines
+are the definition pin, election code, handle, old and new public credential
+bodies, then the two admission packets. They cover the lock and a reissue
+before any ballot. No signing key is written.
+
 ## Interactive selection
 
 A host that has displayed the presentation can call

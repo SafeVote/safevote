@@ -7,6 +7,7 @@ type PresentationFields = [Bytes, Bytes, Bytes, Bytes, Bytes];
 type BeginFields = [Bytes, Bytes, Bytes, Bytes, Bytes, Bytes, Bytes];
 export type Job =
   | { kind: "present"; binary: Bytes; fields: PresentationFields }
+  | { kind: "reissue"; binary: Bytes; fields: [...PresentationFields, Bytes, Bytes] }
   | { kind: "refresh"; binary: Bytes; fields: [...PresentationFields, Bytes] }
   | { kind: "begin"; binary: Bytes; fields: BeginFields }
   | {
@@ -275,11 +276,31 @@ export async function refreshDraft(
   });
 }
 
+/** Verify a signed credential change in a fresh worker. This never resumes
+ * an old review. Require an explicit restart before collecting selections. */
+export async function checkReissue(
+  binary: Uint8Array,
+  source: string,
+  input: PresentationInput & { nextEvidence: Uint8Array; replacement: Uint8Array },
+  { signal, timeoutMs = 120000 }: Options = {},
+): Promise<Refusal | { ok: true; presentation: Bytes }> {
+  checkWorker(source, signal, timeoutMs);
+  return readPresentation(source, signal, timeoutMs, {
+    kind: "reissue",
+    binary: copy(binary, 16 * mib),
+    fields: [
+      ...presentationFields(input),
+      copy(input.nextEvidence, 16 * mib),
+      copy(input.replacement, mib),
+    ],
+  });
+}
+
 async function readPresentation(
   source: string,
   signal: AbortSignal | undefined,
   timeoutMs: number,
-  job: Extract<Job, { kind: "present" | "refresh" }>,
+  job: Extract<Job, { kind: "present" | "refresh" | "reissue" }>,
 ): Promise<Refusal | { ok: true; presentation: Bytes }> {
   const worker = channel(source, signal, timeoutMs);
   try {

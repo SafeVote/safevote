@@ -154,3 +154,27 @@ export function amendmentPractice(): {
     next: item(prefixes, 3),
   };
 }
+
+// Public credential bodies and two witnessed SVA1 prefixes. The first
+// stops at lock. The second replaces this credential before any votes.
+export function reissuePractice(): {
+  pin: Buffer;
+  code: Buffer;
+  handle: Buffer;
+  oldCredential: Buffer;
+  newCredential: Buffer;
+  evidence: Buffer;
+  nextEvidence: Buffer;
+} {
+  const fields = definitionLines("tests/fixtures/practice-reissue.txt");
+  assert.equal(fields.length, 7);
+  return {
+    pin: item(fields, 0),
+    code: item(fields, 1),
+    handle: item(fields, 2),
+    oldCredential: item(fields, 3),
+    newCredential: item(fields, 4),
+    evidence: item(fields, 5),
+    nextEvidence: item(fields, 6),
+  };
+}

@@ -148,7 +148,7 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
     if draft:
         run("lake", "build", "SafeVote.Format2.PrivateDraft")
         modules, driver = ["BrowserDraft"], "draft.c"
-        target, exports = work / "draft.wasm", ["draft_present", "draft_refresh", "draft_begin", "draft_select", "draft_finish", "draft_cancel", "draft_size"]
+        target, exports = work / "draft.wasm", ["draft_present", "draft_refresh", "draft_reissue", "draft_begin", "draft_select", "draft_finish", "draft_cancel", "draft_size"]
     elif format2:
         run("lake", "build", "SafeVote.Format2.Recorded", "SafeVote.Format2.TallyReport", "SafeVote.Format2.DefinitionReport", "SafeVote.Format2.AdmissionReport", "SafeVote.Format2.AmendedCanvass", "SafeVote.Format2.AmendedTally", "SafeVote.Format2.AmendedAgreement", "SafeVote.Format2.AgreementReport", "SafeVote.Format2.Review", "safevote")
         modules, driver = ["BrowserFormat2"], "format2.c"

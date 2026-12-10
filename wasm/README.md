@@ -25,7 +25,7 @@ The 1 MiB cap applies to each line. The voter page sets no whole-stream byte or 
 Use `make wasm-draft-test` for a separate synthetic ballot session. This
 builds `build/wasm/draft.wasm` and exercises it in offline Chromium and
 WebKit. The public Format 2 verifier and current voter site never load
-this module. Its operations are present, refresh, begin, select, finish and cancel.
+this module. Its operations are present, refresh, reissue check, begin, select, finish and cancel.
 
 Call [presentDraft](draft-worker.ts) with the trusted binary, bundled
 worker source and `{pin, code, handle, credential, evidence}`. It opens
@@ -38,6 +38,12 @@ safe rendering. Begin independently verifies the evidence again.
 A new worker checks [both histories](../docs/spec/private-choices.md#checking-a-later-history)
 under the original pins and returns the second presentation in the same
 shape. It has no access to the review worker, selections or seed.
+
+Use [checkReissue](draft-worker.ts) only for a proposed credential change.
+Pass the original five fields, `nextEvidence` and `replacement`. Lean
+[checks the new authorization](../docs/spec/private-choices.md#explicit-credential-replacement)
+and returns the new presentation. Start a fresh review only after explicit
+confirmation. The check neither issues a key nor transfers a review.
 
 For interactive selection, use [beginSelection](draft-worker.ts) with
 the same worker and module, the original five input fields, `seed`,

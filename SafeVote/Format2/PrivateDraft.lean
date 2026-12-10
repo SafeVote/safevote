@@ -42,6 +42,13 @@ def refresh (definition election voter credential evidence nextEvidence : Bytes)
   | .ok output => output
   | .error e => refusal e
 
+@[export safevote_lean_draft_reissue_v1]
+def checkReissue (definition election voter credential evidence nextEvidence replacement : Bytes) : Bytes :=
+  match withAuthorization definition election voter credential evidence
+      (fun old => DraftRefresh.checkReissue old nextEvidence replacement) with
+  | .ok output => output
+  | .error e => refusal e
+
 private def start (interactive : Bool) (definition election voter credential seed choices evidence : Bytes) :
     Check (BaseIO (Check DraftSession.Review)) := do
   require (choices.size ≤ ChoiceWire.maxBytes) "limits.exceeded"

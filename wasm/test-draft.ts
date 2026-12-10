@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
-import { amendmentPractice, draftFixture } from "../tests/draft-fixture.ts";
+import { amendmentPractice, draftFixture, reissuePractice } from "../tests/draft-fixture.ts";
 import { item } from "../tests/helpers.ts";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
 import type * as Client from "./draft-worker.ts";
@@ -51,6 +51,7 @@ try {
   await page.goto(file);
   await page.addScriptTag({ content: await bundle("worker") });
   const f = draftFixture();
+  const reissue = reissuePractice();
   const amendment = amendmentPractice();
   const result = await page.evaluate(
     async (data) => {
@@ -139,6 +140,48 @@ try {
         throw Error("amended ballot mismatch");
       const rollback = await replay({ ...later, nextEvidence: earlierAccount.evidence });
       if (rollback.ok || rollback.error !== "log.consistency") throw Error("rollback not refused");
+      const keyChange = {
+        pin: decode(data.reissue.pin),
+        code: decode(data.reissue.code),
+        handle: decode(data.reissue.handle),
+        credential: decode(data.reissue.oldCredential),
+        evidence: decode(data.reissue.evidence),
+        nextEvidence: decode(data.reissue.nextEvidence),
+        replacement: decode(data.reissue.newCredential),
+      };
+      const checkKey = (input: typeof keyChange) =>
+        PrivateDraft.checkReissue(binary, data.thread, input);
+      const changedKey = await checkKey(keyChange);
+      const nextAccount = {
+        ...keyChange,
+        evidence: keyChange.nextEvidence,
+        credential: keyChange.replacement,
+      };
+      const newView = await present(nextAccount);
+      if (!changedKey.ok || !newView.ok || !same(changedKey.presentation, newView.presentation))
+        throw Error("reissue mismatch");
+      const retired = await replay(keyChange);
+      if (retired.ok || retired.error !== "row.body-digest")
+        throw Error("accepted retired credential");
+      for (const [input, reason] of [
+        [{ ...keyChange, replacement: keyChange.credential }, "row.body-digest"],
+        [
+          { ...keyChange, nextEvidence: keyChange.evidence, replacement: keyChange.credential },
+          "ballot.credential",
+        ],
+        [
+          { ...nextAccount, nextEvidence: keyChange.evidence, replacement: keyChange.credential },
+          "log.consistency",
+        ],
+        [{ ...keyChange, replacement: decode(data.credential) }, "row.body-digest"],
+      ] as const) {
+        const refused = await checkKey(input);
+        if (refused.ok || refused.error !== reason) throw Error("wrong reissue refusal");
+      }
+      await rejects(
+        checkKey({ ...keyChange, replacement: new Uint8Array(1048577) }),
+        "invalid-draft-input",
+      );
       const oversize = new Uint8Array(16777217);
       await rejects(replay(update(oversize)), "invalid-draft-input");
       await rejects(
@@ -369,6 +412,15 @@ try {
       review: b64(f.review),
       submission: b64(f.submission),
       changedEvidence: b64(f.changedEvidence),
+      reissue: {
+        pin: b64(reissue.pin),
+        code: b64(reissue.code),
+        handle: b64(reissue.handle),
+        oldCredential: b64(reissue.oldCredential),
+        newCredential: b64(reissue.newCredential),
+        evidence: b64(reissue.evidence),
+        nextEvidence: b64(reissue.nextEvidence),
+      },
       quietHandle: b64(amendment.handle),
       quietCredential: b64(amendment.credential),
       before: b64(amendment.evidence),
@@ -378,7 +430,7 @@ try {
   assert(!unexpected, "unexpected browser activity");
   console.log(
     chosenEngine(),
-    "private test presentation, named selection, review, signature, refresh, lifecycle and one-shot checks passed",
+    "private test presentation, named selection, review, signature, refresh, reissue, lifecycle and one-shot checks passed",
     result,
   );
 } finally {

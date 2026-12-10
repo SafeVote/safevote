@@ -489,7 +489,10 @@ title and columns across signed amendments.
 [DraftRefresh.compare](../SafeVote/Format2/DraftRefresh.lean) returns
 a dependent pair. Success carries proofs of identical locks and checkpoint
 origins, exact log prefix equality and rendering from the second authorized
-account. The account types share the pins, handle and credential. The
+account. Ordinary refresh shares the pins, handle and credential.
+`replacementView` checks the same pins and handle, then requires a
+strict extension and different authenticated credential IDs. Its success
+carries proofs of both conditions. Neither operation issues credentials. The
 compiled test accepts equal and amended histories, rejects reversal and
 refuses old selections after amendment. No theorem guarantees freshness
 of an external source or that the host requested a refresh.
