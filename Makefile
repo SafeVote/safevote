@@ -191,6 +191,7 @@ engines-test: build web browser-install
 	done
 
 accessibility-test: build web hosted-install browser-install
+	SV_A11Y=1 node ui/receipt/test-browser.ts
 	SV_A11Y=1 node tests/test_hosted_browser.ts
 	SV_A11Y=1 node tests/test_remote_browser.ts
 	SV_A11Y=1 node tests/test_dev.ts
@@ -311,6 +312,7 @@ check: format-check lint typecheck
 help:
 	@printf '%s\n' 'make doctor     Check local prerequisites' \
 	  'make dev        Start a temporary election on this computer' \
+	  'make receipt    Build the standalone format 2 receipt checker' \
 	  'make verify     Check both Format 2 receipts and the tally in Lean, offline' \
 	  'make verify-recorded  Replay the signed format 2 ballot fixture' \
 	  'make comparison-examples  Write synthetic public records and paired files for offline checks' \
@@ -493,15 +495,23 @@ WASM_INPUTS := $(shell find SafeVote third_party/lean4-hash -name '*.lean') \
 	$(wildcard wasm/*.lean wasm/*.c wasm/*.cpp wasm/*.h) wasm/build.py \
 	wasm/test-hacl.ts wasm/test-hacl-alloc.ts tests/helpers.ts lean-toolchain lakefile.toml lake-manifest.json LICENSE third_party/lean4-hash/LICENSE
 
+.PHONY: receipt receipt-test
+receipt: node_modules/.safevote-stamp build/wasm/format2.wasm
+	node ui/receipt/build.ts
+receipt-test: receipt browser-install
+	node ui/receipt/test-session.ts
+	SV_ENGINE=chromium node ui/receipt/test-browser.ts
+	SV_ENGINE=webkit node ui/receipt/test-browser.ts
+
 .PHONY: dev-web dev-cores
 dev-web: node_modules/.safevote-stamp dev-cores
 	node scripts/build-dev.ts
 
 # The two reactors share a compiler cache. Keep their builds sequential.
-dev-cores: build/wasm/format2.wasm
-build/wasm/format2.wasm: $(WASM_INPUTS) | build/wasm/draft.wasm
+dev-cores: build/wasm/draft.wasm
+build/wasm/format2.wasm: $(WASM_INPUTS)
 	python3 wasm/build.py --fetch --format2
-build/wasm/draft.wasm: $(WASM_INPUTS)
+build/wasm/draft.wasm: $(WASM_INPUTS) | build/wasm/format2.wasm
 	python3 wasm/build.py --fetch --draft
 
 wasm: build/wasm/safevote.wasm
@@ -532,6 +542,9 @@ wasm-hacl-compare: wasm wasm-hacl native browser-install node_modules/.safevote-
 	done
 
 wasm-test: web build browser-install
+	node ui/receipt/test-session.ts
+	SV_ENGINE=chromium node ui/receipt/test-browser.ts
+	SV_ENGINE=webkit node ui/receipt/test-browser.ts
 	node tests/test_dev_server.ts
 	"$(LAKE)" env lean tests/RecountLimits.lean
 	node tests/test_integrity.ts

@@ -13,7 +13,7 @@ function font(file: string, family: string, weight: string): string {
 const hash = (text: string) => createHash("sha256").update(text).digest("base64");
 
 interface OfflinePage {
-  page: "draft" | "compare";
+  page: "draft" | "compare" | "receipt";
   module: "draft" | "format2";
   required: readonly string[];
   title: string;
@@ -31,7 +31,7 @@ export async function buildOffline({
   fallback,
   constants,
 }: OfflinePage): Promise<void> {
-  const out = `build/wasm/${page}.html`;
+  const out = page === "receipt" ? "build/web/remote/offline.html" : `build/wasm/${page}.html`;
   const wasm = readFileSync(`build/wasm/${module}.wasm`);
   const exports = WebAssembly.Module.exports(new WebAssembly.Module(wasm));
   for (const name of required)
@@ -50,7 +50,11 @@ export async function buildOffline({
     platform: "browser",
     legalComments: "inline",
   } as const;
-  const thread = await build({ ...options, entryPoints: [`wasm/${module}-thread.ts`] });
+  const thread = await build({
+    ...options,
+    metafile: true,
+    entryPoints: [`wasm/${module}-thread.ts`],
+  });
   const worker = thread.outputFiles[0]?.text;
   assert(worker && thread.outputFiles.length === 1 && worker.length <= 1048576);
   const host = await build({
@@ -65,6 +69,17 @@ export async function buildOffline({
       FORMAT2_THREAD: JSON.stringify(worker),
     },
   });
+  if (page === "receipt") {
+    for (const path of [
+      ...Object.keys(thread.metafile.inputs),
+      ...Object.keys(host.metafile.inputs),
+    ])
+      assert(
+        !/^(engine|remote|examples|tests|ui\/web)\//.test(path) &&
+          !/^wasm\/(draft|seal|voter|recount)/.test(path),
+        path,
+      );
+  }
   const script = host.outputFiles[0]?.text;
   assert(script && host.outputFiles.length === 1 && !/<\/script/i.test(script));
 

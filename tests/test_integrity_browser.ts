@@ -176,25 +176,36 @@ async function main(): Promise<void> {
     }
 
     // The pages that run from disk carry no integrity value and load as before.
-    for (const page of ["remote/offline.html", "ui/web/index.html"]) {
+    for (const page of ["ui/web/index.html"]) {
       const result = await open(browser, page, "disk");
       assert.deepEqual(result.refused, [], page + " loads every file it names from disk");
       assert.deepEqual(result.loaded, filesOf(page).toSorted());
       assert(result.ranExample, page + " ran its scripts from disk");
       console.log(`${page}: loads from disk`);
     }
+    // A changed inline script no longer matches the trusted page policy.
+    await withChanged(
+      "remote/offline.html",
+      (original) =>
+        Buffer.from(original.toString().replace("<script>", "<script>globalThis.svChanged=true;")),
+      async () => {
+        const tab = await browser.newPage();
+        await tab.goto(addressOf("remote/offline.html", "disk"));
+        assert.equal(await tab.evaluate(() => "svChanged" in globalThis), false);
+        assert.equal(await tab.locator("#app h1").count(), 0);
+        await tab.close();
+      },
+    );
     // The control for the mark, and the limit of a copy on disk: with no value
     // on the page, the browser runs the changed script.
-    const unchecked = filesOf("remote/offline.html").find((file) => file.endsWith(".js"));
+    const unchecked = filesOf("ui/web/index.html").find((file) => file.endsWith(".js"));
     assert(unchecked);
     await withChanged(unchecked, marked, async () => {
-      const result = await open(browser, "remote/offline.html", "disk");
+      const result = await open(browser, "ui/web/index.html", "disk");
       assert.deepEqual(result.refused, []);
       assert(result.ranChanged, "a page without integrity values runs a changed script");
     });
-    console.log(
-      "remote/offline.html: runs a changed script, because a copy on disk is not checked",
-    );
+    console.log("ui/web/index.html: runs a changed script, because a copy on disk is not checked");
     console.log(`Integrity is enforced in ${chosenEngine()} ${browser.version()}.`);
   } finally {
     await browser.close();

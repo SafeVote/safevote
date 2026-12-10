@@ -72,7 +72,7 @@ A voter needs an authentic election code and a trustworthy device. An issuer can
 | --- | --- |
 | Diagnose a first build | `make doctor` and `make help` |
 | Run the passkey organizer | `make organizer` and the [full voter journey](docs/organizer.md). The workspace persists in the ignored `organizer-data/` directory. |
-| Verify a file with no service | `make web`, then open `build/web/remote/offline.html`. Use the sample [election code](examples/box-1/fingerprint.txt), [record](examples/box-1/record.ndjson) and [receipt](examples/box-1/counted.json). Obtain a real election code independently. |
+| Check a receipt offline | Run `make receipt`, then open `build/web/remote/offline.html` from disk. Enter the definition pin and election code, then select a receipt and the signed record. [Try both sample receipts](ui/receipt/README.md) or use downloads from `make dev`. |
 | Compare two signed records | `make wasm-compare comparison-examples` builds an [offline Format 2 verifier](ui/compare/README.md) and synthetic elections. Try two copies with identical totals but different signed decisions. |
 | Work on the web interfaces | [SolidJS, Tailwind and shadcn-solid](ui/components/README.md) · [Voter](remote/client.tsx) · [Organizer](remote/organizer/organizer.tsx) · [Practice desk](ui/web/desk.tsx) |
 | Integrate a client | [Swift, Kotlin/JNI, Rust, TypeScript and Python](docs/clients.md) · [Swift and Android hosts](ui/README.md) |

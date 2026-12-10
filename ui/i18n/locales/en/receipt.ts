@@ -1,0 +1,50 @@
+export const en = {
+  unchecked: "Lean did not check these additional signature fingerprints.",
+  brand: "SafeVote",
+  badge: "Offline · Test only",
+  title: "Did my ballot count?",
+  lead: "Check your saved receipt against the final election record. The files stay on this device.",
+  election: "Confirm the election",
+  source:
+    "Use the two codes you saved at setup or received from a trusted source. Keep them separate from the record you’re checking.",
+  pin: "Definition pin",
+  code: "Election code",
+  hint: "Each code has 64 characters. Use lowercase letters a–f and digits 0–9.",
+  files: "Choose your files",
+  receipt: "Your receipt (.json)",
+  record: "Final record (.svt)",
+  help: "Use one saved receipt and the original record from the same rehearsal. You can check another receipt without reloading the record.",
+  check: "Check my receipt",
+  reset: "Clear all",
+  cancel: "Cancel check",
+  checking: "Checking the signed record and tally…",
+  cancelled: "Check cancelled. You can try again.",
+  counted: "Your ballot counted",
+  excluded: "Recorded, but not counted",
+  missing: "Tracker not found",
+  invalid: "Check both codes",
+  invalidReceipt: "Check the receipt file",
+  invalidRecord: "Record not verified",
+  mismatch: "Receipt does not match",
+  unavailable: "Could not complete the check",
+  "body.counted":
+    "The verified record includes this ballot in the count. Your receipt does not reveal your choice.",
+  "body.excluded":
+    "This ballot appears in the verified record but was left out of the count. If you voted again, check your later receipt.",
+  "body.missing":
+    "The record passed verification, but your tracker is missing. Keep your files and ask the organizer to investigate.",
+  "body.mismatch":
+    "The receipt’s codes or revision do not match. Check that you chose the right election and receipt.",
+  "body.invalid": "Enter both 64-character codes before checking your receipt.",
+  "body.invalidReceipt":
+    "Choose the original JSON receipt saved from the rehearsal. It must be 4 KB or smaller.",
+  "body.invalidRecord":
+    "Choose the complete signed .svt record, up to 16 MiB. Check the codes and try again. No ballot status can be confirmed.",
+  "body.unavailable":
+    "The file reader or local verifier could not finish. Try again with the original files. No ballot status can be confirmed.",
+  tracker: "Tracker",
+  revision: "Ballot revision",
+  reason: "Verifier response",
+  limit:
+    "This checks a synthetic format 2 record. It cannot tell you whether a newer record exists.",
+} as const;

@@ -80,6 +80,20 @@ for (const file of pages) {
   const loads = [...text.matchAll(/<script\b[^>]*>|<link\b[^>]*\brel="stylesheet"[^>]*>/gi)].map(
     ([tag]) => tag,
   );
+  if (file === "remote/offline.html") {
+    for (const tag of ["script", "style"]) {
+      const matches = [
+        ...text.matchAll(new RegExp("<" + tag + ">([\\s\\S]*?)</" + tag + ">", "g")),
+      ];
+      assert.equal(matches.length, 1);
+      const source = matches[0]?.[1];
+      assert(source && text.includes(tag + "-src 'sha256-" + digest(bytes(source)) + "'"));
+    }
+    assert.equal(loads.length, 1);
+    assert.equal(loads[0], "<script>");
+    assert(text.includes("default-src 'none'") && !text.includes("connect-src"));
+    continue;
+  }
   assert(loads.length > 1, file + " loads a stylesheet and at least one script");
   for (const tag of loads) {
     const value = /\sintegrity="([^"]*)"/.exec(tag)?.[1];
@@ -103,7 +117,7 @@ for (const file of pages) {
 const source = readFileSync(join(root, "remote/index.html"), "utf8");
 const wasm = existsSync(join(built, "remote/wasm.enabled"));
 assert.equal(
-  readFileSync(join(built, "remote/offline.html"), "utf8"),
+  readFileSync(join(built, "remote/index.html"), "utf8").replace(/ integrity="sha256-[^"]+"/g, ""),
   wasm
     ? source.replace(
         "script-src 'self' file:;",

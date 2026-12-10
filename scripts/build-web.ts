@@ -13,6 +13,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
 import { solidPlugin } from "esbuild-plugin-solid";
+import { buildReceipt } from "../ui/receipt/build.ts";
 import { buildDev } from "./build-dev.ts";
 import { withIntegrity } from "./integrity.ts";
 import { coreNotices, haclNotices } from "./web-notices.ts";
@@ -73,12 +74,12 @@ for (const { name, bytes } of notices) writeFileSync(join(out, "licenses", name)
 // How each page reaches a browser. A page that a service sends carries an
 // integrity value on every script and stylesheet tag. Chromium and WebKit
 // refuse every file that has one when the page was opened from disk, so a page
-// that runs from disk is written without them. The voter page does both: its
-// service sends index.html, and offline.html is the copy to open from disk.
-type Reach = "disk" | "service" | "both";
+// that runs from disk is written without them. The format 2 receipt page
+// embeds its own script and stylesheet under a hash-based policy.
+type Reach = "disk" | "service";
 const screens: [path: string, page: string, css: string, reach: Reach][] = [
   ["ui/web", "desk", "desk", "disk"],
-  ["remote", "client", "style", "both"],
+  ["remote", "client", "style", "service"],
   ["remote/organizer", "organizer", "organizer", "service"],
 ];
 // The organizer service sends these files from the top of its origin, so its
@@ -183,6 +184,6 @@ for (const [path, , , reach] of screens) {
       join(out, page),
       withIntegrity(html, (address) => builtFile(path, address)),
     );
-  if (reach === "both") writeFileSync(join(out, path, "offline.html"), html);
 }
+await buildReceipt();
 console.log("Built local interfaces in build/web");

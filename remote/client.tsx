@@ -156,7 +156,6 @@ const isEnvelope = (value: unknown): value is Envelope =>
   list(value[0][2]);
 const codeOf = (cause: unknown): string => (cause instanceof Error ? cause.message : "");
 const desk = el("desk");
-const offline = location.protocol === "file:";
 const [page, setPage] = createSignal<Screen>();
 const [busy, setBusy] = createSignal(false);
 const [checking, setChecking] = createSignal<AbortController>();
@@ -836,9 +835,8 @@ const places = {
   verify: (): Place => place("check", verify, { url: bare }),
   enroll: (): Place => place("key", enroll, { url: bare }),
 };
-/** The screen the page address names: the check from disk, a linked election, or the start. */
+/** The screen the page address names: a linked election, or the start. */
 function stray(): Place {
-  if (offline) return places.verify();
   const code = linkedCode();
   return code === undefined ? places.home() : places.open(code);
 }
@@ -898,33 +896,25 @@ function home(expand = false) {
   show({
     tab: "vote",
     title: t("start.title"),
-    description: offline ? t("start.offline") : t("start.description"),
+    description: t("start.description"),
     home: true,
-    body: () =>
-      offline ? (
+    body: () => (
+      <details open={expand || fingerprint !== ""}>
+        <summary>{t("start.codeInstead")}</summary>
+        <PinField submit="find" />
         <Actions>
-          <Do action={() => depart(places.verify())}>{t("start.checkRecord")}</Do>
-          <Do kind="secondary" action={() => depart(places.enroll())}>
-            {t("nav.enroll")}
+          <Do
+            id="find"
+            progress={t("code.checking")}
+            action={find}
+            fallback="election-pin-mismatch"
+          >
+            {t("start.find")}
           </Do>
         </Actions>
-      ) : (
-        <details open={expand || fingerprint !== ""}>
-          <summary>{t("start.codeInstead")}</summary>
-          <PinField submit="find" />
-          <Actions>
-            <Do
-              id="find"
-              progress={t("code.checking")}
-              action={find}
-              fallback="election-pin-mismatch"
-            >
-              {t("start.find")}
-            </Do>
-          </Actions>
-          <PinHelp />
-        </details>
-      ),
+        <PinHelp />
+      </details>
+    ),
   });
 }
 /**
@@ -1115,7 +1105,7 @@ function openScreen(notice = "") {
 }
 function vaultAvailable() {
   try {
-    return !offline && V.available();
+    return V.available();
   } catch (cause) {
     // A browser that denies access to credentials or storage has no vault.
     if (cause instanceof DOMException) return false;
@@ -1926,7 +1916,6 @@ async function readResult(signal: AbortSignal) {
   signal.throwIfAborted();
   if (imported && !(list(r) && r.length === 5)) invalid("receipt", "receipt-file");
   const file = recordInput.files?.[0];
-  if (!file && offline) invalid("record", "record-file");
   const source = file ? file.stream() : await publishedRecord(expected, signal);
   signal.throwIfAborted();
   let config: unknown;
@@ -1963,9 +1952,6 @@ function verify() {
     description: t("verify.description"),
     body: () => (
       <>
-        <Show when={offline}>
-          <Callout kind="notice">{t("verify.offline")}</Callout>
-        </Show>
         <PinField submit="check" />
         <Show when={ticket}>
           <Callout kind="notice">{t("verify.selected")}</Callout>
@@ -1986,22 +1972,14 @@ function verify() {
           id="receipt"
           label={ticket ? t("verify.receipt.different") : t("verify.receipt.optional")}
         />
-        {offline ? (
+        <details>
+          <summary>{t("verify.record.summary")}</summary>
           <FileField
             id="record"
-            label={t("verify.record.required")}
-            hint={t("verify.record.offlineHelp")}
+            label={t("verify.record.optional")}
+            hint={t("verify.record.onlineHelp")}
           />
-        ) : (
-          <details>
-            <summary>{t("verify.record.summary")}</summary>
-            <FileField
-              id="record"
-              label={t("verify.record.optional")}
-              hint={t("verify.record.onlineHelp")}
-            />
-          </details>
-        )}
+        </details>
         <Actions>
           <Do id="check" action={checkResult} progress={t("verify.checking")} fallback="record">
             {t("verify.action")}
@@ -2080,7 +2058,7 @@ function showResult(
         <p class="small">{t("result.ballots", { count: result.admissions })}</p>
         <p class="small">{t("result.latest")}</p>
         <For each={rows}>{(race) => <Totals name={race.name} choices={race.choices} />}</For>
-        <Show when={!fromFile && !offline}>
+        <Show when={!fromFile}>
           <div class="actions">
             <a download={t("result.file") + ".ndjson"} href="/record">
               {t("result.download")}
@@ -2297,7 +2275,7 @@ render(Desk, desk);
 const go = (next: () => Place) => () => void run("", () => depart(next()));
 el("vote").addEventListener(
   "click",
-  go(() => (known && !offline ? places.open(known.pin) : places.home())),
+  go(() => (known ? places.open(known.pin) : places.home())),
 );
 el("verify").addEventListener("click", go(places.verify));
 el("enroll").addEventListener("click", go(places.enroll));
@@ -2311,4 +2289,4 @@ addEventListener("beforeunload", (ev) => {
 const first = stray();
 trail.reset(first);
 void first.enter();
-if (!offline) void findOrganizer();
+void findOrganizer();

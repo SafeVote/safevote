@@ -1,8 +1,10 @@
-// Exercise the exact offline bundle the voter opens. Direct client tests alone
+// Exercise the remaining hosted voter scripts offline. Direct client tests alone
 // cannot detect rerouting a failed Wasm operation through the reference engine.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
 import { fieldsOf, item, parse, recordRowsOf, receiptOf } from "../tests/helpers.ts";
@@ -57,6 +59,15 @@ try {
   }
   const page = await browser.newPage();
   await page.context().setOffline(true);
+  // file: provides a secure context for Web Crypto without a network.
+  const dir = mkdtempSync(join(tmpdir(), "sv-host-check-"));
+  try {
+    const path = join(dir, "index.html");
+    writeFileSync(path, "<!doctype html>");
+    await page.goto(pathToFileURL(path).href);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
   let network = 0;
   let workers = 0;
   let messages = 0;
@@ -64,7 +75,14 @@ try {
     if (!/^(file|blob):/.test(r.url())) network++;
   });
   page.on("worker", () => workers++);
-  await page.goto(pathToFileURL("build/web/remote/offline.html").href);
+  for (const name of [
+    "ui/web/example",
+    "ui/web/verifier",
+    "remote/protocol",
+    "remote/vault",
+    "remote/recount",
+  ])
+    await page.addScriptTag({ path: "build/web/" + name + ".js" });
   // Count unexpected diagnostics without copying their contents into CI logs.
   page.on("console", () => messages++);
   page.on("pageerror", () => messages++);

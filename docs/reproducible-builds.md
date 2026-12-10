@@ -91,7 +91,7 @@ Run `make web hosted-install` and `node tests/test_served.ts` to exercise the ro
 Limits:
 
 - The browser does not check the page itself. Whoever can change the page can change the values in it. The page is in the manifest.
-- A page opened from disk carries no values. Chromium and WebKit refuse every file that has an integrity value when the page comes from disk, also when the value is right. So `build/web/remote/offline.html` is the voter page to open from disk, and the practice desk page carries none either. A copy on disk is checked against the manifest instead.
+- The standalone format 2 receipt checker at `build/web/remote/offline.html` embeds its script, worker, public verifier, stylesheet and fonts. The browser checks the inline script and style against hashes in the page policy. Authenticate the complete file against a trusted manifest before opening it. The separate practice desk reads files from disk without integrity attributes.
 - Fonts are not covered by the browser's check. They are in the manifest.
 
 ## What is pinned

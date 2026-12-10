@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { checkPage } from "./accessibility.ts";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Page, Route } from "playwright-core";
@@ -955,16 +954,13 @@ try {
   await checkPage(early, "receipt fetched again");
   await timed.close();
 
-  const external: string[] = [];
-  page.on("request", (req) => {
-    if (/^https?:/.test(req.url())) external.push(req.url());
-  });
-  // offline.html is the voter page without integrity values, which a browser cannot check from disk.
-  await page.goto(pathToFileURL(process.cwd() + "/build/web/remote/offline.html").href);
+  // The remaining hosted voter can check its saved format 1 files.
+  await page.goto(origin);
+  await page.locator("#verify").click();
   await heading("Check a receipt");
-  // Opened from disk there is no service to ask, so the saved record is a field of its own.
+  await page.getByText("Use a saved election record", { exact: true }).click();
   assert.equal(await page.locator("#record").isVisible(), true);
-  await checkPage(page, "check form opened from disk");
+  await checkPage(page, "check form with saved record");
   await shot("check-offline");
   await page.fill("#pin", pin);
   await page.setInputFiles("#receipt", tmp + "/ticket.json");
@@ -1016,7 +1012,7 @@ try {
   const beforeOfflineCheck = workers;
   await click("Check result");
   await heading("A later ballot replaced this one");
-  assert.equal(workers - beforeOfflineCheck, 1, "offline recount worker count");
+  assert.equal(workers - beforeOfflineCheck, 1, "saved record worker count");
   await checkPage(page, "superseded receipt");
   assert(await fits(page));
   await shot("superseded");
@@ -1059,9 +1055,8 @@ try {
   assert.equal(backup[1], share);
   assert.match(share, /^[0-9a-f]{512}$/);
   assert.deepEqual(failures, []);
-  assert.deepEqual(external, [], "offline verifier must never fetch a network resource");
   console.log(
-    "Voter flow passed including the link and code ways in, the voting window, field errors, history, sending, archive delay, retry, replacement, recount, offline receipt and key backup.",
+    "Voter flow passed including the link and code ways in, the voting window, field errors, history, sending, archive delay, retry, replacement, recount, saved receipt and key backup.",
   );
 } finally {
   await browser?.close();

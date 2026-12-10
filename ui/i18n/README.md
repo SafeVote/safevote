@@ -7,6 +7,7 @@ Every string a person can read in the browser surfaces lives in a catalogue unde
 | Voter site | [locales/en/voter.ts](locales/en/voter.ts) | [voter.ts](voter.ts) | [remote/client.tsx](../../remote/client.tsx) |
 | Organizer workspace | [locales/en/organizer.ts](locales/en/organizer.ts) | [organizer.ts](organizer.ts) | [remote/organizer/organizer.tsx](../../remote/organizer/organizer.tsx) |
 | Practice desk | [locales/en/desk.ts](locales/en/desk.ts) | [desk.ts](desk.ts) | [ui/web/desk.tsx](../web/desk.tsx) |
+| Offline receipt | [locales/en/receipt.ts](locales/en/receipt.ts) | [receipt.ts](receipt.ts) | [receipt/view.tsx](../receipt/view.tsx) |
 | Offline comparison | [locales/en/compare.ts](locales/en/compare.ts) | [compare.ts](compare.ts) | [compare/view.tsx](../compare/view.tsx) |
 | Developer rehearsal | [locales/en/dev.ts](locales/en/dev.ts) | [dev.ts](dev.ts) | [scripts/dev/app.tsx](../../scripts/dev/app.tsx) |
 

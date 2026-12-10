@@ -1,0 +1,176 @@
+// The receipt is a local reference, never an authority for either pin.
+// Only a successful Lean replay may supply counting decisions.
+import type { Picked, Session } from "../session.ts";
+import { digest, object } from "../../clients/typescript/admission-response.ts";
+import { tallyLimit } from "../../clients/typescript/tally-response.ts";
+
+export type Status =
+  | "editing"
+  | "checking"
+  | "cancelled"
+  | "counted"
+  | "excluded"
+  | "missing"
+  | "mismatch"
+  | "invalid"
+  | "invalidReceipt"
+  | "invalidRecord"
+  | "unavailable";
+interface Inputs {
+  pin: string;
+  code: string;
+  receipt: Picked | null;
+  record: Picked | null;
+}
+export interface State extends Inputs {
+  status: Status;
+  tracker: string;
+  revision: number;
+  reason: string;
+  unchecked: readonly string[];
+}
+export type Intent =
+  | { type: "pin" | "code"; value: string }
+  | { type: "receipt" | "record"; file: Picked | null }
+  | { type: "check" | "cancel" | "reset" };
+export interface Ports {
+  read(file: Picked, signal: AbortSignal): Promise<Uint8Array>;
+  verify(
+    pin: Uint8Array,
+    code: Uint8Array,
+    record: Uint8Array,
+    signal: AbortSignal,
+  ): Promise<Uint8Array>;
+}
+const blank: State = {
+  pin: "",
+  code: "",
+  record: null,
+  receipt: null,
+  status: "editing",
+  tracker: "",
+  revision: 0,
+  reason: "",
+  unchecked: [],
+};
+const hex = (s: string) =>
+  Uint8Array.from({ length: 32 }, (_, i) => parseInt(s.slice(i * 2, i * 2 + 2), 16));
+function parse(bytes: Uint8Array): unknown {
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+}
+function saved(bytes: Uint8Array) {
+  try {
+    const data = parse(bytes);
+    if (!object(data) || Object.keys(data).length !== 4) return undefined;
+    const { pin, code, tracker, revision } = data;
+    if (
+      digest(pin) &&
+      digest(code) &&
+      digest(tracker) &&
+      typeof revision === "number" &&
+      Number.isSafeInteger(revision) &&
+      revision >= 1 &&
+      revision <= 256
+    )
+      return { pin, code, tracker, revision };
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+export function createSession(ports: Ports): Session<State, Intent> {
+  let state = blank;
+  let task: AbortController | undefined;
+  const listeners = new Set<(state: State) => void>();
+  function update(next: State) {
+    state = Object.freeze(next);
+    for (const fn of listeners) fn(state);
+    return state;
+  }
+  async function send(intent: Intent): Promise<State> {
+    const { pin, code, record, receipt } = state;
+    const inputs = { ...blank, pin, code, record, receipt };
+    if (intent.type === "check" && task) return state;
+    if (intent.type === "cancel" && !task) return state;
+    task?.abort();
+    task = undefined;
+    switch (intent.type) {
+      case "check":
+        break;
+      case "cancel":
+        return update({ ...inputs, status: "cancelled" });
+      case "reset":
+        return update(blank);
+      case "pin":
+      case "code":
+        return update({ ...inputs, [intent.type]: intent.value.trim() });
+      case "record":
+      case "receipt":
+        return update({ ...inputs, [intent.type]: intent.file });
+    }
+    if (!digest(pin) || !digest(code)) return update({ ...inputs, status: "invalid" });
+    if (!receipt || receipt.size < 1 || receipt.size > 4096)
+      return update({ ...inputs, status: "invalidReceipt" });
+    if (!record || record.size < 32 || record.size > tallyLimit)
+      return update({ ...inputs, status: "invalidRecord" });
+    const work = new AbortController();
+    task = work;
+    const unchecked = new Set<string>();
+    const done = (status: Status, reason = "", tracker = "", revision = 0) => {
+      if (task !== work) return state;
+      task = undefined;
+      return update({ ...inputs, status, reason, tracker, revision, unchecked: [...unchecked] });
+    };
+    update({ ...inputs, status: "checking" });
+    try {
+      const ticket = saved(await ports.read(receipt, work.signal));
+      work.signal.throwIfAborted();
+      if (!ticket) return done("invalidReceipt");
+      if (ticket.pin !== pin || ticket.code !== code) return done("mismatch");
+      const bytes = await ports.read(record, work.signal);
+      work.signal.throwIfAborted();
+      const reply = await ports.verify(hex(pin), hex(code), bytes, work.signal);
+      work.signal.throwIfAborted();
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(reply);
+      if (/^refuse [a-z][a-z0-9.-]{0,127}$/.test(text)) return done("invalidRecord", text.slice(7));
+      // The worker validates the full response shape before returning bytes.
+      const result = parse(reply);
+      if (!object(result) || !Array.isArray(result["ballots"])) return done("unavailable");
+      if (!Array.isArray(result["contests"])) return done("unavailable");
+      const contests: unknown[] = result["contests"];
+      for (const group of [
+        result["votingUnknown"],
+        result["canvassUnknown"],
+        ...contests.map((c) => (object(c) ? c["unknown"] : null)),
+      ]) {
+        if (!Array.isArray(group)) return done("unavailable");
+        for (const name of group) {
+          if (typeof name !== "string") return done("unavailable");
+          unchecked.add(name);
+        }
+      }
+      const rows: unknown[] = result["ballots"];
+      const matches = rows.filter((row) => object(row) && row["tracker"] === ticket.tracker);
+      const [row] = matches;
+      if (matches.length === 0) return done("missing", "", ticket.tracker, ticket.revision);
+      if (
+        matches.length !== 1 ||
+        !object(row) ||
+        row["revision"] !== ticket.revision ||
+        typeof row["counted"] !== "boolean"
+      )
+        return done("mismatch");
+      return done(row["counted"] ? "counted" : "excluded", "", ticket.tracker, ticket.revision);
+    } catch {
+      return done("unavailable");
+    }
+  }
+  return {
+    state: () => state,
+    send,
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  };
+}

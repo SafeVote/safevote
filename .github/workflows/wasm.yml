@@ -30,6 +30,8 @@ on:
       - ui/*.css
       - ui/components/**
       - ui/compare/**
+      - ui/receipt/**
+      - examples/sv2/rehearsal/**
       - ui/draft/**
       - clients/typescript/**
       - ui/i18n/**

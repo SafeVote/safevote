@@ -17,6 +17,7 @@ Run `make dev-test` for service and browser checks. Use `SV_ENGINE=webkit make d
 | Command | What it does | What it stores |
 | --- | --- | --- |
 | `make dev` | Build native Lean and the format 2 browser workers, then start the [guided rehearsal](../scripts/dev/) on a random loopback port. Use the complete URL printed in the terminal. | Fresh roles and SQLite files under the OS temporary directory. Stop with Ctrl-C to clean up. |
+| `make receipt` | Build the [standalone format 2 checker](../ui/receipt/README.md) for a saved receipt and signed SVT1 record. | Open `build/web/remote/offline.html` directly from disk. |
 | `make verify` | Run native Lean on the [format 2 example](../examples/sv2/rehearsal/) and match both saved receipts. Requires Node, with no service or npm packages. | Lean artifacts under `.lake/`. |
 | `make web` | Compile the three user interfaces and the guided rehearsal. Repeat after editing TypeScript, HTML or CSS. | Browser output under `build/web/`. No external scripts or fonts at runtime. |
 | `make organizer` | Open a persistent practice workspace at [localhost](http://localhost:9090). Follow the [organizer guide](organizer.md) to launch a separate voting origin. | A private SQLite store and session secret in `organizer-data/`. |

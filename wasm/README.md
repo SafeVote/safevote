@@ -4,7 +4,7 @@ The developer rehearsal runs the format 2 private and public Lean modules. The s
 
 ## Try it
 
-Run `make dev` for a temporary synthetic election or `make web` to open `build/web/remote/offline.html` from disk. The first build downloads pinned dependencies. The local rehearsal embeds the portable `draft.wasm` and `format2.wasm` modules and their workers in one script. The older offline voter embeds its own module. If a worker cannot start, the operation fails.
+Run `make dev` for a temporary synthetic election or `make receipt` to open [the offline receipt checker](../ui/receipt/README.md) from disk. The first build downloads pinned dependencies. The local rehearsal embeds the portable `draft.wasm` and `format2.wasm` modules and their workers in one script. The offline checker embeds only the public format 2 module. If a worker cannot start, the operation fails.
 
 `make wasm-web` builds the same Lean protocol with portable arithmetic for comparison. Both targets replace `build/web`. Run one at a time, restart any local service after a change and use `make web` to restore the preview. Notices ship in `build/web/licenses/`.
 
