@@ -7,7 +7,10 @@ import { recordingStore, type RecordingStore } from "../../remote/format2/coordi
 import type { Persistence, Slot, Snapshot, Transaction } from "../../remote/format2/persistence.ts";
 import { verifyHead, type Head, type Pins } from "../../remote/format2/recording.ts";
 
-async function transaction<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
+export async function transaction<T>(
+  pool: Pool,
+  fn: (client: PoolClient) => Promise<T>,
+): Promise<T> {
   const client = await pool.connect();
   let discard = false;
   try {

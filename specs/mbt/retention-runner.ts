@@ -1,12 +1,10 @@
 // Replay deterministic Quint traces against either recorder and a
 // separate prefix store. Lean checks the signed evidence at both boundaries.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import { openPrefix } from "../../remote/format2/prefix.ts";
 import type { Pins, Recording, Reissued } from "../../remote/format2/recording.ts";
 import { withRetention } from "../../remote/format2/retained-store.ts";
@@ -14,33 +12,9 @@ import type { RecordingStore } from "../../remote/format2/coordinator.ts";
 import { amendedFixture } from "../../tests/amended-fixture.ts";
 import { definitionLines } from "../../tests/definition-fixture.ts";
 import { draftFixture } from "../../tests/draft-fixture.ts";
-import { fieldsOf, item, itemsOf, parse } from "../../tests/helpers.ts";
+import { fieldsOf, item, itemsOf } from "../../tests/helpers.ts";
 import { readNote } from "../../tests/reference/log.ts";
-
-function trace(dir: string, scenario: string) {
-  const specs = fileURLToPath(new URL("..", import.meta.url));
-  const path = join(dir, scenario + ".itf.json");
-  execFileSync(
-    process.execPath,
-    [
-      join(specs, "node_modules/@informalsystems/quint/dist/src/cli.js"),
-      "test",
-      "retention.qnt",
-      "--backend",
-      "typescript",
-      "--main",
-      "retention",
-      "--match",
-      "^" + scenario + "$",
-      "--out-itf",
-      path,
-    ],
-    { cwd: specs, timeout: 30000 },
-  );
-  return itemsOf(fieldsOf(parse(readFileSync(path, "utf8")))["states"]).map((state) =>
-    fieldsOf(fieldsOf(state)["s"]),
-  );
-}
+import { trace } from "./trace.ts";
 
 // O, A and AC are exact SVA1 bytes at positions 11, 12 and 13. The first
 // append replaces West's credential. The second uses that credential.
@@ -71,7 +45,7 @@ type OpenPrimary = (
 }>;
 
 async function replay(dir: string, scenario: string, open: OpenPrimary) {
-  const states = trace(dir, scenario);
+  const states = trace(dir, "retention", "retention", scenario);
   const file = join(dir, scenario);
   const { primary, readHistory, close } = await open(file, pins, opening);
   const prefix = await openPrefix(file + ".prefix", pins, opening);

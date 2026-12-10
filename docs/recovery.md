@@ -2,6 +2,8 @@
 
 **For the current Format 2 poll**, use the organizer guide to [restart the voter site during voting](organizer.md#restart-the-voter-site-during-a-poll) or [recover the signed record after closing](organizer.md#recover-the-signed-record-after-closing). A supervised restart keeps the temporary signing devices alive. PostgreSQL replay after shutdown requires a completed tally, the saved election pins and the matching `prefix.sqlite` file.
 
+The [Format 2 writer handoff](hosting.md#format-2-writer-handoff) changes the writer login inside a single live PostgreSQL database. It requires the original primary to remain available.
+
 This page describes a separate **Format 1 library regression test**. Its central question is whether a voter who retries an accepted ballot after a database change gets the **same signed receipt**. The [handoff rehearsal](../deploy/postgres/test-recovery.ts) preserves a contiguous prefix of encrypted returns, including superseded revisions, and checks that the original deadline survives the switch. The Format 1 HTTP listener and operator commands have been retired. The tests call the libraries directly.
 
 ## Run the rehearsal

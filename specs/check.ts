@@ -135,6 +135,20 @@ const recording = [
 ];
 const relations: Relation[] = [
   {
+    file: "writer-transfer",
+    step: "step",
+    holds: [
+      "currentWriterOnly",
+      "exactTransfer",
+      "earlierWritesFixed",
+      "pendingSurvives",
+      "exactRetry",
+      "releasedRetained",
+    ],
+    simulate: ["writerTransfer", 1000, 40],
+    enumerate: ["writerTransfer"],
+  },
+  {
     file: "retention",
     step: "step",
     holds: [
@@ -417,6 +431,7 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["writer-transfer", "writerTransfer"],
   ["retention", "retention"],
   ["assignment-recovery", "assignmentRecovery"],
   ["management", "management"],
@@ -430,6 +445,7 @@ const tests = [
   ["handoff", "handoff"],
 ] as const;
 const files = [
+  "writer-transfer",
   "retention",
   "assignment-recovery",
   "management",

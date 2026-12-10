@@ -75,3 +75,36 @@ export async function checkPollLogin(
   if (direct.rowCount !== 1) throw Error("invalid-poll-login");
   await checkPollRole(client, user, database);
 }
+
+/** After checkPollRole or checkPollLogin, inspect the named writer's grants.
+ * Only the writer's own connection can check row_security_active. The owner
+ * checks the table flags and the writer's role restrictions separately. */
+export async function checkWriterGrants(client: ClientBase, user: string): Promise<void> {
+  const grants = await client.query(
+    `SELECT 1 FROM pg_catalog.pg_namespace n, pg_catalog.pg_roles r
+     WHERE r.rolname::text = $1 AND n.nspname = 'sv_format2'
+       AND n.nspowner <> r.oid AND has_schema_privilege(r.oid, n.oid, 'USAGE')
+       AND NOT has_schema_privilege(r.oid, n.oid, 'CREATE,USAGE WITH GRANT OPTION')
+       AND (SELECT count(*) = 5 AND bool_and(
+              c.relowner <> r.oid AND c.relrowsecurity
+              AND (r.rolname <> current_user OR row_security_active(c.oid))
+              AND has_table_privilege(r.oid, c.oid, 'SELECT')
+              AND NOT has_any_column_privilege(r.oid, c.oid, 'INSERT,UPDATE,REFERENCES,SELECT WITH GRANT OPTION')
+              AND NOT EXISTS (SELECT FROM aclexplode(c.relacl) a
+                WHERE a.grantee IN (0, r.oid) AND (a.privilege_type <> 'SELECT' OR a.is_grantable)))
+            FROM pg_catalog.pg_class c WHERE c.relnamespace = n.oid AND c.relkind = 'r'
+              AND c.relname IN ('election','history','slots','frozen','journal'))
+       AND (SELECT count(*) = 6 AND bool_and(
+              p.proowner <> r.oid AND p.prosecdef AND NOT has_function_privilege(r.oid, p.oid, 'EXECUTE WITH GRANT OPTION')
+              AND p.oid IN (
+                'sv_format2.provision(text,text,integer,text,bytea)'::regprocedure,
+                'sv_format2.lock_election(text,text)'::regprocedure,
+                'sv_format2.reserve(text,text,integer,bytea,bytea)'::regprocedure,
+                'sv_format2.complete(text,text,integer,bytea,bytea,bytea,text,bytea)'::regprocedure,
+                'sv_format2.freeze(text,text,integer,text)'::regprocedure,
+                'sv_format2.save(text,text,text,bytea,bytea)'::regprocedure))
+            FROM pg_catalog.pg_proc p WHERE p.pronamespace = n.oid AND has_function_privilege(r.oid, p.oid, 'EXECUTE'))`,
+    [user],
+  );
+  if (grants.rowCount !== 1) throw Error("invalid-poll-login");
+}

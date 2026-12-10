@@ -20,6 +20,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [management.qnt](management.qnt) | [Organizer access](../remote/organizer/management.ts) during role withdrawal and supervised restart | Account authentication, durable storage failures and the contents of a signed operation |
 | [recording.qnt](recording.qnt) | [Format 2 local recording](../remote/format2/store.ts), including reservation before signing, optimistic head checks, recovery and exact retries | Authentication and byte checks are Lean verdicts. Storage rollback, witness equivocation, clock policy and liveness are outside the model. |
 | [retention.qnt](retention.qnt) | [Checking replies](../remote/format2/retained-store.ts) against a [separate copy of the witnessed history](../remote/format2/prefix.ts) | One reply in flight. The retained copy can be unavailable but never rolls back. Lean verification and primary commits are atomic. |
+| [writer-transfer.qnt](writer-transfer.qnt) | A [Format 2 writer change](../deploy/postgres/transfer.ts) between two logins in one PostgreSQL database | Authentication, signatures and the database lock are abstract. Freeze, the close journal, database rollback and progress are outside the model. |
 | [freeze.qnt](freeze.qnt) | [RecordingStore.freeze](../remote/format2/store.ts), the reservation check in the write transaction and retries across freeze | One coordinator. The verified head is an exact prefix. Storage rollback and publication are outside the model. |
 | [reissue.qnt](reissue.qnt) | The [recording store](../remote/format2/store.ts) when a ballot races a signed credential change, with the [reissue admission rule](../SafeVote/Format2/Admission.lean) | One handle and at most one replacement. The model assumes valid issuer and reviewer signatures and omits counting. |
 | [verifier.qnt](verifier.qnt) | `nextRevision`, `replace`, `Board.admit` and `Board.status` in [Recount.lean](../SafeVote/Box/Recount.lean), `ticket` in [Protocol.lean](../SafeVote/Box/Protocol.lean) | Cryptography. A signature or proof is valid or it is not. |
@@ -37,6 +38,7 @@ Each file describes its assumptions. The models include the following failures.
 | management | A lookup can finish after revocation. A request can retain an old grant while the binding drains. Work already started can finish. |
 | recording | Two workers competing for the same head, identical and rival submissions, stale requests, lost or malformed witness replies, restart and a lost answer after commit. |
 | retention | Retention fails after commit, a reply is lost, or the primary is replaced with an authenticated history that advances, rolls back or forks. |
+| writerTransfer | A witness can reply after its writer retires, a transfer can present an old or conflicting copy, and a caller can retry a previously committed packet. |
 | freeze | The coordinator may stop or be overtaken by a reservation or commit after inspecting the head. Proposals can finish after freeze. A restart loses the pending head check but keeps the freeze. |
 | reissue | Either worker can reserve first. A key change can overtake an old proposal, a worker can crash after reservation, and both old ballots and amendments can arrive again after the key changes. |
 | intake | A request that arrives twice or while another is at the verifier, a lost reply followed by a retry, a restart that drops the requests in flight, an export that stops after the frozen flag commits, the clock passing the deadline, a clock that steps back. Outside the assumptions: a database file restored to an earlier state. |
@@ -105,6 +107,20 @@ The [retention model](retention.qnt) distinguishes a commit in the primary datab
 | `currentBeforeWrite` | Each new commit extends the retained head by one entry. |
 
 Run `node specs/check.ts retention` for the five scenarios and simulation, then `node specs/check.ts verify retention` for the bounded check. The model assumes the saved copy survives. Restoring both copies together can hide a rollback. The retained history alone carries no evidence of a freeze.
+
+### Format 2 writer transfer
+
+The [writer transfer model](writer-transfer.qnt) covers one change of writer in a single database. Two distinct packets can each be committed once. There is one pending slot. Both writers can have a witness request outstanding for that slot. The transfer itself is atomic. The separate [Format 1 handoff model](handoff.qnt) covers promotion between databases.
+
+| Invariant | What must hold |
+| --- | --- |
+| `currentWriterOnly` | Only the current writer can reserve, request a signature, commit, retain or return a receipt. A witness reply to the former writer can arrive but cannot commit. |
+| `exactTransfer` | At transfer the supplied copy, retained history and primary history agree exactly. |
+| `earlierWritesFixed` | The successor preserves all earlier commits. Only the successor can append after transfer. |
+| `pendingSurvives` | An outstanding reservation remains pending until the successor commits that packet as its first append. |
+| `exactRetry`, `releasedRetained` | A successful retry returns the original receipt. The retained history is a prefix of the primary history and covers every receipt already released. |
+
+Run `node specs/check.ts writer-transfer` for the four scenarios and simulation, then `node specs/check.ts verify writer-transfer` for every reachable state at this bound.
 
 ### Freezing the recording store
 
@@ -181,7 +197,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-All twelve files typecheck. The 89 scenario tests cover 7 for assignment recovery, 4 for management, 4 for recording, 5 for retention, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All thirteen files typecheck. The 93 scenario tests cover 7 for assignment recovery, 4 for management, 4 for recording, 5 for retention, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -193,6 +209,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `management` | `step` | 1000 | 40 | 5 |
 | `recording` | `step` | 1000 | 40 | 7 |
 | `retention` | `step` | 1000 | 40 | 5 |
+| `writerTransfer` | `step` | 1000 | 40 | 6 |
 | `freeze` | `stepFreeze` | 1000 | 40 | 11 |
 | `reissue` | `stepReissue` | 1000 | 50 | 11 |
 | `intake` | `step` | 5000 | 30 | 13 |
@@ -203,7 +220,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `handoff` | `step` | 200 | 40 | 16 |
 | `handoff` | Seven fault relations | 40 each | 40 | Those that hold under each |
 
-Assignment recovery, management, recording, retention, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
+Assignment recovery, management, recording, retention, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
 
 ### Every state at a bound
 
@@ -213,6 +230,7 @@ Assignment recovery, management, recording, retention, freeze and reissue each u
 | `management` | `step` | 1,460 | All 5 |
 | `recording` | `step` | 5,243 | All 7 |
 | `retention` | `step` | 761 | All 5 |
+| `writerTransfer` | `step` | 515 | All 6 |
 | `freeze` | `stepFreeze` | 26,281 | All 11 |
 | `reissue` | `stepReissue` | 43,038 | All 11 |
 | `intakeSmall` | `step` | 557,792 | All 13 |
@@ -294,10 +312,11 @@ npm ci --prefix specs --ignore-scripts --no-audit --no-fund
 node specs/check.ts            # typecheck, scenario tests, simulation: Node only
 node specs/check.ts handoff    # the same for one model
 node specs/mbt/assignment-recovery.ts  # four local assignment traces
-make poll-cli                  # Format 2 verifier for both retention replays
+make poll-cli                  # Format 2 verifier for retention and writer transfer
 node specs/mbt/retention.ts    # SQLite primary
 make hosted-install            # PostgreSQL driver
 ./deploy/test-postgres.sh deploy/postgres/test-retention-traces.ts
+./deploy/test-postgres.sh deploy/postgres/test-transfer-traces.ts
 make reference-cli             # for the Format 1 intake and PostgreSQL handoff replays
 node specs/mbt/intake.ts       # model-based test of the local intake
 
@@ -310,7 +329,7 @@ node specs/check.ts verify handoff stepClone   # one step relation of one model
 ./deploy/test-postgres.sh specs/mbt/handoff.ts
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 36 exhaustive checks and 27 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 37 exhaustive checks and 27 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
 
 One check by hand, from `specs/`:
 
@@ -335,6 +354,10 @@ The [retention replay](mbt/retention-runner.ts) runs the same two traces against
 Each backend covers 17 states. In the seven states of `storageFailureTest`, saving a credential change fails after the primary commits. A head read catches up before the retry returns the original result. In the ten states of `historicalRetryTest`, the reply is lost, a ballot extends the history and the earlier change is retried.
 
 Separate tests under `make retention-test` cover [competing signed histories and damage to the saved chain](../tests/test_prefix.ts) and [primary rollback, overlapping reads and loss of the file before signing](../tests/test_retained_store.ts). The [poll tests](../tests/test_poll.ts) check the retained history across supervised restarts with SQLite and PostgreSQL. PostgreSQL replay requires an exact match with the frozen history. These checks are separate from the two Quint traces.
+
+The [PostgreSQL writer transfer replay](../deploy/postgres/test-transfer-traces.ts) checks the ten states of `pendingSignerTest`. The first writer reserves a ballot and waits for a witness. After transfer the successor refuses a competing credential change and resumes the reserved ballot. The former writer’s witness reply arrives first but cannot commit. Two valid orderings of the signatures distinguish the writers’ replies. The test checks the successor’s commit, retention and exact retry separately.
+
+The other three writer transfer scenarios run in Quint only. Separate PostgreSQL tests cover [historical retries and the frozen close journal](../deploy/postgres/test-transfer.ts) and [refused or interrupted transfers](../deploy/postgres/test-transfer-refusals.ts). Changing database access cannot cancel a signature already in progress. The [rehearsal](../docs/hosting.md#format-2-writer-handoff) assumes a trusted supervisor and stable grants and retained history during the transfer.
 
 [mbt/intake.ts](mbt/intake.ts) asks the simulator for 300 runs of intake.qnt, 20 steps each, from two fixed seeds: 240 walks of `explore` from the opening of the window and 60 walks of `stepSkew`. It replays each run against `openIntake` on a temporary SQLite file with real encrypted returns, real receipts and the real Lean check. The verifier process is held open so that a second request, the deadline or a restart can arrive between the two parts of `accept`, as in the model. After every step it compares the reply, the refusal code, the receipt fields and signature, and what SQLite holds: the rows, the frozen flag, the close and the deadline's latch, read through a second connection. A difference prints the trace and keeps the database.
 

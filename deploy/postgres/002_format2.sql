@@ -79,6 +79,7 @@ $$;
 CREATE FUNCTION sv_format2.provision(d text, c text, n integer, r text, h bytea)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
+  -- A transferred election keeps its original key permanently reserved.
   INSERT INTO sv_format2.election(definition,code) VALUES(d,c) ON CONFLICT DO NOTHING;
   IF NOT FOUND THEN RAISE EXCEPTION 'election-exists'; END IF;
   INSERT INTO sv_format2.history(definition,code,size,root,history) VALUES(d,c,n,r,h);
@@ -95,6 +96,12 @@ BEGIN
   PERFORM FROM sv_format2.election
     WHERE tenant=session_user AND definition=d AND code=c FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'wrong-election'; END IF;
+  -- A transfer moves every history but leaves the source election row.
+  -- Use a fresh statement after waiting for the lock so a former writer
+  -- cannot complete a reservation that now belongs to its successor.
+  IF NOT EXISTS (SELECT FROM sv_format2.history
+    WHERE tenant=session_user AND definition=d AND code=c)
+    THEN RAISE EXCEPTION 'writer-retired'; END IF;
 END
 $$;
 

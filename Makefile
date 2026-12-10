@@ -183,6 +183,9 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	node tests/test_format2_voter_server.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
 	./deploy/test-postgres.sh deploy/postgres/test-retention-traces.ts
+	./deploy/test-postgres.sh deploy/postgres/test-transfer.ts
+	./deploy/test-postgres.sh deploy/postgres/test-transfer-refusals.ts
+	./deploy/test-postgres.sh deploy/postgres/test-transfer-traces.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-routes.ts
 
 .PHONY: organizer-session-test

@@ -6,13 +6,33 @@
 
 The supervised poll writes witnessed histories to [a separate SQLite file](organizer.md#restart-the-voter-site-during-a-poll) for both database backends. The [retention adapter](../remote/format2/retained-store.ts) checks history before signing and waits for the saved copy before acknowledging a vote. If retention fails after the primary commits, retry the identical signed bytes. The service checks the stored receipt against the current history. The local copy contains public evidence only. Keep it apart from assignments and keys when arranging separate custody. This check cannot detect rollback of both copies together.
 
-Install the [schema](../deploy/postgres/002_format2.sql) under a dedicated owner. Use `grantFormat2` for one ordinary login per tenant, a separate caller-owned pool per login and a single writable primary. Row policies scope reads by `session_user`. Do not switch roles on a shared connection or reuse login names while records remain. The database login scopes storage only. The service still needs an independently administered role directory, independent signer custody, deadline enforcement and independent rollback detection. The synthetic setup keeps public guardian secrets.
+Install the [schema](../deploy/postgres/002_format2.sql) under a dedicated owner. Use `grantFormat2` for each ordinary writer login, with a separate caller-owned pool per login and a single writable primary. Row policies scope reads by `session_user`. Do not switch roles on a shared connection or reuse login names while records remain. The database login scopes storage only. The service still needs an independently administered role directory, independent signer custody, deadline enforcement and independent rollback detection. The synthetic setup keeps public guardian secrets.
 
 **Format 1 storage tests.** The storage adapters support regression tests only. The [SQLite tests](../tests/test_box.ts) and [PostgreSQL tests](../deploy/test-ingress.ts) call the storage APIs directly. To run a synthetic election use the [Format 2 poll](organizer.md#run-a-complete-format-2-test-election). The [PostgreSQL adapter](../deploy/postgres/intake.ts) supports reservations, scoped lookups, independent signed archives, retries, freeze and recovery. The [live recovery rehearsal](recovery.md) adds independent retained-prefix observations, three-of-four witness signatures and a controlled change of writer during voting. Disposable PostgreSQL tests cover a real row-lock race at the deadline and competing promotion attempts. [AWS KMS and S3 adapters](../deploy/aws.ts) have offline contract tests. No cloud account, infrastructure, public endpoint, managed database or live identity provider is provisioned by this work. Use synthetic rolls and ballots.
 
 ## Format 2 poll host
 
 The [interactive PostgreSQL poll](organizer.md#run-the-poll-with-postgresql) connects the two loopback sites to a dedicated writer. The [owner setup](../deploy/postgres/provision-poll.ts) is a separate process. Each physical writer connection checks the login, active row security and restricted grants. The [browser test](../deploy/postgres/test-poll.ts) runs with the SQLite ballot adapter absent, then reopens the final record under the same writer login with all signing operations disabled. It compares the resulting bytes to the independently checked download. The disposable cluster trusts local test logins. It does not test production database authentication or cross-machine failover.
+
+## Format 2 writer handoff
+
+The [PostgreSQL rehearsal](../deploy/postgres/test-transfer.ts) changes the writer login for one election within the same database. The interactive poll and Compose stack keep their original login. Changing the organizer who can close the poll is a [separate operation](#supervised-role-handover).
+
+Use the current [Format 2 schema](../deploy/postgres/002_format2.sql). An older installation needs the revised `lock_election` function before a handoff. A trusted supervisor calls [`transferWriter`](../deploy/postgres/transfer.ts) with the owner pool, definition pin, election code, two separately granted writer logins and the retained history store. Lean verifies the retained history under both pins. With the source election locked, the latest history must match the retained size, root and exact signed bytes. Even a valid earlier history is insufficient.
+
+One transaction moves the history, pending and completed reservations, and any frozen head and close journal. The source keeps its election row without the history, preventing the old login from provisioning or receiving that election again. The destination must never have held that pin pair. Other elections and logins keep their own state. A pending ballot must finish before freeze. A completed election stays frozen and the new login can replay the tally from the transferred journal without calling a signer.
+
+Stop admitting new work and drain outstanding requests before a planned transfer. Keep the retained copy and both logins’ grants stable throughout. Move signing authority separately. The database cannot recall earlier reads or stop a signature already in progress. If the commit outcome is uncertain, check which login now holds the election and compare its history with the retained copy before resuming.
+
+Run these tests as an ordinary user with the [PostgreSQL server tools](development.md#check-the-postgresql-path) installed.
+
+```sh
+make poll-cli hosted-install
+./deploy/test-postgres.sh deploy/postgres/test-transfer.ts
+./deploy/test-postgres.sh deploy/postgres/test-transfer-refusals.ts
+```
+
+Both logins use one PostgreSQL primary. The rehearsal depends on a trusted supervisor and database owner. It cannot recover an unavailable cluster, detect a coordinated rollback of the primary and retained copy, or establish independent custody of signing keys.
 
 ## Format 2 service roles
 
