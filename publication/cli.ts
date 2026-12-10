@@ -1,34 +1,29 @@
 #!/usr/bin/env node
-// Publish, re-check and list public evidence commitments. Local files only: no
-// network, database, signing key or voter data is read by this process.
-import { readFileSync } from "node:fs";
-import type { Commitment } from "./commitment.ts";
+// Publish only after checking the signed record against independently retained evidence.
+import { readBoundedFile } from "../scripts/read-bounded-file.ts";
 import {
+  anchorOf,
+  commitmentJson,
+  digest,
   exactRecord,
   fail,
-  fromElectionPin,
-  fromFinalManifest,
-  fromLiveStatement,
   parseCommitment,
-  tuple,
+  verifiedFinal,
+  type Commitment,
 } from "./commitment.ts";
 import { FileLog, parseFileLogReceipt } from "./file-log.ts";
 import { MultiPublisher } from "./multi.ts";
 import { StaticDirectory, parseStaticDirectoryReceipt } from "./static-directory.ts";
-import type { Verification } from "./target.ts";
-import { reasonOf } from "./target.ts";
+import { reasonOf, type Verification } from "./target.ts";
 
 const usage = `Usage:
-  node publication/cli.ts publish opened PIN TARGET...
-  node publication/cli.ts publish checkpoint STATEMENT_JSON TARGET...
-  node publication/cli.ts publish final MANIFEST_JSON TARGET...
-  node publication/cli.ts verify REPORT_JSON [TARGET...]
+  node publication/cli.ts publish DEFINITION ELECTION SUMMARY RECORD TARGET...
+  node publication/cli.ts verify DEFINITION ELECTION SUMMARY RECORD REPORT TARGET...
   node publication/cli.ts list TARGET
 
-TARGET is log:FILE for a hash-chained log or dir:DIRECTORY for a static directory.
-STATEMENT_JSON holds a witnessed live statement or a checkpoint certificate.
-MANIFEST_JSON holds the safevote-final-1 output of finalCommitment in deploy/commitment.ts.
-REPORT_JSON holds the output of publish. Name targets to check copies elsewhere.`;
+Use the trusted definition pin, election code, retained summary and signed SVT1 record.
+TARGET is log:FILE or dir:DIRECTORY. For verify, supply one target per successful
+receipt in report order. You may name a local copy of the same kind.`;
 
 type AnyTarget = FileLog | StaticDirectory;
 
@@ -42,25 +37,9 @@ function target(spec: string): AnyTarget {
   return fail("invalid-target");
 }
 
-function json(file: string | undefined): unknown {
-  if (!file) fail("missing-input");
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
-    return parsed;
-  } catch {
-    return fail("unreadable-input");
-  }
-}
-
-function commitmentFrom(stage: string | undefined, source: string | undefined): Commitment {
-  if (stage === "opened") return fromElectionPin(source);
-  if (stage === "final") return fromFinalManifest(json(source));
-  if (stage !== "checkpoint") fail("unknown-stage");
-  const value = json(source);
-  // A certificate or attestation is [statement, signatures]. A bare statement has four fields.
-  return fromLiveStatement(
-    Array.isArray(value) && value.length === 2 ? tuple(value, 2, "invalid-statement")[0] : value,
-  );
+function readReport(file: string): unknown {
+  const bytes = readBoundedFile(file, 1024 * 1024);
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
 }
 
 interface Check {
@@ -68,66 +47,104 @@ interface Check {
   readonly result: Verification;
 }
 
-async function verifyReport(report: unknown, overrides: readonly AnyTarget[]): Promise<Check[]> {
-  const r = exactRecord(
-    report,
-    ["commitment", "anchor", "results", "published", "failed"],
-    "invalid-report",
-  );
-  const commitment = parseCommitment(r["commitment"]);
-  const results: unknown = r["results"];
-  if (!Array.isArray(results)) fail("invalid-report");
-  const rows: readonly unknown[] = results;
-  const checks = await Promise.all(
-    rows.flatMap((row): Promise<Check>[] => {
-      // A failed target left no receipt. There is nothing to check for it.
-      if (typeof row !== "object" || row === null || !("receipt" in row)) return [];
-      const receipt: unknown = row.receipt;
-      const kind =
-        typeof receipt === "object" && receipt !== null && "kind" in receipt ? receipt.kind : "";
-      if (kind === "file-log") {
-        const parsed = parseFileLogReceipt(receipt);
-        const logs = overrides.filter((t) => t instanceof FileLog);
-        return (logs.length ? logs : [new FileLog(parsed.location)]).map(async (t) => ({
-          target: t.name,
-          result: await t.verify(commitment, parsed),
-        }));
-      }
-      if (kind === "static-directory") {
-        const parsed = parseStaticDirectoryReceipt(receipt);
-        const directories = overrides.filter((t) => t instanceof StaticDirectory);
-        return (directories.length ? directories : [new StaticDirectory(parsed.location)]).map(
-          async (t) => ({ target: t.name, result: await t.verify(commitment, parsed) }),
-        );
-      }
-      return fail("unsupported-receipt");
-    }),
-  );
-  if (checks.length === 0) fail("no-receipt-to-verify");
-  return checks;
+async function verifyReport(
+  expected: Commitment,
+  report: unknown,
+  targets: readonly AnyTarget[],
+): Promise<boolean> {
+  const code = "invalid-report";
+  const r = exactRecord(report, ["commitment", "anchor", "results", "published", "failed"], code);
+  const anchor = anchorOf(expected);
+  if (
+    r["anchor"] !== anchor ||
+    commitmentJson(parseCommitment(r["commitment"])) !== commitmentJson(expected)
+  )
+    fail("report-mismatch");
+  if (!Array.isArray(r["results"])) fail(code);
+  const rows: readonly unknown[] = r["results"];
+  const names = new Set<string>();
+  const checks: (() => Promise<Check>)[] = [];
+  for (const row of rows) {
+    if (typeof row !== "object" || !row || !("ok" in row) || typeof row.ok !== "boolean")
+      fail(code);
+    const fields = exactRecord(row, ["target", "kind", "ok", row.ok ? "receipt" : "reason"], code);
+    const name = fields["target"];
+    const kind = fields["kind"];
+    const prefix = kind === "file-log" ? "log:" : kind === "static-directory" ? "dir:" : fail(code);
+    if (typeof name !== "string" || !name.startsWith(prefix) || name === prefix || names.has(name))
+      fail(code);
+    names.add(name);
+    if (!row.ok) {
+      if (typeof fields["reason"] !== "string" || !fields["reason"]) fail(code);
+      continue;
+    }
+    // Report locations are untrusted labels. Only command-line paths are opened.
+    const destination = targets[checks.length];
+    if (!destination || destination.kind !== kind) fail("target-mismatch");
+    if (destination instanceof FileLog) {
+      const receipt = parseFileLogReceipt(fields["receipt"]);
+      if (receipt.anchor !== anchor) fail("report-mismatch");
+      checks.push(async () => ({
+        target: destination.name,
+        result: await destination.verify(expected, receipt),
+      }));
+    } else {
+      const receipt = parseStaticDirectoryReceipt(fields["receipt"]);
+      if (receipt.anchor !== anchor) fail("report-mismatch");
+      checks.push(async () => ({
+        target: destination.name,
+        result: await destination.verify(expected, receipt),
+      }));
+    }
+  }
+  if (r["published"] !== checks.length || r["failed"] !== rows.length - checks.length) fail(code);
+  if (!checks.length || checks.length !== targets.length) fail("target-mismatch");
+  const results = await Promise.all(checks.map((check) => check()));
+  print(results);
+  return r["failed"] === 0 && results.every((check) => check.result.ok);
 }
 
 const print = (value: unknown): void => console.log(JSON.stringify(value));
 
-async function run([command, a, b, ...rest]: string[]): Promise<boolean> {
-  if (command === "publish") {
-    const commitment = commitmentFrom(a, b);
-    const report = await new MultiPublisher(rest.map(target)).publish(commitment);
-    print(report);
-    return report.failed === 0;
-  }
-  if (command === "verify") {
-    const targets = [b, ...rest].filter((s) => s !== undefined).map(target);
-    const checks = await verifyReport(json(a), targets);
-    print(checks);
-    return checks.every((c) => c.result.ok);
-  }
-  if (command === "list" && a && b === undefined) {
-    print(await target(a).list());
+async function run([
+  command,
+  definition,
+  election,
+  summary,
+  record,
+  ...rest
+]: string[]): Promise<boolean> {
+  if (command === "list" && definition && election === undefined) {
+    print(await target(definition).list());
     return true;
   }
-  console.error(usage);
-  return false;
+  const report = command === "verify" ? rest.shift() : undefined;
+  if (
+    (command !== "publish" && command !== "verify") ||
+    !summary ||
+    !record ||
+    (command === "verify" && !report) ||
+    !rest.length
+  ) {
+    console.error(usage);
+    return false;
+  }
+  const pins = {
+    definition: digest(definition, "invalid-pin"),
+    election: digest(election, "invalid-pin"),
+  };
+  const targets = rest.map(target);
+  const paths = targets.map((t) => (t instanceof FileLog ? t.path : t.root));
+  if (new Set(paths).size !== paths.length) fail("duplicate-target-name");
+  const expected = await verifiedFinal(
+    pins,
+    readBoundedFile(summary, 512),
+    readBoundedFile(record, 16 * 1024 * 1024),
+  );
+  if (report) return verifyReport(expected, readReport(report), targets);
+  const result = await new MultiPublisher(targets).publish(expected);
+  print(result);
+  return result.failed === 0;
 }
 
 process.umask(0o022);

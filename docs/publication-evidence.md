@@ -6,7 +6,7 @@ A reviewer supplies an independently obtained definition pin and election code. 
 
 The [archive command](organizer.md#check-an-archived-result-after-database-loss) checks the single-question test poll against the frozen prefix and produces a separate `safevote-poll-1` summary. The summary binds both pins, the pre-close size and root, and the SHA-256 of the exact signed record. Recovery needs an independently retained summary and the record itself. The summary supplies neither a signature nor a backup. [Agreement between two verified records](spec/tally-wire.md#compare-two-completed-records) concerns the signed history and can allow different witness signatures.
 
-**Historical Format 1 experiment.** The [commitment builder](../deploy/commitment.ts) checks an independently held close against a full `sv-box-1` recount and commits to the final file. The [publication prototype](../publication/README.md) accepts these research digests. The Format 2 poll does not publish to it. No blockchain, transaction or wallet participates in casting or counting.
+The [local publication command](../publication/README.md) checks the signed result against the independently retained summary and both election identifiers. It derives an anchor for those exact bytes, writes it to a file log and a static directory, and can verify each copy later. The two local targets demonstrate the workflow. Independent operators and external anchoring remain open.
 
 ## Proposed publication and privacy requirements
 

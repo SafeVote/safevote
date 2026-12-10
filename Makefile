@@ -17,7 +17,7 @@ proofs: build
 archive:
 	python3 scripts/verify-archive.py
 
-test: proofs native archive verify research-test reference-test engine-test sig-test signed-ballot-test format2-operator-test
+test: proofs native archive verify research-test publication-test reference-test engine-test sig-test signed-ballot-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -124,7 +124,6 @@ reference-test: build reference-cli node_modules/.safevote-stamp
 	node tests/test_ceremony.ts
 	node tests/test_evidence.ts
 	node tests/test_control.ts
-	node publication/test.ts
 	node tests/fuzz_recount.ts --cases 300
 
 # The engine's own tests. The shuffle's is a plain Node script. The codecs and the log of format 2
@@ -174,6 +173,10 @@ hosted-install: remote/organizer/node_modules/.safevote-stamp remote/federation/
 %/node_modules/.safevote-stamp: %/package-lock.json %/package.json
 	npm ci --prefix $* --ignore-scripts --no-audit --no-fund
 	@touch $@
+
+.PHONY: publication-test
+publication-test: poll-cli
+	node publication/test.ts
 
 .PHONY: retention-test hosted-format2-test
 retention-test: poll-cli

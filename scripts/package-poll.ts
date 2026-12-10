@@ -75,6 +75,7 @@ export function copyPollFiles(destination: string): void {
     ].map((name) => "remote/organizer/" + name + ".ts"),
     "scripts/web-notices.ts",
     "scripts/poll-archive.ts",
+    "scripts/read-bounded-file.ts",
     ...[
       "organizer-review",
       "assignment",

@@ -125,8 +125,9 @@ const allowed = new Map<string, readonly string[]>([
   ["deploy/postgres/replay.ts", [finalize]],
   [
     "scripts/poll-archive.ts",
-    ["node:fs", "remote/format2/prefix.ts", "remote/format2/poll-archive.ts"],
+    ["scripts/read-bounded-file.ts", "remote/format2/prefix.ts", "remote/format2/poll-archive.ts"],
   ],
+  ["scripts/read-bounded-file.ts", ["node:fs"]],
   ["remote/format2/poll-archive.ts", ["node:crypto", recording]],
   ["deploy/postgres/replay-poll.ts", ["deploy/postgres/poll-store.ts", "remote/format2/prefix.ts"]],
   ["deploy/postgres/poll-config.ts", ["node:fs", "node:path"]],

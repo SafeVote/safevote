@@ -1,7 +1,5 @@
-// Fault model: someone with write access to a publication target edits, removes,
-// reorders or truncates what was published, one of several targets is down, or a
-// caller tries to publish something other than the fixed public shape. Synthetic
-// digests only. Everything is written under a temporary directory and removed.
+// Start from signed poll records. Exercise the verification boundary, then
+// edit, truncate, reorder and retry local copies under a temporary directory.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -17,6 +15,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { definitionLines } from "../tests/definition-fixture.ts";
+import { treeHash } from "../tests/reference/log.ts";
+import { tallyFixture } from "../tests/tally-fixture.ts";
+import { witnessQuorumsFixture } from "../tests/witness-quorums-fixture.ts";
 import type { Commitment, Digest } from "./commitment.ts";
 import {
   anchorOf,
@@ -25,10 +27,8 @@ import {
   digest,
   encodeCommitment,
   encodedLength,
-  fromElectionPin,
-  fromFinalManifest,
-  fromLiveStatement,
   parseCommitment,
+  verifiedFinal,
 } from "./commitment.ts";
 import { FileLog, parseFileLog } from "./file-log.ts";
 import { MultiPublisher } from "./multi.ts";
@@ -59,65 +59,88 @@ const cli = (...args: string[]) =>
     encoding: "utf8",
   });
 
-try {
-  // The three stages, built from the digests the existing pipeline produces.
-  const pin = hex("pin");
-  const manifest = {
-    kind: "safevote-final-1",
-    pin,
-    close: hex("close"),
-    recordHash: hex("record"),
-    commitment: sha("SafeVote/final-1\0", Buffer.from(pin + hex("close") + hex("record"), "hex")),
-  };
-  const statement = [
-    ["sv-live-1", pin, "1", "live", "7", hex("head"), hex("nonce"), ""],
-    hex("live close"),
-    hex("board"),
-    "5",
+// Reconstruct the saved summary independently from the signed pre-close entries.
+function summary(
+  pins: { definition: string; election: string },
+  entries: Buffer[],
+  record: Buffer,
+) {
+  const root = Buffer.from(treeHash(entries)).toString("hex");
+  const row = [
+    "safevote-poll-1",
+    pins.definition,
+    pins.election,
+    entries.length,
+    root,
+    sha(record),
   ];
-  const opened = fromElectionPin(pin);
-  const checkpoint = fromLiveStatement(statement);
-  const final = fromFinalManifest(manifest);
-  assert.deepEqual(opened, {
-    format: "safevote-publication-1",
-    stage: "opened",
-    pin,
-    position: 0,
-    digest: pin,
-  });
-  // The same message the witnesses sign in remote/witness-state.ts.
-  assert.equal(checkpoint.digest, sha("SafeVote/live-1\0", JSON.stringify(statement)));
-  assert.equal(checkpoint.position, 7);
-  // The same commitment deploy/commitment.ts computes. Nothing is re-hashed.
-  assert.equal(final.digest, manifest.commitment);
-  assert.throws(
-    () => fromFinalManifest({ ...manifest, recordHash: hex("another record") }),
-    /manifest-commitment-mismatch/,
+  return Buffer.from(JSON.stringify(row) + "\n");
+}
+
+try {
+  const t = tallyFixture();
+  const pins = { definition: t.pin, election: t.election };
+  const entries = definitionLines("tests/fixtures/tally.txt").slice(9, 20);
+  const retained = summary(pins, entries, t.valid);
+  const alternate = summary(pins, entries, t.empty);
+  const w = witnessQuorumsFixture();
+  const witnessPins = { definition: w.pin, election: w.election };
+  const history = definitionLines("tests/fixtures/witness-quorums.txt").slice(5, 13);
+  const witnessed = summary(witnessPins, history, w.valid);
+  const renewed = summary(witnessPins, history, w.renewed);
+  const [first, second, final, other] = await Promise.all([
+    verifiedFinal(witnessPins, witnessed, w.valid),
+    verifiedFinal(witnessPins, renewed, w.renewed),
+    verifiedFinal(pins, retained, t.valid),
+    verifiedFinal(pins, alternate, t.empty),
+  ]);
+  assert.deepEqual(final, { format: "safevote-final-2", ...pins, summary: sha(retained) });
+  assert.notEqual(final.summary, sha(retained.subarray(0, -1)));
+  assert.notEqual(anchorOf(final), anchorOf(other));
+  assert.notEqual(anchorOf(first), anchorOf(second));
+
+  // Changing a caller's buffers while verification runs cannot change what is published.
+  const current = { ...pins };
+  const saved = Buffer.from(retained);
+  const packet = Buffer.from(t.valid);
+  const pending = verifiedFinal(current, saved, packet);
+  current.definition = t.election;
+  current.election = t.pin;
+  saved.fill(0);
+  packet.fill(0);
+  assert.deepEqual(await pending, final);
+
+  const badWitness = summary(witnessPins, history, w.invalidExtra);
+  await assert.rejects(verifiedFinal(witnessPins, badWitness, w.invalidExtra), /log\.signature/);
+  await assert.rejects(verifiedFinal(pins, retained, t.empty), /archive-mismatch/);
+  await assert.rejects(
+    verifiedFinal(pins, summary(pins, entries.slice(0, -1), t.valid), t.valid),
+    /stale-head/,
   );
-  assert.throws(() => fromFinalManifest({ ...manifest, note: "x" }), /invalid-manifest/);
-  assert.throws(() => fromLiveStatement([...statement, "extra"]), /invalid-statement/);
-  assert.throws(
-    () => fromLiveStatement([statement[0], statement[1], statement[2], "8"]),
-    /invalid-statement/,
+  await assert.rejects(
+    verifiedFinal(pins, summary(pins, entries, t.wrongTotal), t.wrongTotal),
+    /tally\.combine/,
   );
 
-  // Canonical bytes: fixed length, independently recomputed, reversible, domain separated.
-  const position = Buffer.alloc(4);
-  position.writeUInt32BE(7);
+  // Independent canonical bytes and anchor, including the domain terminator.
   const expected = Buffer.concat([
-    Buffer.from("SafeVote/publication-1\0"),
-    Buffer.from([2]),
-    Buffer.from(pin, "hex"),
-    position,
-    Buffer.from(checkpoint.digest, "hex"),
+    Buffer.from("SafeVote/final-2\0"),
+    Buffer.from(t.pin + t.election + sha(retained), "hex"),
   ]);
-  assert.equal(encodedLength, 92);
-  assert.deepEqual(encodeCommitment(checkpoint), expected);
-  assert.equal(anchorOf(checkpoint), sha(expected));
-  for (const c of [opened, checkpoint, final])
+  assert.equal(encodedLength, 113);
+  assert.deepEqual(encodeCommitment(final), expected);
+  assert.equal(anchorOf(final), sha(expected));
+  assert.equal(anchorOf(final), "8623370ac211951e440ef8aaf5c3c86c9b8513f7b91172733e992105d7fed817");
+  assert.equal(
+    commitmentJson(final),
+    JSON.stringify({ format: "safevote-final-2", ...pins, summary: sha(retained) }),
+  );
+  for (const c of [first, second, final, other])
     assert.deepEqual(decodeCommitment(encodeCommitment(c)), c);
-  assert.notEqual(anchorOf(opened), anchorOf({ ...opened, stage: "final" }));
-  assert.throws(() => decodeCommitment(expected.subarray(1)), /invalid-encoding/);
+  const wrongDomain = Buffer.from(expected);
+  wrongDomain[16] = 1;
+  for (const bytes of [expected.subarray(1), Buffer.concat([expected, Buffer.of(0)]), wrongDomain])
+    assert.throws(() => decodeCommitment(bytes), /invalid-encoding/);
 
   // Only the fixed public shape passes. A static check first, then the runtime gate.
   // @ts-expect-error An arbitrary string is not a digest.
@@ -127,23 +150,25 @@ try {
   const rejected: unknown[] = [
     widened,
     { ...final, choices: [1, 0] },
-    { ...final, digest: final.digest.toUpperCase() },
-    { ...final, digest: final.digest.slice(2) },
-    { ...final, pin: "alice@example.test" },
     { ...final, position: 1 },
-    { ...checkpoint, position: 1.5 },
-    { ...checkpoint, position: -1 },
-    { ...checkpoint, position: "7" },
-    { ...checkpoint, position: 2 ** 32 },
-    { ...opened, digest: hex("not the pin") },
-    { ...final, stage: "ballot" },
-    { ...final, format: "safevote-publication-2" },
-    { format: final.format, stage: final.stage, pin: final.pin, position: 0 },
+    { ...final, stage: "final" },
+    { ...final, format: "safevote-final-1" },
+    { format: final.format, ...pins },
     Object.assign(Object.create({ voter: "inherited" }), final),
     [final],
     commitmentJson(final),
     null,
   ];
+  for (const name of ["definition", "election", "summary"] as const) {
+    for (const value of [
+      final[name].toUpperCase(),
+      final[name].slice(2),
+      "alice@example.test",
+      null,
+      0,
+    ])
+      rejected.push({ ...final, [name]: value });
+  }
   const log = new FileLog(file("log.ndjson"), { clock: () => 1700000000 });
   const site = new StaticDirectory(file("site"), { clock: () => 1700000000 });
   const both = new MultiPublisher([log, site]);
@@ -161,20 +186,20 @@ try {
   assert.equal(existsSync(join(site.root, "index.json")), false);
 
   // Round trip on the log. A retry returns the first entry.
-  const r0 = await log.publish(opened);
-  const r1 = await log.publish(checkpoint);
+  const r0 = await log.publish(first);
+  const r1 = await log.publish(second);
   const r2 = await log.publish(final);
   const logged = [r0, r1, r2];
-  assert.deepEqual(await log.publish(checkpoint), r1);
+  assert.deepEqual(await log.publish(second), r1);
   assert.deepEqual(
     logged.map((r) => r.index),
     [0, 1, 2],
   );
-  assert.equal(r1.anchor, anchorOf(checkpoint));
+  assert.equal(r1.anchor, anchorOf(second));
   assert.equal(existsSync(log.path + ".lock"), false);
   const check = async (target: FileLog = log) => [
-    reason(await target.verify(opened, r0)),
-    reason(await target.verify(checkpoint, r1)),
+    reason(await target.verify(first, r0)),
+    reason(await target.verify(second, r1)),
     reason(await target.verify(final, r2)),
   ];
   assert.deepEqual(await check(), ["ok", "ok", "ok"]);
@@ -193,7 +218,7 @@ try {
     writeFileSync(file(name), bytes);
     return new FileLog(file(name));
   };
-  const edited = tampered("edited.ndjson", original.replace(checkpoint.digest, hex("swapped")));
+  const edited = tampered("edited.ndjson", original.replace(second.summary, hex("swapped")));
   assert.deepEqual(await check(edited), all("log-entry-changed"));
   await assert.rejects(edited.list(), /log-entry-changed/);
   await assert.rejects(edited.publish(final), /log-entry-changed/);
@@ -210,9 +235,8 @@ try {
   const torn = tampered("torn.ndjson", original.slice(0, -40));
   assert.deepEqual(await check(torn), all("log-truncated"));
   // A complete, internally valid rewrite with a different middle entry.
-  const other = fromLiveStatement([statement[0], hex("another close"), statement[2], "5"]);
   const rewritten = new FileLog(file("rewritten.ndjson"), { clock: () => 1700000000 });
-  await rewritten.publish(opened);
+  await rewritten.publish(first);
   await rewritten.publish(other);
   await rewritten.publish(final);
   assert.deepEqual(await check(rewritten), ["ok", "log-entry-differs", "log-entry-differs"]);
@@ -220,15 +244,16 @@ try {
   assert.throws(() => parseFileLog(Buffer.from(l0 + "\n" + l0 + "\n")), /log-chain-broken/);
 
   // Round trip on the static directory.
-  const s0 = await site.publish(opened);
-  const s1 = await site.publish(checkpoint);
+  const s0 = await site.publish(first);
+  const s1 = await site.publish(second);
   const s2 = await site.publish(final);
-  assert.deepEqual(await site.publish(checkpoint), s1);
-  assert.equal(s1.path, recordPathOf(checkpoint));
+  assert.deepEqual(await site.publish(second), s1);
+  assert.equal(s1.path, recordPathOf(second));
+  assert.equal(s2.path, "commitments/" + t.election + "/" + sha(expected) + ".json");
   assert.equal(existsSync(join(site.root, ".lock")), false);
   const checkSite = async (target: StaticDirectory = site) => [
-    reason(await target.verify(opened, s0)),
-    reason(await target.verify(checkpoint, s1)),
+    reason(await target.verify(first, s0)),
+    reason(await target.verify(second, s1)),
     reason(await target.verify(final, s2)),
   ];
   assert.deepEqual(await checkSite(), ["ok", "ok", "ok"]);
@@ -258,7 +283,7 @@ try {
   rmSync(record);
   writeFileSync(
     record,
-    readFileSync(join(site.root, s1.path), "utf8").replace(checkpoint.digest, hex("swapped")),
+    readFileSync(join(site.root, s1.path), "utf8").replace(second.summary, hex("swapped")),
   );
   assert.deepEqual(await checkSite(changed), ["ok", "record-changed", "ok"]);
   const missing = mirror("missing");
@@ -326,60 +351,120 @@ try {
   assert.throws(() => new MultiPublisher([down, down]), /duplicate-target-name/);
   // An abandoned lock stops a writer. It is never broken automatically.
   writeFileSync(file("fan.ndjson.lock"), "");
-  await assert.rejects(new FileLog(file("fan.ndjson")).publish(opened), /publication-target-busy/);
+  await assert.rejects(new FileLog(file("fan.ndjson")).publish(first), /publication-target-busy/);
   rmSync(file("fan.ndjson.lock"));
 
-  // Command line: publish to two places, re-check, check a mirror, notice a change.
-  writeFileSync(file("manifest.json"), JSON.stringify(manifest));
-  writeFileSync(file("certificate.json"), JSON.stringify([statement, [["1", "00"]]]));
-  const targets = ["log:" + file("cli.ndjson"), "dir:" + file("cli-site")];
-  const run = cli("publish", "final", file("manifest.json"), ...targets);
+  // Verify against explicitly selected copies. A report never selects its own targets.
+  const inputs = (name: string, pair: typeof pins, retainedBytes: Buffer, recordBytes: Buffer) => {
+    const path = file(name + ".summary");
+    const recordPath = file(name + ".svt1");
+    writeFileSync(path, retainedBytes);
+    writeFileSync(recordPath, recordBytes);
+    return [pair.definition, pair.election, path, recordPath] as const;
+  };
+  const approved = inputs("approved", pins, retained, t.valid);
+  const different = inputs("different", pins, alternate, t.empty);
+  const logSpec = "log:" + file("cli.ndjson");
+  const dirSpec = "dir:" + file("cli-site");
+  const targets = [logSpec, dirSpec];
+  const alias = "log:" + file("cli.ndjson") + "/../cli.ndjson";
+  assert.equal(cli("publish", ...approved, logSpec, alias).status, 1);
+  assert.equal(existsSync(file("cli.ndjson")), false);
+  const run = cli("publish", ...approved, ...targets);
   assert.equal(run.stderr, "");
   assert.equal(run.status, 0);
   assert.deepEqual(found(run.stdout, /"anchor":"([0-9a-f]+)"/g), all(anchorOf(final)));
-  writeFileSync(file("report.json"), run.stdout);
-  assert.equal(cli("publish", "opened", pin, ...targets).status, 0);
-  assert.equal(cli("publish", "checkpoint", file("certificate.json"), ...targets).status, 0);
-  const verified = cli("verify", file("report.json"));
-  assert.equal(verified.status, 0);
+  const reportPath = file("report.json");
+  writeFileSync(reportPath, run.stdout);
+  const verify = (...specs: string[]) => cli("verify", ...approved, reportPath, ...specs);
+  const verified = verify(...targets);
+  assert.equal(verified.status, 0, verified.stderr);
   assert.deepEqual(found(verified.stdout, /"ok":(\w+)/g), ["true", "true"]);
-  const listed = cli("list", "log:" + file("cli.ndjson"));
-  assert.deepEqual(found(listed.stdout, /"stage":"(\w+)"/g), ["final", "opened", "checkpoint"]);
-  const listedSite = cli("list", "dir:" + file("cli-site"));
-  assert.deepEqual(found(listedSite.stdout, /"stage":"(\w+)"/g), ["checkpoint", "final", "opened"]);
+  assert.equal(verify().status, 1);
+  assert.equal(verify(dirSpec).status, 1);
+  assert.equal(verify(dirSpec, logSpec).status, 1);
+  assert.equal(verify(logSpec, logSpec).status, 1);
+  assert.equal(cli("verify", ...different, reportPath, ...targets).status, 1);
+  writeFileSync(file("edited-report.json"), run.stdout.replace(anchorOf(final), anchorOf(other)));
+  assert.equal(cli("verify", ...approved, file("edited-report.json"), ...targets).status, 1);
+
+  // Treat receipt locations as labels. Only the two explicit paths can select files.
+  const movedReport = run.stdout
+    .replaceAll(file("cli-site"), file("absent-site"))
+    .replaceAll(file("cli.ndjson"), file("absent.ndjson"));
+  writeFileSync(file("moved.json"), movedReport);
+  assert.notEqual(movedReport, run.stdout);
+  assert.equal(cli("verify", ...approved, file("moved.json"), ...targets).status, 0);
+
+  // A retry returns the original receipts. The lists still contain just one entry.
+  const retry = cli("publish", ...approved, ...targets);
+  assert.equal(retry.status, 0);
+  assert.equal(retry.stdout, run.stdout);
+  for (const target of targets) {
+    const listed = cli("list", target);
+    assert.equal(listed.status, 0);
+    assert.deepEqual(found(listed.stdout, /"anchor":"([0-9a-f]+)"/g), [anchorOf(final)]);
+    assert.ok(listed.stdout.includes(commitmentJson(final)));
+  }
   cpSync(file("cli-site"), file("cli-mirror"), { recursive: true });
-  assert.equal(cli("verify", file("report.json"), "dir:" + file("cli-mirror")).status, 0);
-  // Another directory published at another time is a different record, with its own receipt.
-  assert.equal(cli("verify", file("report.json"), "dir:" + file("mirror")).status, 1);
-  assert.equal(cli("verify", file("report.json"), "dir:" + file("missing")).status, 1);
+  const copy = "dir:" + file("cli-mirror");
+  assert.equal(verify(logSpec, copy).status, 0);
+  // Even a matching summary digest cannot authorize a corrupted witness signature.
+  const wrongDefinition = { ...pins, definition: t.election };
+  const wrongElection = { ...pins, election: t.pin };
+  const rejectedInputs = [
+    inputs("bad-witness", witnessPins, badWitness, w.invalidExtra),
+    inputs(
+      "wrong-definition",
+      wrongDefinition,
+      summary(wrongDefinition, entries, t.valid),
+      t.valid,
+    ),
+    inputs("wrong-election", wrongElection, summary(wrongElection, entries, t.valid), t.valid),
+    inputs("wrong-head", pins, summary(pins, entries.slice(0, -1), t.valid), t.valid),
+    inputs("missing-lf", pins, retained.subarray(0, -1), t.valid),
+    inputs("other-tally", pins, retained, t.empty),
+    [t.pin.toUpperCase(), t.election, approved[2], approved[3]],
+  ];
+  const untouched = file("untouched");
+  for (const args of rejectedInputs) {
+    const bad = cli(
+      "publish",
+      ...args,
+      "log:" + join(untouched, "log"),
+      "dir:" + join(untouched, "site"),
+    );
+    assert.equal(bad.status, 1);
+    assert.equal(bad.stdout, "");
+    assert.equal(existsSync(untouched), false);
+    assert.equal(cli("verify", ...args, reportPath, logSpec, copy).status, 1);
+  }
+
+  // An independently published directory has its own timestamp and receipt.
+  assert.equal(verify(logSpec, "dir:" + file("mirror")).status, 1);
+  assert.equal(verify(logSpec, "dir:" + file("missing")).status, 1);
   writeFileSync(
     file("cli.ndjson"),
-    readFileSync(file("cli.ndjson"), "utf8").replace(final.digest, hex("swapped")),
+    readFileSync(file("cli.ndjson"), "utf8").replace(final.summary, hex("swapped")),
   );
-  const refused = cli("verify", file("report.json"));
+  const refused = verify(...targets);
   assert.equal(refused.status, 1);
   assert.match(refused.stdout, /log-entry-changed/);
-  // One target cannot be written. The other still publishes and the exit status says so.
-  const partial = cli(
-    "publish",
-    "opened",
-    pin,
-    "dir:" + file("partial"),
-    "log:" + file("manifest.json", "x"),
-  );
+
+  // One unwritable target leaves the other receipt available to check.
+  const partialSite = "dir:" + file("partial");
+  const partial = cli("publish", ...approved, partialSite, "log:" + join(approved[2], "x"));
   assert.equal(partial.status, 1);
   assert.deepEqual(found(partial.stdout, /"ok":(\w+)/g), ["true", "false"]);
-  writeFileSync(file("bad.json"), JSON.stringify({ ...manifest, voter: "alice@example.test" }));
-  const bad = cli("publish", "final", file("bad.json"), ...targets);
-  assert.equal(bad.status, 1);
-  assert.equal(bad.stdout, "");
-  assert.equal(bad.stderr, "Publication stopped: invalid-manifest\n");
-  assert.equal(cli("publish", "final", file("manifest.json")).status, 1);
+  writeFileSync(file("partial.json"), partial.stdout);
+  const partialCheck = cli("verify", ...approved, file("partial.json"), partialSite);
+  assert.equal(partialCheck.status, 1);
+  assert.deepEqual(found(partialCheck.stdout, /"ok":(\w+)/g), ["true"]);
+
+  assert.equal(cli("publish", ...approved).status, 1);
   assert.equal(cli("unknown").status, 1);
 
-  console.log(
-    "Publication round trips, tamper detection on both targets, partial fan-out and fixed-shape rejection passed.",
-  );
+  console.log("Verified signed publications, local retries, tamper detection and partial fan-out.");
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

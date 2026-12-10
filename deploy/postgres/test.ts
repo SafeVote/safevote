@@ -3,11 +3,10 @@ import assert from "node:assert/strict";
 import type { Pool as PgPool } from "pg";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { chmod, copyFile, link, mkdtemp, open, rm } from "node:fs/promises";
+import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { B, W, read, signature } from "../../remote/shared.ts";
+import { B, read, signature } from "../../remote/shared.ts";
 import type { Credential, Envelope } from "../../remote/shared.ts";
 import { setup, witness, seal, decrypt, tally } from "../../remote/operations.ts";
 import {
@@ -19,7 +18,6 @@ import {
   freeze,
   recoverBoard,
 } from "./intake.ts";
-import { finalCommitment, type FinalCommitment } from "../commitment.ts";
 import { checkedTrust, retainedTicket, rows, strings, text } from "./wire.ts";
 import type { Archive, Stored } from "./wire.ts";
 
@@ -50,32 +48,6 @@ const archive: Archive = {
     if (!files.has(key)) files.set(key, { version: "v" + files.size, bytes });
   },
 };
-// Exercise offline publication after every database connection has closed.
-// Verify the staged bytes and link that same file into place exactly once.
-async function publishVerified(
-  pin: string,
-  frozenClose: string,
-  source: string,
-  directory: string,
-): Promise<FinalCommitment> {
-  const stage = await mkdtemp(join(directory, ".safevote-final-"));
-  const staged = join(stage, "record");
-  try {
-    await copyFile(source, staged);
-    const out = await open(staged, "r");
-    try {
-      await out.sync();
-    } finally {
-      await out.close();
-    }
-    const manifest = await finalCommitment(pin, staged, frozenClose);
-    await chmod(staged, 0o444);
-    await link(staged, join(directory, "result.ndjson"));
-    return manifest;
-  } finally {
-    await rm(stage, { recursive: true, force: true });
-  }
-}
 
 // A revision gap and a freeze blocked on the archive must each latch
 // the deadline, even when the next request sees an earlier clock.
@@ -432,32 +404,15 @@ try {
   const shares = await Promise.all(
     [1, 3].map((i) => decrypt(path("poll", "guardians", i + ".json"), sealed)),
   );
-  await tally(pin, sealed, final, shares);
-  const evidence = await finalCommitment(pin, final, checked.close);
-  const publicDir = path("poll", "public");
-  const published = join(publicDir, "result.ndjson");
-  await assert.rejects(
-    publishVerified(pin, W.hex(B.random(32)), final, publicDir),
-    /unverified-publication/,
-  );
-  assert(!existsSync(published));
-  assert.deepEqual(await publishVerified(pin, checked.close, final, publicDir), evidence);
-  assert.deepEqual(readFileSync(published), readFileSync(final));
-  await assert.rejects(publishVerified(pin, checked.close, final, publicDir), { code: "EEXIST" });
-  assert.deepEqual(readFileSync(published), readFileSync(final));
-  assert.deepEqual(Object.keys(evidence).toSorted(), [
-    "close",
-    "commitment",
-    "kind",
-    "pin",
-    "recordHash",
-  ]);
-  assert.equal(evidence.recordHash, createHash("sha256").update(readFileSync(final)).digest("hex"));
-  await assert.rejects(finalCommitment(pin, final, W.hex(B.random(32))));
-  writeFileSync(path("truncated"), readFileSync(final).subarray(0, -1));
-  await assert.rejects(finalCommitment(pin, path("truncated"), checked.close));
+  // Lean recounts the final record before tally links it into place.
+  const result = await tally(pin, sealed, final, shares);
+  assert.equal(result.check, "verified-recount");
+  assert.equal(result.electionPin, pin);
+  assert.equal(result.close, checked.close);
+  assert.equal(result.admissions, checked.admissions);
+  assert.equal(result.turnout, checked.turnout);
   console.log(
-    "PostgreSQL privileges, retries, lock deadline, deadline latch, archive loss, frozen export, database-free recovery and final digest passed.",
+    "PostgreSQL privileges, retries, lock deadline, deadline latch, archive loss, frozen export, database-free recovery and final recount at the frozen close passed.",
   );
 } finally {
   await Promise.all([owner, intake, worker, close].filter((p) => !p.ending).map((p) => p.end()));

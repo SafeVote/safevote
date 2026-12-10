@@ -166,6 +166,8 @@ node scripts/poll-archive.ts recover "$PIN" "$CODE" summary.txt result.svt > che
 
 The command compares the exact bytes with the saved digest and asks Lean to recheck the full signed tally against both pins and the approved head. It emits the checked record only on success. It needs no database, signers or network. This recovers a completed result for review. It cannot resume voting or reconstruct a missing record.
 
+To check that copies of the approved result agree, use the [local publication walkthrough](../publication/README.md#try-it) from a checkout. It uses the same two codes, summary and signed record. Keep the original files even after both targets return receipts.
+
 ### Package the PostgreSQL poll
 
 Run `make package-poll` to create `build/postgres-poll`. To choose another location, set `POLL_PACKAGE` to a new absolute path under an existing directory. The builder refuses to overwrite a directory. It includes both sites, their runtime dependencies and a Format 2-only Lean executable. Provision the database separately as above.

@@ -1,26 +1,7 @@
 // Release no bytes until Lean checks the signed record and voting boundary.
-import { constants, closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { readBoundedFile } from "./read-bounded-file.ts";
 import { recoverPollArchive, summarizePoll } from "../remote/format2/poll-archive.ts";
 import { readFrozenPrefix } from "../remote/format2/prefix.ts";
-
-function read(path: string, limit: number) {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const info = fstatSync(fd);
-    if (!info.isFile() || info.size < 1 || info.size > limit) throw Error("invalid-file");
-    const data = Buffer.alloc(info.size);
-    let offset = 0;
-    while (offset < data.length) {
-      const n = readSync(fd, data, offset, data.length - offset, null);
-      if (!n) throw Error("short-read");
-      offset += n;
-    }
-    if (readSync(fd, Buffer.alloc(1), 0, 1, null)) throw Error("long-read");
-    return data;
-  } finally {
-    closeSync(fd);
-  }
-}
 
 async function main() {
   const [, , action, definition, election, path, archive] = process.argv;
@@ -38,8 +19,8 @@ async function main() {
   )
     throw Error("invalid-arguments");
   const pins = { definition, election };
-  const record = read(archive, 16 * 1024 * 1024);
-  if (action === "recover") return recoverPollArchive(pins, read(path, 512), record);
+  const record = readBoundedFile(archive, 16 * 1024 * 1024);
+  if (action === "recover") return recoverPollArchive(pins, readBoundedFile(path, 512), record);
   return summarizePoll(pins, await readFrozenPrefix(path, pins), record);
 }
 

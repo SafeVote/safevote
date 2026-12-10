@@ -1,50 +1,22 @@
-// What SafeVote publishes outside its own systems, and nothing more.
-//
-// A publication commitment names one election, one stage and one existing
-// 32-byte digest. It is a fixed-size public value: the canonical encoding is
-// exactly 92 bytes and has no room for a voter, a key, a choice or free text.
-// This module computes no new hash of a ballot record. It wraps the digests the
-// verified pipeline already produces:
-//
-//   opened      the election pin, H("config", J(config)) from docs/box-wire.md
-//   checkpoint  the witness message of a live statement, as signed by
-//               remote/witness-state.ts: SHA-256("SafeVote/live-1\0" || J(statement))
-//   final       the commitment in the safevote-final-1 manifest built by
-//               deploy/commitment.ts
-//
-// The anchor is SHA-256 over the canonical encoding. It is the single value an
-// external log or ledger carries. No network, database or key is used here.
+// The two public election identifiers and the digest of the exact approved
+// poll summary. No publication time, target data or voter fields enter the anchor.
 import { createHash } from "node:crypto";
+import { recoverPollArchive } from "../remote/format2/poll-archive.ts";
+import type { Pins } from "../remote/format2/recording.ts";
 
 declare const digestBrand: unique symbol;
-/** Exactly 64 lowercase hexadecimal characters: one SHA-256 output. */
 export type Digest = string & { readonly [digestBrand]: "sha256-hex" };
 
-export const commitmentFormat = "safevote-publication-1";
-export const stages = ["opened", "checkpoint", "final"] as const;
-export type Stage = (typeof stages)[number];
-
-/**
- * The complete public shape. Every field is a literal, a digest or a bounded
- * count. Publication time is deliberately absent: it belongs to each target's
- * receipt, so independent publishers derive the same anchor.
- */
+export const commitmentFormat = "safevote-final-2";
 export interface Commitment {
   readonly format: typeof commitmentFormat;
-  readonly stage: Stage;
-  /** Election pin. It already binds the configuration and the roll digest. */
-  readonly pin: Digest;
-  /** Retained admissions covered by a checkpoint. Zero for opened and final. */
-  readonly position: number;
-  /** The existing digest for this stage. Equal to the pin when opened. */
-  readonly digest: Digest;
+  readonly definition: Digest;
+  readonly election: Digest;
+  readonly summary: Digest;
 }
 
-const domain = Buffer.from("SafeVote/publication-1\0", "utf8");
-const stageByte: Readonly<Record<Stage, number>> = { opened: 1, checkpoint: 2, final: 3 };
-const maximumPosition = 0xffffffff;
-/** Length in bytes of the canonical encoding. */
-export const encodedLength: number = domain.length + 1 + 32 + 4 + 32;
+const domain = Buffer.from("SafeVote/final-2\0", "utf8");
+export const encodedLength: number = domain.length + 3 * 32;
 
 /** Stop with a stable, non-sensitive reason code. Never include input values. */
 export function fail(code: string): never {
@@ -75,165 +47,92 @@ export function exactRecord(
   )
     fail(code);
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value)) out[k] = v;
+  for (const key of keys) {
+    const field = Object.getOwnPropertyDescriptor(value, key);
+    if (!field?.enumerable || !("value" in field)) fail(code);
+    out[key] = field.value;
+  }
   return out;
 }
 
-/** An array of exactly the expected length, with untyped members. */
-export function tuple(value: unknown, length: number, code: string): readonly unknown[] {
-  if (!Array.isArray(value) || value.length !== length) fail(code);
-  const items: readonly unknown[] = value;
-  return items;
-}
-
-export function count(value: unknown, code: string, maximum: number = maximumPosition): number {
+export function count(value: unknown, code: string, maximum: number = 0xffffffff): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= maximum
     ? value
     : fail(code);
 }
 
-function isStage(value: unknown): value is Stage {
-  return stages.some((s) => s === value);
+function sha256(bytes: Buffer): Digest {
+  return digest(createHash("sha256").update(bytes).digest("hex"));
 }
 
-const commitmentKeys = ["format", "stage", "pin", "position", "digest"] as const;
+/** Use the independently held summary, including its final LF. Before releasing
+ * a commitment, replay the signed tally and check its pre-close size and root. */
+export async function verifiedFinal(
+  pins: Pins,
+  retained: Buffer,
+  record: Buffer,
+): Promise<Commitment> {
+  const definition = digest(pins?.definition, "invalid-pin");
+  const election = digest(pins?.election, "invalid-pin");
+  if (!Buffer.isBuffer(retained) || !retained.length || retained.length > 512)
+    fail("invalid-summary");
+  if (!Buffer.isBuffer(record) || !record.length || record.length > 16 * 1024 * 1024)
+    fail("limits.exceeded");
+  const summary = Buffer.from(retained);
+  const tally = Buffer.from(record);
+  try {
+    await recoverPollArchive({ definition, election }, summary, tally);
+  } catch (error) {
+    // A JSON parser error can quote input bytes. Keep them out of public reports.
+    if (error instanceof SyntaxError) fail("invalid-summary");
+    throw error;
+  }
+  return { format: commitmentFormat, definition, election, summary: sha256(summary) };
+}
 
-/**
- * The runtime gate every publisher and verifier passes through. Anything that
- * is not exactly the fixed public shape is rejected, including a well-formed
- * commitment carrying one extra property.
- */
+/** Check the public shape only. An observer needs verifiedFinal to establish
+ * that a published commitment matches an approved election record. */
 export function parseCommitment(value: unknown): Commitment {
   const code = "invalid-commitment";
-  const r = exactRecord(value, commitmentKeys, code);
-  const stage = r["stage"];
-  if (r["format"] !== commitmentFormat || !isStage(stage)) fail(code);
-  const pin = digest(r["pin"], code);
-  const subject = digest(r["digest"], code);
-  const position = count(r["position"], code);
-  if (stage !== "checkpoint" && position !== 0) fail(code);
-  if (stage === "opened" && subject !== pin) fail(code);
-  return { format: commitmentFormat, stage, pin, position, digest: subject };
+  const r = exactRecord(value, ["format", "definition", "election", "summary"], code);
+  if (r["format"] !== commitmentFormat) fail(code);
+  return {
+    format: commitmentFormat,
+    definition: digest(r["definition"], code),
+    election: digest(r["election"], code),
+    summary: digest(r["summary"], code),
+  };
 }
 
-/**
- * Canonical bytes:
- *   UTF8("SafeVote/publication-1") || 0x00 || stage (1 byte: 1 opened, 2 checkpoint, 3 final)
- *   || pin (32 raw bytes) || position (4 bytes, big-endian) || digest (32 raw bytes)
- */
 export function encodeCommitment(value: Commitment): Buffer {
   const c = parseCommitment(value);
-  const position = Buffer.alloc(4);
-  position.writeUInt32BE(c.position);
-  const bytes = Buffer.concat([
+  return Buffer.concat([
     domain,
-    Buffer.from([stageByte[c.stage]]),
-    Buffer.from(c.pin, "hex"),
-    position,
-    Buffer.from(c.digest, "hex"),
+    Buffer.from(c.definition, "hex"),
+    Buffer.from(c.election, "hex"),
+    Buffer.from(c.summary, "hex"),
   ]);
-  return bytes.length === encodedLength ? bytes : fail("invalid-commitment");
 }
 
 export function decodeCommitment(bytes: Uint8Array): Commitment {
   const code = "invalid-encoding";
+  if (!(bytes instanceof Uint8Array) || bytes.length !== encodedLength) fail(code);
   const b = Buffer.from(bytes);
-  if (b.length !== encodedLength || !b.subarray(0, domain.length).equals(domain)) fail(code);
-  let at = domain.length;
-  const tag = b.readUInt8(at++);
-  const stage = stages.find((s) => stageByte[s] === tag) ?? fail(code);
-  const pin = b.toString("hex", at, (at += 32));
-  const position = b.readUInt32BE(at);
-  const subject = b.toString("hex", at + 4, at + 36);
-  return parseCommitment({ format: commitmentFormat, stage, pin, position, digest: subject });
+  if (!b.subarray(0, domain.length).equals(domain)) fail(code);
+  const at = domain.length;
+  return {
+    format: commitmentFormat,
+    definition: digest(b.toString("hex", at, at + 32), code),
+    election: digest(b.toString("hex", at + 32, at + 64), code),
+    summary: digest(b.toString("hex", at + 64), code),
+  };
 }
 
-/** The single 32-byte value an external target carries for this commitment. */
 export function anchorOf(value: Commitment): Digest {
-  return digest(createHash("sha256").update(encodeCommitment(value)).digest("hex"));
+  return sha256(encodeCommitment(value));
 }
 
-/** One canonical JSON spelling, with a fixed key order, for files and logs. */
+/** parseCommitment constructs fields in canonical order, regardless of input order. */
 export function commitmentJson(value: Commitment): string {
-  const c = parseCommitment(value);
-  return JSON.stringify({
-    format: c.format,
-    stage: c.stage,
-    pin: c.pin,
-    position: c.position,
-    digest: c.digest,
-  });
-}
-
-/** Election opened and roster locked: the pin is the existing digest. */
-export function fromElectionPin(pin: unknown): Commitment {
-  const p = digest(pin, "invalid-pin");
-  return parseCommitment({
-    format: commitmentFormat,
-    stage: "opened",
-    pin: p,
-    position: 0,
-    digest: p,
-  });
-}
-
-const decimal = (value: unknown, code: string): number => {
-  if (typeof value !== "string" || !/^(?:0|[1-9]\d{0,9})$/.test(value)) fail(code);
-  return count(Number(value), code);
-};
-
-/**
- * A live-prefix checkpoint. Takes the witnessed statement
- * `[["sv-live-1", pin, generation, phase, retained, head, nonce, successor], close, boardHash, turnout]`
- * and publishes the same 32-byte message the witnesses signed. This function
- * checks shape only. Verify the witness quorum first with
- * `verifyCheckpoint` in deploy/postgres/recovery.ts.
- */
-export function fromLiveStatement(statement: unknown): Commitment {
-  const code = "invalid-statement";
-  const [request, close, boardHash, turnout] = tuple(statement, 4, code);
-  const [tag, pin, generation, phase, retained, head, nonce, successor] = tuple(request, 8, code);
-  if (tag !== "sv-live-1" || (phase !== "live" && phase !== "handoff")) fail(code);
-  if (phase === "handoff" ? !isDigest(successor) : successor !== "") fail(code);
-  if (decimal(generation, code) < 1) fail(code);
-  const position = decimal(retained, code);
-  if (decimal(turnout, code) > position) fail(code);
-  for (const value of [head, nonce, close, boardHash]) digest(value, code);
-  const message = createHash("sha256")
-    .update("SafeVote/live-1\0")
-    .update(JSON.stringify(statement))
-    .digest("hex");
-  return parseCommitment({
-    format: commitmentFormat,
-    stage: "checkpoint",
-    pin: digest(pin, code),
-    position,
-    digest: message,
-  });
-}
-
-/**
- * The final close. Takes the `safevote-final-1` manifest from deploy/commitment.ts,
- * recomputes its domain-separated commitment from the pin, close and record
- * hash, and publishes that commitment unchanged.
- */
-export function fromFinalManifest(manifest: unknown): Commitment {
-  const code = "invalid-manifest";
-  const r = exactRecord(manifest, ["kind", "pin", "close", "recordHash", "commitment"], code);
-  if (r["kind"] !== "safevote-final-1") fail(code);
-  const pin = digest(r["pin"], code);
-  const close = digest(r["close"], code);
-  const recordHash = digest(r["recordHash"], code);
-  const expected = createHash("sha256")
-    .update("SafeVote/final-1\0")
-    .update(Buffer.from(pin + close + recordHash, "hex"))
-    .digest("hex");
-  if (r["commitment"] !== expected) fail("manifest-commitment-mismatch");
-  return parseCommitment({
-    format: commitmentFormat,
-    stage: "final",
-    pin,
-    position: 0,
-    digest: expected,
-  });
+  return JSON.stringify(parseCommitment(value));
 }

@@ -4,7 +4,7 @@
 //   index.json
 //     {"format":"safevote-publication-index-1","entries":[{"path":..,"anchor":..,"publishedAt":..}]}
 //     Entries are in strictly ascending path order.
-//   commitments/PIN/STAGE-POSITION-ANCHOR.json
+//   commitments/ELECTION/ANCHOR.json
 //     {"format":"safevote-publication-record-1","publishedAt":SECONDS,"commitment":{...},"anchor":HEX}
 //
 // A record's path is derived from its commitment, so a reader with a commitment
@@ -38,8 +38,7 @@ import {
 
 const indexFormat = "safevote-publication-index-1";
 const recordFormat = "safevote-publication-record-1";
-const recordPath =
-  /^commitments\/[0-9a-f]{64}\/(?:opened|checkpoint|final)-\d{10}-[0-9a-f]{64}\.json$/;
+const recordPath = /^commitments\/[0-9a-f]{64}\/[0-9a-f]{64}\.json$/;
 
 export interface StaticDirectoryReceipt extends PublicationReceipt {
   readonly kind: "static-directory";
@@ -60,8 +59,7 @@ interface IndexEntry {
 /** Where a commitment's record lives, relative to the root. */
 export function recordPathOf(commitment: Commitment): string {
   const c = parseCommitment(commitment);
-  const position = String(c.position).padStart(10, "0");
-  return `commitments/${c.pin}/${c.stage}-${position}-${anchorOf(c)}.json`;
+  return `commitments/${c.election}/${anchorOf(c)}.json`;
 }
 
 function recordBytes(commitment: Commitment, publishedAt: number): string {
@@ -122,7 +120,7 @@ function parseIndex(bytes: Uint8Array | undefined): IndexEntry[] {
     const path = e["path"];
     if (typeof path !== "string" || !recordPath.test(path)) fail(code);
     const anchor = digest(e["anchor"], code);
-    if (!path.endsWith(`-${anchor}.json`)) fail(code);
+    if (!path.endsWith(`/${anchor}.json`)) fail(code);
     entries.push({ path, anchor, publishedAt: count(e["publishedAt"], code, maximumSecond) });
   }
   // Reordering or repeating a row is a change, even when every row is individually valid.
@@ -135,7 +133,8 @@ function parseIndex(bytes: Uint8Array | undefined): IndexEntry[] {
 export function parseStaticDirectoryReceipt(value: unknown): StaticDirectoryReceipt {
   const { base, rest } = receiptFields(value, "static-directory", ["path"]);
   const path = rest["path"];
-  if (typeof path !== "string" || !recordPath.test(path)) fail("invalid-receipt");
+  if (typeof path !== "string" || !recordPath.test(path) || !path.endsWith(`/${base.anchor}.json`))
+    fail("invalid-receipt");
   return { ...base, path };
 }
 
@@ -187,7 +186,7 @@ export class StaticDirectory implements Target<StaticDirectoryReceipt> {
   async publish(commitment: Commitment): Promise<StaticDirectoryReceipt> {
     const checked = parseCommitment(commitment);
     const path = recordPathOf(checked);
-    await mkdir(join(this.root, "commitments", checked.pin), { recursive: true });
+    await mkdir(join(this.root, "commitments", checked.election), { recursive: true });
     return withLock(join(this.root, ".lock"), async () => {
       const index = await this.#index();
       const stored = await readOptional(this.#file(path));
@@ -247,13 +246,13 @@ export class StaticDirectory implements Target<StaticDirectoryReceipt> {
       }),
     );
     const listed = new Set(index.map((e) => e.path));
-    const pins = await readdir(join(this.root, "commitments")).catch((err: unknown) =>
+    const elections = await readdir(join(this.root, "commitments")).catch((err: unknown) =>
       errorCode(err) === "ENOENT" ? [] : Promise.reject(err),
     );
     const found = await Promise.all(
-      pins.map(async (pin) =>
-        (await readdir(join(this.root, "commitments", pin))).map(
-          (name) => `commitments/${pin}/${name}`,
+      elections.map(async (election) =>
+        (await readdir(join(this.root, "commitments", election))).map(
+          (name) => `commitments/${election}/${name}`,
         ),
       ),
     );

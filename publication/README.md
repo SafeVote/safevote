@@ -1,74 +1,38 @@
-# Publishing evidence commitments
+# Check a published election result
 
-This directory puts a small public value in places SafeVote does not control, and lets anyone check later that the value is still there. It accepts public digests from Format 1 research records. It never sees a ballot, a roll, a receipt or a key.
+A reviewer can confirm that a local log and a static directory both contain a fingerprint of the exact Format 2 result they approved. Voting and counting work independently of these copies. This experiment runs after closing and uses local files only.
 
-**Status.** A research prototype with two local targets and a command line. Nothing calls it yet. The public-ledger target is a typed sketch with no implementation. Use synthetic data.
+## Try it
 
-## What an anchor can and cannot tell you
+Run `make publication-test` to create temporary targets, publish a signed test result, retry it, verify both copies and exercise changed files and partial failure. The test cleans up its temporary directory.
 
-An anchor corroborates that one digest existed at one target by some time. It cannot establish eligibility, completeness or availability. This matches the [assurance notes](../docs/assurance.md) and the [publication boundary](../docs/hosting.md#future-publication-boundary).
-
-- A published digest does not make the election record available. Keep the record in independent archives.
-- A digest of an incomplete board is still a valid digest. Witnesses and saved receipts address completeness.
-- The publication time on a local target is the publisher's own clock. Only a target the publisher cannot rewrite gives that time meaning to a third party.
-- A failed or missing publication never changes a count, a receipt or a close.
-- Two different `final` commitments for one election are evidence of equivocation. Preserve both. The targets record what they are given and do not arbitrate.
-
-## What is published
-
-One [commitment](commitment.ts) names an election, a stage and one existing 32-byte digest.
-
-| Stage | Digest published | Produced by |
-| --- | --- | --- |
-| `opened` | The election pin, which binds the configuration and roll digest | [Wire profile](../docs/box-wire.md) |
-| `checkpoint` | The message the witnesses signed for a live statement, with the retained count as `position` | [Witness state](../remote/witness-state.ts) and [live recovery](../docs/recovery.md) |
-| `final` | The `commitment` in the `safevote-final-1` manifest | [Commitment builder](../deploy/commitment.ts) |
-
-The canonical encoding is exactly 92 bytes:
-
-```text
-UTF8("SafeVote/publication-1") || 0x00 || stage || pin || position || digest
-                                          1 byte   32     4 bytes BE  32
-stage: 1 opened, 2 checkpoint, 3 final
-```
-
-The **anchor** is SHA-256 over those bytes. It is the single value a target carries. Publication time is not part of the commitment, so independent publishers derive the same anchor.
-
-Nothing published can hold a voter identity, a key-to-identity mapping or a choice. The `Commitment` type has only a format literal, a stage, two branded digests and a bounded integer. At runtime `parseCommitment` accepts a plain object with exactly those five keys and rejects anything else, including one extra property. Every publisher and verifier calls it. Receipts and stored files are checked the same way and must match one canonical spelling byte for byte.
-
-Timing is still visible. A checkpoint shows how many returns were retained by a given time. The current public record already exposes that. Review it for small cohorts.
-
-## Interfaces
-
-[target.ts](target.ts) defines the boundary.
-
-- `Publisher.publish(commitment)` returns a `PublicationReceipt`: target kind, location, anchor, the target's publication time and a target-specific reference. Publishing the same commitment again returns the same entry.
-- `PublicationVerifier.verify(commitment, receipt)` confirms the target still shows exactly that commitment. It returns `{ ok: false, reason }` for an evidence problem and does not throw.
-- [`MultiPublisher`](multi.ts) offers one commitment to several targets and reports a result per target. Use it by default. The caller decides how many receipts are enough.
-
-| Target | Layout | Detects |
-| --- | --- | --- |
-| [`FileLog`](file-log.ts) | One NDJSON file. Each line holds its index, the previous line's hash and its own hash. Appends are synchronized. | An edited, removed or reordered line from the chain alone. Lines cut from the end only against a receipt or a remembered `head()`. |
-| [`StaticDirectory`](static-directory.ts) | `index.json` and one immutable file per commitment under `commitments/PIN/`. Copy it to any static host or object store. | A changed or missing record, and a reordered, shortened or damaged index. `list()` also finds a record the index omits. |
-
-Keep receipts somewhere other than the target they describe. Someone who can rewrite a whole log can produce a new valid chain. A receipt held elsewhere exposes it.
-
-## Command line
-
-Run from the repository root with Node 24.12 or later. No packages are needed.
+For a result from the [single-question poll](../docs/organizer.md#check-an-archived-result-after-database-loss), keep the signed `result.svt`, a trusted reviewer's `summary.txt`, the definition pin in `PIN` and the election code in `CODE`. Use a fresh directory for the targets. Run from the repository root.
 
 ```sh
-node publication/cli.ts publish opened PIN log:anchors.ndjson dir:public-anchors
-node publication/cli.ts publish checkpoint CERTIFICATE_JSON log:anchors.ndjson dir:public-anchors
-node publication/cli.ts publish final MANIFEST_JSON log:anchors.ndjson dir:public-anchors > report.json
-node publication/cli.ts verify report.json
-node publication/cli.ts verify report.json dir:/path/to/downloaded-mirror
-node publication/cli.ts list log:anchors.ndjson
+make poll-cli
+node publication/cli.ts publish "$PIN" "$CODE" summary.txt result.svt log:results.ndjson dir:mirror > report.json
+node publication/cli.ts verify "$PIN" "$CODE" summary.txt result.svt report.json log:results.ndjson dir:mirror
+node publication/cli.ts list log:results.ndjson
+node publication/cli.ts list dir:mirror
 ```
 
-`MANIFEST_JSON` contains the JSON result of [`finalCommitment`](../deploy/commitment.ts). `CERTIFICATE_JSON` contains a checkpoint certificate or a bare live statement. The publication command checks its shape only. First verify the full certificate against the trusted election and original request with [`verifyCheckpoint`](../deploy/postgres/recovery.ts). `publish` prints a report with one result per target and exits with status 1 if any target failed. `verify` exits with status 1 unless every receipt checks.
+Keep the report separately from both targets. It contains the public commitment, the anchor and each target's receipt or failure. It also includes local paths. For verification, supply one path per successful receipt, in report order. An independently obtained copy of the same kind works. The command reads only the locations you supply. A partial publication returns a nonzero exit status and preserves the successful receipts. Retry with the same inputs. A target that already holds the anchor returns its original receipt.
 
-Test with `node publication/test.ts`. It covers round trips on both targets, an edited, removed, reordered and truncated log, the equivalent directory changes, a fan-out with failing targets and rejection of every payload that is not the fixed public shape.
+## What a reviewer checks
+
+1. The [command](cli.ts) reads the retained summary and signed record and supplies both original identifiers to [archive recovery](../remote/format2/poll-archive.ts). Lean checks the signed election against the approved pre-close size and root. The archive check also binds the exact signed record bytes to the summary.
+2. [The commitment](commitment.ts) contains `format` set to `safevote-final-2`, the definition pin, the election code and the SHA-256 of the exact summary including its final newline. The three digests use lowercase hexadecimal in JSON.
+3. The anchor is SHA-256 over the following 113 bytes. Each digest contributes 32 raw bytes. The text prefix ends with one zero byte.
+
+```text
+UTF8("SafeVote/final-2") || 0x00 || definition || election || SHA256(summary file)
+```
+
+4. The [file log](file-log.ts) links each entry to the previous entry by hash. An earlier receipt or remembered head can expose a missing suffix. The [static directory](static-directory.ts) stores an index and a file at `commitments/ELECTION/ANCHOR.json`. Listing the directory checks the files against the index.
+
+The low-level storage adapters check the public shape and integrity of entries. Use the verification command to link an entry to a verified result. Listing a target alone gives no assurance about the election. Two directories on one machine share a failure mode. Their clocks cannot establish an independent publication time. A conflicting anchor warrants investigation. Preserve both signed records and [compare the histories](../docs/spec/tally-wire.md#compare-two-completed-records), since refreshed witness signatures can change the bytes of a valid record.
+
+Keep independently controlled copies of the complete evidence. A fingerprint cannot restore lost ballots or establish that every eligible return reached the service. See [publication and privacy requirements](../docs/publication-evidence.md).
 
 ## Add a target
 
@@ -89,7 +53,7 @@ Keep credentials, endpoints and SDKs inside the target. Do not import a target f
 | What does the receipt hold? | Chain identifier, transaction identifier, block height and hash, and the finality the publisher observed. |
 | How does an auditor check inclusion without trusting SafeVote? | Recompute the anchor from the public commitment. Obtain the transaction and block from a source they choose. Check that the transaction carries the anchor, that the block is in the chain selected by their own trust anchor, and that it meets the finality rule announced before opening. An RPC answer accepted directly means trusting that node. |
 
-Costs and risks to settle before writing an adapter:
+Settle these questions before writing an adapter.
 
 - **Finality and reorganization.** Announce a confirmation depth or finality rule per chain before opening. A receipt written before finality is provisional and must be re-checked. Say what happens when finality stalls.
 - **Key custody.** The posting account needs a funded key. Give it no other authority and keep it away from intake, witness and guardian systems. A stolen key can post junk or spend the balance. It cannot change a commitment, because verification starts from the election's own digests.
@@ -99,15 +63,3 @@ Costs and risks to settle before writing an adapter:
 - **Conflicting anchors.** Presence on a chain is not agreement. Decide the conflict rule before giving any chain authority.
 
 Choices, ballots and rolls never go on chain. A chain is permanent and public, while ballot secrecy depends on cryptographic assumptions that can weaken over decades. A hash of a low-entropy value such as a choice can be reversed by enumeration. The chain adds nothing to eligibility or counting, which the offline verifier already checks from the record.
-
-## Proposed connection to close and release
-
-These are proposals. No existing file calls this directory today.
-
-| Moment | Proposed call site | Commitment |
-| --- | --- | --- |
-| Election opened | After checking the election pin against the authenticated configuration and roll | `fromElectionPin(pin)` |
-| Live checkpoint | After [`verifyCheckpoint(trust, request, certificate)`](../deploy/postgres/recovery.ts) checks the witness quorum | `fromLiveStatement(certificate[0])` |
-| Final close | After [`finalCommitment(pin, file, frozenClose)`](../deploy/commitment.ts) verifies the record and returns its manifest | `fromFinalManifest(manifest)` |
-
-Run publication as a separate step with its own credentials. Keep network, database and signing permissions out of the recount process. Report a publication failure and retry it. Never let it undo or block a verified release.
