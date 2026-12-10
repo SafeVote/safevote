@@ -156,7 +156,11 @@ hosted-install: remote/organizer/node_modules/.safevote-stamp remote/federation/
 	npm ci --prefix $* --ignore-scripts --no-audit --no-fund
 	@touch $@
 
-hosted-test: build web hosted-install
+.PHONY: hosted-format2-test
+hosted-format2-test: build hosted-install
+	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
+
+hosted-test: build web hosted-install hosted-format2-test
 	node tests/test_served.ts
 	node tests/test_control.ts
 	node tests/test_organizer.ts
