@@ -671,11 +671,8 @@ Their styles reverse the display order. All four ciphertext components match
 an [independent calculation](../tests/generate-views.ts). The [group](../tests/SumGroups.lean)
 and [product](../tests/SumAggregate.lean) tests also exercise malformed inputs.
 
-This is the input to decryption. The grouping is a proposal, with no
-count-row authentication yet. Guardian shares, range checks, plaintext
-totals and completeness across contests remain open. The source mapping
-is tested on signed histories. A full proof from log bytes to the reported
-tally remains open.
+The grouping alone is a proposal. The [integer recount](#signed-integer-tallies)
+takes that proposal from a signed row and verifies the published result.
 
 ### Witnessed tally suffix
 
@@ -697,6 +694,32 @@ plus the bounded signed note. [Incremental SHAKE256](../tests/ShakeInput.lean)
 keeps one partial block and the sponge state. Finishing a prefix leaves it
 available for the next update. This is tested code, with no SHAKE correctness
 theorem.
+
+### Signed integer tallies
+
+[Tally.verify](../SafeVote/Format2/Tally.lean) requires a checked canvass.
+It authenticates the final checkpoint, then verifies the [count quorum](../SafeVote/Format2/CountRow.lean)
+and prior-log fingerprints for each row. `Rows.authenticated` ties every
+result to an authenticated row. `Checked.once` requires one per declared
+contest, even when no ballot contributes. The verifier reconstructs the
+group columns from the selected ballot parts in canonical option order.
+
+[SumShares](../SafeVote/Format2/SumShares.lean) checks exactly the threshold
+number of distinct, increasing guardian indices. Each proof binds the
+election, inner canvass root, contest, group, column, guardian, key and
+ciphertext. `Checked.column` gives the interpolation equation for the
+actual factors. `Checked.honest_total` identifies the total assuming a
+valid aggregate opening below the group order and honest factors for
+the sharing polynomial. `Scope.forced` constrains a false proof's challenge.
+It gives no bound on the probability of such a proof succeeding.
+
+[Compiled tests](../tests/Tally.lean) replay a synthetic signed election
+and an empty contest. Validly witnessed variants include a false total,
+a copied proof, a wrong root, missing or reversed guardians, an unauthorized
+signer, a wrong fingerprint, a duplicate row and totals outside the bounds.
+The [generator](../tests/generate-views.ts) uses public test secrets.
+This bounded, unamended integer profile establishes neither freshness nor
+private eligibility. A complete proof from bytes to results remains open.
 
 ### Pinned definition and rules
 

@@ -2,6 +2,7 @@
 // node tests/generate-views.ts > build/views.txt
 // node tests/generate-views.ts --multi > build/multi.txt
 // node tests/generate-views.ts --closed > build/closed.txt
+// node tests/generate-views.ts --tally > build/tally.txt
 // Review the generated evidence with the matching compiled Lean tests before replacing a fixture.
 // Every run creates a new test election. No signing key is serialized.
 import assert from "node:assert/strict";
@@ -16,9 +17,10 @@ import { makeComposite } from "./log/checkpoint.ts";
 import { fixtureKey } from "./sig/composite.ts";
 
 const options = process.argv.slice(2);
-const closed = options.length === 1 && options[0] === "--closed";
+const tally = options.length === 1 && options[0] === "--tally";
+const closed = tally || (options.length === 1 && options[0] === "--closed");
 const multi = closed || (options.length === 1 && options[0] === "--multi");
-assert(options.length === 0 || multi, "expected --multi, --closed or no flag");
+assert(options.length === 0 || multi, "expected --multi, --closed, --tally or no flag");
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
   const encoded = encode(limits, value);
@@ -121,7 +123,7 @@ function row(
   // Our witness and canvass each have one member, at zero-based index 0.
   const signatures = Array.isArray(signer)
     ? signer.map(sign)
-    : kind === "close-row"
+    : kind === "close-row" || kind === "count-row"
       ? [[0n, sign(signer)]]
       : kind === "decision"
         ? [0n, sign(signer)]
@@ -259,6 +261,40 @@ function products(westPart: Uint8Array, eastPart: Uint8Array) {
     const beta = (w.beta * e.beta) % W.P;
     assert.equal(beta, (alpha ** 7n * W.G) % W.P); // one mark per column
     return [W.point(alpha), W.point(beta)];
+  });
+}
+
+// §10.1 public test secrets only. Use the independent BigInt products
+// and the two guardian shares s_i = 7 + 3i from the ceremony above.
+function sharesFor(aggregate: Uint8Array[], root: Uint8Array, nonceBase: bigint) {
+  return [1n, 2n].map((i) => {
+    const share = 7n + 3n * i;
+    const factors = [0, 1].map((j) => {
+      const A = item(aggregate, 2 * j);
+      const B = item(aggregate, 2 * j + 1);
+      const base = W.num(A);
+      const factor = W.pow(base, share);
+      const nonce = nonceBase + 2n * i + BigInt(j);
+      const c =
+        W.num(
+          digest(
+            "share",
+            hk,
+            root,
+            ["sum", "city", 0n, BigInt(j)],
+            i,
+            point(share),
+            [A, B],
+            W.point(factor),
+            [point(nonce), W.point(W.pow(base, nonce))],
+          ),
+        ) % W.Q;
+      const v = scalar(nonce - c * share);
+      assert.equal((W.pow(W.G, W.num(v)) * W.pow(W.pow(W.G, share), c)) % W.P, W.pow(W.G, nonce));
+      assert.equal((W.pow(base, W.num(v)) * W.pow(factor, c)) % W.P, W.pow(base, nonce));
+      return [W.point(factor), [scalar(c), v]] as const;
+    });
+    return [i, factors] as const;
   });
 }
 
@@ -425,12 +461,68 @@ if (extra) {
     // West's new ballot and East's original ballot count. The voided
     // West ballot stays out. 98–101: yes α, yes β, no α, no β.
     const both = endAt([voting]);
-    fields.push(
-      both.checkpoint,
-      ...pairBytes(both.end),
-      ...products(item(parts, 1), item(parts, 2)),
-    );
+    const aggregate = products(item(parts, 1), item(parts, 2));
+    fields.push(both.checkpoint, ...pairBytes(both.end), ...aggregate);
     assert.equal(fields.length, 102);
+
+    if (tally) {
+      // Each triple is a signed checkpoint for the complete log, followed
+      // by the count entry and its body. No signature from --closed is reused
+      // across runs: tally.txt carries its own 102-field election prefix.
+      const prior = [...after, voting.entry];
+      const root = treeHash(prior);
+      const endEntry = decode(limits, both.end.entry);
+      assert(endEntry.ok);
+      assert.deepEqual(arrayAt(endEntry.value, 5), ["canvass", BigInt(prior.length), root]);
+      const closedEntries = [...prior, both.end.entry];
+      const closedStream = [...votingStream, ...pairBytes(voting), ...pairBytes(both.end)];
+      const prints = fingerprints(closedStream);
+      const openings = sharesFor(aggregate, root, 100n);
+      const group = (members: Value[] = openings, totals = [1n, 1n]) => [
+        [[["ward", "voter"]], 2n, totals, members],
+      ];
+      const count = (groups: Value[], fingerprintList = prints, signer = authority.record) =>
+        row("count-row", ["city", "sum", groups, fingerprintList], ["city", "sum"], signer, hk);
+      const packet = (counted: Signed, entries = closedEntries) => [
+        note([...entries, counted.entry]),
+        ...pairBytes(counted),
+      ];
+
+      const good = count(group());
+      const [index, factors] = item(openings, 0);
+      const [firstFactor] = item(factors, 0);
+      const copied = openings.with(0, [index, factors.with(0, [firstFactor, item(factors, 1)[1]])]);
+      // Recompute the proof under the wrong root, using fresh public test nonces.
+      const wrongRoot = sharesFor(aggregate, treeHash(closedEntries), 200n);
+      // Give the repeated contest a distinct id and a correct fingerprint
+      // over the extended prefix, so only the count-row cardinality is wrong.
+      const repeated = count(group(), fingerprints([...closedStream, ...pairBytes(good)]));
+      fields.push(
+        ...packet(good), // 102
+        ...packet(count(group(openings, [0n, 1n]))), // 105 wrong total
+        ...packet(count(group(copied))), // 108 column proof
+        ...packet(count(group(wrongRoot))), // 111 proof root
+        ...packet(count(group(openings.slice(0, 1)))), // 114 missing guardian
+        ...packet(count(group(), prints, witness.record)), // 117 signer
+        ...packet(count(group(), fingerprints(votingStream))), // 120 fingerprint
+        ...packet(repeated, [...closedEntries, good.entry]), // 123 duplicate contest
+        ...packet(count(group(openings.toReversed()))), // 126 share order
+        ...packet(count(group(openings, [3n, 0n]))), // 129 column bound
+        ...packet(count(group(openings, [2n, 1n]))), // 132 sum bound
+      );
+      assert.equal(fields.length, 135);
+
+      // 135–139: both active handles withdraw. East reuses 41/46, West is
+      // 136/137, canvass 138/139. 140–142: witnessed zero-group count.
+      const eastOut = item(decisions, 2);
+      const westOut = decision(handle, [], "not-counted", "reason.withdrawn");
+      const nobody = endAt([voting, eastOut, westOut]);
+      fields.push(nobody.checkpoint, ...pairBytes(westOut), ...pairBytes(nobody.end));
+      const tailRows = [voting, eastOut, westOut, nobody.end];
+      const empty = count([], fingerprints([...votingStream, ...tailRows.flatMap(pairBytes)]));
+      fields.push(...packet(empty, [...after, ...tailRows.map((r) => r.entry)]));
+      assert.equal(fields.length, 143);
+    }
   }
 } else {
   // First 30 fields follow revision.txt. Append the earlier checkpoint,

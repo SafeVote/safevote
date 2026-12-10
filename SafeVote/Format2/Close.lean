@@ -146,14 +146,61 @@ def recordKeys (a : Authorities.Block) (kind : String) : Array Bytes :=
 def threshold (a : Authorities.Block) (kind : String) : Nat :=
   if kind == "voting" then a.witnessThreshold.toNat else a.canvassThreshold.toNat
 
-def signatureOK (key msg sig : Bytes) : Bool :=
-  Sig.verify (.compositeSlhDsa ElectionLock.algorithm Sig.SlhDsa.sha2_192s ElectionLock.slhContext)
-    key msg sig context
+/-- Both close and count statements commit to the ordered fingerprint list. -/
+def orderedPrints (prints : List (Token × Bytes)) : Bool :=
+  increasing (prints.map (·.1.val.toUTF8))
 
-private def signed (keys : Array Bytes) (msg : Bytes) (s : UInt64 × Bytes) : Bool :=
+theorem orderedPrints_ok {prints : List (Token × Bytes)} (ok : orderedPrints prints = true) :
+    (prints.map (·.1.val.toUTF8)).Pairwise (· < ·) := increasing_ok ok
+
+def recordSignature (ctx key msg sig : Bytes) : Bool :=
+  Sig.verify (.compositeSlhDsa ElectionLock.algorithm Sig.SlhDsa.sha2_192s ElectionLock.slhContext)
+    key msg sig ctx
+
+def signatureOK (key msg sig : Bytes) : Bool := recordSignature context key msg sig
+
+private def signed (keys : Array Bytes) (ctx msg : Bytes) (s : UInt64 × Bytes) : Bool :=
   match keys[s.1.toNat]? with
   | none => false
-  | some key => signatureOK key msg s.2
+  | some key => recordSignature ctx key msg s.2
+
+/-- Callers select the role and the signature domain from the row type.
+    Authority validation is retained separately by each verified row. -/
+structure Quorum (a : Authorities.Block) (kind : String) (ctx msg : Bytes)
+    (signatures : List (UInt64 × Bytes)) : Type where
+  enough : threshold a kind ≤ signatures.length
+  distinct : (signatures.map Prod.fst).Pairwise (· < ·)
+  verified : ∀ s ∈ signatures, ∃ key, (recordKeys a kind)[s.1.toNat]? = some key ∧
+    recordSignature ctx key msg s.2 = true
+
+def quorum (a : Authorities.Block) (kind : String) (ctx msg : Bytes)
+    (signatures : List (UInt64 × Bytes)) : Option (Quorum a kind ctx msg signatures) := do
+  if enough : threshold a kind ≤ signatures.length then
+    if distinct : increasing (signatures.map Prod.fst) = true then
+      if ok : signatures.all (signed (recordKeys a kind) ctx msg) = true then
+        return ⟨enough, increasing_ok distinct, by
+          intro s mem
+          have good := List.all_eq_true.mp ok s mem
+          unfold signed at good
+          split at good
+          · cases good
+          · exact ⟨_, by assumption, good⟩⟩
+  none
+
+theorem Quorum.allParts {a : Authorities.Block} {kind : String} {ctx msg : Bytes}
+    {ss : List (UInt64 × Bytes)} (q : Quorum a kind ctx msg ss) {s : UInt64 × Bytes}
+    (mem : s ∈ ss) :
+    ∃ key, (recordKeys a kind)[s.1.toNat]? = some key ∧
+      key.size = 2097 ∧ s.2.size = 19629 ∧
+      ∀ part ∈ Sig.slices [Sig.Composite.mldsa ElectionLock.algorithm,
+          Sig.Composite.trad ElectionLock.algorithm,
+          Sig.slhDsa Sig.SlhDsa.sha2_192s ElectionLock.slhContext] key s.2,
+        part.1.verify part.2.1 (Sig.Composite.representative ElectionLock.algorithm msg ctx)
+          part.2.2 = true := by
+  obtain ⟨key, found, ok⟩ := q.verified s mem
+  unfold recordSignature at ok
+  obtain ⟨width, length⟩ := Sig.size_of_compositeSlhDsa ok
+  exact ⟨key, found, width, length, fun _ member => Sig.parts_of_compositeSlhDsa ok member⟩
 
 structure Checked (a : Authorities.Block) (version : UInt64) (code : Digest) (kind : String)
     (prior : List Bytes) (entry : LogEntry) (raw : Bytes) where
@@ -177,21 +224,13 @@ def verifyWith (a : Authorities.Block) (valid : Authorities.validate a = .ok ())
   | .error reason => throw reason
   | .ok b =>
     if known : b.kind.val = "voting" ∨ b.kind.val = "canvass" then
-      if ordered : increasing (b.fingerprints.map (·.1.val.toUTF8)) = true then
+      if ordered : orderedPrints b.fingerprints = true then
         if expected : b.kind.val = kind then
           if position : b.size.toNat = prior.length ∧ b.root.val = Log.mth prior then
-            if enough : threshold a kind ≤ b.signatures.length then
-              if distinct : increasing (b.signatures.map Prod.fst) = true then
-                if ok : b.signatures.all (signed (recordKeys a kind) (signingInput version code b)) = true then
-                  return ⟨b, valid, bound, known, expected, position.1, position.2,
-                    increasing_ok ordered, enough, increasing_ok distinct, by
-                      intro s mem
-                      have good := List.all_eq_true.mp ok s mem
-                      unfold signed at good
-                      split at good
-                      · cases good
-                      · exact ⟨_, by assumption, good⟩⟩
-            throw "close.quorum"
+            let some q := quorum a kind context (signingInput version code b) b.signatures
+              | throw "close.quorum"
+            return ⟨b, valid, bound, known, expected, position.1, position.2,
+              orderedPrints_ok ordered, q.enough, q.distinct, q.verified⟩
           throw "close.root"
         throw "close.order"
     throw "encoding.shape"
@@ -228,10 +267,8 @@ theorem Checked.allParts (c : Checked a v code kind prior entry raw)
           Sig.slhDsa Sig.SlhDsa.sha2_192s ElectionLock.slhContext] key s.2,
         part.1.verify part.2.1 (Sig.Composite.representative ElectionLock.algorithm msg context)
           part.2.2 = true := by
-  obtain ⟨key, found, ok⟩ := c.verified s mem
-  unfold signatureOK at ok
-  obtain ⟨width, length⟩ := Sig.size_of_compositeSlhDsa ok
-  exact ⟨(bind_ok c.bound).2.2.2.2.2.1, key, found, width, length,
-    fun _ member => Sig.parts_of_compositeSlhDsa ok member⟩
+  have q : Quorum a kind context (signingInput v code c.body) c.body.signatures :=
+    ⟨c.enough, c.distinct, c.verified⟩
+  exact ⟨(bind_ok c.bound).2.2.2.2.2.1, q.allParts mem⟩
 
 end SafeVote.Format2.Close

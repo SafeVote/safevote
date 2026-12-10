@@ -143,9 +143,9 @@ The [active checker](../SafeVote/Format2/Audit.lean) uses one indexed admission 
 ### Integer tally after canvass
 
 1. **Implemented.** [SumInput.verify](../SafeVote/Format2/SumInput.lean) derives contest parts from the closed audit. [Cell coverage and encrypted products](assurance.md#encrypted-group-products) are checked against the pinned definition and declared group sizes. Tests cross opposite display orders, voiding and withdrawal.
-2. [TallyLog](../SafeVote/Format2/TallyLog.lean) checks the checkpoint over the exact canvass plus suffix and proves the prefix is preserved. Its coverage rule requires a permutation of declared contest IDs without repeats. [Incremental SHAKE256](../tests/ShakeInput.lean) retains the stream for later fingerprints. Bind these checks to signed `count-row` bodies and their group proofs, including empty contests. Reject regrouping. Clients must never accept a standalone group result as an election tally.
-3. For each derived aggregate column verify exactly k ordered guardian shares. Bind the §3.3 challenge to the election code, canvass root, contest, group, column, guardian and ciphertext. Exercise a wrong column, wrong root, duplicate guardian and proof copied between groups.
-4. Apply the quorum’s Lagrange weights, check each published total against the aggregate and enforce column and contest bounds. Prove recount soundness from authenticated selection through group coverage and decryption. The open path and encrypted write-in text remain separate.
+2. **Implemented.** The [signed integer recount](assurance.md#signed-integer-tallies) checks the final checkpoint, signed count rows, fingerprints, exact contest coverage, ordered guardian proofs, interpolation, ranges and totals. An empty contest needs its own signed row.
+3. **Next.** Expose the bounded recount through shared clients. Test multiple contests and multiple groups in one signed election, reordering and cross-group proof substitution. Keep group-only checks internal.
+4. Link each reported column to the exact selected ballot parts and their openings under explicit cryptographic assumptions. Extend coverage to amended definitions. The open tally path and encrypted write-ins remain separate.
 
 ## Private replacement and selection
 
