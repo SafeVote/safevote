@@ -144,8 +144,14 @@ if (Object.keys(metafile.inputs).some((path) => path.startsWith("tests/reference
   throw Error("The browser bundle includes a test-only reference implementation");
 if ("remote/protocol.ts" in metafile.inputs || "remote/recount.ts" in metafile.inputs)
   throw Error("The browser bundle includes a Node-only ballot or recount adapter");
-const theme = execFileSync("node_modules/.bin/tailwindcss", ["-i", "ui/styles.css", "--minify"], {
+// Keep the older voter utility classes local to this compatibility build.
+const theme = execFileSync("node_modules/.bin/tailwindcss", ["-i", "-", "--minify"], {
   encoding: "utf8",
+  input: `@import "./ui/styles.css";
+@source "./ui/web/*.tsx";
+@source "./remote/*.tsx";
+@source "./remote/client/view/*.tsx";
+`,
 });
 await buildDev(theme);
 for (const file of readdirSync(out, { recursive: true, encoding: "utf8" })) {

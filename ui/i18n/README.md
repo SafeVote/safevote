@@ -52,7 +52,7 @@ TypeScript rejects an unknown key, a missing or misspelled parameter, a paramete
 
 2. Register it beside English in the surface registry: `createI18n({ en, fr })`.
 3. Keep every placeholder and tag of the English message. Add plural categories the language needs, such as `few` and `many`. A plain English string may become a plural object when the target language inflects it.
-4. Add both translations of `ballot.blank` to [the shared blank-choice names](../../remote/control/blank.ts). Run `node tests/test_control.ts` to check the registrar.
+4. Put the translations of `ballot.blank` in [the shared labels](blank-labels.ts), use them in the catalogues and reserve each spelling in [the registrar](../../remote/control/blank.ts). Keep page catalogues out of the registrar. Run `node tests/test_control.ts` to check the registrar.
 5. Run `make check web` for Format 2. Run `make wasm-practice-test` for the offline ballot and `make legacy-web` for the older voter and organizer clients. Run the browser tests, then review each surface in the new locale and in `en-XA`.
 
 ## How a locale is chosen

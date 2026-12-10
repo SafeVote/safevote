@@ -10,6 +10,8 @@
 //   election code  what voters later get from the election team, never made here
 // The words for the voting key, its file and its passphrase are those of the
 // voting site in voter.ts.
+import { englishBlank } from "../../blank-labels.ts";
+
 export const en = {
   "page.title": "SafeVote · {title}",
   "page.skip": "Skip to main content",
@@ -280,7 +282,8 @@ export const en = {
   "ballot.opens": "Opens {when, datetime}",
   "ballot.closes": "Closes {when, datetime}",
   // Mirrors the label remote/platform.ts appends to every contest.
-  "ballot.blank": "Leave blank",
+  // Isolated declaration emit needs the type of an imported value.
+  "ballot.blank": englishBlank as typeof englishBlank,
 
   "editor.title": "Create an election",
   "editor.lead":

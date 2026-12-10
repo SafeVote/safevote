@@ -367,6 +367,8 @@ help:
 	  'make wasm-device  Build a portable, offline recount test for a phone' \
 	  'make wasm-recount-benchmark  Measure streaming, memory and cancellation' \
 	  'make web        Build the Format 2 browser interfaces' \
+	  'make served-test  Compare Format 2 service and mirror files with the local manifest' \
+	  'make integrity-browser-test  Check browser enforcement on all four Format 2 interfaces' \
 	  'make check      Check formatting, lint rules and strict types' \
 	  'make format     Rewrite TypeScript and CSS in the project style' \
 	  'make test       Replay Lean proofs and core adversarial tests' \

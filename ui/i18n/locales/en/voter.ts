@@ -1,6 +1,8 @@
 // English source catalogue for the at-home voter client (remote/client.tsx,
 // remote/client/ and the page frame in remote/index.html).
 // Keys are stable identifiers. `error.<code>` keys are the wire error codes.
+import { englishBlank } from "../../blank-labels.ts";
+
 export const en = {
   "page.title": "SafeVote · {title}",
 
@@ -240,7 +242,8 @@ export const en = {
   // The last choice of every contest. A voter who chooses it sends no vote for
   // that contest. `error.missing-choice` and `mark.skipped` name it in the
   // same words.
-  "ballot.blank": "Leave blank",
+  // Isolated declaration emit needs the type of an imported value.
+  "ballot.blank": englishBlank as typeof englishBlank,
 
   // Step 3.
   "mark.title": "Mark your ballot",

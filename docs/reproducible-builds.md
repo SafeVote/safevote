@@ -17,6 +17,10 @@ A build is reproducible when anyone can build the published source and get the s
 
 The [rebuild workflow](../.github/workflows/reproduce.yml) runs two clean Linux builds on toolchain and packaging changes or on demand. A macOS job builds the web files from the same commit and compares their paths and hashes to the Linux manifest. Both jobs retain their manifests. Check the results for the exact commit before claiming a match.
 
+## Current packaging
+
+At [`d7785bb`](https://github.com/SafeVote/safevote/commit/d7785bbae3fad77ef0061a72fc9657988697da077cdb127ad28b4f405289479d), two independent builds on the same Apple silicon Mac matched all 42 files. The web part had 33 files, the verifier three, the native library and runtime two, and the practice app four. Both used Node 24.24.0, Lean 4.36.0, Swift 6.4 and macOS SDK 27.0. This result covers that commit on that machine. The Linux and cross-platform checks remain open.
+
 ## Historical comparisons
 
 The following runs used earlier sets of files. They do not establish that the current three-directory web manifest matches across builds or platforms.

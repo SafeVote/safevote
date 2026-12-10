@@ -19,9 +19,6 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./components";
 @source "./format2-voter/*.tsx";
-@source "./web/*.tsx";
-@source "../remote/*.tsx";
-@source "../remote/client/view/*.tsx";
 @source "../remote/organizer/*.tsx";
 @source "../scripts/dev/*.tsx";
 

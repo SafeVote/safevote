@@ -20,7 +20,10 @@ const script = await build({
   define: { SV_REVIEW_ONLY: "true", "process.env.NODE_ENV": '"production"' },
 });
 for (const path of Object.keys(script.metafile.inputs))
-  if (/^(tests|engine|wasm|ui\/web|remote\/(format2|platform|protocol|vault))/.test(path))
+  if (
+    /^(tests|engine|wasm|ui\/web|remote\/(format2|platform|protocol|vault))/.test(path) ||
+    /^ui\/i18n\/(?:locales\/[^/]+\/)?voter\.ts$/.test(path)
+  )
     throw Error("Unexpected organizer dependency: " + path);
 const [bundle] = script.outputFiles;
 if (
