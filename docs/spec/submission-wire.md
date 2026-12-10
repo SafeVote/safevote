@@ -58,6 +58,22 @@ A digest or code is 64 lowercase hex digits. For the first two rows Lean derives
 
 Success prints one LF-terminated line `ok REPRESENTATIVE ML_CONTEXT SLH_CONTEXT`. Each field is lowercase hex except that the last is `-` for a two-component signature. Every component signs the same representative. The [host](../../remote/format2/composite.ts) uses the returned contexts for ML-DSA and, for records, SLH-DSA. P-384 uses SHA-384 and fixed-width signatures. A refusal or a malformed reply stops signing. The host still restricts each individual key to its assigned operations. Acceptance of a well-formed statement alone gives no authority to sign it.
 
+## Prepare a test device ballot signature
+
+After enrollment the [test roll](../../remote/format2/enrollment.ts) activates each signing device once with the enrolled election code and a 32-byte handle from the approved proposal. The primary device and its replacement use the first registration’s handle with different keys. The other participating device uses the third registration’s handle. The nonvoting device closes after enrollment.
+
+The [device process](../../remote/format2/device-child.ts) uses `safevote device-signing-input test CODE` for ballots. `CODE` is the election code as 64 lowercase hexadecimal digits. The [signing adapter](../../remote/format2/composite.ts) concatenates three raw values on stdin without length prefixes or separators.
+
+| Field | Bytes | Source |
+| --- | ---: | --- |
+| Handle | 32 | The device’s fixed registration handle |
+| Public key | 2,049 | The device’s own [hybrid public key](05-roll-credentials.md#the-registry), 1,952 bytes of ML-DSA-65 followed by a 97-byte uncompressed P-384 point |
+| Statement | 1–1,048,576 | All remaining bytes through EOF, exactly the version-one [ballot header signing input](../../SafeVote/Format2/BallotHeader.lean) |
+
+[Lean](../../SafeVote/Format2/SigningRow.lean) reconstructs the signing input under `CODE` and requires an exact byte match. The header must name the supplied handle. Its credential ID must equal SHA-256 of the canonical CBOR encoding of `["voter-hybrid", publicKey, []]`, where `publicKey` is a byte string. The general `signing-input test row ballot-header CODE` command checks the row and election scope alone and cannot substitute for this device check.
+
+Success prints `ok REPRESENTATIVE ML_CONTEXT -` followed by LF. The representative uses the context `sv2/mldsa65-p384/ballot-header` and the statement alone. The leading handle and key constrain the check and are never prepended to the signed message. A bad code, length or statement gives `refuse signing.input`. A wrong mode or argument count gives `refuse invalid-arguments`. Neither command receives a private key.
+
 ## SVB1
 
 Integers are unsigned 32-bit big-endian. A frame is a length followed by exactly that many bytes. The signed candidate contains, in order,

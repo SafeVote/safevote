@@ -155,9 +155,14 @@ export async function prepareTestRoll(
               if (closed || bound) throw Error("roll-unavailable");
               bound = true;
               try {
-                await Promise.all(
-                  [primary, second, replacement].map((device) => device.bind(code)),
-                );
+                // Replacement changes the key for the same approved voter.
+                const [first, , last] = saved.registrations;
+                if (!first || !last) throw Error("invalid-wire");
+                await Promise.all([
+                  primary.bind(code, first.handle),
+                  second.bind(code, last.handle),
+                  replacement.bind(code, first.handle),
+                ]);
               } catch (error) {
                 await close();
                 throw error;

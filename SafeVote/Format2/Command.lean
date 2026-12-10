@@ -95,6 +95,12 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
 /-- Reject unknown commands before reading any request bytes. -/
 def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let op :: rest := args then
+    if op == "device-signing-input" then
+      let ["test", pin] := rest
+        | IO.println "refuse invalid-arguments"; return 1
+      match SigningInput.device pin (← readRequest input SigningInput.deviceLimit) with
+      | .ok message => IO.println message; return 0
+      | .error reason => IO.println ("refuse " ++ reason); return 1
     if op == "signing-input" then
       let ["test", kind, role, pin] := rest
         | IO.println "refuse invalid-arguments"; return 1

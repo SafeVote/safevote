@@ -4,7 +4,7 @@ import SafeVote.Format2.SigningEnrollment
 
 /-! Prepare public component inputs for the synthetic key holders. A request
     carries a role and a trusted pin, never an arbitrary signature context.
-    The device checks enrollment pins and key ownership separately. -/
+    The ballot device also supplies its own handle and public key. -/
 namespace SafeVote.Format2.SigningInput
 
 structure Request where
@@ -113,5 +113,59 @@ theorem row_checked {kind role pin reply : String} {r : Request} {input : ByteAr
         split at accepted
         · exact (Except.ok.inj accepted).symm
         · cases accepted
+
+private def deviceHeader := 32 + 2049
+private def statementLimit := 1024 * 1024
+def deviceLimit := deviceHeader + statementLimit
+
+/-- The fixed-width handle and public key constrain the ballot check. Only
+    the remaining statement enters the ballot signature representative. -/
+def device (pin : String) (packet : ByteArray) : Except String String :=
+  match expected "ballot-header" pin with
+  | none => .error "signing.input"
+  | some scope =>
+    if deviceHeader < packet.size ∧ packet.size ≤ deviceLimit then
+      let handle := packet.extract 0 32
+      let key := packet.extract 32 deviceHeader
+      check ⟨statementLimit, SignedBallot.context, false, SigningRow.validDevice scope handle key⟩
+        (packet.extract deviceHeader packet.size)
+    else .error "signing.input"
+
+/-- A successful device reply covers exactly the nonempty statement checked
+    against this election, handle and key, with no unconsumed packet bytes. -/
+theorem device_checked {pin reply : String} {packet : ByteArray}
+    (accepted : device pin packet = .ok reply) :
+    ∃ (d : Digest) (handle key input : ByteArray),
+      pin = Hash.Sha256.Hex.encode d.val ∧ packet = handle ++ key ++ input ∧
+      handle.size = 32 ∧ key.size = 2049 ∧ 0 < input.size ∧ input.size ≤ 1048576 ∧
+      SigningRow.validDevice d.val handle key input = true ∧
+      reply = (let hex := Hash.Sha256.Hex.encode
+        let value := Sig.Composite.representative ElectionLock.algorithm input SignedBallot.context
+        let third := "-"
+        s!"ok {hex value} {hex ElectionLock.algorithm.Label.toUTF8} {third}") := by
+  unfold device at accepted
+  cases pinned : expected "ballot-header" pin with
+  | none => rw [pinned] at accepted; cases accepted
+  | some scope =>
+    simp only [pinned] at accepted
+    split at accepted
+    · rename_i size
+      obtain ⟨d, canonical, bound⟩ := expected_pin pinned
+      change scope = d.val at bound
+      subst scope
+      obtain ⟨bounded, valid⟩ := checked accepted
+      refine ⟨d, packet.extract 0 32, packet.extract 32 deviceHeader,
+        packet.extract deviceHeader packet.size, canonical, ?_, ?_, ?_, ?_, bounded, valid, ?_⟩
+      · rw [ByteArray.extract_append_extract, Nat.zero_min,
+          Nat.max_eq_right (show 32 ≤ deviceHeader by decide), ByteArray.extract_append_extract,
+          Nat.zero_min, ByteArray.extract_zero_max_size]
+      · rw [ByteArray.size_extract]; unfold deviceHeader at size; omega
+      · rw [ByteArray.size_extract]; unfold deviceHeader at size ⊢; omega
+      · rw [ByteArray.size_extract]; omega
+      · unfold check at accepted
+        split at accepted
+        · exact (Except.ok.inj accepted).symm
+        · cases accepted
+    · cases accepted
 
 end SafeVote.Format2.SigningInput

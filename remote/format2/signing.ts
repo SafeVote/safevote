@@ -3,7 +3,7 @@
 // nor stores private keys, and cannot choose an arbitrary signing context.
 import { generateKeyPairSync } from "node:crypto";
 import { generateTestKey, testPublicKey } from "./checkpoint.ts";
-import { signComposite } from "./composite.ts";
+import { signComposite, signDeviceBallot } from "./composite.ts";
 
 export interface TestSigner {
   readonly publicKey: Buffer;
@@ -11,11 +11,13 @@ export interface TestSigner {
   sign(rowType: string, input: Uint8Array, scope?: string): Buffer;
 }
 
-export function createTestSigner(kind: "row" | "record"): TestSigner {
+export function createTestSigner(kind: "row" | "record"): TestSigner & {
+  signBallot(code: string, handle: Uint8Array, input: Uint8Array): Buffer;
+} {
   if (kind !== "row" && kind !== "record") throw Error("Invalid test key kind");
   const pair = generateTestKey();
   const third = kind === "record" ? generateKeyPairSync("slh-dsa-sha2-192s") : undefined;
-  let publicKey = Buffer.from(testPublicKey(pair));
+  let publicKey: Uint8Array = testPublicKey(pair);
   if (third) {
     const der = third.publicKey.export({ type: "spki", format: "der" });
     // Fixed SHA2-192s SubjectPublicKeyInfo followed by seed and root.
@@ -26,6 +28,10 @@ export function createTestSigner(kind: "row" | "record"): TestSigner {
   return {
     get publicKey() {
       return Buffer.from(publicKey);
+    },
+    signBallot(code, handle, input) {
+      if (kind !== "row") throw Error("Invalid test signing role");
+      return signDeviceBallot(code, handle, publicKey, input, pair);
     },
     sign(rowType, input, scope) {
       return signComposite(kind, rowType, input, pair, scope, third?.privateKey);

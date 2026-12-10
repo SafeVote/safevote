@@ -14,7 +14,7 @@ const key = createTestSigner("row");
 let sequence = 0;
 let busy = false;
 let approvedCode: string | undefined;
-let election: string | undefined;
+let binding: { code: string; handle: Buffer } | undefined;
 
 async function dispatch(op: string, bytes: Buffer): Promise<Buffer | null> {
   if (sequence === 1) {
@@ -36,15 +36,15 @@ async function dispatch(op: string, bytes: Buffer): Promise<Buffer | null> {
   if (
     op === "bind" &&
     approvedCode &&
-    !election &&
-    bytes.length === 32 &&
-    bytes.toString("hex") === approvedCode
+    !binding &&
+    bytes.length === 64 &&
+    bytes.toString("hex", 0, 32) === approvedCode
   ) {
-    election = approvedCode;
+    binding = { code: approvedCode, handle: bytes.subarray(32) };
     return Buffer.alloc(0);
   }
-  if (op === "sign" && election && bytes.length <= 1048576)
-    return key.sign("ballot-header", bytes, election);
+  if (op === "sign" && binding && bytes.length > 0 && bytes.length <= 1048576)
+    return key.signBallot(binding.code, binding.handle, bytes);
   return null;
 }
 

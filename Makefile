@@ -442,6 +442,7 @@ wasm-draft-test: wasm-draft browser-install
 format2-operator-test: poll-cli
 	"$(LAKE)" build safevote-sig
 	node tests/test_signing_inputs.ts
+	node tests/test_device_signing_input.ts
 	node tests/test_signing.ts
 	node tests/test_enrollment.ts
 	node tests/test_format2_device.ts

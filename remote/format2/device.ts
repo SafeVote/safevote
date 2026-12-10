@@ -7,14 +7,14 @@ import type { EnrollmentScope } from "./enrollment-proof.ts";
 export interface TestDevice {
   readonly publicKey: Buffer;
   enroll(scope: EnrollmentScope, message: Uint8Array): Promise<Buffer>;
-  bind(electionCode: string): Promise<void>;
+  bind(electionCode: string, handle: Uint8Array): Promise<void>;
   sign(message: Uint8Array): Promise<Buffer>;
   close(): Promise<void>;
 }
 
 // Enrollment IPC carries three fixed 32-byte pins followed by the exact
 // message. Only the child can authorize the transition to ballot signing.
-const limits = { open: 0, enroll: 96 + 8500, bind: 32, sign: 1048576 };
+const limits = { open: 0, enroll: 96 + 8500, bind: 64, sign: 1048576 };
 type Op = keyof typeof limits;
 function refusal(op: Op) {
   return Error(op === "sign" ? "Invalid test signing input" : "device-refused");
@@ -109,9 +109,15 @@ export async function openTestDevice(): Promise<TestDevice> {
         });
         return send("enroll", Buffer.concat([...pins, message]));
       },
-      async bind(code: string) {
-        if (typeof code !== "string" || !/^[a-f0-9]{64}$/.test(code)) throw Error("device-refused");
-        await send("bind", Buffer.from(code, "hex"));
+      async bind(code: string, handle: Uint8Array) {
+        if (
+          typeof code !== "string" ||
+          !/^[a-f0-9]{64}$/.test(code) ||
+          !(handle instanceof Uint8Array) ||
+          handle.length !== 32
+        )
+          throw Error("device-refused");
+        await send("bind", Buffer.concat([Buffer.from(code, "hex"), handle]));
       },
       sign: (message: Uint8Array) => send("sign", message),
       close() {

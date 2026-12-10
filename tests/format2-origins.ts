@@ -300,6 +300,12 @@ export async function runOrigins(
           });
           try {
             assert.notEqual(new URL(site.origin).hostname, new URL(admin.origin).hostname);
+            // The replacement keeps the original handle but uses a different
+            // signing key. Exercise both directions with the browser's bytes.
+            assert(election.primary.handle.equals(election.replacement.handle));
+            assert(!roll.primary.publicKey.equals(roll.replacement.publicKey));
+            assert(!election.primary.handle.equals(election.second.handle));
+            const refused = { message: "Invalid test signing input" };
             const { head, trackers, receipts } = await voteTwice(
               voters,
               site.origin,
@@ -310,7 +316,11 @@ export async function runOrigins(
                 handle: election.primary.handle,
                 credential: election.primary.credential,
               },
-              (message) => roll.primary.sign(message),
+              async (message) => {
+                await assert.rejects(roll.second.sign(message), refused);
+                await assert.rejects(roll.replacement.sign(message), refused);
+                return roll.primary.sign(message);
+              },
               async (expected) => {
                 await reviewAction(
                   registrar,
@@ -359,7 +369,10 @@ export async function runOrigins(
                 return {
                   history,
                   credential: election.replacement.credential,
-                  sign: (message) => roll.replacement.sign(message),
+                  async sign(message) {
+                    await assert.rejects(roll.primary.sign(message), refused);
+                    return roll.replacement.sign(message);
+                  },
                 };
               },
               service.voter,

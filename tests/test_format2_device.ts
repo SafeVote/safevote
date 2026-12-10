@@ -7,6 +7,8 @@ import { openTestDevice, type TestDevice } from "../remote/format2/device.ts";
 import { prepareEnrollment, verifyEnrollment } from "../remote/format2/enrollment-proof.ts";
 import { draftFixture } from "./draft-fixture.ts";
 import { item } from "./helpers.ts";
+import { encode, type Value } from "./reference/cbor.ts";
+import { sha256 } from "./reference/log.ts";
 import { ask, request, type Signed } from "./sig/harness.ts";
 
 // Talk to a separate child directly. A duplicated request number or wrong
@@ -35,6 +37,12 @@ async function malformed(frame: [number, string, Buffer] | [number, string, Buff
 await malformed([1, "open", Buffer.alloc(0)]);
 await malformed([2, "enroll", Buffer.alloc(1), "extra"]);
 
+function pack(value: Value) {
+  const result = encode({ depth: 16, size: 1 << 20 }, value);
+  assert(result.ok);
+  return result.bytes;
+}
+
 const devices: TestDevice[] = [];
 try {
   for (let n = 0; n < 4; n++) devices.push(await openTestDevice());
@@ -46,8 +54,17 @@ try {
   assert.deepEqual(primary.publicKey, item(keys, 0));
 
   const challenge = randomBytes(32);
-  const { review, code, pin } = draftFixture();
-  const input = review.subarray(36); // SVP1 then the 32-byte tracker.
+  const { review, code, pin, handle } = draftFixture();
+  // Keep all other ballot fields identical when substituting the holder
+  // or the device. The signed fixture itself belongs to an unrelated key.
+  const parts = [["city", randomBytes(32)]];
+  function statement(holder: Buffer, key: Buffer) {
+    const credentialId = sha256(pack(["voter-hybrid", key, []]));
+    const fields = [["public", holder], credentialId, 2n, 2n, "west", parts];
+    return Buffer.concat([Buffer.from("sv2/id\0"), pack([code, "ballot-header", 1n, fields])]);
+  }
+  const input = statement(handle, primary.publicKey);
+  const otherInput = statement(handle, item(keys, 1));
   const scope = code.toString("hex");
   const approved = {
     definition: pin.toString("hex"),
@@ -58,7 +75,7 @@ try {
   const own = item(messages, 0);
   const invalid = /Invalid test signing input/;
   await assert.rejects(primary.sign(input), invalid);
-  await assert.rejects(primary.bind(scope), /device-refused/);
+  await assert.rejects(primary.bind(scope, handle), /device-refused/);
   await assert.rejects(primary.enroll(approved, item(messages, 1)), /device-refused/);
   await assert.rejects(primary.enroll(approved, input), /device-refused/);
   await assert.rejects(primary.enroll(approved, Buffer.alloc(8501)), /device-refused/);
@@ -88,15 +105,24 @@ try {
   await assert.rejects(primary.enroll(approved, own), /device-refused/);
   await assert.rejects(primary.sign(input), invalid);
   for (const malformedCode of ["", "f".repeat(63), "B".repeat(64), scope + "00"])
-    await assert.rejects(primary.bind(malformedCode), /device-refused/);
+    await assert.rejects(primary.bind(malformedCode, handle), /device-refused/);
 
   // A different, well-formed election code cannot activate this key or
   // consume the binding to the checked enrollment.
-  await assert.rejects(primary.bind(mutableScope.code), /device-refused/);
+  await assert.rejects(primary.bind(mutableScope.code, handle), /device-refused/);
   await assert.rejects(primary.sign(input), invalid);
-  await primary.bind(scope);
-  await assert.rejects(primary.bind(scope), /device-refused/);
-  await assert.rejects(primary.bind("f".repeat(64)), /device-refused/);
+  for (const size of [0, 31, 33])
+    await assert.rejects(primary.bind(scope, Buffer.alloc(size)), /device-refused/);
+  const mutableHandle = Buffer.from(handle);
+  const binding = primary.bind(scope, mutableHandle);
+  mutableHandle.fill(0xff);
+  await binding;
+  await assert.rejects(primary.bind(scope, mutableHandle), /device-refused/);
+  await assert.rejects(primary.sign(statement(mutableHandle, primary.publicKey)), invalid);
+  await assert.rejects(primary.sign(otherInput), invalid);
+  await assert.rejects(primary.sign(review.subarray(36)), invalid);
+  await assert.rejects(primary.bind(scope, handle), /device-refused/);
+  await assert.rejects(primary.bind("f".repeat(64), handle), /device-refused/);
   await assert.rejects(primary.enroll(approved, own), /device-refused/);
   const foreign = Buffer.from(input);
   foreign.writeUInt8(foreign.readUInt8(10) ^ 1, 10);
@@ -130,12 +156,13 @@ try {
     assert.rejects(interrupted, /device-closed/),
   ]);
   await assert.rejects(primary.enroll(approved, own), /device-closed/);
-  await assert.rejects(primary.bind(scope), /device-closed/);
+  await assert.rejects(primary.bind(scope, handle), /device-closed/);
   await assert.rejects(primary.sign(input), /device-closed/);
   // Closing one child leaves the other devices independent.
   const other = item(devices, 1);
-  await other.bind(scope);
-  assert.equal((await other.sign(input)).length, 3405);
+  await other.bind(scope, handle);
+  await assert.rejects(other.sign(input), invalid);
+  assert.equal((await other.sign(otherInput)).length, 3405);
 } finally {
   await Promise.all(devices.map((device) => device.close()));
 }

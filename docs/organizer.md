@@ -38,6 +38,8 @@ Run `make run-election` on a Mac or Linux desktop. This uses SQLite, two loopbac
 
 While voting is open, enter an active device name alone at the poll prompt to display its path and original code again. Use `primary` before key replacement, `replacement` after it, or `second` for the other voter. Use the code printed immediately below that assignment’s path. The terminal keeps the code from issuance across a supervised restart, even if the file changes. Repeating a command cannot restore a lost file.
 
+A device refuses a signing request for a different election, voter or key. The primary and replacement devices share a voter handle but cannot sign each other’s requests. If a request is refused, match the device name to the assignment used to prepare the ballot. This check does not tell you which choices are sealed inside.
+
 If the page cannot verify the assignment, choose **Try again**. Check the code and file with the organizer before proceeding. Never calculate a replacement code from the file you are trying to verify.
 
 Keep `build/reviews/<id>/private/` private. It holds assignment files, signatures, the SQLite ballot database (`test.sqlite`), the organizer role checkpoint (`access.sqlite`) and a separate copy of the witnessed ballot history (`prefix.sqlite`). Each assignment contains a private retry key. Open it only on the printed voter site and keep the original file for retries. Never publish the directory alongside the final record. Restarting the command creates a different election. The pending return can survive a page reload, but private signing keys do not survive host shutdown.
