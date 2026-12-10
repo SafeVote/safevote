@@ -1,6 +1,8 @@
 // Local synthetic rehearsal only. A single process models independent
 // actors. The public ceremony coefficients give this demo no secrecy.
 import { setupTestElection, type TestAccount } from "../../remote/format2/setup.ts";
+import { electionService } from "../../remote/format2/service.ts";
+import type { RecordingStore } from "../../remote/format2/coordinator.ts";
 import { openRecordingStore } from "../../remote/format2/store.ts";
 import type { Head, Pins, Recording } from "../../remote/format2/recording.ts";
 import type { Outcome } from "../../remote/format2/operator.ts";
@@ -30,19 +32,26 @@ function same(a: Head, b: Head) {
   return a.root === b.root && a.size === b.size;
 }
 
-/** Start a fresh election. The path must be new. All operations use the
+export type CreateStore = (pins: Pins, initial: Buffer) => Promise<RecordingStore>;
+
+/** Start a fresh election. The path or store must be new. All operations use the
  * original independently retained pins, including exact retries. */
-export async function openRehearsal(path: string): Promise<Rehearsal> {
+export async function openRehearsal(storage: string | CreateStore): Promise<Rehearsal> {
   const election = await setupTestElection();
   const { pins, operators } = election;
-  const store = await openRecordingStore(path, pins, election.history);
-  const witness = async (text: Buffer) => operators.witness(text);
+  const store =
+    typeof storage === "string"
+      ? await openRecordingStore(storage, pins, election.history)
+      : await storage(pins, election.history);
+  const { voter, registrar, operator } = electionService(store, async (text) =>
+    operators.witness(text),
+  );
   let first: Head | undefined;
   let replacement: Head | undefined;
   let closing = false;
   let initial: View;
   try {
-    initial = await store.head();
+    initial = await voter.head();
   } catch (error) {
     store.close();
     throw error;
@@ -58,17 +67,16 @@ export async function openRehearsal(path: string): Promise<Rehearsal> {
       throw Error("unexpected-revision");
     },
     async cast(expected, submission) {
-      const receipt = await store.record(expected, submission, witness);
+      const receipt = await voter.cast(expected, submission);
       if (receipt.revision === 1) first = { size: receipt.position + 1, root: receipt.root };
       return receipt;
     },
     async replace(expected) {
       if (!first || !same(first, expected)) throw Error("unexpected-revision");
-      const change = await store.reissue(
+      const change = await registrar.replace(
         first,
         election.reissue,
         election.replacement.credential,
-        witness,
       );
       replacement = { size: change.position + 1, root: change.root };
       return {
@@ -80,7 +88,7 @@ export async function openRehearsal(path: string): Promise<Rehearsal> {
       const target = { size: expected.size, root: expected.root };
       await store.freeze(target);
       closing = true;
-      return store.finalize(target, operators, "rehearsal");
+      return operator.finish(target, operators, "rehearsal");
     },
     close() {
       store.close();

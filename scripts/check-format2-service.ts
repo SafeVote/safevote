@@ -1,0 +1,58 @@
+// Inspect the hosted runtime imports without creating a deployment bundle.
+// Type-only references disappear. The host injects the database pool, signer
+// ports and role assignment. Only the public Lean adapter may spawn a process.
+import { build } from "esbuild";
+
+const entries = [
+  "deploy/postgres/format2.ts",
+  "remote/format2/service.ts",
+  "remote/format2/routes.ts",
+];
+const coordinator = "remote/format2/coordinator.ts";
+const recording = "remote/format2/recording.ts";
+const finalize = "remote/format2/finalize.ts";
+const close = "remote/format2/close.ts";
+const sum = "remote/format2/sum.ts";
+const fields = "remote/results.ts";
+const allowed = new Map<string, readonly string[]>([
+  ["deploy/postgres/format2.ts", [coordinator, recording]],
+  ["remote/format2/service.ts", []],
+  ["remote/format2/routes.ts", [fields]],
+  [coordinator, [finalize, recording]],
+  [finalize, [close, recording, sum]],
+  [close, [recording]],
+  [sum, [fields, recording]],
+  [recording, [fields, "node:child_process", "node:url"]],
+  [fields, []],
+]);
+
+const { metafile } = await build({
+  entryPoints: entries,
+  platform: "node",
+  format: "esm",
+  target: "node24",
+  bundle: true,
+  packages: "external",
+  outdir: "build/format2-service-check",
+  write: false,
+  metafile: true,
+  logOverride: {
+    "unsupported-dynamic-import": "error",
+    "unsupported-require-call": "error",
+    "indirect-require": "error",
+  },
+});
+for (const [file, input] of Object.entries(metafile.inputs)) {
+  const imports = allowed.get(file);
+  if (!imports) throw Error("Unexpected Format 2 service module: " + file);
+  for (const dep of input.imports) {
+    if (
+      dep.kind !== "import-statement" ||
+      !imports.includes(dep.path) ||
+      Boolean(dep.external) !== dep.path.startsWith("node:")
+    ) {
+      throw Error("Unexpected Format 2 service import: " + file + " -> " + dep.path);
+    }
+  }
+}
+console.log("Checked the hosted Format 2 service, role routes and PostgreSQL runtime imports.");

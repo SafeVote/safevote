@@ -8,6 +8,21 @@ Install the [schema](../deploy/postgres/002_format2.sql) under a dedicated owner
 
 **Existing format 1 services.** The [local rehearsal](../remote/server.ts) defaults to SQLite. The [hosted adapter](../deploy/postgres/intake.ts) implements a PostgreSQL reservation, scoped voter status, independent signed archive, retry, freeze and recovery path. The [live recovery rehearsal](recovery.md) adds independent retained-prefix observations, three-of-four witness signatures and a controlled change of writer during voting. Disposable PostgreSQL tests cover a real row-lock race at the deadline and competing promotion attempts. [AWS KMS and S3 adapters](../deploy/aws.ts) have offline contract tests. No cloud account, infrastructure, public endpoint, managed database or live identity provider is provisioned by this work. Use synthetic rolls and ballots.
 
+## Format 2 service roles
+
+For test elections, open a [store](../deploy/postgres/format2.ts) under the tenant login and independently retained definition digest and election code. Pass it and the intake witness to [`electionService`](../remote/format2/service.ts). The host authenticates the session and origin and authorizes one role on that election before [`format2Routes`](../remote/format2/routes.ts) reads the request body. Give the handler only the matching port. Never resolve a tenant, role or signing key from submitted JSON.
+
+| Authorized role | POST path | Host supplies | Reply |
+| --- | --- | --- | --- |
+| Voter | `/api/head` | Current public history | Size, root and SVA1 history |
+| Voter | `/api/cast` | Witness for the submitted signed SVB1 | Witnessed SVA1 history |
+| Registrar | `/api/replace` | Approved signed amendment and replacement credential | Witnessed SVA1 history |
+| Operator | `/api/finish` | Close and count callbacks, witness and guardian policy | Witnessed SVT1 tally |
+
+Send compact JSON with `definition` and `election` as lowercase hexadecimal pins. All writes require `head` with `size` and `root`. Only casting also carries `submission`, in canonical base64. Binary replies are base64. Retry an uncertain write with identical bytes. The recovery port stays internal. These routes have no signing, enrollment or database-selection endpoint.
+
+Run `make hosted-format2-test` for the [loopback role tests](../deploy/postgres/test-format2-routes.ts). They supply synthetic identities. The real organizer and voter sessions still need to grant these roles, and the signer callbacks still need independent custody. The [build check](../scripts/check-format2-service.ts) excludes synthetic setup, secret key implementations, legacy runtime modules and test oracles from the hosted service graph.
+
 ## Boundaries and deployment
 
 ```text

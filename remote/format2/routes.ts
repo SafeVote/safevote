@@ -1,0 +1,224 @@
+// Test-mode transport. Hosts authenticate before reading a request body.
+// The caller cannot choose a database, signer, guardian mode or election.
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { isFields, type Fields } from "../results.ts";
+import type { Head, Pins } from "./recording.ts";
+import type { ElectionService } from "./service.ts";
+import type { Operators, Guardians } from "./operator.ts";
+
+export const mib: number = 1024 * 1024;
+const encodedLimit = (bytes: number) => Math.ceil(bytes / 3) * 4;
+
+export class RequestError extends Error {
+  status: number;
+  constructor(status: number, code: string) {
+    super(code);
+    this.status = status;
+  }
+}
+export function invalid(): never {
+  throw new RequestError(400, "invalid-request");
+}
+export function shape(x: Fields, ...keys: string[]): void {
+  if (Object.keys(x).length !== keys.length || !keys.every((key) => Object.hasOwn(x, key)))
+    invalid();
+}
+export function hex(value: unknown): string {
+  if (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)) invalid();
+  return value;
+}
+export function head(value: unknown): Head {
+  if (!isFields(value)) invalid();
+  const { size, root } = value;
+  shape(value, "size", "root");
+  if (typeof size !== "number" || !Number.isInteger(size) || size < 1 || size > 256) invalid();
+  return { size, root: hex(root) };
+}
+export function binary(value: unknown, max: number): Buffer {
+  if (typeof value !== "string" || !value.length) invalid();
+  if (value.length > encodedLimit(max)) throw new RequestError(413, "request-too-large");
+  const data = Buffer.from(value, "base64");
+  if (data.length > max) throw new RequestError(413, "request-too-large");
+  if (data.toString("base64") !== value) invalid();
+  return data;
+}
+// A runtime or database fault must not be reported as a rejected ballot.
+// Do not echo exceptions, paths, headers, credentials, or submitted bytes.
+const conflict = new Set([
+  "recording-frozen",
+  "recording-pending",
+  "stale-head",
+  "unexpected-revision",
+  "journal-conflict",
+]);
+const refused = new Set([
+  "invalid-wire",
+  "limits.exceeded",
+  "encoding.shape",
+  "encoding.truncated",
+  "encoding.trailing",
+  "encoding.not-shortest",
+  "encoding.indefinite",
+  "encoding.reserved",
+  "encoding.bad-utf8",
+  "encoding.major-type",
+  "encoding.depth",
+  "encoding.size",
+  "encoding.control-char",
+  "encoding.token",
+  "row.unknown-critical",
+  "row.id",
+  "row.public",
+  "row.body-digest",
+  "ballot.handle",
+  "ballot.state",
+  "ballot.replacement",
+  "ballot.revision",
+  "ballot.credential",
+  "ballot.signature",
+  "ballot.style",
+  "ballot.part",
+  "ballot.shape",
+  "ballot.column-count",
+  "row.oversize",
+  "row.missing",
+  "suite.element",
+  "proof.selection",
+  "proof.limit",
+]);
+export function failure(step: string, error: unknown): RequestError {
+  if (error instanceof RequestError) return error;
+  const name =
+    error instanceof Error && error.name === "Error" && !("code" in error) ? error.message : "";
+  if (conflict.has(name)) return new RequestError(409, name);
+  if (name === "Invalid test signing input") return new RequestError(400, "invalid-request");
+  if (name === "verifier-failure" || name === "verifier-timeout" || name === "verifier-unavailable")
+    return new RequestError(503, "verifier-unavailable");
+  if (refused.has(name))
+    return new RequestError(422, step === "/api/cast" ? "cast-rejected" : "check-failed");
+  return new RequestError(500, "rehearsal-failed");
+}
+export async function body(req: IncomingMessage, path: string): Promise<Fields> {
+  if (req.headers["content-type"] !== "application/json")
+    throw new RequestError(415, "content-type");
+  const max =
+    path === "/api/cast"
+      ? encodedLimit(16 * mib) + 512
+      : path === "/api/sign"
+        ? encodedLimit(mib) + 256
+        : 512;
+  if (Number(req.headers["content-length"]) > max) throw new RequestError(413, "request-too-large");
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    const part: unknown = chunk;
+    if (!Buffer.isBuffer(part)) invalid();
+    size += part.length;
+    if (size > max) throw new RequestError(413, "request-too-large");
+    chunks.push(part);
+  }
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      Buffer.concat(chunks),
+    );
+    const x: unknown = JSON.parse(text);
+    // Reject duplicate fields, alternate numeric spellings, and escapes.
+    if (!isFields(x) || JSON.stringify(x) !== text) invalid();
+    return x;
+  } catch {
+    return invalid();
+  }
+}
+
+// The host resolves exactly one role for the authenticated principal and
+// election. Supply only the capability for that role. An approved reissue
+// is selected by the registrar, never by an untrusted JSON parameter.
+export type Grant = { pins: Pins } & (
+  | { role: "voter"; port: ElectionService["voter"] }
+  | {
+      role: "registrar";
+      port: ElectionService["registrar"];
+      amendment: Uint8Array;
+      credential: Uint8Array;
+    }
+  | {
+      role: "operator";
+      port: ElectionService["operator"];
+      operators: Operators;
+      guardians: Guardians | "rehearsal";
+    }
+);
+export type Authorize = (req: IncomingMessage) => Promise<Grant | undefined>;
+const roles = new Map([
+  ["/api/head", "voter"],
+  ["/api/cast", "voter"],
+  ["/api/replace", "registrar"],
+  ["/api/finish", "operator"],
+]);
+// Detach the approved operation from mutable session state before a slow
+// upload yields. Service ports are immutable and bound to one store.
+function snapshot(grant: Grant): Grant {
+  const pins = { ...grant.pins };
+  if (grant.role === "registrar")
+    return {
+      ...grant,
+      pins,
+      amendment: Buffer.from(grant.amendment),
+      credential: Buffer.from(grant.credential),
+    };
+  if (grant.role === "operator") return { ...grant, pins, operators: { ...grant.operators } };
+  return { ...grant, pins };
+}
+async function dispatch(path: string, grant: Grant, input: Fields) {
+  const keys = ["definition", "election"];
+  if (path !== "/api/head") keys.push("head");
+  if (path === "/api/cast") keys.push("submission");
+  shape(input, ...keys);
+  if (
+    hex(input["definition"]) !== grant.pins.definition ||
+    hex(input["election"]) !== grant.pins.election
+  )
+    throw new RequestError(409, "stale-election");
+  if (grant.role === "voter" && path === "/api/head") {
+    const { size, root, history } = await grant.port.head();
+    return { size, root, history: history.toString("base64") };
+  }
+  const expected = head(input["head"]);
+  if (grant.role === "operator") {
+    const result = await grant.port.finish(expected, grant.operators, grant.guardians);
+    return { tally: result.tally.toString("base64") };
+  }
+  const result =
+    grant.role === "voter"
+      ? await grant.port.cast(expected, binary(input["submission"], 16 * mib))
+      : await grant.port.replace(expected, grant.amendment, grant.credential);
+  return { history: result.history.toString("base64") };
+}
+
+/** Mount only behind an origin- and session-checking authorizer. No default
+ * identity, development session token, signing route or public listener. */
+export function format2Routes(
+  authorize: Authorize,
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  return async (req, res) => {
+    const path = req.url ?? "";
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+    try {
+      const role = roles.get(path);
+      if (req.method !== "POST" || !role) throw new RequestError(404, "not-found");
+      const grant = await authorize(req);
+      if (!grant || grant.role !== role) throw new RequestError(403, "unauthorized");
+      const result = await dispatch(path, snapshot(grant), await body(req, path));
+      res.end(JSON.stringify(result));
+    } catch (error) {
+      const problem = failure(path, error);
+      res.statusCode = problem.status;
+      res.end(
+        JSON.stringify({ error: problem.status === 500 ? "service-failed" : problem.message }),
+      );
+    }
+  };
+}

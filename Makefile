@@ -159,6 +159,7 @@ hosted-install: remote/organizer/node_modules/.safevote-stamp remote/federation/
 .PHONY: hosted-format2-test
 hosted-format2-test: build hosted-install
 	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
+	./deploy/test-postgres.sh deploy/postgres/test-format2-routes.ts
 
 hosted-test: build web hosted-install hosted-format2-test
 	node tests/test_served.ts
@@ -311,6 +312,7 @@ lint: node_modules/.safevote-stamp hosted-install browser-install screens-instal
 	npm run lint
 
 check: format-check lint typecheck
+	node scripts/check-format2-service.ts
 
 .PHONY: help doctor dev verify organizer desk-browser-test
 help:
@@ -385,6 +387,7 @@ format2-operator-test: build
 	node tests/test_election_operator.ts
 	node tests/test_finalize.ts
 	node tests/test_finalization_store.ts
+	node tests/test_format2_service.ts
 	node tests/test_setup.ts
 
 .PHONY: format2-recording-test format2-recording-run
