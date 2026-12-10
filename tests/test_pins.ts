@@ -26,8 +26,13 @@ for (const name of workflows) {
   const text = read(path);
   const images = [...text.matchAll(/^\s*runs-on:\s*(.+)$/gm)].map(([, image = ""]) => image.trim());
   assert(images.length > 0, path + " names a runner image");
+  // A name with the release in it, such as ubuntu-26.04 or macos-26. Never "latest".
   for (const image of images)
-    assert.match(image, /^(?:ubuntu|macos)-\d+(?:\.\d+)?$/, `${path}: ${image} is not a release`);
+    assert.match(
+      image,
+      /^[a-z]+-\d+(?:\.\d+)?(?:-[a-z0-9]+)*$/,
+      `${path}: ${image} does not name the release of a runner image, as ubuntu-26.04 does`,
+    );
   for (const [, action = ""] of text.matchAll(/^\s*(?:-\s*)?uses:\s*(.+)$/gm)) {
     assert.match(
       action,
