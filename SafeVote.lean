@@ -38,3 +38,4 @@ import SafeVote.Format2.HeaderCommand
 import SafeVote.Format2.BallotPart
 import SafeVote.Format2.ContestRandomness
 import SafeVote.Format2.ContestProof
+import SafeVote.Format2.DraftBallot

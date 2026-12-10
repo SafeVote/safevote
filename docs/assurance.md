@@ -282,6 +282,22 @@ key, ordering, branch bytes and encodings. These results cover the integer
 suite. They do not prove the parser-to-prover round trip, secrecy or the
 security of the host.
 
+### Offline integer ballot
+
+[DraftBallot.prepare](../SafeVote/Format2/DraftBallot.lean) accepts one
+seed and a list of marks for each contest in the trusted style. Its caller
+sets total column and derivation budgets across the style. The returned
+`Reviewed` value carries evidence that the public part checker accepted
+those bytes against the same snapshot. `withSignature_ok` proves that
+attaching a nonempty signature within the encoded header cap preserves the
+signing input. The [two-contest test](../tests/DraftBallot.lean) checks the
+exact signing bytes and tracker and rejects changed, missing or extra parts.
+
+The signature helper only attaches bytes. The tests use a dummy signature.
+A record verifier must authenticate the credential, version and election
+snapshot, check the signature and enforce the revision sequence. The private
+preparer remains variable-time and is absent from the voter application.
+
 ## Witnessed log of the format 2 draft
 
 The [format 2 draft](spec/07-log.md) keeps a record in a Merkle log whose checkpoints witnesses cosign. `SafeVote/Log` holds the verification of such a log: the tree of RFC 6962, the signed notes, checkpoints, cosignatures and tiles of the C2SP documents, and a quorum rule. The running record is still `sv-box-1` and nothing in it uses this yet. `Collide x y` says that x and y are different inputs to SHA-256 with the same digest. `CollideIn xs ys` says that such a pair exists with x in the first list and y in the second. `mthInputs`, `inclusionInputs` and `consistencyInputs` list every input hashed for a tree and when a proof is checked. A policy names a log, its witnesses and a threshold. A signer has one name and any number of keys, and has signed only if every one of its keys has. [Tree](../SafeVote/Log/Merkle.lean) · [Proofs](../SafeVote/Log/Sound.lean) · [Signature types](../SafeVote/Log/Signature.lean) · [Policy](../SafeVote/Log/Policy.lean) · [Accepted checkpoints](../SafeVote/Log/Quorum.lean) · [Tiles](../SafeVote/Log/Tiles.lean)

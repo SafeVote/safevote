@@ -29,6 +29,7 @@ test: proofs native archive remote-test engine-test sig-test
 	"$(LAKE)" env lean --run tests/Format2Nonce.lean
 	"$(LAKE)" env lean --run tests/ContestRandomness.lean
 	"$(LAKE)" env lean --run tests/ContestProof.lean
+	"$(LAKE)" env lean --run tests/DraftBallot.lean
 
 sig-test: build
 	node tests/test_sig.ts $(SIG)
