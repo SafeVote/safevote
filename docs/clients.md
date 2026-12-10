@@ -133,6 +133,15 @@ executable with a valid result, an empty contest, an incorrect signed
 total, truncation and the 16 MiB input boundary. These host tests run
 on the developer machine. Mobile packaging and measurements remain open.
 
+## Recount after amendments
+
+For [SVX1 evidence](spec/amended-tally-wire.md), use the same arguments
+and response handling as above with `verifyAmendedTally` in Swift, Kotlin,
+Node and both browser APIs, or `verify_amended_tally` in Rust and Python.
+The C symbol is `safevote_verify_amended_tally_v1`. Authenticate the
+original pins independently. Report selected ballots and contest turnout
+separately. A later change can void one part of a selected ballot.
+
 ## Compare two completed elections
 
 Use the same independently authenticated pins and two complete [SVT1

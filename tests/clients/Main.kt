@@ -7,7 +7,9 @@ fun main() {
     val amended = System.getenv("SAFEVOTE_TEST_AMENDED_BALLOT")
     val admissions = System.getenv("SAFEVOTE_TEST_ADMISSIONS")
     val canvass = System.getenv("SAFEVOTE_TEST_AMENDED_CANVASS")
-    val packet = definition ?: amended ?: admissions ?: canvass ?: System.getenv("SAFEVOTE_TEST_TALLY")
+    val amendedTally = System.getenv("SAFEVOTE_TEST_AMENDED_TALLY")
+    val packet = definition ?: amended ?: admissions ?: canvass ?: amendedTally ?:
+        System.getenv("SAFEVOTE_TEST_TALLY")
     val extension = System.getenv("SAFEVOTE_TEST_EXTENSION")
     val directory = System.getenv("SAFEVOTE_TEST_RECORDING")
     val fixture = System.getenv("SAFEVOTE_TEST_SEAL_FIXTURE")
@@ -46,6 +48,7 @@ fun main() {
                 amended != null -> SafeVote::verifyAmendedBallot
                 admissions != null -> SafeVote::verifyAdmissions
                 canvass != null -> SafeVote::verifyAmendedCanvass
+                amendedTally != null -> SafeVote::verifyAmendedTally
                 else -> SafeVote::verifyTally
             }
             val pin = File(packet, "definition.bin").readBytes()

@@ -91,6 +91,15 @@ int safevote_verify_amended_canvass_v1(uint32_t mode,
                                        const uint8_t *evidence, size_t evidence_len,
                                        uint8_t **response, size_t *response_len);
 
+/* Verify a witnessed sum tally with definition amendments and both closes.
+   Same independent pins, mode, 16 MiB evidence bound, status, reply format
+   and ownership as safevote_verify_tally_v1. */
+int safevote_verify_amended_tally_v1(uint32_t mode,
+                                     const uint8_t *definition_pin, size_t definition_pin_len,
+                                     const uint8_t *election_code, size_t election_code_len,
+                                     const uint8_t *evidence, size_t evidence_len,
+                                     uint8_t **response, size_t *response_len);
+
 /* Verify two public SVT1 packets under the same independently authenticated
    mode and pins, then compare both closes and the full ordered entry log.
    Supply 1 through SAFEVOTE_MAX_TALLY_BYTES_V1 bytes per packet. Same status

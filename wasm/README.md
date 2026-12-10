@@ -205,6 +205,15 @@ browser adapters enforce the same 16 MiB cap and check the reply against
 the log size, state and roster bounds. The [test](test-admissions.ts)
 includes three separate signed outcomes and two incomplete fingerprints.
 
+### Recount after amendments
+
+Pass [SVX1 evidence](../docs/spec/amended-tally-wire.md) to
+`await verifier.verifyAmendedTally("test", pin, code, bytes)`. The same
+method is available synchronously. The adapters check the expected log
+size using the nested canvass and the number of appended count rows.
+Lean derives surviving parts, products and totals. The result has the
+same shape and bounds as the integer recount below.
+
 ### Recount a signed integer election
 
 Use `await verifier.verifyTally("test", definitionPin, electionCode, packet)`

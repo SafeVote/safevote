@@ -53,6 +53,12 @@ public enum SafeVote {
         try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_amended_canvass_v1)
     }
 
+    /// Verify the witnessed tally after election rule changes, including both closes.
+    public static func verifyAmendedTally(mode: Mode, definitionPin: Data, electionCode: Data,
+                                          evidence: Data) throws -> Data {
+        try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_amended_tally_v1)
+    }
+
     /// Verify the signed ballot in its amended state. This does not establish counting.
     public static func verifyAmendedBallot(mode: Mode, definitionPin: Data, electionCode: Data,
                                            evidence: Data) throws -> Data {

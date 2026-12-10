@@ -1,5 +1,7 @@
 // Validate only the transport shape. The trusted Lean module makes every
 // election decision. Keep its original bytes for cross-client comparisons.
+import { canvassShape } from "./canvass-response.ts";
+
 export const tallyLimit: number = 16 * 1024 * 1024;
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -31,6 +33,19 @@ export function tallyShape(input: Uint8Array): { size: number; contests: number 
   const contests = view.getUint32(28);
   return { size: view.getUint32(4) + contests, contests };
 }
+// SVX1 wraps one SVC1 packet. Snapshot its log size before a worker
+// transfer, keeping the count suffix separate from the signed prefix.
+export function amendedTallyShape(input: Uint8Array): ReturnType<typeof tallyShape> {
+  const invalid = { size: -1, contests: -1 };
+  if (input.byteLength < 12) return invalid;
+  const view = new DataView(input.buffer, input.byteOffset, 12);
+  const contests = view.getUint32(4);
+  const end = 12 + view.getUint32(8);
+  if (end > input.byteLength) return invalid;
+  const { size } = canvassShape(input.subarray(12, end));
+  return size < 0 ? invalid : { size: size + contests, contests };
+}
+
 export function tallyResponse(value: unknown, shape: ReturnType<typeof tallyShape>, status?: number | null): Uint8Array {
   if (value instanceof Uint8Array && value.length > 0 && value.length <= tallyLimit) {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(value);

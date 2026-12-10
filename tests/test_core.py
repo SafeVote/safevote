@@ -313,7 +313,8 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
         for call in (self.tally_operation(), self.api._lib.safevote_verify_definition_v1,
                      self.api._lib.safevote_verify_amended_ballot_v1,
                      self.api._lib.safevote_verify_admissions_v1,
-                     self.api._lib.safevote_verify_amended_canvass_v1):
+                     self.api._lib.safevote_verify_amended_canvass_v1,
+                     self.api._lib.safevote_verify_amended_tally_v1):
             with self.subTest(operation=call.__name__):
                 self.check_packet_arguments(call)
 

@@ -2,6 +2,15 @@ import Foundation
 
 let response: Data
 let environment = ProcessInfo.processInfo.environment
+typealias Verify = (SafeVote.Mode, Data, Data, Data) throws -> Data
+let operations: [(String, Verify)] = [
+    ("SAFEVOTE_TEST_DEFINITION", SafeVote.verifyDefinition),
+    ("SAFEVOTE_TEST_AMENDED_BALLOT", SafeVote.verifyAmendedBallot),
+    ("SAFEVOTE_TEST_ADMISSIONS", SafeVote.verifyAdmissions),
+    ("SAFEVOTE_TEST_AMENDED_CANVASS", SafeVote.verifyAmendedCanvass),
+    ("SAFEVOTE_TEST_AMENDED_TALLY", SafeVote.verifyAmendedTally),
+    ("SAFEVOTE_TEST_TALLY", SafeVote.verifyTally),
+]
 if let directory = environment["SAFEVOTE_TEST_AGREEMENT"] {
     let base = URL(fileURLWithPath: directory, isDirectory: true)
     let pin = try Data(contentsOf: base.appendingPathComponent("definition.bin"))
@@ -36,15 +45,8 @@ if let directory = environment["SAFEVOTE_TEST_AGREEMENT"] {
             }
         }
     }
-} else if let directory = environment["SAFEVOTE_TEST_DEFINITION"] ??
-          environment["SAFEVOTE_TEST_AMENDED_BALLOT"] ??
-          environment["SAFEVOTE_TEST_ADMISSIONS"] ??
-          environment["SAFEVOTE_TEST_AMENDED_CANVASS"] ?? environment["SAFEVOTE_TEST_TALLY"] {
-    let verify = environment["SAFEVOTE_TEST_DEFINITION"] != nil ? SafeVote.verifyDefinition :
-        environment["SAFEVOTE_TEST_AMENDED_BALLOT"] != nil ? SafeVote.verifyAmendedBallot :
-        environment["SAFEVOTE_TEST_ADMISSIONS"] != nil ? SafeVote.verifyAdmissions :
-        environment["SAFEVOTE_TEST_AMENDED_CANVASS"] != nil ? SafeVote.verifyAmendedCanvass :
-        SafeVote.verifyTally
+} else if let (variable, verify) = operations.first(where: { environment[$0.0] != nil }),
+          let directory = environment[variable] {
     let base = URL(fileURLWithPath: directory, isDirectory: true)
     let pin = try Data(contentsOf: base.appendingPathComponent("definition.bin"))
     let code = try Data(contentsOf: base.appendingPathComponent("election.bin"))

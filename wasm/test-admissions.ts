@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { closedAmendedFixture } from "../tests/closed-amended-fixture.ts";
+import { amendedTallyFixture } from "../tests/amended-tally-fixture.ts";
 import { amendedFixture } from "../tests/amended-fixture.ts";
 import type { Page } from "../tests/browser.ts";
 import { item } from "../tests/helpers.ts";
@@ -35,15 +36,35 @@ export async function testAmendedCanvass(page: Page, wasm: string, thread: strin
   ]);
 }
 
+export async function testAmendedTally(page: Page, wasm: string, thread: string): Promise<void> {
+  const f = amendedTallyFixture();
+  await compare(page, wasm, thread, f, "verifyAmendedTally", [
+    [f.valid],
+    [f.accepted],
+    [f.empty],
+    [f.wrongTotal, "tally.combine"],
+    [f.extraPart, "tally.group"],
+    [f.substituted, "proof.share"],
+    [f.wrongFingerprint, "log.fingerprint"],
+    [f.staleShares, "proof.share"],
+    [f.valid.subarray(0, -1), "invalid-wire"],
+    [Buffer.of(0), "invalid-wire"],
+  ]);
+}
+
 async function compare(
   page: Page,
   wasm: string,
   thread: string,
   f: { pin: string; election: string },
-  method: "verifyAdmissions" | "verifyAmendedCanvass",
+  method: "verifyAdmissions" | "verifyAmendedCanvass" | "verifyAmendedTally",
   cases: [Buffer, string?][],
 ): Promise<void> {
-  const command = method === "verifyAdmissions" ? "verify-admissions" : "verify-amended-canvass";
+  const command = {
+    verifyAdmissions: "verify-admissions",
+    verifyAmendedCanvass: "verify-amended-canvass",
+    verifyAmendedTally: "verify-amended-tally",
+  }[method];
   const expected = cases.map(([input, refusal]) => {
     const { status, error, stdout, stderr } = runPublicVerifier(
       ".lake/build/bin/safevote",

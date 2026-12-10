@@ -187,6 +187,12 @@ checks the authenticated state at each ballot and decides which contest
 references survive the intervening amendments. The shared signed fixture
 exercises the same records across native bindings and both browser APIs.
 
+The [amended canvass](clients.md#check-the-amended-canvass) and
+[amended recount](clients.md#recount-after-amendments) extend that replay
+through both closes and the count rows. Native code, the CLI and browser
+Wasm call the same Lean checks. The browser reads framing counts to
+validate each response and performs no separate tally arithmetic.
+
 ### Format 2 recording evidence
 
 The [native ABI](clients.md#format-2-recording-evidence), `verify-recorded` command and Wasm use [one bounded

@@ -4,7 +4,12 @@ import { canvassResponse, canvassShape } from "../clients/typescript/canvass-res
 import { admissionResponse, admissionShape } from "../clients/typescript/admission-response.ts";
 import { definitionResponse, definitionShape } from "../clients/typescript/definition-response.ts";
 import { agreementResponse } from "../clients/typescript/agreement-response.ts";
-import { tallyLimit, tallyResponse, tallyShape } from "../clients/typescript/tally-response.ts";
+import {
+  tallyLimit,
+  amendedTallyShape,
+  tallyResponse,
+  tallyShape,
+} from "../clients/typescript/tally-response.ts";
 import {
   agreementInput,
   packetInput,
@@ -65,6 +70,13 @@ export type Format2 = {
     evidence: Uint8Array,
     savedTracker: Uint8Array,
   ): MyRecordingResult;
+  /** Verify an SVX1 tally with amended rules. Retain the original Lean reply bytes. */
+  verifyAmendedTally(
+    mode: "test" | "live",
+    definitionPin: Uint8Array,
+    electionCode: Uint8Array,
+    evidence: Uint8Array,
+  ): Uint8Array;
   /** Verify the SVC1 closes and selections. Return the original Lean report or refusal bytes. */
   verifyAmendedCanvass(
     mode: "test" | "live",
@@ -171,6 +183,7 @@ type Reactor = {
   verify_definition(this: void, mode: number, address: number, length: number): number;
   verify_admissions(this: void, mode: number, address: number, length: number): number;
   verify_amended_canvass(this: void, mode: number, address: number, length: number): number;
+  verify_amended_tally(this: void, mode: number, address: number, length: number): number;
   verify_amended_ballot(this: void, mode: number, address: number, length: number): number;
   verify_extension(this: void, mode: number, address: number, length: number): number;
   verify_recorded(this: void, mode: number, address: number, length: number): number;
@@ -218,6 +231,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_definition",
     "verify_admissions",
     "verify_amended_canvass",
+    "verify_amended_tally",
     "verify_amended_ballot",
   ];
   return (
@@ -314,6 +328,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_definition,
     verify_admissions,
     verify_amended_canvass,
+    verify_amended_tally,
     verify_amended_ballot,
   } = reactor;
   _initialize();
@@ -402,6 +417,14 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
       });
     },
     verifyRecorded,
+    verifyAmendedTally(mode, definitionPin, electionCode, evidence) {
+      const bytes = packetInput(mode, definitionPin, electionCode, evidence);
+      const shape = amendedTallyShape(bytes.subarray(64));
+      return withInput(bytes, (address, length) => {
+        const result = verify_amended_tally(mode === "test" ? 0 : 1, address, length);
+        return tallyResponse(replyView(result, tallyLimit + 1).slice(), shape);
+      });
+    },
     verifyAmendedCanvass(mode, definitionPin, electionCode, evidence) {
       const bytes = packetInput(mode, definitionPin, electionCode, evidence);
       const shape = canvassShape(bytes.subarray(64));

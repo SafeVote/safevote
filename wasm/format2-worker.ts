@@ -4,7 +4,11 @@ import { canvassResponse, canvassShape } from "../clients/typescript/canvass-res
 import { admissionResponse, admissionShape } from "../clients/typescript/admission-response.ts";
 import { definitionResponse, definitionShape } from "../clients/typescript/definition-response.ts";
 import { agreementResponse } from "../clients/typescript/agreement-response.ts";
-import { tallyResponse, tallyShape } from "../clients/typescript/tally-response.ts";
+import {
+  amendedTallyShape,
+  tallyResponse,
+  tallyShape,
+} from "../clients/typescript/tally-response.ts";
 import type {
   Check,
   Entry,
@@ -48,7 +52,8 @@ export type Job =
         | "definition"
         | "amended-ballot"
         | "admissions"
-        | "amended-canvass";
+        | "amended-canvass"
+        | "amended-tally";
       mode: "test" | "live";
       bytes: Uint8Array<ArrayBuffer>;
     }
@@ -312,6 +317,16 @@ export async function createFormat2Worker(
       );
     },
     verifyRecorded,
+    async verifyAmendedTally(mode, definitionPin, electionCode, evidence) {
+      available();
+      const bytes = packetInput(mode, definitionPin, electionCode, evidence);
+      const shape = amendedTallyShape(bytes.subarray(64));
+      return request(
+        { kind: "amended-tally", mode, bytes },
+        (value) => tallyResponse(value, shape),
+        [bytes.buffer],
+      );
+    },
     async verifyAmendedCanvass(mode, definitionPin, electionCode, evidence) {
       available();
       const bytes = packetInput(mode, definitionPin, electionCode, evidence);

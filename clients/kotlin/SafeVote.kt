@@ -38,6 +38,11 @@ object SafeVote {
                                         evidence: ByteArray): ByteArray =
         verifyAmendedCanvassNative(mode.code, definitionPin, electionCode, evidence)
 
+    /** Verify the witnessed tally after election rule changes, including both closes. */
+    @JvmStatic fun verifyAmendedTally(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                                      evidence: ByteArray): ByteArray =
+        verifyAmendedTallyNative(mode.code, definitionPin, electionCode, evidence)
+
     /** Verify a signed ballot in its amended state. This does not establish counting. */
     @JvmStatic fun verifyAmendedBallot(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
                                        evidence: ByteArray): ByteArray =
@@ -82,6 +87,9 @@ object SafeVote {
 
     @JvmStatic private external fun verifyAmendedCanvassNative(mode: Int, definitionPin: ByteArray,
                                                                electionCode: ByteArray, evidence: ByteArray): ByteArray
+
+    @JvmStatic private external fun verifyAmendedTallyNative(mode: Int, definitionPin: ByteArray,
+                                                             electionCode: ByteArray, evidence: ByteArray): ByteArray
 
     @JvmStatic private external fun verifyAmendedBallotNative(mode: Int, definitionPin: ByteArray,
                                                               electionCode: ByteArray, evidence: ByteArray): ByteArray

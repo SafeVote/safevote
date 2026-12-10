@@ -144,9 +144,9 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
         raise SystemExit("HACL* is restricted to disposable portable benchmarks")
     dist = hacl_dist(work, hacl) if hacl else None
     if format2:
-        run("lake", "build", "SafeVote.Format2.Recorded", "SafeVote.Format2.TallyReport", "SafeVote.Format2.DefinitionReport", "SafeVote.Format2.AdmissionReport", "SafeVote.Format2.AmendedCanvass", "safevote")
+        run("lake", "build", "SafeVote.Format2.Recorded", "SafeVote.Format2.TallyReport", "SafeVote.Format2.DefinitionReport", "SafeVote.Format2.AdmissionReport", "SafeVote.Format2.AmendedCanvass", "SafeVote.Format2.AmendedTally", "safevote")
         modules, driver = ["BrowserFormat2"], "format2.c"
-        target, exports = work / "format2.wasm", ["check_cbor", "verify_proof", "verify_checkpoint", "verify_receipt", "verify_recorded", "verify_extension", "verify_tally", "verify_agreement", "verify_definition", "verify_amended_ballot", "verify_admissions", "verify_amended_canvass"]
+        target, exports = work / "format2.wasm", ["check_cbor", "verify_proof", "verify_checkpoint", "verify_receipt", "verify_recorded", "verify_extension", "verify_tally", "verify_agreement", "verify_definition", "verify_amended_ballot", "verify_admissions", "verify_amended_canvass", "verify_amended_tally"]
     elif cbor:
         modules, driver = ["BrowserCbor"], "cbor.c"
         target, exports = work / "cbor.wasm", ["cbor_line", "log_line"]

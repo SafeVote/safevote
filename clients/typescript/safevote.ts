@@ -2,7 +2,7 @@ import { agreementResponse } from "./agreement-response.ts";
 import { canvassResponse, canvassShape } from "./canvass-response.ts";
 import { admissionResponse, admissionShape } from "./admission-response.ts";
 import { definitionResponse, definitionShape } from "./definition-response.ts";
-import { tallyLimit, tallyResponse, tallyShape } from "./tally-response.ts";
+import { amendedTallyShape, tallyLimit, tallyResponse, tallyShape } from "./tally-response.ts";
 import { spawnSync } from "node:child_process";
 import { runPublicVerifier } from "./public-input.ts";
 
@@ -70,6 +70,19 @@ export function verifyTally(
   return checkViews(executable, mode, definitionPin, electionCode, "verify-tally", evidence);
 }
 
+/** Replay one public SVX1 packet. The caller authenticates both pins. */
+export function verifyAmendedTally(
+  executable: string,
+  mode: "test" | "live",
+  definitionPin: Uint8Array,
+  electionCode: Uint8Array,
+  evidence: Uint8Array,
+): Uint8Array {
+  if (!(evidence instanceof Uint8Array) || evidence.byteLength > tallyLimit)
+    throw RangeError("invalid tally input");
+  return checkViews(executable, mode, definitionPin, electionCode, "verify-amended-tally", evidence);
+}
+
 /** Compare complete witnessed elections from two public sources. */
 export function verifyAgreement(
   executable: string, mode: "test" | "live", definitionPin: Uint8Array,
@@ -128,7 +141,7 @@ function checkViews(
   mode: "test" | "live",
   definitionPin: Uint8Array,
   electionCode: Uint8Array,
-  command: "verify-recorded" | "verify-extension" | "verify-tally" | "verify-agreement" | "verify-definition" | "verify-amended-ballot" | "verify-admissions" | "verify-amended-canvass",
+  command: "verify-recorded" | "verify-extension" | "verify-tally" | "verify-amended-tally" | "verify-agreement" | "verify-definition" | "verify-amended-ballot" | "verify-admissions" | "verify-amended-canvass",
   input: Uint8Array,
 ): Uint8Array {
   if (
@@ -141,7 +154,7 @@ function checkViews(
     throw RangeError("invalid recorded-ballot input");
   const pin = Buffer.from(definitionPin).toString("hex");
   const code = Buffer.from(electionCode).toString("hex");
-  const result = runPublicVerifier(executable, [command, mode, pin, code], input, command === "verify-tally" || command === "verify-definition" || command === "verify-admissions" || command === "verify-amended-canvass" ? tallyLimit + 1 : 1024);
+  const result = runPublicVerifier(executable, [command, mode, pin, code], input, command === "verify-tally" || command === "verify-amended-tally" || command === "verify-definition" || command === "verify-admissions" || command === "verify-amended-canvass" ? tallyLimit + 1 : 1024);
   if (result.error) throw result.error;
   if (command === "verify-amended-canvass") {
     if (result.stdout.at(-1) !== 10) throw Error("incomplete canvass response");
@@ -162,9 +175,10 @@ function checkViews(
     return agreementResponse(result.stdout.subarray(0,-1), tallyShape(input.subarray(4, split)).size,
       tallyShape(input.subarray(split)).size, result.status);
   }
-  if (command === "verify-tally") {
+  if (command === "verify-tally" || command === "verify-amended-tally") {
     if (result.stdout.at(-1) !== 10) throw Error("incomplete tally response");
-    return tallyResponse(result.stdout.subarray(0, -1), tallyShape(input), result.status);
+    const shape = command === "verify-tally" ? tallyShape(input) : amendedTallyShape(input);
+    return tallyResponse(result.stdout.subarray(0, -1), shape, result.status);
   }
   const answer = result.stdout.toString("utf8");
   const success = command === "verify-recorded" || command === "verify-amended-ballot"

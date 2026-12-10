@@ -27,6 +27,7 @@ async function execute(job: Job): Promise<unknown> {
         ? verifier.verifyAgreement(...args)
         : verifier.verifyExtension(...args);
     }
+    case "amended-tally":
     case "amended-canvass":
     case "admissions":
     case "definition":
@@ -39,6 +40,7 @@ async function execute(job: Job): Promise<unknown> {
         job.bytes.subarray(32, 64),
         job.bytes.subarray(64),
       ] as const;
+      if (job.kind === "amended-tally") return verifier.verifyAmendedTally(...args);
       if (job.kind === "amended-canvass") return verifier.verifyAmendedCanvass(...args);
       if (job.kind === "admissions") return verifier.verifyAdmissions(...args);
       if (job.kind === "definition") return verifier.verifyDefinition(...args);

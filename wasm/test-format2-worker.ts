@@ -130,6 +130,26 @@ export async function testWorkerLifecycle(page: Page, wasm: string, thread: stri
         new DataView(frame.buffer).setUint32(28, 1);
         await expect(wrongTally.verifyTally("test", digest, digest, frame), "wasm-reply");
         await expect(wrongTally.check("item", limits, input), "wasm-closed");
+        const wrongAmendedTally = await open(
+          binary,
+          `onmessage = ({data}) => postMessage({id:data.id,
+        value:data.job.kind === 'init' ? 'ready' : new TextEncoder().encode(JSON.stringify({
+          root:'0'.repeat(64), size:14, canvassRoot:'1'.repeat(64), counted:0, votingUnknown:[],
+          canvassUnknown:[], contests:[{id:'city', unknown:[], groups:[]}]
+        }))})`,
+        );
+        // Shape-valid for size 14, but the nested SVC1 has size 16
+        // and this request appends one count entry.
+        const nested = new Uint8Array(64);
+        const header = new DataView(nested.buffer);
+        header.setUint32(4, 1);
+        header.setUint32(8, 52);
+        header.setUint32(52, 16);
+        await expect(
+          wrongAmendedTally.verifyAmendedTally("test", digest, digest, nested),
+          "wasm-reply",
+        );
+        await expect(wrongAmendedTally.check("item", limits, input), "wasm-closed");
         // A plausible size for just the left packet cannot establish agreement.
         const wrongAgreement = await open(
           binary,
@@ -195,7 +215,7 @@ export async function testWorkerLifecycle(page: Page, wasm: string, thread: stri
         next.close();
         next.close();
         await expect(last, "wasm-closed");
-        if (stopped.size !== 15) throw Error("worker not terminated exactly once per session");
+        if (stopped.size !== 16) throw Error("worker not terminated exactly once per session");
       } finally {
         globalThis.Worker = RealWorker;
       }
