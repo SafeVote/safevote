@@ -4,6 +4,10 @@
 //
 //   node scripts/manifest.ts write <file> [--commit <id>] [<part> ...]
 //   node scripts/manifest.ts compare <first> <second> [<part> ...]
+//
+// The exit code is 0 when the manifest is written or the two agree, 1 when the
+// two differ, and 2 when the command could not do its work: wrong arguments, a
+// file that cannot be read or is no manifest, a part that is not built.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -276,11 +280,21 @@ function write(file: string, commit: string | undefined, named: Part[]): void {
 const count = (manifest: Manifest, of: readonly Part[]): number =>
   of.reduce((sum, part) => sum + Object.keys(manifest.files[part] ?? {}).length, 0);
 
+/** The text of a manifest file and what it says. A file that cannot be used is named. */
+function load(file: string): { text: string; manifest: Manifest } {
+  try {
+    const text = readFileSync(file, "utf8");
+    return { text, manifest: parse(text) };
+  } catch (error) {
+    throw Error(`Cannot read the manifest ${file}: ${reason(error)}`, { cause: error });
+  }
+}
+const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 /** Compares two manifest files, names what differs and returns whether they agree. */
 function compare(first: string, second: string, named: Part[]): boolean {
-  const [a, b] = [readFileSync(first, "utf8"), readFileSync(second, "utf8")];
-  const manifest = parse(a);
-  const found = differences(manifest, parse(b), named);
+  const [{ text: a, manifest }, { text: b, manifest: other }] = [load(first), load(second)];
+  const found = differences(manifest, other, named);
   // Two manifests of the same build must also be the same bytes.
   if (found.length === 0 && named.length === 0 && a !== b)
     found.push("The two manifests list the same build but are not the same bytes.");
@@ -326,5 +340,12 @@ function usage(): number {
   return 2;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url))
-  process.exitCode = main(process.argv.slice(2));
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  try {
+    process.exitCode = main(process.argv.slice(2));
+  } catch (error) {
+    // A file that is missing or is no manifest is not a difference between two builds.
+    console.error(reason(error));
+    process.exitCode = 2;
+  }
+}

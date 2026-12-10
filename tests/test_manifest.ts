@@ -154,6 +154,14 @@ try {
   assert.match(rewritten.err, /not the same bytes/);
   for (const wrong of [[], ["compare", first], ["compare", first, second, "nothing"], ["write"]])
     assert.equal(run(...wrong).code, 2, wrong.join(" "));
+  // A file that is missing or is no manifest is not a difference: the command names it.
+  put("broken.json", "{");
+  for (const unusable of ["absent.json", "broken.json"]) {
+    const refused = run("compare", first, join(root, unusable));
+    assert.equal(refused.code, 2, unusable);
+    assert.match(refused.err, new RegExp(`^Cannot read the manifest .*${unusable}: `));
+    assert.doesNotMatch(refused.err, /\n\s+at /, "no stack trace");
+  }
   console.log("The manifest tool lists, writes and compares as specified.");
 } finally {
   rmSync(root, { recursive: true, force: true });
