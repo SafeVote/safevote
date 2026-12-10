@@ -16,7 +16,9 @@ column is the number of counted ciphertexts in it that encrypt one. The
 election key is not assumed to be a power of `g`, and the shares are not
 assumed to lie on a line. `honest_total` assumed both. Here the public share
 keys recombine to the election key because `Election.shareKey` builds them
-from it, and that is enough.
+from it, and that is enough. `Profile/Suite/Threshold.lean` proves this for
+any quorum over any suite. The theorems here are its theorems for the fixed
+group, two guardians and the two commitments `key` and `slope`.
 
 `recount_sound` starts from what `verified_recount` concludes and adds that
 the two statements are the statements of proofs the record carries.
@@ -62,7 +64,40 @@ theorem ones_parts {key : Nat} (hkey : member key = true)
     ones key (parts.map fun x => lifted key x.1 x.2) = (parts.map (·.2)).sum :=
   int4096_laws.ones_parts hkey h
 
-/-! ## The public share keys recombine to the election key -/
+/-! ## The public share keys recombine to the election key
+
+The box shares its key by a line, so a quorum is two guardians. The theorems
+of this section are the theorems of `Profile/Suite/Threshold.lean` for a
+quorum of two and the two commitments `key` and `slope`. -/
+
+/-- `Election.shareKey` is the share key of the suite for a sharing polynomial
+    with the two commitments `key` and `slope`. -/
+theorem shareKey_eq {e : Election} (hkey : member e.key = true) (i : Nat) :
+    int4096.shareKey [e.key, e.slope] i = e.shareKey i := by
+  unfold Suite.shareKey
+  rw [Suite.shareKeyFrom, Suite.shareKeyFrom, Suite.shareKeyFrom, Nat.pow_zero,
+    int4096_laws.power_one hkey, Nat.zero_add, Nat.pow_one]
+  exact congrArg (mul e.key) (mul_one (power_lt e.slope i))
+
+/-- The statement of the share proof is the statement of the suite. -/
+theorem honestShare_eq {e : Election} (hkey : member e.key = true) (i : Nat) (ct : Cipher)
+    (d : Nat) : int4096.HonestShare [e.key, e.slope] i ct d ↔ HonestShare e i ct d := by
+  unfold Suite.HonestShare HonestShare
+  rw [shareKey_eq hkey]
+
+private theorem single_member {x : Nat} (h : member x = true) : ∀ c ∈ [x], member c = true :=
+  fun c hc => by rw [List.mem_singleton.mp hc]; exact h
+
+/-- Two honest factors, as the suite states it for a quorum of two. -/
+private theorem pair_honest {e : Election} (hkey : member e.key = true) {i j : Nat} {ct : Cipher}
+    {x y : Nat} (hx : HonestShare e i ct x) (hy : HonestShare e j ct y) :
+    ∀ p ∈ [i, j].zip [x, y], int4096.HonestShare [e.key, e.slope] p.1 ct p.2 := by
+  intro p hp
+  simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.not_mem_nil,
+    or_false] at hp
+  rcases hp with rfl | rfl
+  · exact (honestShare_eq hkey _ _ _).mpr hx
+  · exact (honestShare_eq hkey _ _ _).mpr hy
 
 /-- The two weights sum to one modulo `q`, and weighted by their indices they
     sum to zero. -/
@@ -74,47 +109,32 @@ theorem weight_sums {i j : Nat} (hi : i < q) (hj : j < q) (hij : i ≠ j) :
   exact ⟨by rw [h1, Nat.mod_eq_of_lt one_lt_q], by rw [h0, Nat.zero_mod]⟩
 
 /-- Two guardians' public share keys, raised to any exponent `r` and then to
-    the two weights, multiply to the election key raised to `r`. This needs
-    only that the `q`-th powers of the key and the slope are one. Neither has
-    to be a power of `g`. -/
-theorem shareKeys_recombine {e : Election} (hkey : power e.key q = 1)
-    (hslope : power e.slope q = 1) {i j : Nat} (hi : i < q) (hj : j < q) (hij : i ≠ j)
+    the two weights, multiply to the election key raised to `r`. The key and
+    the slope must pass `member`. Neither has to be a power of `g`. -/
+theorem shareKeys_recombine {e : Election} (hkey : member e.key = true)
+    (hslope : member e.slope = true) {i j : Nat} (hi : i < q) (hj : j < q) (hij : i ≠ j)
     (r : Nat) :
     mul (power (power (e.shareKey i) r) (weight i j))
       (power (power (e.shareKey j) r) (weight j i)) = power e.key r := by
-  obtain ⟨hsum, hzero⟩ := weight_sums hi hj hij
-  have expand : ∀ n w : Nat, power (power (e.shareKey n) r) w =
-      mul (power e.key (r * w)) (power e.slope (n * (r * w))) := by
-    intro n w
-    rw [power_power, Election.shareKey, mul_power, power_power]
-  have h1 : (r * weight i j + r * weight j i) % q = r % q := by
-    rw [← Nat.mul_add, Nat.mul_mod, hsum, Nat.mul_one, Nat.mod_mod]
-  have h2 : (i * (r * weight i j) + j * (r * weight j i)) % q = 0 := by
-    have hring : i * (r * weight i j) + j * (r * weight j i) =
-        r * (weight i j * i + weight j i * j) := by
-      rw [Nat.mul_add, Nat.mul_left_comm i r, Nat.mul_left_comm j r, Nat.mul_comm i,
-        Nat.mul_comm j]
-    rw [hring, Nat.mul_mod, hzero, Nat.mul_zero, Nat.zero_mod]
-  rw [expand, expand, mul_mul_mul_comm, power_add, power_add, power_congr hkey h1,
-    power_null hslope h2, mul_one (power_lt _ _)]
+  have h := int4096_laws.shareKeys_recombine hkey (rest := [e.slope]) (single_member hslope)
+    (pair_below hi hj) (pair_nodup hij) (Nat.lt_succ_self 1) r
+  rw [weights_pair hij, List.map_cons, List.map_cons, List.map_nil, shareKey_eq hkey,
+    shareKey_eq hkey, recombine_pair] at h
+  exact h
 
 /-- The column equation of `columnsOK` for a lifted encryption and two honest
     shares holds only for the encrypted number, both below `q`. -/
-theorem honest_column {e : Election} (hkey : power e.key q = 1)
-    (hslope : power e.slope q = 1) {i j : Nat} (hi : i < q) (hj : j < q) (hij : i ≠ j)
+theorem honest_column {e : Election} (hkey : member e.key = true)
+    (hslope : member e.slope = true) {i j : Nat} (hi : i < q) (hj : j < q) (hij : i ≠ j)
     {r m n x y : Nat} (hx : HonestShare e i (lifted e.key r m) x)
     (hy : HonestShare e j (lifted e.key r m) y) (hm : m < q) (hn : n < q)
     (hcol : mul (mul (power x (weight i j)) (power y (weight j i))) (power g n) =
       (lifted e.key r m).b) : n = m := by
-  have share : ∀ {k d : Nat}, HonestShare e k (lifted e.key r m) d →
-      d = power (e.shareKey k) r := by
-    rintro k d ⟨w, hw, hd⟩
-    rw [hd, hw]
-    show power (power g r) w = power (power g w) r
-    rw [power_power, power_power, Nat.mul_comm]
-  rw [share hx, share hy, shareKeys_recombine hkey hslope hi hj hij] at hcol
-  exact g_log n m hn hm
-    (mul_left_cancel (power_order_closed hkey r) (power_lt _ _) (power_lt _ _) hcol)
+  refine int4096_laws.honest_column hkey (rest := [e.slope]) (single_member hslope)
+    (pair_below hi hj) (pair_nodup hij) (Nat.lt_succ_self 1) (factors := [x, y]) rfl
+    (pair_honest hkey hx hy) hm hn ?_
+  rw [weights_pair hij, recombine_pair]
+  exact hcol
 
 /-! ## The reported total -/
 
@@ -158,7 +178,8 @@ theorem turnout_lt (h : Reached pin wanted header rows b keys casts) :
     share proof. `bitOK_forced` and `share_forced` say what follows when a
     check passed and its statement is false. The membership of the election
     key and the turnout bound are proven from the accepted record. The facts
-    about the group are proven in `Profile/Parameters.lean`. -/
+    about the group are proven in `Profile/Parameters.lean`. This is
+    `Suite.Laws.sound_total` for a quorum of two. -/
 theorem sound_total (h : Reached pin wanted header rows b keys casts)
     {i j : Nat} {xs ys totals : List Nat}
     (hcheck : columnsOK (lastBallots keys casts).length (weight i j) (weight j i) b.aggregate
@@ -169,23 +190,17 @@ theorem sound_total (h : Reached pin wanted header rows b keys casts)
     (hy : ys[k]? = some y) (hn : totals[k]? = some n)
     (hxs : HonestShare b.e i ct x) (hys : HonestShare b.e j ct y) :
     n = ones b.e.key (counted keys casts k) := by
-  obtain ⟨hkeym, hslopem⟩ := reached_members h
-  have hkey := (member_iff.mp hkeym).2.2
-  have hslope := (member_iff.mp hslopem).2.2
-  obtain ⟨parts, hparts, hle⟩ := bits_parts hbits
-  have hagg := aggregate_lifted h hk hkeym hparts
+  obtain ⟨hkey, hslope⟩ := reached_members h
+  obtain ⟨hnle, heq⟩ := columnsOK_column hcheck hct hx hy hn
+  have hagg := aggregate_column h hk
   rw [hct] at hagg
   cases hagg
-  obtain ⟨hnle, heq⟩ := columnsOK_column hcheck hct hx hy hn
-  have hturnout := turnout_lt h
-  have hlen : parts.length ≤ (lastBallots keys casts).length := by
-    have := congrArg List.length hparts
-    rw [List.length_map] at this
-    rw [← this]
-    exact List.length_filterMap_le _ _
-  have hsum := Suite.sum_le_length hle
-  rw [hparts, ones_parts hkeym hle]
-  exact honest_column hkey hslope hi hj hij hxs hys (by omega) (by omega) heq
+  refine int4096_laws.sound_total hkey (rest := [b.e.slope]) (single_member hslope)
+    (pair_below hi hj) (pair_nodup hij) (Nat.lt_succ_self 1) hbits
+    (List.length_filterMap_le _ _) (turnout_lt h) (factors := [x, y])
+    (pair_honest hkey hxs hys) ?_
+  rw [weights_pair hij]
+  exact columnOK_pair hnle heq
 
 end
 
@@ -248,21 +263,10 @@ theorems below start from those conclusions. -/
 theorem columnsOK_length {turnout u v : Nat} {cts : List Cipher} {xs ys ns : List Nat}
     (h : columnsOK turnout u v cts xs ys ns = true) :
     xs.length = cts.length ∧ ys.length = cts.length ∧ ns.length = cts.length := by
-  induction cts generalizing xs ys ns with
-  | nil => cases xs <;> cases ys <;> cases ns <;> simp_all [columnsOK]
-  | cons c cs ih =>
-    cases xs with
-    | nil => simp [columnsOK] at h
-    | cons x xs =>
-      cases ys with
-      | nil => simp [columnsOK] at h
-      | cons y ys =>
-        cases ns with
-        | nil => simp [columnsOK] at h
-        | cons n ns =>
-          simp only [columnsOK, Bool.and_eq_true] at h
-          obtain ⟨hx, hy, hn⟩ := ih h.2
-          simp [hx, hy, hn]
+  rw [columnsOK_eq] at h
+  obtain ⟨hn, hsets⟩ := Suite.columnsOK_length h
+  exact ⟨hsets xs (List.mem_cons_self ..),
+    hsets ys (List.mem_cons_of_mem _ (List.mem_cons_self ..)), hn⟩
 
 /-- A selection proof was accepted for `ct` although `ct` encrypts neither
     zero nor one, and the hash that proof was compared with equals
