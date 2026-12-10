@@ -3,6 +3,7 @@ import SafeVote.Cbor.Tool
 import SafeVote.Log.Command
 import SafeVote.Format2.HeaderCommand
 import SafeVote.Format2.Recorded
+import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.TallyReport
 
 open SafeVote.Wire
@@ -23,7 +24,7 @@ private def digest (hex : String) : Option ByteArray := do
   return b
 
 private inductive Evidence where
-  | recording | extension | tally | agreement
+  | recording | extension | tally | agreement | definition | amendedBallot
 
 open SafeVote.Format2 in
 private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence) : IO UInt32 := do
@@ -38,12 +39,15 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
   let limit := match kind with
     | .recording => Recorded.maxBytes
     | .extension => 4 + 2 * Recorded.maxBytes
+    | .definition | .amendedBallot => DefinitionWire.maxBytes
     | .tally => TallyWire.maxBytes
     | .agreement => 4 + 2 * TallyWire.maxBytes
   let evidence ← readRequest input limit
   let result := match kind with
     | .recording => Recorded.check mode (definitionPin ++ electionCode ++ evidence)
     | .extension => Recorded.extension mode definitionPin electionCode evidence
+    | .amendedBallot => DefinitionReport.ballot mode definitionPin electionCode evidence
+    | .definition => DefinitionReport.check mode definitionPin electionCode evidence
     | .tally => TallyReport.check mode definitionPin electionCode evidence
     | .agreement => TallyReport.agreement mode definitionPin electionCode evidence
   match result with
@@ -55,6 +59,8 @@ def main (args : List String) : IO UInt32 := do
   if let "verify-recorded" :: rest := args then return ← verify input rest .recording
   if let "verify-extension" :: rest := args then return ← verify input rest .extension
   if let "verify-agreement" :: rest := args then return ← verify input rest .agreement
+  if let "verify-amended-ballot" :: rest := args then return ← verify input rest .amendedBallot
+  if let "verify-definition" :: rest := args then return ← verify input rest .definition
   if let "verify-tally" :: rest := args then return ← verify input rest .tally
   if let "cbor" :: rest := args then return ← SafeVote.Cbor.command input rest
   if args == ["ballot-header"] then

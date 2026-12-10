@@ -857,6 +857,23 @@ to survive with equal tally shape bytes. The [test](../tests/DefinitionEffects.l
 distinguishes a title edit from reversing options, changing a limit or
 dropping the contest. Comparison alone does not authenticate an amendment.
 
+The [SVD1 reader](spec/definition-wire.md) authenticates each amendment
+with both locked record keys. In [DefinitionTimeline](../SafeVote/Format2/DefinitionTimeline.lean),
+`scan_trace` relates a successful scan to the original entries. `scan_ok`
+proves the exact ordered amendment IDs, version increment, report length
+and preservation of the fixed fields. `Trace.atChange` ties each report
+to its position, version and state digest. [DefinitionDiff](../SafeVote/Format2/DefinitionDiff.lean)
+proves that reversing the comparison preserves its paths and that the
+list is empty exactly for equal values.
+
+[DefinitionBallot](../SafeVote/Format2/DefinitionBallot.lean) binds the
+authenticated leaf to the current style, amendment state, revision and
+ordered parts. The [signed test](../tests/test_definition.ts) exercises a
+title correction, a reorder that voids earlier parts and a first recording
+at state two. It rejects stale state even in a separately witnessed log.
+This does not prove the signature algorithms, check all earlier ballots
+or apply the effects to a completed tally.
+
 [Authorities](../SafeVote/Format2/Authorities.lean) checks signing classes,
 widths, P-384 points, thresholds, guardian indices and affiliation limits.
 The distinctness proof covers names and each component of each key. It

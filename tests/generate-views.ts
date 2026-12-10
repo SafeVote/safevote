@@ -5,6 +5,8 @@
 // node tests/generate-views.ts --tally > build/tally.txt
 // node tests/generate-views.ts --districts > build/districts.txt
 // node tests/generate-views.ts --scale 16  # optional last argument is a new output directory
+// node tests/generate-views.ts --scale-v2 2  # same workload, lock the second version
+// node tests/generate-views.ts --definition-amend > build/definition-amend.txt
 // Review the generated evidence with the matching compiled Lean tests before replacing a fixture.
 // Every run creates a new test election. No signing key is serialized.
 import assert from "node:assert/strict";
@@ -23,9 +25,12 @@ import { fixtureKey } from "./sig/composite.ts";
 import { frameTally } from "./tally-fixture.ts";
 
 const options = process.argv.slice(2);
-const scale = options[0] === "--scale" ? Number(options[1]) : 0;
+const laterLock = options[0] === "--scale-v2";
+const amendments = options.length === 1 && options[0] === "--definition-amend";
+const scaledRun = options[0] === "--scale" || laterLock;
+const scale = scaledRun ? Number(options[1]) : 0;
 if (
-  options[0] === "--scale" &&
+  scaledRun &&
   !(
     (options.length === 2 || options.length === 3) &&
     Number.isInteger(scale) &&
@@ -40,8 +45,8 @@ const tally = options.length === 1 && options[0] === "--tally";
 const closed = districts || tally || (options.length === 1 && options[0] === "--closed");
 const multi = closed || (options.length === 1 && options[0] === "--multi");
 assert(
-  options.length === 0 || multi || scale > 0,
-  "expected --multi, --closed, --tally, --districts, --scale N [NEW_DIRECTORY] or no flag",
+  options.length === 0 || multi || amendments || scale > 0,
+  "expected --multi, --closed, --tally, --districts, --definition-amend, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -129,7 +134,15 @@ definition[10] = [
     ],
   ],
 ];
-const raw = bytes(definition);
+// A pre-lock change binds the new ceremony and all later signatures to v2.
+// Keep v1 outside the SVT1 packet, as optional history (§4.8).
+const previousDefinition = bytes(definition);
+const corrected = arrayAt(definition, 8, 0).with(2, [["en", "Corrected measure"]]);
+if (laterLock) {
+  definition[3] = [2n, [sha256(previousDefinition)]];
+  definition[8] = [corrected];
+}
+const raw = laterLock ? bytes(definition) : previousDefinition;
 const pin = sha256(raw);
 const suite = Buffer.from(
   "78293530609732cecdf5c3e2af41b187ed3a7482fa40541eb860dffd1d20ad13",
@@ -225,42 +238,41 @@ const lock = row("lock", [pin, sha256(head), hk], [hk], [issuer.record, reviewer
 
 // The third part either belongs to the other voter or opens a fork at
 // the primary voter's second revision. Lean uses one public seed per ballot.
-const ballotHash = (account: typeof primary, id: Uint8Array, revision: bigint) =>
-  W.hex(digest("ballot", hk, account.tag, id, revision, account.style));
+const ballotHash = (account: typeof primary, id: Uint8Array, revision: bigint, state = hk) =>
+  W.hex(digest("ballot", state, account.tag, id, revision, account.style));
 const hashes = [ballotHash(primary, oldId, 1n), ballotHash(primary, newId, 2n)];
 if (extra) hashes.push(ballotHash(extra.active, extra.active.id, 1n));
-const parts = execFileSync(
-  "lake",
-  [
-    "env",
-    "lean",
-    "--run",
-    "tests/ViewParts.lean",
-    ...(districts ? ["--districts"] : []),
-    ...(scale ? ["--scale", ...scaled.map((x) => ballotHash(x, x.id, 1n))] : hashes),
-  ],
-  {
+function sealParts(args: string[]) {
+  return execFileSync("lake", ["env", "lean", "--run", "tests/ViewParts.lean", ...args], {
     encoding: "utf8",
-  },
-)
-  .trim()
-  .split("\n")
-  .map((s) => Buffer.from(s, "hex"));
-assert.equal(parts.length, scale || (districts ? 5 : 3));
+  })
+    .trim()
+    .split("\n")
+    .map((s) => Buffer.from(s, "hex"));
+}
+const parts = amendments
+  ? []
+  : sealParts(
+      scale
+        ? ["--scale", ...scaled.map((x) => ballotHash(x, x.id, 1n))]
+        : [...(districts ? ["--districts"] : []), ...hashes],
+    );
+if (!amendments) assert.equal(parts.length, scale || (districts ? 5 : 3));
 const ballot = (
   id: Uint8Array,
   revision: bigint,
   part: Uint8Array,
   owner: typeof voter,
   account = primary,
+  state = 0n,
 ) => {
   const refs = [["city", sha256(part)]];
   if (districts && account === primary)
     refs.push(["library", sha256(item(parts, revision === 1n ? 3 : 4))]);
   return row(
     "ballot-header",
-    [account.tag, id, 0n, revision, account.style, refs],
-    [account.handle, id, 0n, revision],
+    [account.tag, id, state, revision, account.style, refs],
+    [account.handle, id, state, revision],
     owner,
     hk,
   );
@@ -390,6 +402,90 @@ function close(
   return row("close-row", [...projection, additionalHashes], projection, signer, hk);
 }
 
+// Signed post-lock changes (§§4.9–4.10). Keep the original code for row
+// signatures. Only the ballot proofs follow the chain of state digests.
+if (amendments) {
+  const second = definition.with(3, [2n, [pin]]).with(8, [corrected]);
+  const v2 = bytes(second);
+  const reversed = corrected.with(9, arrayAt(corrected, 9).toReversed());
+  const v3 = bytes(second.with(3, [3n, [sha256(v2)]]).with(8, [reversed]));
+  const changed = bytes(
+    second.with(10, arrayAt(second, 10).with(0, keys(reviewer)).with(1, keys(issuer))),
+  );
+  const amend = (
+    number: bigint,
+    previous: Uint8Array,
+    next: Uint8Array,
+    effect: "count" | "void",
+    evidence: Value[],
+    signers = [issuer.record, reviewer.record],
+  ) => {
+    const nextDigest = sha256(next);
+    return row(
+      "definition-amend",
+      [number, previous, nextDigest, [["city", effect]], evidence],
+      [number, nextDigest],
+      signers,
+      hk,
+    );
+  };
+  const correction = [["correction", "Test notice 12", []]];
+  const title = amend(1n, pin, v2, "count", correction);
+  const optionsChanged = amend(2n, sha256(v2), v3, "void", []);
+  const badFirst = [
+    amend(1n, pin, v2, "count", correction, [authority.record, reviewer.record]),
+    amend(1n, pin, v2, "count", correction, [issuer.record, authority.record]),
+    amend(1n, sha256(v2), v2, "count", correction),
+    amend(2n, pin, v2, "count", correction),
+    amend(1n, pin, changed, "count", correction),
+  ];
+  const badEffect = amend(2n, sha256(v2), v3, "count", []);
+  const state1 = digest("state", hk, title.id);
+  const state2 = digest("state", state1, optionsChanged.id);
+  const sealed = sealParts([
+    "--scale",
+    ballotHash(primary, oldId, 1n, state2),
+    ballotHash(primary, oldId, 1n),
+  ]);
+  const current = ballot(oldId, 1n, item(sealed, 0), voter, primary, 2n);
+  const stale = ballot(oldId, 1n, item(sealed, 1), voter);
+  const prefix = [...ceremony, lock].map((r) => r.entry);
+  const both = [...prefix, title.entry, optionsChanged.entry];
+  // Each alternate has a fresh cosigned checkpoint over its own entries.
+  const fields = [
+    raw,
+    pin,
+    hk,
+    v2,
+    v3,
+    ...pairBytes(title),
+    ...pairBytes(optionsChanged), // 0–8
+    ...badFirst.flatMap(pairBytes),
+    changed,
+    ...pairBytes(badEffect), // 9–21
+    head,
+    lock.body,
+    ...prefix,
+    ...ceremony.map((r) => r.body), // 22–36
+    ...pairBytes(current),
+    item(sealed, 0),
+    ...pairBytes(stale),
+    item(sealed, 1),
+    oldKey,
+    leaf, // 37–44
+    note([...both, current.entry]),
+    note([...both, stale.entry]), // 45–46
+    ...badFirst.map((r) => note([...prefix, r.entry])), // 47–51
+    note([...prefix, title.entry, badEffect.entry]),
+    state1,
+    state2,
+    note(both), // 52–55
+  ];
+  assert.equal(fields.length, 56);
+  for (const field of fields) console.log(Buffer.from(field).toString("base64"));
+  process.exit(0);
+}
+
 // Profiling only. Each registered key signs one unique header. Use the same
 // shape and alternate the selected column at every scale, including odd N.
 if (scale) {
@@ -484,6 +580,17 @@ if (scale) {
   assert.deepEqual(JSON.parse(output), expected);
   const directory = options[2] ?? mkdtempSync(join(tmpdir(), "safevote-scale-"));
   if (options[2] !== undefined) mkdirSync(directory, { mode: 0o700 });
+  if (laterLock) {
+    writeFileSync(join(directory, "previous.bin"), previousDefinition);
+    writeFileSync(join(directory, "locked.bin"), raw);
+    // The same election stopped at the lock, with its own witnessed root.
+    const prefix = [...ceremony, lock].map((r) => r.entry);
+    const publicRows = [head, lock.body, note(prefix), ...prefix, ...ceremony.map((r) => r.body)];
+    writeFileSync(
+      join(directory, "prefix.txt"),
+      publicRows.map((b) => Buffer.from(b).toString("base64")).join("\n") + "\n",
+    );
+  }
   writeFileSync(join(directory, "definition.bin"), pin);
   writeFileSync(join(directory, "election.bin"), hk);
   writeFileSync(join(directory, "evidence.bin"), packet);
