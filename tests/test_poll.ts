@@ -453,6 +453,24 @@ try {
   prefix = undefined;
   prefix = await openPrefix(prefixPath, pins);
   assert.deepEqual(await prefix.read(), retained);
+  if (!image) {
+    const command = join(root, "scripts/poll-archive.ts");
+    const archive = join(cwd, "download.svt");
+    const summary = join(cwd, "approved.txt");
+    writeFileSync(archive, tally, { flag: "wx" });
+    const savedSummary = execFileSync(
+      process.execPath,
+      [command, "summarize", definition, election, prefixPath, archive],
+      { cwd },
+    );
+    writeFileSync(summary, savedSummary, { flag: "wx" });
+    const args = [command, "recover", definition, election, summary, archive];
+    assert(execFileSync(process.execPath, args, { cwd }).equals(tally));
+    writeFileSync(summary, Buffer.concat([savedSummary, Buffer.of(0)]));
+    const refused = spawnSync(process.execPath, args, { cwd });
+    assert.equal(refused.status, 1);
+    assert.equal(refused.stdout.length, 0);
+  }
   if (postgres) {
     assert(!existsSync(ballotDatabase));
     // Reopen from the packaged entry point after the host and signers exit.

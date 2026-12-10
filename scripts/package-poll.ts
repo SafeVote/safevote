@@ -44,6 +44,7 @@ export function copyPollFiles(destination: string): void {
       "enrollment",
       "finalize",
       "prefix",
+      "poll-archive",
       "proposal",
       "recording",
       "retained-store",
@@ -72,6 +73,7 @@ export function copyPollFiles(destination: string): void {
       "proposal",
     ].map((name) => "remote/organizer/" + name + ".ts"),
     "scripts/web-notices.ts",
+    "scripts/poll-archive.ts",
     ...[
       "organizer-review",
       "assignment",
@@ -167,7 +169,21 @@ Keep the file intact and redirect the result to a new file.
   node /absolute/path/to/package/deploy/postgres/replay-poll.ts "$PIN" "$CODE" "$PREFIX" > recovered.svt
 
 Check the exit status before using the file. Only a completed poll with a
-verified journal can be replayed. The current directory holds local
+verified journal can be replayed.
+
+Save the signed record and create a separate summary. Keep the summary
+under independent custody.
+
+  node /absolute/path/to/package/scripts/poll-archive.ts summarize "$PIN" "$CODE" "$PREFIX" recovered.svt > summary.txt
+
+After database loss, check that exact archive against the trusted summary.
+
+  node /absolute/path/to/package/scripts/poll-archive.ts recover "$PIN" "$CODE" summary.txt recovered.svt > checked.svt
+
+Use fresh output paths and check both exit codes. A summary alone cannot
+restore missing bytes or establish that the archive is the latest one.
+
+The current directory holds local
 organizer accounts and private test assignments. Never serve it as a site.
 `;
 

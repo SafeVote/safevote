@@ -94,6 +94,24 @@ Choose a new filename. Check for a successful exit before opening the file in th
 
 [Replay](../deploy/postgres/replay.ts) reads a consistent, read-only PostgreSQL snapshot. The latest database history must be frozen and must match the latest history in `prefix.sqlite` byte for byte. Even a valid earlier copy is insufficient. Lean rechecks the history and the evidence behind each saved step. A missing step, changed request or invalid result stops the export. Replay uses no signers and can recover only a completed result.
 
+### Check an archived result after database loss
+
+For the single-question Format 2 rehearsal, save the signed download as `result.svt`. While the verified prefix is still available, check it against the approved closing head and create a small [summary](../remote/format2/poll-archive.ts). Use the approved pins and prefix path from the previous section. Use a fresh output file for each command and check the exit status before relying on it.
+
+```sh
+node scripts/poll-archive.ts summarize "$PIN" "$CODE" "$PREFIX" result.svt > summary.txt
+```
+
+Keep the exact summary bytes with the trusted reviewer, separately from the archive. The summary binds the pins, the size and root before closing, and the SHA-256 digest of the complete record. Keep a separate backup of the record itself. A person who can replace both files can substitute another valid result for the same election. The summary has no signature or trusted timestamp of its own.
+
+After losing the primary and the prefix database, obtain the trusted summary and the saved record. Run the [archive command](../scripts/poll-archive.ts) with the original pins. Only regular files are accepted for the summary and record. In a checkout, build the verifier with `make poll-cli`. The packaged poll already includes it.
+
+```sh
+node scripts/poll-archive.ts recover "$PIN" "$CODE" summary.txt result.svt > checked.svt
+```
+
+The command compares the exact bytes with the saved digest and asks Lean to recheck the full signed tally against both pins and the approved head. It emits the checked record only on success. It needs no database, signers or network. This recovers a completed result for review. It cannot resume voting or reconstruct a missing record.
+
 ### Package the PostgreSQL poll
 
 Run `make package-poll` to create `build/postgres-poll`. To choose another location, set `POLL_PACKAGE` to a new absolute path under an existing directory. The builder refuses to overwrite a directory. It includes both sites, their runtime dependencies and a Format 2-only Lean executable. Provision the database separately as above.
