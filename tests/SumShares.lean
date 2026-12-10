@@ -50,10 +50,23 @@ def main : IO Unit := do
   let all := [one,three,four]
   let check := verify (digest 1) (digest 2) city 3 keys 3 1 columns
   let _ ← unwrap (check [2,0] all)
+  -- Both inclusive endpoints, a non-bit mark and the identity product.
+  let derive := recover (digest 1) (digest 2) city 3 keys 3 1 columns
+  let recovered ← unwrap (derive all)
+  unless recovered.totals == [2,0] do throw (IO.userError "wrong recovered totals")
+  let _ ← unwrap (check recovered.totals all)
+  -- The opening transcript commits to the contest ID and aggregate, so
+  -- the same authentic proofs exercise stricter external range policies.
+  let narrower := fun s => recover (digest 1) (digest 2) s 3 keys 3 1 columns all
+  refused (narrower {city with bound := 1}) "tally.combine"
+  refused (narrower {city with votesAllowed := 1}) "tally.range"
+  refused (narrower {city with bound := 262144}) "limits.exceeded"
+  refused (recover (digest 1) (digest 2) city 3 keys 3 0 columns all) "tally.group"
   for bad in [[one,three], [one,three,three], [three,one,four], [one,three,four,four],
       [(0,one.2),three,four], [one,three,(5,four.2)],
       [one,three,(4,four.2.drop 1)], [one,three,(4,four.2 ++ four.2)]] do
     refused (check [2,0] bad) "tally.quorum"
+    refused (derive bad) "tally.quorum"
   refused (check [2] all) "tally.combine"
   refused (check [1,0] all) "tally.combine"
   refused (check [3,0] all) "tally.range"
@@ -64,6 +77,7 @@ def main : IO Unit := do
   for (code,root,shape,index) in [(digest 0,digest 2,city,3), (digest 1,digest 0,city,3),
       (digest 1,digest 2,{city with id := .of "park"},3), (digest 1,digest 2,city,4)] do
     refused (verify code root shape index keys 3 1 columns [2,0] all) "proof.share"
+    refused (recover code root shape index keys 3 1 columns all) "proof.share"
   refused (check [2,0] [(1,one.2.reverse),three,four]) "proof.share"
   refused (check [2,0] [one,(3,four.2),four]) "proof.share"
   let [f,last] := one.2 | throw (IO.userError "invalid fixture")
@@ -71,6 +85,7 @@ def main : IO Unit := do
   refused (replace (f.1, f.2.1, scalar 0)) "proof.share"
   for bad in [point 0, point (p-1), point p, zeros 511] do
     refused (replace (bad,f.2)) "suite.element"
+    refused (derive [(1,[(bad,f.2),last]),three,four]) "suite.element"
   for bad in [zeros 31, zeros 33, scalar q] do
     refused (replace (f.1,bad,f.2.2)) "suite.element"
     refused (replace (f.1,f.2.1,bad)) "suite.element"

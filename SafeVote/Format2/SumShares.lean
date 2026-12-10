@@ -108,12 +108,18 @@ structure Checked (code canvassRoot : Digest) (shape : ContestShape) (groupIndex
 private def ensure (p : Prop) [Decidable p] (code : String) : Check (PLift p) :=
   if h : p then .ok ⟨h⟩ else .error code
 
-/-- Check widths, indices and bounds before any group work. A product
-    may be the identity even though an individual ballot's alpha may not. -/
-def verify (code canvassRoot : Digest) (shape : ContestShape) (groupIndex : Nat)
-    (keys : ElectionContext.Keys) (threshold ballots : Nat) (columns : List Cipher)
-    (totals : List Nat) (shares : List Share) :
-    Check (Checked code canvassRoot shape groupIndex keys threshold ballots columns totals shares) := do
+private structure Layout (shape : ContestShape) (groupIndex : Nat) (keys : ElectionContext.Keys)
+    (threshold ballots : Nat) (columns : List Cipher) (shares : List Share) : Prop where
+  position : groupIndex < 2^64 ∧ shape.columns < 2^64
+  group : 0 < ballots ∧ 0 < shape.columns ∧ columns.length = shape.columns
+  quorum : 2 ≤ threshold ∧ threshold ≤ keys.count.toNat ∧ shares.length = threshold
+  ordered : (indices shares).Pairwise (· < ·)
+  guardians : ∀ s ∈ shares, 1 ≤ s.1.toNat ∧ s.1.toNat ≤ keys.count.toNat ∧
+    s.2.length = shape.columns
+
+private def layout (shape : ContestShape) (groupIndex : Nat) (keys : ElectionContext.Keys)
+    (threshold ballots : Nat) (columns : List Cipher) (shares : List Share) :
+    Check (PLift (Layout shape groupIndex keys threshold ballots columns shares)) := do
   let position ← ensure (groupIndex < 2^64 ∧ shape.columns < 2^64) "encoding.shape"
   let group ← ensure (0 < ballots ∧ 0 < shape.columns ∧ columns.length = shape.columns) "tally.group"
   let quorum ← ensure (2 ≤ threshold ∧ threshold ≤ keys.count.toNat ∧ shares.length = threshold)
@@ -121,20 +127,117 @@ def verify (code canvassRoot : Digest) (shape : ContestShape) (groupIndex : Nat)
   let ordered ← ensure ((indices shares).Pairwise (· < ·)) "tally.quorum"
   let guardians ← ensure (∀ s ∈ shares, 1 ≤ s.1.toNat ∧ s.1.toNat ≤ keys.count.toNat ∧
     s.2.length = shape.columns) "tally.quorum"
+  return ⟨position.down, group.down, quorum.down, ordered.down, guardians.down⟩
+
+private structure Ranges (shape : ContestShape) (ballots : Nat) (totals : List Nat) : Prop where
+  width : totals.length = shape.columns
+  bounded : ∀ n ∈ totals, n < 2^64 ∧ n ≤ ballots * shape.bound
+  limit : ContestRandomness.needsLimit shape = true → totals.sum ≤ ballots * shape.votesAllowed
+
+private def ranges (shape : ContestShape) (ballots : Nat) (totals : List Nat) :
+    Check (PLift (Ranges shape ballots totals)) := do
   let width ← ensure (totals.length = shape.columns) "tally.combine"
   let bounded ← ensure (∀ n ∈ totals, n < 2^64 ∧ n ≤ ballots * shape.bound) "tally.range"
   let limit ← ensure (ContestRandomness.needsLimit shape = true →
     totals.sum ≤ ballots * shape.votesAllowed) "tally.range"
+  return ⟨width.down, bounded.down, limit.down⟩
+
+private structure Openings (code canvassRoot : Digest) (shape : ContestShape) (groupIndex : Nat)
+    (keys : ElectionContext.Keys) (columns : List Cipher) (shares : List Share) : Prop where
+  members : ∀ ct ∈ columns, int4096.InGroup ct
+  elements : ∀ s ∈ shares, ∀ f ∈ s.2, valid f = true
+  checked : ∀ s ∈ shares, proofs code canvassRoot shape.id groupIndex.toUInt64 keys columns s = true
+
+private def openings (code canvassRoot : Digest) (shape : ContestShape) (groupIndex : Nat)
+    (keys : ElectionContext.Keys) (columns : List Cipher) (shares : List Share) :
+    Check (PLift (Openings code canvassRoot shape groupIndex keys columns shares)) := do
   let members ← ensure (∀ ct ∈ columns,
     Box.PublicProof.publicMember ct.a = true ∧ Box.PublicProof.publicMember ct.b = true)
     "suite.element"
   let elements ← ensure (∀ s ∈ shares, ∀ f ∈ s.2, valid f = true) "suite.element"
   let checked ← ensure (∀ s ∈ shares,
     proofs code canvassRoot shape.id groupIndex.toUInt64 keys columns s = true) "proof.share"
+  return ⟨members.down, elements.down, checked.down⟩
+
+private def combine {code canvassRoot : Digest} {shape : ContestShape} {groupIndex : Nat}
+    {keys : ElectionContext.Keys} {threshold ballots : Nat} {columns : List Cipher}
+    {totals : List Nat} {shares : List Share}
+    (l : Layout shape groupIndex keys threshold ballots columns shares)
+    (r : Ranges shape ballots totals)
+    (o : Openings code canvassRoot shape groupIndex keys columns shares) :
+    Check (Checked code canvassRoot shape groupIndex keys threshold ballots columns totals shares) := do
   let combined ← ensure (int4096.columnsOK (ballots * shape.bound) (int4096.weights (indices shares))
     columns (factors shares) totals = true) "tally.combine"
-  return ⟨position.down, group.down, quorum.down, ordered.down, guardians.down, width.down,
-    bounded.down, limit.down, members.down, elements.down, checked.down, combined.down⟩
+  return ⟨l.position, l.group, l.quorum, l.ordered, l.guardians, r.width,
+    r.bounded, r.limit, o.members, o.elements, o.checked, combined.down⟩
+
+/-- Check widths, indices and bounds before any group work. A product
+    may be the identity even though an individual ballot's alpha may not. -/
+def verify (code canvassRoot : Digest) (shape : ContestShape) (groupIndex : Nat)
+    (keys : ElectionContext.Keys) (threshold ballots : Nat) (columns : List Cipher)
+    (totals : List Nat) (shares : List Share) :
+    Check (Checked code canvassRoot shape groupIndex keys threshold ballots columns totals shares) := do
+  let l ← layout shape groupIndex keys threshold ballots columns shares
+  let r ← ranges shape ballots totals
+  let o ← openings code canvassRoot shape groupIndex keys columns shares
+  combine l.down r.down o.down
+
+/-- Totals are obtained from the openings, with a certificate for the
+    original verifier on precisely those inputs. -/
+structure Recovered (code canvassRoot : Digest) (shape : ContestShape) (groupIndex : Nat)
+    (keys : ElectionContext.Keys) (threshold ballots : Nat) (columns : List Cipher)
+    (shares : List Share) where
+  totals : List Nat
+  checked : Checked code canvassRoot shape groupIndex keys threshold ballots columns totals shares
+  accepted : verify code canvassRoot shape groupIndex keys threshold ballots columns totals shares =
+    .ok checked
+
+/-- Compare B directly with D, D·g, …, D·g^bound, where D is the product
+    of the weighted factors. The search is public and variable-time. -/
+private def searchColumn (bound mask target : Nat) : Check Nat := do
+  let mut candidate := mask
+  for n in [:bound + 1] do
+    if candidate == target then return n
+    if n < bound then candidate := mul candidate g
+  throw "tally.combine"
+
+private def search (bound : Nat) (weights : List Nat) (columns : List Cipher)
+    (sets : List (List Nat)) : Check (List Nat) := do
+  let mut remaining := sets
+  let mut totals := #[]
+  for ct in columns do
+    let mask := int4096.recombine weights (remaining.filterMap List.head?)
+    totals := totals.push (← searchColumn bound mask ct.b)
+    remaining := remaining.map List.tail
+  return totals.toList
+
+/-- Operator path for a single authenticated group. The caller pins the
+    ceremony, the closed aggregate and group membership as for `verify`.
+    Check each share before searching. The work cap covers 64 registrations
+    and 16384 derivations per ballot (at least two per candidate per column).
+    The ordinary verifier has no such search cap and takes no search step. -/
+def recover (code canvassRoot : Digest) (shape : ContestShape) (groupIndex : Nat)
+    (keys : ElectionContext.Keys) (threshold ballots : Nat) (columns : List Cipher)
+    (shares : List Share) :
+    Check (Recovered code canvassRoot shape groupIndex keys threshold ballots columns shares) := do
+  match hl : layout shape groupIndex keys threshold ballots columns shares with
+  | .error e => throw e
+  | .ok l =>
+    let bound := ballots * shape.bound
+    unless shape.columns * (bound + 1) ≤ 64 * (16384 / 2) do throw "limits.exceeded"
+    match ho : openings code canvassRoot shape groupIndex keys columns shares with
+    | .error e => throw e
+    | .ok o =>
+      let totals ← search bound (int4096.weights (indices shares)) columns (factors shares)
+      match hr : ranges shape ballots totals with
+      | .error e => throw e
+      | .ok r =>
+        match hc : combine l.down r.down o.down with
+        | .error e => throw e
+        | .ok checked =>
+          return ⟨totals, checked, by
+            simp only [verify, hl, hr, ho, bind, Except.bind]
+            exact hc⟩
 
 variable {code root : Digest} {shape : ContestShape} {group : Nat} {keys : ElectionContext.Keys}
   {k ballots : Nat} {columns : List Cipher} {totals : List Nat} {shares : List Share}
