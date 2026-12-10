@@ -23,7 +23,7 @@ import { launchBrowser, launchChromium, type Page } from "./browser.ts";
 import { fieldsOf, itemsOf, item, parse, textOf } from "./helpers.ts";
 import { virtualPasskey } from "./virtual-passkey.ts";
 import { voterAssets } from "../scripts/dev/voter-assets.ts";
-import { withLostResponse, voteTwice, checkReceipts } from "./format2-browser-voter.ts";
+import { withLostResponse, voteWithReplacement, checkReceipts } from "./format2-browser-voter.ts";
 
 // The browser profiles remain live across the restart. Close speculative
 // connections too, so an idle socket cannot hold the old listener open.
@@ -123,9 +123,15 @@ async function confirmAction(page: Page) {
   await page.getByTestId("operation.download").click();
   return readFileSync(await (await download).path());
 }
-export async function runOrigins(
-  createStore: (pins: Pins, initial: Buffer) => Promise<RecordingStore>,
-): Promise<void> {
+type CreateStore = (pins: Pins, initial: Buffer) => Promise<RecordingStore>;
+
+export async function runOrigins(createStore: CreateStore): Promise<void> {
+  // Separate elections ensure the two orders never fork one signed history.
+  await journey(createStore, false);
+  await journey(createStore, true);
+}
+
+async function journey(createStore: CreateStore, voteBeforeReplacement: boolean) {
   const dir = mkdtempSync(join(tmpdir(), "sv-origins-"));
   let grants: ManageFormat2 | undefined;
   let staged: ProposalBinding | undefined;
@@ -306,7 +312,7 @@ export async function runOrigins(
             assert(!roll.primary.publicKey.equals(roll.replacement.publicKey));
             assert(!election.primary.handle.equals(election.second.handle));
             const refused = { message: "Invalid test signing input" };
-            const { head, trackers, receipts } = await voteTwice(
+            const { head, trackers, receipts } = await voteWithReplacement(
               voters,
               site.origin,
               {
@@ -316,11 +322,13 @@ export async function runOrigins(
                 handle: election.primary.handle,
                 credential: election.primary.credential,
               },
-              async (message) => {
-                await assert.rejects(roll.second.sign(message), refused);
-                await assert.rejects(roll.replacement.sign(message), refused);
-                return roll.primary.sign(message);
-              },
+              voteBeforeReplacement
+                ? async (message) => {
+                    await assert.rejects(roll.second.sign(message), refused);
+                    await assert.rejects(roll.replacement.sign(message), refused);
+                    return roll.primary.sign(message);
+                  }
+                : undefined,
               async (expected) => {
                 await reviewAction(
                   registrar,
@@ -377,7 +385,7 @@ export async function runOrigins(
               },
               service.voter,
             );
-            await lost.check();
+            await lost.check(trackers);
             await manage(operator, "finish", pins, initial, 409);
             await operator.getByTestId("operation.confirm").click();
             await operationPhase(operator, "stale");
@@ -414,19 +422,27 @@ export async function runOrigins(
                 String(total),
               );
             const ballots = itemsOf(report["ballots"]);
-            assert.equal(ballots.length, 2);
-            assert.equal(trackers.length, 2);
+            assert.equal(ballots.length, voteBeforeReplacement ? 2 : 1);
+            assert.equal(trackers.length, ballots.length);
             for (const [i, tracker] of trackers.entries()) {
               assert.deepEqual(item(ballots, i), {
                 tracker,
-                position: 7 + 2 * i,
+                position: voteBeforeReplacement ? 7 + 2 * i : 8,
                 revision: i + 1,
-                counted: i === 1,
+                counted: i === ballots.length - 1,
               });
             }
-            await checkReceipts(voters, pins, receipts, tally);
+            await checkReceipts(
+              voters,
+              pins,
+              receipts,
+              tally,
+              voteBeforeReplacement ? ["excluded", "counted"] : ["counted"],
+            );
             console.log(
-              "Independent origins: dashboard-created election and approval survived portal restart, two passkey accounts, file signing, recovered cast, reviewed reissue, stale close refusal, displayed totals and two offline receipts matched native Lean.",
+              "Independent origins: key replaced " +
+                (voteBeforeReplacement ? "after" : "before") +
+                " the first vote, exact retries after lost replies, stale close refusal, displayed totals and offline receipts matched native Lean.",
             );
           } finally {
             await site.close();
@@ -454,7 +470,7 @@ if (import.meta.main) {
   const directory = mkdtempSync(join(tmpdir(), "sv-origins-store-"));
   try {
     await runOrigins((pins, initial) =>
-      openRecordingStore(join(directory, "poll.sqlite"), pins, initial),
+      openRecordingStore(join(directory, pins.election + ".sqlite"), pins, initial),
     );
   } finally {
     rmSync(directory, { recursive: true, force: true });

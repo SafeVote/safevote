@@ -38,6 +38,17 @@ make poll-cli hosted-install
 
 Both logins use one PostgreSQL primary. The rehearsal depends on a trusted supervisor and database owner. It cannot recover an unavailable cluster, detect a coordinated rollback of the primary and retained copy, or establish independent custody of signing keys.
 
+### Losing the primary database
+
+Run `./deploy/test-postgres.sh deploy/postgres/test-primary-loss.ts` in a checkout with the prerequisites above. The [exercise](../deploy/postgres/test-primary-loss.ts) creates disposable databases and drops the primary at two points.
+
+| When the primary disappears | Evidence that survives | What must stay paused |
+| --- | --- | --- |
+| After a voter has reserved a place, before the witness signs | The retained history ends at the last acknowledged change. It looks identical whether the next place is empty or reserved. | Opening a successor for new ballots would risk giving the same place to a different submission. |
+| After the freeze is retained, before the first close signature | The exact frozen history and its marker survive. A restored copy at the same head with voting still open fails the check. | The freeze cannot produce a signed tally. Keep voting closed and recover the authorized closing process separately. |
+
+The tests check that recovery refuses missing and stale state without calling a signer. The [recovery model](../specs/primary-loss.qnt) asks what evidence a future successor would need. An independent authority must stop the former writer and its signers, establish the latest history and freeze state, and attest the exact reservation or its absence. Today the supervisor can transfer a writer only on a reachable primary.
+
 ## Format 2 service roles
 
 For a supervised test election, open the [primary store](../deploy/postgres/format2.ts) under the tenant login with both trusted pins. Open the [retained history](../remote/format2/prefix.ts) separately with those pins. Wrap the primary with [`withRetention`](../remote/format2/retained-store.ts) as the [poll host](../scripts/dev/poll.ts) does. Pass the wrapped store and the intake witness to [`electionService`](../remote/format2/service.ts). Run [the voter server](../remote/format2/voter-server.ts) with only the voter port. It listens on loopback and checks the exact host and origin. A voter can fetch the public history and submit a signed ballot without a login. Lean checks eligibility from the pinned history and signed submission. The voter service has no account lookup or signing endpoint.

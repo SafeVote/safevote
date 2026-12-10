@@ -8,6 +8,7 @@ import type { Head, Pins, Recording } from "../remote/format2/recording.ts";
 import type { ElectionService } from "../remote/format2/service.ts";
 import { privateAssignment } from "../scripts/dev/assignment.ts";
 import { checkPage } from "./accessibility.ts";
+import { itemsOf, parse } from "./helpers.ts";
 
 type Sign = (message: Uint8Array) => Promise<Uint8Array>;
 interface VoterView {
@@ -17,12 +18,13 @@ interface VoterView {
 
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
-// Lose the first response only after the durable write.
+// Lose each first response only after its durable write. The following
+// request must replay the saved head and signed bytes without another append.
 export function withLostResponse(voter: ElectionService["voter"]): {
   port: ElectionService["voter"];
-  check: () => Promise<void>;
+  check: (trackers: readonly string[]) => Promise<void>;
 } {
-  let first: { head: Head; submission: Buffer; record: Recording } | undefined;
+  const committed: { head: Head; submission: Buffer; record: Recording }[] = [];
   let casts = 0;
   return {
     port: {
@@ -30,33 +32,37 @@ export function withLostResponse(voter: ElectionService["voter"]): {
       async cast(head, submission) {
         const record = await voter.cast(head, submission);
         casts++;
-        if (!first) {
-          first = { head, submission: Buffer.from(submission), record };
+        if (casts % 2 === 1) {
+          committed.push({ head, submission: Buffer.from(submission), record });
           throw Error("response-lost");
         }
-        if (casts === 2) {
-          assert.deepEqual(head, first.head);
-          assert.deepEqual(Buffer.from(submission), first.submission);
-          assert.deepEqual(record, first.record);
-        }
+        const first = committed.at(-1);
+        assert(first);
+        assert.deepEqual(head, first.head);
+        assert.deepEqual(Buffer.from(submission), first.submission);
+        assert.deepEqual(record, first.record);
         return record;
       },
     },
-    async check() {
-      assert(first);
-      assert.equal(casts, 3);
+    async check(trackers) {
+      assert.equal(casts, 2 * trackers.length);
+      assert.deepEqual(
+        committed.map(({ record }) => record.tracker),
+        trackers,
+      );
       const before = await voter.head();
-      assert.deepEqual(await voter.cast(first.head, first.submission), first.record);
+      for (const { head, submission, record } of committed)
+        assert.deepEqual(await voter.cast(head, submission), record);
       assert.deepEqual(await voter.head(), before);
     },
   };
 }
 
-export async function voteTwice(
+export async function voteWithReplacement(
   browser: Browser,
   origin: string,
   election: VoterView & { pins: Pins; handle: Buffer; question: string },
-  primary: Sign,
+  primary: Sign | undefined,
   replace: (expected: Head) => Promise<VoterView & { sign: Sign }>,
   voter: ElectionService["voter"],
 ): Promise<{ head: Head; trackers: string[]; receipts: Buffer[] }> {
@@ -64,12 +70,13 @@ export async function voteTwice(
   page.setDefaultTimeout(60000);
   try {
     const unexpected: string[] = [];
-    let apiRequests = 0;
+    const apiRequests: string[] = [];
     page.on("pageerror", () => unexpected.push("page error"));
     page.on("request", (request) => {
       const url = new URL(request.url());
       if (url.protocol === "blob:") return;
-      if (url.pathname === "/api/head" || url.pathname === "/api/cast") apiRequests++;
+      if (url.pathname === "/api/head" || url.pathname === "/api/cast")
+        apiRequests.push(url.pathname);
       if (
         url.origin !== origin ||
         url.search ||
@@ -94,14 +101,18 @@ export async function voteTwice(
       await upload("assignment", bytes);
     }
     async function mismatch(bytes: Buffer, expected: string) {
-      const before = apiRequests;
+      const before = apiRequests.length;
       await openAssignment(bytes, expected);
       await phase("mismatch");
       assert.equal(await code.count(), 0);
       assert.equal(await field("retry").count(), 0);
       await field("reset").click();
       assert.equal(await code.inputValue(), "");
-      assert.equal(apiRequests, before, "mismatched assignment contacted the voting service");
+      assert.equal(
+        apiRequests.length,
+        before,
+        "mismatched assignment contacted the voting service",
+      );
     }
     await phase("start");
     // A matching file code does not authenticate the election inside it.
@@ -113,18 +124,18 @@ export async function voteTwice(
     await openAssignment(wrongElection);
     await phase("error");
     await field("reset").click();
-    async function cast(view: VoterView, sign: Sign, choice: "yes" | "no") {
-      const original = choice === "yes";
+    async function cast(view: VoterView, sign: Sign, original: boolean, revision: number) {
       const assignment = privateAssignment(
         election.pins,
         election.handle,
         view,
         original ? undefined : election,
       );
-      if (original) {
+      if (revision === 1) {
         await mismatch(assignment, "");
         await mismatch(assignment, digest(wrongElection));
       }
+      const start = apiRequests.length;
       await openAssignment(assignment);
       await phase("choose");
       assert.equal(await code.count(), 0);
@@ -133,7 +144,7 @@ export async function voteTwice(
       await field("blank").check();
       await field("review").click();
       await field("edit").click();
-      await field(choice).check();
+      await field(original ? "yes" : "no").check();
       await field("review").click();
       await phase("review");
       await field("prepare").click();
@@ -141,22 +152,39 @@ export async function voteTwice(
       const download = page.waitForEvent("download");
       await field("request").click();
       const request = readFileSync(await (await download).path());
+      assert.equal(await field("request-digest").textContent(), digest(request));
       await upload("signature", Buffer.from(await sign(request)));
-      if (original) {
-        await phase("retry");
-        await page.reload();
-        await phase("start");
-        // An invalid code must neither disclose nor discard the saved packet.
-        await mismatch(assignment, digest(assignment) + "\n");
-        await openAssignment(assignment);
-        await phase("retry");
-        await field("retry").click();
+      await phase("retry");
+      assert.equal(await field("receipt").count(), 0);
+      const committed = await voter.head();
+      await page.reload();
+      await phase("start");
+      // A wrong code cannot disclose or discard the saved packet. A valid
+      // reopen must recheck the assignment without fetching a newer head.
+      await mismatch(assignment, digest(assignment) + "\n");
+      if (!original) {
+        // Keep the retry key and slot, but claim the new credential was
+        // already valid at the opening. Even with a matching file digest,
+        // Lean must reject this prior and leave the saved packet untouched.
+        const parts = itemsOf(parse(assignment.toString()));
+        await openAssignment(Buffer.from(JSON.stringify(parts.with(6, parts[4]))));
+        await phase("error");
+        assert.equal(await field("retry").count(), 0);
+        await field("reset").click();
       }
+      await openAssignment(assignment);
+      await phase("retry");
+      for (const id of ["receipt", "request", "signature", "prepare"])
+        assert.equal(await field(id).count(), 0);
+      assert.deepEqual(apiRequests.slice(start), ["/api/head", "/api/cast"]);
+      await field("retry").click();
       await phase("recorded");
+      assert.deepEqual(apiRequests.slice(start), ["/api/head", "/api/cast", "/api/cast"]);
       const tracker = await field("tracker").textContent();
       assert(tracker && /^[0-9a-f]{64}$/.test(tracker));
-      const { root, size } = await voter.head();
-      assert.equal(size, original ? 8 : 10);
+      assert.deepEqual(await voter.head(), committed);
+      const { root, size } = committed;
+      assert.equal(size, original ? 8 : 8 + revision);
       const ticket = page.waitForEvent("download");
       await field("receipt").click();
       const receipt = readFileSync(await (await ticket).path());
@@ -164,21 +192,34 @@ export async function voteTwice(
         pin: election.pins.definition,
         code: election.pins.election,
         tracker,
-        revision: original ? 1 : 2,
+        revision,
       });
+      // After verification the saved packet must be gone. Reopening now
+      // fetches the current history, whose next revision no longer matches.
+      await field("reset").click();
+      await openAssignment(assignment);
+      await phase("error");
+      assert.deepEqual(apiRequests.slice(start), [
+        "/api/head",
+        "/api/cast",
+        "/api/cast",
+        "/api/head",
+      ]);
+      assert.equal(await field("retry").count(), 0);
       return { head: { root, size }, tracker, receipt };
     }
-    const first = await cast(election, primary, "yes");
-    const next = await replace(first.head);
+    const first = primary ? await cast(election, primary, true, 1) : undefined;
+    const next = await replace(first?.head ?? (await voter.head()));
     await page.bringToFront();
     await page.reload();
-    const second = await cast(next, next.sign, "no");
-    assert.notEqual(first.tracker, second.tracker);
+    const replacement = await cast(next, next.sign, false, first ? 2 : 1);
+    if (first) assert.notEqual(first.tracker, replacement.tracker);
+    const ballots = first ? [first, replacement] : [replacement];
     assert.deepEqual(unexpected, []);
     return {
-      head: second.head,
-      trackers: [first.tracker, second.tracker],
-      receipts: [first.receipt, second.receipt],
+      head: replacement.head,
+      trackers: ballots.map(({ tracker }) => tracker),
+      receipts: ballots.map(({ receipt }) => receipt),
     };
   } finally {
     await page.close();

@@ -135,6 +135,28 @@ const recording = [
 ];
 const relations: Relation[] = [
   {
+    // Proposed cross-primary recovery, separate from the same-database transfer.
+    file: "primary-loss",
+    step: "step",
+    holds: [
+      "fencedFirst",
+      "markerRespected",
+      "currentHead",
+      "freezePreserved",
+      "knownReservation",
+      "noRivalRequest",
+    ],
+    simulate: ["primaryLoss", 1000, 20],
+    enumerate: ["primaryLoss"],
+  },
+  {
+    file: "primary-loss",
+    step: "stepPrefixOnly",
+    holds: ["fencedFirst", "markerRespected"],
+    reaches: ["rivalAfterLoss", "staleAfterLoss", "reopenedAfterLoss"],
+    enumerate: ["primaryLoss"],
+  },
+  {
     file: "writer-transfer",
     step: "step",
     holds: [
@@ -447,6 +469,7 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["primary-loss", "primaryLoss"],
   ["writer-transfer", "writerTransfer"],
   ["retention", "retention"],
   ["assignment-recovery", "assignmentRecovery"],
@@ -462,6 +485,7 @@ const tests = [
   ["handoff", "handoff"],
 ] as const;
 const files = [
+  "primary-loss",
   "writer-transfer",
   "retention",
   "assignment-recovery",

@@ -21,6 +21,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [management.qnt](management.qnt) | [Organizer access](../remote/organizer/management.ts) during role withdrawal and supervised restart | Account authentication, durable storage failures and the contents of a signed operation |
 | [recording.qnt](recording.qnt) | [Format 2 local recording](../remote/format2/store.ts), including reservation before signing, optimistic head checks, recovery and exact retries | Authentication and byte checks are Lean verdicts. Storage rollback, witness equivocation, clock policy and liveness are outside the model. |
 | [retention.qnt](retention.qnt) | [Checking replies and recovery](../remote/format2/retained-store.ts) against a [separate history and freeze marker](../remote/format2/prefix.ts) | One reply in flight. The retained copy can be unavailable but never rolls back. Lean verification and primary commits are atomic. |
+| [primary-loss.qnt](primary-loss.qnt) | Proposed rules for resuming Format 2 voting on a different primary after database loss | The independent fence and complete recovery evidence are assumptions. No implementation or availability claim. |
 | [writer-transfer.qnt](writer-transfer.qnt) | A [Format 2 writer change](../deploy/postgres/transfer.ts) between two logins in one PostgreSQL database | Authentication, signatures and the database lock are abstract. Freeze, the close journal, database rollback and progress are outside the model. |
 | [freeze.qnt](freeze.qnt) | [RecordingStore.freeze](../remote/format2/store.ts), the reservation check in the write transaction and retries across freeze | One coordinator. The verified head is an exact prefix. Storage rollback and publication are outside the model. |
 | [reissue.qnt](reissue.qnt) | The [recording store](../remote/format2/store.ts) when a ballot races a signed credential change, with the [reissue admission rule](../SafeVote/Format2/Admission.lean) | One handle and at most one replacement. The model assumes valid issuer and reviewer signatures and omits counting. |
@@ -40,6 +41,7 @@ Each file describes its assumptions. The models include the following failures.
 | management | A lookup can finish after revocation. A request can retain an old grant while the binding drains. Work already started can finish. |
 | recording | Two workers competing for the same head, identical and rival submissions, stale requests, lost or malformed witness replies, restart and a lost answer after commit. |
 | retention | Retention fails after a commit or freeze, a reply is lost, or a restored primary has different history or lacks the freeze at the same head. |
+| primaryLoss | The old database disappears after a witnessed head, an unsigned reservation, a commit or a freeze. The retained copy may still describe the previous step. |
 | writerTransfer | A witness can reply after its writer retires, a transfer can present an old or conflicting copy, and a caller can retry a previously committed packet. |
 | freeze | The coordinator may stop or be overtaken by a reservation or commit after inspecting the head. Proposals can finish after freeze. A restart loses the pending head check but keeps the freeze. |
 | reissue | Either worker can reserve first. A key change can overtake an old proposal, a worker can crash after reservation, and both old ballots and amendments can arrive again after the key changes. |
@@ -142,6 +144,24 @@ The [writer transfer model](writer-transfer.qnt) covers one change of writer in 
 
 Run `node specs/check.ts writer-transfer` for the four scenarios and simulation, then `node specs/check.ts verify writer-transfer` for every reachable state at this bound.
 
+### Format 2 primary loss
+
+Suppose the last retained history is `H` and voting appears open. The database disappears. Did it reserve the next slot for ballot `A` before it stopped? The [primary loss model](primary-loss.qnt) shows why the retained copy alone cannot answer.
+
+In `emptySlotTest` the primary stops at `H`. In `lostReservationTest` it first reserves `A` without asking for a signature. Both leave exactly the same retained bytes and freeze status. The same-database [writer transfer](#format-2-writer-transfer) can move the reservation in its transaction. A replacement primary has lost access to that row.
+
+The proposed rule suspends voting until an independent authority fences the old writer and signer, then attests the latest history, freeze decision and reservation state. A known empty slot permits a new packet. An occupied slot permits only the exact reserved packet. If the retained history is stale or a freeze was decided, voting stays suspended.
+
+| Invariant | What must hold |
+| --- | --- |
+| `fencedFirst`, `markerRespected` | A replacement may serve only after fencing. A retained freeze always blocks voting. |
+| `currentHead`, `freezePreserved` | The replacement starts from the actual latest witnessed history and never reopens a frozen election, even if the freeze marker was still being saved. |
+| `knownReservation`, `noRivalRequest` | The successor has positive evidence of the slot state and cannot request a rival signature. |
+
+The weaker `stepPrefixOnly` still fences the old writer and respects a saved freeze. When the retained copy shows voting open, it assumes the next slot is empty. Veil searches for three consequences below, including an attempt to sign `B` over a lost reservation for `A`.
+
+Run `node specs/check.ts primary-loss` for seven scenarios and simulation, then `node specs/check.ts verify primary-loss` for both relations. The bound covers one election, one possible extension from `H` to `HA`, one loss and the successor’s first signing request. The model keeps the lost state to judge the result and to simulate a trustworthy source. The promotion decision sees only the retained copy, fence and available attestation. Establishing the fence, obtaining complete fresh evidence, recovering keys and replaying the close journal remain outside the model. The current poll has no cross-primary promotion procedure.
+
 ### Freezing the recording store
 
 The [freeze model](freeze.qnt) adds one coordinator to the two recording workers. The coordinator checks the expected head before acquiring the write lock. A worker may reserve a slot or commit in the meantime. The coordinator must check the same head again under lock and refuse a pending slot. A repeated freeze of the same head succeeds. An exact retry still gets the original signed result, even if its proposal started before the freeze. The [SQLite tests](../tests/test_recording_store.ts) exercise these boundaries.
@@ -217,7 +237,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-All fourteen files typecheck. The 98 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 4 for recording, 8 for retention, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All fifteen files typecheck. The 105 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 4 for recording, 8 for retention, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -230,6 +250,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `management` | `step` | 1000 | 40 | 5 |
 | `recording` | `step` | 1000 | 40 | 7 |
 | `retention` | `step` | 1000 | 40 | 6 |
+| `primaryLoss` | `step` | 1000 | 20 | 6 |
 | `writerTransfer` | `step` | 1000 | 40 | 6 |
 | `freeze` | `stepFreeze` | 1000 | 40 | 11 |
 | `reissue` | `stepReissue` | 1000 | 50 | 11 |
@@ -241,7 +262,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `handoff` | `step` | 200 | 40 | 16 |
 | `handoff` | Seven fault relations | 40 each | 40 | Those that hold under each |
 
-Assignment recovery, management, recording, retention, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
+Assignment recovery, management, recording, retention, primary loss, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
 
 ### Every state at a bound
 
@@ -252,6 +273,8 @@ Assignment recovery, management, recording, retention, writer transfer, freeze a
 | `management` | `step` | 1,460 | All 5 |
 | `recording` | `step` | 5,243 | All 7 |
 | `retention` | `step` | 5,750 | All 6 |
+| `primaryLoss` | `step` | 44 | All 6 |
+| `primaryLoss` | `stepPrefixOnly` | 48 | `fencedFirst`, `markerRespected` |
 | `writerTransfer` | `step` | 515 | All 6 |
 | `freeze` | `stepFreeze` | 26,281 | All 11 |
 | `reissue` | `stepReissue` | 43,038 | All 11 |
@@ -287,6 +310,7 @@ These are searched for, and the check fails if one is not found.
 
 | Assumption removed | Relation | What is reached |
 | --- | --- | --- |
+| An independent source confirms the latest head, freeze and reservation after primary loss | `stepPrefixOnly` of primaryLoss | `rivalAfterLoss` requests a different ballot, `staleAfterLoss` resumes behind a witnessed commit and `reopenedAfterLoss` resumes at the same head after losing a freeze decision. |
 | The database file is not rolled back | `stepRollback` of intake | `receiptOutsideRecord`, `receiptSlotConflict`: a receipt the record no longer backs |
 | The primary keeps its rows | `stepRollback` of hosted | `receiptMissingFromPrimary`. Freeze then refuses with `stale-primary`. |
 | The primary and the archive do not both lose state | `stepBoth` of hosted | `exportDropsReceipt`: an exported board without a released receipt. `slotSignedTwice`: a second receipt for one slot. |
