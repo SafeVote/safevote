@@ -286,14 +286,18 @@ Findings 1 and 2 are fixed in the coordinator and finding 3 in both intakes. Fin
 
 ## How to run
 
+For the PostgreSQL replays, install the [local server tools](../docs/development.md#check-the-postgresql-path) and run as an ordinary user. Set `PG_BINDIR` if `pg_config` cannot locate them. Each replay uses a fresh disposable cluster.
+
 ```sh
 npm ci --prefix specs --ignore-scripts --no-audit --no-fund
 
 node specs/check.ts            # typecheck, scenario tests, simulation: Node only
 node specs/check.ts handoff    # the same for one model
 node specs/mbt/assignment-recovery.ts  # four local assignment traces
-make poll-cli                  # Format 2 verifier for the SQLite replay
-node specs/mbt/retention.ts    # interrupted retention and a historical retry
+make poll-cli                  # Format 2 verifier for both retention replays
+node specs/mbt/retention.ts    # SQLite primary
+make hosted-install            # PostgreSQL driver
+./deploy/test-postgres.sh deploy/postgres/test-retention-traces.ts
 make reference-cli             # for the Format 1 intake and PostgreSQL handoff replays
 node specs/mbt/intake.ts       # model-based test of the local intake
 
@@ -303,7 +307,7 @@ node specs/check.ts verify assignment-recovery # proposed design only
 node specs/check.ts verify witness          # one model
 node specs/check.ts verify handoff stepClone   # one step relation of one model
 
-PG_BINDIR=... ./deploy/test-postgres.sh specs/mbt/handoff.ts
+./deploy/test-postgres.sh specs/mbt/handoff.ts
 ```
 
 `quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 36 exhaustive checks and 27 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
@@ -326,9 +330,11 @@ Put the model file before `--invariants`. Pass `--backend typescript` to `run` a
 
 [mbt/recording.ts](mbt/recording.ts) asks Quint for the eleven states of `concurrentRetryTest`. Two connections to the real SQLite store pause at the signing callback. A third connection inspects the pending and committed bytes. Lean checks two valid line orders of the same signed note. Releasing the workers in model commit order must give the first committed history to both and to a stale-head retry. The test observes transaction boundaries and checks both signatures separately, without instrumenting the verifier. This is one concrete trace, not all 5,243 model states.
 
-[mbt/retention.ts](mbt/retention.ts) replays two traces against the SQLite recorder and a separate SQLite history file. At each state it reads both databases through read-only connections and compares the primary head, all retained histories, witness calls and replies with the model. In the seven states of `storageFailureTest`, saving a credential change fails after the primary commits. A head read catches up before the retry returns the original result. In the ten states of `historicalRetryTest`, the reply is lost, a ballot extends the history and the earlier change is retried.
+The [retention replay](mbt/retention-runner.ts) runs the same two traces against [SQLite](mbt/retention.ts) and [PostgreSQL](../deploy/postgres/test-retention-traces.ts). Both use a separate SQLite file for the retained history. Each PostgreSQL trace gets its own writer login on a disposable cluster. At each state the test reads the primary and retained histories directly so a service call cannot repair a missing update before the comparison. It checks both histories, witness calls and replies against the model.
 
-Separate tests under `make retention-test` cover [competing signed histories and damage to the saved chain](../tests/test_prefix.ts) and [primary rollback, overlapping reads and loss of the file before signing](../tests/test_retained_store.ts). The [poll tests](../tests/test_poll.ts) check the retained history across supervised restarts with SQLite and PostgreSQL. PostgreSQL replay requires an exact match with the frozen history. These tests exercise the implementation independently of the two Quint traces.
+Each backend covers 17 states. In the seven states of `storageFailureTest`, saving a credential change fails after the primary commits. A head read catches up before the retry returns the original result. In the ten states of `historicalRetryTest`, the reply is lost, a ballot extends the history and the earlier change is retried.
+
+Separate tests under `make retention-test` cover [competing signed histories and damage to the saved chain](../tests/test_prefix.ts) and [primary rollback, overlapping reads and loss of the file before signing](../tests/test_retained_store.ts). The [poll tests](../tests/test_poll.ts) check the retained history across supervised restarts with SQLite and PostgreSQL. PostgreSQL replay requires an exact match with the frozen history. These checks are separate from the two Quint traces.
 
 [mbt/intake.ts](mbt/intake.ts) asks the simulator for 300 runs of intake.qnt, 20 steps each, from two fixed seeds: 240 walks of `explore` from the opening of the window and 60 walks of `stepSkew`. It replays each run against `openIntake` on a temporary SQLite file with real encrypted returns, real receipts and the real Lean check. The verifier process is held open so that a second request, the deadline or a restart can arrive between the two parts of `accept`, as in the model. After every step it compares the reply, the refusal code, the receipt fields and signature, and what SQLite holds: the rows, the frozen flag, the close and the deadline's latch, read through a second connection. A difference prints the trace and keeps the database.
 

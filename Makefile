@@ -169,7 +169,7 @@ retention-test: poll-cli
 	node tests/test_prefix.ts
 	node tests/test_retained_store.ts
 
-hosted-format2-test: poll-cli hosted-install retention-test
+hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.safevote-stamp
 	node tests/test_poll_options.ts
 	./deploy/test-postgres.sh deploy/postgres/test-bootstrap.ts
 	./deploy/test-postgres.sh deploy/postgres/test-provision-poll.ts
@@ -182,6 +182,7 @@ hosted-format2-test: poll-cli hosted-install retention-test
 	node tests/test_handover.ts
 	node tests/test_format2_voter_server.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
+	./deploy/test-postgres.sh deploy/postgres/test-retention-traces.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-routes.ts
 
 .PHONY: organizer-session-test
