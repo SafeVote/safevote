@@ -32,19 +32,43 @@ For an existing installation, set `LEAN4_SRC` and `LEAN_VIR_SRC` to clean source
 
 The result is `build/wasm/safevote.wasm` with license files beside it. The script prints the SHA-256 of the result. To compare builds, run the build twice from clean checkouts at the same SafeVote commit with the same toolchain and compare the reported digests. Files are compiled into a fresh temporary directory each time. A failed compile or link leaves the previous binary in place.
 
+## Use the experimental format 2 verifier
+
+Run `python3 wasm/build.py --fetch --format2` to create `build/wasm/format2.wasm`. This is a separate module for public data. It does not include the vector readers, replace the voter module or switch the site to format 2.
+
+The [TypeScript host](format2.ts) takes authenticated module bytes from the caller. Run it in a dedicated worker so the caller can terminate expensive checks. Initialization is asynchronous. Checks are synchronous and reuse one instance. Treat a thrown error as a failed check and discard the instance after any trap.
+
+```ts
+import { createFormat2 } from "./wasm/format2.ts";
+
+const verifier = await createFormat2(moduleBytes);
+const entry = verifier.check("log-entry", { depth: 16, size: 65536 }, entryBytes);
+const included = entry.ok && entry.leaf !== undefined &&
+  verifier.verifyInclusion(index, treeSize, entry.leaf, path, trustedRoot);
+```
+
+- `check` accepts `item`, `prefix`, `token`, `text` or `log-entry`. Lean returns the consumed byte count or a refusal code. Only `prefix` permits trailing bytes. A valid log entry also returns its leaf hash. An entry passing the codec still needs row-type, version, criticality and body checks.
+- `verifyInclusion` and `verifyConsistency(oldSize, newSize, oldRoot, newRoot, path)` check Merkle proofs against supplied roots. Neither establishes signature validity, witness agreement or root trust. Invalid proofs and malformed proof arguments return false.
+- The host accepts at most 1 MiB per input and size limit, depth through 64, nonnegative safe integer tree sizes and indices, and at most 64 proof steps of 32 bytes each. Unsupported encoding operations and out-of-range host inputs throw. These resource bounds do not change the draft. The Lean log-entry wire limit remains 65,535 bytes.
+
 ## Check the format 2 encoding in browsers
 
 With Node 24, the build prerequisites above and `CHROMIUM` set to a Chromium-family executable, run
 
 ```sh
-make browser-install browser-engines
+make node_modules/.safevote-stamp browser-engines
 python3 wasm/build.py --test-cbor
+python3 wasm/build.py --format2
+SV_ENGINE=chromium node wasm/test-format2.ts
+SV_ENGINE=webkit node wasm/test-format2.ts
 ```
 
 Add `--fetch` on the first build if the pinned inputs are missing. The [disposable adapter](BrowserCbor.lean) calls the same Lean functions as `safevote cbor lines` and `safevote log`. The [harness](test-cbor.ts) sends only requests to offline Chromium and WebKit pages. Any page request fails the test.
 
 - For the [encoding vectors](../examples/sv2/encoding/vectors.txt), both browsers and native Lean must give the recorded answer exactly, including consumed lengths and refusal codes.
 - For the [witnessed-log vectors](../tests/log/vectors.json), native Lean must give the recorded JSON value for every request, including invalid inputs. Each browser must then match the native reply byte for byte. This covers tree proofs, signed checkpoints, witness policies, receipts, tiles and bundles.
+
+The [binary client test](test-format2.ts) checks the separate experimental module in the same offline engines. It compares the encoding vectors, additional log-entry checks and all inclusion and consistency decisions with native Lean. It also checks unsupported operations, out-of-range arguments and a module with the wrong ABI.
 
 The temporary module exposes just the two test readers and their runtime support. It is deleted after the test and never replaces `build/wasm/safevote.wasm`. The voter still uses `sv-box-1`.
 

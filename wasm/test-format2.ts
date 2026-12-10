@@ -1,0 +1,155 @@
+// Only public inputs cross into the offline browser. Check all reported
+// lengths, refusal codes, leaf bytes and proof decisions against native Lean.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { build } from "esbuild";
+import { chosenEngine, launchBrowser } from "../tests/browser.ts";
+import { askLean, unhex } from "../tests/cbor/lines.ts";
+import { fieldsOf, item, itemsOf, textOf } from "../tests/helpers.ts";
+import type * as Client from "./format2.ts";
+import { expected, requests, vectors } from "./format2-fixtures.ts";
+
+declare global {
+  var SafeVoteFormat2: typeof Client;
+}
+
+const example = "86617801005820" + "11".repeat(32) + "5820" + "22".repeat(32) + "80";
+const entries = [example, example.slice(0, -2), example + "00", "80", "00".repeat(65536)].map(
+  (hex) => "log-entry 16 65536 " + hex,
+);
+const native = [...expected, ...askLean(entries)];
+const inputs = [...requests, ...entries].map((line) => {
+  const [entry, depth, size, hex = ""] = line.split(" ");
+  assert(
+    entry === "item" ||
+      entry === "prefix" ||
+      entry === "token" ||
+      entry === "text" ||
+      entry === "log-entry",
+  );
+  return { entry, depth: Number(depth), size: Number(size), bytes: [...unhex(hex)] } as const;
+});
+
+const proofs = vectors.filter((vector) => {
+  const r = vector["request"];
+  return Array.isArray(r) && (r[0] === "inclusion-verify" || r[0] === "consistency-verify");
+});
+assert(proofs.length >= 206);
+const hash = (value: unknown): number[] => [...unhex(textOf(value))];
+const cases = proofs.map((vector) => {
+  const [op, a, b, first, left, right] = itemsOf(vector["request"]);
+  const inclusion = op === "inclusion-verify";
+  return {
+    inclusion,
+    a: Number(textOf(a)),
+    b: Number(textOf(b)),
+    first: hash(first),
+    second: hash(inclusion ? right : left),
+    path: itemsOf(inclusion ? left : right).map(hash),
+  };
+});
+const wasm = readFileSync("build/wasm/format2.wasm").toString("base64");
+const bundle = await build({
+  entryPoints: ["wasm/format2.ts"],
+  bundle: true,
+  format: "iife",
+  globalName: "SafeVoteFormat2",
+  target: "es2022",
+  write: false,
+});
+const browser = await launchBrowser(process.env["CHROMIUM"]);
+try {
+  const context = await browser.newContext({ offline: true });
+  const traffic: string[] = [];
+  context.on("request", (request) => traffic.push(request.url()));
+  const page = await context.newPage();
+  await page.addScriptTag({ content: item(bundle.outputFiles, 0).text });
+  const answers = await page.evaluate(
+    async ({ wasm: encoded, inputs: encoding, cases: checks }) => {
+      const { createFormat2 } = SafeVoteFormat2;
+      const verifier = await createFormat2(Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)));
+      try {
+        await createFormat2(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
+        throw Error("accepted empty module");
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== "wasm-abi") throw error;
+      }
+      function invalid(args: unknown[]): void {
+        try {
+          Reflect.apply(verifier.check, verifier, args);
+          throw Error("accepted unsupported operation or bounds");
+        } catch (error) {
+          if (!(error instanceof RangeError) || error.message !== "invalid-format2-input")
+            throw error;
+        }
+      }
+      const limits = { depth: 16, size: 65536 };
+      const value = Uint8Array.of(0);
+      invalid(["row", limits, value]);
+      invalid(["__proto__", limits, value]);
+      invalid(["item", limits, new Uint8Array(1048577)]);
+      invalid(["item", limits, [0]]);
+      for (const depth of [-1, 0.5, 65, NaN, Infinity])
+        invalid(["item", { ...limits, depth }, value]);
+      for (const size of [-1, 0.5, 1048577, NaN, Infinity])
+        invalid(["item", { ...limits, size }, value]);
+      const h = new Uint8Array(32);
+      if (
+        verifier.verifyInclusion(
+          0,
+          1,
+          h,
+          Array.from({ length: 65 }, () => new Uint8Array(32)),
+          h,
+        ) ||
+        verifier.verifyInclusion(0, 1, h, [], h.slice(1)) ||
+        verifier.verifyConsistency(0.5, 0.5, h, h, []) ||
+        verifier.verifyConsistency(2 ** 53, 2 ** 53, h, h, [])
+      )
+        throw Error("invalid proof accepted");
+      return {
+        checks: encoding.map(({ entry, depth, size, bytes }) => {
+          const result = verifier.check(entry, { depth, size }, Uint8Array.from(bytes));
+          if (!result.ok) return "refuse " + result.error;
+          const leaf = result.leaf
+            ? " " + Array.from(result.leaf, (c) => c.toString(16).padStart(2, "0")).join("")
+            : "";
+          return "accept " + result.consumed + leaf;
+        }),
+        decisions: checks.map(({ inclusion, a, b, first, second, path }) => {
+          const x = Uint8Array.from(first),
+            y = Uint8Array.from(second);
+          const hashes = path.map((bytes) => Uint8Array.from(bytes));
+          return inclusion
+            ? verifier.verifyInclusion(a, b, x, hashes, y)
+            : verifier.verifyConsistency(a, b, x, y, hashes);
+        }),
+      };
+    },
+    { wasm, inputs, cases },
+  );
+  assert.equal(answers.checks.length, native.length);
+  for (const [i, answer] of native.entries()) {
+    const parts = answer.split(" ");
+    assert(parts[0] === "accept" || parts[0] === "refuse");
+    const count = parts[0] === "accept" && item(inputs, i).entry === "log-entry" ? 3 : 2;
+    assert.equal(item(answers.checks, i), parts.slice(0, count).join(" "), "encoding " + i);
+  }
+  assert.equal(answers.decisions.length, proofs.length);
+  for (const [i, vector] of proofs.entries()) {
+    const reply = fieldsOf(vector["reply"]);
+    const accept = reply["ok"] === true && fieldsOf(reply["result"])["accept"];
+    assert.equal(item(answers.decisions, i), accept, textOf(vector["name"]));
+  }
+  assert.deepEqual(traffic, []);
+  console.log(
+    chosenEngine() +
+      ": offline binary API matches native Lean on " +
+      inputs.length +
+      " encoding and entry checks, " +
+      proofs.length +
+      " Merkle decisions",
+  );
+} finally {
+  await browser.close();
+}

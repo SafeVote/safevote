@@ -8,6 +8,8 @@ The voter should run the definitions we prove things about. Implement each proto
 | Swift, Kotlin via JNI, Rust, Python | [Native C ABI](clients.md) by default | Manage buffers and threads. Test on each target OS and architecture. Use the same Wasm module where isolation or packaging makes it preferable. |
 | Node TypeScript | Local Lean executable with a streaming reader | Pass the independent election pin and original record. The service can transport evidence but cannot supply the voter's verdict. |
 
+The [experimental binary format 2 client](../wasm/README.md#use-the-experimental-format-2-verifier) accepts raw bytes and invokes Lean for CBOR and log-entry validation, inclusion and consistency. The separate module contains no vector command parser. Both engines matched native Lean on 483 encoding and entry cases and 206 proof decisions. The caller must authenticate the module and roots. Keep the client in a disposable worker until memory and cancellation budgets are established.
+
 The classic web build still uses TypeScript for the running format. Treat those algorithms and the existing TypeScript CBOR and log checks as migration references. Freeze new ports. Keep independent specification vectors, adversarial fixtures and differential tests after migration. Native and Wasm agreement tests compiler and adapter differences. They share protocol bugs. Independent reviewers must be able to implement the public specification without trusting either binary.
 
 ## What crosses the boundary

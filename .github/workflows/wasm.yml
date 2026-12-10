@@ -38,6 +38,8 @@ on:
       - tests/helpers.ts
       - tests/fuzz/**
       - tests/log/vectors.json
+      - tests/cbor/lines.ts
+      - engine/cbor.ts
       - tests/Seal.lean
       - tests/RecountLimits.lean
       - tests/test_integrity.ts
@@ -76,5 +78,10 @@ jobs:
         run: make wasm-test
       - name: Check the format 2 encoding and log corpora in both offline engines
         run: python3 wasm/build.py --test-cbor
+      - name: Compare the separate binary format 2 client with native Lean
+        run: |
+          python3 wasm/build.py --format2
+          SV_ENGINE=chromium node wasm/test-format2.ts
+          SV_ENGINE=webkit node wasm/test-format2.ts
       - name: Check public arithmetic paths on synthetic inputs
         run: make wasm-profile

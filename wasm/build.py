@@ -137,23 +137,32 @@ def hacl_dist(work, path):
 
 
 def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cbor=False,
-          hacl=None, hacl_public=False):
+          hacl=None, hacl_public=False, format2=False):
     if hacl_public and not hacl:
         raise SystemExit("Public power comparison needs HACL*")
-    if hacl and (gmp or cbor):
+    if hacl and (gmp or cbor or format2):
         raise SystemExit("HACL* is restricted to disposable portable benchmarks")
     dist = hacl_dist(work, hacl) if hacl else None
-    if cbor:
+    if format2:
+        run("lake", "build", "SafeVote.Format2.LogEntry")
+        modules, driver = ["BrowserFormat2"], "format2.c"
+        target, exports = work / "format2.wasm", ["check_cbor", "verify_proof"]
+    elif cbor:
+        modules, driver = ["BrowserCbor"], "cbor.c"
+        target, exports = work / "cbor.wasm", ["cbor_line", "log_line"]
         run("lake", "build", "SafeVote.Cbor.Tool", "SafeVote.Log.Command", "safevote")
     else:
+        modules, driver = ["BrowserRecount", "BrowserSeal"], "driver.c"
+        target = work / "safevote.wasm"
+        exports = ["stream_start", "stream_feed", "stream_finish", "seal", "check_body", "challenge"]
         run("lake", "build", "SafeVote.Box.Stream", "SafeVote.Box.Seal")
     if profile:
         run("lake", "build", "safevote")
     adapters = []
-    for module in (["BrowserCbor"] if cbor else ["BrowserRecount", "BrowserSeal"]):
-        target = work / (module + ".c")
-        run("lake", "env", "lean", "-R", "wasm", "-c", target, f"wasm/{module}.lean")
-        adapters.append(target)
+    for module in modules:
+        adapter = work / (module + ".c")
+        run("lake", "env", "lean", "-R", "wasm", "-c", adapter, f"wasm/{module}.lean")
+        adapters.append(adapter)
 
     inc = work / "include"
     (inc / "lean").mkdir(parents=True)
@@ -171,7 +180,7 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
     runtime = lean / "src/runtime"
     shim = vir / "wasm/upstream_shim/runtime"
     sources = [runtime / (name + ".cpp") for name in RUNTIME]
-    sources += [shim / "once.cpp", SRC / ("cbor.c" if cbor else "driver.c"), SRC / "host.cpp", shim / "io_stubs.cpp"]
+    sources += [shim / "once.cpp", SRC / driver, SRC / "host.cpp", shim / "io_stubs.cpp"]
     if profile:
         sources.append(SRC / "profile.c")
         if not gmp:
@@ -229,9 +238,6 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
         objects.extend(["-Wl,--wrap=lp_safevote_SafeVote_Box_PublicProof_joint",
                         "-Wl,--wrap=lp_safevote_SafeVote_Box_PublicProof_subgroupPower",
                         "-Wl,--wrap=lp_safevote_SafeVote_Box_fromTrust"])
-    target = work / ("cbor.wasm" if cbor else "safevote.wasm")
-    exports = ["cbor_line", "log_line"] if cbor else [
-        "stream_start", "stream_feed", "stream_finish", "seal", "check_body", "challenge"]
     run(sdk / "bin/clang++", "--target=wasm32-wasip1", "-mexec-model=reactor", *objects,
         "-Wl,--export=start", *(f"-Wl,--export={name}" for name in exports),
         "-Wl,--export=malloc,--export=free,--max-memory=268435456",
@@ -296,14 +302,17 @@ def main():
                         help="profile synthetic cases locally and discard the instrumented reactor")
     parser.add_argument("--benchmark-contests", type=int, choices=range(1, 17), metavar="N", action="append",
                         help="time an N-contest ballot on the selected backend in each browser (repeatable)")
-    parser.add_argument("--test-cbor", action="store_true",
+    reactor = parser.add_mutually_exclusive_group()
+    reactor.add_argument("--format2", action="store_true",
+                         help="build the separate experimental binary format 2 verifier")
+    reactor.add_argument("--test-cbor", action="store_true",
                         help="test the format 2 encoding and log vectors offline in both browsers, then discard the module")
     args = parser.parse_args()
     if args.hacl_public and not args.benchmark_hacl:
         parser.error("--hacl-public requires --benchmark-hacl")
     benchmark = args.benchmark_gmp or args.benchmark_hacl
-    if args.test_cbor and (args.profile or benchmark or args.benchmark_contests):
-        parser.error("--test-cbor builds a separate reactor and cannot be combined with benchmarks")
+    if (args.test_cbor or args.format2) and (args.profile or benchmark or args.benchmark_contests):
+        parser.error("the format 2 reactors cannot be combined with benchmarks")
     if args.benchmark_contests and (args.profile or not benchmark):
         parser.error("--benchmark-contests requires --benchmark-gmp or --benchmark-hacl without --profile")
     gmp = args.benchmark_gmp.resolve() if args.benchmark_gmp else None
@@ -321,7 +330,7 @@ def main():
     BUILD.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         build(Path(tmp), lean, vir, sdk, jobs, gmp, args.profile,
-              args.benchmark_contests, args.test_cbor, args.benchmark_hacl, args.hacl_public)
+              args.benchmark_contests, args.test_cbor, args.benchmark_hacl, args.hacl_public, args.format2)
 
 
 if __name__ == "__main__":
