@@ -25,6 +25,16 @@ export interface ApprovalStore {
   close(): void;
 }
 
+/** This capability stays with the supervisor, outside the dashboard routes. */
+interface EnrollmentJournal {
+  claimEnrollment(
+    id: string,
+    reference: string,
+    scope: EnrollmentScope,
+    challenge: Uint8Array,
+  ): true;
+}
+
 export interface PollBinding {
   id: string;
   scope: EnrollmentScope;
@@ -127,7 +137,7 @@ function initialize(db: DatabaseSync, create: boolean): void {
       `);
     } else if (
       app !== application ||
-      (version !== 3 && version !== 2 && !(create && version === 1))
+      (version !== 4 && version !== 3 && version !== 2 && !(create && version === 1))
     )
       throw Error("wrong-approval-store");
     // Upgrade an approval-only journal once. Never replace missing poll state
@@ -150,13 +160,23 @@ function initialize(db: DatabaseSync, create: boolean): void {
     if (!table.get("approvals") || !table.get("poll_bindings")) throw Error("wrong-approval-store");
     // A version 2 journal already records withdrawals of the original accounts.
     // Preserve those bits on reopen, adding no successors and no retirements.
-    if (version !== 3) {
+    if (version < 3) {
       db.exec(`
         ALTER TABLE poll_bindings ADD COLUMN registrar_successor TEXT;
         ALTER TABLE poll_bindings ADD COLUMN operator_successor TEXT;
         ALTER TABLE poll_bindings ADD COLUMN registrar_retired INTEGER NOT NULL DEFAULT 0 CHECK(registrar_retired IN (0,1));
         ALTER TABLE poll_bindings ADD COLUMN operator_retired INTEGER NOT NULL DEFAULT 0 CHECK(operator_retired IN (0,1));
-        PRAGMA user_version=3;
+      `);
+    }
+    if (version < 4) {
+      // Older approvals have no record of which attempts already reached a
+      // device. Keep their poll data readable but never issue a new challenge.
+      db.exec(`
+        ALTER TABLE approvals ADD COLUMN enrollment_open INTEGER NOT NULL DEFAULT 0 CHECK(enrollment_open IN (0,1));
+        ALTER TABLE approvals ADD COLUMN challenge BLOB CHECK(challenge IS NULL OR (length(challenge)=32 AND enrollment_open=0));
+        CREATE UNIQUE INDEX enrollment_challenge ON approvals(challenge) WHERE challenge IS NOT NULL;
+        CREATE INDEX enrollment_code ON approvals(code);
+        PRAGMA user_version=4;
       `);
     }
   });
@@ -167,7 +187,7 @@ function initialize(db: DatabaseSync, create: boolean): void {
 export function openApprovalStore(
   path: string,
   create: boolean = true,
-): ApprovalStore & PollDirectory {
+): ApprovalStore & PollDirectory & EnrollmentJournal {
   if (!path || path === ":memory:") throw Error("wrong-approval-store");
   closeSync(openSync(path, create ? "a" : "r+", 0o600));
   const db = new DatabaseSync(path);
@@ -175,8 +195,14 @@ export function openApprovalStore(
     initialize(db, create);
     const exact = "id=? AND reference=? AND definition=? AND roll=? AND code=?";
     const insert = db.prepare(
-      "INSERT INTO approvals(id,reference,definition,roll,code) VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
+      "INSERT INTO approvals(id,reference,definition,roll,code,enrollment_open) VALUES(?,?,?,?,?,1) ON CONFLICT(id) DO NOTHING",
     );
+    const claim = db.prepare(`
+      UPDATE approvals SET challenge=?,enrollment_open=0
+      WHERE ${exact} AND approved=1 AND poll_bound=0 AND enrollment_open=1 AND challenge IS NULL
+        AND NOT EXISTS (SELECT 1 FROM approvals WHERE code=? AND (enrollment_open=0 OR poll_bound=1))
+        AND NOT EXISTS (SELECT 1 FROM approvals WHERE challenge=?)
+    `);
     const lookup = statement<{ approved: number; poll_bound: number }>(
       db,
       "SELECT approved,poll_bound FROM approvals WHERE " + exact,
@@ -241,6 +267,17 @@ export function openApprovalStore(
       });
     }
     return {
+      claimEnrollment(id, reference, scope, challenge) {
+        const values = binding(id, reference, scope);
+        if (!(challenge instanceof Uint8Array) || challenge.length !== 32)
+          throw Error("invalid-challenge");
+        const bytes = Buffer.from(challenge);
+        // The single statement commits under synchronous=FULL before the
+        // caller receives permission to release any signing request.
+        if (claim.run(bytes, ...values, values[4], bytes).changes !== 1)
+          throw Error("enrollment-unavailable");
+        return true;
+      },
       bindPoll(b) {
         access(b, "bind");
       },

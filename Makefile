@@ -178,6 +178,7 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	./deploy/test-postgres.sh deploy/postgres/test-poll-store.ts
 	node tests/test_format2_assignments.ts
 	node tests/test_approval_store.ts
+	node tests/test_enrollment_claim.ts
 	node tests/test_access_checkpoint.ts
 	node tests/test_succession.ts
 	node tests/test_recent_accounts.ts

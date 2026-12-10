@@ -248,7 +248,9 @@ export async function runOrigins(
       await registrar.getByTestId("review.approved").waitFor({ timeout: 10000 });
       await checkPage(registrar, "Recovered approval");
       await approval(operator, pending.scope, 403);
-      const roll = await pending.enroll(staged.approvedScope());
+      const roll = await pending.enroll(staged.approvedScope(), (scope, challenge) =>
+        approvals.claimEnrollment("town", registerRef, scope, challenge),
+      );
       closeRoll = async () => {
         await roll.close();
         await slot.close();

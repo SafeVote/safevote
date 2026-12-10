@@ -38,13 +38,19 @@ try {
   item(review.registrations, 0).handle.fill(0);
   assert.deepEqual(pending.proposal, original);
   const approved = { ...pending.scope };
-  const attempt = pending.enroll(approved);
+  const attempt = pending.enroll(approved, () => true);
   approved.definition = "00".repeat(32);
-  const duplicate = assert.rejects(pending.enroll(approved), /roll-unavailable/);
+  const duplicate = assert.rejects(
+    pending.enroll(approved, () => true),
+    /roll-unavailable/,
+  );
   const [roll] = await Promise.all([attempt, duplicate]);
   try {
     assert.deepEqual(roll.keys.scope, pending.scope);
-    await assert.rejects(pending.enroll(pending.scope), /roll-unavailable/);
+    await assert.rejects(
+      pending.enroll(pending.scope, () => true),
+      /roll-unavailable/,
+    );
     // Ownership has transferred. Retiring a stale pending view cannot stop
     // the accepted devices, and no changed caller buffer reached setup.
     await pending.close();
@@ -63,19 +69,53 @@ for (const key of ["definition", "roll", "code"] as const) {
   const rejected = await prepareTestRoll(original, authorities);
   try {
     const wrong = { ...rejected.scope, [key]: "00".repeat(32) };
-    await assert.rejects(rejected.enroll(wrong), /unverified-enrollment/);
-    await assert.rejects(rejected.enroll(rejected.scope), /roll-unavailable/);
+    await assert.rejects(
+      rejected.enroll(wrong, () => true),
+      /unverified-enrollment/,
+    );
+    await assert.rejects(
+      rejected.enroll(rejected.scope, () => true),
+      /roll-unavailable/,
+    );
   } finally {
     await rejected.close();
   }
 }
+// A failed durable claim must retire the pending devices before any of
+// their signing requests escape. Retrying with a permissive port cannot help.
+const denied = await prepareTestRoll(original, authorities);
+let claims = 0;
+await assert.rejects(
+  denied.enroll(denied.scope, (scope, challenge) => {
+    claims++;
+    assert.deepEqual(scope, denied.scope);
+    assert.equal(challenge.length, 32);
+    throw Error("journal-unavailable");
+  }),
+  /journal-unavailable/,
+);
+assert.equal(claims, 1);
+await assert.rejects(
+  denied.enroll(denied.scope, () => true),
+  /roll-unavailable/,
+);
+await denied.close();
 const cancelled = await prepareTestRoll(original, authorities);
 await Promise.all([cancelled.close(), cancelled.close()]);
-await assert.rejects(cancelled.enroll(cancelled.scope), /roll-unavailable/);
+await assert.rejects(
+  cancelled.enroll(cancelled.scope, () => true),
+  /roll-unavailable/,
+);
 const interrupted = await prepareTestRoll(original, authorities);
-const active = assert.rejects(interrupted.enroll(interrupted.scope), /roll-unavailable/);
+const active = assert.rejects(
+  interrupted.enroll(interrupted.scope, () => true),
+  /roll-unavailable/,
+);
 await Promise.all([interrupted.close(), active]);
-await assert.rejects(interrupted.enroll(interrupted.scope), /roll-unavailable/);
+await assert.rejects(
+  interrupted.enroll(interrupted.scope, () => true),
+  /roll-unavailable/,
+);
 const demo = await openTestRoll(original, authorities);
 await demo.close();
 await assert.rejects(demo.bind(demo.keys.scope.code), /roll-unavailable/);

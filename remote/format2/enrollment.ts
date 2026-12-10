@@ -8,6 +8,7 @@ import {
   beginEnrollment,
   requireEnrollmentScope,
   type EnrollmentScope,
+  type EnrollmentClaim,
   type VoterKeys,
 } from "./enrollment-proof.ts";
 
@@ -33,7 +34,7 @@ export function freshTestProposal(): TestProposal {
 export interface PendingRoll {
   readonly scope: EnrollmentScope;
   readonly proposal: TestProposal;
-  enroll(approved: EnrollmentScope): Promise<TestRoll>;
+  enroll(approved: EnrollmentScope, claim: EnrollmentClaim): Promise<TestRoll>;
   close(): Promise<void>;
 }
 
@@ -122,14 +123,14 @@ export async function prepareTestRoll(
       close() {
         return transferred ? Promise.resolve() : close();
       },
-      async enroll(approved: EnrollmentScope): Promise<TestRoll> {
+      async enroll(approved: EnrollmentScope, claim: EnrollmentClaim): Promise<TestRoll> {
         // Claim the attempt synchronously. A losing duplicate never enters
         // cleanup and cannot retire devices belonging to the winning caller.
         if (closed || used) throw Error("roll-unavailable");
         used = true;
         try {
           requireEnrollmentScope(scope, approved);
-          const enrollment = await beginEnrollment(scope, publicKeys);
+          const enrollment = await beginEnrollment(scope, publicKeys, claim);
           if (closed) throw Error("roll-unavailable");
           const signatures = await Promise.all(
             devices.map((device, i) => {
@@ -182,5 +183,5 @@ export async function openTestRoll(
   authorities: TestAuthorities,
 ): Promise<TestRoll> {
   const pending = await prepareTestRoll(proposal, authorities);
-  return pending.enroll(pending.scope);
+  return pending.enroll(pending.scope, () => true);
 }

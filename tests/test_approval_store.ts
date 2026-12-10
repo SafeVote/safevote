@@ -277,6 +277,10 @@ function upgrade(path: string, version: 1 | 2) {
   try {
     assert.equal(db.approved(id, first, scope), true);
     assert.equal(db.approved("pending", first, scope), false);
+    assert.throws(
+      () => db.claimEnrollment(id, first, scope, Buffer.alloc(32, 1)),
+      /enrollment-unavailable/,
+    );
     refused(db, { ...poll, id: "pending" });
     db.bindPoll(poll);
     const state = db.snapshot(poll);

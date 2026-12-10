@@ -120,7 +120,10 @@ try {
   assert.equal(resolve(issuer, owner), undefined);
   assert.equal(slot.pending(), undefined);
   assert.equal(await portal.propose(input), false);
-  await assert.rejects(pending.enroll(pending.scope), /roll-unavailable/);
+  await assert.rejects(
+    pending.enroll(pending.scope, () => true),
+    /roll-unavailable/,
+  );
 } finally {
   await slot.close();
 }

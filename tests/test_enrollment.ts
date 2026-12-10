@@ -111,7 +111,7 @@ for (const field of fields) {
     verifyEnrollment(changed, challenge, keys, signatures),
     /enrollment\.signature/,
   );
-  const enrollment = await beginEnrollment(scope, keys);
+  const enrollment = await beginEnrollment(scope, keys, () => true);
   const accepted = await enrollment.complete(sign(enrollment.messages));
   assert.throws(() => consumeEnrollment(changed, accepted), /unverified-enrollment/);
   assert.throws(() => consumeEnrollment(scope, accepted), /unverified-enrollment/);
@@ -129,7 +129,10 @@ for (const field of fields) {
       /invalid-wire/,
     );
     await assert.rejects(verifyEnrollment(malformed, challenge, keys, signatures), /invalid-wire/);
-    await assert.rejects(beginEnrollment(malformed, keys), /invalid-wire/);
+    await assert.rejects(
+      beginEnrollment(malformed, keys, () => true),
+      /invalid-wire/,
+    );
   }
 }
 for (const [op, args] of [
@@ -155,10 +158,18 @@ for (const [op, args] of [
 }
 const original = keys.map((k) => Buffer.from(k));
 const mutable = { ...scope };
-const pending = beginEnrollment(mutable, keys);
+const claims: Buffer[] = [];
+const pending = beginEnrollment(mutable, keys, (approved, draw) => {
+  assert.deepEqual(approved, scope);
+  claims.push(Buffer.from(draw));
+  draw.fill(0);
+  return true;
+});
 mutable.roll = "00".repeat(32);
 item(keys, 0).fill(0);
 const attempt = await pending;
+assert.equal(claims.length, 1);
+assert.deepEqual(attempt.messages, await prepareEnrollment(scope, item(claims, 0), original));
 const proofs = sign(attempt.messages);
 const finishing = attempt.complete(proofs);
 item(proofs, 0).fill(0);
@@ -167,7 +178,7 @@ const token = await finishing;
 assert.throws(() => consumeEnrollment(scope, { ...token }), /unverified-enrollment/);
 assert.deepEqual(consumeEnrollment(scope, token).keys, original);
 assert.throws(() => consumeEnrollment(scope, token), /unverified-enrollment/);
-const replay = await beginEnrollment(scope, original);
+const replay = await beginEnrollment(scope, original, () => true);
 await assert.rejects(replay.complete(sign(attempt.messages)), /enrollment.signature/);
 await assert.rejects(replay.complete(sign(replay.messages)), /enrollment-used/);
 console.log(

@@ -7,10 +7,12 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
+import { openApprovalStore } from "../remote/organizer/approval-store.ts";
 import { en } from "../ui/i18n/locales/en/organizer.ts";
 import { chosenEngine, launchBrowser } from "./browser.ts";
 import { virtualPasskey } from "./virtual-passkey.ts";
-import { parse, fieldsOf, textOf, item } from "./helpers.ts";
+import { parse, fieldsOf, item } from "./helpers.ts";
 
 const cwd = mkdtempSync(join(tmpdir(), "sv-organizer-review-"));
 const browser = await launchBrowser(process.env["CHROMIUM"]);
@@ -19,13 +21,12 @@ const child = spawn(process.execPath, [resolve("scripts/dev/organizer-review.ts"
   timeout: 90000,
 });
 const exit = once(child, "close");
-let emitted = "";
-child.stdout.on("data", (chunk: Buffer) => {
-  emitted += chunk.toString();
-});
-child.stderr.on("data", (chunk: Buffer) => {
-  emitted += chunk.toString();
-});
+const terminal: Buffer[] = [];
+function captureOutput(chunk: Buffer) {
+  terminal.push(chunk);
+}
+child.stdout.on("data", captureOutput);
+child.stderr.on("data", captureOutput);
 const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
 async function expectLine(pattern: RegExp) {
   for (;;) {
@@ -132,27 +133,73 @@ try {
   child.stdin.write("\n");
   await expectLine(/verify-admissions test/);
   assert.equal((await exit)[0], 0);
-  assert(!emitted.includes(account));
-  assert(!readdirSync(join(cwd, "organizer-data")).includes("roll.sqlite"));
+  const emitted = Buffer.concat(terminal);
+  const data = join(cwd, "organizer-data");
+  assert(!readdirSync(data).includes("roll.sqlite"));
   const root = join(cwd, "build", "reviews");
-  const directory = join(root, item(readdirSync(root), 0));
-  const pins = fieldsOf(parse(readFileSync(join(directory, "pins.json"), "utf8")));
+  const id = item(readdirSync(root), 0);
+  const directory = join(root, id);
+  assert.deepEqual(readdirSync(directory).toSorted(), ["admissions.sva", "pins.json"]);
+  const publicPins = readFileSync(join(directory, "pins.json"));
+  const scope = {
+    definition: item(reviewed, 0),
+    roll: item(reviewed, 1),
+    code: item(reviewed, 2),
+  };
+  assert.deepEqual(parse(publicPins.toString()), scope);
   const history = readFileSync(join(directory, "admissions.sva"));
-  assert(history.includes(title) && history.includes(question) && !history.includes(account));
-  for (const key of ["definition", "roll", "code"]) {
-    const digest = textOf(pins[key]);
-    assert(display.includes(digest) && emitted.includes(digest));
+  assert(history.includes(title) && history.includes(question));
+  for (const digest of reviewed) assert(display.includes(digest) && emitted.includes(digest));
+
+  // Check the durable claim after the enrolling process has released its
+  // connection. This review never starts a poll, so no poll binding can
+  // independently block a second enrollment.
+  const path = join(data, "approvals.sqlite");
+  function committedChallenge() {
+    const db = new DatabaseSync(path, { readOnly: true });
+    try {
+      const row = db
+        .prepare(`SELECT challenge FROM approvals
+        WHERE id=? AND reference=? AND definition=? AND roll=? AND code=?
+          AND approved=1 AND enrollment_open=0 AND poll_bound=0`)
+        .get(id, account, scope.definition, scope.roll, scope.code);
+      const bytes = row?.["challenge"];
+      assert(bytes instanceof Uint8Array && bytes.length === 32);
+      return Buffer.from(bytes);
+    } finally {
+      db.close();
+    }
+  }
+  const challenge = committedChallenge();
+  const reopened = openApprovalStore(path, false);
+  try {
+    assert(reopened.approved(id, account, scope));
+    const next = challenge.map((byte) => byte ^ 0xff);
+    assert.throws(
+      () => reopened.claimEnrollment(id, account, scope, next),
+      /enrollment-unavailable/,
+    );
+  } finally {
+    reopened.close();
+  }
+  assert(committedChallenge().equals(challenge));
+  for (const bytes of [challenge, Buffer.from(account, "base64url")]) {
+    for (const output of [emitted, publicPins, history]) {
+      assert(!output.includes(bytes));
+      for (const encoding of ["hex", "base64", "base64url"] as const)
+        assert(!output.includes(bytes.toString(encoding)));
+    }
   }
   const output = execFileSync(
     ".lake/build/bin/safevote",
-    ["verify-admissions", "test", textOf(pins["definition"]), textOf(pins["code"])],
+    ["verify-admissions", "test", scope.definition, scope.code],
     { input: history, encoding: "utf8" },
   );
   const report = fieldsOf(parse(output));
   assert.equal(report["registrations"], 3);
   assert.deepEqual(report["ballots"], []);
   console.log(
-    "Organizer CLI: assigned passkey, field validation, approval recovered without resubmission and witnessed roll verified in Lean.",
+    "Organizer CLI: assigned passkey, field validation, approval recovered without resubmission, enrollment claim persisted and witnessed roll verified in Lean.",
   );
 } finally {
   if (child.exitCode === null) child.kill();

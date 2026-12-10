@@ -175,7 +175,9 @@ async function run(
         }
         binding = undefined;
         console.log("Enrolling synthetic voters and checking the witnessed history…");
-        const roll = await pending.enroll(approved);
+        const roll = await pending.enroll(approved, (scope, challenge) =>
+          store.claimEnrollment(id, reference, scope, challenge),
+        );
         try {
           stop.signal.throwIfAborted();
           const election = await provisionTestElection(roll.keys, authorities, pending.proposal);

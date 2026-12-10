@@ -96,14 +96,20 @@ export interface Enrollment {
   readonly messages: readonly Buffer[];
   complete(signatures: readonly Uint8Array[]): Promise<VoterKeys>;
 }
+/** Claim before releasing the first message. A synchronous positive
+ * acknowledgement prevents an accidental async write from authorizing it. */
+export type EnrollmentClaim = (scope: EnrollmentScope, challenge: Buffer) => true;
 export async function beginEnrollment(
   scope: EnrollmentScope,
   publicKeys: readonly Uint8Array[],
+  claim: EnrollmentClaim,
 ): Promise<Enrollment> {
   const keys = four(publicKeys, 2049);
   const challenge = randomBytes(32);
   const bound = Object.freeze({ definition: scope.definition, roll: scope.roll, code: scope.code });
   const messages = await prepareEnrollment(bound, challenge, keys);
+  const committed: unknown = claim(bound, Buffer.from(challenge));
+  if (committed !== true) throw Error("enrollment-unavailable");
   let used = false;
   return {
     messages,
