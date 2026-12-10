@@ -1,5 +1,5 @@
 import SafeVote.Reconcile
-import SafeVote.Wire
+import SafeVote.Wire.Request
 
 /-! Isolated private format. No dispatch through the public ballot or recount API. -/
 namespace SafeVote.Reconcile.Codec

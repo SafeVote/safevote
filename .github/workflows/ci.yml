@@ -120,6 +120,7 @@ jobs:
           lake build
           test -x .lake/build/bin/safevote
           make verify
+          test ! -e .lake/build/bin/safevote-archive
           test ! -e .lake/build/bin/safevote-diagnostics
           test ! -e .lake/build/bin/safevote-reference
           make diagnostics

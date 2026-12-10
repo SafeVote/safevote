@@ -20,6 +20,7 @@ from safevote import SafeVote
 LIB = ROOT / "build" / ("libsafevote.dylib" if sys.platform == "darwin" else "libsafevote.so")
 CLI = ROOT / ".lake/build/bin/safevote"
 REFERENCE = ROOT / ".lake/build/bin/safevote-reference"
+ARCHIVE = ROOT / ".lake/build/bin/safevote-archive"
 REHEARSAL = ROOT / "examples/sv2/rehearsal"
 EXAMPLE = (ROOT / "tests/fixtures/tally.json").read_bytes()
 EXPECTED = json.loads((ROOT / "tests/fixtures/tally.expected.json").read_bytes())
@@ -30,10 +31,10 @@ def sample():
 
 
 class ReferenceCliTests(unittest.TestCase):
-    """The archived wire models are available only through the reference CLI."""
+    """Historical examples and hosted box operations have separate readers."""
 
-    def cli_bytes(self, data):
-        run = subprocess.run([REFERENCE], input=data, capture_output=True)
+    def cli_bytes(self, data, binary=ARCHIVE):
+        run = subprocess.run([binary], input=data, capture_output=True)
         response = json.loads(run.stdout)
         self.assertEqual(run.returncode, 0 if response["ok"] else 1)
         return response
@@ -58,12 +59,24 @@ class ReferenceCliTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1)
                 self.assertEqual(result.stdout, b"refuse invalid-arguments\n")
 
+    def test_research_models_are_not_hosted(self):
+        refused = {"version": 1, "ok": False, "error": "unknown-operation"}
+        for name in ("tally", "helios-product", "eg-context", "remote-last-authorized-model"):
+            with self.subTest(operation=name):
+                request = json.dumps(["safevote-1", name, [], []]).encode()
+                self.assertEqual(self.cli_bytes(request, REFERENCE), refused)
+        for name in ("box-config", "box-envelope", "box-receipt"):
+            with self.subTest(operation=name):
+                self.assertEqual(self.cli(["safevote-1", name, [], []]), refused)
+
     def test_retired_profile_operations(self):
         for name in ("box-recount", "remote-receipt", "remote-prefix", "remote-result",
                      "remote-private-audit", "remote-prepare", "remote-challenge"):
             with self.subTest(operation=name):
-                self.assertEqual(self.cli(["safevote-1", name, [], []]),
-                                 {"version": 1, "ok": False, "error": "unknown-operation"})
+                request = json.dumps(["safevote-1", name, [], []]).encode()
+                for binary in (REFERENCE, ARCHIVE):
+                    self.assertEqual(self.cli_bytes(request, binary),
+                                     {"version": 1, "ok": False, "error": "unknown-operation"})
 
     def test_receipt_argument_rejected(self):
         # A harmless placeholder exercises the old route without putting a

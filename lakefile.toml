@@ -28,3 +28,8 @@ root = "SigDriver"
 [[lean_exe]]
 name = "safevote-diagnostics"
 root = "DiagnosticsMain"
+
+[[lean_exe]]
+name = "safevote-archive"
+srcDir = "tests"
+root = "ArchivedMain"

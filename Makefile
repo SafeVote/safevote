@@ -3,7 +3,7 @@ export PATH := $(HOME)/.elan/bin:$(PATH)
 
 .PHONY: build native test proofs archive clients ui-test sig-test
 build:
-	"$(LAKE)" build SafeVote safevote safevote-diagnostics safevote-reference safevote-sig
+	"$(LAKE)" build SafeVote safevote safevote-diagnostics safevote-archive safevote-reference safevote-sig
 
 native: build
 	./scripts/build-native.sh
