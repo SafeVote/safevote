@@ -97,6 +97,7 @@ The [assurance notes](assurance.md) separate what is proven, what is tested and 
 
 - **Two findings of the protocol models are open:** a clock that steps back reopens admission until the freeze, and the two intakes refuse the same request with different codes. [Findings 3 and 4](../specs/README.md#findings). A fix is **in progress**.
 - **Known defects** in the organizer service and in sign-up are being verified and fixed, **in progress**. What is not fixed will be listed here.
+- **A record of arrivals for auditors.** The intake cannot read a ballot, so it can keep how each one arrived, such as the network address, the time and the device, without learning a vote. Auditors could then find many ballots that arrived the same way and name them exactly by their keys. [What it is for](mail-in.md#the-count-is-hard-to-check). Open: what is recorded, who may read it and for how long, how it is kept apart from the public record, and how a disputed group of ballots is handled. Medium.
 
 ## Builds and releases
 

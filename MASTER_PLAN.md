@@ -72,7 +72,7 @@ The kernel consumes local data. Keep intake, network transport, publication and 
 
 ## Remote internet casting
 
-**Security baseline.** SafeVote builds end-to-end verifiable online voting for voters who cast from home and measures it against a mail-in ballot. The baseline is the mail-in process available to that voter in that jurisdiction. The ordinary path through enrollment, casting, verification and recovery must work remotely. [Weakness-by-weakness comparison](docs/how-it-works.md#compared-with-a-ballot-in-the-mail)
+**Security baseline.** SafeVote builds end-to-end verifiable online voting for voters who cast from home and measures it against a mail-in ballot. The baseline is the mail-in process available to that voter in that jurisdiction. The ordinary path through enrollment, casting, verification and recovery must work remotely. [Weakness-by-weakness comparison](docs/how-it-works.md#compared-with-a-ballot-in-the-mail) · [Each weakness and the part of the design aimed at it](docs/mail-in.md)
 
 Postal tracking and signature checks alone cannot meet SafeVote’s requirement for end-to-end verification. A tracker can report that an envelope arrived or was accepted. The remote design must also give voters a way to check that their ballot reflects their intent and was recorded as cast, and give independent observers the evidence to verify the tally while preserving ballot secrecy. These are the properties the implementation must deliver. [Mail-in safeguards](https://www.cisa.gov/sites/default/files/publications/cisa-mail-in-voting-infrastructure-risk-assessment_508.pdf) · [End-to-end verifiability](references/protocols/e2e-verifiability.pdf)
 

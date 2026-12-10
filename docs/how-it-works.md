@@ -186,7 +186,7 @@ A receipt and a close are both signed statements. If they contradict each other,
 
 ## Compared with a ballot in the mail
 
-Mail-in voting is the technical baseline this design is measured against. Practices differ between jurisdictions, so the left column lists general weaknesses of returning a paper ballot by post. The comparison draws on the [CISA mail-in voting risk assessment](https://www.cisa.gov/sites/default/files/publications/cisa-mail-in-voting-infrastructure-risk-assessment_508.pdf) and the work on [end-to-end verifiability](../references/protocols/e2e-verifiability.pdf) cited in the [master plan](../MASTER_PLAN.md#remote-internet-casting).
+Mail-in voting is the technical baseline this design is measured against. Practices differ between jurisdictions, so the left column lists general weaknesses of returning a paper ballot by post. The comparison draws on the [CISA mail-in voting risk assessment](https://www.cisa.gov/sites/default/files/publications/cisa-mail-in-voting-infrastructure-risk-assessment_508.pdf) and the work on [end-to-end verifiability](../references/protocols/e2e-verifiability.pdf) cited in the [master plan](../MASTER_PLAN.md#remote-internet-casting). A [longer list of weaknesses](mail-in.md) names the part of the design aimed at each.
 
 | Weakness of a mailed ballot | What this design does about it | What remains |
 | --- | --- | --- |
