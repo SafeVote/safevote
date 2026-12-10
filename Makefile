@@ -322,3 +322,13 @@ wasm-test: wasm-web build browser-install
 	SV_WASM_TEST=1 SV_ENGINE=webkit node tests/test_remote_browser.ts
 	SV_WASM_TEST=1 node tests/test_dev.ts
 	SV_WASM_TEST=1 SV_ENGINE=webkit node tests/test_dev.ts
+
+# Opt-in benchmark for a single synthetic ballot. No voter site is published.
+.PHONY: wasm-seal-benchmark
+wasm-seal-benchmark: wasm native browser-install node_modules/.safevote-stamp
+	node wasm/benchmark-seal.ts $(SEAL_BENCH_ARGS)
+
+# Developer-only, fixed public inputs. Never installs the instrumented reactor.
+.PHONY: wasm-profile
+wasm-profile:
+	python3 wasm/build.py --fetch --profile

@@ -28,6 +28,14 @@ For an existing installation, set `LEAN4_SRC` and `LEAN_VIR_SRC` to clean source
 
 The result is `build/wasm/safevote.wasm` with license files beside it. The script prints the SHA-256 of the result. To compare builds, run the build twice from clean checkouts at the same SafeVote commit with the same toolchain and compare the reported digests. Files are compiled into a fresh temporary directory each time. A failed compile or link leaves the previous binary in place.
 
+## Profile the core locally
+
+Run `make wasm-profile` with Node 24 and the [build prerequisites](#build). This creates a temporary instrumented module, checks the fixed public example against native Lean in fresh Node WASI workers and deletes the module. It never writes the voter artifact. Only this build links [the probes](profile.c). The browser test rejects their import and the voter worker cannot satisfy it. There is no runtime switch, telemetry or voter input.
+
+[The harness](profile.ts) prints one JSON row each for sealing, checking and recounting. Times are milliseconds. Read `powMs / coreMs` for the share inside modular exponentiation. `trustMs` measures election validation in the first two operations. Its `trustPowMs` is already counted in both totals. The stream takes another path, so its trust fields are null. `launchMs` ends at worker startup, `compileMs` includes WASI setup and `initMs` includes instantiation and Lean initialization. `wallMs` also includes worker script loading, copies and result checks. Linear memory at exit excludes host memory. Probe overhead and scheduling affect every timing.
+
+For end-to-end browser timings use [the synthetic ballot benchmark](benchmark-seal.md). For a local GMP tree prepared below, `python3 wasm/build.py --benchmark-gmp "$GMP" --profile` runs just the Node profile. After `make native browser-install browser-engines`, use `--benchmark-contests 16` in place of `--profile` to run a paired ballot in each browser.
+
 ## Repeat the arithmetic experiment
 
 The [comparison](../docs/shared-core.md#what-limits-speed) changed the Lean runtime's integer backend while keeping the protocol and the tests fixed. This experiment is local and optional. It requires the two browsers above, a host C compiler, GNU Make and a separately obtained [GNU MP 6.3.0 source archive](https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz) with SHA-256 `a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898`. Check the archive before extracting. The script trusts the local header and static library. Review upstream terms before distributing anything linked with them.

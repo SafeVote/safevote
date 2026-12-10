@@ -52,6 +52,21 @@ In another run, allowing the Wasm compiler to use a single 64-bit product for tw
 
 Changing the arithmetic backend alone removed most of the delay. This experiment cannot separate the remaining costs of Wasm, the Lean runtime, compilation, the integer algorithms and the browser. Portable GMP still uses variable-time operations here. The numbers describe one run on a development machine. The classic TypeScript sealer took 0.35–0.36 s in Chromium and 0.27–0.33 s in WebKit over three trials. That path already had a checked configuration. The Lean operation rechecks the pin and configuration. Neither sealing measurement includes the separate local self-check.
 
+### Where the time goes
+
+On the portable backend, [the developer profiler](../wasm/README.md#profile-the-core-locally) counted 82 modular powers for sealing, 101 for checking the same two-contest ballot and 373 for recounting the example without a receipt. In two Node WASI runs these took 98–99% of core time in every case. The first two workers each validated the same public election again, taking about one fifth of their core time, mostly in those powers. Preserve the independent check of the actual ballot. Evaluate sharing only a validated immutable election bound to its pin, with no marks, draws or openings retained.
+
+[Paired browser measurements](../wasm/benchmark-seal.md) on an Apple M5 Max used the experimental widening GMP build, two named choices and a blank per contest. Each row is one sample in seconds. Native Lean produced identical ballot bytes. Totals are rounded separately.
+
+| Browser | Contests | Lean seal | Lean check | Lean total | Classic total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chromium 158 | 5 | 1.95 | 2.28 | 4.23 | 1.87 |
+| WebKit 27.2 | 5 | 1.73 | 2.04 | 3.78 | 1.60 |
+| Chromium 158 | 16 | 5.09 | 6.05 | 11.14 | 6.02 |
+| WebKit 27.2 | 16 | 4.63 | 5.68 | 10.31 | 5.53 |
+
+The running format caps contests at 16. These desktop samples leave the draft’s larger phone workloads untested. Prioritize the modular arithmetic backend and measure verification separately from secret operations.
+
 ## Conditions for switching the default
 
 Exact TypeScript speed parity is not a release requirement. Decide separately for public recounting and private sealing. For sealing, measure through the self-check against the [draft device budgets](spec/06-ballot.md#69-bounds-on-the-voters-device) of 4 seconds for the typical reference ballot and 10 seconds for the longest. Two contests on a laptop cannot establish either target. For recounting, set and test budgets per record size, including time to first progress, cancellation and peak memory, before switching.

@@ -110,8 +110,10 @@ def dependencies(stdlib, adapters):
                   else (1, p.relative_to(stdlib)) if p.is_relative_to(stdlib) else (2, p.name))
 
 
-def build(work, lean, vir, sdk, jobs, gmp=None):
+def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None):
     run("lake", "build", "SafeVote.Box.Stream", "SafeVote.Box.Seal")
+    if profile:
+        run("lake", "build", "safevote")
     adapters = []
     for module in ["BrowserRecount", "BrowserSeal"]:
         target = work / (module + ".c")
@@ -130,6 +132,8 @@ def build(work, lean, vir, sdk, jobs, gmp=None):
     shim = vir / "wasm/upstream_shim/runtime"
     sources = [runtime / (name + ".cpp") for name in RUNTIME]
     sources += [shim / "once.cpp", SRC / "driver.c", SRC / "host.cpp", shim / "io_stubs.cpp"]
+    if profile:
+        sources.append(SRC / "profile.c")
     sources += dependencies(lean / "stage0/stdlib", adapters)
     print(f"Compiling {len(sources)} files with {jobs} workers", flush=True)
     flags = [
@@ -166,17 +170,28 @@ def build(work, lean, vir, sdk, jobs, gmp=None):
         objects = list(pool.map(compile_one, enumerate(sources)))
     if gmp:
         objects.extend([gmp / ".libs/libgmp.a", "-lwasi-emulated-signal"])
+    if profile:
+        objects.extend(["-Wl,--wrap=lean_nat_powmod",
+                        "-Wl,--wrap=lp_safevote_SafeVote_Box_fromTrust"])
     target = work / "safevote.wasm"
     run(sdk / "bin/clang++", "--target=wasm32-wasip1", "-mexec-model=reactor", *objects,
         "-Wl,--export=start,--export=stream_start,--export=stream_feed,--export=stream_finish",
         "-Wl,--export=seal,--export=check_body,--export=malloc,--export=free,--max-memory=268435456",
         "-Wl,--gc-sections,--strip-all,-z,stack-size=8388608", "-o", target)
+    if profile:
+        # Use a fresh, non-shippable reactor and only the fixed synthetic fixtures.
+        print("Disposable profile module", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
+        run("node", "wasm/profile.ts", target)
+        return
     if gmp:
         # Local measurements only. Never replace the voter artifact or feed
         # the optional backend to the web bundler.
         print("Local GMP benchmark", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
         for engine in ("chromium", "webkit"):
-            subprocess.run(["node", "wasm/test-browser.ts", target], cwd=ROOT, check=True,
+            command = (["node", "wasm/benchmark-seal.ts", "--module", target,
+                        "--contests", str(contests)] if contests else
+                       ["node", "wasm/test-browser.ts", target])
+            subprocess.run(command, cwd=ROOT, check=True,
                            env={**os.environ, "SV_ENGINE": engine})
         return
     for source, name in [
@@ -196,7 +211,13 @@ def main():
     parser.add_argument("--fetch", action="store_true", help="download missing pinned inputs")
     parser.add_argument("--benchmark-gmp", type=Path, metavar="BUILD_DIR",
                         help="test a local WASI GMP build in both browsers, then discard the module")
+    parser.add_argument("--profile", action="store_true",
+                        help="profile synthetic cases locally and discard the instrumented reactor")
+    parser.add_argument("--benchmark-contests", type=int, choices=range(1, 17), metavar="N",
+                        help="time an N-contest ballot with --benchmark-gmp in each browser")
     args = parser.parse_args()
+    if args.benchmark_contests and (args.profile or not args.benchmark_gmp):
+        parser.error("--benchmark-contests requires --benchmark-gmp without --profile")
     gmp = args.benchmark_gmp.resolve() if args.benchmark_gmp else None
     if gmp and not all((gmp / f).is_file() for f in ["gmp.h", ".libs/libgmp.a"]):
         raise SystemExit("Expected a local WASI GMP build containing gmp.h and .libs/libgmp.a")
@@ -211,7 +232,7 @@ def main():
     sdk = sdk_path(args.fetch)
     BUILD.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
-        build(Path(tmp), lean, vir, sdk, jobs, gmp)
+        build(Path(tmp), lean, vir, sdk, jobs, gmp, args.profile, args.benchmark_contests)
 
 
 if __name__ == "__main__":

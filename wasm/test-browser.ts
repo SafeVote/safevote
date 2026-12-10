@@ -18,6 +18,12 @@ declare global {
 }
 
 const wasm = readFileSync(process.argv[2] ?? "build/wasm/safevote.wasm");
+// The developer profiler is intentionally incompatible with the voter worker.
+assert(
+  !WebAssembly.Module.imports(new WebAssembly.Module(new Uint8Array(wasm))).some(
+    (entry) => entry.module === "safevote_profile",
+  ),
+);
 const read = (name: string): string => readFileSync("examples/box-1/" + name, "utf8");
 const pin = read("fingerprint.txt").trim();
 const record = read("record.ndjson");

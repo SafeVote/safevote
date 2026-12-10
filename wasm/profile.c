@@ -1,0 +1,21 @@
+/* Only linked into the disposable developer build. The regular worker
+   rejects this import. No operand, result or address leaves this wrapper. */
+#include <lean/lean.h>
+__attribute__((import_module("safevote_profile"), import_name("event")))
+extern void profile_event(int event);
+
+extern lean_object *__real_lean_nat_powmod(lean_object *, lean_object *, lean_object *);
+lean_object *__wrap_lean_nat_powmod(lean_object *a, lean_object *e, lean_object *m) {
+    profile_event(0);
+    lean_object *r = __real_lean_nat_powmod(a, e, m);
+    profile_event(1);
+    return r;
+}
+
+extern lean_object *__real_lp_safevote_SafeVote_Box_fromTrust(lean_object *);
+lean_object *__wrap_lp_safevote_SafeVote_Box_fromTrust(lean_object *input) {
+    profile_event(2);
+    lean_object *r = __real_lp_safevote_SafeVote_Box_fromTrust(input);
+    profile_event(3);
+    return r;
+}

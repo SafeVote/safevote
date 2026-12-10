@@ -1,0 +1,219 @@
+// Disposable WASI profiling harness. No service, voter inputs, or files supplied
+// by a voter. Only the fixed public example crosses a fresh worker boundary.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { WASI } from "node:wasi";
+import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
+import { W } from "../remote/shared.ts";
+import { item, recordRowsOf } from "../tests/helpers.ts";
+
+interface Job {
+  module: Uint8Array<ArrayBuffer>;
+  op: "seal" | "check_body" | "recount";
+  input: string;
+  pin: string;
+  expected: string;
+}
+type Entry = (address: number, length: number) => number;
+type Api = WebAssembly.Exports & {
+  memory: WebAssembly.Memory;
+  start(): number;
+  malloc(length: number): number;
+  free(address: number): void;
+  seal: Entry;
+  check_body: Entry;
+  stream_start: Entry;
+  stream_feed: Entry;
+  stream_finish(): number;
+};
+
+function isJob(value: unknown): value is Job {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "module" in value &&
+    value.module instanceof Uint8Array &&
+    "op" in value &&
+    (value.op === "seal" || value.op === "check_body" || value.op === "recount") &&
+    "input" in value &&
+    typeof value.input === "string" &&
+    "expected" in value &&
+    typeof value.expected === "string" &&
+    "pin" in value &&
+    typeof value.pin === "string"
+  );
+}
+
+function isApi(api: WebAssembly.Exports): api is Api {
+  return (
+    api["memory"] instanceof WebAssembly.Memory &&
+    [
+      "start",
+      "malloc",
+      "free",
+      "seal",
+      "check_body",
+      "stream_start",
+      "stream_feed",
+      "stream_finish",
+    ].every((name) => typeof api[name] === "function")
+  );
+}
+
+async function profile(job: Job) {
+  const begin = performance.now();
+  const wasi = new WASI({ version: "preview1", args: [], env: {}, preopens: {} });
+  let calls = 0,
+    powMs = 0,
+    powStart = 0,
+    configMs = 0,
+    configStart = 0,
+    configPowMs = 0;
+  let inConfig = false;
+  const event = (id: number) => {
+    const t = performance.now();
+    switch (id) {
+      case 0:
+        powStart = t;
+        break;
+      case 1:
+        calls++;
+        powMs += t - powStart;
+        if (inConfig) configPowMs += t - powStart;
+        break;
+      case 2:
+        inConfig = true;
+        configStart = t;
+        break;
+      case 3:
+        inConfig = false;
+        configMs += t - configStart;
+        break;
+      default:
+        throw Error("unknown probe");
+    }
+  };
+  const module = await WebAssembly.compile(job.module);
+  const compiled = performance.now();
+  const instance = await WebAssembly.instantiate(module, {
+    ...wasi.getImportObject(),
+    safevote_profile: { event },
+  });
+  wasi.initialize(instance);
+  const api = instance.exports;
+  assert(isApi(api));
+  assert.equal(api.start(), 1);
+  const initialized = performance.now();
+  calls = powMs = configMs = configPowMs = 0;
+  let coreMs = 0;
+  const invoke = (bytes: Uint8Array, fn: Entry, arg = bytes.length) => {
+    const p = api.malloc(bytes.length);
+    assert(p > 0);
+    new Uint8Array(api.memory.buffer, p, bytes.length).set(bytes);
+    const before = performance.now();
+    const answer = fn(p, arg);
+    coreMs += performance.now() - before;
+    api.free(p);
+    return answer;
+  };
+  const input = Buffer.from(job.input);
+  let answer: number;
+  if (job.op === "recount") {
+    assert.equal(invoke(Buffer.from(job.pin + "\0"), api.stream_start, 0), 0);
+    for (let i = 0; i < input.length; i += 65536)
+      assert.equal(invoke(input.subarray(i, i + 65536), api.stream_feed), 0);
+    const before = performance.now();
+    answer = api.stream_finish();
+    coreMs += performance.now() - before;
+  } else answer = invoke(input, api[job.op]);
+  const bytes = Buffer.from(api.memory.buffer);
+  const end = bytes.indexOf(0, answer);
+  assert(answer > 0 && end > answer);
+  assert(bytes.toString("utf8", answer, end) === job.expected, "native output mismatch");
+  assert(calls > 0 && powMs > 0 && !inConfig, "missing arithmetic probes");
+  if (job.op !== "recount") assert(configMs > 0, "missing configuration probe");
+  return {
+    op: job.op,
+    compileMs: compiled - begin,
+    initMs: initialized - compiled,
+    coreMs,
+    powCalls: calls,
+    powMs,
+    otherCoreMs: coreMs - powMs,
+    trustMs: job.op === "recount" ? null : configMs,
+    trustPowMs: job.op === "recount" ? null : configPowMs,
+    linearBytesAtExit: api.memory.buffer.byteLength,
+  };
+}
+
+if (!isMainThread) {
+  assert(parentPort && isJob(workerData));
+  const report = parentPort.postMessage.bind(parentPort);
+  report(await profile(workerData));
+} else {
+  const module = new Uint8Array(readFileSync(item(process.argv, 2)));
+  const pin = readFileSync("examples/box-1/fingerprint.txt", "utf8").trim();
+  const input = readFileSync("examples/box-1/record.ndjson", "utf8");
+  const rows = recordRowsOf(input);
+  const header = item(rows, 0),
+    voter = item(rows, 1);
+  assert(header[0] === "sv-box-1" && voter[0] === "key");
+  const trust = [pin, header[1]];
+  const draws = Array.from({ length: 30 }, (_, i) => W.scalar(W.Q - BigInt(i + 1)));
+  const fixture = execFileSync("lake", ["env", "lean", "--run", "tests/Seal.lean", "with-check"], {
+    encoding: "utf8",
+  })
+    .trimEnd()
+    .split("\n");
+  const body: unknown = JSON.parse(item(fixture, 0));
+  const jobs: Job[] = [
+    {
+      module,
+      pin,
+      op: "seal",
+      input: JSON.stringify([
+        "safevote-1",
+        "box-seal",
+        trust,
+        [voter[1], "4294967295", ["1", "2"], draws],
+      ]),
+      expected: JSON.stringify({
+        ok: true,
+        result: { body, check: "box-seal", electionPin: pin },
+        version: 1,
+      }),
+    },
+    {
+      module,
+      pin,
+      op: "check_body",
+      input: JSON.stringify(["safevote-1", "box-check-body", trust, body]),
+      expected: item(fixture, 1),
+    },
+    {
+      module,
+      pin,
+      op: "recount",
+      input,
+      expected: execFileSync(".lake/build/bin/safevote", ["recount", pin], {
+        input,
+        encoding: "utf8",
+      }).trimEnd(),
+    },
+  ];
+  for (const job of jobs) {
+    const started = performance.now();
+    const worker = new Worker(new URL(import.meta.url), { workerData: job });
+    let launchMs = 0;
+    worker.once("online", () => {
+      launchMs = performance.now() - started;
+    });
+    const stats = await new Promise<object>((resolve, reject) => {
+      worker.once("message", resolve);
+      worker.once("error", reject);
+      worker.once("exit", () => reject(Error("worker stopped before reporting")));
+    });
+    console.log(JSON.stringify({ ...stats, launchMs, wallMs: performance.now() - started }));
+  }
+}
