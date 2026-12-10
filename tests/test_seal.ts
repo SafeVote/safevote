@@ -1,7 +1,7 @@
-// Compare the complete unsigned body with the production TypeScript path. This
-// process uses only the public example and fixed test draws. It signs nothing.
+// Exercise the shared host sampler and Node stdin transport against the Lean
+// fixture. Only public example data and fixed test draws are used.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { mock } from "node:test";
 import { B, W } from "../remote/shared.ts";
@@ -12,7 +12,9 @@ const header = item(record, 0);
 const voter = item(record, 1);
 assert(header[0] === "sv-box-1" && voter[0] === "key");
 const pin = readFileSync("examples/box-1/fingerprint.txt", "utf8").trim();
-const election = await B.election(pin, header[1]);
+const cfg = structuredClone(header[1]);
+const election = await B.election(pin, cfg);
+cfg[1] = "00"; // A later edit cannot replace the checked election snapshot.
 const marks = [1, 2]; // A named selection, then the implicit blank.
 const revision = 0xffffffff;
 const lean = execFileSync(
@@ -22,6 +24,24 @@ const lean = execFileSync(
     encoding: "utf8",
   },
 );
+
+// Private operations never enter through the public verifier. Refusals are
+// fixed codes, with no request bytes in the result or process diagnostics.
+const refuse = (args: string[], input: Uint8Array, expected: string): void => {
+  const p = spawnSync(".lake/build/bin/safevote", args, { input, encoding: "utf8" });
+  assert.equal(p.status, 1);
+  assert(p.stderr === "");
+  assert(p.stdout === JSON.stringify({ error: expected, ok: false, version: 1 }) + "\n");
+};
+const local = ["private-box"];
+for (const op of ["box-seal", "box-check-body", "box-challenge"]) {
+  const request = B.json(["safevote-1", op, [], ["synthetic-marker"]]);
+  refuse([], request, "unknown-operation");
+  refuse(local, new Uint8Array([...request, 10]), "noncanonical-record");
+}
+refuse(local, B.json(["safevote-1", "box-config", [], []]), "invalid-wire");
+refuse(local, new Uint8Array(1048577), "request-limit");
+refuse([...local, "extra"], new Uint8Array(), "invalid-arguments");
 
 // Exercise failed and cycling sources without ever waiting on an unbounded loop.
 for (const mode of ["zero", "large", "repeat", "cycle", "exception"]) {
@@ -81,10 +101,15 @@ const draft = await B.prepare(election, voter[1], revision, marks).finally(() =>
 );
 assert.equal(draws, 30);
 assert.equal(lean, JSON.stringify(draft.body) + "\n");
+assert.equal((await B.checkBody(election, draft.body)).length, election.width);
 await B.challengeDraft(election, draft, marks);
+await assert.rejects(B.checkBody({ ...election }, draft.body), /^Error: invalid-election$/);
+await assert.rejects(B.checkBody(election, "x".repeat(1048576)), /^Error: request-limit$/);
 await assert.rejects(B.challengeDraft(election, draft, [1, 0]), /opening-mismatch/);
 await assert.rejects(
   B.checkBody(election, [voter[1], "1", draft.body[2]]),
   /invalid-selection-proof/,
 );
-console.log("Lean and browser sealing agree byte for byte on both contests and the blank choice.");
+console.log(
+  "The Node ballot adapter matches the Lean fixture and keeps private requests on stdin.",
+);

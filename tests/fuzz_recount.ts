@@ -1,10 +1,10 @@
 // A deterministic differential fuzzer for the two recounts of a public record:
-// the Lean executable and the TypeScript recount the browser runs. One integer
+// the native Lean CLI and its Wasm browser worker. One integer
 // seed fixes every key, every base record and every case. Both verifiers read the
 // same bytes under the same pin, and any difference in what they accept, or in
 // what they report once they accept, is a failure.
 //
-//   node tests/fuzz_recount.ts                        seed 1, about two minutes
+//   node tests/fuzz_recount.ts                        seed 1
 //   node tests/fuzz_recount.ts --seeds 1,2,3 --cases 5000 --out DIR
 //   node tests/fuzz_recount.ts --seed 3 --case 1741   one case again, record saved
 //   node tests/fuzz_recount.ts --plan DIR/plan.json   a minimised case again
@@ -46,9 +46,10 @@ import { textMutations } from "./fuzz/mutate_text.ts";
 import {
   judge,
   leanExecutable,
+  wasmPath,
   outcomeText,
   runLean,
-  runTypeScript,
+  runWasm,
   type Input,
 } from "./fuzz/oracle.ts";
 import { rngFor } from "./fuzz/prng.ts";
@@ -69,7 +70,7 @@ interface Plan {
   donor: number;
   /** Which of the base's receipts to present, or -1 for none. */
   receipt: number;
-  /** How the bytes are cut into chunks for the TypeScript decoder. */
+  /** How the bytes are cut into chunks for the browser decoder. */
   chunk: number;
   steps: Step[];
 }
@@ -87,9 +88,9 @@ interface Report {
   belief: string;
   insider: boolean;
   lean: string;
-  typescript: string;
+  wasm: string;
   kind: Kind;
-  /** The failure class, the shared code, or `lean code / typescript code`. */
+  /** The failure class, the shared code, or `lean code / wasm code`. */
   signature: string;
   detail: string;
   /** Ways the agreed result contradicts the fuzzer's own reading of the format. */
@@ -164,7 +165,7 @@ function reportOf(value: unknown): Report {
     belief: textOf(report["belief"]),
     insider: flagOf(report["insider"]),
     lean: textOf(report["lean"]),
-    typescript: textOf(report["typescript"]),
+    wasm: textOf(report["wasm"]),
     kind,
     signature: textOf(report["signature"]),
     detail: textOf(report["detail"]),
@@ -299,7 +300,7 @@ async function execute(plan: Plan, fetch: Fetch, timeout: number, save: string):
     belief: doc.belief,
     insider: doc.insider,
     lean: "not run",
-    typescript: "not run",
+    wasm: "not run",
     kind: "failure",
     signature: "fuzzer error",
     detail: broken,
@@ -309,27 +310,27 @@ async function execute(plan: Plan, fetch: Fetch, timeout: number, save: string):
   };
   if (!broken) {
     stray.length = 0;
-    const [lean, typescript] = await Promise.all([
+    const [lean, wasm] = await Promise.all([
       runLean(input, timeout, (fault) => report.repeats.push(fault)),
-      runTypeScript(input, timeout),
+      runWasm(input, timeout),
     ]);
     // Give a rejection that nobody awaited one turn to surface.
     await new Promise<void>((done) => {
       setImmediate(done);
     });
-    const judgement = judge(lean, typescript);
+    const judgement = judge(lean, wasm);
     report.lean = outcomeText(lean);
-    report.typescript = outcomeText(typescript);
+    report.wasm = outcomeText(wasm);
     report.kind = judgement.kind;
     if (stray.length) {
       report.kind = "failure";
-      report.signature = "typescript unhandled rejection";
+      report.signature = "wasm unhandled rejection";
       report.detail = stray.join("; ");
     } else if (judgement.kind === "failure") {
       report.signature = judgement.signature;
       report.detail = judgement.detail;
     } else if (judgement.kind === "codes") {
-      report.signature = `${judgement.lean} / ${judgement.typescript}`;
+      report.signature = `${judgement.lean} / ${judgement.wasm}`;
       report.detail = "";
     } else if (judgement.kind === "reject") {
       report.signature = judgement.code;
@@ -393,7 +394,7 @@ function describe(report: Report): string[] {
     `  receipt: ${plan.receipt < 0 ? "none of the base's" : "number " + plan.receipt + " of the base"}, decoder chunk choice ${plan.chunk}`,
     ...(report.notes.length ? report.notes : ["no edit"]).map((note) => "  edit: " + note),
     `  lean: ${report.lean}`,
-    `  typescript: ${report.typescript}`,
+    `  wasm: ${report.wasm}`,
     `  verdict: ${report.kind === "failure" ? "FAILURE, " : ""}${report.signature}${report.kind === "failure" && report.detail ? " (" + report.detail + ")" : ""}`,
     `  the fuzzer held the record ${report.belief}${report.insider ? ", edited with keys" : ""}${report.changed ? "; accepted result differs from the base in " + report.changed : ""}`,
     ...report.suspects.map((suspect) => "  SUSPECT: " + suspect),
@@ -604,7 +605,7 @@ async function campaign(options: Options): Promise<number> {
       deadline,
     );
     if (reply["op"] === "case") return reportOf(reply["report"]);
-    // The worker died or hung, which only the TypeScript recount inside it can cause.
+    // A lost worker cannot report either verdict. Keep the failing case identifiable.
     return {
       plan,
       base: bases[plan.base]?.name ?? "?",
@@ -615,9 +616,9 @@ async function campaign(options: Options): Promise<number> {
       belief: "unknown",
       insider: false,
       lean: "unknown",
-      typescript: "no answer",
+      wasm: "no answer",
       kind: "failure",
-      signature: reply["op"] === "lost" ? "typescript worker lost" : "fuzzer error in the worker",
+      signature: reply["op"] === "lost" ? "wasm worker lost" : "fuzzer error in the worker",
       detail: JSON.stringify(reply["reason"] ?? reply["message"] ?? ""),
       suspects: [],
       changed: "",
@@ -676,7 +677,7 @@ async function campaign(options: Options): Promise<number> {
     for (const report of reports) {
       counts[report.kind]++;
       lines.push(
-        `${report.plan.index} ${report.hash} ${report.lean} | ${report.typescript} | ${report.signature}`,
+        `${report.plan.index} ${report.hash} ${report.lean} | ${report.wasm} | ${report.signature}`,
       );
       for (const name of report.applied) uses.set(name, (uses.get(name) ?? 0) + 1);
       if (report.repeats.length)
@@ -722,7 +723,7 @@ async function campaign(options: Options): Promise<number> {
   const worker = lanes[0];
   const saved = new Map<string, string>();
   for (const [signature, group] of failures) {
-    if (!worker || signature === "typescript worker lost") continue;
+    if (!worker || signature === "wasm worker lost") continue;
     const again = (plan: Plan, save = ""): Promise<Report> =>
         runCase(worker, join(out, `corpus-${plan.seed}`), plan, save),
       holds = (report: Report): boolean =>
@@ -826,7 +827,7 @@ async function campaign(options: Options): Promise<number> {
   console.log(`\nBoth accept an edited record with the base's own result: ${kept.size}`);
   for (const [edits, group] of ordered(kept))
     console.log(`  ${String(group.count).padStart(6)}  ${edits}  (${caseName(group.best.plan)})`);
-  console.log(`\nBoth reject with different codes, lean / typescript: ${codes.size} pairs`);
+  console.log(`\nBoth reject with different codes, lean / wasm: ${codes.size} pairs`);
   for (const [pair, group] of ordered(codes))
     console.log(
       `  ${String(group.count).padStart(6)}  ${pair}  (${caseName(group.best.plan)}: ${clip(group.best.notes.join("; "), 110)})`,
@@ -871,7 +872,7 @@ async function campaign(options: Options): Promise<number> {
   console.log(
     failures.size
       ? "\nNothing new: every failure class listed above is allowed."
-      : "\nNo disagreement between the Lean and TypeScript recounts.",
+      : "\nNative and Wasm agree on acceptance and every accepted summary.",
   );
   return 0;
 }
@@ -938,6 +939,10 @@ async function main(): Promise<number> {
     examples: [sampleDirectory, ...extra.map((directory) => relative(root, directory))],
     allow: values.allow,
   };
+  if (!existsSync(wasmPath)) {
+    console.error("The browser verifier is not built. Run make wasm.");
+    return 2;
+  }
   if (!existsSync(leanExecutable)) {
     console.error(`The Lean verifier is not built: ${leanExecutable} is missing. Run make build.`);
     return 2;

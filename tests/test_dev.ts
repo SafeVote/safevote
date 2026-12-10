@@ -284,11 +284,9 @@ try {
       errors.push("private-data");
     sent.push({ path: url.pathname, data: parse(body ?? "null") });
   });
-  const mode = process.env["SV_WASM_TEST"];
-  const wasm = mode === "1" || mode === "recount";
   let workers = 0;
   page.on("worker", () => workers++);
-  page.setDefaultTimeout(wasm ? 90000 : 20000);
+  page.setDefaultTimeout(90000);
   const save = async (name: string, filename: string): Promise<void> => {
     const [file] = await Promise.all([page.waitForEvent("download"), button(page, name).click()]);
     await file.saveAs(join(files, filename));
@@ -632,7 +630,7 @@ try {
   const beforeRecounts = workers;
   await button(page, "Close and verify").click();
   await stage(page, "Verified by Lean and the browser Only your replacement counted.");
-  assert.equal(workers - beforeRecounts, wasm ? 3 : 0, "each Lean recount gets a fresh worker");
+  assert.equal(workers - beforeRecounts, 3, "each Lean recount gets a fresh worker");
   const recounting =
     "Part 2 of 2. Recounting the same record and testing a changed copy in your browser…";
   assert.deepEqual(await started(seen), [

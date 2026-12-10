@@ -1,4 +1,4 @@
-/* Disposable native and WASI experiment, only linked with the synthetic benchmark.
+/* Browser preview arithmetic adapter, also used by native and WASI benchmarks.
    HACL*'s exponent guarantee does not cover Lean Nats, these conversions,
    the compiler or the Wasm engine. Never accept real ballot inputs here. */
 #include <lean/lean.h>
@@ -77,7 +77,7 @@ static void clear_words(volatile limb *p, unsigned count) {
 lean_object *HACL_POWER(lean_object *a, lean_object *e, lean_object *m) {
     if (!lp_safevote_SafeVote_Profile_p || !lean_nat_dec_eq(m, lp_safevote_SafeVote_Profile_p))
         return ORDINARY_POWER(a, e, m);
-    /* Fail the benchmark on an unexpected group input, never truncate. */
+    /* Fail the operation on an unexpected group input, never truncate. */
     if (!lean_nat_dec_lt(a, m) || lean_unbox(lean_nat_log2(e)) >= 256)
         __builtin_trap();
 #ifdef SAFEVOTE_NATIVE_HACL

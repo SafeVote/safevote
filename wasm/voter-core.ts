@@ -1,4 +1,4 @@
-// The experimental voter build embeds the reactor inside the integrity-checked
+// The browser voter embeds the reactor inside the integrity-checked
 // recount bundle. Opening offline.html never needs a fetch or a server.
 import type { Recounter } from "../remote/recount.ts";
 import { lines } from "../remote/record-lines.ts";

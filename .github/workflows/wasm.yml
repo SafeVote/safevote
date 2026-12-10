@@ -12,6 +12,7 @@ on:
       - Makefile
       - scripts/install-lean.sh
       - lean-toolchain
+      - LICENSE
       - lean-toolchain.sha256
       - lakefile.toml
       - lake-manifest.json
@@ -55,6 +56,8 @@ on:
       - tests/test_hosted_browser.ts
       - tests/test_voter.ts
       - tests/voter/**
+      - scripts/web-notices.ts
+      - third_party/lean4-hash/**
 
 permissions:
   contents: read
@@ -67,7 +70,7 @@ jobs:
   browser:
     name: Recount and seal in Chromium and WebKit
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,7 +85,19 @@ jobs:
       - name: Install the browser engines
         run: make browser-engines ENGINES="chromium webkit" ENGINE_FLAGS=--with-deps
       - name: Compare native and Wasm results and exercise both clients
-        run: make wasm-test wasm-recount-test wasm-device-test wasm-seal-device-test
+        run: make wasm-test wasm-device-test wasm-seal-device-test
+      - name: Check the default notices and the portable control bundle
+        run: |
+          cmp build/wasm-hacl/HACL-LICENSE build/web/licenses/HACL-LICENSE
+          cmp build/wasm-hacl/KaRaMeL-NOTICE build/web/licenses/KaRaMeL-NOTICE
+          if node scripts/build-web.ts --wasm-hacl build/wasm-hacl/safevote.wasm \
+            --sha256 "$(sha256sum build/wasm/safevote.wasm | cut -d ' ' -f 1)"; then
+            echo "::error::The browser build accepted the wrong module digest"
+            exit 1
+          fi
+          make wasm-web
+          node tests/test_integrity.ts
+          test ! -e build/web/licenses/HACL-LICENSE
       - name: Exercise isolated fixed-base sealing on both offline pages
         run: make wasm-fixed-device
       - name: Check the format 2 encoding and log corpora in both offline engines

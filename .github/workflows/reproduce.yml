@@ -17,10 +17,20 @@ on:
       - Makefile
       - scripts/install-lean.sh
       - lean-toolchain
+      - LICENSE
       - lean-toolchain.sha256
       - lakefile.toml
       - lake-manifest.json
       - native/**
+      - scripts/web-notices.ts
+      - SafeVote.lean
+      - SafeVote/**
+      - third_party/lean4-hash/**
+      - wasm/**
+      - tests/helpers.ts
+      - scripts/dev/**
+      - ui/**
+      - remote/**
 
 permissions:
   contents: read
@@ -33,7 +43,7 @@ jobs:
   reproduce:
     name: Compare two independent builds
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,7 +78,7 @@ jobs:
     name: Compare macOS and Linux web files
     needs: reproduce
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,6 +87,13 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      - name: Install pinned Lean for the browser reactor
+        run: |
+          export ELAN_HOME="$RUNNER_TEMP/elan-web"
+          mkdir "$ELAN_HOME"
+          ./scripts/install-lean.sh
+          echo "ELAN_HOME=$ELAN_HOME" >> "$GITHUB_ENV"
+          echo "$ELAN_HOME/bin" >> "$GITHUB_PATH"
       - name: Build only the default web assets
         run: |
           make web

@@ -11,7 +11,6 @@ const read = (name: string): string => readFileSync("examples/box-1/" + name, "u
 const fingerprint = read("fingerprint.txt").trim();
 const record = read("record.ndjson");
 const rows = recordRowsOf(record);
-const recountOnly = process.env["SV_WASM_TEST"] === "recount";
 function recountCase() {
   const ticket = read("counted.json").trim();
   const tally = item(rows, -1);
@@ -31,7 +30,7 @@ function recountCase() {
   assert.equal(native(changed, 1)["error"], "wrong-total");
   return { ticket: receiptOf(parse(ticket)), changed, expected };
 }
-const fixture = recountOnly ? recountCase() : undefined;
+const fixture = recountCase();
 const header = item(rows, 0);
 const key = item(rows, 1);
 assert(header[0] === "sv-box-1" && key[0] === "key");
@@ -39,7 +38,7 @@ const browser = await launchBrowser(process.env["CHROMIUM"]);
 try {
   // Load only the scripts available before the Wasm adapter. Even if the
   // adapter is missing, the host must not expose a classic ballot engine.
-  if (!recountOnly) {
+  {
     const host = await browser.newPage();
     await host.context().setOffline(true);
     for (const name of ["ui/web/example", "ui/web/verifier", "remote/protocol", "remote/vault"])
@@ -92,24 +91,16 @@ try {
           throw Error("worker-disabled");
         },
       });
-      if (evidence) {
-        const count = globalThis.SafeVoteCount;
-        const verify = (text: string) => count.recount(pin, count.lines([text]), evidence.ticket);
-        try {
-          globalThis.Worker = disabled;
-          // The valid record would succeed if the adapter silently retried in TypeScript.
-          await reject(verify(evidence.record), "worker-disabled");
-          const draft = await prepare();
-          if ((await box.checkBody(e, draft.body)).length !== e.width)
-            throw Error("wrong ciphertext count");
-          await box.challengeDraft(e, draft, marks);
-        } finally {
-          globalThis.Worker = original;
-        }
-        const counted = await verify(evidence.record);
-        await reject(verify(evidence.changed), "wrong-total");
-        return counted;
+      const count = globalThis.SafeVoteCount;
+      const replay = (text: string) => count.recount(pin, count.lines([text]), evidence.ticket);
+      try {
+        globalThis.Worker = disabled;
+        await reject(replay(evidence.record), "worker-disabled");
+      } finally {
+        globalThis.Worker = original;
       }
+      const counted = await replay(evidence.record);
+      await reject(replay(evidence.changed), "wrong-total");
 
       const draft = await prepare();
       const verify = () => box.checkBody(e, draft.body);
@@ -167,23 +158,21 @@ try {
       await reject(verify(), "invalid-election");
       await reject(challenge(), "invalid-election");
       await pending;
-      return undefined;
+      return counted;
     },
     {
       cfg: header[1],
       pin: fingerprint,
       voter: key[1],
-      evidence: fixture && { ticket: fixture.ticket, record, changed: fixture.changed },
+      evidence: { ticket: fixture.ticket, record, changed: fixture.changed },
     },
   );
   assert.equal(network, 0);
   assert.equal(messages, 0);
-  assert.equal(workers, recountOnly ? 2 : 9);
-  if (fixture) assert.deepEqual(result, fixture.expected);
+  assert.equal(workers, 11);
+  assert.deepEqual(result, fixture.expected);
   console.log(
-    recountOnly
-      ? "Offline classic ballots and Lean recounts match the expected worker boundary in"
-      : "Bundled offline voter rejects altered drafts and unavailable Wasm in",
+    "Bundled offline voter rejects altered drafts, changed totals and unavailable Wasm in",
     chosenEngine(),
   );
 } finally {

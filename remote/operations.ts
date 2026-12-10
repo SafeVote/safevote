@@ -286,7 +286,7 @@ export async function decrypt(
   need(read(lock) === agg.close, "conflicting-close");
   return release(e, agg, guardian);
 }
-/** Appends the tally row. Both recounts check the shares before the result is linked into place. */
+/** Appends the tally row. Lean replays the record before the result is linked into place. */
 export async function tally(
   pin: string,
   sealed: string,
@@ -294,8 +294,7 @@ export async function tally(
   shares: readonly unknown[],
 ): Promise<RecountSummary> {
   const agg = audit("aggregate", pin, sealed);
-  const e = await B.election(pin, header(sealed));
-  const counts = await tabulate(e, agg, shares);
+  const counts = await tabulate(pin, header(sealed), agg, shares);
   return appendVerified(pin, sealed, out, ["tally", shares, counts], "recount");
 }
 export function publish(root: string, file: string): RecountSummary {

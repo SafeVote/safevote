@@ -1,8 +1,8 @@
 // What the authorities of a generated election can do: prove, encrypt, sign and
 // re-sign. The fuzzer uses it to build valid base records and then to repair a
 // record after an edit, so that the edited rule is the only one left to object.
-// It shares SHA-256, the group and the hash layouts with the TypeScript verifier
-// (remote/platform.ts) but none of that file's checks.
+// It reuses the host group and hash layouts to construct synthetic inputs.
+// Native and Wasm recounts both run the Lean verifier.
 import { B, W } from "../../remote/shared.ts";
 import type { BitWire, Bytes, Ciphertext, GroupWire, ProofWire } from "../../remote/shared.ts";
 import type { Rng } from "./prng.ts";

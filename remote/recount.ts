@@ -1,14 +1,14 @@
+// Native stream adapter and operator-only tally construction. The browser
+// imports the shared types only and runs the Lean reader in its own worker.
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { lines } from "./record-lines.ts";
-/* Independent web recount. Can run on a downloaded transcript without a network. */
-import type {
-  Bytes,
-  CipherWire,
-  Ciphertext,
-  GroupWire,
-  ProofWire,
-  QuorumSignature,
-} from "../ui/web/verifier.ts";
-import type { ConfigWire, Election, Envelope, Need, Receipt } from "./protocol.ts";
+import { isFields, isRecount } from "./results.ts";
+import { runBox } from "./native-box.ts";
+import { answer as boxAnswer } from "../wasm/voter-core.ts";
+import { validatePin } from "./evidence.ts";
+import type { CipherWire, GroupWire, ProofWire, QuorumSignature } from "../ui/web/verifier.ts";
+import type { ConfigWire, Envelope, Receipt } from "./protocol.ts";
 
 /** One guardian's partial decryption of one ciphertext, with its equality proof. */
 export type FactorWire = [value: GroupWire, proof: ProofWire];
@@ -28,7 +28,7 @@ export type ReceiptOutcome =
   | "slot-conflict"
   | "counted"
   | "superseded";
-/** Fields every board summary carries, from Lean or from this recount. */
+/** Fields every board summary carries. */
 export interface BoardSummary {
   electionPin: string;
   /** The close digest that witnesses sign, in hex. */
@@ -61,7 +61,8 @@ export interface Recounter {
   ) => Promise<RecountSummary>;
   /** Combines two guardian shares and solves each bounded count. */
   tabulate: (
-    e: Election,
+    pin: string,
+    config: unknown,
     aggregate: Pick<Aggregate, "close" | "aggregate" | "turnout">,
     shares: unknown,
   ) => Promise<string[]>;
@@ -69,277 +70,171 @@ export interface Recounter {
   lines: (chunks: AsyncIterable<string> | Iterable<string>) => AsyncGenerator<string, void, void>;
 }
 
-// The first item of an untrusted row, without yet insisting on its length.
-const firstOf = (x: unknown): unknown =>
-  typeof x === "object" && x !== null && 0 in x ? x[0] : undefined;
+// The operator supplies a proposed aggregate. The final signed record is
+// independently replayed before the tally is linked into place.
+export const tabulate: Recounter["tabulate"] = async (pin, config, aggregate, shares) => {
+  const request = JSON.stringify([
+    "safevote-1",
+    "box-tabulate",
+    [pin, config],
+    aggregate.close,
+    String(aggregate.turnout),
+    aggregate.aggregate,
+    shares,
+  ]);
+  const result = boxAnswer(await runBox("tabulate", new TextEncoder().encode(request)), pin);
+  const totals = result["totals"];
+  if (
+    result["check"] !== "box-tabulate" ||
+    !Array.isArray(totals) ||
+    totals.length !== aggregate.aggregate.length ||
+    !totals.every((n: unknown): n is string => typeof n === "string" && /^(0|[1-9][0-9]*)$/.test(n))
+  )
+    throw Error("verifier-failure");
+  return totals;
+};
 
-const implementation: Recounter = (() => {
-  "use strict";
-  const {
-    P,
-    Q,
-    G,
-    raw,
-    hex,
-    cipher,
-    group,
-    member,
-    point,
-    word,
-    pair,
-    pow,
-    commit,
-    signed,
-    arr,
-    digits,
-    quorum,
-  } = SafeVoteWeb;
-  const B = SafeVoteBox;
-  const { number, shareKey, challenge, hash } = B;
-  const need: Need = B.need;
-  // For exactly three possible pairs, interpolate f(0) from f(i) and f(j).
-  function weight(i: number, j: number): bigint {
-    return (BigInt(j) * (j > i ? 1n : -1n) * (Math.abs(i - j) === 2 ? (Q + 1n) / 2n : 1n)) % Q;
+const exe = fileURLToPath(new URL("../.lake/build/bin/safevote", import.meta.url));
+const maxLine = 1048576;
+
+// Snapshot the private receipt before opening a pipe. Never pass it through
+// argv, stderr, a file, or the public record source.
+function receiptLine(ticket: unknown): Buffer {
+  let text: string | undefined;
+  try {
+    text = JSON.stringify(ticket);
+  } catch {
+    throw Error("invalid-receipt");
   }
-  async function factors(
-    e: Election,
-    close: Bytes,
-    cts: readonly Ciphertext[],
-    share: unknown,
-  ): Promise<{ i: number; ds: bigint[] }> {
-    const [id, values] = arr(share, 2),
-      i = number(id),
-      key = shareKey(e, i),
-      ds: bigint[] = [];
-    need(i >= 1 && i <= 3);
-    const factorList = arr(values, cts.length);
-    for (const [j, [a, b]] of cts.entries()) {
-      const [value, proof] = arr(factorList[j], 2),
-        d = group(value),
-        [c, v] = pair(proof);
-      need(
-        member(d) &&
-          c < Q &&
-          v < Q &&
-          c ===
-            (await challenge(
-              "share",
-              close,
-              word(i),
-              word(j),
-              point(key),
-              point(a),
-              point(b),
-              point(d),
-              commit(G, a, key, d, c, v),
-            )),
-        "invalid-share-proof",
-      );
-      ds.push(d);
-    }
-    return { i, ds };
+  if (text === undefined || text.includes("\n")) throw Error("invalid-receipt");
+  if (Buffer.byteLength(text) > maxLine) throw Error("request-limit");
+  return Buffer.from(text + "\n");
+}
+
+function answer(
+  output: string,
+  status: number | null,
+  pin: string,
+  traced: boolean,
+): RecountSummary {
+  let reply: unknown;
+  try {
+    reply = JSON.parse(output);
+  } catch {
+    throw Error("verifier-failure");
   }
-  async function combine(
-    e: Election,
-    close: Bytes,
-    cts: readonly Ciphertext[],
-    shares: unknown,
-  ): Promise<bigint[]> {
-    const [first, second] = arr(shares, 2);
-    const [x, y] = await Promise.all([
-      factors(e, close, cts, first),
-      factors(e, close, cts, second),
-    ]);
-    need(x.i !== y.i, "duplicate-guardian");
-    const u = (weight(x.i, y.i) + Q) % Q,
-      v = (weight(y.i, x.i) + Q) % Q;
-    return cts.map(([, b], k) => {
-      const dx = x.ds[k],
-        dy = y.ds[k];
-      need(dx !== undefined && dy !== undefined);
-      return (((b * pow(dx, Q - u)) % P) * pow(dy, Q - v)) % P;
-    });
-  }
-  // Only the public combiner needs a bounded discrete logarithm. Verifiers check g^count.
-  async function tabulate(
-    e: Election,
-    aggregate: Pick<Aggregate, "close" | "aggregate" | "turnout">,
-    shares: unknown,
-  ): Promise<string[]> {
-    const values = await combine(
-      e,
-      raw(aggregate.close, 32),
-      aggregate.aggregate.map(cipher),
-      shares,
-    );
-    const m = Math.ceil(Math.sqrt(aggregate.turnout + 1)),
-      table = new Map<bigint, number>();
-    let p = 1n;
-    for (let i = 0; i < m; i++) {
-      table.set(p, i);
-      p = (p * G) % P;
-    }
-    const step = pow(G, Q - BigInt(m));
-    return values.map((value) => {
-      for (let j = 0; j < m; j++) {
-        const low = table.get(value);
-        if (low !== undefined && j * m + low <= aggregate.turnout) return String(j * m + low);
-        value = (value * step) % P;
-      }
-      throw Error("count-out-of-range");
-    });
-  }
-  function decode(line: string): unknown {
-    need(
-      line.length > 0 && line.length <= 1048576 && !/[^a-zA-Z0-9".,_[\]-]/.test(line),
-      "invalid-wire",
-    );
-    let depth = 0;
-    for (const c of line) {
-      if (c === "[") need(++depth <= 12);
-      if (c === "]") need(--depth >= 0);
-    }
-    let obj: unknown;
-    try {
-      obj = JSON.parse(line);
-    } catch {
-      // The parser's own message would quote the record.
-      throw Error("invalid-wire");
-    }
-    need(JSON.stringify(obj) === line && !/"[^"]{618}/.test(line), "noncanonical-record");
-    return obj;
-  }
-  interface Admission {
-    revision: number;
-    id: string;
-    cts: Ciphertext[];
-  }
-  async function recount(
-    pin: string,
-    rows: AsyncIterable<string> | Iterable<string>,
-    ticket?: unknown,
-    signal?: AbortSignal,
-  ): Promise<RecountSummary> {
+  if (!isFields(reply) || reply["version"] !== 1) throw Error("verifier-failure");
+  const code = reply["error"];
+  if (
+    status === 1 &&
+    reply["ok"] === false &&
+    typeof code === "string" &&
+    /^[a-z0-9-]{1,64}$/.test(code)
+  )
+    throw Error(code);
+  const result = reply["result"];
+  if (
+    status !== 0 ||
+    reply["ok"] !== true ||
+    !isRecount(result) ||
+    result.electionPin !== pin ||
+    (result.receipt === "not-requested") === traced
+  )
+    throw Error("verifier-failure");
+  return result;
+}
+
+/** One bounded write at a time. The child can refuse before EOF or while a
+ * producer is stalled. Neither that refusal nor abort waits for another row. */
+export async function recount(
+  pin: string,
+  rows: AsyncIterable<string> | Iterable<string>,
+  ticket?: unknown,
+  signal?: AbortSignal,
+): Promise<RecountSummary> {
+  signal?.throwIfAborted();
+  validatePin(pin);
+  const receipt = ticket === undefined ? undefined : receiptLine(ticket);
+  try {
+    const input =
+      Symbol.asyncIterator in rows ? rows[Symbol.asyncIterator]() : rows[Symbol.iterator]();
     signal?.throwIfAborted();
-    let e: Election | undefined,
-      rollHash = await B.empty(),
-      previous = "",
-      head: Bytes | undefined,
-      last = 0,
-      count = 0,
-      match: string | undefined,
-      close: Bytes | undefined,
-      totals: number[] | undefined;
-    const roll = new Set<string>(),
-      effective = new Map<string, Admission>();
-    // The requested receipt, once the election has accepted its signature.
-    let wanted: unknown[] | undefined;
-    for await (const line of rows) {
-      signal?.throwIfAborted();
-      const row = decode(line);
-      if (!e || !head) {
-        const [version, cfg] = arr(row, 2);
-        need(version === "sv-box-1");
-        e = await B.election(pin, cfg);
-        if (ticket) {
-          await B.receipt(e, ticket);
-          wanted = arr(ticket, 5);
+    const child = spawn(exe, [receipt ? "recount-with-receipt" : "recount", pin], {
+      stdio: ["pipe", "pipe", "ignore"],
+      timeout: 3600000,
+    });
+    let ended = false,
+      stopped = false;
+    let output = "";
+    const write = (chunk: string | Buffer) =>
+      new Promise<boolean>((resolve) => {
+        child.stdin.write(chunk, (error) => resolve(!error));
+      });
+    async function send(): Promise<void> {
+      if (receipt && !(await write(receipt))) return;
+      for (;;) {
+        if (stopped) return;
+        const item = await input.next();
+        if (stopped) return;
+        if (item.done) {
+          ended = true;
+          child.stdin.end();
+          return;
         }
-        head = await hash("start", e.bytes);
-      } else if (roll.size < e.eligible) {
-        const [kind, voter] = arr(row, 2);
-        need(
-          kind === "key" &&
-            typeof voter === "string" &&
-            voter > previous &&
-            !e.keys.includes(voter),
-          "invalid-roll",
-        );
-        rollHash = await B.addKey(rollHash, voter);
-        previous = voter;
-        roll.add(voter);
-        if (roll.size === e.eligible) need(hex(rollHash) === e.roll, "roll-mismatch");
-      } else if (!close && firstOf(row) === "cast") {
-        const [, envelope, r] = arr(row, 3);
-        const [body, sig] = arr(envelope, 2);
-        const [voter, rev] = arr(body, 3),
-          tracker = await B.tracker(e, body);
-        need(
-          typeof voter === "string" &&
-            roll.has(voter) &&
-            number(rev) === (effective.get(voter)?.revision || 0) + 1 &&
-            (await signed(voter, tracker, sig)),
-          "invalid-admission",
-        );
-        const msg = await B.receipt(e, r, hex(tracker));
-        const [, slot, time, id] = arr(r, 5);
-        need(number(slot) === count && number(time) >= last && count < 0xffffffff, "invalid-order");
-        last = number(time);
-        if (wanted && slot === wanted[1] && time === wanted[2] && id === wanted[3]) match = voter;
-        effective.set(voter, {
-          revision: number(rev),
-          id: digits(id, 32),
-          cts: await B.checkBody(e, body),
-        });
-        head = await hash("link", head, msg);
-        count++;
-      } else if (!close) {
-        const [kind, sigs] = arr(row, 2);
-        need(kind === "close");
-        close = await hash("close", e.bytes, word(count), head);
-        await quorum(e.witnesses, close, sigs, "invalid-quorum");
-      } else {
-        const [kind, shares, claimed] = arr(row, 3);
-        need(kind === "tally" && !totals, "unexpected-row");
-        let cts = Array.from({ length: e.width }, (): Ciphertext => [1n, 1n]);
-        for (const v of effective.values())
-          cts = cts.map((ct, i) => {
-            const cast = v.cts[i];
-            need(cast);
-            return B.product([ct, cast]);
-          });
-        const values = await combine(e, close, cts, shares);
-        const claims = arr(claimed, e.width).map(number),
-          turnout = effective.size;
-        totals = claims;
-        need(
-          claims.every((total, i) => total <= turnout && values[i] === pow(G, BigInt(total))),
-          "wrong-total",
-        );
-        let k = 0;
-        for (const c of e.contests) {
-          const part = claims.slice(k, (k += c.choices.length));
-          need(part.reduce((sum, n) => sum + n, 0) === turnout, "contest-total-mismatch");
-        }
+        const line = item.value;
+        if (line.includes("\n") || Buffer.byteLength(line) > maxLine) throw Error("request-limit");
+        if (!(await write(line + "\n"))) return;
       }
     }
-    signal?.throwIfAborted();
-    need(totals && close, "incomplete-record");
-    const receipt: ReceiptOutcome = !wanted
-      ? "not-requested"
-      : number(wanted[1]) >= count
-        ? "outside-close"
-        : !match
-          ? "slot-conflict"
-          : effective.get(match)?.id === wanted[3]
-            ? "counted"
-            : "superseded";
-    return {
-      check: "verified-recount",
-      electionPin: pin,
-      close: hex(close),
-      admissions: count,
-      turnout: effective.size,
-      receipt,
-      totals,
-    };
+    return await new Promise<RecountSummary>((resolve, reject) => {
+      const stop = () => {
+        if (stopped) return;
+        stopped = true;
+        signal?.removeEventListener("abort", abort);
+        child.stdin.destroy();
+        if (child.exitCode === null && child.signalCode === null) child.kill();
+        // A source may have a read outstanding indefinitely. Request cleanup
+        // immediately and absorb a late rejection without delaying the caller.
+        if (!ended)
+          void Promise.resolve()
+            .then(() => input.return?.())
+            .catch(() => undefined);
+      };
+      const fail = (cause: unknown) => {
+        stop();
+        reject(cause);
+      };
+      const abort = () => fail(signal?.reason);
+      const unavailable = () => fail(Error("verifier-failure"));
+      child.once("error", unavailable);
+      child.stdout.once("error", unavailable);
+      // An early refusal closes stdin. Still collect its exact code at close.
+      child.stdin.on("error", () => undefined);
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk: string) => {
+        if (output.length + chunk.length > 65536) unavailable();
+        else output += chunk;
+      });
+      child.once("close", (status) => {
+        if (stopped) return;
+        stop();
+        try {
+          const result = answer(output, status, pin, receipt !== undefined);
+          if (!ended) throw Error("verifier-failure");
+          resolve(result);
+        } catch (cause) {
+          reject(cause);
+        }
+      });
+      signal?.addEventListener("abort", abort, { once: true });
+      void send().catch(fail);
+    });
+  } finally {
+    receipt?.fill(0);
   }
-  return { recount, tabulate, lines };
-})();
+}
 
 declare global {
   var SafeVoteCount: Pick<Recounter, "lines" | "recount">;
 }
-globalThis.SafeVoteCount = implementation;
-// Combining trustee shares is an operator function, outside the voter API.
-export const tabulate: Recounter["tabulate"] = implementation.tabulate;
+globalThis.SafeVoteCount = { recount, lines };

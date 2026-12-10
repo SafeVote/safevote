@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "make dev",
     "build": "make build web",
-    "web": "node scripts/build-web.ts",
+    "web": "make web",
     "typecheck": "tsc --noEmit",
     "test": "make test ui-test",
     "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",

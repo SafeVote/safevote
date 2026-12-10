@@ -9,35 +9,10 @@ import { chosenEngine, launchBrowser } from "../tests/browser.ts";
 import { buildBase, catalogue, poolKey, poolOf, poolSize } from "../tests/fuzz/corpus.ts";
 import { item } from "../tests/helpers.ts";
 import type * as Client from "./client.ts";
+import { observe } from "./observe-memory.ts";
 
 declare global {
   var SafeVoteLean: typeof Client;
-}
-
-// Prefix only the test page's Blob worker. Preserve the original worker
-// program and pull protocol. Mark receipt of one busy chunk in the last trial.
-function observe(target: number): void {
-  const post: (message: object) => void = self.postMessage.bind(self);
-  post({ boot: true });
-  let received = 0;
-  if (target)
-    self.addEventListener("message", (event: MessageEvent<unknown>) => {
-      if (event.data instanceof Uint8Array && ++received === target) post({ busy: true });
-    });
-  const instantiate = WebAssembly.instantiate;
-  let linear: WebAssembly.Memory | undefined;
-  Object.defineProperty(WebAssembly, "instantiate", {
-    value: async (module: WebAssembly.Module, imports: WebAssembly.Imports) => {
-      const instance = await instantiate(module, imports);
-      const memory = instance.exports["memory"];
-      if (!(memory instanceof WebAssembly.Memory)) throw Error("missing linear memory");
-      linear = memory;
-      return instance;
-    },
-  });
-  Object.defineProperty(self, "postMessage", {
-    value: (message: object) => post({ ...message, linearBytes: linear?.buffer.byteLength ?? 0 }),
-  });
 }
 
 const device = process.argv[2] === "--device";

@@ -31,5 +31,17 @@ fi
 if command -v cc >/dev/null 2>&1; then printf 'Found    C compiler\n'
 else missing "C compiler for Lean executables"
 fi
+# The default web build compiles Lean to Wasm. Its fetch step checks out the
+# two source trees with Git and fetches the pinned SDK and HACL* archives.
+if command -v python3 >/dev/null 2>&1 && python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
+  printf 'Found    %s\n' "$(python3 --version)"
+else
+  missing "Python 3.9 or newer for the browser build"
+fi
+for tool in git curl tar; do
+  if command -v "$tool" >/dev/null 2>&1; then printf 'Found    %s\n' "$tool"
+  else missing "$tool for browser build dependencies"
+  fi
+done
 if [ "$failed" -ne 0 ]; then exit 1; fi
 printf 'Ready for make dev. No AWS account, database server or login is required.\n'

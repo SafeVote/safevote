@@ -1,4 +1,4 @@
-/* A real loopback return and two offline recounts. No permanent test keys or network dependencies. */
+/* A real loopback return and file and stream adapters for the Lean recount. No permanent test keys or network dependencies. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { auditRecord } from "../remote/evidence.ts";
@@ -99,8 +99,55 @@ function castRow(rows: readonly RecordRow[], index: number): CastRow {
 function* fragments(whole: string): Generator<string, void, undefined> {
   for (let i = 0; i < whole.length; i += 1297) yield whole.slice(i, i + 1297);
 }
-const web = (pin: string, record: string, ticket?: unknown): Promise<RecountSummary> =>
+const streamed = (pin: string, record: string, ticket?: unknown): Promise<RecountSummary> =>
   C.recount(pin, C.lines(fragments(record)), ticket);
+// A stalled producer cannot hold a cancelled recount or suppress a complete
+// Lean refusal. The verifier uses 64 KiB reads, so supply a full chunk before
+// blocking when exercising an early exit. Never depend on the speed of a pipe.
+async function streamLifetime(pin: string, ticket: unknown) {
+  for (const cancel of [true, false]) {
+    const controller = new AbortController();
+    const pending = Promise.withResolvers<IteratorResult<string>>();
+    let returned = 0;
+    const rows = cancel ? [] : ["]", "x".repeat(65535)];
+    const source: AsyncIterable<string> = {
+      [Symbol.asyncIterator]() {
+        return {
+          next() {
+            const row = rows.shift();
+            if (row !== undefined) return Promise.resolve({ done: false as const, value: row });
+            if (cancel) controller.abort(Error("cancel-during-read"));
+            return pending.promise;
+          },
+          async return() {
+            returned++;
+            throw Error("late source cleanup");
+          },
+        };
+      },
+    };
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]);
+    await assert.rejects(
+      C.recount(pin, source, ticket, signal),
+      cancel ? /cancel-during-read/ : /invalid-wire/,
+    );
+    assert.equal(returned, 1);
+    if (cancel) pending.reject(Error("late read"));
+  }
+  await assert.rejects(
+    C.recount(pin, [], ticket, AbortSignal.abort(Error("pre-cancelled"))),
+    /pre-cancelled/,
+  );
+  await assert.rejects(C.recount(pin, ["[]\n[]"]), /request-limit/);
+  await assert.rejects(
+    C.recount(pin, [], {
+      toJSON: () => {
+        throw Error("private detail");
+      },
+    }),
+    /^Error: invalid-receipt$/,
+  );
+}
 // A status request from a key outside the roll is refused as an unknown key
 // before its nonce can cost anything. Each one is sent twice: had the first been
 // remembered, the second would be refused as a replay instead, and enough of
@@ -343,9 +390,10 @@ async function exercise(): Promise<void> {
     const out = pair[0] === 0 ? final : file("pair" + pair[0]);
     const result = await tally(pin, sealed, out, s);
     assert.deepEqual(result.totals, expected);
-    assert.deepEqual(await web(pin, contents(out)), result);
+    assert.deepEqual(await streamed(pin, contents(out)), result);
   }
   const record = contents(final);
+  await streamLifetime(pin, r1);
   // The private line is an input to the verifier, never a row of the public record.
   // Lean stops reading at the first refusal and exits. If the rest of the input is not yet
   // written, that write fails with EPIPE. Only a refusal may leave input unread.
@@ -382,7 +430,7 @@ async function exercise(): Promise<void> {
     const { result } = await auditRecord(pin, final, r);
     assert.equal(result.receipt, status);
     assert.deepEqual(streamTicket(JSON.stringify(r) + "\n" + record)["result"], result);
-    assert.deepEqual(await web(pin, record, r), result);
+    assert.deepEqual(await streamed(pin, record, r), result);
   }
   const intakeKey = textOf(read(join(intake, "key.json")));
   for (const [position, status] of [
@@ -399,7 +447,7 @@ async function exercise(): Promise<void> {
       signature(intakeKey, await B.message(e, position, t, fake)),
     ];
     assert.equal((await auditRecord(pin, final, signed)).result.receipt, status);
-    assert.equal((await web(pin, record, signed)).receipt, status);
+    assert.equal((await streamed(pin, record, signed)).receipt, status);
   }
   await assert.rejects(
     auditRecord(pin, final, [...r1.slice(0, 4), flip(r1[4])]),
@@ -415,7 +463,7 @@ async function exercise(): Promise<void> {
     const text = encode(copy);
     writeFileSync(file("bad"), text);
     assert.throws(() => audit("recount", pin, file("bad")), reason);
-    await assert.rejects(web(pin, text));
+    await assert.rejects(streamed(pin, text), reason);
   };
   await bad((xs) => {
     xs[2] = item(xs, 1);
@@ -460,10 +508,10 @@ async function exercise(): Promise<void> {
   ] as const) {
     writeFileSync(file("bad"), s);
     assert.throws(() => audit("recount", pin, file("bad")), reason);
-    await assert.rejects(web(pin, s));
+    await assert.rejects(streamed(pin, s), reason);
   }
   // A line the JSON parser cannot read and a label that is not UTF-8 are refused with the same
-  // code by both recounts. Neither answers with a parser's or a decoder's own message.
+  // code by both adapters. Neither answers with a parser's or a decoder's own message.
   const unreadable = structuredClone(all);
   const [start] = unreadable;
   assert(start?.[0] === "sv-box-1");
@@ -475,7 +523,7 @@ async function exercise(): Promise<void> {
   ] as const) {
     writeFileSync(file("bad"), s);
     assert.throws(() => audit("recount", fingerprint, file("bad")), reason);
-    await assert.rejects(web(fingerprint, s), reason);
+    await assert.rejects(streamed(fingerprint, s), reason);
   }
 
   // Two malicious guardians can correctly decrypt a substituted aggregate using
@@ -492,7 +540,37 @@ async function exercise(): Promise<void> {
   const malicious = await Promise.all(
     guardians.slice(0, 2).map((k) => release(e, substituted, guardianKey(k))),
   );
-  const wrongCounts = await tabulate(e, substituted, malicious);
+  // Valid shares isolate each operator bound. None of these candidate
+  // changes can be fixed by a subsequent successful record replay.
+  const pair = shares.slice(0, 2);
+  await assert.rejects(
+    tabulate(pin, trust[1], { ...aggregate, turnout: e.eligible + 1 }, pair),
+    /invalid-turnout/,
+  );
+  await assert.rejects(
+    tabulate(pin, trust[1], { ...aggregate, turnout: 0 }, pair),
+    /count-out-of-range/,
+  );
+  const columns = aggregate.aggregate;
+  await assert.rejects(
+    tabulate(pin, trust[1], { ...aggregate, aggregate: columns.slice(1) }, pair),
+    /wrong-total-size/,
+  );
+  await assert.rejects(
+    tabulate(pin, trust[1], { ...aggregate, aggregate: [...columns, item(columns, 0)] }, pair),
+    /collection-limit/,
+  );
+  const zeroPoint = structuredClone(columns);
+  item(zeroPoint, 0)[0] = W.chunks(0n);
+  await assert.rejects(
+    tabulate(pin, trust[1], { ...aggregate, aggregate: zeroPoint }, pair),
+    /invalid-aggregate/,
+  );
+  await assert.rejects(
+    tabulate(pin, trust[1], aggregate, [item(pair, 0), item(pair, 0)]),
+    /duplicate-guardian/,
+  );
+  const wrongCounts = await tabulate(pin, trust[1], substituted, malicious);
   assert.deepEqual(wrongCounts, ["1", "1", "0", "0", "0", "1", "1"]);
   await bad((xs) => {
     xs[xs.length - 1] = ["tally", malicious, wrongCounts];
@@ -525,13 +603,21 @@ async function empty(): Promise<void> {
   const sigs = await Promise.all(
     [1, 2, 3].map((i) => witness(join(dir, "witnesses", i + ".json"), board, clock)),
   );
-  seal(pin, board, sealed, sigs);
+  const aggregate = seal(pin, board, sealed, sigs);
   const shares = await Promise.all(
     [1, 3].map((i) => decrypt(join(dir, "guardians", i + ".json"), sealed, clock)),
   );
+  const header = item(recordRowsOf(contents(sealed)), 0);
+  assert(header[0] === "sv-box-1");
+  assert.deepEqual(await tabulate(pin, header[1], aggregate, shares), Array(7).fill("0"));
+  // All zero columns fit this larger bound, but the contest totals do not.
+  await assert.rejects(
+    tabulate(pin, header[1], { ...aggregate, turnout: 1 }, shares),
+    /contest-total-mismatch/,
+  );
   const result = await tally(pin, sealed, final, shares);
   assert.deepEqual(result.totals, Array(7).fill(0));
-  assert.deepEqual(result, await web(pin, contents(final)));
+  assert.deepEqual(result, await streamed(pin, contents(final)));
   console.log("Empty turnout passed.");
 }
 async function ceremony(): Promise<void> {

@@ -10,9 +10,8 @@
 # Build from the repository root:
 #   docker build -f deploy/container/Dockerfile -t safevote-rehearsal:local .
 #
-# Stages: elan (pinned Lean toolchain), lean (verifier executable), web (browser
-# assets and locked service packages), runtime (default) and dev (contributor
-# toolchain for .devcontainer). No secret is copied into any stage.
+# The browser and verifier use the same pinned Lean sources. Compiler
+# checkouts and the WASI SDK stay out of the rehearsal runtime.
 
 # Each base image, and the Dockerfile frontend in the first line, is named by
 # its release and by its digest, so a tag that moves cannot change what is built.
@@ -45,8 +44,20 @@ COPY examples/tally.json ./examples/tally.json
 # The equivalent of `make demo`. Stops the build if the executable cannot run.
 RUN .lake/build/bin/safevote < examples/tally.json > /dev/null
 
+# --- Compile and probe the browser reactor with the pinned Node executable ---
+FROM ${NODE_IMAGE} AS nodebase
+FROM lean AS browser
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=nodebase /usr/local/bin/node /usr/local/bin/node
+COPY LICENSE package.json ./
+COPY wasm ./wasm
+COPY tests/helpers.ts ./tests/helpers.ts
+RUN python3 wasm/build.py --fetch --hacl-web
+
 # --- Browser assets and service packages: `make web hosted-install` ----------
-FROM ${NODE_IMAGE} AS web
+FROM nodebase AS web
 # The same version rule as scripts/doctor.sh.
 RUN node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>24||(a===24&&b>=12)?0:1)'
 WORKDIR /app
@@ -59,7 +70,12 @@ RUN npm ci --prefix remote/federation --ignore-scripts --no-audit --no-fund
 COPY deploy/package.json deploy/package-lock.json deploy/
 RUN npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
 COPY . .
-RUN node scripts/build-web.ts
+# Mount only this build's checked reactor and notices. No SDK or compiler
+# checkout is copied into the web stage or shipped in the runtime image.
+RUN --mount=type=bind,from=browser,source=/src/build/wasm-hacl,target=/reactor \
+    node scripts/build-web.ts --wasm-hacl /reactor/safevote.wasm \
+      --sha256 "$(cat /reactor/safevote.wasm.sha256)" \
+ && node tests/test_integrity.ts
 # Build tools are not needed to run a service. The three service package trees stay.
 RUN rm -rf node_modules
 

@@ -5,6 +5,7 @@ import { readFileSync, statSync } from "node:fs";
 import { get as http, type IncomingMessage } from "node:http";
 import { get as https } from "node:https";
 import { parse, serialize } from "./manifest.ts";
+import { coreNotices, haclNotices } from "./web-notices.ts";
 
 const shared = [
   "ui/web/example.js",
@@ -55,10 +56,12 @@ const mirror = new Set([
   "ui/web/fonts/source-sans-3-LICENSE.txt",
   "ui/web/fonts/stix-two-text-LICENSE.txt",
   "ui/web/shadcn-solid-LICENSE.md",
+  "remote/wasm.enabled",
+  ...coreNotices.map((name) => "licenses/" + name),
 ]);
-const marker = "remote/wasm.enabled";
+const hacl = haclNotices.map((name) => "licenses/" + name);
 const prefix = "build/web/";
-const allowed = new Set([...mirror, marker].map((file) => prefix + file));
+const allowed = new Set([...mirror, ...hacl].map((file) => prefix + file));
 
 function plan(path: string, service: string): Routes {
   const info = statSync(path);
@@ -74,7 +77,7 @@ function plan(path: string, service: string): Routes {
     ["voter", voter],
     ["organizer", organizer],
     ["rehearsal", rehearsal],
-    ["mirror", direct([...mirror, ...(web[prefix + marker] ? [marker] : [])])],
+    ["mirror", direct([...mirror, ...(hacl.some((name) => web[prefix + name]) ? hacl : [])])],
   ]).get(service);
   if (!routes) throw Error();
   return routes.map(([route, file]) => {

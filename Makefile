@@ -92,7 +92,7 @@ ui-test: build web
 	node --expose-gc tests/test_voter.ts
 
 .PHONY: remote-test
-remote-test: build
+remote-test: build wasm node_modules/.safevote-stamp
 	node tests/test_seal.ts
 	node tests/test_box.ts
 	node tests/test_ceremony.ts
@@ -120,7 +120,7 @@ engine-test: build node_modules/.safevote-stamp
 .PHONY: fuzz
 FUZZ ?= --seeds 1 --cases 2000
 FUZZ_CBOR ?= --seeds 1 --cases 500000
-fuzz: build
+fuzz: build wasm node_modules/.safevote-stamp
 	node tests/fuzz_recount.ts $(FUZZ)
 	node tests/fuzz_cbor.ts $(FUZZ_CBOR)
 	node tests/fuzz_log.ts $(FUZZ)
@@ -238,8 +238,8 @@ node_modules/.safevote-stamp: package.json package-lock.json
 	npm ci --ignore-scripts --no-audit --no-fund
 	@touch $@
 
-web: node_modules/.safevote-stamp
-	node scripts/build-web.ts
+web: node_modules/.safevote-stamp wasm-hacl
+	node scripts/build-web.ts --wasm-hacl build/wasm-hacl/safevote.wasm --sha256 "$$(cat build/wasm-hacl/safevote.wasm.sha256)"
 
 typecheck: node_modules/.safevote-stamp hosted-install browser-install screens-install
 	node scripts/check-source.ts
@@ -317,8 +317,6 @@ help:
 	  'make organizer  Start a persistent practice workspace on localhost' \
 	  'make stack      Start the container rehearsal' \
 	  'make wasm-dev   Run the rehearsal with Lean WebAssembly in the browser' \
-	  'make wasm-recount-dev   Rehearse Lean recount with classic ballot preparation' \
-	  'make wasm-recount-test  Check that rollout independently in both engines' \
 	  'make wasm-test  Check browser Lean in Chromium and WebKit' \
 	  'make wasm-profile  Attribute core time on a fixed public example' \
 	  'make wasm-seal-benchmark  Time browser ballot preparation and proof checking' \
@@ -449,45 +447,51 @@ benchmark: build
 dev-test: build web browser-install
 	node tests/test_dev.ts
 
-# Opt-in, synthetic elections only. Keep the SDK out of normal web builds.
-.PHONY: wasm wasm-web wasm-test wasm-dev wasm-recount-web wasm-recount-dev wasm-recount-test
-wasm:
+# Same Lean protocol in both builds. The browser preview uses HACL* for
+# modular powers. The portable build is a diagnostic and parity control.
+.PHONY: wasm wasm-hacl wasm-web wasm-test wasm-dev wasm-hacl-compare
+WASM_INPUTS := $(shell find SafeVote third_party/lean4-hash -name '*.lean') \
+	$(wildcard wasm/*.lean wasm/*.c wasm/*.cpp wasm/*.h) wasm/build.py \
+	wasm/test-hacl.ts wasm/test-hacl-alloc.ts tests/helpers.ts lean-toolchain lakefile.toml lake-manifest.json LICENSE third_party/lean4-hash/LICENSE
+
+wasm: build/wasm/safevote.wasm
+build/wasm/safevote.wasm: $(WASM_INPUTS)
 	python3 wasm/build.py --fetch
+
+# Restore a partial build if a module or notice has been removed.
+HACL_OUTPUTS := $(addprefix build/wasm-hacl/,safevote.wasm HACL-LICENSE KaRaMeL-NOTICE \
+	Lean-LICENSE Lean-LICENSES SafeVote-LICENSE VIR-LICENSE VIR-NOTICE lean4-hash-LICENSE)
+ifneq ($(strip $(filter-out $(wildcard $(HACL_OUTPUTS)),$(HACL_OUTPUTS))),)
+.PHONY: build/wasm-hacl/safevote.wasm.sha256
+endif
+wasm-hacl: build/wasm-hacl/safevote.wasm.sha256
+build/wasm-hacl/safevote.wasm.sha256: $(WASM_INPUTS)
+	python3 wasm/build.py --fetch --hacl-web
 
 wasm-web: wasm node_modules/.safevote-stamp
 	node scripts/build-web.ts --wasm
 
-wasm-dev: doctor build wasm-web
-	node scripts/dev/server.ts
+wasm-dev: dev
 
-# Isolate public recount rollout from private ballot preparation. All web
-# variants replace build/web, so build and exercise one variant at a time.
-wasm-recount-web: wasm node_modules/.safevote-stamp
-	node scripts/build-web.ts --wasm-recount
+wasm-hacl-compare: wasm wasm-hacl native browser-install node_modules/.safevote-stamp
+	@set -e; for n in 2 16; do \
+	  node wasm/benchmark-seal.ts --hacl-device --contests "$$n"; \
+	  for engine in chromium webkit; do \
+	    SV_ENGINE=$$engine node wasm/test-seal-pair.ts "$$n" "$$(cat build/wasm-hacl/safevote.wasm.sha256)"; \
+	  done; \
+	done
 
-wasm-recount-dev: doctor build wasm-recount-web
-	node scripts/dev/server.ts
-
-wasm-recount-test: wasm-recount-web build browser-install
-	node tests/test_integrity.ts
-	SV_WASM_TEST=recount node wasm/test-voter.ts
-	SV_WASM_TEST=recount SV_ENGINE=webkit node wasm/test-voter.ts
-	SV_WASM_TEST=recount node tests/test_remote_browser.ts
-	SV_WASM_TEST=recount SV_ENGINE=webkit node tests/test_remote_browser.ts
-	SV_WASM_TEST=recount node tests/test_dev.ts
-	SV_WASM_TEST=recount SV_ENGINE=webkit node tests/test_dev.ts
-
-wasm-test: wasm-web build browser-install
+wasm-test: web build browser-install
 	"$(LAKE)" env lean tests/RecountLimits.lean
 	node tests/test_integrity.ts
-	node wasm/test-browser.ts
-	SV_ENGINE=webkit node wasm/test-browser.ts
-	SV_WASM_TEST=1 node wasm/test-voter.ts
-	SV_WASM_TEST=1 SV_ENGINE=webkit node wasm/test-voter.ts
-	SV_WASM_TEST=1 node tests/test_remote_browser.ts
-	SV_WASM_TEST=1 SV_ENGINE=webkit node tests/test_remote_browser.ts
-	SV_WASM_TEST=1 node tests/test_dev.ts
-	SV_WASM_TEST=1 SV_ENGINE=webkit node tests/test_dev.ts
+	node wasm/test-browser.ts build/wasm-hacl/safevote.wasm
+	SV_ENGINE=webkit node wasm/test-browser.ts build/wasm-hacl/safevote.wasm
+	node wasm/test-voter.ts
+	SV_ENGINE=webkit node wasm/test-voter.ts
+	node tests/test_remote_browser.ts
+	SV_ENGINE=webkit node tests/test_remote_browser.ts
+	node tests/test_dev.ts
+	SV_ENGINE=webkit node tests/test_dev.ts
 
 # Opt-in benchmark for a single synthetic ballot. No voter site is published.
 .PHONY: wasm-seal-benchmark

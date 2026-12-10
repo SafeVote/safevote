@@ -10,6 +10,9 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
 import { B, W } from "../remote/shared.ts";
+import { coreNotices, haclNotices } from "../scripts/web-notices.ts";
+import { observe, withSealMemory } from "./observe-memory.ts";
+import { sealPairPage } from "./seal-pair-page.ts";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
 import { fieldsOf, item, parse, recordRowsOf } from "../tests/helpers.ts";
 
@@ -21,13 +24,14 @@ const { values } = parseArgs({
     module: { type: "string" },
     "compare-portable": { type: "boolean" },
     "fixed-device": { type: "string" },
+    "hacl-device": { type: "boolean" },
     device: { type: "boolean" },
     help: { type: "boolean" },
   },
 });
 if (values.help) {
   console.log(
-    "node wasm/benchmark-seal.ts [--contests 1..16] [--choices 2..31] [--trials 1..20] [--module PATH] [--compare-portable] [--device] [--fixed-device SHA256]\n--fixed-device requires --device and the trusted experimental --module.\nOne synthetic ballot. At most 128 selections including one blank per contest.",
+    "node wasm/benchmark-seal.ts [--contests 1..16] [--choices 2..31] [--trials 1..20] [--module PATH] [--compare-portable] [--device] [--fixed-device SHA256]\n--hacl-device compares both built modules offline for 2 or 16 contests of 2 choices. Use it alone with --contests.\n--fixed-device requires --device and the trusted experimental --module.\nOne synthetic ballot. At most 128 selections including one blank per contest.",
   );
   process.exit(0);
 }
@@ -46,6 +50,19 @@ const columns = contests * (choices + 1);
 assert(columns <= 128, "sv-box-1 supports at most 128 selections including blanks");
 const ordinary = "build/wasm/safevote.wasm";
 const fixed = values["fixed-device"];
+const hacl = values["hacl-device"];
+const candidatePath = "build/wasm-hacl/safevote.wasm";
+if (hacl)
+  assert(
+    (contests === 2 || contests === 16) &&
+      choices === 2 &&
+      trials === 1 &&
+      !values.device &&
+      !values["compare-portable"] &&
+      values.module === undefined &&
+      fixed === undefined,
+    "--hacl-device needs 2 or 16 contests with 2 choices, 1 trial and no other mode or module",
+  );
 if (fixed !== undefined) {
   assert(values.device && values.module, "--fixed-device requires --device and --module");
   assert(/^[a-f0-9]{64}$/.test(fixed), "expected a lowercase SHA-256 digest");
@@ -57,12 +74,18 @@ if (fixed !== undefined) {
 }
 const paired = values["compare-portable"];
 if (paired) assert(values.module && !values.device, "comparison requires a desktop --module");
-const wasm = readFileSync(values.module ?? ordinary);
-const portable = paired ? readFileSync(ordinary) : undefined;
+const wasm = readFileSync(hacl ? candidatePath : (values.module ?? ordinary));
+const portable = paired || hacl ? readFileSync(ordinary) : undefined;
 if (portable) assert(!portable.equals(wasm), "comparison needs two different modules");
 const hash = (data: string | Uint8Array): string => createHash("sha256").update(data).digest("hex");
 
 const wasmSha256 = hash(wasm);
+if (hacl)
+  assert.equal(
+    readFileSync(candidatePath + ".sha256", "utf8").trim(),
+    wasmSha256,
+    "HACL* module digest mismatch",
+  );
 if (fixed !== undefined) assert.equal(wasmSha256, fixed, "fixed-base module digest mismatch");
 
 // Reuse the public guardian proofs and roster of the checked example. Only
@@ -129,23 +152,21 @@ const bundle = async (entry: string, binary = wasm) =>
     0,
   ).text;
 const scripts = await Promise.all(
-  ["ui/web/example.ts", "ui/web/verifier.ts", "remote/protocol.ts"].map((entry) => bundle(entry)),
+  ["ui/web/example.ts", "ui/web/verifier.ts", "remote/platform.ts"].map((entry) => bundle(entry)),
 );
 const voterScript = await bundle("wasm/voter.ts");
 const control = portable ? await bundle("wasm/voter.ts", portable) : undefined;
 // Both the portable page and the desktop comparison exercise the actual
 // voter adapter. The synthetic draws exist only inside an isolated test page.
 async function measure(input: {
-  classic: typeof SafeVoteBox;
+  box?: typeof SafeVoteBox;
   pin: string;
   config: typeof config;
   voter: typeof voter;
   marks: number[];
   draws: string[];
-  lean: boolean;
 }) {
-  const box = SafeVoteBox;
-  if ((input.classic.prepare !== box.prepare) !== input.lean) throw Error("unexpected-sealer");
+  const box = input.box ?? SafeVoteBox;
   const election = await box.election(input.pin, input.config);
   const random = input.draws.map((hex) => SafeVoteWeb.raw(hex, 32));
   let index = 0;
@@ -170,7 +191,6 @@ async function measure(input: {
       throw Error("incomplete-ballot");
     return {
       body: JSON.stringify(draft.body),
-      selfCheck: input.classic.checkBody === box.checkBody ? "typescript" : "wasm",
       sealMs: Math.round(sealed - start),
       checkMs: Math.round(checked - sealed),
       totalMs: Math.round(checked - start),
@@ -181,29 +201,65 @@ async function measure(input: {
   }
 }
 
-if (values.device) {
-  assert(trials === 1, "reload the device page between trials");
-  const { writeDevicePage } = await import("./device-page.ts");
-  const script = [...scripts, "const originalBox = globalThis.SafeVoteBox;", voterScript].join(
-    "\n;\n",
-  );
-  const probe = `async (data) => {
-    const {body, selfCheck, ...timing} = await (${measure.toString()})({...data, classic: originalBox, lean: true});
-    if (selfCheck !== "wasm" || body !== data.expected) throw Error("native mismatch");
-    return {...timing, nativeMatch: true};
-  }`;
-  const page = writeDevicePage(
+const data = { pin, config, voter, marks, draws, expected };
+if (hacl) {
+  assert(portable && control);
+  // Capture each adapter immediately. Its closures keep the matching embedded
+  // reactor even when the next bundle replaces the voter globals.
+  const script = [
+    ...scripts,
+    control,
+    "const portableBox = globalThis.SafeVoteBox;",
+    voterScript,
+    "const haclBox = globalThis.SafeVoteBox;",
+  ].join("\n;\n");
+  const runner = `(backend) => (${withSealMemory.toString()})(async () => {
+    const data = ${JSON.stringify(data).replaceAll("<", "\\u003c")};
+    const box = backend === "portable" ? portableBox : haclBox;
+    if (!box || portableBox === haclBox) throw Error("missing adapter");
+    const {body, ...timing} = await (${measure.toString()})({...data, box});
+    if (body !== data.expected) throw Error("native mismatch");
+    return timing;
+  }, ${JSON.stringify(observe.toString())})`;
+  const notices = [...coreNotices, ...haclNotices]
+    .map((name) => name + "\n" + readFileSync(join("build/wasm-hacl", name), "utf8"))
+    .join("\n\n");
+  const page = sealPairPage(
     script,
-    probe,
-    { pin, config, voter, marks, draws, expected },
+    runner,
     {
-      ...(fixed ? { fixture: "seal-fixed", backend: "fixed-base" } : { fixture: "seal" }),
-      wasmSha256,
       contests,
       choices,
       columns,
+      portableSha256: hash(portable),
+      haclSha256: wasmSha256,
+      nativeBodySha256: hash(expected),
     },
+    notices,
   );
+  mkdirSync("build/device", { recursive: true });
+  const file = `build/device/seal-hacl-${contests}.html`;
+  writeFileSync(file, page);
+  console.log(hash(page), file);
+  process.exit(0);
+}
+
+if (values.device) {
+  assert(trials === 1, "reload the device page between trials");
+  const { writeDevicePage } = await import("./device-page.ts");
+  const script = [...scripts, voterScript].join("\n;\n");
+  const probe = `async (data) => {
+    const {body, ...timing} = await (${measure.toString()})(data);
+    if (body !== data.expected) throw Error("native mismatch");
+    return {...timing, nativeMatch: true};
+  }`;
+  const page = writeDevicePage(script, probe, data, {
+    ...(fixed ? { fixture: "seal-fixed", backend: "fixed-base" } : { fixture: "seal" }),
+    wasmSha256,
+    contests,
+    choices,
+    columns,
+  });
   mkdirSync("build/device", { recursive: true });
   const file = fixed ? `build/device/seal-fixed-${contests}.html` : "build/device/seal.html";
   writeFileSync(file, page);
@@ -219,29 +275,31 @@ try {
   const samples = [];
   for (let run = 1; run <= trials; run++) {
     // Alternate first position. No page, worker or ballot is reused across trials.
-    for (const candidate of run % 2 ? [true, false] : [false, true]) {
+    const order = control ? (run % 2 ? [true, false] : [false, true]) : [true];
+    for (const candidate of order) {
       const page = await browser.newPage();
       await page.context().setOffline(true);
       await page.goto(pathToFileURL(file).href);
       for (const content of scripts) await page.addScriptTag({ content });
-      const classic = await page.evaluateHandle(() => SafeVoteBox);
+      let workers = 0;
+      page.on("worker", () => workers++);
       const adapter = candidate ? voterScript : control;
-      if (adapter) await page.addScriptTag({ content: adapter });
+      assert(adapter);
+      await page.addScriptTag({ content: adapter });
       const sample = await page.evaluate(measure, {
-        classic,
         pin,
         config,
         voter,
         marks,
         draws,
-        lean: adapter !== undefined,
       });
       const { body, ...timing } = sample;
       assert(body === expected, "unsigned ballot differs from native Lean");
-      assert.equal(timing.selfCheck, adapter ? "wasm" : "typescript");
+      assert.equal(workers, 2, "expected independent seal and check workers");
       samples.push({
         run,
-        sealer: candidate ? "wasm" : control ? "portable" : "typescript",
+        sealer: candidate ? "wasm" : "portable",
+        selfCheck: "wasm",
         ...timing,
       });
       await page.context().close();

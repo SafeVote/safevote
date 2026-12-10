@@ -1,12 +1,38 @@
-// Run both verifiers on the same bytes and say whether they tell one story.
-// Lean is the built executable, fed through stdin. TypeScript is the recount the
-// browser runs, fed through the same strict UTF-8 decoding as remote/client.tsx.
+// Compare the native CLI with Lean compiled for wasm32, including the
+// browser decoder, worker protocol and portable arithmetic. The generated
+// election supplies independent expected summaries and receipt outcomes.
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-// oxlint-disable-next-line import/no-unassigned-import -- registers the SafeVoteWeb and SafeVoteBox globals the recount reads
-import "../../remote/shared.ts";
-// oxlint-disable-next-line import/no-unassigned-import -- this classic script registers the SafeVoteCount global
-import "../../remote/recount.ts";
+import { Worker as NodeWorker } from "node:worker_threads";
+import { lines } from "../../remote/record-lines.ts";
+import { recount } from "../../wasm/client.ts";
+import type { Reply } from "../../wasm/worker.ts";
+
+// The fuzzer runs in a dedicated Node process. Adapt just Worker transport,
+// keeping the browser client's pull, transfer, cancellation and cleanup path.
+class BrowserWorker extends EventTarget {
+  readonly thread = new NodeWorker(new URL("./worker.ts", import.meta.url));
+  constructor() {
+    super();
+    this.thread.on("message", (data: Reply) =>
+      this.dispatchEvent(new MessageEvent("message", { data })),
+    );
+    this.thread.on("error", () => this.dispatchEvent(new Event("error")));
+    this.thread.on("messageerror", () => this.dispatchEvent(new Event("messageerror")));
+  }
+  postMessage(message: unknown, transfer: ArrayBuffer[]): void {
+    this.thread.postMessage(message, transfer);
+  }
+  terminate(): void {
+    void this.thread.terminate();
+  }
+}
+Object.defineProperty(globalThis, "Worker", { value: BrowserWorker });
+export const wasmPath: string = fileURLToPath(
+  new URL("../../build/wasm/safevote.wasm", import.meta.url),
+);
+let binary: Buffer | undefined;
 
 /** Everything a successful recount reports. */
 export interface Recounted {
@@ -28,7 +54,7 @@ export type Outcome =
 export type Judgement =
   | { kind: "accept"; summary: Recounted }
   | { kind: "reject"; code: string }
-  | { kind: "codes"; lean: string; typescript: string }
+  | { kind: "codes"; lean: string; wasm: string }
   | { kind: "failure"; signature: string; detail: string };
 /** One input for both verifiers. */
 export interface Input {
@@ -36,12 +62,11 @@ export interface Input {
   /** The private receipt as one JSON line without its newline, or null for none. */
   ticket: string | null;
   record: Uint8Array;
-  /** Bytes per chunk handed to the TypeScript decoder. */
+  /** Bytes per chunk handed to the browser decoder. */
   chunk: number;
 }
 
 const executable = fileURLToPath(new URL("../../.lake/build/bin/safevote", import.meta.url));
-const codePattern = /^[a-z0-9-]{1,64}$/;
 const isFields = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const isCount = (value: unknown): value is number =>
@@ -175,46 +200,58 @@ async function* decoded(bytes: Uint8Array, chunk: number): AsyncGenerator<string
   if (rest) yield rest;
 }
 
-const expired = Symbol("expired");
+async function* encoded(input: Input): AsyncGenerator<Uint8Array> {
+  const encoder = new TextEncoder();
+  for await (const line of lines(decoded(input.record, input.chunk))) {
+    if (line.length > 1048576) throw Error("request-limit");
+    yield encoder.encode(line + "\n");
+  }
+}
 
-/** The TypeScript verifier's outcome for an input, in this process. */
-export async function runTypeScript(input: Input, timeoutMs: number): Promise<Outcome> {
-  let ticket: unknown;
+/** The real browser worker under Node, on the same synthetic bytes. */
+export async function runWasm(input: Input, timeoutMs: number): Promise<Outcome> {
+  let receipt: Uint8Array | undefined;
   if (input.ticket !== null) {
+    let ticket: unknown;
     try {
       ticket = JSON.parse(input.ticket);
     } catch {
       return { verdict: "reject", code: "client:unreadable-receipt" };
     }
-    // The browser refuses a receipt file that is not a list of five before it recounts.
     if (!Array.isArray(ticket) || ticket.length !== 5)
       return { verdict: "reject", code: "client:receipt-file" };
+    receipt = new TextEncoder().encode(JSON.stringify(ticket));
   }
-  let timer: NodeJS.Timeout | undefined;
-  const limit = new Promise<typeof expired>((resolve) => {
-    timer = setTimeout(() => resolve(expired), timeoutMs);
-  });
+  const signal = AbortSignal.timeout(timeoutMs);
   try {
-    const lines = SafeVoteCount.lines(decoded(input.record, input.chunk));
-    const result = await Promise.race([SafeVoteCount.recount(input.pin, lines, ticket), limit]);
-    if (result === expired)
-      return { verdict: "fault", fault: "hang", detail: "no answer before the timeout" };
-    const summary = recounted(result);
-    if (!summary) return { verdict: "fault", fault: "shape", detail: clip(JSON.stringify(result)) };
-    return { verdict: "accept", summary };
+    binary ??= readFileSync(wasmPath);
+    const text = await recount(binary, input.pin, encoded(input), receipt, signal);
+    const reply: unknown = JSON.parse(text);
+    if (isFields(reply) && reply["version"] === 1) {
+      const summary = recounted(reply["result"]);
+      const code = reply["error"];
+      if (reply["ok"] === true && summary) return { verdict: "accept", summary };
+      if (reply["ok"] === false && typeof code === "string" && /^[a-z0-9-]{1,64}$/.test(code))
+        return { verdict: "reject", code };
+    }
+    return { verdict: "fault", fault: "shape", detail: "invalid verifier reply" };
   } catch (cause) {
+    if (signal.aborted) return { verdict: "fault", fault: "hang", detail: "worker timed out" };
     if (cause instanceof NotUtf8) return { verdict: "reject", code: "decoder:not-utf-8" };
-    // A protocol refusal is a plain Error whose message is the code.
-    if (cause instanceof Error && cause.name === "Error" && codePattern.test(cause.message))
+    if (
+      cause instanceof Error &&
+      ["invalid-pin", "invalid-receipt", "request-limit", "truncated-record"].includes(
+        cause.message,
+      )
+    )
       return { verdict: "reject", code: cause.message };
-    const name = cause instanceof Error ? cause.name : typeof cause;
-    const message = cause instanceof Error ? cause.message : String(cause);
-    // JSON.parse quotes the input in its message, so that one name is one class.
-    // Any other exception is classed by its message with the numbers taken out.
-    const shape = name === "SyntaxError" ? "" : ": " + clip(message.replaceAll(/[0-9]+/g, "#"), 80);
-    return { verdict: "fault", fault: "exception:" + name + shape, detail: clip(message) };
+    const detail =
+      cause instanceof Error && /^wasm-[a-z-]+$/.test(cause.message)
+        ? cause.message
+        : "unexpected worker failure";
+    return { verdict: "fault", fault: "exception", detail };
   } finally {
-    clearTimeout(timer);
+    receipt?.fill(0);
   }
 }
 
@@ -229,21 +266,21 @@ const show = (outcome: Outcome): string =>
 export const outcomeText: (outcome: Outcome) => string = show;
 
 /** Compare the two outcomes for one input. */
-export function judge(lean: Outcome, typescript: Outcome): Judgement {
+export function judge(lean: Outcome, wasm: Outcome): Judgement {
   for (const [side, outcome] of [
     ["lean", lean],
-    ["typescript", typescript],
+    ["wasm", wasm],
   ] as const) {
     if (outcome.verdict === "fault")
       return {
         kind: "failure",
         signature: `${side} ${outcome.fault}`,
-        detail: `${side}: ${outcome.detail}; other side: ${show(side === "lean" ? typescript : lean)}`,
+        detail: `${side}: ${outcome.detail}; other side: ${show(side === "lean" ? wasm : lean)}`,
       };
   }
-  if (lean.verdict === "accept" && typescript.verdict === "accept") {
+  if (lean.verdict === "accept" && wasm.verdict === "accept") {
     const a = lean.summary,
-      b = typescript.summary;
+      b = wasm.summary;
     const differing = (
       ["check", "electionPin", "close", "admissions", "turnout", "totals", "receipt"] as const
     ).filter((field) => JSON.stringify(a[field]) !== JSON.stringify(b[field]));
@@ -251,20 +288,20 @@ export function judge(lean: Outcome, typescript: Outcome): Judgement {
       return {
         kind: "failure",
         signature: "summaries differ in " + differing.join("+"),
-        detail: `lean ${JSON.stringify(a)}; typescript ${JSON.stringify(b)}`,
+        detail: `lean ${JSON.stringify(a)}; wasm ${JSON.stringify(b)}`,
       };
     return { kind: "accept", summary: a };
   }
-  if (lean.verdict === "reject" && typescript.verdict === "reject")
-    return lean.code === typescript.code
+  if (lean.verdict === "reject" && wasm.verdict === "reject")
+    return lean.code === wasm.code
       ? { kind: "reject", code: lean.code }
-      : { kind: "codes", lean: lean.code, typescript: typescript.code };
+      : { kind: "codes", lean: lean.code, wasm: wasm.code };
   return {
     kind: "failure",
     signature:
       lean.verdict === "accept"
-        ? "lean accepts, typescript " + show(typescript)
-        : "typescript accepts, lean " + show(lean),
-    detail: `lean: ${show(lean)}; typescript: ${show(typescript)}`,
+        ? "lean accepts, wasm " + show(wasm)
+        : "wasm accepts, lean " + show(lean),
+    detail: `lean: ${show(lean)}; wasm: ${show(wasm)}`,
   };
 }

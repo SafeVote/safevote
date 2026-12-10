@@ -15,10 +15,29 @@ on:
       - scripts/install-lean.sh
       - lean-toolchain.sha256
       - lean-toolchain
+      - LICENSE
       - deploy/container/**
       - .devcontainer/**
       - .dockerignore
       - .github/workflows/container.yml
+      - scripts/build-web.ts
+      - scripts/web-notices.ts
+      - scripts/integrity.ts
+      - lakefile.toml
+      - lake-manifest.json
+      - SafeVote.lean
+      - SafeVote/**
+      - third_party/lean4-hash/**
+      - wasm/**
+      - tests/helpers.ts
+      - scripts/dev/**
+      - ui/**
+      - remote/**
+      - Main.lean
+      - ReconcileMain.lean
+      - package.json
+      - package-lock.json
+      - tests/test_integrity.ts
 
 permissions:
   contents: read
@@ -31,7 +50,7 @@ jobs:
   rehearsal:
     name: Build the image, cast a ballot and close the election
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       COMPOSE_FILE: deploy/container/compose.yaml
       # The voting window, counted from the first start of the election service.
@@ -108,7 +127,7 @@ jobs:
   hosted:
     name: Start the hosted profile, cast a ballot and close the election
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       COMPOSE_FILE: deploy/container/compose.yaml
       # The voting window, counted from the first start of the election service.

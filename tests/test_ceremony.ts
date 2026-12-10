@@ -10,7 +10,7 @@ import { get as getTLS } from "node:https";
 import { serve } from "../remote/server.ts";
 import type { Served } from "../remote/server.ts";
 import { openIntake } from "../remote/intake.ts";
-// oxlint-disable-next-line import/no-unassigned-import -- this classic script registers the SafeVoteCount global
+// oxlint-disable-next-line import/no-unassigned-import -- registers the native Lean streaming adapter
 import "../remote/recount.ts";
 import { fieldsOf, item, parse, textOf } from "./helpers.ts";
 const run = (...args: string[]): unknown => {

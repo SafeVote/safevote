@@ -2,6 +2,7 @@
 """Build the browser reactor from the pinned Lean compiler's C output."""
 
 import argparse
+import fcntl
 import hashlib
 import io
 import os
@@ -119,6 +120,24 @@ HACL = "f557259007db9933442dde10aa995c1b00bd3446"
 HACL_SHA256 = "194ea0fe7e79b2a3f385712f9e47258a4a138a3633358a689ce0a52937efd4f4"
 
 
+def hacl_archive(fetch):
+    """Fetch the pinned source for the browser preview, or use a local archive."""
+    if os.environ.get("HACL"):
+        return Path(os.environ["HACL"]).resolve()
+    path = DEPS / f"hacl-{HACL}.tar.gz"
+    if fetch and not path.exists():
+        with tempfile.TemporaryDirectory(dir=DEPS) as tmp:
+            archive = Path(tmp) / "hacl.tar.gz"
+            run("curl", "--fail", "--location", "--proto", "=https", "-o", archive,
+                f"https://codeload.github.com/hacl-star/hacl-star/tar.gz/{HACL}")
+            if hashlib.sha256(archive.read_bytes()).hexdigest() != HACL_SHA256:
+                raise SystemExit("HACL* source archive failed SHA-256 verification")
+            archive.replace(path)
+    if not path.is_file():
+        raise SystemExit("Set HACL to the pinned source archive or use --fetch")
+    return path
+
+
 def hacl_dist(work, path):
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != HACL_SHA256:
@@ -126,8 +145,9 @@ def hacl_dist(work, path):
     prefix = f"hacl-star-{HACL}/dist/"
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
         for entry in archive:
-            if entry.isfile() and entry.name.startswith((prefix + "portable-gcc-compatible/",
-                                                        prefix + "karamel/")):
+            if entry.isfile() and (entry.name == prefix + "LICENSE.txt" or
+                                   entry.name.startswith((prefix + "portable-gcc-compatible/",
+                                                          prefix + "karamel/"))):
                 dest = work / entry.name
                 if ".." in dest.parts:
                     raise SystemExit("Bad archive path")
@@ -167,13 +187,17 @@ def test_hacl_alloc(work, dist, sdk=None, wide=False):
 
 
 def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cbor=False,
-          hacl=None, hacl_public=False, format2=False, fixed=False, trials=1, device=False, profile_tally=False, tally_ballots=None, draft=False, hacl_parity=None, compare_portable=False):
+          hacl=None, hacl_public=False, format2=False, fixed=False, trials=1, device=False, profile_tally=False, tally_ballots=None, draft=False, hacl_parity=None,
+          compare_portable=False, hacl_web=False):
+    if hacl_web and (not hacl or any((profile, gmp, fixed, hacl_public, cbor, format2, draft,
+                                       device, contests, profile_tally, hacl_parity, compare_portable))):
+        raise SystemExit("HACL* rehearsal requires the dedicated browser configuration")
     if draft and (gmp or hacl or cbor or format2 or profile or profile_tally or fixed):
         raise SystemExit("Private drafts require a separate portable reactor")
     if hacl_public and not hacl:
         raise SystemExit("Public power comparison needs HACL*")
     if hacl and (gmp or cbor or format2):
-        raise SystemExit("HACL* is restricted to disposable portable benchmarks")
+        raise SystemExit("HACL* cannot be combined with GMP, CBOR or the standard format 2 module")
     if hacl_parity:
         # Enter only after the normal production / benchmark exclusions.
         # Neither ordinary reactor will accept an alternate arithmetic backend.
@@ -351,7 +375,7 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
             backend = "hacl-public" if hacl_public else "hacl"
         run("node", "wasm/profile.ts", target, backend)
         return
-    if gmp or dist or fixed:
+    if gmp or (dist and not hacl_web) or fixed:
         # Local measurements only. Never replace the voter artifact or feed
         # the optional backend to the web bundler.
         if fixed:
@@ -380,16 +404,26 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
                 subprocess.run(command, cwd=ROOT, check=True,
                                env={**os.environ, "SV_ENGINE": engine})
         return
+    destination = ROOT / "build/wasm-hacl" if hacl_web else BUILD
+    destination.mkdir(parents=True, exist_ok=True)
+    if hacl_web:
+        shutil.copyfile(dist / "LICENSE.txt", destination / "HACL-LICENSE")
+        (destination / "KaRaMeL-NOTICE").write_text(
+            "KaRaMeL headers. Copyright (c) INRIA and Microsoft Corporation. "
+            "All rights reserved. Licensed under the Apache 2.0 and MIT Licenses.\n")
     for source, name in [
         (ROOT / "LICENSE", "SafeVote-LICENSE"),
         (ROOT / "third_party/lean4-hash/LICENSE", "lean4-hash-LICENSE"),
         (lean / "LICENSE", "Lean-LICENSE"), (lean / "LICENSES", "Lean-LICENSES"),
         (vir / "LICENSE", "VIR-LICENSE"), (vir / "NOTICE", "VIR-NOTICE"),
     ]:
-        shutil.copyfile(source, BUILD / name)
-    target.replace(BUILD / target.name)
-    artifact = BUILD / target.name
-    print(artifact, hashlib.sha256(artifact.read_bytes()).hexdigest())
+        shutil.copyfile(source, destination / name)
+    artifact = destination / target.name
+    digest = hashlib.sha256(target.read_bytes()).hexdigest()
+    target.replace(artifact)
+    if hacl_web:
+        (destination / "safevote.wasm.sha256").write_text(digest + "\n")
+    print(artifact, digest)
 
 
 def main():
@@ -398,6 +432,8 @@ def main():
     backend = parser.add_mutually_exclusive_group()
     backend.add_argument("--benchmark-gmp", type=Path, metavar="BUILD_DIR",
                         help="test a local WASI GMP build in both browsers, then discard the module")
+    backend.add_argument("--hacl-web", action="store_true",
+                         help="build the default developer preview with HACL*")
     backend.add_argument("--benchmark-hacl", type=Path, metavar="ARCHIVE",
                         help="test the pinned HACL* tar.gz locally and discard the module")
     for name in ("draft", "format2"):
@@ -429,6 +465,10 @@ def main():
     parser.add_argument("--compare-portable", action="store_true",
                         help="alternate synthetic sealing trials against the standard Wasm voter")
     args = parser.parse_args()
+    if args.hacl_web and any((args.test_cbor, args.format2, args.draft, args.profile,
+                              args.profile_tally, args.tally_ballots, args.device, args.hacl_public,
+                              args.benchmark_contests, args.benchmark_trials, args.compare_portable)):
+        parser.error("--hacl-web cannot be combined with other builds or measurements")
     if args.compare_portable and not args.benchmark_contests:
         parser.error("--compare-portable requires --benchmark-contests")
     parity = None
@@ -464,16 +504,20 @@ def main():
     if jobs < 1:
         raise SystemExit("WASM_JOBS must be positive")
     DEPS.mkdir(parents=True, exist_ok=True)
-    lean = checkout("lean4", LEAN, "LEAN4_SRC", args.fetch)
-    vir = checkout("lean-vir", VIR, "LEAN_VIR_SRC", args.fetch)
-    sdk = sdk_path(args.fetch)
+    # Parallel make targets share downloads, never partially populated inputs.
+    with (DEPS / ".fetch.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        archive = hacl_archive(args.fetch) if args.hacl_web else args.benchmark_hacl
+        lean = checkout("lean4", LEAN, "LEAN4_SRC", args.fetch)
+        vir = checkout("lean-vir", VIR, "LEAN_VIR_SRC", args.fetch)
+        sdk = sdk_path(args.fetch)
     BUILD.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         build(Path(tmp), lean, vir, sdk, jobs, gmp, args.profile,
-              args.benchmark_contests, args.test_cbor, args.benchmark_hacl, args.hacl_public, args.format2,
+              args.benchmark_contests, args.test_cbor, archive, args.hacl_public, args.format2,
               args.benchmark_fixed, trials=args.benchmark_trials or 1, device=args.device,
               profile_tally=args.profile_tally, tally_ballots=args.tally_ballots, draft=args.draft,
-              hacl_parity=parity, compare_portable=args.compare_portable)
+              hacl_parity=parity, compare_portable=args.compare_portable, hacl_web=args.hacl_web)
 
 
 if __name__ == "__main__":

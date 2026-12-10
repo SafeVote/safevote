@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -8,23 +9,66 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { build } from "esbuild";
 import { solidPlugin } from "esbuild-plugin-solid";
 import { withIntegrity } from "./integrity.ts";
+import { coreNotices, haclNotices } from "./web-notices.ts";
 
-// Classic scripts also load from file:// and the two packaged WebViews.
+// The bundled scripts also load from file:// and the two packaged WebViews.
 // Only emit the named public assets. No server code, secrets or source maps.
 const root = resolve(import.meta.dirname, "..");
+const { values, tokens } = parseArgs({
+  options: {
+    wasm: { type: "boolean" },
+    "wasm-hacl": { type: "string" },
+    sha256: { type: "string" },
+  },
+  tokens: true,
+});
+const candidate = values["wasm-hacl"];
+if (candidate !== undefined) {
+  if (!candidate || !values.sha256 || !/^[a-f0-9]{64}$/.test(values.sha256) || tokens.length !== 2)
+    throw Error("Use --wasm-hacl PATH --sha256 HEX alone with a lowercase SHA-256 digest");
+} else if (!values.wasm || tokens.length !== 1) {
+  throw Error("Run make web to build the Lean voter, or use --wasm with a built portable reactor");
+}
+const ordinary = join(root, "build/wasm/safevote.wasm");
+const reactorPath = resolve(candidate ?? ordinary);
+// Hash and bundle the same bytes. The trusted builder identifies the backend.
+// A clean HACL* build needs no second compilation of the portable reactor.
+const wasm = readFileSync(reactorPath);
+if (candidate !== undefined) {
+  if (createHash("sha256").update(wasm).digest("hex") !== values.sha256)
+    throw Error("HACL* candidate digest mismatch");
+  if (existsSync(ordinary) && wasm.equals(readFileSync(ordinary)))
+    throw Error("HACL* voter requires a distinct candidate");
+}
+const reactor = new WebAssembly.Module(new Uint8Array(wasm));
+const functions = new Set(
+  WebAssembly.Module.exports(reactor)
+    .filter((e) => e.kind === "function")
+    .map((e) => e.name),
+);
+if (
+  WebAssembly.Module.imports(reactor).some(
+    (entry) => entry.module !== "wasi_snapshot_preview1" || entry.kind !== "function",
+  ) ||
+  !["seal", "check_body", "challenge", "stream_start", "stream_feed", "stream_finish"].every(
+    (name) => functions.has(name),
+  )
+)
+  throw Error("Unexpected Lean voter module interface");
+const notices = [...coreNotices, ...(candidate === undefined ? [] : haclNotices)].map((name) => ({
+  name,
+  bytes: readFileSync(join(dirname(reactorPath), name)),
+}));
 process.chdir(root);
-const fullWasm = process.argv.includes("--wasm");
-const recountOnly = process.argv.includes("--wasm-recount");
-if (fullWasm && recountOnly) throw Error("Choose one of --wasm and --wasm-recount");
-const useWasm = fullWasm || recountOnly;
-const voterEntry = recountOnly ? "wasm/voter-recount.ts" : "wasm/voter.ts";
 const out = join(root, "build/web");
 rmSync(out, { recursive: true, force: true });
-mkdirSync(out, { recursive: true });
+mkdirSync(join(out, "licenses"), { recursive: true });
+for (const { name, bytes } of notices) writeFileSync(join(out, "licenses", name), bytes);
 // How each page reaches a browser. A page that a service sends carries an
 // integrity value on every script and stylesheet tag. Chromium and WebKit
 // refuse every file that has one when the page was opened from disk, so a page
@@ -71,15 +115,14 @@ const entries = [
 ];
 const { metafile } = await build({
   metafile: true,
-  // Both voter journeys load this entry before their UI code. Select one
-  // implementation at build time. The Wasm bundle has no fallback recount.
+  // Both pages use the same Lean ballot and recount worker.
   entryPoints: entries.map((name) => ({
     out: name,
     in:
-      fullWasm && name === "remote/protocol"
+      name === "remote/protocol"
         ? "remote/platform.ts"
-        : useWasm && name === "remote/recount"
-          ? voterEntry
+        : name === "remote/recount"
+          ? "wasm/voter.ts"
           : source(name),
   })),
   outdir: out,
@@ -91,13 +134,7 @@ const { metafile } = await build({
   plugins: [solidPlugin()],
   define: {
     "process.env.NODE_ENV": '"production"',
-    ...(useWasm
-      ? {
-          SAFE_VOTE_WASM: JSON.stringify(
-            readFileSync("build/wasm/safevote.wasm").toString("base64"),
-          ),
-        }
-      : {}),
+    SAFE_VOTE_WASM: JSON.stringify(wasm.toString("base64")),
   },
   legalComments: "inline",
   minify: true,
@@ -105,12 +142,8 @@ const { metafile } = await build({
 });
 // Check the entire application graph, including imports through another entry.
 // The metadata stays in memory and is never served.
-if (fullWasm && "remote/protocol.ts" in metafile.inputs)
-  throw Error("The full Wasm voter build includes the classic ballot engine");
-if (useWasm && "remote/recount.ts" in metafile.inputs)
-  throw Error("A Wasm voter build includes the classic recount");
-if (recountOnly && "wasm/voter.ts" in metafile.inputs)
-  throw Error("The recount-only build includes the Wasm ballot adapter");
+if ("remote/protocol.ts" in metafile.inputs || "remote/recount.ts" in metafile.inputs)
+  throw Error("The browser bundle includes a Node-only ballot or recount adapter");
 // The clients support Chrome 111 and Safari 16.4 or later. esbuild lowers syntax
 // to its target but supplies no missing library function, so refuse a bundle
 // that names one those browsers lack.
@@ -136,7 +169,7 @@ cpSync("ui/components/LICENSE.md", join(out, "ui/web/shadcn-solid-LICENSE.md"));
 for (const [path, , , reach] of screens) {
   const page = join(path, "index.html");
   let html = readFileSync(page, "utf8");
-  if (useWasm && path === "remote") {
+  if (path === "remote") {
     html = html.replace(
       "script-src 'self' file:;",
       "script-src 'self' file: 'wasm-unsafe-eval'; worker-src blob:;",

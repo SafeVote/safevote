@@ -88,15 +88,13 @@ try {
   const context = await browser.newContext({ viewport: phone, acceptDownloads: true });
   const page = await context.newPage();
   const failures: string[] = [];
-  const mode = process.env["SV_WASM_TEST"];
-  const wasm = mode === "1" || mode === "recount";
   let workers = 0;
   page.on("worker", () => {
     workers++;
   });
   const watch = (target: Page): void => {
     target.on("pageerror", (e) => failures.push(e.message));
-    target.setDefaultTimeout(wasm ? 90000 : 10000);
+    target.setDefaultTimeout(90000);
   };
   watch(page);
   // A phone and a desktop picture of the screen, and a check that it still fits a 320px window.
@@ -536,9 +534,7 @@ try {
   await click("Review ballot");
   await page.getByText("Test that this device recorded my choices", { exact: true }).click();
   await checkPage(page, "review and challenge");
-  if (mode === "1")
-    assert(workers >= beforeDraft + 2, "sealing and the proof check use separate workers");
-  else assert.equal(workers, beforeDraft, "classic drafts require no worker");
+  assert(workers >= beforeDraft + 2, "sealing and the proof check use separate workers");
   // Keep the check open across Back. Neither history nor a second click may
   // let this draft be sent. Only public ciphertext components are compared.
   const reviewAt = await position();
@@ -573,8 +569,7 @@ try {
   assert(await page.getByRole("button", { name: "Cast ballot", exact: true }).isDisabled());
   await page.evaluate(() => dispatchEvent(new Event("continue-check")));
   await text("The draft matched");
-  if (mode === "1") assert(workers > beforeChallenge, "a challenge must recheck the draft in Lean");
-  else assert.equal(workers, beforeChallenge, "classic challenges require no worker");
+  assert(workers > beforeChallenge, "a challenge must recheck the draft in Lean");
   await heading("Step 3 of 5 Mark your ballot");
   await click("Review ballot");
   await heading("Step 4 of 5 Review your choices");
@@ -1007,21 +1002,21 @@ try {
     };
   });
   const beforeStop = workers;
-  const startedWorker = wasm ? page.waitForEvent("worker") : undefined;
+  const startedWorker = page.waitForEvent("worker");
   await page.locator("#check").click();
   await page.waitForFunction(() => document.body.dataset["recordRead"] === "waiting");
   await startedWorker;
   await page.getByTestId("result.cancel").click();
   await page.waitForFunction(() => document.body.dataset["recordRead"] === "cancelled");
   await page.locator("#check:enabled").waitFor();
-  assert.equal(workers - beforeStop, wasm ? 1 : 0);
-  if (wasm) await page.waitForFunction(() => document.body.dataset["recountTerminated"] === "yes");
+  assert.equal(workers - beforeStop, 1);
+  await page.waitForFunction(() => document.body.dataset["recountTerminated"] === "yes");
   assert.equal(await page.locator("#error, table.totals").count(), 0);
   assert.equal(await page.locator("#progress").textContent(), "");
   const beforeOfflineCheck = workers;
   await click("Check result");
   await heading("A later ballot replaced this one");
-  assert.equal(workers - beforeOfflineCheck, wasm ? 1 : 0, "offline recount worker count");
+  assert.equal(workers - beforeOfflineCheck, 1, "offline recount worker count");
   await checkPage(page, "superseded receipt");
   assert(await fits(page));
   await shot("superseded");
