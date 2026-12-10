@@ -60,20 +60,22 @@ try {
   });
   await page.goto(file);
   const run = page.locator("#run");
+  const repeat = page.locator("#repeat");
   const cancel = page.locator("#cancel");
   const report = page.locator("pre");
   const ballot = page.locator("#ballot");
   const phases = ["presenting", "preparing", "finishing"];
   const timers = ["#present-time", "#begin-time", "#finish-time"];
-  async function state(value: string) {
+  async function state(value: string, trials = 1) {
     const output = page.locator(`output[data-state="${value}"], output[data-state="failed"]`);
     // Each real worker operation has its own ten-minute deadline.
     const completed = value === "passed" ? phases.length : Math.max(0, phases.indexOf(value));
-    const timeout = 10_000 + completed * 600_000;
+    const timeout = 10_000 + ((trials - 1) * phases.length + completed) * 600_000;
     await output.waitFor({ timeout });
     assert.equal(await output.getAttribute("data-state"), value);
     const busy = phases.includes(value);
     assert.equal(await run.isDisabled(), busy);
+    assert.equal(await repeat.isDisabled(), busy);
     assert.equal(await cancel.isEnabled(), busy);
     if (value !== "passed") assert((await report.textContent()) === "", "unexpected draft output");
     for (const [i, id] of timers.entries()) {
@@ -146,25 +148,93 @@ try {
   await page.evaluate(() => document.dispatchEvent(new Event("freeze")));
   await state("ready");
 
+  // After one complete run, cancelling or leaving the foreground in
+  // the second run must discard that first sample and all partial timings.
+  for (const interrupt of ["cancel", "pagehide"]) {
+    const start = await page.evaluate(() => window.draftProbe.started);
+    await repeat.click();
+    // The fourth worker prepares the second trial. Observe it independently
+    // of translated progress text.
+    await page.waitForFunction(
+      (offset) =>
+        window.draftProbe.started >= offset + 4 ||
+        document.querySelector("output[data-state=failed]") !== null,
+      start,
+      { timeout: 2_410_000 },
+    );
+    await state("preparing");
+    if (interrupt === "cancel") await cancel.click();
+    else await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+    await state("cancelled");
+    const probe = await page.evaluate(() => window.draftProbe);
+    assert.equal(probe.started, probe.stopped);
+  }
+
+  const before = await page.evaluate(() => window.draftProbe.started);
+  await repeat.click();
+  await state("passed", 3);
+  const summary = fieldsOf(parse((await report.textContent()) ?? ""));
+  assert.deepEqual(Object.keys(summary).toSorted(), [
+    "beginMs",
+    "finishMs",
+    "fixture",
+    "matched",
+    "presentMs",
+    "totalMs",
+    "trials",
+    "wasmSha256",
+  ]);
+  assert.equal(summary["trials"], 3);
+  assert.equal(summary["matched"], true);
+  assert.equal(summary["fixture"], "synthetic-draft");
+  assert.equal(summary["wasmSha256"], digest);
+  for (const [i, key] of ["presentMs", "beginMs", "finishMs", "totalMs"].entries()) {
+    const range = fieldsOf(summary[key]);
+    assert.deepEqual(Object.keys(range).toSorted(), ["max", "median", "min"]);
+    const { min, median, max } = range;
+    assert(typeof min === "number" && min > 0 && Number.isSafeInteger(min));
+    assert(typeof median === "number" && median >= min && Number.isSafeInteger(median));
+    assert(typeof max === "number" && max >= median && Number.isSafeInteger(max));
+    const value = (median / 1000).toFixed(2) + " s";
+    const timer = timers[i];
+    if (timer) assert.equal(await page.locator(timer).textContent(), value);
+    else assert((await page.locator("output").innerText()).includes(value));
+  }
+  assert.deepEqual(await page.evaluate(() => window.draftProbe), {
+    started: before + 6,
+    stopped: before + 6,
+    forbidden: 0,
+  });
+  await page.evaluate(() => document.dispatchEvent(new Event("freeze")));
+  await state("ready");
+
   // A second success must also disappear if a subsequent worker cannot start.
   await run.click();
   await state("passed");
   await page.evaluate(() => {
-    globalThis.Worker = new Proxy(Worker, {
-      construct() {
-        throw Error("worker-disabled");
-      },
-    });
+    // Fail to start the second presentation after a full first trial.
+    let remaining = 2;
+    globalThis.Worker = class extends Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        if (remaining-- <= 0) throw Error("worker-disabled");
+        super(url, options);
+      }
+    };
   });
+  await repeat.click();
+  await state("failed", 2);
   await run.click();
   await state("failed");
   assert.deepEqual(await page.evaluate(() => window.draftProbe), {
-    started: 11,
-    stopped: 11,
+    started: before + 10,
+    stopped: before + 10,
     forbidden: 0,
   });
   assert.equal(unexpected, 0);
-  console.log(chosenEngine(), "offline draft cancellation and exact synthetic retry passed");
+  console.log(
+    chosenEngine(),
+    "offline draft cancellation, exact retry and three-trial measurements passed",
+  );
 } finally {
   await browser.close();
 }

@@ -62,7 +62,8 @@ h3{margin:0;font-size:1.1rem}article p{margin:.2rem 0 1rem}ul{margin:0;padding-l
 section div{background:white;border:1px solid #cddcd3;border-radius:.8rem;padding:1rem .75rem;min-width:0;font-weight:600}
 strong{display:block;font:700 1.55rem/1.5 system-ui;font-variant-numeric:tabular-nums}
 button{font:inherit;font-weight:650;color:white;background:#07594e;border:1px solid #07594e;border-radius:.5rem;padding:.72rem 1rem}
-#cancel{background:white;color:#07594e;margin-left:.4rem}button:disabled{opacity:.55}
+.actions{display:flex;gap:.5rem;flex-wrap:wrap}.actions button{flex:auto}
+#repeat,#cancel{background:white;color:#07594e}button:disabled{opacity:.55}
 output{display:block;margin:1.25rem 0;border-left:4px solid #07594e;background:#e8f3ee;padding:1rem}
 output[data-state=failed]{border-color:#ae6017;background:#fff4da}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.83rem}details{margin-top:1rem}summary{cursor:pointer}footer{margin-top:1rem;font-size:.88rem}
@@ -70,12 +71,15 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.83rem}details{margin-
 <header><b>✓ SafeVote</b><small>Offline test</small></header>
 <h1>Time a test ballot</h1>
 <p>See how long this device takes to find, prepare and check a ballot after a voter receives a replacement credential.</p>
-<p>The sample election, choices and signature are built in. Nothing is sent or recorded. Keep this page open during the test.</p>
+<p>The sample election, choices and signature are built in. Nothing is sent or saved. Keep this page in the foreground.</p>
 <section aria-label="Elapsed time"><div>Display<strong id="present-time">—</strong></div><div>Prepare<strong id="begin-time">—</strong></div><div>Finish<strong id="finish-time">—</strong></div></section>
-<button id="run" disabled>Run test</button><button id="cancel" disabled>Cancel</button>
+<div class="actions"><button id="run" disabled>Run test</button><button id="repeat" disabled>Run 3 tests</button><button id="cancel" disabled>Cancel</button></div>
 <output data-state="loading" aria-live="polite">Loading…</output>
 <article id="ballot" aria-label="Sample ballot" hidden></article>
-<details><summary>Test details</summary><p>Display checks the election and reads the ballot in its own WebAssembly worker. A fresh worker prepares and finishes the ballot. Preparation includes startup and replay. Finish checks a supplied signature, so the time excludes signing on a device.</p><pre></pre></details>
+<details><summary>Test details</summary>
+<p>Each test starts two new workers on this page. Display checks the election and updates the ballot before the screen paints. Prepare includes startup, replay, encryption and self-check. Finish verifies the built-in signature and completes the ballot. These times exclude signing on the device.</p>
+<p>Run 3 tests for the median of each step. The report gives minimum, median and maximum times in milliseconds. Total runs from starting Display through checking the completed bytes. It includes time between steps. Only a complete set of three matches produces a report.</p>
+<pre></pre></details>
 <footer>Format 2 · Synthetic data only</footer>
 </main><script>${script}</script></body></html>\n`;
 mkdirSync("build/device", { recursive: true });

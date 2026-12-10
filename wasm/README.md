@@ -113,6 +113,14 @@ Preparation and completion share a second worker. Cancel during each phase and r
 **Test details** for the module hash, measured times and whether the full
 candidate matched. Record phone model, OS and browser versions separately.
 
+Choose **Run 3 tests** to repeat the whole exercise with fresh workers
+for each trial. The three cards show median times. **Test details** gives
+the minimum, median and maximum in milliseconds for each phase and for
+the entire run, from the display request through comparison of the final
+candidate. The median total is measured independently of the phase medians.
+Switching away, cancelling or failing a comparison clears the whole batch.
+The page measures elapsed time only. Use platform tools for process memory.
+
 `make wasm-draft-device-test` runs [offline tests](test-draft-device.ts)
 at 320 CSS pixels in both desktop engines. They check cancellation,
 retry, clearing on page exit, freeze and worker failure, and the absence of calls
