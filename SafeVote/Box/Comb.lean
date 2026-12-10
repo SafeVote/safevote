@@ -102,13 +102,41 @@ theorem evaluate_eq {a b : Nat} (left : Prepared a) (right : Prepared b) (s : Re
     rfl
   · rfl
 
-private def shifted (x y : Quarters) : Quarters :=
+def shifted (x y : Quarters) : Quarters :=
   ⟨reducedMul x.a y.a, reducedMul x.b y.b, reducedMul x.c y.c, reducedMul x.d y.d⟩
 
-private theorem shifted_eq (x y : Nat) :
+theorem shifted_eq (x y : Nat) :
     shifted (quarters x) (quarters y) = quarters (mul x y) := by
   simp only [shifted, quarters, reducedMul, mul_power]
   simp [mul, Nat.mod_mul_mod, Nat.mul_mod_mod]
+
+private theorem pair_mul (a b c d i : Nat) (hi : i < 4) :
+    reducedMul (pair a b)[i]! (pair c d)[i]! =
+      (pair (reducedMul a c) (reducedMul b d))[i]! := by
+  have h : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
+  rcases h with rfl|rfl|rfl|rfl
+  · exact one_mul one_lt_p
+  · rfl
+  · rfl
+  · exact mul_mul_mul_comm a b c d
+
+private theorem table_mul (x y : Quarters) :
+    Array.zipWith reducedMul (table x) (table y) = table (shifted x y) := by
+  apply Array.ext
+  · simp [table]
+  intro i hi hj
+  have small : i < 16 := by simpa [table] using hj
+  simp only [Array.getElem_zipWith, table, Array.getElem_map, Array.getElem_range, shifted]
+  have interchange (a b c d : Nat) :
+      reducedMul (reducedMul a b) (reducedMul c d) =
+        reducedMul (reducedMul a c) (reducedMul b d) := mul_mul_mul_comm a b c d
+  rw [interchange, pair_mul _ _ _ _ _ (by omega), pair_mul _ _ _ _ _ (by omega)]
+
+/-- Multiply public bases by combining corresponding entries. The four
+    quarter shifts are multiplicative, as is each product selected by a digit. -/
+def Prepared.combine {x y : Nat} (l : Prepared x) (r : Prepared y) : Prepared (reducedMul x y) :=
+  ⟨Array.zipWith reducedMul l.entries r.entries,
+    by rw [l.same, r.same, table_mul, shifted_eq]; rfl⟩
 
 private def pick {a : Nat} (cached : Prepared a) (x : Nat) : Prepared x :=
   if same : a = x then same ▸ cached else prepare x (quarters x) rfl
@@ -137,8 +165,11 @@ private theorem cached_eq {x value : Nat} (h : value = power x q) :
 
 -- Keep the compiler's once cells lazy. A worker that only seals a ballot
 -- or refuses its input before the first selection needs neither table.
-private def generator (_ : Unit) := prepare g (shifts g) (shifts_eq g)
+def generator (_ : Unit) := prepare g (shifts g) (shifts_eq g)
 private def inverse (_ : Unit) := shifts (power g (q-1))
+
+def inverseTable (_ : Unit) : Prepared (power g (q-1)) :=
+  prepare _ (inverse ()) (shifts_eq _)
 
 private theorem valid_eq {a b u v : Nat} (ha : u = power a q) (hb : v = power b q) :
     (fun ct : Cipher => ct.a != 1 && cached u ha ct.a && cached v hb ct.b) = Cipher.valid := by

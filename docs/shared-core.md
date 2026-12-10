@@ -108,6 +108,34 @@ signature verification on 8.0%. The 64-voter case reaches the registration
 cap. It leaves little margin under the usual 30-second worker timeout,
 even before testing revotes, additional contests or phones.
 
+#### Reuse public subgroup calculations
+
+The portable contest verifier retains four powers of each public
+coordinate from the membership check. It builds a lookup table for the
+current column, prepares the election key once per contest and derives
+the aggregate powers by multiplication. The [branch verifier](../SafeVote/Format2/CombLimit.lean)
+updates the second table with the inverse generator between branches.
+Lean proves equality with the original verification function on all inputs.
+Only published responses index these tables. Private preparation is unchanged.
+
+On the same desktop, two pairs of [offline worker runs](../wasm/README.md#profile-the-signed-recount-locally)
+per engine used the same signed bytes in baseline, updated, updated,
+baseline order. The baseline was built from the agreement implementation
+at `4b42c78`. Other tests ran concurrently. Each entry shows both samples
+in milliseconds, excluding worker startup.
+
+| Voters | Chromium baseline | Chromium updated | WebKit baseline | WebKit updated |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 2,583 / 2,621 | 2,290 / 2,289 | 2,559 / 2,562 | 2,250 / 2,262 |
+| 16 | 8,985 / 6,701 | 5,986 / 5,990 | 9,105 / 7,049 | 6,227 / 5,559 |
+| 64 | 23,497 / 24,903 | 16,819 / 16,650 | 22,892 / 22,795 | 16,944 / 16,358 |
+
+All 24 reports matched native Lean. The updated module measured
+3,934,363 bytes (593,868 with gzip -9n). SHA-256 digests were
+`6e7eb8954000e9e32fc8539534cc4bd39c1d6d324823ebed1ae0c11285248fe0`
+and `4ce239b3e23cc206ce382410915eb47db86db0813fdbdf7b48cf5e214e307d16`
+respectively. Use repeated device trials to set browser deadlines.
+
 ### Format 2 recording evidence
 
 The [native ABI](clients.md#format-2-recording-evidence), `verify-recorded` command and Wasm use [one bounded

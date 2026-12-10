@@ -1,5 +1,5 @@
 import SafeVote.Format2.ContestRandomness
-import SafeVote.Format2.PublicLimit
+import SafeVote.Format2.CombLimit
 
 /-! # Draft integer-suite contest proofs (§§3.3, 6.3–6.6)
 
@@ -175,6 +175,140 @@ def verify (shape : ContestShape) (budget : Budget) (ballot : Digest) (key : Nat
   preflight shape budget key
   let part ← BallotPart.bind shape expected raw
   checkValue shape ballot key part
+
+open Box.PublicProof
+
+/-- Keep just the four bases per coordinate while decoding. Expand a
+    coordinate's table only when the corresponding proof is reached. -/
+private structure Cached where
+  ct : Cipher
+  left : Quarters
+  right : Quarters
+  hl : left = quarters ct.a
+  hr : right = quarters ct.b
+
+private def readPoint (n : Nat) : Check {qs // qs = quarters n} := do
+  require (0 < n && n < p) "suite.element"
+  let x := splitPower n
+  require (x.1 == 1) "suite.element"
+  return ⟨x.2, congrArg Prod.snd (splitPower_eq n)⟩
+
+private theorem readPoint_eq (n : Nat) :
+    readPoint n = (do
+      require (publicMember n) "suite.element"
+      return ⟨quarters n, rfl⟩) := by
+  unfold readPoint publicMember member
+  simp only [require, splitPower_eq]
+  cases (decide (0 < n) && decide (n < p)) <;> cases (power n q == 1) <;> rfl
+
+private def readCached : Value → Check Cached
+  | .array [.bytes a, .bytes b] => do
+    require (a.size == 512 && b.size == 512) "suite.element"
+    let ct : Cipher := ⟨num a, num b⟩
+    let left ← readPoint ct.a
+    let right ← readPoint ct.b
+    require (ct.a != 1) "ballot.shape"
+    return ⟨ct, left.val, right.val, left.property, right.property⟩
+  | _ => .error "ballot.shape"
+
+private theorem readColumn_eq (v : Value) :
+    readColumn v = Cached.ct <$> readCached v := by
+  unfold readColumn readCached
+  split
+  · rename_i a b
+    simp only [readPoint_eq, map_bind, map_pure, bind_assoc, pure_bind]
+    cases publicMember (num a) <;> cases publicMember (num b) <;> rfl
+  · rfl
+
+private theorem readColumns_eq (xs : List Value) :
+    xs.mapM readColumn = List.map Cached.ct <$> xs.mapM readCached := by
+  induction xs with
+  | nil => rfl
+  | cons v vs ih =>
+    simp only [List.mapM_cons, readColumn_eq, ih, bind_map_left, map_bind, map_pure,
+      List.map_cons]
+
+/-- The first quarter is the reduced base. Reuse it for the ciphertext
+    itself, so the aggregate needs no new powers or duplicate products. -/
+private theorem shifted_first (a b : Nat) :
+    (Comb.shifted (quarters a) (quarters b)).a = mul a b := by
+  rw [Comb.shifted_eq]
+  exact Nat.mod_eq_of_lt (mul_lt a b)
+
+private def Cached.times (x y : Cached) : Cached :=
+  let l := Comb.shifted x.left y.left
+  let r := Comb.shifted x.right y.right
+  ⟨⟨l.a, r.a⟩, l, r,
+    by dsimp only [l]; rw [x.hl, y.hl, shifted_first, Comb.shifted_eq],
+    by dsimp only [r]; rw [x.hr, y.hr, shifted_first, Comb.shifted_eq]⟩
+
+private theorem Cached.times_eq (x y : Cached) :
+    (x.times y).ct = int4096.times x.ct y.ct := by
+  simp only [times, x.hl, y.hl, x.hr, y.hr, shifted_first]
+  rfl
+
+private def aggregate (xs : List Cached) : Cached :=
+  let one : Quarters := ⟨1,1,1,1⟩
+  have h : one = quarters 1 := by simp [one, quarters, one_power, Nat.mod_eq_of_lt one_lt_p]
+  xs.foldl Cached.times ⟨⟨1, 1⟩, one, one, h, h⟩
+
+private theorem aggregate_eq (xs : List Cached) :
+    (aggregate xs).ct = int4096.product (xs.map Cached.ct) := by
+  have step (ys : List Cached) (init : Cached) :
+      (ys.foldl Cached.times init).ct = (ys.map Cached.ct).foldl int4096.times init.ct := by
+    induction ys generalizing init with
+    | nil => rfl
+    | cons y ys ih => rw [List.foldl_cons, ih, Cached.times_eq, List.map_cons, List.foldl_cons]
+  exact step xs _
+
+private def Cached.check (c : Cached) (scope : Scope) (key : Nat) (k : Comb.Prepared key)
+    (bound : Nat) (rs : List Response) :=
+  CombLimit.check scope.challenge key k c.ct (Comb.prepare _ c.left c.hl)
+    (Comb.prepare _ c.right c.hr) bound rs
+
+private def checkPrepared (shape : ContestShape) (ballot : Digest) (key : Nat) :
+    Value → Check Unit
+  | .array [_, .array columns, .array proofs, .array limits, .array []] => do
+    let cs ← columns.mapM readCached
+    let rs ← proofs.mapM readProof
+    let sums ← limits.mapM readProof
+    let k := Comb.keyTable key
+    for ((ct, proof), j) in (cs.zip rs).zipIdx do
+      let scope : Scope := ⟨ballot, shape.id, .selection j.toUInt64⟩
+      require (ct.check scope key k shape.bound proof) "proof.selection"
+    for proof in sums do
+      let scope : Scope := ⟨ballot, shape.id, .limit⟩
+      require ((aggregate cs).check scope key k shape.votesAllowed proof) "proof.limit"
+  | _ => .error "ballot.shape"
+
+private theorem checkPrepared_eq : checkPrepared = checkValue := by
+  funext shape ballot key v
+  unfold checkPrepared checkValue
+  split
+  · simp only [readColumns_eq, bind_map_left, List.zip_map_left, List.zipIdx_map,
+      List.forIn_map, Cached.check, CombLimit.check_eq, aggregate_eq, Prod.map, id_eq]
+  · rfl
+
+/-- Exercise the portable public verifier in native tests. Both paths check
+    the same pinned bytes and preserve every rejection, including its order. -/
+def verifyPortable (shape : ContestShape) (budget : Budget) (ballot : Digest) (key : Nat)
+    (expected : Digest) (raw : Bytes) : Check Unit := do
+  preflight shape budget key
+  let part ← BallotPart.bind shape expected raw
+  checkPrepared shape ballot key part
+
+theorem verifyPortable_eq : verifyPortable = verify := by
+  unfold verifyPortable verify
+  rw [checkPrepared_eq]
+
+private def selectedVerify :=
+  if System.Platform.target == "wasm32-wasip1" then verifyPortable else verify
+
+@[csimp] private theorem verify_eq_selected : verify = selectedVerify := by
+  unfold selectedVerify
+  split
+  · exact verifyPortable_eq.symm
+  · rfl
 
 /-- A passing proof check is about the exact bytes committed by the
     header, including the name, order and branch counts checked by bind. -/

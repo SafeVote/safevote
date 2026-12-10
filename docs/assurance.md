@@ -311,6 +311,15 @@ Given an independently checked effective style with unique contest identifiers, 
 
 ### Integer contest proofs
 
+[ContestProof.verifyPortable_eq](../SafeVote/Format2/ContestProof.lean)
+proves that the Wasm public verifier returns exactly the original result
+for every shape, budget, ballot digest, key, part digest and byte string.
+This includes malformed inputs and the order of refusal checks.
+[CombLimit.check_eq](../SafeVote/Format2/CombLimit.lean) preserves the
+challenge and every branch commitment. [The independent vectors](../tests/ContestProof.lean)
+run through both compiled paths. The lookup indices are public. These
+theorems make no claim about timing or private scalar operations.
+
 [ContestProof](../SafeVote/Format2/ContestProof.lean) checks every integer
 group element and its width, refuses identity first components and enforces
 scalar widths and ranges. It recomputes each selection proof and any required

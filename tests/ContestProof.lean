@@ -1,4 +1,5 @@
 import SafeVote.Format2.ContestProof
+import SafeVote.Format2.CombLimit
 
 /-! Synthetic draft §§3.3, 3.5, 6.4–6.5, sv2-int4096-sha256.
 Seed 00 × 32, H_B 01 × 32, contest “city”, K = g^7, B = 2, L = 3,
@@ -189,33 +190,33 @@ private def checkTranscript (j : Nat) (ct : Cipher) (v : Value) : IO Unit := do
   expect (!check rs.reverse) "portable branch order"
   expect (!check (rs.drop 1)) "portable missing response"
   expect (!check (⟨q, 0⟩ :: rs.drop 1)) "portable invalid scalar"
+  let table := SafeVote.Box.PublicProof.Comb.keyTable
+  let prepared := CombLimit.check scope.challenge key (table key) ct (table ct.a) (table ct.b) bound
+  expect (prepared rs) "prepared range proof"
+  expect (!prepared rs.reverse) "prepared branch order"
+  expect (!prepared (rs.drop 1)) "prepared missing response"
+  expect (!prepared (⟨q, 0⟩ :: rs.drop 1)) "prepared invalid scalar"
 
-def main : IO Unit := do
-  let raw ← unwrap (sealPart city caps hb key seed [0,1,2])
-  expect (raw.size == partSize && Hash.Sha256.Hex.encode raw == partHex) "independent ballot bytes"
-  expect (Hash.Sha256.Hex.encode (digest raw).val == partDigest) "part digest"
-  unwrap (verify city caps hb key (digest raw) raw)
+-- Exercise both compiled paths directly on every binding, shape, group
+-- and transcript case. The universal equivalence proof is in ContestProof.
+private def checkVerifier
+    (check : ContestShape → ContestRandomness.Budget → Digest → Nat → Digest → Bytes → Check Unit)
+    (raw : Bytes) : IO Unit := do
+  unwrap (check city caps hb key (digest raw) raw)
   let .array [name, .array cols, .array proofs, .array [lim], text] ←
       unwrap (BallotPart.bind city (digest raw) raw) | throw (IO.userError "part layout")
-  let mut cs : Array Cipher := #[]
-  for ((col, proof), j) in (cols.zip proofs).zipIdx do
-    let .array [.bytes a, .bytes b] := col | throw (IO.userError "column")
-    let ct : Cipher := ⟨num a, num b⟩
-    cs := cs.push ct
-    checkTranscript j ct proof
-  checkTranscript 3 (int4096.product cs.toList) lim
   let changed : Digest := ⟨zeros 32, by decide⟩
-  refused (verify city caps changed key (digest raw) raw) "proof.selection"
-  refused (verify city caps hb (power g 8) (digest raw) raw) "proof.selection"
-  refused (verify city caps hb 1 (digest raw) raw) "suite.element"
-  refused (verify city caps hb key changed raw) "ballot.part"
-  refused (verify city ⟨3,24⟩ hb key (digest raw) raw) "limits.exceeded"
+  refused (check city caps changed key (digest raw) raw) "proof.selection"
+  refused (check city caps hb (power g 8) (digest raw) raw) "proof.selection"
+  refused (check city caps hb 1 (digest raw) raw) "suite.element"
+  refused (check city caps hb key changed raw) "ballot.part"
+  refused (check city ⟨3,24⟩ hb key (digest raw) raw) "limits.exceeded"
   refused (sealPart city caps hb key seed [1,1,2]) "invalid-preparation"
   refused (sealPart {city with textCiphertexts := 1} caps hb key seed [0,1,2]) "class.unsupported"
   -- Recompute each digest to reach the proof checks rather than a hash mismatch.
   let altered := fun (columns selections : List Value) (limits : List Value) (reason : String) => do
     let b := Cbor.encode (.array [name, .array columns, .array selections, .array limits, text])
-    refused (verify city caps hb key (digest b) b) reason
+    refused (check city caps hb key (digest b) b) reason
   altered cols.reverse proofs.reverse [lim] "proof.selection"
   altered cols proofs [] "ballot.shape"
   let .array ls := lim | throw (IO.userError "limit")
@@ -225,13 +226,29 @@ def main : IO Unit := do
   for bad in [scalar q, zeros 31, zeros 33] do
     altered cols (.array (pair bad (scalar 0) :: ps.drop 1) :: rest) [lim] "suite.element"
   altered cols proofs [.array (pair (scalar 0) (scalar q) :: ls.drop 1)] "suite.element"
-  refused (verify city caps hb (p - 1) (digest raw) raw) "suite.element"
+  refused (check city caps hb (p - 1) (digest raw) raw) "suite.element"
   altered (pair (point g) (point (p - 1)) :: cols.drop 1) proofs [lim] "suite.element"
   for bad in [point p, point (p - 1), point 0, zeros 511, zeros 513] do
     altered (pair bad (point g) :: cols.drop 1) proofs [lim] "suite.element"
   altered (pair (point 1) (point g) :: cols.drop 1) proofs [lim] "ballot.shape"
   for shape in [{city with ranked := true, votesAllowed := 1}, {city with votesAllowed := 6}] do
     let part ← unwrap (sealPart shape caps hb key seed [2,2,2])
-    unwrap (verify shape caps hb key (digest part) part)
-    refused (verify city caps hb key (digest part) part) "ballot.shape"
+    unwrap (check shape caps hb key (digest part) part)
+    refused (check city caps hb key (digest part) part) "ballot.shape"
+
+def main : IO Unit := do
+  let raw ← unwrap (sealPart city caps hb key seed [0,1,2])
+  expect (raw.size == partSize && Hash.Sha256.Hex.encode raw == partHex) "independent ballot bytes"
+  expect (Hash.Sha256.Hex.encode (digest raw).val == partDigest) "part digest"
+  checkVerifier verify raw
+  checkVerifier verifyPortable raw
+  let .array [_, .array cols, .array proofs, .array [lim], _] ←
+      unwrap (BallotPart.bind city (digest raw) raw) | throw (IO.userError "part layout")
+  let mut cs : Array Cipher := #[]
+  for ((col, proof), j) in (cols.zip proofs).zipIdx do
+    let .array [.bytes a, .bytes b] := col | throw (IO.userError "column")
+    let ct : Cipher := ⟨num a, num b⟩
+    cs := cs.push ct
+    checkTranscript j ct proof
+  checkTranscript 3 (int4096.product cs.toList) lim
   IO.println "Draft integer selection and limit transcripts matched independent bytes and refusals."
