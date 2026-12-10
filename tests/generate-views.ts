@@ -1,10 +1,12 @@
 // Regenerate the synthetic signed views from the repository root after make build:
 // node tests/generate-views.ts > build/views.txt
 // node tests/generate-views.ts --multi > build/multi.txt
+// node tests/generate-views.ts --closed > build/closed.txt
 // Review the public fixture with RecordedViews.lean or MultiAudit.lean before replacing it.
 // Every run creates a new test election. No signing key is serialized.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { decode, encode, type Value } from "../engine/cbor.ts";
 import { printCheckpoint, printNote, sha256, treeHash } from "../engine/log.ts";
@@ -14,8 +16,9 @@ import { makeComposite } from "./log/checkpoint.ts";
 import { fixtureKey } from "./sig/composite.ts";
 
 const options = process.argv.slice(2);
-const multi = options.length === 1 && options[0] === "--multi";
-assert(options.length === 0 || multi, "expected only the optional --multi flag");
+const closed = options.length === 1 && options[0] === "--closed";
+const multi = closed || (options.length === 1 && options[0] === "--multi");
+assert(options.length === 0 || multi, "expected --multi, --closed or no flag");
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
   const encoded = encode(limits, value);
@@ -115,7 +118,15 @@ function row(
 ) {
   const msg = preimage("id", [scope, kind, 1n, statement]);
   const sign = (k: typeof intake) => k.sign(msg, Buffer.from("sv2/" + k.kind + "/" + kind)).sig;
-  const body = bytes([...statement, Array.isArray(signer) ? signer.map(sign) : sign(signer)]);
+  // Our witness and canvass each have one member, at zero-based index 0.
+  const signatures = Array.isArray(signer)
+    ? signer.map(sign)
+    : kind === "close-row"
+      ? [[0n, sign(signer)]]
+      : kind === "decision"
+        ? [0n, sign(signer)]
+        : sign(signer);
+  const body = bytes([...statement, signatures]);
   const id = sha256(msg);
   return { body, id, entry: bytes([kind, 1n, 1n, id, sha256(body), projection]) };
 }
@@ -202,6 +213,12 @@ function note(entries: Uint8Array[]) {
     ],
   });
 }
+const fingerprints = (stream: Uint8Array[]) => {
+  const hash = createHash("shake256", { outputLength: 48 });
+  hash.update("sv2/fingerprint\0");
+  for (const block of stream) hash.update(block);
+  return [["shake256-48", hash.digest()]];
+};
 const common = [raw, pin, hk, head, leaf, newKey];
 const bodies = ceremony.map((r) => r.body);
 const evidence = [item(parts, 1), change.body, first.body, oldKey, item(parts, 0)];
@@ -228,6 +245,90 @@ if (extra) {
     item(parts, 2),
   ];
   assert.equal(fields.length, 37);
+  if (closed) {
+    // §8.1 stream: no length frames, every named object follows the body
+    // that references it. The lock covers the *original* roll credentials.
+    type Signed = ReturnType<typeof row>;
+    const pairBytes = (r: Signed) => [r.entry, r.body];
+    const votingStream = [
+      ...ceremony.flatMap(pairBytes),
+      ...pairBytes(lock),
+      raw,
+      head,
+      leaf,
+      oldKey,
+      quiet.leaf,
+      quiet.credential,
+      active.leaf,
+      active.credential,
+      ...pairBytes(first),
+      item(parts, 0),
+      ...pairBytes(change),
+      newKey,
+      ...pairBytes(third),
+      item(parts, 2),
+      ...pairBytes(second),
+      item(parts, 1),
+    ];
+    function close(
+      kind: "voting" | "canvass",
+      entries: Uint8Array[],
+      additionalHashes: Value[],
+      signer = kind === "voting" ? witness.record : authority.record,
+      root = treeHash(entries),
+    ) {
+      const projection = [kind, BigInt(entries.length), root];
+      return row("close-row", [...projection, additionalHashes], projection, signer, hk);
+    }
+    function decision(
+      target: Uint8Array,
+      tracker: Uint8Array[],
+      status: string,
+      reason: string,
+      signer = authority.row,
+    ) {
+      const projection = [target, tracker, status];
+      return row("decision", [...projection, reason], projection, signer, hk);
+    }
+    // West's new ballot is cured. East withdraws. The old West ballot
+    // remains void and the middle account has no remote ballot.
+    const decisions = [
+      decision(handle, [second.id], "rejected", "reason.affidavit"),
+      decision(handle, [second.id], "cured", "reason.affidavit"),
+      decision(active.handle, [], "not-counted", "reason.withdrawn"),
+    ];
+    const throughDecisions = (voting: Signed) => [voting, ...decisions];
+    const prefix = (voting: Signed) => [...after, ...throughDecisions(voting).map((r) => r.entry)];
+    const fullNote = (voting: Signed, canvass: Signed) => note([...prefix(voting), canvass.entry]);
+    const voting = close("voting", after, []);
+    const canvass = close("canvass", prefix(voting), []);
+    const tail = [...throughDecisions(voting), canvass];
+    // 37 full checkpoint, 38–42 entries, 43–47 bodies. Fields 0–36 still
+    // carry the exact pre-close evidence used by the multi-account test.
+    fields.push(fullNote(voting, canvass), ...tail.map((r) => r.entry), ...tail.map((r) => r.body));
+
+    // 48–52: a second version with both fingerprints. Reuse the decisions.
+    const v = close("voting", after, fingerprints(votingStream));
+    const stream = [...votingStream, ...throughDecisions(v).flatMap(pairBytes)];
+    const c = close("canvass", prefix(v), fingerprints(stream));
+    fields.push(fullNote(v, c), ...pairBytes(v), ...pairBytes(c));
+
+    // 53–55: an otherwise valid signed record. The canvass fingerprint
+    // omits all rows from the voting close onward, yet the root is correct.
+    const wrong = close("canvass", prefix(v), fingerprints(votingStream));
+    fields.push(fullNote(v, wrong), ...pairBytes(wrong));
+    // 56–67: alternate signed entry/body pairs for individual refusal tests.
+    const invalid = [
+      close("voting", after, [], witness.record, treeHash(after.slice(0, -1))),
+      close("voting", after, [], authority.record),
+      decision(handle, [second.id], "rejected", "reason.affidavit", witness.row),
+      decision(handle, [third.id], "rejected", "reason.affidavit"),
+      decision(handle, [], "rejected", "reason.affidavit"),
+      decision(handle, [second.id], "rejected", "reason.unknown"),
+    ];
+    fields.push(...invalid.flatMap(pairBytes));
+    assert.equal(fields.length, 68);
+  }
 } else {
   // First 30 fields follow revision.txt. Append the earlier checkpoint,
   // a conflicting checkpoint and the alternate last entry, body and part.

@@ -24,8 +24,17 @@ def Mode.label : Mode → String
   | .test => "test"
   | .live => "live"
 
+inductive Acceptance where
+  | auto | reviewed
+  deriving DecidableEq
+
+def Acceptance.label : Acceptance → String
+  | .auto => "auto"
+  | .reviewed => "reviewed"
+
 structure Policy where
   replacement : Admission.Policy
+  acceptance : Acceptance
   allowed : List Token
   limits : Caps
   rules : List Value
@@ -60,7 +69,7 @@ def metadata : Value → Check (UInt64 × UInt64)
 def rule (key : String) (args : List Value) : Value := .array (.text key :: args)
 
 def policy (caps : Caps) (stop : UInt64) : Value → Check Policy
-  | .array [.text replace, .array [], .text "auto", .array [], .array [.text "draft-check"],
+  | .array [.text replace, .array [], .text accept, .array [], .array [.text "draft-check"],
       .array [.uint 0, .uint 0], .uint mismatch, .array [], .array kinds, .uint minimum,
       .array [.uint pub, .uint archive],
       .array [.uint contests, .uint opts, .uint cols, .uint roll, .uint text], .array []] => do
@@ -68,6 +77,10 @@ def policy (caps : Caps) (stop : UInt64) : Value → Check Policy
       | "last-counts" => pure Admission.Policy.lastCounts
       | "none" => pure Admission.Policy.single
       | "reissue" => pure Admission.Policy.reissue
+      | _ => throw "definition.invalid"
+    let acceptance ← match accept with
+      | "auto" => pure Acceptance.auto
+      | "reviewed" => pure Acceptance.reviewed
       | _ => throw "definition.invalid"
     require (stop ≤ pub && pub ≤ archive) "definition.invalid"
     require (!kinds.isEmpty && kinds.length ≤ 2) "definition.invalid"
@@ -79,10 +92,10 @@ def policy (caps : Caps) (stop : UInt64) : Value → Check Policy
       cols.toNat ≤ caps.columns && roll.toNat ≤ caps.roll && text.toNat ≤ caps.writeInBytes)
       "limits.exceeded"
     let limits := [Value.uint contests, .uint opts, .uint cols, .uint roll, .uint text]
-    return ⟨replacement, allowed,
+    return ⟨replacement, acceptance, allowed,
       ⟨contests.toNat, opts.toNat, cols.toNat, roll.toNat, text.toNat, caps.derivations⟩,
       [rule "credential-types" [.array kinds], rule "replacement" [.text replace],
-       rule "precedence" [.array []], rule "acceptance" [.text "auto"],
+       rule "precedence" [.array []], rule "acceptance" [.text acceptance.label],
        rule "cure-deadline" [.array []], rule "cast-as-intended" [.array [.text "draft-check"]],
        rule "check" [.array [.uint 0, .uint 0]], rule "mismatch-threshold" [.uint mismatch],
        rule "write-in-modes" [.array []], rule "minimum-group-size" [.uint minimum],

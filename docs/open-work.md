@@ -137,7 +137,7 @@ The [active checker](../SafeVote/Format2/Audit.lean) uses one indexed admission 
 ### Closing and public selection
 
 1. **Implemented.** [Selection](../SafeVote/Format2/Canvass.lean) applies the final void cutoff, ballot decisions, acceptance policy and handle decisions. Lean proves membership, fallback to the last eligible ballot and uniqueness per handle. [Fifteen cases](../tests/Canvass.lean) cover both acceptance policies. Inputs to this rule still require authentication.
-2. Verify the voting and canvass quorums, root and size at each close, named-body fingerprints and signed decisions. Check target ownership from the same authenticated log. Keep the existing pre-close receipt reader separate.
+2. **Signed rows implemented.** The [close and decision readers](assurance.md#signed-decisions-and-closes) verify each quorum, prefix size and root, and individual canvass signatures. Integrate named-body fingerprints, lifecycle order and target ownership from the same authenticated log. Keep the existing pre-close receipt reader separate.
 3. Compare both closes across independent sources, cover amended definitions and carry exactly the surviving encrypted parts into the tally. Public tags still link replacements.
 
 ## Private replacement and selection

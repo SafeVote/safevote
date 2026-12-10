@@ -61,3 +61,5 @@ import SafeVote.Format2.CeremonyCommit
 import SafeVote.Format2.Recorded
 import SafeVote.Format2.Audit
 import SafeVote.Format2.Canvass
+import SafeVote.Format2.Decision
+import SafeVote.Format2.Close

@@ -561,6 +561,26 @@ exercise two accounts at the admission stage with synthetic changes.
 
 The audit still holds the signed snapshot in memory. It caps the roll at 64 leaves, the log and ceremony at 256 entries each, encrypted parts at 4,096 and evidence beyond the separately bounded definition at 4 MiB. It cannot establish registration eligibility, freshness, decisions, closing or counting. Streaming the authenticated log remains open.
 
+### Signed decisions and closes
+
+The [decision reader](../SafeVote/Format2/Decision.lean) checks the signed
+statement, entry digest and public projection. The signer must be the indexed
+canvass member using its row key. The status must fit a handle or ballot
+target and the reason must be registered. Both automatic and reviewed acceptance
+are read from the pinned definition and preserved in its rule summary.
+[Decision tests](../tests/Decision.lean) exercise signer, projection, reason,
+target class and policy changes. Ownership of a tracker requires the log.
+
+The [close reader](../SafeVote/Format2/Close.lean) checks the size and Merkle
+root of the supplied prefix, sorted unique fingerprint names and strictly
+increasing signer indices. The witness quorum closes voting. The canvass
+quorum closes the decisions. Each submitted signature must pass all three
+record-key checks, even after reaching the threshold. `Checked.allParts`
+exposes those checks for every signed member. The [compiled tests](../tests/Close.lean)
+include a two-member quorum, duplicate indices, wrong roles and an invalid
+extra signature. Full lifecycle verification must supply the exact log prefix
+and recompute fingerprint values over the corresponding named bodies.
+
 ### Last eligible ballot
 
 [Canvass.effective_iff](../SafeVote/Format2/Canvass.lean) characterizes the
