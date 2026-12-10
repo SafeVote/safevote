@@ -42,10 +42,12 @@ remote-test: build
 	node publication/test.ts
 	node tests/fuzz_recount.ts --cases 300
 
-# The engine's own tests: plain Node scripts that need no build.
+# The engine's own tests. The shuffle's is a plain Node script. The codecs of format 2 need the
+# build: the Lean executable and the TypeScript read the same bytes and must agree.
 .PHONY: engine-test
-engine-test:
+engine-test: build
 	node tests/test_shuffle.ts
+	node tests/test_cbor.ts
 
 # The Lean recount and the browser's recount read the same edited records and must agree.
 # A longer campaign: make fuzz FUZZ="--seeds 1,2,3 --cases 5000"
