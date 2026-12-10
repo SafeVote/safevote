@@ -831,6 +831,20 @@ close with equal totals, different canvass decisions, and the same
 contests published in opposite orders. They accept a fresh valid witness
 signature over unchanged history and refuse a damaged signature.
 
+### Canvass across rule changes
+
+[AmendedCanvass](../SafeVote/Format2/AmendedCanvass.lean) reuses the indexed
+audit and [lifecycle checker](../SafeVote/Format2/Lifecycle.lean). It
+requires the admission receipts and scheduled ballot positions, handles
+and trackers to agree exactly. Both quorums and their fingerprints are
+checked against the actual ordered bytes, including the successor bodies.
+The [signed regression](../tests/AmendedSchedule.lean) also checks the
+fingerprint stream independently. `Checked.selected_iff` ties selection
+to the last eligible ballot, `no_duplicates` rules out two selections for
+one handle and `original` preserves the admitted receipt and surviving
+parts. A selected ballot can have zero surviving parts. See the
+[SVC1 packet](spec/amended-canvass-wire.md) for examples and limits.
+
 ### Admission across rule changes
 
 [AdmissionReport.verify](../SafeVote/Format2/AdmissionReport.lean) binds

@@ -101,6 +101,16 @@ revision. Its parts column only reflects changes in the definition. Do
 not sum these rows as votes. Run `make verify-admissions clients` for the
 shared synthetic history and signed alternate records.
 
+## Check the amended canvass
+
+Use `verifyAmendedCanvass` in Swift, Kotlin, Node and the browser, or
+`verify_amended_canvass` in Python and Rust. The C entry point is
+`safevote_verify_amended_canvass_v1`. Pass the same mode and pins as for
+admissions, followed by the [SVC1 evidence](spec/amended-canvass-wire.md).
+Decode the owned UTF-8 bytes as JSON after checking for `refuse <code>`.
+The selection is in registration order. Preserve both fingerprint warning
+lists and distinguish an empty parts list from an absent ballot.
+
 ## Format 2 integer recount
 
 Pass a bounded [SVT1 packet](spec/tally-wire.md) with independent 32-byte

@@ -146,7 +146,8 @@ private theorem effects_at {mode : Definition.Mode} {a code first} {start last :
 /-- A dropped contest or incompatible change in any later signed transition
     rules out the old part, independently of the final contest and style. -/
 theorem mandatory_excluded {mode : Definition.Mode} {start : Epoch mode} {view : View mode}
-    {code first entries bodies withRoll} (ok : scan start code first entries bodies withRoll = .ok view)
+    {code first entries bodies withRoll throughCanvass}
+    (ok : scan start code first entries bodies withRoll throughCanvass = .ok view)
     {change : Change} (mem : change ∈ view.changes) (later : state < change.state)
     {old next : Fields} (before : fields change.before = .ok old)
     (after : fields change.after = .ok next) {c : Contest} (inside : c ∈ old.contests)

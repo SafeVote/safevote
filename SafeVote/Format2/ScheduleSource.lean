@@ -82,20 +82,22 @@ private theorem Timed.push {n : Nat} (ok : Timed bs none n) (handle tracker : By
       exact Nat.lt_succ_self _
 
 private abbrev State := List Bytes × List LockedLog.Earlier × List Bytes × Option Boundary ×
-  Option Boundary × List Canvass.Ballot × List Canvass.Ruling × List Bytes × Std.Legacy.Range
+  Option Boundary × List Canvass.Ballot × List Canvass.Ruling × List Bytes ×
+  List (Bytes × Bytes) × Std.Legacy.Range
 
 private def State.timed (s : State) : Prop :=
-  Timed s.2.2.2.2.2.1.reverse s.2.2.2.1 s.2.2.2.2.2.2.2.2.start
+  Timed s.2.2.2.2.2.1.reverse s.2.2.2.1 s.2.2.2.2.2.2.2.2.2.start
 
 private def Inv (rows rest : List RollPrefix.Row) (s : State) : Prop :=
-  let rg := s.2.2.2.2.2.2.2.2
+  let rg := s.2.2.2.2.2.2.2.2.2
   rg.stop = rows.length ∧ rg.step = 1 ∧
     ∃ prior, rows = prior ++ rest ∧ prior.length = rg.start ∧
       Aligned rows prior s.2.2.2.2.2.1.reverse ∧ s.timed
 
 private theorem schedule_aligned {a : Authorities.Block} {valid : Authorities.validate a = .ok ()}
     {raw : Bytes} {code : Digest} {hs : List Bytes} {x : Input} {record : Schedule}
-    (read : schedule a valid raw code hs x = .ok record) :
+    {amendments : List (Bytes × Bytes)}
+    (read : schedule a valid raw code hs x amendments = .ok record) :
     Aligned x.snapshot.rows x.snapshot.rows record.ballots ∧
     record.ballots.Pairwise (fun a b => a.position < b.position) ∧
     ∀ b ∈ record.ballots, b.position < record.voting.position := by
@@ -118,7 +120,7 @@ private theorem schedule_aligned {a : Authorities.Block} {valid : Authorities.va
       next => contradiction
     next => contradiction
   · intro row rest state result inv step
-    obtain ⟨ceremony, ballots, remaining, voting, canvass, seen, rulings, chunks, rg⟩ := state
+    obtain ⟨ceremony, ballots, remaining, voting, canvass, seen, rulings, chunks, changes, rg⟩ := state
     obtain ⟨stop, stride, prior, all, pos, before, timed⟩ := inv
     change Timed seen.reverse voting rg.start at timed
     dsimp only at stop stride pos before step
@@ -185,18 +187,26 @@ private theorem schedule_aligned {a : Authorities.Block} {valid : Authorities.va
         next =>
           split at step
           next =>
-            obtain ⟨_, _, step⟩ := Box.bind_ok.mp step
-            rw [← Box.pure_ok.mp step]
-            exact ⟨stop, stride, prior ++ [row], advance, shifted, keep, later⟩
+            split at step
+            next =>
+              rw [← Box.pure_ok.mp step]
+              exact ⟨stop, stride, prior ++ [row], advance, shifted, keep, later⟩
+            next => contradiction
           next =>
             split at step
             next =>
+              obtain ⟨_, _, step⟩ := Box.bind_ok.mp step
+              rw [← Box.pure_ok.mp step]
+              exact ⟨stop, stride, prior ++ [row], advance, shifted, keep, later⟩
+            next =>
               split at step
               next =>
-                rw [← Box.pure_ok.mp step]
-                exact ⟨stop, stride, prior ++ [row], advance, shifted, keep, later⟩
+                split at step
+                next =>
+                  rw [← Box.pure_ok.mp step]
+                  exact ⟨stop, stride, prior ++ [row], advance, shifted, keep, later⟩
+                next => contradiction
               next => contradiction
-            next => contradiction
   · intro state inv
     obtain ⟨_, _, prior, all, _, ok, timed⟩ := inv
     rw [List.append_nil] at all
@@ -208,7 +218,8 @@ private theorem schedule_aligned {a : Authorities.Block} {valid : Authorities.va
     either close signature or the replay of the voter roll. -/
 theorem schedule_ordered {a : Authorities.Block} {valid : Authorities.validate a = .ok ()}
     {raw : Bytes} {code : Digest} {hs : List Bytes} {x : Input} {record : Schedule}
-    (read : schedule a valid raw code hs x = .ok record) :
+    {amendments : List (Bytes × Bytes)}
+    (read : schedule a valid raw code hs x amendments = .ok record) :
     record.ballots.Pairwise (fun a b => a.position < b.position) ∧
     ∀ b ∈ record.ballots, b.position < record.voting.position :=
   (schedule_aligned read).2
@@ -270,6 +281,24 @@ theorem Checked.counted_iff_greatest (v : Checked d code x) (b : Canvass.Ballot)
 
 /-- The position is an index in the original log. The evidence index counts
     only ballot headers strictly before that position. -/
+theorem schedule_ballot_at {a : Authorities.Block} {valid : Authorities.validate a = .ok ()}
+    {hs : List Bytes} {record : Schedule} {amendments : List (Bytes × Bytes)}
+    (read : schedule a valid raw code hs x amendments = .ok record) {i : Nat} {b : Canvass.Ballot}
+    (atBallot : record.ballots[i]? = some b) :
+    ∃ row entry, x.snapshot.rows[b.position]? = some row ∧
+      LogEntry.decode ⟨16, Log.maxEntryBytes⟩ row.raw = .ok entry ∧
+      entry.rowType.val = "ballot-header" ∧ Audit.subject entry = b.handle ∧
+      entry.id.val = b.tracker ∧
+      (LockedLog.publicHeaders ((x.snapshot.rows.take b.position).map RollPrefix.Row.raw)).length = i :=
+  (schedule_aligned read).1.2 i b atBallot
+
+theorem schedule_ballots_length {a : Authorities.Block} {valid : Authorities.validate a = .ok ()}
+    {hs : List Bytes} {record : Schedule} {amendments : List (Bytes × Bytes)}
+    (read : schedule a valid raw code hs x amendments = .ok record) :
+    record.ballots.length =
+      (LockedLog.publicHeaders (x.snapshot.rows.map RollPrefix.Row.raw)).length :=
+  (schedule_aligned read).1.1
+
 theorem Checked.ballot_at (v : Checked d code x) {i : Nat} {b : Canvass.Ballot}
     (atBallot : v.record.ballots[i]? = some b) :
     ∃ row entry, x.snapshot.rows[b.position]? = some row ∧
@@ -277,12 +306,12 @@ theorem Checked.ballot_at (v : Checked d code x) {i : Nat} {b : Canvass.Ballot}
       entry.rowType.val = "ballot-header" ∧ Audit.subject entry = b.handle ∧
       entry.id.val = b.tracker ∧
       (LockedLog.publicHeaders ((x.snapshot.rows.take b.position).map RollPrefix.Row.raw)).length = i :=
-  (schedule_aligned v.read).1.2 i b atBallot
+  schedule_ballot_at v.read atBallot
 
 /-- Admission and scheduling consume exactly the same number of ballots. -/
 theorem Checked.ballots_length (v : Checked d code x) :
     v.record.ballots.length = x.snapshot.ballots.length := by
-  rw [(schedule_aligned v.read).1.1]
+  rw [schedule_ballots_length v.read]
   simpa only [List.length_map] using
     (congrArg List.length v.admitted.scan.steps.consumed.2).symm
 

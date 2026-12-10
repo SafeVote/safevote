@@ -36,7 +36,9 @@ export function frameAdmissions(v: AdmissionsView): Buffer {
   ]);
 }
 
-export function amendedFixture(): {
+export function amendedFixture(
+  fields: Buffer[] = definitionLines("tests/fixtures/amended-audit.txt"),
+): {
   pin: string;
   election: string;
   valid: Buffer;
@@ -48,7 +50,6 @@ export function amendedFixture(): {
   early: Buffer;
   view: AdmissionsView;
 } {
-  const fields = definitionLines("tests/fixtures/amended-audit.txt");
   assert.equal(fields.length, 64);
   const raw = (i: number) => item(fields, i);
   const rules: DefinitionView = {

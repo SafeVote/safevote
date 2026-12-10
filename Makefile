@@ -28,6 +28,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	node tests/test_tally.ts
 	node tests/test_definition.ts
 	node tests/test_amended.ts
+	node tests/test_amended_close.ts
 	python3 tests/test_remote_profile.py
 	python3 tests/test_reconcile.py
 	python3 tests/test_private_selection.py
@@ -53,7 +54,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 # The signed fixtures do substantial 4096-bit arithmetic. Compile their
 # drivers against the same archives as the native clients.
 .PHONY: signed-ballot-test verify-canvass
-signed-ballot-test: drivers := SignedBallot RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection CeremonyCommit CeremonyKeys CeremonyShare CeremonyFinal Ceremony Audit AccountScan MultiAudit RecordedViews Decision Close Lifecycle CountRow SumShares Tally
+signed-ballot-test: drivers := SignedBallot RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyShare CeremonyFinal Ceremony Audit AccountScan MultiAudit RecordedViews Decision Close Lifecycle CountRow SumShares Tally
 verify-canvass: drivers := Lifecycle
 signed-ballot-test verify-canvass: native
 	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
@@ -291,6 +292,7 @@ help:
 	  'make dev        Start a temporary election on this computer' \
 	  'make verify     Check two sample receipts in Lean, offline' \
 	  'make verify-recorded  Replay the signed format 2 ballot fixture' \
+	  'make verify-amended-canvass  Check both closes and final ballot selection after amendments' \
 	  'make verify-admissions  Replay every ballot through rule and credential changes' \
 	  'make verify-definition  Check witnessed rule changes and a recorded ballot' \
 	  'make verify-tally  Recount witnessed format 2 integer elections' \
@@ -327,6 +329,10 @@ doctor:
 
 dev: doctor build web
 	node scripts/dev/server.ts
+
+.PHONY: verify-amended-canvass
+verify-amended-canvass: build
+	node tests/test_amended_close.ts
 
 .PHONY: verify-admissions
 verify-admissions: build

@@ -16,13 +16,14 @@ private def config {mode : Definition.Mode} (r : Result mode) (x : AdmissionWire
   r.start.checked.config ⟨ContestProof.digest x.rules.head, r.ceremony.digest, r.ceremony.keys,
     r.ceremony.entries, code⟩ seed
 
-structure Checked (mode : Definition.Mode) (pin code : Digest) (x : AdmissionWire.Input) where
+structure Checked (mode : Definition.Mode) (pin code : Digest) (x : AdmissionWire.Input) (closed : Bool := false) where
   timeline : Result mode
-  replayed : verifyRows mode pin code x.rules x.rows = .ok timeline
+  replayed : verifyRows mode pin code x.rules x.rows closed = .ok timeline
   roster : Roll.Audited timeline.start.checked.election.units (ContestProof.digest x.rules.head)
     x.rules.head (x.roll.map Prod.fst)
   seed : Definition.Style
   index : Audit.AccountIndex (config timeline x code seed) timeline.start.checked.election.styles x.roll
+  built : Audit.AccountIndex.build (config timeline x code seed) timeline.start.checked.election.styles x.roll = .ok index
   changes : List Roll.Change
   signed : RollAmendment.Authenticated 1 code timeline.start.checked.election.authorities.rowKeys
     timeline.projected changes
@@ -30,11 +31,11 @@ structure Checked (mode : Definition.Mode) (pin code : Digest) (x : AdmissionWir
   receipts : List AmendedScan.Receipt
   trace : Trace timeline index.table 0 [] x.rules.entries x.ballots changes final receipts
 
-def verify (mode : Definition.Mode) (pin code : Digest) (x : AdmissionWire.Input) :
-    Check (Checked mode pin code x) := do
+def verify (mode : Definition.Mode) (pin code : Digest) (x : AdmissionWire.Input) (closed : Bool := false) :
+    Check (Checked mode pin code x closed) := do
   require (x.roll.length ≤ 64 && x.rules.entries.length ≤ 256 && x.ballots.length ≤ 256)
     "limits.exceeded"
-  match replayed : verifyRows mode pin code x.rules x.rows with
+  match replayed : verifyRows mode pin code x.rules x.rows closed with
   | .error e => throw e
   | .ok r =>
     let locked := r.start.checked.election
@@ -44,19 +45,21 @@ def verify (mode : Definition.Mode) (pin code : Digest) (x : AdmissionWire.Input
     let c := config r x code seed
     require (RollPrefix.rolesOK (c.context x.rules.entries.length 1) c.trust c.rowKeys)
       "definition.invalid"
-    let idx ← Audit.AccountIndex.build c locked.styles x.roll
-    let changes ← RollAmendment.verifyAll 1 code locked.authorities.rowKeys r.projected
-    let out ← AmendedScan.scan r idx.table x.rules.entries x.ballots changes.val
-    return ⟨r,replayed,roster,seed,idx,changes.val,changes.property,
-      out.val.1,out.val.2,out.property⟩
+    match built : Audit.AccountIndex.build c locked.styles x.roll with
+    | .error e => throw e
+    | .ok idx =>
+      let changes ← RollAmendment.verifyAll 1 code locked.authorities.rowKeys r.projected
+      let out ← AmendedScan.scan r idx.table x.rules.entries x.ballots changes.val
+      return ⟨r,replayed,roster,seed,idx,built,changes.val,changes.property,
+        out.val.1,out.val.2,out.property⟩
 
-theorem Checked.index_root {mode pin code x} (v : Checked mode pin code x) :
+theorem Checked.index_root {mode pin code x closed} (v : Checked mode pin code x closed) :
     Log.mth (v.index.roster.map (fun r => r.pair.1)) = v.roster.head.root.val := by
   have ordered := congrArg (List.map Prod.fst) v.index.ordered
   rw [List.map_map] at ordered
   exact (congrArg Log.mth ordered).trans v.roster.root
 
-private def receipt (b : AmendedScan.Receipt) : Json :=
+def receipt (b : AmendedScan.Receipt) : Json :=
   Json.mkObj [("position",toJson b.position), ("tracker",toJson (Hash.Sha256.Hex.encode b.tracker.val)),
     ("state",toJson b.header.state.toNat), ("revision",toJson b.header.revision.toNat),
     ("parts",toJson (b.retained.map fun p => p.1.val))]

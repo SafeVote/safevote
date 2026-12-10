@@ -35,9 +35,12 @@ def target (handles : List Bytes) (seen : List Canvass.Ballot) (d : Ruling) : Bo
     seen.any fun b => b.handle == d.handle && b.tracker == t
 
 /-- Called only after the admission pass has authenticated all ballot
-    bodies, credential changes, the exact ceremony and the lock. -/
+    bodies, credential changes, the exact ceremony, lock and any amendments.
+    Each amendment contributes its signed body and complete successor in
+    entry order (§8.1). The supported integer profile excludes presets. -/
 def schedule (a : Authorities.Block) (valid : Authorities.validate a = .ok ())
-    (raw : Bytes) (code : Digest) (handles : List Bytes) (x : Input) : Check Schedule := do
+    (raw : Bytes) (code : Digest) (handles : List Bytes) (x : Input)
+    (amendments : List (Bytes × Bytes) := []) : Check Schedule := do
   let s := x.snapshot
   let mut ceremony := s.ceremonyBodies
   let mut ballots := s.ballots
@@ -47,6 +50,7 @@ def schedule (a : Authorities.Block) (valid : Authorities.validate a = .ok ())
   let mut seen : List Canvass.Ballot := []
   let mut rulings := []
   let mut chunks := []
+  let mut changes := amendments
   for row in s.rows, i in [:s.rows.length] do
     require canvass.isNone "close.order"
     let entry ← LogEntry.decode ⟨16,Log.maxEntryBytes⟩ row.raw
@@ -74,6 +78,10 @@ def schedule (a : Authorities.Block) (valid : Authorities.validate a = .ok ())
     else if kind == "roll-amend" then
       let some (body,key) := row.replacement | throw "row.missing"
       chunks := key :: body :: chunks
+    else if kind == "definition-amend" then
+      let (body, definition) :: more := changes | throw "row.missing"
+      changes := more
+      chunks := definition :: body :: chunks
     else if kind == "lock" then
       chunks := s.rollHead :: raw :: s.lock :: chunks
       for (leaf,credential) in s.roll do chunks := credential :: leaf :: chunks
@@ -84,7 +92,8 @@ def schedule (a : Authorities.Block) (valid : Authorities.validate a = .ok ())
     else throw "class.unsupported"
   let some v := voting | throw "close.order"
   let some c := canvass | throw "close.order"
-  require (remaining.isEmpty && ballots.isEmpty && ceremony.isEmpty) "encoding.shape"
+  require (remaining.isEmpty && ballots.isEmpty && ceremony.isEmpty && changes.isEmpty)
+    "encoding.shape"
   return ⟨v,c,seen.reverse,rulings.reverse⟩
 
 def Boundary.prior (b : Boundary) (x : Input) :=
@@ -154,6 +163,33 @@ structure Checked (d : Definition.Checked caps mode pin raw) (code : Digest) (x 
   votingPrints : checkPrints record.voting voting.fingerprints = .ok votingUnknown
   canvassPrints : checkPrints record.canvass canvass.fingerprints = .ok canvassUnknown
 
+/-- The schedule and admission pass are separate. These checks apply to
+    both the original and the amended schedule of authenticated bodies. -/
+structure Certified (a : Authorities.Block) (code : Digest) (x : Input) (record : Schedule) where
+  positioned : Positioned x record
+  voting : Close.Checked a 1 code "voting" (record.voting.prior x)
+    record.voting.entry record.voting.body
+  canvass : Close.Checked a 1 code "canvass" (record.canvass.prior x)
+    record.canvass.entry record.canvass.body
+  votingUnknown : List String
+  canvassUnknown : List String
+  votingPrints : checkPrints record.voting voting.fingerprints = .ok votingUnknown
+  canvassPrints : checkPrints record.canvass canvass.fingerprints = .ok canvassUnknown
+
+def certify (a : Authorities.Block) (valid : Authorities.validate a = .ok ())
+    (code : Digest) (x : Input) (record : Schedule) : Check (Certified a code x record) := do
+  let pos ← positions x record
+  let v := record.voting
+  let c := record.canvass
+  let voting ← Close.verifyWith a valid 1 code "voting" (v.prior x) v.entry v.body
+  let canvass ← Close.verifyWith a valid 1 code "canvass" (c.prior x) c.entry c.body
+  match pv : checkPrints v voting.fingerprints with
+  | .error reason => throw reason
+  | .ok vu =>
+    match pc : checkPrints c canvass.fingerprints with
+    | .error reason => throw reason
+    | .ok cu => return ⟨pos.down,voting,canvass,vu,cu,pv,pc⟩
+
 def verify (d : Definition.Checked caps mode pin raw) (code : Digest) (x : Input) :
     Check (Checked d code x) := do
   require ((x.bodies.take 257).length ≤ 256 &&
@@ -166,17 +202,10 @@ def verify (d : Definition.Checked caps mode pin raw) (code : Digest) (x : Input
     match read : schedule a valid raw code (handles (x := x) audit.val) x with
     | .error reason => throw reason
     | .ok record =>
-      let pos ← positions x record
-      let v := record.voting
-      let c := record.canvass
-      let voting ← Close.verifyWith a valid 1 code "voting" (v.prior x) v.entry v.body
-      let canvass ← Close.verifyWith a valid 1 code "canvass" (c.prior x) c.entry c.body
-      match pv : checkPrints v voting.fingerprints with
-      | .error reason => throw reason
-      | .ok vu =>
-        match pc : checkPrints c canvass.fingerprints with
-        | .error reason => throw reason
-        | .ok cu => return ⟨audit.val,audit.property,valid,record,read,pos.down,voting,canvass,vu,cu,pv,pc⟩
+      let closes ← certify a valid code x record
+      return ⟨audit.val,audit.property,valid,record,read,closes.positioned,closes.voting,
+        closes.canvass,closes.votingUnknown,closes.canvassUnknown,closes.votingPrints,
+        closes.canvassPrints⟩
 
 def Checked.eligible (v : Checked d code x) : Canvass.Ballot → Bool :=
   Canvass.eligible (d.election.policy.acceptance == .reviewed) v.record.decisions

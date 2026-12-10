@@ -6,7 +6,7 @@ import SafeVote.Format2.LogRow
 import SafeVote.Format2.Ceremony
 import SafeVote.Box.Protocol
 
-/-! # A witnessed prefix of election rules, before either close
+/-! # A witnessed timeline of election rules
 
 The locked definition and code are supplied independently. Every new
 definition uses the same authority keys. The signed log, never the sender
@@ -102,10 +102,13 @@ private def inspectHeader (entry : LogEntry) (n : Nat) : Check Unit := do
 
 /-- In the whole-roll profile, projection and signature checks for roll
     replacements are separate from the ordered definition transitions. -/
-private def inspectOther (withRoll : Bool) (entry : LogEntry) : Check Unit := do
+private def inspectOther (withRoll throughCanvass : Bool) (entry : LogEntry) : Check Unit := do
   let t := entry.rowType.val
   if t == "lock" || ["ceremony-commit","ceremony-share","ceremony-final"].contains t then
     throw "lock.order"
+  else if throughCanvass && (t == "close-row" || t == "decision") then
+    -- Lifecycle.schedule and its caller authenticate decisions and both closes.
+    pure ()
   else if ["close-row","count-row","open-row","ballots-row","mix-row","export-row"].contains t then
     throw "close.order"
   else if t == "roll-amend" then
@@ -116,8 +119,9 @@ private def inspectOther (withRoll : Bool) (entry : LogEntry) : Check Unit := do
   else if entry.critical then throw "row.unknown-critical"
 
 def scan (start : Epoch mode) (code : Digest) (first : Nat)
-    (entries : List Bytes) (changes : List (Bytes × Bytes)) (withRoll : Bool := false) :
-    Check (View mode) := do
+    (entries : List Bytes) (changes : List (Bytes × Bytes)) (withRoll : Bool := false)
+    (throughCanvass : Bool := false) : Check (View mode) := do
+  require (!throughCanvass || withRoll) "class.unsupported"
   let a := start.checked.election.authorities
   match valid : Authorities.validate a with
   | .error e => throw e
@@ -148,7 +152,7 @@ def scan (start : Epoch mode) (code : Digest) (first : Nat)
         inspectHeader entry ids.length
         headers := (pos,entry) :: headers
       else
-        inspectOther withRoll entry
+        inspectOther withRoll throughCanvass entry
     require remaining.isEmpty "invalid-wire"
     return ⟨current, ids, report.reverse, headers.reverse, successors.reverse⟩
 
@@ -197,12 +201,13 @@ private abbrev LoopState (mode : Definition.Mode) :=
     List (Nat × LogEntry) × List (Epoch mode) × Std.Legacy.Range
 
 variable {start : Epoch mode} {code : Digest} {first : Nat} {entries : List Bytes}
-  {changes : List (Bytes × Bytes)} {view : View mode} {withRoll : Bool}
+  {changes : List (Bytes × Bytes)} {view : View mode} {withRoll throughCanvass : Bool}
 
-theorem scan_trace (ok : scan start code first entries changes withRoll = .ok view) :
+theorem scan_trace (ok : scan start code first entries changes withRoll throughCanvass = .ok view) :
     Trace start.checked.election.authorities code first start [] entries changes
       view.current view.ids view.changes view.headers view.successors := by
   unfold scan at ok
+  obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
   dsimp only at ok
   split at ok
   · cases ok
@@ -315,7 +320,7 @@ theorem Trace.successors_ok {a code first} {start final : Epoch mode}
 
 /-- Neither attached bodies nor unrelated log entries can add to, omit
     or reorder the authenticated amendment sequence. -/
-theorem scan_ok (ok : scan start code first entries changes withRoll = .ok view) :
+theorem scan_ok (ok : scan start code first entries changes withRoll throughCanvass = .ok view) :
     view.ids = amendmentIds entries ∧
     view.current.number.toNat = start.number.toNat + view.ids.length ∧
     view.changes.length = view.ids.length ∧ view.current.fields.fixed = start.fields.fixed := by
@@ -369,7 +374,7 @@ def Result.epochAt? (r : Result mode) (state : Nat) : Option (Epoch mode) :=
   (r.start :: r.view.successors)[state]?
 
 private def verifyCore (mode : Definition.Mode) (pin code : Digest) (x : DefinitionWire.Input)
-    (supplied : Option (List RollPrefix.Row)) :
+    (supplied : Option (List RollPrefix.Row)) (throughCanvass : Bool) :
     Check (Result mode) := do
   require (x.entries.length ≤ 4096 && x.changes.length ≤ 64) "limits.exceeded"
   let rows ← match supplied with
@@ -399,7 +404,7 @@ private def verifyCore (mode : Definition.Mode) (pin code : Digest) (x : Definit
   require (lock.rowType.val == "lock") "lock.order"
   let history : BallotContext.History := ⟨pin,headDigest,ceremony.digest,ceremony.keys,[],by decide⟩
   let _ ← ElectionLock.verify 1 history code a.recordKeys ⟨lock, x.lock⟩
-  let view ← scan start code (ceremony.entries.length + 1) rest x.changes supplied.isSome
+  let view ← scan start code (ceremony.entries.length + 1) rest x.changes supplied.isSome throughCanvass
   -- The roll remains locked even if a later version restores its limit.
   require (view.changes.all fun c => head.size.toNat ≤ c.rollLimit) "limits.exceeded"
   return ⟨start,drafts.oldest,view,log,ceremony,projected⟩
@@ -407,20 +412,21 @@ private def verifyCore (mode : Definition.Mode) (pin code : Digest) (x : Definit
 /-- Original SVD1 profile. There are no roll-amendment attachments. -/
 def verify (mode : Definition.Mode) (pin code : Digest) (x : DefinitionWire.Input) :
     Check (Result mode) :=
-  verifyCore mode pin code x none
+  verifyCore mode pin code x none false
 
-/-- Whole-roll pre-close rules audit. This checks attachment placement,
-    not replacement signatures, roll succession or ballot admission.
-    The caller must authenticate those against these exact rows. -/
+/-- Whole-roll rules audit. The caller authenticates the projected
+    replacements, roll succession and ballots against these exact rows.
+    When throughCanvass is enabled, it must also check the schedule,
+    decisions and both close bodies before using the result. -/
 def verifyRows (mode : Definition.Mode) (pin code : Digest) (x : DefinitionWire.Input)
-    (rows : List RollPrefix.Row) : Check (Result mode) :=
-  verifyCore mode pin code x (some rows)
+    (rows : List RollPrefix.Row) (throughCanvass : Bool := false) : Check (Result mode) :=
+  verifyCore mode pin code x (some rows) throughCanvass
 
 /-- A successful whole-roll audit returns exactly the replacement evidence
     projected from the authenticated raw entries. Each state after the lock
     retains the supplied definition bytes and the signed amendment's pin. -/
 theorem verifyRows_ok {pin : Digest} {x : DefinitionWire.Input} {rows : List RollPrefix.Row}
-    {r : Result mode} (ok : verifyRows mode pin code x rows = .ok r) :
+    {r : Result mode} (ok : verifyRows mode pin code x rows throughCanvass = .ok r) :
     rows.map RollPrefix.Row.raw = x.entries ∧
     RollPrefix.project rows = .ok r.projected ∧
     r.start.raw = x.locked ∧ r.start.pin = pin ∧

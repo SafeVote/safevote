@@ -71,6 +71,7 @@ import SafeVote.Format2.SumCollect
 import SafeVote.Format2.TallyLog
 import SafeVote.Format2.Tally
 import SafeVote.Format2.AmendedSource
+import SafeVote.Format2.AmendedCanvass
 import SafeVote.Format2.AdmissionReport
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.DefinitionSelection

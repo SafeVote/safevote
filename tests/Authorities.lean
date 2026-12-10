@@ -148,6 +148,19 @@ private def rowTests (pin : Digest) (raw : Bytes) : IO Unit := do
   let .ok view := scanRoll [roll, header] | throw (IO.userError "roll changed definition state")
   unless view.ids.isEmpty && view.successors.isEmpty && view.headers.map Prod.fst == [8] do
     throw (IO.userError "roll changed definition sequence or ballot position")
+  -- Only the whole-roll canvass profile can defer these rows to the schedule.
+  let scanCanvass := fun entries => DefinitionTimeline.scan start.val pin 7 entries [] true true
+  let close := row (.of "close-row") true 1
+  let decision := row (.of "decision") true 1
+  failWith (DefinitionTimeline.scan start.val pin 7 [] [] false true) "class.unsupported"
+  failWith (scan [close]) "close.order"
+  failWith (scan [decision]) "class.unsupported"
+  failWith (scanCanvass [row (.of "count-row") true 1]) "close.order"
+  failWith (scanCanvass [row (.of "unknown") true 1]) "row.unknown-critical"
+  let .ok through := scanCanvass [decision, roll, header, close, decision, close]
+    | throw (IO.userError "whole-roll canvass rows refused")
+  unless through.ids.isEmpty && through.successors.isEmpty && through.headers.map Prod.fst == [9] do
+    throw (IO.userError "canvass rows changed definition sequence or ballot position")
   let extension := row (.of "future-extension") false 2
   let .ok _ := scan [extension, row (.of "readiness") false 1, row (.of "check-report") false 1]
     | throw (IO.userError "skippable entry refused")

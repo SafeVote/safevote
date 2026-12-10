@@ -8,6 +8,8 @@
 // node tests/generate-views.ts --scale-v2 2  # same workload, lock the second version
 // node tests/generate-views.ts --definition-amend > build/definition-amend.txt
 // node tests/generate-views.ts --amended-audit > build/amended-audit.txt
+// node tests/generate-views.ts --amended-close > build/amended-close.txt  # through both closes
+// node tests/generate-views.ts --amended-tally > build/amended-close.txt  # include count cases
 // Review the generated evidence with the matching compiled Lean tests before replacing a fixture.
 // Every run creates a new test election. No signing key is serialized.
 import assert from "node:assert/strict";
@@ -27,7 +29,9 @@ import { frameTally } from "./tally-fixture.ts";
 
 const options = process.argv.slice(2);
 const laterLock = options[0] === "--scale-v2";
-const amendedAudit = options.length === 1 && options[0] === "--amended-audit";
+const amendedTally = options.length === 1 && options[0] === "--amended-tally";
+const amendedClose = amendedTally || (options.length === 1 && options[0] === "--amended-close");
+const amendedAudit = amendedClose || (options.length === 1 && options[0] === "--amended-audit");
 const amendments = amendedAudit || (options.length === 1 && options[0] === "--definition-amend");
 const scaledRun = options[0] === "--scale" || laterLock;
 const scale = scaledRun ? Number(options[1]) : 0;
@@ -48,7 +52,7 @@ const closed = districts || tally || (options.length === 1 && options[0] === "--
 const multi = amendedAudit || closed || (options.length === 1 && options[0] === "--multi");
 assert(
   options.length === 0 || multi || amendments || scale > 0,
-  "expected --multi, --closed, --tally, --districts, --definition-amend, --amended-audit, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  "expected --multi, --closed, --tally, --districts, --definition-amend, --amended-audit, --amended-close, --amended-tally, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -404,6 +408,17 @@ function close(
   return row("close-row", [...projection, additionalHashes], projection, signer, hk);
 }
 
+function decision(
+  target: Uint8Array,
+  tracker: Uint8Array[],
+  status: string,
+  reason: string,
+  signer = authority.row,
+) {
+  const projection = [target, tracker, status];
+  return row("decision", [...projection, reason], projection, signer, hk);
+}
+
 const reissue = (previous = oldId) =>
   row(
     "roll-amend",
@@ -516,6 +531,137 @@ if (amendments) {
       note([...before, west2.entry, change.entry]), // 63 new credential used before reissue
     ];
     assert.equal(fields.length, 64);
+    if (amendedClose) {
+      // §8.1 includes the exact new definition after each amendment,
+      // even when that change voids a part hashed earlier in the stream.
+      const throughReissue = [
+        ...ceremony.flatMap(pairBytes),
+        ...pairBytes(lock),
+        raw,
+        head,
+        leaf,
+        oldKey,
+        quiet.leaf,
+        quiet.credential,
+        active.leaf,
+        active.credential,
+        ...pairBytes(west1),
+        item(sealed, 0),
+        ...pairBytes(title),
+        v2,
+        ...pairBytes(east1),
+        item(sealed, 2),
+        ...pairBytes(optionsChanged),
+        v3,
+        ...pairBytes(change),
+        newKey,
+      ];
+      const last = [...pairBytes(west2), item(sealed, 1)];
+      const votingStream = [...throughReissue, ...last];
+      const voting = close("voting", after, fingerprints(votingStream));
+      const reject = decision(handle, [west1.id], "rejected", "reason.affidavit");
+      const finish = (entries: Uint8Array[], stream: Uint8Array[], ruling = reject) => {
+        const prior = [...entries, ruling.entry];
+        const canvass = close("canvass", prior, fingerprints([...stream, ...pairBytes(ruling)]));
+        return { canvass, checkpoint: note([...prior, canvass.entry]) };
+      };
+      const closedEntries = [...after, voting.entry];
+      const closedStream = [...votingStream, ...pairBytes(voting)];
+      const full = finish(closedEntries, closedStream);
+      fields.push(
+        full.checkpoint,
+        ...pairBytes(voting),
+        ...pairBytes(reject),
+        ...pairBytes(full.canvass),
+      ); // 64–70
+      // Keep all roots and signatures valid. Omit just the new definition
+      // from one fingerprint, retaining the entry and signed amendment.
+      const badCanvass = finish(
+        closedEntries,
+        closedStream.filter((block) => block !== v3),
+      );
+      fields.push(badCanvass.checkpoint, ...pairBytes(badCanvass.canvass)); // 71–73
+      const wrong = close(
+        "voting",
+        after,
+        fingerprints(votingStream.filter((block) => block !== v2)),
+      );
+      const badVoting = finish([...after, wrong.entry], [...votingStream, ...pairBytes(wrong)]);
+      fields.push(badVoting.checkpoint, ...pairBytes(wrong), ...pairBytes(badVoting.canvass)); // 74–78
+      // Move West's second header after a genuine, independently signed
+      // deadline, updating both roots and both fingerprints for this order.
+      const early = close("voting", after.slice(0, -1), fingerprints(throughReissue));
+      const late = finish(
+        [...after.slice(0, -1), early.entry, west2.entry],
+        [...throughReissue, ...pairBytes(early), ...last],
+      );
+      fields.push(late.checkpoint, ...pairBytes(early), ...pairBytes(late.canvass)); // 79–83
+      const mismatched = decision(handle, [east1.id], "rejected", "reason.affidavit");
+      const wrongTarget = finish(closedEntries, closedStream, mismatched);
+      fields.push(
+        wrongTarget.checkpoint,
+        ...pairBytes(mismatched),
+        ...pairBytes(wrongTarget.canvass),
+      ); // 84–88
+      // Same signed voting close. Two canvasses disagree about the only
+      // header whose city part survives both amendments.
+      const acceptWest = decision(handle, [west2.id], "accepted", "reason.eligible");
+      const rejectWest = decision(handle, [west2.id], "rejected", "reason.affidavit");
+      const accepted = finish(closedEntries, closedStream, acceptWest);
+      const rejected = finish(closedEntries, closedStream, rejectWest);
+      fields.push(accepted.checkpoint, ...pairBytes(acceptWest), ...pairBytes(accepted.canvass)); // 89–93
+      fields.push(rejected.checkpoint, ...pairBytes(rejectWest), ...pairBytes(rejected.canvass)); // 94–98
+      assert.equal(fields.length, 99);
+      if (amendedTally) {
+        // The reordered definition is [no, yes]. Only West revision two
+        // contributes to city. East still has a selected header but no part.
+        assert.deepEqual(
+          arrayAt(reversed, 9).map((o) => item(arrayAt(o), 0)),
+          ["no", "yes"],
+        );
+        const aggregate = (index: number, marks: bigint[]) =>
+          columns(item(sealed, index), marks).flatMap((c) => [W.point(c.alpha), W.point(c.beta)]);
+        const retained = aggregate(1, [0n, 1n]);
+        const voided = aggregate(2, [1n, 0n]);
+        const together = products(item(sealed, 1), item(sealed, 2));
+        const countContext = (ruling: Signed, end: Signed) => {
+          const prior = [...closedEntries, ruling.entry];
+          const stream = [...closedStream, ...pairBytes(ruling), ...pairBytes(end)];
+          const packet = (groups: Value[], blocks = stream) => {
+            const count = row(
+              "count-row",
+              ["city", "sum", groups, fingerprints(blocks)],
+              ["city", "sum"],
+              authority.record,
+              hk,
+            );
+            return [note([...prior, end.entry, count.entry]), ...pairBytes(count)];
+          };
+          return { root: treeHash(prior), stream, packet };
+        };
+        const base = countContext(reject, full.canvass);
+        const empty = countContext(rejectWest, rejected.canvass);
+        const yes = countContext(acceptWest, accepted.canvass);
+        const openings = sharesFor(retained, base.root, 100n);
+        const group = (members: Value[] = openings, totals = [0n, 1n], n = 1n) => [
+          [[["ward", "voter"]], n, totals, members],
+        ];
+        fields.push(
+          ...base.packet(group()), // 99–101 valid West in [no, yes] order
+          ...base.packet(group(openings, [1n, 0n])), // 102–104 reversed totals
+          ...base.packet(group(sharesFor(together, base.root, 200n), [1n, 1n], 2n)), // 105–107 counts East too
+          ...base.packet(group(sharesFor(voided, base.root, 300n), [1n, 0n])), // 108–110 substitutes only East
+          ...empty.packet([]), // 111–113 West rejected, East has no city part
+          ...base.packet(
+            group(),
+            base.stream.filter((block) => block !== v3),
+          ), // 114–116 omitted v3
+          ...yes.packet(group(sharesFor(retained, yes.root, 400n))), // 117–119 explicit acceptance
+          ...yes.packet(group(openings)), // 120–122 proofs from a different canvass root
+        );
+        assert.equal(fields.length, 123);
+      }
+    }
     await emitFields(fields);
     process.exit(0);
   }
@@ -850,16 +996,6 @@ if (extra) {
     fields.push(printNote({ text, lines: lines.with(1, fresh) }));
     assert.equal(fields.length, 75);
   } else if (closed) {
-    function decision(
-      target: Uint8Array,
-      tracker: Uint8Array[],
-      status: string,
-      reason: string,
-      signer = authority.row,
-    ) {
-      const projection = [target, tracker, status];
-      return row("decision", [...projection, reason], projection, signer, hk);
-    }
     // West's new ballot is cured. East withdraws. The old West ballot
     // remains void and the middle account has no remote ballot.
     const decisions = [
