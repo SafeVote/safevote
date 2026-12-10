@@ -276,13 +276,35 @@ The [paired admission tests](../deploy/postgres/test-admission.ts) and [300-trac
 
 ## Builds and releases
 
-- **Reproducible builds.** `make reproduce` builds a commit twice from nothing and compares the SHA-256 of every file that ships. The two builds differ in folder, time zone, locale and file mode mask. Two clean builds of `d7785bb` matched on the same Mac, including the four files of the single-page practice app. A second machine and a Linux comparison are still open. A build writes a manifest of its hashes. Node, the CI actions and the container base images are pinned, the CI runner image is named by its release, and a served page names the hash of each script and stylesheet. [Reproducible builds](reproducible-builds.md) says how to check this and what a pass proves. Its [list of open work](reproducible-builds.md#open-work) says for each item below what is known and where to start. Open, each small unless noted:
+Treat the following three items as **open release requirements for election use**. A reviewer must be able to identify the approved source and every input, rebuild it without depending on a live supplier, and match the result to what voters and operators received.
+
+### Fully vendored build chain
+
+- **Inventory and retain every input.** Start with the [development prerequisites](development.md) and [build manifest](reproducible-builds.md). Include transitive source and binary dependencies, bootstrap compilers and runtimes, Lean and Lake, the C and Wasm toolchains, cryptographic libraries, Node and package archives, proof and model checkers, browser test engines, mobile SDKs, OS packages, base images, CI actions and runner images. Include build scripts, generated inputs, fonts and test data. Track origin, version, digest, upstream signature where available, license, patches and dependency relationships in a signed machine-readable inventory.
+- **Archive a complete release kit.** Keep reviewed inputs in the repository or an immutable, independently mirrored archive addressed by digest. Include the archive in the offline kit. Separate acquisition and updates from the build. Do not redistribute restricted SDKs without permission. Record any missing rights, unavailable source or externally supplied bootstrap tools as explicit trust assumptions and unresolved gaps for the affected target.
+- **Acceptance test.** On a newly provisioned builder with empty caches and networking disabled, verify the kit, bootstrap from the documented starting image, replay proofs and models, run the release tests and produce every supported artifact. Demonstrate that an omitted, substituted or corrupted input stops the build before use. Repeat from an independently retained copy after removing access to the original registry and mirror.
+
+### Rigorous change management
+
+- **Approve a baseline.** Bind each election to an immutable signed release, dependency inventory, election definition, configuration and deployed artifact hashes. Record who may propose, independently review, approve and deploy a change. Enforce protected branches and tags, signed commits and separation of duties. Include build tooling, dependencies, infrastructure, migrations, feature flags and configuration in the same controls as application code.
+- **Trace each change.** Require a recorded rationale, affected requirements and threat assumptions, protocol and data compatibility assessment, review of the exact diff, independent approval, test results and a tested recovery plan. Invalidate approvals on a changed diff. Require appropriate specialists for cryptography, proofs and election rules. Retain the decision, exceptions and deployment evidence in an append-only audit record outside the deployment account.
+- **Rehearse an election freeze and emergency change.** Lock the approved baseline before voting. Define who can authorize an emergency fix, when to suspend voting, how to notify reviewers and how to reconcile state before resuming. Preserve all accepted ballots, witnessed checkpoints, revocations and freeze decisions across rollback or forward repair.
+- **Acceptance test.** Demonstrate that an unreviewed change, stale approval, unauthorized configuration edit or mismatched artifact cannot be promoted. Independently reconstruct a normal release and an emergency change from request through deployment, including the decision to resume and evidence of state continuity.
+
+### Independently reproducible builds
+
+- **Release gate.** Two independently administered builders must reproduce a candidate from the signed kit. Vary paths, clocks, locale, file permissions and cache state. Compare every shipped file byte for byte for the same target and compare shared web assets across platforms. For platform signing or notarization, compare the unsigned payload first, then verify and retain the binding to the exact signed distribution. Record unexplained differences and block promotion until resolved.
+- **Evidence.** Each builder signs its own provenance and artifact manifest. Retain source, toolchain and inventory digests, build commands, the comparison and the signed release decision. Use the [served-file checker](reproducible-builds.md#check-a-running-service) and independent artifact checks to verify what was deployed. Exercise a mismatched rebuild and a changed served file.
+- **Current coverage.** [`make reproduce`](reproducible-builds.md) compares two clean builds on one host. The [remaining checks](reproducible-builds.md#open-work) include the following.
   - Check the [Linux reproduction workflow](../.github/workflows/reproduce.yml) on each candidate commit. Compare the retained manifest against another build.
   - Confirm the current Wasm-backed web manifest matches across Linux and macOS. The [earlier comparison](https://github.com/SafeVote/safevote/actions/runs/48494029368) covered 24 files from a different build.
   - Compare the shipped CLI, native library and runtime on two Macs after the switch to direct module linking. The [release manifest](reproducible-builds.md) omits intermediate static archives.
   - Publish a signed manifest with provenance from a CI rebuild for each release. The [served-file checker](reproducible-builds.md#check-a-running-service) already compares a service with a trusted local manifest.
   - A reproducible, signed container image. Medium. Its base images are pinned by digest. Its packages are not, and it has not been built twice and compared.
   - Compare independent builders of the same platform, the container image and the Android and iOS applications.
+
+### Build performance
+
 - **Faster CI.** The [main workflow](../.github/workflows/ci.yml) runs core, service and browser checks in parallel. The [13-minute run](https://github.com/SafeVote/safevote/actions/runs/48479739624) restored the checked compiler and rebuilt Lake targets. The previous serial job took 26 minutes. Both browser integrity checks passed. Compare a fully warm run and a cold install on the same commit. The separate exhaustive model check previously took 77 minutes. Cache the checker safely and divide work by model. Keep every expected violation and the TLA export check. Small.
 
 ## Readiness for a real election
