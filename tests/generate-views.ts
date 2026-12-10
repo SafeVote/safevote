@@ -10,6 +10,7 @@
 // node tests/generate-views.ts --amended-audit > build/amended-audit.txt
 // node tests/generate-views.ts --amended-close > build/amended-close.txt  # through both closes
 // node tests/generate-views.ts --amended-tally > build/amended-close.txt  # include count cases
+// node tests/generate-views.ts --mixed-amended-tally > build/mixed-amended-tally.txt
 // Review the generated evidence with the matching compiled Lean tests before replacing a fixture.
 // Every run creates a new test election. No signing key is serialized.
 import assert from "node:assert/strict";
@@ -29,10 +30,12 @@ import { frameTally } from "./tally-fixture.ts";
 
 const options = process.argv.slice(2);
 const laterLock = options[0] === "--scale-v2";
+const mixed = options.length === 1 && options[0] === "--mixed-amended-tally";
 const amendedTally = options.length === 1 && options[0] === "--amended-tally";
 const amendedClose = amendedTally || (options.length === 1 && options[0] === "--amended-close");
 const amendedAudit = amendedClose || (options.length === 1 && options[0] === "--amended-audit");
-const amendments = amendedAudit || (options.length === 1 && options[0] === "--definition-amend");
+const amendments =
+  mixed || amendedAudit || (options.length === 1 && options[0] === "--definition-amend");
 const scaledRun = options[0] === "--scale" || laterLock;
 const scale = scaledRun ? Number(options[1]) : 0;
 if (
@@ -49,10 +52,10 @@ if (
 const districts = options.length === 1 && options[0] === "--districts";
 const tally = options.length === 1 && options[0] === "--tally";
 const closed = districts || tally || (options.length === 1 && options[0] === "--closed");
-const multi = amendedAudit || closed || (options.length === 1 && options[0] === "--multi");
+const multi = mixed || amendedAudit || closed || (options.length === 1 && options[0] === "--multi");
 assert(
   options.length === 0 || multi || amendments || scale > 0,
-  "expected --multi, --closed, --tally, --districts, --definition-amend, --amended-audit, --amended-close, --amended-tally, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  "expected --multi, --closed, --tally, --districts, --definition-amend, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -102,6 +105,23 @@ if (multi) {
   const caps = item(policy, 11);
   assert(isArray(caps) && caps[3] === 1n);
   definition[11] = policy.with(11, caps.with(3, 3n));
+}
+if (mixed) {
+  const city = arrayAt(definition, 8, 0);
+  const library = city.with(0, "library").with(2, [["en", "Library levy"]]);
+  definition[8] = [city, library];
+  definition[9] = ["west", "east"].map((id) => [
+    id,
+    ["ward"],
+    [],
+    ["en"],
+    [
+      ["library", ["yes", "no"]],
+      ["city", ["no", "yes"]],
+    ],
+    [],
+  ]);
+  definition[11] = arrayAt(definition, 11).with(11, [2n, 2n, 4n, 3n, 0n]);
 }
 if (districts) {
   // Deliberately nonlexical unit order. Only West sees the library measure,
@@ -264,6 +284,22 @@ const parts = amendments
         : [...(districts ? ["--districts"] : []), ...hashes],
     );
 if (!amendments) assert.equal(parts.length, scale || (districts ? 5 : 3));
+const header = (
+  id: Uint8Array,
+  revision: bigint,
+  refs: Value[],
+  owner: typeof voter,
+  account: typeof primary,
+  state: bigint,
+) => {
+  return row(
+    "ballot-header",
+    [account.tag, id, state, revision, account.style, refs],
+    [account.handle, id, state, revision],
+    owner,
+    hk,
+  );
+};
 const ballot = (
   id: Uint8Array,
   revision: bigint,
@@ -275,13 +311,7 @@ const ballot = (
   const refs = [["city", sha256(part)]];
   if (districts && account === primary)
     refs.push(["library", sha256(item(parts, revision === 1n ? 3 : 4))]);
-  return row(
-    "ballot-header",
-    [account.tag, id, state, revision, account.style, refs],
-    [account.handle, id, state, revision],
-    owner,
-    hk,
-  );
+  return header(id, revision, refs, owner, account, state);
 };
 function note(entries: Uint8Array[]) {
   const text = printCheckpoint({
@@ -439,13 +469,6 @@ async function emitFields(fields: Uint8Array[]) {
 // Signed post-lock changes (§§4.9–4.10). Keep the original code for row
 // signatures. Only the ballot proofs follow the chain of state digests.
 if (amendments) {
-  const second = definition.with(3, [2n, [pin]]).with(8, [corrected]);
-  const v2 = bytes(second);
-  const reversed = corrected.with(9, arrayAt(corrected, 9).toReversed());
-  const v3 = bytes(second.with(3, [3n, [sha256(v2)]]).with(8, [reversed]));
-  const changed = bytes(
-    second.with(10, arrayAt(second, 10).with(0, keys(reviewer)).with(1, keys(issuer))),
-  );
   const amend = (
     number: bigint,
     previous: Uint8Array,
@@ -463,6 +486,156 @@ if (amendments) {
       hk,
     );
   };
+  if (mixed) {
+    assert(extra);
+    const { quiet, active } = extra;
+    // The library contest itself is byte-identical. Move it from slot 1
+    // to slot 0 and reverse city's option ids, voiding only older city parts.
+    const city = arrayAt(definition, 8, 0);
+    const next = bytes(
+      definition
+        .with(3, [2n, [pin]])
+        .with(8, [arrayAt(definition, 8, 1), city.with(9, arrayAt(city, 9).toReversed())]),
+    );
+    const update = amend(1n, pin, next, "void", []);
+    const state = digest("state", hk, update.id);
+    const sealed = sealParts([
+      "--districts",
+      ballotHash(primary, oldId, 1n),
+      ballotHash(active, active.id, 1n, state),
+    ]);
+    const oldCity = item(sealed, 0),
+      newCity = item(sealed, 1),
+      oldLibrary = item(sealed, 3),
+      newLibrary = item(sealed, 4);
+    const prior = header(
+      oldId,
+      1n,
+      [
+        ["city", sha256(oldCity)],
+        ["library", sha256(oldLibrary)],
+      ],
+      voter,
+      primary,
+      0n,
+    );
+    const current = header(
+      active.id,
+      1n,
+      [
+        ["library", sha256(newLibrary)],
+        ["city", sha256(newCity)],
+      ],
+      active.owner,
+      active,
+      1n,
+    );
+    const submitted = [...ceremony, lock, prior, update, current].map((r) => r.entry);
+    const roll = [leaf, oldKey, quiet.leaf, quiet.credential, active.leaf, active.credential];
+    const stream = [
+      ...ceremony.flatMap(pairBytes),
+      ...pairBytes(lock),
+      raw,
+      head,
+      ...roll,
+      ...pairBytes(prior),
+      oldCity,
+      oldLibrary,
+      ...pairBytes(update),
+      next,
+      ...pairBytes(current),
+      newLibrary,
+      newCity,
+    ];
+    const voting = close("voting", submitted, fingerprints(stream));
+    const beforeCanvass = [...submitted, voting.entry];
+    const root = treeHash(beforeCanvass);
+    const beforeStream = [...stream, ...pairBytes(voting)];
+    const canvass = close("canvass", beforeCanvass, fingerprints(beforeStream));
+    const entries = [...beforeCanvass, canvass.entry];
+    const closedStream = [...beforeStream, ...pairBytes(canvass)];
+    // Independent products from the original signed slots. Every negative
+    // uses honest share proofs for its intentionally incorrect contributors.
+    const oldC = columns(oldCity, [1n, 0n]),
+      newC = columns(newCity, [0n, 1n]);
+    const oldL = columns(oldLibrary, [0n, 1n], "library"),
+      newL = columns(newLibrary, [1n, 0n], "library");
+    const group = (id: string, nonce: bigint, totals: bigint[], ...inputs: (typeof oldC)[]) => {
+      const aggregate = [0, 1].flatMap((i) =>
+        (["alpha", "beta"] as const).map((field) => {
+          const product = inputs.reduce((p, x) => (p * item(x, i)[field]) % W.P, 1n);
+          return W.point(product);
+        }),
+      );
+      return [
+        [[["ward", "voter"]], BigInt(inputs.length), totals, sharesFor(aggregate, root, nonce, id)],
+      ];
+    };
+    const count = (id: string, groups: Value[], earlier?: Signed) => {
+      const blocks = earlier ? [...closedStream, ...pairBytes(earlier)] : closedStream;
+      return row(
+        "count-row",
+        [id, "sum", groups, fingerprints(blocks)],
+        [id, "sum"],
+        authority.record,
+        hk,
+      );
+    };
+    const c = group("city", 100n, [0n, 1n], newC);
+    const l = group("library", 200n, [1n, 1n], oldL, newL);
+    const cityFirst = count("city", c),
+      libraryFirst = count("library", l);
+    const packet = (start: Signed, end: Signed) => [
+      note([...entries, start.entry, end.entry]),
+      ...pairBytes(end),
+    ];
+    const fields = [
+      raw,
+      pin,
+      hk,
+      head,
+      ...roll, // 0–9
+      ...entries,
+      ...ceremony.map((r) => r.body), // 10–21 entries, 22–27 ceremony bodies
+      lock.body,
+      prior.body,
+      oldCity,
+      oldLibrary,
+      update.body,
+      next,
+      current.body,
+      newLibrary,
+      newCity,
+      voting.body,
+      canvass.body,
+      note(entries), // 28–39
+      ...pairBytes(libraryFirst),
+      ...packet(libraryFirst, count("city", c, libraryFirst)), // 40–44
+      ...packet(
+        libraryFirst,
+        count("city", group("city", 300n, [1n, 1n], oldC, newC), libraryFirst),
+      ), // 45–47
+      ...packet(libraryFirst, count("city", group("city", 400n, [1n, 0n], oldC), libraryFirst)), // 48–50
+      ...pairBytes(cityFirst),
+      ...packet(cityFirst, count("library", l, cityFirst)), // 51–55
+      ...packet(cityFirst, count("library", group("library", 500n, [1n, 0n], newL), cityFirst)), // 56–58
+      ...packet(
+        cityFirst,
+        count("library", group("library", 600n, [2n, 0n], oldC, newL), cityFirst),
+      ), // 59–61
+      note([...entries, libraryFirst.entry, cityFirst.entry]), // 62 city fingerprint missing preceding row
+    ];
+    assert.equal(fields.length, 63);
+    await emitFields(fields);
+    process.exit(0);
+  }
+  const second = definition.with(3, [2n, [pin]]).with(8, [corrected]);
+  const v2 = bytes(second);
+  const reversed = corrected.with(9, arrayAt(corrected, 9).toReversed());
+  const v3 = bytes(second.with(3, [3n, [sha256(v2)]]).with(8, [reversed]));
+  const changed = bytes(
+    second.with(10, arrayAt(second, 10).with(0, keys(reviewer)).with(1, keys(issuer))),
+  );
   const correction = [["correction", "Test notice 12", []]];
   const title = amend(1n, pin, v2, "count", correction);
   const optionsChanged = amend(2n, sha256(v2), v3, "void", []);

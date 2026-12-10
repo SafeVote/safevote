@@ -65,6 +65,16 @@ def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check Str
   return report final closed.canvass.body.root closed.counted.length closed.votingUnknown
     closed.canvassUnknown tally.results
 
+/-- BE32 left length and exactly two nonempty packets. Check both bounds
+    before copying either packet or running either verifier. -/
+def pair (max : Nat) (input : Bytes) : Check (Bytes × Bytes) := do
+  require (input.size ≤ 4 + 2 * max) "limits.exceeded"
+  require (input.size ≥ 4) "invalid-wire"
+  let length := HistoryWire.word input 0
+  require (length > 0 && 4 + length < input.size) "invalid-wire"
+  require (length ≤ max && input.size - (4 + length) ≤ max) "limits.exceeded"
+  return (input.extract 4 (4 + length), input.extract (4 + length) input.size)
+
 /-- Both public packets are verified independently. A comparison is
     meaningful only after every check succeeds under the same trust pins.
     Each input has its own SVT1 budget. -/
@@ -73,15 +83,10 @@ def agreement (mode : UInt32) (definitionPin electionCode input : Bytes) :
   require (mode ≤ 1) "invalid-arguments"
   let expected ← pin definitionPin
   let code ← pin electionCode
-  let max := TallyWire.maxBytes
-  require (input.size ≤ 4 + 2 * max) "limits.exceeded"
-  require (input.size ≥ 4) "invalid-wire"
-  let length := HistoryWire.word input 0
-  require (length > 0 && 4 + length < input.size) "invalid-wire"
-  require (length ≤ max && input.size - (4 + length) ≤ max) "limits.exceeded"
+  let (a,b) ← pair TallyWire.maxBytes input
   let kind := if mode == 0 then Definition.Mode.test else Definition.Mode.live
-  let left ← read kind expected code (input.extract 4 (4 + length))
-  let right ← read kind expected code (input.extract (4 + length) input.size)
+  let left ← read kind expected code a
+  let right ← read kind expected code b
   let _ ← Agreement.verify left.tally right.tally
   let final := left.tally.anchored.log.checkpoint
   return s!"agreed {Hash.Sha256.Hex.encode final.root} {final.size}"
@@ -96,13 +101,17 @@ def reply (mode : UInt32) (input : Bytes) : String :=
     | .ok result => result
     | .error reason => "refuse " ++ reason
 
-@[export safevote_lean_agreement_v1]
-def compareReply (mode : UInt32) (input : Bytes) : String :=
+def respondPair (max : Nat) (run : UInt32 → Bytes → Bytes → Bytes → Check String)
+    (mode : UInt32) (input : Bytes) : String :=
   if input.size < 64 then "refuse invalid-wire"
-  else if input.size > 68 + 2 * TallyWire.maxBytes then "refuse limits.exceeded"
+  else if input.size > 68 + 2 * max then "refuse limits.exceeded"
   else
-    match agreement mode (input.extract 0 32) (input.extract 32 64) (input.extract 64 input.size) with
+    match run mode (input.extract 0 32) (input.extract 32 64) (input.extract 64 input.size) with
     | .ok result => result
     | .error reason => "refuse " ++ reason
+
+@[export safevote_lean_agreement_v1]
+def compareReply (mode : UInt32) (input : Bytes) : String :=
+  respondPair TallyWire.maxBytes agreement mode input
 
 end SafeVote.Format2.TallyReport

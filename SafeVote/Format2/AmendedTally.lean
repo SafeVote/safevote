@@ -85,14 +85,27 @@ private def parse : Reader (AmendedCanvass.Input × TallyLog.Input) := do
   unless s.pos == s.input.size do throw "invalid-wire"
   return (base,⟨note,rows⟩)
 
+structure View (mode : Definition.Mode) (pin code : Digest) where
+  base : AmendedCanvass.Input
+  suffix : TallyLog.Input
+  closed : AmendedCanvass.Checked mode pin code base
+  tally : Checked closed suffix
+
+def read (mode : Definition.Mode) (pin code : Digest) (input : Bytes) :
+    Check (View mode pin code) := do
+  require (input.size ≤ DefinitionWire.maxBytes) "limits.exceeded"
+  let (base,suffix) := (← parse.run {input, remaining := DefinitionWire.maxBytes}).1
+  let v ← AmendedCanvass.verify mode pin code base
+  let t ← verify v suffix
+  return ⟨base,suffix,v,t⟩
+
 def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
   require (mode ≤ 1) "invalid-arguments"
   let pin ← DefinitionReport.digest definitionPin
   let code ← DefinitionReport.digest electionCode
-  require (input.size ≤ DefinitionWire.maxBytes) "limits.exceeded"
-  let (base,suffix) := (← parse.run {input, remaining := DefinitionWire.maxBytes}).1
-  let v ← AmendedCanvass.verify (if mode == 0 then .test else .live) pin code base
-  let t ← verify v suffix
+  let view ← read (if mode == 0 then .test else .live) pin code input
+  let v := view.closed
+  let t := view.tally
   return TallyReport.report t.anchored.log.checkpoint v.certified.canvass.body.root
     v.selected.length v.certified.votingUnknown v.certified.canvassUnknown t.results
 

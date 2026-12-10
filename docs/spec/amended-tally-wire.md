@@ -41,3 +41,27 @@ East's earlier part. Only West's new revision contributes to the contest,
 so the group has one ballot. Rejecting that revision leaves one selected
 ballot and an empty contest with no groups. Neither result tells the
 caller whether a different source saw a different signed record.
+
+## Compare two completed records
+
+Obtain two complete SVX1 packets from independent sources. Supply a
+big-endian unsigned 32-bit length for the first packet, then its bytes,
+then the second packet through end of input. Each packet has its own
+16 MiB limit. Run `make verify-amended-agreement` for synthetic examples.
+
+```sh
+.lake/build/bin/safevote verify-amended-agreement test PIN CODE < pair.bin
+```
+
+Both records must pass a full recount under the same trusted mode and
+pins. A failed replay returns its own refusal. For two valid records the
+verifier compares the locked definition, voting prefix and signed close
+with the signed amendments and successor definitions, canvass prefix and
+signed close, then the entire sequence of entries. It reports the first
+difference using the [SVT1 conflict codes](tally-wire.md#compare-two-completed-records).
+
+A match returns `agreed <rootHex> <size>` for the common final checkpoint.
+Different sets of valid witness signatures can attest the same record.
+Equal totals alone are insufficient. Two individually valid records that
+list the contests in opposite count order have different signed histories.
+Agreement cannot establish freshness or independence of the two sources.

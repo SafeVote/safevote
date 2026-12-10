@@ -39,21 +39,44 @@ structure Matches (left : Tally.Checked v x) (right : Tally.Checked w y) : Prop 
   canvassBody : v.record.canvass.body = w.record.canvass.body
   tallyEntries : x.entries base = y.entries base'
 
+/-- Shared conflict precedence for independently verified records. The
+    acceptor constructs the caller's certificate from all four checks. -/
+@[inline] def compareWith {P : Prop} (d v c t : Prop)
+    [Decidable d] [Decidable v] [Decidable c] [Decidable t]
+    (accept : d → v → c → t → P) : Check (PLift P) :=
+  if definition : d then
+    if voting : v then
+      if canvass : c then
+        if tally : t then .ok ⟨accept definition voting canvass tally⟩
+        else .error "log.tally-conflict"
+      else .error "log.canvass-conflict"
+    else .error "log.voting-conflict"
+  else .error "log.definition-conflict"
+
+/-- Only the first failed boundary contributes a conflict code. -/
+theorem compareWith_error_iff {P : Prop} (d v c t : Prop)
+    [Decidable d] [Decidable v] [Decidable c] [Decidable t]
+    (accept : d → v → c → t → P) (reason : String) :
+    compareWith d v c t accept = .error reason ↔
+      (¬ d ∧ reason = "log.definition-conflict") ∨
+      (d ∧ ¬ v ∧ reason = "log.voting-conflict") ∨
+      (d ∧ v ∧ ¬ c ∧ reason = "log.canvass-conflict") ∨
+      (d ∧ v ∧ c ∧ ¬ t ∧ reason = "log.tally-conflict") := by
+  unfold compareWith
+  repeat' split
+  all_goals simp_all only [Except.error.injEq, reduceCtorEq, eq_comm (a := reason),
+    not_true_eq_false, not_false_eq_true, true_and, false_and, false_or, or_false]
+
 /-- Stop at the earliest disagreement. Attached objects other than the two
     close bodies have already been bound by each replay. This comparison
     concerns their signed log entries, not the separate attachment bytes. -/
 def verify (left : Tally.Checked v x) (right : Tally.Checked w y) :
     Check (PLift (Matches left right)) :=
-  if definition : raw = raw' then
-    if voting : throughVoting v = throughVoting w ∧ v.record.voting.body = w.record.voting.body then
-      if canvass : throughCanvass v = throughCanvass w ∧
-          v.record.canvass.body = w.record.canvass.body then
-        if tally : x.entries base = y.entries base' then
-          .ok ⟨⟨definition, voting.1, voting.2, canvass.1, canvass.2, tally⟩⟩
-        else .error "log.tally-conflict"
-      else .error "log.canvass-conflict"
-    else .error "log.voting-conflict"
-  else .error "log.definition-conflict"
+  compareWith (raw = raw')
+    (throughVoting v = throughVoting w ∧ v.record.voting.body = w.record.voting.body)
+    (throughCanvass v = throughCanvass w ∧ v.record.canvass.body = w.record.canvass.body)
+    (x.entries base = y.entries base') fun definition voting canvass tally =>
+      ⟨definition, voting.1, voting.2, canvass.1, canvass.2, tally⟩
 
 variable {left : Tally.Checked v x} {right : Tally.Checked w y}
 
@@ -71,7 +94,7 @@ theorem agrees_iff (left : Tally.Checked v x) (right : Tally.Checked w y) :
     exact proof.down
   · intro m
     refine ⟨⟨m⟩, ?_⟩
-    unfold verify
+    unfold verify compareWith
     rw [dite_eq_left m.definition, dite_eq_left ⟨m.votingEntries, m.votingBody⟩,
       dite_eq_left ⟨m.canvassEntries, m.canvassBody⟩, dite_eq_left m.tallyEntries]
 
@@ -107,10 +130,7 @@ theorem verify_error_iff (left : Tally.Checked v x) (right : Tally.Checked w y) 
       (raw = raw' ∧ voting ∧ canvass ∧ x.entries base ≠ y.entries base' ∧
         reason = "log.tally-conflict") := by
   unfold verify
-  dsimp only
-  repeat' split
-  all_goals simp_all only [ne_eq, Except.error.injEq, reduceCtorEq, eq_comm (a := reason),
-    not_true_eq_false, not_false_eq_true, true_and, false_and, false_or, or_false]
+  exact compareWith_error_iff _ _ _ _ _ _
 
 /-- Exchanging already verified views preserves the exact conflict code. -/
 theorem verify_error_symm (left : Tally.Checked v x) (right : Tally.Checked w y) (reason : String) :
@@ -130,7 +150,7 @@ private theorem decoded {e : LogEntry} {b : Bytes} {close : Close.Body}
     assumption
   · cases ok
 
-private theorem sameBody {e f : LogEntry} {a b : Bytes} {c d : Close.Body}
+theorem sameBody {e f : LogEntry} {a b : Bytes} {c d : Close.Body}
     (left : Close.bind 1 code e a = .ok c) (right : Close.bind 1 code f b = .ok d)
     (eq : a = b) : c = d := by
   subst b

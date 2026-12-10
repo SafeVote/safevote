@@ -864,6 +864,23 @@ a voided part substituted at equal turnout, stale shares and a missing
 fingerprint input. These checks assume independently supplied pins and
 the cryptographic assumptions of the [sum path](#signed-integer-tallies).
 
+[AmendedTallySound](../SafeVote/Format2/AmendedTallySound.lean) connects
+a reported group and column to the signed count row, guardian challenges
+and product equation. `GroupEvidence.ciphertext` traces each factor to its
+original occurrence, slot, signed part and witnessed entry. `unique` rules
+out a duplicated handle within the group. `honest_total` derives the
+plaintext total assuming matching ciphertext openings, a sum below the
+group order and honest factors from a degree-bounded sharing polynomial
+with group-member commitments. The [two-contest test](../tests/test_mixed_amended_tally.ts)
+keeps both library votes when a change voids one city vote.
+
+[AmendedAgreement](../SafeVote/Format2/AmendedAgreement.lean) compares
+two successful replays. `agrees_iff` characterizes a match and
+`verify_error_symm` preserves the first conflicting boundary on swapping
+valid records. The signed close bodies and both checkpoint sizes and
+roots agree on success. The [test](../tests/test_amended_agreement.ts)
+distinguishes a conflicting canvass decision from a different count order.
+
 ### Admission across rule changes
 
 [AdmissionReport.verify](../SafeVote/Format2/AdmissionReport.lean) binds
