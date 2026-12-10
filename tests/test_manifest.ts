@@ -57,10 +57,17 @@ try {
     "build/libsafevote.so",
   ])
     put(path, path);
+  assert.throws(() => hashParts(root, ["native"], "linux-x64"), /libleanshared\.so is missing/);
+  symlinkSync("libsafevote.so", join(root, "build/libleanshared.so"));
+  assert.throws(() => hashParts(root, ["native"], "linux-x64"), /is not a regular file/);
+  rmSync(join(root, "build/libleanshared.so"));
+  put("build/libleanshared.so", "lean runtime");
   const linux = hashParts(root, ["native", "verifier"], "linux-x64");
   assert.deepEqual(Object.keys(linux), ["verifier", "native"]);
-  // On Linux the build does not copy the Lean runtime, so the library is listed alone.
-  assert.deepEqual(Object.keys(linux.native ?? {}), ["build/libsafevote.so"]);
+  assert.deepEqual(linux.native, {
+    "build/libleanshared.so": hex("lean runtime"),
+    "build/libsafevote.so": hex("build/libsafevote.so"),
+  });
   assert.throws(
     () => hashParts(root, ["native"], "darwin-arm64"),
     /libleanshared\.dylib is missing/,
@@ -142,7 +149,7 @@ try {
   assert(first && second && changed && spaced);
   const same = run("compare", first, second);
   assert.equal(same.code, 0, same.err);
-  assert.match(same.out, /same bytes: 7 files of web, verifier, native\./);
+  assert.match(same.out, /same bytes: 8 files of web, verifier, native\./);
   const differing = run("compare", first, changed);
   assert.equal(differing.code, 1);
   assert.match(differing.err, /differs: build\/web\/b\.js/);

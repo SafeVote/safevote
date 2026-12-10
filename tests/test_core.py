@@ -3,9 +3,12 @@ import ctypes as c
 import hashlib
 import hmac
 import json
+import os
 import random
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -29,6 +32,39 @@ class CoreTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.api = SafeVote(LIB)
+
+    def test_relocated_library(self):
+        # A fresh process cannot reuse the original library loaded by setUpClass.
+        # Give it just the shipped pair, no toolchain or loader search paths.
+        runtime = LIB.with_name("libleanshared" + LIB.suffix)
+        prefix = subprocess.check_output(["lean", "--print-prefix"]).strip()
+        image = LIB.read_bytes()
+        for folder in (prefix, os.fsencode(ROOT)):
+            self.assertNotIn(folder, image, "build path embedded in host library")
+        with tempfile.TemporaryDirectory() as folder:
+            moved = Path(folder, "relocated build")
+            moved.mkdir()
+            for source in (LIB, runtime):
+                self.assertFalse(source.is_symlink())
+                shutil.copyfile(source, moved / source.name)
+            check = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from safevote import SafeVote
+api = SafeVote(sys.argv[2])
+if sys.platform.startswith("linux"):
+    mapped = Path("/proc/self/maps").read_text().splitlines()
+    if not any(line.endswith(" " + sys.argv[3]) for line in mapped):
+        raise RuntimeError("the relocated Lean runtime was not loaded")
+sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
+"""
+            reply = subprocess.check_output(
+                [sys.executable, "-I", "-c", check, ROOT / "clients/python",
+                 moved / LIB.name, (moved / runtime.name).resolve()],
+                cwd=folder, env={"PATH": os.defpath}, input=EXAMPLE,
+            )
+            self.assertEqual(json.loads(reply), EXPECTED)
 
     def test_entry_points(self):
         for data, status in [(EXAMPLE, 0), (b'invalid', 1), (b' ' * 1048576 + b'X', 1)]:

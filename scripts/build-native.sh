@@ -2,11 +2,8 @@
 # Build the host library behind native/safevote.h: build/libsafevote.dylib on
 # macOS or build/libsafevote.so on Linux.
 #
-# On macOS the library names no folder of the machine that built it. It looks
-# for the Lean runtime in the folder it was loaded from, and the build puts a
-# copy of that runtime beside it, so the two files can be moved together or
-# copied into an application. On Linux the library still names the folder of the
-# Lean toolchain. docs/reproducible-builds.md says what is open there.
+# The host and the Lean runtime move together. Resolve the runtime relative
+# to the host library, even when a client loads it from another directory.
 set -eu
 cd "$(dirname "$0")/.."
 lake build SafeVote:static Hash:static
@@ -53,13 +50,23 @@ case $(uname -s) in
     cp -c "$prefix/lib/lean/$runtime" "build/$runtime"
     ;;
   Linux)
-    # Unchanged: the system compiler, and a run-path that names the folder of
-    # the Lean toolchain on this machine.
     lib=libsafevote.so
-    "${CC:-cc}" -std=c11 -O2 -fPIC -pthread -shared "-Wl,-soname,$lib" -I"$prefix/include" native/safevote.c \
+    runtime=libleanshared.so
+    # The pinned runtime has no other Lean dependencies. Use the pinned
+    # compiler and linker with the system's C headers unless CC is explicit.
+    if [ -n "${CC:-}" ]; then
+      set -- "$CC"
+    else
+      set -- "$prefix/bin/clang" -isystem "$prefix/include/clang" -fuse-ld=lld
+    fi
+    rm -f "build/$lib" "build/$runtime"
+    "$@" -std=c11 -O2 -fPIC -pthread -shared "-Wl,-soname,$lib" \
+      "-ffile-prefix-map=$prefix=lean" "-ffile-prefix-map=$PWD=." \
+      -I"$prefix/include" native/safevote.c \
       .lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a \
       -L"$prefix/lib/lean" -lleanshared \
-      "-Wl,-rpath,$prefix/lib/lean" -o "build/$lib"
+      '-Wl,-z,origin,--enable-new-dtags,-rpath,$ORIGIN' -o "build/$lib"
+    cp "$prefix/lib/lean/$runtime" "build/$runtime"
     ;;
   *)
     echo 'The host library build supports macOS and Linux.' >&2

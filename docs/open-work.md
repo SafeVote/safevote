@@ -162,12 +162,11 @@ The [paired admission tests](../deploy/postgres/test-admission.ts) now cover bot
 
 - **Reproducible builds.** `make reproduce` builds a commit twice from nothing and compares the SHA-256 of every file that ships. The two builds differ in folder, time zone, locale and file mode mask. Measured on one Mac in December 2026: the web bundles, the Lean verifier, the host library and the desk application come out byte for byte the same, 45 files in all, and the web bundles also under two Node versions. A build writes a manifest of its hashes. Node, the CI actions and the container base images are pinned, the CI runner image is named by its release, and a served page names the hash of each script and stylesheet. [Reproducible builds](reproducible-builds.md) says how to check this and what a pass proves. Its [list of open work](reproducible-builds.md#open-work) says for each item below what is known and where to start. Open, each small unless noted:
   - Check the [Linux reproduction workflow](../.github/workflows/reproduce.yml) on each candidate commit. Compare the retained manifest against another build.
-  - Compare the web bundles of a Linux build and a macOS build.
-  - A Linux host library that names no folder of the build machine. The macOS library names none.
+  - Automate the cross-platform comparison. All 24 web files matched between the [Linux run](https://github.com/SafeVote/safevote/actions/runs/48491095799) and the macOS build of `b101b80`.
   - One macOS version in every compiled Lean module, so that the static libraries are the same between two Macs.
   - A published, signed manifest for each release, with provenance from a rebuild in CI, and a command that checks a running service against it.
   - A reproducible, signed container image. Medium. Its base images are pinned by digest. Its packages are not, and it has not been built twice and compared.
-  - Not yet tried: a second machine, Linux, the container image, the Android and iOS applications.
+  - Compare independent builders of the same platform, the container image and the Android and iOS applications.
 - **Faster CI.** The [main workflow](../.github/workflows/ci.yml) runs core, service and browser checks in parallel. The [13-minute run](https://github.com/SafeVote/safevote/actions/runs/48479739624) restored the checked compiler and rebuilt Lake targets. The previous serial job took 26 minutes. Both browser integrity checks passed. Compare a fully warm run and a cold install on the same commit. The separate exhaustive model check previously took 77 minutes. Cache the checker safely and divide work by model. Keep every expected violation and the TLA export check. Small.
 
 ## Readiness for a real election

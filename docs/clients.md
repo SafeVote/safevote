@@ -6,7 +6,7 @@ Swift, Kotlin, Rust and Python use the same native entry point. The Node TypeScr
 make native
 ```
 
-This produces `build/libsafevote.dylib` on macOS or `build/libsafevote.so` on Linux. The host library links to the pinned toolchain's Lean shared runtime. On macOS the build puts a copy of that runtime beside the library, and the library looks for it in the folder it was loaded from, so keep the two files together. On Linux keep that runtime installed at the configured run path. A distributable mobile build will need a runtime built for its target CPU, operating system and SDK. The host binary, code signatures and run paths are platform-specific.
+This produces `build/libsafevote.dylib` on macOS or `build/libsafevote.so` on Linux. The host library links to the pinned toolchain's Lean shared runtime. Keep the library and its sibling runtime (`libleanshared.dylib` on macOS or `libleanshared.so` on Linux) together in a trusted folder. The library searches its own directory for the runtime. A distributable mobile build will need a runtime built for its target CPU, operating system and SDK. The host binary, code signatures and run paths are platform-specific.
 
 ## Browser and device policy
 
@@ -47,7 +47,7 @@ make clients                         # all five host toolchains
 scripts/check-clients.sh python rust # selected hosts, after make build native
 ```
 
-The checks use Python 3, Swift with Foundation, Rust with edition 2024 support, Node with native type stripping, and Kotlin with a JDK. On macOS, `brew install kotlin` installs the compiler and OpenJDK. The smoke test locates that JDK automatically. Elsewhere set `JAVA_HOME` to the JDK and put `kotlinc` on PATH. An explicit `JAVA_HOME` always wins. All five adapters were exercised on macOS arm64. The Linux build path requires a Linux toolchain test.
+The checks use Python 3, Swift with Foundation, Rust with edition 2024 support, Node with native type stripping, and Kotlin with a JDK. On macOS, `brew install kotlin` installs the compiler and OpenJDK. The smoke test locates that JDK automatically. Elsewhere set `JAVA_HOME` to the JDK and put `kotlinc` on PATH. An explicit `JAVA_HOME` always wins. All five adapters were exercised on macOS arm64. The Linux core tests exercise the Python binding after moving the pair to a fresh folder. The other four clients still need Linux coverage.
 
 ## Device and browser targets
 

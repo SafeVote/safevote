@@ -10,10 +10,12 @@ A build is reproducible when anyone can build the published source and get the s
 | --- | --- |
 | `web` | Every file under `build/web`: the voter pages, the organizer page, the practice desk and the guided rehearsal. They contain the browser's recount. |
 | `verifier` | The Lean verifier `.lake/build/bin/safevote` and the two static libraries that the host library is linked from. |
-| `native` | The [host library](clients.md) `build/libsafevote.dylib` or `build/libsafevote.so`. On macOS also the Lean runtime library that the build puts beside it. |
+| `native` | The [host library](clients.md) `build/libsafevote.dylib` or `build/libsafevote.so`. Both platforms include the Lean runtime library beside it. |
 | `desk` | Every file in `build/SafeVote Desk.app`. macOS only. |
 
 On macOS 27 on Apple silicon all four parts pass: 45 files, the same bytes in both builds. The web files are also the same bytes under Node 24.24.0 and Node 26.12.1. On macOS the host library and the desk app name no folder of the machine that built them. The library looks for the Lean runtime in the folder it was loaded from, and the app carries both.
+
+At commit `b101b80`, [two clean Linux builds](https://github.com/SafeVote/safevote/actions/runs/48491095799) matched. Comparing the Linux and macOS manifests for that commit with the `web` argument below found the same bytes in all 24 web files. This comparison predates the change to ship the Linux runtime alongside the host library.
 
 The [Linux workflow](../.github/workflows/reproduce.yml) now runs two clean builds on changes to the toolchain and packaging, or on demand. Check its result for the exact commit before making a reproducibility claim. [Open work](#open-work) says what is left.
 
@@ -92,12 +94,15 @@ Limits:
 
 [scripts/install-lean.sh](../scripts/install-lean.sh) installs elan and Lean from release files and checks each against the SHA-256 in [lean-toolchain.sha256](../lean-toolchain.sha256) before it is unpacked or run. The main workflow, Wasm checks and container build use it. Restoring the toolchain relies on cache integrity and the recorded archive digest. The installer does not rehash extracted files. The Quint model checker manages its own dependencies.
 
+## Moving the host library
+
+On Linux the default compiler and linker come from the pinned Lean release and use system C headers. An explicit `CC` overrides the compiler. The library uses `$ORIGIN` to find `libleanshared.so`. The [relocation test](../tests/test_core.py) moves the pair into a fresh directory and evaluates an example without loader search paths. On Linux it also checks the loaded runtime in the new process's memory map. Ship both files in a directory protected against modification.
+
 ## Not yet reproducible
 
 | What | Why |
 | --- | --- |
 | Other platforms | A pass covers only the runner and commit identified by the manifest. |
-| The Linux host library | Its run-path names the folder of the Lean toolchain on the build machine, and the C compiler of the system builds it. |
 | The static libraries between two Macs | Lake compiles each Lean module for the macOS version of the build machine, and the two static libraries keep that version. The verifier and the host library linked from them do not: built from modules compiled for another version, both came out the same bytes. |
 | The desk app between two Macs | The Swift compiler and the macOS SDK come with Xcode and are not pinned. The manifest names both versions. A release signed with a developer identity will differ in its signature. |
 | The container image | Its Debian packages are not pinned and its layers carry build times. It has never been built twice and compared. |
@@ -113,8 +118,6 @@ This is the detail behind the entry for builds in the project's list of [open wo
 | Work | What is known | Where to start | Size |
 | --- | --- | --- | --- |
 | Check the Linux build | The workflow retains the matching manifest or both differing manifests. No private keys or executables are uploaded. | Check the [reproduction runs](https://github.com/SafeVote/safevote/actions/workflows/reproduce.yml). Compare the web part to a macOS build of the exact same commit. | One run |
-| Compare the web bundles of Linux and macOS | The web files are the same bytes on macOS under two Node versions. esbuild and Tailwind run a different program on each platform, so equal output is expected and not yet measured. | Two CI jobs run `make web` and `node scripts/manifest.ts write web.json web`. One of them fetches the other's file and runs `node scripts/manifest.ts compare … web`. | Half a day |
-| A Linux host library that names no folder | On macOS the library finds the Lean runtime in its own folder and the build maps away every path. The Lean runtime for Linux needs only the C library. The compiler inside the Lean toolchain brings no C library headers. | The Linux branch of [scripts/build-native.sh](../scripts/build-native.sh): a run-path of `$ORIGIN`, a copy of `libleanshared.so` beside the library, and `-ffile-prefix-map`. Then list that copy in `scripts/manifest.ts`. | One day, on Linux |
 | One macOS version in every compiled Lean module | Lake compiles for the macOS version of the build machine. Setting `MACOSX_DEPLOYMENT_TARGET` for the whole build is not the fix: two libraries that come with the Lean toolchain are built for macOS 15, and the linker then reports every object in them. | A compiler option for macOS only in the Lake configuration, which needs the Lean form of the lakefile. | Half a day |
 | Publish a manifest with each release, and sign it | The manifest of `make reproduce` is the file to publish. Nothing signs it or publishes it. | A release job that runs `make reproduce` on the reference platform and attaches `build/reproduce/manifest.json`. | Two days |
 | Check a running service against a manifest | The manifest has the hash of every page, script, stylesheet and font. No command fetches a site and compares. | A script beside `scripts/manifest.ts` that fetches each file under `build/web` from a service and compares. | Two days |

@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import {
   closeSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -77,12 +78,11 @@ function filesOf(root: string, part: Part, platform: string): string[] {
       ".lake/build/lib/libsafevote_Hash.a",
       ".lake/build/lib/libsafevote_SafeVote.a",
     ],
-    // The macOS build puts the Lean runtime beside the library. On Linux the
-    // library uses the one in the Lean toolchain, which the build does not copy.
+    // Ship the pinned runtime beside the library on both platforms.
     native: () =>
       platform.startsWith("darwin")
         ? ["build/libleanshared.dylib", "build/libsafevote.dylib"]
-        : ["build/libsafevote.so"],
+        : ["build/libleanshared.so", "build/libsafevote.so"],
     desk: () => filesUnder(root, "build/SafeVote Desk.app"),
   };
   return lists[part]();
@@ -100,6 +100,8 @@ export function hashParts(
     const hashes: Record<string, string> = {};
     for (const path of filesOf(root, part, platform).toSorted()) {
       if (!existsSync(join(root, path))) throw Error(`${path} is missing. Build it first.`);
+      if (!lstatSync(join(root, path)).isFile())
+        throw Error(`${path} is not a regular file, so it has no hash to list.`);
       hashes[path] = sha256(join(root, path));
     }
     files[part] = hashes;
@@ -234,9 +236,9 @@ function toolsOf(root: string, wanted: readonly Part[], platform: string): Recor
       run(join(run("lean", ["--print-prefix"]), "bin/clang"), ["--version"]),
     );
   }
-  // On Linux the system compiler builds the host library. On macOS the SDK supplies its headers.
-  if (wanted.includes("native") && !mac)
-    tools["cc"] = firstLine(run(process.env["CC"] ?? "cc", ["--version"]));
+  // On Linux the default host compiler is Lean's clang. Record a CC override.
+  if (wanted.includes("native") && !mac && process.env["CC"])
+    tools["cc"] = firstLine(run(process.env["CC"], ["--version"]));
   if (mac && (wanted.includes("native") || wanted.includes("desk")))
     tools["macos sdk"] = run("xcrun", ["--sdk", "macosx", "--show-sdk-version"]);
   if (wanted.includes("desk")) tools["swift"] = firstLine(run("swiftc", ["--version"]));
