@@ -5,7 +5,8 @@ import SafeVote.Profile.Crypto
 Every proof hashes a byte string made of fields. A field of fixed width can be
 cut off again, from either end. This file proves that, and that the
 fixed-width encoding `fixed` of a number that fits its width determines the
-number. Nothing here is about a group. -/
+number. A list of fields of one width, joined, determines the fields. Nothing
+here is about a group. -/
 
 namespace SafeVote.Profile
 
@@ -26,6 +27,50 @@ theorem append_inj_right {a₁ a₂ b₁ b₂ : Bytes} (h : a₁ ++ b₁ = a₂ 
   have hs := congrArg ByteArray.size h
   simp only [ByteArray.size_append] at hs
   exact append_inj h (by omega)
+
+/-! ## Joined fields -/
+
+private theorem foldl_append (acc : Bytes) (chunks : List Bytes) :
+    chunks.foldl (· ++ ·) acc = acc ++ join chunks := by
+  unfold join
+  induction chunks generalizing acc with
+  | nil => exact ByteArray.append_empty.symm
+  | cons c cs ih =>
+    rw [List.foldl_cons, List.foldl_cons, ih, ih (ByteArray.empty ++ c),
+      ByteArray.empty_append, ByteArray.append_assoc]
+
+theorem join_cons (c : Bytes) (cs : List Bytes) : join (c :: cs) = c ++ join cs := by
+  rw [join, List.foldl_cons, foldl_append, ByteArray.empty_append]
+
+theorem join_append (xs ys : List Bytes) : join (xs ++ ys) = join xs ++ join ys := by
+  induction xs with
+  | nil => exact ByteArray.empty_append.symm
+  | cons x xs ih => rw [List.cons_append, join_cons, join_cons, ih, ByteArray.append_assoc]
+
+/-- Joined fields of one width take that width times their number. -/
+theorem join_size {width : Nat} : ∀ {xs : List Bytes}, (∀ x ∈ xs, x.size = width) →
+    (join xs).size = width * xs.length
+  | [], _ => rfl
+  | x :: xs, h => by
+    rw [join_cons, ByteArray.size_append, h x (List.mem_cons_self ..),
+      join_size fun y hy => h y (List.mem_cons_of_mem _ hy), List.length_cons, Nat.mul_succ,
+      Nat.add_comm]
+
+/-- Two lists of equally many fields of one width that join to the same bytes
+    are the same list. -/
+theorem join_injective {width : Nat} : ∀ {xs ys : List Bytes}, xs.length = ys.length →
+    (∀ x ∈ xs, x.size = width) → (∀ y ∈ ys, y.size = width) → join xs = join ys → xs = ys
+  | [], [], _, _, _, _ => rfl
+  | [], _ :: _, h, _, _, _ => by simp at h
+  | _ :: _, [], h, _, _, _ => by simp at h
+  | x :: xs, y :: ys, hlen, hx, hy, h => by
+    rw [join_cons, join_cons] at h
+    obtain ⟨h1, h2⟩ := append_inj h
+      ((hx x (List.mem_cons_self ..)).trans (hy y (List.mem_cons_self ..)).symm)
+    rw [h1, join_injective (by simpa using hlen) (fun z hz => hx z (List.mem_cons_of_mem _ hz))
+      (fun z hz => hy z (List.mem_cons_of_mem _ hz)) h2]
+
+/-! ## Numbers of fixed width -/
 
 theorem fixed_size (width n : Nat) : (fixed width n).size = width := by
   simp [fixed, ByteArray.size]

@@ -70,23 +70,6 @@ theorem feed_append (r : Reader) (c₁ c₂ : Bytes) :
 
 theorem feed_empty (r : Reader) : r.feed ByteArray.empty = .ok r := rfl
 
-private theorem foldl_append (acc : Bytes) (chunks : List Bytes) :
-    chunks.foldl (· ++ ·) acc = acc ++ join chunks := by
-  unfold join
-  induction chunks generalizing acc with
-  | nil => exact ByteArray.append_empty.symm
-  | cons c cs ih =>
-    rw [List.foldl_cons, List.foldl_cons, ih, ih (ByteArray.empty ++ c),
-      ByteArray.empty_append, ByteArray.append_assoc]
-
-theorem join_cons (c : Bytes) (cs : List Bytes) : join (c :: cs) = c ++ join cs := by
-  rw [join, List.foldl_cons, foldl_append, ByteArray.empty_append]
-
-theorem join_append (xs ys : List Bytes) : join (xs ++ ys) = join xs ++ join ys := by
-  induction xs with
-  | nil => exact ByteArray.empty_append.symm
-  | cons x xs ih => rw [List.cons_append, join_cons, join_cons, ih, ByteArray.append_assoc]
-
 /-- Any way of cutting the same bytes into chunks leaves the reader in the same
     state, or fails with the same error. -/
 theorem feed_chunks (r : Reader) (chunks : List Bytes) :

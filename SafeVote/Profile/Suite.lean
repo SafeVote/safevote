@@ -49,8 +49,8 @@ structure Suite (G : Type) where
   /-- The number of bytes in the encoding of an exponent. -/
   scalarBytes : Nat
   /-- The challenge derived from the bytes a proof hashes. The suite fixes the
-      hash and how its output becomes a number below `q`. A suite whose order
-      is longer than one hash output takes more bytes here. -/
+      hash and how its output becomes a number below `q`. No theorem depends
+      on which hash that is or on how many bytes it returns. -/
   challenge : Bytes → Nat
 
 namespace Suite
