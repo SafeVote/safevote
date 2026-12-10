@@ -121,6 +121,14 @@ assert.doesNotMatch(
   "scripts/install-lean.sh pipes a download into a shell",
 );
 
+// Lake links the verifier for the macOS version in this variable when the
+// environment has one. No build takes it from there.
+assert.match(
+  read("Makefile"),
+  /^unexport MACOSX_DEPLOYMENT_TARGET$/m,
+  "the Makefile keeps MACOSX_DEPLOYMENT_TARGET out of every build",
+);
+
 console.log(
   `Pins hold: Node ${node.trim()}, ${actions} actions by commit in ${workflows.length} workflows, ${images.size} base images and ${pulled} stack images by digest, ${files.size} Lean and elan files by SHA-256.`,
 );

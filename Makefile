@@ -213,6 +213,12 @@ reproduce-test:
 	node tests/test_manifest.ts
 	node tests/test_pins.ts
 
+# Lake links the verifier for the macOS version in MACOSX_DEPLOYMENT_TARGET when
+# the environment has one, so the same commit would build to other bytes. No
+# build here takes that version from the environment. The host library and the
+# desk app name theirs in their build scripts.
+unexport MACOSX_DEPLOYMENT_TARGET
+
 ui-test: reproduce-test
 
 # One gate for every TypeScript change: formatting, type-aware lint and strict types.
