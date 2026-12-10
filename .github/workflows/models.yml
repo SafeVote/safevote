@@ -38,20 +38,38 @@ jobs:
           node-version: 24
       - name: Install Quint
         run: make specs/node_modules/.safevote-stamp
+      - name: Write the TLA+ exports of the models
+        working-directory: specs
+        run: |
+          mkdir -p "$RUNNER_TEMP/tla"
+          for model in intake hosted witness handoff; do
+            npx quint compile --target tlaplus "$model.qnt" --main "$model" \
+              | awk '/^-+ MODULE /{on=1} on' > "$RUNNER_TEMP/tla/$model.tla"
+          done
+      # A contributor without Java takes the exports from here and commits them.
+      - name: Keep the exports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tla
+          path: ${{ runner.temp }}/tla
+          if-no-files-found: ignore
       - name: Install the model checker and its Lean toolchain
+        if: ${{ !cancelled() }}
         working-directory: specs
         run: |
           npx quint veil install
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           npx quint veil status
       - name: Visit every state, find each expected violation and check the proof
+        if: ${{ !cancelled() }}
         run: make spec-verify
       - name: The TLA+ exports are those of the models
         if: ${{ !cancelled() }}
         working-directory: specs
         run: |
+          status=0
           for model in intake hosted witness handoff; do
-            npx quint compile --target tlaplus "$model.qnt" --main "$model" \
-              | awk '/^-+ MODULE /{on=1} on' > "$RUNNER_TEMP/$model.tla"
-            diff -u "tla/$model.tla" "$RUNNER_TEMP/$model.tla"
+            diff -u "tla/$model.tla" "$RUNNER_TEMP/tla/$model.tla" || status=1
           done
+          exit "$status"
