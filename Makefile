@@ -288,6 +288,7 @@ help:
 	  'make wasm-test  Check browser Lean in Chromium and WebKit' \
 	  'make wasm-profile  Attribute core time on a fixed public example' \
 	  'make wasm-seal-benchmark  Time browser ballot preparation and proof checking' \
+	  'make wasm-device  Build a portable, offline recount test for a phone' \
 	  'make wasm-recount-benchmark  Measure streaming, memory and cancellation' \
 	  'make web        Build all offline browser assets' \
 	  'make check      Check formatting, lint rules and strict types' \
@@ -391,6 +392,16 @@ wasm-seal-benchmark: wasm native browser-install node_modules/.safevote-stamp
 .PHONY: wasm-recount-benchmark
 wasm-recount-benchmark: wasm build browser-install node_modules/.safevote-stamp
 	node wasm/benchmark-recount.ts $(RECOUNT_FIXTURE)
+
+# Separate from build/web. The native verdict and fixed public inputs
+# travel with the page so a phone can measure the same offline check.
+.PHONY: wasm-device wasm-device-test
+wasm-device: wasm build node_modules/.safevote-stamp browser-install
+	node wasm/benchmark-recount.ts --device $(RECOUNT_FIXTURE)
+
+wasm-device-test: wasm-device
+	node wasm/test-device.ts $(RECOUNT_FIXTURE)
+	SV_ENGINE=webkit node wasm/test-device.ts $(RECOUNT_FIXTURE)
 
 # Developer-only, fixed public inputs. Never installs the instrumented reactor.
 .PHONY: wasm-profile
