@@ -385,4 +385,38 @@ def sealPart (shape : ContestShape) (budget : Budget) (ballot : Digest) (key : N
   require (raw.size ≤ BallotPart.maxBytes) "row.oversize"
   return raw
 
+private theorem step_ok {α β : Type} {x : Check α} {f : α → Check β} {b : β}
+    (ok : (x >>= f) = .ok b) : ∃ a, x = .ok a ∧ f a = .ok b := by
+  cases x with
+  | error => cases ok
+  | ok a => exact ⟨a, rfl, ok⟩
+
+/-- Successful sealing returns the canonical contest bytes with precisely
+    the lifted ciphertexts of the prepared draws, in their original order. -/
+theorem sealPart_fields {shape : ContestShape} {budget : Budget} {ballot : Digest}
+    {key : Nat} {seed : Nonce.Seed} {marks : List Nat} {raw : Bytes}
+    (ok : sealPart shape budget ballot key seed marks = .ok raw) :
+    ∃ draws proofs limits,
+      ContestRandomness.prepare .int4096 ⟨seed, ballot, shape.id⟩ shape budget marks = some draws ∧
+      raw = Cbor.encode (.array [.text shape.id.val,
+        .array (draws.columns.map fun d => ciphertext (int4096.lifted key d.nonce.val d.mark)),
+        .array proofs, .array limits, .array []]) := by
+  unfold sealPart at ok
+  obtain ⟨_, _, ok⟩ := step_ok ok
+  split at ok
+  · rename_i draws prepared
+    obtain ⟨part, built, ok⟩ := step_ok ok
+    obtain ⟨_, _, ok⟩ := step_ok ok
+    cases ok
+    unfold buildPart at built
+    obtain ⟨proofs, _, built⟩ := step_ok built
+    dsimp only at built
+    split at built
+    · cases built
+      exact ⟨draws, proofs, [], prepared, rfl⟩
+    · obtain ⟨rs, _, built⟩ := step_ok built
+      cases built
+      exact ⟨draws, proofs, [responses rs], prepared, rfl⟩
+  · cases ok
+
 end SafeVote.Format2.ContestProof

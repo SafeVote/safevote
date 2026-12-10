@@ -213,6 +213,54 @@ private theorem column_marks {s : Suite} {bound : Nat}
     obtain ⟨d, hd, tail, ht, rfl⟩ := ok
     rw [List.map_cons, List.map_cons, keeps x d hd, ih ht]
 
+private theorem draw_at {α β : Type} {f : α → Option β} {xs : List α} {ys : List β}
+    (ok : xs.mapM f = some ys) {j : Nat} {x : α} (atIndex : xs[j]? = some x) :
+    ∃ y, ys[j]? = some y ∧ f x = some y := by
+  induction xs generalizing ys j with
+  | nil => simp at atIndex
+  | cons a rest ih =>
+    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
+      Option.pure_def, Option.some.injEq] at ok
+    obtain ⟨b, first, tail, next, rfl⟩ := ok
+    cases j with
+    | zero =>
+      simp at atIndex
+      subst a
+      exact ⟨b, rfl, first⟩
+    | succ i => exact ih next (j := i) atIndex
+
+/-- A prepared column retains its mark and uses the nonzero encryption
+    nonce for that exact index. The index fits the derivation label without
+    wrapping. This does not assume distinct outputs of the hash. -/
+theorem prepare_column {s : Suite} {ctx : Context} {shape : ContestShape} {budget : Budget}
+    {marks : List Nat} {c : Contest s shape} {j mark : Nat}
+    (ok : prepare s ctx shape budget marks = some c) (atMark : marks[j]? = some mark) :
+    ∃ d, c.columns[j]? = some d ∧ d.mark = mark ∧
+      d.nonce = Nonce.derive s ctx (.enc j.toUInt64) ∧ j < 2^64 := by
+  simp only [prepare, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def] at ok
+  obtain ⟨_, _, _, bounds, ok⟩ := ok
+  repeat' obtain ⟨(_ : Unit), _, ok⟩ := ok
+  obtain ⟨cols, hcols, _, _, ok⟩ := ok
+  have atPair : marks.zipIdx[j]? = some (mark, j) := by simp [atMark]
+  obtain ⟨d, atDraw, hd⟩ := draw_at hcols atPair
+  obtain ⟨nonce, prepared, drawn⟩ := Option.bind_eq_some_iff.mp hd
+  obtain ⟨sameNonce, sameMark⟩ := draw_fields drawn
+  have index : j < cols.length := (List.getElem?_eq_some_iff.mp atDraw).choose
+  have same : c.columns = cols := by
+    split at ok
+    · split at ok
+      · obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp ok
+        cases eq
+        rfl
+      · cases ok
+        rfl
+    · cases ok
+  refine ⟨d, same.symm ▸ atDraw, sameMark, sameNonce.trans (prepare_iff.mp prepared).1.symm, ?_⟩
+  rw [← same, c.count] at index
+  simp [guard] at bounds
+  have fits := budget.maxColumns.toNat_lt
+  omega
+
 /-- Preparation preserves the marks in order. Whenever there is a limit
     draw, its mark is the original total and its nonce is the reduced sum
     of the encryption nonces of these very columns. -/

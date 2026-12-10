@@ -465,10 +465,22 @@ contest index and its SHA-256 digest at that index in the header.
 array of contest IDs and digests. `Position.committed` combines these
 facts about the parts with the selected bit in the original parsed
 request, assuming successful conversion, resolution and preparation
-under one authorization. This is a proof of which inputs and outputs
-are connected. Correct encryption inside `sealPart`, collision resistance
-and platform signing remain separate obligations. In particular, these
-theorems do not prove that different marks must give different hashes.
+under one authorization. The construction uses the same list index for the
+selected contest, the sealer call, the retained part and its header reference.
+
+For a successful interactive preparation, `Position.encrypted` locates
+the option in the canonical CBOR part whose digest appears in that
+reference. [`prepare_column`](../SafeVote/Format2/ContestRandomness.lean)
+shows that the mark is preserved and the column index fits in 64 bits.
+The nonzero exponent `r` is the exact `enc` draw for the supplied seed,
+ballot binding, contest and index. [`sealPart_fields`](../SafeVote/Format2/ContestProof.lean)
+identifies the ordered ciphertexts in the encoded output. At the checked
+column the two serialized elements are the [lifted encryption](../SafeVote/Profile/Suite/Encryption.lean)
+`(g^r, key^r · g^m)` where `m` is one if the parsed request selected
+the displayed ID and zero otherwise. This identifies the bytes emitted
+by the implementation. It does not establish secrecy, good entropy,
+constant-time operation, hash collision resistance, faithful user input
+or platform signing. It does not assert that all inputs are accepted.
 
 ### One-shot review session
 

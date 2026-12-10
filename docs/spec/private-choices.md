@@ -77,7 +77,8 @@ packet below. Both paths use the same option checks, sealing and
 single-use review. The [checked mapping](../assurance.md#preparing-against-a-witnessed-prefix)
 links the parsed display-order request to the mark supplied to preparation.
 The [signing request proof](../../SafeVote/Format2/PreparedStatement.lean)
-also identifies the resulting part digest in the unsigned header.
+also identifies the resulting part digest in the unsigned header and
+the encoded encryption of the bit using its derived column nonce.
 The host must discard stale selections on any change
 of account or presentation. This hash does not prove what the user saw.
 
