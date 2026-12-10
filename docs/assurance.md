@@ -201,8 +201,9 @@ can rule out impossible sizes but cannot certify the final encoded length.
 `Draw.prover_ready` establishes the range prover's input conditions for a
 group of the same order. `Draw.prover_accepted` additionally assumes the
 group laws and a member key. It uses the algebraic prover's existing
-challenge. The draft transcript, style authentication and correspondence
-of the final ciphertexts to the marks still need separate proofs.
+challenge. The [integer proof layer](#integer-contest-proofs) supplies the draft transcript.
+Authentication of the style and a proof about the complete serialized ballot
+remain separate obligations.
 [Tests](../tests/ContestRandomness.lean) exercise both suites' draws,
 aggregate cancellation and the integer prover.
 
@@ -251,7 +252,35 @@ For test vectors, `safevote ballot-header` reads one request per line. Write the
 
 ### Binding the contest parts
 
-Given an independently checked effective style with unique contest identifiers, [BallotPart.checkStyle_ok](../SafeVote/Format2/BallotPart.lean) proves the header names exactly that style and those contests in order, with no duplicates. For each part, `bind_ok` proves the size bound, matching SHA-256, exact canonical encoding and success of the structural check. `inspect_ok` ties the decoded contest name and both column and proof counts to the supplied shape. [Synthetic tests](../tests/Parts.lean) also exercise selection and limit branch counts, ranked contests, write-in slots, substituted bodies and missing parts. The byte strings remain opaque. Checking their widths, membership, scalar ranges and proof equations still belongs to the suite verifier.
+Given an independently checked effective style with unique contest identifiers, [BallotPart.checkStyle_ok](../SafeVote/Format2/BallotPart.lean) proves the header names exactly that style and those contests in order, with no duplicates. For each part, `bind_ok` proves the size bound, matching SHA-256, exact canonical encoding and success of the structural check. `inspect_ok` ties the decoded contest name and both column and proof counts to the supplied shape. [Synthetic tests](../tests/Parts.lean) also exercise selection and limit branch counts, ranked contests, write-in slots, substituted bodies and missing parts. This structural layer leaves the byte strings opaque.
+
+### Integer contest proofs
+
+[ContestProof](../SafeVote/Format2/ContestProof.lean) checks every integer
+group element and its width, refuses identity first components and enforces
+scalar widths and ranges. It recomputes each selection proof and any required
+limit proof over the product of the columns. It refuses text-bearing parts.
+The caller supplies the verified group key, ballot context and contest shape.
+
+- `Scope.input_fixes` shows that equal preimages fix the proof purpose,
+  column if present, ballot digest, contest, bound, ciphertext and all branch
+  commitments for in-range points under the CBOR size bound.
+- `Scope.forced` fixes the challenge for a false statement that passes under
+  the same authenticated key. It does not bound the probability of forgery.
+  The key enters through the context chain.
+- `prove_accepted` specializes the generic range prover to the draft's actual
+  challenge. `ContestRandomness.prepare_fields` preserves the supplied mark
+  order. `prepare_product` connects the summed randomness to the product of
+  the ciphertexts. `limit_accepted` proves acceptance against that product.
+- `verify_bound` connects a successful part verification to canonical bytes,
+  the committed digest, shape checks and the proof checker.
+
+[Independent vectors](../tests/ContestProof.lean) pin all 4,004 bytes of a
+three-column part, the four challenge inputs by size and digest, each reduced
+challenge and each response. Mutation tests change the trusted context,
+key, ordering, branch bytes and encodings. These results cover the integer
+suite. They do not prove the parser-to-prover round trip, secrecy or the
+security of the host.
 
 ## Witnessed log of the format 2 draft
 

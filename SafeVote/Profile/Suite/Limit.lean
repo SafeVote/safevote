@@ -28,8 +28,9 @@ This file defines the executable check `limitOK` and an executable prover
 * `limit_input_fixes`: the hash input determines the context, the key, the
   ciphertext, the limit and every commitment, so that value is a function of
   the hash input.
-* `limitProve_accepted`: completeness. The check accepts what the prover
-  returns.
+* `limitProveWith_accepted`: completeness for a record format's own challenge
+  function, provided its outputs are below the group order.
+* `limitProve_accepted`: completeness for the suite's original transcript.
 
 The context is an opaque byte string. A record format decides what it holds.
 The check does not test the ciphertext. The theorems ask that both of its
@@ -107,11 +108,26 @@ def limitInput (S : Suite G) (context : Bytes) (key : G) (ct : Cipher G) (limit 
     (commits : List Bytes) : Bytes :=
   context ++ S.encode key ++ S.cipherBytes ct ++ join commits ++ fixed S.scalarBytes limit
 
+/-- A record format binds its context in a closure. The arguments are the
+    public key, ciphertext, inclusive limit and one commitment pair per branch
+    in ascending order, each encoded as `S.encode R ++ S.encode T`. -/
+abbrev RangeChallenge (G : Type) := G → Cipher G → Nat → List Bytes → Nat
+
+/-- The suite's original transcript and challenge. -/
+def defaultRangeChallenge (S : Suite G) (context : Bytes) : RangeChallenge G :=
+  fun key ct limit commits => S.challenge (S.limitInput context key ct limit commits)
+
 /-- The challenge a limit proof has to meet: the challenge of the suite for
     the hash input with the recomputed commitments. -/
 def limitChallenge (S : Suite G) (context : Bytes) (key : G) (ct : Cipher G) (limit : Nat)
     (rs : List Response) : Nat :=
-  S.challenge (S.limitInput context key ct limit (S.branchCommits key ct.a ct.b rs))
+  S.defaultRangeChallenge context key ct limit (S.branchCommits key ct.a ct.b rs)
+
+/-- Reject malformed responses before recomputing any commitments. -/
+private def checkAnswers (S : Suite G) (limit : Nat) (rs : List Response)
+    (target : Unit → Nat) : Bool :=
+  limit < S.q && rs.length == limit + 1 && rs.all S.validResponse &&
+    (rs.map (·.c)).sum % S.q == target ()
 
 /-- The part of the check that does not depend on the bytes that are hashed.
     The limit is below `q`, there is one answer for every number from zero to
@@ -119,22 +135,33 @@ def limitChallenge (S : Suite G) (context : Bytes) (key : G) (ct : Cipher G) (li
     modulo `q`. A record format with another hash input runs this with its own
     challenge as `target`. -/
 def answersOK (S : Suite G) (limit : Nat) (rs : List Response) (target : Nat) : Bool :=
-  limit < S.q && rs.length == limit + 1 && rs.all S.validResponse &&
-    (rs.map (·.c)).sum % S.q == target
+  S.checkAnswers limit rs (fun _ => target)
 
 theorem answersOK_iff {S : Suite G} {limit : Nat} {rs : List Response} {target : Nat} :
     S.answersOK limit rs target = true ↔
       limit < S.q ∧ rs.length = limit + 1 ∧ (∀ s ∈ rs, S.validResponse s = true) ∧
         (rs.map (·.c)).sum % S.q = target := by
-  simp only [answersOK, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, List.all_eq_true,
+  simp only [answersOK, checkAnswers, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, List.all_eq_true,
     and_assoc]
+
+/-- Recompute the commitments and apply the record format's challenge. -/
+def limitOKWith (S : Suite G) (challenge : RangeChallenge G) (key : G) (ct : Cipher G)
+    (limit : Nat) (rs : List Response) : Bool :=
+  S.checkAnswers limit rs fun _ => challenge key ct limit (S.branchCommits key ct.a ct.b rs)
+
+theorem limitOKWith_iff {S : Suite G} {challenge : RangeChallenge G} {key : G} {ct : Cipher G}
+    {limit : Nat} {rs : List Response} :
+    S.limitOKWith challenge key ct limit rs = true ↔
+      limit < S.q ∧ rs.length = limit + 1 ∧ (∀ s ∈ rs, S.validResponse s = true) ∧
+        (rs.map (·.c)).sum % S.q = challenge key ct limit (S.branchCommits key ct.a ct.b rs) :=
+  answersOK_iff (target := challenge key ct limit (S.branchCommits key ct.a ct.b rs))
 
 /-- The check of a limit proof `rs` for the ciphertext `ct`: `answersOK` with
     the challenge derived from the context, the key, the ciphertext, the
     limit and the recomputed commitments. -/
 def limitOK (S : Suite G) (context : Bytes) (key : G) (ct : Cipher G) (limit : Nat)
     (rs : List Response) : Bool :=
-  S.answersOK limit rs (S.limitChallenge context key ct limit rs)
+  S.limitOKWith (S.defaultRangeChallenge context) key ct limit rs
 
 /-- `limitOK` accepts exactly a limit below `q`, one valid answer for every
     number from zero to the limit, and challenges that sum to the derived
@@ -144,7 +171,7 @@ theorem limitOK_iff {S : Suite G} {context : Bytes} {key : G} {ct : Cipher G} {l
     S.limitOK context key ct limit rs = true ↔
       limit < S.q ∧ rs.length = limit + 1 ∧ (∀ s ∈ rs, S.validResponse s = true) ∧
         (rs.map (·.c)).sum % S.q = S.limitChallenge context key ct limit rs :=
-  answersOK_iff
+  limitOKWith_iff (challenge := S.defaultRangeChallenge context)
 
 /-! ## The forced value -/
 
@@ -178,16 +205,21 @@ def proverCommits (S : Suite G) (key : G) (ct : Cipher G) (m witness : Nat)
     come from the host: `sims` holds one answer for every branch except branch
     `m`, in the order of the branches. This implementation offers no
     constant-time execution guarantee. -/
-def limitProve (S : Suite G) (context : Bytes) (key : G) (limit nonce m witness : Nat)
+def limitProveWith (S : Suite G) (challenge : RangeChallenge G) (key : G)
+    (limit nonce m witness : Nat)
     (sims : List Response) : Check (List Response) :=
   if limit < S.q && m ≤ limit && sims.length == limit && 0 < witness && witness < S.q &&
       sims.all S.validResponse then
     let ct := S.lifted key nonce m
-    let total := S.challenge
-      (S.limitInput context key ct limit (S.proverCommits key ct m witness sims))
+    let total := challenge key ct limit (S.proverCommits key ct m witness sims)
     let c := (total + S.q - (sims.map (·.c)).sum % S.q) % S.q
     .ok (sims.take m ++ ⟨c, (witness + S.q - c * nonce % S.q) % S.q⟩ :: sims.drop m)
   else .error "invalid-randomness"
+
+/-- Offline preparation with the suite's original transcript. -/
+def limitProve (S : Suite G) (context : Bytes) (key : G) (limit nonce m witness : Nat)
+    (sims : List Response) : Check (List Response) :=
+  S.limitProveWith (S.defaultRangeChallenge context) key limit nonce m witness sims
 
 namespace Laws
 variable {S : Suite G}
@@ -351,18 +383,19 @@ theorem lowered_power (L : S.Laws) {k : G} (hk : S.member k = true) : ∀ m : Na
       L.mul_g_gInv (L.member_mul hk (L.member_power L.member_g m))]
     exact L.lowered_power hk m
 
-/-- `limitOK` accepts the answers an honest prover assembles: the simulated
+/-- `limitOKWith` accepts the answers an honest prover assembles: the simulated
     answers of the branches before `m`, the answer computed from the witness
     for branch `m`, and the simulated answers of the branches after it. -/
-private theorem accepts (L : S.Laws) {context : Bytes} {key : G} (hkey : S.member key = true)
+private theorem accepts (L : S.Laws) {challenge : RangeChallenge G}
+    (hchallenge : ∀ key ct limit commits, challenge key ct limit commits < S.q)
+    {key : G} (hkey : S.member key = true)
     {ct : Cipher G} {limit nonce m witness : Nat} {sims : List Response}
     (ha : ct.a = S.power S.g nonce) (hb : S.lowered ct.b m = S.power key nonce)
     (hlimit : limit < S.q) (hm : m ≤ limit) (hlen : sims.length = limit)
     (hsims : ∀ s ∈ sims, S.validResponse s = true) :
-    let total := S.challenge
-      (S.limitInput context key ct limit (S.proverCommits key ct m witness sims))
+    let total := challenge key ct limit (S.proverCommits key ct m witness sims)
     let c := (total + S.q - (sims.map (·.c)).sum % S.q) % S.q
-    S.limitOK context key ct limit
+    S.limitOKWith challenge key ct limit
       (sims.take m ++ ⟨c, (witness + S.q - c * nonce % S.q) % S.q⟩ :: sims.drop m) = true := by
   intro total c
   have hcommits : S.branchCommits key ct.a ct.b
@@ -377,7 +410,7 @@ private theorem accepts (L : S.Laws) {context : Bytes} {key : G} (hkey : S.membe
       rw [← List.sum_append, ← List.map_append, List.take_append_drop]
     rw [List.map_append, List.map_cons, List.sum_append, List.sum_cons, hsplit]
     exact Nat.add_left_comm _ _ _
-  refine limitOK_iff.mpr ⟨hlimit, ?_, ?_, ?_⟩
+  refine limitOKWith_iff.mpr ⟨hlimit, ?_, ?_, ?_⟩
   · rw [List.length_append, List.length_cons, List.length_take, List.length_drop]
     omega
   · intro s hs
@@ -386,8 +419,25 @@ private theorem accepts (L : S.Laws) {context : Bytes} {key : G} (hkey : S.membe
     · rcases List.mem_cons.mp hs with rfl | hs
       · exact validResponse_iff.mpr ⟨Nat.mod_lt _ L.q_pos, Nat.mod_lt _ L.q_pos⟩
       · exact hsims s (List.mem_of_mem_drop hs)
-  · rw [limitChallenge, hcommits, hsum, ← Nat.add_mod_mod]
-    exact challenge_sum (L.challenge_lt _) (Nat.mod_lt _ L.q_pos)
+  · rw [hcommits, hsum, ← Nat.add_mod_mod]
+    exact challenge_sum (hchallenge _ _ _ _) (Nat.mod_lt _ L.q_pos)
+
+/-- Completeness for any challenge whose result is a scalar. This range
+    condition alone does not establish soundness of a transcript. -/
+theorem limitProveWith_accepted (L : S.Laws) {challenge : RangeChallenge G}
+    (hchallenge : ∀ key ct limit commits, challenge key ct limit commits < S.q) {key : G}
+    (hkey : S.member key = true) {limit nonce m witness : Nat} {sims rs : List Response}
+    (h : S.limitProveWith challenge key limit nonce m witness sims = .ok rs) :
+    S.limitOKWith challenge key (S.lifted key nonce m) limit rs = true := by
+  unfold limitProveWith at h
+  split at h
+  next hreq =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, List.all_eq_true] at hreq
+    obtain ⟨⟨⟨⟨⟨hlimit, hm⟩, hlen⟩, -⟩, -⟩, hsims⟩ := hreq
+    obtain rfl := Except.ok.inj h
+    exact L.accepts hchallenge hkey rfl (L.lowered_power (L.member_power hkey nonce) m)
+      hlimit hm hlen hsims
+  next => cases h
 
 /-- Completeness of the limit proof. `limitOK` accepts every proof that
     `limitProve` returns, for the lifted encryption of the number under the
@@ -396,14 +446,8 @@ theorem limitProve_accepted (L : S.Laws) {context : Bytes} {key : G}
     (hkey : S.member key = true) {limit nonce m witness : Nat} {sims rs : List Response}
     (h : S.limitProve context key limit nonce m witness sims = .ok rs) :
     S.limitOK context key (S.lifted key nonce m) limit rs = true := by
-  unfold limitProve at h
-  split at h
-  next hreq =>
-    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, List.all_eq_true] at hreq
-    obtain ⟨⟨⟨⟨⟨hlimit, hm⟩, hlen⟩, -⟩, -⟩, hsims⟩ := hreq
-    obtain rfl := Except.ok.inj h
-    exact L.accepts hkey rfl (L.lowered_power (L.member_power hkey nonce) m) hlimit hm hlen hsims
-  next => cases h
+  exact L.limitProveWith_accepted (challenge := S.defaultRangeChallenge context)
+    (fun _ _ _ _ => L.challenge_lt _) hkey h
 
 end Laws
 end SafeVote.Profile.Suite

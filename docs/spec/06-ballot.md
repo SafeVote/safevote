@@ -46,7 +46,7 @@ writeIn]`: the `columns` (one ciphertext per column, in canonical order), one
 one, and the `writeIn` field where §6.7 requires one. A part is unsigned; its
 header names it by its body digest.
 
-The [Lean implementation](../assurance.md#binding-the-contest-parts) checks this structure given the effective style. Its acceptance alone says nothing about the validity of the encrypted votes or the credential.
+The [structural reader](../assurance.md#binding-the-contest-parts) checks this layout given the effective style. The [integer proof checker](../assurance.md#integer-contest-proofs) also checks the encrypted columns and proofs for parts without text. Neither check authenticates the credential.
 
 ## 6.2 Randomness
 

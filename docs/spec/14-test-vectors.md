@@ -11,7 +11,7 @@ the builders fill.
 
 The [nonce vectors](../../tests/Format2Nonce.lean) already check exact
 preimages and reduced scalars for both suites using synthetic seeds. Run
-`lake env lean --run tests/Format2Nonce.lean` after `make build`.
+`lake env lean --run tests/Format2Nonce.lean` after `make build`. The [integer contest vectors](../../tests/ContestProof.lean) cover exact part bytes, branch responses, all four challenge preimages by digest and tampered proofs.
 
 | chapter | positive vectors | negative vectors (→ code) |
 | --- | --- | --- |

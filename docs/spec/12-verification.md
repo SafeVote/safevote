@@ -155,7 +155,7 @@ code from the record and perform the credential and ballot checks in §12.2.
 
 ### Public-tag ballot parts
 
-Compare the style identifier and the entire ordered sequence of contest identifiers with the effective style (`ballot.style`). Require one body per reference. Apply the 16 MiB bound before hashing each `dl` part. Check its digest and the embedded contest identifier against the reference (`ballot.part`). Check the column count (`ballot.column-count`) and the dimensions of the remaining fields (`ballot.shape`). The [structural reader](../assurance.md#binding-the-contest-parts) stops here. Step 10 also requires the suite and proof checks of [chapter 6](06-ballot.md).
+Compare the style identifier and the entire ordered sequence of contest identifiers with the effective style (`ballot.style`). Require one body per reference. Apply the 16 MiB bound before hashing each `dl` part. Check its digest and the embedded contest identifier against the reference (`ballot.part`). Check the column count (`ballot.column-count`) and the dimensions of the remaining fields (`ballot.shape`). The [structural reader](../assurance.md#binding-the-contest-parts) stops here. The [integer suite checker](../assurance.md#integer-contest-proofs) implements the element, scalar and proof checks of [chapter 6](06-ballot.md) for parts without text. Step 10 still requires the surrounding credential and eligibility checks.
 
 ## 12.2 Verification steps and the claim each establishes
 

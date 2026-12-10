@@ -50,18 +50,25 @@ structure Draw (s : Suite) (bound : Nat) where
 
 /-- Every draw clears all randomness checks in the existing range prover
     for any group with the same order. This is not a proof of the challenge. -/
-theorem Draw.prover_ready {s : Suite} {bound : Nat} (d : Draw s bound)
+theorem Draw.prover_readyWith {s : Suite} {bound : Nat} (d : Draw s bound)
     {G : Type} (group : Profile.Suite G) (order : group.q = s.order)
-    (context : ByteArray) (key : G) :
-    ∃ rs, group.limitProve context key bound d.nonce.val d.mark d.witness.val d.sims = .ok rs := by
+    (challenge : Profile.Suite.RangeChallenge G) (key : G) :
+    ∃ rs, group.limitProveWith challenge key bound d.nonce.val d.mark d.witness.val d.sims = .ok rs := by
   have all : d.sims.all group.validResponse = true := by
     apply List.all_eq_true.mpr
     intro r hr
     exact Profile.Suite.validResponse_iff.mpr (order.symm ▸ d.valid r hr)
-  unfold Profile.Suite.limitProve
+  unfold Profile.Suite.limitProveWith
   simp only [all, order, d.bound_lt, d.mark_le, d.count, d.positive, d.witness.property,
     decide_true, beq_self_eq_true, Bool.and_true, ↓reduceIte]
   exact ⟨_, rfl⟩
+
+/-- Specialize readiness to the suite's original transcript. -/
+theorem Draw.prover_ready {s : Suite} {bound : Nat} (d : Draw s bound)
+    {G : Type} (group : Profile.Suite G) (order : group.q = s.order)
+    (context : ByteArray) (key : G) :
+    ∃ rs, group.limitProve context key bound d.nonce.val d.mark d.witness.val d.sims = .ok rs := by
+  exact d.prover_readyWith group order (group.defaultRangeChallenge context) key
 
 /-- With the existing algebraic prover and verifier, the generated branch
     inputs admit an accepted proof for the encrypted mark. This statement
@@ -177,5 +184,84 @@ def prepare (s : Suite) (ctx : Context) (shape : ContestShape) (budget : Budget)
     else
       return ⟨columns, none, h, by simp [hl]⟩
   else none
+
+private theorem draw_fields {s : Suite} {ctx : Context} {purpose : Purpose}
+    {bound mark : Nat} {nonce : Scalar s} {d : Draw s bound}
+    (ok : draw s ctx purpose bound mark nonce = some d) :
+    d.nonce = nonce ∧ d.mark = mark := by
+  unfold draw at ok
+  split at ok
+  · split at ok
+    · cases ok
+    · cases ok
+      exact ⟨rfl, rfl⟩
+  · cases ok
+
+private theorem column_marks {s : Suite} {bound : Nat}
+    {f : Nat × Nat → Option (Draw s bound)} {xs : List (Nat × Nat)}
+    {ds : List (Draw s bound)} (ok : xs.mapM f = some ds)
+    (keeps : ∀ x d, f x = some d → d.mark = x.1) :
+    ds.map Draw.mark = xs.map Prod.fst := by
+  induction xs generalizing ds with
+  | nil =>
+    simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at ok
+    subst ds
+    rfl
+  | cons x xs ih =>
+    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
+      Option.pure_def, Option.some.injEq] at ok
+    obtain ⟨d, hd, tail, ht, rfl⟩ := ok
+    rw [List.map_cons, List.map_cons, keeps x d hd, ih ht]
+
+/-- Preparation preserves the marks in order. Whenever there is a limit
+    draw, its mark is the original total and its nonce is the reduced sum
+    of the encryption nonces of these very columns. -/
+theorem prepare_fields {s : Suite} {ctx : Context} {shape : ContestShape} {budget : Budget}
+    {marks : List Nat} {c : Contest s shape}
+    (ok : prepare s ctx shape budget marks = some c) :
+    c.columns.map Draw.mark = marks ∧
+      ∀ d, c.limit = some d → d.mark = marks.sum ∧
+        d.nonce.val = (c.columns.map fun col => col.nonce.val).sum % s.order := by
+  simp only [prepare, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def] at ok
+  -- Discard the successful guards, keeping both data-producing steps.
+  repeat' obtain ⟨(_ : Unit), _, ok⟩ := ok
+  obtain ⟨cols, hcols, n, hn, ok⟩ := ok
+  have hmarks : cols.map Draw.mark = marks := by
+    rw [column_marks hcols, List.zipIdx_map_fst]
+    intro x d hd
+    obtain ⟨_, _, hdraw⟩ := Option.bind_eq_some_iff.mp hd
+    exact (draw_fields hdraw).2
+  split at ok
+  · split at ok
+    · obtain ⟨limit, hdraw, eq⟩ := Option.bind_eq_some_iff.mp ok
+      cases eq
+      refine ⟨hmarks, ?_⟩
+      intro d hd
+      cases hd
+      obtain ⟨nonce, mark⟩ := draw_fields hdraw
+      refine ⟨mark, ?_⟩
+      rw [nonce]
+      simpa only [List.map_map, Function.comp_def] using (aggregate_ok hn).1
+    · cases ok
+      exact ⟨hmarks, by intro d hd; cases hd⟩
+  · cases ok
+
+/-- The ciphertext for which the limit prover prepares its proof is exactly
+    the product a verifier obtains from the encrypted columns. -/
+theorem prepare_product {s : Suite} {ctx : Context} {shape : ContestShape} {budget : Budget}
+    {marks : List Nat} {c : Contest s shape} {d : Draw s shape.votesAllowed}
+    (ok : prepare s ctx shape budget marks = some c) (limit : c.limit = some d)
+    {G : Type} {group : Profile.Suite G} (laws : group.Laws) (order : group.q = s.order)
+    {key : G} (member : group.member key = true) :
+    group.product (c.columns.map fun col => group.lifted key col.nonce.val col.mark) =
+      group.lifted key d.nonce.val d.mark := by
+  obtain ⟨hmarks, hlimit⟩ := prepare_fields ok
+  obtain ⟨mark, nonce⟩ := hlimit d limit
+  have product := laws.product_lifted member (c.columns.map fun col => (col.nonce.val, col.mark))
+  simp only [List.map_map, Function.comp_def] at product
+  have mod_order (n : Nat) : n % s.order = n % group.q := by rw [order]
+  rw [product, hmarks, mark, nonce, mod_order]
+  unfold Profile.Suite.lifted
+  rw [← laws.power_order laws.member_g, ← laws.power_order member]
 
 end SafeVote.Format2.ContestRandomness
