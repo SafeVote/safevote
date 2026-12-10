@@ -135,14 +135,16 @@ BEGIN
     WHERE a.pin=p_pin AND a.voter=p_voter ORDER BY a.revision DESC LIMIT 1;
 END $$;
 
--- The caller is the verifier service after Lean checks the signed envelope.
+-- The intake calls preflight on the authenticated snapshot and reserve after
+-- Lean accepts it. Both repeat the same locked checks. Only reserve inserts.
+-- A fresh preflight returns a tracker with no slot and releases the lock.
 -- Canonical bytes and proof validity are checked again by the archive worker.
 --
 -- The deadline is a latch. Once this database has read its clock at the
 -- deadline it reserves nothing more, whatever the clock reads later. The
 -- outside-window refusal is returned in the last column and not raised: an
 -- exception would undo the latch with the rest of the statement.
-CREATE FUNCTION sv_box.reserve(p_pin text, p_body text, p_signature text,p_writer text DEFAULT '')
+CREATE FUNCTION sv_box.admission_check(p_pin text, p_body text, p_signature text,p_writer text,p_write boolean)
 RETURNS TABLE (slot bigint, received bigint, tracker text, receipt text, refusal text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -187,14 +189,30 @@ BEGIN
     RETURN QUERY SELECT NULL::bigint, NULL::bigint, NULL::text, NULL::text, 'outside-window'::text;
     RETURN;
   END IF;
-  IF v_second < p.last_second OR p.slots >= 4294967295 THEN RAISE EXCEPTION 'clock-or-size'; END IF;
+  IF v_second < p.last_second OR p.slots >= 4294967295 THEN RAISE EXCEPTION 'invalid-clock-or-size'; END IF;
   IF v_rev IS NULL OR v_rev <> 1 + coalesce((SELECT max(a.revision) FROM sv_box.admission a
       WHERE a.pin=p_pin AND a.voter=v_key),0)
     THEN RAISE EXCEPTION 'revision-conflict'; END IF;
+  IF p_write IS NOT TRUE THEN
+    RETURN QUERY SELECT NULL::bigint, NULL::bigint, v_hash, NULL::text, NULL::text;
+    RETURN;
+  END IF;
   INSERT INTO sv_box.admission VALUES (p_pin,p.slots,v_key,v_rev,v_second,v_packet,v_hash);
   UPDATE sv_box.poll SET slots = slots + 1, last_second = v_second WHERE pin = p_pin;
   RETURN QUERY SELECT p.slots, v_second, v_hash, NULL::text, NULL::text;
 END $$;
+
+CREATE FUNCTION sv_box.preflight(p_pin text,p_body text,p_signature text,p_writer text DEFAULT '')
+RETURNS TABLE (slot bigint, received bigint, tracker text, receipt text, refusal text)
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT * FROM sv_box.admission_check(p_pin,p_body,p_signature,p_writer,false)
+$$;
+
+CREATE FUNCTION sv_box.reserve(p_pin text,p_body text,p_signature text,p_writer text DEFAULT '')
+RETURNS TABLE (slot bigint, received bigint, tracker text, receipt text, refusal text)
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT * FROM sv_box.admission_check(p_pin,p_body,p_signature,p_writer,true)
+$$;
 
 CREATE FUNCTION sv_box.next_packet(p_pin text,p_writer text DEFAULT '')
 RETURNS TABLE (slot bigint, received bigint, tracker text, packet text)

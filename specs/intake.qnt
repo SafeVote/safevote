@@ -3,17 +3,15 @@
 /// Admission of encrypted returns by the local SQLite intake.
 ///
 /// Code modelled: `openIntake` in remote/intake.ts (`accept`, `lookup`, `freeze`).
-/// `accept` runs in two parts. The first part checks the roll, the voter
-/// signature, an exact retry and the revision. It then awaits the Lean verifier.
-/// The second part is one `BEGIN IMMEDIATE` transaction that repeats the retry
-/// and revision checks, reads the clock and the frozen flag, assigns the next
-/// slot and stores the envelope and its signed receipt together. Other requests
-/// and the deadline can arrive between the two parts, so the model has one
-/// action for each part.
+/// A signature and roll check precede the first transaction. In both
+/// transactions a stored revision answers before the clock. For a fresh one,
+/// each checks the window, clock and size, then the revision. Between the
+/// transactions Lean checks the proof. Other requests and the deadline can
+/// intervene. A bad proof never enters the second transaction, which alone
+/// assigns a slot and stores the envelope with its signed receipt.
 ///
-/// The deadline is a latch. A transaction of `accept` or a `freeze` that reads
-/// the clock at the deadline or later stores `ended`, and that commits with the
-/// refusal. From then on nothing is admitted, whatever the clock reads.
+/// Either transaction or a freeze can observe the deadline. The latch commits
+/// even on refusal. From then on nothing new is admitted, whatever the clock reads.
 ///
 /// Durable state is what SQLite holds: `log`, `frozen`, `terminal` and `ended`.
 /// Volatile state is the set of requests that are waiting for the verifier. A
@@ -118,7 +116,8 @@ module intakeProtocol {
 
   /// A request arrives on a free connection and runs the first part.
   action receive(c: int, p: Packet): bool = {
-    val verdict = precheck(RULES, log, p)
+    val verdict = precheck(RULES, log, frozen, ended, now, p)
+    val late = precheckReadsClock(RULES, log, p) and now >= STOP
     all {
       inflight.forall(j => j.conn != c),
       inflight' = if (verdict == Verify) inflight.union(Set({ conn: c, packet: p })) else inflight,
@@ -127,9 +126,9 @@ module intakeProtocol {
       log' = log,
       frozen' = frozen,
       terminal' = terminal,
-      ended' = ended,
+      ended' = (ended or late),
       now' = now,
-      deadlineSeen' = deadlineSeen,
+      deadlineSeen' = (deadlineSeen or late),
       admittedLate' = admittedLate,
     }
   }
@@ -396,7 +395,7 @@ module intakeProtocol {
   /// An exact retry of an admitted return gets the stored receipt from either
   /// part of `accept`, at any time and after freeze, and adds no row.
   invariant retryReturnsTheReceipt = log.indices().forall(i => and {
-    precheck(RULES, log, packetOf(log[i])) == Again(log[i]),
+    precheck(RULES, log, frozen, ended, now, packetOf(log[i])) == Again(log[i]),
     transact(RULES, log, frozen, ended, now, packetOf(log[i])) == Again(log[i]),
   })
 
@@ -409,7 +408,7 @@ module intakeProtocol {
       p != packetOf(log[i]),
       p.flaw != Unsigned,
     }).forall(p => and {
-      precheck(RULES, log, p) == Refuse("revision-conflict"),
+      precheck(RULES, log, frozen, ended, now, p) == Refuse("revision-conflict"),
       p.flaw == BadProof or transact(RULES, log, frozen, ended, now, p) == Refuse("revision-conflict"),
     })
   )
@@ -539,13 +538,13 @@ module intake {
 
   /// Before the window opens and after freeze nothing new is admitted.
   run windowTest = init
-    .then(receive(1, a1)).then(commit(job(1, a1))).expect(reply == Refused("outside-window"))
+    .then(receive(1, a1)).expect(reply == Refused("outside-window") and inflight == Set())
     .then(freeze).expect(reply == Refused("still-open"))
     .then(tick).then(receive(1, a1)).then(commit(job(1, a1)))
     .then(tick).then(tick)
-    .then(receive(1, b1)).then(commit(job(1, b1))).expect(reply == Refused("outside-window"))
+    .then(receive(1, b1)).expect(reply == Refused("outside-window") and inflight == Set())
     .then(freeze).then(freeze).expect(reply == Exported([row(0, 1, "alice", 1, "x")]))
-    .then(receive(1, b1)).then(commit(job(1, b1))).expect(reply == Refused("outside-window"))
+    .then(receive(1, b1)).expect(reply == Refused("outside-window") and inflight == Set())
 
   /// A restart drops the request in the verifier and keeps every row.
   run restartTest = init.then(tick)
@@ -564,7 +563,8 @@ module intake {
   /// Rejections in the order the code makes them.
   run rejectionOrderTest = init.then(tick)
     .then(receive(1, { voter: "mallory", revision: 1, ballot: "x", flaw: Unsigned }))
-    .expect(reply == Refused("unknown-key"))
+    .expect(reply == Refused("invalid-voter-signature"))
+    .then(receive(1, sound("mallory", 1, "x"))).expect(reply == Refused("unknown-key"))
     .then(receive(1, { voter: "alice", revision: 2, ballot: "x", flaw: Unsigned }))
     .expect(reply == Refused("invalid-voter-signature"))
     .then(receive(1, { voter: "alice", revision: 2, ballot: "x", flaw: BadProof }))
@@ -576,12 +576,28 @@ module intake {
     .then(status("mallory")).expect(reply == Refused("unknown-key"))
     .then(status("alice")).expect(reply == NoReturn)
 
-  /// The clock steps back below the last admission and the transaction refuses.
+  /// A backward clock beats a fresh revision gap in either transaction.
   run clockBehindLastAdmissionTest = init.then(tick).then(tick)
     .then(receive(1, a1)).then(commit(job(1, a1)))
+    .then(receive(1, b1)).expect(reply == Verifying)
     .then(clockBack)
-    .then(receive(1, b1)).then(commit(job(1, b1)))
-    .expect(reply == Refused("invalid-clock-or-size"))
+    .then(receive(2, sound("bob", 2, "x"))).expect(reply == Refused("invalid-clock-or-size"))
+    .then(commit(job(1, b1))).expect(reply == Refused("invalid-clock-or-size"))
+
+  /// Verifier failure does not read the clock again. A stored revision is also
+  /// answered without a clock read. A fresh request latches even with two flaws.
+  run precheckLatchTest = init.then(tick)
+    .then(receive(1, a1)).then(commit(job(1, a1)))
+    .then(receive(1, { ...b1, flaw: BadProof })).expect(reply == Verifying)
+    .then(tick).then(tick)
+    .then(commit(job(1, { ...b1, flaw: BadProof })))
+    .expect(reply == Refused("invalid-contest-proof") and not(ended))
+    .then(receive(1, a1)).expect(reply == Receipt(row(0, 1, "alice", 1, "x")) and not(ended))
+    .then(receive(1, { ...a1, flaw: BadProof })).expect(reply == Refused("revision-conflict") and not(ended))
+    .then(receive(1, { ...b1, revision: 2, flaw: BadProof }))
+    .expect(reply == Refused("outside-window") and ended and inflight == Set())
+    .then(clockBack).then(restart)
+    .then(receive(1, b1)).expect(reply == Refused("outside-window") and log.length() == 1)
 
   /// The deadline is a latch. A request reads the clock at the deadline. The
   /// clock then steps back into the window and nothing is admitted, before a
@@ -593,9 +609,9 @@ module intake {
     .then(tick).then(tick).expect(now == STOP and not(ended))
     .then(commit(job(1, b1))).expect(reply == Refused("outside-window") and ended)
     .then(clockBack).expect(now < STOP)
-    .then(receive(1, b1)).then(commit(job(1, b1))).expect(reply == Refused("outside-window"))
+    .then(receive(1, b1)).expect(reply == Refused("outside-window") and inflight == Set())
     .then(restart).expect(ended)
-    .then(receive(1, b1)).then(commit(job(1, b1))).expect(reply == Refused("outside-window"))
+    .then(receive(1, b1)).expect(reply == Refused("outside-window") and inflight == Set())
     .then(receive(1, a1)).expect(reply == Receipt(row(0, 1, "alice", 1, "x")))
     .then(freeze).expect(reply == Refused("still-open"))
     .expect(log.length() == 1 and nothingAfterTheDeadline)

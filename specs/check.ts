@@ -53,6 +53,7 @@ const hosted = [
   "insideTheWindow",
   "verifierAccepts",
   "reservesWhatLocalAdmits",
+  "adaptersAgree",
   "nothingAfterTheDeadline",
   "evidenceIsArchived",
   "archiveHoldsReservedRows",
@@ -74,6 +75,7 @@ const reserving = [
   "insideTheWindow",
   "verifierAccepts",
   "reservesWhatLocalAdmits",
+  "adaptersAgree",
   "nothingAfterTheDeadline",
   "oneReceiptPerSlot",
   "pendingIsNotAccepted",
@@ -149,7 +151,6 @@ const relations: Relation[] = [
     file: "hosted",
     step: "step",
     holds: hosted,
-    reaches: ["adaptersDifferInCode"],
     simulate: ["hosted", 2000, 40],
     enumerate: ["hostedSmall", "hostedPair"],
   },
@@ -159,6 +160,13 @@ const relations: Relation[] = [
     holds: hosted,
     simulate: ["hosted", 300, 40],
     enumerate: ["hostedSmall"],
+  },
+  {
+    file: "hosted",
+    step: "stepInterleaved",
+    holds: hosted,
+    simulate: ["hosted", 300, 40],
+    enumerate: ["hostedRace"],
   },
   {
     // The primary is restored without rows it had.

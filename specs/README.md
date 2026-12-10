@@ -43,7 +43,7 @@ The first column is the name of the invariant in the model. The last column name
 | `slotsContiguous` | Slots are contiguous from 0. | The transaction of `accept` | [tests/test_box.ts](../tests/test_box.ts), receipt slots |
 | `revisionsInOrder` | Each voter's admitted revisions are exactly 1..m, in slot order. | `accept`, both revision checks | test_box.ts, `409` for a skipped revision |
 | `verifierAccepts` | The Lean rule accepts the admitted rows, and counts each voter's revision m. | `accept` against `Board.admit` | test_box.ts, `audit("inspect")` of the frozen board |
-| `retryReturnsTheReceipt` | An exact retry gets the stored receipt, at any time and after freeze, and adds no row. | `retry` in `accept`, before and inside the transaction | test_box.ts, two concurrent posts of one envelope and a post after freeze |
+| `retryReturnsTheReceipt` | An exact retry gets the stored receipt, at any time and after freeze, and adds no row. | `retry` in both locked checks | test_box.ts, two concurrent posts of one envelope and a post after freeze |
 | `usedRevisionRefused` | A different envelope at an admitted revision is refused and adds no row. | `retry`: `revision-conflict` | test_box.ts, two rival second revisions give `200` and `409` |
 | `insideTheWindow` | Every admission time is inside the window and times do not go back. | The transaction: `outside-window`, `invalid-clock-or-size` | test_box.ts, `410` at the deadline |
 | `frozenBoardFixed` | Nothing is admitted after freeze. A second export equals the first. | `freeze`, the frozen flag | test_box.ts, export again after a restart |
@@ -56,8 +56,9 @@ The first column is the name of the invariant in the model. The last column name
 
 | Property | Statement | Code | Existing test |
 | --- | --- | --- | --- |
+| `adaptersAgree` | For every model packet, both adapters agree on refusal, whether to verify proofs and whether to read the clock before verification. | [Local](../remote/intake.ts) and [hosted](../deploy/postgres/intake.ts) | [Same-packet tests](../deploy/postgres/test-admission.ts) |
 | `reservesWhatLocalAdmits` | A reservation is made exactly when the local intake would admit, and it is the same row. | `submit`, `sv_box.reserve` | [deploy/postgres/test.ts](../deploy/postgres/test.ts) |
-| `nothingAfterTheDeadline` | Once the database has read its clock at the deadline it reserves nothing, whatever the clock reads later. | The latch `poll.ended`, stored by `sv_box.reserve` and `sv_box.freeze`, which return that refusal and do not raise it | test.ts, `outside-window` after the clock steps back, for a reservation and for a freeze that answered `archive-pending` |
+| `nothingAfterTheDeadline` | Once the database has read its clock at the deadline it reserves nothing, whatever the clock reads later. | The latch `poll.ended`, stored by `sv_box.preflight`, `sv_box.reserve` and `sv_box.freeze`, which return that refusal and do not raise it | test.ts, `outside-window` after the clock steps back, for a reservation and for a freeze that answered `archive-pending` |
 | `pendingIsNotAccepted` | A reservation is not a receipt. A retry is answered pending until the slot is retained. | `submit`, `lookup` | test.ts, `{ state: "pending" }` |
 | `evidenceIsArchived`, `releasedIsRetained` | A receipt is released only after the archive holds exactly that row and it was read back. | `retainNext`: `createOnce`, read, `sv_box.confirm` | test.ts, `archive-conflict`, `archive-mismatch` |
 | `oneReceiptPerSlot` | A lost archive reply or a second worker neither loses nor duplicates the return. | `retainNext` publishes the bytes read back | test.ts, `write-response-lost` |
@@ -96,7 +97,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The counts are from one run of each.
 
-All six files typecheck. The 58 scenario tests pass: 14 for intake, 13 for hosted, 6 for witness and 25 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All six files typecheck. The 62 scenario tests pass, 15 for intake, 16 for hosted, 6 for witness and 25 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -106,8 +107,8 @@ Random walks from a fixed seed. None violated an invariant.
 | --- | --- | --- | --- | --- |
 | `intake` | `step` | 5000 | 30 | 13 |
 | `intake` | `stepSkew` | 3000 | 30 | 13 |
-| `hosted` | `step` | 2000 | 40 | 16 |
-| `hosted` | `stepSkew`, `stepRollback`, `stepLoss` | 300 each | 40 | 16, 10 and 11 |
+| `hosted` | `step` | 2000 | 40 | 17 |
+| `hosted` | `stepSkew`, `stepInterleaved`, `stepRollback`, `stepLoss` | 300 each | 40 | 17, 17, 11 and 12 |
 | `witness` | `step` | 200 | 30 | 11 |
 | `handoff` | `step` | 200 | 40 | 16 |
 | `handoff` | Seven fault relations | 40 each | 40 | Those that hold under each |
@@ -118,11 +119,12 @@ These instances are larger than the enumerated ones. `intake` and `hosted` have 
 
 | Instance | Relation | States | Invariants that hold |
 | --- | --- | --- | --- |
-| `intakeSmall` | `step` | 606,117 | All 13 |
-| `intakeSmall` | `stepSkew` | 1,996,254 | All 13 |
+| `intakeSmall` | `step` | 557,792 | All 13 |
+| `intakeSmall` | `stepSkew` | 1,763,232 | All 13 |
 | `hostedSmall` | `step` | 113,180 | All 16 |
 | `hostedPair` | `step` | 6,678,532 | All 16 |
-| `hostedSmall` | `stepSkew` | 311,073 | All 16 |
+| `hostedSmall` | `stepSkew` | 311,073 | All 17 |
+| `hostedRace` | `stepInterleaved` | 6,932 | All 17 |
 | `hostedSmall` | `stepRollback` | 464,422 | 10 |
 | `hostedSmall` | `stepLoss` | 906,334 | 11 |
 | `hostedSmall` | `stepBoth` | 10,183,052 | 8 |
@@ -133,7 +135,7 @@ These instances are larger than the enumerated ones. `intake` and `hosted` have 
 | `handoffTwice` | `step` | 1,797 | All 16 |
 | `handoff` | `step` | 214,669 | All 16 |
 
-The ten that hold when the hosted primary loses rows are the reservation properties `slotsContiguous`, `revisionsInOrder`, `insideTheWindow`, `verifierAccepts`, `reservesWhatLocalAdmits`, `nothingAfterTheDeadline`, `pendingIsNotAccepted` and `oneReceiptPerSlot`, with `recoveryNeverInvents` and `exportKeepsReleased`. When the archive loses objects, `releasedIsRetained` holds as well. When both lose state, `oneReceiptPerSlot` and `exportKeepsReleased` fail and the other eight hold. A restored primary loses the latch with its rows. `nothingAfterTheDeadline` holds under these relations because their clock does not go back. The fault relations of handoff.qnt are in the [last table of this section](#what-breaks-without-each-assumption).
+The hosted rows other than `stepSkew` and `stepInterleaved` are previous measurements. Rerun them with the added agreement invariant. The ten previously checked when the hosted primary loses rows are the reservation properties `slotsContiguous`, `revisionsInOrder`, `insideTheWindow`, `verifierAccepts`, `reservesWhatLocalAdmits`, `nothingAfterTheDeadline`, `pendingIsNotAccepted` and `oneReceiptPerSlot`, with `recoveryNeverInvents` and `exportKeepsReleased`. When the archive loses objects, `releasedIsRetained` holds as well. When both lose state, `oneReceiptPerSlot` and `exportKeepsReleased` fail and the other eight hold. A restored primary loses the latch with its rows. `nothingAfterTheDeadline` holds under these relations because their clock does not go back. The fault relations of handoff.qnt are in the [last table of this section](#what-breaks-without-each-assumption).
 
 The bounds are small on purpose. `intakeSmall` has two voters, two revisions each, two ballots and two requests in flight. `hostedSmall` has one voter and two workers, `hostedPair` two voters. `witness` has four witnesses, every three a quorum, the first of them faulty, and a tree of five boards. `witnessHonest` has no faulty witness. `handoffSmall` has two bindings, two databases and two returns. `handoffSpare` adds a third database, `handoffTwice` has three bindings, three databases and one return, and `handoff` has three of each.
 
@@ -180,7 +182,7 @@ With two returns the last relation has too many states to visit, so it is enumer
 1. **Fixed: a `halt` lost between its two commits could strand the source.** `halt` accepts a source with one signed row in flight when that row is the authority's intent. If the coordinator is lost after the source commits `retired` and before the authority commits the stop, the authority is still active. A worker in flight then passed `sv_guard.retain`, which did not consult the primary. The authority was one row ahead of a retired source. The confirmation was refused because the gate found no unretired poll, the same `halt` answered `drain-required` on every retry because it only accepts a pending row when the two counts are equal, and `settle` answered `stop-required`. The row was safe in the archive and the authority and the voter held no receipt for it, but no documented step applied, and the recovery document said to repeat the same halt. The model reached that state under `step`, and an earlier version of [mbt/handoff.ts](mbt/handoff.ts) reproduced it on PostgreSQL. The gate now records the retention and compares the worker's primary with the result in one authority transaction, under the writer row lock that `halt` must take before it retires the source, and rolls the retention back unless the primary still serves the slot before that row. The row stays the authority's intent, the same `halt` passes, and `settle` completes the row. In the model, `sourceNeverStranded` holds in every state of the four instances, `lostHaltTest` is the repaired run, and mbt/handoff.ts replays it on PostgreSQL. With the comparison taken out of the model, the search finds the stranded state again. Two faults outside the stated assumptions still reach it: a copy of the primary, and an authority that loses rows. Both are in the [table above](#what-breaks-without-each-assumption).
 2. **Fixed: `halt` checked the binding of the source and not its instance.** A disabled candidate left by an earlier promotion carries the current binding. Aimed at it, `halt` passed, the real source was not retired, and its pending reservations were not seen by the drain check. The model showed this under a step relation of its own, in which the operator could aim `halt` at any database. `halt` now retires only the instance the authority bound to the current generation and answers `wrong-primary` for any other database. In the model the operator can now aim `halt` at any database under `step`, and every invariant holds in the four instances. `wrongSourceTest` shows the refusal, and that the certificate then covers the pending reservation. With the instance check taken out of the model, `staleDatabasesAreRetired` and `certificateCoversReservations` fail under `step`. A byte copy of the source carries its instance and is still accepted. That is the first line of the table above.
 3. **Fixed: a clock that stepped back reopened admission until freeze.** Both intakes compared the clock with the window and with the last admission only. Between the deadline and `freeze`, a clock set back admitted again, and the record still verified. The deadline is now a latch. A transaction of `accept`, `sv_box.reserve` or a freeze that reads the clock at the deadline or later stores `ended` beside the frozen flag. Nothing is admitted after that, whatever the clock reads and after any restart, and an exact retry of an admitted return still gets its receipt. The refusal that follows such a read is returned and thrown only after the latch has committed. `nothingAfterTheDeadline` now speaks of the clock the intake has read. It holds in every state of `intakeSmall` under `stepSkew`, and the hosted model has the same invariant. `deadlineLatchTest` in both models and `freezeLatchTest` are the repaired runs. mbt/intake.ts compares the stored latch after every step, and test_box.ts and deploy/postgres/test.ts step a clock back on the real code. With the latch taken out of the model's rule, `deadlineLatchTest` fails and the search reaches a late admission again. What the latch does not cover is in the [limits](#limits).
-4. **Open: the two intakes refuse the same request with different codes.** The local intake checks the roll before the voter signature, and the revision before Lean and before the window. The hosted `submit` checks the signature before the roll, and `sv_box.reserve` checks the window before the revision, after Lean. `adapterCodesTest` lists three requests. Outside the model, the code for a clock behind the last admission differs (`invalid-clock-or-size` and `clock-or-size`), as do the codes for an oversized envelope and for a key that is no RSA modulus. The hosted `submit` also runs Lean before it looks for a stored row, so a retry of a pending return costs a verification. [Open work](../docs/open-work.md#intake-and-services) has the order of checks to give both.
+4. **Fixed. The intakes disagreed about refusal order and could diverge after rollback.** A revision gap at the deadline used to skip the clock on SQLite. PostgreSQL remembered the cutoff. When the clock moved back, only SQLite admitted the next valid revision. Both now authenticate before roll lookup, return exact retries before reading the clock, and check the window before revision gaps and proofs. A second locked check protects the write after verification. The [same-packet table](../deploy/postgres/test-admission.ts) covers the rollback, refusal codes and verifier launches. Pending PostgreSQL slots still need independent archive retention before receipt delivery.
 5. **The last revision check in the local transaction cannot fail.** Once the retry check has passed inside the transaction, no row for that voter and revision exists, and the check before Lean has already passed on a prefix of the same rows. The model-based test confirms this: a model that reorders that check is not told apart from the code.
 6. **An exact retry means equal bytes.** The voter signature is randomized, so an envelope signed again for the same ballot is a different envelope and gets `revision-conflict`.
 
@@ -227,7 +229,7 @@ The hosted and witness models are tied to the code by reading and by the existin
 
 ## Limits
 
-- A model is a transcription made by reading. Where no replay exists, a difference between model and code goes unnoticed until someone reads both again. The order of the checks in the hosted `submit` is one such difference that was found that way.
+- A model is a transcription made by reading. Where no replay exists, a difference between model and code goes unnoticed until someone reads both again. A paired adapter test covers admission ordering, while the full trace replay still targets SQLite.
 - The bounds are small. Two voters and two revisions do not show a fault that needs three.
 - The exhaustive results trust Quint's translation to Veil and Veil's model checker. The proof trusts Quint's translation and Lean's kernel. It is a proof about the model.
 - The properties are safety properties. Nothing here shows that a return is eventually retained or that a handoff completes. `sourceNeverStranded` says that `halt` would pass, not that it is run.

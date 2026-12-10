@@ -102,6 +102,7 @@ hosted-test: build web hosted-install
 	node deploy/test-aws.ts
 	node deploy/container/test.ts
 	./deploy/test-postgres.sh
+	./deploy/test-postgres.sh deploy/postgres/test-admission.ts
 	./deploy/test-postgres.sh deploy/test-ingress.ts
 	./deploy/test-postgres.sh deploy/postgres/test-recovery.ts
 	./deploy/test-postgres.sh specs/mbt/handoff.ts

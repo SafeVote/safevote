@@ -243,7 +243,8 @@ async function exercise(): Promise<void> {
   assert.equal((await post(next))[0], 409);
   const invalid = structuredClone(old);
   invalid[0][0] = "f".repeat(512);
-  assert.equal((await post(invalid))[0], 403);
+  // Substituting a key invalidates the signature before the roll is read.
+  assert.deepEqual(await post(invalid), [400, { error: "invalid-voter-signature" }]);
   assert.equal((await post([old[0], flip(old[1])]))[0], 400);
   const broken = structuredClone(old[0]);
   const contestProof = item(broken[2], 0)[1];

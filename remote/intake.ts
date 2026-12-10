@@ -1,3 +1,4 @@
+import { authenticateReturn } from "./submission.ts";
 import { createHash } from "node:crypto";
 import { statement } from "./sqlite.ts";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
@@ -27,7 +28,7 @@ import {
 } from "./shared.ts";
 const need: Need = B.need;
 const now = (): number => Math.floor(Date.now() / 1000);
-export const maximum = 1048576;
+export { envelopeLimit as maximum } from "./submission.ts";
 
 /** The latest admitted envelope for a voting key with its receipt, as stored. */
 export type Admitted = [envelope: unknown, receipt: unknown];
@@ -161,58 +162,52 @@ export async function openIntake(
     return [packet, ticket];
   }
   async function accept(packet: unknown): Promise<Receipt> {
-    const [body, sig] = W.arr(packet, 2);
-    const [voter, rev] = W.arr(body, 3);
-    if (typeof voter !== "string" || !keys.has(voter)) throw Error("unknown-key");
-    const revision = B.number(rev);
-    const bytes = JSON.stringify(packet);
-    need(
-      bytes.length <= maximum && typeof sig === "string" && sig.length === 512,
-      "invalid-envelope",
-    );
-    // A guessed revision must not reveal whether this key has voted.
-    const id = W.hex(await B.tracker(e, body));
-    need(await W.signed(voter, W.raw(id, 32), sig), "invalid-voter-signature");
+    const { body, sig, bytes, voter, revision, id } = await authenticateReturn(e, packet);
+    enrolled(voter);
     const retry = (): Receipt | null => {
       const old = find.get(voter, revision);
       if (!old) return null;
       need(old.packet === bytes, "revision-conflict");
       return receiptOf(old.receipt);
     };
-    const existing = retry();
-    if (existing) return existing;
-    need(revision === (latest.get(voter)?.revision || 0) + 1, "revision-conflict");
-    const checked = await checkEnvelope(trust, packet);
+    // Read state before expensive verification, then recheck everything
+    // under the write lock. Never hold that lock while waiting on Lean.
+    const inspect = (commit: boolean): Receipt | null | undefined =>
+      transaction(db, () => {
+        const prior = retry();
+        if (prior) return prior;
+        const time = clock(),
+          last = head.get(),
+          slot = last ? last.slot + 1 : 0,
+          { frozen, ended } = state();
+        // The deadline is a latch. Once this box has read its clock at the deadline
+        // it admits nothing more, whatever the clock reads later and after any
+        // restart. The refusal follows the commit: thrown here, it would undo the latch.
+        if (time >= e.stop) {
+          if (!ended) db.exec("UPDATE election SET ended=1 WHERE id=1");
+          return null;
+        }
+        need(!frozen && !ended && time >= e.start, "outside-window");
+        need(slot < 0xffffffff && (!last || time >= last.received), "invalid-clock-or-size");
+        need(revision === (latest.get(voter)?.revision || 0) + 1, "revision-conflict");
+        if (!commit) return undefined;
+        const msg = createHash("sha256")
+          .update("SafeVote/box-1/accepted\0")
+          .update(e.bytes)
+          .update(W.word(slot))
+          .update(W.word(time))
+          .update(W.raw(id, 32))
+          .digest();
+        const ticket: Receipt = [pin, String(slot), String(time), id, signature(secret, msg)];
+        insert.run(slot, voter, revision, time, bytes, JSON.stringify(ticket));
+        return ticket;
+      });
+    const prior = inspect(false);
+    need(prior !== null, "outside-window");
+    if (prior) return prior;
+    const checked = await checkEnvelope(trust, [body, sig]);
     need(checked.tracker === id && checked.electionPin === pin, "verifier-disagreement");
-    // The receipt digest is computed synchronously inside the transaction.
-    const admitted = transaction(db, (): Receipt | null => {
-      const prior = retry();
-      if (prior) return prior;
-      const time = clock(),
-        last = head.get(),
-        slot = last ? last.slot + 1 : 0,
-        { frozen, ended } = state();
-      // The deadline is a latch. Once this box has read its clock at the deadline
-      // it admits nothing more, whatever the clock reads later and after any
-      // restart. The refusal follows the commit: thrown here, it would undo the latch.
-      if (time >= e.stop) {
-        if (!ended) db.exec("UPDATE election SET ended=1 WHERE id=1");
-        return null;
-      }
-      need(!frozen && !ended && time >= e.start, "outside-window");
-      need(slot < 0xffffffff && (!last || time >= last.received), "invalid-clock-or-size");
-      need(revision === (latest.get(voter)?.revision || 0) + 1, "revision-conflict");
-      const msg = createHash("sha256")
-        .update("SafeVote/box-1/accepted\0")
-        .update(e.bytes)
-        .update(W.word(slot))
-        .update(W.word(time))
-        .update(W.raw(id, 32))
-        .digest();
-      const ticket: Receipt = [pin, String(slot), String(time), id, signature(secret, msg)];
-      insert.run(slot, voter, revision, time, bytes, JSON.stringify(ticket));
-      return ticket;
-    });
+    const admitted = inspect(true);
     need(admitted, "outside-window");
     return admitted;
   }

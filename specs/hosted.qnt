@@ -9,15 +9,14 @@
 /// deploy/postgres/001_intake.sql. The writer gate of deploy/postgres/recovery.ts
 /// is absent here, as in a deployment without an authority. handoff.qnt adds it.
 ///
-/// `sv_box.reserve` is one database function under a row lock, and the checks
-/// `submit` makes before it read nothing that changes, so a submission is one
-/// action. `retainNext` is several calls to two systems, so a worker has one
-/// action per call and can stop between any two of them.
+/// A first locked read can answer a retry, latch the deadline or refuse
+/// before Lean. After verification a second locked read reserves against the
+/// current state. `submit` models no intervening action. `stepInterleaved`
+/// also lets one verifier wait across other submissions, workers, clock
+/// changes and freeze. Workers can stop between any two archive calls.
 ///
-/// The deadline is a latch, as in intake.qnt. `sv_box.reserve` and
-/// `sv_box.freeze` store `ended` when they read the clock at the deadline or
-/// later. Each returns that refusal as a value and does not raise it, so the
-/// latch commits with the statement.
+/// Both reads and `freeze` store `ended` when they observe the deadline.
+/// They return that refusal as a value, so the latch commits.
 ///
 /// Durable state is the primary database (`rows`, `evidence`, `frozen`,
 /// `ended`) and the archive. What a worker holds is volatile.
@@ -55,6 +54,7 @@ module hostedProtocol {
 
   type Outcome =
     | Quiet
+    | Verifying                 // precheck passed, nothing reserved yet
     | Pending                   // reserved, no receipt yet
     | Accepted(Ticket)          // `submit`: the receipt of a retained row
     | Refused(str)
@@ -79,6 +79,8 @@ module hostedProtocol {
   var signed: int
   /// What each worker holds.
   var stage: str -> Stage
+  /// A verifier that can finish after another request.
+  var checking: Option[Packet]
   /// The database clock.
   var now: int
   /// What the last step returned.
@@ -105,30 +107,38 @@ module hostedProtocol {
 
   type Reserved = { rows: List[Cast], reply: Outcome }
 
-  /// Whether `sv_box.reserve` reads the clock for this envelope: it is signed
-  /// by a listed key, Lean accepts it, and its revision is not stored.
+  /// The hosted adapter is specified separately from the local rule so that
+  /// a check reordered in just one adapter can violate agreement.
   pure def reservationReadsClock(held: List[Cast], p: Packet): bool =
-    p.flaw == Sound and VOTERS.contains(p.voter) and stored(held, p.voter, p.revision).length() == 0
+    p.flaw != Unsigned and VOTERS.contains(p.voter) and stored(held, p.voter, p.revision).length() == 0
 
-  /// `submit`: the voter signature, the roll and Lean, then `sv_box.reserve` with
-  /// the clock reading `time` and the latch `isEnded`. The signature is checked
-  /// before the roll, and there is no revision check before Lean here.
-  pure def submitted(held: List[Cast], kept: List[Ticket], isFrozen: bool, isEnded: bool, time: int, p: Packet): Reserved = {
+  /// The same locked checks run before Lean and at reservation. The signature
+  /// and roll are immutable for a packet in this model.
+  pure def inspected(held: List[Cast], kept: List[Ticket], isFrozen: bool, isEnded: bool, time: int, p: Packet): Outcome = {
     pure val old = stored(held, p.voter, p.revision)
     pure val n = held.length()
-    pure val row = { slot: n, time: time, voter: p.voter, revision: p.revision, ballot: p.ballot }
-    if (p.flaw == Unsigned) { rows: held, reply: Refused("invalid-voter-signature") }
-    else if (not(VOTERS.contains(p.voter))) { rows: held, reply: Refused("unknown-key") }
-    else if (p.flaw == BadProof) { rows: held, reply: Refused("invalid-contest-proof") }
+    if (p.flaw == Unsigned) Refused("invalid-voter-signature")
+    else if (not(VOTERS.contains(p.voter))) Refused("unknown-key")
     else if (old.length() > 0)
-      if (old[0].ballot != p.ballot) { rows: held, reply: Refused("revision-conflict") }
-      else if (old[0].slot < kept.length()) { rows: held, reply: Accepted(kept[old[0].slot]) }
-      else { rows: held, reply: Pending }
-    else if (isFrozen or isEnded or time < START or time >= STOP) { rows: held, reply: Refused("outside-window") }
-    else if (n > 0 and time < held[n - 1].time) { rows: held, reply: Refused("clock-or-size") }
-    else if (p.revision != latestRevision(held, p.voter) + 1)
-      { rows: held, reply: Refused("revision-conflict") }
-    else { rows: held.append(row), reply: Pending }
+      if (p.flaw != Sound or old[0].ballot != p.ballot) Refused("revision-conflict")
+      else if (old[0].slot < kept.length()) Accepted(kept[old[0].slot])
+      else Pending
+    else if (isFrozen or isEnded or time < START or time >= STOP) Refused("outside-window")
+    else if (n >= 4294967295 or (n > 0 and time < held[n - 1].time)) Refused("invalid-clock-or-size")
+    else if (p.revision != latestRevision(held, p.voter) + 1) Refused("revision-conflict")
+    else Verifying
+  }
+
+  /// With no intervening step, both reads see the same state. For a delayed
+  /// sound packet this is also the result of rechecking under the row lock.
+  pure def submitted(held: List[Cast], kept: List[Ticket], isFrozen: bool, isEnded: bool, time: int, p: Packet): Reserved = {
+    pure val first = inspected(held, kept, isFrozen, isEnded, time, p)
+    if (first != Verifying) { rows: held, reply: first }
+    else if (p.flaw == BadProof) { rows: held, reply: Refused("invalid-contest-proof") }
+    else {
+      pure val row = { slot: held.length(), time: time, voter: p.voter, revision: p.revision, ballot: p.ballot }
+      { rows: held.append(row), reply: Pending }
+    }
   }
 
   /// `lookup` over `sv_box.latest`: a pending replacement hides the older receipt.
@@ -194,6 +204,7 @@ module hostedProtocol {
     signed' = 0,
     stage' = WORKERS.mapBy(w => Idle),
     now' = 0,
+    checking' = None,
     reply' = Quiet,
     released' = Set(),
     checkpoint' = None,
@@ -201,11 +212,13 @@ module hostedProtocol {
     reservedLate' = false,
   }
 
-  /// A voter posts an envelope, for the first time or again. A reservation
-  /// that reads the clock at the deadline or later stores the latch.
-  action submit(p: Packet): bool = {
-    val done = submitted(rows, evidence, frozen, ended, now, p)
-    val late = reservationReadsClock(rows, p) and now >= STOP
+  /// On resumption a bad proof ends the call before the second transaction.
+  /// A good proof rechecks the latest state, including any rival reservation.
+  action finishSubmission(p: Packet, resuming: bool): bool = {
+    val failed = resuming and p.flaw == BadProof
+    val done = if (failed) { rows: rows, reply: Refused("invalid-contest-proof") }
+      else submitted(rows, evidence, frozen, ended, now, p)
+    val late = not(failed) and reservationReadsClock(rows, p) and now >= STOP
     all {
       rows' = done.rows,
       reply' = done.reply,
@@ -219,7 +232,32 @@ module hostedProtocol {
       archiveUnchanged,
       stage' = stage,
       now' = now,
+      checking' = if (resuming) None else checking,
     }
+  }
+
+  action submit(p: Packet): bool = finishSubmission(p, false)
+
+  /// Only a successful first read can pause. All immediate refusals, retries
+  /// and deadline observations are already covered by submit.
+  action pauseSubmission(p: Packet): bool = all {
+    checking == None,
+    inspected(rows, evidence, frozen, ended, now, p) == Verifying,
+    checking' = Some(p),
+    reply' = Verifying,
+    now' = now,
+    stage' = stage,
+    primaryUnchanged,
+    archiveUnchanged,
+    historyUnchanged,
+  }
+
+  action resumeSubmission = match checking {
+    | Some(p) => finishSubmission(p, true)
+    | None => all {
+        false, primaryUnchanged, archiveUnchanged, historyUnchanged,
+        reply' = Quiet, now' = now, checking' = checking, stage' = stage,
+      }
   }
 
   /// A voter asks for the status of their own key.
@@ -234,6 +272,7 @@ module hostedProtocol {
       archiveUnchanged,
       stage' = stage,
       now' = now,
+      checking' = checking,
     }
   }
 
@@ -248,6 +287,7 @@ module hostedProtocol {
     archiveUnchanged,
     historyUnchanged,
     now' = now,
+    checking' = checking,
   }
 
   /// `archive.read` before signing.
@@ -267,6 +307,7 @@ module hostedProtocol {
     archiveUnchanged,
     historyUnchanged,
     now' = now,
+    checking' = checking,
   }
 
   /// Sign a receipt and call `archive.createOnce`, which keeps an existing object.
@@ -293,6 +334,7 @@ module hostedProtocol {
     primaryUnchanged,
     historyUnchanged,
     now' = now,
+    checking' = checking,
   }
 
   /// `archive.read` after the write. The worker goes on with what the archive holds.
@@ -315,6 +357,7 @@ module hostedProtocol {
     archiveUnchanged,
     historyUnchanged,
     now' = now,
+    checking' = checking,
   }
 
   /// Why `retainNext` stops with the object it read back, or "" if it does not:
@@ -349,6 +392,7 @@ module hostedProtocol {
       archiveUnchanged,
       historyUnchanged,
       now' = now,
+      checking' = checking,
     }
   }
 
@@ -361,11 +405,13 @@ module hostedProtocol {
     archiveUnchanged,
     historyUnchanged,
     now' = now,
+    checking' = checking,
   }
 
   action tick = all {
     now < HORIZON,
     now' = now + 1,
+    checking' = checking,
     reply' = Quiet,
     primaryUnchanged,
     archiveUnchanged,
@@ -402,6 +448,7 @@ module hostedProtocol {
       archiveUnchanged,
       stage' = stage,
       now' = now,
+      checking' = checking,
     }
   }
 
@@ -417,12 +464,14 @@ module hostedProtocol {
     historyUnchanged,
     stage' = stage,
     now' = now,
+    checking' = checking,
   }
 
   /// Fault: the database clock steps back.
   action clockBack = all {
     now > 0,
     now' = now - 1,
+    checking' = checking,
     reply' = Quiet,
     primaryUnchanged,
     archiveUnchanged,
@@ -446,6 +495,7 @@ module hostedProtocol {
     archiveUnchanged,
     historyUnchanged,
     now' = now,
+    checking' = checking,
   }
 
   /// Fault outside the stated assumptions: the archive loses one object.
@@ -458,11 +508,16 @@ module hostedProtocol {
     historyUnchanged,
     stage' = stage,
     now' = now,
+    checking' = checking,
   }
 
   action submitAny = {
     nondet p = PACKETS.oneOf()
     submit(p)
+  }
+  action pauseAny = {
+    nondet p = PACKETS.oneOf()
+    pauseSubmission(p)
   }
   action lookupAny = {
     nondet v = SIGNERS.oneOf()
@@ -488,6 +543,8 @@ module hostedProtocol {
   action step = any { submitAny, lookupAny, workerAny, tick, freeze, recover }
   /// The same with a clock that can step back. Every invariant holds here too.
   action stepSkew = any { step, clockBack }
+  /// All routine interleavings and one slow verifier alongside other requests.
+  action stepInterleaved = any { stepSkew, pauseAny, resumeSubmission }
   /// The same with a primary that can be restored from an older snapshot.
   action stepRollback = any { step, rollbackAny }
   /// The same with an archive that can lose objects.
@@ -524,9 +581,9 @@ module hostedProtocol {
   }
 
   /// The reservation rule adds a row exactly when the local intake would, and
-  /// the same row. Refusal codes can differ: see `adaptersDifferInCode`.
+  /// the same row. The refusal and clock-read checks below are independent.
   invariant reservesWhatLocalAdmits = PACKETS.forall(p => {
-    val first = precheck(RULES, rows, p)
+    val first = precheck(RULES, rows, frozen, ended, now, p)
     val local = if (first == Verify) transact(RULES, rows, frozen, ended, now, p) else first
     submitted(rows, evidence, frozen, ended, now, p).rows == rowsAfter(rows, local)
   })
@@ -628,9 +685,9 @@ module hostedProtocol {
 
   /// The refusal code of each adapter for the same request in the same state.
   pure def localCode(held: List[Cast], isFrozen: bool, isEnded: bool, time: int, p: Packet): str = {
-    pure val first = precheck(RULES, held, p)
+    pure val first = precheck(RULES, held, isFrozen, isEnded, time, p)
     match (if (first == Verify) transact(RULES, held, isFrozen, isEnded, time, p) else first) {
-      | Refuse(code) => if (code == "invalid-clock-or-size") "clock-or-size" else code
+      | Refuse(code) => code
       | _ => ""
     }
   }
@@ -640,14 +697,14 @@ module hostedProtocol {
       | _ => ""
     }
 
-  /// Reached under `step`: a request that both adapters refuse, with different
-  /// codes. The local intake checks the roll before the signature, and the
-  /// revision before Lean and before the window. The hosted `submit` checks the
-  /// signature before the roll, and `sv_box.reserve` checks the window first
-  /// and runs after Lean.
-  observation adaptersDifferInCode = PACKETS.exists(p =>
-    localCode(rows, frozen, ended, now, p) != hostedCode(rows, evidence, frozen, ended, now, p)
-  )
+  /// Agreement includes the refusal code, whether the verifier is called,
+  /// and whether a precheck at the deadline must latch the poll.
+  invariant adaptersAgree = PACKETS.forall(p => and {
+    localCode(rows, frozen, ended, now, p) == hostedCode(rows, evidence, frozen, ended, now, p),
+    (precheck(RULES, rows, frozen, ended, now, p) == Verify) ==
+      (inspected(rows, evidence, frozen, ended, now, p) == Verifying),
+    precheckReadsClock(RULES, rows, p) == reservationReadsClock(rows, p),
+  })
 }
 
 /// The instance used for simulation and scenario tests.
@@ -743,15 +800,42 @@ module hosted {
     .then(submit(a1)).expect(reply == Accepted(t0))
     .then(fetch("w1").fail())
 
-  /// The same request, refused with different codes by the two adapters.
+  /// Checks in precedence order, including errors that overlap.
   run adapterCodesTest = init
-    .expect(localCode(rows, frozen, ended, now, a2) == "revision-conflict")
-    .expect(hostedCode(rows, evidence, frozen, ended, now, a2) == "outside-window")
-    .then(tick)
-    .expect(localCode(rows, frozen, ended, now, { ...a2, flaw: BadProof }) == "revision-conflict")
-    .expect(hostedCode(rows, evidence, frozen, ended, now, { ...a2, flaw: BadProof }) == "invalid-contest-proof")
-    .expect(localCode(rows, frozen, ended, now, { ...a1, voter: "mallory", ballot: "x", flaw: Unsigned }) == "unknown-key")
-    .expect(hostedCode(rows, evidence, frozen, ended, now, { ...a1, voter: "mallory", ballot: "x", flaw: Unsigned }) == "invalid-voter-signature")
+    .expect(adaptersAgree)
+    .then(submit(a2)).expect(reply == Refused("outside-window"))
+    .then(submit({ ...a1, voter: "mallory", flaw: Unsigned })).expect(reply == Refused("invalid-voter-signature"))
+    .then(submit({ ...a1, voter: "mallory" })).expect(reply == Refused("unknown-key"))
+    .then(tick).expect(adaptersAgree)
+    .then(submit({ ...a2, flaw: BadProof })).expect(reply == Refused("revision-conflict"))
+    .then(submit({ ...a1, flaw: BadProof })).expect(reply == Refused("invalid-contest-proof"))
+    .then(tick).then(submit(a1)).then(clockBack).expect(adaptersAgree)
+    .then(submit({ ...b1, revision: 2 })).expect(reply == Refused("invalid-clock-or-size"))
+    .then(submit({ ...a1, flaw: BadProof })).expect(reply == Refused("revision-conflict"))
+
+  /// A rival, a retained retry and a clock rollback can intervene before reserve.
+  run reservationRaceTest = init.then(tick)
+    .then(pauseSubmission({ ...a1, ballot: "y" })).then(submit(a1))
+    .then(resumeSubmission).expect(reply == Refused("revision-conflict"))
+    .then(pauseSubmission(a2)).then(submit(a2))
+    .then(retain("w1")).then(retain("w2")).then(resumeSubmission)
+    .expect(reply == Accepted(evidence[1]) and rows.length() == 2)
+    .then(tick).then(pauseSubmission(b1)).then(submit(sound("alice", 3, "x")))
+    .then(clockBack).then(resumeSubmission).expect(reply == Refused("invalid-clock-or-size"))
+
+  run proofBeforeSecondClockTest = init.then(tick)
+    .then(pauseSubmission({ ...a1, flaw: BadProof })).then(submit(a1))
+    .then(tick).then(tick).then(resumeSubmission)
+    .expect(reply == Refused("invalid-contest-proof") and not(ended))
+    .then(submit(a1)).expect(reply == Pending and not(ended))
+    .then(submit({ ...a1, flaw: BadProof })).expect(reply == Refused("revision-conflict") and not(ended))
+    .then(submit({ ...b1, revision: 2, flaw: BadProof }))
+    .expect(reply == Refused("outside-window") and ended)
+    .then(clockBack).then(submit(b1)).expect(reply == Refused("outside-window"))
+
+  run reservationCutoffTest = init.then(tick).then(pauseSubmission(a1))
+    .then(tick).then(tick).then(resumeSubmission)
+    .expect(reply == Refused("outside-window") and ended and rows == [])
 
   /// The deadline is a latch. A reservation reads the clock at the deadline.
   /// The clock then steps back into the window and nothing is reserved. A
@@ -853,5 +937,22 @@ module hostedPair {
     HORIZON = 3,
     WORKERS = Set("w1", "w2"),
     MAX_SIGNATURES = 5
+  ).*
+}
+
+/// One late verifier, a rival and a damaged packet. The larger instances
+/// separately enumerate archive faults and workers racing to retain a row.
+module hostedRace {
+  import hostedProtocol(
+    VOTERS = Set("alice"),
+    STRANGERS = Set(),
+    MAX_REVISION = 1,
+    BALLOTS = Set("x", "y"),
+    FLAWED = Set("x"),
+    START = 1,
+    STOP = 3,
+    HORIZON = 3,
+    WORKERS = Set("w1"),
+    MAX_SIGNATURES = 1
   ).*
 }

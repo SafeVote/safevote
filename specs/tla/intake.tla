@@ -10,17 +10,17 @@ Sound == Variant("Sound", [tag |-> "UNIT"])
 (*
   @type: ((Int, Int, Str, Int, Str) => { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str });
 *)
-row(s_1372, t_1372, v_1372, r_1372, b_1372) ==
-  [slot |-> s_1372,
-    time |-> t_1372,
-    voter |-> v_1372,
-    revision |-> r_1372,
-    ballot |-> b_1372]
+row(s_1395, t_1395, v_1395, r_1395, b_1395) ==
+  [slot |-> s_1395,
+    time |-> t_1395,
+    voter |-> v_1395,
+    revision |-> r_1395,
+    ballot |-> b_1395]
 
 (*
   @type: ((Int, { ballot: Str, flaw: BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }), revision: Int, voter: Str }) => { conn: Int, packet: { ballot: Str, flaw: BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }), revision: Int, voter: Str } });
 *)
-job(c_1384, p_1384) == [conn |-> c_1384, packet |-> p_1384]
+job(c_1407, p_1407) == [conn |-> c_1407, packet |-> p_1407]
 
 (*
   @type: (() => BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }));
@@ -108,10 +108,21 @@ VARIABLE
 intake_intakeProtocol_HORIZON == 4
 
 (*
+  @type: (() => BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }));
+*)
+intake_intakeProtocol_Unsigned == Variant("Unsigned", [tag |-> "UNIT"])
+
+(*
+  @type: ((Str) => Admit({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Again({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refuse(Str) | Verify({ tag: Str }));
+*)
+intake_intakeProtocol_Refuse(intake_intakeProtocol___RefuseParam_2806) ==
+  Variant("Refuse", intake_intakeProtocol___RefuseParam_2806)
+
+(*
   @type: ((Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), Str, Int) => Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }));
 *)
-intake_intakeProtocol_stored(intake_intakeProtocol_rows_2671, intake_intakeProtocol_voter_2671,
-intake_intakeProtocol_revision_2671) ==
+intake_intakeProtocol_stored(intake_intakeProtocol_rows_2832, intake_intakeProtocol_voter_2832,
+intake_intakeProtocol_revision_2832) ==
   (LET (*
     @type: ((Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) => Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }));
   *)
@@ -119,27 +130,16 @@ intake_intakeProtocol_revision_2671) ==
     IF LET (*
       @type: (({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) => Bool);
     *)
-    __QUINT_LAMBDA0(intake_intakeProtocol_c_2669) ==
-      intake_intakeProtocol_c_2669["voter"] = intake_intakeProtocol_voter_2671
-        /\ intake_intakeProtocol_c_2669["revision"]
-          = intake_intakeProtocol_revision_2671
+    __QUINT_LAMBDA0(intake_intakeProtocol_c_2830) ==
+      intake_intakeProtocol_c_2830["voter"] = intake_intakeProtocol_voter_2832
+        /\ intake_intakeProtocol_c_2830["revision"]
+          = intake_intakeProtocol_revision_2832
     IN
     __QUINT_LAMBDA0(__QUINT_LAMBDA1)
     THEN Append(__quint_var0, __QUINT_LAMBDA1)
     ELSE __quint_var0
   IN
-  ApaFoldSeqLeft(__QUINT_LAMBDA2, <<>>, intake_intakeProtocol_rows_2671))
-
-(*
-  @type: ((Str) => Admit({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Again({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refuse(Str) | Verify({ tag: Str }));
-*)
-intake_intakeProtocol_Refuse(intake_intakeProtocol___RefuseParam_2645) ==
-  Variant("Refuse", intake_intakeProtocol___RefuseParam_2645)
-
-(*
-  @type: (() => BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }));
-*)
-intake_intakeProtocol_Unsigned == Variant("Unsigned", [tag |-> "UNIT"])
+  ApaFoldSeqLeft(__QUINT_LAMBDA2, <<>>, intake_intakeProtocol_rows_2832))
 
 (*
   @type: (() => BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }));
@@ -149,23 +149,23 @@ intake_intakeProtocol_Sound == Variant("Sound", [tag |-> "UNIT"])
 (*
   @type: (({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) => Admit({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Again({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refuse(Str) | Verify({ tag: Str }));
 *)
-intake_intakeProtocol_Again(intake_intakeProtocol___AgainParam_2639) ==
-  Variant("Again", intake_intakeProtocol___AgainParam_2639)
+intake_intakeProtocol_Again(intake_intakeProtocol___AgainParam_2800) ==
+  Variant("Again", intake_intakeProtocol___AgainParam_2800)
 
 (*
   @type: ((Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), Str) => Int);
 *)
-intake_intakeProtocol_latestRevision(intake_intakeProtocol_rows_2701, intake_intakeProtocol_voter_2701) ==
+intake_intakeProtocol_latestRevision(intake_intakeProtocol_rows_2862, intake_intakeProtocol_voter_2862) ==
   (LET (*
     @type: ((Int, { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) => Int);
   *)
-  __QUINT_LAMBDA3(intake_intakeProtocol_m_2699, intake_intakeProtocol_c_2699) ==
-    IF intake_intakeProtocol_c_2699["voter"] = intake_intakeProtocol_voter_2701
-      /\ intake_intakeProtocol_c_2699["revision"] > intake_intakeProtocol_m_2699
-    THEN intake_intakeProtocol_c_2699["revision"]
-    ELSE intake_intakeProtocol_m_2699
+  __QUINT_LAMBDA3(intake_intakeProtocol_m_2860, intake_intakeProtocol_c_2860) ==
+    IF intake_intakeProtocol_c_2860["voter"] = intake_intakeProtocol_voter_2862
+      /\ intake_intakeProtocol_c_2860["revision"] > intake_intakeProtocol_m_2860
+    THEN intake_intakeProtocol_c_2860["revision"]
+    ELSE intake_intakeProtocol_m_2860
   IN
-  ApaFoldSeqLeft(__QUINT_LAMBDA3, 0, intake_intakeProtocol_rows_2701))
+  ApaFoldSeqLeft(__QUINT_LAMBDA3, 0, intake_intakeProtocol_rows_2862))
 
 (*
   @type: (() => Admit({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Again({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refuse(Str) | Verify({ tag: Str }));
@@ -232,27 +232,27 @@ intake_intakeProtocol_BadProof == Variant("BadProof", [tag |-> "UNIT"])
 (*
   @type: (({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) => Admit({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Again({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refuse(Str) | Verify({ tag: Str }));
 *)
-intake_intakeProtocol_Admit(intake_intakeProtocol___AdmitParam_2633) ==
-  Variant("Admit", intake_intakeProtocol___AdmitParam_2633)
+intake_intakeProtocol_Admit(intake_intakeProtocol___AdmitParam_2794) ==
+  Variant("Admit", intake_intakeProtocol___AdmitParam_2794)
 
 (*
   @type: ((Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), Admit({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Again({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refuse(Str) | Verify({ tag: Str })) => Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }));
 *)
-intake_intakeProtocol_rowsAfter(intake_intakeProtocol_rows_2970, intake_intakeProtocol_v_2970) ==
-  CASE VariantTag(intake_intakeProtocol_v_2970) = "Admit"
+intake_intakeProtocol_rowsAfter(intake_intakeProtocol_rows_3183, intake_intakeProtocol_v_3183) ==
+  CASE VariantTag(intake_intakeProtocol_v_3183) = "Admit"
       -> LET (*
         @type: (({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) => Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }));
       *)
-      __QUINT_LAMBDA10(intake_intakeProtocol_c_2965) ==
-        Append(intake_intakeProtocol_rows_2970, intake_intakeProtocol_c_2965)
+      __QUINT_LAMBDA10(intake_intakeProtocol_c_3178) ==
+        Append(intake_intakeProtocol_rows_3183, intake_intakeProtocol_c_3178)
       IN
-      __QUINT_LAMBDA10((VariantGetUnsafe("Admit", intake_intakeProtocol_v_2970)))
+      __QUINT_LAMBDA10((VariantGetUnsafe("Admit", intake_intakeProtocol_v_3183)))
     [] OTHER
       -> (LET (*
         @type: ((c) => Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }));
       *)
-      __QUINT_LAMBDA11(intake_intakeProtocol___2968) ==
-        intake_intakeProtocol_rows_2970
+      __QUINT_LAMBDA11(intake_intakeProtocol___3181) ==
+        intake_intakeProtocol_rows_3183
       IN
       __QUINT_LAMBDA11({}))
 
@@ -270,9 +270,9 @@ intake_intakeProtocol_Latest(intake_intakeProtocol___LatestParam_64) ==
 (*
   @type: (({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }, { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) => Bool);
 *)
-sameTracker(a_2503, b_2503) ==
-  (a_2503["voter"] = b_2503["voter"] /\ a_2503["revision"] = b_2503["revision"])
-    /\ a_2503["ballot"] = b_2503["ballot"]
+sameTracker(a_2664, b_2664) ==
+  (a_2664["voter"] = b_2664["voter"] /\ a_2664["revision"] = b_2664["revision"])
+    /\ a_2664["ballot"] = b_2664["ballot"]
 
 (*
   @type: (() => { count: Int, effective: (Str -> { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), error: Str, lastTime: Int });
@@ -283,10 +283,10 @@ intake_intakeProtocol_emptyBoard ==
 (*
   @type: (((Str -> { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), Str) => Int);
 *)
-intake_intakeProtocol_nextRevision(intake_intakeProtocol_effective_2340, intake_intakeProtocol_voter_2340) ==
-  IF intake_intakeProtocol_voter_2340
-    \in DOMAIN intake_intakeProtocol_effective_2340
-  THEN intake_intakeProtocol_effective_2340[intake_intakeProtocol_voter_2340][
+intake_intakeProtocol_nextRevision(intake_intakeProtocol_effective_2501, intake_intakeProtocol_voter_2501) ==
+  IF intake_intakeProtocol_voter_2501
+    \in DOMAIN intake_intakeProtocol_effective_2501
+  THEN intake_intakeProtocol_effective_2501[intake_intakeProtocol_voter_2501][
     "revision"
   ]
     + 1
@@ -295,8 +295,8 @@ intake_intakeProtocol_nextRevision(intake_intakeProtocol_effective_2340, intake_
 (*
   @type: ((d) => None({ tag: Str }) | Some(d));
 *)
-intake_intakeProtocol_Some(intake_intakeProtocol___SomeParam_2288) ==
-  Variant("Some", intake_intakeProtocol___SomeParam_2288)
+intake_intakeProtocol_Some(intake_intakeProtocol___SomeParam_2449) ==
+  Variant("Some", intake_intakeProtocol___SomeParam_2449)
 
 (*
   @type: ((Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str })) => Exported(Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str })) | Latest({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | NoReturn({ tag: Str }) | Quiet({ tag: Str }) | Receipt({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refused(Str) | Verifying({ tag: Str }));
@@ -337,18 +337,18 @@ intake_intakeProtocol_FLAWED == {"x"}
 (*
   @type: (({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }, { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) => Bool);
 *)
-intake_intakeProtocol_sameTracker(intake_intakeProtocol_a_2503, intake_intakeProtocol_b_2503) ==
-  (intake_intakeProtocol_a_2503["voter"] = intake_intakeProtocol_b_2503["voter"]
-      /\ intake_intakeProtocol_a_2503["revision"]
-        = intake_intakeProtocol_b_2503["revision"])
-    /\ intake_intakeProtocol_a_2503["ballot"]
-      = intake_intakeProtocol_b_2503["ballot"]
+intake_intakeProtocol_sameTracker(intake_intakeProtocol_a_2664, intake_intakeProtocol_b_2664) ==
+  (intake_intakeProtocol_a_2664["voter"] = intake_intakeProtocol_b_2664["voter"]
+      /\ intake_intakeProtocol_a_2664["revision"]
+        = intake_intakeProtocol_b_2664["revision"])
+    /\ intake_intakeProtocol_a_2664["ballot"]
+      = intake_intakeProtocol_b_2664["ballot"]
 
 (*
   @type: ((Str, Int, Str) => { ballot: Str, flaw: BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }), revision: Int, voter: Str });
 *)
-sound(v_1348, r_1348, b_1348) ==
-  [voter |-> v_1348, revision |-> r_1348, ballot |-> b_1348, flaw |-> Sound]
+sound(v_1371, r_1371, b_1371) ==
+  [voter |-> v_1371, revision |-> r_1371, ballot |-> b_1371, flaw |-> Sound]
 
 (*
   @type: (() => Bool);
@@ -384,11 +384,11 @@ intake_intakeProtocol_tick ==
 (*
   @type: (({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }, { ballot: Str, flaw: BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }), revision: Int, voter: Str }) => Admit({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Again({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refuse(Str) | Verify({ tag: Str }));
 *)
-intake_intakeProtocol_retried(intake_intakeProtocol_old_2746, intake_intakeProtocol_p_2746) ==
-  IF intake_intakeProtocol_p_2746["flaw"] = intake_intakeProtocol_Sound
-    /\ intake_intakeProtocol_old_2746["ballot"]
-      = intake_intakeProtocol_p_2746["ballot"]
-  THEN intake_intakeProtocol_Again(intake_intakeProtocol_old_2746)
+intake_intakeProtocol_retried(intake_intakeProtocol_old_2907, intake_intakeProtocol_p_2907) ==
+  IF intake_intakeProtocol_p_2907["flaw"] = intake_intakeProtocol_Sound
+    /\ intake_intakeProtocol_old_2907["ballot"]
+      = intake_intakeProtocol_p_2907["ballot"]
+  THEN intake_intakeProtocol_Again(intake_intakeProtocol_old_2907)
   ELSE intake_intakeProtocol_Refuse("revision-conflict")
 
 (*
@@ -398,6 +398,15 @@ intake_intakeProtocol_RULES ==
   [roll |-> intake_intakeProtocol_VOTERS,
     start |-> intake_intakeProtocol_START,
     stop |-> intake_intakeProtocol_STOP]
+
+(*
+  @type: ((Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), { ballot: Str, flaw: BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }), revision: Int, voter: Str }) => Bool);
+*)
+intake_intakeProtocol_fresh(intake_intakeProtocol_rows_2926, intake_intakeProtocol_p_2926) ==
+  Len((intake_intakeProtocol_stored(intake_intakeProtocol_rows_2926, intake_intakeProtocol_p_2926[
+    "voter"
+  ], intake_intakeProtocol_p_2926["revision"])))
+    = 0
 
 (*
   @type: ((Admit({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Again({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refuse(Str) | Verify({ tag: Str })) => Exported(Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str })) | Latest({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | NoReturn({ tag: Str }) | Quiet({ tag: Str }) | Receipt({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refused(Str) | Verifying({ tag: Str }));
@@ -437,28 +446,18 @@ intake_intakeProtocol_replyOf(intake_intakeProtocol_v_217) ==
       __QUINT_LAMBDA7((VariantGetUnsafe("Refuse", intake_intakeProtocol_v_217)))
 
 (*
-  @type: ((Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), { ballot: Str, flaw: BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }), revision: Int, voter: Str }) => Bool);
-*)
-intake_intakeProtocol_readsClock(intake_intakeProtocol_rows_2835, intake_intakeProtocol_p_2835) ==
-  intake_intakeProtocol_p_2835["flaw"] /= intake_intakeProtocol_BadProof
-    /\ Len((intake_intakeProtocol_stored(intake_intakeProtocol_rows_2835, intake_intakeProtocol_p_2835[
-      "voter"
-    ], intake_intakeProtocol_p_2835["revision"])))
-      = 0
-
-(*
   @type: ((Str) => Bool);
 *)
-intake_intakeProtocol_status(intake_intakeProtocol_v_479) ==
+intake_intakeProtocol_status(intake_intakeProtocol_v_496) ==
   LET (*
     @type: (() => Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }));
   *)
   intake_intakeProtocol_newest ==
-    intake_intakeProtocol_stored(intake_intakeProtocol_log, intake_intakeProtocol_v_479,
-    (intake_intakeProtocol_latestRevision(intake_intakeProtocol_log, intake_intakeProtocol_v_479)))
+    intake_intakeProtocol_stored(intake_intakeProtocol_log, intake_intakeProtocol_v_496,
+    (intake_intakeProtocol_latestRevision(intake_intakeProtocol_log, intake_intakeProtocol_v_496)))
   IN
   intake_intakeProtocol_reply'
-      := (IF ~(intake_intakeProtocol_v_479 \in intake_intakeProtocol_VOTERS)
+      := (IF ~(intake_intakeProtocol_v_496 \in intake_intakeProtocol_VOTERS)
       THEN intake_intakeProtocol_Refused("unknown-key")
       ELSE IF Len((intake_intakeProtocol_newest)) = 0
       THEN intake_intakeProtocol_NoReturn
@@ -476,55 +475,55 @@ intake_intakeProtocol_status(intake_intakeProtocol_v_479) ==
 (*
   @type: ((Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), { count: Int, effective: (Str -> { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), error: Str, lastTime: Int }, { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) => Str);
 *)
-receiptStatus(rows_2556, b_2556, t_2556) ==
-  IF t_2556["slot"] >= b_2556["count"]
+receiptStatus(rows_2717, b_2717, t_2717) ==
+  IF t_2717["slot"] >= b_2717["count"]
   THEN "outside-close"
-  ELSE IF ~(rows_2556[(t_2556["slot"] + 1)]["time"] = t_2556["time"]
-    /\ sameTracker(rows_2556[(t_2556["slot"] + 1)], t_2556))
+  ELSE IF ~(rows_2717[(t_2717["slot"] + 1)]["time"] = t_2717["time"]
+    /\ sameTracker(rows_2717[(t_2717["slot"] + 1)], t_2717))
   THEN "slot-conflict"
-  ELSE IF sameTracker(b_2556["effective"][t_2556["voter"]], t_2556)
+  ELSE IF sameTracker(b_2717["effective"][t_2717["voter"]], t_2717)
   THEN "counted"
   ELSE "superseded"
 
 (*
   @type: (({ count: Int, effective: (Str -> { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), error: Str, lastTime: Int }, { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }, Set(Str), Int, Int) => { count: Int, effective: (Str -> { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), error: Str, lastTime: Int });
 *)
-intake_intakeProtocol_admit(intake_intakeProtocol_b_2448, intake_intakeProtocol_c_2448,
-intake_intakeProtocol_roll_2448, intake_intakeProtocol_start_2448, intake_intakeProtocol_stop_2448) ==
-  IF intake_intakeProtocol_b_2448["error"] /= ""
-  THEN intake_intakeProtocol_b_2448
-  ELSE IF ~(intake_intakeProtocol_start_2448
-      <= intake_intakeProtocol_c_2448["time"]
-    /\ intake_intakeProtocol_c_2448["time"] < intake_intakeProtocol_stop_2448)
-  THEN [ intake_intakeProtocol_b_2448 EXCEPT !["error"] = "invalid-receipt" ]
-  ELSE IF ~(intake_intakeProtocol_c_2448["slot"]
-      = intake_intakeProtocol_b_2448["count"]
-    /\ intake_intakeProtocol_b_2448["lastTime"]
-      <= intake_intakeProtocol_c_2448["time"])
-  THEN [ intake_intakeProtocol_b_2448 EXCEPT !["error"] = "invalid-order" ]
-  ELSE IF ~(intake_intakeProtocol_c_2448["voter"]
-    \in intake_intakeProtocol_roll_2448)
-  THEN [ intake_intakeProtocol_b_2448 EXCEPT !["error"] = "invalid-admission" ]
-  ELSE IF intake_intakeProtocol_c_2448["revision"]
-    /= intake_intakeProtocol_nextRevision(intake_intakeProtocol_b_2448[
+intake_intakeProtocol_admit(intake_intakeProtocol_b_2609, intake_intakeProtocol_c_2609,
+intake_intakeProtocol_roll_2609, intake_intakeProtocol_start_2609, intake_intakeProtocol_stop_2609) ==
+  IF intake_intakeProtocol_b_2609["error"] /= ""
+  THEN intake_intakeProtocol_b_2609
+  ELSE IF ~(intake_intakeProtocol_start_2609
+      <= intake_intakeProtocol_c_2609["time"]
+    /\ intake_intakeProtocol_c_2609["time"] < intake_intakeProtocol_stop_2609)
+  THEN [ intake_intakeProtocol_b_2609 EXCEPT !["error"] = "invalid-receipt" ]
+  ELSE IF ~(intake_intakeProtocol_c_2609["slot"]
+      = intake_intakeProtocol_b_2609["count"]
+    /\ intake_intakeProtocol_b_2609["lastTime"]
+      <= intake_intakeProtocol_c_2609["time"])
+  THEN [ intake_intakeProtocol_b_2609 EXCEPT !["error"] = "invalid-order" ]
+  ELSE IF ~(intake_intakeProtocol_c_2609["voter"]
+    \in intake_intakeProtocol_roll_2609)
+  THEN [ intake_intakeProtocol_b_2609 EXCEPT !["error"] = "invalid-admission" ]
+  ELSE IF intake_intakeProtocol_c_2609["revision"]
+    /= intake_intakeProtocol_nextRevision(intake_intakeProtocol_b_2609[
       "effective"
-    ], intake_intakeProtocol_c_2448["voter"])
-  THEN [ intake_intakeProtocol_b_2448 EXCEPT !["error"] = "revision-conflict" ]
+    ], intake_intakeProtocol_c_2609["voter"])
+  THEN [ intake_intakeProtocol_b_2609 EXCEPT !["error"] = "revision-conflict" ]
   ELSE [error |-> "",
-    count |-> intake_intakeProtocol_b_2448["count"] + 1,
-    lastTime |-> intake_intakeProtocol_c_2448["time"],
+    count |-> intake_intakeProtocol_b_2609["count"] + 1,
+    lastTime |-> intake_intakeProtocol_c_2609["time"],
     effective |->
       LET (*
         @type: (() => (Str -> { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }));
       *)
-      __quint_var1 == intake_intakeProtocol_b_2448["effective"]
+      __quint_var1 == intake_intakeProtocol_b_2609["effective"]
       IN
       LET (*@type: (() => Set(Str)); *) __quint_var2 == DOMAIN __quint_var1 IN
       [
         __quint_var3 \in
-          {intake_intakeProtocol_c_2448["voter"]} \union __quint_var2 |->
-          IF __quint_var3 = intake_intakeProtocol_c_2448["voter"]
-          THEN intake_intakeProtocol_c_2448
+          {intake_intakeProtocol_c_2609["voter"]} \union __quint_var2 |->
+          IF __quint_var3 = intake_intakeProtocol_c_2609["voter"]
+          THEN intake_intakeProtocol_c_2609
           ELSE (__quint_var1)[__quint_var3]
       ]]
 
@@ -622,10 +621,10 @@ intake_intakeProtocol_nothingAfterTheDeadline ==
 (*
   @type: ((Int) => Bool);
 *)
-intake_intakeProtocol_storageRollback(intake_intakeProtocol_keep_737) ==
-  intake_intakeProtocol_keep_737 < Len(intake_intakeProtocol_log)
+intake_intakeProtocol_storageRollback(intake_intakeProtocol_keep_754) ==
+  intake_intakeProtocol_keep_754 < Len(intake_intakeProtocol_log)
     /\ intake_intakeProtocol_log'
-      := SubSeq(intake_intakeProtocol_log, (0 + 1), intake_intakeProtocol_keep_737)
+      := SubSeq(intake_intakeProtocol_log, (0 + 1), intake_intakeProtocol_keep_754)
     /\ intake_intakeProtocol_frozen' := FALSE
     /\ intake_intakeProtocol_terminal' := intake_intakeProtocol_None
     /\ intake_intakeProtocol_ended' := FALSE
@@ -640,10 +639,10 @@ intake_intakeProtocol_storageRollback(intake_intakeProtocol_keep_737) ==
   @type: (() => Bool);
 *)
 intake_intakeProtocol_receiptOnlyForAdmittedSlot ==
-  \A intake_intakeProtocol_r_1208 \in intake_intakeProtocol_issued:
-    intake_intakeProtocol_r_1208["slot"] < Len(intake_intakeProtocol_log)
-      /\ intake_intakeProtocol_log[(intake_intakeProtocol_r_1208["slot"] + 1)]
-        = intake_intakeProtocol_r_1208
+  \A intake_intakeProtocol_r_1231 \in intake_intakeProtocol_issued:
+    intake_intakeProtocol_r_1231["slot"] < Len(intake_intakeProtocol_log)
+      /\ intake_intakeProtocol_log[(intake_intakeProtocol_r_1231["slot"] + 1)]
+        = intake_intakeProtocol_r_1231
 
 (*
   @type: (() => Set(Str));
@@ -660,7 +659,7 @@ intake_intakeProtocol_REVISIONS == 1 .. intake_intakeProtocol_MAX_REVISION
   @type: (() => Bool);
 *)
 intake_intakeProtocol_slotsContiguous ==
-  \A intake_intakeProtocol_i_937 \in LET (*
+  \A intake_intakeProtocol_i_954 \in LET (*
     @type: (() => Set(Int));
   *)
   __quint_var4 == DOMAIN intake_intakeProtocol_log
@@ -668,14 +667,14 @@ intake_intakeProtocol_slotsContiguous ==
   IF __quint_var4 = {}
   THEN {}
   ELSE (__quint_var4 \union {0}) \ {(Len(intake_intakeProtocol_log))}:
-    intake_intakeProtocol_log[(intake_intakeProtocol_i_937 + 1)]["slot"]
-      = intake_intakeProtocol_i_937
+    intake_intakeProtocol_log[(intake_intakeProtocol_i_954 + 1)]["slot"]
+      = intake_intakeProtocol_i_954
 
 (*
   @type: (() => Bool);
 *)
 intake_intakeProtocol_revisionsInOrder ==
-  \A intake_intakeProtocol_v_967 \in intake_intakeProtocol_VOTERS:
+  \A intake_intakeProtocol_v_984 \in intake_intakeProtocol_VOTERS:
     LET (*
       @type: (() => Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }));
     *)
@@ -687,8 +686,8 @@ intake_intakeProtocol_revisionsInOrder ==
         IF LET (*
           @type: (({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) => Bool);
         *)
-        __QUINT_LAMBDA13(intake_intakeProtocol_c_949) ==
-          intake_intakeProtocol_c_949["voter"] = intake_intakeProtocol_v_967
+        __QUINT_LAMBDA13(intake_intakeProtocol_c_966) ==
+          intake_intakeProtocol_c_966["voter"] = intake_intakeProtocol_v_984
         IN
         __QUINT_LAMBDA13(__QUINT_LAMBDA14)
         THEN Append(__quint_var5, __QUINT_LAMBDA14)
@@ -696,7 +695,7 @@ intake_intakeProtocol_revisionsInOrder ==
       IN
       ApaFoldSeqLeft(__QUINT_LAMBDA15, <<>>, intake_intakeProtocol_log))
     IN
-    \A intake_intakeProtocol_i_964 \in LET (*
+    \A intake_intakeProtocol_i_981 \in LET (*
       @type: (() => Set(Int));
     *)
     __quint_var6 == DOMAIN intake_intakeProtocol_mine
@@ -704,16 +703,16 @@ intake_intakeProtocol_revisionsInOrder ==
     IF __quint_var6 = {}
     THEN {}
     ELSE (__quint_var6 \union {0}) \ {(Len((intake_intakeProtocol_mine)))}:
-      (intake_intakeProtocol_mine)[(intake_intakeProtocol_i_964 + 1)][
+      (intake_intakeProtocol_mine)[(intake_intakeProtocol_i_981 + 1)][
         "revision"
       ]
-        = intake_intakeProtocol_i_964 + 1
+        = intake_intakeProtocol_i_981 + 1
 
 (*
   @type: (() => Bool);
 *)
 intake_intakeProtocol_onlyTheRoll ==
-  \A intake_intakeProtocol_i_980 \in LET (*
+  \A intake_intakeProtocol_i_997 \in LET (*
     @type: (() => Set(Int));
   *)
   __quint_var7 == DOMAIN intake_intakeProtocol_log
@@ -721,23 +720,23 @@ intake_intakeProtocol_onlyTheRoll ==
   IF __quint_var7 = {}
   THEN {}
   ELSE (__quint_var7 \union {0}) \ {(Len(intake_intakeProtocol_log))}:
-    intake_intakeProtocol_log[(intake_intakeProtocol_i_980 + 1)]["voter"]
+    intake_intakeProtocol_log[(intake_intakeProtocol_i_997 + 1)]["voter"]
       \in intake_intakeProtocol_VOTERS
 
 (*
   @type: (({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) => { ballot: Str, flaw: BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }), revision: Int, voter: Str });
 *)
-intake_intakeProtocol_packetOf(intake_intakeProtocol_c_2721) ==
-  [voter |-> intake_intakeProtocol_c_2721["voter"],
-    revision |-> intake_intakeProtocol_c_2721["revision"],
-    ballot |-> intake_intakeProtocol_c_2721["ballot"],
+intake_intakeProtocol_packetOf(intake_intakeProtocol_c_2882) ==
+  [voter |-> intake_intakeProtocol_c_2882["voter"],
+    revision |-> intake_intakeProtocol_c_2882["revision"],
+    ballot |-> intake_intakeProtocol_c_2882["ballot"],
     flaw |-> intake_intakeProtocol_Sound]
 
 (*
   @type: (() => Bool);
 *)
 intake_intakeProtocol_insideTheWindow ==
-  \A intake_intakeProtocol_i_1170 \in LET (*
+  \A intake_intakeProtocol_i_1193 \in LET (*
     @type: (() => Set(Int));
   *)
   __quint_var10 == DOMAIN intake_intakeProtocol_log
@@ -746,14 +745,14 @@ intake_intakeProtocol_insideTheWindow ==
   THEN {}
   ELSE (__quint_var10 \union {0}) \ {(Len(intake_intakeProtocol_log))}:
     intake_intakeProtocol_START
-        <= intake_intakeProtocol_log[(intake_intakeProtocol_i_1170 + 1)]["time"]
-      /\ intake_intakeProtocol_log[(intake_intakeProtocol_i_1170 + 1)]["time"]
+        <= intake_intakeProtocol_log[(intake_intakeProtocol_i_1193 + 1)]["time"]
+      /\ intake_intakeProtocol_log[(intake_intakeProtocol_i_1193 + 1)]["time"]
         < intake_intakeProtocol_STOP
-      /\ (intake_intakeProtocol_i_1170 = 0
-        \/ intake_intakeProtocol_log[(intake_intakeProtocol_i_1170 - 1 + 1)][
+      /\ (intake_intakeProtocol_i_1193 = 0
+        \/ intake_intakeProtocol_log[(intake_intakeProtocol_i_1193 - 1 + 1)][
           "time"
         ]
-          <= intake_intakeProtocol_log[(intake_intakeProtocol_i_1170 + 1)][
+          <= intake_intakeProtocol_log[(intake_intakeProtocol_i_1193 + 1)][
             "time"
           ])
 
@@ -773,7 +772,7 @@ intake_intakeProtocol_frozenBoardFixed ==
   @type: (() => Bool);
 *)
 intake_intakeProtocol_everyRowHasItsReceipt ==
-  \A intake_intakeProtocol_i_1219 \in LET (*
+  \A intake_intakeProtocol_i_1242 \in LET (*
     @type: (() => Set(Int));
   *)
   __quint_var11 == DOMAIN intake_intakeProtocol_log
@@ -781,32 +780,32 @@ intake_intakeProtocol_everyRowHasItsReceipt ==
   IF __quint_var11 = {}
   THEN {}
   ELSE (__quint_var11 \union {0}) \ {(Len(intake_intakeProtocol_log))}:
-    intake_intakeProtocol_log[(intake_intakeProtocol_i_1219 + 1)]
+    intake_intakeProtocol_log[(intake_intakeProtocol_i_1242 + 1)]
       \in intake_intakeProtocol_issued
 
 (*
   @type: ((Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), { count: Int, effective: (Str -> { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), error: Str, lastTime: Int }, { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) => Str);
 *)
-intake_intakeProtocol_receiptStatus(intake_intakeProtocol_rows_2556, intake_intakeProtocol_b_2556,
-intake_intakeProtocol_t_2556) ==
-  IF intake_intakeProtocol_t_2556["slot"]
-    >= intake_intakeProtocol_b_2556["count"]
+intake_intakeProtocol_receiptStatus(intake_intakeProtocol_rows_2717, intake_intakeProtocol_b_2717,
+intake_intakeProtocol_t_2717) ==
+  IF intake_intakeProtocol_t_2717["slot"]
+    >= intake_intakeProtocol_b_2717["count"]
   THEN "outside-close"
-  ELSE IF ~(intake_intakeProtocol_rows_2556[
-      (intake_intakeProtocol_t_2556["slot"] + 1)
+  ELSE IF ~(intake_intakeProtocol_rows_2717[
+      (intake_intakeProtocol_t_2717["slot"] + 1)
     ][
       "time"
     ]
-      = intake_intakeProtocol_t_2556["time"]
-    /\ intake_intakeProtocol_sameTracker(intake_intakeProtocol_rows_2556[
-      (intake_intakeProtocol_t_2556["slot"] + 1)
-    ], intake_intakeProtocol_t_2556))
+      = intake_intakeProtocol_t_2717["time"]
+    /\ intake_intakeProtocol_sameTracker(intake_intakeProtocol_rows_2717[
+      (intake_intakeProtocol_t_2717["slot"] + 1)
+    ], intake_intakeProtocol_t_2717))
   THEN "slot-conflict"
-  ELSE IF intake_intakeProtocol_sameTracker(intake_intakeProtocol_b_2556[
+  ELSE IF intake_intakeProtocol_sameTracker(intake_intakeProtocol_b_2717[
     "effective"
   ][
-    intake_intakeProtocol_t_2556["voter"]
-  ], intake_intakeProtocol_t_2556)
+    intake_intakeProtocol_t_2717["voter"]
+  ], intake_intakeProtocol_t_2717)
   THEN "counted"
   ELSE "superseded"
 
@@ -818,14 +817,14 @@ intake_intakeProtocol_statusIsAdmitted ==
       -> LET (*
         @type: (({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) => Bool);
       *)
-      __QUINT_LAMBDA16(intake_intakeProtocol_c_1263) ==
-        (intake_intakeProtocol_c_1263["slot"] < Len(intake_intakeProtocol_log)
+      __QUINT_LAMBDA16(intake_intakeProtocol_c_1286) ==
+        (intake_intakeProtocol_c_1286["slot"] < Len(intake_intakeProtocol_log)
             /\ intake_intakeProtocol_log[
-              (intake_intakeProtocol_c_1263["slot"] + 1)
+              (intake_intakeProtocol_c_1286["slot"] + 1)
             ]
-              = intake_intakeProtocol_c_1263)
-          /\ intake_intakeProtocol_c_1263["revision"]
-            = intake_intakeProtocol_latestRevision(intake_intakeProtocol_log, intake_intakeProtocol_c_1263[
+              = intake_intakeProtocol_c_1286)
+          /\ intake_intakeProtocol_c_1286["revision"]
+            = intake_intakeProtocol_latestRevision(intake_intakeProtocol_log, intake_intakeProtocol_c_1286[
               "voter"
             ])
       IN
@@ -834,7 +833,7 @@ intake_intakeProtocol_statusIsAdmitted ==
       -> (LET (*
         @type: ((g) => Bool);
       *)
-      __QUINT_LAMBDA17(intake_intakeProtocol___1266) == TRUE
+      __QUINT_LAMBDA17(intake_intakeProtocol___1289) == TRUE
       IN
       __QUINT_LAMBDA17({}))
 
@@ -859,27 +858,42 @@ a2rival == sound("alice", 2, "y")
 b1 == sound("bob", 1, "y")
 
 (*
-  @type: (({ roll: Set(Str), start: Int, stop: Int }, Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), { ballot: Str, flaw: BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }), revision: Int, voter: Str }) => Admit({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Again({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refuse(Str) | Verify({ tag: Str }));
+  @type: (({ roll: Set(Str), start: Int, stop: Int }, Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), Bool, Bool, Int, { ballot: Str, flaw: BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }), revision: Int, voter: Str }) => Admit({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Again({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refuse(Str) | Verify({ tag: Str }));
 *)
-intake_intakeProtocol_precheck(intake_intakeProtocol_rules_2810, intake_intakeProtocol_rows_2810,
-intake_intakeProtocol_p_2810) ==
+intake_intakeProtocol_inspect(intake_intakeProtocol_rules_3063, intake_intakeProtocol_rows_3063,
+intake_intakeProtocol_isFrozen_3063, intake_intakeProtocol_isEnded_3063, intake_intakeProtocol_time_3063,
+intake_intakeProtocol_p_3063) ==
   LET (*
     @type: (() => Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }));
   *)
   intake_intakeProtocol_old ==
-    intake_intakeProtocol_stored(intake_intakeProtocol_rows_2810, intake_intakeProtocol_p_2810[
+    intake_intakeProtocol_stored(intake_intakeProtocol_rows_3063, intake_intakeProtocol_p_3063[
       "voter"
-    ], intake_intakeProtocol_p_2810["revision"])
+    ], intake_intakeProtocol_p_3063["revision"])
   IN
-  IF ~(intake_intakeProtocol_p_2810["voter"]
-    \in intake_intakeProtocol_rules_2810["roll"])
-  THEN intake_intakeProtocol_Refuse("unknown-key")
-  ELSE IF intake_intakeProtocol_p_2810["flaw"] = intake_intakeProtocol_Unsigned
-  THEN intake_intakeProtocol_Refuse("invalid-voter-signature")
-  ELSE IF Len((intake_intakeProtocol_old)) > 0
-  THEN intake_intakeProtocol_retried((intake_intakeProtocol_old)[(0 + 1)], intake_intakeProtocol_p_2810)
-  ELSE IF intake_intakeProtocol_p_2810["revision"]
-    /= intake_intakeProtocol_latestRevision(intake_intakeProtocol_rows_2810, intake_intakeProtocol_p_2810[
+  LET (*
+    @type: (() => Int);
+  *)
+  intake_intakeProtocol_n == Len(intake_intakeProtocol_rows_3063)
+  IN
+  IF Len((intake_intakeProtocol_old)) > 0
+  THEN intake_intakeProtocol_retried((intake_intakeProtocol_old)[(0 + 1)], intake_intakeProtocol_p_3063)
+  ELSE IF ((intake_intakeProtocol_isFrozen_3063
+        \/ intake_intakeProtocol_isEnded_3063)
+      \/ intake_intakeProtocol_time_3063
+        < intake_intakeProtocol_rules_3063["start"])
+    \/ intake_intakeProtocol_time_3063
+      >= intake_intakeProtocol_rules_3063["stop"]
+  THEN intake_intakeProtocol_Refuse("outside-window")
+  ELSE IF intake_intakeProtocol_n >= 4294967295
+    \/ (intake_intakeProtocol_n > 0
+      /\ intake_intakeProtocol_time_3063
+        < intake_intakeProtocol_rows_3063[(intake_intakeProtocol_n - 1 + 1)][
+          "time"
+        ])
+  THEN intake_intakeProtocol_Refuse("invalid-clock-or-size")
+  ELSE IF intake_intakeProtocol_p_3063["revision"]
+    /= intake_intakeProtocol_latestRevision(intake_intakeProtocol_rows_3063, intake_intakeProtocol_p_3063[
       "voter"
     ])
       + 1
@@ -887,66 +901,35 @@ intake_intakeProtocol_p_2810) ==
   ELSE intake_intakeProtocol_Verify
 
 (*
-  @type: (({ roll: Set(Str), start: Int, stop: Int }, Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), Bool, Bool, Int, { ballot: Str, flaw: BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }), revision: Int, voter: Str }) => Admit({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Again({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refuse(Str) | Verify({ tag: Str }));
+  @type: (({ roll: Set(Str), start: Int, stop: Int }, Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), { ballot: Str, flaw: BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }), revision: Int, voter: Str }) => Bool);
 *)
-intake_intakeProtocol_transact(intake_intakeProtocol_rules_2949, intake_intakeProtocol_rows_2949,
-intake_intakeProtocol_isFrozen_2949, intake_intakeProtocol_isEnded_2949, intake_intakeProtocol_time_2949,
-intake_intakeProtocol_p_2949) ==
-  LET (*
-    @type: (() => Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }));
-  *)
-  intake_intakeProtocol_old ==
-    intake_intakeProtocol_stored(intake_intakeProtocol_rows_2949, intake_intakeProtocol_p_2949[
-      "voter"
-    ], intake_intakeProtocol_p_2949["revision"])
-  IN
-  LET (*
-    @type: (() => Int);
-  *)
-  intake_intakeProtocol_n == Len(intake_intakeProtocol_rows_2949)
-  IN
-  IF intake_intakeProtocol_p_2949["flaw"] = intake_intakeProtocol_BadProof
-  THEN intake_intakeProtocol_Refuse("invalid-contest-proof")
-  ELSE IF Len((intake_intakeProtocol_old)) > 0
-  THEN intake_intakeProtocol_retried((intake_intakeProtocol_old)[(0 + 1)], intake_intakeProtocol_p_2949)
-  ELSE IF ((intake_intakeProtocol_isFrozen_2949
-        \/ intake_intakeProtocol_isEnded_2949)
-      \/ intake_intakeProtocol_time_2949
-        < intake_intakeProtocol_rules_2949["start"])
-    \/ intake_intakeProtocol_time_2949
-      >= intake_intakeProtocol_rules_2949["stop"]
-  THEN intake_intakeProtocol_Refuse("outside-window")
-  ELSE IF intake_intakeProtocol_n > 0
-    /\ intake_intakeProtocol_time_2949
-      < intake_intakeProtocol_rows_2949[(intake_intakeProtocol_n - 1 + 1)][
-        "time"
-      ]
-  THEN intake_intakeProtocol_Refuse("invalid-clock-or-size")
-  ELSE IF intake_intakeProtocol_p_2949["revision"]
-    /= intake_intakeProtocol_latestRevision(intake_intakeProtocol_rows_2949, intake_intakeProtocol_p_2949[
-      "voter"
-    ])
-      + 1
-  THEN intake_intakeProtocol_Refuse("revision-conflict")
-  ELSE intake_intakeProtocol_Admit([slot |-> intake_intakeProtocol_n,
-    time |-> intake_intakeProtocol_time_2949,
-    voter |-> intake_intakeProtocol_p_2949["voter"],
-    revision |-> intake_intakeProtocol_p_2949["revision"],
-    ballot |-> intake_intakeProtocol_p_2949["ballot"]])
+intake_intakeProtocol_precheckReadsClock(intake_intakeProtocol_rules_2953, intake_intakeProtocol_rows_2953,
+intake_intakeProtocol_p_2953) ==
+  (intake_intakeProtocol_p_2953["flaw"] /= intake_intakeProtocol_Unsigned
+      /\ intake_intakeProtocol_p_2953["voter"]
+        \in intake_intakeProtocol_rules_2953["roll"])
+    /\ intake_intakeProtocol_fresh(intake_intakeProtocol_rows_2953, intake_intakeProtocol_p_2953)
+
+(*
+  @type: ((Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), { ballot: Str, flaw: BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }), revision: Int, voter: Str }) => Bool);
+*)
+intake_intakeProtocol_readsClock(intake_intakeProtocol_rows_2970, intake_intakeProtocol_p_2970) ==
+  intake_intakeProtocol_p_2970["flaw"] = intake_intakeProtocol_Sound
+    /\ intake_intakeProtocol_fresh(intake_intakeProtocol_rows_2970, intake_intakeProtocol_p_2970)
 
 (*
   @type: ((Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), Set(Str), Int, Int) => { count: Int, effective: (Str -> { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), error: Str, lastTime: Int });
 *)
-intake_intakeProtocol_replay(intake_intakeProtocol_rows_2473, intake_intakeProtocol_roll_2473,
-intake_intakeProtocol_start_2473, intake_intakeProtocol_stop_2473) ==
+intake_intakeProtocol_replay(intake_intakeProtocol_rows_2634, intake_intakeProtocol_roll_2634,
+intake_intakeProtocol_start_2634, intake_intakeProtocol_stop_2634) ==
   (LET (*
     @type: (({ count: Int, effective: (Str -> { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), error: Str, lastTime: Int }, { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) => { count: Int, effective: (Str -> { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), error: Str, lastTime: Int });
   *)
-  __QUINT_LAMBDA12(intake_intakeProtocol_b_2471, intake_intakeProtocol_c_2471) ==
-    intake_intakeProtocol_admit(intake_intakeProtocol_b_2471, intake_intakeProtocol_c_2471,
-    intake_intakeProtocol_roll_2473, intake_intakeProtocol_start_2473, intake_intakeProtocol_stop_2473)
+  __QUINT_LAMBDA12(intake_intakeProtocol_b_2632, intake_intakeProtocol_c_2632) ==
+    intake_intakeProtocol_admit(intake_intakeProtocol_b_2632, intake_intakeProtocol_c_2632,
+    intake_intakeProtocol_roll_2634, intake_intakeProtocol_start_2634, intake_intakeProtocol_stop_2634)
   IN
-  ApaFoldSeqLeft(__QUINT_LAMBDA12, (intake_intakeProtocol_emptyBoard), intake_intakeProtocol_rows_2473))
+  ApaFoldSeqLeft(__QUINT_LAMBDA12, (intake_intakeProtocol_emptyBoard), intake_intakeProtocol_rows_2634))
 
 (*
   @type: (() => Bool);
@@ -1030,23 +1013,79 @@ intake_intakeProtocol_statusAny ==
     intake_intakeProtocol_status(intake_intakeProtocol_v)
 
 (*
+  @type: (({ roll: Set(Str), start: Int, stop: Int }, Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), Bool, Bool, Int, { ballot: Str, flaw: BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }), revision: Int, voter: Str }) => Admit({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Again({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refuse(Str) | Verify({ tag: Str }));
+*)
+intake_intakeProtocol_precheck(intake_intakeProtocol_rules_3105, intake_intakeProtocol_rows_3105,
+intake_intakeProtocol_isFrozen_3105, intake_intakeProtocol_isEnded_3105, intake_intakeProtocol_time_3105,
+intake_intakeProtocol_p_3105) ==
+  IF intake_intakeProtocol_p_3105["flaw"] = intake_intakeProtocol_Unsigned
+  THEN intake_intakeProtocol_Refuse("invalid-voter-signature")
+  ELSE IF ~(intake_intakeProtocol_p_3105["voter"]
+    \in intake_intakeProtocol_rules_3105["roll"])
+  THEN intake_intakeProtocol_Refuse("unknown-key")
+  ELSE intake_intakeProtocol_inspect(intake_intakeProtocol_rules_3105, intake_intakeProtocol_rows_3105,
+  intake_intakeProtocol_isFrozen_3105, intake_intakeProtocol_isEnded_3105, intake_intakeProtocol_time_3105,
+  intake_intakeProtocol_p_3105)
+
+(*
+  @type: (({ roll: Set(Str), start: Int, stop: Int }, Seq({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), Bool, Bool, Int, { ballot: Str, flaw: BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }), revision: Int, voter: Str }) => Admit({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Again({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refuse(Str) | Verify({ tag: Str }));
+*)
+intake_intakeProtocol_transact(intake_intakeProtocol_rules_3162, intake_intakeProtocol_rows_3162,
+intake_intakeProtocol_isFrozen_3162, intake_intakeProtocol_isEnded_3162, intake_intakeProtocol_time_3162,
+intake_intakeProtocol_p_3162) ==
+  IF intake_intakeProtocol_p_3162["flaw"] = intake_intakeProtocol_BadProof
+  THEN intake_intakeProtocol_Refuse("invalid-contest-proof")
+  ELSE LET (*
+    @type: (() => Admit({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Again({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refuse(Str) | Verify({ tag: Str }));
+  *)
+  intake_intakeProtocol_checked ==
+    intake_intakeProtocol_inspect(intake_intakeProtocol_rules_3162, intake_intakeProtocol_rows_3162,
+    intake_intakeProtocol_isFrozen_3162, intake_intakeProtocol_isEnded_3162, intake_intakeProtocol_time_3162,
+    intake_intakeProtocol_p_3162)
+  IN
+  IF intake_intakeProtocol_checked /= intake_intakeProtocol_Verify
+  THEN intake_intakeProtocol_checked
+  ELSE intake_intakeProtocol_Admit([slot |->
+      Len(intake_intakeProtocol_rows_3162),
+    time |-> intake_intakeProtocol_time_3162,
+    voter |-> intake_intakeProtocol_p_3162["voter"],
+    revision |-> intake_intakeProtocol_p_3162["revision"],
+    ballot |-> intake_intakeProtocol_p_3162["ballot"]])
+
+(*
+  @type: (() => { count: Int, effective: (Str -> { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), error: Str, lastTime: Int });
+*)
+intake_intakeProtocol_board ==
+  intake_intakeProtocol_replay(intake_intakeProtocol_log, (intake_intakeProtocol_VOTERS),
+  (intake_intakeProtocol_START), (intake_intakeProtocol_STOP))
+
+(*
   @type: ((Int, { ballot: Str, flaw: BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }), revision: Int, voter: Str }) => Bool);
 *)
-intake_intakeProtocol_receive(intake_intakeProtocol_c_336, intake_intakeProtocol_p_336) ==
+intake_intakeProtocol_receive(intake_intakeProtocol_c_353, intake_intakeProtocol_p_353) ==
   LET (*
     @type: (() => Admit({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Again({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refuse(Str) | Verify({ tag: Str }));
   *)
   intake_intakeProtocol_verdict ==
     intake_intakeProtocol_precheck((intake_intakeProtocol_RULES), intake_intakeProtocol_log,
-    intake_intakeProtocol_p_336)
+    intake_intakeProtocol_frozen, intake_intakeProtocol_ended, intake_intakeProtocol_now,
+    intake_intakeProtocol_p_353)
   IN
-  (\A intake_intakeProtocol_j_285 \in intake_intakeProtocol_inflight:
-      intake_intakeProtocol_j_285["conn"] /= intake_intakeProtocol_c_336)
+  LET (*
+    @type: (() => Bool);
+  *)
+  intake_intakeProtocol_late ==
+    intake_intakeProtocol_precheckReadsClock((intake_intakeProtocol_RULES), intake_intakeProtocol_log,
+      intake_intakeProtocol_p_353)
+      /\ intake_intakeProtocol_now >= intake_intakeProtocol_STOP
+  IN
+  (\A intake_intakeProtocol_j_297 \in intake_intakeProtocol_inflight:
+      intake_intakeProtocol_j_297["conn"] /= intake_intakeProtocol_c_353)
     /\ intake_intakeProtocol_inflight'
       := (IF intake_intakeProtocol_verdict = intake_intakeProtocol_Verify
       THEN intake_intakeProtocol_inflight
-        \union {[conn |-> intake_intakeProtocol_c_336,
-          packet |-> intake_intakeProtocol_p_336]}
+        \union {[conn |-> intake_intakeProtocol_c_353,
+          packet |-> intake_intakeProtocol_p_353]}
       ELSE intake_intakeProtocol_inflight)
     /\ intake_intakeProtocol_reply'
       := intake_intakeProtocol_replyOf((intake_intakeProtocol_verdict))
@@ -1056,35 +1095,37 @@ intake_intakeProtocol_receive(intake_intakeProtocol_c_336, intake_intakeProtocol
     /\ intake_intakeProtocol_log' := intake_intakeProtocol_log
     /\ intake_intakeProtocol_frozen' := intake_intakeProtocol_frozen
     /\ intake_intakeProtocol_terminal' := intake_intakeProtocol_terminal
-    /\ intake_intakeProtocol_ended' := intake_intakeProtocol_ended
+    /\ intake_intakeProtocol_ended'
+      := (intake_intakeProtocol_ended \/ intake_intakeProtocol_late)
     /\ intake_intakeProtocol_now' := intake_intakeProtocol_now
-    /\ intake_intakeProtocol_deadlineSeen' := intake_intakeProtocol_deadlineSeen
+    /\ intake_intakeProtocol_deadlineSeen'
+      := (intake_intakeProtocol_deadlineSeen \/ intake_intakeProtocol_late)
     /\ intake_intakeProtocol_admittedLate' := intake_intakeProtocol_admittedLate
 
 (*
   @type: (({ conn: Int, packet: { ballot: Str, flaw: BadProof({ tag: Str }) | Sound({ tag: Str }) | Unsigned({ tag: Str }), revision: Int, voter: Str } }) => Bool);
 *)
-intake_intakeProtocol_commit(intake_intakeProtocol_job_419) ==
+intake_intakeProtocol_commit(intake_intakeProtocol_job_436) ==
   LET (*
     @type: (() => Admit({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Again({ ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }) | Refuse(Str) | Verify({ tag: Str }));
   *)
   intake_intakeProtocol_verdict ==
     intake_intakeProtocol_transact((intake_intakeProtocol_RULES), intake_intakeProtocol_log,
     intake_intakeProtocol_frozen, intake_intakeProtocol_ended, intake_intakeProtocol_now,
-    intake_intakeProtocol_job_419["packet"])
+    intake_intakeProtocol_job_436["packet"])
   IN
   LET (*
     @type: (() => Bool);
   *)
   intake_intakeProtocol_late ==
-    intake_intakeProtocol_readsClock(intake_intakeProtocol_log, intake_intakeProtocol_job_419[
+    intake_intakeProtocol_readsClock(intake_intakeProtocol_log, intake_intakeProtocol_job_436[
         "packet"
       ])
       /\ intake_intakeProtocol_now >= intake_intakeProtocol_STOP
   IN
-  intake_intakeProtocol_job_419 \in intake_intakeProtocol_inflight
+  intake_intakeProtocol_job_436 \in intake_intakeProtocol_inflight
     /\ intake_intakeProtocol_inflight'
-      := intake_intakeProtocol_inflight \ {intake_intakeProtocol_job_419}
+      := intake_intakeProtocol_inflight \ {intake_intakeProtocol_job_436}
     /\ intake_intakeProtocol_log'
       := intake_intakeProtocol_rowsAfter(intake_intakeProtocol_log, (intake_intakeProtocol_verdict))
     /\ intake_intakeProtocol_reply'
@@ -1106,17 +1147,36 @@ intake_intakeProtocol_commit(intake_intakeProtocol_job_419) ==
     /\ intake_intakeProtocol_now' := intake_intakeProtocol_now
 
 (*
-  @type: (() => { count: Int, effective: (Str -> { ballot: Str, revision: Int, slot: Int, time: Int, voter: Str }), error: Str, lastTime: Int });
+  @type: (() => Bool);
 *)
-intake_intakeProtocol_board ==
-  intake_intakeProtocol_replay(intake_intakeProtocol_log, (intake_intakeProtocol_VOTERS),
-  (intake_intakeProtocol_START), (intake_intakeProtocol_STOP))
+intake_intakeProtocol_verifierAccepts ==
+  (intake_intakeProtocol_board)["error"] = ""
+    /\ (intake_intakeProtocol_board)["count"] = Len(intake_intakeProtocol_log)
+    /\ (\A intake_intakeProtocol_v_1047 \in intake_intakeProtocol_VOTERS:
+      LET (*
+        @type: (() => Int);
+      *)
+      intake_intakeProtocol_m ==
+        intake_intakeProtocol_latestRevision(intake_intakeProtocol_log, intake_intakeProtocol_v_1047)
+      IN
+      IF intake_intakeProtocol_m = 0
+      THEN ~(intake_intakeProtocol_v_1047
+        \in DOMAIN ((intake_intakeProtocol_board)["effective"]))
+      ELSE intake_intakeProtocol_v_1047
+          \in DOMAIN ((intake_intakeProtocol_board)["effective"])
+        /\ intake_intakeProtocol_stored(intake_intakeProtocol_log, intake_intakeProtocol_v_1047,
+        (intake_intakeProtocol_m))
+          = <<
+            (intake_intakeProtocol_board)["effective"][
+              intake_intakeProtocol_v_1047
+            ]
+          >>)
 
 (*
   @type: (() => Bool);
 *)
 intake_intakeProtocol_retryReturnsTheReceipt ==
-  \A intake_intakeProtocol_i_1065 \in LET (*
+  \A intake_intakeProtocol_i_1085 \in LET (*
     @type: (() => Set(Int));
   *)
   __quint_var8 == DOMAIN intake_intakeProtocol_log
@@ -1125,26 +1185,27 @@ intake_intakeProtocol_retryReturnsTheReceipt ==
   THEN {}
   ELSE (__quint_var8 \union {0}) \ {(Len(intake_intakeProtocol_log))}:
     intake_intakeProtocol_precheck((intake_intakeProtocol_RULES), intake_intakeProtocol_log,
+      intake_intakeProtocol_frozen, intake_intakeProtocol_ended, intake_intakeProtocol_now,
       (intake_intakeProtocol_packetOf(intake_intakeProtocol_log[
-        (intake_intakeProtocol_i_1065 + 1)
+        (intake_intakeProtocol_i_1085 + 1)
       ])))
         = intake_intakeProtocol_Again(intake_intakeProtocol_log[
-          (intake_intakeProtocol_i_1065 + 1)
+          (intake_intakeProtocol_i_1085 + 1)
         ])
       /\ intake_intakeProtocol_transact((intake_intakeProtocol_RULES), intake_intakeProtocol_log,
       intake_intakeProtocol_frozen, intake_intakeProtocol_ended, intake_intakeProtocol_now,
       (intake_intakeProtocol_packetOf(intake_intakeProtocol_log[
-        (intake_intakeProtocol_i_1065 + 1)
+        (intake_intakeProtocol_i_1085 + 1)
       ])))
         = intake_intakeProtocol_Again(intake_intakeProtocol_log[
-          (intake_intakeProtocol_i_1065 + 1)
+          (intake_intakeProtocol_i_1085 + 1)
         ])
 
 (*
   @type: (() => Bool);
 *)
 intake_intakeProtocol_usedRevisionRefused ==
-  \A intake_intakeProtocol_i_1132 \in LET (*
+  \A intake_intakeProtocol_i_1155 \in LET (*
     @type: (() => Set(Int));
   *)
   __quint_var9 == DOMAIN intake_intakeProtocol_log
@@ -1152,32 +1213,42 @@ intake_intakeProtocol_usedRevisionRefused ==
   IF __quint_var9 = {}
   THEN {}
   ELSE (__quint_var9 \union {0}) \ {(Len(intake_intakeProtocol_log))}:
-    \A intake_intakeProtocol_p_1130 \in {
-      intake_intakeProtocol_p_1103 \in intake_intakeProtocol_PACKETS:
-        intake_intakeProtocol_p_1103["voter"]
-            = intake_intakeProtocol_log[(intake_intakeProtocol_i_1132 + 1)][
+    \A intake_intakeProtocol_p_1153 \in {
+      intake_intakeProtocol_p_1123 \in intake_intakeProtocol_PACKETS:
+        intake_intakeProtocol_p_1123["voter"]
+            = intake_intakeProtocol_log[(intake_intakeProtocol_i_1155 + 1)][
               "voter"
             ]
-          /\ intake_intakeProtocol_p_1103["revision"]
-            = intake_intakeProtocol_log[(intake_intakeProtocol_i_1132 + 1)][
+          /\ intake_intakeProtocol_p_1123["revision"]
+            = intake_intakeProtocol_log[(intake_intakeProtocol_i_1155 + 1)][
               "revision"
             ]
-          /\ intake_intakeProtocol_p_1103
+          /\ intake_intakeProtocol_p_1123
             /= intake_intakeProtocol_packetOf(intake_intakeProtocol_log[
-              (intake_intakeProtocol_i_1132 + 1)
+              (intake_intakeProtocol_i_1155 + 1)
             ])
-          /\ intake_intakeProtocol_p_1103["flaw"]
+          /\ intake_intakeProtocol_p_1123["flaw"]
             /= intake_intakeProtocol_Unsigned
     }:
       intake_intakeProtocol_precheck((intake_intakeProtocol_RULES), intake_intakeProtocol_log,
-        intake_intakeProtocol_p_1130)
+        intake_intakeProtocol_frozen, intake_intakeProtocol_ended, intake_intakeProtocol_now,
+        intake_intakeProtocol_p_1153)
           = intake_intakeProtocol_Refuse("revision-conflict")
-        /\ (intake_intakeProtocol_p_1130["flaw"]
+        /\ (intake_intakeProtocol_p_1153["flaw"]
             = intake_intakeProtocol_BadProof
           \/ intake_intakeProtocol_transact((intake_intakeProtocol_RULES), intake_intakeProtocol_log,
           intake_intakeProtocol_frozen, intake_intakeProtocol_ended, intake_intakeProtocol_now,
-          intake_intakeProtocol_p_1130)
+          intake_intakeProtocol_p_1153)
             = intake_intakeProtocol_Refuse("revision-conflict"))
+
+(*
+  @type: (() => Bool);
+*)
+intake_intakeProtocol_receiptsVerify ==
+  \A intake_intakeProtocol_r_1255 \in intake_intakeProtocol_issued:
+    intake_intakeProtocol_receiptStatus(intake_intakeProtocol_log, (intake_intakeProtocol_board),
+    intake_intakeProtocol_r_1255)
+      \in { "counted", "superseded" }
 
 (*
   @type: (() => Bool);
@@ -1197,53 +1268,6 @@ intake_intakeProtocol_commitAny ==
 (*
   @type: (() => Bool);
 *)
-intake_intakeProtocol_verifierAccepts ==
-  (intake_intakeProtocol_board)["error"] = ""
-    /\ (intake_intakeProtocol_board)["count"] = Len(intake_intakeProtocol_log)
-    /\ (\A intake_intakeProtocol_v_1030 \in intake_intakeProtocol_VOTERS:
-      LET (*
-        @type: (() => Int);
-      *)
-      intake_intakeProtocol_m ==
-        intake_intakeProtocol_latestRevision(intake_intakeProtocol_log, intake_intakeProtocol_v_1030)
-      IN
-      IF intake_intakeProtocol_m = 0
-      THEN ~(intake_intakeProtocol_v_1030
-        \in DOMAIN ((intake_intakeProtocol_board)["effective"]))
-      ELSE intake_intakeProtocol_v_1030
-          \in DOMAIN ((intake_intakeProtocol_board)["effective"])
-        /\ intake_intakeProtocol_stored(intake_intakeProtocol_log, intake_intakeProtocol_v_1030,
-        (intake_intakeProtocol_m))
-          = <<
-            (intake_intakeProtocol_board)["effective"][
-              intake_intakeProtocol_v_1030
-            ]
-          >>)
-
-(*
-  @type: (() => Bool);
-*)
-intake_intakeProtocol_receiptsVerify ==
-  \A intake_intakeProtocol_r_1232 \in intake_intakeProtocol_issued:
-    intake_intakeProtocol_receiptStatus(intake_intakeProtocol_log, (intake_intakeProtocol_board),
-    intake_intakeProtocol_r_1232)
-      \in { "counted", "superseded" }
-
-(*
-  @type: (() => Bool);
-*)
-intake_intakeProtocol_step ==
-  intake_intakeProtocol_receiveAny
-    \/ intake_intakeProtocol_commitAny
-    \/ intake_intakeProtocol_statusAny
-    \/ intake_intakeProtocol_tick
-    \/ intake_intakeProtocol_freeze
-    \/ intake_intakeProtocol_freezeInterrupted
-    \/ intake_intakeProtocol_restart
-
-(*
-  @type: (() => Bool);
-*)
 q_inv ==
   ((((((((((((intake_intakeProtocol_slotsContiguous
                             /\ intake_intakeProtocol_revisionsInOrder)
@@ -1258,6 +1282,18 @@ q_inv ==
           /\ intake_intakeProtocol_receiptsVerify)
         /\ intake_intakeProtocol_statusIsAdmitted)
       /\ intake_intakeProtocol_nothingAfterTheDeadline)
+
+(*
+  @type: (() => Bool);
+*)
+intake_intakeProtocol_step ==
+  intake_intakeProtocol_receiveAny
+    \/ intake_intakeProtocol_commitAny
+    \/ intake_intakeProtocol_statusAny
+    \/ intake_intakeProtocol_tick
+    \/ intake_intakeProtocol_freeze
+    \/ intake_intakeProtocol_freezeInterrupted
+    \/ intake_intakeProtocol_restart
 
 (*
   @type: (() => Bool);

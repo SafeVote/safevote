@@ -4,6 +4,7 @@
 import type { Pool, PoolClient } from "pg";
 import { createHash } from "node:crypto";
 import { open, link, unlink } from "node:fs/promises";
+import { authenticateReturn } from "../../remote/submission.ts";
 import { B, W, checkEnvelope, verify, audit } from "../../remote/shared.ts";
 import type { BoxTrust as Trust, Election, Receipt as Ticket } from "../../remote/shared.ts";
 import type {
@@ -191,36 +192,36 @@ export async function submit(
   gate?: WriterGate,
 ): Promise<Submission> {
   const [pin] = trust;
-  const encoded = JSON.stringify(packet);
-  need(Buffer.byteLength(encoded) <= 1048576, "request-limit");
-  const parsed: unknown = JSON.parse(encoded);
-  const [body, signature] = tuple(parsed, 2);
-  const [voter] = tuple(body, 3);
-  need(typeof voter === "string" && voterKey.test(voter), "unknown-key");
-  need(typeof signature === "string" && signature.length === 512, "invalid-envelope");
-  const id = W.hex(await B.tracker(await electionFor(trust), body));
-  need(await W.signed(voter, W.raw(id, 32), signature), "invalid-voter-signature");
-  await requireEnrolled(intake, pin, voter, gate);
-  const checked = await checkEnvelope(trust, [body, signature]);
-  need(checked.electionPin === pin, "pin-mismatch");
-  const [reserved] = await authorized(gate, intake, (writer) =>
-    rows(intake, "SELECT * FROM sv_box.reserve($1,$2,$3,$4)", [
-      pin,
-      JSON.stringify(body),
-      signature,
-      writer,
-    ]),
-  );
-  const row = unrefused(reserved);
-  need(row["tracker"] === checked.tracker, "tracker-mismatch");
+  const { body, sig, id } = await authenticateReturn(() => electionFor(trust), packet);
+  const raw = JSON.stringify(body);
+  // Both calls are short, independently fenced transactions. A pending or
+  // receipted exact retry needs no second ballot proof check.
+  const inspect = async (write: boolean): Promise<Row> => {
+    const sql = write
+      ? "SELECT * FROM sv_box.reserve($1,$2,$3,$4)"
+      : "SELECT * FROM sv_box.preflight($1,$2,$3,$4)";
+    const [result] = await authorized(gate, intake, (writer) =>
+      rows(intake, sql, [pin, raw, sig, writer]),
+    );
+    const row = unrefused(result);
+    need(row["tracker"] === id, "tracker-mismatch");
+    return row;
+  };
+  let row = await inspect(false);
+  if (row["slot"] === null) {
+    const checked = await checkEnvelope(trust, [body, sig]);
+    need(checked.electionPin === pin && checked.tracker === id, "verifier-disagreement");
+    row = await inspect(true);
+  }
+  need(typeof row["slot"] === "string", "invalid-database-row");
   if (!row["receipt"]) return { state: "pending" };
   const ticket: unknown = JSON.parse(text(row, "receipt"));
   verify("box-receipt", trust, ticket);
   need(
     isTicket(ticket) &&
-      ticket[1] === String(row["slot"]) &&
+      ticket[1] === row["slot"] &&
       ticket[2] === String(row["received"]) &&
-      ticket[3] === checked.tracker,
+      ticket[3] === id,
     "receipt-mismatch",
   );
   return { state: "accepted", ticket };

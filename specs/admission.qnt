@@ -38,34 +38,44 @@ module admission {
     if (p.flaw == Sound and old.ballot == p.ballot) Again(old)
     else Refuse("revision-conflict")
 
-  /// The first part of `accept`, before `checkEnvelope`.
-  pure def precheck(rules: Rules, rows: List[Cast], p: Packet): Verdict = {
+  /// On either locked read a stored revision is answered before the clock.
+  /// A fresh revision reads it even if its proof or revision will be refused.
+  pure def fresh(rows: List[Cast], p: Packet): bool =
+    stored(rows, p.voter, p.revision).length() == 0
+
+  pure def precheckReadsClock(rules: Rules, rows: List[Cast], p: Packet): bool =
+    p.flaw != Unsigned and rules.roll.contains(p.voter) and fresh(rows, p)
+
+  /// The verifier rejects a bad proof before the second transaction starts.
+  pure def readsClock(rows: List[Cast], p: Packet): bool =
+    p.flaw == Sound and fresh(rows, p)
+
+  /// Both transactions inspect the current rows and window under lock. Only
+  /// the second can append. Callers commit a deadline read even on refusal.
+  pure def inspect(rules: Rules, rows: List[Cast], isFrozen: bool, isEnded: bool, time: int, p: Packet): Verdict = {
     pure val old = stored(rows, p.voter, p.revision)
-    if (not(rules.roll.contains(p.voter))) Refuse("unknown-key")
-    else if (p.flaw == Unsigned) Refuse("invalid-voter-signature")
-    else if (old.length() > 0) retried(old[0], p)
+    pure val n = rows.length()
+    if (old.length() > 0) retried(old[0], p)
+    else if (isFrozen or isEnded or time < rules.start or time >= rules.stop) Refuse("outside-window")
+    else if (n >= 4294967295 or (n > 0 and time < rows[n - 1].time)) Refuse("invalid-clock-or-size")
     else if (p.revision != latestRevision(rows, p.voter) + 1) Refuse("revision-conflict")
     else Verify
   }
 
-  /// Whether the transaction of `accept` reads the clock for this envelope. Lean
-  /// refuses a bad proof before any transaction, and the retry check answers a
-  /// stored revision before the clock is read.
-  pure def readsClock(rows: List[Cast], p: Packet): bool =
-    p.flaw != BadProof and stored(rows, p.voter, p.revision).length() == 0
+  pure def precheck(rules: Rules, rows: List[Cast], isFrozen: bool, isEnded: bool, time: int, p: Packet): Verdict =
+    if (p.flaw == Unsigned) Refuse("invalid-voter-signature")
+    else if (not(rules.roll.contains(p.voter))) Refuse("unknown-key")
+    else inspect(rules, rows, isFrozen, isEnded, time, p)
 
-  /// The second part of `accept`: Lean's verdict, then the transaction with the
-  /// clock reading `time`. `isEnded` is the deadline's latch as stored: an
-  /// earlier read of the clock at the deadline or later.
+  /// Only packets that passed precheck can reach this step. A successful
+  /// verifier result cannot authorize a write against the earlier snapshot.
   pure def transact(rules: Rules, rows: List[Cast], isFrozen: bool, isEnded: bool, time: int, p: Packet): Verdict = {
-    pure val old = stored(rows, p.voter, p.revision)
-    pure val n = rows.length()
     if (p.flaw == BadProof) Refuse("invalid-contest-proof")
-    else if (old.length() > 0) retried(old[0], p)
-    else if (isFrozen or isEnded or time < rules.start or time >= rules.stop) Refuse("outside-window")
-    else if (n > 0 and time < rows[n - 1].time) Refuse("invalid-clock-or-size")
-    else if (p.revision != latestRevision(rows, p.voter) + 1) Refuse("revision-conflict")
-    else Admit({ slot: n, time: time, voter: p.voter, revision: p.revision, ballot: p.ballot })
+    else {
+      pure val checked = inspect(rules, rows, isFrozen, isEnded, time, p)
+      if (checked != Verify) checked
+      else Admit({ slot: rows.length(), time: time, voter: p.voter, revision: p.revision, ballot: p.ballot })
+    }
   }
 
   /// The rows after a verdict.
