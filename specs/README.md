@@ -19,7 +19,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [assignment-recovery.qnt](assignment-recovery.qnt) | Proposed recovery of registrar and operator assignments from an independent checkpoint | Authentication, how the authority keeps its checkpoint durable and the implementation of the proposed service |
 | [management.qnt](management.qnt) | [Organizer access](../remote/organizer/management.ts) during role withdrawal and supervised restart | Account authentication, durable storage failures and the contents of a signed operation |
 | [recording.qnt](recording.qnt) | [Format 2 local recording](../remote/format2/store.ts), including reservation before signing, optimistic head checks, recovery and exact retries | Authentication and byte checks are Lean verdicts. Storage rollback, witness equivocation, clock policy and liveness are outside the model. |
-| [retention.qnt](retention.qnt) | [Checking replies](../remote/format2/retained-store.ts) against a [separate copy of the witnessed history](../remote/format2/prefix.ts) | One reply in flight. The retained copy can be unavailable but never rolls back. Lean verification and primary commits are atomic. |
+| [retention.qnt](retention.qnt) | [Checking replies and recovery](../remote/format2/retained-store.ts) against a [separate history and freeze marker](../remote/format2/prefix.ts) | One reply in flight. The retained copy can be unavailable but never rolls back. Lean verification and primary commits are atomic. |
 | [writer-transfer.qnt](writer-transfer.qnt) | A [Format 2 writer change](../deploy/postgres/transfer.ts) between two logins in one PostgreSQL database | Authentication, signatures and the database lock are abstract. Freeze, the close journal, database rollback and progress are outside the model. |
 | [freeze.qnt](freeze.qnt) | [RecordingStore.freeze](../remote/format2/store.ts), the reservation check in the write transaction and retries across freeze | One coordinator. The verified head is an exact prefix. Storage rollback and publication are outside the model. |
 | [reissue.qnt](reissue.qnt) | The [recording store](../remote/format2/store.ts) when a ballot races a signed credential change, with the [reissue admission rule](../SafeVote/Format2/Admission.lean) | One handle and at most one replacement. The model assumes valid issuer and reviewer signatures and omits counting. |
@@ -37,7 +37,7 @@ Each file describes its assumptions. The models include the following failures.
 | assignmentRecovery | A local copy can lag behind the authority, disappear or return with stale or conflicting assignments. A caller can try a retained grant after a restart. |
 | management | A lookup can finish after revocation. A request can retain an old grant while the binding drains. Work already started can finish. |
 | recording | Two workers competing for the same head, identical and rival submissions, stale requests, lost or malformed witness replies, restart and a lost answer after commit. |
-| retention | Retention fails after commit, a reply is lost, or the primary is replaced with an authenticated history that advances, rolls back or forks. |
+| retention | Retention fails after a commit or freeze, a reply is lost, or a restored primary has different history or lacks the freeze at the same head. |
 | writerTransfer | A witness can reply after its writer retires, a transfer can present an old or conflicting copy, and a caller can retry a previously committed packet. |
 | freeze | The coordinator may stop or be overtaken by a reservation or commit after inspecting the head. Proposals can finish after freeze. A restart loses the pending head check but keeps the freeze. |
 | reissue | Either worker can reserve first. A key change can overtake an old proposal, a worker can crash after reservation, and both old ballots and amendments can arrive again after the key changes. |
@@ -99,14 +99,17 @@ Run `node specs/check.ts verify recording step` after installing Veil. Run `make
 
 The [retention model](retention.qnt) distinguishes a commit in the primary database from saving the history separately and releasing a reply. The opening `O` has two rival continuations, `A` and `B`, which can grow to `AC` and `BD`. Each name stands for exact authenticated bytes. A retry for `A` can return the original receipt while the retained copy stays at `AC`. If the primary changes from `A` to `BD` before either branch is retained, the service can save `BD` but must withhold the reply for `A`.
 
+Freezing the primary leaves the witnessed bytes unchanged. The supervisor saves a separate freeze marker at that exact head before reporting success or calling a close signer. If the marker write fails, a restart can recover it from the verified frozen primary. If the marker survives but the primary is open, recovery refuses even when the histories are identical. A shorter history, a fork or an extension of a retained freeze also fails.
+
 | Invariant | What must hold |
 | --- | --- |
 | `retainedMonotone` | Every previously retained history is a prefix of the current retained copy. |
 | `acknowledgedPrefix` | The retained copy covers every reply already released, even after the primary rolls back. |
 | `checkedBeforeRelease`, `exactReply` | A reply is ready only when its history is covered. A released reply identifies the requested history. |
 | `currentBeforeWrite` | Each new commit extends the retained head by one entry. |
+| `freezeRetained` | The first retained freeze fixes the head and prevents further commits. A successful freeze reply or a call to a close signer requires both stores frozen at that head. Successful recovery requires matching histories and freeze status. |
 
-Run `node specs/check.ts retention` for the five scenarios and simulation, then `node specs/check.ts verify retention` for the bounded check. The model assumes the saved copy survives. Restoring both copies together can hide a rollback. The retained history alone carries no evidence of a freeze.
+Run `node specs/check.ts retention` for the eight scenarios and simulation, then `node specs/check.ts verify retention` for the bounded check. The model covers one poll, at most two admissions beyond the opening and one reply in flight. It assumes the independent copy survives. Restoring both stores together can hide a rollback. The model checks permission to call a signer and leaves the signatures and key custody outside the bound.
 
 ### Format 2 writer transfer
 
@@ -197,7 +200,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-All thirteen files typecheck. The 93 scenario tests cover 7 for assignment recovery, 4 for management, 4 for recording, 5 for retention, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All thirteen files typecheck. The 96 scenario tests cover 7 for assignment recovery, 4 for management, 4 for recording, 8 for retention, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -208,7 +211,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `assignmentRecovery` | `step` | 1000 | 40 | 7 |
 | `management` | `step` | 1000 | 40 | 5 |
 | `recording` | `step` | 1000 | 40 | 7 |
-| `retention` | `step` | 1000 | 40 | 5 |
+| `retention` | `step` | 1000 | 40 | 6 |
 | `writerTransfer` | `step` | 1000 | 40 | 6 |
 | `freeze` | `stepFreeze` | 1000 | 40 | 11 |
 | `reissue` | `stepReissue` | 1000 | 50 | 11 |
@@ -229,7 +232,7 @@ Assignment recovery, management, recording, retention, writer transfer, freeze a
 | `assignmentRecovery` | `step` | 9,064 | All 7 |
 | `management` | `step` | 1,460 | All 5 |
 | `recording` | `step` | 5,243 | All 7 |
-| `retention` | `step` | 761 | All 5 |
+| `retention` | `step` | 5,750 | All 6 |
 | `writerTransfer` | `step` | 515 | All 6 |
 | `freeze` | `stepFreeze` | 26,281 | All 11 |
 | `reissue` | `stepReissue` | 43,038 | All 11 |
@@ -349,11 +352,16 @@ Put the model file before `--invariants`. Pass `--backend typescript` to `run` a
 
 [mbt/recording.ts](mbt/recording.ts) asks Quint for the eleven states of `concurrentRetryTest`. Two connections to the real SQLite store pause at the signing callback. A third connection inspects the pending and committed bytes. Lean checks two valid line orders of the same signed note. Releasing the workers in model commit order must give the first committed history to both and to a stale-head retry. The test observes transaction boundaries and checks both signatures separately, without instrumenting the verifier. This is one concrete trace, not all 5,243 model states.
 
-The [retention replay](mbt/retention-runner.ts) runs the same two traces against [SQLite](mbt/retention.ts) and [PostgreSQL](../deploy/postgres/test-retention-traces.ts). Both use a separate SQLite file for the retained history. Each PostgreSQL trace gets its own writer login on a disposable cluster. At each state the test reads the primary and retained histories directly so a service call cannot repair a missing update before the comparison. It checks both histories, witness calls and replies against the model.
+The [retention replay](mbt/retention-runner.ts) compares four traces, 27 states per backend, against [SQLite](mbt/retention.ts) and [PostgreSQL](../deploy/postgres/test-retention-traces.ts). Each uses a separate SQLite file for retained history and the freeze marker. Each PostgreSQL trace gets its own writer login. The replay steps inspect both stores directly so a service read cannot repair a missed update before the comparison.
 
-Each backend covers 17 states. In the seven states of `storageFailureTest`, saving a credential change fails after the primary commits. A head read catches up before the retry returns the original result. In the ten states of `historicalRetryTest`, the reply is lost, a ballot extends the history and the earlier change is retried.
+| Trace | States | What the replay checks |
+| --- | --- | --- |
+| `storageFailureTest` | 7 | Saving a credential change fails after the primary commits. A head read catches up before the retry returns the original result. |
+| `historicalRetryTest` | 10 | A ballot follows a credential change whose reply was lost. Retrying the change returns the original reply and preserves the later head. |
+| `freezeFailureTest` | 4 | The primary freezes but saving the marker fails. Recovery reopens both stores without an in-memory hint and saves the marker before returning. |
+| `freezeRollbackTest` | 6 | After a successful freeze, removing only the primary freeze restores the open poll at the same signed head. Recovery refuses with `stale-prefix`. |
 
-Separate tests under `make retention-test` cover [competing signed histories and damage to the saved chain](../tests/test_prefix.ts) and [primary rollback, overlapping reads and loss of the file before signing](../tests/test_retained_store.ts). The [poll tests](../tests/test_poll.ts) check the retained history across supervised restarts with SQLite and PostgreSQL. PostgreSQL replay requires an exact match with the frozen history. These checks are separate from the two Quint traces.
+The replay also checks that a matching frozen primary reopens successfully before the simulated rollback. The other four scenarios, including `closeSignerTest`, run only in Quint. Separate [retention tests](../tests/test_retained_store.ts) check the marker before the first close signer. Run `make retention-test` for those checks and [tests of the saved chain](../tests/test_prefix.ts). The [poll tests](../tests/test_poll.ts) exercise supervised restarts on both backends.
 
 The [PostgreSQL writer transfer replay](../deploy/postgres/test-transfer-traces.ts) checks the ten states of `pendingSignerTest`. The first writer reserves a ballot and waits for a witness. After transfer the successor refuses a competing credential change and resumes the reserved ballot. The former writer’s witness reply arrives first but cannot commit. Two valid orderings of the signatures distinguish the writers’ replies. The test checks the successor’s commit, retention and exact retry separately.
 

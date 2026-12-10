@@ -30,15 +30,35 @@ export function withRetention(
 
   // Both stores authenticate their reads. Only the prefix store may advance
   // the retained tip, after checking the complete extension against its predecessor.
-  async function head(): Promise<Snapshot> {
-    let latest = await store.head();
+  async function checkedState(mode: "inspect" | "retain") {
+    let latest = await store.state();
     for (;;) {
-      const saved = await prefix.read();
-      if (exact(saved, latest)) return latest;
+      const saved = await prefix.state();
+      if (saved.frozen) {
+        // A concurrent freeze may have committed between the two reads.
+        // Never repair the primary from the retained flag or sign on rollback.
+        if (!latest.frozen || !exact(saved, latest)) latest = await store.state();
+        if (!latest.frozen || !exact(saved, latest)) throw Error("stale-prefix");
+        return latest;
+      }
+      if (exact(saved, latest)) {
+        // A crash after the primary commit can leave only this write missing.
+        if (mode === "retain" && latest.frozen) await prefix.freeze(latest);
+        return latest;
+      }
       if (saved.size <= latest.size) {
         try {
+          // During restart the supervisor must validate the opening, approved
+          // replacement and drained boundary before we persist this extension.
+          if (mode === "inspect") {
+            if (saved.size === latest.size) throw Error("stale-prefix");
+            const link = await verifyAdmissionPrefix(trusted, saved.history, latest.history);
+            if (!same(link.prior, saved) || !same(link, latest)) throw Error("damaged-history");
+            return latest;
+          }
           const retained = await prefix.retain(latest.history);
           if (!same(retained, latest)) throw Error("damaged-history");
+          if (latest.frozen) await prefix.freeze(latest);
           return latest;
         } catch (error) {
           if (
@@ -51,10 +71,19 @@ export function withRetention(
       }
       // A concurrent writer retained a later commit, or the primary lost
       // history. Retry only when the primary has verifiably advanced.
-      const fresh = await store.head();
+      const fresh = await store.state();
       if (fresh.size <= latest.size) throw Error("stale-prefix");
       latest = fresh;
     }
+  }
+
+  function state() {
+    return checkedState("retain");
+  }
+
+  async function head(): Promise<Snapshot> {
+    const { size, root, history } = await state();
+    return { size, root, history };
   }
 
   async function requireHead(expected: Head) {
@@ -86,15 +115,19 @@ export function withRetention(
     return result;
   }
 
+  async function freeze(expected: Head) {
+    const target = headOnly(expected);
+    const before = await requireHead(target);
+    const frozen = await store.freeze(target);
+    if (!exact(before, frozen)) throw Error("damaged-history");
+    await prefix.freeze(frozen);
+    return frozen;
+  }
+
   return {
     head,
-    async freeze(expected) {
-      const target = headOnly(expected);
-      const before = await requireHead(target);
-      const frozen = await store.freeze(target);
-      if (!exact(before, frozen)) throw Error("damaged-history");
-      return frozen;
-    },
+    state,
+    freeze,
     async finalize(expected, ops, guardians) {
       const target = headOnly(expected);
       const { voting, canvass, count, witness } = ops;
@@ -102,8 +135,8 @@ export function withRetention(
         throw Error("invalid-operators");
       if (guardians !== "rehearsal" && typeof guardians !== "function")
         throw Error("invalid-guardians");
-      await requireHead(target);
-      return store.finalize(
+      const frozen = await freeze(target);
+      const outcome = await store.finalize(
         target,
         {
           voting: guard(target, voting),
@@ -113,18 +146,29 @@ export function withRetention(
         },
         guardians === "rehearsal" ? guardians : guard(target, guardians),
       );
+      const current = await state();
+      if (!current.frozen || !exact(current, frozen)) throw Error("stale-prefix");
+      return outcome;
     },
     async recoverPoll(initial, body, credential, witness, retained) {
       const opening = copy(initial, 16 * 1024 * 1024);
       const change = copy(body, 1048576);
       const key = copy(credential, 1048576);
       const boundary = retained && { ...retained };
-      const before = await head();
+      const before = await checkedState("inspect");
       // The supervisor's exact drained head and freeze are stricter than a
       // retained prefix. Let the coordinator check both before resuming.
-      const state = await store.recoverPoll(opening, change, key, guard(before, witness), boundary);
-      if (!exact(state.head, await head())) throw Error("stale-head");
-      return state;
+      const recovered = await store.recoverPoll(
+        opening,
+        change,
+        key,
+        guard(before, witness),
+        boundary ? { ...boundary, frozen: boundary.frozen || before.frozen } : before,
+      );
+      const current = await state();
+      if (!exact(recovered.head, current) || recovered.frozen !== current.frozen)
+        throw Error("stale-head");
+      return recovered;
     },
     async record(expected, submission, witness) {
       const target = headOnly(expected);

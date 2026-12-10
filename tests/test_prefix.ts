@@ -1,12 +1,21 @@
 // Both SQLite connections use the native verifier. Even the losing branch of
 // the race has a valid witnessed checkpoint and a fully signed ballot.
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdtempSync, renameSync, rmSync, statSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { openPrefix } from "../remote/format2/prefix.ts";
+import { openPrefix, readFrozenPrefix, readPrefix } from "../remote/format2/prefix.ts";
 import { verifyHead } from "../remote/format2/recording.ts";
+import { statement } from "../remote/sqlite.ts";
 import { amendedFixture, frameAdmissions } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
@@ -82,7 +91,11 @@ async function storage() {
     const note = Buffer.from(printNote({ text: signed.text, lines: signed.lines.toReversed() }));
     const renewed = frameAdmissions({ ...view, rules: { ...view.rules, note } });
     assert(!renewed.equals(valid));
+    assert.deepEqual(await verifyHead(pins, renewed), head(13));
     await assert.rejects(b.retain(renewed), /stale-prefix/);
+    await assert.rejects(b.freeze({ ...head(13), history: renewed }), /stale-prefix/);
+    await assert.rejects(a.freeze({ ...head(12), history: middle }), /stale-prefix/);
+    assert.equal((await a.state()).frozen, false);
     assert.deepEqual(await a.read(), { ...head(13), history: valid });
   } finally {
     a.close();
@@ -90,9 +103,148 @@ async function storage() {
   }
 }
 
+// A database from the original writer has no user_version and a complete
+// signed history at every checkpoint. Construct it without the current writer.
+function originalStore(file: string) {
+  const db = new DatabaseSync(file);
+  try {
+    chmodSync(file, 0o600);
+    db.exec(`PRAGMA application_id=0x53565046;
+      CREATE TABLE prefix (
+        size INTEGER PRIMARY KEY CHECK(size BETWEEN 1 AND 256),
+        root TEXT NOT NULL CHECK(length(CAST(root AS BLOB))=64),
+        history BLOB NOT NULL CHECK(length(history) BETWEEN 1 AND 16777216),
+        previous INTEGER NOT NULL UNIQUE CHECK(previous >= 0 AND previous < size),
+        definition TEXT NOT NULL, code TEXT NOT NULL
+      ) STRICT`);
+    const insert = db.prepare("INSERT INTO prefix VALUES(?,?,?,?,?,?)");
+    insert.run(8, head(8).root, opening, 0, pin, election);
+    insert.run(12, head(12).root, middle, 8, pin, election);
+  } finally {
+    db.close();
+  }
+}
+
+function storedHistories(file: string, version: number) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    assert.equal(
+      statement<{ user_version: number }>(db, "PRAGMA user_version").get()?.user_version,
+      version,
+    );
+    return statement<{ history: Uint8Array }>(db, "SELECT history FROM prefix ORDER BY size")
+      .all()
+      .map(({ history }) => Buffer.from(history));
+  } finally {
+    db.close();
+  }
+}
+
+async function storageVersions() {
+  const original = join(dir, "original.sqlite");
+  originalStore(original);
+  const reopened = await openPrefix(original, pins);
+  try {
+    assert.deepEqual(await reopened.read(), { ...head(12), history: middle });
+    assert.deepEqual(await reopened.retain(valid), head(13));
+  } finally {
+    reopened.close();
+  }
+
+  // storage() already reopened and appended the same checkpoints to a new file.
+  for (const file of [original, path]) {
+    assert.deepEqual(await readPrefix(file, pins), { ...head(13), history: valid });
+  }
+  const full = storedHistories(original, 0);
+  assert.deepEqual(full, [opening, middle, valid]);
+  const compact = storedHistories(path, 1);
+  assert.equal(compact.length, full.length);
+  assert.deepEqual(item(compact, 0), opening);
+  assert(item(compact, 1).length < middle.length);
+  // Adding one ballot should avoid copying most of the signed history again.
+  assert(item(compact, 2).length < valid.length / 2);
+
+  const legacy = await openPrefix(original, pins);
+  try {
+    await legacy.freeze({ ...head(13), history: valid });
+    assert.deepEqual(storedHistories(original, 2), full);
+  } finally {
+    legacy.close();
+  }
+  assert.deepEqual(await readFrozenPrefix(original, pins), { ...head(13), history: valid });
+  edit(original, "PRAGMA user_version=3");
+  await assert.rejects(readPrefix(original, pins), /invalid-prefix/);
+}
+
+async function freezing() {
+  const file = join(dir, "freeze.sqlite");
+  const expected = { ...head(8), history: opening };
+  const writer = await openPrefix(file, pins, opening);
+  const supervisor = await openPrefix(file, pins);
+  try {
+    assert.deepEqual(await supervisor.state(), { ...expected, frozen: false });
+    await assert.rejects(readFrozenPrefix(file, pins), /stale-prefix/);
+    await assert.rejects(supervisor.freeze({ ...expected, root: head(12).root }), /stale-prefix/);
+    await assert.rejects(supervisor.freeze({ ...expected, size: 12 }), /stale-prefix/);
+
+    // The append starts verifying against the open tip. A second connection
+    // freezes that exact tip before the native verifier returns.
+    await Promise.all([
+      assert.rejects(writer.retain(middle), /stale-prefix/),
+      supervisor.freeze(expected),
+    ]);
+    assert.deepEqual(await writer.state(), { ...expected, frozen: true });
+    await supervisor.freeze(expected);
+    await writer.freeze(expected);
+    assert.deepEqual(await writer.retain(opening), head(8));
+    assert.deepEqual(storedHistories(file, 3), [opening]);
+  } finally {
+    writer.close();
+    supervisor.close();
+  }
+
+  assert.deepEqual(await readFrozenPrefix(file, pins), expected);
+  const reopened = await openPrefix(file, pins);
+  try {
+    await reopened.freeze(expected);
+    await assert.rejects(reopened.freeze({ ...expected, history: middle }), /stale-prefix/);
+    await assert.rejects(reopened.retain(middle), /stale-prefix/);
+    assert.deepEqual(await reopened.state(), { ...expected, frozen: true });
+
+    for (const sql of [
+      "UPDATE frozen SET digest=lower(hex(zeroblob(32)))",
+      "PRAGMA user_version=1",
+      "DROP TABLE frozen",
+    ]) {
+      const damaged = join(dir, "damaged-freeze.sqlite");
+      copyFileSync(file, damaged);
+      edit(damaged, sql);
+      await assert.rejects(openPrefix(damaged, pins), /invalid-prefix/);
+    }
+
+    edit(file, "DELETE FROM frozen");
+    await assert.rejects(reopened.state(), /invalid-prefix/);
+    await assert.rejects(openPrefix(file, pins), /invalid-prefix/);
+
+    // Losing both the flag and the table looks like an earlier open store.
+    // A connection that already observed the freeze must refuse that rollback.
+    edit(file, "DROP TABLE frozen; PRAGMA user_version=1");
+    await assert.rejects(reopened.state(), /invalid-prefix/);
+    await assert.rejects(reopened.retain(middle), /invalid-prefix/);
+    await assert.rejects(readFrozenPrefix(file, pins), /stale-prefix/);
+  } finally {
+    reopened.close();
+  }
+}
+
 async function corruption() {
-  // Leave a valid final history intact while damaging an earlier link.
+  // Reject schema changes and damaged earlier links even with the final row intact.
   for (const sql of [
+    "PRAGMA user_version=4",
+    "PRAGMA user_version=3",
+    "PRAGMA user_version=2",
+    "PRAGMA user_version=0",
+    "UPDATE prefix SET history=substr(history,1,length(history)-1) WHERE size=12",
     "UPDATE prefix SET history=x'00' WHERE size=8",
     "UPDATE prefix SET root=lower(hex(zeroblob(32))) WHERE size=12",
     "UPDATE prefix SET code='wrong' WHERE size=8",
@@ -178,11 +330,13 @@ async function competing() {
 
 try {
   await storage();
+  await storageVersions();
+  await freezing();
   await corruption();
   await competing();
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
 console.log(
-  "Witnessed prefix retention, restart, corruption, rollback and competing writers passed.",
+  "Witnessed prefix retention, full and compact storage, freeze, restart, corruption, rollback and competing writers passed.",
 );

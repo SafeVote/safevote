@@ -34,6 +34,7 @@ export interface RecordingStore {
     retained?: Head & { frozen: boolean },
   ): Promise<PollState>;
   head(): Promise<Head & { history: Buffer }>;
+  state(): Promise<VerifiedSnapshot & { frozen: boolean }>;
   /** Stop new reservations at the exact verified head, even after restart. */
   freeze(expected: Head): Promise<Head & { history: Buffer }>;
   finalize(expected: Head, ops: Operators, guardians: Guardians | "rehearsal"): Promise<Outcome>;
@@ -88,12 +89,21 @@ function journalFor(db: Persistence, frozen: Head): Journal {
 }
 export function recordingStore(trusted: Pins, db: Persistence): RecordingStore {
   const pins = { ...trusted };
-  async function head() {
-    const row = await db.atomic((tx) => tx.latest());
-    const history = Buffer.from(row.history);
+  async function readState() {
+    const { row: latest, frozen } = await db.atomic(async (tx) => {
+      const row = await tx.latest();
+      const stop = await tx.frozen();
+      if (stop && (!same(stop, row) || (await tx.pending()))) throw Error("damaged-history");
+      return { row, frozen: !!stop };
+    });
+    const history = Buffer.from(latest.history);
     const checked = await verifyHead(pins, history);
-    if (!same(checked, row)) throw Error("damaged-history");
-    return { ...checked, history };
+    if (!same(checked, latest)) throw Error("damaged-history");
+    return { ...checked, history, frozen };
+  }
+  async function head() {
+    const { size, root, history } = await readState();
+    return { size, root, history };
   }
   // Verify outside the write transaction. The same lock protects the
   // head comparison, reservation check and permanent freeze.
@@ -303,6 +313,7 @@ export function recordingStore(trusted: Pins, db: Persistence): RecordingStore {
   }
   return {
     recoverPoll,
+    state: readState,
     head,
     freeze,
     async finalize(expected, ops, guardians) {

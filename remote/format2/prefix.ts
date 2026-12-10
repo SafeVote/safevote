@@ -1,22 +1,27 @@
 // A separate, append-only copy of witnessed public SVA1 histories. The caller
 // keeps the pins and supplies independent custody. Replacing every copy with
 // an older valid chain cannot be detected by a freshly started process.
+import { createHash } from "node:crypto";
 import { closeSync, fstatSync, lstatSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { statement } from "../sqlite.ts";
+import { decodeDelta, deltaLimit, encodeDelta, historyLimit } from "./prefix-delta.ts";
 import { verifyAdmissionPrefix, verifyHead, type Head, type Pins } from "./recording.ts";
 
 type Prefix = Head & { history: Buffer };
+type Tip = Prefix & { stored: Uint8Array; frozen: boolean };
 export interface PrefixStore {
   read(): Promise<Prefix>;
+  state(): Promise<Prefix & { frozen: boolean }>;
+  freeze(expected: Prefix): Promise<void>;
   retain(history: Buffer): Promise<Head>;
   close(): void;
 }
 
-const limit = 16 * 1024 * 1024;
+const storageLimit = 64 * 1024 * 1024;
 const application = 0x53565046; // SVPF
 function copy(bytes: Buffer) {
-  if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > limit)
+  if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > historyLimit)
     throw Error("limits.exceeded");
   return Buffer.from(bytes);
 }
@@ -36,6 +41,22 @@ export async function readPrefix(path: string, pins: Pins): Promise<Prefix> {
   } finally {
     store.close();
   }
+}
+
+// A valid history by itself says nothing about the end of voting.
+export async function readFrozenPrefix(path: string, pins: Pins): Promise<Prefix> {
+  const store = await connect(path, pins, undefined, true);
+  try {
+    const { frozen, ...current } = await store.state();
+    if (!frozen) throw Error("stale-prefix");
+    return current;
+  } finally {
+    store.close();
+  }
+}
+
+function digest(history: Buffer) {
+  return createHash("sha256").update(history).digest("hex");
 }
 
 async function connect(
@@ -70,16 +91,25 @@ async function connect(
         CREATE TABLE prefix (
           size INTEGER PRIMARY KEY CHECK(size BETWEEN 1 AND 256),
           root TEXT NOT NULL CHECK(length(CAST(root AS BLOB))=64),
-          history BLOB NOT NULL CHECK(length(history) BETWEEN 1 AND ${limit}),
+          history BLOB NOT NULL CHECK(length(history) BETWEEN 1 AND ${deltaLimit}),
           previous INTEGER NOT NULL UNIQUE CHECK(previous >= 0 AND previous < size),
           definition TEXT NOT NULL, code TEXT NOT NULL
         ) STRICT;
-        PRAGMA application_id=${application}`);
-    } else if (
-      statement<{ application_id: number }>(db, "PRAGMA application_id").get()?.application_id !==
-      application
-    )
-      throw Error("invalid-prefix");
+        PRAGMA application_id=${application};
+        PRAGMA user_version=1`);
+    }
+
+    // Version zero journals keep full SVA1 bytes on every append. Version
+    // one starts with the same literal opening and stores canonical deltas.
+    // Never rewrite prior rows or switch interpretations on a live connection.
+    const app = statement<{ application_id: number }>(db, "PRAGMA application_id");
+    const schema = statement<{ user_version: number }>(db, "PRAGMA user_version");
+    // Bit zero selects the encoding. Bit one requires a matching freeze
+    // marker. Change the flag and insert the evidence in one transaction.
+    const format = (schema.get()?.user_version ?? -1) & 1;
+    if (app.get()?.application_id !== application) throw Error("invalid-prefix");
+    const rowLimit = format === 0 ? historyLimit : deltaLimit;
+    const fits = db.prepare("SELECT 1 WHERE (SELECT sum(length(history)) FROM prefix) <= ?");
 
     const insert = db.prepare(
       "INSERT INTO prefix(size,root,history,previous,definition,code) VALUES(?,?,?,?,?,?)",
@@ -96,9 +126,10 @@ async function connect(
         AND size=? AND root=? AND history=? AND definition=? AND code=?`,
     );
     const version = statement<{ data_version: number }>(db, "PRAGMA data_version");
-    const next = statement<Head & { history: Uint8Array; previous: number; valid: number }>(
+    const next = statement<Head & { history: Uint8Array | null; previous: number; valid: number }>(
       db,
-      `SELECT size,root,history,previous,
+      `SELECT size,root,previous,
+        CASE WHEN length(history) BETWEEN 1 AND ${rowLimit} THEN history END AS history,
         definition=? AND code=? AND length(CAST(root AS BLOB))=64 AS valid
         FROM prefix WHERE size>? ORDER BY size LIMIT 1`,
     );
@@ -106,20 +137,26 @@ async function connect(
       if (!db.isOpen) throw Error("prefix-closed");
       checkFile();
       const value = version.get()?.data_version;
-      if (value === undefined) throw Error("invalid-prefix");
+      if (
+        value === undefined ||
+        app.get()?.application_id !== application ||
+        ![format, format + 2].includes(schema.get()?.user_version ?? -1)
+      )
+        throw Error("invalid-prefix");
       return value;
     }
     // data_version changes on other connections' commits. Verify every link
     // on reopen or external change, one bounded row at a time, with no SQLite
     // transaction held while Lean runs. The last observed tip must survive.
-    let cached: Prefix | undefined;
+    let cached: Tip | undefined;
     let verifiedVersion: number | undefined;
-    async function tip(): Promise<Prefix> {
+    async function tip(): Promise<Tip> {
       for (;;) {
         const start = revision();
         const known = cached;
         if (known && verifiedVersion === start) return known;
-        let prior: Prefix | undefined;
+        if (!fits.get(storageLimit)) throw Error("invalid-prefix");
+        let prior: Tip | undefined;
         let found = !known;
         for (;;) {
           const row = next.get(
@@ -133,12 +170,10 @@ async function connect(
             row.previous !== (prior?.size ?? 0) ||
             row.size < 1 ||
             row.size > 256 ||
-            !(row.history instanceof Uint8Array) ||
-            !row.history.length ||
-            row.history.length > limit
+            !(row.history instanceof Uint8Array)
           )
             throw Error("invalid-prefix");
-          const history = Buffer.from(row.history);
+          const history = decodeDelta(format === 1 ? prior?.history : undefined, row.history);
           const checked = await (
             prior
               ? verifyAdmissionPrefix(trusted, prior.history, history)
@@ -148,11 +183,32 @@ async function connect(
           });
           if (!same(checked, row)) throw Error("invalid-prefix");
           if (known && same(known, row) && known.history.equals(history)) found = true;
-          prior = { size: row.size, root: row.root, history };
+          prior = { size: row.size, root: row.root, history, stored: row.history, frozen: false };
           if (!db.isOpen) throw Error("prefix-closed");
         }
-        if (start !== revision() || cached !== known) continue;
-        if (!found || !prior) throw Error("invalid-prefix");
+        // Read both the marker and its required-presence flag from one
+        // snapshot so a concurrent freeze cannot look like corruption.
+        db.exec("BEGIN");
+        try {
+          if (start !== revision() || cached !== known) continue;
+          if (!found || !prior) throw Error("invalid-prefix");
+          const frozen = schema.get()?.user_version === format + 2;
+          const present = !!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='frozen'").get();
+          if (frozen !== present || (known?.frozen && (!frozen || !same(known, prior))))
+            throw Error("invalid-prefix");
+          if (
+            frozen &&
+            !db
+              .prepare(
+                "SELECT 1 FROM frozen WHERE size=? AND root=? AND digest=? AND (SELECT count(*) FROM frozen)=1",
+              )
+              .get(prior.size, prior.root, digest(prior.history))
+          )
+            throw Error("invalid-prefix");
+          prior.frozen = frozen;
+        } finally {
+          db.exec("ROLLBACK");
+        }
         verifiedVersion = start;
         cached = prior;
         return prior;
@@ -165,11 +221,51 @@ async function connect(
         const { size, root, history } = await tip();
         return { size, root, history: Buffer.from(history) };
       },
+      async state() {
+        const { size, root, history, frozen } = await tip();
+        return { size, root, history: Buffer.from(history), frozen };
+      },
+      async freeze(expected) {
+        const target = {
+          size: expected.size,
+          root: expected.root,
+          history: copy(expected.history),
+        };
+        for (;;) {
+          const before = await tip();
+          if (!same(target, before) || !target.history.equals(before.history))
+            throw Error("stale-prefix");
+          if (before.frozen) return;
+          db.exec("BEGIN IMMEDIATE");
+          try {
+            if (revision() !== verifiedVersion || cached !== before) {
+              db.exec("ROLLBACK");
+              continue;
+            }
+            db.exec(`CREATE TABLE frozen (
+              size INTEGER PRIMARY KEY CHECK (size BETWEEN 1 AND 256),
+              root TEXT NOT NULL, digest TEXT NOT NULL
+            ) STRICT; PRAGMA user_version=${format + 2}`);
+            db.prepare("INSERT INTO frozen(size, root, digest) VALUES(?,?,?)").run(
+              before.size,
+              before.root,
+              digest(before.history),
+            );
+            db.exec("COMMIT");
+          } catch (error) {
+            db.exec("ROLLBACK");
+            throw error;
+          }
+          cached = { ...before, frozen: true };
+          return;
+        }
+      },
       async retain(bytes) {
         const history = copy(bytes);
         for (;;) {
           const before = await tip();
           if (history.equals(before.history)) return { size: before.size, root: before.root };
+          if (before.frozen) throw Error("stale-prefix");
           const { size, root, prior } = await verifyAdmissionPrefix(
             trusted,
             before.history,
@@ -182,6 +278,7 @@ async function connect(
           if (!same(prior, before)) throw Error("invalid-prefix");
           if (size <= before.size) throw Error("stale-prefix");
           if (!db.isOpen) throw Error("prefix-closed");
+          const stored = format === 1 ? encodeDelta(before.history, history) : history;
           db.exec("BEGIN IMMEDIATE");
           try {
             if (revision() !== verifiedVersion || cached !== before) {
@@ -192,19 +289,20 @@ async function connect(
               !matches.get(
                 before.size,
                 before.root,
-                before.history,
+                before.stored,
                 trusted.definition,
                 trusted.election,
               )
             )
               throw Error("invalid-prefix");
-            write({ size, root }, history, before.size);
+            if (!fits.get(storageLimit - stored.length)) throw Error("limits.exceeded");
+            write({ size, root }, stored, before.size);
             db.exec("COMMIT");
           } catch (error) {
             db.exec("ROLLBACK");
             throw error;
           }
-          cached = { size, root, history };
+          cached = { size, root, history, stored, frozen: false };
           return { size, root };
         }
       },

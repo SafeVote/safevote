@@ -1,5 +1,5 @@
 // The operator supplies both public pins independently of the stored election.
-import { readPrefix } from "../../remote/format2/prefix.ts";
+import { readFrozenPrefix } from "../../remote/format2/prefix.ts";
 import { connectPollStore } from "./poll-store.ts";
 
 async function replay(): Promise<Buffer> {
@@ -17,7 +17,7 @@ async function replay(): Promise<Buffer> {
     throw Error("invalid-replay-arguments");
 
   const pins = { definition, election };
-  const { history } = await readPrefix(path, pins);
+  const { history } = await readFrozenPrefix(path, pins);
   const store = await connectPollStore();
   try {
     return await store.replay(pins, history);

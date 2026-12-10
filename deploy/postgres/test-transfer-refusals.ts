@@ -39,7 +39,7 @@ async function snapshot() {
     );
     rows.push(result.rows);
   }
-  return { rows, retained: await prefix.read() };
+  return { rows, retained: await prefix.state() };
 }
 async function refused(action: () => Promise<unknown>, reason: RegExp) {
   const prior = await snapshot();
@@ -123,8 +123,8 @@ try {
     await refused(
       () =>
         transferWriter(owner, pins, source, destination, {
-          async read() {
-            return { ...latest, size: latest.size - 1 };
+          async state() {
+            return { ...latest, size: latest.size - 1, frozen: false };
           },
         }),
       /stale-prefix/,
@@ -141,15 +141,24 @@ try {
     await refused(
       () =>
         transferWriter(owner, pins, source, destination, {
-          async read() {
-            return { ...latest, history: reordered };
+          async state() {
+            return { ...latest, history: reordered, frozen: false };
           },
         }),
       /stale-prefix/,
     );
 
-    // A freeze inconsistent with the verified head cannot move.
+    // Identical history cannot authorize a handoff across a lost freeze.
+    // Check both an interrupted retention and a restored, open primary.
     await current.freeze(latest);
+    await refused(() => move(source, destination), /stale-prefix/);
+    await prefix.freeze(latest);
+    const removed = await owner.query("DELETE FROM sv_format2.frozen WHERE tenant=$1", [source]);
+    assert.equal(removed.rowCount, 1);
+    await refused(() => move(source, destination), /stale-prefix/);
+    await current.freeze(latest);
+
+    // A freeze inconsistent with the verified head cannot move.
     const setRoot = (root: string) =>
       owner.query("UPDATE sv_format2.frozen SET root=$1 WHERE tenant=$2", [root, source]);
     await setRoot(opening.root);

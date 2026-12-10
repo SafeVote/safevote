@@ -68,7 +68,9 @@ If the terminal reports **Signing paused**, a key replacement or freeze may have
 
 On restart the terminal drains active requests and remembers the exact history size, root and any confirmed freeze. It reopens both the recording database and the existing `prefix.sqlite`. It checks the opening packet and retained history, requires the same size and root, and refuses to reopen if a confirmed freeze is missing. It then completes any pending reservation and restores the replacement and freeze state. A missing history file or a mismatch stops the rehearsal. Never rebuild the file from the database it checks.
 
-**Keep the terminal running.** The history file records no evidence that voting froze and cannot restore signing keys. The rehearsal keeps both histories on the same machine by default. After the supervisor exits, restoring both copies together to an earlier consistent state can hide a rollback.
+The primary stops accepting new reservations first. Before reporting success or requesting close signatures, the supervisor saves the same size, root and SHA-256 digest of the complete witnessed history in a separate freeze marker in `prefix.sqlite`. If only that write was interrupted, restart checks the frozen primary and completes the marker. If the marker exists but the primary has reopened, stop. Even an identical list of ballots cannot authorize reopening.
+
+**Keep the terminal running.** The marker is local evidence of the stop decision. It cannot restore signing keys or establish a signed result. The rehearsal keeps both histories on the same machine by default. After the supervisor exits, restoring both copies together to an earlier consistent state can hide a rollback.
 
 ## Run the poll with PostgreSQL
 
@@ -98,11 +100,11 @@ node deploy/postgres/replay-poll.ts "$PIN" "$CODE" "$PREFIX" > recovered.svt
 
 Choose a new filename. Check for a successful exit before opening the file in the [offline receipt checker](../ui/receipt/README.md). Shell redirection can leave an empty file on failure.
 
-[Replay](../deploy/postgres/replay.ts) reads a consistent, read-only PostgreSQL snapshot. The latest database history must be frozen and must match the latest history in `prefix.sqlite` byte for byte. Even a valid earlier copy is insufficient. Lean rechecks the history and the evidence behind each saved step. A missing step, changed request or invalid result stops the export. Replay uses no signers and can recover only a completed result.
+[Replay](../deploy/postgres/replay.ts) reads a consistent, read-only PostgreSQL snapshot. Both databases must record the freeze and their latest histories must match byte for byte. Read-only replay cannot create a missing marker. Even a valid earlier copy is insufficient. Lean rechecks the history and the evidence behind each saved step. A missing step, changed request or invalid result stops the export. Replay uses no signers and can recover only a completed result.
 
 ### Check an archived result after database loss
 
-For the single-question Format 2 rehearsal, save the signed download as `result.svt`. While the verified prefix is still available, check it against the approved closing head and create a small [summary](../remote/format2/poll-archive.ts). Use the approved pins and prefix path from the previous section. Use a fresh output file for each command and check the exit status before relying on it.
+For the single-question Format 2 rehearsal, save the signed download as `result.svt`. While the verified prefix and its freeze marker are still available, check it against the approved closing head and create a small [summary](../remote/format2/poll-archive.ts). Use the approved pins and prefix path from the previous section. Use a fresh output file for each command and check the exit status before relying on it.
 
 ```sh
 node scripts/poll-archive.ts summarize "$PIN" "$CODE" "$PREFIX" result.svt > summary.txt

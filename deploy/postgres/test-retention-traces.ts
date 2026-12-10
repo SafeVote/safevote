@@ -24,14 +24,25 @@ try {
       const primary = await openPostgresRecordingStore(writer, pins, initial);
       return {
         primary,
-        async readHistory() {
-          const result = await writer.query<{ history: Buffer }>(
-            `SELECT history FROM sv_format2.history
-             WHERE tenant=session_user AND definition=$1 AND code=$2
-             ORDER BY size DESC LIMIT 1`,
+        async readPrimary() {
+          const result = await writer.query<{ history: Buffer; frozen: boolean }>(
+            `SELECT h.history, f.size IS NOT NULL AS frozen FROM sv_format2.history h
+             LEFT JOIN sv_format2.frozen f USING (tenant,definition,code,size,root)
+             WHERE h.tenant=session_user AND h.definition=$1 AND h.code=$2
+             ORDER BY h.size DESC LIMIT 1`,
             [pins.definition, pins.election],
           );
-          return result.rows[0]?.history;
+          const row = result.rows[0];
+          assert(row);
+          return row;
+        },
+        reopen: () => openPostgresRecordingStore(writer, pins),
+        async restoreOpen() {
+          const restored = await owner.query(
+            "DELETE FROM sv_format2.frozen WHERE tenant=$1 AND definition=$2 AND code=$3",
+            [role, pins.definition, pins.election],
+          );
+          assert.equal(restored.rowCount, 1);
         },
         close: () => writer.end(),
       };

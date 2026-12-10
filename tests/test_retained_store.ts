@@ -12,6 +12,7 @@ import { definitionLines } from "./definition-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
 import { item } from "./helpers.ts";
 import { readNote } from "./reference/log.ts";
+import { setupTestElection } from "./setup-election.ts";
 
 const fields = definitionLines("tests/fixtures/amended-audit.txt");
 const { pin, election, view, prefixes, valid } = amendedFixture(fields);
@@ -31,6 +32,7 @@ const ballot = witness(view.rules.note);
 function unexpected(): never {
   throw Error("unexpected-signer");
 }
+const retired = { voting: unexpected, canvass: unexpected, count: unexpected, witness: unexpected };
 const offline: Witness = async () => {
   throw Error("witness-offline");
 };
@@ -51,8 +53,8 @@ async function interruptedRetention(dir: string) {
   const reader = withRetention(
     {
       ...connection,
-      async head() {
-        const current = await connection.head();
+      async state() {
+        const current = await connection.state();
         captured.resolve();
         await release.promise;
         return current;
@@ -104,6 +106,9 @@ async function interruptedRetention(dir: string) {
     assert.deepEqual(await recovered.reissue(before, body, credential, unexpected), change);
     assert.deepEqual(await retained.read(), final);
     assert.deepEqual(await recovered.freeze(final), final);
+    assert.deepEqual(await retained.state(), { ...final, frozen: true });
+    assert.deepEqual(await recovered.record(prior, submission, unexpected), receipt);
+    assert.deepEqual(await recovered.reissue(before, body, credential, unexpected), change);
     assert.deepEqual(await recovered.recoverPoll(opening, body, credential, unexpected), {
       head: final,
       frozen: true,
@@ -130,6 +135,36 @@ async function interruptedRetention(dir: string) {
   } finally {
     guarded.close();
     retained.close();
+  }
+}
+
+async function refusedRestart(dir: string) {
+  const primary = await openRecordingStore(join(dir, "restart.sqlite"), pins, opening);
+  const prefix = await openPrefix(join(dir, "restart-prefix.sqlite"), pins, opening);
+  const store = withRetention(primary, pins, prefix);
+  try {
+    const before = await primary.state();
+    await primary.reissue(before, body, credential, replacement);
+    const latest = await primary.head();
+    await primary.freeze(latest);
+    await assert.rejects(
+      store.recoverPoll(opening, body, credential, unexpected, before),
+      /stale-head/,
+    );
+    await assert.rejects(
+      store.recoverPoll(replaced, body, credential, unexpected),
+      /wrong-opening/,
+    );
+    await assert.rejects(
+      store.recoverPoll(opening, body.subarray(1), credential, unexpected),
+      /unexpected-replacement/,
+    );
+    assert.deepEqual(await prefix.state(), before);
+    assert.equal((await store.recoverPoll(opening, body, credential, unexpected)).frozen, true);
+    assert.deepEqual(await prefix.state(), { ...latest, frozen: true });
+  } finally {
+    store.close();
+    prefix.close();
   }
 }
 
@@ -188,8 +223,7 @@ async function lostPrefix(dir: string) {
     await assert.rejects(store.resume(unexpected), missing);
     await assert.rejects(store.recoverPoll(opening, body, credential, unexpected), missing);
     await assert.rejects(store.freeze(before), missing);
-    const ops = { voting: unexpected, canvass: unexpected, count: unexpected, witness: unexpected };
-    await assert.rejects(store.finalize(before, ops, "rehearsal"), missing);
+    await assert.rejects(store.finalize(before, retired, "rehearsal"), missing);
     assert.deepEqual(await primary.head(), before);
     await assert.rejects(primary.freeze(before), /recording-pending/);
   } finally {
@@ -198,12 +232,117 @@ async function lostPrefix(dir: string) {
   }
 }
 
+async function lostFreeze(dir: string) {
+  const path = join(dir, "freeze-primary.sqlite");
+  const backup = join(dir, "before-freeze.sqlite");
+  const primary = await openRecordingStore(path, pins, opening);
+  const head = await primary.head();
+  primary.close();
+  copyFileSync(path, backup);
+  // Simulate a crash between the primary commit and the separate marker.
+  const writer = await openRecordingStore(path, pins);
+  await writer.freeze(head);
+  writer.close();
+  const frozen = { ...head, frozen: true };
+  for (const method of ["head", "recoverPoll", "freeze"]) {
+    const prefix = await openPrefix(join(dir, method + ".sqlite"), pins, opening);
+    const store = withRetention(await openRecordingStore(path, pins), pins, prefix);
+    try {
+      assert.deepEqual(await prefix.state(), { ...head, frozen: false });
+      if (method === "head") assert.deepEqual(await store.head(), head);
+      else if (method === "freeze") assert.deepEqual(await store.freeze(head), head);
+      else
+        assert.deepEqual(await store.recoverPoll(opening, body, credential, unexpected), {
+          head,
+          frozen: true,
+        });
+      assert.deepEqual(await prefix.state(), frozen);
+    } finally {
+      store.close();
+      prefix.close();
+    }
+  }
+
+  // The original pre-freeze backup has exactly the right witnessed bytes.
+  // Do not let the primary silently unfreeze, even without a supervisor.
+  const retained = await openPrefix(join(dir, "head.sqlite"), pins);
+  const restored = await openRecordingStore(backup, pins);
+  const guard = withRetention(restored, pins, retained);
+  try {
+    const active = { ...head, frozen: false };
+    assert.deepEqual(await restored.state(), active);
+    const stale = /stale-prefix/;
+    await assert.rejects(guard.head(), stale);
+    await assert.rejects(guard.state(), stale);
+    await assert.rejects(guard.reissue(head, body, credential, unexpected), stale);
+    await assert.rejects(guard.freeze(head), stale);
+    await assert.rejects(guard.finalize(head, retired, "rehearsal"), stale);
+    assert.deepEqual(await restored.state(), active);
+    assert.equal(await restored.resume(unexpected), undefined);
+
+    // Even an otherwise resumable pending slot must not reach a witness.
+    await assert.rejects(restored.reissue(head, body, credential, offline), /witness-offline/);
+    await assert.rejects(guard.resume(unexpected), stale);
+    await assert.rejects(guard.recoverPoll(opening, body, credential, unexpected), stale);
+    assert.deepEqual(await retained.state(), frozen);
+    assert.deepEqual(await restored.state(), active);
+  } finally {
+    guard.close();
+    retained.close();
+  }
+}
+
+async function interruptedClose(dir: string) {
+  const { pins: scope, history, operators } = await setupTestElection();
+  const path = join(dir, "close.sqlite");
+  const marker = join(dir, "close-prefix.sqlite");
+  const primary = await openRecordingStore(path, scope, history);
+  const prefix = await openPrefix(marker, scope, history);
+  const head = await primary.head();
+  const frozen = { ...head, frozen: true };
+  try {
+    // No separate freeze call. Direct finalization must retain the marker
+    // before the first signer, even when the primary is already frozen.
+    for (const committed of [false, true]) {
+      const interrupted = withRetention(primary, scope, {
+        ...prefix,
+        async freeze(expected) {
+          assert.deepEqual(await primary.state(), frozen);
+          if (committed) await prefix.freeze(expected);
+          throw Error("lost-freeze-reply");
+        },
+      });
+      await assert.rejects(interrupted.finalize(head, retired, "rehearsal"), /lost-freeze-reply/);
+      assert.deepEqual(await prefix.state(), { ...head, frozen: committed });
+    }
+  } finally {
+    primary.close();
+    prefix.close();
+  }
+  const saved = await openPrefix(marker, scope);
+  const resumed = withRetention(await openRecordingStore(path, scope), scope, saved);
+  try {
+    assert.deepEqual(await saved.state(), frozen);
+    const result = await resumed.finalize(head, operators, "rehearsal");
+    assert.deepEqual(await resumed.finalize(head, retired, "rehearsal"), result);
+    assert.deepEqual(await resumed.state(), frozen);
+  } finally {
+    resumed.close();
+    saved.close();
+  }
+}
+
 const dir = mkdtempSync(join(tmpdir(), "sv2-retained-"));
 try {
   await interruptedRetention(dir);
+  await refusedRestart(dir);
   await pendingSlots(dir);
   await lostPrefix(dir);
-  console.log("Retained histories survived interrupted writes, old retries and primary rollback.");
+  await lostFreeze(dir);
+  await interruptedClose(dir);
+  console.log(
+    "Retained histories and freezes survived interrupted writes, retries and primary rollback.",
+  );
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { decodeDelta } from "../../remote/format2/prefix-delta.ts";
 import { openPrefix } from "../../remote/format2/prefix.ts";
 import type { Pins, Recording, Reissued } from "../../remote/format2/recording.ts";
 import { withRetention } from "../../remote/format2/retained-store.ts";
@@ -40,15 +41,17 @@ type OpenPrimary = (
   initial: Buffer,
 ) => Promise<{
   primary: RecordingStore;
-  readHistory: () => Promise<unknown>;
+  readPrimary: () => Promise<{ history: unknown; frozen: boolean }>;
+  reopen: () => Promise<RecordingStore>;
+  restoreOpen: () => Promise<void>;
   close: () => void | Promise<void>;
 }>;
 
 async function replay(dir: string, scenario: string, open: OpenPrimary) {
   const states = trace(dir, "retention", "retention", scenario);
   const file = join(dir, scenario);
-  const { primary, readHistory, close } = await open(file, pins, opening);
-  const prefix = await openPrefix(file + ".prefix", pins, opening);
+  const { primary, readPrimary, reopen, restoreOpen, close } = await open(file, pins, opening);
+  let prefix = await openPrefix(file + ".prefix", pins, opening);
   const copy = new DatabaseSync(file + ".prefix", { readOnly: true });
   const chain = copy.prepare("SELECT history FROM prefix ORDER BY size");
   const released = new Set<string>();
@@ -56,15 +59,30 @@ async function replay(dir: string, scenario: string, open: OpenPrimary) {
   let wanted = "O";
   let wrote = false;
   let unavailable = false;
+  let frozenAt = "";
 
-  async function check(phase: string, reply = "O") {
+  async function check(phase: string, reply = "O", event = "none") {
     // Read both databases directly. Calling the wrapper's head here would
     // repair a failed retention before the model asks it to catch up.
     const state = item(states, index++);
-    const retained = chain.all().map((row) => label(row["history"]));
+    const { history, frozen } = await readPrimary();
+    let prior: Buffer | undefined;
+    const retained = chain.all().map((row) => {
+      const stored = row["history"];
+      assert(stored instanceof Uint8Array);
+      prior = decodeDelta(prior, stored);
+      return label(prior);
+    });
+    const saved = await prefix.state();
+    assert.equal(label(saved.history), retained.at(-1));
+    if (saved.frozen && !frozenAt) frozenAt = label(saved.history);
     assert.deepEqual(
       {
-        primary: label(await readHistory()),
+        primary: label(history),
+        frozen,
+        keptFrozen: saved.frozen,
+        frozenAt,
+        event,
         kept: retained.at(-1),
         phase,
         wanted,
@@ -97,7 +115,7 @@ async function replay(dir: string, scenario: string, open: OpenPrimary) {
     await check("pending");
     return result;
   }
-  const store = withRetention(
+  let store = withRetention(
     {
       ...primary,
       async reissue(...args) {
@@ -110,6 +128,13 @@ async function replay(dir: string, scenario: string, open: OpenPrimary) {
     pins,
     {
       ...prefix,
+      async freeze(expected) {
+        // Observe the committed primary before the independent marker.
+        await check("freezing", "O", "freeze");
+        if (unavailable) throw Error("retention-offline");
+        await prefix.freeze(expected);
+        await check("frozenReady", "O", "saved");
+      },
       async retain(history) {
         if (unavailable) throw Error("retention-offline");
         return prefix.retain(history);
@@ -117,13 +142,47 @@ async function replay(dir: string, scenario: string, open: OpenPrimary) {
     },
   );
 
+  // Reopen both stores without any in-memory freeze hint from the supervisor.
+  async function restart() {
+    store.close();
+    const saved = await prefix.state();
+    prefix.close();
+    prefix = await openPrefix(file + ".prefix", pins);
+    // Check durability before recovery gets a chance to repair the marker.
+    assert.deepEqual(await prefix.state(), saved);
+    store = withRetention(await reopen(), pins, prefix);
+    return store.recoverPoll(opening, body, credential, async () => {
+      throw Error("unexpected-signer");
+    });
+  }
+
   try {
     const before = await primary.head();
     let held: Recording | Reissued | undefined;
     await check("idle");
     while (index < states.length) {
       const step = item(states, index);
-      if (held) {
+      if (step["event"] === "freeze") {
+        unavailable = item(states, index + 1)["event"] === "offline";
+        if (unavailable) {
+          await assert.rejects(store.freeze(before), /retention-offline/);
+          await check("idle", "O", "offline");
+          unavailable = false;
+          assert.deepEqual(await restart(), { head: before, frozen: true });
+          await check("idle", "O", "recovered");
+        } else {
+          assert.deepEqual(await store.freeze(before), before);
+          await check("idle", "O", "success");
+          assert.deepEqual(await restart(), { head: before, frozen: true });
+        }
+      } else if (step["event"] === "restore") {
+        // This trace has no later admissions or journal. Removing the freeze
+        // alone reproduces the exact open primary at the same signed head.
+        await restoreOpen();
+        await check("idle", "O", "restore");
+        await assert.rejects(restart(), /stale-prefix/);
+        await check("idle", "O", "refused");
+      } else if (held) {
         // A ready response can still be lost before reaching its caller.
         const reply = step["reply"] === "O" ? "O" : label(held.history);
         if (reply !== "O") released.add(reply);
@@ -152,7 +211,7 @@ async function replay(dir: string, scenario: string, open: OpenPrimary) {
         await check("idle");
       }
     }
-    assert(!held && released.has("A"));
+    assert(!held && (frozenAt === "O" || released.has("A")));
     return states.length;
   } finally {
     copy.close();
@@ -167,8 +226,10 @@ export async function replayRetention(backend: string, open: OpenPrimary): Promi
   try {
     const failed = await replay(dir, "storageFailureTest", open);
     const retry = await replay(dir, "historicalRetryTest", open);
+    const interrupted = await replay(dir, "freezeFailureTest", open);
+    const rollback = await replay(dir, "freezeRollbackTest", open);
     console.log(
-      `Replayed ${failed} interrupted retention states and ${retry} historical retry states on ${backend}.`,
+      `Replayed ${failed} interrupted retention, ${retry} historical retry, ${interrupted} interrupted freeze and ${rollback} freeze rollback states on ${backend}.`,
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

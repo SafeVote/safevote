@@ -74,7 +74,7 @@ if (postgres) {
   for (const name of [".lake/build/bin/safevote", "remote/organizer/node_modules"])
     symlinkSync(resolve(name), join(root, name));
 }
-for (const name of ["prefix.ts", "retained-store.ts"])
+for (const name of ["prefix.ts", "prefix-delta.ts", "retained-store.ts"])
   assert(lstatSync(join(root, "remote/format2", name)).isFile());
 const executable = join(root, ".lake/build/bin/safevote");
 assert.deepEqual(
@@ -226,6 +226,7 @@ async function download(page: Page, id: string) {
 }
 
 let prefix: PrefixStore | undefined;
+let unfrozen: PrefixStore | undefined;
 try {
   const opening = await expectLine(/http:\/\/localhost:\d+\/register/);
   const origin = /http:\/\/localhost:\d+/.exec(opening)?.[0] ?? "";
@@ -468,11 +469,21 @@ try {
   prefix = undefined;
   prefix = await openPrefix(prefixPath, pins);
   assert.deepEqual(await prefix.read(), retained);
+  assert.deepEqual(await prefix.state(), { ...retained, frozen: true });
+  const unfrozenPath = join(folder, "unfrozen-prefix.sqlite");
+  unfrozen = await openPrefix(unfrozenPath, pins, retained.history);
   if (!image) {
     const command = join(root, "scripts/poll-archive.ts");
     const archive = join(cwd, "download.svt");
     const summary = join(cwd, "approved.txt");
     writeFileSync(archive, tally, { flag: "wx" });
+    const premature = spawnSync(
+      process.execPath,
+      [command, "summarize", definition, election, unfrozenPath, archive],
+      { cwd },
+    );
+    assert.equal(premature.status, 1);
+    assert.equal(premature.stdout.length, 0);
     const savedSummary = execFileSync(
       process.execPath,
       [command, "summarize", definition, election, prefixPath, archive],
@@ -497,13 +508,15 @@ try {
       maxBuffer: 16 * 1024 * 1024,
     });
     assert(recovered.equals(tally));
-    // A genuine signed history of this election still falls short of the
-    // frozen head. Offline replay must refuse it without advancing the copy.
+    // Require both the exact final history and its independent freeze.
+    // Replay must leave an earlier frozen copy and an unfrozen final copy intact.
     const earlierPath = join(folder, "earlier-prefix.sqlite");
     const missingPath = join(folder, "missing-prefix.sqlite");
     const earlier = await openPrefix(earlierPath, pins, replacementHistory);
     try {
-      assert.equal((await earlier.read()).size, 9);
+      const short = await earlier.read();
+      assert.equal(short.size, 9);
+      await earlier.freeze(short);
       for (const args of [
         [definition],
         [definition, election],
@@ -511,13 +524,14 @@ try {
         [definition, "00".repeat(32), prefixPath],
         [election, definition, prefixPath],
         [definition, election, earlierPath],
+        [definition, election, unfrozenPath],
       ]) {
         const invalid = spawnSync(runner, [...replay, ...args], { cwd });
         assert.equal(invalid.status, 1);
         assert.equal(invalid.stdout.length, 0);
       }
       assert(!existsSync(missingPath));
-      assert((await earlier.read()).history.equals(replacementHistory));
+      assert.deepEqual(await earlier.state(), { ...short, frozen: true });
     } finally {
       earlier.close();
     }
@@ -529,6 +543,7 @@ try {
     });
     writeFileSync(join(socket, "browser-record.svt"), tally, { flag: "wx", mode: 0o600 });
   }
+  assert.deepEqual(await unfrozen.state(), { ...retained, frozen: false });
   for (const account of [registrar.account, operator.account, successor.account, unknownAccount])
     assert(!emitted.includes(account));
   for (const url of [site, origin])
@@ -570,6 +585,7 @@ try {
   if (child.exitCode === null) child.kill("SIGKILL");
   if (child.exitCode !== 0) image?.cleanup();
   await exit;
+  unfrozen?.close();
   prefix?.close();
   await browser.close();
   rmSync(cwd, { recursive: true, force: true });

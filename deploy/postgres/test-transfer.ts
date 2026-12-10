@@ -39,7 +39,7 @@ async function pendingTransfer() {
     const change = await old.reissue(initial, body, key, signed(reissueNote));
     const prior = await old.head();
     assert.deepEqual(prior, { size: 12, root: change.root, history: evidence });
-    assert.deepEqual(await prefix.read(), prior);
+    assert.deepEqual(await prefix.state(), { ...prior, frozen: false });
 
     // Pause after committing the reservation. The old signer returns a valid
     // note after transfer, but the old connection must no longer complete it.
@@ -111,6 +111,7 @@ async function frozenTransfer() {
   try {
     const head = await old.head();
     const result = await old.finalize(head, operators, "rehearsal");
+    assert.deepEqual(await prefix.state(), { ...head, frozen: true });
     const prior = await journal(original);
     assert.deepEqual(
       prior.map((row) => row.stage),
@@ -131,7 +132,7 @@ async function frozenTransfer() {
       const noKeys = { voting: disabled, canvass: disabled, count: disabled, witness: disabled };
       assert.deepEqual(await writer.finalize(head, noKeys, "rehearsal"), result);
       assert.deepEqual(await journal(next), prior);
-      assert.deepEqual(await prefix.read(), head);
+      assert.deepEqual(await prefix.state(), { ...head, frozen: true });
     } finally {
       writer.close();
     }

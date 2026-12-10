@@ -1,7 +1,7 @@
 // Release no bytes until Lean checks the signed record and voting boundary.
 import { constants, closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { recoverPollArchive, summarizePoll } from "../remote/format2/poll-archive.ts";
-import { readPrefix } from "../remote/format2/prefix.ts";
+import { readFrozenPrefix } from "../remote/format2/prefix.ts";
 
 function read(path: string, limit: number) {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -40,7 +40,7 @@ async function main() {
   const pins = { definition, election };
   const record = read(archive, 16 * 1024 * 1024);
   if (action === "recover") return recoverPollArchive(pins, read(path, 512), record);
-  return summarizePoll(pins, await readPrefix(path, pins), record);
+  return summarizePoll(pins, await readFrozenPrefix(path, pins), record);
 }
 
 function fail() {

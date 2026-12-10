@@ -14,21 +14,37 @@ module retention {
 
   type State = {
     primary: str, kept: str, phase: str, wanted: str,
-    // Observations only, never used to admit work.
+    frozen: bool, keptFrozen: bool,
+    // Observations only, never used to admit work. frozenAt records the
+    // first independently saved freeze, even if its reply was lost.
     retained: Set[str], released: Set[str], reply: str, wrote: bool,
+    frozenAt: str, event: str,
   }
   var s: State
   action init = s' = {
     primary: "O", kept: "O", phase: "idle", wanted: "O",
+    frozen: false, keptFrozen: false,
     retained: Set("O"), released: Set(), reply: "O", wrote: false,
+    frozenAt: "", event: "none",
   }
-  val quiet = { ...s, reply: "O", wrote: false }
+  val quiet = { ...s, reply: "O", wrote: false, event: "none" }
+  val aligned = s.kept == s.primary and s.keptFrozen == s.frozen
+
+  /// A retained freeze pins the exact bytes and the primary latch. No
+  /// extension, even an authenticated one, may pass as a frozen snapshot.
+  val consistent = if (s.keptFrozen) s.frozen and s.primary == s.kept
+    else covers(s.primary, s.kept)
+  val saved = {
+    ...quiet, kept: s.primary, keptFrozen: s.frozen,
+    retained: s.retained.union(Set(s.primary)),
+    frozenAt: if (s.frozen and s.frozenAt == "") s.primary else s.frozenAt,
+  }
 
   /// A writer must first synchronize the retained copy with the exact head.
   /// The primary commit itself does not make the reply available.
   action commit(h: str): bool = all {
     s.phase == "idle", parent.get(h) == s.primary,
-    s' = if (s.kept == s.primary)
+    s' = if (aligned and not(s.frozen))
       { ...quiet, primary: h, wanted: h, phase: "pending", wrote: true }
       else quiet,
   }
@@ -36,7 +52,7 @@ module retention {
   /// A duplicate reads the original committed result, even under a newer tip.
   action retry(h: str): bool = all {
     s.phase == "idle", covers(s.primary, h),
-    s' = if (s.kept == s.primary) { ...quiet, wanted: h, phase: "pending" }
+    s' = if (aligned) { ...quiet, wanted: h, phase: "pending" }
       else quiet,
   }
 
@@ -44,9 +60,9 @@ module retention {
   /// Retain the latest head, never the historical receipt. Then separately
   /// check that the result still belongs to that history.
   action retain(available: bool): bool = all {
-    s.phase != "ready",
-    s' = if (available and covers(s.primary, s.kept))
-      { ...quiet, kept: s.primary, retained: s.retained.union(Set(s.primary)),
+    s.phase == "idle" or s.phase == "pending",
+    s' = if (available and consistent)
+      { ...saved,
         phase: if (s.phase == "pending" and covers(s.primary, s.wanted)) "ready" else "idle" }
       else { ...quiet, phase: "idle" },
   }
@@ -56,15 +72,50 @@ module retention {
   }
   action lose = s' = { ...quiet, phase: "idle" }
 
-  /// Between calls the primary may advance or be replaced with any verified
-  /// snapshot, including a shorter prefix or a fork of equal or greater size.
-  action replacePrimary(h: str): bool = s' = { ...quiet, primary: h }
+  /// After the verified primary freezes, saving the independent marker
+  /// can still fail. Neither a successful response nor a close signer is
+  /// available in that gap. The coordinator models reservations separately.
+  action freeze = all {
+    s.phase == "idle", aligned,
+    s' = { ...quiet, frozen: true, phase: "freezing", event: "freeze" },
+  }
+  action saveFreeze(available: bool): bool = all {
+    s.phase == "freezing",
+    s' = if (available) { ...saved, phase: "frozenReady", event: "saved" }
+      else { ...quiet, phase: "idle", event: "offline" },
+  }
+  action confirmFreeze = all {
+    s.phase == "frozenReady",
+    s' = { ...quiet, phase: "idle", event: "success" },
+  }
+  action signClose = all {
+    s.phase == "idle",
+    s' = { ...quiet, event: if (aligned and s.keptFrozen) "signed" else "refused" },
+  }
+
+  /// A fresh supervisor forgets any in-flight response. It may repair a
+  /// missing marker from the primary, never the primary from the marker.
+  action restart = s' = if (consistent)
+    { ...saved, phase: "idle", event: "recovered" }
+    else { ...quiet, phase: "idle", event: "refused" }
+
+  /// A restore during a supervised freeze interrupts that operation.
+  /// Ordinary committed results can still be overtaken before retention.
+  action restore(h: str, latched: bool): bool = s' = {
+    ...quiet, primary: h, frozen: latched, event: "restore",
+    phase: if (s.phase == "freezing" or s.phase == "frozenReady") "idle" else s.phase,
+  }
+
+  action replacePrimary(h: str): bool = restore(h, false)
 
   action step = any {
     { nondet h = admissions.oneOf() commit(h) },
     { nondet h = admissions.oneOf() retry(h) },
-    { nondet h = admissions.union(Set("O")).oneOf() replacePrimary(h) },
+    { nondet h = admissions.union(Set("O")).oneOf()
+      nondet latched = Set(true, false).oneOf()
+      restore(h, latched) },
     retain(true), retain(false), acknowledge, lose,
+    freeze, saveFreeze(true), saveFreeze(false), confirmFreeze, signClose, restart,
   }
 
   invariant retainedMonotone = s.retained.forall(h => covers(s.kept, h))
@@ -72,6 +123,30 @@ module retention {
   invariant exactReply = s.reply != "O" implies s.reply == s.wanted and s.released.contains(s.reply)
   invariant checkedBeforeRelease = s.phase == "ready" implies covers(s.kept, s.wanted)
   invariant currentBeforeWrite = s.wrote implies parent.get(s.primary) == s.kept
+
+  invariant freezeRetained = all {
+    s.keptFrozen == (s.frozenAt != ""),
+    s.keptFrozen implies s.kept == s.frozenAt and not(s.wrote),
+    (s.phase == "frozenReady" or s.event == "success" or s.event == "signed")
+      implies aligned and s.keptFrozen,
+    s.event == "recovered" implies aligned,
+  }
+
+  run freezeFailureTest = init.then(freeze).then(saveFreeze(false))
+    .expect(s.frozen and not(s.keptFrozen) and s.event == "offline")
+    .then(restart).expect(s.event == "recovered" and s.keptFrozen)
+
+  run freezeRollbackTest = init.then(freeze).then(saveFreeze(true)).then(confirmFreeze)
+    .expect(s.event == "success" and s.frozenAt == "O")
+    .then(replacePrimary("O")).then(restart)
+    .expect(s.event == "refused" and s.keptFrozen and not(s.frozen))
+
+  run closeSignerTest = init.then(commit("A")).then(retain(true)).then(acknowledge)
+    .then(freeze).then(saveFreeze(false)).then(signClose).expect(s.event == "refused")
+    .then(retain(true)).then(signClose).expect(s.event == "signed" and s.frozenAt == "A")
+    .then(restore("O", true)).then(restart).expect(s.event == "refused")
+    .then(restore("AC", true)).then(restart).expect(s.event == "refused")
+    .then(signClose).expect(s.event == "refused" and s.kept == "A")
 
   run storageFailureTest = init.then(commit("A")).then(retain(false))
     .expect(s.primary == "A" and s.kept == "O" and s.phase == "idle" and s.released == Set())

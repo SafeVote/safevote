@@ -175,6 +175,7 @@ hosted-install: remote/organizer/node_modules/.safevote-stamp remote/federation/
 .PHONY: retention-test hosted-format2-test
 retention-test: poll-cli
 	node tests/test_device_gate.ts
+	node tests/test_prefix_delta.ts
 	node tests/test_prefix.ts
 	node tests/test_retained_store.ts
 	node tests/test_poll_archive.ts

@@ -153,6 +153,7 @@ const relations: Relation[] = [
     step: "step",
     holds: [
       "retainedMonotone",
+      "freezeRetained",
       "acknowledgedPrefix",
       "exactReply",
       "checkedBeforeRelease",

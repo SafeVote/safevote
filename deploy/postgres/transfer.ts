@@ -35,11 +35,11 @@ export async function transferWriter(
   pins: Pins,
   source: string,
   destination: string,
-  prefix: Pick<PrefixStore, "read">,
+  prefix: Pick<PrefixStore, "state">,
 ): Promise<Head> {
   const trusted = { ...pins };
-  const retained = await prefix.read();
-  const { size, root } = retained;
+  const retained = await prefix.state();
+  const { size, root, frozen } = retained;
   const history = Buffer.from(retained.history);
   const head = await verifyHead(trusted, history);
   if (head.size !== size || head.root !== root) throw Error("stale-prefix");
@@ -54,13 +54,15 @@ export async function transferWriter(
     if (locked.rowCount !== 1) throw Error("wrong-election");
 
     // A separate READ COMMITTED snapshot sees the last lock holder's changes.
-    const latest = await client.query<{ matches: boolean }>(
-      `SELECT size=$4 AND root=$5 AND history=$6 AS matches FROM sv_format2.history
-       WHERE ${scope} ORDER BY size DESC LIMIT 1`,
+    // A freeze leaves the tip bytes unchanged. Compare both in that snapshot.
+    const latest = await client.query<{ matches: boolean; frozen: boolean }>(
+      `SELECT size=$4 AND root=$5 AND history=$6 AS matches,
+              EXISTS (SELECT FROM sv_format2.frozen WHERE ${scope}) AS frozen
+       FROM sv_format2.history WHERE ${scope} ORDER BY size DESC LIMIT 1`,
       [...key, size, root, history],
     );
     if (!latest.rows[0]) throw Error("writer-retired");
-    if (!latest.rows[0].matches) throw Error("stale-prefix");
+    if (!latest.rows[0].matches || latest.rows[0].frozen !== frozen) throw Error("stale-prefix");
     const inconsistent = await client.query(
       `SELECT 1 FROM sv_format2.frozen WHERE ${scope} AND (size<>$4 OR root<>$5)
        UNION ALL

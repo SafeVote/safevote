@@ -2,6 +2,7 @@
 // even when it uses the exact same signed public fixture and trust pins.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -9,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { frame, proposeReissue, type Head } from "../../remote/format2/recording.ts";
 import { openPrefix, type PrefixStore } from "../../remote/format2/prefix.ts";
+import { encodeDelta } from "../../remote/format2/prefix-delta.ts";
 import { withRetention } from "../../remote/format2/retained-store.ts";
 import type { Witness, RecordingStore } from "../../remote/format2/coordinator.ts";
 import { setupTestElection } from "../../tests/setup-election.ts";
@@ -93,30 +95,46 @@ async function retained<T>(
   }
 }
 
-function checkPublicRows(heads: (Head & { history: Buffer })[]) {
+function checkPublicRows(heads: (Head & { history: Buffer })[], frozen: boolean) {
   const db = new DatabaseSync(prefixPath, { readOnly: true });
   try {
-    const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all();
+    assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], frozen ? 3 : 1);
+    const tables = db
+      .prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name")
+      .all();
     assert.deepEqual(
       tables.map((row) => row["name"]),
-      ["prefix"],
+      frozen ? ["frozen", "prefix"] : ["prefix"],
     );
     const rows = db.prepare("SELECT * FROM prefix ORDER BY size").all();
     assert.equal(rows.length, heads.length);
-    let previous = 0;
+    let previous: (typeof heads)[number] | undefined;
     for (const [i, head] of heads.entries()) {
       assert.deepEqual(
         { ...item(rows, i) },
         {
           size: head.size,
           root: head.root,
-          history: new Uint8Array(head.history),
-          previous,
+          history: new Uint8Array(encodeDelta(previous?.history, head.history)),
+          previous: previous?.size ?? 0,
           definition: pin,
           code: election,
         },
       );
-      previous = head.size;
+      previous = head;
+    }
+    if (frozen) {
+      assert(previous);
+      const markers = db.prepare("SELECT * FROM frozen").all();
+      assert.equal(markers.length, 1);
+      assert.deepEqual(
+        { ...item(markers, 0) },
+        {
+          size: previous.size,
+          root: previous.root,
+          digest: createHash("sha256").update(previous.history).digest("hex"),
+        },
+      );
     }
   } finally {
     db.close();
@@ -360,8 +378,13 @@ try {
   const final = await recovered.head();
   assert.equal(final.root, saved.root);
   assert.equal(final.size, saved.position + 1);
-  checkPublicRows([prior, renewed, final]);
-  assert.deepEqual(await recovered.freeze(final), final);
+  checkPublicRows([prior, renewed, final], false);
+  await retained(recovered, async (guarded, prefix) => {
+    assert.deepEqual(await prefix.state(), { ...final, frozen: false });
+    assert.deepEqual(await guarded.freeze(final), final);
+    assert.deepEqual(await prefix.state(), { ...final, frozen: true });
+  });
+  checkPublicRows([prior, renewed, final], true);
   recovered.close();
   const closed = await open(writer, pins);
   assert.deepEqual(await closed.recoverPoll(before, body, key, unexpected), {
@@ -408,6 +431,16 @@ try {
   assert.deepEqual(restored.head, final);
   assert.equal(restored.frozen, false);
   assert.equal(restored.replacement, undefined);
+  // This independent primary now holds the identical signed tip, but lacks
+  // the freeze. Neither recovery nor closing may silently repair that loss.
+  await retained(reopened, async (guarded, prefix) => {
+    assert.deepEqual(await prefix.state(), { ...final, frozen: true });
+    await assert.rejects(guarded.recoverPoll(evidence, body, key, unexpected), /stale-prefix/);
+    const noKeys = { voting: disabled, canvass: disabled, count: disabled, witness: disabled };
+    await assert.rejects(guarded.finalize(final, noKeys, disabled), /stale-prefix/);
+    assert.equal((await seeded.query("SELECT 1 FROM sv_format2.frozen")).rowCount, 0);
+    assert.equal((await seeded.query("SELECT 1 FROM sv_format2.journal")).rowCount, 0);
+  });
   reopened.close();
 
   // A second tenant has its own valid earlier prefix. East's first ballot

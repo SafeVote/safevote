@@ -44,6 +44,7 @@ export function copyPollFiles(destination: string): void {
       "enrollment",
       "finalize",
       "prefix",
+      "prefix-delta",
       "poll-archive",
       "proposal",
       "recording",

@@ -52,6 +52,7 @@ try {
   await assert.rejects(open(), /ENOENT/);
   const initial = await openRecordingStore(path, pins, evidence);
   const prior = await initial.head();
+  assert.deepEqual(await initial.state(), { ...prior, frozen: false });
   assert.equal(prior.size, 12);
   assert(prior.history.equals(evidence));
   await assert.rejects(openRecordingStore(path, pins, evidence), /EEXIST/);
@@ -131,10 +132,12 @@ try {
     }),
   ]);
   await assert.rejects(b.freeze(prior), /recording-pending/);
+  assert.deepEqual(await b.state(), { ...prior, frozen: false });
   const fast = await b.record(prior, submission, witness);
   await assert.rejects(b.freeze(prior), /stale-head/);
   const final = await b.head();
   assert.deepEqual(await b.freeze(final), final);
+  assert.deepEqual(await a.state(), { ...final, frozen: true });
   release.resolve();
   assert.deepEqual(await slow, fast);
   assert(fast.history.equals(changedEvidence));
@@ -143,6 +146,7 @@ try {
   a.close();
   b.close();
   const reopened = await openRecordingStore(race, pins);
+  assert.deepEqual(await reopened.state(), { ...final, frozen: true });
   assert.deepEqual(await reopened.freeze(final), final);
   assert.deepEqual(await reopened.record(prior, submission, unexpected), fast);
   await assert.rejects(
@@ -156,7 +160,20 @@ try {
   assert.deepEqual(await empty.freeze(prior), prior);
   await assert.rejects(empty.record(prior, submission, unexpected), /recording-frozen/);
   assert.equal(await empty.resume(unexpected), undefined);
-  empty.close();
+  // A freeze may only name the verified latest row, with no pending slot.
+  const damage = new DatabaseSync(join(dir, "empty.sqlite"));
+  try {
+    damage.prepare("UPDATE frozen SET root=?").run("0".repeat(64));
+    await assert.rejects(empty.state(), /damaged-history/);
+    damage.prepare("UPDATE frozen SET root=?").run(prior.root);
+    damage
+      .prepare("INSERT INTO slots VALUES(?,?,?,NULL)")
+      .run(prior.size, submission, Buffer.alloc(0));
+    await assert.rejects(empty.state(), /damaged-history/);
+  } finally {
+    damage.close();
+    empty.close();
+  }
 
   // Start just before West's replacement. The next two signed checkpoints
   // cover the replacement and the ballot cast with that new credential.
