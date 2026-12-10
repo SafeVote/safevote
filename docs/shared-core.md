@@ -28,6 +28,8 @@ We also tried the [matching Lean VIR interpreter](https://github.com/leanprover/
 
 Run [the pinned build](../wasm/README.md) with `make wasm-test`. The voter bundle embeds the module inside its integrity-checked script and works from disk. A fresh Lean worker checks the actual unsigned ballot before review and again on challenge. On challenge Lean also checks the ciphertexts against the private openings and marks. The platform handles configuration display, tracker authorization and credential operations. The Wasm rehearsal compares two builds of the same algorithm. The classic rehearsal compares different implementations.
 
+The separate [format 2 worker](../wasm/README.md#use-the-experimental-format-2-verifier) accepts public binary records only. It keeps one Lean instance per session and accepts one request at a time. Aborting, timing out or receiving a malformed reply ends the session. In both Chromium and WebKit the direct and worker clients matched native Lean on 483 encoding and log-entry checks and 206 Merkle decisions. The host must authenticate roots and supply trusted worker and module bytes.
+
 For the streaming module, the 86,276-byte sample with three admissions gave these wall times. Each case ran once per engine with a new worker. This is a development baseline on the same Mac. Browser timings include worker startup and exclude download.
 
 | Operation | Chromium 158 | WebKit 27.2 |

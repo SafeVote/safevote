@@ -1,0 +1,214 @@
+// Async host for a trusted, bundled format2-thread.ts. No network, implicit
+// fallback to the caller thread, or queue of pending public records.
+import type { Check, Entry, Format2 } from "./format2.ts";
+import { bounded, checkOperation, maxBytes, proofInputs } from "./format2-input.ts";
+
+export type WorkerFormat2 = {
+  [K in keyof Format2]: (...args: Parameters<Format2[K]>) => Promise<ReturnType<Format2[K]>>;
+} & { close(): void };
+
+export type Job =
+  | { kind: "init"; binary: Uint8Array<ArrayBuffer> }
+  | { kind: "check"; entry: Entry; depth: number; size: number; bytes: Uint8Array<ArrayBuffer> }
+  | {
+      kind: "inclusion" | "consistency";
+      a: number;
+      b: number;
+      first: Uint8Array;
+      second: Uint8Array;
+      path: Uint8Array[];
+    };
+
+// Copy just the observed range. A growable shared buffer can change between
+// validation and copying. Never post the caller’s original backing store.
+function snapshot(input: Uint8Array, limit: number): Uint8Array<ArrayBuffer> {
+  const length = input.byteLength;
+  if (length > limit) throw RangeError("invalid-format2-input");
+  return new Uint8Array(new Uint8Array(input.buffer, input.byteOffset, length));
+}
+
+function checkReply(entry: Entry, length: number, value: unknown): Check {
+  if (typeof value === "object" && value !== null && "ok" in value) {
+    if (
+      value.ok === false &&
+      "error" in value &&
+      typeof value.error === "string" &&
+      /^[a-z][a-z0-9.-]{0,127}$/.test(value.error)
+    )
+      return { ok: false, error: value.error };
+    if (
+      value.ok === true &&
+      "consumed" in value &&
+      typeof value.consumed === "number" &&
+      bounded(value.consumed, length) &&
+      value.consumed > 0 &&
+      (entry === "prefix" || value.consumed === length)
+    ) {
+      const consumed = value.consumed;
+      if (entry !== "log-entry" && !("leaf" in value)) return { ok: true, consumed };
+      if (
+        entry === "log-entry" &&
+        "leaf" in value &&
+        value.leaf instanceof Uint8Array &&
+        value.leaf.byteLength === 32
+      )
+        return { ok: true, consumed, leaf: new Uint8Array(value.leaf) };
+    }
+  }
+  throw Error("wasm-reply");
+}
+
+/** One session per worker. Aborting the signal terminates the session, even during startup. */
+export async function createFormat2Worker(
+  binary: Uint8Array,
+  source: string,
+  { signal, timeoutMs = 30_000 }: { signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<WorkerFormat2> {
+  if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
+  if (
+    !(binary instanceof Uint8Array) ||
+    binary.byteLength > 16 * 1024 * 1024 ||
+    typeof source !== "string" ||
+    source.length > 1048576 ||
+    !bounded(timeoutMs, 2147483647) ||
+    timeoutMs === 0
+  )
+    throw RangeError("invalid-format2-worker");
+  const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+  let worker: Worker;
+  try {
+    worker = new Worker(url);
+  } catch {
+    URL.revokeObjectURL(url);
+    throw Error("wasm-worker");
+  }
+  let closed = false;
+  let sequence = 0;
+  let pending:
+    | { reject: (error: Error) => void; receive: (data: unknown) => void; timer: number }
+    | undefined;
+  function stop(error: Error): void {
+    if (closed) return;
+    closed = true;
+    worker.terminate();
+    signal?.removeEventListener("abort", abort);
+    if (pending) {
+      clearTimeout(pending.timer);
+      pending.reject(error);
+      pending = undefined;
+    }
+  }
+  function abort(): void {
+    stop(new DOMException("Cancelled", "AbortError"));
+  }
+  signal?.addEventListener("abort", abort, { once: true });
+  worker.addEventListener("error", (event) => {
+    event.preventDefault();
+    stop(Error("wasm-worker"));
+  });
+  worker.addEventListener("messageerror", () => stop(Error("wasm-worker")));
+  worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+    if (!pending) stop(Error("wasm-reply"));
+    else pending.receive(data);
+  });
+  function available(): void {
+    if (closed) throw Error("wasm-closed");
+    if (pending) throw Error("wasm-busy");
+  }
+  function request<T>(
+    job: Job,
+    read: (value: unknown) => T,
+    transfer: Transferable[] = [],
+  ): Promise<T> {
+    available();
+    const id = ++sequence;
+    return new Promise((resolve, reject) => {
+      const timer = window.setTimeout(() => stop(Error("wasm-timeout")), timeoutMs);
+      pending = {
+        reject,
+        timer,
+        receive(data) {
+          try {
+            if (
+              typeof data !== "object" ||
+              data === null ||
+              !("id" in data) ||
+              data.id !== id ||
+              !("value" in data)
+            )
+              throw Error("wasm-reply");
+            const result = read(data.value);
+            clearTimeout(timer);
+            pending = undefined;
+            resolve(result);
+          } catch {
+            stop(Error("wasm-reply"));
+          }
+        },
+      };
+      try {
+        worker.postMessage({ id, job }, transfer);
+      } catch {
+        stop(Error("wasm-worker"));
+      }
+    });
+  }
+  try {
+    const copy = snapshot(binary, 16 * 1024 * 1024);
+    await request(
+      { kind: "init", binary: copy },
+      (value) => {
+        if (value !== "ready") throw Error("wasm-reply");
+      },
+      [copy.buffer],
+    );
+  } catch (error) {
+    stop(Error("wasm-worker"));
+    throw error;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  async function proof(
+    kind: "inclusion" | "consistency",
+    a: number,
+    b: number,
+    x: Uint8Array,
+    y: Uint8Array,
+    path: readonly Uint8Array[],
+  ): Promise<boolean> {
+    available();
+    const hashes = proofInputs(a, b, x, y, path);
+    if (!hashes) return false;
+    const [first, second, ...rest] = hashes;
+    return request(
+      {
+        kind,
+        a,
+        b,
+        first: snapshot(first, 32),
+        second: snapshot(second, 32),
+        path: rest.map((h) => snapshot(h, 32)),
+      },
+      (value) => {
+        if (typeof value !== "boolean") throw Error("wasm-reply");
+        return value;
+      },
+    );
+  }
+  return {
+    async check(entry, { depth, size }, input) {
+      available();
+      checkOperation(entry, depth, size, input);
+      const bytes = snapshot(input, maxBytes);
+      const length = bytes.byteLength;
+      return request(
+        { kind: "check", entry, depth, size, bytes },
+        (value) => checkReply(entry, length, value),
+        [bytes.buffer],
+      );
+    },
+    verifyInclusion: (i, n, leaf, path, root) => proof("inclusion", i, n, leaf, root, path),
+    verifyConsistency: (a, b, x, y, path) => proof("consistency", a, b, x, y, path),
+    close: () => stop(Error("wasm-closed")),
+  };
+}

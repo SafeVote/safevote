@@ -36,16 +36,25 @@ The result is `build/wasm/safevote.wasm` with license files beside it. The scrip
 
 Run `python3 wasm/build.py --fetch --format2` to create `build/wasm/format2.wasm`. This is a separate module for public data. It does not include the vector readers, replace the voter module or switch the site to format 2.
 
-The [TypeScript host](format2.ts) takes authenticated module bytes from the caller. Run it in a dedicated worker so the caller can terminate expensive checks. Initialization is asynchronous. Checks are synchronous and reuse one instance. Treat a thrown error as a failed check and discard the instance after any trap.
+Use the [worker adapter](format2-worker.ts) for the browser. Bundle [its entry](format2-thread.ts) as a self-contained classic script. The [browser test](test-format2.ts) shows how to obtain the source with esbuild. Supply the trusted script text and authenticated Wasm bytes together. The page must allow Blob workers. No election data supplies executable code.
 
 ```ts
-import { createFormat2 } from "./wasm/format2.ts";
+import { createFormat2Worker } from "./wasm/format2-worker.ts";
 
-const verifier = await createFormat2(moduleBytes);
-const entry = verifier.check("log-entry", { depth: 16, size: 65536 }, entryBytes);
-const included = entry.ok && entry.leaf !== undefined &&
-  verifier.verifyInclusion(index, treeSize, entry.leaf, path, trustedRoot);
+const verifier = await createFormat2Worker(moduleBytes, workerSource, { signal });
+try {
+  const entry = await verifier.check("log-entry", { depth: 16, size: 65536 }, entryBytes);
+  const included = entry.ok && entry.leaf !== undefined &&
+    await verifier.verifyInclusion(index, treeSize, entry.leaf, path, trustedRoot);
+  // Use the decision here while the caller still has the trusted root.
+} finally {
+  verifier.close();
+}
 ```
+
+One worker reuses one Lean instance. Await each request before the next. A concurrent request rejects with `wasm-busy`. Only the supplied byte ranges are copied. The host accepts up to 16 MiB of Wasm and 1,048,576 script code units. Startup and each operation have separate 30-second timers. Set `timeoutMs` to a positive integer through 2,147,483,647 to change that browser timer. Suspended pages can delay timers.
+
+Aborting the session signal rejects outstanding work with `AbortError`, including startup. Closing the session, a timeout, a runtime fault or an invalid reply also terminates the worker. Start a fresh session to continue. An ordinary Lean refusal or an invalid proof leaves the worker usable. The [direct host](format2.ts) remains available for callers that already own an isolated thread. Its checks run synchronously.
 
 - `check` accepts `item`, `prefix`, `token`, `text` or `log-entry`. Lean returns the consumed byte count or a refusal code. Only `prefix` permits trailing bytes. A valid log entry also returns its leaf hash. An entry passing the codec still needs row-type, version, criticality and body checks.
 - `verifyInclusion` and `verifyConsistency(oldSize, newSize, oldRoot, newRoot, path)` check Merkle proofs against supplied roots. Neither establishes signature validity, witness agreement or root trust. Invalid proofs and malformed proof arguments return false.
@@ -68,7 +77,7 @@ Add `--fetch` on the first build if the pinned inputs are missing. The [disposab
 - For the [encoding vectors](../examples/sv2/encoding/vectors.txt), both browsers and native Lean must give the recorded answer exactly, including consumed lengths and refusal codes.
 - For the [witnessed-log vectors](../tests/log/vectors.json), native Lean must give the recorded JSON value for every request, including invalid inputs. Each browser must then match the native reply byte for byte. This covers tree proofs, signed checkpoints, witness policies, receipts, tiles and bundles.
 
-The [binary client test](test-format2.ts) checks the separate experimental module in the same offline engines. It compares the encoding vectors, additional log-entry checks and all inclusion and consistency decisions with native Lean. It also checks unsupported operations, out-of-range arguments and a module with the wrong ABI.
+The [binary client test](test-format2.ts) checks the direct and worker clients in the same offline engines. Only local Blob worker scripts may load. [Lifecycle tests](test-format2-worker.ts) exercise cancellation, timeouts, stale replies and termination. It compares the encoding vectors, additional log-entry checks and all inclusion and consistency decisions with native Lean. It also checks unsupported operations, out-of-range arguments and a module with the wrong ABI.
 
 The temporary module exposes just the two test readers and their runtime support. It is deleted after the test and never replaces `build/wasm/safevote.wasm`. The voter still uses `sv-box-1`.
 

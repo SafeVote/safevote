@@ -1,0 +1,33 @@
+// Bundle as a dedicated worker. All binary verification stays in the same
+// synchronous host and Lean instance used by the direct client.
+import { createFormat2, type Format2 } from "./format2.ts";
+import type { Job } from "./format2-worker.ts";
+
+let verifier: Format2 | undefined;
+
+async function execute(job: Job): Promise<unknown> {
+  if (job.kind === "init") {
+    if (verifier) throw Error("wasm-init");
+    verifier = await createFormat2(job.binary);
+    return "ready";
+  }
+  if (!verifier) throw Error("wasm-init");
+  switch (job.kind) {
+    case "check":
+      return verifier.check(job.entry, { depth: job.depth, size: job.size }, job.bytes);
+    case "inclusion":
+      return verifier.verifyInclusion(job.a, job.b, job.first, job.path, job.second);
+    case "consistency":
+      return verifier.verifyConsistency(job.a, job.b, job.first, job.second, job.path);
+    default:
+      throw Error("wasm-operation");
+  }
+}
+
+// Never forward exception messages or echo inputs across the worker boundary.
+globalThis.addEventListener("message", ({ data }: MessageEvent<{ id: number; job: Job }>) => {
+  void execute(data.job)
+    .then((value) => postMessage({ id: data.id, value }))
+    .catch(() => postMessage(null));
+});
+globalThis.addEventListener("messageerror", () => postMessage(null));

@@ -1,0 +1,112 @@
+import type { Page } from "../tests/browser.ts";
+
+export async function testWorkerLifecycle(page: Page, wasm: string, thread: string): Promise<void> {
+  await page.evaluate(
+    async ({ encoded, source }) => {
+      const { createFormat2Worker: open } = Format2Worker;
+      const binary = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+      const limits = { depth: 16, size: 65536 };
+      const input = Uint8Array.of(9, 0, 8).subarray(1, 2);
+      const digest = new Uint8Array(32);
+      const expect = async (promise: Promise<unknown>, message: string): Promise<void> => {
+        try {
+          await promise;
+        } catch (error) {
+          if (error instanceof Error && (error.message === message || error.name === message))
+            return;
+          throw error;
+        }
+        throw Error("expected rejection " + message + " after " + stopped.size + " terminations");
+      };
+      const RealWorker = Worker;
+      const stopped = new Set<Worker>();
+      globalThis.Worker = class extends RealWorker {
+        override terminate(): void {
+          if (stopped.has(this)) throw Error("terminated worker twice");
+          stopped.add(this);
+          super.terminate();
+        }
+      };
+      try {
+        const already = new AbortController();
+        already.abort();
+        await expect(open(binary, source, { signal: already.signal }), "AbortError");
+        await expect(open(binary, source, { timeoutMs: 0 }), "invalid-format2-worker");
+        await expect(open(binary, source, { timeoutMs: 2 ** 31 }), "invalid-format2-worker");
+        await expect(open(new Uint8Array(16 * 1024 * 1024 + 1), source), "invalid-format2-worker");
+        await expect(open(binary, "x".repeat(1048577)), "invalid-format2-worker");
+        if (stopped.size > 0) throw Error("allocated before checking bounds");
+        const startup = new AbortController();
+        const starting = open(binary, source, { signal: startup.signal });
+        startup.abort();
+        await expect(starting, "AbortError");
+        await expect(open(new Uint8Array(8), source), "wasm-reply");
+        await expect(open(binary, "/* silent worker */", { timeoutMs: 20 }), "wasm-timeout");
+
+        // A worker fault must not relay arbitrary text or leave a reusable session.
+        const broken = await open(
+          binary,
+          `onmessage = ({data}) => postMessage({id:data.id,
+        value:data.job.kind === 'init' ? 'ready' : {ok:false,error:'x'.repeat(2048)}})`,
+        );
+        await expect(broken.check("item", limits, input), "wasm-reply");
+        await expect(broken.check("item", limits, input), "wasm-closed");
+        const stale = await open(
+          binary,
+          `onmessage = ({data}) => postMessage({id:1,
+        value:data.job.kind === 'init' ? 'ready' : true})`,
+        );
+        await expect(stale.verifyInclusion(0, 1, digest, [], digest), "wasm-reply");
+        const cancel = new AbortController();
+        const active = await open(binary, source, { signal: cancel.signal });
+        await expect(
+          active.check("item", limits, new Uint8Array(1048577)),
+          "invalid-format2-input",
+        );
+        await expect(
+          active.check("item", { ...limits, depth: 65 }, input),
+          "invalid-format2-input",
+        );
+        if (
+          await active.verifyConsistency(
+            1,
+            1,
+            digest,
+            digest,
+            Array.from({ length: 65 }, () => digest),
+          )
+        )
+          throw Error("oversize proof accepted");
+        const running = active.check("item", limits, input);
+        const busy = active.verifyInclusion(0, 1, digest, [], digest);
+        await expect(busy, "wasm-busy");
+        cancel.abort();
+        await expect(running, "AbortError");
+        await expect(active.check("item", limits, input), "wasm-closed");
+        active.close();
+
+        const next = await open(binary, source);
+        const check = next.check("item", limits, input);
+        input[0] = 255;
+        const accepted = await check;
+        if (
+          !accepted.ok ||
+          accepted.consumed !== 1 ||
+          input.byteLength !== 1 ||
+          binary.byteLength === 0
+        )
+          throw Error("worker failed to snapshot the public byte range");
+        const refusal = await next.check("item", limits, input);
+        if (refusal.ok) throw Error("changed byte accepted");
+        const last = next.verifyConsistency(1, 1, digest, digest, []);
+        next.close();
+        next.close();
+        await expect(last, "wasm-closed");
+        if (stopped.size !== 7) throw Error("worker not terminated exactly once per session");
+      } finally {
+        globalThis.Worker = RealWorker;
+      }
+    },
+    { encoded: wasm, source: thread },
+  );
+}

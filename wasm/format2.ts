@@ -1,5 +1,6 @@
 // Experimental, synchronous public-data checks. Supply authenticated module
 // bytes and run in a dedicated worker for isolation and cancellation.
+import { bounded, checkOperation, proofInputs } from "./format2-input.ts";
 import { instantiate } from "./reactor.ts";
 
 export type Entry = "item" | "prefix" | "token" | "text" | "log-entry";
@@ -62,11 +63,6 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
   );
 }
 
-const entries: readonly Entry[] = ["item", "prefix", "token", "text", "log-entry"];
-const maxBytes = 1048576;
-const bounded = (value: number, max: number): boolean =>
-  Number.isSafeInteger(value) && value >= 0 && value <= max;
-
 function parseReply(entry: Entry, size: number, reply: string): Check {
   const refusal = /^refuse ([a-z][a-z0-9.-]*)$/.exec(reply);
   if (refusal?.[1]) return { ok: false, error: refusal[1] };
@@ -115,19 +111,10 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     second: Uint8Array,
     path: readonly Uint8Array[],
   ): boolean {
-    if (
-      !bounded(a, Number.MAX_SAFE_INTEGER) ||
-      !bounded(b, Number.MAX_SAFE_INTEGER) ||
-      !Array.isArray(path) ||
-      path.length > 64
-    )
-      return false;
-    const bytes = new Uint8Array((path.length + 2) * 32);
-    for (let i = 0; i < bytes.length / 32; i++) {
-      const hash: unknown = i === 0 ? first : i === 1 ? second : path[i - 2];
-      if (!(hash instanceof Uint8Array) || hash.byteLength !== 32) return false;
-      bytes.set(hash, i * 32);
-    }
+    const hashes = proofInputs(a, b, first, second, path);
+    if (!hashes) return false;
+    const bytes = new Uint8Array(hashes.length * 32);
+    hashes.forEach((hash, i) => bytes.set(hash, i * 32));
     return withInput(bytes, (address, length) => {
       const result = verify_proof(op, BigInt(a), BigInt(b), address, length);
       if (result !== 0 && result !== 1) throw Error("wasm-reply");
@@ -136,15 +123,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
   }
   return {
     check(entry, { depth, size }, input) {
-      const op = entries.indexOf(entry);
-      if (
-        op < 0 ||
-        !bounded(depth, 64) ||
-        !bounded(size, maxBytes) ||
-        !(input instanceof Uint8Array) ||
-        input.byteLength > maxBytes
-      )
-        throw RangeError("invalid-format2-input");
+      const op = checkOperation(entry, depth, size, input);
       return withInput(input, (address, length) => {
         const result = check_cbor(op, depth, size, address, length);
         const view = new Uint8Array(memory.buffer).subarray(result, result + 256);

@@ -7,10 +7,13 @@ import { chosenEngine, launchBrowser } from "../tests/browser.ts";
 import { askLean, unhex } from "../tests/cbor/lines.ts";
 import { fieldsOf, item, itemsOf, textOf } from "../tests/helpers.ts";
 import type * as Client from "./format2.ts";
+import type * as WorkerClient from "./format2-worker.ts";
+import { testWorkerLifecycle } from "./test-format2-worker.ts";
 import { expected, requests, vectors } from "./format2-fixtures.ts";
 
 declare global {
   var SafeVoteFormat2: typeof Client;
+  var Format2Worker: typeof WorkerClient;
 }
 
 const example = "86617801005820" + "11".repeat(32) + "5820" + "22".repeat(32) + "80";
@@ -49,25 +52,32 @@ const cases = proofs.map((vector) => {
   };
 });
 const wasm = readFileSync("build/wasm/format2.wasm").toString("base64");
-const bundle = await build({
-  entryPoints: ["wasm/format2.ts"],
-  bundle: true,
-  format: "iife",
-  globalName: "SafeVoteFormat2",
-  target: "es2022",
-  write: false,
-});
+async function bundle(file: string, globalName: string): Promise<string> {
+  const result = await build({
+    entryPoints: ["wasm/" + file + ".ts"],
+    bundle: true,
+    format: "iife",
+    globalName,
+    target: "es2022",
+    write: false,
+  });
+  return item(result.outputFiles, 0).text;
+}
+const thread = await bundle("format2-thread", "Format2Thread");
 const browser = await launchBrowser(process.env["CHROMIUM"]);
 try {
   const context = await browser.newContext({ offline: true });
   const traffic: string[] = [];
   context.on("request", (request) => traffic.push(request.url()));
   const page = await context.newPage();
-  await page.addScriptTag({ content: item(bundle.outputFiles, 0).text });
+  await page.addScriptTag({ content: await bundle("format2", "SafeVoteFormat2") });
+  await page.addScriptTag({ content: await bundle("format2-worker", "Format2Worker") });
+  await testWorkerLifecycle(page, wasm, thread);
   const answers = await page.evaluate(
-    async ({ wasm: encoded, inputs: encoding, cases: checks }) => {
+    async ({ wasm: encoded, inputs: encoding, cases: checks, thread: source }) => {
       const { createFormat2 } = SafeVoteFormat2;
-      const verifier = await createFormat2(Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)));
+      const binary = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+      const verifier = await createFormat2(binary);
       try {
         await createFormat2(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
         throw Error("accepted empty module");
@@ -107,26 +117,47 @@ try {
         verifier.verifyConsistency(2 ** 53, 2 ** 53, h, h, [])
       )
         throw Error("invalid proof accepted");
-      return {
-        checks: encoding.map(({ entry, depth, size, bytes }) => {
-          const result = verifier.check(entry, { depth, size }, Uint8Array.from(bytes));
+      const worker = await Format2Worker.createFormat2Worker(binary, source);
+      try {
+        const results: string[] = [],
+          decisions: boolean[] = [];
+        const digits = "0123456789abcdef";
+        function render(result: Client.Check): string {
           if (!result.ok) return "refuse " + result.error;
           const leaf = result.leaf
-            ? " " + Array.from(result.leaf, (c) => c.toString(16).padStart(2, "0")).join("")
+            ? " " +
+              Array.from(result.leaf, (c) => digits.charAt(c >>> 4) + digits.charAt(c & 15)).join(
+                "",
+              )
             : "";
           return "accept " + result.consumed + leaf;
-        }),
-        decisions: checks.map(({ inclusion, a, b, first, second, path }) => {
+        }
+        for (const { entry, depth, size, bytes } of encoding) {
+          const input = Uint8Array.from(bytes);
+          const direct = render(verifier.check(entry, { depth, size }, input));
+          const background = render(await worker.check(entry, { depth, size }, input));
+          if (direct !== background) throw Error("worker encoding mismatch " + results.length);
+          results.push(background);
+        }
+        for (const { inclusion, a, b, first, second, path } of checks) {
           const x = Uint8Array.from(first),
             y = Uint8Array.from(second);
           const hashes = path.map((bytes) => Uint8Array.from(bytes));
-          return inclusion
+          const direct = inclusion
             ? verifier.verifyInclusion(a, b, x, hashes, y)
             : verifier.verifyConsistency(a, b, x, y, hashes);
-        }),
-      };
+          const background = inclusion
+            ? await worker.verifyInclusion(a, b, x, hashes, y)
+            : await worker.verifyConsistency(a, b, x, y, hashes);
+          if (direct !== background) throw Error("worker proof mismatch " + decisions.length);
+          decisions.push(background);
+        }
+        return { checks: results, decisions };
+      } finally {
+        worker.close();
+      }
     },
-    { wasm, inputs, cases },
+    { wasm, inputs, cases, thread },
   );
   assert.equal(answers.checks.length, native.length);
   for (const [i, answer] of native.entries()) {
@@ -141,10 +172,14 @@ try {
     const accept = reply["ok"] === true && fieldsOf(reply["result"])["accept"];
     assert.equal(item(answers.decisions, i), accept, textOf(vector["name"]));
   }
-  assert.deepEqual(traffic, []);
+  // Only the local worker bundles may load. Any network or file request fails.
+  assert.deepEqual(
+    traffic.filter((url) => !url.startsWith("blob:null/")),
+    [],
+  );
   console.log(
     chosenEngine() +
-      ": offline binary API matches native Lean on " +
+      ": offline direct and worker APIs match native Lean on " +
       inputs.length +
       " encoding and entry checks, " +
       proofs.length +
