@@ -2,7 +2,7 @@ import SafeVote.Profile.Parameters
 
 /-! # Fixed-width little-endian words in the arithmetic benchmark
 
-This is a mathematical model of the indices, shifts and 32-bit casts in
+This is a mathematical model of the indices, shifts and integer casts in
 `wasm/benchmark-hacl.c`. It does not link the C implementation, runtime
 representation, compiler, HACL* arithmetic or execution time to this proof. -/
 
@@ -169,3 +169,60 @@ theorem assemble_power {run : List UInt32 → List UInt32 → List UInt32 → Li
   exact (roundtrip_iff _ _).mpr (Nat.lt_trans reduced ((roundtrip_iff _ _).mp modulus))
 
 end SafeVote.Profile.FixedWords
+
+namespace SafeVote.Profile.FixedWords.Wide
+
+/-- The native benchmark takes 64-bit limbs, least significant first. -/
+def words (x count : Nat) : List UInt64 :=
+  (List.range count).map fun i => (x >>> (64 * i)).toUInt64
+
+def assemble (xs : List UInt64) : Nat :=
+  xs.reverse.foldl (fun hi lo => (hi <<< 64) + lo.toNat) 0
+
+/-- Every wide conversion has exactly the effect of twice as many 32-bit words,
+    including truncation for values outside the buffer. -/
+theorem bridge (x count : Nat) :
+    assemble (words x count) = FixedWords.assemble (FixedWords.words x (2 * count)) := by
+  rw [FixedWords.assemble_words, ← Nat.mul_assoc]
+  change assemble (words x count) = x % 2 ^ (64 * count)
+  induction count generalizing x with
+  | zero => simp [assemble, words, Nat.mod_one]
+  | succ n ih =>
+    have step (i : Nat) : 2 ^ (64 * (i + 1)) = 2 ^ 64 * 2 ^ (64 * i) := by
+      rw [Nat.mul_succ, Nat.pow_add, Nat.mul_comm]
+    have split : words x (n + 1) = x.toUInt64 :: words (x / 2 ^ 64) n := by
+      simp only [words, List.range_succ_eq_map, List.map_cons, List.map_map, Function.comp_def,
+        Nat.mul_zero, Nat.pow_zero, Nat.div_one, Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul,
+        step]
+    have cons (lo : UInt64) (xs : List UInt64) :
+        assemble (lo :: xs) = lo.toNat + 2 ^ 64 * assemble xs := by
+      simp only [assemble, List.foldl_reverse, List.foldr_cons, Nat.shiftLeft_eq]
+      rw [Nat.add_comm, Nat.mul_comm]
+    rw [split, cons, ih, Nat.toUInt64_eq, UInt64.toNat_ofNat', step, Nat.mod_mul]
+
+theorem roundtrip_iff (x count : Nat) :
+    assemble (words x count) = x ↔ x < 2 ^ (64 * count) := by
+  rw [bridge, FixedWords.roundtrip_iff, ← Nat.mul_assoc]
+
+/-- Only the numerical contract of the native 64-bit benchmark. -/
+def PowerContract (run : List UInt64 → List UInt64 → List UInt64 → List UInt64) : Prop :=
+  ∀ m a e, m.length = 64 → a.length = 64 → e.length = 4 →
+    1 < assemble m → assemble m % 2 = 1 → assemble a < assemble m →
+    assemble e < 2 ^ 256 →
+    (run m a e).length = 64 ∧ assemble (run m a e) = assemble a ^ assemble e % assemble m
+
+theorem assemble_power {run : List UInt64 → List UInt64 → List UInt64 → List UInt64}
+    (spec : PowerContract run) {a e : Nat} (base : a < p) (exponent : e ≤ q) :
+    assemble (run (words p 64) (words a 64) (words e 4)) = power a e := by
+  obtain ⟨width, bit, _, fits⟩ := power_guards base exponent
+  obtain ⟨hm, ha, he⟩ := guarded_inputs width base fits
+  have odd := congrArg UInt32.toNat bit
+  rw [UInt32.toNat_and, UInt32.toNat_one, Nat.and_one_is_mod, Nat.toUInt32_eq,
+    UInt32.toNat_ofNat', Nat.mod_mod_of_dvd _ (by decide : 2 ∣ 2 ^ 32)] at odd
+  have h := spec (words p 64) (words a 64) (words e 4)
+    (by simp [words]) (by simp [words]) (by simp [words])
+  rw [bridge, bridge, bridge, show 2 * 64 = 128 by rfl, show 2 * 4 = 8 by rfl, hm, ha, he] at h
+  rw [power, Nat.powMod_def]
+  exact (h one_lt_p odd base (Nat.lt_of_le_of_lt exponent q_fits)).2
+
+end SafeVote.Profile.FixedWords.Wide
