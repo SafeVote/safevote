@@ -27,6 +27,7 @@ export interface State {
   choice: Choice | "unset";
   tracker: string;
   requestDigest: string;
+  outsideWindow?: true;
 }
 export interface Actions {
   open(file: File, expected: string): void;
@@ -132,8 +133,16 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
         revision: receipt.revision,
       };
       set({ ...initial, phase: "recorded", tracker: receipt.tracker });
-    } catch {
-      if (epoch === generation) set({ ...initial, phase: "retry" });
+    } catch (error) {
+      // A server time refusal cannot prove the fate of an earlier attempt.
+      // Keep the exact packet and require witnessed evidence to clear it.
+      if (epoch === generation)
+        set({
+          ...initial,
+          phase: "retry",
+          ...(error instanceof Error &&
+            error.message === "outside-window" && { outsideWindow: true }),
+        });
     }
   }
   set(initial);

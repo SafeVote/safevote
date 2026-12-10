@@ -1,6 +1,13 @@
 // The portal receives public display fields and a single consent operation.
 // The separate proposal port cannot approve, enroll or sign.
+import {
+  copySchedule as proposalSchedule,
+  type TestSchedule as ProposalSchedule,
+} from "../format2/schedule.ts";
+export { proposalSchedule, type ProposalSchedule };
+
 export interface ReviewScope {
+  readonly schedule?: ProposalSchedule;
   readonly definition: string;
   readonly roll: string;
   readonly code: string;
@@ -18,6 +25,7 @@ export interface ReviewPort {
 export type ResolveReview = (issuer: string, reference: string) => ReviewPort | undefined;
 
 export interface ProposalInput {
+  readonly schedule?: ProposalSchedule;
   readonly title: string;
   readonly question: string;
   readonly styles: readonly ("east" | "west")[];
@@ -35,16 +43,66 @@ export function proposalLabel(value: string): string | null {
   return new TextEncoder().encode(text).length <= 256 ? text : null;
 }
 
+export function sameSchedule(
+  a: ProposalSchedule | undefined,
+  b: ProposalSchedule | undefined,
+): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return (
+    a.opens === b.opens &&
+    a.closes === b.closes &&
+    a.publicUntil === b.publicUntil &&
+    a.archiveUntil === b.archiveUntil
+  );
+}
+
+// Only omission means manual mode. Unknown fields must not silently turn a
+// misspelled schedule into a request for a manual rehearsal.
+function fields(
+  value: object,
+  required: readonly string[],
+): { readonly schedule?: ProposalSchedule } | undefined {
+  if (
+    Array.isArray(value) ||
+    Reflect.ownKeys(value).length !== required.length + Number("schedule" in value) ||
+    !required.every((key) => Object.hasOwn(value, key))
+  )
+    return undefined;
+  if (!("schedule" in value)) return {};
+  const schedule = proposalSchedule(value.schedule);
+  return schedule && Object.hasOwn(value, "schedule") ? { schedule } : undefined;
+}
+
+function pin(value: unknown): value is string {
+  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+}
+
+export function reviewScope(value: unknown): ReviewScope | undefined {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    !("definition" in value) ||
+    !("roll" in value) ||
+    !("code" in value)
+  )
+    return undefined;
+  const { definition, roll, code } = value;
+  const extra = fields(value, ["definition", "roll", "code"]);
+  if (!extra || !pin(definition) || !pin(roll) || !pin(code)) return undefined;
+  return Object.freeze({ definition, roll, code, ...extra });
+}
+
 export function proposalInput(value: unknown): ProposalInput | undefined {
   if (
     !value ||
     typeof value !== "object" ||
-    Object.keys(value).length !== 3 ||
     !("title" in value) ||
     !("question" in value) ||
     !("styles" in value)
   )
     return undefined;
+  const extra = fields(value, ["title", "question", "styles"]);
+  if (!extra) return undefined;
   const { title, question, styles } = value;
   if (
     typeof title !== "string" ||
@@ -61,5 +119,5 @@ export function proposalInput(value: unknown): ProposalInput | undefined {
     if (style !== "east" && style !== "west") return undefined;
     copy.push(style);
   }
-  return { title, question, styles: copy };
+  return Object.freeze({ title, question, styles: Object.freeze(copy), ...extra });
 }

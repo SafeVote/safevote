@@ -202,6 +202,7 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	node tests/test_handover.ts
 	node tests/test_format2_voter_server.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
+	./deploy/test-postgres.sh deploy/postgres/test-window.ts
 	./deploy/test-postgres.sh deploy/postgres/test-retention-traces.ts
 	./deploy/test-postgres.sh deploy/postgres/test-transfer.ts
 	./deploy/test-postgres.sh deploy/postgres/test-transfer-refusals.ts
@@ -468,6 +469,8 @@ format2-operator-test: poll-cli
 	node tests/test_finalize.ts
 	node tests/test_finalization_store.ts
 	node tests/test_format2_service.ts
+	node tests/test_clock_command.ts
+	node tests/recording-window.ts
 	node tests/test_setup.ts
 
 .PHONY: format2-recording-test format2-recording-run

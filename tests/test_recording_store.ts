@@ -48,8 +48,12 @@ if (childPath) {
 
 const dir = mkdtempSync(join(tmpdir(), "sv2-recording-"));
 try {
+  // The signed manual rehearsal profile needs no clock to record, retry or freeze.
   await checkRecordingRetries(
-    (initial) => openRecordingStore(join(dir, "retry.sqlite"), pins, initial),
+    (initial) =>
+      openRecordingStore(join(dir, "retry.sqlite"), pins, initial, () => {
+        throw Error("unexpected clock read");
+      }),
     witness,
   );
   const path = join(dir, "test.sqlite");
@@ -60,6 +64,21 @@ try {
   assert.deepEqual(await initial.state(), { ...prior, frozen: false });
   assert.equal(prior.size, 12);
   assert(prior.history.equals(evidence));
+  // Neither a caller-owned buffer nor matching head metadata can stand
+  // in for the actual history currently held by the store.
+  (await initial.head()).history.fill(0);
+  assert.deepEqual(await initial.head(), prior);
+  const modified = new DatabaseSync(path);
+  try {
+    const replace = modified.prepare("UPDATE history SET history=? WHERE size=?");
+    replace.run(evidence.subarray(1), prior.size);
+    await assert.rejects(initial.head(), /invalid-wire/);
+    await assert.rejects(open(), /invalid-wire/);
+    replace.run(evidence, prior.size);
+    assert.deepEqual(await initial.head(), prior);
+  } finally {
+    modified.close();
+  }
   await assert.rejects(openRecordingStore(path, pins, evidence), /EEXIST/);
   await assert.rejects(
     openRecordingStore(path, { ...pins, definition: election }),
@@ -76,6 +95,14 @@ try {
   await assert.rejects(initial.record(prior, submission.subarray(1), unexpected), /invalid-wire/);
   assert.equal(await initial.resume(unexpected), undefined);
   initial.close();
+
+  // Manual elections created before scheduling had no clock column.
+  const legacy = new DatabaseSync(path);
+  try {
+    legacy.exec("ALTER TABLE election DROP COLUMN high");
+  } finally {
+    legacy.close();
+  }
 
   function interrupt(phase: string, status: number): void {
     const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), path, phase], {

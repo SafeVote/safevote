@@ -5,6 +5,7 @@ import {
   createOperationSession,
   isOperation,
   isResult,
+  operationConflict,
   type State,
   type Ports,
 } from "../remote/organizer/logic/operation.ts";
@@ -125,6 +126,57 @@ function harness() {
   assert.equal(downloads.length, 1);
   assert.equal(phase(), "forbidden");
   assert.equal(current()?.result, null);
+}
+
+for (const error of ["stale-review", "stale-election", "stale-head", "recording-pending"])
+  assert.equal(operationConflict({ error }), "stale");
+for (const invalid of [
+  null,
+  [],
+  {},
+  "still-open",
+  { error: "other" },
+  { error: "outside-window", history: "x" },
+])
+  assert.equal(operationConflict(invalid), "uncertain");
+for (const [operation, error] of [
+  [finish, "still-open"],
+  [replace, "outside-window"],
+] as const) {
+  const { host, session, writes, current, phase, downloads } = harness();
+  host.operation = structuredClone(operation);
+  host.error = operationConflict({ error });
+  await session.refresh();
+  session.review();
+  await session.confirm();
+  assert.deepEqual(current(), { operation, phase: error, result: null });
+  await session.confirm();
+  await session.download();
+  assert.deepEqual(downloads, []);
+  host.error = "";
+  const latest = { ...operation, head: { size: 9, root: "12".repeat(32) } };
+  host.operation = latest;
+  host.reply.result = operation.action === "finish" ? result : { action: "replace" };
+  await session.refresh();
+  await session.confirm();
+  assert.equal(phase(), "review");
+  assert.deepEqual(writes, [operation]);
+  session.review();
+  await session.confirm();
+  assert.deepEqual(writes, [operation, latest]);
+  assert.equal(phase(), "done");
+}
+for (const [operation, error] of [
+  [finish, "outside-window"],
+  [replace, "still-open"],
+] as const) {
+  const { host, session, phase } = harness();
+  host.operation = operation;
+  host.error = operationConflict({ error });
+  await session.refresh();
+  session.review();
+  await session.confirm();
+  assert.equal(phase(), "uncertain");
 }
 
 for (const fault of ["stale", "forbidden", "lost"]) {

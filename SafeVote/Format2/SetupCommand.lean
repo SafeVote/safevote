@@ -12,7 +12,7 @@ open Lean (Json toJson)
 inductive Op where
   | review | prepare | propose | finish
 
-def maxBytes := 2 * (4 + 256) + 4 * (4 + 32) + 3 * (4 + 4) +
+def maxBytes := 2 * (4 + 256) + (4 + 33) + 4 * (4 + 32) + 3 * (4 + 4) +
   17 * (4 + 2097) + (4 + 32) + 4 * (4 + 3405) + 10 * (4 + 19629) + 4 + Log.maxNoteBytes
 
 private def label : Reader String := do
@@ -33,9 +33,20 @@ private def assignment : Reader Assignment := do
   | some "west" => return ⟨handle,.of "west"⟩
   | _ => throw "invalid-wire"
 
-private def parse (op : Op) : Reader (String × String × Roster × List Bytes × Bytes × List Bytes × List Bytes × Bytes) := do
+/-- A mandatory mode byte, followed in scheduled mode by four big-endian
+    uint64s. The exact length keeps a missing frame distinct from the roll salt. -/
+private def timing : Reader (Option TestDefinition.Schedule) := do
+  let raw ← frame 33
+  if raw == ⟨#[0]⟩ then return none
+  unless raw.size == 33 && raw[0]? == some 1 do throw "invalid-wire"
+  let atOffset := fun i => (Profile.num (raw.extract i (i + 8))).toUInt64
+  return some ⟨atOffset 1, atOffset 9, atOffset 17, atOffset 25⟩
+
+private def parse (op : Op) : Reader (String × String × Option TestDefinition.Schedule ×
+    Roster × List Bytes × Bytes × List Bytes × List Bytes × Bytes) := do
   let title ← label
   let question ← label
+  let schedule ← timing
   let roster : Roster := ⟨← pin, ← assignment, ← assignment, ← assignment⟩
   let keys ← many 17 (frame 2097)
   let (challenge,proofs) ← match op with
@@ -49,7 +60,7 @@ private def parse (op : Op) : Reader (String × String × Roster × List Bytes �
     | _ => pure ByteArray.empty
   let s ← get
   unless s.pos == s.input.size do throw "invalid-wire"
-  return (title,question,roster,keys,challenge,proofs,signatures,note)
+  return (title,question,schedule,roster,keys,challenge,proofs,signatures,note)
 
 private def bytes (raw : Bytes) : Check Json := do
   let some s := String.fromUTF8? (Log.base64 raw) | throw "invalid-wire"
@@ -64,8 +75,8 @@ private def voter (v : Bytes × Bytes) : Check Json := do
 def check (op : Op) (mode : UInt32) (definition election input : Bytes) : Check String := do
   require (mode == 0) "invalid-arguments"
   require (input.size ≤ maxBytes) "limits.exceeded"
-  let ((title,question,roster,keys,challenge,proofs,signatures,note),_) ← (parse op).run {input}
-  let raw ← TestDefinition.encode title question (keys.take 13)
+  let ((title,question,schedule,roster,keys,challenge,proofs,signatures,note),_) ← (parse op).run {input}
+  let raw ← TestDefinition.encode title question schedule (keys.take 13)
   let plan ← TestSetup.prepare roster raw (keys.drop 13)
   let scope := [("definition",toJson (Hash.Sha256.Hex.encode plan.pin.val)),
       ("roll",toJson (Hash.Sha256.Hex.encode plan.rollPin.val)),

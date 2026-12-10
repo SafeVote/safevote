@@ -59,7 +59,7 @@ assert.deepEqual(enabled(gate), []);
 // Definite refusals leave the existing selection intact. Even a synchronous
 // throw must release the gate and propagate to the terminal host.
 for (const operation of ["replace", "freeze"] as const) {
-  for (const reason of ["stale-head", "recording-pending"]) {
+  for (const reason of ["stale-head", "recording-pending", "outside-window", "still-open"]) {
     const open = deviceGate();
     const error = Error(reason);
     await assert.rejects(

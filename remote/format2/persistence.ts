@@ -15,8 +15,11 @@ export interface Transaction {
   existing(payload: Buffer, credential: Buffer): Promise<Slot | undefined>;
   pending(): Promise<Slot | undefined>;
   frozen(): Promise<Head | undefined>;
-  freeze(head: Head): Promise<void>;
-  reserve(position: number, payload: Buffer, credential: Buffer): Promise<void>;
+  // All three operations persist the highest observed time under the write
+  // lock. A false decision must commit before the caller reports refusal.
+  observeWindow(action: "reserve" | "freeze", pending: boolean): Promise<boolean>;
+  freeze(head: Head): Promise<boolean>;
+  reserve(position: number, payload: Buffer, credential: Buffer): Promise<boolean>;
   commit(
     position: number,
     payload: Buffer,

@@ -9,6 +9,7 @@ import { build } from "esbuild";
 import { openRehearsal, type View, type PublicAccount } from "../scripts/dev/election.ts";
 import type { BallotClient, createBallotClient } from "../scripts/dev/ballot.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
+import { openRecordingStore } from "../remote/format2/store.ts";
 import { readPresentation } from "../ui/draft/session.ts";
 import { chosenEngine, launchBrowser } from "./browser.ts";
 import { item, parse } from "./helpers.ts";
@@ -37,7 +38,19 @@ const encode = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 const scratch = mkdtempSync(join(tmpdir(), "sv2-walk-"));
 const browser = await launchBrowser(process.env["CHROMIUM"]);
 try {
-  const session = await openRehearsal(join(scratch, "record.sqlite"));
+  // Only the store clock is controlled. Every mark is sealed in browser
+  // Wasm and the same signed packet crosses both sides of opening.
+  const schedule = {
+    opens: 1900000000,
+    closes: 1900003600,
+    publicUntil: 1900007200,
+    archiveUntil: 1900086400,
+  };
+  let now = schedule.opens - 1;
+  const session = await openRehearsal(
+    (pins, initial) => openRecordingStore(join(scratch, "record.sqlite"), pins, initial, () => now),
+    schedule,
+  );
   try {
     const page = await browser.newPage({ offline: true });
     const file = join(scratch, "offline.html");
@@ -108,9 +121,12 @@ try {
       );
     const initial = session.initial;
     const first = await prepare(initial, session.voter, 1);
+    await assert.rejects(session.cast(initial, Buffer.from(first.packet)), /outside-window/);
+    now = schedule.opens;
     const saved = await session.cast(initial, Buffer.from(first.packet));
     assert.equal(saved.tracker, Buffer.from(first.tracker).toString("hex"));
     const before = { size: saved.position + 1, root: saved.root };
+    await assert.rejects(session.finish(before), /still-open/);
     const change = await session.replace(before);
     assert.deepEqual(await session.replace(before), change);
     const reissued = await page.evaluate(
@@ -140,10 +156,14 @@ try {
     );
     assert.equal(readPresentation(Uint8Array.from(reissued)).ballot.revision, "2");
     const second = await prepare(change.view, change.voter, 2);
+    now = schedule.closes - 1;
     const latest = await session.cast(change.view, Buffer.from(second.packet));
     const head = { size: latest.position + 1, root: latest.root };
     assert.deepEqual(calls, [1, 2]);
     await assert.rejects(session.finish(before), /stale-head/);
+    await assert.rejects(session.finish(head), /still-open/);
+    now = schedule.closes;
+    assert.deepEqual(await session.cast(change.view, Buffer.from(second.packet)), latest);
     const { tally } = await session.finish(head);
     assert.deepEqual((await session.finish(head)).tally, tally);
     assert.deepEqual(await session.cast(initial, Buffer.from(first.packet)), saved);

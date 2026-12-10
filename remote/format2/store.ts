@@ -4,12 +4,13 @@ import { DatabaseSync } from "node:sqlite";
 import { closeSync, openSync } from "node:fs";
 import { statement } from "../sqlite.ts";
 import type { Persistence, Snapshot, Slot, Transaction } from "./persistence.ts";
-import { verifyHead, type Pins, type Head } from "./recording.ts";
+import { clockDecision, verifiedWindowHead, type Pins, type Head } from "./recording.ts";
 import { recordingStore, type RecordingStore } from "./coordinator.ts";
 export type { RecordingStore, Witness } from "./coordinator.ts";
 const schema = `
   CREATE TABLE election (
-    id INTEGER PRIMARY KEY CHECK(id=1), definition TEXT NOT NULL, code TEXT NOT NULL
+    id INTEGER PRIMARY KEY CHECK(id=1), definition TEXT NOT NULL, code TEXT NOT NULL,
+    high INTEGER NOT NULL CHECK(high >= 0)
   ) STRICT;
   CREATE TABLE history (
     size INTEGER PRIMARY KEY, root TEXT NOT NULL, history BLOB NOT NULL
@@ -52,7 +53,25 @@ function atomic<T>(db: DatabaseSync, action: () => Promise<T>): Promise<T> {
   return result;
 }
 
-function sqlite(db: DatabaseSync): Persistence {
+function sqlite(
+  db: DatabaseSync,
+  window: Awaited<ReturnType<typeof verifiedWindowHead>>["window"],
+  nowSeconds: () => number,
+): Persistence {
+  // Manual test elections never read the clock. A scheduled store requires
+  // the durable column even on reopen, never a fresh in-memory default.
+  const clock = window && statement<{ high: number }>(db, "SELECT high FROM election WHERE id=1");
+  const observeWindow: Transaction["observeWindow"] = async (action, occupied) => {
+    if (!window) return true;
+    const row = clock?.get();
+    if (!row) throw Error("damaged-history");
+    const decision = await clockDecision(window, row.high, nowSeconds(), action, occupied);
+    if (decision.high !== row.high) {
+      const result = db.prepare("UPDATE election SET high=? WHERE id=1").run(decision.high);
+      if (result.changes !== 1) throw Error("damaged-history");
+    }
+    return decision.allowed;
+  };
   const first = statement<Snapshot>(db, "SELECT * FROM history ORDER BY size LIMIT 1");
   const latest = statement<Snapshot>(db, "SELECT * FROM history ORDER BY size DESC LIMIT 1");
   const at = statement<Snapshot>(db, "SELECT * FROM history WHERE size=?");
@@ -87,12 +106,15 @@ function sqlite(db: DatabaseSync): Persistence {
     async existing(payload, credential) {
       return existing.get(payload, credential);
     },
+    observeWindow,
     async reserve(position, payload, credential) {
+      if (!(await observeWindow("reserve", false))) return false;
       db.prepare("INSERT INTO slots(position,payload,credential) VALUES(?,?,?)").run(
         position,
         payload,
         credential,
       );
+      return true;
     },
     async commit(position, payload, credential, note, after) {
       db.prepare("INSERT INTO history VALUES(?,?,?)").run(after.size, after.root, after.history);
@@ -104,7 +126,9 @@ function sqlite(db: DatabaseSync): Persistence {
       if (changed.changes !== 1) throw Error("damaged-history");
     },
     async freeze(head) {
+      if (!(await observeWindow("freeze", false))) return false;
       db.prepare("INSERT INTO frozen VALUES(1,?,?)").run(head.size, head.root);
+      return true;
     },
     async journal(stage) {
       return journal.get(stage);
@@ -117,16 +141,18 @@ function sqlite(db: DatabaseSync): Persistence {
 }
 
 /** Creation is explicit and exclusive. Reopening cannot silently create a
- * new election on file loss. The caller supplies both trusted pins. */
+ * new election on file loss. The caller supplies both trusted pins.
+ * Override nowSeconds only in tests. The signed history fixes the schedule. */
 export async function openRecordingStore(
   path: string,
   trusted: Pins,
   initial?: Uint8Array,
+  nowSeconds: () => number = () => Math.floor(Date.now() / 1000),
 ): Promise<RecordingStore> {
   const pins = { ...trusted };
   if (initial && initial.byteLength > 16 * 1024 * 1024) throw Error("limits.exceeded");
   const history = initial ? Buffer.from(initial) : undefined;
-  const first = history ? await verifyHead(pins, history) : undefined;
+  const first = history ? await verifiedWindowHead(pins, history) : undefined;
   closeSync(openSync(path, first ? "wx" : "r+", 0o600));
   const db = new DatabaseSync(path);
   try {
@@ -136,7 +162,7 @@ export async function openRecordingStore(
     if (first && history)
       await atomic(db, async () => {
         db.exec(schema);
-        db.prepare("INSERT INTO election VALUES(1,?,?)").run(pins.definition, pins.election);
+        db.prepare("INSERT INTO election VALUES(1,?,?,0)").run(pins.definition, pins.election);
         db.prepare("INSERT INTO history VALUES(?,?,?)").run(first.size, first.root, history);
       });
     if (
@@ -145,7 +171,15 @@ export async function openRecordingStore(
         .get(pins.definition, pins.election)
     )
       throw Error("wrong-election");
-    const result = recordingStore(pins, sqlite(db));
+    let checked = first;
+    if (!checked) {
+      const opening = statement<Snapshot>(db, "SELECT * FROM history ORDER BY size LIMIT 1").get();
+      if (!opening) throw Error("missing-history");
+      checked = await verifiedWindowHead(pins, Buffer.from(opening.history));
+      if (checked.size !== opening.size || checked.root !== opening.root)
+        throw Error("damaged-history");
+    }
+    const result = recordingStore(pins, sqlite(db, checked.window, nowSeconds));
     if (!first) await result.head();
     return result;
   } catch (error) {

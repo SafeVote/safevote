@@ -2,13 +2,13 @@
 // portal sees two narrow operations and cannot obtain the pending devices.
 import type { ProposalSlot } from "../format2/proposal.ts";
 import type { ApprovalStore } from "./approval-store.ts";
-import type { ResolveProposal, ResolveReview, ReviewScope } from "./review-port.ts";
+import type { ResolveProposal, ResolveReview } from "./review-port.ts";
 import { stageReview, type StagedReview } from "./review.ts";
 
 export interface ProposalBinding {
   readonly review: ResolveReview;
   readonly propose: ResolveProposal;
-  approvedScope(): ReviewScope;
+  readonly approvedScope: StagedReview["approvedScope"];
 }
 
 export function bindProposal(

@@ -120,6 +120,14 @@ try {
     respond = () => new Response(valid, { headers: { ...headers, ...overrides } });
     await assert.rejects(readHead(pins), /invalid-response/);
   }
+  const outside = '{"error":"outside-window"}';
+  respond = () => new Response(outside, { status: 409, headers });
+  await assert.rejects(castBallot(pins, head, submission), { message: "outside-window" });
+  await assert.rejects(readHead(pins), /invalid-response/);
+  for (const body of ['{"error":"outside-window","extra":true}', outside + "\n", valid]) {
+    respond = () => new Response(body, { status: 409, headers });
+    await assert.rejects(castBallot(pins, head, submission), /invalid-response/);
+  }
   for (const status of [201, 302, 409, 422, 503]) {
     respond = () => new Response('{"error":"private"}', { status, headers });
     await assert.rejects(castBallot(pins, head, submission), { message: "invalid-response" });

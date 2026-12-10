@@ -5,7 +5,12 @@
 import type { Pool, PoolClient } from "pg";
 import { recordingStore, type RecordingStore } from "../../remote/format2/coordinator.ts";
 import type { Persistence, Slot, Snapshot, Transaction } from "../../remote/format2/persistence.ts";
-import { verifyHead, type Head, type Pins } from "../../remote/format2/recording.ts";
+import {
+  clockDecision,
+  verifiedWindowHead,
+  type Head,
+  type Pins,
+} from "../../remote/format2/recording.ts";
 
 export async function transaction<T>(
   pool: Pool,
@@ -55,7 +60,8 @@ export async function grantFormat2InTransaction(client: PoolClient, role: string
       GRANT SELECT ON sv_format2.election,sv_format2.history,sv_format2.slots,
         sv_format2.frozen,sv_format2.journal TO ${login};
       GRANT EXECUTE ON FUNCTION
-        sv_format2.provision(text,text,integer,text,bytea),
+        sv_format2.provision(text,text,integer,text,bytea,bigint,bigint),
+        sv_format2.observe_window(text,text,boolean),
         sv_format2.lock_election(text,text),
         sv_format2.reserve(text,text,integer,bytea,bytea),
         sv_format2.complete(text,text,integer,bytea,bytea,bytea,text,bytea),
@@ -91,12 +97,57 @@ function slot(row: Row | undefined): Slot | undefined {
   );
 }
 
-function operations(client: PoolClient, pins: Pins): Transaction {
+type Schedule = Awaited<ReturnType<typeof verifiedWindowHead>>["window"];
+
+// node-postgres returns int8 as text. Keep every conversion exact.
+function second(value: unknown): number {
+  if (typeof value !== "string" || !/^(0|[1-9][0-9]*)$/.test(value)) throw Error("damaged-history");
+  return number(Number(value));
+}
+export function checkWindow(row: Row, window: Schedule): void {
+  if (
+    row["opens"] !== (window?.opens.toString() ?? null) ||
+    row["closes"] !== (window?.closes.toString() ?? null) ||
+    (second(row["high"]) !== 0 && !window)
+  )
+    throw Error("damaged-history");
+}
+
+async function lockElection(client: PoolClient, pins: Pins) {
+  const { rows } = await client.query<Row>(
+    "SELECT opens,closes,high FROM sv_format2.lock_election($1,$2)",
+    [pins.definition, pins.election],
+  );
+  const locked = rows[0];
+  if (!locked) throw Error("wrong-election");
+  return locked;
+}
+
+function operations(client: PoolClient, pins: Pins, window: Schedule): Transaction {
   const scope = "tenant=session_user AND definition=$1 AND code=$2";
   async function query(sql: string, ...args: unknown[]): Promise<Row | undefined> {
     const result = await client.query<Row>(sql, [pins.definition, pins.election, ...args]);
     if (result.rows.length > 1) throw Error("damaged-history");
     return result.rows[0];
+  }
+  // The database fences direct writes. Replay that very sample with Lean
+  // under the lock before committing either a write or a durable refusal.
+  async function checked(row: Row | undefined, action: "reserve" | "freeze", pending: boolean) {
+    if (!row) throw Error("damaged-history");
+    if (!window) {
+      if (row["allowed"] !== true) throw Error("damaged-history");
+      return true;
+    }
+    const decision = await clockDecision(
+      window,
+      second(row["prior"]),
+      second(row["observed"]),
+      action,
+      pending,
+    );
+    if (decision.high !== second(row["high"]) || decision.allowed !== row["allowed"])
+      throw Error("damaged-history");
+    return decision.allowed;
   }
   const slots = `SELECT position,payload,credential,note FROM sv_format2.slots WHERE ${scope}`;
   const history = `SELECT size,root,history FROM sv_format2.history WHERE ${scope}`;
@@ -133,11 +184,30 @@ function operations(client: PoolClient, pins: Pins): Transaction {
       const row = await query(`SELECT size,root FROM sv_format2.frozen WHERE ${scope}`);
       return row && head(row);
     },
+    async observeWindow(action, pending) {
+      if (!window) return true;
+      const row = await query(
+        "SELECT * FROM sv_format2.observe_window($1,$2,$3)",
+        action === "freeze",
+      );
+      return checked(row, action, pending);
+    },
     async freeze(expected) {
-      await query("SELECT sv_format2.freeze($1,$2,$3,$4)", expected.size, expected.root);
+      const row = await query(
+        "SELECT * FROM sv_format2.freeze($1,$2,$3,$4)",
+        expected.size,
+        expected.root,
+      );
+      return checked(row, "freeze", false);
     },
     async reserve(position, payload, credential) {
-      await query("SELECT sv_format2.reserve($1,$2,$3,$4,$5)", position, payload, credential);
+      const row = await query(
+        "SELECT * FROM sv_format2.reserve($1,$2,$3,$4,$5)",
+        position,
+        payload,
+        credential,
+      );
+      return checked(row, "reserve", false);
     },
     async commit(position, payload, credential, note, next) {
       if (next.size !== position + 1) throw Error("damaged-history");
@@ -164,17 +234,14 @@ function operations(client: PoolClient, pins: Pins): Transaction {
   };
 }
 
-function postgres(pool: Pool, pins: Pins): Persistence {
+function postgres(pool: Pool, pins: Pins, window: Schedule): Persistence {
   let closed = false;
   return {
     async atomic(fn) {
       if (closed) throw Error("store-closed");
       return transaction(pool, async (client) => {
-        await client.query("SELECT sv_format2.lock_election($1,$2)", [
-          pins.definition,
-          pins.election,
-        ]);
-        return fn(operations(client, pins));
+        checkWindow(await lockElection(client, pins), window);
+        return fn(operations(client, pins, window));
       });
     },
     close() {
@@ -191,21 +258,40 @@ export async function openPostgresRecordingStore(
   initial?: Uint8Array,
 ): Promise<RecordingStore> {
   const pins = { ...trusted };
+  let window: Schedule;
   if (initial !== undefined) {
     if (initial.byteLength > 16 * 1024 * 1024) throw Error("limits.exceeded");
     const history = Buffer.from(initial);
-    const first = await verifyHead(pins, history);
+    const first = await verifiedWindowHead(pins, history);
+    window = first.window;
     await transaction(pool, async (client) => {
-      await client.query("SELECT sv_format2.provision($1,$2,$3,$4,$5)", [
+      await client.query("SELECT sv_format2.provision($1,$2,$3,$4,$5,$6,$7)", [
         pins.definition,
         pins.election,
         first.size,
         first.root,
         history,
+        window?.opens ?? null,
+        window?.closes ?? null,
       ]);
     });
+  } else {
+    const first = await transaction(pool, async (client) => {
+      await lockElection(client, pins);
+      const { rows } = await client.query<Row>(
+        `SELECT size,root,history FROM sv_format2.history
+         WHERE tenant=session_user AND definition=$1 AND code=$2 ORDER BY size LIMIT 1`,
+        [pins.definition, pins.election],
+      );
+      if (!rows[0]) throw Error("missing-history");
+      return snapshot(rows[0]);
+    });
+    const verified = await verifiedWindowHead(pins, Buffer.from(first.history));
+    if (verified.size !== first.size || verified.root !== first.root)
+      throw Error("damaged-history");
+    window = verified.window;
   }
-  const store = recordingStore(pins, postgres(pool, pins));
+  const store = recordingStore(pins, postgres(pool, pins, window));
   if (initial === undefined) await store.head();
   return store;
 }

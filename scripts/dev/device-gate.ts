@@ -23,7 +23,10 @@ export function deviceGate(recovered?: PollState): DeviceGate {
     try {
       return await apply();
     } catch (error) {
-      if (!(error instanceof Error && ["stale-head", "recording-pending"].includes(error.message)))
+      if (!(
+        error instanceof Error &&
+        ["stale-head", "recording-pending", "outside-window", "still-open"].includes(error.message)
+      ))
         uncertain = true;
       throw error;
     } finally {

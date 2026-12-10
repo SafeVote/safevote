@@ -1,7 +1,8 @@
 import { createSignal, onCleanup, onMount, type Accessor } from "solid-js";
-import { initialProposal, validateProposal } from "./logic/proposal-form.ts";
+import { initialProposal, validateProposal, type ScheduleDraft } from "./logic/proposal-form.ts";
 import { setupSession, type SetupState } from "./logic/setup.ts";
 import type { ElectionReview, ProposalInput } from "./review-port.ts";
+import { utcSeconds } from "./utc.ts";
 
 const targets = {
   approved: "#review-approved",
@@ -15,8 +16,8 @@ export function createSetupHost(options: {
   request: (path: string, body?: unknown) => Promise<unknown>;
   focus: (selector: string) => void;
 }): {
-  draft: { title: string; question: string; styles: string[] };
-  validate: typeof validateProposal;
+  draft: { title: string; question: string; styles: string[]; schedule?: ScheduleDraft };
+  validate: (input: Parameters<typeof validateProposal>[0]) => ReturnType<typeof validateProposal>;
   data: Accessor<SetupState>;
   submit: (shown: ElectionReview | ProposalInput) => Promise<void>;
 } {
@@ -54,7 +55,7 @@ export function createSetupHost(options: {
   });
   return {
     draft: initialProposal(),
-    validate: validateProposal,
+    validate: (input) => validateProposal(input, utcSeconds),
     data,
     submit: (shown) => session.submit(shown),
   };

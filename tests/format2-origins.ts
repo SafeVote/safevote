@@ -116,6 +116,16 @@ async function reviewAction(page: Page, expected: Head, pins: Pins, handle?: str
   await page.getByTestId("operation.review").click();
   await operationPhase(page, "confirm");
 }
+async function scheduleRefusal(page: Page, code: "still-open" | "outside-window") {
+  await page.getByTestId("operation.confirm").click();
+  await operationPhase(page, code);
+  assert.equal(await page.getByTestId("operation.confirm").count(), 0);
+  assert.equal(await page.getByTestId("operation.download").count(), 0);
+  await page.getByTestId("operation.refresh").click();
+  await operationPhase(page, "review");
+  await page.getByTestId("operation.review").click();
+  await operationPhase(page, "confirm");
+}
 async function confirmAction(page: Page) {
   await page.getByTestId("operation.confirm").click();
   await operationPhase(page, "done");
@@ -270,6 +280,9 @@ async function journey(createStore: CreateStore, voteBeforeReplacement: boolean)
         const service = electionService(store, async (note) => operators.witness(note));
         const initial = await store.head();
         await manage(registrar, "replace", pins, initial, 403);
+        // Inject the two clock decisions at the service boundary. The real
+        // management routes, browser host and confirmation flow handle them.
+        let timing: "still-open" | "outside-window" | undefined;
         const binding = {
           issuer: admin.origin,
           pins,
@@ -280,11 +293,17 @@ async function journey(createStore: CreateStore, voteBeforeReplacement: boolean)
             reference: registerRef,
             body: election.reissue,
             credential: election.replacement.credential,
-            replace: service.registrar.replace,
+            async replace(...args: Parameters<typeof service.registrar.replace>) {
+              if (timing === "outside-window") throw Error(timing);
+              return service.registrar.replace(...args);
+            },
           },
           operator: {
             reference: closeRef,
-            finish: (head: Head) => service.operator.finish(head, operators, "rehearsal"),
+            async finish(head: Head) {
+              if (timing === "still-open") throw Error(timing);
+              return service.operator.finish(head, operators, "rehearsal");
+            },
           },
         };
         await assert.rejects(
@@ -358,6 +377,27 @@ async function journey(createStore: CreateStore, voteBeforeReplacement: boolean)
                   409,
                   '"' + "00".repeat(32) + "." + replacement + '"',
                 );
+                if (!voteBeforeReplacement) {
+                  timing = "outside-window";
+                  await scheduleRefusal(registrar, timing);
+                  timing = undefined;
+                  // A lost success is different. Commit the replacement and drop
+                  // its reply. Only an explicit retry may recover the same record.
+                  let committed = 0;
+                  await registrar.route(
+                    "**/manage/api/replace",
+                    async (request) => {
+                      committed = (await request.fetch()).status();
+                      await request.abort();
+                    },
+                    { times: 1 },
+                  );
+                  await registrar.getByTestId("operation.confirm").click();
+                  await operationPhase(registrar, "uncertain");
+                  assert.equal(committed, 200);
+                  assert.equal(await registrar.getByTestId("operation.refresh").count(), 0);
+                  assert.equal(await registrar.getByTestId("operation.download").count(), 0);
+                }
                 const history = await confirmAction(registrar);
                 const repeated = await manage(registrar, "replace", pins, expected, 200, condition);
                 assert.deepEqual(Buffer.from(textOf(repeated["history"]), "base64"), history);
@@ -394,6 +434,11 @@ async function journey(createStore: CreateStore, voteBeforeReplacement: boolean)
             await operationPhase(operator, "review");
             assert.equal(await operator.getByTestId("operation.root").textContent(), head.root);
             await operator.getByTestId("operation.review").click();
+            if (!voteBeforeReplacement) {
+              timing = "still-open";
+              await scheduleRefusal(operator, timing);
+              timing = undefined;
+            }
             const tally = await confirmAction(operator);
             const replay = await manage(operator, "finish", pins, head);
             assert.deepEqual(Buffer.from(textOf(replay["tally"]), "base64"), tally);

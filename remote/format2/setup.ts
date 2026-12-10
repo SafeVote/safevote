@@ -11,6 +11,7 @@ import type { AuthoritySigner, TestAuthorities } from "./authorities.ts";
 import { frame, operatorBytes, setupReport, type Pins } from "./recording.ts";
 import { isFields } from "../fields.ts";
 import type { Operators } from "./operator.ts";
+import { scheduleFields, type TestSchedule } from "./schedule.ts";
 
 export interface PublicAccount {
   readonly handle: Buffer;
@@ -77,14 +78,29 @@ function signer(pins: Pins, role: "voting" | "canvass" | "count", key: Authority
   };
 }
 
+export type { TestSchedule } from "./schedule.ts";
+
 export interface TestProposal {
   readonly title: string;
   readonly question: string;
+  readonly schedule?: TestSchedule;
   readonly salt: Uint8Array;
   readonly registrations: readonly {
     readonly handle: Uint8Array;
     readonly style: "east" | "west";
   }[];
+}
+
+function scheduleFrame(proposal: TestProposal) {
+  const { schedule } = scheduleFields(proposal);
+  if (!schedule) return frame(Buffer.of(0));
+  const bytes = Buffer.alloc(33);
+  bytes[0] = 1;
+  bytes.writeBigUInt64BE(BigInt(schedule.opens), 1);
+  bytes.writeBigUInt64BE(BigInt(schedule.closes), 9);
+  bytes.writeBigUInt64BE(BigInt(schedule.publicUntil), 17);
+  bytes.writeBigUInt64BE(BigInt(schedule.archiveUntil), 25);
+  return frame(bytes);
 }
 
 function labelFrame(value: string) {
@@ -98,6 +114,7 @@ function proposalFrames(proposal: TestProposal) {
   return [
     labelFrame(proposal.title),
     labelFrame(proposal.question),
+    scheduleFrame(proposal),
     frame(proposal.salt, 32),
     ...proposal.registrations.flatMap(
       ({ handle, style }: TestProposal["registrations"][number]) => [

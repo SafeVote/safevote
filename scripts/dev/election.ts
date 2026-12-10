@@ -1,5 +1,6 @@
 // Local synthetic rehearsal. Each voter key lives in a separate child.
 // The public ceremony coefficients still give this demo no secrecy.
+import type { TestSchedule } from "../../remote/format2/schedule.ts";
 import { createTestAuthorities } from "../../remote/format2/authorities.ts";
 import {
   provisionTestElection,
@@ -39,8 +40,11 @@ export type CreateStore = (pins: Pins, initial: Buffer) => Promise<RecordingStor
 
 /** Start a fresh election. The path or store must be new. All operations use the
  * original independently retained pins, including exact retries. */
-export async function openRehearsal(storage: string | CreateStore): Promise<Rehearsal> {
-  const proposal = freshTestProposal();
+export async function openRehearsal(
+  storage: string | CreateStore,
+  schedule?: TestSchedule,
+): Promise<Rehearsal> {
+  const proposal = { ...freshTestProposal(), ...(schedule !== undefined && { schedule }) };
   const authorities = createTestAuthorities();
   const roll = await openTestRoll(proposal, authorities);
   try {

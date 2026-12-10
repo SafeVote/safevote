@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import type { PrefixStore } from "../../remote/format2/prefix.ts";
-import { verifyHead, type Head, type Pins } from "../../remote/format2/recording.ts";
-import { transaction } from "./format2.ts";
+import { verifiedWindowHead, type Head, type Pins } from "../../remote/format2/recording.ts";
+import { checkWindow, transaction } from "./format2.ts";
 import { checkPollRole, checkWriterGrants } from "./poll-config.ts";
 
 async function checkLogins(client: PoolClient, source: string, destination: string) {
@@ -41,17 +41,17 @@ export async function transferWriter(
   const retained = await prefix.state();
   const { size, root, frozen } = retained;
   const history = Buffer.from(retained.history);
-  const head = await verifyHead(trusted, history);
+  const head = await verifiedWindowHead(trusted, history);
   if (head.size !== size || head.root !== root) throw Error("stale-prefix");
 
   return transaction(owner, async (client) => {
     await checkLogins(client, source, destination);
     const key = [source, trusted.definition, trusted.election];
-    const locked = await client.query(
-      `SELECT 1 FROM sv_format2.election WHERE ${scope} FOR UPDATE`,
+    const locked = await client.query<Record<string, unknown>>(
+      `SELECT opens,closes,high FROM sv_format2.election WHERE ${scope} FOR UPDATE`,
       key,
     );
-    if (locked.rowCount !== 1) throw Error("wrong-election");
+    if (!locked.rows[0]) throw Error("wrong-election");
 
     // A separate READ COMMITTED snapshot sees the last lock holder's changes.
     // A freeze leaves the tip bytes unchanged. Compare both in that snapshot.
@@ -62,6 +62,7 @@ export async function transferWriter(
       [...key, size, root, history],
     );
     if (!latest.rows[0]) throw Error("writer-retired");
+    checkWindow(locked.rows[0], head.window);
     if (!latest.rows[0].matches || latest.rows[0].frozen !== frozen) throw Error("stale-prefix");
     const inconsistent = await client.query(
       `SELECT 1 FROM sv_format2.frozen WHERE ${scope} AND (size<>$4 OR root<>$5)
@@ -72,16 +73,19 @@ export async function transferWriter(
     );
     if (inconsistent.rowCount) throw Error("damaged-history");
 
+    // Carry the exact database high-water mark, even on an open election
+    // whose last request was refused. Never resample time during handoff.
+    const args = [...key, destination];
     const claimed = await client.query(
-      `INSERT INTO sv_format2.election(tenant,definition,code) VALUES($1,$2,$3)
+      `INSERT INTO sv_format2.election(tenant,definition,code,opens,closes,high)
+       SELECT $4,definition,code,opens,closes,high FROM sv_format2.election WHERE ${scope}
        ON CONFLICT DO NOTHING`,
-      [destination, trusted.definition, trusted.election],
+      args,
     );
     if (claimed.rowCount !== 1) throw Error("election-exists");
 
     // Copy parents before moving children so immediate foreign keys hold.
     // Keep the source election key occupied, permanently fencing provision.
-    const args = [...key, destination];
     await client.query(
       `INSERT INTO sv_format2.history(tenant,definition,code,size,root,history)
        SELECT $4,definition,code,size,root,history FROM sv_format2.history WHERE ${scope}`,
@@ -96,6 +100,6 @@ export async function transferWriter(
     await client.query(`UPDATE sv_format2.journal SET tenant=$4 WHERE ${scope}`, args);
     await client.query(`DELETE FROM sv_format2.frozen WHERE ${scope}`, key);
     await client.query(`DELETE FROM sv_format2.history WHERE ${scope}`, key);
-    return head;
+    return { size, root };
   });
 }

@@ -64,10 +64,10 @@ function context({ definition, election }: Pins): Pins {
   return { definition, election };
 }
 
-async function bounded(response: Response) {
+async function bounded(response: Response, status: 200 | 409) {
   const length = response.headers.get("content-length");
   if (
-    response.status !== 200 ||
+    response.status !== status ||
     response.redirected ||
     !response.body ||
     response.headers.get("cache-control") !== "no-store" ||
@@ -101,9 +101,12 @@ async function bounded(response: Response) {
 }
 
 /** Same compact, bounded JSON framing on the two separate origins. */
-export async function boundedJson(response: Response): Promise<unknown> {
+export async function boundedJson(
+  response: Response,
+  expectedStatus: 200 | 409 = 200,
+): Promise<unknown> {
   try {
-    const text = await bounded(response);
+    const text = await bounded(response, expectedStatus);
     const value: unknown = JSON.parse(text);
     if (JSON.stringify(value) !== text) invalid();
     return value;
@@ -129,6 +132,18 @@ async function post(path: "/api/head" | "/api/cast", body: string) {
     });
   } catch {
     throw Error("unavailable");
+  }
+  if (path === "/api/cast" && response.status === 409) {
+    const reason = await boundedJson(response, 409);
+    if (
+      reason &&
+      typeof reason === "object" &&
+      Object.keys(reason).length === 1 &&
+      "error" in reason &&
+      reason.error === "outside-window"
+    )
+      throw Error("outside-window");
+    return invalid();
   }
   const value = await boundedJson(response);
   if (

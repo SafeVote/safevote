@@ -1,9 +1,9 @@
 // One recording policy for local SQLite and hosted PostgreSQL. Database
-// transactions contain storage operations only. A proposal and its signed
+// transactions check the clock and persist its high-water mark. Proposals and signed
 // evidence are checked in Lean outside the lock and bound to the same bytes.
 import { finalize as finalizeElection, type Journal } from "./finalize.ts";
 import type { Operators, Guardians, Outcome } from "./operator.ts";
-import type { Persistence, Slot, Snapshot } from "./persistence.ts";
+import type { Persistence, Slot, Snapshot, Transaction } from "./persistence.ts";
 import {
   checkRecording,
   checkReissue,
@@ -11,7 +11,7 @@ import {
   type Reissued,
   propose,
   verifyAdmissionPrefix,
-  verifyHead,
+  verifiedWindowHead,
   type Pins,
   type Head,
   type Recording,
@@ -89,6 +89,19 @@ function journalFor(db: Persistence, frozen: Head): Journal {
 }
 export function recordingStore(trusted: Pins, db: Persistence): RecordingStore {
   const pins = { ...trusted };
+  // Keep one private snapshot so a proposal following head() need not
+  // authenticate the same schedule twice. A different history, including
+  // one restored under the same pins, must pass the amendment policy.
+  let verified: VerifiedSnapshot | undefined;
+  async function checkedHistory(row: Snapshot): Promise<Buffer> {
+    const history = Buffer.from(row.history);
+    if (!verified || !verified.history.equals(history)) {
+      const { size, root } = await verifiedWindowHead(pins, history);
+      verified = { size, root, history: Buffer.from(history) };
+    }
+    if (!same(verified, row)) throw Error("damaged-history");
+    return history;
+  }
   async function readState() {
     const { row: latest, frozen } = await db.atomic(async (tx) => {
       const row = await tx.latest();
@@ -96,10 +109,8 @@ export function recordingStore(trusted: Pins, db: Persistence): RecordingStore {
       if (stop && (!same(stop, row) || (await tx.pending()))) throw Error("damaged-history");
       return { row, frozen: !!stop };
     });
-    const history = Buffer.from(latest.history);
-    const checked = await verifyHead(pins, history);
-    if (!same(checked, latest)) throw Error("damaged-history");
-    return { ...checked, history, frozen };
+    const history = await checkedHistory(latest);
+    return { size: latest.size, root: latest.root, history, frozen };
   }
   async function head() {
     const { size, root, history } = await readState();
@@ -110,17 +121,22 @@ export function recordingStore(trusted: Pins, db: Persistence): RecordingStore {
   async function freeze(expected: Head) {
     const target = { size: expected.size, root: expected.root };
     const checked = await head();
-    if (!same(checked, target)) throw Error("stale-head");
-    return db.atomic(async (tx) => {
+    const refusal = await db.atomic(async (tx) => {
       const row = await tx.latest();
-      if (!same(row, checked) || !checked.history.equals(row.history)) throw Error("stale-head");
-      if (await tx.pending()) throw Error("recording-pending");
+      const pending = !!(await tx.pending());
       const prior = await tx.frozen();
+      const stale = !same(checked, target) || !sameSnapshot(checked, row);
+      if (stale || pending) {
+        await tx.observeWindow("freeze", pending);
+        return stale ? "stale-head" : "recording-pending";
+      }
       if (prior) {
         if (!same(prior, checked)) throw Error("damaged-history");
-      } else await tx.freeze(checked);
-      return checked;
+      } else if (!(await tx.freeze(checked))) return "still-open";
+      return undefined;
     });
+    if (refusal) throw Error(refusal);
+    return checked;
   }
   // Empty credential denotes a ballot. A reissue is identified by both
   // its signed body and its nonempty credential. Both compete for one slot.
@@ -160,36 +176,43 @@ export function recordingStore(trusted: Pins, db: Persistence): RecordingStore {
     // Read the receipt, freeze and head in one snapshot. A commit between
     // separate reads could make an exact retry look like a stale proposal.
     const target = { size: expected.size, root: expected.root };
-    const snapshot = await db.atomic(async (tx) => {
+    // Dispatch and reservation both observe the clock, even on a stale
+    // request. An exact pending retry drains an existing slot at any time.
+    async function inspect(tx: Transaction, checked?: Snapshot) {
       const prior = await tx.existing(payload, credential);
       if (prior?.note) return prior;
-      if (await tx.frozen()) throw Error("recording-frozen");
       const row = await tx.latest();
-      if (!same(target, row)) throw Error("stale-head");
+      const pending = !!prior || !!(await tx.pending());
+      let refusal: string | undefined;
+      if (await tx.frozen()) refusal = "recording-frozen";
+      else if (!same(target, row) || (checked && !sameSnapshot(checked, row)))
+        refusal = "stale-head";
+      else if (pending && !prior) refusal = "recording-pending";
+      // A stale caller cannot drain even the exact pending bytes. Its
+      // refusal still commits the observed cutoff before returning.
+      if (refusal) {
+        await tx.observeWindow("reserve", pending);
+        return refusal;
+      }
+      if (prior) {
+        if (prior.position !== row.size) throw Error("damaged-history");
+      } else if (!checked) {
+        if (!(await tx.observeWindow("reserve", false))) return "outside-window";
+      } else if (!(await tx.reserve(row.size, payload, credential))) return "outside-window";
       return row;
-    });
-    if ("payload" in snapshot) return replay(snapshot);
-    const before = snapshot;
-    const history = Buffer.from(before.history);
+    }
+    const before = await db.atomic((tx) => inspect(tx));
+    if (typeof before === "string") throw Error(before);
+    if ("payload" in before) return replay(before);
+    const history = await checkedHistory(before);
     const proposal = credential.length
       ? await proposeReissue(pins, history, payload, credential)
       : await propose(pins, history, payload);
     if (proposal.position !== before.size || proposal.root !== before.root)
       throw Error("damaged-history");
-    const saved = await db.atomic(async (tx) => {
-      const previous = await tx.existing(payload, credential);
-      if (previous?.note) return previous;
-      if (await tx.frozen()) throw Error("recording-frozen");
-      if (!sameSnapshot(before, await tx.latest())) throw Error("stale-head");
-      if (previous) {
-        if (previous.position !== before.size) throw Error("damaged-history");
-      } else {
-        if (await tx.pending()) throw Error("recording-pending");
-        await tx.reserve(before.size, payload, credential);
-      }
-      return undefined;
-    });
-    if (saved) return replay(saved);
+    const saved = await db.atomic((tx) => inspect(tx, before));
+    if (typeof saved === "string") throw Error(saved);
+    if ("payload" in saved) return replay(saved);
     const signed = await witness(Buffer.from(proposal.checkpoint));
     if (signed.byteLength > 1024 * 1024) throw Error("limits.exceeded");
     const note = Buffer.from(signed);
@@ -254,7 +277,7 @@ export function recordingStore(trusted: Pins, db: Persistence): RecordingStore {
       if (!opening.equals(first.history)) throw Error("wrong-opening");
       if (canResume && boundary && (!same(boundary, latest) || (boundary.frozen && !frozen)))
         throw Error("stale-head");
-      const history = Buffer.from(latest.history);
+      const history = await checkedHistory(latest);
       const checked = await verifyAdmissionPrefix(pins, opening, history);
       if (
         !same(first, checked.prior) ||
@@ -283,7 +306,7 @@ export function recordingStore(trusted: Pins, db: Persistence): RecordingStore {
           result.position !== slot.position ||
           link.prior.size !== slot.position + 1 ||
           link.prior.root !== result.root ||
-          !same(await verifyHead(pins, before.history), before)
+          !same(await verifiedWindowHead(pins, before.history), before)
         )
           throw Error("damaged-history");
         state.replacement = { before, result };

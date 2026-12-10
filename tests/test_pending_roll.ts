@@ -2,13 +2,18 @@
 import assert from "node:assert/strict";
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
 import { freshTestProposal, openTestRoll, prepareTestRoll } from "../remote/format2/enrollment.ts";
+import { verifiedWindow } from "../remote/format2/recording.ts";
 import { provisionTestElection } from "../remote/format2/setup.ts";
 import { item } from "./helpers.ts";
 
 const authorities = createTestAuthorities();
-const original = freshTestProposal();
+const original = {
+  ...freshTestProposal(),
+  schedule: { opens: 100, closes: 200, publicUntil: 300, archiveUntil: 400 },
+};
 const mutable = {
   ...original,
+  schedule: { ...original.schedule },
   salt: Buffer.from(original.salt),
   registrations: original.registrations.map(({ handle, style }) => ({
     handle: Buffer.from(handle),
@@ -20,6 +25,8 @@ const preparing = prepareTestRoll(mutable, { ...authorities, intake });
 // Change caller-owned buffers, list and fields during device startup.
 mutable.title = "Substituted";
 mutable.question = "Different question?";
+mutable.schedule.opens++;
+mutable.schedule.archiveUntil++;
 mutable.salt.fill(0);
 item(mutable.registrations, 0).handle.fill(0);
 item(mutable.registrations, 1).style = "east";
@@ -34,6 +41,9 @@ try {
   assert(Object.isFrozen(pending.scope));
   const review = pending.proposal;
   assert.deepEqual(review, original);
+  assert.notEqual(review.schedule, original.schedule);
+  assert(Object.isFrozen(review.schedule));
+  assert.equal(Reflect.set(review.schedule, "closes", 123), false);
   review.salt.fill(0);
   item(review.registrations, 0).handle.fill(0);
   assert.deepEqual(pending.proposal, original);
@@ -57,6 +67,10 @@ try {
     const election = await provisionTestElection(roll.keys, authorities, pending.proposal);
     assert.equal(election.pins.definition, pending.scope.definition);
     assert.equal(election.pins.election, pending.scope.code);
+    assert.deepEqual(await verifiedWindow(election.pins, election.history), {
+      opens: original.schedule.opens,
+      closes: original.schedule.closes,
+    });
     await roll.bind(election.pins.election);
   } finally {
     await roll.close();

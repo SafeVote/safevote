@@ -5,6 +5,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { createTestAuthorities } from "../../remote/format2/authorities.ts";
+import type { PendingRoll } from "../../remote/format2/enrollment.ts";
+import type { EnrollmentScope } from "../../remote/format2/enrollment-proof.ts";
 import { createProposalSlot, type ProposalSlot } from "../../remote/format2/proposal.ts";
 import { verifyHead } from "../../remote/format2/recording.ts";
 import { provisionTestElection } from "../../remote/format2/setup.ts";
@@ -13,7 +15,6 @@ import { validReference } from "../../remote/organizer/succession.ts";
 import { openApprovalStore } from "../../remote/organizer/approval-store.ts";
 import type { ManageFormat2 } from "../../remote/organizer/format2.ts";
 import { bindProposal, type ProposalBinding } from "../../remote/organizer/proposal.ts";
-import type { ReviewScope } from "../../remote/organizer/review-port.ts";
 import { startOrganizer } from "../../remote/organizer/server.ts";
 import type { CreateStore } from "./election.ts";
 
@@ -63,23 +64,36 @@ async function assign() {
   }
 }
 
-function compare(scope: ReviewScope) {
-  console.log(
-    "Compare these public values with the dashboard before approving.\n" +
-      "Election definition  " +
-      scope.definition +
-      "\n" +
-      "Voter list           " +
-      scope.roll +
-      "\n" +
-      "Election code        " +
-      scope.code +
-      "\n" +
-      "After approval, press Enter here to enroll the test voters.",
-  );
+function utc(seconds: number) {
+  return new Date(seconds * 1000).toISOString().replace(".000Z", "Z");
 }
 
-function save({ definition, roll, code }: ReviewScope, history: Buffer) {
+// The pending roll owns the original proposal. Read it again on every
+// comparison, including when the operator presses Enter before approval.
+function compare({ scope, proposal }: PendingRoll) {
+  const { schedule } = proposal;
+  console.log("Compare these public values with the dashboard before approving.");
+  if (schedule) {
+    if (Object.values(schedule).some((seconds) => seconds > 8_640_000_000_000)) {
+      console.log("A date is outside the supported UTC range. Cancel this review.");
+      return;
+    }
+    console.log("Voting and retention times (UTC)");
+    console.log("Voting opens  " + utc(schedule.opens));
+    console.log("Voting closes  " + utc(schedule.closes));
+    console.log("Keep public records until  " + utc(schedule.publicUntil));
+    console.log("Keep the archive until  " + utc(schedule.archiveUntil));
+  } else {
+    console.log("Manual timing");
+    console.log("No opening, closing or retention dates are set for this election.");
+  }
+  console.log("Election definition  " + scope.definition);
+  console.log("Voter list           " + scope.roll);
+  console.log("Election code        " + scope.code);
+  console.log("After approval, press Enter here to enroll the test voters.");
+}
+
+function save({ definition, roll, code }: EnrollmentScope, history: Buffer) {
   const root = join("build", "reviews");
   mkdirSync(root, { recursive: true });
   const folder = join(root, id);
@@ -118,10 +132,8 @@ async function run(
       return {
         async propose(proposal) {
           const staged = await port.propose(proposal);
-          if (staged && binding) {
-            const review = binding.review(issuer, ref)?.read();
-            if (review) compare(review);
-          }
+          const pending = staged && binding && slot?.pending();
+          if (pending) compare(pending);
           return staged;
         },
       };
@@ -164,13 +176,13 @@ async function run(
           console.log("No proposal is ready yet.");
           continue;
         }
-        let approved: ReviewScope;
+        let approved: EnrollmentScope;
         try {
           approved = binding.approvedScope();
         } catch (error) {
           if (!(error instanceof Error && error.message === "approval-required")) throw error;
           console.log("Still waiting for dashboard approval.");
-          compare(pending.scope);
+          compare(pending);
           continue;
         }
         binding = undefined;

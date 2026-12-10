@@ -13,6 +13,7 @@ import {
 import { Button } from "../../ui/components/button.tsx";
 import { Panel } from "../../ui/components/card.tsx";
 import { createI18n } from "../../ui/i18n/index.ts";
+import type { State } from "./logic/operation.ts";
 import type { Operation, Result } from "./operation-port.ts";
 
 const { t } = createI18n(
@@ -42,6 +43,12 @@ const { t } = createI18n(
       cancel: "Cancel",
       working: "Waiting for confirmation…",
       progress: "Keep this page open while SafeVote checks the result.",
+      "still-open": "Too early to close voting",
+      closeLater:
+        "SafeVote declined the close and count. At or after the scheduled closing time, refresh the assignment and review the latest record before trying again.",
+      "outside-window": "Voting key replacement declined",
+      votingHours:
+        "Keys can only be replaced while voting is open. If voting has not started yet, refresh the assignment when it opens and review the latest record.",
       stale: "Review out of date",
       changed:
         "The election or record has changed. Refresh and review the latest details before deciding again.",
@@ -70,7 +77,7 @@ const { t } = createI18n(
 
 interface Props {
   operation: Operation;
-  phase: "review" | "confirm" | "working" | "stale" | "uncertain" | "done" | "forbidden";
+  phase: State["phase"];
   result: Result | null;
   review: () => void;
   cancel: () => void;
@@ -207,6 +214,12 @@ export function OperationPanel(props: Props): JSX.Element {
           <Match when={phase() === "working"}>
             <output>{t("progress")}</output>
           </Match>
+          <Match when={phase() === "still-open"}>
+            <p class="operation-effect">{t("closeLater")}</p>
+          </Match>
+          <Match when={phase() === "outside-window"}>
+            <p class="operation-effect">{t("votingHours")}</p>
+          </Match>
           <Match when={phase() === "stale"}>
             <p class="operation-effect">{t("changed")}</p>
           </Match>
@@ -252,7 +265,14 @@ export function OperationPanel(props: Props): JSX.Element {
                 {t(`submit.${action()}` as const)}
               </Button>
             </Match>
-            <Match when={phase() === "stale" || phase() === "forbidden"}>
+            <Match
+              when={
+                phase() === "stale" ||
+                phase() === "forbidden" ||
+                phase() === "still-open" ||
+                phase() === "outside-window"
+              }
+            >
               <Button data-testid="operation.refresh" onClick={() => props.refresh()}>
                 {t("refresh")}
               </Button>

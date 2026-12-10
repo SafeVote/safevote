@@ -3,6 +3,7 @@
 // for separate review, approval and eventual enrollment.
 import {
   proposalInput,
+  sameSchedule,
   type ProposalInput,
   type ProposalPort,
   type ResolveProposal,
@@ -20,6 +21,7 @@ function same(a: ProposalInput, b: ProposalInput) {
   return (
     a.title === b.title &&
     a.question === b.question &&
+    sameSchedule(a.schedule, b.schedule) &&
     a.styles.every((style, i) => style === b.styles[i])
   );
 }
@@ -32,7 +34,13 @@ function prepare(input: ProposalInput, authorities: TestAuthorities) {
     return { handle, style };
   });
   return prepareTestRoll(
-    { title: input.title, question: input.question, salt: fresh.salt, registrations },
+    {
+      title: input.title,
+      question: input.question,
+      ...(input.schedule && { schedule: input.schedule }),
+      salt: fresh.salt,
+      registrations,
+    },
     authorities,
   );
 }

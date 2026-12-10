@@ -32,12 +32,12 @@ module admissionWindow {
   pure def allowed(x: State): bool =
     opens <= x.now and x.now < closes and x.high <= x.now
 
-  // First lock. An exact retry gets the original receipt even if its
-  // expected head is stale. The pending slot can drain independently.
+  // A committed receipt survives a stale head. Draining an exact pending
+  // slot requires the current head. A stale refusal still records time.
   action dispatch(p: str, current: bool, lose: bool): bool = {
     val read = observe(s, lose)
     s' = if (s.saved == p) { ...s, reply: s.saved }
-      else if (s.slot == p) { ...s, reply: "" }
+      else if (s.slot == p and current) { ...s, reply: "" }
       else if (current and allowed(read) and s.frozenAt == "-" and s.slot == "")
         { ...read, checking: s.checking.union(Set(p)), reply: "" }
       else { ...read, reply: "" }
@@ -105,6 +105,12 @@ module admissionWindow {
     .then(tick(2)).then(dispatch("A", true, false)).then(reserve("A", false, false)).expect(pending)
   run staleAtCutoffTest = init.then(tick(3)).then(dispatch("B", false, false))
     .then(restart).then(tick(1)).then(dispatch("A", true, false)).expect(s.checking == Set())
+    .then(freeze(false)).expect(s.frozenAt == "-")
+  run stalePendingTest = init.then(tick(1)).then(dispatch("B", true, false))
+    .then(reserve("B", false, false)).then(tick(3))
+    .then(dispatch("B", true, false)).expect(pending and s.high == 1)
+    .then(dispatch("B", false, false)).expect(pending and s.high == 3 and s.reply == "")
+    .then(restart).then(tick(2)).then(commit).expect(s.saved == "B" and s.high == 3)
     .then(freeze(false)).expect(s.frozenAt == "-")
   run drainTest = init.then(tick(1)).then(dispatch("A", true, false)).then(reserve("A", false, false))
     .then(tick(3)).then(freeze(false)).expect(pending and s.frozenAt == "-" and s.high == 3)

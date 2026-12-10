@@ -50,6 +50,7 @@ export function copyPollFiles(destination: string): void {
       "recording",
       "retained-store",
       "routes",
+      "schedule",
       "service",
       "setup",
       "signing",

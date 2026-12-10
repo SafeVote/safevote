@@ -173,6 +173,105 @@ for (const [response, expected] of [
   assert.deepEqual(h.writes, []);
 }
 
+const schedule = { opens: 1, closes: 10, publicUntil: 20, archiveUntil: 30 };
+const scheduled = { ...review, schedule };
+const confirmed = { ...scheduled, approved: true };
+{
+  const h = harness("propose");
+  await h.session.load();
+  const input = { ...proposal, schedule: { ...schedule } };
+  h.replies.propose = { review: scheduled };
+  h.replies.approve = { review: confirmed };
+  const gate = h.pause("reference");
+  const work = h.session.submit(input);
+  await gate.entered;
+  input.schedule.opens++;
+  gate.resume();
+  await work;
+  h.expect(scheduled, "review");
+  await h.session.submit(h.displayed());
+  h.expect(confirmed, "approved");
+  assert.deepEqual(h.writes, [
+    { ...proposal, schedule },
+    { ...scope, schedule },
+  ]);
+}
+{
+  const h = harness("propose");
+  h.replies.propose = { review: scheduled };
+  await h.session.load();
+  await h.session.submit(proposal);
+  h.expect("stale", "problem");
+  assert.deepEqual(h.writes, [proposal]);
+}
+{
+  const h = harness();
+  const input = structuredClone(scheduled);
+  const reply = structuredClone(confirmed);
+  h.replies.read = { review: input };
+  h.replies.approve = { review: reply };
+  await h.session.load();
+  const shown = h.displayed();
+  assert(shown.schedule && Object.isFrozen(shown.schedule));
+  input.schedule.opens++;
+  h.expect(scheduled);
+  await h.session.submit(shown);
+  reply.schedule.archiveUntil++;
+  h.expect(confirmed, "approved");
+  assert.deepEqual(h.writes, [{ ...scope, schedule }]);
+}
+for (const reply of [
+  review,
+  { ...scheduled, schedule: { ...schedule, closes: schedule.closes + 1 } },
+]) {
+  const h = harness("propose");
+  await h.session.load();
+  h.replies.propose = { review: reply };
+  await h.session.submit({ ...proposal, schedule });
+  h.expect("stale", "problem");
+  assert.deepEqual(h.writes, [{ ...proposal, schedule }]);
+}
+
+for (const field of ["opens", "closes", "publicUntil", "archiveUntil"] as const) {
+  const { [field]: removed, ...partial } = schedule;
+  for (const invalid of [partial, { ...schedule, [field]: Number.MAX_SAFE_INTEGER }]) {
+    const h = harness();
+    h.replies.read = { review: { ...review, schedule: invalid } };
+    await h.session.load();
+    h.expect("unavailable");
+    assert.deepEqual(h.writes, []);
+  }
+  const h = harness();
+  h.replies.read = { review: scheduled };
+  await h.session.load();
+  h.replies.approve = { review: { ...confirmed, schedule: { ...schedule, [field]: removed + 1 } } };
+  await h.session.submit(h.displayed());
+  h.expect("stale", "problem");
+  assert.deepEqual(h.writes, [{ ...scope, schedule }]);
+}
+for (const [before, after] of [
+  [scheduled, approved],
+  [review, confirmed],
+] as const) {
+  const h = harness();
+  h.replies.read = { review: before };
+  await h.session.load();
+  h.replies.approve = { review: after };
+  await h.session.submit(h.displayed());
+  h.expect("stale", "problem");
+  h.session.suspend();
+  h.replies.read = { review: after };
+  await h.session.load();
+  h.expect("stale");
+  h.replies.read = { review: before };
+  await h.session.load();
+  h.expect(before);
+  const other = { ...after, definition: "be".repeat(32) };
+  h.replies.read = { review: other };
+  await h.session.load();
+  h.expect(other);
+}
+
 // A changed handle or order matters even when the style and all three
 // digests match. The first two voters deliberately share one style.
 const [first, second, third] = review.registrations;

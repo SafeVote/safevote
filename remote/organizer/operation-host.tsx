@@ -9,6 +9,7 @@ import {
   createOperationSession,
   isOperation,
   isResult,
+  operationConflict,
   type Ports,
   type State,
 } from "./logic/operation.ts";
@@ -23,7 +24,7 @@ async function request(path: string, options: RequestInit = {}) {
     signal: AbortSignal.timeout(180000),
     ...options,
   });
-  if (response.status === 409) throw Error("stale");
+  if (response.status === 409) throw Error(operationConflict(await boundedJson(response, 409)));
   if (response.status === 401 || response.status === 403) throw Error("forbidden");
   const value = await boundedJson(response);
   if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("invalid-response");

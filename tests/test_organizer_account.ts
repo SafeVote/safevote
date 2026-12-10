@@ -52,7 +52,14 @@ async function device() {
   await virtualPasskey(page);
   return page;
 }
+const schedule = {
+  opens: 1_893_456_001,
+  closes: 1_893_542_402,
+  publicUntil: 1_896_134_403,
+  archiveUntil: 1_924_992_004,
+};
 const review: ElectionReview = {
+  schedule,
   title: "Library hours",
   question: "Open on Sundays?",
   registrations: [
@@ -69,11 +76,33 @@ const review: ElectionReview = {
 async function signOutElsewhere(page: Page, origin: string) {
   await button(page, en["nav.allElections"]).click();
   await page.getByTestId("review.approve").waitFor();
+  await page.getByRole("heading", { name: en["review.schedule"], exact: true }).waitFor();
+  const panel = page.getByTestId("review.schedule");
+  assert.deepEqual(await panel.locator("dt").allTextContents(), [
+    en["review.opens"],
+    en["review.closes"],
+    en["review.publicUntil"],
+    en["review.archiveUntil"],
+  ]);
+  const times = [
+    "2030-01-01T00:00:01Z",
+    "2030-01-02T00:00:02Z",
+    "2030-02-01T00:00:03Z",
+    "2031-01-01T00:00:04Z",
+  ];
+  assert.deepEqual(await panel.locator("time").allTextContents(), times);
+  await inspect(page, "scheduled election review");
   const elsewhere = await page.context().newPage();
   try {
     elsewhere.on("pageerror", (error) => failures.push(error.message));
     await elsewhere.goto(origin);
     await elsewhere.getByTestId("review.approve").waitFor();
+    await button(elsewhere, en["review.approveSchedule"]).click();
+    await elsewhere.getByTestId("review.approved").waitFor();
+    assert.deepEqual(
+      await elsewhere.getByTestId("review.schedule").locator("time").allTextContents(),
+      times,
+    );
     await page.getByText(review.code, { exact: true }).waitFor();
     // Both windows stay visible. A refocus, reload or visibility change
     // could fetch the signed-out session and mask a missed notification.
@@ -106,7 +135,11 @@ async function accounts() {
       reference === assigned
         ? {
             read: () => review,
-            approve: () => assert.fail("unexpected approval"),
+            approve: (scope) => {
+              const { definition, roll, code } = review;
+              assert.deepEqual(scope, { definition, roll, code, schedule });
+              return { ...review, approved: true };
+            },
           }
         : undefined,
   });

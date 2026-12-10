@@ -40,7 +40,7 @@ const sealing = ["prepare", "digest", "signature", "finish", "save"] as const;
 const sending = ["cast", "verify", "clear"] as const;
 const steps = [...opening, ...sealing, ...sending];
 type Step = (typeof steps)[number];
-type Failure = Step | "wrong-position" | "wrong-size" | "wrong-revision";
+type Failure = Step | "outside-window" | "wrong-position" | "wrong-size" | "wrong-revision";
 
 function presentation(revision: number) {
   const view = fieldsOf(parse(sample.presentation.toString()));
@@ -116,6 +116,7 @@ function harness(pause?: Step) {
       async cast(scope, expected, submission) {
         casts.push(structuredClone({ scope, expected, submission }));
         await step("cast");
+        if (host.failure === "outside-window") throw Error("outside-window");
         return sample.evidence;
       },
       download(bytes, name) {
@@ -372,6 +373,22 @@ for (const stage of [...opening, ...sealing]) {
     ...(stage === "open" ? [] : ["close:test"]),
   ]);
   assert.equal(run.saved.size, 0);
+}
+
+// A time refusal keeps the original signed submission for a later retry.
+{
+  const run = harness();
+  run.host.failure = "outside-window";
+  await run.begin();
+  await run.submit();
+  assert.deepEqual(run.current(), { ...run.screens[0], phase: "retry", outsideWindow: true });
+  assert.deepEqual(run.saved.get(file), structuredClone(packet));
+  delete run.host.failure;
+  run.actions.retry();
+  await setImmediate();
+  assert.equal(run.current().phase, "recorded");
+  assert.equal(run.saved.size, 0);
+  assert.deepEqual(run.events, [...opening, ...sealing, "cast", ...sending, "close:test"]);
 }
 
 // A lost reply, rejected recording or failed conditional deletion all leave

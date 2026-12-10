@@ -21,7 +21,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [management.qnt](management.qnt) | [Organizer access](../remote/organizer/management.ts) during role withdrawal and supervised restart | Account authentication, durable storage failures and the contents of a signed operation |
 | [recording.qnt](recording.qnt) | [Format 2 local recording](../remote/format2/store.ts), including reservation before signing, optimistic head checks, recovery and exact retries | Authentication and byte checks are Lean verdicts. Storage rollback, witness equivocation, clock policy and liveness are outside the model. |
 | [retention.qnt](retention.qnt) | [Checking replies and recovery](../remote/format2/retained-store.ts) against a [separate history and freeze marker](../remote/format2/prefix.ts) | One reply in flight. The retained copy can be unavailable but never rolls back. Lean verification and primary commits are atomic. |
-| [admission-window.qnt](admission-window.qnt) | [Proposed voting window](#proposed-format-2-voting-window) for a signed Format 2 definition. Two locked checks, retries, restart and freeze. | One slot, two candidate packets, four clock readings. The model assumes an authenticated schedule and intact storage. |
+| [admission-window.qnt](admission-window.qnt) | [Voting window](#format-2-voting-window) for a signed Format 2 definition. Two locked checks, retries, restart and freeze. | One slot, two candidate packets, four clock readings. The model assumes an authenticated schedule and intact storage. |
 | [primary-loss.qnt](primary-loss.qnt) | Proposed rules for resuming Format 2 voting on a different primary after database loss | The independent fence and complete recovery evidence are assumptions. No implementation or availability claim. |
 | [writer-transfer.qnt](writer-transfer.qnt) | A [Format 2 writer change](../deploy/postgres/transfer.ts) between two logins in one PostgreSQL database | Authentication, signatures and the database lock are abstract. Freeze, the close journal, database rollback and progress are outside the model. |
 | [freeze.qnt](freeze.qnt) | [RecordingStore.freeze](../remote/format2/store.ts), the reservation check in the write transaction and retries across freeze | One coordinator. The verified head is an exact prefix. Storage rollback and publication are outside the model. |
@@ -151,7 +151,7 @@ Suppose the last retained history is `H` and voting appears open. The database d
 
 In `emptySlotTest` the primary stops at `H`. In `lostReservationTest` it first reserves `A` without asking for a signature. Both leave exactly the same retained bytes and freeze status. The same-database [writer transfer](#format-2-writer-transfer) can move the reservation in its transaction. A replacement primary has lost access to that row.
 
-The proposed rule suspends voting until an independent authority fences the old writer and signer, then attests the latest history, freeze decision and reservation state. A known empty slot permits a new packet. An occupied slot permits only the exact reserved packet. If the retained history is stale or a freeze was decided, voting stays suspended.
+The reservation rule suspends voting until an independent authority fences the old writer and signer, then attests the latest history, freeze decision and reservation state. A known empty slot permits a new packet. An occupied slot permits only the exact reserved packet. If the retained history is stale or a freeze was decided, voting stays suspended.
 
 | Invariant | What must hold |
 | --- | --- |
@@ -163,13 +163,13 @@ The weaker `stepPrefixOnly` still fences the old writer and respects a saved fre
 
 Run `node specs/check.ts primary-loss` for seven scenarios and simulation, then `node specs/check.ts verify primary-loss` for both relations. The bound covers one election, one possible extension from `H` to `HA`, one loss and the successor’s first signing request. The model keeps the lost state to judge the result and to simulate a trustworthy source. The promotion decision sees only the retained copy, fence and available attestation. Establishing the fence, obtaining complete fresh evidence, recovering keys and replaying the close journal remain outside the model. The current poll has no cross-primary promotion procedure.
 
-### Proposed Format 2 voting window
+### Format 2 voting window
 
 A voter submits a ballot just before the deadline. The server checks the ballot while another request holds the database lock. By the time the server can reserve a place, voting has closed. Should the ballot enter the record?
 
-The [proposed rule](admission-window.qnt) requires a new reservation to win its slot during voting. The server reads the clock under lock at dispatch and again when it can reserve the slot. If a reservation was already durable before the deadline, the witness can finish it later, even after a restart. An exact retry can still retrieve its receipt after voting closes.
+The [reservation rule](admission-window.qnt) requires a new reservation to win its slot during voting. The server reads the clock under lock at dispatch and again when it can reserve the slot. If a reservation was already durable before the deadline, the witness can finish it later, even after a restart. An exact retry can still retrieve its receipt after voting closes.
 
-This is **design evidence only**. The model assumes one authenticated, unamended [election definition](../docs/spec/04-definition-policy.md) whose voting interval includes opening and excludes closing. Times 0, 1, 2 and 3 represent before opening, opening, later during voting and the deadline. The clock can jump between any two of them. Packet names stand for complete signed bytes. The model checks one contested log position and assumes atomic transactions on intact storage. It does not check signatures, supply a trusted clock, model restoration of an older database or establish a real arrival time from a witness signature.
+[Store tests](../tests/recording-window.ts) exercise the rule on SQLite and PostgreSQL. The model assumes one authenticated, unamended [election definition](../docs/spec/04-definition-policy.md) whose voting interval includes opening and excludes closing. Times 0, 1, 2 and 3 represent before opening, opening, later during voting and the deadline. The clock can jump between any two of them. Packet names stand for complete signed bytes. The model checks one contested log position and assumes atomic transactions on intact storage. It does not check signatures, supply a trusted clock, model restoration of an older database or establish a real arrival time from a witness signature.
 
 | Invariant | What must hold |
 | --- | --- |
@@ -178,9 +178,9 @@ This is **design evidence only**. The model assumes one authenticated, unamended
 | `committedReservation`, `receiptBacked` | A commit uses the reserved packet. Each returned receipt identifies the saved packet. |
 | `freezeFixed` | A frozen slot has no pending work and keeps the same committed contents, including an empty result. |
 
-The [Lean replay](mbt/admission-window.ts) checks 25 clock decisions across seven scenarios. One trace keeps two ballots under review at the same time and checks that only the winner gets the slot. It reads the clock, stored maximum, slot and freeze state from each Quint trace and compares [Lean’s answer](../SafeVote/Format2/AdmissionWindow.lean) with the next state. In the two weaker scenarios it requires the precise difference. A check only at dispatch permits a late reservation. A refused request that loses its clock update allows a restart to reopen voting. Run the replay with `make spec-test`.
+The [Lean replay](mbt/admission-window.ts) checks 29 clock decisions across eight scenarios. An exact pending retry must still name the current head. One trace keeps two ballots under review at the same time and checks that only the winner gets the slot. It reads the clock, stored maximum, slot and freeze state from each Quint trace and compares [Lean’s answer](../SafeVote/Format2/AdmissionWindow.lean) with the next state. In the two weaker scenarios it requires the precise difference. A check only at dispatch permits a late reservation. A refused request that loses its clock update allows a restart to reopen voting. Run the replay with `make spec-test`.
 
-Run `node specs/check.ts admission-window` for the nine scenarios and simulation. Run `node specs/check.ts verify admission-window` to check every state at this bound and search for both [counterexamples](#expected-violations).
+Run `node specs/check.ts admission-window` for the ten scenarios and simulation. Run `node specs/check.ts verify admission-window` to check every state at this bound and search for both [counterexamples](#expected-violations).
 
 ### Freezing the recording store
 
@@ -257,7 +257,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-All sixteen files typecheck. The 114 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 4 for recording, 8 for retention, 9 for the proposed voting window, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All sixteen files typecheck. The 115 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 4 for recording, 8 for retention, 10 for the voting window, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -283,7 +283,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `handoff` | `step` | 200 | 40 | 16 |
 | `handoff` | Seven fault relations | 40 each | 40 | Those that hold under each |
 
-Assignment recovery, management, recording, retention, the proposed voting window, primary loss, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
+Assignment recovery, management, recording, retention, the voting window, primary loss, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
 
 ### Every state at a bound
 

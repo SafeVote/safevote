@@ -30,6 +30,37 @@ SP 1500-20) so officials' exports load without retyping.
 | `externalIds` | external ids for the election as a whole |
 
 Times (`opens`, `closes`, policy dates) are absolute Unix seconds as `uint`.
+The voting interval includes `opens` and excludes `closes`, with `opens < closes`.
+
+### Test poll schedules
+
+The [local setup exchange](submission-wire.md#review-and-sign-a-test-election)
+has two profiles. Both bind the voting interval in `election` and the two
+retention deadlines in `policy.retention` through the locked definition.
+
+| Test profile | Voting interval | Retention pair | Date field |
+| --- | --- | --- | --- |
+| Manual rehearsal | `[10,20)` | `[30,40]` | `2026-01-01` |
+| Scheduled poll | `[opens,closes)` | `[publicUntil,archiveUntil]` | `unspecified` |
+
+The manual values preserve the existing rehearsal bytes. The recording
+store recognizes the manual profile by its voting interval and skips clock
+checks. Scheduled setup requires
+`20 < opens < closes ≤ publicUntil ≤ archiveUntil ≤ 2^53 − 1`. The lower
+bound reserves the rehearsal interval and the upper bound keeps every
+second exact in the host. No civil date or time zone is inferred.
+
+The [test admission window](submission-wire.md#verify-the-admission-window)
+supports scheduled polls only while the locked definition remains unchanged.
+A manual poll can include definition amendments only while every version
+keeps the manual interval. A credential reissue does not amend a definition.
+These limits apply to this recording path independently of the proposed
+amendment rules in [§4.10](#410-what-may-change-and-when).
+
+The retention pair declares how long the record should be publicly served
+and kept in the archive under [§7.7](07-log.md). Setup checks the order and
+binds the values. It schedules no publication, removal or deletion, and the
+signed times alone cannot establish that a record remained available.
 
 ## 4.2 Contests and options
 

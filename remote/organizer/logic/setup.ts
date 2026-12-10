@@ -2,6 +2,8 @@
 // approve a review, publish a late reply or automatically replay a write.
 import {
   proposalInput,
+  proposalSchedule,
+  sameSchedule,
   type ElectionReview,
   type ProposalInput,
   type ReviewScope,
@@ -52,6 +54,13 @@ function snapshot(value: unknown) {
   if (!isReviewReply(value)) throw Error("invalid-response");
   if (value.review === null) return { review: null, canPropose: value.canPropose };
   const { title, question, definition, roll, code, approved, registrations } = value.review;
+  const schedule = proposalSchedule(value.review.schedule);
+  // UTC dates outside the browser's Date range cannot be reviewed exactly.
+  if (
+    "schedule" in value.review &&
+    (!schedule || Object.values(schedule).some((seconds) => seconds > 8_640_000_000_000))
+  )
+    throw Error("invalid-response");
   const rows = Array.from(registrations, ({ handle, style }) => Object.freeze({ handle, style }));
   return {
     review: Object.freeze({
@@ -61,9 +70,14 @@ function snapshot(value: unknown) {
       roll,
       code,
       approved,
+      ...(schedule && { schedule }),
       registrations: Object.freeze(rows),
     }),
   };
+}
+
+function scopeOf({ definition, roll, code, schedule }: ElectionReview): ReviewScope {
+  return { definition, roll, code, ...(schedule && { schedule }) };
 }
 
 export function setupSession(
@@ -72,12 +86,26 @@ export function setupSession(
 ): SetupSession {
   let state: SetupState = null;
   let account: string | undefined;
+  let previous: ReviewScope | undefined;
   let generation = 0;
   let disposed = false;
   let writing = false;
   const current = (mine: number) => !disposed && mine === generation && ports.current();
 
   function display(next: SetupState, focus?: SetupFocus) {
+    if (next && typeof next === "object") {
+      // A reload after a lost reply must not silently turn scheduled voting
+      // into manual voting, even after the visible panel was suspended.
+      if (
+        previous &&
+        previous.definition === next.definition &&
+        previous.roll === next.roll &&
+        previous.code === next.code &&
+        !sameSchedule(previous.schedule, next.schedule)
+      )
+        throw Error("stale-review");
+      previous = scopeOf(next);
+    }
     state = next;
     show(next, focus);
   }
@@ -118,11 +146,7 @@ export function setupSession(
       if (!current(mine)) return;
       const reply =
         "registrations" in input
-          ? await ports.approve({
-              definition: input.definition,
-              roll: input.roll,
-              code: input.code,
-            })
+          ? await ports.approve(scopeOf(input))
           : await ports.propose(structuredClone(input));
       if (!current(mine)) return;
       const { review } = snapshot(reply);
@@ -152,6 +176,7 @@ export function setupSession(
       disposed = true;
       generation++;
       account = undefined;
+      previous = undefined;
       state = null;
     },
   };

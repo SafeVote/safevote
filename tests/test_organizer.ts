@@ -10,6 +10,9 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { clientAddress, clientNetwork, startOrganizer } from "../remote/organizer/server.ts";
 import type { Organizer } from "../remote/organizer/server.ts";
+import { openApprovalStore } from "../remote/organizer/approval-store.ts";
+import { stageReview, type StagedReview } from "../remote/organizer/review.ts";
+import { isReviewReply } from "../remote/organizer/logic/review.ts";
 import { statement } from "../remote/sqlite.ts";
 const dir = mkdtempSync(join(tmpdir(), "sv-organizer-"));
 const google = { clientId: "demo-client", clientSecret: "example-secret" };
@@ -187,6 +190,8 @@ const otherTexts = [
 const startup = "The service does not start, and the person who started it reads the reason.";
 const unanswered: Readonly<Record<string, string>> = {
   "incomplete-google-config": startup,
+  "invalid-wire":
+    "Only the enrollment encoder throws this. The portal returns invalid-request for malformed schedules.",
   "invalid-origin": startup + " Requests reuse the origin that was checked then.",
   "invalid-rate-limits": startup,
   "invalid-trusted-proxies": startup,
@@ -256,6 +261,88 @@ function approvalRequests(directory: string) {
       ...account,
       ...(chain === undefined ? {} : forwarded(chain)),
     });
+}
+
+// Use a fixed enrollment scope to check the HTTP round trip and the separate
+// display-field comparison, independently of Lean binding the schedule to the pins.
+async function scheduledApproval(): Promise<void> {
+  const directory = join(dir, "scheduled");
+  const store = openApprovalStore(join(dir, "scheduled.sqlite"));
+  const schedule = {
+    opens: 1_900_000_000,
+    closes: 1_900_000_100,
+    publicUntil: 1_900_000_200,
+    archiveUntil: 1_900_000_300,
+  };
+  const proposal = {
+    title: "Library hours",
+    question: "Open on Sundays?",
+    styles: ["east", "west", "east"],
+  };
+  let staged: StagedReview | undefined;
+  try {
+    app = await startOrganizer(directory, {
+      port: 0,
+      review: (issuer, ref) => staged?.resolve(issuer, ref),
+      propose: (issuer, ref) => ({
+        async propose(input) {
+          assert(input.schedule && Object.isFrozen(input.schedule));
+          const mutable = { ...input.schedule };
+          staged = stageReview(store, "town", issuer, ref, {
+            scope: approval,
+            proposal: {
+              title: input.title,
+              question: input.question,
+              registrations: input.styles.map((style, i) => ({
+                handle: Buffer.alloc(32, i + 1),
+                style,
+              })),
+              salt: Buffer.alloc(32),
+              schedule: mutable,
+            },
+          });
+          mutable.closes++;
+          const snapshot = staged.resolve(issuer, ref)?.read();
+          assert(snapshot && Object.isFrozen(snapshot) && Object.isFrozen(snapshot.schedule));
+          return true;
+        },
+      }),
+    });
+    const account = signIn(directory, "scheduled");
+    const propose = (body: unknown) => send("/manage/propose", body, undefined, account);
+    const approve = (body: unknown) => send("/manage/approve", body, undefined, account);
+    await refused(propose({ ...proposal, schedule: null }), 400, "invalid-request");
+    const response = await json(propose({ ...proposal, schedule }));
+    assert(isReviewReply(response) && response.review);
+    assert.deepEqual(response.review.schedule, schedule);
+    assert.equal(response.review.approved, false);
+    const { schedule: shown, ...manual } = response.review;
+    assert(!isReviewReply({ review: manual, schedule: shown }));
+    assert(!isReviewReply({ review: { ...manual, schedule: undefined } }));
+    assert(!isReviewReply({ review: { ...manual, ...schedule } }));
+    await refused(
+      approve({ ...approval, schedule: { ...schedule, opens: null } }),
+      400,
+      "invalid-request",
+    );
+    await refused(approve(approval), 409, "stale-review");
+    for (const field of ["opens", "closes", "publicUntil", "archiveUntil"] as const)
+      await refused(
+        approve({ ...approval, schedule: { ...schedule, [field]: schedule[field] + 1 } }),
+        409,
+        "stale-review",
+      );
+    assert.deepEqual(await json(send("/manage/review", undefined, undefined, account)), response);
+    for (let attempt = 0; attempt < 2; attempt++)
+      assert.deepEqual(await json(approve({ ...approval, schedule })), {
+        review: { ...response.review, approved: true },
+      });
+    await refused(approve(approval), 409, "stale-review");
+    assert.deepEqual(staged?.approvedScope(), approval);
+    await stop();
+  } finally {
+    store.close();
+  }
 }
 
 // Real Better Auth sessions with narrow stand-in service ports. No election,
@@ -634,6 +721,7 @@ try {
   await refused(directApproval("203.0.113.3"), 429, "slow-down");
   await stop();
 
+  await scheduledApproval();
   await managedActions();
 
   // A management-only instance also refuses every retired route.

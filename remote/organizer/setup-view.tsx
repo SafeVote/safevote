@@ -45,7 +45,7 @@ export function SetupView(props: {
               button={() =>
                 props.action(
                   "review.approve",
-                  t("review.approve"),
+                  value.schedule ? t("review.approveSchedule") : t("review.approve"),
                   () => props.approve(value),
                   t("review.approving"),
                 )
@@ -69,6 +69,39 @@ function ReviewDetails(props: { review: Review; button: () => JSX.Element }) {
       <p class="review-question">
         <bdi>{review.question}</bdi>
       </p>
+      <Show
+        when={review.schedule}
+        keyed
+        fallback={
+          <>
+            <h3>{t("review.manual")}</h3>
+            <p class="muted">{t("review.noSchedule")}</p>
+          </>
+        }
+      >
+        {(schedule) => (
+          <>
+            <h3>{t("review.schedule")}</h3>
+            <dl class="review-columns" data-testid="review.schedule">
+              <For each={["opens", "closes", "publicUntil", "archiveUntil"] as const}>
+                {(field) => {
+                  const iso = new Date(schedule[field] * 1000).toISOString().replace(".000Z", "Z");
+                  return (
+                    <div>
+                      <dt>{t(`review.${field}` as const)}</dt>
+                      <dd>
+                        <time dir="ltr" datetime={iso}>
+                          {iso}
+                        </time>
+                      </dd>
+                    </div>
+                  );
+                }}
+              </For>
+            </dl>
+          </>
+        )}
+      </Show>
       <div class="review-columns">
         <div>
           <h3>{t("review.voters")}</h3>
@@ -107,7 +140,7 @@ function ReviewDetails(props: { review: Review; button: () => JSX.Element }) {
         when={!review.approved}
         fallback={
           <p class="done" data-testid="review.approved" id="review-approved">
-            {t("review.approved")}
+            {review.schedule ? t("review.scheduleApproved") : t("review.approved")}
           </p>
         }
       >

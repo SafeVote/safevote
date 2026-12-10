@@ -63,6 +63,8 @@ const { t } = createI18n(
       signature: "Choose signature file and submit",
       waiting: "Keep this page open and visible while SafeVote checks your ballot.",
       retry: "Retry the same ballot",
+      outsideWindow:
+        "The voting service says it’s outside voting hours. Check the schedule with your organizer. If you already tried to vote, retry the same ballot to check for a receipt.",
       uncertain:
         "Your ballot may already be recorded. Retry to check it using the exact same signed ballot. You don’t need to sign again.",
       stay: "This browser saved an encrypted copy for retry. If you leave, use the same code and assignment file to reopen it in this browser. Don’t clear its site data.",
@@ -298,7 +300,7 @@ export function Voter(props: { state: State; actions: Actions }): JSX.Element {
               />
             </Match>
             <Match when={phase() === "retry"}>
-              <p>{t("uncertain")}</p>
+              <p>{props.state.outsideWindow ? t("outsideWindow") : t("uncertain")}</p>
               <p class="voter-warning">{t("stay")}</p>
               <Button data-testid="retry" onClick={() => props.actions.retry()}>
                 {t("retry")}

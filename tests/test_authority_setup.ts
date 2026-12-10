@@ -4,7 +4,11 @@ import assert from "node:assert/strict";
 import { createTestAuthorities, type TestAuthorities } from "../remote/format2/authorities.ts";
 import { createCheckpointSigner } from "../remote/format2/checkpoint.ts";
 import { freshTestProposal, openTestRoll } from "../remote/format2/enrollment.ts";
-import { provisionTestElection, type TestProposal } from "../remote/format2/setup.ts";
+import {
+  enrollmentScope,
+  provisionTestElection,
+  type TestProposal,
+} from "../remote/format2/setup.ts";
 import { consumeEnrollment } from "../remote/format2/enrollment-proof.ts";
 import { frame, setupReport, verifyHead } from "../remote/format2/recording.ts";
 import { item } from "./helpers.ts";
@@ -39,6 +43,7 @@ const evidence = consumeEnrollment(approved.scope, approved);
 const inputs = [
   Buffer.from(proposal.title),
   Buffer.from(proposal.question),
+  Buffer.of(0),
   proposal.salt,
   ...proposal.registrations.flatMap(({ handle, style }) => [handle, Buffer.from(style)]),
   authorities.issuer.row.publicKey,
@@ -74,9 +79,13 @@ for (const [index, invalid] of [
   [0, Buffer.from("   ")],
   [1, Buffer.of(0xff)],
   [1, Buffer.alloc(257, 65)],
-  [2, Buffer.alloc(31)],
-  [3, item(inputs, 5)],
-  [4, Buffer.from("side")],
+  [2, Buffer.of(1)],
+  [2, Buffer.of(2)],
+  [2, Buffer.alloc(33)],
+  [2, Buffer.alloc(34)],
+  [3, Buffer.alloc(31)],
+  [4, item(inputs, 6)],
+  [5, Buffer.from("side")],
 ] as const) {
   await assert.rejects(
     setupReport(undefined, "review-test", wire(inputs.with(index, invalid))),
@@ -87,6 +96,74 @@ await assert.rejects(
   setupReport(undefined, "review-test", Buffer.concat([review, evidence.proof])),
   /invalid-wire/,
 );
+
+// The schedule frame is mandatory even in manual mode. The old packet
+// without it must not be interpreted as a request for a manual election.
+await assert.rejects(
+  setupReport(undefined, "review-test", wire(inputs.toSpliced(2, 1))),
+  /invalid-wire/,
+);
+const schedule = {
+  opens: 0x100000001,
+  closes: 0x100000101,
+  publicUntil: 0x100000201,
+  archiveUntil: Number.MAX_SAFE_INTEGER,
+};
+// An independent big-endian vector includes seconds above 32 bits.
+const scheduledFrame = Buffer.from(
+  "01000000010000000100000001000001010000000100000201001fffffffffffff",
+  "hex",
+);
+const scheduled = { ...proposal, schedule };
+const reviewed = await enrollmentScope(scheduled, authorities, evidence.keys);
+assert.notEqual(reviewed.definition, approved.scope.definition);
+assert.notEqual(reviewed.code, approved.scope.code);
+assert.deepEqual(
+  await setupReport(undefined, "review-test", wire(inputs.with(2, scheduledFrame))),
+  {
+    definition: reviewed.definition,
+    roll: reviewed.roll,
+    election: reviewed.code,
+  },
+);
+for (const change of [
+  { opens: 20 },
+  { opens: schedule.closes },
+  { closes: schedule.opens - 1 },
+  { publicUntil: schedule.closes - 1 },
+  { archiveUntil: schedule.publicUntil - 1 },
+]) {
+  await assert.rejects(
+    enrollmentScope(
+      { ...proposal, schedule: { ...schedule, ...change } },
+      authorities,
+      evidence.keys,
+    ),
+    /definition\.invalid/,
+  );
+}
+await enrollmentScope(
+  { ...proposal, schedule: { opens: 21, closes: 22, publicUntil: 22, archiveUntil: 22 } },
+  authorities,
+  evidence.keys,
+);
+for (const invalid of [
+  undefined,
+  null,
+  {},
+  [],
+  { ...schedule, extra: 1 },
+  { ...schedule, opens: "21" },
+  { ...schedule, closes: -1 },
+  { ...schedule, publicUntil: 30.5 },
+  { ...schedule, archiveUntil: Number.MAX_SAFE_INTEGER + 1 },
+]) {
+  await assert.rejects(
+    // @ts-expect-error A malformed schedule may arrive from an untyped caller.
+    enrollmentScope({ ...proposal, schedule: invalid }, authorities, evidence.keys),
+    /invalid-wire/,
+  );
+}
 
 const bad = await nextRoll();
 await assert.rejects(
@@ -159,6 +236,26 @@ for (const field of ["title", "question", "style", "handle", "salt", "authority"
   );
   assert.equal(earlyCalls, 0, field);
 }
+
+// Change one approved field at a time while preserving a valid ordering.
+// Both directions of the manual/scheduled switch must also require approval.
+for (const changed of [
+  proposal,
+  { ...scheduled, title: "A new vote" },
+  { ...scheduled, question: "A different question?" },
+  { ...scheduled, schedule: { ...schedule, opens: schedule.opens - 1 } },
+  { ...scheduled, schedule: { ...schedule, closes: schedule.closes - 1 } },
+  { ...scheduled, schedule: { ...schedule, publicUntil: schedule.publicUntil - 1 } },
+  { ...scheduled, schedule: { ...schedule, archiveUntil: schedule.archiveUntil - 1 } },
+]) {
+  const token = await nextRoll(scheduled, blocked);
+  await assert.rejects(provisionTestElection(token, blocked, changed), /enrollment\.signature/);
+}
+await assert.rejects(
+  provisionTestElection(await nextRoll(proposal, blocked), blocked, scheduled),
+  /enrollment\.signature/,
+);
+assert.equal(earlyCalls, 0);
 
 const calls: string[] = [];
 const refusing = {

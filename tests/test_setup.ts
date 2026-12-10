@@ -9,7 +9,12 @@ import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { encode } from "./reference/cbor.ts";
 import { prepareVotingClose } from "../remote/format2/close.ts";
 import { operate, rehearse } from "../remote/format2/operator.ts";
-import { checkReissue, proposeReissue, type Pins } from "../remote/format2/recording.ts";
+import {
+  checkReissue,
+  proposeReissue,
+  verifiedWindow,
+  type Pins,
+} from "../remote/format2/recording.ts";
 import { setupTestElection } from "./setup-election.ts";
 import { fieldsOf, parse } from "./helpers.ts";
 
@@ -44,6 +49,7 @@ try {
   assert(primary.handle.equals(replacement.handle));
   assert(!primary.handle.equals(first.second.handle));
   assert(!primary.credential.equals(replacement.credential));
+  assert.equal(await verifiedWindow(pins, history), null);
   const start = verify(pins, "verify-admissions", history);
   assert.deepEqual(start["ballots"], []);
   assert.equal(start["registrations"], 3);

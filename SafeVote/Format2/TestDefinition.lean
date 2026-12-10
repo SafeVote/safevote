@@ -22,7 +22,22 @@ private def style (id a b : String) : Value :=
   .array [.text id,.array [.text "ward"],.array [],.array [.text "en"],
     .array [.array [.text "city",.array [.text a,.text b]]],.array []]
 
-def encode (title question : String) (keys : List Bytes) : Check Bytes := do
+structure Schedule where
+  opens : UInt64
+  closes : UInt64
+  publicUntil : UInt64
+  archiveUntil : UInt64
+
+/-- The manual rehearsal keeps its historical bytes. Scheduled runs supply
+    absolute seconds only, without asserting a local calendar date. -/
+def encode (title question : String) (schedule : Option Schedule) (keys : List Bytes) :
+    Check Bytes := do
+  let (date, times) ← match schedule with
+    | none => pure ("2026-01-01", (⟨10,20,30,40⟩ : Schedule))
+    | some s => do
+      require (20 < s.opens && s.opens < s.closes && s.closes ≤ s.publicUntil &&
+        s.publicUntil ≤ s.archiveUntil && s.archiveUntil ≤ 9007199254740991) "definition.invalid"
+      pure ("unspecified", s)
   let a ← authorities keys
   let contest : Value := .array [.text "city",.text "measure",
     english question,.text "ward",.text "plurality",
@@ -31,12 +46,12 @@ def encode (title question : String) (keys : List Bytes) : Check Bytes := do
     .array [],.array []]
   let policy : Value := .array [.text "reissue",.array [],.text "auto",.array [],
     .array [.text "draft-check"],.array [.uint 0,.uint 0],.uint 1,.array [],
-    .array [.text "voter-hybrid"],.uint 1,.array [.uint 30,.uint 40],
+    .array [.text "voter-hybrid"],.uint 1,.array [.uint times.publicUntil,.uint times.archiveUntil],
     .array [.uint 1,.uint 2,.uint 2,.uint 3,.uint 0],.array []]
   return Cbor.encode (.array [.text "sv2",.text SuiteSpec.int4096.id.val,.text "test",
     .array [.uint 1,.array []],
-    .array [.text "town",english title,.text "local",.text "2026-01-01",
-      .uint 10,.uint 20,.array []],
+    .array [.text "town",english title,.text "local",.text date,
+      .uint times.opens,.uint times.closes,.array []],
     .array [.array [.text "ward",.text "district",english "Ward",.array [],.array []]],
     .array [],.array [],.array [contest],.array [style "west" "no" "yes",style "east" "yes" "no"],
     Authorities.codec.enc a,policy,.array []])

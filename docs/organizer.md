@@ -18,15 +18,35 @@ Run `make review-election` to practice setup. If you want to cast ballots, [star
 
 1. **Sign in.** Open the registration link printed in the terminal. Create an account with a passkey or sign in. Paste your private account code into the terminal when prompted.
 2. **Write the question.** Open the dashboard in the same browser profile. Under **Set up an election**, enter a title and one yes/no question. Pick a ballot style for each of the three voters. West shows No first. East shows Yes first.
-3. **Check the voter list.** Select **Review election and voter list**. Check the wording, each public voter ID and its ballot style. Compare all three codes on the dashboard with the terminal. They’re labeled **Election definition**, **Voter list** and **Election code**. Stop if any differ.
-4. **Save the two codes you’ll need later.** The offline receipt checker calls the **Election definition** value the *definition pin*. Save it and the **Election code** separately from the result.
-5. Choose **Approve election and voter list**, then press Enter in the terminal. SafeVote enrolls the devices, runs the key ceremony and checks the opening record.
+3. **Choose the timing.** Leave **Set voting and retention times (UTC)** unchecked to practice at your own pace. To use a schedule, check the box and [enter all four times](#schedule-voting-and-retention).
+4. **Review the election.** Select **Review election and voter list**. Check the wording, each public voter ID and its ballot style. Compare **Manual timing** or all four UTC times with the terminal. Compare the three codes labeled **Election definition**, **Voter list** and **Election code**. Stop if anything differs or a time is missing.
+5. **Save the two codes you’ll need later.** The offline receipt checker calls the **Election definition** value the *definition pin*. Save it and the **Election code** separately from the result.
+6. Choose **Approve election and voter list** or **Approve election, schedule and voter list**, then press Enter in the terminal. SafeVote enrolls the devices, runs the key ceremony and checks the opening record.
+
+If the dashboard can’t confirm approval, choose **Reload review**. Check the saved details before deciding whether to approve again. Pressing Enter in the terminal before approval prints the comparison again.
 
 [Set up the question](screenshots/organizer.png) · [Review the voter list and election codes](screenshots/roster.png)
 
 The terminal prints a command to check the opening record again. You’ll find `admissions.sva` and `pins.json` under `build/reviews/<id>/`. The record has three registrations and no ballots. The dashboard and terminal run on the same computer, so their agreement alone can’t authenticate the election independently.
 
 With `make review-election`, setup ends here and the signing devices shut down. The accounts and approval journal stay in `organizer-data/`. To cancel setup, type `quit` at a prompt.
+
+### Schedule voting and retention
+
+Enter each time in UTC, including seconds and the final `Z`. For example, `2030-01-01T09:00:00Z` means 09:00 UTC on January 1, 2030. Choose dates that leave you enough time for setup, voting and key replacement.
+
+| Field | What to enter |
+| --- | --- |
+| **Voting opens** | The first second when a new ballot or key replacement can be accepted. |
+| **Voting closes** | A later time. From this second onward, the operator can close and count once pending work finishes. |
+| **Keep public records until** | A time at or after voting closes. |
+| **Keep the archive until** | A time at or after the public retention deadline. |
+
+The signed election definition records these times. Both SQLite and PostgreSQL check voting hours when reserving a new ballot or key replacement. A request that already secured a place can finish after closing. The operator still needs to close and count.
+
+If the service reports that voting is outside its hours while you expect it to be open, check the service clock. A clock that has moved backward can also block new requests. Don’t change the schedule or the stored record to force a vote through.
+
+You’re responsible for keeping the records. The rehearsal doesn’t automatically publish, archive or delete files at the retention deadlines.
 
 ## Run a complete Format 2 test election
 
@@ -39,7 +59,7 @@ The **registrar** approves the question and voter list and can replace a voting 
 **Set up the poll**
 
 1. Open the printed registration link. Create a passkey account for the registrar or sign in. Paste that account’s private code at the first prompt. At the second prompt, open the link in the other profile and sign in as the operator. Check the account before pasting its code. The terminal hides your input.
-2. In the registrar’s profile, follow [steps 2–5 above](#create-a-format-2-test-election) to approve the question and voter list. Keep the definition pin and election code for the receipt checks.
+2. In the registrar’s profile, follow [steps 2–6 above](#create-a-format-2-test-election) to approve the question, timing and voter list. Keep the definition pin and election code for the receipt checks.
 3. **Keep the terminal open until you download the result.** It prints the voter site address, the first voter’s private assignment file path and the assignment code just below it.
 
 **Cast the first ballot**
@@ -71,6 +91,9 @@ You should find **all three ballots** in the record. The first is excluded. The 
 | You need an assignment again | While voting is open, type the active device name alone. Use `primary` before replacement, `replacement` afterward or `second` for the other voter. The original code survives a supervised restart, even if the file changes. The terminal can’t restore a lost file. |
 | The page can’t verify the assignment | Choose **Try again** and check the file and code with the organizer. Never calculate a new code from the file you’re checking. |
 | The device refuses to sign | Check the device name against the assignment. A device refuses a different election, voter or key. The primary and replacement devices belong to the same voter but can’t sign each other’s requests. |
+| The voter site says it’s outside voting hours | Check the UTC schedule. If you submitted earlier, choose **Retry the same ballot** to check for a receipt. |
+| The registrar sees **Voting key replacement declined** | If voting hasn’t started, wait until opening, choose **Refresh assignment** and review the latest record. You can’t start a replacement after closing. |
+| The operator sees **Too early to close voting** | Wait until the scheduled closing time, choose **Refresh assignment** and review the latest record before trying again. |
 | You lost the reply after submitting | Choose **Retry the same ballot** to resend the saved signed ballot. If you left the page, reopen the same voter address in the original browser profile, enter the same code and open the original assignment file first. Keep the browser’s site data. |
 | The dashboard says **Result unconfirmed** | Choose **Retry the same request** to check whether the key replacement or close took effect. |
 
@@ -212,7 +235,7 @@ Run `make hosted-format2-browser-test` with the [PostgreSQL and browser prerequi
 
 | Command | What it checks |
 | --- | --- |
-| `make hosted-browser-test` | The SQLite poll, proposal approval, account isolation, passkey sign-in and sign-out. |
+| `make hosted-browser-test` | The SQLite poll, scheduled approval, account isolation, passkey sign-in and sign-out. |
 | `make poll-test` | The [terminal and browser journey](../tests/test_poll.ts) with SQLite, including file signing, operator handover, supervised restarts and offline receipts. |
 | `make hosted-format2-test` | Organizer assignments, approval storage, service roles, voting and PostgreSQL recording and recovery. |
 | `make postgres-poll-test` | The packaged poll on a disposable PostgreSQL cluster, including byte-for-byte replay after shutdown. |

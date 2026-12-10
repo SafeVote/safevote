@@ -1,7 +1,7 @@
 -- Test-mode Format 2 only. Install as a dedicated owner. Use a distinct,
 -- non-owner login for each tenant, never SET ROLE on a shared login. Give
 -- application roles only the rights in grantFormat2. Lean checks evidence
--- outside transactions. These functions constrain storage transitions only.
+-- outside transactions and checks the clock sample under the election lock.
 BEGIN;
 CREATE SCHEMA sv_format2;
 REVOKE ALL ON SCHEMA sv_format2 FROM PUBLIC;
@@ -10,6 +10,13 @@ CREATE TABLE sv_format2.election (
   tenant name NOT NULL DEFAULT session_user,
   definition text COLLATE "C" NOT NULL CHECK (definition ~ '^[0-9a-f]{64}$'),
   code text COLLATE "C" NOT NULL CHECK (code ~ '^[0-9a-f]{64}$'),
+  -- Only the signed manual rehearsal has no wall-clock interval.
+  opens bigint,
+  closes bigint,
+  high bigint NOT NULL DEFAULT 0 CHECK (high BETWEEN 0 AND 9007199254740991),
+  CHECK ((opens IS NULL AND closes IS NULL AND high=0) OR
+         (opens IS NOT NULL AND closes IS NOT NULL AND
+          0 <= opens AND opens < closes AND closes <= 9007199254740991)),
   PRIMARY KEY (tenant,definition,code)
 );
 
@@ -76,11 +83,13 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION sv_format2.provision(d text, c text, n integer, r text, h bytea)
+CREATE FUNCTION sv_format2.provision(d text, c text, n integer, r text, h bytea,
+                                     start_at bigint DEFAULT NULL, stop_at bigint DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
   -- A transferred election keeps its original key permanently reserved.
-  INSERT INTO sv_format2.election(definition,code) VALUES(d,c) ON CONFLICT DO NOTHING;
+  INSERT INTO sv_format2.election(definition,code,opens,closes)
+    VALUES(d,c,start_at,stop_at) ON CONFLICT DO NOTHING;
   IF NOT FOUND THEN RAISE EXCEPTION 'election-exists'; END IF;
   INSERT INTO sv_format2.history(definition,code,size,root,history) VALUES(d,c,n,r,h);
 END
@@ -89,11 +98,12 @@ $$;
 -- Hold exactly one election row until the transaction ends. The caller
 -- uses READ COMMITTED so subsequent reads see the previous lock holder.
 CREATE FUNCTION sv_format2.lock_election(d text, c text)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+RETURNS sv_format2.election LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE locked sv_format2.election;
 BEGIN
   IF current_setting('transaction_isolation') <> 'read committed'
     THEN RAISE EXCEPTION 'invalid-isolation'; END IF;
-  PERFORM FROM sv_format2.election
+  SELECT * INTO locked FROM sv_format2.election
     WHERE tenant=session_user AND definition=d AND code=c FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'wrong-election'; END IF;
   -- A transfer moves every history but leaves the source election row.
@@ -102,27 +112,84 @@ BEGIN
   IF NOT EXISTS (SELECT FROM sv_format2.history
     WHERE tenant=session_user AND definition=d AND code=c)
     THEN RAISE EXCEPTION 'writer-retired'; END IF;
+  RETURN locked;
+END
+$$;
+
+-- Only the migration owner can replace this clock in a disposable test
+-- cluster. Neither a client timestamp nor transaction start time is used.
+CREATE FUNCTION sv_format2.clock() RETURNS bigint LANGUAGE sql VOLATILE
+  SET search_path=pg_catalog,pg_temp AS $$
+  SELECT floor(extract(epoch FROM clock_timestamp()))::bigint
+$$;
+
+CREATE TYPE sv_format2.observation AS (
+  prior bigint, observed bigint, high bigint, allowed boolean
+);
+
+-- A direct SQL write must obey the same fence. Return its exact observation
+-- so Lean can check the decision before the application commits. Refusals
+-- return normally, preserving the high-water mark even without a new slot.
+CREATE FUNCTION sv_format2.observe_window(d text, c text, freezing boolean)
+RETURNS sv_format2.observation LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE locked sv_format2.election; result sv_format2.observation;
+BEGIN
+  locked := sv_format2.lock_election(d,c);
+  IF locked.opens IS NULL THEN RETURN (0::bigint,0::bigint,0::bigint,true); END IF;
+  result.prior := locked.high;
+  result.observed := sv_format2.clock();
+  IF result.observed IS NULL OR result.observed NOT BETWEEN 0 AND 9007199254740991
+    THEN RAISE EXCEPTION 'invalid-clock'; END IF;
+  result.high := greatest(locked.high,result.observed);
+  IF result.high > locked.high THEN
+    UPDATE sv_format2.election SET high=result.high
+      WHERE tenant=session_user AND definition=d AND code=c;
+  END IF;
+  IF freezing THEN
+    result.allowed := result.observed >= locked.closes AND NOT EXISTS (
+      SELECT FROM sv_format2.slots WHERE tenant=session_user AND definition=d AND code=c AND note IS NULL);
+  ELSE
+    result.allowed := locked.opens <= result.observed AND result.observed < locked.closes
+      AND locked.high <= result.observed;
+  END IF;
+  RETURN result;
 END
 $$;
 
 -- Check the fence again for direct calls to the granted write functions.
-CREATE FUNCTION sv_format2.writable(d text, c text, n integer)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+CREATE FUNCTION sv_format2.writable(d text, c text, n integer, operation text, r text DEFAULT NULL)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE locked sv_format2.election; latest record; refusal text;
 BEGIN
-  PERFORM sv_format2.lock_election(d,c);
+  locked := sv_format2.lock_election(d,c);
+  SELECT size,root INTO latest FROM sv_format2.history
+    WHERE tenant=session_user AND definition=d AND code=c ORDER BY size DESC LIMIT 1;
   IF EXISTS (SELECT FROM sv_format2.frozen WHERE tenant=session_user AND definition=d AND code=c)
-    THEN RAISE EXCEPTION 'recording-frozen'; END IF;
-  IF n IS DISTINCT FROM (SELECT max(size) FROM sv_format2.history
-    WHERE tenant=session_user AND definition=d AND code=c)
-    THEN RAISE EXCEPTION 'stale-head'; END IF;
+    THEN refusal := 'recording-frozen';
+  ELSIF n IS DISTINCT FROM latest.size OR (operation='freeze' AND r IS DISTINCT FROM latest.root)
+    THEN refusal := 'stale-head';
+  ELSIF operation <> 'complete' AND EXISTS (SELECT FROM sv_format2.slots
+    WHERE tenant=session_user AND definition=d AND code=c AND note IS NULL)
+    THEN refusal := 'recording-pending';
+  ELSE RETURN true;
+  END IF;
+  -- A scheduled claim must commit its observation even when the position
+  -- was stale or occupied. Completing a prior reservation has no new clock.
+  IF locked.opens IS NOT NULL AND operation <> 'complete' THEN RETURN false; END IF;
+  RAISE EXCEPTION '%', refusal;
 END
 $$;
 
 CREATE FUNCTION sv_format2.reserve(d text, c text, n integer, p bytea, cred bytea)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+RETURNS sv_format2.observation LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE result sv_format2.observation;
 BEGIN
-  PERFORM sv_format2.writable(d,c,n);
+  result := sv_format2.observe_window(d,c,false);
+  IF NOT result.allowed THEN RETURN result; END IF;
+  result.allowed := sv_format2.writable(d,c,n,'reserve');
+  IF NOT result.allowed THEN RETURN result; END IF;
   INSERT INTO sv_format2.slots(definition,code,position,payload,credential) VALUES(d,c,n,p,cred);
+  RETURN result;
 END
 $$;
 
@@ -130,7 +197,7 @@ CREATE FUNCTION sv_format2.complete(d text, c text, n integer, p bytea, cred byt
                                     signed_note bytea, r text, h bytea)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
-  PERFORM sv_format2.writable(d,c,n);
+  PERFORM sv_format2.writable(d,c,n,'complete');
   UPDATE sv_format2.slots SET note=signed_note
     WHERE tenant=session_user AND definition=d AND code=c AND position=n
       AND payload=p AND credential=cred AND note IS NULL AND signed_note IS NOT NULL;
@@ -140,16 +207,15 @@ END
 $$;
 
 CREATE FUNCTION sv_format2.freeze(d text, c text, n integer, r text)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+RETURNS sv_format2.observation LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE result sv_format2.observation;
 BEGIN
-  PERFORM sv_format2.writable(d,c,n);
-  IF EXISTS (SELECT FROM sv_format2.slots
-    WHERE tenant=session_user AND definition=d AND code=c AND note IS NULL)
-    THEN RAISE EXCEPTION 'recording-pending'; END IF;
-  INSERT INTO sv_format2.frozen(definition,code,size,root)
-    SELECT definition,code,size,root FROM sv_format2.history
-    WHERE tenant=session_user AND definition=d AND code=c AND size=n AND root=r;
-  IF NOT FOUND THEN RAISE EXCEPTION 'stale-head'; END IF;
+  result := sv_format2.observe_window(d,c,true);
+  IF NOT result.allowed THEN RETURN result; END IF;
+  result.allowed := sv_format2.writable(d,c,n,'freeze',r);
+  IF NOT result.allowed THEN RETURN result; END IF;
+  INSERT INTO sv_format2.frozen(definition,code,size,root) VALUES(d,c,n,r);
+  RETURN result;
 END
 $$;
 

@@ -11,6 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { openApprovalStore } from "../remote/organizer/approval-store.ts";
 import { en } from "../ui/i18n/locales/en/organizer.ts";
 import { chosenEngine, launchBrowser } from "./browser.ts";
+import { checkPage } from "./accessibility.ts";
 import { virtualPasskey } from "./virtual-passkey.ts";
 import { parse, fieldsOf, item } from "./helpers.ts";
 
@@ -91,14 +92,56 @@ try {
       animations: "disabled",
     });
   }
+  const timing = page.getByTestId("field.proposal.scheduled");
+  assert(!(await timing.isChecked()));
+  assert.equal(await page.getByTestId("field.proposal.opens").count(), 0);
+  await timing.check();
+  await propose.click();
+  const times = {
+    opens: "2030-01-01T00:00:01Z",
+    closes: "2030-01-02T00:00:02Z",
+    publicUntil: "2030-02-01T00:00:03Z",
+    archiveUntil: "2031-01-01T00:00:04Z",
+  };
+  const opens = page.getByTestId("field.proposal.opens");
+  assert(await opens.evaluate((el) => el === document.activeElement));
+  for (const key of Object.keys(times)) {
+    assert.equal(
+      await page.getByTestId("field.proposal." + key).getAttribute("aria-invalid"),
+      "true",
+    );
+  }
+  await timing.uncheck();
+  assert.equal(await opens.count(), 0);
+  await timing.check();
+  for (const [key, time] of Object.entries(times)) {
+    await page.getByTestId("field.proposal." + key).fill(time);
+  }
+  await opens.fill("2030-02-30T00:00:01Z");
+  await propose.click();
+  assert.equal(await opens.getAttribute("aria-invalid"), "true");
+  assert(!requests.includes("/manage/propose"));
+  await opens.fill(times.opens);
+  await checkPage(page, "scheduled election form");
   await capture("organizer");
   await propose.click();
   await page.getByTestId("review.approve").waitFor();
-  await expectLine(/Election code/);
+  async function compareSchedule() {
+    await expectLine(/^Voting and retention times \(UTC\)$/);
+    for (const key of ["opens", "closes", "publicUntil", "archiveUntil"] as const) {
+      const line = await lines.next();
+      assert.equal(line.value, en[`review.${key}`] + "  " + times[key]);
+    }
+    await expectLine(/Election code/);
+  }
+  await compareSchedule();
   await capture("roster");
   child.stdin.write("\n");
   await expectLine(/Still waiting for dashboard approval/);
   const panel = page.getByTestId("review.panel");
+  await compareSchedule();
+  await panel.getByRole("heading", { name: en["review.schedule"], exact: true }).waitFor();
+  assert.deepEqual(await panel.locator("time").allTextContents(), Object.values(times));
   const reviewed = await panel.locator("dl code").allTextContents();
   assert.equal(reviewed.length, 3);
   // Commit the actual approval but lose the reply. Only an explicit read
@@ -125,6 +168,7 @@ try {
   assert(read > 0 && reload.slice(0, read).includes("/manage/reference"));
   assert(reload.slice(read + 1).includes("/manage/reference"));
   assert.deepEqual(await panel.locator("dl code").allTextContents(), reviewed);
+  assert.deepEqual(await panel.locator("time").allTextContents(), Object.values(times));
   assert.deepEqual(
     requests.filter((path) => path === "/manage/propose" || path === "/manage/approve"),
     ["/manage/propose", "/manage/approve"],

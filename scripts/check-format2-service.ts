@@ -29,6 +29,7 @@ const entries = [
   "remote/format2/service.ts",
   "remote/format2/routes.ts",
 ];
+const schedule = "remote/format2/schedule.ts";
 const coordinator = "remote/format2/coordinator.ts";
 const recording = "remote/format2/recording.ts";
 const finalize = "remote/format2/finalize.ts";
@@ -59,7 +60,13 @@ const allowed = new Map<string, readonly string[]>([
   ["remote/format2/composite.ts", ["node:crypto", "node:child_process", "node:url"]],
   [
     "remote/format2/setup.ts",
-    ["remote/format2/enrollment-proof.ts", "remote/format2/checkpoint-ports.ts", recording, fields],
+    [
+      "remote/format2/enrollment-proof.ts",
+      "remote/format2/checkpoint-ports.ts",
+      recording,
+      fields,
+      schedule,
+    ],
   ],
   ["remote/format2/enrollment-proof.ts", ["node:crypto", recording]],
   ["remote/format2/checkpoint-ports.ts", [recording]],
@@ -109,8 +116,9 @@ const allowed = new Map<string, readonly string[]>([
     "remote/organizer/lifecycle.ts",
     [recording, "remote/organizer/assignments.ts", "remote/organizer/review-port.ts"],
   ],
-  ["remote/organizer/review-port.ts", []],
-  ["remote/organizer/review.ts", []],
+  [schedule, [fields]],
+  ["remote/organizer/review-port.ts", [schedule]],
+  ["remote/organizer/review.ts", ["remote/organizer/review-port.ts"]],
   ["remote/organizer/proposal.ts", ["remote/organizer/review.ts"]],
   ["deploy/postgres/format2.ts", [coordinator, recording]],
   [

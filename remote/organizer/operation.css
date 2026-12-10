@@ -19,7 +19,13 @@
     background: var(--color-secondary);
     color: var(--color-secondary-foreground);
   }
-  .operation-panel:is([data-phase="confirm"], [data-phase="uncertain"], [data-phase="stale"])
+  .operation-panel:is(
+      [data-phase="confirm"],
+      [data-phase="uncertain"],
+      [data-phase="stale"],
+      [data-phase="still-open"],
+      [data-phase="outside-window"]
+    )
     .operation-effect {
     background: var(--color-warning-surface);
     border-inline-start: 0.25rem solid var(--color-warning);

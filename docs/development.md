@@ -18,6 +18,19 @@ Run [`make review-election`](organizer.md#create-a-format-2-test-election) to se
 
 Run [`make run-election`](organizer.md#run-a-complete-format-2-test-election) to keep the same election open after approval and use the full voter and organizer screens. No database server or cloud account is needed. Run `make poll-test` to drive two passkey profiles, three file handoffs, replacement, closing and verification in an isolated working directory. This test uses Chromium and the local native Lean executable.
 
+### Test a voting schedule
+
+Choose manual timing for a poll you want to close at will. To test a scheduled poll, compare all four UTC times on the dashboard and in the terminal before approval. The first two control when a new ballot or replacement can reserve a place in the log. The other two record the public and archive retention deadlines. The admission checks do not test deletion at those deadlines.
+
+The automated checks use controlled clocks, so you can exercise both sides of the deadline without waiting or changing your system clock.
+
+| What to check | Run from the repository root |
+| --- | --- |
+| Proposal and recovery screens | `make organizer-session-test voter-session-test` checks UTC input, review and approval, and how both sites handle a timing refusal. The voter keeps the signed packet for retry. Neither test needs a browser. |
+| Signed schedule and local storage | `make format2-operator-test` checks the [native clock decisions](../tests/test_clock_command.ts) and [SQLite recording](../tests/recording-window.ts). Opening is inclusive and closing is exclusive. A reservation made in time can finish after a restart. An observed cutoff survives a clock rollback. |
+| Concurrent requests | `make spec-test` compares [Quint traces](../specs/admission-window.qnt) with Lean, including two requests competing for one position. `make hosted-format2-test` checks the [PostgreSQL writer](../deploy/postgres/test-window.ts) when a lock delays a request past closing and when another writer takes over. |
+| Browser journeys | `make hosted-browser-test` checks scheduled approval against the terminal and runs a manual poll in Chromium. `make format2-recording-test` submits a [fresh signed ballot](../tests/test_rehearsal.ts) before opening and retries the same bytes at opening in Chromium and WebKit. |
+
 ### Check the PostgreSQL path
 
 Use [the PostgreSQL poll](organizer.md#run-the-poll-with-postgresql) to run both sites against a dedicated local writer. [`make package-poll`](organizer.md#package-the-postgresql-poll) builds the local runtime with the Format 2-only Lean CLI. `make postgres-poll-test` runs that package, provisions a temporary database and exercises the same terminal and browser flow through tally replay. The usual `make run-election` still works without any PostgreSQL installation.
@@ -106,7 +119,13 @@ Use `make screens-test` to capture synthetic stories. Review each image before s
 
 ## Continuous integration
 
-The [CI workflow](../.github/workflows/ci.yml) runs on every pull request and on pushes to `main`. One job runs `make check`. Another runs `make spec`. A third installs the pinned Lean toolchain and runs `make doctor`, `make test`, `make ui-test`, `make spec-test`, `make hosted-test` on disposable PostgreSQL clusters, browser journeys, `make accessibility-test`, `make screens-test` and `make engines-test`. It keeps the pictures of every story as the `screens` artifact of the run. Native client tests are not in CI yet. Run them locally for the changes listed above. CI runs `make served-test` and checks browser integrity in Chromium and WebKit. The [reproduction workflow](../.github/workflows/reproduce.yml) runs separately on selected pushes and on demand. [Reproducible builds](reproducible-builds.md#open-work) lists what is open.
+The [CI workflow](../.github/workflows/ci.yml) runs on every pull request and on pushes to `main`. Separate jobs run `make check` and `make spec`. Three more jobs install the pinned Lean toolchain and run `make doctor` and `make build` before testing their part of the system.
+
+- **Core** runs `make test`, including the signed schedule and SQLite checks, then `make ui-test served-test`.
+- **Service** runs `make spec-test` and `make hosted-test`, including the PostgreSQL cutoff and recovery checks on disposable clusters.
+- **Browsers** runs the local and PostgreSQL journeys, integrity and accessibility checks, `make screens-test` and `make engines-test`. Download the `screens` artifact to inspect every story.
+
+The [Wasm workflow](../.github/workflows/wasm.yml) runs the fresh ballot tests on selected pushes to `main` and on demand. Run the native client tests locally for the changes listed above. The [reproduction workflow](../.github/workflows/reproduce.yml) runs separately on selected pushes and on demand. [Reproducible builds](reproducible-builds.md#open-work) lists what is open.
 
 The formatting commit that introduced oxfmt is listed in [.git-blame-ignore-revs](../.git-blame-ignore-revs). Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so that `git blame` skips it. See [CONTRIBUTING](../CONTRIBUTING.md) for the standard a change must meet.
 

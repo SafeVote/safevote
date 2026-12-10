@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { initialProposal, validateProposal } from "../remote/organizer/logic/proposal-form.ts";
+import { utcSeconds } from "../remote/organizer/utc.ts";
 import { proposalInput } from "../remote/organizer/review-port.ts";
 
 const draft = initialProposal();
@@ -26,6 +27,46 @@ assert.deepEqual(submitted.value, {
 assert.deepEqual(proposalInput(submitted.value), submitted.value);
 
 const valid = submitted.value;
+const times = {
+  opens: "1970-01-01T00:00:00Z",
+  closes: "2030-01-02T00:00:02Z",
+  publicUntil: "2030-02-01T00:00:03Z",
+  archiveUntil: "2106-02-07T06:28:16Z",
+};
+const timed = validateProposal({ ...valid, schedule: times }, utcSeconds);
+assert(timed.ok);
+assert.deepEqual(timed.value, {
+  ...valid,
+  schedule: { opens: 0, closes: 1893542402, publicUntil: 1896134403, archiveUntil: 4294967296 },
+});
+assert(Object.isFrozen(timed.value.schedule));
+for (const schedule of [undefined, null, {}, timed.value.schedule]) {
+  assert.deepEqual(validateProposal({ ...valid, schedule }, utcSeconds), {
+    ok: false,
+    errors: ["opens", "closes", "publicUntil", "archiveUntil"],
+  });
+}
+for (const field of Object.keys(times)) {
+  for (const text of [
+    undefined,
+    "",
+    "2029-02-29T12:00:00Z",
+    "2028-02-29T24:00:00Z",
+    "2030-01-01T00:00Z",
+    "2030-01-01T00:00:00",
+    "2030-01-01T00:00:00+01:00",
+    "2030-01-01T00:00:00.000Z",
+    "2030-01-01T00:00:00Z ",
+    "1969-12-31T23:59:59Z",
+  ]) {
+    assert.deepEqual(
+      validateProposal({ ...valid, schedule: { ...times, [field]: text } }, utcSeconds),
+      { ok: false, errors: [field] },
+    );
+  }
+}
+assert.equal(utcSeconds("2028-02-29T12:00:00Z"), 1835438400);
+
 for (const label of ["a".repeat(256), "é".repeat(128), "🗳".repeat(64)]) {
   const value = { ...valid, title: label, question: label };
   assert.deepEqual(validateProposal(value), { ok: true, value });

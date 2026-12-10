@@ -94,10 +94,11 @@ export async function checkWriterGrants(client: ClientBase, user: string): Promi
                 WHERE a.grantee IN (0, r.oid) AND (a.privilege_type <> 'SELECT' OR a.is_grantable)))
             FROM pg_catalog.pg_class c WHERE c.relnamespace = n.oid AND c.relkind = 'r'
               AND c.relname IN ('election','history','slots','frozen','journal'))
-       AND (SELECT count(*) = 6 AND bool_and(
+       AND (SELECT count(*) = 7 AND bool_and(
               p.proowner <> r.oid AND p.prosecdef AND NOT has_function_privilege(r.oid, p.oid, 'EXECUTE WITH GRANT OPTION')
               AND p.oid IN (
-                'sv_format2.provision(text,text,integer,text,bytea)'::regprocedure,
+                'sv_format2.provision(text,text,integer,text,bytea,bigint,bigint)'::regprocedure,
+                'sv_format2.observe_window(text,text,boolean)'::regprocedure,
                 'sv_format2.lock_election(text,text)'::regprocedure,
                 'sv_format2.reserve(text,text,integer,bytea,bytea)'::regprocedure,
                 'sv_format2.complete(text,text,integer,bytea,bytea,bytea,text,bytea)'::regprocedure,

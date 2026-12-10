@@ -5,7 +5,16 @@ import { proposalLabel } from "../review-port.ts";
 
 export interface State {
   operation: Operation;
-  phase: "review" | "confirm" | "working" | "stale" | "uncertain" | "done" | "forbidden";
+  phase:
+    | "review"
+    | "confirm"
+    | "working"
+    | "stale"
+    | "still-open"
+    | "outside-window"
+    | "uncertain"
+    | "done"
+    | "forbidden";
   result: Result | null;
 }
 export interface Ports {
@@ -32,6 +41,29 @@ function fields(value: unknown, ...keys: string[]): value is Record<string, unkn
     Object.keys(value).length === keys.length &&
     keys.every((key) => Object.hasOwn(value, key))
   );
+}
+// A 409 alone cannot distinguish a changed record from a schedule refusal.
+// Never turn an unknown or malformed reply into a definite rejection.
+export function operationConflict(
+  value: unknown,
+): "still-open" | "outside-window" | "stale" | "uncertain" {
+  if (!fields(value, "error")) return "uncertain";
+  const code = value["error"];
+  switch (code) {
+    case "still-open":
+    case "outside-window":
+      return code;
+    case "stale-review":
+    case "stale-election":
+    case "stale-head":
+    case "recording-frozen":
+    case "recording-pending":
+    case "unexpected-revision":
+    case "journal-conflict":
+      return "stale";
+    default:
+      return "uncertain";
+  }
 }
 function digest(value: unknown): value is string {
   return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -163,7 +195,17 @@ export function createOperationSession(
       if (mine !== generation) return;
       await reference();
       if (mine !== generation) return;
-      if ("error" in reply) throw reply.error;
+      if ("error" in reply) {
+        const code = reply.error instanceof Error ? reply.error.message : "";
+        if (
+          (operation.action === "finish" && code === "still-open") ||
+          (operation.action === "replace" && code === "outside-window")
+        ) {
+          display(operation, code);
+          return;
+        }
+        throw reply.error;
+      }
       file = reply.value.file;
       display(operation, "done", reply.value.result);
     } catch (error) {

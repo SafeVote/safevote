@@ -45,6 +45,8 @@ export function binary(value: unknown, max: number): Buffer {
 // A runtime or database fault must not be reported as a rejected ballot.
 // Do not echo exceptions, paths, headers, credentials, or submitted bytes.
 const conflict = new Set([
+  "outside-window",
+  "still-open",
   "recording-frozen",
   "recording-pending",
   "stale-head",

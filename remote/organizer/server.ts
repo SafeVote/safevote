@@ -7,7 +7,12 @@ import { isIPv4, isIPv6 } from "node:net";
 import { existsSync, readFileSync, mkdirSync, writeFileSync, createReadStream } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, createHmac } from "node:crypto";
-import { proposalInput, type ResolveProposal, type ResolveReview } from "./review-port.ts";
+import {
+  proposalInput,
+  reviewScope,
+  type ResolveProposal,
+  type ResolveReview,
+} from "./review-port.ts";
 import { manageFormat2, readOperation, type ManageFormat2 } from "./format2.ts";
 import { identity, peerHeader } from "./identity.ts";
 import type { GoogleConfig, Identity, Principal } from "./identity.ts";
@@ -362,18 +367,11 @@ export async function startOrganizer(
           if (!created) problem("stale-review", 409);
           return send(200, { review: created.read() });
         }
-        const { definition, roll, code } = data;
-        if (
-          Object.keys(data).length !== 3 ||
-          typeof definition !== "string" ||
-          typeof roll !== "string" ||
-          typeof code !== "string" ||
-          ![definition, roll, code].every((pin) => /^[a-f0-9]{64}$/.test(pin))
-        )
-          problem("invalid-request");
+        const scope = reviewScope(data);
+        if (!scope) problem("invalid-request");
         const assigned = review(actor.issuer, ref);
         if (!assigned) problem("review-forbidden", 403);
-        const approved = assigned.approve({ definition, roll, code });
+        const approved = assigned.approve(scope);
         if (!approved) problem("stale-review", 409);
         return send(200, { review: approved });
       }

@@ -18,6 +18,7 @@ import { Panel } from "../../ui/components/card.tsx";
 import { i18n } from "../../ui/i18n/organizer.ts";
 import { accountReference, createAccountHost, request } from "./account-host.ts";
 import type { AccountState } from "./logic/account.ts";
+import { timeFields } from "./logic/proposal-form.ts";
 import { createSetupHost } from "./setup-host.ts";
 import { SetupView } from "./setup-view.tsx";
 import { OperationHost } from "./operation-host.tsx";
@@ -677,16 +678,27 @@ function ProposalForm(props: { host: ReturnType<typeof createSetupHost> }) {
   const title = control<HTMLInputElement>();
   const wording = control<HTMLInputElement>();
   const styles = draft.styles.map(() => control<HTMLSelectElement>());
+  const [schedule, setSchedule] = createSignal(draft.schedule);
+  const times = {
+    opens: control<HTMLInputElement>(),
+    closes: control<HTMLInputElement>(),
+    publicUntil: control<HTMLInputElement>(),
+    archiveUntil: control<HTMLInputElement>(),
+  };
   function submit() {
     const result = validate({
       title: title.el.value,
       question: wording.el.value,
       styles: styles.map((field) => field.el.value),
+      ...(schedule() && {
+        schedule: Object.fromEntries(timeFields.map((key) => [key, times[key].el.value])),
+      }),
     });
     if (result.ok) return propose(result.value);
     const errors = result.errors.map((field): Problem => {
       if (field === "title") return [title, t("proposal.invalidTitle")];
       if (field === "question") return [wording, t("proposal.invalidQuestion")];
+      if (typeof field === "string") return [times[field], t("proposal.invalidTime")];
       const styleControl = styles[field];
       if (!styleControl) throw Error("invalid-proposal");
       return [styleControl, t("proposal.invalidStyle")];
@@ -750,6 +762,61 @@ function ProposalForm(props: { host: ReturnType<typeof createSetupHost> }) {
             )}
           </For>
         </div>
+      </fieldset>
+      <fieldset>
+        <legend>{t("proposal.timing")}</legend>
+        <label class="flex min-h-11 cursor-pointer items-center gap-3">
+          <input
+            type="checkbox"
+            data-testid="field.proposal.scheduled"
+            disabled={busy()}
+            checked={!!schedule()}
+            onChange={(event) => {
+              if (event.currentTarget.checked) {
+                draft.schedule = { opens: "", closes: "", publicUntil: "", archiveUntil: "" };
+              } else {
+                for (const key of timeFields) mend(times[key]);
+                delete draft.schedule;
+              }
+              setSchedule(draft.schedule);
+            }}
+          />
+          {t("proposal.scheduled")}
+        </label>
+        <Show when={schedule()} keyed fallback={<p class="muted">{t("proposal.manual")}</p>}>
+          {(values) => (
+            <>
+              <p class="muted">{t("proposal.timeGuide")}</p>
+              <div class="review-columns">
+                <For each={timeFields}>
+                  {(key) => (
+                    <Field
+                      for={times[key]}
+                      label={t(`proposal.${key}` as const)}
+                      help={t("proposal.timeFormat")}
+                    >
+                      <Input
+                        {...wire(times[key])}
+                        data-testid={"field.proposal." + key}
+                        type="text"
+                        dir="ltr"
+                        autocomplete="off"
+                        spellcheck={false}
+                        required
+                        readOnly={busy()}
+                        value={values[key]}
+                        onInput={(event) => {
+                          values[key] = event.currentTarget.value;
+                          mend(times[key]);
+                        }}
+                      />
+                    </Field>
+                  )}
+                </For>
+              </div>
+            </>
+          )}
+        </Show>
       </fieldset>
       <Actions>
         <Act testId="review.propose" run={submit} progress={t("proposal.preparing")}>

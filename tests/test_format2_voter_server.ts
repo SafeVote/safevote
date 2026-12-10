@@ -22,6 +22,7 @@ const voter: ElectionService["voter"] = {
     if (expected.root !== head.root) throw Error("stale-head");
     if (submission[0] === 0) throw Error("ballot.signature");
     if (submission[0] === 3) throw Error("database connection details");
+    if (submission[0] === 5) throw Error("outside-window");
     if (submission[0] === 4) throw Error("verifier-unavailable");
     assert.deepEqual(expected, head);
     assert.deepEqual(Buffer.from(submission), Buffer.of(1, 2));
@@ -149,7 +150,10 @@ try {
   await check(post("/api/cast", { ...input, submission: "BA==" }), 503, {
     error: "verifier-unavailable",
   });
-  assert.deepEqual([heads, casts], [2, 5]);
+  await check(post("/api/cast", { ...input, submission: "BQ==" }), 409, {
+    error: "outside-window",
+  });
+  assert.deepEqual([heads, casts], [2, 6]);
 
   // An upload still missing bytes must not delay shutdown or reach the port.
   const received = Promise.withResolvers<void>();
@@ -164,7 +168,7 @@ try {
   await received.promise;
   await app.close();
   await disconnected.promise;
-  assert.equal(casts, 5);
+  assert.equal(casts, 6);
 } finally {
   await app.close();
 }

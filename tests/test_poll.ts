@@ -27,6 +27,7 @@ import { openAccessCheckpoint } from "../remote/organizer/access-checkpoint.ts";
 import { openApprovalStore } from "../remote/organizer/approval-store.ts";
 import { pollAccess } from "../remote/organizer/management.ts";
 import { copyPollFiles } from "../scripts/package-poll.ts";
+import { en } from "../ui/i18n/locales/en/organizer.ts";
 import { launchChromium, type Page } from "./browser.ts";
 import { checkReceipts } from "./format2-browser-voter.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
@@ -74,7 +75,7 @@ if (postgres) {
   for (const name of [".lake/build/bin/safevote", "remote/organizer/node_modules"])
     symlinkSync(resolve(name), join(root, name));
 }
-for (const name of ["prefix.ts", "prefix-delta.ts", "retained-store.ts"])
+for (const name of ["prefix.ts", "prefix-delta.ts", "retained-store.ts", "schedule.ts"])
   assert(lstatSync(join(root, "remote/format2", name)).isFile());
 const executable = join(root, ".lake/build/bin/safevote");
 assert.deepEqual(
@@ -247,10 +248,13 @@ try {
   await admin.getByTestId("field.proposal.question").fill(question);
   await admin.getByTestId("review.propose").click();
   await admin.getByTestId("review.approve").waitFor();
+  await expectLine(/^Manual timing$/);
   const definition = await valueAfter("Election definition");
   const roll = await valueAfter("Voter list");
   const election = await valueAfter("Election code");
   const panel = admin.getByTestId("review.panel");
+  await panel.getByRole("heading", { name: en["review.manual"], exact: true }).waitFor();
+  assert.equal(await panel.locator("time").count(), 0);
   assert.deepEqual(await panel.locator("dl code").allTextContents(), [definition, roll, election]);
   const handle = await panel.locator("ol code").first().textContent();
   assert(handle && /^[0-9a-f]{64}$/.test(handle));

@@ -1,24 +1,34 @@
-import { proposalInput, proposalLabel, type ProposalInput } from "../review-port.ts";
+import {
+  proposalInput,
+  proposalLabel,
+  type ProposalInput,
+  type ProposalSchedule,
+} from "../review-port.ts";
 import type { Proposal } from "./review.ts";
 
-export function initialProposal(): Proposal {
+export type TimeField = keyof ProposalSchedule;
+export const timeFields: readonly TimeField[] = ["opens", "closes", "publicUntil", "archiveUntil"];
+export type ScheduleDraft = Record<TimeField, string>;
+export function initialProposal(): Omit<Proposal, "schedule"> & { schedule?: ScheduleDraft } {
   return { title: "", question: "", styles: ["west", "west", "east"] };
 }
 
-type Field = "title" | "question" | number;
+type Field = "title" | "question" | TimeField | number;
 
-/** Report fields in form order. A successful submission owns its style list. */
-export function validateProposal(input: {
-  title: string;
-  question: string;
-  styles: readonly string[];
-}): { ok: true; value: ProposalInput } | { ok: false; errors: readonly Field[] } {
+/** Report fields in form order. Only omission requests manual timing.
+ * The calendar port converts exact UTC text. Lean checks the signed order. */
+export function validateProposal(
+  input: {
+    title: string;
+    question: string;
+    styles: readonly string[];
+    schedule?: unknown;
+  },
+  utc?: (text: string) => number | undefined,
+): { ok: true; value: ProposalInput } | { ok: false; errors: readonly Field[] } {
   const title = proposalLabel(input.title);
   const question = proposalLabel(input.question);
   const styles = input.styles;
-  const value = proposalInput({ title, question, styles });
-  if (value) return { ok: true, value };
-
   const errors: Field[] = [];
   if (!title) errors.push("title");
   if (!question) errors.push("question");
@@ -26,7 +36,30 @@ export function validateProposal(input: {
     const style = styles[i];
     if (style !== "east" && style !== "west") errors.push(i);
   }
-  // A fourth entry is enough to reject an oversized list.
   if (styles.length > 3) errors.push(3);
-  return { ok: false, errors };
+  const schedule: Partial<Record<TimeField, number>> = {};
+  if ("schedule" in input) {
+    const fields = input.schedule;
+    for (const key of timeFields) {
+      const text: unknown =
+        fields && typeof fields === "object" && Object.hasOwn(fields, key)
+          ? Reflect.get(fields, key)
+          : undefined;
+      const seconds =
+        typeof text === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(text)
+          ? utc?.(text)
+          : undefined;
+      if (seconds === undefined || !Number.isSafeInteger(seconds) || seconds < 0) errors.push(key);
+      else schedule[key] = seconds;
+    }
+  }
+  if (errors.length) return { ok: false, errors };
+  const value = proposalInput({
+    title,
+    question,
+    styles,
+    ...("schedule" in input && { schedule }),
+  });
+  if (!value) throw Error("invalid-proposal");
+  return { ok: true, value };
 }

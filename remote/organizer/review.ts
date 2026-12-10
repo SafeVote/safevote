@@ -2,12 +2,19 @@
 // Never build that snapshot from a browser's claim about an election.
 import type { PendingRoll } from "../format2/enrollment.ts";
 import type { ApprovalStore } from "./approval-store.ts";
-import type { ElectionReview, ResolveReview, ReviewScope } from "./review-port.ts";
+import {
+  proposalSchedule,
+  sameSchedule,
+  reviewScope,
+  type ElectionReview,
+  type ResolveReview,
+  type ReviewScope,
+} from "./review-port.ts";
 
 export interface StagedReview {
   readonly resolve: ResolveReview;
-  /** Only the enrollment coordinator receives this port. */
-  approvedScope(): ReviewScope;
+  /** Enrollment needs only the pins. The definition digest commits to the schedule. */
+  approvedScope(): PendingRoll["scope"];
 }
 export function stageReview(
   store: ApprovalStore,
@@ -32,6 +39,8 @@ export function stageReview(
   } = pending;
   const scope = Object.freeze({ definition, roll, code });
   const { title, question } = proposal;
+  const schedule = proposalSchedule(proposal.schedule);
+  if ("schedule" in proposal && !schedule) throw Error("invalid-proposal");
   const registrations = Object.freeze(
     proposal.registrations.map(({ handle, style }) =>
       Object.freeze({ handle: Buffer.from(handle).toString("hex"), style }),
@@ -39,16 +48,24 @@ export function stageReview(
   );
   store.stage(id, reference, scope);
   function read(): ElectionReview {
-    return {
+    return Object.freeze({
       title,
       question,
       registrations,
       ...scope,
+      ...(schedule && { schedule }),
       approved: store.approved(id, reference, scope),
-    };
+    });
   }
-  function approve(expected: ReviewScope) {
-    if (expected.definition !== definition || expected.roll !== roll || expected.code !== code)
+  function approve(value: ReviewScope) {
+    const expected = reviewScope(value);
+    if (
+      !expected ||
+      !sameSchedule(schedule, expected.schedule) ||
+      expected.definition !== definition ||
+      expected.roll !== roll ||
+      expected.code !== code
+    )
       return undefined;
     store.approve(id, reference, scope);
     return read();

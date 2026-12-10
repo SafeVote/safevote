@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
 import { createProposalSlot } from "../remote/format2/proposal.ts";
-import type { ProposalInput } from "../remote/organizer/review-port.ts";
+import { proposalInput, reviewScope, type ProposalInput } from "../remote/organizer/review-port.ts";
 
 const issuer = "https://organizer.example";
 const owner = Buffer.alloc(32, 7).toString("base64url");
@@ -12,6 +12,34 @@ const input: ProposalInput = {
   question: "Should we open the library on weekends?",
   styles: ["east", "west", "east"],
 };
+const schedule = {
+  opens: 1_900_000_000,
+  closes: 1_900_000_100,
+  publicUntil: 1_900_000_200,
+  archiveUntil: 1_900_000_300,
+};
+const fields = ["opens", "closes", "publicUntil", "archiveUntil"] as const;
+const pins = { definition: "11".repeat(32), roll: "22".repeat(32), code: "33".repeat(32) };
+const malformedSchedules: unknown[] = [
+  undefined,
+  null,
+  "manual",
+  [],
+  {},
+  { ...schedule, extra: 0 },
+];
+for (const field of fields) {
+  const { [field]: value, ...missing } = schedule;
+  malformedSchedules.push(missing);
+  for (const bad of [String(value), null, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])
+    malformedSchedules.push({ ...schedule, [field]: bad });
+}
+for (const malformed of malformedSchedules) {
+  assert.equal(proposalInput({ ...input, schedule: malformed }), undefined);
+  assert.equal(reviewScope({ ...pins, schedule: malformed }), undefined);
+}
+assert.equal(proposalInput({ ...input, ...schedule }), undefined);
+assert.equal(reviewScope({ ...pins, ...schedule }), undefined);
 for (const invalid of [
   "",
   "null",
@@ -93,6 +121,7 @@ try {
     assert.equal(await portal.propose({ ...input, ...change }), false);
   assert.equal(await portal.propose({ ...input, styles: ["west", "west", "east"] }), false);
   assert.equal(await portal.propose({ ...input, styles: [...input.styles] }), true);
+  assert.equal(await portal.propose({ ...input, schedule }), false);
   assert.equal(opens, 1);
   assert.equal(slot.pending(), pending);
 
@@ -104,9 +133,24 @@ try {
     await assert.rejects(port.propose(input), /invalid-authority-key/);
     assert.equal(next.pending(), undefined);
     available = true;
-    assert.equal(await port.propose(input), true);
+    const original = { ...schedule };
+    const scheduled = port.propose({ ...input, schedule: original });
+    original.opens++;
+    const duplicate = port.propose({ ...input, schedule: { ...schedule } });
+    assert.deepEqual(await Promise.all([scheduled, duplicate]), [true, true]);
+    const opened = opens;
+    assert.equal(await port.propose(input), false);
+    for (const field of fields)
+      assert.equal(
+        await port.propose({ ...input, schedule: { ...schedule, [field]: schedule[field] + 1 } }),
+        false,
+      );
+    assert.equal(await port.propose({ ...input, schedule }), true);
+    assert.equal(opens, opened);
     const fresh = next.pending();
     assert(fresh);
+    assert.deepEqual(fresh.proposal.schedule, schedule);
+    assert(Object.isFrozen(fresh.proposal.schedule));
     assert.notDeepEqual(fresh.proposal.salt, view.salt);
     assert.notDeepEqual(fresh.proposal.registrations, view.registrations);
     assert.notEqual(fresh.scope.roll, pending.scope.roll);

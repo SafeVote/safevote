@@ -28,18 +28,28 @@ The host retains the scope, challenge and ordered keys through verification. The
 
 ## Review and sign a test election
 
-[Setup](../../SafeVote/Format2/SetupCommand.lean) accepts one test-only yes/no contest in one ward. The same proposal starts every request. Supply one frame for each field in this order.
+[Setup](../../SafeVote/Format2/SetupCommand.lean) accepts one test-only yes/no contest in one ward. All four commands start with the same proposal. Each field has its own unsigned 32-bit big-endian byte length followed by the payload. Supply the frames in this order.
 
 1. Title and question in UTF-8, each at most 256 bytes. Neither may be blank or contain ASCII control characters.
-2. A 32-byte roll salt, then three pairs of 32-byte voter handle and ballot style (`east` or `west`) in strictly increasing handle order. The [local host](../../remote/format2/enrollment.ts) draws fresh random handles and salt. Each handle is public and must never contain identifying information.
-3. Thirteen authority public keys. Supply issuer and reviewer pairs, intake row key, witness pair, election authority pair, then east and west guardian pairs. A pair is a row key followed by a record key.
-4. The four voter public keys in enrollment order. Only the first three enter the initial roll.
+2. **One mandatory timing frame immediately after the question.** Use one of the two encodings below, including the length word.
+3. A 32-byte roll salt, then three pairs of 32-byte voter handle and ballot style (`east` or `west`) in strictly increasing handle order. The [local host](../../remote/format2/enrollment.ts) draws fresh random handles and salt. Each handle is public and must never contain identifying information.
+4. Thirteen authority public keys. Supply issuer and reviewer pairs, intake row key, witness pair, election authority pair, then east and west guardian pairs. A pair is a 2,049-byte row key followed by a 2,097-byte record key.
+5. Four 2,049-byte voter public keys in enrollment order. Only the first three enter the initial roll.
+
+| Profile | Length word in hex | Payload |
+| --- | --- | --- |
+| Manual rehearsal | `00 00 00 01` | One byte `00` |
+| Scheduled poll | `00 00 00 21` | Byte `01`, then `opens`, `closes`, `publicUntil`, `archiveUntil` |
+
+Each scheduled time is an unsigned 64-bit big-endian Unix second. The four values start at payload offsets 1, 9, 17 and 25, with no inner framing. The [definition encoder](../../SafeVote/Format2/TestDefinition.lean) requires `20 < opens < closes ≤ publicUntil ≤ archiveUntil ≤ 9007199254740991`. A violation returns `definition.invalid`. The [TypeScript host](../../remote/format2/schedule.ts) emits the manual frame only when the proposal omits the `schedule` property. An omitted **wire frame**, a wrong tag, a length inconsistent with the tag, truncation or trailing bytes give `invalid-wire`. A frame over its cap, including timing payloads over 33 bytes, or a request over 1,295,024 bytes gives `limits.exceeded`.
+
+The [two test profiles](04-definition-policy.md#test-poll-schedules) fix the definition bytes that the lock signatures bind. The timing frame itself is local setup input. Changing any scheduled time changes the definition the devices and authorities are asked to approve.
 
 `review-test test` accepts exactly that proposal and returns only `definition`, `roll` and `election` as lowercase hex. The last field is the election code. Use all three for [enrollment](#enroll-test-public-keys).
 
 `prepare-test test` appends the framed challenge and four framed possession signatures to the proposal. Lean rebuilds the definition, roll head and election code and verifies the signatures against those values before returning any authority requests. The [host](../../remote/format2/setup.ts) checks the role and kind of each request before signing.
 
-`propose-test test PIN CODE` takes the same input followed by the ten framed authority signatures in request order. It returns the checkpoint text. `finish-test test PIN CODE` additionally takes the framed signed checkpoint note and returns the witnessed history, public credential assignments and a separate signed replacement. Both commands recheck enrollment. The synthetic host still arranges the replacement in advance. No registration in this exercise establishes real voter eligibility.
+`propose-test test PIN CODE` takes the same input followed by the ten framed authority signatures in request order. It returns the checkpoint text. `finish-test test PIN CODE` additionally takes the framed signed checkpoint note and returns the witnessed history, public credential assignments and a separate signed replacement. Both commands recheck enrollment and refuse a mismatch between the reconstructed pins and `PIN CODE` with `setup.pins`. The synthetic host still arranges the replacement in advance. No registration in this exercise establishes real voter eligibility.
 
 ## Prepare component signatures
 
@@ -107,6 +117,37 @@ On success the JSON includes `check` set to `recorded`, the position, revision a
 
 `Candidate.transition` proves that the rotation preserves the number of ballots already submitted and leaves other accounts unchanged. `preserved` proves that decoding the witnessed result recovers the original ballot bodies and roll, plus the appended change. Under the reissue policy, only `void-earlier` frees an occupied slot. A replacement vote advances the revision even when the earlier vote is void. The earlier receipt remains evidence of recording.
 
+## Verify the admission window
+
+Use the [native window reader](../../SafeVote/Format2/ClockCommand.lean) to obtain the schedule. Run the clock decision only for scheduled polls. Each success prints one LF-terminated JSON object and exits with status 0. A refusal prints `refuse REASON` and LF and exits with status 1. Both require the literal mode `test`. Wrong arguments or malformed pins give `invalid-arguments`.
+
+```sh
+.lake/build/bin/safevote verify-window test PIN CODE < admissions.sva
+.lake/build/bin/safevote clock-decision test < observation.bin
+```
+
+For `verify-window`, supply the independently trusted definition pin and election code as 64 lowercase hexadecimal digits each. Stdin is one complete [SVA1 history](admission-wire.md) through EOF, at most 16 MiB, without an outer length word. The command verifies the history under both pins before reading the schedule. It propagates admission errors, including `invalid-wire` for malformed framing and `limits.exceeded` for oversize input.
+
+Success returns the authenticated checkpoint `root` (64 lowercase hex digits), its entry count `size` and the field `window` from the same history. This verifies the supplied checkpoint without proving it is the latest one.
+
+- A locked interval of `[10,20)` sets `window` to `null` if every subsequent definition still uses that interval. Any intermediate switch fails with `class.unsupported`.
+- For any other locked interval the [window reader](../../SafeVote/Format2/VerifiedWindow.lean) requires **no definition amendments**, even if an amendment leaves both times unchanged. It returns `class.unsupported` for such a history. A credential reissue is a roll change and is allowed. A closing time over `9007199254740991` gives `limits.exceeded`.
+- For a scheduled poll, `window` is an object such as `{"closes":200,"opens":100}`. Use these authenticated times for clock decisions. The command does not return or enforce retention deadlines.
+
+### Check a clock observation
+
+For `clock-decision`, stdin is exactly 33 **unframed** bytes. Byte 0 selects the action. At offsets 1, 9, 17 and 25 supply `opens`, `closes`, the previously persisted maximum observation `high` and the current observation `now`. Each is an unsigned 64-bit big-endian Unix second in `0..9007199254740991`. Short input, an unknown tag, an out-of-range second or `opens ≥ closes` gives `invalid-wire`. Longer input gives `limits.exceeded`.
+
+| Tag | Action | When `allowed` is true |
+| --- | --- | --- |
+| `00` | Check a new reservation | `opens ≤ now < closes` and `high ≤ now` |
+| `01` | First freeze, no pending reservation | `now ≥ closes` |
+| `02` | First freeze, reservation pending | Never |
+
+The reply contains `high = max(high, now)` and a Boolean `allowed`. For example, a reservation at the closing second 200 with prior maximum 199 returns `{"allowed":false,"high":200}`. **A negative decision is a successful observation.** Persist the returned maximum even when refusing the operation. A later rollback into the voting interval cannot reopen reservations. Freeze still needs a current reading at or after close.
+
+The [decision](../../SafeVote/Format2/AdmissionWindow.lean) takes no pins, history or database state. The caller must use the verified window, check the head, vacancy and frozen state under lock and persist the observation atomically. The command neither samples the clock nor authenticates the time source.
+
 ## Local test storage
 
 [openRecordingStore](../../remote/format2/store.ts) creates a database exclusively when given an initial verified SVA1. Reopening requires the same definition pin and election code. The host snapshots the submitted bytes before doing asynchronous work.
@@ -120,6 +161,10 @@ The [recording coordinator](../../remote/format2/coordinator.ts) uses this
 protocol with SQLite or [PostgreSQL](../../deploy/postgres/format2.ts). The
 [recording model](../../specs/README.md#format-2-recording) assumes a single
 durable primary without rollback or cloning.
+
+For a scheduled poll the coordinator checks time at dispatch and again under the reservation lock after proposal verification. Both ballots and credential reissues must pass the second check. A time denial gives `outside-window` when no other refusal takes precedence. Stale heads and competing pending requests still record the observation. Exact pending retries can finish after cutoff, and committed retries can return their original evidence without making a new reservation.
+
+[SQLite](../../remote/format2/store.ts) uses the host clock in whole seconds. [PostgreSQL](../../deploy/postgres/002_format2.sql) samples its own clock under lock and the [adapter](../../deploy/postgres/format2.ts) checks the same sample and decision with Lean before commit. The maximum starts at zero. Restoring an earlier database can lose that maximum. Neither store establishes clock accuracy or protects against a false time supplied by its clock operator. Manual rehearsals skip the time check.
 
 Both supervised polls also keep a [separate local copy](../../remote/format2/prefix.ts)
 of the witnessed history. The [retention adapter](../../remote/format2/retained-store.ts)
@@ -137,7 +182,7 @@ Call `store.freeze(expected)` with the size and root the operator intends to clo
 
 After a successful freeze, a new ballot or credential change fails with `recording-frozen`. An exact committed retry can still retrieve its original evidence. Freezing the same head again returns the same verified history, even after reopening SQLite. Send those bytes to the [close commands](tally-wire.md#from-witnessed-admissions-to-a-final-packet).
 
-The [Quint model](../../specs/freeze.qnt) treats SQLite write transactions as atomic. The [store tests](../../tests/test_recording_store.ts) check a pending signature, a stale head, a competing signature after freeze, reopening and a valid new ballot after a zero-turnout freeze. The freeze does not enforce election time.
+The [Quint model](../../specs/freeze.qnt) treats SQLite write transactions as atomic. The [store tests](../../tests/test_recording_store.ts) check a pending signature, a stale head, a competing signature after freeze, reopening and a valid new ballot after a zero-turnout freeze. A scheduled first freeze before closing gives `still-open`. A pending reservation blocks freeze even at the deadline. See the [admission-window model](../../specs/admission-window.qnt) for the separate time checks.
 
 Before close signing the supervised poll also marks the retained head frozen,
 binding its size, root and exact history digest. An interrupted write can be

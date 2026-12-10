@@ -1,4 +1,5 @@
-import SafeVote.Format2.TestSetup
+import SafeVote.Format2.SetupCommand
+import SafeVote.Format2.TallyWire
 
 /-! Use a signed historical vector only as an independent known answer.
     Derive every statement from the public definition and four voter keys,
@@ -27,6 +28,59 @@ private def number (n : Nat) : Digest := ⟨scalar n,fixed_size 32 n⟩
 private def roster : TestSetup.Roster :=
   ⟨number 54,⟨number 1234,.of "west"⟩,⟨number 1235,.of "west"⟩,⟨number 1236,.of "east"⟩⟩
 
+private def frame (b : Bytes) := fixed 4 b.size ++ b
+
+private def scheduled (start stop pub archive : Nat) : Bytes :=
+  (ByteArray.empty.push 1) ++ fixed 8 start ++ fixed 8 stop ++ fixed 8 pub ++ fixed 8 archive
+
+private def checkSchedule (voters : List Bytes) : IO Unit := do
+  -- The library rehearsal was generated with the manual setup encoder.
+  let (raw,_,_) ← unwrap (TallyWire.read (← IO.FS.readBinFile "examples/sv2/rehearsal/record.svt"))
+  let title := "Cedar County library vote"
+  let question := "Should the library open on Sundays?"
+  let .ok (.array fields) := Cbor.decode ⟨16,Authorities.maxBytes⟩ raw
+    | throw (IO.userError "bad fixture definition")
+  let some (Value.array metadata) := fields[4]? | throw (IO.userError "missing metadata")
+  let some (Value.array policy) := fields[11]? | throw (IO.userError "missing policy")
+  let some block := fields[10]? | throw (IO.userError "missing authorities")
+  let .ok a := Authorities.codec.dec block | throw (IO.userError "bad authorities")
+  let [w] := a.witnesses | throw (IO.userError "bad witnesses")
+  let [c] := a.canvass | throw (IO.userError "bad canvass")
+  let [east,west] := a.guardians | throw (IO.userError "bad guardians")
+  let keys := [a.issuer.key.pub,a.issuer.recordKey.pub,a.reviewer.key.pub,a.reviewer.recordKey.pub,
+    a.intake.key.pub,w.key.pub,w.recordKey.pub,c.key.pub,c.recordKey.pub,
+    east.key.pub,east.recordKey.pub,west.key.pub,west.recordKey.pub]
+  unless (← unwrap (TestDefinition.encode title question none keys)) == raw do
+    throw (IO.userError "manual definition changed")
+  let labels := frame title.toUTF8 ++ frame question.toUTF8
+  let tail := ([scalar 54,scalar 1234,"west".toUTF8,scalar 1235,"west".toUTF8,
+    scalar 1236,"east".toUTF8] ++ keys ++ voters).foldl (fun b x => b ++ frame x) ByteArray.empty
+  let review := SetupCommand.check .review 0 .empty .empty
+  let proposal := fun times => review (labels ++ frame times ++ tail)
+  let manual ← unwrap (Lean.Json.parse (← unwrap (proposal ⟨#[0]⟩)))
+  unless manual.getObjValD "definition" == .str (Hash.Sha256.Hex.encode (sha raw)) do
+    throw (IO.userError "manual review changed")
+  -- Change only the four times and the date label in the independent fixture.
+  -- Exercise the earliest scheduled opening, equal retention deadlines and the exact upper bound.
+  for (start,stop,pub,archive) in [(21,22,22,22),(4294967297,4294967300,4294967310,9007199254740991)] do
+    let dated := ((metadata.set 3 (.text "unspecified")).set 4 (.uint start.toUInt64)).set 5
+      (.uint stop.toUInt64)
+    let settings := policy.set 10 (.array [.uint pub.toUInt64,.uint archive.toUInt64])
+    let expected := Cbor.encode (.array ((fields.set 4 (.array dated)).set 11 (.array settings)))
+    let result ← unwrap (Lean.Json.parse (← unwrap (proposal (scheduled start stop pub archive))))
+    unless result.getObjValD "definition" == .str (Hash.Sha256.Hex.encode (sha expected)) &&
+        result.getObjValD "election" != manual.getObjValD "election" do
+      throw (IO.userError "scheduled definition or election code")
+  refused (review (labels ++ tail)) "invalid-wire"
+  for bad in [ByteArray.empty,⟨#[1]⟩,⟨#[2]⟩,fixed 33 0,fixed 32 1,
+      (ByteArray.empty.push 2) ++ fixed 32 0] do
+    refused (proposal bad) "invalid-wire"
+  refused (proposal (fixed 34 0)) "limits.exceeded"
+  for bad in [scheduled 20 21 22 23, scheduled 21 21 22 23, scheduled 22 21 22 23,
+      scheduled 21 23 22 24, scheduled 21 22 24 23, scheduled 21 22 23 9007199254740992,
+      scheduled 21 22 23 18446744073709551615] do
+    refused (proposal bad) "definition.invalid"
+
 def main : IO Unit := do
   let lines ← IO.FS.lines "tests/fixtures/practice-reissue.txt"
   let fields ← lines.toList.mapM fun s => do
@@ -43,6 +97,7 @@ def main : IO Unit := do
     pure c.pub.val
   let raw := x.rules.locked
   let p ← unwrap (TestSetup.prepare roster raw keys)
+  checkSchedule keys
   let some note := Log.readNote x.rules.note | throw (IO.userError "bad note")
   let sigs := (← (x.rules.ceremony ++ [x.rules.lock,amendment]).mapM signatures).flatten
   unless p.pin.val == pin && p.code.val == code && p.voters.head? == some (handle,oldKey) &&

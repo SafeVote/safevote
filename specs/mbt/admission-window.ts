@@ -20,7 +20,7 @@ function second(value: unknown) {
 }
 
 // One step per Quint transition. A dash skips a clock tick, restart,
-// completion or exact retry. Only new operations use the clock rule.
+// completion or exact retry. Stale pending requests still observe time.
 type Step = "-" | "A" | "B" | "staleB" | "reserveA" | "reserveB" | "freeze";
 function scenario(name: string, ...actions: Step[]) {
   const states = trace(scratch, "admission-window", "admissionWindow", name);
@@ -58,6 +58,7 @@ try {
   scenario("crossingTest", "-", "A", "-", "reserveA");
   scenario("skewTest", "-", "A", "-", "reserveA", "-", "A", "reserveA");
   scenario("staleAtCutoffTest", "-", "staleB", "-", "-", "A", "freeze");
+  scenario("stalePendingTest", "-", "B", "reserveB", "-", "-", "staleB", "-", "-", "-", "freeze");
   scenario(
     "drainTest",
     "-",
