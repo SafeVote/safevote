@@ -436,6 +436,50 @@ calculation. A header referring to the old credential is rejected even
 after recomputing its outer id and digest. This fixture is deliberately
 incomplete as an election history.
 
+### Signed lock and recording
+
+[ElectionLock.verify](../SafeVote/Format2/ElectionLock.lean) checks the
+canonical lock and public fields. Its signing input uses the definition
+context H_D. The signed statement contains the definition digest, roll head
+digest and election code H_K. The latter must agree with both the recomputed
+code and an independently supplied pin. `Checked.signatures` binds the row
+id and requires all three checks for each record key, including SLH-DSA.
+`Checked.distinct` excludes sharing any component across the two record
+keys. As elsewhere, the underlying signature primitives are tested.
+
+[LockedLog.authenticate](../SafeVote/Format2/LockedLog.lean) compares the
+supplied ceremony entries byte for byte, requires exactly one lock immediately
+after them and verifies the checkpoint and replacement rows. It checks record
+key separation against the supplied authority list. This reader supports the
+public-tag class before voting closes and refuses definition changes.
+
+For one handle, `Checked.verify` binds all preceding ballot headers to
+their log entries. Before an earlier ballot of the selected handle can
+consume a revision or a replacement slot, Lean checks its credential,
+signature and encrypted contest proofs under the key current at that point.
+It considers only credential changes before the requested position. `Verified.revision` ties the signed
+revision to the number of prior ballots extracted for this handle. A proposed
+ballot can be checked at the end of the view. A recorded ballot must also
+match the exact log entry at the claimed index. `Checked.confirm` compares
+two complete views. `Confirmation.preserves` proves that the earlier entry
+bytes remain an exact prefix and the requested entry is present in the
+later view. No claim of inclusion follows from a proposal alone.
+
+The [test](../tests/RollAmendment.lean) uses [public synthetic
+vectors](../tests/fixtures/lock.txt). A two-entry checkpoint covers the lock
+and a credential change. A three-entry checkpoint adds the ballot signed
+with the new credential. The test rejects changes to each signature family,
+key reuse, wrong positions, rollback, a mismatched pin and a second ballot
+without the required reissue. The fixture starts at lock and supplies the
+ceremony result externally.
+
+The caller must authenticate the definition, authority roster, policy,
+style and guardian evidence. The reader verifies the selected ballot and
+earlier ballots of that handle. It does not verify every other handle’s
+signatures and proofs, establish eligibility, rule out a separate fork, validate
+decisions or prove that a recorded ballot counted. Whole-log verification
+needs to process these events once for all handles.
+
 ## Witnessed log of the format 2 draft
 
 The [format 2 draft](spec/07-log.md) keeps a record in a Merkle log whose checkpoints witnesses cosign. `SafeVote/Log` holds the verification of such a log: the tree of RFC 6962, the signed notes, checkpoints, cosignatures and tiles of the C2SP documents, and a quorum rule. The running record is still `sv-box-1` and nothing in it uses this yet. `Collide x y` says that x and y are different inputs to SHA-256 with the same digest. `CollideIn xs ys` says that such a pair exists with x in the first list and y in the second. `mthInputs`, `inclusionInputs` and `consistencyInputs` list every input hashed for a tree and when a proof is checked. A policy names a log, its witnesses and a threshold. A signer has one name and any number of keys, and has signed only if every one of its keys has. [Tree](../SafeVote/Log/Merkle.lean) · [Proofs](../SafeVote/Log/Sound.lean) · [Signature types](../SafeVote/Log/Signature.lean) · [Policy](../SafeVote/Log/Policy.lean) · [Accepted checkpoints](../SafeVote/Log/Quorum.lean) · [Tiles](../SafeVote/Log/Tiles.lean)

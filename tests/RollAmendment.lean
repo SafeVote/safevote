@@ -1,4 +1,66 @@
-import SafeVote.Format2.RollPrefix
+import SafeVote.Format2.LockedLog
+
+namespace SafeVote.Format2.LockFixtures
+
+def definitionDigestHex : String := "1111111111111111111111111111111111111111111111111111111111111111"
+
+def rollHeadDigestHex : String := "8627a4766bb9e1cd5af2b93fa402efc42ad265c32f7cd6280267c19501713f66"
+
+def hdHex : String := "70c9d15a8797e63164d15865ffc4b9634c368a81daea29c45916a51f6ab30d10"
+
+def electionHex : String := "2a686a56fce9bed2c9eb4ae81ff3ed1eb9a4ceb47dc393469cf36525d809665a"
+
+def signingInputHex : String := String.join [
+  "7376322f69640084582070c9d15a8797e63164d15865ffc4b9634c368a81daea29c45916a51f6ab30d10646c6f636b01",
+  "835820111111111111111111111111111111111111111111111111111111111111111158208627a4766bb9e1cd5af2b9",
+  "3fa402efc42ad265c32f7cd6280267c19501713f6658202a686a56fce9bed2c9eb4ae81ff3ed1eb9a4ceb47dc393469c",
+  "f36525d809665a"]
+
+def idHex : String := "fdd28b381c88eb57e607a01add4532b0b3bc097c8af97b3ee2068ea25d3baae5"
+
+def amendmentEntryHex : String := String.join [
+  "866a726f6c6c2d616d656e6401015820a6df2ef1c06b3c7cd8353e4520f3a95ed0e8eb944d49cc4ff87a2ebaf51f594c",
+  "5820bd0ef13a01aea472ed71978c09fef1a61c3b05153c99dcff49afc153ab82236b8358200303030303030303030303",
+  "0303030303030303030303030303030303030303035820e236ea59735c09934e1b83130840ea121e676568daaa14802b",
+  "abda3b9134fbb76c766f69642d6561726c696572"]
+
+def bodyDigestHex : String := "db7ab44b7b87ddc479330a4e29bdda8e17af58bee38dad928bb75a0820720116"
+
+def entryHex : String := String.join [
+  "86646c6f636b01015820fdd28b381c88eb57e607a01add4532b0b3bc097c8af97b3ee2068ea25d3baae55820db7ab44b",
+  "7b87ddc479330a4e29bdda8e17af58bee38dad928bb75a08207201168158202a686a56fce9bed2c9eb4ae81ff3ed1eb9",
+  "a4ceb47dc393469cf36525d809665a"]
+
+def rootHex : String := "80ee5708b3397ab5f31766919ff9a2e7a5f8d50d27792c73f8159fc055cff697"
+
+def laterRootHex : String := "60259ccd7840354d0748d83275b59df1a2d91591ebc5344701091089856c6c44"
+
+def ballotLeafHex : String := "f5420ad99e191809a370f24b7d14609533455fd2093e3a3ca2c9f64a06d9402f"
+
+/-- Public synthetic vectors, one base64 value per line. The two checkpoints use
+    the same independent intake and witness. No signing key is retained. -/
+structure Data where
+  issuer : ByteArray
+  reviewer : ByteArray
+  issuerSig : ByteArray
+  reviewerSig : ByteArray
+  note : ByteArray
+  laterNote : ByteArray
+  ballotEntry : ByteArray
+  trust : Log.CheckpointTrust
+
+def load (path : System.FilePath := "tests/fixtures/lock.txt") : IO Data := do
+  let lines ← IO.FS.lines path
+  let [issuer, reviewer, issuerSig, reviewerSig, intake, witness, note, laterNote, ballotEntry] ←
+      lines.toList.mapM fun s => do
+        let some raw := Log.readBase64 s.toUTF8 | throw (IO.userError "invalid lock fixture base64")
+        pure raw
+    | throw (IO.userError "invalid lock fixture fields")
+  return ⟨issuer, reviewer, issuerSig, reviewerSig, note, laterNote, ballotEntry,
+    ⟨"log.example/lock".toUTF8, intake, [("witness.example/review".toUTF8, witness)], 1⟩⟩
+
+end SafeVote.Format2.LockFixtures
+
 
 /-! Python encoded the statement and hashed the complete body. Node
     signed with independent ephemeral issuer and reviewer keys. -/
@@ -694,6 +756,99 @@ private def refused {α} (result : Check α) (reason : String) : IO Unit :=
   | .ok _ => throw (IO.userError ("accepted instead of " ++ reason))
   | .error e => unless e == reason do throw (IO.userError ("expected " ++ reason ++ ", got " ++ e))
 
+private def recordSignature (b : Bytes) : IO ElectionLock.Signature := do
+  if h : b.size ≤ headerLimit then return ⟨b,h⟩ else throw (IO.userError "bad record signature")
+
+private def checkLock (ctx : Roll.Context) (rowKeys : Keys) (row : RollPrefix.Row)
+    (path : Roll.Path) (budget : ContestRandomness.Budget) (ballot : SignedBallot.Evidence) :
+    IO Unit := do
+  let f ← LockFixtures.load
+  let keys : ElectionLock.Keys := ⟨f.issuer, f.reviewer⟩
+  let hd ← d LockFixtures.hdHex
+  let hk ← d LockFixtures.electionHex
+  let h := ctx.history
+  let b : ElectionLock.Body := ⟨h.definitionDigest, h.rollHeadDigest, hk,
+    ← recordSignature f.issuerSig, ← recordSignature f.reviewerSig⟩
+  let e ← unwrap (LogEntry.decode ⟨16, Log.maxEntryBytes⟩ (raw LockFixtures.entryHex))
+  let ev : ElectionLock.Evidence := ⟨e, ElectionLock.codec.encode b⟩
+  unless ElectionLock.signingInput 1 hd b == raw LockFixtures.signingInputHex &&
+      e.bodyDigest.val == raw LockFixtures.bodyDigestHex && e.id.val == raw LockFixtures.idHex &&
+      row.raw == raw LockFixtures.amendmentEntryHex &&
+      LogEntry.codec.encode ballot.entry == f.ballotEntry do
+    throw (IO.userError "lock or entry bytes")
+  refused (ElectionLock.verify 1 h (repeated 1) keys ev) "lock.code"
+  refused (ElectionLock.verify 1 {h with ceremonyHash := repeated 0} hk keys ev) "lock.code"
+  refused (ElectionLock.bind 1 hk e ev.body) "row.id"
+  refused (ElectionLock.bind 1 hd {e with publicFields := []} ev.body) "row.public"
+  for (first, last) in [(0,1952),(1952,2049),(2049,2097)] do
+    let other := f.reviewer.extract 0 first ++ f.issuer.extract first last ++ f.reviewer.extract last 2097
+    refused (ElectionLock.verify 1 h hk ⟨f.issuer,other⟩ ev) "definition.invalid"
+    unless !keys.disjoint [other] do throw (IO.userError "component reuse")
+  for i in [0,3309,19628] do
+    let corrupt := f.issuerSig.set! i (f.issuerSig[i]! ^^^ 1)
+    let changed := ElectionLock.codec.encode {b with issuerSig := ← recordSignature corrupt}
+    refused (ElectionLock.verify 1 h hk keys
+      ⟨{e with bodyDigest := ContestProof.digest changed}, changed⟩) "lock.signature"
+  let switched := ElectionLock.codec.encode {b with reviewerSig := b.issuerSig}
+  refused (ElectionLock.verify 1 h hk keys
+    ⟨{e with bodyDigest := ContestProof.digest switched}, switched⟩) "lock.signature"
+  let authorities := [keys.issuer, keys.reviewer, rowKeys.issuer, rowKeys.reviewer,
+    f.trust.intake] ++ f.trust.witnesses.map Prod.snd
+  -- This synthetic fixture starts at lock. The ceremony digest and keys are
+  -- supplied externally. It is not a full lifecycle or ceremony test.
+  let config : LockedLog.Config := ⟨h, [], hk, 1, ctx.units, ctx.style,
+    ⟨ctx.policy.allowed, authorities⟩, .reissue, f.trust, keys, rowKeys⟩
+  let lock : RollPrefix.Row := ⟨raw LockFixtures.entryHex, none⟩
+  let logged : RollPrefix.Row := ⟨LogEntry.codec.encode ballot.entry, none⟩
+  let rows := [lock, row, logged]
+  for bad in [[], [row], [row,lock], [lock,row,lock]] do
+    refused (LockedLog.locate config bad) "lock.order"
+  for (name, code) in [("definition-amend","class.unsupported"), ("close-row","close.order"),
+      ("ceremony-final","lock.order"), ("unknown","row.unknown-critical")] do
+    if well : Cbor.isToken name = true then
+      let other := LogEntry.codec.encode {e with rowType := ⟨name, well⟩}
+      refused (LockedLog.locate config [lock, ⟨other, none⟩]) code
+    else throw (IO.userError "bad test token")
+  for name in ["mix-row","open-row","ballots-row","count-row","export-row"] do
+    if well : Cbor.isToken name = true then
+      for flag in [true, false] do
+        let other := LogEntry.codec.encode {e with rowType := ⟨name, well⟩, critical := flag}
+        refused (LockedLog.locate config [lock, ⟨other, none⟩]) "close.order"
+    else throw (IO.userError "bad test token")
+  for bad in [keys.issuer :: authorities, authorities.tail, f.issuer.extract 0 2049 :: authorities] do
+    refused (LockedLog.authenticate {config with policy := ⟨ctx.policy.allowed,bad⟩} rows
+      f.laterNote ev.body) "definition.invalid"
+  let before ← unwrap (LockedLog.authenticate config [lock,row] f.note ev.body)
+  let later ← unwrap (LockedLog.authenticate config rows f.laterNote ev.body)
+  unless later.extendsView before && !before.extendsView later &&
+      before.witnessed.log.checkpoint.root == raw LockFixtures.rootHex &&
+      later.witnessed.log.checkpoint.root == raw LockFixtures.laterRootHex do
+    throw (IO.userError "wrong checkpoint extension")
+  let _ ← unwrap (before.verify .proposed [] path budget ballot)
+  let _ ← unwrap (later.confirm before 2 [] path budget ballot)
+  refused (before.confirm later 2 [] path budget ballot) "log.consistency"
+  refused (later.confirm before 1 [] path budget ballot) "log.inclusion"
+  for index in [0,1,3] do
+    refused (later.verify (.recorded index) [] path budget ballot) "log.inclusion"
+  let earlier : LockedLog.Earlier := ⟨ballot.headerBody, ballot.credentialBody, ballot.parts⟩
+  let badKey := {earlier with credential := ballot.credentialBody.push 0}
+  refused (later.verify .proposed [badKey] path budget ballot) "row.body-digest"
+  refused (later.verify .proposed [{earlier with parts := []}] path budget ballot) "row.missing"
+  -- An entry binding an unsigned earlier header cannot consume a revision.
+  let header ← unwrap (BallotHeader.bind 1 hk ballot.entry ballot.headerBody)
+  let unsigned := BallotHeader.codec.encode {header with signature := ⟨.empty, by decide⟩}
+  let untrusted := LogEntry.codec.encode {ballot.entry with bodyDigest := ContestProof.digest unsigned}
+  let member ← unwrap (Roll.checkPath ctx.units h.rollHeadDigest path)
+  refused (LockedLog.events config member.leaf budget [lock,row,⟨untrusted, none⟩]
+    [{earlier with header := unsigned}] (later.before member.leaf.handle 3)) "ballot.signature"
+  refused (later.verify .proposed [] path budget ballot) "row.missing"
+  refused (later.verify .proposed [{earlier with header := ballot.headerBody.push 0}] path budget ballot) "row.body-digest"
+  refused (later.verify .proposed [earlier] path budget ballot) "ballot.replacement"
+  refused (later.verify (.recorded 2) [earlier] path budget ballot) "encoding.shape"
+  refused (later.verify (.recorded 2) [] path budget
+    {ballot with entry := {ballot.entry with bodyDigest := repeated 0}}) "log.inclusion"
+  IO.println "The signed election lock, proposed ballot and later witnessed entry agree."
+
 def main : IO Unit := do
   let election ← d electionHex
   let b : Body := ⟨← d handleHex, ← d oldCredentialIdHex, ← d newCredentialIdHex, .voidEarlier, .lost, ← sig issuerSigHex, ← sig reviewerSigHex⟩
@@ -783,3 +938,4 @@ def main : IO Unit := do
   refused (p.verify path budget {ballot with headerBody := staleBody, entry := staleEntry})
     "ballot.credential"
   IO.println "Witnessed replacement accepted the new signed ballot and refused the stale credential."
+  checkLock ctx keys row path budget ballot
