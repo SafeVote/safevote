@@ -141,6 +141,8 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
     sources += [shim / "once.cpp", SRC / ("cbor.c" if cbor else "driver.c"), SRC / "host.cpp", shim / "io_stubs.cpp"]
     if profile:
         sources.append(SRC / "profile.c")
+        if not gmp:
+            sources.append(SRC / "profile-mpn.cpp")
     sources += dependencies(lean / "stage0/stdlib", adapters)
     print(f"Compiling {len(sources)} files with {jobs} workers", flush=True)
     flags = [
@@ -161,6 +163,8 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
         extra = ["-std=c++20" if cpp else "-std=c11"]
         if cpp and gmp:
             extra.extend(["-DLEAN_USE_GMP", f"-I{gmp}", f"-ffile-prefix-map={gmp}=gmp"])
+        if profile and not gmp and source.name == "mpz.cpp":
+            extra.extend(["-Dmpn_mul=profile_mul", "-Dmpn_div=profile_div"])
         if source.name == "object.cpp":
             # Use VIR's single-threaded once cells instead of native atomic wait.
             extra.extend(f"-Dlean_{k}_once_cold=upstream_{k}_once_cold"

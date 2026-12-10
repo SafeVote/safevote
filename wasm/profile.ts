@@ -79,6 +79,12 @@ async function profile(job: Job) {
     configStart = 0,
     configPowMs = 0;
   let inConfig = false;
+  let limbStart = 0,
+    active = 0,
+    mulCalls = 0,
+    divCalls = 0,
+    mulMs = 0,
+    divMs = 0;
   const event = (id: number) => {
     const t = performance.now();
     switch (id) {
@@ -106,6 +112,24 @@ async function profile(job: Job) {
         jointMs += t - jointStart;
         if (inConfig) configPowMs += t - jointStart;
         break;
+      case 6:
+      case 8:
+        if (active) throw Error("nested limb probe");
+        active = id;
+        limbStart = t;
+        break;
+      case 7:
+        if (active !== 6) throw Error("unmatched multiplication probe");
+        active = 0;
+        mulCalls++;
+        mulMs += t - limbStart;
+        break;
+      case 9:
+        if (active !== 8) throw Error("unmatched division probe");
+        active = 0;
+        divCalls++;
+        divMs += t - limbStart;
+        break;
       default:
         throw Error("unknown probe");
     }
@@ -122,6 +146,8 @@ async function profile(job: Job) {
   assert.equal(api.start(), 1);
   const initialized = performance.now();
   calls = powMs = jointCalls = jointMs = configMs = configPowMs = 0;
+  assert.equal(active, 0);
+  mulCalls = divCalls = mulMs = divMs = 0;
   let coreMs = 0;
   const invoke = (bytes: Uint8Array, fn: Entry, arg = bytes.length) => {
     const p = api.malloc(bytes.length);
@@ -149,7 +175,11 @@ async function profile(job: Job) {
   assert(bytes.toString("utf8", answer, end) === job.expected, "native output mismatch");
   assert(calls > 0 && powMs > 0 && !inConfig, "missing arithmetic probes");
   if (job.op !== "recount") assert(configMs > 0, "missing configuration probe");
+  assert.equal(active, 0);
+  assert.equal(mulCalls > 0, divCalls > 0);
+  assert(mulMs + divMs <= coreMs);
   return {
+    limbs: mulCalls ? { mulCalls, divCalls, mulMs, divMs } : null,
     op: job.op,
     compileMs: compiled - begin,
     initMs: initialized - compiled,
@@ -247,6 +277,10 @@ if (!isMainThread) {
       worker.once("exit", () => reject(Error("worker stopped before reporting")));
     });
     assert("jointCalls" in stats && typeof stats.jointCalls === "number");
+    assert(
+      "limbs" in stats && (stats.limbs !== null) === (backend === "portable"),
+      "unexpected runtime probes",
+    );
     // The seal has exactly six public coefficient products. The opening
     // recheck may use the same products as the unsigned proof check only.
     const publicProducts = { seal: 6, check_body: 38, challenge: 38, recount: 130 };

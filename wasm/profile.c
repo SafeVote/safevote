@@ -30,3 +30,5 @@ lean_object *__wrap_lp_safevote_SafeVote_Box_PublicProof_joint(
     profile_event(5);
     return r;
 }
+
+void emit_mpn_event(int id) { profile_event(id); }

@@ -58,6 +58,8 @@ The [streaming benchmark](../wasm/benchmark-recount.md) read the 86,276-byte exa
 
 Before joint exponentiation, [the developer profiler](../wasm/README.md#profile-the-core-locally) counted 82 modular powers for sealing, 101 for checking the same two-contest ballot and 373 for recounting the example without a receipt. In two Node WASI runs these took 98–99% of core time in every case. The first two workers each validated the same public election again, taking about one fifth of their core time, mostly in those powers. Preserve the independent check of the actual ballot. Evaluate sharing only a validated immutable election bound to its pin, with no marks, draws or openings retained.
 
+The portable runtime profiler separates multiplication from long division. On the M5 Max with Node 24.24.0 after joint exponentiation and before optimizing reduction, division consumed 2.07 of 2.63 core seconds sealing, 1.41 of 1.81 checking, 1.81 of 2.31 challenging and 5.64 of 7.20 recounting. This is an instrumented sample with the fixed developer inputs. It identifies a cost within modular powers, so it overlaps the timings above.
+
 ### Sharing squarings in public verification
 
 The portable Wasm build computes `a^v × b^c mod p` in one pass over the public response. It shares squarings and uses a table of 16 products. Lean [proves equality](../SafeVote/Box/Joint.lean) with the original expression. Native and experimental GMP builds keep their own modular powers. The lookup depends on response digits. Use it only to verify public evidence.
