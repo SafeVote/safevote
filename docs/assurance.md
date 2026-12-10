@@ -305,6 +305,6 @@ Lean's `winner_iff`, `winners_one_per_handle` and `represented_handles` establis
 
 The public result verifies decryption and three distinct witness signatures on the closed count. It relies on the witnesses for private filtering. A test constructs a correctly decrypted and signed result over a superseded ballot. Public signature and decryption checks accept that result while private reconciliation rejects it. Independently controlled auditors, a pinned election configuration, honest issuance, secure randomness and key custody are material assumptions. The practice arithmetic handles secrets using ordinary big integers and provides no timing or erasure guarantee. An optional challenge opens only a discarded preparation.
 
-## Next offline milestone
+## Follow-up for the earlier binary profile
 
 Evaluate the one-phone ceremony, the independent private-auditor assumption and the costs of publicly proving filtering. Threshold key generation and decryption and independent election-specific review remain prerequisites for a public-election profile. The SafeVote binary transcript has its own encoding. The separate ElectionGuard 2.1 context check retains its original scope. [Profile design](remote-profile.md) · [Master plan](../MASTER_PLAN.md)

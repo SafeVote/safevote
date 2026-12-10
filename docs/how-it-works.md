@@ -152,7 +152,7 @@ The counted encrypted ballots are combined, still sealed, into one encrypted tot
 
 **Claim.** With the election code and the **public record**, anyone can repeat the count on their own machine.
 
-The record is one file. It holds the election definition, the voter list of public keys, every accepted encrypted ballot with its receipt data, the witnesses' close and the guardians' proofs. A verifier checks every signature and proof, works out which ballots were last, recombines them and confirms the published totals. SafeVote has two verifiers written in different languages, one in Lean 4 and one in TypeScript. The rehearsal reports success only when they agree.
+The record is one file. It holds the election definition, the voter list of public keys, every accepted encrypted ballot with its receipt data, the witnesses' close and the guardians' proofs. A verifier checks every signature and proof, works out which ballots were last, recombines them and confirms the published totals. SafeVote has two verifiers written in different languages, one in Lean 4 and one in TypeScript. The standard rehearsal (`make dev`) reports success only when they agree. In the experimental `make wasm-dev` rehearsal, the browser and service run the same Lean rules. Agreement there checks the two builds, which could share a mistake in those rules.
 
 **What you can check yourself.** Run `make verify` to **recount** the [sample record](../examples/box-1/record.ndjson) with Lean. Run `make web`, open `build/web/remote/offline.html` and choose **Check a receipt** to recount in the browser with no network. In `make dev`, the last screen also shows both verifiers rejecting a copy of the result with a changed total.
 

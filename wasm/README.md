@@ -28,6 +28,25 @@ For an existing installation, set `LEAN4_SRC` and `LEAN_VIR_SRC` to clean source
 
 The result is `build/wasm/safevote.wasm` with license files beside it. The script prints the SHA-256 of the result. To compare builds, run the build twice from clean checkouts at the same SafeVote commit with the same toolchain and compare the reported digests. Files are compiled into a fresh temporary directory each time. A failed compile or link leaves the previous binary in place.
 
+## Repeat the arithmetic experiment
+
+The [comparison](../docs/shared-core.md#what-limits-speed) changed the Lean runtime's integer backend while keeping the protocol and the tests fixed. This experiment is local and optional. It requires the two browsers above, a host C compiler, GNU Make and a separately obtained [GNU MP 6.3.0 source archive](https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz) with SHA-256 `a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898`. Check the archive before extracting. The script trusts the local header and static library. Review upstream terms before distributing anything linked with them.
+
+First run `make wasm-test` for the portable baseline. From the project root set `GMP` to an absolute path to a fresh, extracted source tree outside the repository. Then run
+
+```sh
+sdk="${WASI_SDK_PATH:-$PWD/build/wasm-deps/wasi-sdk}/bin"
+(
+  cd "${GMP:?set GMP to the extracted source tree}" || exit 1
+  CC="$sdk/clang" AR="$sdk/ar" NM="$sdk/nm" RANLIB="$sdk/ranlib" \
+    CFLAGS="-O3 -DNDEBUG -D_WASI_EMULATED_SIGNAL" LDFLAGS="-lwasi-emulated-signal" \
+    ./configure --host=wasm32-unknown-wasi --disable-assembly --disable-shared --enable-static --disable-fft &&
+    make -j4
+) && python3 wasm/build.py --benchmark-gmp "$GMP"
+```
+
+The build links the test module in a temporary directory, runs the same native comparisons and timings in both engines and discards the module. It leaves the website and regular Wasm file untouched. Repeat on an idle machine to estimate variance. Neither backend establishes constant-time behavior.
+
 ## Calling the module
 
 Use a worker with its own instance. Provide the WASI Preview 1 imports required by the pinned runtime, including a cryptographic `random_get`. Fail closed on an unsupported operation and retire a worker that traps. The host owns the worker lifetime and deadline. The runtime stubs have no heartbeat or native stack monitor.

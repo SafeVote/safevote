@@ -2,7 +2,7 @@
 
 **Discussion objective.** Show how a voter at home could return a secret ballot, correct it and check the count. Agree with election administrators, accessibility specialists, security reviewers and operators on evidence that would justify progressing beyond synthetic exercises. The reference case is a county administering a U.S. House contest alongside other local contests. Use a complete, fictional county ballot for planning. Today's shared-style ballot supports only a subset.
 
-**Current decision.** SafeVote can demonstrate enrollment through recount with fictional voters. Keep it out of binding elections. The next design task is to [connect private cross-channel decisions to a verifiable encrypted tally](private-replacement.md) without exposing replacement history. Rehearse independent custody, loss of infrastructure and recovery with operators. This review covers engineering, operations and evidence. Jurisdictional authorization is a separate workstream.
+**Current decision.** SafeVote can demonstrate enrollment through recount with fictional voters. Keep it out of binding elections. After the [shared Lean client milestone](shared-core.md), the next reconciliation task is to [connect private cross-channel decisions to a verifiable encrypted tally](private-replacement.md) without exposing replacement history. Rehearse independent custody, loss of infrastructure and recovery with operators. This review covers engineering, operations and evidence. Jurisdictional authorization is a separate workstream.
 
 ## Show the voter and the auditor the same election
 

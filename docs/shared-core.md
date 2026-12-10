@@ -39,7 +39,7 @@ The module was 2,844,007 bytes, about 400 kB gzip compressed before embedding. T
 
 ### What limits speed
 
-We repeated the comparison in the browser, keeping Lean, the streaming reader, worker and test cases fixed. For this local experiment only, the runtime C++ files used `LEAN_USE_GMP` and linked a portable [GMP 6.3.0](https://gmplib.org/) static build for wasm32-wasi with assembly disabled. No GMP source or artifact was added. Both builds matched native answers including the changed-total refusal.
+We repeated the comparison in the browser, keeping Lean, the streaming reader, worker and test cases fixed. For this local experiment only, the runtime C++ files used `LEAN_USE_GMP` and linked a portable [GMP 6.3.0](https://gmplib.org/) static build for wasm32-wasi with assembly disabled. The [local benchmark](../wasm/README.md#repeat-the-arithmetic-experiment) takes an externally built GMP archive and discards the linked module after testing. No GMP source or artifact was added. Both builds matched native answers including the changed-total refusal.
 
 | Same operation with GMP | Chromium 158 | WebKit 27.2 |
 | --- | ---: | ---: |

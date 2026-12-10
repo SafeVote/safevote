@@ -77,7 +77,7 @@ private theorem selections_ok {key : Nat} (hkey : member key = true) {scope : By
         rw [show index + i.succ = index + 1 + i by omega]
         exact hrest i b hi
 
-/-- The exact bytes and proofs returned for one contest. Every selection is
+/-- The exact JSON value and proofs returned for one contest. Every selection is
     accepted at its own position and encrypts the indicator of the chosen
     index. Their product encrypts one and the contest proof binds that
     product to the encoded vector. -/

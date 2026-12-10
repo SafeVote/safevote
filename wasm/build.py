@@ -110,7 +110,7 @@ def dependencies(stdlib, adapters):
                   else (1, p.relative_to(stdlib)) if p.is_relative_to(stdlib) else (2, p.name))
 
 
-def build(work, lean, vir, sdk, jobs):
+def build(work, lean, vir, sdk, jobs, gmp=None):
     run("lake", "build", "SafeVote.Box.Stream", "SafeVote.Box.Seal")
     adapters = []
     for module in ["BrowserRecount", "BrowserSeal"]:
@@ -148,6 +148,8 @@ def build(work, lean, vir, sdk, jobs):
         cpp = source.suffix == ".cpp"
         compiler = sdk / "bin" / ("clang++" if cpp else "clang")
         extra = ["-std=c++20" if cpp else "-std=c11"]
+        if cpp and gmp:
+            extra.extend(["-DLEAN_USE_GMP", f"-I{gmp}", f"-ffile-prefix-map={gmp}=gmp"])
         if source.name == "object.cpp":
             # Use VIR's single-threaded once cells instead of native atomic wait.
             extra.extend(f"-Dlean_{k}_once_cold=upstream_{k}_once_cold"
@@ -162,11 +164,21 @@ def build(work, lean, vir, sdk, jobs):
 
     with ThreadPoolExecutor(jobs) as pool:
         objects = list(pool.map(compile_one, enumerate(sources)))
+    if gmp:
+        objects.extend([gmp / ".libs/libgmp.a", "-lwasi-emulated-signal"])
     target = work / "safevote.wasm"
     run(sdk / "bin/clang++", "--target=wasm32-wasip1", "-mexec-model=reactor", *objects,
         "-Wl,--export=start,--export=stream_start,--export=stream_feed,--export=stream_finish",
         "-Wl,--export=seal,--export=malloc,--export=free,--max-memory=268435456",
         "-Wl,--gc-sections,--strip-all,-z,stack-size=8388608", "-o", target)
+    if gmp:
+        # Local measurements only. Never replace the voter artifact or feed
+        # the optional backend to the web bundler.
+        print("Local GMP benchmark", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
+        for engine in ("chromium", "webkit"):
+            subprocess.run(["node", "wasm/test-browser.ts", target], cwd=ROOT, check=True,
+                           env={**os.environ, "SV_ENGINE": engine})
+        return
     for source, name in [
         (ROOT / "LICENSE", "SafeVote-LICENSE"),
         (ROOT / "third_party/lean4-hash/LICENSE", "lean4-hash-LICENSE"),
@@ -182,7 +194,12 @@ def build(work, lean, vir, sdk, jobs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fetch", action="store_true", help="download missing pinned inputs")
+    parser.add_argument("--benchmark-gmp", type=Path, metavar="BUILD_DIR",
+                        help="test a local WASI GMP build in both browsers, then discard the module")
     args = parser.parse_args()
+    gmp = args.benchmark_gmp.resolve() if args.benchmark_gmp else None
+    if gmp and not all((gmp / f).is_file() for f in ["gmp.h", ".libs/libgmp.a"]):
+        raise SystemExit("Expected a local WASI GMP build containing gmp.h and .libs/libgmp.a")
     if LEAN not in output("lake", "env", "lean", "--version"):
         raise SystemExit(f"Use Lean at {LEAN}, as pinned in lean-toolchain")
     jobs = int(os.environ.get("WASM_JOBS", min(10, os.cpu_count() or 1)))
@@ -194,7 +211,7 @@ def main():
     sdk = sdk_path(args.fetch)
     BUILD.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
-        build(Path(tmp), lean, vir, sdk, jobs)
+        build(Path(tmp), lean, vir, sdk, jobs, gmp)
 
 
 if __name__ == "__main__":
