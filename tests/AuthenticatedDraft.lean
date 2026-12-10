@@ -224,6 +224,12 @@ def main : IO Unit := do
         completed.body.credential == credentialBody &&
         completed.body.parts == [f 28] do
       throw (IO.userError "completed session changed the signed ballot")
+  -- A preparation refusal must reach the caller without producing a review.
+  refused (← DraftSession.beginAuthorized a seed []) "ballot.style"
+  -- Even failures before history verification consume the review.
+  let malformed ← review
+  refused (← DraftSession.finishFrom malformed.token pin.val code.val ByteArray.empty sig) "invalid-wire"
+  refused (← DraftSession.finish malformed.token v sig) "session.consumed"
   let fromNames ← unwrap (← DraftChoices.beginReview a seed yes)
   unless fromNames.tracker == entry.id && fromNames.signingInput == DraftBallot.signingInput draft do
     throw (IO.userError "named choice changed the reviewed bytes")

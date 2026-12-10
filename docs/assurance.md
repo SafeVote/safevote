@@ -448,7 +448,12 @@ model the session token, device, clock or changes to the log.
 
 [DraftSession](../SafeVote/Format2/DraftSession.lean) models the next
 step at the boundary with the runtime. `store_take` identifies the cell
-initialization and swap with an empty value. The three operation proofs
+initialization and swap with an empty value. `begin_stores` ties that allocation
+to the actual successful preparation. Its initial value contains the checkpoint
+identity, public credential, checked unsigned ballot and signing input.
+The returned tracker is the digest of that same input. `begin_refused`
+preserves the error and the input world, without allocating a review.
+The three operation proofs
 track the returned state of that swap. Given an empty result, cancellation,
 direct completion and completion from bytes all return `session.consumed`.
 Given a pending review, cancellation succeeds. Neither completion path

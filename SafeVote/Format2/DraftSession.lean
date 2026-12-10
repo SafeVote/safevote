@@ -59,17 +59,23 @@ private def store (p : Pending) : BaseIO Token := do
   -- any comparison, decoding or signature check, including failing ones.
   return ⟨cell.swap none⟩
 
-/-- Keep only public values after the private preparer returns. -/
-def beginAuthorized {v : AdmissionReport.Checked .test pin code x false}
+private def storeResult {v : AdmissionReport.Checked .test pin code x false}
     {handle : Digest} {credentialBody : Bytes}
-    (a : AuthenticatedDraft.Authorized v handle credentialBody) (seed : Nonce.Seed)
-    (marks : List (List Nat)) : BaseIO (Check Review) := do
-  match AuthenticatedDraft.prepare a seed marks with
+    (a : AuthenticatedDraft.Authorized v handle credentialBody)
+    (result : Check (DraftBallot.Reviewed a.snapshot Audit.work)) : BaseIO (Check Review) := do
+  match result with
   | .error e => return .error e
   | .ok draft =>
     let input := DraftBallot.signingInput draft
     let token ← store ⟨identityOf v, credentialBody, draft.val, input⟩
     return .ok ⟨input, ContestProof.digest input, token⟩
+
+/-- Keep only public values after the private preparer returns. -/
+def beginAuthorized {v : AdmissionReport.Checked .test pin code x false}
+    {handle : Digest} {credentialBody : Bytes}
+    (a : AuthenticatedDraft.Authorized v handle credentialBody) (seed : Nonce.Seed)
+    (marks : List (List Nat)) : BaseIO (Check Review) :=
+  storeResult a (AuthenticatedDraft.prepare a seed marks)
 
 /-- Low-level marks are in canonical encrypted-column order. The producer
     supplies a fresh private seed. No signing key crosses this boundary. -/
@@ -262,6 +268,37 @@ variable {t : Token} {w : Void IO.RealWorld} {v : AdmissionReport.Checked .test 
     {a : AuthenticatedDraft.Authorized v handle credentialBody}
     {d : DraftBallot.Reviewed a.snapshot Audit.work}
     {definition election evidence signature : Bytes}
+
+/-- The returned review exposes the expected signing input and tracker.
+    Its token refers to a cell initialized with those bytes and the
+    checked public draft. This specifies allocation, not runtime atomicity. -/
+def StoredReview (a : AuthenticatedDraft.Authorized v handle credentialBody)
+    (d : DraftBallot.Reviewed a.snapshot Audit.work) (w w' : Void IO.RealWorld)
+    (r : Review) : Prop :=
+  r.signingInput = DraftBallot.signingInput d ∧
+  r.tracker = ContestProof.digest r.signingInput ∧
+  ∃ cell : IO.Ref (Option Pending),
+    (IO.mkRef (some (Pending.mk (identityOf v) credentialBody d.val
+      (DraftBallot.signingInput d))) : BaseIO _) w = ⟨cell, w'⟩ ∧
+    r.token.take = cell.swap none
+
+theorem begin_stores {seed : Nonce.Seed} {marks : List (List Nat)}
+    (prepared : AuthenticatedDraft.prepare a seed marks = .ok d) (w : Void IO.RealWorld) :
+    ∃ r, (beginAuthorized a seed marks w).val = .ok r ∧
+      StoredReview a d w (beginAuthorized a seed marks w).state r := by
+  unfold beginAuthorized
+  rewrite [prepared]
+  let p : Pending := ⟨identityOf v, credentialBody, d.val, DraftBallot.signingInput d⟩
+  exact ⟨⟨p.signingInput, ContestProof.digest p.signingInput, (store p w).val⟩,
+    rfl, rfl, rfl, store_take p w⟩
+
+/-- No allocation or change to the world on preparation failure. -/
+theorem begin_refused {seed : Nonce.Seed} {marks : List (List Nat)} {e : String}
+    (refused : AuthenticatedDraft.prepare a seed marks = .error e) (w : Void IO.RealWorld) :
+    beginAuthorized a seed marks w = ⟨.error e, w⟩ := by
+  unfold beginAuthorized
+  rewrite [refused]
+  rfl
 
 theorem replay_changed {pin' code' : Digest} {y : AdmissionWire.Input}
     {after : AdmissionReport.Checked .test pin' code' y false}
