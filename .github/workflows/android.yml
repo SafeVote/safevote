@@ -71,9 +71,29 @@ jobs:
           unzip -q gradle.zip
       - name: Build the offline Format 2 practice ballot and check the APK
         run: |
+          set -o pipefail
           java -version
-          "$RUNNER_TEMP/gradle-8.10.2/bin/gradle" -p ui/kotlin --no-daemon \
-            --no-build-cache -Pandroid.builder.sdkDownload=false assembleDebug
+          # Keep already downloaded dependencies on this runner. Retry only
+          # Maven Central throttling, never a build failure or a mixed HTTP error.
+          for delay in 60 180 0; do
+            log="$RUNNER_TEMP/assemble-debug-$delay.log"
+            if "$RUNNER_TEMP/gradle-8.10.2/bin/gradle" -p ui/kotlin --no-daemon \
+              --no-build-cache -Pandroid.builder.sdkDownload=false assembleDebug 2>&1 | tee "$log"; then
+              break
+            fi
+            if [ "$delay" -eq 0 ] || ! awk '
+              /Could not resolve all artifacts for configuration / { resolving = 1 }
+              /Could not (GET|HEAD) / {
+                if (/https:\/\/repo[.]maven[.]apache[.]org\/.*Received status code 429 /) limited = 1
+                else other = 1
+              }
+              END { exit !(resolving && limited && !other) }
+            ' "$log"; then
+              exit 1
+            fi
+            echo "::warning::Maven Central rate limit reached. Retrying in $delay seconds."
+            sleep "$delay"
+          done
           apk=ui/kotlin/build/outputs/apk/debug
           tools="$ANDROID_HOME/build-tools/35.0.0"
           set -- "$apk"/*.apk
