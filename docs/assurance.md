@@ -517,6 +517,16 @@ signatures and proofs, establish eligibility, rule out a separate fork, validate
 decisions or prove that a recorded ballot counted. Whole-log verification
 needs to process these events once for all handles.
 
+### Whole-roll admission audit
+
+[Audit.verify](../SafeVote/Format2/Audit.lean) replays one signed guardian ceremony, election lock and witnessed pre-close log against a pinned definition and election code. It checks the entire roll, including initial credentials for people who have no ballot. Each leaf supplies its authorized style and unit. Every earlier signature and contest proof is checked under the credential in force at that position. Replacement chains must be valid even if nobody uses a replacement credential.
+
+`Checked.pins` binds the supplied definition, roll head and election code to the lock. `Complete.coverage` accounts for every handle referenced by a header or signed credential change. `Complete.ballot_checked` supplies a signed ballot check for each committed header. `Complete.change_checked` places each replacement in a replayed chain.
+
+Run `make signed-ballot-test`. The [test](../tests/Audit.lean) uses the ten-entry signed reissue fixture. Separate admission-stage tests cover unknown handles, a replacement with no later ballot and invalid credentials for nonvoters. Those isolated cases do not claim fresh signatures on the modified histories.
+
+This reference implementation rescans the log for each leaf. It caps the roll at 64 leaves, the log and ceremony at 256 entries each, encrypted parts at 4,096 and evidence beyond the separately bounded definition at 4 MiB. It cannot establish registration eligibility, freshness, decisions, closing or counting. A production audit needs bounded single-pass processing.
+
 ### Pinned definition and rules
 
 [Definition.read](../SafeVote/Format2/Definition.lean) takes the expected
@@ -587,8 +597,7 @@ expected election code.
 Only the public transcript is checked. The synthetic transport keys and
 wrapped-share digests are placeholders. The signatures attest to private
 processing. They cannot show whether each guardian actually received,
-decrypted or erased a share. Private HPKE transport, eligibility, a full
-audit of all handles, closing and counting remain separate work.
+decrypted or erased a share. Private HPKE transport, eligibility, closing and counting remain separate work.
 
 ### Recorded ballot history
 

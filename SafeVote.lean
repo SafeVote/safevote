@@ -57,3 +57,4 @@ import SafeVote.Format2.Definition
 import SafeVote.Format2.CeremonyKeys
 import SafeVote.Format2.CeremonyCommit
 import SafeVote.Format2.Recorded
+import SafeVote.Format2.Audit

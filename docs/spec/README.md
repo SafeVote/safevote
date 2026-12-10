@@ -14,7 +14,7 @@ the current record unchanged. Format 2 is developed directly in Lean.
 | [Lock and recording](../assurance.md#signed-lock-and-recording) | Both record signatures, an independent election code, revision history and the exact ballot entry in a later witnessed view. The [integrated reader](../assurance.md#signed-ceremony-replay) derives the roster and keys from a pinned definition and the ordered signed ceremony. Private share transport remains open. |
 | [Browser checks](../../wasm/README.md#use-the-experimental-format-2-verifier) | A separate Lean/Wasm module verifies binary encodings, inclusion and consistency proofs, signed checkpoints and recorded-entry receipts under pinned authority keys. [Recorded-ballot replay](../../wasm/README.md#recorded-ballot-evidence) derives those keys from the pinned definition. |
 
-There is no complete format 2 election runner or recount yet. This draft is
+The [bounded admission audit](../assurance.md#whole-roll-admission-audit) covers every handle before close. There is no complete format 2 election runner or recount yet. This draft is
 the implementation contract and need not remain compatible with `sv-box-1`.
 
 `sv2` gathers every breaking change into one format. The encoding is
