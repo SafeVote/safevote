@@ -517,6 +517,22 @@ result. `finish_response` maps the completion result to submission bytes
 or the corresponding refusal. These results end at Lean’s return value.
 They do not verify C pointer handling, worker transport or screen output.
 
+`select_order` covers every input to the interactive Lean entry point.
+The first failing stage decides the refusal. Lean checks choice size,
+seed length and envelope syntax before the definition pin, election code,
+voter handle, credential size, evidence decoding, report verification and
+authorization. It then renders the current ballot and checks its digest
+before encoding rows, resolving options and preparing the ballot.
+Rejection returns the reason, no token and the original runtime world.
+The result describes observable behavior, without a timing guarantee.
+
+Transport errors can occur before Lean runs. For example, combine an
+oversized selection with a malformed seed. Lean prioritizes the selection
+limit, the native ABI returns an argument error, and the Wasm reactor
+returns a null pointer and zero length. [Lean](../tests/AuthenticatedDraft.lean),
+[native](../tests/test_native_draft.py) and [Wasm](../wasm/test-draft.ts)
+tests exercise these boundaries and competing errors.
+
 The proof does not model the heap. Lean exposes allocation and swap as
 opaque runtime primitives. Atomicity, the value seen by the next caller
 and the behavior of concurrent aliases still depend on that implementation.

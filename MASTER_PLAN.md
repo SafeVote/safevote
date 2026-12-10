@@ -56,7 +56,7 @@ only when the record can be created, checked and recounted end to end.
 
 **Acceptance tests.** Run `make signed-ballot-test drivers=AuthenticatedDraft` for the signed fixture, `make draft-native-test draft-clients` for [C and the four native clients](docs/clients.md#private-format-2-test-sessions), and `make wasm-draft-test wasm-practice-test wasm-draft-device-test` for the [private browser worker](wasm/README.md#private-format-2-review), practice page and phone test harness.
 
-**Client boundary.** [Interactive review](SafeVote/Format2/PrivateDraft.lean) now proves the exact response bytes and token for a successfully parsed, authorized, resolved and eligible request with admissible draws. A malformed envelope within the input cap and with a correctly sized seed returns its exact parser error and no token. Client rendering and device behavior remain outside the proof.
+**Client boundary.** [Interactive review](SafeVote/Format2/PrivateDraft.lean) now proves the exact response bytes and token for a successfully parsed, authorized, resolved and eligible request with admissible draws. `select_order` proves the first applicable refusal at the Lean entry point, including stale displays, and that refusals return no token and leave the input world unchanged. The C and Wasm boundaries test their own argument guards separately. Client rendering and device behavior remain outside the proof.
 
 **Next work.** Verify continuity through witness-envelope changes and test the display against the signed rules on each device. Measure physical devices and test platform key custody. Keep seeds out of the public verifier. Review secret arithmetic, private share transport and the remaining lifecycle rows. Complete the text-slot mapping.
 

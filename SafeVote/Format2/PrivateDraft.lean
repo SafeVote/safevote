@@ -262,4 +262,174 @@ theorem select_review_refused {definition election voter credential seed choices
   rewrite [select_action action, DraftChoices.beginReview_error _ _ failed]
   rfl
 
+/-! ## First refusal of an interactive request
+
+`Check` has one failure channel. The predicate below states the order in
+which a refusal wins, even when several later fields are invalid. It
+does not depend on the existence of a valid report or a review token. -/
+
+namespace Selection
+abbrev Output := ST.Out IO.RealWorld (Bytes × Option DraftSession.Token)
+
+def Refused (w : Void IO.RealWorld) (out : Output) (e : String) : Prop :=
+  out = ⟨(("refuse " ++ e).toUTF8, none), w⟩
+
+def Step {α : Type} (w : Void IO.RealWorld) (out : Output) (result : Check α)
+    (next : α → Prop) : Prop :=
+  match result with
+  | .error e => Refused w out e
+  | .ok a => next a
+
+/-- No token and no state change on any rejection. A successful result
+    contains the exact tracker and signing bytes of the allocated review. -/
+def Outcome (definition election voter credential seed choices evidence : Bytes)
+    (w : Void IO.RealWorld) (out : Output) : Prop :=
+  if choices.size ≤ ChoiceWire.maxBytes then
+    if hs : seed.size = 32 then
+      Step w out (DraftSelection.read choices) fun request =>
+      Step w out (DefinitionReport.digest definition) fun pin =>
+      Step w out (DefinitionReport.digest election) fun code =>
+      Step w out (DefinitionReport.digest voter) fun handle =>
+      if credential.size ≤ headerLimit then
+        Step w out (AdmissionWire.read evidence) fun packet =>
+        Step w out (AdmissionReport.verify .test pin code packet) fun v =>
+        Step w out (AuthenticatedDraft.authorize v handle credential) fun auth =>
+        Step w out (DraftPresentation.render auth) fun current =>
+        if request.view = Hash.Sha256.Hex.encode (sha current) then
+          Step w out (DraftSelection.encode auth.style auth.snapshot.binding.amendment request.rows) fun wire =>
+          Step w out (DraftChoices.resolve auth wire) fun m =>
+          Step w out (AuthenticatedDraft.prepare auth ⟨seed, hs⟩ m.marks) fun d =>
+          ∃ r w', DraftSession.StoredReview auth d w w' r ∧
+            out = ⟨("SVP1".toUTF8 ++ r.tracker.val ++ r.signingInput, some r.token), w'⟩
+        else Refused w out "ballot.state"
+      else Refused w out "limits.exceeded"
+    else Refused w out "invalid-arguments"
+  else Refused w out "limits.exceeded"
+
+end Selection
+open Selection
+
+private theorem checked_step {α : Type} {w : Void IO.RealWorld} {out : Output}
+    {result : Check α} {next : α → Prop}
+    (reject : ∀ e, result = .error e → Refused w out e)
+    (pass : ∀ a, result = .ok a → next a) : Step w out result next := by
+  cases h : result with
+  | error e => exact reject e h
+  | ok a => exact pass a h
+
+theorem select_order (definition election voter credential seed choices evidence : Bytes)
+    (w : Void IO.RealWorld) :
+    Outcome definition election voter credential seed choices evidence w
+      (select definition election voter credential seed choices evidence w) := by
+  unfold Outcome
+  split
+  case isFalse large =>
+    apply select_refused
+    unfold start
+    have size : require (decide (choices.size ≤ ChoiceWire.maxBytes)) "limits.exceeded" =
+        .error "limits.exceeded" := by simp [require, large]
+    rewrite [size]
+    rfl
+  rename_i small
+  have fits : require (decide (choices.size ≤ ChoiceWire.maxBytes)) "limits.exceeded" = .ok () :=
+    Box.require_ok.mpr (decide_eq_true small)
+  split
+  case isFalse bad =>
+    apply select_refused
+    unfold start
+    rewrite [fits, dite_eq_right bad]
+    rfl
+  rename_i hs
+  refine checked_step (fun e bad => select_malformed small hs bad w) ?_
+  intro request parsed
+  have stop : ∀ {e : String}, withAuthorization definition election voter credential evidence
+      (fun auth => do
+        let wire ← DraftSelection.packet auth request
+        return DraftChoices.beginReview auth ⟨seed, hs⟩ wire) = .error e →
+      Refused w (select definition election voter credential seed choices evidence w) e := by
+    intro e failed
+    apply select_refused
+    unfold start
+    rewrite [fits, dite_eq_left hs, ite_eq_left (Eq.refl true), parsed]
+    exact failed
+  refine checked_step ?_ ?_
+  · intro e bad
+    apply stop
+    simp only [withAuthorization, bad, Bind.bind, Except.bind]
+  intro pin pinned
+  refine checked_step ?_ ?_
+  · intro e bad
+    apply stop
+    simp only [withAuthorization, pinned, bad, Bind.bind, Except.bind]
+  intro code coded
+  refine checked_step ?_ ?_
+  · intro e bad
+    apply stop
+    simp only [withAuthorization, pinned, coded, bad, Bind.bind, Except.bind]
+  intro handle named
+  split
+  case isFalse large =>
+    apply stop
+    simp only [withAuthorization, pinned, coded, named, require, large, decide_false,
+      Bool.false_eq_true, ite_false, Bind.bind, Except.bind]
+  rename_i bounded
+  have cred : require (decide (credential.size ≤ headerLimit)) "limits.exceeded" = .ok () :=
+    Box.require_ok.mpr (decide_eq_true bounded)
+  refine checked_step ?_ ?_
+  · intro e bad
+    apply stop
+    simp only [withAuthorization, pinned, coded, named, cred, bad, Bind.bind, Except.bind]
+  intro packet decoded
+  refine checked_step ?_ ?_
+  · intro e bad
+    apply stop
+    simp only [withAuthorization, pinned, coded, named, cred, decoded, bad, Bind.bind, Except.bind]
+  intro v verified
+  refine checked_step ?_ ?_
+  · intro e bad
+    apply stop
+    simp only [withAuthorization, pinned, coded, named, cred, decoded, verified, bad, Bind.bind,
+      Except.bind]
+  intro auth authorized
+  refine checked_step ?_ ?_
+  · intro e bad
+    apply stop
+    simp only [withAuthorization, pinned, coded, named, cred, decoded, verified, authorized,
+      DraftSelection.packet, bad, Bind.bind, Except.bind]
+  intro current rendered
+  split
+  case isFalse stale =>
+    apply stop
+    simp only [withAuthorization, pinned, coded, named, bounded, decide_true, ite_true, decoded,
+      verified, authorized, DraftSelection.packet, rendered, require, beq_iff_eq, stale, ite_false,
+      Bind.bind, Except.bind]
+  rename_i fresh
+  have view : require (request.view == Hash.Sha256.Hex.encode (sha current)) "ballot.state" = .ok () :=
+    Box.require_ok.mpr (beq_iff_eq.mpr fresh)
+  refine checked_step ?_ ?_
+  · intro e bad
+    apply stop
+    simp only [withAuthorization, pinned, coded, named, cred, decoded, verified, authorized,
+      DraftSelection.packet, rendered, view, bad, Bind.bind, Except.bind]
+  intro wire encoded
+  have packed : DraftSelection.packet auth request = .ok wire := by
+    unfold DraftSelection.packet
+    exact Box.bind_ok.mpr ⟨current, rendered, Box.bind_ok.mpr ⟨(), view, encoded⟩⟩
+  have action := start_selected small hs parsed pinned coded named bounded decoded verified authorized packed
+  refine checked_step ?_ ?_
+  · intro e bad
+    rewrite [Refused, select_action action, DraftChoices.beginReview_refused _ bad]
+    rfl
+  intro m resolved
+  cases made : AuthenticatedDraft.prepare auth ⟨seed, hs⟩ m.marks with
+  | error e =>
+    change Refused _ _ _
+    rewrite [Refused, select_action action, DraftChoices.beginReview_resolved _ resolved,
+      DraftSession.begin_refused made]
+    rfl
+  | ok d =>
+    obtain ⟨r, ok, stored⟩ := DraftSession.begin_stores made w
+    refine ⟨r, _, stored, ?_⟩
+    rewrite [select_action action, DraftChoices.beginReview_resolved _ resolved, ok]
+    rfl
 end SafeVote.Format2.PrivateDraft

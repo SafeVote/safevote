@@ -1,5 +1,4 @@
-import SafeVote.Format2.DraftSelection
-import SafeVote.Format2.DraftRefresh
+import SafeVote.Format2.PrivateDraft
 
 /-! Reproduce a signed public fixture from the witnessed prefix immediately
     before its last ballot. The seed and marks are synthetic and public. -/
@@ -89,7 +88,22 @@ private def checkReissue : IO Unit := do
   let answer ← unwrap (DraftSelection.read (selections shown [("city", ["yes"])]))
   refused (DraftSelection.packet after answer) "ballot.state"
 
+-- Call the actual private export without the C argument guard. Each case
+-- also has a bad pin, so a malformed envelope must win before authorization.
+private def checkSelectOrder : IO Unit := do
+  let empty := ByteArray.empty
+  let check := fun (entropy raw : Bytes) (reason : String) => do
+    let (reply, token) ← PrivateDraft.select empty empty empty empty entropy raw empty
+    unless token.isNone && reply == ("refuse " ++ reason).toUTF8 do
+      throw (IO.userError s!"expected a token-free {reason} refusal")
+  let cap := ChoiceWire.maxBytes
+  check empty (zeros (cap + 1)) "limits.exceeded"
+  check empty (zeros cap) "invalid-arguments"
+  check (zeros 32) (zeros cap) "invalid-wire"
+  check (zeros 32) (selections empty [("city", ["yes"])]) "invalid-arguments"
+
 def main : IO Unit := do
+  checkSelectOrder
   checkReissue
   checkOrdering
   let f ← fixture "tests/fixtures/amended-audit.txt"

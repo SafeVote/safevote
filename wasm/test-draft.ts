@@ -9,16 +9,18 @@ import { amendmentPractice, draftFixture, reissuePractice } from "../tests/draft
 import { item } from "../tests/helpers.ts";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
 import type * as Client from "./draft-worker.ts";
+import type * as Reactor from "./reactor.ts";
 
 declare global {
   var PrivateDraft: typeof Client;
+  var DraftTestReactor: typeof Reactor;
 }
 async function bundle(file: string) {
   const result = await build({
-    entryPoints: ["wasm/draft-" + file + ".ts"],
+    entryPoints: [file === "reactor" ? "wasm/reactor.ts" : "wasm/draft-" + file + ".ts"],
     bundle: true,
     format: "iife",
-    globalName: "PrivateDraft",
+    globalName: file === "reactor" ? "DraftTestReactor" : "PrivateDraft",
     target: "es2022",
     write: false,
   });
@@ -50,6 +52,7 @@ try {
   });
   await page.goto(file);
   await page.addScriptTag({ content: await bundle("worker") });
+  await page.addScriptTag({ content: await bundle("reactor") });
   const f = draftFixture();
   const reissue = reissuePractice();
   const amendment = amendmentPractice();
@@ -88,6 +91,8 @@ try {
         }
         throw Error("expected " + reason);
       }
+      const callable = (fn: unknown): fn is (...args: number[]) => unknown =>
+        typeof fn === "function";
       /* oxlint-enable unicorn/consistent-function-scoping */
       const begin = (input: Client.DraftInput) =>
         PrivateDraft.beginDraft(binary, data.thread, input);
@@ -207,6 +212,65 @@ try {
       });
       const select = (input: Client.SelectionInput) =>
         PrivateDraft.beginSelection(binary, data.thread, input);
+      // Exercise raw byte ranges that the structured worker API cannot send.
+      // Each refusal must have no token to cancel, even after a host error.
+      const cap = 160 * 1024;
+      const staleWire = decode(data.staleSelection);
+      for (const [seedSize, wire, expected] of [
+        [31, new Uint8Array(cap + 1), null],
+        [31, new Uint8Array(cap), null],
+        [32, new Uint8Array(cap + 1), null],
+        [32, new Uint8Array(cap), "refuse invalid-wire"],
+        [32, Uint8Array.from([...staleWire, 0]), "refuse invalid-wire"],
+        [32, staleWire, "refuse ballot.handle"],
+      ] as const) {
+        const r = await DraftTestReactor.instantiate(binary);
+        const memory = r["memory"];
+        if (!(memory instanceof WebAssembly.Memory)) throw Error("wasm-memory");
+        function call(key: string, ...args: number[]): number {
+          const fn = r[key];
+          if (!callable(fn)) throw Error("missing operation");
+          const answer: unknown = fn(...args);
+          if (typeof answer !== "number") throw Error("unexpected ABI");
+          return answer;
+        }
+        const init = r["_initialize"];
+        const free = r["free"];
+        if (!callable(free) || !callable(init)) throw Error("wasm-init");
+        init();
+        if (call("start") !== 1) throw Error("wasm-init");
+        const { pin, code, credential, evidence } = presentationInput();
+        const args: number[] = [];
+        try {
+          for (const bytes of [
+            pin,
+            code,
+            new Uint8Array(32),
+            credential,
+            new Uint8Array(seedSize),
+            wire,
+            evidence,
+          ]) {
+            const ptr = call("malloc", bytes.length);
+            if (!ptr) throw Error("wasm-memory");
+            args.push(ptr, bytes.length);
+            new Uint8Array(memory.buffer, ptr, bytes.length).set(bytes);
+          }
+          const ptr = call("draft_select", ...args);
+          const size = call("draft_size");
+          if (
+            expected === null
+              ? ptr !== 0 || size !== 0
+              : !ptr ||
+                !same(new Uint8Array(memory.buffer, ptr, size), new TextEncoder().encode(expected))
+          )
+            throw Error("raw selection refusal");
+          if (call("draft_cancel") !== 0 || call("draft_size") !== 0)
+            throw Error("unexpected token after refusal");
+        } finally {
+          for (const [i, ptr] of args.entries()) if (i % 2 === 0) free(ptr);
+        }
+      }
       const names = ["yes"];
       const input = selection(names);
       const opening = select(input);
@@ -238,14 +302,50 @@ try {
       await rejects(changed.finish(refresh()), "session.consumed");
       const stale = selection();
       stale.presentation[0] = (stale.presentation[0] ?? 0) ^ 1;
-      for (const [supplied, reason] of [
-        [stale, "ballot.state"],
-        [selection(["yes", "no"]), "ballot.overvote"],
-      ] as const) {
-        const refused = await select(supplied);
-        if (refused.ok || refused.error !== reason) throw Error("wrong selection refusal");
+      const changedEvidence = decode(data.changedEvidence);
+      const originalWorker = Worker;
+      const active = new Set<Worker>();
+      let starts = 0;
+      globalThis.Worker = class extends originalWorker {
+        constructor(url: URL | string, options?: WorkerOptions) {
+          super(url, options);
+          starts++;
+          active.add(this);
+        }
+        override terminate() {
+          active.delete(this);
+          super.terminate();
+        }
+      };
+      try {
+        const wrongRows = [["other", ["yes", "unknown"]]] as const;
+        for (const [supplied, reason] of [
+          [{ ...stale, selections: [], evidence: changedEvidence }, "invalid-wire"],
+          [{ ...stale, evidence: changedEvidence }, "ballot.replacement"],
+          [{ ...stale, handle: new Uint8Array(32) }, "ballot.handle"],
+          [{ ...stale, selections: wrongRows }, "ballot.state"],
+          [stale, "ballot.state"],
+          [{ ...selection(), selections: wrongRows }, "ballot.style"],
+          [selection(["yes", "unknown"]), "ballot.overvote"],
+          [selection(["yes", "no"]), "ballot.overvote"],
+        ] as const) {
+          const before = starts;
+          const refused = await select(supplied);
+          if (refused.ok || refused.error !== reason || "finish" in refused || "cancel" in refused)
+            throw Error("wrong selection refusal");
+          if (starts !== before + 1 || active.size) throw Error("selection worker leak");
+        }
+        const before = starts;
+        await rejects(select(selection(["x".repeat(cap)])), "invalid-draft-input");
+        await rejects(
+          select({ ...stale, seed: new Uint8Array(31), selections: [] }),
+          "invalid-draft-input",
+        );
+        if (starts !== before) throw Error("worker started on host refusal");
+      } finally {
+        globalThis.Worker = originalWorker;
+        for (const worker of active) worker.terminate();
       }
-      await rejects(select(selection(["x".repeat(160 * 1024)])), "invalid-draft-input");
       const ctrl = new AbortController();
       const preparing = PrivateDraft.beginSelection(binary, data.thread, selection(), {
         signal: ctrl.signal,
@@ -409,6 +509,7 @@ try {
       evidence: b64(f.evidence),
       signature: b64(f.signature),
       presentation: b64(f.presentation),
+      staleSelection: b64(f.staleSelection),
       review: b64(f.review),
       submission: b64(f.submission),
       changedEvidence: b64(f.changedEvidence),

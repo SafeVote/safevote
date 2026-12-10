@@ -216,6 +216,27 @@ class NativeDraft(unittest.TestCase):
         self.assertEqual(self.cancel(pending), b"cancelled")
         self.assertEqual(self.finish(pending), CONSUMED)
 
+    def test_selection_order(self):
+        # The native ABI checks the seed before sizes. Only bounded fields
+        # reach Lean. begin checks both the exact reply and a null draft.
+        cap = 160 << 10
+        self.begin(interactive=True, status=ARGUMENT, seed=b"", selection=bytes(cap + 1))
+        self.begin(interactive=True, status=TOO_LARGE, selection=bytes(cap + 1))
+        stale = self.f["staleSelection"]
+        wrong = self.f["selection"].replace(b'"city"', b'"other"')
+        over = wrong.replace(b'["yes"]', b'["yes","unknown"]')
+        for changes, reason in [
+            (dict(selection=bytes(cap), handle=bytes(32)), b"invalid-wire"),
+            (dict(selection=stale + b"\x00", evidence=self.f["changedEvidence"]), b"invalid-wire"),
+            (dict(selection=stale, evidence=self.f["changedEvidence"]), b"ballot.replacement"),
+            (dict(selection=stale, handle=bytes(32)), b"ballot.handle"),
+            (dict(selection=stale.replace(b'"city"', b'"other"')), b"ballot.state"),
+            (dict(selection=over), b"ballot.style"),
+            (dict(selection=over.replace(b'"other"', b'"city"')), b"ballot.overvote"),
+        ]:
+            with self.subTest(reason=reason):
+                self.begin(b"refuse " + reason, interactive=True, **changes)
+
     def test_selection_refusals(self):
         for name in ("pin", "code", "handle", "seed"):
             self.begin(interactive=True, status=ARGUMENT, **{name: bytes(31)})
