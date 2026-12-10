@@ -25,3 +25,17 @@ Run `python3 scripts/verify-archive.py` from the SafeVote root to verify the sna
 ## SHA-256 used by the executable
 
 [lean4-hash](lean4-hash/) contains the nine unchanged Lean modules needed by `Hash.Sha256.Api` and their MIT license, from revision `ab7eda433f0390fde7aa240189761540c9744c79`. They are compiled as a local Lake library so a verifier build can run offline. The upstream theorem `Hash.Sha256.sha256_spec` relates the executable digest to the authors’ bit-level transcription of FIPS 180-4. We replay it under SafeVote’s pinned Lean toolchain. The library-scoped deprecation setting allows theorem names from the upstream Lean 4.33.1 toolchain. [Pinned sources](https://github.com/pure-algebra/lean4-hash/tree/ab7eda433f0390fde7aa240189761540c9744c79/Hash/Sha256) · [MIT notice](lean4-hash/LICENSE) · [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final)
+
+## Test data for the Merkle log
+
+The [vectors of the witnessed log](../tests/log/vectors.json) include 196 inclusion and consistency checks and the reference leaves of transparency-dev/merkle. None of that project's code is compiled or run here. [The converter](../tests/log/make_vectors.ts) reads a checkout and writes each test file as one request with its hashes in hexadecimal. The vectors file states the source's own expectation for each. This verifier answers as the source expects in all but one, which the source accepts with roots of 12 bytes and this verifier refuses. It refuses two more before checking them, because their index is above the largest number it reads. The file marks all three.
+
+| Provenance | Value |
+| --- | --- |
+| Repository | [transparency-dev/merkle](https://github.com/transparency-dev/merkle) |
+| Revision | [29b90f24a06d3f3fc564771b568414cb76227931](https://github.com/transparency-dev/merkle/tree/29b90f24a06d3f3fc564771b568414cb76227931) |
+| Files | `testonly/constants.go` and every file under `testdata/inclusion` and `testdata/consistency` |
+| Retrieved | 2026-12-09 |
+| Terms | Apache License 2.0, Copyright Google LLC. [License text](../tests/log/Apache-2.0.txt) |
+
+The same file holds the examples of the C2SP documents signed-note, tlog-checkpoint, tlog-cosignature and tlog-tiles, from revision `b2dd9892338af7009733a4575a6da05811ffae6c` of [C2SP/C2SP](https://github.com/C2SP/C2SP). Those specifications are under CC BY 4.0.

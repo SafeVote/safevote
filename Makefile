@@ -42,13 +42,15 @@ remote-test: build
 	node publication/test.ts
 	node tests/fuzz_recount.ts --cases 300
 
-# The engine's own tests. The shuffle's is a plain Node script. The codecs of format 2 need the
-# build: the Lean executable and the TypeScript read the same bytes and must agree.
+# The engine's own tests. The shuffle's is a plain Node script. The codecs and the log of format 2
+# need the build: the Lean executable and the TypeScript get the same input and must reply alike.
 .PHONY: engine-test
-engine-test: build
+engine-test: build node_modules/.safevote-stamp
 	node tests/test_shuffle.ts
 	node tests/test_cbor.ts
 	node tests/fuzz_cbor.ts --cases 20000
+	node tests/test_log.ts
+	node tests/fuzz_log.ts --cases 300
 
 # The Lean recount and the browser's recount read the same edited records and must agree.
 # A longer campaign: make fuzz FUZZ="--seeds 1,2,3 --cases 5000"
@@ -59,6 +61,7 @@ FUZZ_CBOR ?= --seeds 1 --cases 500000
 fuzz: build
 	node tests/fuzz_recount.ts $(FUZZ)
 	node tests/fuzz_cbor.ts $(FUZZ_CBOR)
+	node tests/fuzz_log.ts $(FUZZ)
 
 # Protocol models. spec needs Node only. spec-verify needs `npx quint veil install` in specs/ once.
 .PHONY: spec spec-test spec-verify
