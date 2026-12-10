@@ -100,7 +100,10 @@ function save({ definition, roll, code }: ReviewScope, history: Buffer) {
   console.log(`${quoted} verify-admissions test ${definition} ${code} < ${packet}`);
 }
 
-async function run(createStore: CreateStore) {
+async function run(
+  createStore: CreateStore,
+  reopen: (pins: Parameters<CreateStore>[0]) => ReturnType<CreateStore>,
+) {
   let binding: ProposalBinding | undefined;
   let management: ManageFormat2 | undefined;
   const admin = await startOrganizer(directory, {
@@ -187,6 +190,7 @@ async function run(createStore: CreateStore) {
             try {
               await runPoll({
                 createStore,
+                reopen,
                 issuer: admin.origin,
                 registrar: reference,
                 operator: closingRef,
@@ -237,14 +241,12 @@ async function start() {
     return;
   }
   if (!postgres) {
-    await run(async (pins, history) => {
-      const { openRecordingStore } = await import("../../remote/format2/store.ts");
-      return openRecordingStore(
-        join("build", "reviews", id, "private", "test.sqlite"),
-        pins,
-        history,
-      );
-    });
+    const { openRecordingStore } = await import("../../remote/format2/store.ts");
+    const path = join("build", "reviews", id, "private", "test.sqlite");
+    await run(
+      (pins, history) => openRecordingStore(path, pins, history),
+      (pins) => openRecordingStore(path, pins),
+    );
     return;
   }
   const { connectPollStore } = await import("../../deploy/postgres/poll-store.ts");
@@ -252,7 +254,7 @@ async function start() {
   try {
     stop.signal.throwIfAborted();
     console.log("Recording synthetic ballots in PostgreSQL. Organizer accounts stay on this host.");
-    await run(writer.open);
+    await run(writer.open, writer.reopen);
   } finally {
     await writer.close();
   }

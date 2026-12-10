@@ -98,6 +98,11 @@ function operations(client: PoolClient, pins: Pins): Transaction {
   const slots = `SELECT position,payload,credential,note FROM sv_format2.slots WHERE ${scope}`;
   const history = `SELECT size,root,history FROM sv_format2.history WHERE ${scope}`;
   return {
+    async first() {
+      const row = await query(history + " ORDER BY size LIMIT 1");
+      if (!row) throw Error("missing-history");
+      return snapshot(row);
+    },
     async latest() {
       const row = await query(history + " ORDER BY size DESC LIMIT 1");
       if (!row) throw Error("missing-history");

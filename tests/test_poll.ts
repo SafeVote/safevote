@@ -173,6 +173,10 @@ try {
   assert.match(site, /^http:\/\/127\.0\.0\.1:\d+$/);
   const voter = await browser.newPage();
   voter.setDefaultTimeout(90000);
+  async function restart() {
+    send("restart");
+    assert.equal(await valueAfter("Poll reopened"), site);
+  }
   let ballotDatabase: string | undefined;
   async function vote(role: "primary" | "replacement" | "second") {
     if (role !== "primary") send(role);
@@ -184,6 +188,15 @@ try {
           : "Replacement assignment",
     );
     assert(isAbsolute(assignment));
+    if (role === "replacement") {
+      const issued = readFileSync(assignment);
+      await restart();
+      send("primary /unavailable");
+      await expectLine(/^That device is not active/);
+      send("replacement");
+      assert.equal(await valueAfter("Replacement assignment"), assignment);
+      assert(readFileSync(assignment).equals(issued));
+    }
     if (role === "primary") ballotDatabase = join(dirname(assignment), "test.sqlite");
     assert(ballotDatabase);
     assert.equal(existsSync(ballotDatabase), !postgres);
@@ -244,6 +257,7 @@ try {
     return fieldsOf(parse(result.stdout.toString()));
   }
   const primary = await vote("primary");
+  await restart();
   const history = verify("verify-admissions", await operate(admin, 8, handle));
   assert.equal(history["size"], 9);
   assert.equal(history["replacements"], 1);
@@ -263,6 +277,10 @@ try {
   assert.equal(await operator.page.getByTestId("operation.total").textContent(), "2");
   assert.equal(await operator.page.getByTestId("operation.column/1").textContent(), "0");
   assert.equal(await operator.page.getByTestId("operation.column/2").textContent(), "2");
+  await restart();
+  send("second /unavailable");
+  await expectLine(/^Voting has closed/);
+  assert((await operate(operator.page, 11)).equals(tally));
   send("quit");
   assert.equal((await exit)[0], 0);
   if (postgres) {

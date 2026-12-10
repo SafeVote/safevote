@@ -164,7 +164,9 @@ From a private writable working directory, run
   node /absolute/path/to/package/scripts/dev/organizer-review.ts --vote --postgres
 
 Follow the terminal prompts. Save the approved definition pin and election
-code independently. Keep the process running through closing and receipt
+code independently. Type restart at the poll prompt to reopen the voter
+site and store while retaining the same devices. Keep the terminal process
+running through closing and receipt
 export. To recover the final record after shutdown with the same writer,
 use the saved pins and redirect to a new file.
 

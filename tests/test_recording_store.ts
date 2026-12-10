@@ -8,10 +8,13 @@ import { fileURLToPath } from "node:url";
 import { printNote, readNote } from "./reference/log.ts";
 import { openRecordingStore, type Witness } from "../remote/format2/store.ts";
 import { amendedFixture } from "./amended-fixture.ts";
+import { definitionLines } from "./definition-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
+import { item } from "./helpers.ts";
 
 const { evidence, submission, changedEvidence, review } = draftFixture();
-const { pin, election, view } = amendedFixture();
+const fields = definitionLines("tests/fixtures/amended-audit.txt");
+const { pin, election, view, prefixes } = amendedFixture(fields);
 const pins = { definition: pin, election };
 const { note } = view.rules;
 const signed = readNote(note);
@@ -154,6 +157,97 @@ try {
   await assert.rejects(empty.record(prior, submission, unexpected), /recording-frozen/);
   assert.equal(await empty.resume(unexpected), undefined);
   empty.close();
+
+  // Start just before West's replacement. The next two signed checkpoints
+  // cover the replacement and the ballot cast with that new credential.
+  const pollPath = join(dir, "poll.sqlite");
+  const opening = item(prefixes, 3);
+  const [position, body, credential] = item(view.replacements, 0);
+  const replacementNote = item(fields, 47);
+  const poll = await openRecordingStore(pollPath, pins, opening);
+  const before = await poll.head();
+  assert.equal(before.size, position);
+  await assert.rejects(
+    poll.reissue(before, body, credential, async () => {
+      throw Error("offline");
+    }),
+    /offline/,
+  );
+  poll.close();
+
+  await assert.rejects(openRecordingStore(pollPath, { ...pins, election: pin }), /wrong-election/);
+  const pending = await openRecordingStore(pollPath, pins);
+  let calls = 0;
+  const signReplacement: Witness = async (text) => {
+    calls++;
+    assert(text.equals(readNote(replacementNote).text));
+    return replacementNote;
+  };
+  // Reordering the valid signatures preserves the size and root, but the
+  // opening must match the original witnessed bytes exactly.
+  const openingNote = item(fields, 46);
+  const { text, lines } = readNote(openingNote);
+  const altered = Buffer.from(opening);
+  const offset = altered.indexOf(openingNote);
+  assert(offset >= 0);
+  Buffer.from(printNote({ text, lines: lines.toReversed() })).copy(altered, offset);
+  assert(!altered.equals(opening));
+  await assert.rejects(
+    pending.recoverPoll(altered, body, credential, signReplacement),
+    /wrong-opening/,
+  );
+  await assert.rejects(
+    pending.recoverPoll(opening, body.subarray(1), credential, signReplacement),
+    /unexpected-replacement/,
+  );
+  // The supervisor's drained checkpoint takes precedence over a
+  // self-consistent database snapshot from a different moment.
+  for (const retained of [
+    { size: before.size, root: before.root, frozen: true },
+    { size: prior.size, root: prior.root, frozen: false },
+  ]) {
+    await assert.rejects(
+      pending.recoverPoll(opening, body, credential, signReplacement, retained),
+      /stale-head/,
+    );
+  }
+  assert.equal(calls, 0);
+  assert.deepEqual(await pending.head(), before);
+  const recoveredPoll = await pending.recoverPoll(opening, body, credential, signReplacement);
+  assert.equal(calls, 1);
+  assert.deepEqual(recoveredPoll.head, prior);
+  assert.equal(recoveredPoll.frozen, false);
+  assert.deepEqual(recoveredPoll.replacement?.before, before);
+  const result = await pending.reissue(before, body, credential, unexpected);
+  assert.deepEqual(recoveredPoll.replacement?.result, result);
+  assert.equal(result.effect, "void-earlier");
+  assert(result.history.equals(evidence));
+  pending.close();
+
+  const replaced = await openRecordingStore(pollPath, pins);
+  // A later checkpoint in the database cannot stand in for the original.
+  await assert.rejects(
+    replaced.recoverPoll(evidence, body, credential, unexpected),
+    /wrong-opening/,
+  );
+  await assert.rejects(
+    replaced.recoverPoll(opening, body, item(view.leaves, 0)[1], unexpected),
+    /unexpected-replacement/,
+  );
+  assert.deepEqual(
+    await replaced.recoverPoll(opening, body, credential, unexpected),
+    recoveredPoll,
+  );
+  await replaced.record(prior, submission, witness);
+  await replaced.freeze(final);
+  replaced.close();
+  const closed = await openRecordingStore(pollPath, pins);
+  assert.deepEqual(await closed.recoverPoll(opening, body, credential, unexpected), {
+    head: final,
+    frozen: true,
+    replacement: { before, result },
+  });
+  closed.close();
   console.log(
     "Format 2 recording recovered from two process exits and a transaction failure. Racing writers returned the original witnessed history.",
   );

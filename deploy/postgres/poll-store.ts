@@ -39,6 +39,7 @@ async function checkWriter(client: ClientBase, user: string, database: string): 
 
 export async function connectPollStore(): Promise<{
   open: (pins: Pins, history: Buffer) => Promise<RecordingStore>;
+  reopen: (pins: Pins) => Promise<RecordingStore>;
   replay: (pins: Pins) => Promise<Buffer>;
   close: () => Promise<void>;
 }> {
@@ -65,6 +66,10 @@ export async function connectPollStore(): Promise<{
       if (closing) throw Error("store-closed");
       if (!Buffer.isBuffer(history)) throw Error("missing-history");
       return openPostgresRecordingStore(pool, pins, history);
+    },
+    async reopen(pins) {
+      if (closing) throw Error("store-closed");
+      return openPostgresRecordingStore(pool, pins);
     },
     async replay(pins) {
       if (closing) throw Error("store-closed");

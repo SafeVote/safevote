@@ -173,13 +173,14 @@ async function interruptedClose(writer: Pool, other: Pool) {
 const owner = connect("sv_owner"),
   writer = connect("sv_writer"),
   other = connect("sv_other"),
+  seeded = connect("sv_seeded"),
   peer = connect("sv_other");
 try {
   await owner.query(readFileSync(new URL("002_format2.sql", import.meta.url), "utf8"));
   await owner.query("CREATE ROLE sv_observer NOLOGIN; CREATE ROLE sv_unscoped LOGIN BYPASSRLS");
   for (const role of ["sv_owner", "sv_observer", "sv_unscoped", "sv_missing"])
     await assert.rejects(grantFormat2(owner, role), /invalid-tenant/);
-  for (const role of ["sv_writer", "sv_other"]) {
+  for (const role of ["sv_writer", "sv_other", "sv_seeded"]) {
     await owner.query("CREATE ROLE " + role + " LOGIN");
     await grantFormat2(owner, role);
   }
@@ -216,6 +217,10 @@ try {
   interrupt("reserve", 41);
   const pending = await open(writer, pins);
   assert.deepEqual(await pending.head(), prior);
+  await assert.rejects(
+    pending.recoverPoll(before, body, item(view.leaves, 0)[1], unexpected),
+    /unexpected-replacement/,
+  );
   await assert.rejects(pending.freeze(prior), /recording-pending/);
   await assert.rejects(
     pending.resume(async () => view.rules.note),
@@ -244,12 +249,22 @@ try {
   pending.close();
   interrupt("commit", 42);
   const recovered = await open(writer, pins);
+  await assert.rejects(
+    recovered.recoverPoll(before, item(fields, 61), key, unexpected),
+    /unexpected-replacement/,
+  );
+  const restarted = await recovered.recoverPoll(before, body, key, unexpected);
   const change = await recovered.reissue(prior, body, key, unexpected);
   assert.equal(change.position, position);
   assert.equal(change.effect, "void-earlier");
   assert(change.history.equals(evidence));
   assert.equal(await recovered.resume(unexpected), undefined);
   const renewed = await recovered.head();
+  assert.deepEqual(restarted, {
+    head: renewed,
+    frozen: false,
+    replacement: { before: prior, result: change },
+  });
   assert.equal(renewed.root, change.root);
   assert.equal(renewed.size, position + 1);
   await assert.rejects(recovered.record(prior, submission, unexpected), /stale-head/);
@@ -271,6 +286,11 @@ try {
   assert.deepEqual(await recovered.freeze(final), final);
   recovered.close();
   const closed = await open(writer, pins);
+  assert.deepEqual(await closed.recoverPoll(before, body, key, unexpected), {
+    head: final,
+    frozen: true,
+    replacement: { before: prior, result: change },
+  });
   assert.deepEqual(await closed.freeze(final), final);
   await assert.rejects(
     writer.query("SELECT sv_format2.reserve($1,$2,$3,$4,$5)", [
@@ -289,6 +309,18 @@ try {
   assert.deepEqual(await closed.reissue(prior, body, key, unexpected), change);
   assert.deepEqual(await closed.record(renewed, submission, unexpected), saved);
   assert.equal(await closed.resume(unexpected), undefined);
+
+  // An earlier replacement in the opening history belongs to the fixture.
+  // Only a replacement recorded after provisioning belongs to this poll.
+  const imported = await open(seeded, pins, evidence);
+  assert.deepEqual(await imported.record(renewed, submission, signed(view.rules.note)), saved);
+  imported.close();
+  const reopened = await open(seeded, pins);
+  const restored = await reopened.recoverPoll(evidence, body, key, unexpected);
+  assert.deepEqual(restored.head, final);
+  assert.equal(restored.frozen, false);
+  assert.equal(restored.replacement, undefined);
+  reopened.close();
 
   // A second tenant has its own valid earlier prefix. East's first ballot
   // and West's key change are both admissible here. Only one can reserve it.
@@ -332,6 +364,10 @@ try {
     const last = await rival.head();
     assert.equal(last.size, 10);
     assert.deepEqual(await rival.freeze(last), last);
+    const restart = await rival.recoverPoll(head.history, body, key, unexpected);
+    assert.deepEqual(restart.head, last);
+    assert.equal(restart.frozen, true);
+    assert.equal(restart.replacement, undefined);
     release.resolve();
     assert.deepEqual(await slow, fast);
     assert.deepEqual(await rival.record(head, east, unexpected), fast);
@@ -345,8 +381,8 @@ try {
   for (const store of [closed, race, rival]) store.close();
   await interruptedClose(writer, other);
   console.log(
-    "PostgreSQL recording passed signed reissue, two process exits, atomic rollback, competing reservations, exact retries, tenant isolation, freeze and close journal recovery.",
+    "PostgreSQL recording passed signed reissue, two process exits, poll recovery, atomic rollback, competing reservations, exact retries, tenant isolation, freeze and close journal recovery.",
   );
 } finally {
-  await Promise.all([owner.end(), writer.end(), other.end(), peer.end()]);
+  await Promise.all([owner.end(), writer.end(), other.end(), seeded.end(), peer.end()]);
 }

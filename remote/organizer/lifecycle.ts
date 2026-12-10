@@ -1,6 +1,12 @@
 // One synthetic election. Review the very same replacement bytes that the
 // registrar can release. No browser input selects a voter or a key.
-import { operationReport, proposeReissue, type Head, type Pins } from "../format2/recording.ts";
+import {
+  operationReport,
+  proposeReissue,
+  type Head,
+  type Pins,
+  type Reissued,
+} from "../format2/recording.ts";
 import type { ElectionService } from "../format2/service.ts";
 import type { Outcome } from "../format2/operator.ts";
 import { assignedManagement } from "./assignments.ts";
@@ -18,6 +24,7 @@ interface Config {
     body: Uint8Array;
     credential: Uint8Array;
     replace: ElectionService["registrar"]["replace"];
+    completed?: { before: Head & { history: Buffer }; result: Reissued };
   };
   operator: { reference: string; finish: (head: Head) => Promise<Outcome> };
 }
@@ -45,13 +52,7 @@ export async function bindLifecycle(config: Config): Promise<ManageFormat2> {
           if (approved.size !== expected.size || approved.root !== expected.root)
             throw Error("stale-head");
           const result = await replace(expected, Buffer.from(body), Buffer.from(credential));
-          if (
-            result.handle !== change.handle ||
-            result.newCredential !== change.newCredential ||
-            result.effect !== change.effect ||
-            result.position !== expected.size
-          )
-            throw Error("stale-head");
+          if (!matches(result, expected.size)) throw Error("stale-head");
           completed = Object.freeze({ size: expected.size, root: expected.root });
           return result;
         },
@@ -59,20 +60,32 @@ export async function bindLifecycle(config: Config): Promise<ManageFormat2> {
     },
     operator: { reference: operator.reference, port: { finish } },
   });
-  // Both operations are bound to a store whose head reader replays the
-  // witnessed admissions. Do not expose any history through the read port.
-  const initial = await head();
-  const change = await proposeReissue(pins, initial.history, body, credential);
+  // The store has already verified the witnessed extension. Reconstruct the
+  // reviewed proposal at its original head, even after later ballots arrived.
+  const recovered = registrar.completed;
+  const { size, root, history } = recovered?.before ?? (await head());
+  const change = await proposeReissue(pins, history, body, credential);
+  function matches(result: Reissued, position: number): boolean {
+    return (
+      result.position === position &&
+      result.handle === change.handle &&
+      result.oldCredential === change.oldCredential &&
+      result.newCredential === change.newCredential &&
+      result.effect === change.effect
+    );
+  }
   if (
     change.effect !== "void-earlier" ||
-    change.root !== initial.root ||
-    change.position !== initial.size
+    change.root !== root ||
+    change.position !== size ||
+    (recovered && !matches(recovered.result, size))
   )
     throw Error("invalid-replacement");
+  if (recovered) completed = Object.freeze({ size, root });
   const scope = { title, question };
   async function current() {
-    const { size, root } = await head();
-    return { size, root };
+    const latest = await head();
+    return { size: latest.size, root: latest.root };
   }
   return async (actor, action, reference) => {
     const grant = await resolve(actor, action, reference);

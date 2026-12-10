@@ -53,6 +53,7 @@ function atomic<T>(db: DatabaseSync, action: () => Promise<T>): Promise<T> {
 }
 
 function sqlite(db: DatabaseSync): Persistence {
+  const first = statement<Snapshot>(db, "SELECT * FROM history ORDER BY size LIMIT 1");
   const latest = statement<Snapshot>(db, "SELECT * FROM history ORDER BY size DESC LIMIT 1");
   const at = statement<Snapshot>(db, "SELECT * FROM history WHERE size=?");
   const existing = statement<Slot>(db, "SELECT * FROM slots WHERE payload=? AND credential=?");
@@ -64,6 +65,11 @@ function sqlite(db: DatabaseSync): Persistence {
     "SELECT request,response FROM journal WHERE stage=?",
   );
   const tx: Transaction = {
+    async first() {
+      const row = first.get();
+      if (!row) throw Error("missing-history");
+      return row;
+    },
     async latest() {
       const row = latest.get();
       if (!row) throw Error("missing-history");

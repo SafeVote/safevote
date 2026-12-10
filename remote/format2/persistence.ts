@@ -9,6 +9,7 @@ export interface Slot {
 export interface Transaction {
   journal(stage: string): Promise<{ request: Uint8Array; response: Uint8Array } | undefined>;
   save(stage: string, request: Buffer, response: Buffer): Promise<void>;
+  first(): Promise<Snapshot>;
   latest(): Promise<Snapshot>;
   at(position: number): Promise<Snapshot | undefined>;
   existing(payload: Buffer, credential: Buffer): Promise<Slot | undefined>;

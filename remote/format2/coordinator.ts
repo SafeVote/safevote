@@ -10,6 +10,7 @@ import {
   proposeReissue,
   type Reissued,
   propose,
+  verifyAdmissionPrefix,
   verifyHead,
   type Pins,
   type Head,
@@ -17,7 +18,21 @@ import {
 } from "./recording.ts";
 
 export type Witness = (checkpoint: Buffer) => Promise<Uint8Array>;
+type VerifiedSnapshot = Head & { history: Buffer };
+export interface PollState {
+  head: VerifiedSnapshot;
+  frozen: boolean;
+  replacement?: { before: VerifiedSnapshot; result: Reissued };
+}
 export interface RecordingStore {
+  /** Recover the supervised poll's single approved replacement and any pending slot. */
+  recoverPoll(
+    initial: Uint8Array,
+    body: Uint8Array,
+    credential: Uint8Array,
+    witness: Witness,
+    retained?: Head & { frozen: boolean },
+  ): Promise<PollState>;
   head(): Promise<Head & { history: Buffer }>;
   /** Stop new reservations at the exact verified head, even after restart. */
   freeze(expected: Head): Promise<Head & { history: Buffer }>;
@@ -195,7 +210,99 @@ export function recordingStore(trusted: Pins, db: Persistence): RecordingStore {
     });
     return winner ? replay(winner) : result;
   }
+  async function recoverPoll(
+    initial: Uint8Array,
+    body: Uint8Array,
+    credential: Uint8Array,
+    witness: Witness,
+    retained?: Head & { frozen: boolean },
+  ): Promise<PollState> {
+    if (
+      !initial.length ||
+      initial.length > 16 * 1024 * 1024 ||
+      !body.length ||
+      body.length > 1048576 ||
+      !credential.length ||
+      credential.length > 1048576
+    )
+      throw Error("limits.exceeded");
+    const boundary = retained && { ...retained };
+    const opening = Buffer.from(initial);
+    const change = Buffer.from(body);
+    const key = Buffer.from(credential);
+
+    // Read one snapshot before any signer runs. After resuming a reservation,
+    // take a new snapshot to verify the winner, including a concurrent commit.
+    for (const canResume of [true, false]) {
+      const { first, latest, frozen, pending, slot } = await db.atomic(async (tx) => ({
+        first: await tx.first(),
+        latest: await tx.latest(),
+        frozen: await tx.frozen(),
+        pending: await tx.pending(),
+        slot: await tx.existing(change, key),
+      }));
+      if (!opening.equals(first.history)) throw Error("wrong-opening");
+      if (canResume && boundary && (!same(boundary, latest) || (boundary.frozen && !frozen)))
+        throw Error("stale-head");
+      const history = Buffer.from(latest.history);
+      const checked = await verifyAdmissionPrefix(pins, opening, history);
+      if (
+        !same(first, checked.prior) ||
+        !same(latest, checked) ||
+        (frozen && (!same(frozen, latest) || pending))
+      )
+        throw Error("damaged-history");
+      const state: PollState = {
+        head: { size: checked.size, root: checked.root, history },
+        frozen: !!frozen,
+      };
+      if (checked.replacements - checked.priorReplacements !== (slot?.note ? 1 : 0))
+        throw Error("unexpected-replacement");
+      if (slot?.note) {
+        const prior = await db.atomic((tx) => tx.at(slot.position));
+        if (!prior || slot.position < first.size || slot.position >= latest.size)
+          throw Error("damaged-history");
+        const before = { size: prior.size, root: prior.root, history: Buffer.from(prior.history) };
+        const result = await replay(slot);
+        if (!("handle" in result)) throw Error("damaged-history");
+        // A valid signature on a different branch is insufficient. The
+        // replacement itself must be on the history being restored.
+        const link = await verifyAdmissionPrefix(pins, result.history, history);
+        if (
+          before.size !== slot.position ||
+          result.position !== slot.position ||
+          link.prior.size !== slot.position + 1 ||
+          link.prior.root !== result.root ||
+          !same(await verifyHead(pins, before.history), before)
+        )
+          throw Error("damaged-history");
+        state.replacement = { before, result };
+      }
+      if (pending) {
+        if (!canResume || pending.position !== latest.size) throw Error("recording-pending");
+        const payload = Buffer.from(pending.payload);
+        const cred = Buffer.from(pending.credential);
+        if (cred.length && (!payload.equals(change) || !cred.equals(key) || state.replacement))
+          throw Error("unexpected-replacement");
+        await append(latest, payload, cred, witness);
+        continue;
+      }
+      // A writer may have moved the boundary while Lean was checking it.
+      await db.atomic(async (tx) => {
+        const stop = await tx.frozen();
+        if (
+          !sameSnapshot(latest, await tx.latest()) ||
+          (await tx.pending()) ||
+          (stop ? !frozen || !same(stop, frozen) : frozen)
+        )
+          throw Error("stale-head");
+      });
+      return state;
+    }
+    throw Error("recording-pending");
+  }
   return {
+    recoverPoll,
     head,
     freeze,
     async finalize(expected, ops, guardians) {
