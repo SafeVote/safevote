@@ -125,7 +125,9 @@ def main : IO Unit := do
 
   refused (check {x with roll := []}) "roll.root"
   refused (check {x with roll := [(leaf,key)]}) "row.body-digest"
-  refused (check {x with ballots := [new]}) "row.missing"
+  refused (check {x with ballots := [old]}) "row.missing"
+  -- First body is already wrong, before the missing second evidence.
+  refused (check {x with ballots := [new]}) "row.body-digest"
   refused (check {x with ballots := [old,new,new]}) "encoding.shape"
   refused (check {x with ballots := [new,old]}) "row.body-digest"
   refused (check {x with ballots := [{old with parts := [part2]},new]}) "ballot.part"

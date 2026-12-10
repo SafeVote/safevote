@@ -531,9 +531,24 @@ Run `make signed-ballot-test`. The [test](../tests/Audit.lean) uses the ten-entr
 
 The [account index](../SafeVote/Format2/AccountIndex.lean) checks every leaf, credential, style and unit before routing evidence. Its keys are the full 32-byte handles. `AccountIndex.lookup` proves that a lookup succeeds exactly for the corresponding registration in the ordered roll. `Checked.index_root` ties that order to the authenticated roll root. `Updated.registration_eq` preserves the original registration at every handle. A valid ballot or replacement step changes only its own account. Tests include two handles differing only in the last byte and assigned different styles.
 
-The admission stage extracts the public header list once. `AccountIndex.knows_eq` proves that using this index for ownership agrees with reading the original entries. The retained `checkAccounts` reference checks ownership before credentials, so a record with multiple faults can produce a different first refusal. [`SignedBallot.verifyBound_eq_verify`](../SafeVote/Format2/SignedBallot.lean) proves the exact same result, including refusal codes, when the log scan supplies its proof of binding for this specific election, version, entry and header body.
+After authentication, the [indexed scan](../SafeVote/Format2/AccountScan.lean)
+visits each log row once for admission. It binds each header to the next
+body, then checks the active account. [`SignedBallot.verifyBound_eq_verify`](../SafeVote/Format2/SignedBallot.lean)
+proves that reusing this binding gives the same ballot result and refusal
+code. For amendments the scan consumes the next authenticated change at
+its exact position. `Steps.consumed` proves that the ballot body digests and
+amendment positions match the ordered log projections. `Steps.account`
+reconstructs each registered handle’s history. `Scanned.complete` gives the
+same success contract as the [reference replay](../SafeVote/Format2/AuditReference.lean).
+These proofs are erased during compilation.
 
-This reference implementation rescans the log for each leaf. It caps the roll at 64 leaves, the log and ceremony at 256 entries each, encrypted parts at 4,096 and evidence beyond the separately bounded definition at 4 MiB. It cannot establish registration eligibility, freshness, decisions, closing or counting. A production audit needs bounded single-pass processing.
+This is a success guarantee. With multiple faults the first refusal can
+differ. The scan checks all initial registrations, then processes rows in
+order and finally checks for unused evidence. A wrong first body therefore
+takes precedence over a missing second body. [Interleaving tests](../tests/AccountScan.lean)
+exercise two accounts at the admission stage with synthetic changes.
+
+The audit still holds the signed snapshot in memory. It caps the roll at 64 leaves, the log and ceremony at 256 entries each, encrypted parts at 4,096 and evidence beyond the separately bounded definition at 4 MiB. It cannot establish registration eligibility, freshness, decisions, closing or counting. Streaming the authenticated log remains open.
 
 ### Pinned definition and rules
 
