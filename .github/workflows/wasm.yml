@@ -101,8 +101,12 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Install the browser engines
         run: make browser-engines ENGINES="chromium webkit" ENGINE_FLAGS=--with-deps
-      - name: Check the Format 2 sites, portable workers and HACL* parity in both engines
-        run: make wasm-test wasm-hacl
+      - name: Check the Format 2 sites and portable workers in both engines
+        run: make wasm-test
+      - name: Check signed drafts and tallies with both arithmetic backends in each order
+        env:
+          SV_HACL_PAIRS: "2"
+        run: make wasm-hacl
       - name: Check the Format 2 encoding and log corpora in both offline engines
         run: python3 wasm/build.py --test-cbor
       - name: Check the private ballot device page and offline practice

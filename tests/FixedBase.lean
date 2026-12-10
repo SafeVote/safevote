@@ -1,8 +1,10 @@
 import SafeVote.Box.FixedBase
 import SafeVote.Box.Seal
 
-/- Public synthetic arithmetic only. Exercise the same operations as the
-   disposable module on the native runtime, including the unbounded fallback. -/
+/- Compare fixed-base powers with ordinary powers at scalar and modulus
+   boundaries, including the fallback for exponents of 2^256 and above.
+   Check that both paths produce identical ballots and refusal codes on
+   public test inputs. -/
 open SafeVote.Profile SafeVote.Box
 
 example : Seal.requestUsing FixedBase.bases = Seal.request := Seal.requestUsing_eq _

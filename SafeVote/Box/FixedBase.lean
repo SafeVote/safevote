@@ -1,7 +1,7 @@
 import SafeVote.Box.Joint
 import SafeVote.Box.Simulated
 
-/-! Experimental fixed-base powers for a disposable synthetic benchmark.
+/-! Fixed-base powers for the native ballot preparation equivalence tests.
     Build the rows from a public base. Every scalar consumes every row in
     order, without a scalar-indexed lookup. Lean Nat arithmetic, including
     reduction and normalization, still has variable timing. -/
