@@ -1,6 +1,6 @@
 # Offline request contract v1
 
-This legacy JSON contract is available on the Lean executable with no command arguments. The [public client bindings](clients.md) accept Format 2 records only. The `v1` in this document names the JSON contract, independently of the C ABI revision.
+This legacy JSON contract is available on `safevote-reference` with no command arguments. The [public client bindings](clients.md) accept Format 2 records only. The `v1` in this document names the JSON contract, independently of the C ABI revision.
 
 Each call processes one UTF-8 document. Requests use JSON arrays and unescaped strings. Fixed positions make repeated object keys impossible. ASCII space, tab, carriage return and newline can separate tokens. Every string uses only ASCII letters, digits, hyphen, underscore and period. Identifiers contain 1–64 characters. Case matters. Hosts handle localized labels independently of IDs.
 
@@ -8,7 +8,7 @@ The maximum input size is 1,048,576 bytes, nesting depth is 12, and an individua
 
 ## Public remote ballot box
 
-Use [the box contract](box-wire.md) for `box-config`, `box-envelope`, `box-receipt` and `box-recount`, or the bounded-per-line CLI for larger records. A successful receipt check verifies admission. The recount separately reports whether that return counted.
+Use [the box contract](box-wire.md#interfaces-and-claims) for `box-config`, `box-envelope` and `box-receipt`. A successful receipt check verifies admission. Stream the complete record through `recount` to check the totals or `recount-with-receipt` to also learn whether that return counted.
 
 ## Tally
 

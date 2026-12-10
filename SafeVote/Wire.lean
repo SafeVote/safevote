@@ -1,4 +1,4 @@
-import SafeVote.Box.Recount
+import SafeVote.Box.Protocol
 import SafeVote.Core
 import SafeVote.Helios
 import SafeVote.ElectionGuard.Context
@@ -98,8 +98,7 @@ private def dispatch : Json → Decode Json
       ("effective", toJson (final.map Remote.Submission.ballot)),
       ("superseded", toJson (history.submissions.length - final.length))]
   | .arr #[.str "safevote-1", .str op, trust, body] =>
-    if op == "box-recount" then Box.batch trust body
-    else if ["box-config", "box-envelope", "box-receipt"].contains op then Box.run op trust body
+    if ["box-config", "box-envelope", "box-receipt"].contains op then Box.run op trust body
     else .error "unknown-operation"
   | .arr #[.str version, _, _, _] =>
     .error (if version == "safevote-1" then "unknown-operation" else "unknown-version")

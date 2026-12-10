@@ -33,7 +33,7 @@ cat examples/box-1/superseded.json examples/box-1/record.ndjson | \
 node remote/cli.ts verify "$PIN" examples/box-1/record.ndjson examples/box-1/counted.json
 ```
 
-The sample contains three admissions, two participating credentials and one replacement. The first receipt is superseded and the second command reports a counted receipt. Totals are `[0,1,1,0]` for the representative contest and `[1,0,1]` for the measure. Each last position is a blank. For these format 1 files open **Check a receipt** in the hosted voter, paste the fingerprint, expand **Use a saved election record**, select either receipt and the record and choose **Check result**. The standalone checker uses format 2. A real observer would obtain the fingerprint separately from the archive. To generate another random public example, run `node scripts/generate-box-example.ts NEW_DIRECTORY`.
+The sample contains three admissions, two participating credentials and one replacement. The first receipt is superseded and the second command reports a counted receipt. Totals are `[0,1,1,0]` for the representative contest and `[1,0,1]` for the measure. Each last position is a blank. For these format 1 files open **Check a receipt** in the hosted voter, paste the fingerprint, expand **Use a saved election record**, select either receipt and the record and choose **Check result**. The standalone checker uses format 2. A real observer would obtain the fingerprint separately from the archive.
 
 **Run the voter service.** The convenience command creates three fictional participants, four witnesses and three guardians on one machine. It is for testing. Choose the duration in seconds when creating a fresh directory.
 

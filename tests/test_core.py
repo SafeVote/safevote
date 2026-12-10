@@ -42,7 +42,7 @@ class ReferenceCliTests(unittest.TestCase):
         return self.cli_bytes(json.dumps(request).encode("utf-8"))
 
     def test_retired_profile_operations(self):
-        for name in ("remote-receipt", "remote-prefix", "remote-result",
+        for name in ("box-recount", "remote-receipt", "remote-prefix", "remote-result",
                      "remote-private-audit", "remote-prepare", "remote-challenge"):
             with self.subTest(operation=name):
                 self.assertEqual(self.cli(["safevote-1", name, [], []]),

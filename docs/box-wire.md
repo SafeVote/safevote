@@ -64,7 +64,7 @@ The hosted writer atomically consumes each nonce across ingress replicas and rec
 
 ## Interfaces and claims
 
-The native executable takes a mode and independently obtained pin, reading rows from stdin. `inspect` ends immediately before the close, `aggregate` ends immediately after that close, and `recount` requires a complete result. For a private check, use `recount-with-receipt PIN`. Send a single compact ticket followed by LF, then the unmodified public record, all through stdin. The first line has the same byte bound and strict parser as a row. It stays outside the board hash. The CLI rejects receipts passed as command-line arguments. Keep the ticket out of shell history and process listings by using stdin. A valid count can have a disputed receipt. Check the returned `receipt` field explicitly.
+The `safevote-reference` executable takes a mode and independently obtained pin, reading rows from stdin. `inspect` ends immediately before the close, `aggregate` ends immediately after that close, and `recount` requires a complete result. For a private check, use `recount-with-receipt PIN`. Send a single compact ticket followed by LF, then the unmodified public record, all through stdin. The first line has the same byte bound and strict parser as a row. It stays outside the board hash. The CLI rejects receipts passed as command-line arguments. Keep the ticket out of shell history and process listings by using stdin. A valid count can have a disputed receipt. Check the returned `receipt` field explicitly.
 
 | Value | Meaning |
 | --- | --- |
@@ -74,6 +74,6 @@ The native executable takes a mode and independently obtained pin, reading rows 
 | `slot-conflict` | A different signed statement occupies that slot. Preserve evidence. |
 | `not-requested` | No receipt was submitted. |
 
-For bounded archives, pass `["safevote-1","box-recount",pin,[ticketOrEmptyArray,rows]]` to the [legacy CLI](wire.md) on stdin with no command arguments. The 1 MiB bound applies to the entire request here. For individual checks use `["safevote-1",operation,[pin,config],body]` with `box-config` and an empty array, `box-envelope` and an envelope, or `box-receipt` and a ticket. These validate isolated artifacts. Membership, revision continuity, completeness relative to the signed close and the resulting totals require a recount. The [public host bindings](clients.md) support Format 2 only.
+For individual checks, run [`safevote-reference`](wire.md) without arguments and send `["safevote-1",operation,[pin,config],body]` with `box-config` and an empty array, `box-envelope` and an envelope, or `box-receipt` and a ticket. These validate isolated artifacts. Membership, revision continuity, completeness relative to the signed close and the resulting totals require a recount. The [public host bindings](clients.md) support Format 2 only.
 
 The legacy service also uses a separate local `safevote-reference private-box` command for synthetic `box-seal`, `box-check-body` and `box-challenge` requests. The command reads a bounded, canonical request from stdin. Keep this data out of command arguments, files, logs and network requests. The [test vectors](../tests/Seal.lean) use predictable draws solely for comparison. [CLI tests](../tests/test_seal.ts) cover rejected requests and discarded openings.

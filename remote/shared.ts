@@ -33,7 +33,6 @@ export interface VerifierChecks {
   "box-config": { check: "box-config"; electionPin: string; key: GroupWire; slope: GroupWire };
   "box-envelope": { check: "box-envelope"; electionPin: string; tracker: string; revision: number };
   "box-receipt": { check: "box-receipt"; electionPin: string; tracker: string; position: number };
-  "box-recount": RecountSummary;
 }
 export type VerifierOperation = keyof VerifierChecks;
 /** What the Lean verifier returns for each streaming mode over a record file. */
@@ -84,7 +83,6 @@ const checks: { [Op in VerifierOperation]: Guard<VerifierChecks[Op]> } = {
     isChecked(r, "box-envelope") && isText(r["tracker"]) && isCount(r["revision"]),
   "box-receipt": (r): r is VerifierChecks["box-receipt"] =>
     isChecked(r, "box-receipt") && isText(r["tracker"]) && isCount(r["position"]),
-  "box-recount": isRecount,
 };
 const summaries: { [Mode in AuditMode]: Guard<AuditSummaries[Mode]> } = {
   inspect: (r): r is ProposedClose => isBoard(r) && r["check"] === "proposed-close",
