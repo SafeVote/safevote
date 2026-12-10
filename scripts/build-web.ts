@@ -14,6 +14,7 @@ import { parseArgs } from "node:util";
 import { build } from "esbuild";
 import { solidPlugin } from "esbuild-plugin-solid";
 import { buildReceipt } from "../ui/receipt/build.ts";
+import { checkBrowserSupport } from "./browser-support.ts";
 import { buildDev } from "./build-dev.ts";
 import { withIntegrity } from "./integrity.ts";
 import { coreNotices, haclNotices } from "./web-notices.ts";
@@ -34,7 +35,9 @@ if (candidate !== undefined) {
   if (!candidate || !values.sha256 || !/^[a-f0-9]{64}$/.test(values.sha256) || tokens.length !== 2)
     throw Error("Use --wasm-hacl PATH --sha256 HEX alone with a lowercase SHA-256 digest");
 } else if (!values.wasm || tokens.length !== 1) {
-  throw Error("Run make web to build the Lean voter, or use --wasm with a built portable reactor");
+  throw Error(
+    "Run make legacy-web to build the legacy Lean voter, or use --wasm with a built portable reactor",
+  );
 }
 const ordinary = join(root, "build/wasm/safevote.wasm");
 const reactorPath = resolve(candidate ?? ordinary);
@@ -152,16 +155,8 @@ const theme = execFileSync("node_modules/.bin/tailwindcss", ["-i", "ui/styles.cs
   encoding: "utf8",
 });
 await buildDev(theme);
-// The clients support Chrome 111 and Safari 16.4 or later. esbuild lowers syntax
-// to its target but supplies no missing library function, so refuse a bundle
-// that names one those browsers lack.
-const tooNew =
-  /\b(?:URL\.(?:canParse|parse)|(?:Object|Map)\.groupBy|Array\.fromAsync|Promise\.(?:withResolvers|try)|AbortSignal\.any|RegExp\.escape|Iterator\.from|Error\.isError|Math\.sumPrecise|Uint8Array\.from(?:Hex|Base64)|Intl\.DurationFormat|Temporal\.[A-Z]\w+)\b|\.(?:toHex|toBase64|setFromHex|setFromBase64|isSubsetOf|isSupersetOf|isDisjointFrom|symmetricDifference|getOrInsert|getOrInsertComputed)\(/g;
 for (const file of readdirSync(out, { recursive: true, encoding: "utf8" })) {
-  if (!file.endsWith(".js")) continue;
-  const found = new Set(readFileSync(join(out, file), "utf8").match(tooNew));
-  if (found.size > 0)
-    throw Error(`${file} needs a newer browser than the clients support: ${[...found].join(", ")}`);
+  if (file.endsWith(".js")) checkBrowserSupport(file, readFileSync(join(out, file), "utf8"));
 }
 for (const [path, , css] of screens)
   writeFileSync(

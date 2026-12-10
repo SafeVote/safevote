@@ -146,7 +146,7 @@ function answer(
 
 /** One bounded write at a time. The child can refuse before EOF or while a
  * producer is stalled. Neither that refusal nor abort waits for another row. */
-export async function recount(
+async function recount(
   pin: string,
   rows: AsyncIterable<string> | Iterable<string>,
   ticket?: unknown,

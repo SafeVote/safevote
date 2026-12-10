@@ -95,9 +95,9 @@ jobs:
           ./scripts/install-lean.sh
           echo "ELAN_HOME=$ELAN_HOME" >> "$GITHUB_ENV"
           echo "$ELAN_HOME/bin" >> "$GITHUB_PATH"
-      - name: Build only the default web assets
+      - name: Build the legacy web assets listed in the Linux manifest
         run: |
-          make web
+          make legacy-web
           node scripts/manifest.ts write build/macos-web.json web
       - name: Keep the macOS web manifest for diagnosis
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

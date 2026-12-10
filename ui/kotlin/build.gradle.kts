@@ -25,6 +25,6 @@ kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.J
 
 val buildSafeVoteWeb by tasks.registering(Exec::class) {
     workingDir("../..")
-    commandLine("make", "web")
+    commandLine("make", "legacy-web")
 }
 tasks.named("preBuild") { dependsOn(buildSafeVoteWeb) }

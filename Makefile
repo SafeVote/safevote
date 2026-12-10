@@ -93,7 +93,7 @@ clients: build native
 draft-clients: native node_modules/.safevote-stamp
 	./scripts/check-draft-clients.sh
 
-ui-test: build web
+ui-test: build legacy-web
 	python3 scripts/bundle-ui-fixture.py --check
 	node tests/test_web.ts
 	node tests/test_i18n.ts
@@ -147,7 +147,7 @@ spec-verify: specs/node_modules/.safevote-stamp
 	node specs/check.ts verify
 
 .PHONY: remote-browser-test
-remote-browser-test: build web browser-install
+remote-browser-test: build legacy-web browser-install
 	node tests/test_remote_browser.ts
 
 .PHONY: hosted-install hosted-test hosted-browser-test
@@ -174,7 +174,7 @@ hosted-format2-browser-test: build review-web voter-web receipt dev-web hosted-i
 	./deploy/test-postgres.sh deploy/postgres/test-format2-origins.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-browser.ts
 
-hosted-test: build web hosted-install hosted-format2-test
+hosted-test: build legacy-web hosted-install hosted-format2-test
 	node tests/test_served.ts
 	node tests/test_control.ts
 	node tests/test_organizer.ts
@@ -187,7 +187,7 @@ hosted-test: build web hosted-install hosted-format2-test
 	./deploy/test-postgres.sh deploy/postgres/test-recovery.ts
 	./deploy/test-postgres.sh specs/mbt/handoff.ts
 
-hosted-browser-test: build web review-web hosted-install browser-install poll-test
+hosted-browser-test: build legacy-web review-web hosted-install browser-install poll-test
 	node tests/test_organizer_review.ts
 	node tests/test_hosted_browser.ts
 
@@ -202,14 +202,14 @@ browser-engines: browser-install
 	cd tests && npx --no-install playwright-core install $(ENGINE_FLAGS) $(ENGINES)
 
 # The journeys that need no virtual authenticator, in WebKit. Every browser on an iPhone runs on it.
-engines-test: build web browser-install
+engines-test: build legacy-web browser-install
 	for engine in $(ENGINES); do \
 	  for journey in desk-browser test_remote_browser test_dev; do \
 	    SV_ENGINE=$$engine node tests/$$journey.ts || exit 1; \
 	  done; \
 	done
 
-accessibility-test: build web hosted-install browser-install
+accessibility-test: build legacy-web hosted-install browser-install
 	SV_A11Y=1 node ui/receipt/test-browser.ts
 	SV_A11Y=1 node tests/test_hosted_browser.ts
 	SV_A11Y=1 node tests/test_remote_browser.ts
@@ -262,12 +262,16 @@ video-web:
 	ffmpeg -hide_banner -loglevel error -y -i build/video/safevote.mp4 -c:v libx264 -preset slow \
 	  -crf 23 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart build/video/safevote-web.mp4
 
-.PHONY: web typecheck
+.PHONY: web legacy-web typecheck
 node_modules/.safevote-stamp: package.json package-lock.json
 	npm ci --ignore-scripts --no-audit --no-fund
 	@touch $@
 
-web: node_modules/.safevote-stamp wasm-hacl dev-cores
+web: node_modules/.safevote-stamp dev-cores
+	node scripts/build-current-web.ts
+
+# Only the remaining Format 1 consumers need the old reactor and desk.
+legacy-web: node_modules/.safevote-stamp wasm-hacl dev-cores
 	node scripts/build-web.ts --wasm-hacl build/wasm-hacl/safevote.wasm --sha256 "$$(cat build/wasm-hacl/safevote.wasm.sha256)"
 
 typecheck: node_modules/.safevote-stamp hosted-install browser-install screens-install
@@ -279,12 +283,12 @@ typecheck: node_modules/.safevote-stamp hosted-install browser-install screens-i
 # pages, and ui-test runs it too. integrity-browser-test opens the pages in a
 # browser and changes one byte: Chromium, or WebKit with SV_ENGINE=webkit.
 .PHONY: integrity-test integrity-browser-test
-integrity-test: web
+integrity-test: legacy-web
 	node tests/test_integrity.ts
 
 ui-test: integrity-test
 
-integrity-browser-test: web browser-install
+integrity-browser-test: legacy-web browser-install
 	node tests/test_integrity_browser.ts
 
 # Reproducible builds: docs/reproducible-builds.md. manifest builds everything
@@ -295,7 +299,7 @@ integrity-browser-test: web browser-install
 # everything a build takes from outside is still pinned. It needs Node only, and
 # ui-test runs it too.
 .PHONY: manifest reproduce reproduce-test
-manifest: build web native
+manifest: build legacy-web native
 	$(if $(filter Darwin,$(shell uname -s)),./scripts/build-swift-desk.sh)
 	node scripts/manifest.ts write build/manifest.json $(if $(COMMIT),--commit "$(COMMIT)")
 
@@ -364,7 +368,7 @@ help:
 	  'make wasm-tally-device  Build an offline signed format 2 test for a phone' \
 	  'make wasm-device  Build a portable, offline recount test for a phone' \
 	  'make wasm-recount-benchmark  Measure streaming, memory and cancellation' \
-	  'make web        Build all offline browser assets' \
+	  'make web        Build the Format 2 browser interfaces' \
 	  'make check      Check formatting, lint rules and strict types' \
 	  'make format     Rewrite TypeScript and CSS in the project style' \
 	  'make test       Replay Lean proofs and core adversarial tests' \
@@ -509,10 +513,10 @@ review-web: node_modules/.safevote-stamp
 review-election: build review-web remote/organizer/node_modules/.safevote-stamp
 	node scripts/dev/organizer-review.ts
 
-organizer: doctor web remote/organizer/node_modules/.safevote-stamp
+organizer: doctor legacy-web remote/organizer/node_modules/.safevote-stamp
 	node remote/organizer/start.ts
 
-desk-browser-test: web browser-install
+desk-browser-test: legacy-web browser-install
 	BROWSER_BIN="$${BROWSER_BIN:-$$CHROMIUM}" node tests/desk-browser.ts
 
 .PHONY: publish-test stack stack-down
@@ -592,7 +596,7 @@ wasm-hacl-compare: wasm wasm-hacl native browser-install node_modules/.safevote-
 	  done; \
 	done
 
-wasm-test: web build browser-install
+wasm-test: legacy-web build browser-install
 	node ui/receipt/test-session.ts
 	SV_ENGINE=chromium node ui/receipt/test-browser.ts
 	SV_ENGINE=webkit node ui/receipt/test-browser.ts

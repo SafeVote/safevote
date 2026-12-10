@@ -9,6 +9,7 @@ import type { KeyObject } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { build as bundle } from "esbuild";
+import { checkBrowserSupport } from "../scripts/browser-support.ts";
 import * as log from "./reference/log.ts";
 import { recordSigner } from "./sig/composite.ts";
 import { makeComposite, checkpointContext } from "./log/checkpoint.ts";
@@ -786,11 +787,7 @@ const output = await bundle({
   logLevel: "silent",
 });
 const code = output.outputFiles[0]?.text ?? "";
-const floor = /const tooNew =\s*\/(.+)\/g;/.exec(
-  readFileSync(new URL("../scripts/build-web.ts", import.meta.url), "utf8"),
-);
-assert.ok(floor?.[1], "scripts/build-web.ts lists the functions the browsers lack");
-assert.deepEqual(code.match(new RegExp(floor[1], "g")) ?? [], []);
+checkBrowserSupport("reference log", code);
 assert.ok(code.length > 0 && !/\bBuffer\b|\bprocess\b|node:|require\(/.test(code));
 const bundled: unknown = await import(
   `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`

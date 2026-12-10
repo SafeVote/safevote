@@ -32,17 +32,6 @@ export type CheckpointWire = [
   root: string,
   signatures: QuorumSignature[],
 ];
-/** The seven public values that the remote-1 election pin commits to. */
-export type RemoteConfigWire = [
-  epoch: string,
-  manifest: string,
-  roll: string,
-  key: GroupWire,
-  issuer: string,
-  intake: string,
-  witnesses: string[],
-];
-export type RemoteTrust = [pin: string, config: RemoteConfigWire];
 /** Fields returned by each remote-1 check, before `check` and `electionPin` are added. */
 export interface RemoteResults {
   "remote-prepare": { ballot: BitWire };
@@ -76,8 +65,6 @@ export interface WebVerifier {
   member: (n: bigint) => boolean;
   pair: (v: unknown) => ScalarPair;
   commit: (l: bigint, r: bigint, x: bigint, y: bigint, c: bigint, v: bigint) => Bytes;
-  prepare: (key: bigint, pin: Bytes, body: unknown) => Promise<BitWire>;
-  bitOK: (pin: Bytes, key: bigint, ballot: unknown) => Promise<boolean>;
   /** Requires three distinct valid witness signatures, else throws `error`. */
   quorum: (
     witnesses: readonly unknown[],
@@ -591,8 +578,6 @@ const implementation: WebVerifier = (() => {
     member,
     pair,
     commit,
-    prepare,
-    bitOK,
     quorum,
     configPin,
     tree,

@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-make web
+make legacy-web
 name="SafeVote Desk"
 case "${1:-macos}" in
   macos)

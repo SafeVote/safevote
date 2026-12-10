@@ -43,7 +43,7 @@ The older workspace below still creates format 1 elections. For the format 2 int
 Use fictional participants. Work from the repository root with the pinned Lean toolchain and recent Node with SQLite and Web Crypto. The development run used Node 26.12.1. Install the locked service dependencies once.
 
 ```sh
-make build web hosted-install
+make build legacy-web hosted-install
 node remote/organizer/start.ts
 ```
 
@@ -79,7 +79,7 @@ For an automated rehearsal, run `make hosted-install browser-install hosted-brow
 Use a new private directory outside the repository. These commands simulate both signing roles on one computer with synthetic data. For a separation-of-duties exercise, each person runs their own `keygen` on an offline workstation and retains the unencrypted, mode-0600 `.pem` file there. Exchange only authenticated `.pub` files. Confirm the issuer and reviewer pins separately with each person. Give the registration service only `policy.json`. Distinct signatures show control of distinct keys. Keeping those keys under separate human control is an operational responsibility.
 
 ```sh
-make build web hosted-install
+make build legacy-web hosted-install
 umask 077
 LAB=$(mktemp -d)
 CLI="$PWD/remote/control/roster-cli.ts"

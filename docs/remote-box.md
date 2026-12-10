@@ -21,7 +21,7 @@ Use synthetic credentials and a fresh election. Cast two different ballots, repl
 
 ## Run a complete rehearsal
 
-Use the pinned Lean toolchain and Node with built-in SQLite and Web Crypto. The tested host used Node 26.12.1. The SQLite service runs on Node. Run `make web` once to install locked web dependencies and compile the local assets. The optional [organizer workspace](organizer.md) and [hosted PostgreSQL path](hosting.md) have separate locked dependencies. Work from the repository root. Keep every generated election directory outside version control. The default `rehearsal/` directory is ignored.
+Use the pinned Lean toolchain and Node with built-in SQLite and Web Crypto. The tested host used Node 26.12.1. The SQLite service runs on Node. Run `make legacy-web` once to install locked web dependencies and compile the local assets. The optional [organizer workspace](organizer.md) and [hosted PostgreSQL path](hosting.md) have separate locked dependencies. Work from the repository root. Keep every generated election directory outside version control. The default `rehearsal/` directory is ignored.
 
 **Check an existing count immediately.** The [public sample](../examples/box-1/) contains only synthetic evidence. No server or secret material is needed.
 
@@ -38,7 +38,7 @@ The sample contains three admissions, two participating credentials and one repl
 **Run the voter service.** The convenience command creates three fictional participants, four witnesses and three guardians on one machine. It is for testing. Choose the duration in seconds when creating a fresh directory.
 
 ```sh
-make build web
+make build legacy-web
 node remote/cli.ts init rehearsal 600
 node remote/cli.ts serve rehearsal/intake 8080
 ```

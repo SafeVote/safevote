@@ -1,12 +1,12 @@
 # SafeVote in WebAssembly
 
-The developer rehearsal runs the format 2 private and public Lean modules. The separate voter site still runs the same Lean `sv-box-1` ballot and recount definitions as the native clients. Lake emits C and the WASI SDK compiles it with the Lean runtime and single-threaded shims. The older voter site uses [pinned HACL*](#test-the-hacl-power-operation) for bounded 4096-bit group powers alongside the Lean public proof optimizations.
+The Format 2 voter site and developer rehearsal run the private and public Lean modules. The legacy voter site runs the same Lean `sv-box-1` ballot and recount definitions as the native clients. Lake emits C and the WASI SDK compiles it with the Lean runtime and single-threaded shims. The older voter site uses [pinned HACL*](#test-the-hacl-power-operation) for bounded 4096-bit group powers alongside the Lean public proof optimizations.
 
 ## Try it
 
 Run `make dev` for a temporary synthetic election or `make receipt` to open [the offline receipt checker](../ui/receipt/README.md) from disk. The first build downloads pinned dependencies. The local rehearsal embeds the portable `draft.wasm` and `format2.wasm` modules and their workers in one script. The offline checker embeds only the public format 2 module. If a worker cannot start, the operation fails.
 
-`make wasm-web` builds the same Lean protocol with portable arithmetic for comparison. Both targets replace `build/web`. Run one at a time, restart any local service after a change and use `make web` to restore the preview. Notices ship in `build/web/licenses/`.
+`make web` builds the [four Format 2 interfaces](../docs/development.md#pick-a-starting-point). For the legacy voter, use `make legacy-web` for HACL* or `make wasm-web` for portable arithmetic. Both legacy builds replace `build/web/`, including the rehearsal and receipt checker. Run web builds one at a time and restart local services after a change. Legacy notices ship in `build/web/licenses/`.
 
 For the full check set `CHROMIUM` to a Chromium-family executable, run `make browser-engines` once for WebKit and run `make wasm-test`. It checks offline native parity, cancellation and refusal cases, then exercises the voter and developer journeys in both engines. The browser accepts only the expected WASI imports. Each operation owns one worker with at most one chunk in flight. The module lives inside the served script’s integrity boundary. Local files need separate authentication.
 
@@ -22,7 +22,7 @@ See the [backend decision and remaining review](../docs/shared-core.md).
 
 Use `make wasm-draft-test` for a separate synthetic ballot session. This
 builds `build/wasm/draft.wasm` and exercises it in offline Chromium and
-WebKit. The public Format 2 verifier and current voter site never load
+WebKit. The public Format 2 verifier and the legacy voter never load
 this module. Its operations are present, refresh, reissue check, begin, select, finish and cancel.
 
 Call [presentDraft](draft-worker.ts) with the trusted binary, bundled
@@ -515,7 +515,7 @@ The portable Wasm build now selects the [four-way public response scan](../SafeV
 
 ## Test the HACL* power operation
 
-The preview builder fetches and checks the archive automatically for `make web`. It probes conversion, bounds and allocation failures before emitting `build/wasm-hacl/safevote.wasm`. The additional commands here build temporary modules for profiling and comparison only. Use synthetic records.
+The legacy builder fetches and checks the archive automatically for `make legacy-web`. It probes conversion, bounds and allocation failures before emitting `build/wasm-hacl/safevote.wasm`. The additional commands here build temporary modules for profiling and comparison only. Use synthetic records.
 
 Run `make wasm-test wasm native` first, then point `HACL` at an external copy of
 [the pinned source archive](https://codeload.github.com/hacl-star/hacl-star/tar.gz/f557259007db9933442dde10aa995c1b00bd3446).
