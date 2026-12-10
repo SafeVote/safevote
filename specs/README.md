@@ -16,6 +16,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 
 | Model | Code it describes | Left out |
 | --- | --- | --- |
+| [management.qnt](management.qnt) | [Organizer access](../remote/organizer/management.ts) during role withdrawal and supervised restart | Account authentication, durable storage failures and the contents of a signed operation |
 | [recording.qnt](recording.qnt) | [Format 2 local recording](../remote/format2/store.ts), including reservation before signing, optimistic head checks, recovery and exact retries | Authentication and byte checks are Lean verdicts. Storage rollback, witness equivocation, clock policy and liveness are outside the model. |
 | [freeze.qnt](freeze.qnt) | [RecordingStore.freeze](../remote/format2/store.ts), the reservation check in the write transaction and retries across freeze | One coordinator. The verified head is an exact prefix. Storage rollback and publication are outside the model. |
 | [reissue.qnt](reissue.qnt) | The [recording store](../remote/format2/store.ts) when a ballot races a signed credential change, with the [reissue admission rule](../SafeVote/Format2/Admission.lean) | One handle and at most one replacement. The model assumes valid issuer and reviewer signatures and omits counting. |
@@ -30,6 +31,7 @@ Each file opens with the code it follows and the abstraction it makes. The failu
 
 | Model | Failure actions |
 | --- | --- |
+| management | A lookup can finish after revocation. A request can retain an old grant while the binding drains. Work already started can finish. |
 | recording | Two workers competing for the same head, identical and rival submissions, stale requests, lost or malformed witness replies, restart and a lost answer after commit. |
 | freeze | The coordinator may stop or be overtaken by a reservation or commit after inspecting the head. Proposals can finish after freeze. A restart loses the pending head check but keeps the freeze. |
 | reissue | Either worker can reserve first. A key change can overtake an old proposal, a worker can crash after reservation, and both old ballots and amendments can arrive again after the key changes. |
@@ -41,6 +43,20 @@ Each file opens with the code it follows and the abstraction it makes. The failu
 ## Properties
 
 The first column is the name of the invariant in the model. The last column names the existing test that exercises the same behaviour in the code, by the refusal or state it asserts.
+
+### Organizer access
+
+The [management model](management.qnt) covers two roles and one supervised restart, with at most one lookup and one running callback per role. A request can keep its old grant across the restart. A lookup can resolve to the wrong role, or finish after access has been withdrawn. The model assumes synchronous directory checks and an authenticated caller. It does not model the loss of the supervisor or a compromised directory.
+
+| Invariant | What the check requires |
+| --- | --- |
+| `independentRevocation` | Only withdrawn roles lose access. Restart cannot restore them. |
+| `noRevokedStarts` | After withdrawal no new lookup, grant or callback can start for that role. Already running work may finish. |
+| `noStaleStarts` | Retiring and replaced bindings cannot start more work. |
+| `noCrossRole` | A grant can authorize only the requested role. |
+| `drainedBeforeReopen` | No lookup or running callback can outlive its binding's store. |
+
+Run `node specs/check.ts verify management` for the bounded check. [Assignment tests](../tests/test_format2_assignments.ts) exercise the callback checks and [journal tests](../tests/test_approval_store.ts) cover the stored assignments and revocations.
 
 ### Format 2 recording
 
@@ -130,7 +146,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The counts are from one run of each.
 
-All nine files typecheck. The 72 scenario tests cover 4 for recording, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 25 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All ten files typecheck. The 76 scenario tests cover 4 for management, 4 for recording, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 25 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -138,6 +154,7 @@ Random walks from a fixed seed. None violated an invariant.
 
 | Instance | Relation | Walks | Steps | Invariants |
 | --- | --- | --- | --- | --- |
+| `management` | `step` | 1000 | 40 | 5 |
 | `recording` | `step` | 1000 | 40 | 7 |
 | `freeze` | `stepFreeze` | 1000 | 40 | 11 |
 | `reissue` | `stepReissue` | 1000 | 50 | 11 |
@@ -149,12 +166,13 @@ Random walks from a fixed seed. None violated an invariant.
 | `handoff` | `step` | 200 | 40 | 16 |
 | `handoff` | Seven fault relations | 40 each | 40 | Those that hold under each |
 
-Recording, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
+Management, recording, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
 
 ### Every state at a bound
 
 | Instance | Relation | States | Invariants that hold |
 | --- | --- | --- | --- |
+| `management` | `step` | 1,460 | All 5 |
 | `recording` | `step` | 5,243 | All 7 |
 | `freeze` | `stepFreeze` | 26,281 | All 11 |
 | `reissue` | `stepReissue` | 43,038 | All 11 |
@@ -257,6 +275,8 @@ PATH="$HOME/.elan/bin:$PATH" npx quint verify witness.qnt --backend veil --main 
 Put the model file before `--invariants`. Pass `--backend typescript` to `run` and `test`: the default backend downloads a separate evaluator.
 
 ## How the models are tied to the code
+
+[mbt/management.ts](mbt/management.ts) replays the 14 states of `retainedRevocationTest` and 17 states of `drainTest` against the organizer binding and SQLite approval journal. A saved grant must stop working after withdrawal. The supervisor rejects a directory snapshot that would restore it. A second trace holds a lookup and callback open during shutdown, then tries old grants against the reopened service. The test substitutes stand-ins for the election operations behind the ports.
 
 [mbt/recording.ts](mbt/recording.ts) asks Quint for the eleven states of `concurrentRetryTest`. Two connections to the real SQLite store pause at the signing callback. A third connection inspects the pending and committed bytes. Lean checks two valid line orders of the same signed note. Releasing the workers in model commit order must give the first committed history to both and to a stale-head retry. The test observes transaction boundaries and checks both signatures separately, without instrumenting the verifier. This is one concrete trace, not all 5,243 model states.
 

@@ -10,7 +10,7 @@ import type { PublicElection } from "../../remote/format2/setup.ts";
 import type { CreateStore } from "./election.ts";
 import { electionService } from "../../remote/format2/service.ts";
 import { startVoterServer } from "../../remote/format2/voter-server.ts";
-import { management } from "../../remote/organizer/management.ts";
+import { management, pollAccess } from "../../remote/organizer/management.ts";
 import type { PollDirectory, PollBinding } from "../../remote/organizer/approval-store.ts";
 import { bindLifecycle } from "../../remote/organizer/lifecycle.ts";
 import type { ManageFormat2 } from "../../remote/organizer/format2.ts";
@@ -51,7 +51,7 @@ export async function runPoll(options: Options): Promise<void> {
     body: Buffer.from(election.reissue),
     credential: Buffer.from(replacement.credential),
   };
-  const revoked = new Set<"registrar" | "operator">();
+  const access = pollAccess();
   const folder = resolve("build", "reviews", id, "private");
   mkdirSync(folder, { mode: 0o700 });
   const paths = new Set<string>();
@@ -72,10 +72,7 @@ export async function runPoll(options: Options): Promise<void> {
     try {
       if (!port) directory.bindPoll(roles);
       function active(role: "registrar" | "operator") {
-        const authorized = directory.active(roles, role);
-        if (!authorized) revoked.add(role);
-        if (authorized && revoked.has(role)) throw Error("role-rollback");
-        return authorized;
+        return access.active(directory, roles, role);
       }
       // Require the exact approved binding even on restart. A previously
       // withdrawn role stays disabled. Missing or changed bindings stop startup.
@@ -168,8 +165,7 @@ export async function runPoll(options: Options): Promise<void> {
               );
               if (confirm !== command) console.log("Role unchanged.");
               else {
-                directory.revoke(roles, role);
-                revoked.add(role);
+                access.revoke(directory, roles, role);
                 console.log("Revoked " + role + ". Work already started may finish.");
               }
               continue;

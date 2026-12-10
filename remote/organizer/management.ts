@@ -1,6 +1,28 @@
+import type { PollBinding, PollDirectory } from "./approval-store.ts";
 import type { ManageFormat2 } from "./format2.ts";
 
 type Role = "registrar" | "operator";
+
+// One supervisor remembers every withdrawal it has observed for its poll.
+// Keep this object across directory reopenings, even when all grants retire.
+export function pollAccess(): {
+  active(directory: PollDirectory, poll: PollBinding, role: Role): boolean;
+  revoke(directory: PollDirectory, poll: PollBinding, role: Role): void;
+} {
+  const revoked = new Set<Role>();
+  return {
+    active(directory, poll, role) {
+      const authorized = directory.active(poll, role);
+      if (!authorized) revoked.add(role);
+      if (authorized && revoked.has(role)) throw Error("role-rollback");
+      return authorized;
+    },
+    revoke(directory, poll, role) {
+      directory.revoke(poll, role);
+      revoked.add(role);
+    },
+  };
+}
 
 // A request can retain a grant while its body is arriving. Retire every
 // callback before releasing the store, including grants still being resolved.

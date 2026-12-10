@@ -138,6 +138,7 @@ spec: specs/node_modules/.safevote-stamp
 	node specs/check.ts
 
 spec-test: build specs/node_modules/.safevote-stamp
+	node specs/mbt/management.ts
 	node specs/mbt/recording.ts
 	node specs/mbt/intake.ts
 

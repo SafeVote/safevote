@@ -135,6 +135,19 @@ const recording = [
 ];
 const relations: Relation[] = [
   {
+    file: "management",
+    step: "step",
+    holds: [
+      "independentRevocation",
+      "noRevokedStarts",
+      "noStaleStarts",
+      "noCrossRole",
+      "drainedBeforeReopen",
+    ],
+    simulate: ["management", 1000, 40],
+    enumerate: ["management"],
+  },
+  {
     file: "freeze",
     init: "initFreeze",
     step: "stepFreeze",
@@ -375,6 +388,7 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["management", "management"],
   ["recording", "recording"],
   ["freeze", "freeze"],
   ["reissue", "reissue"],
@@ -385,6 +399,7 @@ const tests = [
   ["handoff", "handoff"],
 ] as const;
 const files = [
+  "management",
   "verifier",
   "admission",
   "intake",
