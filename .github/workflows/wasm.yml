@@ -91,6 +91,8 @@ jobs:
           python3 wasm/build.py --format2
           SV_ENGINE=chromium node wasm/test-format2.ts
           SV_ENGINE=webkit node wasm/test-format2.ts
+      - name: Check isolated private Format 2 test sessions
+        run: make wasm-draft-test
       - name: Compare signed public records offline
         run: |
           node ui/compare/build.ts

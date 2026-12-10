@@ -1,0 +1,176 @@
+// Offline, synthetic, in-memory only. Never include fixture values in diagnostics.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { build } from "esbuild";
+import { draftFixture } from "../tests/draft-fixture.ts";
+import { item } from "../tests/helpers.ts";
+import { chosenEngine, launchBrowser } from "../tests/browser.ts";
+import type * as Client from "./draft-worker.ts";
+
+declare global {
+  var PrivateDraft: typeof Client;
+}
+async function bundle(file: string) {
+  const result = await build({
+    entryPoints: ["wasm/draft-" + file + ".ts"],
+    bundle: true,
+    format: "iife",
+    globalName: "PrivateDraft",
+    target: "es2022",
+    write: false,
+  });
+  return item(result.outputFiles, 0).text;
+}
+const b64 = (bytes: Buffer) => bytes.toString("base64");
+const browser = await launchBrowser(process.env["CHROMIUM"]);
+try {
+  const context = await browser.newContext({ offline: true });
+  let unexpected = false;
+  context.on("request", (r) => {
+    if (!r.url().startsWith("blob:")) unexpected = true;
+  });
+  const page = await context.newPage();
+  page.on("console", () => {
+    unexpected = true;
+  });
+  page.on("pageerror", () => {
+    unexpected = true;
+  });
+  page.on("websocket", () => {
+    unexpected = true;
+  });
+  await page.addScriptTag({ content: await bundle("worker") });
+  const f = draftFixture();
+  const result = await page.evaluate(
+    async (data) => {
+      // These helpers run inside a separate browser realm. Playwright
+      // serializes this function without its enclosing module's bindings.
+      /* oxlint-disable unicorn/consistent-function-scoping */
+      const decode = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+      const binary = decode(data.wasm);
+      const fresh = () => ({
+        pin: decode(data.pin),
+        code: decode(data.code),
+        handle: decode(data.handle),
+        credential: decode(data.credential),
+        seed: decode(data.seed),
+        choices: decode(data.choices),
+        evidence: decode(data.evidence),
+      });
+      const refresh = () => ({
+        pin: decode(data.pin),
+        code: decode(data.code),
+        evidence: decode(data.evidence),
+        signature: decode(data.signature),
+      });
+      const same = (a: Uint8Array, b: Uint8Array) =>
+        a.length === b.length && a.every((byte, i) => byte === b[i]);
+      async function rejects(p: Promise<unknown>, reason: string) {
+        try {
+          await p;
+        } catch (e) {
+          if (e instanceof Error && (e.message === reason || e.name === reason)) return;
+        }
+        throw Error("expected " + reason);
+      }
+      /* oxlint-enable unicorn/consistent-function-scoping */
+      const begin = (input: Client.DraftInput) =>
+        PrivateDraft.beginDraft(binary, data.thread, input);
+      async function review() {
+        const fields = fresh();
+        const promise = begin(fields);
+        for (const bytes of Object.values(fields)) bytes.fill(0);
+        const r = await promise;
+        if (!r.ok) throw Error("review refused: " + r.error);
+        const expected = decode(data.review);
+        if (!same(r.tracker, expected.slice(4, 36)) || !same(r.signingInput, expected.slice(36)))
+          throw Error("review mismatch");
+        return r;
+      }
+      const start = performance.now();
+      const first = await review();
+      const prepared = performance.now();
+      const next = refresh();
+      const done = first.finish(next);
+      for (const bytes of Object.values(next)) bytes.fill(0);
+      await rejects(first.finish(refresh()), "session.consumed");
+      const actual = await done;
+      const completed = performance.now();
+      if (!actual.ok || !same(actual.submission, decode(data.submission)))
+        throw Error("signed candidate mismatch");
+      await rejects(first.cancel(), "session.consumed");
+      const cancelled = await review();
+      await cancelled.cancel();
+      await rejects(cancelled.finish(refresh()), "session.consumed");
+      const bad = refresh();
+      bad.signature[0] = (bad.signature[0] ?? 0) ^ 1;
+      for (const [change, reason] of [
+        [{ evidence: decode(data.changedEvidence) }, "session.changed"],
+        [{ evidence: Uint8Array.of(0) }, "invalid-wire"],
+        [{ signature: bad.signature }, "ballot.signature"],
+      ] as const) {
+        const r = await review();
+        const refused = await r.finish({ ...refresh(), ...change });
+        if (refused.ok || refused.error !== reason) throw Error("wrong completion outcome");
+        await rejects(r.finish(refresh()), "session.consumed");
+      }
+      const malformed = await review();
+      await rejects(
+        malformed.finish({ ...refresh(), code: new Uint8Array(31) }),
+        "invalid-draft-input",
+      );
+      await rejects(malformed.finish(refresh()), "session.consumed");
+      const malformedChoices = await begin({ ...fresh(), choices: Uint8Array.of(0) });
+      if (malformedChoices.ok || malformedChoices.error !== "invalid-wire")
+        throw Error("choice framing");
+      await rejects(begin({ ...fresh(), seed: new Uint8Array(33) }), "invalid-draft-input");
+      await rejects(begin({ ...fresh(), choices: new Uint8Array(163841) }), "invalid-draft-input");
+      await rejects(
+        begin({ ...fresh(), evidence: new Uint8Array(16777217) }),
+        "invalid-draft-input",
+      );
+      const controller = new AbortController();
+      const abort = PrivateDraft.beginDraft(binary, data.thread, fresh(), {
+        signal: controller.signal,
+      });
+      controller.abort();
+      await rejects(abort, "AbortError");
+      await rejects(
+        PrivateDraft.beginDraft(binary, "onmessage=()=>{}", fresh(), { timeoutMs: 20 }),
+        "wasm-timeout",
+      );
+      await rejects(
+        PrivateDraft.beginDraft(
+          binary,
+          "onmessage=()=>postMessage({kind:'begin',reply:new Uint8Array(37)})",
+          fresh(),
+        ),
+        "wasm-reply",
+      );
+      return { beginMs: Math.round(prepared - start), finishMs: Math.round(completed - prepared) };
+    },
+    {
+      wasm: readFileSync("build/wasm/draft.wasm").toString("base64"),
+      thread: await bundle("thread"),
+      pin: b64(f.pin),
+      code: b64(f.code),
+      handle: b64(f.handle),
+      credential: b64(f.credential),
+      seed: b64(f.seed),
+      choices: b64(f.choices),
+      evidence: b64(f.evidence),
+      signature: b64(f.signature),
+      review: b64(f.review),
+      submission: b64(f.submission),
+      changedEvidence: b64(f.changedEvidence),
+    },
+  );
+  assert(!unexpected, "unexpected browser activity");
+  console.log(
+    chosenEngine(),
+    "private test review, signature, refresh, cancellation and one-shot checks passed",
+    result,
+  );
+} finally {
+  await browser.close();
+}

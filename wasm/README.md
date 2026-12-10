@@ -20,6 +20,37 @@ The 1 MiB cap applies to each line. The voter page sets no whole-stream byte or 
 
 [Measurements and remaining work](../docs/shared-core.md) explain why this build is opt-in.
 
+## Private Format 2 review
+
+Use `make wasm-draft-test` for a separate synthetic ballot session. This
+builds `build/wasm/draft.wasm` and exercises it in offline Chromium and
+WebKit. The public Format 2 verifier and current voter site never load
+this module. Its only election operations are begin, finish and cancel.
+
+[beginDraft](draft-worker.ts) takes trusted module bytes, trusted bundled
+[draft-thread.ts](draft-thread.ts) source, input buffers and optional
+`{signal, timeoutMs}`. Supply independent 32-byte pins, handle, credential,
+fresh 32-byte seed, [named choices](../docs/spec/private-choices.md) and a
+pre-close SVA1 packet. Each call owns a new single-threaded worker.
+The default 120-second deadline applies per worker operation. The user
+may take longer to decide. Always cancel or abort when leaving review.
+
+A successful review exposes `tracker`, `signingInput`, `finish` and
+`cancel`. Give the platform the exact signing input after review. Call
+`finish({pin, code, evidence, signature})` once, with the current prefix.
+A logical refusal returns `{ok:false,error}`. A worker or framing error
+rejects the promise and closes the worker. A successful result contains
+the same [SVB1 candidate](../docs/clients.md#private-format-2-test-sessions)
+as native Lean. Terminate with the abort signal during an in-flight call.
+An aborted review must start again with new randomness.
+
+The [test](test-draft.ts) compares the tracker, signing bytes and full
+candidate with the independently signed fixture. It exercises changed
+and malformed prefixes, a bad signature, concurrent calls, cancellation,
+timeouts, malformed worker replies and edits to the original input buffers.
+Copies in the worker are cleared where practical. The runtime makes no
+secure erasure or constant-time guarantee. This module is for tests only.
+
 ## Build
 
 From the repository root, use Python 3.9 or later, Git, and the [pinned Lean toolchain](../lean-toolchain) with `lean` and `lake` on PATH. A first download also uses curl and tar. Run

@@ -347,6 +347,14 @@ dev: doctor build web
 comparison-examples: build
 	node scripts/comparison-examples.ts
 
+.PHONY: wasm-draft wasm-draft-test
+wasm-draft: node_modules/.safevote-stamp
+	python3 wasm/build.py --fetch --draft
+
+wasm-draft-test: wasm-draft browser-install
+	SV_ENGINE=chromium node wasm/test-draft.ts
+	SV_ENGINE=webkit node wasm/test-draft.ts
+
 .PHONY: draft-native-test
 draft-native-test: native node_modules/.safevote-stamp
 	python3 tests/test_native_draft.py

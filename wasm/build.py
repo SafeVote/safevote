@@ -137,13 +137,19 @@ def hacl_dist(work, path):
 
 
 def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cbor=False,
-          hacl=None, hacl_public=False, format2=False, fixed=False, trials=1, device=False, profile_tally=False, tally_ballots=None):
+          hacl=None, hacl_public=False, format2=False, fixed=False, trials=1, device=False, profile_tally=False, tally_ballots=None, draft=False):
+    if draft and (gmp or hacl or cbor or format2 or profile or profile_tally or fixed):
+        raise SystemExit("Private drafts require a separate portable reactor")
     if hacl_public and not hacl:
         raise SystemExit("Public power comparison needs HACL*")
     if hacl and (gmp or cbor or format2):
         raise SystemExit("HACL* is restricted to disposable portable benchmarks")
     dist = hacl_dist(work, hacl) if hacl else None
-    if format2:
+    if draft:
+        run("lake", "build", "SafeVote.Format2.PrivateDraft")
+        modules, driver = ["BrowserDraft"], "draft.c"
+        target, exports = work / "draft.wasm", ["draft_begin", "draft_finish", "draft_cancel", "draft_size"]
+    elif format2:
         run("lake", "build", "SafeVote.Format2.Recorded", "SafeVote.Format2.TallyReport", "SafeVote.Format2.DefinitionReport", "SafeVote.Format2.AdmissionReport", "SafeVote.Format2.AmendedCanvass", "SafeVote.Format2.AmendedTally", "SafeVote.Format2.AmendedAgreement", "SafeVote.Format2.AgreementReport", "SafeVote.Format2.Review", "safevote")
         modules, driver = ["BrowserFormat2"], "format2.c"
         target, exports = work / "format2.wasm", ["check_cbor", "verify_proof", "verify_checkpoint", "verify_receipt", "verify_recorded", "verify_extension", "verify_tally", "verify_agreement", "verify_definition", "verify_amended_ballot", "verify_admissions", "verify_amended_canvass", "verify_amended_tally", "verify_amended_agreement", "verify_agreement_report", "verify_amended_agreement_report", "verify_review"]
@@ -357,6 +363,8 @@ def main():
     reactor = parser.add_mutually_exclusive_group()
     reactor.add_argument("--profile-tally", action="store_true",
                          help="sample the signed synthetic SVT1 recount in local V8 and discard the module")
+    reactor.add_argument("--draft", action="store_true",
+                         help="build the isolated test-only private draft reactor")
     reactor.add_argument("--format2", action="store_true",
                          help="build the separate experimental binary format 2 verifier")
     reactor.add_argument("--test-cbor", action="store_true",
@@ -372,7 +380,7 @@ def main():
     if args.hacl_public and not args.benchmark_hacl:
         parser.error("--hacl-public requires --benchmark-hacl")
     benchmark = args.benchmark_gmp or args.benchmark_hacl or args.benchmark_fixed
-    if (args.test_cbor or args.format2) and (args.profile or benchmark or args.benchmark_contests):
+    if (args.test_cbor or args.format2 or args.draft) and (args.profile or benchmark or args.benchmark_contests):
         parser.error("the format 2 reactors cannot be combined with benchmarks")
     if args.benchmark_contests and (args.profile or not benchmark):
         parser.error("--benchmark-contests requires an arithmetic benchmark without --profile")
@@ -395,7 +403,7 @@ def main():
         build(Path(tmp), lean, vir, sdk, jobs, gmp, args.profile,
               args.benchmark_contests, args.test_cbor, args.benchmark_hacl, args.hacl_public, args.format2,
               args.benchmark_fixed, trials=args.benchmark_trials or 1, device=args.device,
-              profile_tally=args.profile_tally, tally_ballots=args.tally_ballots)
+              profile_tally=args.profile_tally, tally_ballots=args.tally_ballots, draft=args.draft)
 
 
 if __name__ == "__main__":

@@ -433,9 +433,8 @@ and cancel on a failed refresh. No network check happens inside Lean.
 
 The [compiled test](../tests/AuthenticatedDraft.lean) starts two native
 threads together and checks that only one returns a candidate. This
-depends on the native runtime's atomic reference swap. The browser
-runtime shim is single-threaded. Confine any future browser token to
-one worker. The session does not coordinate multiple processes, restored
+depends on the native runtime's atomic reference swap. The [private browser adapter](../wasm/README.md#private-format-2-review)
+confines each token to one worker on the single-threaded runtime shim. The session does not coordinate multiple processes, restored
 snapshots or new sessions. A delivery retry must reuse the saved signed
 submission, never a consumed token.
 

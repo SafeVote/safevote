@@ -61,4 +61,4 @@ Run `make signed-ballot-test drivers="ChoiceWire AuthenticatedDraft"`.
 [Wire tests](../../tests/ChoiceWire.lean) exercise the limits. The
 [amendment fixture](../../tests/AuthenticatedDraft.lean) checks that the
 same named vote moves columns and reproduces a signed replacement ballot.
-The [native test interface](../clients.md#private-format-2-test-sessions) uses the same session.
+The [native test interface](../clients.md#private-format-2-test-sessions) and the [private Wasm worker](../../wasm/README.md#private-format-2-review) use the same session.

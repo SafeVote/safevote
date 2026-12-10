@@ -1,0 +1,245 @@
+// Private host bridge for synthetic Format 2 ballots. One worker per review.
+// All election, choice, proof and signature checks run in Lean.
+type Bytes = Uint8Array<ArrayBuffer>;
+export type Job =
+  | { kind: "begin"; binary: Bytes; fields: [Bytes, Bytes, Bytes, Bytes, Bytes, Bytes, Bytes] }
+  | { kind: "finish"; fields: [Bytes, Bytes, Bytes, Bytes] }
+  | { kind: "cancel"; fields: [] };
+
+export interface DraftInput {
+  pin: Uint8Array;
+  code: Uint8Array;
+  handle: Uint8Array;
+  credential: Uint8Array;
+  seed: Uint8Array;
+  choices: Uint8Array;
+  evidence: Uint8Array;
+}
+export interface Refresh {
+  pin: Uint8Array;
+  code: Uint8Array;
+  evidence: Uint8Array;
+  signature: Uint8Array;
+}
+export interface Refusal {
+  ok: false;
+  error: string;
+}
+export interface Review {
+  ok: true;
+  tracker: Bytes;
+  signingInput: Bytes;
+  finish(refresh: Refresh): Promise<Refusal | { ok: true; submission: Bytes }>;
+  cancel(): Promise<void>;
+}
+const mib = 1024 * 1024;
+function copy(input: Uint8Array, max: number, exact = false): Bytes {
+  if (
+    !(input instanceof Uint8Array) ||
+    !(input.buffer instanceof ArrayBuffer) ||
+    input.byteLength > max ||
+    (exact && input.byteLength !== max)
+  )
+    throw RangeError("invalid-draft-input");
+  return new Uint8Array(input);
+}
+function pin(input: Uint8Array) {
+  return copy(input, 32, true);
+}
+function refusal(b: Bytes): Refusal | undefined {
+  if (b.length > 135) return undefined;
+  const code = /^refuse ([a-z][a-z0-9.-]{0,127})$/.exec(
+    new TextDecoder("utf-8", { ignoreBOM: true }).decode(b),
+  )?.[1];
+  return code ? { ok: false, error: code } : undefined;
+}
+function checkSubmission(b: Bytes) {
+  const view = new DataView(b.buffer, b.byteOffset, b.length);
+  let offset = 4;
+  function word() {
+    const n = view.getUint32(offset);
+    offset += 4;
+    return n;
+  }
+  function frame(cap: number) {
+    const n = word();
+    if (!n || n > cap || n > b.length - offset) throw Error("wasm-reply");
+    offset += n;
+  }
+  if (view.getUint32(0) !== 0x53564231) throw Error("wasm-reply");
+  frame(mib);
+  frame(mib);
+  frame(mib);
+  const count = word();
+  if (!count || count > 256) throw Error("wasm-reply");
+  for (let i = 0; i < count; i++) frame(16 * mib);
+  if (offset !== b.length) throw Error("wasm-reply");
+}
+
+// Keep the transport's closure separate from the original private inputs.
+function channel(source: string, signal: AbortSignal | undefined, timeoutMs: number) {
+  const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+  let worker: Worker;
+  try {
+    worker = new Worker(url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  let closed = false;
+  let pending:
+    | {
+        kind: Job["kind"];
+        resolve: (b: Bytes) => void;
+        reject: (error: Error) => void;
+        timer: number;
+      }
+    | undefined;
+  function stop(error: Error = Error("session.consumed")) {
+    if (closed) return;
+    closed = true;
+    worker.terminate();
+    signal?.removeEventListener("abort", abort);
+    if (pending) {
+      clearTimeout(pending.timer);
+      pending.reject(error);
+      pending = undefined;
+    }
+  }
+  function abort() {
+    stop(new DOMException("Cancelled", "AbortError"));
+  }
+  signal?.addEventListener("abort", abort, { once: true });
+  worker.addEventListener("error", (event) => {
+    event.preventDefault();
+    stop(Error("wasm-worker"));
+  });
+  worker.addEventListener("messageerror", () => stop(Error("wasm-worker")));
+  worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+    if (
+      !pending ||
+      !data ||
+      typeof data !== "object" ||
+      !("kind" in data) ||
+      data.kind !== pending.kind ||
+      !("reply" in data) ||
+      !(data.reply instanceof Uint8Array) ||
+      !(data.reply.buffer instanceof ArrayBuffer) ||
+      !data.reply.length ||
+      data.reply.length > 16 * mib
+    ) {
+      stop(Error("wasm-reply"));
+      return;
+    }
+    clearTimeout(pending.timer);
+    pending.resolve(new Uint8Array(data.reply));
+    pending = undefined;
+  });
+  function send(job: Job): Promise<Bytes> {
+    if (closed || pending) throw Error("session.consumed");
+    return new Promise((resolve, reject) => {
+      pending = {
+        kind: job.kind,
+        resolve,
+        reject,
+        timer: window.setTimeout(() => stop(Error("wasm-timeout")), timeoutMs),
+      };
+      try {
+        const transfer = job.fields.map((field) => field.buffer);
+        if (job.kind === "begin") transfer.push(job.binary.buffer);
+        worker.postMessage(job, transfer);
+      } catch {
+        stop(Error("wasm-worker"));
+      }
+    });
+  }
+  let used = false;
+  function take() {
+    if (used || closed) throw Error("session.consumed");
+    used = true;
+  }
+  async function finish(request: Refresh): ReturnType<Review["finish"]> {
+    take();
+    try {
+      const bytes = await send({
+        kind: "finish",
+        fields: [
+          pin(request.pin),
+          pin(request.code),
+          copy(request.evidence, 16 * mib),
+          copy(request.signature, 3405),
+        ],
+      });
+      const error = refusal(bytes);
+      if (error) return error;
+      checkSubmission(bytes);
+      return { ok: true, submission: bytes };
+    } finally {
+      stop();
+    }
+  }
+  async function cancel() {
+    take();
+    try {
+      const bytes = await send({ kind: "cancel", fields: [] });
+      if (new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes) !== "cancelled")
+        throw Error("wasm-reply");
+    } finally {
+      stop();
+    }
+  }
+  return { send, stop, finish, cancel };
+}
+
+/** Supply trusted worker source and module bytes. Abort terminates the worker
+ * even while replaying a prefix. Always finish, cancel or abort after review. */
+export async function beginDraft(
+  binary: Uint8Array,
+  source: string,
+  input: DraftInput,
+  { signal, timeoutMs = 120000 }: { signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<Review | Refusal> {
+  if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
+  if (
+    typeof source !== "string" ||
+    !source.length ||
+    source.length > mib ||
+    !Number.isSafeInteger(timeoutMs) ||
+    timeoutMs < 1 ||
+    timeoutMs > 2147483647
+  )
+    throw RangeError("invalid-draft-worker");
+  const job: Job = {
+    kind: "begin",
+    binary: copy(binary, 16 * mib),
+    fields: [
+      pin(input.pin),
+      pin(input.code),
+      pin(input.handle),
+      copy(input.credential, mib),
+      pin(input.seed),
+      copy(input.choices, 160 * 1024),
+      copy(input.evidence, 16 * mib),
+    ],
+  };
+  const worker = channel(source, signal, timeoutMs);
+  try {
+    const b = await worker.send(job);
+    const error = refusal(b);
+    if (error) {
+      worker.stop();
+      return error;
+    }
+    if (b.length <= 36 || b.length > mib + 36 || new DataView(b.buffer).getUint32(0) !== 0x53565031)
+      throw Error("wasm-reply");
+    return {
+      ok: true,
+      tracker: b.slice(4, 36),
+      signingInput: b.slice(36),
+      finish: worker.finish,
+      cancel: worker.cancel,
+    };
+  } catch (error) {
+    worker.stop();
+    throw error;
+  }
+}

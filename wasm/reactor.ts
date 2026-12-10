@@ -1,4 +1,4 @@
-// Empty WASI environment for the two isolated format 2 reactors. The caller
+// Empty WASI environment for the isolated format 2 reactors. The caller
 // checks its exact ABI before calling _initialize and start.
 export async function instantiate(binary: Uint8Array<ArrayBuffer>): Promise<WebAssembly.Exports> {
   const module = await WebAssembly.compile(binary);
