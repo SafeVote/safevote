@@ -55,6 +55,21 @@ async function bundle(entry: string, define: Record<string, string> = {}) {
   if (!file || result.outputFiles.length !== 1) throw Error("Unexpected script outputs");
   return file.text;
 }
+export async function ballotBundle(entry: string): Promise<string> {
+  return bundle(entry, {
+    "process.env.NODE_ENV": '"production"',
+    SV_DRAFT_CORE: reactor("draft", [
+      "draft_present",
+      "draft_refresh",
+      "draft_select",
+      "draft_finish",
+      "draft_reissue",
+    ]),
+    SV_PUBLIC_CORE: reactor("format2", ["verify_disposition", "verify_admissions", "verify_tally"]),
+    SV_DRAFT_THREAD: JSON.stringify(await bundle("wasm/draft-thread.ts")),
+    SV_PUBLIC_THREAD: JSON.stringify(await bundle("wasm/format2-thread.ts")),
+  });
+}
 export async function buildDev(theme: string): Promise<void> {
   // Inspect the real service graph without emitting or serving a Node bundle.
   // Neither the server nor a worker may import the independent test oracles.
@@ -69,18 +84,7 @@ export async function buildDev(theme: string): Promise<void> {
       throw Error("Unexpected rehearsal server dependency: " + path);
   const folder = "build/web/scripts/dev";
   mkdirSync(folder, { recursive: true });
-  const app = await bundle("scripts/dev/app.tsx", {
-    "process.env.NODE_ENV": '"production"',
-    SV_DRAFT_CORE: reactor("draft", [
-      "draft_present",
-      "draft_select",
-      "draft_finish",
-      "draft_reissue",
-    ]),
-    SV_PUBLIC_CORE: reactor("format2", ["verify_disposition", "verify_admissions", "verify_tally"]),
-    SV_DRAFT_THREAD: JSON.stringify(await bundle("wasm/draft-thread.ts")),
-    SV_PUBLIC_THREAD: JSON.stringify(await bundle("wasm/format2-thread.ts")),
-  });
+  const app = await ballotBundle("scripts/dev/app.tsx");
   writeFileSync(join(folder, "app.js"), app);
   writeFileSync(
     join(folder, "style.css"),

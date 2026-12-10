@@ -165,7 +165,10 @@ hosted-format2-test: build hosted-install
 	./deploy/test-postgres.sh deploy/postgres/test-format2-routes.ts
 
 .PHONY: hosted-format2-browser-test
-hosted-format2-browser-test: build review-web dev-web hosted-install browser-install
+hosted-format2-browser-test: build review-web voter-web receipt dev-web hosted-install browser-install
+	node tests/test_voter_transport.ts
+	node tests/test_hosted_voter_session.ts
+	node tests/test_voter_retry.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-origins.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-browser.ts
 
@@ -534,6 +537,10 @@ receipt-test: receipt browser-install
 	node ui/receipt/test-session.ts
 	SV_ENGINE=chromium node ui/receipt/test-browser.ts
 	SV_ENGINE=webkit node ui/receipt/test-browser.ts
+
+.PHONY: voter-web
+voter-web: node_modules/.safevote-stamp dev-cores
+	node scripts/build-voter.ts
 
 .PHONY: dev-web dev-cores
 dev-web: node_modules/.safevote-stamp dev-cores

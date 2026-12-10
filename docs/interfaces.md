@@ -8,6 +8,8 @@ SafeVote has four interfaces: the voter site, the organizer site, the practice d
 | View | What is on screen for one state. It sends an intent when the person acts. | Read or write anything but the state it is given. No network, storage, keys or files. |
 | Host | The thin shell for one platform. It supplies the ports, starts the logic and mounts the view. | Decide anything. |
 
+The [hosted Format 2 voter](../ui/format2-voter/README.md) keeps the current screen and choices in plain data. Its host passes selected files to the assignment and signature readers. The view never sees the assignment contents, retry key or pending packet. The session provides the request and receipt only to the download port.
+
 The [offline receipt checker](../ui/receipt/README.md) accepts two trusted codes, a saved receipt and an SVT1 record. It shares the bounded file reader with the comparison tool. Only the public Lean verifier enters its worker.
 
 The separate [offline comparison tool](../ui/compare/README.md) also follows this division. It ships as one file and uses an explicit English catalogue to avoid reading site storage.

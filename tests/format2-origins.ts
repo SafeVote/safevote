@@ -22,7 +22,8 @@ import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { launchBrowser, launchChromium, type Page } from "./browser.ts";
 import { fieldsOf, itemsOf, item, parse, textOf } from "./helpers.ts";
 import { virtualPasskey } from "./virtual-passkey.ts";
-import { voterAssets, voteTwice } from "./format2-browser-voter.ts";
+import { voterAssets } from "../scripts/dev/voter-assets.ts";
+import { withLostResponse, voteTwice, checkReceipts } from "./format2-browser-voter.ts";
 
 // The browser profiles remain live across the restart. Close speculative
 // connections too, so an idle socket cannot hold the old listener open.
@@ -251,18 +252,20 @@ export async function runOrigins(
         await manage(operator, "finish", { ...pins, election: "00".repeat(32) }, initial, 409);
         const voters = await launchBrowser(process.env["CHROMIUM"]);
         try {
+          const lost = withLostResponse(service.voter);
           const site = await startVoterServer({
             pins,
-            voter: service.voter,
-            assets: await voterAssets(),
+            voter: lost.port,
+            assets: voterAssets(),
           });
           try {
             assert.notEqual(new URL(site.origin).hostname, new URL(admin.origin).hostname);
-            const { head, trackers } = await voteTwice(
+            const { head, trackers, receipts } = await voteTwice(
               voters,
               site.origin,
               {
                 pins,
+                question: input.question,
                 history: election.history,
                 handle: election.primary.handle,
                 credential: election.primary.credential,
@@ -277,7 +280,9 @@ export async function runOrigins(
                   sign: (message) => roll.replacement.sign(message),
                 };
               },
+              service.voter,
             );
+            await lost.check();
             await manage(operator, "finish", pins, initial, 409);
             const result = await manage(operator, "finish", pins, head);
             assert.deepEqual(await manage(operator, "finish", pins, head), result);
@@ -304,8 +309,9 @@ export async function runOrigins(
                 counted: i === 1,
               });
             }
+            await checkReceipts(voters, pins, receipts, tally);
             console.log(
-              "Independent origins: dashboard-created election and approval survived portal restart, two passkey accounts, two browser casts, approved reissue and one counted replacement matched native Lean.",
+              "Independent origins: dashboard-created election and approval survived portal restart, two passkey accounts, file signing, lost-response recovery, approved reissue and two offline receipts matched native Lean.",
             );
           } finally {
             await site.close();

@@ -1,0 +1,275 @@
+import { createEffect, createMemo, For, Match, on, Show, Switch, type JSX } from "solid-js";
+import { Button } from "../components/button.tsx";
+import { Panel } from "../components/card.tsx";
+import { Choice } from "../components/choice.tsx";
+import { Input } from "../components/input.tsx";
+import { Masthead } from "../components/masthead.tsx";
+import { createI18n } from "../i18n/index.ts";
+import type { Actions, State } from "./session.ts";
+
+// Keep locale selection independent of the browser's stored preferences.
+const { t } = createI18n(
+  {
+    en: {
+      brand: "SafeVote",
+      badge: "Test only",
+      "phase.start": "Open your test ballot",
+      "phase.busy": "Working on your ballot…",
+      "phase.choose": "Mark your ballot",
+      "phase.review": "Check your answer",
+      "phase.sign": "Sign and submit",
+      "phase.retry": "Recording unconfirmed",
+      "phase.recorded": "Ballot recorded",
+      "phase.error": "We couldn’t finish this step",
+      start:
+        "Use the private assignment file you received separately from the election organizer. Have your signing device ready.",
+      assignment: "Open assignment file",
+      private: "Keep this file private. Never select a signing key here.",
+      warning: "Practice only. This election uses public test secrets. Your vote is not private.",
+      choose: "Select one answer or choose “Leave blank”.",
+      blank: "Leave blank",
+      review: "Review answer",
+      answer: "Your answer",
+      edit: "Change answer",
+      prepare: "Seal ballot for signing",
+      before:
+        "Check the question and your answer. Sealing prepares a file for your signing device. Your ballot hasn’t been sent yet.",
+      visible:
+        "Keep this page visible while you sign. Switching tabs or hiding the page can clear your ballot.",
+      requestStep: "1. Sign on your other device",
+      handoff:
+        "Take the request file to your separate test signer. Sign it there, then bring the signature file back here.",
+      request: "Download signing request",
+      signatureStep: "2. Submit your signed ballot",
+      submits:
+        "Choosing the signature file immediately sends your ballot. Keep your private key on the signing device.",
+      signature: "Choose signature file and submit",
+      waiting: "Keep this page open and visible while SafeVote checks your ballot.",
+      retry: "Retry the same ballot",
+      uncertain:
+        "Your ballot may already be recorded. Retry to check it using the exact same signed ballot. You don’t need to sign again.",
+      stay: "This browser saved an encrypted copy for retry. If you leave, reopen the same assignment in this browser. Don’t clear its site data.",
+      recorded:
+        "SafeVote found your ballot in the verified election record. You can check whether it counted after the results are available.",
+      tracker: "Your ballot tracker",
+      save: "Keep this receipt private. Use it with the offline checker after the results are available.",
+      download: "Save receipt",
+      error:
+        "Recording hasn’t been confirmed. Check your files and ask the organizer for help if you already submitted a ballot.",
+      reset: "Start over",
+      done: "Finish and clear this screen",
+    },
+  },
+  { locale: "en" },
+);
+
+function BallotIllustration(): JSX.Element {
+  return (
+    <svg class="voter-art" viewBox="0 0 156 122" aria-hidden="true" fill="none">
+      <path d="M7 106a71 71 0 0 1 142 0" class="art-field" />
+      <g stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6 108h144M21 115h63m8 0h21" />
+        <rect x="32" y="66" width="92" height="42" rx="5" class="art-paper" />
+        <rect x="26" y="57" width="104" height="16" rx="4" class="art-shadow" />
+        <path d="M46 65h64" />
+        <path d="M55 65 45 22q-1-4 3-5l49-11q4-1 5 3l12 56Z" class="art-paper" />
+        <path d="m62 37 10 7 16-24" stroke-width="5" />
+        <path d="m65 54 32-7m-30 14 22-5M30 26v12m-6-6h12m89 4v10m-5-5h10" />
+        <path d="M73 88v-3a5 5 0 0 1 10 0v3" />
+        <rect x="69" y="88" width="18" height="12" rx="2" class="art-shadow" />
+      </g>
+    </svg>
+  );
+}
+
+function Pick(props: {
+  id: "assignment" | "signature";
+  hint: string;
+  choose: (file: File) => void;
+}): JSX.Element {
+  return (
+    <div class="voter-file">
+      <label for={props.id}>{t(props.id)}</label>
+      <Input
+        id={props.id}
+        type="file"
+        data-testid={props.id}
+        aria-describedby={props.hint}
+        onChange={(event) => {
+          const input = event.currentTarget;
+          const file = input.files?.[0];
+          input.value = "";
+          if (file) props.choose(file);
+        }}
+      />
+    </div>
+  );
+}
+
+export function Voter(props: { state: State; actions: Actions }): JSX.Element {
+  const phase = createMemo(() => props.state.phase);
+  const answer = () =>
+    props.state.choice === null
+      ? t("blank")
+      : props.state.options.find((option) => option.id === props.state.choice)?.label;
+  let heading: HTMLHeadingElement | undefined;
+  createEffect(
+    on(
+      phase,
+      () => {
+        queueMicrotask(() => heading?.focus());
+      },
+      { defer: true },
+    ),
+  );
+  return (
+    <>
+      <Masthead class="voter-width" name={t("brand")} badge={t("badge")} />
+      <main class="voter-width voter-main" data-phase={phase()}>
+        <Show when={phase() === "start"}>
+          <BallotIllustration />
+        </Show>
+        <Show when={props.state.title && phase() !== "start" && phase() !== "error"}>
+          <p class="voter-title">
+            <bdi>{props.state.title}</bdi>
+          </p>
+        </Show>
+        <h1
+          ref={(element) => {
+            heading = element;
+          }}
+          tabIndex={-1}
+        >
+          {t(`phase.${phase()}` as const)}
+        </h1>
+        <Panel class="voter-card">
+          <Switch>
+            <Match when={phase() === "start"}>
+              <p>{t("start")}</p>
+              <Pick
+                id="assignment"
+                hint="assignment-help"
+                choose={(file) => props.actions.open(file)}
+              />
+              <p class="voter-note" id="assignment-help">
+                {t("private")}
+              </p>
+            </Match>
+            <Match when={phase() === "busy"}>
+              <output>{t("waiting")}</output>
+            </Match>
+            <Match when={phase() === "choose"}>
+              <fieldset aria-describedby="choose-help">
+                <legend data-testid="question">
+                  <bdi>{props.state.question}</bdi>
+                </legend>
+                <p id="choose-help">{t("choose")}</p>
+                <div class="voter-options">
+                  <For each={props.state.options}>
+                    {(option) => (
+                      <Choice
+                        name="answer"
+                        data-testid={option.id}
+                        value={option.id}
+                        checked={props.state.choice === option.id}
+                        onChange={() => props.actions.select(option.id)}
+                      >
+                        <bdi>{option.label}</bdi>
+                      </Choice>
+                    )}
+                  </For>
+                  <Choice
+                    name="answer"
+                    value="blank"
+                    data-testid="blank"
+                    checked={props.state.choice === null}
+                    onChange={() => props.actions.select(null)}
+                  >
+                    {t("blank")}
+                  </Choice>
+                </div>
+              </fieldset>
+              <Button
+                data-testid="review"
+                disabled={props.state.choice === "unset"}
+                onClick={() => props.actions.review()}
+              >
+                {t("review")}
+              </Button>
+            </Match>
+            <Match when={phase() === "review"}>
+              <h2>
+                <bdi>{props.state.question}</bdi>
+              </h2>
+              <div class="voter-answer">
+                <span>{t("answer")}</span>
+                <strong>
+                  <bdi>{answer()}</bdi>
+                </strong>
+              </div>
+              <p>{t("before")}</p>
+              <Button
+                data-testid="prepare"
+                disabled={!answer()}
+                onClick={() => props.actions.prepare()}
+              >
+                {t("prepare")}
+              </Button>
+              <Button variant="outline" data-testid="edit" onClick={() => props.actions.edit()}>
+                {t("edit")}
+              </Button>
+            </Match>
+            <Match when={phase() === "sign"}>
+              <p class="voter-warning">{t("visible")}</p>
+              <h2>{t("requestStep")}</h2>
+              <p>{t("handoff")}</p>
+              <Button data-testid="request" onClick={() => props.actions.request()}>
+                {t("request")}
+              </Button>
+              <h2 class="voter-next">{t("signatureStep")}</h2>
+              <p id="signature-help">{t("submits")}</p>
+              <Pick
+                id="signature"
+                hint="signature-help"
+                choose={(file) => props.actions.sign(file)}
+              />
+            </Match>
+            <Match when={phase() === "retry"}>
+              <p>{t("uncertain")}</p>
+              <p class="voter-warning">{t("stay")}</p>
+              <Button data-testid="retry" onClick={() => props.actions.retry()}>
+                {t("retry")}
+              </Button>
+            </Match>
+            <Match when={phase() === "recorded"}>
+              <p>{t("recorded")}</p>
+              <div class="voter-answer">
+                <h2>{t("tracker")}</h2>
+                <code dir="ltr" data-testid="tracker">
+                  {props.state.tracker}
+                </code>
+              </div>
+              <p>{t("save")}</p>
+              <Button data-testid="receipt" onClick={() => props.actions.receipt()}>
+                {t("download")}
+              </Button>
+            </Match>
+            <Match when={phase() === "error"}>
+              <p role="alert">{t("error")}</p>
+            </Match>
+          </Switch>
+          <Show when={phase() !== "start" && phase() !== "busy" && phase() !== "retry"}>
+            <Button
+              data-testid="reset"
+              variant={phase() === "error" ? "outline" : "link"}
+              onClick={() => props.actions.reset()}
+            >
+              {phase() === "recorded" ? t("done") : t("reset")}
+            </Button>
+          </Show>
+        </Panel>
+        <p class="voter-note">{t("warning")}</p>
+      </main>
+    </>
+  );
+}

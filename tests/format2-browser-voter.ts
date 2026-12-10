@@ -1,44 +1,12 @@
-// Test-only voter origin. Each voter key stays in a separate device process.
-// The page can only read public election evidence and submit signed ballots.
+// The separate device signs a downloaded request. No test functions are injected.
 import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
 import { readFileSync } from "node:fs";
-import { build } from "esbuild";
 import type { Browser } from "playwright-core";
-import type { Head, Pins } from "../remote/format2/recording.ts";
-import type { createBallotClient } from "../scripts/dev/ballot.ts";
-import { item } from "./helpers.ts";
-
-declare global {
-  var VoterBallot: { createBallotClient: typeof createBallotClient };
-  var signPracticeReturn: (message: number[]) => Promise<number[]>;
-}
-
-async function bundle(entry: string, globalName: string) {
-  const result = await build({
-    entryPoints: [entry],
-    bundle: true,
-    globalName,
-    format: "iife",
-    target: "es2022",
-    write: false,
-    metafile: true,
-  });
-  for (const path of Object.keys(result.metafile.inputs))
-    assert(!/^(tests|engine|remote)\//.test(path), path);
-  return item(result.outputFiles, 0).text;
-}
-
-export async function voterAssets(): Promise<
-  ReadonlyMap<string, { type: string; bytes: Uint8Array }>
-> {
-  const html =
-    '<!doctype html><html lang="en"><meta charset="utf-8"><title>Test voter</title><script src="/app.js" defer></script><body></body></html>';
-  const app = await bundle("scripts/dev/ballot.ts", "VoterBallot");
-  return new Map([
-    ["/", { type: "text/html; charset=utf-8", bytes: Buffer.from(html) }],
-    ["/app.js", { type: "text/javascript; charset=utf-8", bytes: Buffer.from(app) }],
-  ]);
-}
+import type { Head, Pins, Recording } from "../remote/format2/recording.ts";
+import type { ElectionService } from "../remote/format2/service.ts";
+import { privateAssignment } from "../scripts/dev/assignment.ts";
+import { checkPage } from "./accessibility.ts";
 
 type Sign = (message: Uint8Array) => Promise<Uint8Array>;
 interface VoterView {
@@ -46,17 +14,54 @@ interface VoterView {
   readonly credential: Buffer;
 }
 
+// Lose the first response only after the durable write.
+export function withLostResponse(voter: ElectionService["voter"]): {
+  port: ElectionService["voter"];
+  check: () => Promise<void>;
+} {
+  let first: { head: Head; submission: Buffer; record: Recording } | undefined;
+  let casts = 0;
+  return {
+    port: {
+      head: voter.head,
+      async cast(head, submission) {
+        const record = await voter.cast(head, submission);
+        casts++;
+        if (!first) {
+          first = { head, submission: Buffer.from(submission), record };
+          throw Error("response-lost");
+        }
+        if (casts === 2) {
+          assert.deepEqual(head, first.head);
+          assert.deepEqual(Buffer.from(submission), first.submission);
+          assert.deepEqual(record, first.record);
+        }
+        return record;
+      },
+    },
+    async check() {
+      assert(first);
+      assert.equal(casts, 3);
+      const before = await voter.head();
+      assert.deepEqual(await voter.cast(first.head, first.submission), first.record);
+      assert.deepEqual(await voter.head(), before);
+    },
+  };
+}
+
 export async function voteTwice(
   browser: Browser,
   origin: string,
-  election: VoterView & { pins: Pins; handle: Buffer },
+  election: VoterView & { pins: Pins; handle: Buffer; question: string },
   primary: Sign,
   replace: (expected: Head) => Promise<VoterView & { sign: Sign }>,
-): Promise<{ head: Head; trackers: string[] }> {
-  const page = await browser.newPage();
+  voter: ElectionService["voter"],
+): Promise<{ head: Head; trackers: string[]; receipts: Buffer[] }> {
+  const page = await browser.newPage({ viewport: { width: 375, height: 760 } });
+  page.setDefaultTimeout(60000);
   try {
-    let diagnostics = 0;
-    page.on("pageerror", () => diagnostics++);
+    const unexpected: string[] = [];
+    page.on("pageerror", () => unexpected.push("page error"));
     page.on("request", (request) => {
       const url = new URL(request.url());
       if (url.protocol === "blob:") return;
@@ -64,142 +69,125 @@ export async function voteTwice(
         url.origin !== origin ||
         url.search ||
         url.hash ||
-        !["/", "/app.js", "/api/head", "/api/cast"].includes(url.pathname)
+        !["/", "/app.js", "/style.css", "/api/head", "/api/cast"].includes(url.pathname)
       )
-        diagnostics++;
+        unexpected.push(url.pathname);
     });
     const response = await page.goto(origin + "/");
     assert(response?.ok() && page.url() === origin + "/");
-    // Permit one signature per explicit host action. The page never selects
-    // an identity, obtains a signing key or calls an approval HTTP route.
-    let signer: Sign | undefined = primary;
-    await page.exposeFunction("signPracticeReturn", async (message: number[]) => {
-      const sign = signer;
-      assert(sign, "unexpected signing request");
-      signer = undefined;
-      return [...(await sign(Uint8Array.from(message)))];
-    });
-    const cast = await page.evaluateHandle(
-      (data) => {
-        // oxlint-disable-next-line unicorn/consistent-function-scoping -- Playwright serializes this closure into the browser.
-        const decode = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-        const client = VoterBallot.createBallotClient({
-          draft: decode(data.draft),
-          draftThread: data.draftThread,
-          publicCore: decode(data.publicCore),
-          publicThread: data.publicThread,
-        });
-        const pins = { pin: decode(data.pin), code: decode(data.code) };
-        const initial = {
-          ...pins,
-          credential: decode(data.credential),
-          handle: decode(data.handle),
-          evidence: decode(data.history),
-        };
-        // oxlint-disable-next-line unicorn/consistent-function-scoping -- Page requests run on the real voter origin.
-        async function post(path: string, body: string) {
-          const reply = await fetch("/api/" + path, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            credentials: "omit",
-            cache: "no-store",
-            redirect: "error",
-            body,
-          });
-          if (!reply.ok || reply.headers.get("cache-control") !== "no-store")
-            throw Error("voter " + path + " " + reply.status);
-          const value: unknown = await reply.json();
-          if (
-            !value ||
-            typeof value !== "object" ||
-            !("history" in value) ||
-            typeof value.history !== "string"
-          )
-            throw Error("missing history");
-          return { ...value, history: value.history };
-        }
-        async function head(history: string) {
-          const current = await post("head", JSON.stringify(data.pins));
-          if (
-            !("size" in current) ||
-            typeof current.size !== "number" ||
-            !("root" in current) ||
-            typeof current.root !== "string" ||
-            current.history !== history
-          )
-            throw Error("unexpected voter head");
-          return { size: current.size, root: current.root };
-        }
-        let first: { body: string; history: string; tracker: Uint8Array } | undefined;
-        return async (after?: { credential: string; history: string }) => {
-          const before = await head(after?.history ?? data.history);
-          const input = after
-            ? { ...initial, evidence: decode(after.history), credential: decode(after.credential) }
-            : initial;
-          if (after)
-            await client.checkReissue({
-              ...initial,
-              nextEvidence: input.evidence,
-              replacement: input.credential,
-            });
-          const draft = await client.prepare(input, after ? "no" : "yes", async (message) =>
-            Uint8Array.from(await globalThis.signPracticeReturn([...message])),
-          );
-          const body = JSON.stringify({
-            ...data.pins,
-            head: before,
-            submission: btoa(String.fromCharCode(...draft.submission)),
-          });
-          const { history } = await post("cast", body);
-          const evidence = decode(history);
-          const checked = await client.verifyRecording({ ...pins, evidence }, draft.tracker);
-          if (
-            checked.position !== before.size ||
-            checked.size !== before.size + 1 ||
-            checked.revision !== (after ? 2 : 1)
-          )
-            throw Error("unexpected recording");
-          if (!first) first = { body, history, tracker: draft.tracker };
-          // Repeat the exact first return before and after reissue. The receipt
-          // stays pinned to the original snapshot and never advances the head.
-          if ((await post("cast", first.body)).history !== first.history)
-            throw Error("changed retry");
-          const latest = await head(history);
-          if (latest.size !== checked.size || latest.root !== checked.root)
-            throw Error("unverified head");
-          if (after) {
-            const prior = await client.verifyRecording({ ...pins, evidence }, first.tracker);
-            if (prior.root !== latest.root || prior.revision !== 1) throw Error("missing original");
-          }
-          return { head: latest, tracker: checked.tracker };
-        };
-      },
-      {
-        pins: { ...election.pins },
-        pin: Buffer.from(election.pins.definition, "hex").toString("base64"),
-        code: Buffer.from(election.pins.election, "hex").toString("base64"),
-        history: election.history.toString("base64"),
-        credential: election.credential.toString("base64"),
-        handle: election.handle.toString("base64"),
-        draft: readFileSync("build/wasm/draft.wasm").toString("base64"),
-        publicCore: readFileSync("build/wasm/format2.wasm").toString("base64"),
-        draftThread: await bundle("wasm/draft-thread.ts", "DraftThread"),
-        publicThread: await bundle("wasm/format2-thread.ts", "PublicThread"),
-      },
+    const field = (id: string) => page.getByTestId(id);
+    const phase = async (name: string) => {
+      await page.locator('main[data-phase="' + name + '"]').waitFor();
+      await checkPage(page, "voter " + name);
+    };
+    const upload = async (id: string, buffer: Buffer) =>
+      field(id).setInputFiles({ name: id + ".bin", mimeType: "application/octet-stream", buffer });
+    await phase("start");
+    await upload(
+      "assignment",
+      privateAssignment(
+        { ...election.pins, definition: "00".repeat(32) },
+        election.handle,
+        election,
+      ),
     );
-    const first = await cast.evaluate((run) => run());
-    assert.equal(signer, undefined);
+    await phase("error");
+    await field("reset").click();
+    async function cast(view: VoterView, sign: Sign, choice: "yes" | "no") {
+      const original = choice === "yes";
+      const assignment = privateAssignment(
+        election.pins,
+        election.handle,
+        view,
+        original ? undefined : election,
+      );
+      await upload("assignment", assignment);
+      await phase("choose");
+      assert.equal(await field("question").textContent(), election.question);
+      assert(await field("review").isDisabled());
+      await field("blank").check();
+      await field("review").click();
+      await field("edit").click();
+      await field(choice).check();
+      await field("review").click();
+      await phase("review");
+      await field("prepare").click();
+      await phase("sign");
+      const download = page.waitForEvent("download");
+      await field("request").click();
+      const request = readFileSync(await (await download).path());
+      await upload("signature", Buffer.from(await sign(request)));
+      if (original) {
+        await phase("retry");
+        await page.reload();
+        await phase("start");
+        await upload("assignment", assignment);
+        await phase("retry");
+        await field("retry").click();
+      }
+      await phase("recorded");
+      const tracker = await field("tracker").textContent();
+      assert(tracker && /^[0-9a-f]{64}$/.test(tracker));
+      const { root, size } = await voter.head();
+      assert.equal(size, original ? 8 : 10);
+      const ticket = page.waitForEvent("download");
+      await field("receipt").click();
+      const receipt = readFileSync(await (await ticket).path());
+      assert.deepEqual(JSON.parse(receipt.toString()), {
+        pin: election.pins.definition,
+        code: election.pins.election,
+        tracker,
+        revision: original ? 1 : 2,
+      });
+      return { head: { root, size }, tracker, receipt };
+    }
+    const first = await cast(election, primary, "yes");
     const next = await replace(first.head);
     await page.bringToFront();
-    signer = next.sign;
-    const second = await cast.evaluate((run, change) => run(change), {
-      credential: next.credential.toString("base64"),
-      history: next.history.toString("base64"),
-    });
-    assert.equal(signer, undefined);
+    await page.reload();
+    const second = await cast(next, next.sign, "no");
     assert.notEqual(first.tracker, second.tracker);
-    assert.equal(diagnostics, 0);
-    return { head: second.head, trackers: [first.tracker, second.tracker] };
+    assert.deepEqual(unexpected, []);
+    return {
+      head: second.head,
+      trackers: [first.tracker, second.tracker],
+      receipts: [first.receipt, second.receipt],
+    };
+  } finally {
+    await page.close();
+  }
+}
+
+// Reopen the exact downloads in a separate offline browser context. The pins
+// come from the organizer, never from the receipts being checked.
+export async function checkReceipts(
+  browser: Browser,
+  pins: Pins,
+  receipts: Buffer[],
+  tally: Buffer,
+): Promise<void> {
+  const page = await browser.newPage({ offline: true, viewport: { width: 375, height: 760 } });
+  try {
+    await page.goto(pathToFileURL("build/web/remote/offline.html").href);
+    await page.fill("#pin", pins.definition);
+    await page.fill("#code", pins.election);
+    await page.setInputFiles("#record", {
+      name: "record.svt",
+      mimeType: "application/octet-stream",
+      buffer: tally,
+    });
+    assert.equal(receipts.length, 2);
+    for (const [i, buffer] of receipts.entries()) {
+      await page.setInputFiles("#receipt", {
+        name: "receipt.json",
+        mimeType: "application/json",
+        buffer,
+      });
+      await page.getByRole("button", { name: "Check my receipt", exact: true }).click();
+      const status = i === 0 ? "excluded" : "counted";
+      await page.locator('[data-status="' + status + '"]').waitFor({ timeout: 90000 });
+      await checkPage(page, "offline " + status);
+    }
   } finally {
     await page.close();
   }
