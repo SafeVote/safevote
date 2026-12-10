@@ -200,9 +200,9 @@ def notices(lean, vir):
     ]
 
 
-def build(work, lean, vir, sdk, jobs, kind, *, hacl=None, compare=False,
+def build(work, lean, vir, sdk, jobs, kind, *, hacl=None, compare=False, measure_only=False,
           profile_tally=False, tally_ballots=None):
-    if kind not in ("draft", "format2", "cbor") or (compare and not hacl):
+    if kind not in ("draft", "format2", "cbor") or (compare and not hacl) or (measure_only and not compare):
         raise SystemExit("Invalid reactor configuration")
     if hacl and (kind == "cbor" or profile_tally):
         raise SystemExit("HACL* parity requires its own disposable reactor")
@@ -322,7 +322,7 @@ def build(work, lean, vir, sdk, jobs, kind, *, hacl=None, compare=False,
         # are never installed as portable outputs or included in a web package.
         binary = target.read_bytes()
         print(f"Disposable HACL* {kind} parity", hashlib.sha256(binary).hexdigest(), flush=True)
-        suites = [(f"wasm/test-{kind}.ts", "--benchmark-hacl")]
+        suites = [] if measure_only else [(f"wasm/test-{kind}.ts", "--benchmark-hacl")]
         if compare:
             suites.append(("wasm/test-hacl-pair.ts", kind))
         for suite, argument in suites:
@@ -356,6 +356,8 @@ def main():
                          help="test the encoding and log vectors offline in both browsers")
     reactor.add_argument("--hacl-web", action="store_true",
                          help="compare both disposable HACL* reactors with portable builds from make wasm")
+    reactor.add_argument("--measure-hacl-pairs", action="store_true",
+                         help="time both backends on signed fixtures only, without the full browser suite")
     for name in ("draft", "format2"):
         reactor.add_argument(f"--benchmark-hacl-{name}", type=Path, metavar="ARCHIVE",
                              help=f"check the disposable HACL* {name} module in both browsers")
@@ -364,6 +366,11 @@ def main():
     parser.add_argument("--tally-ballots", type=int, metavar="N", action="append",
                         help="profile 1–64 synthetic signed ballots with --profile-tally (repeatable)")
     args = parser.parse_args()
+    compare = args.hacl_web or args.measure_hacl_pairs
+    if args.measure_hacl_pairs:
+        os.environ.setdefault("SV_HACL_PAIRS", "4")
+    if compare and os.environ.get("SV_HACL_PAIRS", "1") not in {str(i) for i in range(1, 11)}:
+        parser.error("SV_HACL_PAIRS must be between 1 and 10")
     if args.tally_ballots and (not args.profile_tally or len(args.tally_ballots) > 8 or
                                any(n < 1 or n > 64 for n in args.tally_ballots)):
         parser.error("--tally-ballots needs --profile-tally and up to eight sizes between 1 and 64")
@@ -376,17 +383,17 @@ def main():
     # Parallel make targets share downloads, never partially populated inputs.
     with (DEPS / ".fetch.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        archive = (hacl_archive(args.fetch) if args.hacl_web else
+        archive = (hacl_archive(args.fetch) if compare else
                    args.benchmark_hacl_draft or args.benchmark_hacl_format2)
         lean = checkout("lean4", LEAN, "LEAN4_SRC", args.fetch)
         vir = checkout("lean-vir", VIR, "LEAN_VIR_SRC", args.fetch)
         sdk = sdk_path(args.fetch)
     BUILD.mkdir(parents=True, exist_ok=True)
-    if args.hacl_web:
+    if compare:
         kinds = ("format2", "draft")
         for kind in kinds:
             if not (BUILD / f"{kind}.wasm").is_file():
-                raise SystemExit("Run make wasm before --hacl-web to build both portable reactors")
+                raise SystemExit("Run make wasm to build both portable reactors")
         for source, name in notices(lean, vir):
             notice = BUILD / name
             if not notice.is_file() or notice.read_bytes() != source.read_bytes():
@@ -399,7 +406,8 @@ def main():
         kinds = ("format2",)
     for kind in kinds:
         with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
-            build(Path(tmp), lean, vir, sdk, jobs, kind, hacl=archive, compare=args.hacl_web,
+            build(Path(tmp), lean, vir, sdk, jobs, kind, hacl=archive, compare=compare,
+                  measure_only=args.measure_hacl_pairs,
                   profile_tally=args.profile_tally, tally_ballots=args.tally_ballots)
 
 

@@ -1,4 +1,4 @@
-// Offline smoke comparison only. Each backend gets a fresh worker, the same
+// Offline paired comparison. Each backend gets a fresh worker, the same
 // signed fixture and an independent expected answer. Never install stdin bytes.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -23,6 +23,9 @@ declare global {
 
 const kind = process.argv[2];
 assert(process.argv.length === 3 && (kind === "draft" || kind === "format2"));
+const configured = process.env["SV_HACL_PAIRS"] ?? "1";
+assert(/^(?:[1-9]|10)$/.test(configured), "SV_HACL_PAIRS must be between 1 and 10");
+const pairs = Number(configured);
 const portable = readFileSync("build/wasm/" + kind + ".wasm");
 const hacl = readFileSync(0);
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -30,7 +33,9 @@ const abi = (bytes: Buffer) =>
   WebAssembly.Module.exports(new WebAssembly.Module(Uint8Array.from(bytes)))
     .map((entry) => entry.name + ":" + entry.kind)
     .toSorted();
-assert.notEqual(hash(portable), hash(hacl), "expected distinct Wasm modules");
+const portableSha256 = hash(portable);
+const haclSha256 = hash(hacl);
+assert.notEqual(portableSha256, haclSha256, "expected distinct Wasm modules");
 assert.deepEqual(abi(hacl), abi(portable), "different Wasm exports");
 
 const b64 = (bytes: Buffer) => bytes.toString("base64");
@@ -80,6 +85,15 @@ async function bundle(part: "thread" | "worker") {
   return item(result.outputFiles, 0).text;
 }
 
+function median(values: number[]) {
+  const sorted = values.toSorted((a, b) => a - b);
+  return (
+    (item(sorted, Math.floor((sorted.length - 1) / 2)) +
+      item(sorted, Math.floor(sorted.length / 2))) /
+    2
+  );
+}
+
 const signed = fixture();
 const source = await bundle("thread");
 const browser = await launchBrowser(process.env["CHROMIUM"]);
@@ -102,8 +116,8 @@ try {
   page.on("websocket", flag);
   await page.goto(url);
   await page.addScriptTag({ content: await bundle("worker") });
-  const times = [];
-  for (const binary of [portable, hacl]) {
+  const modules = { portable: b64(portable), hacl: b64(hacl) };
+  const measure = async (backend: keyof typeof modules) => {
     const ms = await page.evaluate(
       async ({ wasm, thread, input }) => {
         // Playwright sends this function to a separate browser realm.
@@ -158,17 +172,33 @@ try {
           verifier.close();
         }
       },
-      { wasm: b64(binary), thread: source, input: signed },
+      { wasm: modules[backend], thread: source, input: signed },
     );
-    times.push(ms);
+    assert(Number.isSafeInteger(ms) && ms >= 0, "invalid worker timing");
+    return ms;
+  };
+  const samples = [];
+  for (let i = 0; i < pairs; i++) {
+    const order = i % 2 === 0 ? (["portable", "hacl"] as const) : (["hacl", "portable"] as const);
+    const ms = { portable: 0, hacl: 0 };
+    for (const backend of order) ms[backend] = await measure(backend);
+    samples.push({ order, portableMs: ms.portable, haclMs: ms.hacl });
   }
   assert(!unexpected, "unexpected browser activity");
-  console.log(chosenEngine(), kind, "signed fixture parity including worker startup", {
-    portableMs: times[0],
-    haclMs: times[1],
-    portableSha256: hash(portable),
-    haclSha256: hash(hacl),
-  });
+  console.log(
+    JSON.stringify({
+      engine: chosenEngine(),
+      kind,
+      includesWorkerStartup: true,
+      portableSha256,
+      haclSha256,
+      samples,
+      medianMs: {
+        portable: median(samples.map((sample) => sample.portableMs)),
+        hacl: median(samples.map((sample) => sample.haclMs)),
+      },
+    }),
+  );
 } finally {
   rmSync(scratch, { recursive: true, force: true });
   await browser.close();

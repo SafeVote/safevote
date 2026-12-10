@@ -618,7 +618,7 @@ dev-test: poll-cli dev-web browser-install
 
 # The public verifier and private ballot preparation run as separate Lean
 # modules. Neither includes the historical record reader.
-.PHONY: wasm wasm-hacl wasm-test wasm-dev
+.PHONY: wasm wasm-hacl wasm-hacl-pairs wasm-test wasm-dev
 WASM_BASE := wasm/build.py wasm/host.cpp wasm/lean-layout.h lean-toolchain lakefile.toml \
 	lake-manifest.json LICENSE third_party/lean4-hash/LICENSE \
 	$(shell find third_party/lean4-hash -name '*.lean')
@@ -656,6 +656,9 @@ wasm: dev-cores node_modules/.safevote-stamp
 # binaries stay outside the shipped asset directories.
 wasm-hacl: wasm build browser-install
 	python3 wasm/build.py --fetch --hacl-web
+
+wasm-hacl-pairs: wasm build browser-install
+	python3 wasm/build.py --fetch --measure-hacl-pairs
 
 wasm-dev: dev
 

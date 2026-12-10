@@ -1,0 +1,191 @@
+{
+  "date": "2026-12-10",
+  "cpu": "Apple M5 Max",
+  "engines": {
+    "chromium": "158.0.8127.108",
+    "webkit": "27.2"
+  },
+  "concurrentWork": true,
+  "runs": [
+    {
+      "engine": "chromium",
+      "kind": "format2",
+      "includesWorkerStartup": true,
+      "portableSha256": "db08280fca2ef0192380dcf9f4c7f6e8144df8267cc408327a7262876b3cfcbc",
+      "haclSha256": "9f0751d55ee29936b1843fd2dbfe37627d0fc69687ad70b172cdb86063cb4545",
+      "samples": [
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "portableMs": 3714,
+          "haclMs": 3539
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "portableMs": 3544,
+          "haclMs": 3589
+        },
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "portableMs": 3580,
+          "haclMs": 2802
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "portableMs": 2503,
+          "haclMs": 2554
+        }
+      ],
+      "medianMs": {
+        "portable": 3562,
+        "hacl": 3170.5
+      }
+    },
+    {
+      "engine": "webkit",
+      "kind": "format2",
+      "includesWorkerStartup": true,
+      "portableSha256": "db08280fca2ef0192380dcf9f4c7f6e8144df8267cc408327a7262876b3cfcbc",
+      "haclSha256": "9f0751d55ee29936b1843fd2dbfe37627d0fc69687ad70b172cdb86063cb4545",
+      "samples": [
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "portableMs": 2019,
+          "haclMs": 1885
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "portableMs": 1993,
+          "haclMs": 1984
+        },
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "portableMs": 1991,
+          "haclMs": 1894
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "portableMs": 2362,
+          "haclMs": 1899
+        }
+      ],
+      "medianMs": {
+        "portable": 2006,
+        "hacl": 1896.5
+      }
+    },
+    {
+      "engine": "chromium",
+      "kind": "draft",
+      "includesWorkerStartup": true,
+      "portableSha256": "4eb7a5309c2da8e2ba9153af371e77957705880d5d3a32326e807094fcb2d0a6",
+      "haclSha256": "a1ff5d1e4300a7c8e2cfbc4423f3631717d13ab2bd2d6a1cc5b57c495c2283e6",
+      "samples": [
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "portableMs": 5185,
+          "haclMs": 4471
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "portableMs": 4489,
+          "haclMs": 4036
+        },
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "portableMs": 4618,
+          "haclMs": 3909
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "portableMs": 4304,
+          "haclMs": 4147
+        }
+      ],
+      "medianMs": {
+        "portable": 4553.5,
+        "hacl": 4091.5
+      }
+    },
+    {
+      "engine": "webkit",
+      "kind": "draft",
+      "includesWorkerStartup": true,
+      "portableSha256": "4eb7a5309c2da8e2ba9153af371e77957705880d5d3a32326e807094fcb2d0a6",
+      "haclSha256": "a1ff5d1e4300a7c8e2cfbc4423f3631717d13ab2bd2d6a1cc5b57c495c2283e6",
+      "samples": [
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "portableMs": 4096,
+          "haclMs": 3718
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "portableMs": 4095,
+          "haclMs": 3769
+        },
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "portableMs": 4103,
+          "haclMs": 3726
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "portableMs": 4205,
+          "haclMs": 4174
+        }
+      ],
+      "medianMs": {
+        "portable": 4099.5,
+        "hacl": 3747.5
+      }
+    }
+  ]
+}

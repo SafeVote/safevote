@@ -370,6 +370,19 @@ repeat on phones before considering deployment. Run `make wasm-hacl` to [compare
 
 ### Paired backend measurements
 
+On 10 December 2026 both Format 2 workers passed the HACL* and portable comparison on an Apple M5 Max. The [measurement log](measurements/format2-hacl-2026-12-10.json) records four pairs per operation in each browser, alternating which backend went first. Each time includes worker startup. The public test verifies a signed two-voter tally. The private test runs review through completion with an existing device signature. It excludes user interaction and signing latency.
+
+| Browser | Format 2 operation | Portable median | HACL* median |
+| --- | --- | ---: | ---: |
+| Chromium 158 | Verify tally | 3,562 ms | 3,170.5 ms |
+| WebKit 27.2 | Verify tally | 2,006 ms | 1,896.5 ms |
+| Chromium 158 | Prepare and finish | 4,553.5 ms | 4,091.5 ms |
+| WebKit 27.2 | Prepare and finish | 4,099.5 ms | 3,747.5 ms |
+
+HACL* was faster in 14 of 16 pairs. Other builds ran concurrently. The largest spread was in Chromium tally verification, where the portable trial times ranged from 2,503 to 3,714 ms. Repeat [the paired run](../wasm/README.md#test-the-hacl-power-operation) on idle machines and physical phones before estimating voter wait times.
+
+#### Historical comparisons
+
 On 10 December 2026 an Apple M5 Max ran the historical Format 1 browser comparison.
 Each pair alternated which implementation ran first. Both used the
 same synthetic box-1 marks and draws, fresh pages and workers. Every
