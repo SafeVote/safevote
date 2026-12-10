@@ -7,7 +7,7 @@ import { representative, rowAlgorithm, signComposite } from "./composite.ts";
 
 export interface TestSigner {
   readonly publicKey: Buffer;
-  sign(rowType: string, input: Uint8Array): Buffer;
+  sign(rowType: string, input: Uint8Array, electionCode?: string): Buffer;
 }
 
 const row = new Set([
@@ -56,9 +56,14 @@ export function createTestSigner(kind: "row" | "record"): TestSigner {
     get publicKey() {
       return Buffer.from(publicKey);
     },
-    sign(rowType, input) {
+    sign(rowType, input, electionCode) {
       if (!allowed.has(rowType)) throw Error("Invalid test signing role");
       const message = signingInput(rowType, input);
+      if (
+        electionCode !== undefined &&
+        message.subarray(prefix.length, prefix.length + 32).toString("hex") !== electionCode
+      )
+        throw Error("Invalid test signing input");
       const context = Buffer.from("sv2/" + (third ? thirdContext : "mldsa65-p384") + "/" + rowType);
       const two = signComposite(rowAlgorithm, pair.mlDsa, pair.p384, message, context);
       if (!third) return Buffer.from(two);

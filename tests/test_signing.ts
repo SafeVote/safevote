@@ -28,11 +28,16 @@ const input = review.subarray(36);
 const voterKey = item(array(credential), 1);
 assert(voterKey instanceof Uint8Array);
 const voter = createTestSigner("row");
+const scope = input.subarray(10, 42).toString("hex");
+assert.throws(
+  () => voter.sign("ballot-header", corrupt(input, 10), scope),
+  /Invalid test signing input/,
+);
 const row: Signed = {
   type: "composite:mldsa65-ecdsa-p384-sha512",
   pk: voter.publicKey,
   M: input,
-  sig: voter.sign("ballot-header", input),
+  sig: voter.sign("ballot-header", input, scope),
   ctx: Buffer.from("sv2/mldsa65-p384/ballot-header"),
 };
 assert.equal(row.pk.length, 2049);

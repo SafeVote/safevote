@@ -28,14 +28,14 @@ function digest(s: unknown) {
   if (typeof s !== "string" || !/^[0-9a-f]{64}$/.test(s)) throw Error("verifier-failure");
   return s;
 }
-function account(item: unknown, key: TestSigner): TestAccount {
+function account(item: unknown, key: TestSigner, pins: Pins): TestAccount {
   if (!isFields(item)) throw Error("verifier-failure");
   const handle = operatorBytes(item["handle"], 32);
   if (handle.length !== 32) throw Error("verifier-failure");
   return {
     handle,
     credential: operatorBytes(item["credential"], 1048576),
-    sign: (message) => key.sign("ballot-header", message),
+    sign: (message) => key.sign("ballot-header", message, pins.election),
   };
 }
 function signer(pins: Pins, role: "voting" | "canvass" | "count", key: TestSigner) {
@@ -142,9 +142,9 @@ export async function setupTestElection(): Promise<TestElection> {
     pins,
     history: operatorBytes(final["history"], 16 * 1024 * 1024),
     reissue: operatorBytes(final["reissue"], 1048576),
-    primary: account(voters[0], first),
-    second: account(voters[2], second),
-    replacement: account(voters[3], replacement),
+    primary: account(voters[0], first, pins),
+    second: account(voters[2], second, pins),
+    replacement: account(voters[3], replacement, pins),
     operators: {
       voting: signer(pins, "voting", witnessRecord),
       canvass: signer(pins, "canvass", authority.record),

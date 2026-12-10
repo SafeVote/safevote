@@ -1,6 +1,6 @@
 // Offline synthetic exercise. Only the host owns workers, randomness and
 // signing bytes. This session never signs, submits, logs or persists a vote.
-import { isPlain, isToken } from "../../engine/cbor.ts";
+import { isPlain, isToken } from "../../clients/typescript/text.ts";
 import type { Session } from "../session.ts";
 
 export interface Option {
@@ -131,6 +131,13 @@ function snapshot(bytes: Uint8Array): Uint8Array {
   return new Uint8Array(bytes);
 }
 function readBallot(bytes: Uint8Array): Ballot {
+  return readPresentation(bytes).ballot;
+}
+export function readPresentation(bytes: Uint8Array): {
+  ballot: Ballot;
+  root: string;
+  size: number;
+} {
   const x: unknown = JSON.parse(
     new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
   );
@@ -168,13 +175,16 @@ function readBallot(bytes: Uint8Array): Ballot {
     check(decimal(votes, options.length));
     return { id: id(c["id"]), title: label(c["title"]), votesAllowed: Number(votes), options };
   });
-  return Object.freeze({
+  const ballot = Object.freeze({
     title: label(x["title"]),
     styleId: id(x["styleId"]),
     state,
     revision,
     contests,
   });
+  const root = x["root"];
+  check(typeof root === "string");
+  return { ballot, root, size };
 }
 
 const blank: State = Object.freeze({
