@@ -1,6 +1,6 @@
 import SafeVote.Profile.Group
 import SafeVote.Profile.Suite.Threshold
-import SafeVote.Profile.Suite.Limit
+import SafeVote.Profile.Suite.Contest
 
 /-! # The fixed 4096-bit group as a suite
 
