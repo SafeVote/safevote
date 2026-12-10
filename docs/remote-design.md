@@ -6,7 +6,7 @@ SafeVote's goal is the most secure way to vote remotely, measured against a mail
 
 **Current remote return.** The [Format 2 voter](../ui/format2-voter/README.md) checks a private assignment against witnessed public history. The voter reviews the ballot, gets a signature from a separate test process and returns it to the browser. The browser saves the encrypted submission before sending it. A [standalone checker](../ui/receipt/README.md) matches the saved receipt against a verified final record.
 
-**Hosted journey.** Two organizer accounts use passkeys to create and approve a synthetic poll. The host supplies temporary signing devices and assignment files. Independent voter enrollment, trusted delivery and lasting key custody remain open. See the [walkthrough](organizer.md) and [deployment design](hosting.md). The earlier [Format 1 ballot box](remote-box.md) retains a reference API and command-line tools for studying signed tickets, independent retention and publicly linked revisions.
+**Hosted journey.** Two organizer accounts use passkeys to create and approve a synthetic poll. The host supplies temporary signing devices and assignment files. Independent voter enrollment, trusted delivery and lasting key custody remain open. See the [walkthrough](organizer.md) and [deployment design](hosting.md). The earlier [Format 1 ballot box](remote-box.md) retains HTTP tests and offline tools for studying signed tickets, independent retention and publicly linked revisions.
 
 The remaining design work includes private filtering, independent availability during voting and a remedy for an accepted ballot that disappears. [Publication assumptions and open questions](publication-evidence.md)
 

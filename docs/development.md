@@ -105,4 +105,4 @@ The formatting commit that introduced oxfmt is listed in [.git-blame-ignore-revs
 
 ## How to read a result
 
-If a return is uncertain, retry the saved signed bytes. A Format 2 receipt identifies a tracker and revision. Verify the [final record](../ui/receipt/README.md) against independent pins to learn whether that ballot counted. The [Format 1 reference API](remote-box.md) uses signed acceptance tickets instead. See the [master plan](../MASTER_PLAN.md) for open engineering work and [assurance notes](assurance.md) for the scope of each claim.
+If a return is uncertain, retry the saved signed bytes. A Format 2 receipt identifies a tracker and revision. Verify the [final record](../ui/receipt/README.md) against independent pins to learn whether that ballot counted. The [Format 1 test API](remote-box.md) uses signed acceptance tickets instead. See the [master plan](../MASTER_PLAN.md) for open engineering work and [assurance notes](assurance.md) for the scope of each claim.

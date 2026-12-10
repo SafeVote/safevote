@@ -21,7 +21,7 @@ Use synthetic credentials and a fresh election. Cast two different ballots, repl
 
 ## Run a complete rehearsal
 
-This page documents the Format 1 reference API and command-line tools. The browser rehearsal now uses [Format 2](organizer.md#run-a-complete-format-2-test-election). For the reference checks, use the pinned Lean toolchain and Node with built-in SQLite and Web Crypto. Work from the repository root and keep generated election directories outside version control.
+For a browser rehearsal with voting, use [Format 2](organizer.md#run-a-complete-format-2-test-election). The Format 1 reference CLI works with local files and no longer starts an HTTP service. For the reference checks, use the pinned Lean toolchain and Node with built-in SQLite and Web Crypto. Work from the repository root and keep generated election directories outside version control.
 
 **Check an existing count immediately.** The [public sample](../examples/box-1/) contains only synthetic evidence. No server or secret material is needed.
 
@@ -35,19 +35,20 @@ node remote/cli.ts verify "$PIN" examples/box-1/record.ndjson examples/box-1/cou
 
 The sample contains three admissions, two participating credentials and one replacement. The first receipt is superseded and the second command reports a counted receipt. Totals are `[0,1,1,0]` for the representative contest and `[1,0,1]` for the measure. Each last position is a blank. Obtain the fingerprint separately from the archive for an independent check.
 
-**Start the reference API.** The following commands create a synthetic election with a 600-second window and start a loopback listener. It serves only the four API routes listed below.
+**Check a fresh election with no votes.** After building, create a private directory for the synthetic credentials and a one-second election. After the deadline, `finish` freezes the empty board, collects witness signatures and decryption shares, and writes the result to `public/result.ndjson` under the election directory.
 
 ```sh
-make build
-node remote/cli.ts init rehearsal 600
-node remote/cli.ts serve rehearsal/intake 8080
+WORK=$(mktemp -d)
+node remote/cli.ts init "$WORK/rehearsal" 1
+sleep 1
+node remote/cli.ts finish "$WORK/rehearsal"
 ```
 
 For a custom rehearsal, use `init DIRECTORY SECONDS MANIFEST_JSON ROLL_JSON`. The manifest contains a `title` and `contests` such as `[["Representative",["River Chen","Alex Taylor"]]]`. Supply a JSON array of fresh public moduli in the roll file.
 
 ### Separate operators
 
-The following file exchange avoids handing all secrets to a coordinator. The [operator test](../tests/test_ceremony.ts) runs the CLI in separate processes. Distribute only the named public artifacts. Use authenticated channels and verify the role roster, manifest, roll and times independently. Pinning a malicious starting roster would preserve the wrong election.
+The following file exchange avoids handing all secrets to a coordinator. The [operator test](../tests/test_ceremony.ts) runs the CLI in separate processes with a past deadline and no votes. Distribute only the named public artifacts. Use authenticated channels and verify the role roster, manifest, roll and times independently. Pinning a malicious starting roster would preserve the wrong election.
 
 | Step | Command after `node remote/cli.ts` | Output and check |
 | --- | --- | --- |
@@ -56,15 +57,17 @@ The following file exchange avoids handing all secrets to a coordinator. The [op
 | Freeze configuration | `configure PUBLIC SPEC_JSON ROLL_JSON ANNOUNCEMENT...` | Supply exactly eight announcements. Participants compare the printed pin, public configuration, sorted roll and announced keys. Reject disagreement before any evaluations are sent. |
 | Deliver evaluations | `deliver DIR PIN PUBLIC` | Each guardian produces `delivery.json` containing three encrypted evaluations. Exchange all three files. The operator binds its polynomial to this one pin before release. |
 | Confirm shares | `activate DIR PIN PUBLIC DELIVERY1 DELIVERY2 DELIVERY3` | Each guardian checks all three encrypted contributions and its final share, then keeps `guardian.json` private. Stop on any failure. |
-| Confirm other roles | `activate DIR PIN PUBLIC` | Witness operators keep `witness.json` private. Intake starts with a separate `service/` directory. Confirm every operator succeeded before opening. |
-| Serve and stop | `serve SERVICE PORT [TLS_JSON]`, then `freeze SERVICE BOARD` | Freeze after the deadline. Export again to a fresh filename after a failed export. A missing database fails startup. |
+| Confirm other roles | `activate DIR PIN PUBLIC` | Witness operators keep `witness.json` private. Intake creates a separate `service/` directory. Use that path as `SERVICE` below. |
+| Export the board | `freeze SERVICE BOARD` | Freeze after the deadline. Export again to a fresh filename after a failed export. |
 | Witness | `witness WITNESS_JSON BOARD SIGNATURE_OUT` | Compare independent copies and any received disputes before signing. Each honest operator preserves the one-close lock beside its signing key. |
 | Seal | `seal PIN BOARD SEALED SIGNATURE...` | Three or four distinct witnesses must sign the same close. |
 | Decrypt | `share GUARDIAN_JSON SEALED SHARE_OUT` | Each guardian independently runs the Lean aggregate check and locks to that close before releasing its vector. |
 | Combine | `tally PIN SEALED FINAL SHARE_A SHARE_B` | Any two distinct valid shares suffice. Verify additional shares in separate pairs. Check the complete record before distributing it. |
-| Return evidence | `publish SERVICE FINAL`, then `verify PIN FINAL [RECEIPT]` | Intake only serves a record matching its frozen digest. Run the verifier independently on another copy. |
+| Return evidence | `publish SERVICE FINAL`, then `verify PIN FINAL [RECEIPT]` | The local copy must match the frozen digest. Run the verifier independently on another copy. |
 
-The default listener binds to 127.0.0.1. For a controlled multi-device test, the TLS JSON supplies `bind`, `origin` including the public HTTPS port, and paths `cert` and `key` for a certificate chain and private key trusted by those clients. The host and origin must match. The API accepts these requests. Use compact JSON for request bodies.
+### Reference HTTP tests
+
+The [intake tests](../tests/test_box.ts) and [operator test](../tests/test_ceremony.ts) start the Format 1 HTTP adapter directly on loopback. These routes describe the test fixture. The Format 2 voter site has [separate service roles](hosting.md#format-2-service-roles).
 
 | Route | What to expect |
 | --- | --- |
@@ -73,13 +76,13 @@ The default listener binds to 127.0.0.1. For a controlled multi-device test, the
 | `POST /cast` | Send a signed envelope. A hosted reservation awaiting archive confirmation returns HTTP 202 and `{"state":"pending"}`. Keep the exact packet and retry. Only HTTP 200 with a valid signed receipt confirms acceptance. |
 | `GET /record` | The verified final record once released. A voter can also check a separately saved record offline. |
 
-The voting window follows the local intake clock or the PostgreSQL primary’s clock. Once a reservation or freeze has latched the deadline, the displayed time is at least the cutoff, even after a clock rollback. Fetching the election is read-only. It neither sets the latch nor grants permission to vote. Older servers without the dedicated header use HTTP Date as a display estimate. The header is outside the pinned election bytes.
+The voting window follows the local intake clock or the PostgreSQL primary’s clock. Once a reservation or freeze has latched the deadline, the displayed time is at least the cutoff, even after a clock rollback. Fetching the election is read-only. It neither sets the latch nor grants permission to vote. The header is outside the pinned election bytes.
 
 Intake validates a submitted signature, then runs Lean out of process. One SQLite immediate transaction rechecks the revision, frozen state and clock, assigns the next slot and stores the packet and signed ticket before replying. The acceptance time is the transaction's admission check after verification. The window includes the start and excludes the stop. A packet still being verified at cutoff can miss that window. The cutoff is a latch: the first transaction that reads the clock at the stop stores it, and the intake then admits nothing more, whatever the clock reads later and after a restart. Exact retries return their original receipt. A new packet at an occupied revision receives HTTP 409. Separate workers use the same database constraints. Local WAL and synchronous commits protect a restart on intact storage. They provide no independent replica, rollback detection or off-site disaster recovery.
 
 ## Reproduce the engineering checks
 
-- `make remote-test` runs the service, public recount, attacks on evidence, guardian-loss cases, separate CLI roles, TLS loopback and a record over 1 MiB. That large record has 2,048 synthetic shape-only keys and no casts. It exercises the input framing. The [current benchmark](benchmark.md) covers only Format 2 recounting. Production capacity remains unmeasured.
+- `make remote-test` runs the reference HTTP tests, public recount, attacks on evidence, guardian-loss cases, separate CLI roles, TLS loopback and a record over 1 MiB. That large record has 2,048 synthetic shape-only keys and no casts. It exercises the input framing. The [current benchmark](benchmark.md) covers only Format 2 recounting. Production capacity remains unmeasured.
 - `make test` adds kernel replay, native builds, earlier profiles and archive integrity.
 - [Format 2 browser checks](development.md#edit-and-test) cover the current voter site and offline receipt checker. Physical mobile devices still need testing.
 

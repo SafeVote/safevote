@@ -24,7 +24,7 @@ The [shared core](shared-core.md) prepares and checks Format 2 ballots in Lean. 
 
 **Decision, 10 December 2026.** No existing consumer needs `sv-box-1`. Freeze its features. Do not port its remaining host checks, build a converter, introduce version negotiation or write both records. Keep shared infrastructure and independent known answers. Use git history for old demonstrations.
 
-**Delete and prove absence.** Remove the old commands, routes, examples, fixtures and build targets as their last callers disappear. Build the hosted service, browser and clients in a clean checkout without them. Check runtime imports and run the same election again. Keep shared Lean modules and independent test vectors.
+**Delete and prove absence.** Both Format 1 HTTP launch commands are gone. Retire the [test-only listener](../remote/server.ts) next. Preserve the [PostgreSQL checks](../deploy/test-ingress.ts) for concurrent nonce use, retained history and release of the writer lock during retries at the storage boundary. Remove the remaining offline commands, routes, examples, fixtures and build targets as their last callers disappear. Build the hosted service, browser and clients in a clean checkout without them. Check runtime imports and run the same election again. Keep shared Lean modules and independent test vectors.
 
 **Parallel work for hosted elections.** Neither of these tasks blocks deletion.
 

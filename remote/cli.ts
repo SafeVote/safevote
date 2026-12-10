@@ -11,7 +11,6 @@ import {
   rollOf,
   type RehearsalOptions,
 } from "./operations.ts";
-import { serve, tlsOptions, type ServeOptions } from "./server.ts";
 import { openIntake } from "./intake.ts";
 import {
   createOperator,
@@ -25,8 +24,7 @@ import {
 import { B, W, read, save } from "./shared.ts";
 import { auditRecord, readReceipt } from "./evidence.ts";
 process.umask(0o077);
-const usage =
-  "Format 1 reference CLI. The serve command exposes only the intake and public record APIs. See docs/remote-box.md for commands and file formats.";
+const usage = "Format 1 reference CLI. See docs/remote-box.md for commands and file formats.";
 function required(value: string | undefined): string {
   if (value === undefined) throw Error(usage);
   return value;
@@ -56,15 +54,6 @@ async function run([cmd = "", a, b, c, ...rest]: string[]): Promise<unknown> {
       if (c) options.manifest = manifestOf(read(c));
       if (registered !== undefined) options.registered = rollOf(read(registered));
       return setup(required(a), options);
-    }
-    case "serve": {
-      const options: ServeOptions = {
-        port: b === undefined ? 8080 : Number(b),
-        log: (line) => console.error(line),
-      };
-      if (c) options.tls = tlsOptions(read(c));
-      const { origin } = await serve(required(a), options);
-      return { origin: origin.replace("http://127.0.0.1:", "http://localhost:") };
     }
     case "freeze": {
       const box = await openIntake(required(a));

@@ -20,10 +20,10 @@
     "BROWSER_BIN": "/usr/bin/chromium",
     "PG_BINDIR": "/usr/lib/postgresql/15/bin"
   },
-  // Forwarded to the local machine only: make review-election, remote/cli.ts serve.
-  "forwardPorts": [8080, 9090],
+  // make review-election and make run-election use 9090 for the organizer.
+  // make dev and the separate poll voter site print their assigned loopback ports.
+  "forwardPorts": [9090],
   "portsAttributes": {
-    "8080": { "label": "Voter practice site", "onAutoForward": "silent" },
     "9090": { "label": "Format 2 organizer", "onAutoForward": "silent" }
   },
   // The same first steps as docs/development.md. Install scripts stay disabled.
