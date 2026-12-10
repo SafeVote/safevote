@@ -44,6 +44,12 @@ def main : IO Unit := do
     throw (IO.userError "independent public header vector")
   -- The synthetic signature tests only the signed statement boundary.
   let signed ← unwrap (withSignature checked ⟨#[1,2]⟩)
+  -- Attachment checks framing only. Signature validity belongs to SignedBallot.
+  for width in [3405, 65536] do
+    let attached ← unwrap (withSignature checked (zeros width))
+    unwrap (checkParts ballot budget attached parts)
+    unless BallotHeader.signingInput ballot.version ballot.election attached == signingInput checked do
+      throw (IO.userError "attachment changed signing input")
   refused (withSignature checked .empty) "ballot.signature"
   refused (withSignature checked (zeros headerLimit)) "row.oversize"
   refused (withSignature checked (zeros (headerLimit + 1))) "row.oversize"

@@ -388,6 +388,22 @@ attaching a nonempty signature within the encoded header cap preserves the
 signing input. The [two-contest test](../tests/DraftBallot.lean) checks the
 exact signing bytes and tracker and rejects changed, missing or extra parts.
 
+[`prepare_from_seals`](../SafeVote/Format2/PrepareComplete.lean) starts
+before self-check. Given a successful snapshot preflight, one row per
+contest and successful seals, the draft is returned with those parts in
+order. [`encoded_size_le`](../SafeVote/Format2/HeaderSize.lean) bounds the
+header by 224 bytes plus 123 per reference and the signature length.
+Each sealed contest has at least one column, so the 2,048-column budget
+also bounds the reference count. Even 65,536 signature bytes fit within
+the 1 MiB header cap. Signature policy is checked separately.
+
+`prepare_result` equates the actual result projected to its parts with
+the preflight, length check and sealing loop. The equality includes every
+refusal code under that workload cap. The executable still runs the
+self-check. `prepared_attachment` shows that attaching 3,405 bytes to a
+prepared draft preserves the exact signing input and passes the contest
+checks. Only signature verification can authenticate those bytes.
+
 The attachment test uses a dummy signature. The separate signed-ballot test
 below uses a real signature over synthetic data. The private
 preparer remains variable-time and is absent from the voter application.

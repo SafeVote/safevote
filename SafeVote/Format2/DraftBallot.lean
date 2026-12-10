@@ -21,7 +21,7 @@ structure Snapshot where
   binding : BallotHeader.Binding
 
 /-- Both limits apply across the entire style, before any proof work. -/
-private def allowed (s : Snapshot) (budget : ContestRandomness.Budget) : Check Unit := do
+def allowed (s : Snapshot) (budget : ContestRandomness.Budget) : Check Unit := do
   let some registered := SuiteSpec.registered s.suite.id | throw "suite.unknown"
   require (decide (registered = s.suite)) "suite.params"
   require (decide (registered = SuiteSpec.int4096)) "class.unsupported"
