@@ -1,6 +1,7 @@
 // Local samples only. No remote debugging listener, user-supplied evidence,
 // persistent profiler trace or production counters.
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { Session } from "node:inspector/promises";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
@@ -11,14 +12,37 @@ const path = process.argv[2];
 assert(path);
 const binary = Uint8Array.from(readFileSync(path));
 const verifier = await createFormat2(binary);
-const { pin, election, valid } = tallyFixture();
+const directory = process.argv[3];
+const { pin, election, valid } =
+  directory === undefined
+    ? tallyFixture()
+    : {
+        pin: readFileSync(join(directory, "definition.bin")).toString("hex"),
+        election: readFileSync(join(directory, "election.bin")).toString("hex"),
+        valid: readFileSync(join(directory, "evidence.bin")),
+      };
+const nativeStart = performance.now();
 const native = runPublicVerifier(
   ".lake/build/bin/safevote",
   ["verify-tally", "test", pin, election],
   valid,
 );
+const nativeMs = Math.round(performance.now() - nativeStart);
 assert.equal(native.status, 0);
+assert.equal(native.stdout.at(-1), 10);
 const expected = Uint8Array.from(native.stdout.subarray(0, -1));
+if (directory !== undefined) {
+  assert.deepEqual(expected, Uint8Array.from(readFileSync(join(directory, "report.json"))));
+  assert.equal(valid.readUInt32BE(20), Number(process.argv[4]));
+}
+console.log(
+  "Public packet bytes",
+  valid.length,
+  "signed ballots",
+  valid.readUInt32BE(20),
+  "native CLI ms (with startup)",
+  nativeMs,
+);
 const run = () =>
   verifier.verifyTally("test", Buffer.from(pin, "hex"), Buffer.from(election, "hex"), valid);
 assert.deepEqual(run(), expected);

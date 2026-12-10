@@ -1,6 +1,6 @@
 import SafeVote.Format2.ContestProof
 
-/-! Only for tests/generate-views.ts. The three synthetic ballots have
+/-! Only for tests/generate-views.ts. The synthetic ballots have
     distinct, deliberately public seeds. Never use these draws for voting. -/
 open SafeVote SafeVote.Profile SafeVote.Format2
 
@@ -15,6 +15,12 @@ private def part (name : Cbor.Token) (hex : String) (draw : UInt8) (marks : List
   else throw (IO.userError "incorrect digest length")
 
 def main (args : List String) : IO Unit := do
+  if let "--scale" :: hashes := args then
+    unless 1 ≤ hashes.length && hashes.length ≤ 64 do
+      throw (IO.userError "expected 1 to 64 ballot hashes")
+    for hash in hashes, i in [:hashes.length] do
+      part (.of "city") hash (i + 1).toUInt8 (if i % 2 == 0 then [1,0] else [0,1])
+    return
   let districts := args.head? == some "--districts"
   let first :: second :: rest := (if districts then args.drop 1 else args)
     | throw (IO.userError "expected two or three ballot hashes")

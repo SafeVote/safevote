@@ -200,6 +200,24 @@ overlap. No remote debugging listener, saved trace, voter input or
 production counter is involved. Compare the result with actual browser
 timings before choosing an optimization.
 
+For [larger signed samples](../docs/shared-core.md#format-2-integer-recount),
+build the CLI and browser module first. Supply up to eight sizes from 1 to
+64. Both tools generate the records locally and remove them on exit.
+
+```sh
+make build
+python3 wasm/build.py --fetch --format2
+SV_ENGINE=chromium node wasm/benchmark-tally.ts 4 16 64
+SV_ENGINE=webkit node wasm/benchmark-tally.ts 4 16 64
+python3 wasm/build.py --fetch --profile-tally --tally-ballots 4 --tally-ballots 16 --tally-ballots 64
+```
+
+The [benchmark](benchmark-tally.ts) runs offline with a fresh worker per size.
+It checks byte equality with native Lean, records initialization separately,
+and flags times above 30 seconds. Only this benchmark allows ten minutes.
+To inspect a generated packet, run `node tests/generate-views.ts --scale 16 NEW_DIRECTORY`.
+Remove that directory when finished.
+
 ## Check the format 2 encoding in browsers
 
 With Node 24, the build prerequisites above and `CHROMIUM` set to a Chromium-family executable, run

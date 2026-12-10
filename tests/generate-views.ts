@@ -4,27 +4,44 @@
 // node tests/generate-views.ts --closed > build/closed.txt
 // node tests/generate-views.ts --tally > build/tally.txt
 // node tests/generate-views.ts --districts > build/districts.txt
+// node tests/generate-views.ts --scale 16  # optional last argument is a new output directory
 // Review the generated evidence with the matching compiled Lean tests before replacing a fixture.
 // Every run creates a new test election. No signing key is serialized.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { decode, encode, type Value } from "../engine/cbor.ts";
 import { printCheckpoint, printNote, sha256, treeHash } from "../engine/log.ts";
 import { W } from "../remote/shared.ts";
 import { item } from "./helpers.ts";
 import { makeComposite } from "./log/checkpoint.ts";
 import { fixtureKey } from "./sig/composite.ts";
+import { frameTally } from "./tally-fixture.ts";
 
 const options = process.argv.slice(2);
+const scale = options[0] === "--scale" ? Number(options[1]) : 0;
+if (
+  options[0] === "--scale" &&
+  !(
+    (options.length === 2 || options.length === 3) &&
+    Number.isInteger(scale) &&
+    scale >= 1 &&
+    scale <= 64 &&
+    options[1] === String(scale)
+  )
+)
+  throw new Error("--scale requires an integer from 1 to 64 (SVT1 registration limit)");
 const districts = options.length === 1 && options[0] === "--districts";
 const tally = options.length === 1 && options[0] === "--tally";
 const closed = districts || tally || (options.length === 1 && options[0] === "--closed");
 const multi = closed || (options.length === 1 && options[0] === "--multi");
 assert(
-  options.length === 0 || multi,
-  "expected --multi, --closed, --tally, --districts or no flag",
+  options.length === 0 || multi || scale > 0,
+  "expected --multi, --closed, --tally, --districts, --scale N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -62,6 +79,10 @@ const decoded = decode(limits, Buffer.from(template, "base64"));
 const isArray = (v: Value): v is readonly Value[] => Array.isArray(v);
 assert(decoded.ok && isArray(decoded.value) && decoded.value[2] === "test");
 const definition: Value[] = [...decoded.value];
+if (scale) {
+  const policy = arrayAt(definition, 11);
+  definition[11] = policy.with(11, arrayAt(policy, 11).with(3, BigInt(scale)));
+}
 if (multi) {
   const styles = item(definition, 9);
   const policy = item(definition, 11);
@@ -137,7 +158,12 @@ const { handle, leaf } = primary;
 const extra = multi
   ? { quiet: additional(1235n, "west"), active: additional(1236n, "east") }
   : undefined;
-const leaves = extra ? [leaf, extra.quiet.leaf, extra.active.leaf] : [leaf];
+const scaled = Array.from({ length: scale }, (_, i) => additional(1234n + BigInt(i), "west"));
+const leaves = scale
+  ? scaled.map((x) => x.leaf)
+  : extra
+    ? [leaf, extra.quiet.leaf, extra.active.leaf]
+    : [leaf];
 const size = BigInt(leaves.length);
 const ranges = districts
   ? [
@@ -211,7 +237,7 @@ const parts = execFileSync(
     "--run",
     "tests/ViewParts.lean",
     ...(districts ? ["--districts"] : []),
-    ...hashes,
+    ...(scale ? ["--scale", ...scaled.map((x) => ballotHash(x, x.id, 1n))] : hashes),
   ],
   {
     encoding: "utf8",
@@ -220,7 +246,7 @@ const parts = execFileSync(
   .trim()
   .split("\n")
   .map((s) => Buffer.from(s, "hex"));
-assert.equal(parts.length, districts ? 5 : 3);
+assert.equal(parts.length, scale || (districts ? 5 : 3));
 const ballot = (
   id: Uint8Array,
   revision: bigint,
@@ -239,16 +265,6 @@ const ballot = (
     hk,
   );
 };
-const first = ballot(oldId, 1n, item(parts, 0), voter);
-const change = row(
-  "roll-amend",
-  [handle, oldId, newId, "void-earlier", "lost"],
-  [handle, newId, "void-earlier"],
-  [issuer.row, reviewer.row],
-  hk,
-);
-const second = ballot(newId, 2n, item(parts, 1), replacement);
-const before = [...ceremony, lock, first].map((r) => r.entry);
 function note(entries: Uint8Array[]) {
   const text = printCheckpoint({
     origin,
@@ -361,6 +377,131 @@ const fingerprints = (stream: Uint8Array[]) => {
   for (const block of stream) hash.update(block);
   return [["shake256-48", hash.digest()]];
 };
+type Signed = ReturnType<typeof row>;
+const pairBytes = (r: Signed) => [r.entry, r.body];
+function close(
+  kind: "voting" | "canvass",
+  entries: Uint8Array[],
+  additionalHashes: Value[],
+  signer = kind === "voting" ? witness.record : authority.record,
+  root = treeHash(entries),
+) {
+  const projection = [kind, BigInt(entries.length), root];
+  return row("close-row", [...projection, additionalHashes], projection, signer, hk);
+}
+
+// Profiling only. Each registered key signs one unique header. Use the same
+// shape and alternate the selected column at every scale, including odd N.
+if (scale) {
+  const aggregate = [1n, 1n, 1n, 1n];
+  const votes = scaled.map((x, i) => {
+    const part = item(parts, i);
+    const marks = i % 2 === 0 ? [1n, 0n] : [0n, 1n];
+    const coordinates = columns(part, marks).flatMap((c) => [c.alpha, c.beta]);
+    coordinates.forEach((n, j) => {
+      aggregate[j] = (item(aggregate, j) * n) % W.P;
+    });
+    return { signed: ballot(x.id, 1n, part, x.owner, x), part, credential: x.credential };
+  });
+  const entries = [...ceremony, lock, ...votes.map((x) => x.signed)].map((r) => r.entry);
+  const stream = [
+    ...ceremony.flatMap(pairBytes),
+    ...pairBytes(lock),
+    raw,
+    head,
+    ...scaled.flatMap((x) => [x.leaf, x.credential]),
+    ...votes.flatMap((x) => [...pairBytes(x.signed), x.part]),
+  ];
+  const voting = close("voting", entries, fingerprints(stream));
+  entries.push(voting.entry);
+  stream.push(...pairBytes(voting));
+  const root = treeHash(entries);
+  const canvass = close("canvass", entries, fingerprints(stream));
+  entries.push(canvass.entry);
+  stream.push(...pairBytes(canvass));
+  const totals = [Math.ceil(scale / 2), Math.floor(scale / 2)];
+  const openings = sharesFor(
+    aggregate.map((n) => W.point(n)),
+    root,
+    100n,
+  );
+  const groups = [[[["ward", "voter"]], size, totals.map(BigInt), openings]];
+  const count = row(
+    "count-row",
+    ["city", "sum", groups, fingerprints(stream)],
+    ["city", "sum"],
+    authority.record,
+    hk,
+  );
+  const final = [...entries, count.entry];
+  const packet = frameTally({
+    definition: raw,
+    canvass: note(entries),
+    lock: lock.body,
+    head,
+    checkpoint: note(final),
+    entries,
+    ceremony: ceremony.map((r) => r.body),
+    roll: scaled.map((x) => [x.leaf, x.credential]),
+    changes: [],
+    ballots: votes.map((x) => [x.signed.body, x.credential, [x.part]]),
+    bodies: [voting.body, canvass.body],
+    counts: [[count.entry, count.body]],
+  });
+  const pins = { pin: W.hex(pin), election: W.hex(hk) };
+  const child = runPublicVerifier(
+    ".lake/build/bin/safevote",
+    ["verify-tally", "test", pins.pin, pins.election],
+    packet,
+  );
+  if (child.error) throw child.error;
+  assert.equal(
+    child.status,
+    0,
+    "--scale " +
+      scale +
+      " failed CLI verification: " +
+      child.stdout.toString() +
+      child.stderr.toString(),
+  );
+  const expected = {
+    root: W.hex(treeHash(final)),
+    size: final.length,
+    canvassRoot: W.hex(root),
+    counted: scale,
+    votingUnknown: [],
+    canvassUnknown: [],
+    contests: [
+      {
+        id: "city",
+        unknown: [],
+        groups: [{ cells: [{ unit: "ward", category: "voter" }], ballots: scale, totals }],
+      },
+    ],
+  };
+  const output = child.stdout.toString();
+  assert.match(output, /^[^\r\n]+\n$/);
+  assert.deepEqual(JSON.parse(output), expected);
+  const directory = options[2] ?? mkdtempSync(join(tmpdir(), "safevote-scale-"));
+  if (options[2] !== undefined) mkdirSync(directory, { mode: 0o700 });
+  writeFileSync(join(directory, "definition.bin"), pin);
+  writeFileSync(join(directory, "election.bin"), hk);
+  writeFileSync(join(directory, "evidence.bin"), packet);
+  writeFileSync(join(directory, "report.json"), output.slice(0, -1));
+  console.log(JSON.stringify({ directory, ...pins, bytes: packet.length, expected }));
+  process.exit(0);
+}
+
+const first = ballot(oldId, 1n, item(parts, 0), voter);
+const change = row(
+  "roll-amend",
+  [handle, oldId, newId, "void-earlier", "lost"],
+  [handle, newId, "void-earlier"],
+  [issuer.row, reviewer.row],
+  hk,
+);
+const second = ballot(newId, 2n, item(parts, 1), replacement);
+const before = [...ceremony, lock, first].map((r) => r.entry);
 const common = [raw, pin, hk, head, leaf, newKey];
 const bodies = ceremony.map((r) => r.body);
 const evidence = [item(parts, 1), change.body, first.body, oldKey, item(parts, 0)];
@@ -389,8 +530,6 @@ if (extra) {
   assert.equal(fields.length, 37);
   // §8.1 stream: no length frames, every named object follows the body
   // that references it. The lock covers the *original* roll credentials.
-  type Signed = ReturnType<typeof row>;
-  const pairBytes = (r: Signed) => [r.entry, r.body];
   const votingStream = [
     ...ceremony.flatMap(pairBytes),
     ...pairBytes(lock),
@@ -413,16 +552,6 @@ if (extra) {
     item(parts, 1),
     ...(districts ? [item(parts, 4)] : []),
   ];
-  function close(
-    kind: "voting" | "canvass",
-    entries: Uint8Array[],
-    additionalHashes: Value[],
-    signer = kind === "voting" ? witness.record : authority.record,
-    root = treeHash(entries),
-  ) {
-    const projection = [kind, BigInt(entries.length), root];
-    return row("close-row", [...projection, additionalHashes], projection, signer, hk);
-  }
   if (districts) {
     const voting = close("voting", after, fingerprints(votingStream));
     const prior = [...after, voting.entry];

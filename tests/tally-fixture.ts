@@ -10,6 +10,45 @@ function word(n: number): Buffer {
   return result;
 }
 
+const frame = (bytes: Uint8Array) => Buffer.concat([word(bytes.length), bytes]);
+
+// The three fixture modes share one byte-level encoder. The verifier
+// independently enforces every frame, count and cumulative budget.
+export function frameTally(x: {
+  definition: Uint8Array;
+  canvass: Uint8Array;
+  lock: Uint8Array;
+  head: Uint8Array;
+  checkpoint: Uint8Array;
+  entries: Uint8Array[];
+  ceremony: Uint8Array[];
+  roll: [Uint8Array, Uint8Array][];
+  changes: [number, Uint8Array, Uint8Array][];
+  ballots: [Uint8Array, Uint8Array, Uint8Array[]][];
+  bodies: Uint8Array[];
+  counts: [Uint8Array, Uint8Array][];
+}): Buffer {
+  return Buffer.concat([
+    Buffer.from("SVT1"),
+    ...[x.entries, x.ceremony, x.roll, x.changes, x.ballots, x.bodies, x.counts].map((xs) =>
+      word(xs.length),
+    ),
+    ...[x.definition, x.canvass, x.lock, x.head, x.checkpoint].map(frame),
+    ...x.entries.map(frame),
+    ...x.ceremony.map(frame),
+    ...x.roll.flatMap((pair) => pair.map(frame)),
+    ...x.changes.flatMap(([index, body, key]) => [word(index), frame(body), frame(key)]),
+    ...x.ballots.flatMap(([body, key, parts]) => [
+      frame(body),
+      frame(key),
+      word(parts.length),
+      ...parts.map(frame),
+    ]),
+    ...x.bodies.map(frame),
+    ...x.counts.flatMap((pair) => pair.map(frame)),
+  ]);
+}
+
 // Both generated elections share the same three registrations, amendment
 // position and ballot order. The additional West parts follow city.
 export function frameElection(
@@ -32,49 +71,33 @@ export function frameElection(
     second?: number[];
   },
 ): Buffer {
-  const frame = (index: number) => {
-    const bytes = raw(index);
-    return Buffer.concat([word(bytes.length), bytes]);
-  };
   const entries = Array.from({ length: 11 }, (_, i) => i + 9);
-  const ceremony = [20, 21, 22, 23, 24, 25];
-  const roll = [4, 29, 31, 32, 33, 34]; // three leaf/credential pairs
-  const prefix = [...entries, ...end];
-  return Buffer.concat([
-    Buffer.from("SVT1"),
-    ...[
-      prefix.length,
-      ceremony.length,
-      roll.length / 2,
-      1,
-      3,
-      bodies.length,
-      counts.length / 2,
-    ].map(word),
-    ...[0, canvass, 7, 3, checkpoint].map(frame),
-    ...prefix.map(frame),
-    ...ceremony.map(frame),
-    ...roll.map(frame),
-    word(8),
-    frame(27),
-    frame(5), // indexed replacement
-    frame(28),
-    frame(29),
-    word(1 + first.length),
-    frame(30),
-    ...first.map(frame), // West revision 1
-    frame(35),
-    frame(34),
-    word(1),
-    frame(36), // East revision 1
-    frame(8),
-    frame(5),
-    word(1 + second.length),
-    frame(26),
-    ...second.map(frame), // West revision 2
-    ...bodies.map(frame),
-    ...counts.map(frame),
-  ]);
+  assert.equal(counts.length % 2, 0);
+  return frameTally({
+    definition: raw(0),
+    canvass: raw(canvass),
+    lock: raw(7),
+    head: raw(3),
+    checkpoint: raw(checkpoint),
+    entries: [...entries, ...end].map(raw),
+    ceremony: [20, 21, 22, 23, 24, 25].map(raw),
+    roll: [
+      [raw(4), raw(29)],
+      [raw(31), raw(32)],
+      [raw(33), raw(34)],
+    ],
+    changes: [[8, raw(27), raw(5)]],
+    ballots: [
+      [raw(28), raw(29), [30, ...first].map(raw)],
+      [raw(35), raw(34), [raw(36)]],
+      [raw(8), raw(5), [26, ...second].map(raw)],
+    ],
+    bodies: bodies.map(raw),
+    counts: Array.from({ length: counts.length / 2 }, (_, i) => [
+      raw(item(counts, 2 * i)),
+      raw(item(counts, 2 * i + 1)),
+    ]),
+  });
 }
 
 export function tallyFixture(): {

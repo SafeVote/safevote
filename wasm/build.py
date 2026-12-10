@@ -137,7 +137,7 @@ def hacl_dist(work, path):
 
 
 def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cbor=False,
-          hacl=None, hacl_public=False, format2=False, fixed=False, trials=1, device=False, profile_tally=False):
+          hacl=None, hacl_public=False, format2=False, fixed=False, trials=1, device=False, profile_tally=False, tally_ballots=None):
     if hacl_public and not hacl:
         raise SystemExit("Public power comparison needs HACL*")
     if hacl and (gmp or cbor or format2):
@@ -263,7 +263,14 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
         "-Wl,--strip-debug" if profile_tally else "-Wl,--strip-all", "-o", target)
     if profile_tally:
         # Function names are for local sampling only. Never install this module.
-        run("node", "wasm/profile-tally.ts", target)
+        if tally_ballots:
+            for i, n in enumerate(tally_ballots):
+                folder = work / f"synthetic-{i}"
+                print(f"Profiling {n} synthetic signed ballots", flush=True)
+                output("node", "tests/generate-views.ts", "--scale", str(n), folder)
+                run("node", "wasm/profile-tally.ts", target, folder, str(n))
+        else:
+            run("node", "wasm/profile-tally.ts", target)
         return
     if dist and not profile and not contests:
         # Keep the parity module byte-identical to the one used for timings.
@@ -345,6 +352,8 @@ def main():
                         help="time an N-contest ballot on the selected backend in each browser (repeatable)")
     parser.add_argument("--benchmark-trials", type=int, choices=range(1, 21), metavar="N",
                         help="run 1 to 20 alternating pairs per --benchmark-contests and browser (default: 1)")
+    parser.add_argument("--tally-ballots", type=int, metavar="N", action="append",
+                        help="profile 1–64 synthetic signed ballots with --profile-tally (repeatable)")
     reactor = parser.add_mutually_exclusive_group()
     reactor.add_argument("--profile-tally", action="store_true",
                          help="sample the signed synthetic SVT1 recount in local V8 and discard the module")
@@ -353,6 +362,9 @@ def main():
     reactor.add_argument("--test-cbor", action="store_true",
                         help="test the format 2 encoding and log vectors offline in both browsers, then discard the module")
     args = parser.parse_args()
+    if args.tally_ballots and (not args.profile_tally or len(args.tally_ballots) > 8 or
+                               any(n < 1 or n > 64 for n in args.tally_ballots)):
+        parser.error("--tally-ballots needs --profile-tally and up to eight sizes between 1 and 64")
     if args.profile_tally:
         args.format2 = True
     if args.device and (not args.benchmark_fixed or args.profile or args.benchmark_contests):
@@ -383,7 +395,7 @@ def main():
         build(Path(tmp), lean, vir, sdk, jobs, gmp, args.profile,
               args.benchmark_contests, args.test_cbor, args.benchmark_hacl, args.hacl_public, args.format2,
               args.benchmark_fixed, trials=args.benchmark_trials or 1, device=args.device,
-              profile_tally=args.profile_tally)
+              profile_tally=args.profile_tally, tally_ballots=args.tally_ballots)
 
 
 if __name__ == "__main__":

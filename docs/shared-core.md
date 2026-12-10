@@ -88,6 +88,26 @@ the change took 2,309 ms with 1,535 samples. Large-integer multiplication
 appeared on 56.0% of stacks, signature verification on 33.7% and public
 range verification on 26.3%. These categories also overlap.
 
+[Scaling runs](../wasm/README.md#profile-the-signed-recount-locally) use
+one contest and one signed ballot per registration, alternating two choices.
+Every worker returned the native report byte for byte.
+
+| Voters | SVT1 bytes | Native CLI ms | Chromium worker ms | WebKit worker ms | Native peak RSS MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 250,700 | 492 | 2,596 | 2,558 | 41.3 |
+| 16 | 376,210 | 914 | 6,653 | 6,640 | 41.5 |
+| 64 | 878,250 | 2,667 | 22,282 | 21,981 | 43.1 |
+
+One desktop sample per size, with concurrent checks. Native includes startup.
+Worker times exclude initialization (58–102 ms), generation and test transport.
+The worker module SHA-256 was
+`87ea5138514ab1233e8b883ce5789ca0183bf5e4a244b15bb61bed86384b86b6`.
+RSS came from separate macOS `time -l` runs. In the separate 64-ballot V8
+profile (14,862 samples), joint powers appeared on 57.8% of stacks and
+signature verification on 8.0%. The 64-voter case reaches the registration
+cap. It leaves little margin under the usual 30-second worker timeout,
+even before testing revotes, additional contests or phones.
+
 ### Format 2 recording evidence
 
 The [native ABI](clients.md#format-2-recording-evidence), `verify-recorded` command and Wasm use [one bounded
