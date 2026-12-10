@@ -41,6 +41,14 @@ This writes the finished film, with its narration and music, to `build/video/saf
 
 A full render takes a few minutes. Nothing under `build/` is kept in Git.
 
+### Show it on GitHub
+
+The film at the top of the repository's [README](../README.md) is an upload, not a file in Git. GitHub plays a video in a README only from its own uploads. To replace it after a change:
+
+1. Run `make video`, then `make video-web`. The second writes `build/video/safevote-web.mp4`, a copy of about 6 MB. GitHub takes up to 10 MB on a free plan.
+2. On github.com, drag that file into the text box of a new issue or of the README's editor. GitHub uploads it and writes an address that starts `https://github.com/user-attachments/assets/`. The issue need not be submitted.
+3. Put that address on a line of its own in the README, in place of the old one.
+
 ### A change to the pictures alone
 
 A redrawn picture must not move anything in time or sound. The finished film is the full render with narration and music. A silent or partial render is only a way to look at a change.

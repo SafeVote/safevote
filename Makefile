@@ -132,7 +132,7 @@ screens-test: screens-build browser-install
 # It needs ffmpeg and a Chromium-family browser: the one CHROMIUM names, or else an installed
 # Chrome, Brave, Chromium or Edge. Pass options to the renderer with
 # VIDEO, for example VIDEO="--shot sealed" or VIDEO="--at 12,40.5" for stills.
-.PHONY: video video-preview video-stills video-script video-sound
+.PHONY: video video-preview video-stills video-script video-sound video-web
 VIDEO ?=
 video-preview: node_modules/.safevote-stamp
 	node video/preview.ts
@@ -148,6 +148,11 @@ video-script: node_modules/.safevote-stamp
 
 video-sound: node_modules/.safevote-stamp
 	node video/sound.ts $(VIDEO)
+
+# A copy of the rendered film small enough to upload to GitHub, which shows it in the README.
+video-web:
+	ffmpeg -hide_banner -loglevel error -y -i build/video/safevote.mp4 -c:v libx264 -preset slow \
+	  -crf 23 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart build/video/safevote-web.mp4
 
 .PHONY: web typecheck
 node_modules/.safevote-stamp: package.json package-lock.json

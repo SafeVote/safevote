@@ -8,7 +8,9 @@
   <a href="MASTER_PLAN.md"><strong>Master plan</strong></a>
 </p>
 
-**SafeVote is secure, verifiable, open-source voting from your own phone.**
+**You voted. Was your vote counted?**
+
+**SafeVote is secure, verifiable, open-source voting from your own phone**, built so that you can answer that yourself.
 
 - **Secure.** The server never sees how you voted. Your ballot is encrypted on your phone before it is sent, and no single person holds the key to the count.
 - **Verifiable.** You don’t have to trust anyone to count honestly. Your receipt shows that your ballot was counted, and anyone can recount the election and catch a changed result.
