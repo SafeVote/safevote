@@ -181,6 +181,21 @@ preparer accepts. [Vectors](../tests/Format2Nonce.lean) test both suites.
 Seed generation, authentication of the context and side channels remain
 outside these results. This draft code has no voter-facing entry point.
 
+[ContestRandomness.prepare](../SafeVote/Format2/ContestRandomness.lean)
+checks the number of columns and scalar derivations against caller budgets.
+Each column costs `2 + 2B` derivations. A required limit proof adds `1 + 2L`.
+It rejects text ciphertexts pending a slot map and refuses a zero sum of
+column nonces even when no limit proof is requested. The payload floor
+can rule out impossible sizes but cannot certify the final encoded length.
+
+`Draw.prover_ready` establishes the range prover's input conditions for a
+group of the same order. `Draw.prover_accepted` additionally assumes the
+group laws and a member key. It uses the algebraic prover's existing
+challenge. The draft transcript, style authentication and correspondence
+of the final ciphertexts to the marks still need separate proofs.
+[Tests](../tests/ContestRandomness.lean) exercise both suites' draws,
+aggregate cancellation and the integer prover.
+
 ## Format 2 encoding
 
 Format 2 is a [draft](spec/README.md) and the running record is still `sv-box-1`. Its [encoding](spec/02-encoding.md) is deterministic CBOR in four major types: unsigned integers, byte strings, text strings and arrays. [The codec](../SafeVote/Cbor.lean) is an encoder and a decoder over bytes, and the decoder takes its limits on nesting depth and size as arguments. [Typed codecs](../SafeVote/Cbor/Codec.lean) read the decoded data against a schema. Nothing that counts a vote uses either yet. The [theorems](../SafeVote/Cbor/Theorems.lean) are these.

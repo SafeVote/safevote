@@ -61,7 +61,10 @@ The [Lean reference preparer](../../SafeVote/Format2/Nonce.lean) abandons the
 whole draft if an encryption nonce or a true-branch blinder is zero. A zero
 encryption nonce exposes the message and a zero blinder can reveal the
 witness. Start again with a fresh independent seed. Never change a derived
-scalar or retry just one position. Simulated challenges and responses may
+scalar or retry just one position. Also discard the draft if the encryption
+nonces of all columns in any contest sum to zero modulo the group order.
+Anyone can multiply the ciphertexts and recover the encoded sum in that
+case, including the sum of ranks when no limit proof is required. Simulated challenges and responses may
 be zero. This local preparation policy leaves the public verifier unchanged.
 
 ## 6.3 Ciphertexts
@@ -157,8 +160,9 @@ sum to at most L", proven as `bitOK` is. Consequences:
 
 - **Vote for one, vote for N, limited voting**: B = 1, and the limit proof
   bounds the number of marks by L, whatever the number of seats.
-- **Approval**, and any contest with at least as many votes as columns: no
-  limit proof.
+- **Approval** and other nonranked contests with `L ≥ columns × B` omit
+  the limit proof. With a per-column bound above one, having as many votes
+  as columns can still require a limit proof.
 - **Cumulative / score**: B = `optionRange` > 1; each column's proof bounds the
   votes given to one option and the limit proof bounds the total.
 - **Undervotes** are reported as votes not used: per group, the total is

@@ -1,0 +1,181 @@
+import SafeVote.Format2.Nonce
+import SafeVote.Format2.BallotPart
+import SafeVote.Profile.Suite.Limit
+
+/-! # Private randomness for one draft contest (§§3.5, 6.4–6.6)
+
+The effective shape, H_B and mark order must come from the same authenticated
+style. Indices start at zero. This research constructor is variable-time and
+the result contains the marks. Neither inputs nor outputs belong in the log.
+The suite prover below is used to state the randomness preconditions only.
+Its existing challenge encoding is not the draft transcript. -/
+
+namespace SafeVote.Format2.ContestRandomness
+open Nonce
+
+/-- Caller resource caps, independent of the record's own declarations. -/
+structure Budget where
+  maxColumns : UInt64
+  maxDerivations : UInt64
+
+def needsLimit (shape : ContestShape) : Bool :=
+  !shape.ranked && shape.votesAllowed < shape.columns * shape.bound
+
+/-- One encryption and one witness per column plus two scalar draws per
+    simulated branch. A limit proof reuses the sum of encryption nonces. -/
+def cost (shape : ContestShape) : Nat :=
+  shape.columns * (2 + 2 * shape.bound) +
+    if needsLimit shape then 1 + 2 * shape.votesAllowed else 0
+
+/-- Even without framing, identifiers or text, a part must fit the 16 MiB
+    wire cap. This lower bound does not replace checking the actual encoding. -/
+def payloadFloor (s : Suite) (shape : ContestShape) : Nat :=
+  let proofBytes := fun bound => 2 * (bound + 1) * s.spec.scalarBytes.toNat
+  shape.columns * (2 * s.spec.eltBytes.toNat + proofBytes shape.bound) +
+    if needsLimit shape then proofBytes shape.votesAllowed else 0
+
+/-- Exact argument shape of `Profile.Suite.limitProve`, including the
+    honest branch position and only the simulated responses. -/
+structure Draw (s : Suite) (bound : Nat) where
+  nonce : Scalar s
+  mark : Nat
+  witness : Scalar s
+  sims : List Profile.Response
+  bound_lt : bound < s.order
+  mark_le : mark ≤ bound
+  nonce_pos : 0 < nonce.val
+  positive : 0 < witness.val
+  count : sims.length = bound
+  valid : ∀ r ∈ sims, r.c < s.order ∧ r.v < s.order
+
+/-- Every draw clears all randomness checks in the existing range prover
+    for any group with the same order. This is not a proof of the challenge. -/
+theorem Draw.prover_ready {s : Suite} {bound : Nat} (d : Draw s bound)
+    {G : Type} (group : Profile.Suite G) (order : group.q = s.order)
+    (context : ByteArray) (key : G) :
+    ∃ rs, group.limitProve context key bound d.nonce.val d.mark d.witness.val d.sims = .ok rs := by
+  have all : d.sims.all group.validResponse = true := by
+    apply List.all_eq_true.mpr
+    intro r hr
+    exact Profile.Suite.validResponse_iff.mpr (order.symm ▸ d.valid r hr)
+  unfold Profile.Suite.limitProve
+  simp only [all, order, d.bound_lt, d.mark_le, d.count, d.positive, d.witness.property,
+    decide_true, beq_self_eq_true, Bool.and_true, ↓reduceIte]
+  exact ⟨_, rfl⟩
+
+/-- With the existing algebraic prover and verifier, the generated branch
+    inputs admit an accepted proof for the encrypted mark. This statement
+    assumes the group's laws and a member key, and uses its own challenge. -/
+theorem Draw.prover_accepted {s : Suite} {bound : Nat} (d : Draw s bound)
+    {G : Type} {group : Profile.Suite G} (laws : group.Laws) (order : group.q = s.order)
+    (context : ByteArray) {key : G} (member : group.member key = true) :
+    ∃ rs, group.limitProve context key bound d.nonce.val d.mark d.witness.val d.sims = .ok rs ∧
+      group.limitOK context key (group.lifted key d.nonce.val d.mark) bound rs = true := by
+  obtain ⟨rs, ok⟩ := d.prover_ready group order context key
+  exact ⟨rs, ok, laws.limitProve_accepted member ok⟩
+
+structure Contest (s : Suite) (shape : ContestShape) where
+  columns : List (Draw s shape.bound)
+  limit : Option (Draw s shape.votesAllowed)
+  count : columns.length = shape.columns
+  presence : limit.isSome = needsLimit shape
+
+/-- Keep the original branch numbers when skipping the honest one. -/
+def simulatedIndex (mark i : Nat) := if i < mark then i else i + 1
+
+theorem simulatedIndex_ok {mark i bound : Nat} (hi : i < bound) :
+    simulatedIndex mark i ≤ bound ∧ simulatedIndex mark i ≠ mark := by
+  unfold simulatedIndex
+  split <;> omega
+
+theorem simulatedIndex_strict (mark : Nat) {i j : Nat} (h : i < j) :
+    simulatedIndex mark i < simulatedIndex mark j := by
+  unfold simulatedIndex
+  split <;> split <;> omega
+
+/-- A caller budget expressed in uint64 draws also bounds the indices.
+    No selection can wrap around to another branch's nonce label. -/
+theorem simulatedIndex_fits {shape : ContestShape} {budget : Budget} {i mark : Nat}
+    (cols : 0 < shape.columns) (work : cost shape ≤ budget.maxDerivations.toNat)
+    (hi : i < shape.bound) :
+    (simulatedIndex mark i).toUInt64.toNat = simulatedIndex mark i := by
+  have floor := Nat.mul_le_mul_right (2 + 2 * shape.bound) cols
+  have small := budget.maxDerivations.toNat_lt
+  have le := (simulatedIndex_ok (mark := mark) hi).1
+  unfold cost at work
+  rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+
+private inductive Purpose where
+  | selection (column : UInt64)
+  | limit
+
+private def Purpose.blinder : Purpose → Use
+  | .selection j => .selU j
+  | .limit => .limU
+
+private def simulation (s : Suite) (ctx : Context) (purpose : Purpose) (t : UInt64) :
+    Profile.Response :=
+  let (c, v) := match purpose with
+    | .selection j => (Use.selC j t, Use.selV j t)
+    | .limit => (Use.limC t, Use.limV t)
+  ⟨(derive s ctx c).val, (derive s ctx v).val⟩
+
+private def draw (s : Suite) (ctx : Context) (purpose : Purpose)
+    (bound mark : Nat) (nonce : Scalar s) : Option (Draw s bound) :=
+  if h : bound < s.order ∧ mark ≤ bound ∧ 0 < nonce.val then
+    match ok : prepare? s ctx purpose.blinder with
+    | none => none
+    | some witness =>
+      let sims := (List.range bound).map fun i =>
+        simulation s ctx purpose (simulatedIndex mark i).toUInt64
+      some ⟨nonce, mark, witness, sims, h.1, h.2.1, h.2.2,
+        (prepare_iff.mp ok).2 (by cases purpose <;> rfl), by simp [sims], by
+          intro r hr
+          obtain ⟨i, _, rfl⟩ := List.mem_map.mp hr
+          cases purpose <;> exact ⟨(derive _ _ _).property, (derive _ _ _).property⟩⟩
+  else none
+
+/-- Local preparation policy. A zero aggregate reveals the sum of the
+    marks, including ranks, even if the format omits an aggregate proof. -/
+def aggregate? (s : Suite) (nonces : List (Scalar s)) : Option (Scalar s) :=
+  let n := (nonces.map Subtype.val).sum % s.order
+  if n == 0 then none else some ⟨n, Nat.mod_lt _ s.order_pos⟩
+
+theorem aggregate_ok {s : Suite} {nonces : List (Scalar s)} {n : Scalar s}
+    (h : aggregate? s nonces = some n) :
+    n.val = (nonces.map Subtype.val).sum % s.order ∧ 0 < n.val := by
+  unfold aggregate? at h
+  dsimp only at h
+  split at h
+  · cases h
+  · rename_i safe
+    cases h
+    simp only [beq_iff_eq] at safe
+    exact ⟨rfl, Nat.pos_of_ne_zero safe⟩
+
+/-- Check all dimensions before constructing ranges. The shape records only
+    a total text ciphertext count, so it cannot locate individual text chunks. -/
+def prepare (s : Suite) (ctx : Context) (shape : ContestShape) (budget : Budget)
+    (marks : List Nat) : Option (Contest s shape) := do
+  guard (ctx.contest == shape.id && shape.textCiphertexts == 0)
+  guard (0 < shape.columns && shape.columns ≤ budget.maxColumns.toNat &&
+    0 < shape.bound && 0 < shape.votesAllowed && shape.votesAllowed < 2^64 &&
+    cost shape ≤ budget.maxDerivations.toNat)
+  guard (payloadFloor s shape ≤ BallotPart.maxBytes)
+  guard (!shape.ranked || (shape.votesAllowed == 1 && shape.bound ≤ shape.columns))
+  guard (marks.length == shape.columns && marks.all (· ≤ shape.bound))
+  let total := marks.sum
+  guard (shape.ranked || total ≤ shape.votesAllowed)
+  let columns ← marks.zipIdx.mapM fun (mark, j) => do
+    let nonce ← prepare? s ctx (.enc j.toUInt64)
+    draw s ctx (.selection j.toUInt64) shape.bound mark nonce
+  let aggregate ← aggregate? s (columns.map (·.nonce))
+  if h : columns.length = shape.columns then
+    if hl : needsLimit shape then
+      let limit ← draw s ctx .limit shape.votesAllowed total aggregate
+      return ⟨columns, some limit, h, hl.symm⟩
+    else
+      return ⟨columns, none, h, by simp [hl]⟩
+  else none
+
+end SafeVote.Format2.ContestRandomness
