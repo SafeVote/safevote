@@ -198,20 +198,41 @@ The threat model names RSA-2048 as first to fall.
 defaults to a hybrid; RSA-PSS-2048 (all roles today) and RSA-OAEP (share
 transport today) are both dropped.
 
-## D8. Signature registry
+## D8. Signature registry {#d8-signatures}
 
-Per-role default is a combination that needs every family in it to fall (a
-classical + a lattice signature, both verifying); long-lived record-level
-signatures may be three-part (curve + lattice + hash-based). A hybrid is one
-registry entry whose parts all verify. Covers voter, issuer, reviewer,
-intake/log, witness, canvass and guardian-identity roles. Concrete algorithms
-PENDING(signature-registry). Evidence: the European catalogue recommends
-post-quantum mechanisms "in hybrid mode", such that "all combined pre or
-post-quantum cryptographic mechanisms need to be broken simultaneously for the
-hybrid mode to be broken", and for signatures a hybrid in which "the
-verification function" accepts "if and only if all signatures are correct"
-(ECCG ACM 3.0, §1.4 and note 52); NIST IR 8547; C2SP already defines ML-DSA-44
-cosignatures.
+**Options.** A single post-quantum signature; a hybrid defined here; or a
+hybrid a standard defines.
+
+**Evidence.** The European catalogue recommends post-quantum mechanisms "in
+hybrid mode", such that "all combined pre or post-quantum cryptographic
+mechanisms need to be broken simultaneously for the hybrid mode to be broken",
+and for signatures a hybrid whose "verification function" accepts "if and only
+if all signatures are correct" (ECCG ACM 3.0, §1.4 and note 52). The German
+guideline recommends ML-DSA and SLH-DSA only in security categories 3 and 5
+(BSI TR-02102-1, version 2026-01, §5.3.4), and the European catalogue agrees
+SLH-DSA at the same levels (ECCG ACM 3.0, note 53). RFC 10073 (November 2026)
+defines composite signatures of ML-DSA with a traditional algorithm, among
+them ML-DSA-65 with ECDSA on P-384, and states their limits: no strong
+unforgeability, and no reuse of component keys (§9.2.2, §9.3). It defines
+no composite of three. No browser offers SLH-DSA; Node 26 signs with
+SLH-DSA-SHA2-192s in about 0.4 seconds and verifies in 0.3 milliseconds
+*(measured: Node 26.12, one thread of an Apple M5 Max laptop)*.
+
+**Choice.** Two types ([§5.2](05-roll-credentials.md)). `mldsa65-p384` is the
+RFC's composite, used for every row an official role signs often, every line
+of a checkpoint and the voter's own key. `mldsa65-p384-slh192s` adds
+SLH-DSA-SHA2-192s over the same bytes and is required on the rows a record is
+read from for as long as it is kept: the lock, a definition amendment, the two
+closes, the counts, the exports and each guardian's final ceremony row. The
+construction follows the RFC exactly; the only difference is in the bytes,
+where the ECDSA part is the fixed-width `r ‖ s`, so that no verifier needs an
+ASN.1 parser. Every official role holds one key of each class, because a
+component key is never used in two types. The record keys sign outside a
+browser, where SLH-DSA is native; no role signs a record row in a browser.
+A signature is made over the row's signing input and not over its 32-byte id,
+so that it does not rest on the collision resistance of SHA-256: the
+composite hashes the statement with SHA-512, whose collision search NIST
+places in category 5 against category 2 for SHA-256 (IR 8547, table 8).
 
 ## D9. Ciphertext type
 
@@ -232,14 +253,32 @@ verifiable voting schemes with a perfectly private audit trail (PPAT) and
 practical complexity" (Cuvelier, Pereira and Peters, ePrint 2013/216,
 abstract).
 
-## D10. Witness format and signature types
+## D10. Witness format and signature types {#d10-witness-lines}
 
-C2SP `tlog-checkpoint`/`tlog-cosignature` over `signed-note`, as
-[chapter 7](07-log.md) specifies. A witness is a role we control, so its
-cosignature is a hybrid, realised without inventing a format: two C2SP
-cosignature lines per witness (one ML-DSA-44 `0x06`, one classical), both
-required. Evidence: C2SP `tlog-cosignature`: "ML-DSA-44 SHOULD be used for new
-deployments"; `signed-note` defines the type bytes.
+**Options.** The two cosignature algorithms the C2SP documents define,
+ML-DSA-44 and Ed25519, one line of each per witness; or a line of the
+project's own two-part type under the identifier the `signed-note` document
+reserves for unassigned types.
+
+**Evidence.** `tlog-cosignature` defines exactly those two algorithms and says
+"ML-DSA-44 SHOULD be used for new deployments". `signed-note` reserves `0xff`
+"for signature types without an identifier byte assigned by this
+specification" and requires that "Verifiers MUST ignore signatures from
+unknown keys". `tlog-checkpoint` says "applications MAY use any note signature
+algorithm based on the ecosystem they operate in". None of the three forbids a
+line of another type beside the assigned ones. ML-DSA-44 is claimed in
+security category 2 (FIPS 204), below the categories 3 and 5 the German
+guideline recommends, and Ed25519 is a 255-bit curve.
+
+**Choice.** The line that counts toward the witness quorum, and the log's own
+line, are of the type `mldsa65-p384`, carried under `0xff` with the label
+`sv2/subtree/v1/mldsa65-p384` and signed over the C2SP `CosignedSubtree`
+structure ([§7.4](07-log.md)). The C2SP formats for notes, checkpoints, tiles
+and the cosigned message are kept; only the algorithm of the counted line is
+the project's. Lines of the assigned types may stand beside it for outside
+witnesses and standard tools, and an `sv2` verifier ignores them as lines of
+unknown keys. The cost is recorded: a standard witness cannot produce the line
+that counts.
 
 ## D11. Guardian thresholds
 
@@ -371,10 +410,12 @@ many identities as it has valid signatures, and a retry rule or a reference
 built on it can be made to disagree with itself. Every signed row is a log
 entry, and the entry's body digest fixes the bytes the witnesses saw.
 
-**Choice.** `id = H("id", context, type, version, statement)`; signatures sign
-the id and are not in it; references between rows are ids; the log holds one
-entry per id; the tracker is the id of the ballot header
-([§2.4](02-encoding.md)).
+**Choice.** `id = H("id", context, type, version, statement)`; signatures are
+made over the bytes the id is the digest of and are not in it; references
+between rows are ids; the log holds one entry per id; the tracker is the id of
+the ballot header ([§2.4](02-encoding.md)). This is also what the signature
+types require: a composite signature can be altered into another valid one, so
+nothing may be identified by signature bytes ([§5.2](05-roll-credentials.md)).
 
 ## D21. The roll is one tree {#d21-roll-tree}
 

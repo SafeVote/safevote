@@ -2,8 +2,8 @@
 
 The record is a **tiled Merkle log** with witness-cosigned checkpoints, served
 as static files. It replaces the NDJSON hash chain of `sv-box-1`. The
-formats are the C2SP transparency-log formats, so off-the-shelf witnesses can
-serve and a receipt verifies offline in logarithmic time.
+formats are the C2SP transparency-log formats, so standard tools read the
+tiles and the checkpoints, and a receipt verifies offline in logarithmic time.
 
 ## 7.1 Entries and the Merkle tree
 
@@ -61,43 +61,91 @@ checkpoint is mutable and short-cached. Resources MUST NOT serve redirects.
 
 ## 7.3 Checkpoints
 
-A checkpoint (C2SP `tlog-checkpoint@v1.1.0`, over `signed-note@v1.1.0`) is a
-signed note whose text is three or more lines: the log **origin** (a URL prefix
-of the log, scheme removed, no trailing slash), the **tree size** as ASCII
-decimal with no leading zeros, and the **root hash** as canonical RFC 4648
-base64. A checkpoint MUST carry at least one signature from the log (the
-intake). A signature line is `— <key name> <base64(32-bit key-id ‖ signature)>`;
-the key id is `SHA-256(key name ‖ 0x0A ‖ signature-type ‖ public key)[:4]`.
+A checkpoint (C2SP `tlog-checkpoint@v1.1.0`, a note of `signed-note@v1.1.0`)
+is a signed note whose text is three lines: the log **origin**, which is the
+string the definition declares ([§4.4](04-definition-policy.md)); the **tree
+size** as ASCII decimal without leading zeros; and the **root hash** as
+canonical RFC 4648 base64. A log of this format writes no extension line. The
+lines of §7.4 do not cover one, so a verifier ignores any it finds.
 
-## 7.4 Witness cosignatures
+A signature line is `— <key name> <base64(key ID ‖ signature)>`. The key ID is
+the first four bytes of `SHA-256(key name ‖ 0x0A ‖ type identifier ‖ public
+key)`. A checkpoint MUST NOT hold two lines with the same key name and the
+same key ID.
 
-Witnesses cosign a checkpoint after checking a consistency proof from the last
-size they signed. `sv2` uses the C2SP timestamped cosignature types: the
-signed message for a `cosignature/v1` (Ed25519) cosignature is the newline-joined
-lines
+## 7.4 The lines that count
+
+The log and every witness sign a checkpoint with their row keys
+([§5.2](05-roll-credentials.md)), in a signature type to which the
+`signed-note` document assigns no byte. That document reserves `0xff` "for
+signature types without an identifier byte assigned by this specification" and
+recommends that "this byte be followed by a longer identifier that is unlikely
+to collide". The type identifier of `sv2` is
 
 ```
-cosignature/v1
-time <unix-decimal>
-<origin>
-<tree size>
-<base64 root hash>
+0xff ‖ "sv2/subtree/v1/" ‖ sigtype ‖ 0x00            today, sigtype = mldsa65-p384
 ```
 
-and the ML-DSA-44 cosignature signs the `CosignedSubtree` structure under the
-12-byte label `"subtree/v1\n\0"` (`cosigner_name`, `timestamp`, `log_origin`,
-`start`, `end`, `hash`). The signed-note signature-type bytes are `0x04`
-(timestamped Ed25519 cosignature) and `0x06` (timestamped ML-DSA-44
-cosignature); `0x01` is Ed25519, `0x02` ECDSA (P-256/384/521). C2SP recommends
-ML-DSA-44 "for new deployments".
+It stands wherever the C2SP documents put the type byte: in the key ID, and in
+a verifier key `<name>+<hex key ID>+<base64(type identifier ‖ public key)>`.
 
-The witness is a role we control, so its signature is a **hybrid** (§5.2),
-realised without inventing a format: the checkpoint carries two C2SP cosignature
-lines from each witness — one post-quantum (`0x06`, ML-DSA-44) and one classical
-— and the `sv2` verifier requires both to verify for the witness to count
-toward the quorum. The quorum (`authorities.witnesses.threshold`) is checked as
-`quorum_intersect` and `conflicting_closes` already check the agreement
-property. The concrete classical part is PENDING(signature-registry).
+A line of this type is a timestamped cosignature of the C2SP kind. After the
+key ID come eight bytes of POSIX time, big-endian, and then the signature. The
+signed message M is the `CosignedSubtree` structure of `tlog-cosignature`,
+byte for byte:
+
+```
+"subtree/v1\n\0"              12 bytes
+cosigner_name                 one length byte, then 1 to 255 bytes
+timestamp                     8 bytes, the time of the line
+log_origin                    one length byte, then 1 to 255 bytes
+start                         8 bytes, zero
+end                           8 bytes, the tree size
+hash                          32 bytes, the root
+```
+
+signed as §5.2 states with `ctx = "sv2/" ‖ sigtype ‖ "/checkpoint"`. The
+structure commits to the signer's name and to the time, which a plain note
+signature does not. A line is 3,417 bytes, 4,556 characters of base64; the
+`signed-note` document asks verifiers to accept at least 16 signature lines
+and reminds them that "post-quantum signatures can be up to nearly 5kB in
+size".
+
+- **The log's line.** The intake signs under the origin as its name. A
+  checkpoint without a valid line of the log is refused (`log.signature`).
+- **A witness's line.** A witness signs under its declared name, after
+  checking a consistency proof from the last size it signed. It signs no
+  checkpoint that is inconsistent with one it signed before, and none that is
+  smaller. A witness counts toward `authorities.witnesses.threshold` when its
+  line verifies, and a checkpoint is **cosigned** when the threshold is
+  reached (`log.cosignature`). `quorum_intersect` and `conflicting_closes`
+  prove the agreement this gives.
+
+**Lines of the assigned types.** A checkpoint MAY also carry lines of the
+types the C2SP documents assign — an Ed25519 signature of the log (`0x01`),
+Ed25519 cosignatures (`0x04`), ML-DSA-44 cosignatures (`0x06`) — for outside
+witnesses and for standard tools. Their keys are not declared in a definition,
+and an `sv2` verifier treats them as the `signed-note` document says:
+"Verifiers MUST ignore signatures from unknown keys, even if they share a name
+or ID (but not both) with a known key." Such a line, valid or not, changes
+nothing an `sv2` verifier concludes and never counts toward the threshold.
+For a line whose key name and key ID are those of a declared key the other
+half of that rule applies, "If the key name and ID match a known key,
+verifiers MUST verify the signature", and where it fails the checkpoint is
+refused: the C2SP text says a client SHOULD reject the note, `sv2` says MUST.
+
+**Why not the assigned types alone.** The cosignature document defines two
+algorithms, ML-DSA-44 and Ed25519, and says that "ML-DSA-44 SHOULD be used for
+new deployments". The first is a single family, at security category 2
+(FIPS 204); the second is a 255-bit curve; and a pair of them would still have
+a 255-bit curve as its classical half. The witnesses and the log are roles
+this specification controls, and its rule for those is a hybrid whose
+classical part is not a 255-bit or 256-bit curve
+([§13.1](13-trust.md)). The checkpoint document leaves the choice to the
+application, "applications MAY use any note signature algorithm based on the
+ecosystem they operate in", and the type above is that choice. Its cost is
+that a standard witness cannot produce the line that counts; it can add its
+own beside it.
 
 ## 7.5 Receipts
 

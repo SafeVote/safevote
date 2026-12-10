@@ -28,9 +28,10 @@ proof's challenge belongs to the suite
   a label or a field order.
 - Claims in this draft carry a source mark where the evidence is not internal:
   no mark means checked against the primary text, which is named; *(estimate)*
-  a calculation of ours; *(rumour)* unconfirmed reporting, flagged as such. A
-  claim that could not be checked against its primary text is not in this
-  draft.
+  a calculation of ours; *(measured)* a measurement made for this
+  specification, with its environment; *(rumour)* unconfirmed reporting,
+  flagged as such. A claim that could not be checked against its primary text
+  is not in this draft.
 
 ## Pending clauses
 
@@ -46,7 +47,6 @@ git grep -n 'PENDING(' docs/spec
 | --- | --- | --- |
 | `curve-suite` | parameters and field/scalar sizes of the elliptic-curve suite(s) | the benchmark comparing P-256, ristretto255, P-384, P-521 and a 448-bit group |
 | `shuffle-algorithm` | the open path's proof-of-shuffle algorithm and its statement | the prototype comparing Terelius–Wikström and Bayer–Groth |
-| `signature-registry` | the concrete hybrid algorithms behind each signature role | the post-quantum and hybrid study |
 | `ciphertext-registry` | the concrete ciphertext types, including hybrid and everlasting-privacy types | the post-quantum and hybrid study |
 | `voter-credential` | the concrete hybrid algorithms of the default voter voting key, and the COSE set for the platform-signature type | the post-quantum and hybrid study |
 | `share-transport` | the concrete hybrid KEM for guardian share transport | the post-quantum and hybrid study |

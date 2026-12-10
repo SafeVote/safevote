@@ -104,8 +104,9 @@ id = H("id", context, type, version, statement)
 with `H` as in [§3.1](03-context-hashing.md#31-the-hash-function) and `context`
 the digest [§3.2](03-context-hashing.md#32-the-context-chain) assigns to the
 row's place in the record. The id does not cover signature bytes. Every
-signature in a row signs the row's id ([§5.2](05-roll-credentials.md)). The id
-of a ballot header is the **tracker**.
+signature in a row is made over the bytes the id is the digest of, the row's
+signing input ([§5.2](05-roll-credentials.md)). The id of a ballot header is
+the **tracker**.
 
 **Identity rests on the statement.** Wherever one signed row refers to another,
 it names the other's id, never its body digest. A reference to an unsigned body

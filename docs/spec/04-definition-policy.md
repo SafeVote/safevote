@@ -85,19 +85,26 @@ declared contest" to "one group per contest of the style".
 
 | role | entry | signs |
 | --- | --- | --- |
-| `issuer` | one key | the `lock` row and roll amendments, with the reviewer |
-| `reviewer` | one key | the `lock` row and roll amendments, with the issuer |
-| `intake` | one key | checkpoints of the log, `received`, `refusal`, `check-report` |
-| `witnesses` | keys and a threshold | cosignatures on checkpoints; the close of voting |
-| `canvass` | keys and a threshold | decisions and `ballots-row` rows (one key); the close of canvass, counts and exports (the threshold) |
-| `guardians` | a threshold k and one entry per guardian | ceremony rows, readiness, mix and open rows |
+| `issuer` | a row key and a record key | with the reviewer: the `lock` row and definition amendments (record keys); roll amendments (row keys) |
+| `reviewer` | a row key and a record key | with the issuer, the same rows |
+| `intake` | the log's origin and a row key | its line on every checkpoint; `received`, `refusal`, `check-report` |
+| `witnesses` | a threshold and, per witness, a name, a row key and a record key | cosignature lines on checkpoints (row keys); the close of voting (record keys) |
+| `canvass` | a threshold and, per member, a row key and a record key | decisions and `ballots-row` rows (one row key); the zero report (row keys of the threshold); the close of canvass, counts and exports (record keys of the threshold) |
+| `guardians` | a threshold k and one entry per guardian | ceremony rows, readiness, mix and open rows (row key); `ceremony-final` (record key) |
 
-`guardians` is `[k, entries]`. Each entry is `[index, key, affiliation]`: the
-guardian's index, its **identity key** — the key that signs every row the
-guardian produces — and an affiliation token (a party, an office, an observer
-body). The number of guardians n is the number of entries. Every key that
-signs anything in the record is declared in this block or, for a voter, on the
-roll, so a verifier never takes a key from the row it is checking.
+A **row key** and a **record key** are keys of the two classes of the
+signature registry ([§5.2](05-roll-credentials.md)). The intake's `origin` is
+the origin of the log: the first line of every checkpoint and the key name of
+the intake's line ([§7.3](07-log.md)). A witness's `name` is the key name of
+its lines.
+
+`guardians` is `[k, entries]`. Each entry is `[index, key, recordKey,
+affiliation]`: the guardian's index, its **identity key** — the row key that
+signs the rows the guardian produces —, the record key that signs its
+`ceremony-final` row, and an affiliation token (a party, an office, an
+observer body). The number of guardians n is the number of entries. Every key
+that signs anything in the record is declared in this block or, for a voter,
+on the roll, so a verifier never takes a key from the row it is checking.
 
 ## 4.5 The policy block
 
@@ -155,13 +162,17 @@ verifier refuses an invalid definition with a stated code
 7. `authorities.guardians` satisfies `2 ≤ k ≤ n`; the indices are 1 to n in
    ascending order; no affiliation holds k or more entries
    ([chapter 9](09-guardians.md)); each quorum's `threshold` satisfies
-   `1 ≤ threshold ≤` key count; no public key appears twice in `authorities`;
+   `1 ≤ threshold ≤` member count; no public key and no part of one appears
+   twice in `authorities`; the origin and the witness names are distinct,
+   non-empty, at most 255 bytes, and hold no space, plus sign or control
+   character;
 8. `policy` enumeration values are known; `retention` satisfies
    `publicUntil ≤ archiveUntil` and `pruneBodiesAfter ≤ archiveUntil`;
 9. every contest's `ciphertextType` is in the ciphertext registry
-   ([§6.3](06-ballot.md)), and every key in `authorities` has a `sigtype` in
-   the signature registry ([§5.2](05-roll-credentials.md)) of the kind its
-   role requires;
+   ([§6.3](06-ballot.md)); every row key is of a registered type of class
+   `row` and every record key of class `record`
+   ([§5.2](05-roll-credentials.md)), each has the exact length of its type,
+   and its curve part is a point of the curve;
 10. `version.previous` is absent exactly when `version.number` is 1.
 
 **Why rule 3 sets no upper relation.** Real contests break each one that could

@@ -60,17 +60,22 @@ range-proof = [+ cp-proof]
 ; ---------------------------------------------------------------------------
 ; Signatures (05-roll-credentials.md, 5.2)
 ; ---------------------------------------------------------------------------
-; A signature signs the id of its row. Its sigtype is that of the key it is
-; checked under. Signatures are the last element of a signed body and are not
-; part of the row's statement or id.
-; PENDING(signature-registry): the concrete type ids and their default per
-; role are fixed by the post-quantum and hybrid study.
+; A signature is made over the signing input of its row, the bytes whose
+; SHA-256 is the row id. It is a byte string whose length and layout the type
+; of its key fixes; the type is taken from the declared key, never from the
+; signature. Signatures are the last element of a signed body and are not part
+; of the row's statement or id.
+; Registered sigtypes: "mldsa65-p384" (class row, pub 2049 bytes, signature
+; 3405 bytes) and "mldsa65-p384-slh192s" (class record, 2097 and 19629 bytes).
 
 sigkey = [sigtype: token, pub: bstr]
-sig    = [sigtype: token, value: bstr]
+sig    = bstr
+
+; An official's two keys: key of class row, recordKey of class record.
+signer = [key: sigkey, recordKey: sigkey]
 
 pair-sigs   = [issuer: sig, reviewer: sig]
-member-sig  = [key: uint, sig]          ; one key of a quorum, by index from 0
+member-sig  = [key: uint, sig]          ; one member of a quorum, by index from 0
 quorum-sigs = [+ member-sig]            ; ascending key, at least the threshold
 
 ; ---------------------------------------------------------------------------
@@ -189,19 +194,18 @@ style = [id: token, unitIds: [+ token], partyIds: [* token],
          externalIds: extids]
 
 authorities = [
-  issuer:   sigkey,
-  reviewer: sigkey,
-  intake:   sigkey,
-  witnesses: quorum,
-  canvass:   quorum,
+  issuer:   signer,
+  reviewer: signer,
+  intake:   [origin: tstr, key: sigkey],          ; origin: the log's origin
+  witnesses: [members: [+ [name: tstr, key: sigkey, recordKey: sigkey]],
+              threshold: uint],
+  canvass:   [members: [+ signer], threshold: uint],
   guardians: guardians
 ]
 
-quorum = [keys: [+ sigkey], threshold: uint]
-
 ; k of n: n is the number of entries; indices are 1..n in ascending order.
 guardians = [k: uint, entries: [+ guardian]]
-guardian  = [index: uint, key: sigkey, affiliation: token]
+guardian  = [index: uint, key: sigkey, recordKey: sigkey, affiliation: token]
 
 policy = [
   replacement: ("last-counts" / "reissue" / "none"),
@@ -290,7 +294,7 @@ ballot-header = [
   revision: uint,
   styleId: token,
   parts: [+ [contestId: token, partDigest: digest]],
-  signature: sig                ; the voting-key signature over the tracker
+  signature: sig                ; the voting-key signature of the header
 ]
 
 ; The public tag carries the handle. A second form, ["enc", ...], is reserved

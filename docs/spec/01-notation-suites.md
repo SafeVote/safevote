@@ -3,7 +3,8 @@
 ## 1.1 Keywords and marks
 
 MUST, SHOULD, MAY and their negatives are as in RFC 2119 and RFC 8174. Source
-marks are as in the [README](README.md): no mark, *(estimate)*, *(rumour)*.
+marks are as in the [README](README.md): no mark, *(estimate)*, *(measured)*,
+*(rumour)*.
 
 ## 1.2 Bytes and integers
 

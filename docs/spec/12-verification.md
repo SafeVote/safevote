@@ -33,8 +33,8 @@ of the table.
 | `suite.unknown` | the definition names an unknown suite id |
 | `suite.params` | the suite object differs from the registry entry of its id |
 | `suite.element` | a value is not a group element, or a scalar is not below the order |
-| `definition.invalid` | a validity rule 1 to 8 of [§4.6](04-definition-policy.md) fails |
-| `definition.registry` | the definition names a ciphertext type, signature type or credential type that is not registered (rule 9) |
+| `definition.invalid` | a validity rule of [§4.6](04-definition-policy.md) other than rule 9 fails |
+| `definition.registry` | the definition names a ciphertext type, signature type or credential type that is not registered, or a key that is not of the class or the form its type requires (rule 9) |
 | `definition.history` | an earlier version of the definition that is served does not carry the number before its successor's ([§4.8](04-definition-policy.md)) |
 | `definition.preset` | a policy field that its preset does not leave open differs from the preset, or the preset is malformed ([§4.11](04-definition-policy.md)) |
 | `limits.exceeded` | a declared limit exceeds this verifier's configured bound, or the record exceeds a declared limit |
@@ -53,7 +53,7 @@ of the table.
 | `log.root` | the tiles do not hash to the checkpoint's root |
 | `log.inclusion` | an inclusion proof does not reach the checkpoint's root |
 | `log.consistency` | a consistency proof between two checkpoints fails |
-| `log.signature` | the log's signature on a checkpoint fails |
+| `log.signature` | a checkpoint lacks a valid line of the log, holds two lines with one key name and key ID, or holds a failing line of a declared key ([§7.4](07-log.md)) |
 | `log.cosignature` | a checkpoint lacks valid cosignatures of the witness quorum |
 | `log.fingerprint` | a fingerprint of a close or a count row that the verifier can recompute differs from the stated value ([§8.1](08-lifecycle.md)) |
 | `report.zero` | a zero report covers a ballot, or names a root that is not the log's at its size |

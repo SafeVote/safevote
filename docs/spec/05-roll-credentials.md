@@ -68,51 +68,168 @@ cosignatures of its own, and nothing is ever appended to it. Its head is fixed
 by the election code, and a change after lock is an amendment row in the
 election's log (§5.4).
 
-## 5.2 Signature roles and the no-single-primitive rule
+## 5.2 Signatures
 
-Every signature in `sv2` names a `sigtype` from the signature registry. The
-registry covers all roles: **voter**, **issuer**, **reviewer**, **intake/log**,
-**witness**, **canvass** and **guardian identity**. The roster's issuer and
-reviewer keys are Ed25519 in the running code; in `sv2` they take a
-registry type like every other role. A signature signs the id of its row
-([§2.4](02-encoding.md)).
+### What is signed
 
-**How a row carries its signatures.** A `sig` is `[sigtype, value]`, and its
-`sigtype` MUST be that of the key it is checked under. Every key is declared:
-in the definition's `authorities` ([§4.4](04-definition-policy.md)) or, for a
-voter, in the credential the roll names. The last element of a signed body is
+A signature of a row is made over the row's **signing input**, the byte string
+whose SHA-256 is the row's id ([§2.4](02-encoding.md)):
 
-- one `sig`, where one named key signs: the voter's credential, the intake, a
-  guardian's identity key (the row names the guardian's index);
+```
+M = "sv2/id" ‖ 0x00 ‖ enc([context, type, version, statement])
+```
+
+So a signature covers the statement itself and never a 32-byte digest of it,
+and it covers no signature bytes. Where another chapter says that a key signs
+a row, an id or the tracker, this is what it signs. The one exception is a
+platform credential (§5.3), whose device signs a challenge of 32 bytes: there
+the challenge is the tracker.
+
+### How a row carries its signatures
+
+A signature is a byte string whose length and layout are fixed by the type of
+the key it is checked under. The verifier takes the type from the declared
+key, never from the signature, and refuses any other length. Every key is
+declared: in the definition's `authorities`
+([§4.4](04-definition-policy.md)) or, for a voter, in the credential the roll
+names. The last element of a signed body is
+
+- one signature, where one named key signs: the voter's credential, the
+  intake, a guardian (the row names the guardian's index);
 - `[issuerSig, reviewerSig]`, in that order, where the issuer and the reviewer
   sign;
-- `[key, sig]`, where one key of a quorum signs: `key` is the index of the key
-  in the quorum's list, from 0;
+- `[key, sig]`, where one member of a quorum signs: `key` is the index of the
+  member in the quorum's list, from 0;
 - a list of such `[key, sig]` pairs, where a quorum signs: in ascending order
   of `key`, without repeats, at least `threshold` of them, and every one MUST
   verify.
 
 A verifier checks a signature under the declared key and under no other.
 
-For every role **we control** — officials' roles, record-level signatures and
-share transport, and any key type we define ourselves — the default type MUST
-be a combination that needs every family in it to fall: a classical signature
-and a lattice signature, both of which must verify. For the few long-lived
-record-level signatures (the lock, the closes, tally, exports) the type MAY
-have three parts: a curve, a lattice scheme and a hash-based scheme. No role we
-control rests on RSA-2048 alone or on a 256-bit curve alone; **no RSA signature
-type remains in `sv2`** (the running code's RSA-PSS-2048 for every role and
-RSA-OAEP for share transport are both dropped — see the
-[decision record](15-decisions.md#d7-no-rsa)).
+### The registry
 
-PENDING(signature-registry): the concrete algorithm in each part of each role's
-default type is fixed by the post-quantum and hybrid study. A `sigkey` is
-`[sigtype, pub]` and a `sig` is `[sigtype, value]`; a hybrid type is **one
-registry entry** whose `pub` and `value` are the concatenation of its parts in
-the order the type fixes, and verification requires every part to verify. A
-hybrid is never weaker than its strongest surviving part: it stays secure if
-either family holds and is not weaker than the classical part alone if the
-lattice part fails.
+Every role this specification controls — issuer, reviewer, intake, witness,
+canvass, guardian, and the voter's own key — signs with a combination that
+holds as long as one of its families holds. No role rests on RSA or on a
+256-bit curve; no RSA type exists in `sv2`
+([decision record](15-decisions.md#d7-no-rsa)).
+
+| `sigtype` | class | parts, in order | public key | signature |
+| --- | --- | --- | --- | --- |
+| `mldsa65-p384` | row | ML-DSA-65 (FIPS 204); ECDSA on P-384 with SHA-384 (FIPS 186-5) | 1,952 + 97 = 2,049 bytes | 3,309 + 96 = 3,405 bytes |
+| `mldsa65-p384-slh192s` | record | the two parts above; SLH-DSA-SHA2-192s (FIPS 205) | 2,049 + 48 = 2,097 bytes | 3,405 + 16,224 = 19,629 bytes |
+
+A public key and a signature are the concatenation of their parts in that
+order, each part at its fixed width: the ML-DSA-65 public key and signature as
+FIPS 204 encodes them; the P-384 public key as the uncompressed point,
+`0x04 ‖ X ‖ Y`; the ECDSA signature as `r ‖ s`, each a 48-byte big-endian
+integer with 1 ≤ r, s < n; the SLH-DSA public key and signature as FIPS 205
+encodes them.
+
+**The two-part type** is the composite `id-MLDSA65-ECDSA-P384-SHA512` of
+RFC 10073, with its message representative, label and context handling
+unchanged (RFC 10073, §2.2 and §3.2). For a message M and a context `ctx`:
+
+```
+M'       = Prefix ‖ Label ‖ len(ctx) ‖ ctx ‖ SHA-512(M)
+Prefix   = "CompositeAlgorithmSignatures2025"            32 ASCII bytes
+Label    = "COMPSIG-MLDSA65-ECDSA-P384-SHA512"           ASCII
+mldsaSig = ML-DSA-65.Sign(sk, M', ctx = Label)           FIPS 204, Algorithm 2
+ecdsaSig = ECDSA-P384-SHA384.Sign(sk, M')
+```
+
+`len(ctx)` is one byte. The context is ours:
+
+```
+ctx = "sv2/" ‖ sigtype ‖ "/" ‖ label
+```
+
+with `label` the type token of the signed row, or `checkpoint` for a line of a
+checkpoint ([§7.4](07-log.md)). A signature made for one type or one kind of
+row therefore never verifies as another. A signer uses the hedged variant of
+ML-DSA, which FIPS 204 makes the default.
+
+**The bytes differ from the RFC in one place.** RFC 10073 carries the ECDSA
+part as a DER `Ecdsa-Sig-Value` (its §4); `sv2` carries the fixed-width
+`r ‖ s`. The format allows one encoding per value, the browser's cryptography
+interface produces and accepts this form, and no verifier then needs an ASN.1
+parser. The conversion is exact in both directions: the RFC's signature is
+`mldsaSig ‖ DER(SEQUENCE { INTEGER r, INTEGER s })`, with each integer in its
+shortest two's-complement form, and ours is `mldsaSig ‖ r ‖ s` with each
+integer left-padded to 48 bytes. The public key has the same bytes in both.
+The test vectors of the RFC's Appendix E apply after that conversion.
+
+**The three-part type** adds a hash-based signature over the same bytes. Its
+first two parts are computed as above with the three-part type's own token in
+`ctx`, and its third part is
+
+```
+slhSig = SLH-DSA-SHA2-192s.Sign(M', ctx = sigtype, sk)   FIPS 205, Algorithm 22
+```
+
+in the hedged variant. No standard defines a three-part composite; this one
+follows the pattern of RFC 10073 and is specified here.
+
+**Rules.**
+
+1. Every part MUST verify; a signature with one failing part is invalid.
+2. The component keys of a key are generated for that key and are never used
+   alone, in another type or in another key: "key reuse MUST be avoided"
+   (RFC 10073, §9.3). No public key and no part of one appears twice in a
+   definition ([§4.6](04-definition-policy.md), rule 7).
+3. A composite signature is not strongly unforgeable. The RFC: "an ECDSA
+   signature can be trivially modified to produce a different signature that
+   is still valid for the same message", parts of two signatures on one
+   message can be recombined into a third, and "applications where SUF-CMA
+   security is critical SHOULD NOT use Composite ML-DSA" (§9.2.2). Nothing in
+   `sv2` is therefore identified, counted or deduplicated by signature bytes.
+   A row is its statement ([§2.4](02-encoding.md)): the intake answers a
+   second body with the id of a logged row by the receipt of the first and
+   stores nothing ([§7.5](07-log.md)); a verifier that is shown two bodies
+   with one id takes the one whose digest the log entry carries as the
+   record's, and the other proves nothing against anyone. A low `s` is not
+   required, since it would not restore the property.
+
+**Which keys sign what.** Each official role holds two keys: a **row key** of
+class `row`, which signs what the role signs often, and a **record key** of
+class `record`, which signs the rows a record is read from for as long as it
+is kept. A row of the second kind MUST be signed with record keys:
+
+| row | signed with the record keys of |
+| --- | --- |
+| `lock` (the definition and the roll root), `definition-amend` | the issuer and the reviewer |
+| `close-row` of voting | the witness quorum |
+| `close-row` of canvass, `count-row`, `export-row` | the canvass quorum |
+| `ceremony-final` | the guardian |
+
+Every other row, every line of a checkpoint, and every answer of the intake is
+signed with a row key; the intake holds a row key only. A voter's own key is
+of class `row`.
+
+No browser offers SLH-DSA in its cryptography interface, so a record key is
+used where it can be computed natively: by the issuer's and the reviewer's
+signing tools, the witness, the canvass tool and the guardian tool, all of
+which run outside a browser. Signing with the three-part type takes about
+0.4 seconds and verifying under a millisecond; the two-part type takes about a
+millisecond to sign and half a millisecond to verify *(measured: Node 26.12,
+one thread of an Apple M5 Max laptop)*. No role signs a record row in a
+browser. An interface that had an official do so would need either a
+JavaScript implementation of SLH-DSA with a measured signing time, or a
+two-part signature there and a record-key signature of the witnesses on the
+same row; neither is specified, because no role needs it.
+
+**Why these parts.** The European catalogue of agreed mechanisms recommends
+post-quantum mechanisms "in hybrid mode", in which "all combined pre or
+post-quantum cryptographic mechanisms need to be broken simultaneously for the
+hybrid mode to be broken" (ECCG ACM 3.0, §1.4). The German technical guideline
+recommends ML-DSA in "all parameter sets according to NIST Security Strength
+Categories 3 and 5", that is ML-DSA-65 and ML-DSA-87, and SLH-DSA in "all
+parameter sets corresponding to NIST Security Strength Categories 3 and 5",
+each in its hedged variant (BSI TR-02102-1, version 2026-01, §5.3.4); the
+European catalogue agrees SLH-DSA at the same two levels (ECCG ACM 3.0,
+note 53). P-384 is the curve RFC 10073 pairs with ML-DSA-65, and it is not a
+256-bit curve. The small-signature parameter set of SLH-DSA is chosen because
+a record row is signed a few times and verified by everyone.
 
 ## 5.3 Voter credential types
 

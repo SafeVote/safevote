@@ -3,8 +3,8 @@
 ## 9.1 k of n
 
 The definition's `authorities.guardians` is `[k, entries]`
-([§4.4](04-definition-policy.md)): one entry `[index, key, affiliation]` per
-guardian, with the guardian's identity key and affiliation. The number of
+([§4.4](04-definition-policy.md)): one entry `[index, key, recordKey,
+affiliation]` per guardian, with the guardian's two keys and affiliation. The number of
 guardians n is the number of entries, and any k of them can open the encrypted
 totals. Polynomials are of degree k − 1; Lagrange weights are computed for any
 quorum over the field of the group order (q is proven prime and `q_inverse`
@@ -67,8 +67,9 @@ ceremony-share = [from, to, wrapped, signature]
 ceremony-final = [i, guardianRecord, shareKey, jointKey, signature]
 ```
 
-By this row guardian i states that every share addressed to it unwrapped and
-passed the check above; that `guardianRecord` is the digest
+This row is signed with the guardian's record key
+([§5.2](05-roll-credentials.md)). By it guardian i states that every share
+addressed to it unwrapped and passed the check above; that `guardianRecord` is the digest
 ([§3.6](03-context-hashing.md#36-derived-identifiers-and-commitments)) of the
 commit and share rows it used; and that it computed the joint key
 `jointKey = K` and its own verification key `shareKey = Yᵢ`.
