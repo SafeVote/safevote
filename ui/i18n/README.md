@@ -66,4 +66,4 @@ Two pseudo-locales are derived from English at run time. `en-XA` accents every l
 
 ## Not yet covered
 
-Three things are still English only. Each `index.html` holds its page title, the sentence shown when JavaScript is off and, on the organizer page, the words of the frame until its script replaces them. [remote/protocol.ts](../../remote/protocol.ts) writes the choice label “Leave blank” into every ballot, though the voter and organizer pages show their own catalogue's words for it. Server-side validation messages are not translated.
+Three things are still English only. Each `index.html` holds its page title, the sentence shown when JavaScript is off and, on the organizer page, the words of the frame until its script replaces them. [remote/platform.ts](../../remote/platform.ts) writes the choice label “Leave blank” into every ballot, though the voter and organizer pages show their own catalogue's words for it. Server-side validation messages are not translated.

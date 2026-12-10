@@ -37,6 +37,25 @@ const key = item(rows, 1);
 assert(header[0] === "sv-box-1" && key[0] === "key");
 const browser = await launchBrowser(process.env["CHROMIUM"]);
 try {
+  // Load only the scripts available before the Wasm adapter. Even if the
+  // adapter is missing, the host must not expose a classic ballot engine.
+  if (!recountOnly) {
+    const host = await browser.newPage();
+    await host.context().setOffline(true);
+    for (const name of ["ui/web/example", "ui/web/verifier", "remote/protocol", "remote/vault"])
+      await host.addScriptTag({ path: "build/web/" + name + ".js" });
+    assert.equal(
+      await host.evaluate(
+        () =>
+          typeof SafeVoteBox === "undefined" &&
+          typeof SafeVotePlatform.register === "function" &&
+          typeof SafeVoteVault.unlock === "function" &&
+          !["prepare", "checkBody", "challengeDraft"].some((method) => method in SafeVotePlatform),
+      ),
+      true,
+    );
+    await host.close();
+  }
   const page = await browser.newPage();
   await page.context().setOffline(true);
   let network = 0;

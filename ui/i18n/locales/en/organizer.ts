@@ -237,7 +237,7 @@ export const en = {
 
   "ballot.opens": "Opens {when, datetime}",
   "ballot.closes": "Closes {when, datetime}",
-  // Mirrors the label remote/protocol.ts appends to every contest.
+  // Mirrors the label remote/platform.ts appends to every contest.
   "ballot.blank": "Leave blank",
 
   "editor.title": "Create an election",

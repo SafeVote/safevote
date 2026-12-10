@@ -75,7 +75,12 @@ const { metafile } = await build({
   // implementation at build time. The Wasm bundle has no fallback recount.
   entryPoints: entries.map((name) => ({
     out: name,
-    in: useWasm && name === "remote/recount" ? voterEntry : source(name),
+    in:
+      fullWasm && name === "remote/protocol"
+        ? "remote/platform.ts"
+        : useWasm && name === "remote/recount"
+          ? voterEntry
+          : source(name),
   })),
   outdir: out,
   outbase: root,
@@ -100,6 +105,8 @@ const { metafile } = await build({
 });
 // Check the entire application graph, including imports through another entry.
 // The metadata stays in memory and is never served.
+if (fullWasm && "remote/protocol.ts" in metafile.inputs)
+  throw Error("The full Wasm voter build includes the classic ballot engine");
 if (useWasm && "remote/recount.ts" in metafile.inputs)
   throw Error("A Wasm voter build includes the classic recount");
 if (recountOnly && "wasm/voter.ts" in metafile.inputs)

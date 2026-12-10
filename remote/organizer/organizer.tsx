@@ -23,7 +23,7 @@ import { i18n } from "../../ui/i18n/organizer.ts";
 import { readsAsBlank } from "../control/blank.ts";
 import type { Credential, CredentialFile } from "../protocol.ts";
 
-const B = SafeVoteBox,
+const B = SafeVotePlatform,
   W = SafeVoteWeb;
 const { t, rich, lookup } = i18n;
 

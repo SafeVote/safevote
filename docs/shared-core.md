@@ -31,6 +31,18 @@ The classic web build still uses TypeScript for the running format. Treat those 
 
 All three use `sv-box-1`. The [recount-only build](../wasm/README.md#try-it) lets us test the public verifier independently of secret arithmetic. It preserves the same ballot preparation path as the classic site. Both Wasm builds fail a recount if the worker cannot run. The server still uses the TypeScript tally implementation for its own work. The experimental format 2 verifier has a separate entry point.
 
+In the full Wasm build, the [host script](../remote/platform.ts) supplies
+credentials, election configuration, signing and receipts. Only the
+[Wasm adapter](../wasm/voter.ts) installs the ballot API. If that script
+fails to load, the host alone cannot prepare, check or challenge a ballot.
+The [build](../scripts/build-web.ts) checks the entire browser import graph
+for the [classic ballot engine](../remote/protocol.ts) and the classic
+recount. The [offline test](../wasm/test-voter.ts) loads the host without
+the adapter and also exercises worker failure after installation.
+The separate `remote-1` practice verifier and shared TypeScript primitives
+still ship. Removing the box-1 engines from this build does not delete
+the reference implementations or switch the default.
+
 For one local build of the portable reactor (`7dee0165a57b9fa577c8338f02c48f79b95be289101a7839aed6caf6f817b650`), the embedded recount script measured 579,339 bytes compressed for recount alone and 580,027 bytes for both operations, compared with 2,025 bytes for the classic script. Measure after each build with `gzip -n -9 -c build/web/remote/recount.js | wc -c`. This measures a single asset. Both experiments still carry the full module. The public-only build separates how it is used and allows independent device testing.
 
 ### Stopping a recount

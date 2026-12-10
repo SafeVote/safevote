@@ -2,7 +2,7 @@
 // re-sign. The fuzzer uses it to build valid base records and then to repair a
 // record after an edit, so that the edited rule is the only one left to object.
 // It shares SHA-256, the group and the hash layouts with the TypeScript verifier
-// (remote/protocol.ts) but none of that file's checks.
+// (remote/platform.ts) but none of that file's checks.
 import { B, W } from "../../remote/shared.ts";
 import type { BitWire, Bytes, Ciphertext, GroupWire, ProofWire } from "../../remote/shared.ts";
 import type { Rng } from "./prng.ts";

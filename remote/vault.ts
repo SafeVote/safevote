@@ -97,7 +97,7 @@ function translate(err: unknown): Error {
 
 const implementation: DeviceVault = (() => {
   "use strict";
-  const B = SafeVoteBox,
+  const B = SafeVotePlatform,
     W = SafeVoteWeb;
   const { random, utf8 } = B;
   const need: Need = B.need;

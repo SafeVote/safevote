@@ -36,7 +36,7 @@ const verifyBody: BoxProtocol["checkBody"] = async (e, body) => {
   }
 };
 const web = SafeVoteWeb;
-const platform = SafeVoteBox;
+const platform = SafeVotePlatform;
 const box: BoxProtocol = {
   ...platform,
   async election(pin, cfg) {
