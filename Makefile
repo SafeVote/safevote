@@ -170,8 +170,11 @@ hosted-format2-browser-test: build review-web voter-web receipt dev-web hosted-i
 	./deploy/test-postgres.sh deploy/postgres/test-format2-origins.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-browser.ts
 
-hosted-test: build legacy-web hosted-install hosted-format2-test
+.PHONY: served-test
+served-test: build web remote/organizer/node_modules/.safevote-stamp
 	node tests/test_served.ts
+
+hosted-test: build legacy-web hosted-install hosted-format2-test
 	node tests/test_control.ts
 	node tests/test_organizer.ts
 	node tests/test_federation.ts
@@ -295,7 +298,7 @@ integrity-browser-test: legacy-web browser-install
 # everything a build takes from outside is still pinned. It needs Node only, and
 # ui-test runs it too.
 .PHONY: manifest reproduce reproduce-test
-manifest: build legacy-web native
+manifest: build web native
 	$(if $(filter Darwin,$(shell uname -s)),./scripts/build-swift-desk.sh)
 	node scripts/manifest.ts write build/manifest.json $(if $(COMMIT),--commit "$(COMMIT)")
 

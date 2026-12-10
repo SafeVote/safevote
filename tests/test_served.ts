@@ -1,5 +1,5 @@
 // Start the real three web routers with disposable loopback state. The voter
-// needs only a public fixture. Every ballot, status or clock call is a failure.
+// and organizer have no authority to perform election operations.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -7,11 +7,10 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startOrganizer } from "../remote/organizer/server.ts";
-import { serve } from "../remote/server.ts";
-import { B } from "../remote/shared.ts";
+import { startVoterServer } from "../remote/format2/voter-server.ts";
+import { voterAssets } from "../scripts/dev/voter-assets.ts";
 import { startDev } from "../scripts/dev/server.ts";
 import { hashParts, serialize } from "../scripts/manifest.ts";
-import { item, recordRowsOf } from "./helpers.ts";
 
 const root = resolve(import.meta.dirname, "..");
 const folder = mkdtempSync(join(tmpdir(), "safevote-served-"));
@@ -50,32 +49,19 @@ function forbidden(): never {
 }
 
 try {
-  const first = item(
-    recordRowsOf(readFileSync(join(root, "examples/box-1/record.ndjson"), "utf8")),
-    0,
-  );
-  assert(first[0] === "sv-box-1");
-  const pin = readFileSync(join(root, "examples/box-1/fingerprint.txt"), "utf8").trim();
-  const vote = await serve(folder, {
-    port: 0,
-    hostedBox: {
-      trust: [pin, first[1]],
-      e: await B.election(pin, first[1]),
-      votingTime: forbidden,
-      accept: forbidden,
-      enrolled: forbidden,
-      lookup: forbidden,
-      close: () => undefined,
-    },
+  const vote = await startVoterServer({
+    pins: { definition: "11".repeat(32), election: "22".repeat(32) },
+    voter: { head: forbidden, cast: forbidden },
+    assets: voterAssets(join(root, "build/format2-voter")),
   });
   try {
     assert.match(await run("voter", vote.origin), /Matched 10 public voter routes/);
   } finally {
-    await close(vote.server);
+    await vote.close();
   }
-  const organizer = await startOrganizer(join(folder, "org"), { port: 0 });
+  const organizer = await startOrganizer(join(folder, "org"), { port: 0, review: forbidden });
   try {
-    assert.match(await run("organizer", organizer.origin), /Matched 9 public organizer routes/);
+    assert.match(await run("organizer", organizer.origin), /Matched 6 public organizer routes/);
   } finally {
     await close(organizer.server);
   }
@@ -88,10 +74,7 @@ try {
 
   // Extra fixtures are served only from a fixed in-memory map.
   const files = new Map(
-    Object.keys(web).map((name) => [
-      name.slice("build/web".length),
-      readFileSync(join(root, name)),
-    ]),
+    Object.keys(web).map((name) => [name.slice("build".length), readFileSync(join(root, name))]),
   );
   const seen: string[] = [];
   let attack = false;
@@ -101,13 +84,16 @@ try {
     assert.equal(req.method, "GET");
     assert.equal(req.headers.authorization, undefined);
     assert.equal(req.headers.cookie, undefined);
+    assert.equal(req.headers["accept-encoding"], "identity");
     if (attack) {
-      if (route === "/ui/web/example.js")
+      if (route === "/organizer-review/organizer.js")
         return res.writeHead(302, { Location: "/untrusted" }).end();
-      if (route === "/remote/index.html") return res.end("different");
-      if (route === "/ui/web/verifier.js") return res.writeHead(200).flushHeaders();
-      if (route === "/remote/client.js") return res.end(Buffer.alloc(16 * 1024 * 1024 + 1));
-      if (route === "/remote/vault.js") return res.writeHead(404).end();
+      if (route === "/format2-voter/index.html") return res.end("different");
+      if (route === "/web/scripts/dev/app.js") return res.writeHead(200).flushHeaders();
+      if (route === "/format2-voter/app.js") return res.end(Buffer.alloc(16 * 1024 * 1024 + 1));
+      if (route === "/organizer-review/sans.woff2") return res.writeHead(404).end();
+      if (route === "/web/remote/offline.html")
+        return res.writeHead(200, { "Content-Encoding": "gzip" }).end();
     }
     const content = files.get(route);
     if (!content) return res.writeHead(404).end();
@@ -119,15 +105,19 @@ try {
     const address = server.address();
     assert(address && typeof address === "object");
     const origin = "http://127.0.0.1:" + address.port;
+    assert(files.has("/web/remote/offline.html"));
+    assert(files.has("/format2-voter/app.js"));
+    assert(files.has("/organizer-review/organizer.js"));
     await run("mirror", origin + "/");
     assert.deepEqual(seen.toSorted(), [...files.keys()].toSorted());
     attack = true;
     const failures = await run("mirror", origin, 1);
-    assert.match(failures, /example\.js .*HTTP 302/);
+    assert.match(failures, /organizer\.js .*HTTP 302/);
     assert.match(failures, /index\.html expected [\da-f]{64}, received [\da-f]{64}/);
-    assert.match(failures, /vault\.js .*HTTP 404/);
-    assert.match(failures, /client\.js .*exceeds 16 MiB/);
-    assert.match(failures, /verifier\.js .*timeout/);
+    assert.match(failures, /sans\.woff2 .*HTTP 404/);
+    assert.match(failures, /format2-voter\/app\.js .*exceeds 16 MiB/);
+    assert.match(failures, /scripts\/dev\/app\.js .*timeout/);
+    assert.match(failures, /offline\.html .*unexpected content encoding/);
     assert(!seen.includes("/untrusted"));
     seen.length = 0;
     for (const invalid of [
@@ -138,15 +128,20 @@ try {
       origin.replace("//", "//secret@"),
     ])
       assert.doesNotMatch(await run("voter", invalid, 2), /secret/);
+    // Reject incomplete or substituted entries even when the missing file
+    // would not be requested by this service. The request list stays fixed.
     const omitted = { ...web };
-    delete omitted["build/web/remote/client.js"];
+    delete omitted["build/organizer-review/index.html"];
     const digest = "a".repeat(64);
     for (const bad of [
       document(omitted),
-      document({ ...web, "build/web/remote/client.js": "bad" }),
-      document({ ...web, "build/web/../cast": digest }),
-      document({ ...web, "build/web//secret": digest }),
-      document({ ...web, "build/web/%2e%2e/secret": digest }),
+      document({ ...web, "build/format2-voter/app.js": "bad" }),
+      document({ ...omitted, "build/web/remote/client.js": digest }),
+      document({ ...omitted, "build/organizer-review/../secret": digest }),
+      document({ ...omitted, "build/format2-voter/%2e%2e/secret": digest }),
+      document({ ...omitted, "build/web/../cast": digest }),
+      document({ ...omitted, "build/web//secret": digest }),
+      document({ ...omitted, "build/web/%2e%2e/secret": digest }),
       clean.replace('"web": {', '"web": {}, "web": {'),
     ]) {
       writeFileSync(file, bad);

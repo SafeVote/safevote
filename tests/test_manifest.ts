@@ -35,14 +35,25 @@ try {
   put("large", large);
   assert.equal(sha256(join(root, "large")), hex(large));
 
-  // Every file under build/web is listed, by code unit order: a capital letter
+  // Every file under all three web output directories is listed, by code unit order: a capital letter
   // sorts before a small one in every locale.
   put("build/web/b.js", "b");
   put("build/web/a/a.css", "a");
   put("build/web/Z.html", "z");
+  assert.throws(() => hashParts(root, ["web"], "linux-x64"), /format2-voter is missing/);
+  put("build/format2-voter/index.html", "voter");
+  assert.throws(() => hashParts(root, ["web"], "linux-x64"), /organizer-review is missing/);
+  symlinkSync("format2-voter", join(root, "build/organizer-review"));
+  assert.throws(() => hashParts(root, ["web"], "linux-x64"), /organizer-review is not a directory/);
+  rmSync(join(root, "build/organizer-review"));
+  mkdirSync(join(root, "build/organizer-review"));
+  assert.throws(() => hashParts(root, ["web"], "linux-x64"), /organizer-review is empty/);
+  put("build/organizer-review/index.html", "organizer");
   const web = hashParts(root, ["web"], "linux-x64");
   assert.deepEqual(Object.keys(web), ["web"]);
   assert.deepEqual(Object.entries(web.web ?? {}), [
+    ["build/format2-voter/index.html", hex("voter")],
+    ["build/organizer-review/index.html", hex("organizer")],
     ["build/web/Z.html", hex("z")],
     ["build/web/a/a.css", hex("a")],
     ["build/web/b.js", hex("b")],
@@ -149,7 +160,7 @@ try {
   assert(first && second && changed && spaced);
   const same = run("compare", first, second);
   assert.equal(same.code, 0, same.err);
-  assert.match(same.out, /same bytes: 8 files of web, verifier, native\./);
+  assert.match(same.out, /same bytes: 10 files of web, verifier, native\./);
   const differing = run("compare", first, changed);
   assert.equal(differing.code, 1);
   assert.match(differing.err, /differs: build\/web\/b\.js/);

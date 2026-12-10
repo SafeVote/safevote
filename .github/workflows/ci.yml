@@ -124,7 +124,7 @@ jobs:
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: |
           make ui-test
-          make web
+          make served-test
       - name: Intake model replayed against the service
         if: ${{ !cancelled() && matrix.suite == 'service' && steps.build.outcome == 'success' }}
         run: make spec-test

@@ -35,7 +35,8 @@ Run `make hosted-format2-browser-test` for two PostgreSQL journeys. The [separat
 | `make voter-web` | Build the [voter site](../ui/format2-voter/README.md) for the separate voter origin. | `build/format2-voter/` |
 | `make review-web` | Build the passkey organizer dashboard. | `build/organizer-review/` |
 | `make receipt` | Build the [standalone Format 2 checker](../ui/receipt/README.md) for a saved receipt and signed SVT1 record. | Open `build/web/remote/offline.html` directly from disk. |
-| `make legacy-web` | Rebuild the older voter and organizer for compatibility tests and reproduction. This also rebuilds the rehearsal and receipt checker. | Replaces `build/web/`. Run separately from `make web`. |
+| `make served-test` | Check the three live Format 2 sites and a static mirror against the [web manifest](reproducible-builds.md#check-a-running-service). | Starts temporary loopback servers and checks all four interfaces. |
+| `make legacy-web` | Rebuild the older voter and organizer for the remaining service and tests. This also rebuilds the rehearsal and receipt checker. | Replaces `build/web/`. Run separately from `make web`. |
 | `make organizer` | Open the older Format 1 practice workspace at [localhost](http://localhost:9090). Follow the [organizer guide](organizer.md) to launch a separate voting origin. | A private SQLite store and session secret in `organizer-data/`. |
 | `make verify-recorded` | Replay a [signed format 2 ballot](assurance.md#signed-ceremony-replay) through the native Lean CLI and check refusals. | Uses the same public bytes as the browser test. No server required. |
 | `make verify-canvass` | Replay the [signed format 2 election](assurance.md#authenticated-counted-set) through both closes and compare [encrypted group products](assurance.md#encrypted-group-products). | Compiled Lean driver and public fixtures. Runs offline after setup. No plaintext result is certified. |

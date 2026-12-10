@@ -1,25 +1,31 @@
 # Reproducible builds
 
-A build is reproducible when anyone can build the published source and get the same bytes, file for file. A published file can then be checked against the source. This page says what SafeVote reproduces today, how to check it yourself, what the check does not prove and what work is still open.
+A build is reproducible when anyone can build the published source and get the same bytes, file for file. A published file can then be checked against the source. This page explains what SafeVote compares, how to run the check and which results have been observed.
 
-## What is reproducible today
+## What the check covers
 
-`make reproduce` builds one commit twice from nothing and compares the SHA-256 of every file in the [manifest](../scripts/manifest.ts). From nothing means that no earlier build output is used. The tools must be installed, and npm fetches the packages that the lock files name. The two builds differ in what should not matter: the folder and its depth, the time zone, the locale and the file mode mask. If one file differs, the check fails and names it.
+`make reproduce` builds the same commit in two clean directories and compares the SHA-256 of every file in the [manifest](../scripts/manifest.ts). Each build uses the installed tools and fetches the packages named by the lock files. The two builds run under different paths, time zones, locales and file mode masks. If any file differs, the check fails and names it.
 
 | Part | Files |
 | --- | --- |
-| `web` | Every file under `build/web/` from `make legacy-web`, including the older voter and organizer, the Format 2 rehearsal and the standalone receipt checker. |
+| `web` | Every file under `build/web/`, `build/format2-voter/` and `build/organizer-review/` from `make web`. |
 | `verifier` | The Lean verifier `.lake/build/bin/safevote` and the two static libraries that the host library is linked from. |
 | `native` | The [host library](clients.md) `build/libsafevote.dylib` or `build/libsafevote.so`. Both platforms include the Lean runtime library beside it. |
 | `desk` | Every file in `build/SafeVote Desk.app`, including its bundled copy of `build/wasm/draft.html`. macOS only. |
 
-The default `make web` builds [four Format 2 interfaces](development.md#pick-a-starting-point). Its standalone voter and organizer outputs, `build/format2-voter/` and `build/organizer-review/`, fall outside the web manifest. A matching manifest gives no assurance about those two directories.
+`make manifest` runs `make web` to build the [four Format 2 interfaces](development.md#pick-a-starting-point). The rehearsal and standalone receipt checker share `build/web/`. The voter and organizer review sites each have their own directory. The separate legacy browser build and the portable `make wasm-web` comparison build are outside this manifest.
 
-An earlier macOS 27 run on Apple silicon matched all 45 files across four parts. The web files also matched under Node 24.24.0 and Node 26.12.1. Those measurements predate the current practice app. The native host library looks for its Lean runtime beside it. The practice app runs Lean WebAssembly inside the bundled page.
+The [rebuild workflow](../.github/workflows/reproduce.yml) runs two clean Linux builds on toolchain and packaging changes or on demand. A macOS job builds the web files from the same commit and compares their paths and hashes to the Linux manifest. Both jobs retain their manifests. Check the results for the exact commit before claiming a match.
+
+## Historical comparisons
+
+The following runs used earlier sets of files. They do not establish that the current three-directory web manifest matches across builds or platforms.
+
+An earlier macOS 27 run on Apple silicon matched all 45 files across four parts. The web files also matched under Node 24.24.0 and Node 26.12.1. Those measurements predate the current practice app.
 
 At commit `b101b80`, [two clean Linux builds](https://github.com/SafeVote/safevote/actions/runs/48491095799) matched. Comparing the Linux and macOS manifests for that commit with the `web` argument below found the same bytes in all 24 web files. After packaging the runtime beside the Linux host library, [two Linux builds at `2a78966`](https://github.com/SafeVote/safevote/actions/runs/48491853177) matched again, including both shared objects.
 
-The [rebuild workflow](../.github/workflows/reproduce.yml) runs two clean Linux builds on toolchain and packaging changes or on demand. A macOS job then builds the `make legacy-web` files from the same commit and compares their paths and hashes to the Linux manifest. Both jobs retain their manifests. The [first automated comparison](https://github.com/SafeVote/safevote/actions/runs/48494029368) matched 29 Linux files across builds and 24 web files across platforms. The portable `make wasm-web` comparison build is outside this check. Check its result for the exact commit before making a reproducibility claim. [Open work](#open-work) says what is left.
+The [first automated comparison](https://github.com/SafeVote/safevote/actions/runs/48494029368) matched 29 Linux files across builds and 24 web files across platforms.
 
 ## Check it yourself
 
@@ -32,7 +38,7 @@ node scripts/manifest.ts compare build/reproduce/manifest.json theirs.json
 ```
 
 1. `make doctor PINNED=1` checks the tools and accepts only the Node version in [.node-version](../.node-version).
-2. `make reproduce` builds `HEAD` twice and compares. It does not include changes that are not committed. It takes about a minute on a recent Mac and 1.5 GB of temporary space. Set `TMPDIR` to choose where. A pass ends with `Reproducible: both builds shipped the same bytes.` and leaves the manifest in `build/reproduce/manifest.json`. A failure lists each file with both hashes and keeps both folders.
+2. `make reproduce` builds `HEAD` twice and compares. It does not include changes that are not committed. Set `TMPDIR` to choose where. A pass ends with `Reproducible: both builds shipped the same bytes.` and leaves the manifest in `build/reproduce/manifest.json`. A failure lists each file with both hashes and keeps both folders.
 3. The last command compares your manifest with one from someone else who built the same commit on the same platform: another examiner or the publisher. If the two files are the same bytes, you both hold the same build.
 
 A manifest also names the tools. Two builds made with different tools differ in that line even when every file is the same. Name parts to compare the commit and those files only. This is also how to compare two platforms, where only the web files can be equal:
@@ -54,7 +60,11 @@ One JSON file, sorted and written the same way every time. Shortened here:
   "platform": "darwin-arm64",
   "tools": { "esbuild": "0.28.2", "lean": "Lean (version 4.36.0, …)", "node": "v24.24.0" },
   "files": {
-    "web": { "build/web/remote/client.js": "4e3b54c3…" },
+    "web": {
+      "build/format2-voter/app.js": "…",
+      "build/organizer-review/organizer.js": "…",
+      "build/web/scripts/dev/app.js": "…"
+    },
     "verifier": { ".lake/build/bin/safevote": "d22d7fbc…" }
   }
 }
@@ -73,28 +83,32 @@ The recount does not depend on any of this. Anyone can build a verifier from the
 
 ## Check a running service
 
-Use a manifest from an independent build or a trusted release. With the pinned Node version, run the [checker](../scripts/check-served.ts) once for each origin you operate. For example, with the local voter and organizer running on their default ports, use the following commands.
+Use a manifest from an independent build or a trusted release. Each profile requires the complete set of web paths in canonical manifest form, even when it fetches only one service’s files. Run the [checker](../scripts/check-served.ts) with the pinned Node version. Choose the profile for each Format 2 origin. Replace the example origins below with the ones the services actually use.
 
 ```sh
-node scripts/check-served.ts build/manifest.json voter http://127.0.0.1:8080
-node scripts/check-served.ts build/manifest.json organizer http://localhost:9090
+node scripts/check-served.ts build/manifest.json voter https://vote.example
+node scripts/check-served.ts build/manifest.json organizer https://organize.example
+node scripts/check-served.ts build/manifest.json rehearsal http://127.0.0.1:8080
+node scripts/check-served.ts build/manifest.json mirror https://mirror.example
 ```
 
-`voter` and `organizer` refer to the older services. These profiles and `rehearsal` check each service's public pages, scripts, stylesheets and fonts, including the organizer's `/register` alias. For a static mirror serving the entire `build/web` directory at its root, use `mirror` to check every file, including offline pages and licenses.
+The `voter`, `organizer` and `rehearsal` profiles check the public routes of the Format 2 voter site, organizer review site and developer rehearsal respectively. The organizer check includes the `/register` alias. The older voter and organizer services have different assets.
+
+For `mirror`, publish only the three web output directories, preserving their paths relative to `build/`. For example, `build/format2-voter/app.js` must be served at `/format2-voter/app.js`. The checker also requests files under `/organizer-review/` and `/web/`, including the standalone checker and license files. Keep other build outputs private.
 
 Supply a bare HTTPS origin. HTTP is allowed only on loopback. Omit credentials, paths, query strings and the rehearsal's session fragment. The checker sends anonymous GETs to fixed paths, requests uncompressed bytes and refuses redirects. Each response has a 10 second deadline and a 16 MiB limit. Exit 0 means every SHA-256 matched at the time of the check, 1 reports a difference or failed request, and 2 means the command or canonical manifest was invalid. The check says nothing about backend code or which files other voters received.
 
-Run `make legacy-web hosted-install` and `node tests/test_served.ts` to exercise the routers and failure cases on loopback.
+Run `make served-test` to build the Format 2 web files, install the organizer dependencies and exercise the [service and mirror checks](../tests/test_served.ts) on loopback.
 
 ## Integrity values in served pages
 
-Both `make web` and `make legacy-web` write the SHA-256 of each external script and stylesheet into the `integrity` attribute of its tag on served pages. A browser refuses a file that does not match. `make integrity-browser-test` changes one byte and shows the refusal in Chromium, and in WebKit with `SV_ENGINE=webkit`. No source page carries a value.
+`make web` writes the SHA-256 of each external script and stylesheet into the `integrity` attribute of its tag on served pages. A browser refuses a file that does not match. `make integrity-browser-test` exercises a one-byte change on the rehearsal and legacy voter pages in Chromium, and in WebKit with `SV_ENGINE=webkit`. No source page carries a value.
 
 Limits:
 
-- The browser does not check the page itself. Whoever can change the page can change the values in it. The web manifest covers only pages under `build/web/`.
-- The standalone format 2 receipt checker at `build/web/remote/offline.html` embeds its script, worker, public verifier, stylesheet and fonts. The browser checks the inline script and style against hashes in the page policy. Authenticate the complete file against a trusted manifest before opening it. The [offline practice ballot](../ui/README.md) is built separately by `make wasm-practice`. Its standalone page is outside the `web` manifest. The `desk` manifest covers the copy inside the macOS app.
-- The browser does not check separate font files. The manifest covers those under `build/web/`.
+- The browser does not check the page itself. Whoever can change the page can change the values in it. Check the page bytes against the trusted manifest for that build.
+- The standalone Format 2 receipt checker at `build/web/remote/offline.html` embeds its script, worker, public verifier, stylesheet and fonts. The browser checks the inline script and style against hashes in the page policy. Authenticate the complete file against a trusted manifest before opening it. The [offline practice ballot](../ui/README.md) is built separately by `make wasm-practice`. Its standalone page is outside the `web` manifest. The `desk` manifest covers the copy inside the macOS app.
+- The script and stylesheet integrity attributes do not cover separate font files. The manifest includes every separate font file under the web output directories.
 
 ## What is pinned
 

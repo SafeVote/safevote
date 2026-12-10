@@ -9,7 +9,11 @@ on:
       - scripts/reproduce.sh
       - scripts/manifest.ts
       - scripts/build-native.sh
-      - scripts/build-web.ts
+      - scripts/build-current-web.ts
+      - scripts/build-organizer-review.ts
+      - scripts/build-voter.ts
+      - scripts/browser-support.ts
+      - scripts/doctor.sh
       - scripts/build-dev.ts
       - scripts/integrity.ts
       - .node-version
@@ -24,11 +28,13 @@ on:
       - lake-manifest.json
       - native/**
       - scripts/web-notices.ts
+      - Main.lean
       - SafeVote.lean
       - SafeVote/**
       - third_party/lean4-hash/**
       - wasm/**
-      - tests/helpers.ts
+      - tests/sig/SigDriver.lean
+      - clients/typescript/**
       - scripts/dev/**
       - ui/**
       - remote/**
@@ -88,16 +94,17 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Install pinned Lean for the browser reactor
+      - name: Install pinned Lean for the Format 2 browser modules
         run: |
           export ELAN_HOME="$RUNNER_TEMP/elan-web"
           mkdir "$ELAN_HOME"
           ./scripts/install-lean.sh
           echo "ELAN_HOME=$ELAN_HOME" >> "$GITHUB_ENV"
           echo "$ELAN_HOME/bin" >> "$GITHUB_PATH"
-      - name: Build the legacy web assets listed in the Linux manifest
+      - name: Build the Format 2 web assets listed in the Linux manifest
         run: |
-          make legacy-web
+          make doctor PINNED=1
+          make web
           node scripts/manifest.ts write build/macos-web.json web
       - name: Keep the macOS web manifest for diagnosis
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

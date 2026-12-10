@@ -58,6 +58,7 @@ export function sha256(file: string): string {
 /** Every file under a folder of the checkout, as paths from the top of the checkout. */
 function filesUnder(root: string, folder: string): string[] {
   if (!existsSync(join(root, folder))) throw Error(`${folder} is missing. Build it first.`);
+  if (!lstatSync(join(root, folder)).isDirectory()) throw Error(`${folder} is not a directory.`);
   const found: string[] = [];
   for (const entry of readdirSync(join(root, folder), { recursive: true, withFileTypes: true })) {
     if (entry.isDirectory()) continue;
@@ -66,13 +67,17 @@ function filesUnder(root: string, folder: string): string[] {
     if (!entry.isFile()) throw Error(`${path} is not a regular file, so it has no hash to list.`);
     found.push(path);
   }
+  if (!found.length) throw Error(`${folder} is empty. Build it first.`);
   return found;
 }
 
 /** The files of one part on this platform. */
 function filesOf(root: string, part: Part, platform: string): string[] {
   const lists: Record<Part, () => string[]> = {
-    web: () => filesUnder(root, "build/web"),
+    web: () =>
+      ["build/web", "build/format2-voter", "build/organizer-review"].flatMap((folder) =>
+        filesUnder(root, folder),
+      ),
     verifier: () => [
       ".lake/build/bin/safevote",
       ".lake/build/lib/libsafevote_Hash.a",
