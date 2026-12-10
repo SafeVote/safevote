@@ -445,8 +445,12 @@ checked changes before verifying the proposed ballot.
 
 `Prefix.same_entries` proves that two successful scans for the same signed
 note and policy have identical entry bytes or exhibit a hash collision.
-It makes no claim about two different notes. Extracting all relevant rows
-is an executable check whose general proof remains open. The scan is
+It makes no claim about two different notes. `project_ok` proves that the scan consumes the entire prefix,
+extracts the decoded entry and both attachments for every amendment
+and accepts no attachments on unrelated rows. `Prefix.positions`
+proves that the authenticated changes have exactly the zero-based positions
+of all roll amendments in the original bytes, in order. This theorem
+concerns roll amendments before filtering by handle. The scan is
 in-memory and requires a checkpoint exactly before the proposed ballot.
 It does not prove that the ballot was later logged, authenticate the lock
 or validate the other rows. An election verifier must still derive policy,

@@ -759,6 +759,26 @@ private def refused {α} (result : Check α) (reason : String) : IO Unit :=
 private def recordSignature (b : Bytes) : IO ElectionLock.Signature := do
   if h : b.size ≤ headerLimit then return ⟨b,h⟩ else throw (IO.userError "bad record signature")
 
+/-- Raw type and index drive projection. Signatures are checked separately. -/
+private def checkProjection (entry : LogEntry) (row : RollPrefix.Row) : IO Unit := do
+  let ordinary : RollPrefix.Row := ⟨raw LockFixtures.entryHex, none⟩
+  let other := LogEntry.codec.encode {entry with rowType := .of "ballot-header", id := repeated 1}
+  let changed := LogEntry.codec.encode {entry with id := repeated 2}
+  let last : RollPrefix.Row := ⟨changed, some (.empty, other)⟩
+  let rows := [ordinary, row, ⟨other, none⟩, last]
+  let [first, second] ← unwrap (RollPrefix.project rows)
+    | throw (IO.userError "lost or invented replacement")
+  unless first.position == 1 && second.position == 3 &&
+      LogEntry.codec.encode first.entry == row.raw && LogEntry.codec.encode second.entry == changed &&
+      some (first.body, first.newBody) == row.replacement &&
+      some (second.body, second.newBody) == last.replacement &&
+      RollPrefix.amendmentPositions (rows.map RollPrefix.Row.raw) == [1, 3] do
+    throw (IO.userError "misplaced replacement")
+  refused (RollPrefix.project [row, {ordinary with replacement := row.replacement}]) "encoding.shape"
+  refused (RollPrefix.project [ordinary, row, {last with replacement := none}]) "row.missing"
+  refused (RollPrefix.project [ordinary, row, {row with replacement := none}]) "row.duplicate"
+  refused (RollPrefix.project (rows ++ [⟨.empty, none⟩])) "encoding.truncated"
+
 private def checkLock (ctx : Roll.Context) (rowKeys : Keys) (row : RollPrefix.Row)
     (path : Roll.Path) (budget : ContestRandomness.Budget) (ballot : SignedBallot.Evidence) :
     IO Unit := do
@@ -890,6 +910,7 @@ def main : IO Unit := do
   let bytes := LogEntry.codec.encode entry
   unless bytes == raw RollNoteFixtures.entryHex do throw (IO.userError "entry")
   let row : RollPrefix.Row := ⟨bytes, some (ev.body, newBody)⟩
+  checkProjection entry row
   refused (RollPrefix.authenticate {ctx with policy := ⟨ctx.policy.allowed, []⟩} trust keys note [row])
     "definition.invalid"
   refused (RollPrefix.authenticate ctx trust {keys with issuer := trust.intake} note [row])
