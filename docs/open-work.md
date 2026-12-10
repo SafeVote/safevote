@@ -154,7 +154,7 @@ The [assurance notes](assurance.md) separate what is proven, what is tested and 
 
 The [paired admission tests](../deploy/postgres/test-admission.ts) now cover both stores. Extend the 300-trace replay to hosted reservations and retention, including a writer handoff while verification is pending. Fresh PostgreSQL rehearsals need the new `preflight` function and grant. [Finding 4](../specs/README.md#findings).
 
-- **The Android host.** Kotlin 2.1.20 compiled the host and bridge against API 35 and AAPT2 linked the theme with dark status bar icons on white. Run [the full Gradle build](../ui/README.md) and check contrast, insets and WebView behavior on Android 15 and an earlier version. The standalone checks did not assemble or install an APK.
+- **The Android host.** Kotlin 2.1.20 compiled the host and bridge against API 35 and AAPT2 linked the theme with dark status bar icons on white. The [Android workflow](../.github/workflows/android.yml) runs the full Gradle build and inspects the debug signature, launcher, permissions, DEX descriptors and packaged desk bytes. Confirm its result, then check contrast, insets and WebView behavior on Android 15 and an earlier version. Assembly alone cannot check those.
 - **A record of arrivals for auditors.** The intake cannot read a ballot, so it can keep how each one arrived, such as the network address, the time and the device, without learning a vote. Auditors could then find many ballots that arrived the same way and name them exactly by their keys. [What it is for](mail-in.md#the-count-is-hard-to-check). Open: what is recorded, who may read it and for how long, how it is kept apart from the public record, and how a disputed group of ballots is handled. Medium.
 
 ## Builds and releases

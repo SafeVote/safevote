@@ -1,0 +1,61 @@
+name: Android practice desk
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/android.yml
+      - .node-version
+      - Makefile
+      - package.json
+      - package-lock.json
+      - scripts/build-web.ts
+      - scripts/integrity.ts
+      - tests/check_android.py
+      - clients/kotlin/**
+      - ui/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Assemble and inspect the debug APK
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Check the preinstalled SDK and fetch the pinned Gradle distribution
+        working-directory: ${{ runner.temp }}
+        run: |
+          test -x "$JAVA_HOME_17_X64/bin/java"
+          test -r "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
+            https://services.gradle.org/distributions/gradle-8.10.2-bin.zip -o gradle.zip
+          echo '31c55713e40233a8303827ceb42ca48a47267a0ad4bab9177123121e71524c26  gradle.zip' | sha256sum --check
+          unzip -q gradle.zip
+      - name: Build the practice desk and check its packaged contents
+        run: |
+          java -version
+          "$RUNNER_TEMP/gradle-8.10.2/bin/gradle" -p ui/kotlin --no-daemon \
+            --no-build-cache -Pandroid.builder.sdkDownload=false assembleDebug
+          apk=ui/kotlin/build/outputs/apk/debug
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          set -- "$apk"/*.apk
+          test "$#" -eq 1
+          "$tools/apksigner" verify "$1"
+          python3 tests/check_android.py "$1" "$tools/aapt2"
