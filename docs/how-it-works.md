@@ -154,7 +154,7 @@ The counted encrypted ballots are combined, still sealed, into one encrypted tot
 
 The record is one file. It holds the election definition, the voter list of public keys, every accepted encrypted ballot with its receipt data, the witnesses' close and the guardians' proofs. A verifier checks every signature and proof, works out which ballots were last, recombines them and confirms the published totals. SafeVote has two verifiers written in different languages, one in Lean 4 and one in TypeScript. The rehearsal reports success only when they agree.
 
-**What you can check yourself.** Run `make verify` to **recount** the [sample record](../examples/box-1/record.ndjson) with Lean. Run `make web`, open `build/web/remote/index.html` and choose **Check a receipt** to recount in the browser with no network. In `make dev`, the last screen also shows both verifiers rejecting a copy of the result with a changed total.
+**What you can check yourself.** Run `make verify` to **recount** the [sample record](../examples/box-1/record.ndjson) with Lean. Run `make web`, open `build/web/remote/offline.html` and choose **Check a receipt** to recount in the browser with no network. In `make dev`, the last screen also shows both verifiers rejecting a copy of the result with a changed total.
 
 **What it relies on.** You need the authentic election code and a verifier you obtained independently. The TypeScript verifier shares low-level code with the voter client, and both verifiers come from this project. An independent implementation and a security review are still outstanding. A correct recount shows the totals follow from the record. It does not show the voter list was right or that each device recorded what its voter intended.
 
