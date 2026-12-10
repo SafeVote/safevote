@@ -2,6 +2,12 @@
 
 The Format 2 voter site and developer rehearsal run the private and public Lean modules. Lake emits C and the WASI SDK compiles it with the Lean runtime and single-threaded shims. Separate benchmarks and browser parity tests share the `sv-box-1` ballot and recount definitions with `safevote-reference`. They compare portable arithmetic with [pinned HACL*](#test-the-hacl-power-operation) for bounded 4096-bit group powers.
 
+## Incremental builds
+
+`make dev-cores` builds the public verifier and private draft modules in sequence because they share a compiler cache. Each has its own Lean entry point and C adapter. A change to either adapter rebuilds only its module. Changes to shared arithmetic rebuild both. The historical record reader, sealing adapter and HACL* test probes are outside the current build inputs.
+
+To see what an edit would rebuild without changing the files, run `make -n -W wasm/draft.c dev-cores` after a successful build. Only the draft command should appear. With `wasm/driver.c` in its place, neither current module should rebuild.
+
 ## Try it
 
 Run `make dev` for a temporary synthetic election or `make receipt` to open [the offline receipt checker](../ui/receipt/README.md) from disk. The first build downloads pinned dependencies. The local rehearsal embeds the portable `draft.wasm` and `format2.wasm` modules and their workers in one script. The offline checker embeds only the public format 2 module. If a worker cannot start, the operation fails.

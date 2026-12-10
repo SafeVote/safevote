@@ -611,12 +611,23 @@ dev-test: poll-cli dev-web browser-install
 	node tests/test_dev_server.ts
 	node tests/test_dev.ts
 
-# Same Lean protocol in both builds. The browser preview uses HACL* for
-# modular powers. The portable build is a diagnostic and parity control.
+# The reference reactor has portable and HACL* builds. Both current Format 2
+# reactors use the portable runtime.
 .PHONY: wasm wasm-hacl wasm-test wasm-dev wasm-hacl-compare
-WASM_INPUTS := $(shell find SafeVote third_party/lean4-hash -name '*.lean') \
-	$(wildcard wasm/*.lean wasm/*.c wasm/*.cpp wasm/*.h) wasm/build.py \
-	wasm/test-hacl.ts wasm/test-hacl-alloc.ts tests/helpers.ts lean-toolchain lakefile.toml lake-manifest.json LICENSE third_party/lean4-hash/LICENSE
+# The two current reactors share arithmetic with the reference implementation.
+# Keep Lean prerequisites conservative within each family. The import guard
+# checks the three allowed Box modules against the actual browser entry points.
+WASM_BASE := wasm/build.py wasm/host.cpp wasm/lean-layout.h lean-toolchain lakefile.toml \
+	lake-manifest.json LICENSE third_party/lean4-hash/LICENSE \
+	$(shell find third_party/lean4-hash -name '*.lean')
+WASM_LEAN := $(shell find SafeVote -name '*.lean')
+WASM_CURRENT := $(WASM_BASE) $(filter-out SafeVote/Wire% SafeVote/Box/% \
+	SafeVote/Profile/Board.lean SafeVote/Profile/Wire.lean,$(WASM_LEAN)) \
+	$(addprefix SafeVote/Box/,Comb.lean Joint.lean PublicProof.lean)
+WASM_REFERENCE := $(WASM_BASE) $(filter-out SafeVote/Format2/%,$(WASM_LEAN)) \
+	wasm/BrowserRecount.lean wasm/BrowserSeal.lean wasm/driver.c
+WASM_HACL := $(WASM_REFERENCE) wasm/benchmark-hacl.c wasm/hacl-alloc.h wasm/hacl-words.h \
+	wasm/test-hacl.c wasm/test-hacl-alloc.c wasm/test-hacl.ts wasm/test-hacl-alloc.ts tests/helpers.ts
 
 .PHONY: receipt receipt-test
 receipt: node_modules/.safevote-stamp build/wasm/format2.wasm
@@ -636,13 +647,13 @@ dev-web: node_modules/.safevote-stamp dev-cores
 
 # The two reactors share a compiler cache. Keep their builds sequential.
 dev-cores: build/wasm/draft.wasm
-build/wasm/format2.wasm: $(WASM_INPUTS)
+build/wasm/format2.wasm: $(WASM_CURRENT) wasm/BrowserFormat2.lean wasm/format2.c
 	python3 wasm/build.py --fetch --format2
-build/wasm/draft.wasm: $(WASM_INPUTS) | build/wasm/format2.wasm
+build/wasm/draft.wasm: $(WASM_CURRENT) wasm/BrowserDraft.lean wasm/draft.c | build/wasm/format2.wasm
 	python3 wasm/build.py --fetch --draft
 
 wasm: build/wasm/safevote.wasm
-build/wasm/safevote.wasm: $(WASM_INPUTS)
+build/wasm/safevote.wasm: $(WASM_REFERENCE)
 	python3 wasm/build.py --fetch
 
 # Restore a partial build if a module or notice has been removed.
@@ -652,7 +663,7 @@ ifneq ($(strip $(filter-out $(wildcard $(HACL_OUTPUTS)),$(HACL_OUTPUTS))),)
 .PHONY: build/wasm-hacl/safevote.wasm.sha256
 endif
 wasm-hacl: build/wasm-hacl/safevote.wasm.sha256
-build/wasm-hacl/safevote.wasm.sha256: $(WASM_INPUTS)
+build/wasm-hacl/safevote.wasm.sha256: $(WASM_HACL)
 	python3 wasm/build.py --fetch --hacl-web
 
 wasm-dev: dev
