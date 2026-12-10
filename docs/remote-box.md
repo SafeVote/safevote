@@ -80,7 +80,7 @@ Intake validates a submitted signature, then runs Lean out of process. One SQLit
 ## Reproduce the engineering checks
 
 - `make remote-test` runs the service, public recount, attacks on evidence, guardian-loss cases, separate CLI roles, TLS loopback and a record over 1 MiB. That large record has 2,048 synthetic shape-only keys and no casts. It exercises the input framing. The [current benchmark](benchmark.md) covers only Format 2 recounting. Production capacity remains unmeasured.
-- `make test` adds kernel replay, native builds, earlier profiles and archive integrity. `make clients` sends the public record and a changed tally through each host binding.
+- `make test` adds kernel replay, native builds, earlier profiles and archive integrity.
 - [Format 2 browser checks](development.md#edit-and-test) cover the current voter site and offline receipt checker. Physical mobile devices still need testing.
 
 ## Engineering boundaries

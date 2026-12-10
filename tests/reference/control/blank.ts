@@ -1,4 +1,4 @@
-import { englishBlank } from "../../ui/i18n/blank-labels.ts";
+import { englishBlank } from "./blank-labels.ts";
 
 // Reserve the fixed protocol spelling even if the English label changes.
 // Add each new translation here without importing whole catalogues.

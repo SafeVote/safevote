@@ -21,11 +21,11 @@ import {
   type GuardianAnnouncement,
   type GuardianLocal,
 } from "./guardians.ts";
-import { assemble, manifestOf } from "./operations.ts";
+import { assemble, manifestOf, type Manifest } from "./operations.ts";
 import { openIntake } from "./intake.ts";
-import type { ElectionSpec } from "./control/roster.ts";
 const need: Need = B.need;
 
+type ElectionSpec = Manifest & { epoch: string; start: number; stop: number };
 export type Role = "guardian" | "witness" | "intake";
 type KeyRole = Exclude<Role, "guardian">;
 /** local.json: what one operator keeps private. */

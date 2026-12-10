@@ -1,5 +1,7 @@
 # Check a disputed receipt offline
 
+This guide covers signed Format 1 tickets. For a Format 2 receipt, use the [offline ballot checker](../ui/receipt/README.md).
+
 **Keep the original receipt and election record. Do not send a voting key or passphrase to anyone.** A signed receipt is evidence of acceptance. The final record lets a reviewer check whether that return counted, a later one replaced it, or the signed evidence conflicts.
 
 If you did not receive a signed receipt, save any pending return on the original device. Ask the election team to check its status through the designated private support channel. A screenshot, timeout or pending response alone cannot establish a signed omission.

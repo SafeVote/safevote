@@ -72,7 +72,7 @@ assumptions, Lean proofs and checks on the compiled code. The format 2 developer
 
 The [voter session](../ui/format2-voter/session.ts) checks the assignment and witnessed history before showing the ballot. The [browser host](../ui/format2-voter/app.tsx) hands the voter a request for a separate signing device. Once the signature has been checked, the session saves an [encrypted copy](../ui/format2-voter/retry.ts) of the exact signed submission before sending it. A retry reuses those bytes.
 
-The operator uses [Lean tabulation](../SafeVote/Box/Tabulate.lean) to recover bounded counts from two verified shares. The operator must replay the complete signed record before accepting them. The browser never runs the operator search. Format 2 uses the Lean codec and log in the running service. Their [independent TypeScript counterparts](../tests/reference/README.md) run only in tests and vector generation. See [open work](open-work.md#first-priority--one-lean-core).
+The Format 1 operator uses [Lean tabulation](../SafeVote/Box/Tabulate.lean) to recover bounded counts from two verified shares. The operator must replay the complete signed record before accepting them. The browser never runs the operator search. Format 2 uses the Lean codec and log in the running service. Their [independent TypeScript counterparts](../tests/reference/README.md) run only in tests and vector generation. See [open work](open-work.md#first-priority--one-lean-core).
 
 ### Checking a saved receipt
 
@@ -300,7 +300,7 @@ assertion](../wasm/lean-layout.h) rejects a one-word layout. Rebuild any
 older experimental modules before using them. No production cutover follows
 from this fix.
 
-For the streaming module, the 86,276-byte sample with three admissions gave these wall times. Each case ran once per engine with a new worker. This is a development baseline on the same Mac. Browser timings include worker startup and exclude download.
+For the historical Format 1 streaming module, the 86,276-byte sample with three admissions gave these wall times. Each case ran once per engine with a new worker. This is a development baseline on the same Mac. Browser timings include worker startup and exclude download.
 
 | Operation | Chromium 158 | WebKit 27.2 |
 | --- | ---: | ---: |

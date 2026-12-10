@@ -35,7 +35,7 @@ Run `make hosted-format2-test` for the [loopback role tests](../deploy/postgres/
 
 ### Review before enrollment
 
-The organizer service can display a pending Format 2 election to one assigned account. The [host](../remote/organizer/review.ts) supplies a stable election ID, the trusted account reference and the public snapshot from [Lean review](spec/submission-wire.md#review-and-sign-a-test-election). When the host installs the review or creation port, the portal serves only the Format 2 workspace, skips the old voter database and leaves the old enrollment routes disabled. Keep the registration reference private. The browser cannot assign its own role.
+The organizer service can display a pending Format 2 election to one assigned account. The [host](../remote/organizer/review.ts) supplies a stable election ID, the trusted account reference and the public snapshot from [Lean review](spec/submission-wire.md#review-and-sign-a-test-election). The portal serves the Format 2 workspace. Voter enrollment runs outside the portal. Keep the registration reference private. The browser cannot assign its own role.
 
 - Before a proposal exists, the assigned creator sees `canPropose: true` on `GET /manage/review`. A recent session can submit `POST /manage/propose` with exactly `title`, `question` and three ordered `styles`. The [proposal coordinator](../remote/format2/proposal.ts) supplies fresh handles and keys. Concurrent identical requests share one preparation. Changing an existing proposal returns 409. Creation never implies approval.
 - An authenticated `GET /manage/review` returns the title, question, three public handles and styles, the definition pin, roll head digest, election code and approval status. An unassigned account sees `review: null`.

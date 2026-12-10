@@ -1,9 +1,21 @@
 // Check the four interfaces produced by `make web`.
 // Needs no browser. tests/test_integrity_browser.ts shows a browser enforcing them.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { integrityOf, withIntegrity } from "../scripts/integrity.ts";
 import { coreNotices } from "../scripts/web-notices.ts";
 
@@ -164,6 +176,48 @@ for (const [family, alias] of [
   for (const name of [face, license]) copied("ui/web/fonts/" + name, "web/ui/web/fonts/" + name);
   copied("ui/web/fonts/" + face, "organizer-review/" + alias + ".woff2");
   copied("ui/web/fonts/" + license, "organizer-review/" + license);
+}
+
+// Rebuild in a private tree so the stale entries can never be served or
+// race another test. Use the actual builders and the already compiled cores.
+const scratch = mkdtempSync(join(tmpdir(), "sv-web-rebuild-"));
+try {
+  const skip = new Set(["node_modules", "build", "kotlin", "swift", "storybook"]);
+  for (const path of [
+    "package.json",
+    "tsconfig.json",
+    "scripts",
+    "ui",
+    "remote",
+    "wasm",
+    "clients/typescript",
+  ])
+    cpSync(join(root, path), join(scratch, path), {
+      recursive: true,
+      filter: (source) => !skip.has(basename(source)),
+    });
+  symlinkSync(join(root, "node_modules"), join(scratch, "node_modules"), "dir");
+  const output = join(scratch, "build");
+  mkdirSync(output);
+  symlinkSync(join(built, "wasm"), join(output, "wasm"), "dir");
+  const stale = [
+    "web/remote/client.js",
+    "web/remote/index.html",
+    "web/remote/wasm.enabled",
+    "web/ui/web/verifier.js",
+    "organizer-review/protocol.js",
+    "format2-voter/safevote.wasm",
+  ];
+  for (const name of stale) {
+    const file = join(output, name);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "stale");
+  }
+  execFileSync(process.execPath, ["scripts/build-current-web.ts"], { cwd: scratch });
+  for (const name of stale) assert(!existsSync(join(output, name)), "Stale asset: " + name);
+  for (const name of pages) assert(existsSync(join(output, name)), "Missing page: " + name);
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
 }
 
 console.log(

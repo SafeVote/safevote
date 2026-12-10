@@ -1,4 +1,4 @@
-// The domain accepts only principals supplied by the server session adapter.
+// The Format 1 test registrar accepts only principals supplied by its session adapter.
 // Run after "make build" for the final handoff to the Lean ceremony checker.
 import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -12,15 +12,15 @@ import {
   issuePayload,
   rosterPolicy,
   verifyRoster,
-} from "../remote/control/roster.ts";
-import type { RosterRecord } from "../remote/control/roster.ts";
+} from "./reference/control/roster.ts";
+import type { RosterRecord } from "./reference/control/roster.ts";
 import {
   openControl,
   enrollmentMessage,
   readsAsBlank,
   validateBundle,
-} from "../remote/control/index.ts";
-import type { Control, ControlOptions, Invitation, Principal } from "../remote/control/index.ts";
+} from "./reference/control/index.ts";
+import type { Control, ControlOptions, Invitation, Principal } from "./reference/control/index.ts";
 import { announcementOf, configure, createOperator } from "../remote/ceremony.ts";
 import { B, W, read, privateKey, publicKey, signature, verify } from "../remote/shared.ts";
 import { statement } from "../remote/sqlite.ts";
@@ -378,7 +378,7 @@ function save(name: string, value: unknown): void {
 function offline(...args: string[]): string {
   return execFileSync(
     process.execPath,
-    [join(process.cwd(), "remote/control/roster-cli.ts"), ...args],
+    [join(import.meta.dirname, "reference/control/roster-cli.ts"), ...args],
     { cwd: dir, stdio: "pipe", encoding: "utf8" },
   );
 }

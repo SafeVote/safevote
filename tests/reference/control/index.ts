@@ -29,7 +29,7 @@ import type {
   RosterRecord,
   RosterRequest,
 } from "./roster.ts";
-import { statement } from "../sqlite.ts";
+import { statement } from "../../../remote/sqlite.ts";
 import { readsAsBlank } from "./blank.ts";
 
 export { readsAsBlank } from "./blank.ts";

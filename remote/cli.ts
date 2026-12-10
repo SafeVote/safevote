@@ -50,22 +50,6 @@ async function run([cmd = "", a, b, c, ...rest]: string[]): Promise<unknown> {
       return deliver(required(a), required(b), required(c));
     case "activate":
       return activate(required(a), required(b), required(c), files(rest).map(deliveryOf));
-    case "from-frozen": {
-      const { validateBundle } = await import("./control/index.ts");
-      const { spec, roll } = validateBundle(read(required(b)), c);
-      return setup(required(a), {
-        manifest: spec,
-        epoch: spec.epoch,
-        start: spec.start,
-        seconds: spec.stop - spec.start,
-        registered: roll,
-      });
-    }
-    case "configure-frozen": {
-      const { validateBundle } = await import("./control/index.ts");
-      const { spec, roll } = validateBundle(read(required(b)), c);
-      return configure(required(a), spec, roll, files(rest).map(announcementOf));
-    }
     case "init": {
       const [registered] = rest;
       const options: RehearsalOptions = { seconds: b === undefined ? 600 : Number(b) };

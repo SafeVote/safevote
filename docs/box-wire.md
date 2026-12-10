@@ -1,6 +1,6 @@
 # Public remote return and recount format
 
-This is the SafeVote `sv-box-1` profile. The [sample record](../examples/box-1/record.ndjson) and [operator guide](remote-box.md) are executable examples. Implementations include the [Lean protocol](../SafeVote/Box/Protocol.lean), [Lean recount](../SafeVote/Box/Recount.lean) and [web checker](../remote/recount.ts).
+This is the SafeVote `sv-box-1` profile. The [sample record](../examples/box-1/record.ndjson) and [operator guide](remote-box.md) are executable examples. Implementations include the [Lean protocol](../SafeVote/Box/Protocol.lean), [Lean recount](../SafeVote/Box/Recount.lean) and [reference checker](../remote/recount.ts).
 
 ## Framing
 

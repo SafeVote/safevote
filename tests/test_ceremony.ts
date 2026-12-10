@@ -25,6 +25,13 @@ const closed = (served: Served): Promise<unknown> =>
 const tmp = mkdtempSync(join(tmpdir(), "sv-roles-"));
 const file = (s: string): string => join(tmp, s);
 try {
+  // Retired commands must reach usage before attempting to read a bundle.
+  for (const command of ["from-frozen", "configure-frozen"]) {
+    assert.throws(
+      () => run(command, file("out"), file("missing-bundle")),
+      /Format 1 reference CLI/,
+    );
+  }
   const epoch = textOf(fieldsOf(run("epoch"))["epoch"]);
   const ops: string[] = [],
     gs: string[] = [],
