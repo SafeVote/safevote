@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -19,12 +19,13 @@ const { values } = parseArgs({
     choices: { type: "string", default: "2" },
     trials: { type: "string", default: "1" },
     module: { type: "string", default: "build/wasm/safevote.wasm" },
+    device: { type: "boolean" },
     help: { type: "boolean" },
   },
 });
 if (values.help) {
   console.log(
-    "node wasm/benchmark-seal.ts [--contests 1..16] [--choices 2..31] [--trials 1..20] [--module PATH]\nOne synthetic ballot. At most 128 selections including one blank per contest.",
+    "node wasm/benchmark-seal.ts [--contests 1..16] [--choices 2..31] [--trials 1..20] [--module PATH] [--device]\nOne synthetic ballot. At most 128 selections including one blank per contest.",
   );
   process.exit(0);
 }
@@ -111,6 +112,78 @@ const scripts = await Promise.all(
   ["ui/web/example.ts", "ui/web/verifier.ts", "remote/protocol.ts"].map(bundle),
 );
 const voterScript = await bundle("wasm/voter.ts");
+// Both the portable page and the desktop comparison exercise the actual
+// voter adapter. The synthetic draws exist only inside an isolated test page.
+async function measure(input: {
+  classic: typeof SafeVoteBox;
+  pin: string;
+  config: typeof config;
+  voter: typeof voter;
+  marks: number[];
+  draws: string[];
+  lean: boolean;
+}) {
+  const box = SafeVoteBox;
+  if ((input.classic.prepare !== box.prepare) !== input.lean) throw Error("unexpected-sealer");
+  const election = await box.election(input.pin, input.config);
+  const random = input.draws.map((hex) => SafeVoteWeb.raw(hex, 32));
+  let index = 0;
+  // Confined to this empty, offline test page, discarded after each run.
+  const descriptor = Object.getOwnPropertyDescriptor(crypto, "getRandomValues");
+  Object.defineProperty(crypto, "getRandomValues", {
+    configurable: true,
+    value: (target: Uint8Array) => {
+      const next = random[index++];
+      if (!next || target.length !== next.length) throw Error("unexpected-randomness");
+      target.set(next);
+      return target;
+    },
+  });
+  try {
+    const start = performance.now();
+    const draft = await box.prepare(election, input.voter, 1, input.marks);
+    const sealed = performance.now();
+    const ciphertexts = await box.checkBody(election, draft.body);
+    const checked = performance.now();
+    if (index !== input.draws.length || ciphertexts.length !== election.width)
+      throw Error("incomplete-ballot");
+    return {
+      body: JSON.stringify(draft.body),
+      selfCheck: input.classic.checkBody === box.checkBody ? "typescript" : "wasm",
+      sealMs: Math.round(sealed - start),
+      checkMs: Math.round(checked - sealed),
+      totalMs: Math.round(checked - start),
+    };
+  } finally {
+    if (descriptor) Object.defineProperty(crypto, "getRandomValues", descriptor);
+    else Reflect.deleteProperty(crypto, "getRandomValues");
+  }
+}
+
+if (values.device) {
+  assert(trials === 1, "reload the device page between trials");
+  const { writeDevicePage } = await import("./device-page.ts");
+  const script = [...scripts, "const originalBox = globalThis.SafeVoteBox;", voterScript].join(
+    "\n;\n",
+  );
+  const probe = `async (data) => {
+    const {body, selfCheck, ...timing} = await (${measure.toString()})({...data, classic: originalBox, lean: true});
+    if (selfCheck !== "wasm" || body !== data.expected) throw Error("native mismatch");
+    return {...timing, nativeMatch: true};
+  }`;
+  const page = writeDevicePage(
+    script,
+    probe,
+    { pin, config, voter, marks, draws, expected },
+    { fixture: "seal", wasmSha256: hash(wasm), contests, choices, columns },
+  );
+  mkdirSync("build/device", { recursive: true });
+  const file = "build/device/seal.html";
+  writeFileSync(file, page);
+  console.log(hash(page), file);
+  process.exit(0);
+}
+
 const browser = await launchBrowser(process.env["CHROMIUM"]);
 const dir = mkdtempSync(join(tmpdir(), "sv-browser-bench-"));
 try {
@@ -126,40 +199,15 @@ try {
       for (const content of scripts) await page.addScriptTag({ content });
       const classic = await page.evaluateHandle(() => SafeVoteBox);
       if (lean) await page.addScriptTag({ content: voterScript });
-      const sample = await page.evaluate(
-        async (input) => {
-          const box = SafeVoteBox;
-          if ((input.classic.prepare !== box.prepare) !== input.lean)
-            throw Error("unexpected-sealer");
-          const election = await box.election(input.pin, input.config);
-          const random = input.draws.map((hex) => SafeVoteWeb.raw(hex, 32));
-          let index = 0;
-          // Confined to this empty, offline test page, discarded after each run.
-          Object.defineProperty(crypto, "getRandomValues", {
-            value: (target: Uint8Array) => {
-              const next = random[index++];
-              if (!next || target.length !== next.length) throw Error("unexpected-randomness");
-              target.set(next);
-              return target;
-            },
-          });
-          const start = performance.now();
-          const draft = await box.prepare(election, input.voter, 1, input.marks);
-          const sealed = performance.now();
-          const ciphertexts = await box.checkBody(election, draft.body);
-          const checked = performance.now();
-          if (index !== input.draws.length || ciphertexts.length !== election.width)
-            throw Error("incomplete-ballot");
-          return {
-            body: JSON.stringify(draft.body),
-            selfCheck: input.classic.checkBody === box.checkBody ? "typescript" : "wasm",
-            sealMs: Math.round(sealed - start),
-            checkMs: Math.round(checked - sealed),
-            totalMs: Math.round(checked - start),
-          };
-        },
-        { classic, pin, config, voter, marks, draws, lean },
-      );
+      const sample = await page.evaluate(measure, {
+        classic,
+        pin,
+        config,
+        voter,
+        marks,
+        draws,
+        lean,
+      });
       const { body, ...timing } = sample;
       assert(body === expected, "unsigned ballot differs from native Lean");
       samples.push({ run, sealer: lean ? "wasm" : "typescript", ...timing });

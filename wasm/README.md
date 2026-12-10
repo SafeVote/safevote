@@ -12,7 +12,7 @@ Build one variant at a time. Each replaces `build/web`. To exercise both on one 
 
 For the full check set `CHROMIUM` to a Chromium-family executable, run `make browser-engines` once for WebKit and run `make wasm-test`. It checks offline native parity, cancellation and refusal cases, then exercises the voter and developer journeys in both engines. The browser accepts only the expected WASI imports. Each operation owns one worker with at most one chunk in flight. The module lives inside the served script’s integrity boundary. Local files need separate authentication.
 
-Run `make wasm-device` to generate [one offline device test](benchmark-recount.md#test-on-a-device) with a fixed public example. The browser needs no development tools. The test page lives outside the voter site.
+Run `make wasm-device` for an [offline recount test](benchmark-recount.md#test-on-a-device) or `make wasm-seal-device` for [ballot preparation and the proof check](benchmark-seal.md#run-on-a-device). Both pages use synthetic inputs and live outside the voter site. The browser needs no development tools.
 
 The [whole-election tests](test-limits.ts) stream a synthetic roll of 2,048 keys, three admissions and one replacement through the offline worker. The record exceeds 1 MiB even before the last key. Each browser must match native Lean on the totals, short and overfull rolls, a changed last key, a premature cast and a row after the tally. Separately pinned headers test zero, the maximum unsigned 32-bit roll size and one above it. The maximum declaration alone must end with an incomplete roll. [Lean checks the admission guard](../tests/RecountLimits.lean) at the last available slot and after it fills, without constructing billions of ballots.
 

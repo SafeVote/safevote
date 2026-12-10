@@ -8,7 +8,20 @@ interface Run {
   busy: { abortToRejectionMs: number };
 }
 
-function install(run: () => Promise<Run>, info: { fixture: string; wasmSha256: string }): void {
+interface SealRun {
+  sealMs: number;
+  checkMs: number;
+  totalMs: number;
+  nativeMatch: boolean;
+}
+interface Info {
+  fixture: string;
+  wasmSha256: string;
+  contests?: number;
+  choices?: number;
+  columns?: number;
+}
+function install(run: () => Promise<Run | SealRun>, info: Info): void {
   const button = document.querySelector("button");
   const status = document.querySelector("output");
   const result = document.querySelector("pre");
@@ -17,18 +30,32 @@ function install(run: () => Promise<Run>, info: { fixture: string; wasmSha256: s
   status.textContent = "Ready.";
   const start = async (): Promise<void> => {
     button.disabled = true;
-    status.textContent = "Checking the synthetic record and two cancellations…";
+    status.textContent =
+      info.fixture === "seal"
+        ? "Preparing and checking a synthetic ballot…"
+        : "Checking the synthetic record and two cancellations…";
     try {
       const report = await run();
-      const { totalMs, readyMs, peakLinearBytes } = report.complete;
-      status.textContent =
-        "Matched native Lean in " +
-        (totalMs / 1000).toFixed(2) +
-        " s. Ready in " +
-        Math.round(readyMs) +
-        " ms. Peak Wasm memory " +
-        (peakLinearBytes / 1048576).toFixed(1) +
-        " MiB. Both cancellations passed.";
+      if ("sealMs" in report) {
+        status.textContent =
+          "Matched native Lean in " +
+          (report.totalMs / 1000).toFixed(2) +
+          " s. Preparation " +
+          report.sealMs +
+          " ms. Proof check " +
+          report.checkMs +
+          " ms.";
+      } else {
+        const { totalMs, readyMs, peakLinearBytes } = report.complete;
+        status.textContent =
+          "Matched native Lean in " +
+          (totalMs / 1000).toFixed(2) +
+          " s. Ready in " +
+          Math.round(readyMs) +
+          " ms. Peak Wasm memory " +
+          (peakLinearBytes / 1048576).toFixed(1) +
+          " MiB. Both cancellations passed.";
+      }
       result.textContent = JSON.stringify({ ...info, ...report }, null, 2);
     } catch {
       status.textContent =
@@ -40,12 +67,7 @@ function install(run: () => Promise<Run>, info: { fixture: string; wasmSha256: s
 
 const literal = (value: object): string => JSON.stringify(value).replaceAll("<", "\\u003c");
 
-export function writeDevicePage(
-  bundle: string,
-  probe: string,
-  input: object,
-  info: { fixture: string; wasmSha256: string },
-): string {
+export function writeDevicePage(bundle: string, probe: string, input: object, info: Info): string {
   const script =
     bundle +
     "\n;(" +
@@ -68,7 +90,7 @@ export function writeDevicePage(
 body{max-width:38rem;margin:3rem auto;padding:0 1.2rem;font:1.1rem/1.55 system-ui;color:#123f38;background:#f5faf8}
 h1{font-size:2rem;line-height:1.15}strong{color:#116653}button{font:inherit;font-weight:650;background:#10493e;color:white;padding:.75rem 1rem;border:none;border-radius:.45rem}
 button:disabled{background:#45605b}output,pre{display:block;margin-top:1rem}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}
-</style></head><body><main><strong>SafeVote · Developer tools</strong><h1>Test a Lean recount</h1>
+</style></head><body><main><strong>SafeVote · Developer tools</strong><h1>${info.fixture === "seal" ? "Test ballot preparation" : "Test a Lean recount"}</h1>
 <p>This synthetic election runs on this device. Keep the page open and in the foreground. Results stay here. Reload for a fresh trial.</p>
 <button disabled>Run device test</button><output aria-live="polite">Loading the offline test…</output>
 <pre></pre></main><script>${script}</script></body></html>\n`;
