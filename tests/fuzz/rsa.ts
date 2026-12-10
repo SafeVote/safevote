@@ -3,6 +3,7 @@
 // make a fuzz case impossible to reproduce. Nothing here is constant time or fit
 // for a real key: every key is synthetic and derived from the fuzz seed.
 import { createHash } from "node:crypto";
+import { modPow } from "../mod-pow.ts";
 import type { Rng } from "./prng.ts";
 
 /** A synthetic RSA key. `modulus` is the 256-byte public modulus in lowercase hex. */
@@ -46,17 +47,6 @@ const toHex = (value: bigint, bytes: number): string => {
 };
 const toBytes = (value: bigint, bytes: number): Uint8Array<ArrayBuffer> =>
   new Uint8Array(Buffer.from(toHex(value, bytes), "hex"));
-
-/** `base ** exponent mod modulus` by left-to-right square and multiply. */
-export function modPow(base: bigint, exponent: bigint, modulus: bigint): bigint {
-  let result = 1n;
-  const b = base % modulus;
-  for (const bit of exponent.toString(2)) {
-    result = (result * result) % modulus;
-    if (bit === "1") result = (result * b) % modulus;
-  }
-  return result % modulus;
-}
 
 /** The inverse of `value` modulo `modulus`, which must be coprime to it. */
 export function modInverse(value: bigint, modulus: bigint): bigint {

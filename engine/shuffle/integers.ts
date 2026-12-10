@@ -1,13 +1,8 @@
-/* The integer group as a group for the shuffle: the subgroup of prime order q of the integers
-   modulo the 4096-bit prime p, with the arithmetic the public recount uses. */
-/* oxlint-disable import/no-unassigned-import -- these classic scripts register the SafeVote* globals when loaded */
-import "../../ui/web/example.ts";
-import "../../ui/web/verifier.ts";
-/* oxlint-enable import/no-unassigned-import */
+// The order-q subgroup of the integers modulo the 4096-bit prime p.
+import { G, P, Q, pow } from "../../tests/reference/group.ts";
 import { hash } from "../shuffle.ts";
 import type { Bytes, Group } from "../shuffle.ts";
 
-const { P, Q, G, pow, member } = globalThis.SafeVoteWeb;
 const width = 512;
 const cofactor = (P - 1n) / Q;
 
@@ -15,7 +10,7 @@ const nibble = new Uint8Array(128);
 for (let value = 0; value < 16; value++) nibble["0123456789abcdef".charCodeAt(value)] = value;
 const half = (hex: string, i: number): number => nibble[hex.charCodeAt(i)] ?? 0;
 
-/** The 512 big-endian bytes of a residue, as `point` of the public recount writes them. */
+/** The 512 big-endian bytes of a residue, with leading zeroes. */
 function encode(n: bigint): Bytes {
   const hex = n.toString(16).padStart(2 * width, "0");
   const out = new Uint8Array(width);
@@ -59,7 +54,7 @@ export const integers: Group<bigint> = {
   mul: (a, b) => (a * b) % P,
   exp: pow,
   equal: (a, b) => a === b,
-  member,
+  member: (a) => a > 0n && a < P && pow(a, Q) === 1n,
   inside: (a) => a > 0n && a < P,
   encode,
   hash: element,

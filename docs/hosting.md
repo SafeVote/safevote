@@ -133,6 +133,8 @@ Use separate private subnets, least-privilege task roles, tightly allowlisted eg
 
 The [Format 2 poll](#format-2-service-roles) returns a witnessed SVA1 history. The browser verifies the recording before offering a receipt with the two pins, tracker and revision. Use the [offline checker](../ui/receipt/README.md) with the final SVT1 record to check whether that ballot counted.
 
+If delivery is uncertain, retry the exact signed submission. Both [SQLite](../tests/test_recording_store.ts) and [PostgreSQL](../deploy/postgres/test-format2.ts) run the [same retry checks](../tests/recording-retries.ts). After restarting either store, an exact retry returns the original recording without another witness signature, even after a freeze. Changing the signature or an encrypted ballot part prevents a match, even when the tracker stays the same.
+
 ### Format 1 storage regression
 
 The [Format 1 wire profile](box-wire.md) and offline proofs stay unchanged. The PostgreSQL adapter returns a pending state between reservation and independent retention.
@@ -174,7 +176,6 @@ make reference-cli
 node deploy/test-aws.ts
 npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
 PG_BINDIR="$(pg_config --bindir)" ./deploy/test-postgres.sh
-PG_BINDIR="$(pg_config --bindir)" ./deploy/test-postgres.sh deploy/postgres/test-admission.ts
 PG_BINDIR="$(pg_config --bindir)" ./deploy/test-postgres.sh deploy/test-ingress.ts
 PG_BINDIR="$(pg_config --bindir)" ./deploy/test-postgres.sh deploy/postgres/test-recovery.ts
 ```

@@ -5,7 +5,12 @@ import { lines } from "./record-lines.ts";
 import { answer as boxAnswer, isFields, isRecount } from "./results.ts";
 import { runBox } from "./native-box.ts";
 import { validatePin } from "./evidence.ts";
-import type { CipherWire, GroupWire, ProofWire, QuorumSignature } from "../ui/web/verifier.ts";
+import type {
+  CipherWire,
+  GroupWire,
+  ProofWire,
+  QuorumSignature,
+} from "../tests/reference/box/primitives.ts";
 import type { ConfigWire, Envelope, Receipt } from "./protocol.ts";
 
 /** One guardian's partial decryption of one ciphertext, with its equality proof. */

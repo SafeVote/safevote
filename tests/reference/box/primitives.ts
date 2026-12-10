@@ -1,4 +1,5 @@
-/* Shared encoding and arithmetic primitives for the legacy box-1 harness. */
+// Encoding, randomness and signature checks for the Format 1 reference harness.
+import { G, P, Q, pow } from "../group.ts";
 
 /** Bytes backed by a plain ArrayBuffer, as WebCrypto requires. */
 export type Bytes = Uint8Array<ArrayBuffer>;
@@ -17,7 +18,7 @@ type ScalarPair = [bigint, bigint];
 /** A witness index in decimal and that witness's RSA-PSS signature in hex. */
 export type QuorumSignature = [index: string, signature: string];
 
-export interface WebVerifier {
+interface BoxPrimitives {
   /** Returns `x` if it is an array of exactly `n` items, else throws `invalid-wire`. */
   arr: (x: unknown, n: number) => unknown[];
   /** Parses a canonical decimal no greater than `max`. */
@@ -60,16 +61,12 @@ export interface WebVerifier {
   G: bigint;
 }
 
+const member = (n: bigint) => n > 0n && n < P && pow(n, Q) === 1n;
 const list = (x: unknown): x is unknown[] => Array.isArray(x);
 const hex = (bytes: ArrayLike<number>) =>
   Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 const sha = async (b: BufferSource) => new Uint8Array(await crypto.subtle.digest("SHA-256", b));
-const implementation: WebVerifier = (() => {
-  "use strict";
-  const { p, q, g } = SafeVoteExample;
-  const P = BigInt("0x" + p),
-    Q = BigInt("0x" + q),
-    G = BigInt("0x" + g);
+export const W: BoxPrimitives = (() => {
   function need(ok: unknown, code = "invalid-wire"): asserts ok {
     if (!ok) throw Error(code);
   }
@@ -120,16 +117,6 @@ const implementation: WebVerifier = (() => {
     }
     return out;
   }
-  function pow(a: bigint, n: bigint): bigint {
-    let r = 1n;
-    while (n > 0n) {
-      if (n & 1n) r = (r * a) % P;
-      a = (a * a) % P;
-      n >>= 1n;
-    }
-    return r;
-  }
-  const member = (n: bigint) => n > 0n && n < P && pow(n, Q) === 1n;
   function cipher(v: unknown): Ciphertext {
     const [a, b] = arr(v, 2);
     return [group(a), group(b)];
@@ -142,7 +129,7 @@ const implementation: WebVerifier = (() => {
     const bytes = new Uint8Array(32);
     try {
       // Rejection sampling preserves uniformity. Bound the loop so a broken
-      // platform returning only zeros cannot hang the page.
+      // platform returning only zeros cannot stall a test.
       for (let attempt = 0; attempt < 8; attempt++) {
         crypto.getRandomValues(bytes);
         const n = num(bytes);
@@ -232,8 +219,3 @@ const implementation: WebVerifier = (() => {
     G,
   };
 })();
-
-declare global {
-  var SafeVoteWeb: WebVerifier;
-}
-globalThis.SafeVoteWeb = implementation;

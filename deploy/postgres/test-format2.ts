@@ -13,6 +13,7 @@ import { openPrefix, type PrefixStore } from "../../remote/format2/prefix.ts";
 import { encodeDelta } from "../../remote/format2/prefix-delta.ts";
 import { withRetention } from "../../remote/format2/retained-store.ts";
 import type { Witness, RecordingStore } from "../../remote/format2/coordinator.ts";
+import { checkRecordingRetries } from "../../tests/recording-retries.ts";
 import { setupTestElection } from "../../tests/setup-election.ts";
 import { runPublicVerifier } from "../../clients/typescript/public-input.ts";
 import { amendedFixture } from "../../tests/amended-fixture.ts";
@@ -243,17 +244,19 @@ const owner = connect("sv_owner"),
   writer = connect("sv_writer"),
   other = connect("sv_other"),
   seeded = connect("sv_seeded"),
+  retries = connect("sv_retries"),
   peer = connect("sv_other");
 try {
   await owner.query(readFileSync(new URL("002_format2.sql", import.meta.url), "utf8"));
   await owner.query("CREATE ROLE sv_observer NOLOGIN; CREATE ROLE sv_unscoped LOGIN BYPASSRLS");
   for (const role of ["sv_owner", "sv_observer", "sv_unscoped", "sv_missing"])
     await assert.rejects(grantFormat2(owner, role), /invalid-tenant/);
-  for (const role of ["sv_writer", "sv_other", "sv_seeded"]) {
+  for (const role of ["sv_writer", "sv_other", "sv_seeded", "sv_retries"]) {
     await owner.query("CREATE ROLE " + role + " LOGIN");
     await grantFormat2(owner, role);
   }
 
+  await checkRecordingRetries((initial) => open(retries, pins, initial), signed(view.rules.note));
   await assert.rejects(open(writer, pins), /wrong-election/);
   const initial = await open(writer, pins, before);
   const prior = await initial.head();
@@ -505,5 +508,12 @@ try {
     "PostgreSQL recording passed signed reissue, two process exits, poll recovery, atomic rollback, competing reservations, exact retries, tenant isolation, freeze and close journal recovery.",
   );
 } finally {
-  await Promise.all([owner.end(), writer.end(), other.end(), seeded.end(), peer.end()]);
+  await Promise.all([
+    owner.end(),
+    writer.end(),
+    other.end(),
+    seeded.end(),
+    retries.end(),
+    peer.end(),
+  ]);
 }

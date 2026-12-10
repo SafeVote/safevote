@@ -95,7 +95,6 @@ draft-clients: native node_modules/.safevote-stamp
 	./scripts/check-draft-clients.sh
 
 ui-test: integrity-test voter-session-test organizer-session-test
-	python3 scripts/bundle-ui-fixture.py --check
 	node tests/test_i18n.ts
 	node tests/test_video.ts
 
@@ -227,7 +226,6 @@ hosted-test: build reference-cli review-web hosted-install hosted-format2-test
 	node tests/test_federation.ts
 	node deploy/test-aws.ts
 	./deploy/test-postgres.sh
-	./deploy/test-postgres.sh deploy/postgres/test-admission.ts
 	./deploy/test-postgres.sh deploy/test-ingress.ts
 	./deploy/test-postgres.sh deploy/postgres/test-recovery.ts
 	./deploy/test-postgres.sh specs/mbt/handoff.ts

@@ -1,6 +1,6 @@
 import { isFields, type Fields } from "./fields.ts";
 export { isFields, type Fields } from "./fields.ts";
-import type { CipherWire, GroupWire } from "../ui/web/verifier.ts";
+import type { CipherWire, GroupWire } from "../tests/reference/box/primitives.ts";
 import type { BoardSummary, RecountSummary } from "./recount.ts";
 export type Guard<T> = (value: unknown) => value is T;
 export const isText = (x: unknown): x is string => typeof x === "string";

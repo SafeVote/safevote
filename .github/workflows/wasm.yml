@@ -49,6 +49,12 @@ on:
       - tests/browser.ts
       - tests/helpers.ts
       - tests/generate-views.ts
+      - tests/ViewParts.lean
+      - tests/fuzz/read.ts
+      - tests/fuzz/rsa.ts
+      - examples/eg-context.json
+      - tests/mod-pow.ts
+      - tests/reference/group.ts
       - tests/fresh-recording.ts
       - tests/test_rehearsal.ts
       - tests/record-fresh.ts

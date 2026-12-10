@@ -1,15 +1,9 @@
-/* oxlint-disable import/no-unassigned-import -- these classic scripts register the SafeVote* globals when loaded */
-import "../ui/web/example.ts";
-import "../ui/web/verifier.ts";
-import "./protocol.ts";
-/* oxlint-enable import/no-unassigned-import */
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readFileSync, writeFileSync, openSync, closeSync } from "node:fs";
 import type { PathLike } from "node:fs";
 import { generateKeyPairSync, createPublicKey, constants, sign } from "node:crypto";
-import type { GroupWire, WebVerifier } from "../ui/web/verifier.ts";
-import type { BoxProtocol } from "./protocol.ts";
+import type { GroupWire } from "../tests/reference/box/primitives.ts";
 import type { Aggregate, ProposedClose, RecountSummary } from "./recount.ts";
 
 import {
@@ -24,7 +18,9 @@ import {
   isText,
 } from "./results.ts";
 
-export type * from "../ui/web/verifier.ts";
+export { B } from "./protocol.ts";
+export { W } from "../tests/reference/box/primitives.ts";
+export type * from "../tests/reference/box/primitives.ts";
 export type * from "./protocol.ts";
 export type * from "./recount.ts";
 
@@ -43,8 +39,6 @@ export interface AuditSummaries {
 }
 export type AuditMode = keyof AuditSummaries;
 
-export const B: BoxProtocol = globalThis.SafeVoteBox,
-  W: WebVerifier = globalThis.SafeVoteWeb;
 /** Reads a JSON file. The caller must narrow the result before trusting its shape. */
 export const read = (file: PathLike): unknown => JSON.parse(readFileSync(file, "utf8"));
 /** Writes a new owner-only JSON file and refuses to replace an existing one. */

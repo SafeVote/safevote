@@ -35,7 +35,8 @@ import {
   proposeCount,
   checkCount,
 } from "../remote/format2/close.ts";
-import { W } from "../remote/shared.ts";
+import { G, P, Q, pow } from "./reference/group.ts";
+import { bigEndian, fromBigEndian, hex } from "./sig/harness.ts";
 import { frameAdmissions } from "./amended-fixture.ts";
 import {
   checkEmptyTally,
@@ -96,8 +97,9 @@ const bytes = (value: Value) => {
 const preimage = (domain: string, fields: Value[]) =>
   Buffer.concat([Buffer.from("sv2/" + domain + "\0"), bytes(fields)]);
 const digest = (domain: string, ...fields: Value[]) => sha256(preimage(domain, fields));
-const scalar = (n: bigint) => Buffer.from(W.scalar(((n % W.Q) + W.Q) % W.Q), "hex");
-const point = (n: bigint) => W.point(W.pow(W.G, n));
+const scalar = (n: bigint) => Buffer.from(bigEndian(((n % Q) + Q) % Q, 32));
+const residue = (n: bigint) => bigEndian(n, 512);
+const point = (n: bigint) => residue(pow(G, n));
 const rowType = "mldsa65-p384";
 const recordType = "mldsa65-p384-slh192s";
 const key = (record = false) => ({ ...fixtureKey(record), kind: record ? recordType : rowType });
@@ -294,7 +296,7 @@ const commits = guardians.map(({ i, keys: k, coeff }) => {
   const cs = coeff.map(point);
   const transport = Buffer.alloc(1665, 160 + Number(i));
   const ws = [40n + i, 50n + i];
-  const c = W.num(digest("guardian", hd, i, cs, transport, ws.map(point))) % W.Q;
+  const c = fromBigEndian(digest("guardian", hd, i, cs, transport, ws.map(point))) % Q;
   const responses = coeff.map((a, j) => scalar(item(ws, j) - a * c));
   return row("ceremony-commit", [i, cs, transport, [scalar(c), responses]], [i], k.row);
 });
@@ -317,7 +319,7 @@ const lock = row("lock", [pin, sha256(head), hk], [hk], [issuer.record, reviewer
 // The third part either belongs to the other voter or opens a fork at
 // the primary voter's second revision. Lean uses one public seed per ballot.
 const ballotHash = (account: typeof primary, id: Uint8Array, revision: bigint, state = hk) =>
-  W.hex(digest("ballot", state, account.tag, id, revision, account.style));
+  hex(digest("ballot", state, account.tag, id, revision, account.style));
 const hashes = [ballotHash(primary, oldId, 1n), ballotHash(primary, newId, 2n)];
 if (extra) hashes.push(ballotHash(extra.active, extra.active.id, 1n));
 function sealParts(args: string[]) {
@@ -406,10 +408,10 @@ function columns(part: Uint8Array, marks: bigint[], contestId = "city") {
     assert.equal(coords.length, 2);
     const [alpha, beta] = coords.map((field) => {
       assert(field instanceof Uint8Array && field.length === 512);
-      return BigInt("0x" + Buffer.from(field).toString("hex"));
+      return fromBigEndian(field);
     });
     assert(alpha && beta);
-    assert.equal(beta, (alpha ** 7n * W.G ** item(marks, i)) % W.P);
+    assert.equal(beta, (alpha ** 7n * G ** item(marks, i)) % P);
     return { alpha, beta };
   });
 }
@@ -424,10 +426,10 @@ function products(westPart: Uint8Array, eastPart: Uint8Array) {
   const eastVote = columns(eastPart, [1n, 0n]);
   return westVote.flatMap((w, i) => {
     const e = item(eastVote, i);
-    const alpha = (w.alpha * e.alpha) % W.P;
-    const beta = (w.beta * e.beta) % W.P;
-    assert.equal(beta, (alpha ** 7n * W.G) % W.P); // one mark per column
-    return [W.point(alpha), W.point(beta)];
+    const alpha = (w.alpha * e.alpha) % P;
+    const beta = (w.beta * e.beta) % P;
+    assert.equal(beta, (alpha ** 7n * G) % P); // one mark per column
+    return [residue(alpha), residue(beta)];
   });
 }
 
@@ -445,11 +447,11 @@ function sharesFor(
     const factors = [0, 1].map((j) => {
       const A = item(aggregate, 2 * j);
       const B = item(aggregate, 2 * j + 1);
-      const base = W.num(A);
-      const factor = W.pow(base, share);
+      const base = fromBigEndian(A);
+      const factor = pow(base, share);
       const nonce = nonceBase + 2n * i + BigInt(j);
       const c =
-        W.num(
+        fromBigEndian(
           digest(
             "share",
             hk,
@@ -458,14 +460,14 @@ function sharesFor(
             i,
             point(share),
             [A, B],
-            W.point(factor),
-            [point(nonce), W.point(W.pow(base, nonce))],
+            residue(factor),
+            [point(nonce), residue(pow(base, nonce))],
           ),
-        ) % W.Q;
+        ) % Q;
       const v = scalar(nonce - c * share);
-      assert.equal((W.pow(W.G, W.num(v)) * W.pow(W.pow(W.G, share), c)) % W.P, W.pow(W.G, nonce));
-      assert.equal((W.pow(base, W.num(v)) * W.pow(factor, c)) % W.P, W.pow(base, nonce));
-      return [W.point(factor), [scalar(c), v]] as const;
+      assert.equal((pow(G, fromBigEndian(v)) * pow(pow(G, share), c)) % P, pow(G, nonce));
+      assert.equal((pow(base, fromBigEndian(v)) * pow(factor, c)) % P, pow(base, nonce));
+      return [residue(factor), [scalar(c), v]] as const;
     });
     return [i, factors] as const;
   });
@@ -549,7 +551,7 @@ if (practiceReissue || freshLog) {
     });
   };
   if (freshLog) {
-    const pins = { definition: W.hex(pin), election: W.hex(hk) };
+    const pins = { definition: hex(pin), election: hex(hk) };
     const evidence = await packet();
     const decodeStatement = (statement: Buffer) => {
       const result = decode(limits, statement);
@@ -842,8 +844,8 @@ if (amendments) {
     const group = (id: string, nonce: bigint, totals: bigint[], ...inputs: (typeof oldC)[]) => {
       const aggregate = [0, 1].flatMap((i) =>
         (["alpha", "beta"] as const).map((field) => {
-          const product = inputs.reduce((p, x) => (p * item(x, i)[field]) % W.P, 1n);
-          return W.point(product);
+          const product = inputs.reduce((p, x) => (p * item(x, i)[field]) % P, 1n);
+          return residue(product);
         }),
       );
       return [
@@ -1073,7 +1075,7 @@ if (amendments) {
           ["no", "yes"],
         );
         const aggregate = (index: number, marks: bigint[]) =>
-          columns(item(sealed, index), marks).flatMap((c) => [W.point(c.alpha), W.point(c.beta)]);
+          columns(item(sealed, index), marks).flatMap((c) => [residue(c.alpha), residue(c.beta)]);
         const retained = aggregate(1, [0n, 1n]);
         const voided = aggregate(2, [1n, 0n]);
         const together = products(item(sealed, 1), item(sealed, 2));
@@ -1197,7 +1199,7 @@ if (scale) {
     const marks = i % 2 === 0 ? [1n, 0n] : [0n, 1n];
     const coordinates = columns(part, marks).flatMap((c) => [c.alpha, c.beta]);
     coordinates.forEach((n, j) => {
-      aggregate[j] = (item(aggregate, j) * n) % W.P;
+      aggregate[j] = (item(aggregate, j) * n) % P;
     });
     return { signed: ballot(x.id, 1n, part, x.owner, x), part, credential: x.credential };
   });
@@ -1219,7 +1221,7 @@ if (scale) {
   stream.push(...pairBytes(canvass));
   const totals = [Math.ceil(scale / 2), Math.floor(scale / 2)];
   const openings = sharesFor(
-    aggregate.map((n) => W.point(n)),
+    aggregate.map((n) => residue(n)),
     root,
     100n,
   );
@@ -1246,7 +1248,7 @@ if (scale) {
     bodies: [voting.body, canvass.body],
     counts: [[count.entry, count.body]],
   });
-  const pins = { pin: W.hex(pin), election: W.hex(hk) };
+  const pins = { pin: hex(pin), election: hex(hk) };
   const child = runPublicVerifier(
     ".lake/build/bin/safevote",
     ["verify-tally", "test", pins.pin, pins.election],
@@ -1263,9 +1265,9 @@ if (scale) {
       child.stderr.toString(),
   );
   const expected = {
-    root: W.hex(treeHash(final)),
+    root: hex(treeHash(final)),
     size: final.length,
-    canvassRoot: W.hex(root),
+    canvassRoot: hex(root),
     counted: scale,
     votingUnknown: [],
     canvassUnknown: [],
@@ -1415,8 +1417,8 @@ if (extra) {
       const stream = [...priorStream, ...pairBytes(canvass)];
       const open = (part: number, marks: bigint[], id: string, index: bigint, nonce: bigint) => {
         const aggregate = columns(item(parts, part), marks, id).flatMap(({ alpha, beta }) => [
-          W.point(alpha),
-          W.point(beta),
+          residue(alpha),
+          residue(beta),
         ]);
         return sharesFor(aggregate, root, nonceOffset + nonce, id, index);
       };

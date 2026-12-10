@@ -1,6 +1,8 @@
 /* The verifiable shuffle: honest shuffles verify, every deviation is refused, and the proof is
    worth exactly as much as the binding of its commitments. Synthetic ballots only. */
 import assert from "node:assert/strict";
+import { P, Q, pow } from "./reference/group.ts";
+import { bigEndian } from "./sig/harness.ts";
 import { integers } from "../engine/shuffle/integers.ts";
 import {
   argue,
@@ -214,7 +216,7 @@ await honest(integers, 4, 3);
   const proof = await proveShuffle(mix, 1, input, rows, witness);
   assert.deepEqual(await verifyShuffle(mix, 1, input, rows, proof), accepted);
   assert.deepEqual(sorted(decrypt(group, secret, rows)), sorted(decrypt(group, secret, input)));
-  assert.equal(hex(group.encode(mix.key)), hex(SafeVoteWeb.point(mix.key)));
+  assert.equal(hex(group.encode(mix.key)), hex(bigEndian(mix.key, 512)));
   // A witness that is not a permutation, or that tells of another shuffle, proves nothing.
   await assert.rejects(
     proveShuffle(mix, 1, input, rows, { ...witness, permutation: [2, 0, 0] }),
@@ -464,7 +466,7 @@ refusals += await deviationsOver(narrow, 1, 1, -1n, true);
 refusals += await deviationsOver(narrow, 6, 3, narrow.q, true);
 refusals += await deviationsOver(wide, 5, 2, wide.q + 5n, true);
 // In the integer group p - x has order 2q when x has order q.
-refusals += await deviationsOver(integers, 2, 2, SafeVoteWeb.P - integers.g, false);
+refusals += await deviationsOver(integers, 2, 2, P - integers.g, false);
 // Lists long enough to be tested as a whole, with outsiders of order 6q, 6, 3 and 2.
 for (const outsider of [1n, nested.q, 2n * nested.q, 3n * nested.q])
   refusals += await deviationsOver(nested, 140, 1, outsider, false);
@@ -530,7 +532,6 @@ for (const outsider of [1n, nested.q, 2n * nested.q, 3n * nested.q])
   // has order 2q, and a power of 2q lies in the subgroup whose order is the other large prime.
   const group = integers;
   const n = 65;
-  const { P, Q, pow } = SafeVoteWeb;
   const { mix } = await election(group, n);
   const input = ballots(group, mix.key, n, 2);
   const { rows, proof } = await mixStage(mix, 1, input);

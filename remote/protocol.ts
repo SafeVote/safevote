@@ -1,6 +1,13 @@
 // Node-only sv-box-1 reference CLI and test primitives.
 import { leanBallot } from "./lean-ballot.ts";
-import type { BitWire, Bytes, Ciphertext, GroupWire, ProofWire } from "../ui/web/verifier.ts";
+import {
+  W,
+  type BitWire,
+  type Bytes,
+  type Ciphertext,
+  type GroupWire,
+  type ProofWire,
+} from "../tests/reference/box/primitives.ts";
 
 /** One guardian polynomial coefficient with its proof of knowledge. */
 export type KnowledgeWire = [value: GroupWire, proof: ProofWire];
@@ -75,7 +82,7 @@ export interface Draft {
 /** Throws `Error(message)` unless `ok` is truthy. */
 export type Need = (ok: unknown, message?: string) => asserts ok;
 
-/** The `SafeVoteBox` global: the box-1 voter and record primitives. */
+/** Format 1 voter and record operations. */
 export interface BoxProtocol {
   need: Need;
   utf8: (s: string) => Bytes;
@@ -122,7 +129,6 @@ const unique = (xs: readonly unknown[]) => new Set(xs).size === xs.length;
 /** Host primitives passed to the native ballot adapter. */
 export type BoxPlatform = Omit<BoxProtocol, "prepare" | "checkBody" | "challengeDraft">;
 const platform: BoxPlatform = (() => {
-  const W = SafeVoteWeb;
   const {
     P,
     Q,
@@ -358,7 +364,4 @@ const platform: BoxPlatform = (() => {
   };
 })();
 
-declare global {
-  var SafeVoteBox: BoxProtocol;
-}
-globalThis.SafeVoteBox = leanBallot(platform);
+export const B: BoxProtocol = leanBallot(platform);

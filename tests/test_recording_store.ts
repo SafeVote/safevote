@@ -11,6 +11,7 @@ import { amendedFixture } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
 import { item } from "./helpers.ts";
+import { checkRecordingRetries } from "./recording-retries.ts";
 
 const { evidence, submission, changedEvidence, review } = draftFixture();
 const fields = definitionLines("tests/fixtures/amended-audit.txt");
@@ -47,6 +48,10 @@ if (childPath) {
 
 const dir = mkdtempSync(join(tmpdir(), "sv2-recording-"));
 try {
+  await checkRecordingRetries(
+    (initial) => openRecordingStore(join(dir, "retry.sqlite"), pins, initial),
+    witness,
+  );
   const path = join(dir, "test.sqlite");
   const open = () => openRecordingStore(path, pins);
   await assert.rejects(open(), /ENOENT/);

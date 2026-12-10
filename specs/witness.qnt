@@ -6,7 +6,7 @@
 /// cursor file `KEY.prefix` and the immutable close file `KEY.close`), `witness` in
 /// remote/operations.ts (the terminal close), `attest` and `certify` in
 /// deploy/postgres/recovery.ts (live checkpoints), and `quorum` in
-/// ui/web/verifier.ts with `Board.step` in SafeVote/Box/Recount.lean (three of at
+/// tests/reference/box/primitives.ts with `Board.step` in SafeVote/Box/Recount.lean (three of at
 /// most four distinct valid signatures).
 ///
 /// Abstraction. A board is named, and `PREFIXES` says which boards it extends. The

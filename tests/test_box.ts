@@ -152,12 +152,21 @@ async function exercise(): Promise<void> {
   const next = await packet(a, 2, [2, 0]),
     rival = await packet(a, 2, [3, 1]);
   const r1 = await withIntake(async (db) => {
+    // Both historical stores use the same envelope parser before lookup.
+    const zeros = "0".repeat(512);
+    await assert.rejects(db.accept([]), /invalid-wire/);
+    await assert.rejects(db.accept([[a.voter, "1", "x".repeat(1048576)], zeros]), /request-limit/);
+    await assert.rejects(db.accept([[zeros, "1", []], zeros]), /invalid-election-keys/);
+    await assert.rejects(db.accept([old[0], ""]), /invalid-envelope/);
     const stray = await outsider();
     assert.throws(() => db.enrolled(stray.voter), /unknown-key/);
     assert.throws(() => db.lookup(stray.voter), /unknown-key/);
     await assert.rejects(db.accept(await packet(stray, 1, [0, 1])), /unknown-key/);
     db.enrolled(a.voter);
     assert.equal(db.lookup(a.voter), null);
+    time--;
+    await assert.rejects(db.accept(next), /outside-window/);
+    time++;
     await assert.rejects(db.accept(next), /revision-conflict/);
     const invalid = structuredClone(old);
     invalid[0][0] = "f".repeat(512);
@@ -168,12 +177,15 @@ async function exercise(): Promise<void> {
     const contestProof = item(broken[2], 0)[1];
     contestProof[1] = flip(contestProof[1]);
     await assert.rejects(db.accept(await B.authorize(e, a, broken)), /invalid-contest-proof/);
+    broken[1] = "2";
+    await assert.rejects(db.accept(await B.authorize(e, a, broken)), /revision-conflict/);
     const switched = structuredClone(old[0]);
     item(switched[2], 0)[0].reverse();
     await assert.rejects(db.accept(await B.authorize(e, a, switched)), /invalid-selection-proof/);
     assert.equal(db.lookup(a.voter), null);
     const accepted = await db.accept(old);
     assert.deepEqual(db.lookup(a.voter), [old, accepted]);
+    await assert.rejects(db.accept(await B.authorize(e, a, old[0])), /revision-conflict/);
     await assert.rejects(db.accept([old[0], flip(old[1])]), /invalid-voter-signature/);
     assert.throws(() => db.freeze(file("too-early")), /still-open/);
     return accepted;
@@ -184,7 +196,10 @@ async function exercise(): Promise<void> {
   const { r2, r3, latest, expected } = await withIntake(async (db) => {
     assert.deepEqual(db.lookup(a.voter), [old, r1]);
     assert.equal(db.lookup(b.voter), null);
-    assert.deepEqual(await db.accept(old), r1);
+    const copy = structuredClone(old);
+    const replay = db.accept(copy);
+    copy[1] = flip(copy[1]);
+    assert.deepEqual(await replay, r1);
     time++;
     // Independent connections must agree on an exact retry. Only one of
     // two different packets for the same revision may claim the next slot.
@@ -202,9 +217,12 @@ async function exercise(): Promise<void> {
       assert.deepEqual(peer.lookup(a.voter), [admitted, winner.value]);
       return { r2: receipt, r3: winner.value, latest: admitted, expected: totals };
     });
-    // Once observed, the deadline survives a backwards clock and a restart.
+    time--;
+    await assert.rejects(db.accept(late), /invalid-clock-or-size/);
+    // Even a revision gap must observe the deadline before it is refused.
+    // A subsequent rollback and restart must not revive the valid packet.
     time = deadline;
-    await assert.rejects(db.accept(late), /outside-window/);
+    await assert.rejects(db.accept(await packet(b, 3, [1, 0])), /outside-window/);
     time--;
     await assert.rejects(db.accept(late), /outside-window/);
     return results;

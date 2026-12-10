@@ -77,11 +77,9 @@ async function publishVerified(
   }
 }
 
-// A freeze that must wait for the archive has still read the clock at the
-// deadline. The latch is stored with that refusal, and when the clock is back
-// inside the window nothing more is reserved. This poll is open for an hour by
-// the real clock, so only the freeze sees the deadline.
-async function freezeLatches(
+// A revision gap and a freeze blocked on the archive must each latch
+// the deadline, even when the next request sees an earlier clock.
+async function deadlineLatches(
   clockAt: (second: number, during: () => Promise<void>) => Promise<void>,
   latch: (pin: string) => Promise<unknown>,
 ): Promise<void> {
@@ -95,31 +93,43 @@ async function freezeLatches(
   const trust = checkedTrust(read(join(dir, "election.json"))),
     roll = strings(read(join(dir, "roll.json")), "invalid-roll");
   const e = await B.election(trust[0], trust[1]);
-  await provision(owner, trust, roll, roles);
-  const cast = async (seat: number): Promise<Envelope> => {
+  const cast = async (seat: number, revision = 1): Promise<Envelope> => {
     const voter = await B.unlock(
       read(path("draining", "voters", seat + ".json")),
       readFileSync(path("draining", "voters", seat + ".pass"), "utf8").trim(),
     );
-    return B.authorize(e, voter, (await B.prepare(e, voter.voter, 1, [0])).body);
+    return B.authorize(e, voter, (await B.prepare(e, voter.voter, revision, [0])).body);
   };
   const reserved = await cast(1),
-    refused = await cast(2);
-  assert.deepEqual(await submit(intake, trust, reserved), { state: "pending" });
-  assert.deepEqual(await latch(pin), { ended: false, frozen: false });
-  await clockAt(stop, () =>
-    assert.rejects(freeze(close, trust, roll, archive, path("draining-board")), /archive-pending/),
-  );
-  assert.deepEqual(await latch(pin), { ended: true, frozen: false });
-  await assert.rejects(submit(intake, trust, refused), /outside-window/);
-  assert.deepEqual(await submit(intake, trust, reserved), { state: "pending" });
-  assert.deepEqual(
-    await rows(owner, "SELECT slots,retained FROM sv_box.poll WHERE pin=$1", [pin]),
-    [{ slots: "1", retained: "0" }],
-  );
-  // The checks that follow have the database to themselves.
-  for (const table of ["admission", "roll", "poll"])
-    await owner.query(`DELETE FROM sv_box.${table} WHERE pin=$1`, [pin]);
+    refused = await cast(2),
+    gap = await cast(2, 2);
+  for (const test of ["gap", "freeze"]) {
+    await provision(owner, trust, roll, roles);
+    await clockAt(e.start - 1, () => assert.rejects(submit(intake, trust, gap), /outside-window/));
+    assert.deepEqual(await submit(intake, trust, reserved), { state: "pending" });
+    await clockAt(e.start, () =>
+      assert.rejects(submit(intake, trust, refused), /invalid-clock-or-size/),
+    );
+    assert.deepEqual(await latch(pin), { ended: false, frozen: false });
+    await clockAt(stop, () =>
+      test === "gap"
+        ? assert.rejects(submit(intake, trust, gap), /outside-window/)
+        : assert.rejects(
+            freeze(close, trust, roll, archive, path("draining-board")),
+            /archive-pending/,
+          ),
+    );
+    assert.deepEqual(await latch(pin), { ended: true, frozen: false });
+    await assert.rejects(submit(intake, trust, refused), /outside-window/);
+    assert.deepEqual(await submit(intake, trust, reserved), { state: "pending" });
+    assert.deepEqual(
+      await rows(owner, "SELECT slots,retained FROM sv_box.poll WHERE pin=$1", [pin]),
+      [{ slots: "1", retained: "0" }],
+    );
+    // The checks that follow have the database to themselves.
+    for (const table of ["admission", "roll", "poll"])
+      await owner.query(`DELETE FROM sv_box.${table} WHERE pin=$1`, [pin]);
+  }
 }
 try {
   await owner.query(readFileSync(new URL("001_intake.sql", import.meta.url), "utf8"));
@@ -154,7 +164,7 @@ try {
   }
   const latch = async (of: string): Promise<unknown> =>
     (await rows(owner, "SELECT ended,frozen FROM sv_box.poll WHERE pin=$1", [of]))[0];
-  await freezeLatches(clockAt, latch);
+  await deadlineLatches(clockAt, latch);
   const start = Math.floor(Date.now() / 1000) - 10;
   const { pin, stop } = await setup(path("poll"), {
     start,
@@ -247,6 +257,7 @@ try {
   await assert.rejects(submit(intake, trust, await cast(outsider, 1, 0)), /unknown-key/);
   assert.equal((await rows(owner, "SELECT slots FROM sv_box.poll"))[0]?.["slots"], "0");
   const initial = await Promise.all([box.accept(first), box.accept(first)]);
+  await assert.rejects(box.accept(await B.authorize(e, alice, first[0])), /revision-conflict/);
   assert.deepEqual(await box.lookup(alice.voter), { state: "pending" });
   assert.deepEqual(initial, [{ state: "pending" }, { state: "pending" }]);
   assert.equal((await rows(owner, "SELECT slots FROM sv_box.poll"))[0]?.["slots"], "1");
@@ -283,7 +294,10 @@ try {
     }),
     { processed: 1, reason: "limit" },
   );
-  const previous = await submit(intake, trust, first);
+  const copy = structuredClone(first);
+  const replay = submit(intake, trust, copy);
+  copy[1] = "00".repeat(256);
+  const previous = await replay;
   assert(previous.state === "accepted");
   assert.deepEqual(await box.lookup(alice.voter), [first, previous.ticket]);
   const [retained] = files.values();

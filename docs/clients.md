@@ -2,7 +2,7 @@
 
 The five public clients verify **Format 2** evidence. Swift, Kotlin, Rust and Python use operation-specific functions in the [native C interface](../native/safevote.h). The Node TypeScript client invokes the same Lean checks through the local executable.
 
-The `_v1` suffix on native functions identifies the **C ABI revision**. It says nothing about the election record format. For compatibility tests, `make archive-cli` builds `safevote-archive` for [older JSON requests](wire.md) and `make reference-cli` builds `safevote-reference` for [`sv-box-1` examples](box-wire.md). There is no generic JSON call or legacy sealing operation in the client bindings.
+The `_v1` suffix identifies the **C ABI revision**. All five bindings accept Format 2 election records.
 
 ```sh
 make native
@@ -152,8 +152,7 @@ does not tell you why a recorded ballot was excluded.
 
 Run `make verify` to check [both sample receipts](../examples/sv2/rehearsal/).
 The [offline example](../scripts/verify-example.ts) passes the standalone
-Format 2 executable `safevote` to the Node binding. The Format 1 record commands
-remain available separately in `safevote-reference`.
+Format 2 executable `safevote` to the Node binding.
 `make clients` compares each binding’s response bytes with native Lean on
 valid and empty results, a wrong signed total, truncation and boundary inputs.
 

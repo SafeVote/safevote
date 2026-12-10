@@ -1,5 +1,6 @@
 // The reference service uses the native Lean verifier for all box-1 ballot operations.
 import type { BoxPlatform, BoxProtocol, CastBody, Election } from "./protocol.ts";
+import { W } from "../tests/reference/box/primitives.ts";
 import { runBox } from "./native-box.ts";
 import { answer } from "./results.ts";
 
@@ -17,7 +18,6 @@ function isBody(value: unknown, voter: string, rev: number): value is CastBody {
 /** Keep one snapshot per checked election. The host supplies randomness and
  * retains the opening nonces locally for a possible challenge. */
 export function leanBallot(platform: BoxPlatform): BoxProtocol {
-  const web = SafeVoteWeb;
   const configs = new WeakMap<Election, { pin: string; cfg: unknown }>();
   function context(e: Election): [string, unknown] {
     const saved = configs.get(e);
@@ -35,7 +35,7 @@ export function leanBallot(platform: BoxPlatform): BoxProtocol {
         ciphertexts.length !== e.width
       )
         throw Error("verifier-failure");
-      return ciphertexts.map(web.cipher);
+      return ciphertexts.map(W.cipher);
     } finally {
       input.fill(0);
     }
@@ -57,7 +57,7 @@ export function leanBallot(platform: BoxPlatform): BoxProtocol {
         "safevote-1",
         "box-challenge",
         trust,
-        [draft.body, marks.map(String), draft.openings.map((row) => row.map(web.scalar))],
+        [draft.body, marks.map(String), draft.openings.map((row) => row.map(W.scalar))],
       ]);
       try {
         const result = answer(await runBox("private-box", input), trust[0]);
@@ -70,7 +70,7 @@ export function leanBallot(platform: BoxPlatform): BoxProtocol {
     async prepare(e, voter, revision, marks) {
       const trust = context(e);
       const draws: string[] = [];
-      const coin = web.ballotCoins();
+      const coin = W.ballotCoins();
       const openings: bigint[][] = [];
       let input: Uint8Array<ArrayBuffer> | undefined;
       try {
@@ -80,14 +80,9 @@ export function leanBallot(platform: BoxPlatform): BoxProtocol {
           for (let i = 0; i < race.choices.length; i++) {
             const nonce = coin();
             row.push(nonce);
-            draws.push(
-              web.scalar(nonce),
-              web.scalar(coin()),
-              web.scalar(coin()),
-              web.scalar(coin()),
-            );
+            draws.push(W.scalar(nonce), W.scalar(coin()), W.scalar(coin()), W.scalar(coin()));
           }
-          draws.push(web.scalar(coin()));
+          draws.push(W.scalar(coin()));
         }
         input = platform.json([
           "safevote-1",

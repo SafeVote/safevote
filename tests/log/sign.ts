@@ -2,15 +2,9 @@
 // tests sign with, and the wire form of a policy. Every key is derived from a
 // seed and fit for nothing else.
 import * as log from "../reference/log.ts";
+import { modPow } from "../mod-pow.ts";
 import { rngFor } from "../fuzz/prng.ts";
-import {
-  generateKey,
-  modInverse,
-  modPow,
-  signPss,
-  type PssTweak,
-  type RsaKey,
-} from "../fuzz/rsa.ts";
+import { generateKey, modInverse, signPss, type PssTweak, type RsaKey } from "../fuzz/rsa.ts";
 import { hex, unhex } from "./answer.ts";
 
 const rsa = log.rsaPssSha256;

@@ -78,7 +78,6 @@
     "no-await-in-loop": "off"
   },
   "ignorePatterns": [
-    "ui/web/example.ts",
     "third_party/**",
     "references/**",
     "examples/**",
