@@ -8,6 +8,11 @@ ballots whose part for the contest counts
 the counted ballots whose style contains the contest — and the **cell** of a
 ballot is the pair `[unitId, category]` of its handle's roll leaf.
 
+**Running test profile.** The verifier checks integer sum tallies in
+[SVT1](tally-wire.md) and, after rule changes, [SVX1](amended-tally-wire.md).
+The open path, its cross-check and the export profiles below remain draft
+requirements.
+
 ## 10.1 The sum path (in full)
 
 As in `sv-box-1`, generalised to k of n, to selection limits and to subtotals.
@@ -56,9 +61,13 @@ before the row.
    `Σ_j n_j ≤ ballots × L` where the contest carries a limit proof
    (`tally.range`).
 
-`recount_sound` carries this: each total is the sum of the values the group's
-ballots encrypt in that column — for an ordinary mark, the number of ballots
-that mark the option. No individual ballot is decrypted. Votes not used are
+Each total must equal the sum of the values the group's ballots encrypt in
+that column. For an ordinary mark this is the number of ballots that mark
+the option. In Lean, [`aggregate_lifted`](../../SafeVote/Format2/SumAggregate.lean)
+relates individual openings to their product. Given an aggregate opening
+below the group order and honest guardian factors for the sharing polynomial,
+[`Checked.honest_total`](../../SafeVote/Format2/SumShares.lean) identifies the
+reported value. No individual ballot is decrypted. Votes not used are
 `ballots × L − Σ_j n_j` per group.
 
 A record MUST hold exactly one `count-row` for each path a contest needs —
@@ -239,10 +248,9 @@ the groups' totals equals the `totals` entry of the open-path count
 marking an option equals its homomorphic total; for a ranked contest, the same
 for the sum of ranks per candidate.
 
-**What the cross-check catches, and what it does not.** The homomorphic total
-rests on `recount_sound`, which is machine-checked today and needs no
-number-theoretic assumption. A shuffle that changes the total of any column
-therefore fails the cross-check, whatever its proof says. A shuffle that
+**What the cross-check catches, and what it does not.** Given a correct
+homomorphic total (§10.1), a shuffle that changes the total of any column
+fails the cross-check, whatever its proof says. A shuffle that
 moves marks between ballots and keeps every column's total passes it: two
 ballots that exchange their marks in one contest give the same totals. That
 the opened ballots are the counted ballots, each with its own marks together,

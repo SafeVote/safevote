@@ -1,17 +1,36 @@
 # 14. Test-vector plan
 
-Vectors are deterministic (all randomness from a fixed seed,
-[§3.5](03-context-hashing.md#35-nonce-derivation)) and synthetic. Each chapter
-ships positive vectors (a conformant input a verifier MUST accept) and negative
-vectors (one fault each, with the exact refusal code from
-[chapter 12](12-verification.md) the verifier MUST return). Every code of the
-registry has at least one negative vector; the table below names it. Vectors
-live under `examples/sv2/` when the format is built; this chapter is the plan
-the builders fill.
+## Existing checks
 
-The [nonce vectors](../../tests/Format2Nonce.lean) already check exact
-preimages and reduced scalars for both suites using synthetic seeds. Run
-`lake env lean --run tests/Format2Nonce.lean` after `make build`. The [integer contest vectors](../../tests/ContestProof.lean) cover exact part bytes, branch responses, all four challenge preimages by digest and tampered proofs. A [two-contest fixture](../../tests/DraftBallot.lean) starts from a seed and public-tag context and fixes the expected signing bytes and tracker. The [signed fixture](../../tests/SignedBallot.lean) adds a hybrid credential, a valid signature and a signature under the wrong context. The [roll fixture](../../tests/RollEvidence.lean) covers a three-unit head, one empty range, a personal path, a signed ballot bound to that roll and replacement checks. A [signed amendment](../../tests/RollAmendment.lean) covers both authorities and a witnessed checkpoint. The [lock fixture](../../tests/fixtures/lock.txt) adds issuer and reviewer record signatures and two successive checkpoints. Ceremony verification, the unit range proof and remaining registry combinations are open.
+The [signed rehearsal](../../examples/sv2/rehearsal/) includes a final record,
+the example’s definition pin and election code, and two receipts. Run `make verify` to check
+that the first ballot was superseded and its replacement counted. The
+[encoding examples](../../examples/sv2/encoding/) exercise the binary format.
+
+The [nonce vectors](../../tests/Format2Nonce.lean) check exact preimages and
+reduced scalars for both suites. Run `lake env lean --run tests/Format2Nonce.lean`
+after `make build`. The [integer contest vectors](../../tests/ContestProof.lean)
+cover part bytes, branch responses, challenge digests and tampered proofs.
+A [two-contest fixture](../../tests/DraftBallot.lean) fixes the signing bytes
+and tracker. The [signed fixture](../../tests/SignedBallot.lean) checks a
+hybrid credential and rejects a signature under the wrong context.
+The [lock fixture](../../tests/fixtures/lock.txt) includes the issuer and reviewer
+record signatures and two successive checkpoints.
+
+Run `make signed-ballot-test` for the [roll](../../tests/RollEvidence.lean),
+[signed amendment](../../tests/RollAmendment.lean), [ceremony replay](../../tests/Ceremony.lean),
+[closes](../../tests/Lifecycle.lean) and [integer tally](../../tests/Tally.lean).
+The roll cases cover a personal path and full-roll audit. A standalone unit
+range proof, private guardian share transport and full registry coverage remain
+open.
+
+## Conformance plan
+
+The table lists required coverage. Vectors must be synthetic and deterministic,
+with randomness from a fixed seed ([§3.5](03-context-hashing.md#35-nonce-derivation)).
+Each chapter needs conformant inputs a verifier MUST accept and single-fault
+inputs for which it MUST return the exact [chapter 12](12-verification.md)
+refusal code. The target is at least one negative vector per registered code.
 
 | chapter | positive vectors | negative vectors (→ code) |
 | --- | --- | --- |
@@ -28,6 +47,6 @@ preimages and reduced scalars for both suites using synthetic seeds. Run
 | 11 cast-as-intended | a draft-check recomputation that matches; an inclusion check; a `check-report`; a `refusal` | for the intake: a submission before the lock (`intake.not-open`), and one after the close of voting (`intake.closed`); a request for a post-cast seed check, which no method serves |
 | 12 verification | a full record passing steps 1 to 15 | one record per refusal code |
 
-The positive full-record vector is the Kanawha County design case
+The planned positive full-record vector is the Kanawha County design case
 ([MASTER_PLAN.md](../../MASTER_PLAN.md)): a US House contest with one selection
 and a write-in, at county scale, synthetic throughout.

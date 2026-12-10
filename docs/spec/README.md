@@ -1,10 +1,17 @@
 # SafeVote format 2 (`sv2`) — normative specification
 
-**Status — partially implemented draft.** The developer rehearsal (`make dev`),
-[local test elections](../organizer.md#run-a-complete-format-2-test-election)
-and default `safevote` executable use the Format 2 integer profile.
-The Lean executable `safevote-reference` still checks [`sv-box-1`](../box-wire.md)
-records in [offline recounts](../remote-box.md#recount-the-format-1-sample) and storage tests. See the [cutover plan](../open-work.md#replace-format-1).
+**Status — partially implemented draft.** Format 2 is the running format for
+the developer rehearsal (`make dev`), the [two-site test election](../organizer.md#run-a-complete-format-2-test-election)
+and the default `safevote` verifier. The [test definition](../../SafeVote/Format2/TestDefinition.lean)
+uses the integer suite, one Yes/No contest, public voter handles, hybrid
+credentials, replacement by reissue and a sum tally. The guardian secrets
+are public test material. Use fictional data only.
+
+The chapters specify a wider protocol than the running software implements.
+The [Format 1 reference checker](../remote-box.md#recount-the-format-1-sample)
+is built separately for historical [`sv-box-1`](../box-wire.md) examples and
+regression tests. The draft does not require wire compatibility with Format 1.
+See the [cutover plan](../open-work.md#replace-format-1).
 
 | Draft capability | Current boundary |
 | --- | --- |
@@ -19,12 +26,20 @@ records in [offline recounts](../remote-box.md#recount-the-format-1-sample) and 
 
 The [bounded admission audit](../assurance.md#whole-roll-admission-audit) covers every handle and feeds the closed election checker. The bounded sum recount does not cover the open tally path, encrypted write-ins or exports.
 
-The [candidate check](submission-wire.md) validates the signed return against a
-witnessed prefix. The [recording coordinator](../../remote/format2/coordinator.ts)
-commits witnessed appends in [SQLite](../../remote/format2/store.ts) or
-[PostgreSQL](../../deploy/postgres/format2.ts) and returns the same receipt
-on an exact retry. This draft is the implementation contract and need not
-remain compatible with `sv-box-1`.
+The [voter site](../../ui/format2-voter/README.md) checks a private assignment
+against a separately supplied digest before reading the election. A test
+device signs outside the browser. The [candidate check](submission-wire.md)
+validates the signed return against a witnessed prefix. The
+[recording coordinator](../../remote/format2/coordinator.ts) commits witnessed
+appends in [SQLite](../../remote/format2/store.ts) or
+[PostgreSQL](../../deploy/postgres/format2.ts) and returns the original evidence
+on an exact retry. The [offline checker](../../ui/receipt/README.md) compares a
+saved receipt with the signed final record under independent pins.
+
+The running workflow uses bounded [admission](admission-wire.md) and
+[tally](tally-wire.md) packets. The tiled publication layout, signed
+pre-inclusion promises and standalone inclusion receipts in [chapter 7](07-log.md)
+remain draft requirements for that workflow.
 
 `sv2` gathers every breaking change into one format. The encoding is
 deterministic CBOR ([chapter 2](02-encoding.md)). The record is a tiled Merkle
@@ -98,7 +113,7 @@ ballots from the public is excluded
 ([§4.15](04-definition-policy.md#415-what-no-definition-can-switch-off)). A
 record cannot both fix each vote unconditionally and hide it unconditionally,
 so a type with lasting secrecy has a count whose soundness is computational.
-The Lean theorem `recount_sound` speaks of ciphertexts that determine what
+The Format 1 theorem `Box.recount_sound` speaks of ciphertexts that determine what
 they encrypt; a type that hides the vote needs a soundness statement of its
 own.
 
@@ -295,9 +310,10 @@ format is declared stable.
    refused when a witness or canvass threshold is not above half its members?
    *Known:* two differing closes then need no member to have signed both
    ([§13.7](13-trust.md#137-what-each-declared-choice-rests-on)); the Lean
-   theorems cover three of four. *Options:* a validity rule, or the choice
-   left to the authority and shown in the rule list. *Settles it:* a decision,
-   and the theorem for any threshold above half.
+   [checkpoint theorems](../../SafeVote/Log/Quorum.lean) cover general
+   thresholds. *Options:* a validity rule, or the choice left to the authority
+   and shown in the rule list. *Settles it:* a policy decision and a proof for
+   the two kinds of Format 2 close.
 3. **A wrong style or unit on the roll.** *Question:* how is a voter moved to
    another style after the lock? *Known:* a `roll-amend` replaces a credential
    and nothing else ([§5.4](05-roll-credentials.md)). *Options:* a second kind
@@ -317,8 +333,8 @@ format is declared stable.
    specification's construction ([§5.2](05-roll-credentials.md)). *Settles
    it:* an outside review, or a standard that defines such a composite.
 6. **Lean for the new primitives.** *Question:* what do the verifier's
-   theorems stand on in `sv2`? *Known:* the theorems of today are proved for
-   the integer suite with SHA-256. For P-384 the associativity of the group
+   theorems stand on in `sv2`? *Known:* the running ballot and tally
+   checks instantiate the integer suite with SHA-256. For P-384 the associativity of the group
    law and the number of points are not proven, which is why a verifier may
    add the check of
    [§13.10](13-trust.md#1310-which-suites-answer-which-adversary); the
@@ -345,9 +361,9 @@ format is declared stable.
     ranked contests under encryption ([§6.6](06-ballot.md)), list systems
     ([§4.7](04-definition-policy.md)) and the shuffle type `hash-only`
     ([§10.2](10-tally.md)). Each is named so that adding it later is additive.
-11. **Test vectors.** [Chapter 14](14-test-vectors.md) is a plan; the vectors
-    come with the implementation. A second verifier written from this text
-    alone is the test of the text.
+11. **Test vectors.** [Chapter 14](14-test-vectors.md) separates the existing
+    fixtures from the full conformance plan. A second verifier written from
+    this text alone is the test of the text.
 
 ## Chapters
 

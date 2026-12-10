@@ -148,8 +148,8 @@ from the responses and the challenges and feeds them in. Field order is exact.
   commitments and `U_j = g^{v_j} · C_j^c` the recomputed commitments, one per
   coefficient ([§9.2](09-guardians.md)).
 - The selection, limit and share proofs are "strong Fiat–Shamir": the statement
-  and the context are inside the hash. This is the binding Lean proves today
-  for the 0/1 and share proofs (`bit_input_fixes`, `share_input_fixes`); the
+  and the context are inside the hash. The Format 1 proofs establish this
+  for their own transcripts (`bit_input_fixes`, `share_input_fixes`). The
   [integer selection and limit proofs](../assurance.md#integer-contest-proofs)
   now have their own `Scope.input_fixes` theorem. They bind `H_B`, which
   commits to the handle, credential, revision and style. The key binding

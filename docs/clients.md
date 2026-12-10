@@ -241,11 +241,11 @@ The bridge initializes Lean once per process and attaches calling POSIX threads.
 | Python | [SafeVote.verify_recorded](../clients/python/safevote.py) | Construct `SafeVote` with an absolute path to the shared library. Pass the mode, both pins and the original evidence bytes to the method. |
 | TypeScript on Node | [verifyRecorded](../clients/typescript/safevote.ts) | Supply the executable path, mode, pins and evidence as shown in the [recording example](#format-2-recording-evidence). The adapter uses a synchronous local subprocess. Use a worker when integrating with an interactive host. |
 
-The [client checks](../scripts/check-clients.sh) compile or load each wrapper and compare replies on shared Format 2 fixtures. These include a [credential replacement](../tests/fixtures/revision.txt) and [signed views of a log](../tests/fixtures/views.txt). The checks exercise both accepted evidence and refusals such as truncated input and a wrong election code. Run the [private session checks](#private-session-bindings) separately.
+The [client checks](../scripts/check-clients.sh) compile or load each wrapper and compare replies on shared Format 2 fixtures. These include a [credential replacement](../tests/fixtures/revision.txt) and [signed views of a log](../tests/fixtures/views.txt). The checks exercise both accepted evidence and refusals such as truncated input and a wrong election code. `make clients` also runs the [private session checks](#private-session-bindings) for the four native bindings.
 
 ```sh
 make clients                         # all five host toolchains
-scripts/check-clients.sh python rust # selected hosts, after make build native
+scripts/check-clients.sh python rust # selected hosts, after make poll-cli native
 ```
 
 The checks use Python 3, Swift with Foundation, Rust with edition 2024 support, Node with native type stripping, and Kotlin with a JDK. On macOS, `brew install kotlin` installs the compiler and OpenJDK. The smoke test locates that JDK automatically. Elsewhere set `JAVA_HOME` to the JDK and put `kotlinc` on PATH. An explicit `JAVA_HOME` always wins. All five adapters were exercised on macOS arm64. The Linux core tests exercise the Python binding after moving the pair to a fresh folder. The other four clients still need Linux coverage.
@@ -261,8 +261,10 @@ The [offline practice ballot](../ui/README.md) runs the same `build/wasm/draft.h
 Use the [private test header](../native/safevote_draft.h) and the
 [shared Lean adapter](../SafeVote/Format2/PrivateDraft.lean) for synthetic
 elections only. This interface has no live mode. It is never exposed
-through the public verification CLI. The ordinary voter service still
-uses `sv-box-1`.
+through the public verification CLI. The [Format 2 voter site](../ui/format2-voter/)
+uses the [private Wasm worker](../wasm/README.md#private-format-2-review)
+for the same Lean draft operations. The [Node binding](../clients/typescript/safevote.ts)
+is a client for public evidence only.
 
 To display the ballot, call `safevote_draft_present_v1` with the two pins,
 handle, current credential and pre-close SVA1 evidence. Swift, Kotlin,

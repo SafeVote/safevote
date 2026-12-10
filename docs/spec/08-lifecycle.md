@@ -21,8 +21,11 @@ and reports.
 
 Two quorums of t out of m members share at least 2t − m of them, so two
 differing closes of one kind need that many members to have signed both;
-`conflicting_closes` and `quorum_intersect` prove this today for three of
-four. A threshold at or below half the members gives no such bound
+the [Format 1 close theorem](../../SafeVote/Box/Framing.lean) covers three
+of four. The [Format 2 checkpoint theorems](../../SafeVote/Log/Quorum.lean)
+cover general thresholds for signed checkpoints. The [close reader](../../SafeVote/Format2/Close.lean)
+checks the declared quorum for each kind of close. A threshold at or below
+half the members gives no positive intersection bound
 ([§13.7](13-trust.md)).
 
 **Fingerprints.** `fingerprints` is a list of `[hash, value]` pairs, in
@@ -52,8 +55,9 @@ over the record yields all of them, by finalising a copy of the running state
 at each such row.
 
 The first registered token is `shake256-48`: SHAKE256 (FIPS 202) with 48 bytes
-of output. A producer SHOULD write it in both closes and in every count row,
-and the reference implementation does. A verifier that implements the function
+of output. A producer SHOULD write it in both closes and in every count row.
+The [test close producer](../../SafeVote/Format2/CloseProducer.lean) uses empty
+fingerprint lists. A verifier that implements the function
 MUST recompute the value and refuses a difference (`log.fingerprint`). A
 verifier that does not implement the function says in its result that the
 fingerprint was not checked. No other check of this specification depends on
@@ -86,9 +90,11 @@ the close of canvass. A single canvass key signs a decision; the canvass quorum
 authorises the whole set when it signs the close of canvass, which fixes it.
 
 Only coarse reason codes are public ([chapter 12](12-verification.md) registry);
-the detail stays in the private eligibility file. This is the public form of the
-reconciliation the running `Reconcile.lean` performs: the verifier checks that
-the tally used exactly the ballots the decisions allow.
+the detail stays in the private eligibility file. The separate
+[private reconciliation model](../../SafeVote/Reconcile.lean) ranks returns
+across channels. The public verifier checks how the signed decisions affect
+the counted set. The running rehearsal uses automatic eligibility and no
+intervening decision rows.
 
 VVSG 10.2.1-C to -F require that a ballot with any indirect link to the voter is
 not counted until eligibility is settled, that the link is removed first, and
@@ -128,11 +134,11 @@ Where the definition was amended after the lock, the policy read here is that
 of its last version, and whether the part of a counted ballot counts for a
 contest is decided by [§4.9](04-definition-policy.md).
 
-`counted_iff_last` and `counted_selected` are restated over handle, amendment
-order and decision ("counted if and only if it is the last countable ballot of
-its handle"); `recount_sound` then reads "each total is the sum of the values
-the counted ballots encrypt" over this set. The tally
-([chapter 10](10-tally.md)) MUST use exactly this set.
+The [Format 2 selection theorems](../../SafeVote/Format2/Canvass.lean)
+`counted_iff_last` and `counted_selected` characterize the last eligible
+ballot for each handle. The tally ([chapter 10](10-tally.md)) MUST use
+exactly this set. The [integer total theorem](../../SafeVote/Format2/SumShares.lean)
+has separate hypotheses about the aggregate opening and guardian factors.
 
 ## 8.4 Replacement and channel precedence
 

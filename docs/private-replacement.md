@@ -1,21 +1,25 @@
 # Private replacements and competing returns
 
-**Design target for a future protocol.** Keep [the public box](box-wire.md) interoperable with its existing evidence. The [private decision procedure](reconciliation.md) is an executable specification for the next experiment. It is currently unsafe to filter public ciphertexts using a private list of winners. A public observer must be able to check the connection between the admitted records, the private decision rule and the encrypted aggregate.
+**Design target for a future protocol.** The [private decision procedure](reconciliation.md) is an executable specification for the next experiment. It is currently unsafe to filter public ciphertexts using a private list of winners. A public observer must be able to check the connection between the admitted records, the private decision rule and the encrypted aggregate.
 
 ## The privacy conflict
 
-Suppose Alice shows somebody her first tracker. They then demand that she leave the vote unchanged. Today the public record binds that tracker to a key, revision and time. Searching later admissions reveals a replacement even if Alice keeps her phone and all later receipts private. Removing the word “superseded” from a website cannot hide that link. If auditors select the final authorizations in private, observers must trust them to choose the right set. A correct decryption proof alone can authenticate the wrong input set.
+Suppose Alice shows somebody her first tracker. They then demand that she leave the vote unchanged. In Format 2, the tracker identifies a ballot with a public voter handle and revision. The [handle stays the same](spec/08-lifecycle.md) when the voting key changes. Anyone who finds that ballot in the public record can spot a later ballot under the same handle, even if Alice keeps her phone and all later receipts private. Removing the word “superseded” from a website cannot hide that link. If auditors select the final authorizations in private, observers must trust them to choose the right set. A correct decryption proof alone can authenticate the wrong input set.
 
-| Observer | Current public box | Goal for the next experiment |
+| Observer | Format 2 public record | Goal for the next experiment |
 | --- | --- | --- |
-| Anyone with a receipt | Check acceptance, inclusion and final status. Observe every revision under that key. | Verify inclusion of an opaque encrypted submission. A transferable receipt alone should reveal no later activity. |
+| Anyone with a receipt | Check acceptance, inclusion and final status. Observe every revision under that handle. | Verify inclusion of an opaque encrypted submission. A transferable receipt alone should reveal no later activity. |
 | Voter with a private verification capability | Same public status as anyone else. | Check privately which return was effective, with recovery and no requirement for another phone. Define what a coercer who also takes the capability learns. |
-| Registrar | Can retain a correspondence between a person and a voting key. | Verify unique eligibility and rotation without publishing identity links or learning the candidate selection. |
-| Auditor | Recompute the winning revision for each public key. | Verify correct private selection, exact coverage of the inventory and the resulting aggregate without learning which rows belong to the same person. |
+| Registrar | Can retain a correspondence between a person and a handle. | Verify unique eligibility and rotation without publishing identity links or learning the candidate selection. |
+| Auditor | Recompute which ballot, if any, counts for each handle. | Verify correct private selection, exact coverage of the inventory and the resulting aggregate without learning which rows belong to the same person. |
 
 This would change what a receipt proves. Preserve the old status meanings for existing records. Introduce a new version only after an independent review of the evidence and voter experience.
 
 ### What the current public record reveals
+
+The Format 2 [admission audit](spec/admission-wire.md) checks the sequence of revisions across a credential change. That continuity makes later activity visible. The [Format 1 box](box-wire.md) exposed a similar link through the voting key itself, together with a signed time for each admission.
+
+#### Format 1 comparison
 
 Run `make reference-cli && node tests/test_evidence.ts`. The [synthetic test](../tests/test_evidence.ts) starts two histories with the same two signed returns. One voter replaces a return in each history. The voter doing so changes between histories. Lean verifies each history separately. Both have two voters, three admissions, the same slots, times and revision numbers, and a 1–1 tally with no blanks. Each observer needs only one history.
 
@@ -23,7 +27,7 @@ Run `make reference-cli && node tests/test_evidence.ts`. The [synthetic test](..
 | --- | --- |
 | Earlier receipt holder | Find the tracker in a public admission, then look for that voting key in later rows. The same receipt is counted in one history and superseded in the other. Hiding the status label leaves this link intact. |
 | Issuer working with intake | A retained enrollment mapping ties a person to the key on admitted rows, even without a receipt. |
-| Compromised recovery service | If it holds the current encrypted backup and knows whose it is, the visible public modulus suffices to link revisions without the passphrase. A recovery server is optional. |
+| Compromised recovery service | Anyone who holds the encrypted Format 1 backup and knows whose it is can link revisions using the public modulus without the passphrase. |
 | Observer of the voting device | Someone watching each marking session also sees the choices before encryption. The test models that view using synthetic marks. |
 
 The tracker links activity under a key. By itself it gives neither a civil identity nor a decryption key. Hiding the link would address only one part of coercion resistance. The test compares alternative histories. Two different witnessed closes actually presented for one election would be a conflict.
@@ -49,4 +53,4 @@ This is a private check with explicit inputs. The checker sees the links. A defi
 
 Next compare candidate proof systems on proof size, verifier memory, trusted setup, proving time, threshold operation and the information revealed to each participant. No proof system or corruption threshold for private selection has been chosen. A single prover seeing all person-to-return links is a privacy risk even with a zero-knowledge public transcript. Evaluate distributed proving and the effects of retained enrollment logs, traffic timing, rare ballot styles and small groups.
 
-Repeat the [two-history test](#what-the-current-public-record-reveals) for each proposed public transcript. Reject a proposal if an earlier receipt and public data alone reveal a replacement. Distinguish hiding a public revision link from coercion resistance. Two colluding decryption guardians in the current configuration can still read individual ciphertexts. A ledger commitment cannot repair that trust boundary.
+Repeat the [two-history test](#what-the-current-public-record-reveals) for each proposed public transcript. Reject a proposal if an earlier receipt and public data alone reveal a replacement. Distinguish hiding a public revision link from coercion resistance. Two colluding decryption guardians in the Format 1 experiment can still read individual ciphertexts. The Format 2 rehearsal uses public test coefficients and offers no ballot secrecy. A ledger commitment cannot repair that trust boundary.

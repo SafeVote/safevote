@@ -58,7 +58,8 @@ An `option` carries `kind` (`candidate`, `choice`, `write-in`, `party`, `list`,
 `list-candidate`, `blank`), `candidateIds`, `endorsementPartyIds`, `name` and
 external ids. The reserved final option of `sv-box-1` ("Leave blank") becomes an
 explicit option of kind `blank` where the policy or law wants an abstention
-choice; a contest with L = 1 and a `blank` option is today's behaviour.
+choice. The [test election](../../SafeVote/Format2/TestDefinition.lean) has
+only Yes and No columns. Leaving it blank records an undervote.
 
 The encrypted ballot has one column per option **in the definition's canonical
 option order**, followed by one column per write-in slot where the contest's

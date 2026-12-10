@@ -5,6 +5,14 @@ declared and the format sets no default
 ([§4.12](04-definition-policy.md)). Two methods are registered, `draft-check`
 and `second-device`; others are reserved (§11.3).
 
+**Running test profile.** The [test definition](../../SafeVote/Format2/TestDefinition.lean)
+lists `draft-check`. The [voter workflow](../../ui/format2-voter/README.md)
+lets a voter review the plaintext selection and compare a signing-request
+digest. That comparison identifies a file. It cannot establish which marks
+the ciphertexts encrypt. Checking a saved [receipt](../../ui/receipt/README.md)
+establishes the tracker’s status in a supplied final record. Neither action
+performs the challenge and independent recomputation specified below.
+
 ## 11.1 Draft check
 
 Before casting, the device builds a sealed draft and the voter may challenge it:

@@ -1,6 +1,6 @@
 # Observe a streamed Lean recount in a browser
 
-Run this opt-in probe from the repository root. It accepts only the committed synthetic example (`sample`, the default) or the deterministic six-admission test case (`interleaved`, seed 42). It cannot select an external record. Use a trusted local Wasm build and the matching native Lean executable, `safevote-reference`.
+This probe measures the Format 1 reference reader. For Format 2, use the [signed recount profiler](README.md#profile-the-signed-recount-locally). Run the probe from the repository root. It accepts only the committed synthetic example (`sample`, the default) or the deterministic six-admission test case (`interleaved`, seed 42). It cannot select an external record. Use a trusted local Wasm build and the matching native Lean executable, `safevote-reference`.
 
 ```sh
 CHROMIUM=/path/to/chromium make wasm-recount-benchmark
@@ -21,11 +21,11 @@ Run `make wasm-device` to write `build/device/recount-sample.html`. For six synt
 
 ### Desktop checks of the portable page
 
-With the [portable module](../docs/shared-core.md#browser-rollout) starting `7dee0165`, the sample completed in 3.73 seconds in desktop Chromium and 3.53 in desktop WebKit. The six-admission example took 5.65 and 5.49 seconds respectively. Peak linear memory rounded to 8.6 MiB in all four runs. Both cancellation checks passed each time. These are individual integration runs under concurrent load. They establish that the portable page works in those engines. Collect fresh timings on phones before setting a device budget.
+In a historical run with the [Format 1 module](../docs/shared-core.md#historical-format-1-measurements) starting `7dee0165`, the sample completed in 3.73 seconds in desktop Chromium and 3.53 in desktop WebKit. The six-admission example took 5.65 and 5.49 seconds respectively. Peak linear memory rounded to 8.6 MiB in all four runs. Both cancellation checks passed each time. These are individual integration runs under concurrent load. They describe that module and those desktop runs. Collect fresh timings on phones before setting a device budget.
 
 ## Reading the results
 
-The script compiles the browser client in memory. Only the test page adds a startup marker and a linear memory reading to the worker protocol. A third run marks the arrival of a long chunk inside the worker. The production bundle has no probes. Each run must reproduce the native Lean verdict byte for byte, acknowledge every chunk in order, and cancel a second recount cleanly. A 120-second watchdog bounds each browser operation.
+The script compiles the browser client in memory. Only the test page adds a startup marker and a linear memory reading to the worker protocol. A third run marks the arrival of a long chunk inside the worker. The probes are confined to the benchmark page. Each run must reproduce the native Lean verdict byte for byte, acknowledge every chunk in order, and cancel a second recount cleanly. A 120-second watchdog bounds each browser operation.
 
 Both reports include the module digest, fixture and byte counts. The automated report also includes the engine and version. To interpret it, use these definitions.
 

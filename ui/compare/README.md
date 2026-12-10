@@ -3,7 +3,9 @@
 This developer preview checks the bounded Format 2 integer profile. It
 runs the Lean verifier in a WebAssembly worker. The page opens from disk,
 with no server, sign-in, installation or external assets. Use synthetic
-evidence only. The current voter site uses a different record format.
+evidence only. The [hosted poll](../../docs/organizer.md#run-a-complete-format-2-test-election)
+produces an SVT1 record. The comparison tool also accepts SVX1 records
+from elections with rule changes.
 
 ![Offline comparison of two election records](../../docs/screenshots/compare-records.png)
 

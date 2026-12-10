@@ -94,7 +94,7 @@ Times are seconds from the start of the shot. The shots play in the order writte
 
 `make video-script` and every render check the narration against the timing. A line that cannot be spoken before the next line or the end of the shot, at the `pace` set at the top of the storyboard, is reported.
 
-**Wording must stay true.** The film says what the software does today, in the terms of the [glossary](../docs/glossary.md). [How it works](../docs/how-it-works.md) is the source for each step and for the comparison with a mailed ballot. The voters, candidates, trackers and totals on screen are fictional.
+**Scope of the film.** The film illustrates the intended phone experience. The current Format 2 rehearsal uses temporary signing processes on the test host. Its receipt identifies a ballot within signed evidence. It carries no signature of its own. Use the [glossary](../docs/glossary.md) when describing the running software. [How it works](../docs/how-it-works.md) is the source for each step and for the comparison with a mailed ballot. The voters, candidates, trackers and totals on screen are fictional.
 
 ### A shot
 

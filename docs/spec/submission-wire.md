@@ -116,7 +116,20 @@ On success the JSON includes `check` set to `recorded`, the position, revision a
 3. Give the proposed text to the signing callback outside the transaction. After any interruption, `resume` rechecks the reserved ballot or reissue against the prior history and requests the same checkpoint. A refusal or missing witness leaves the reservation in place.
 4. Lean checks the signed extension. One transaction stores the new SVA1 and the note for that slot. Concurrent identical requests return the first committed history even if another signature set was also valid.
 
-This small synthetic store keeps every complete history. It assumes a single durable database, without rollback or cloning. No voter receipt UI, external archive, election clock or independent witness service is implied. [The Quint model](../../specs/README.md#format-2-recording) states the safety assumptions.
+The [recording coordinator](../../remote/format2/coordinator.ts) uses this
+protocol with SQLite or [PostgreSQL](../../deploy/postgres/format2.ts). The
+[recording model](../../specs/README.md#format-2-recording) assumes a single
+durable primary without rollback or cloning.
+
+Both supervised polls also keep a [separate local copy](../../remote/format2/prefix.ts)
+of the witnessed history. The [retention adapter](../../remote/format2/retained-store.ts)
+checks continuity before signing and retains the committed history before
+acknowledging a change. If the primary commits first and retention fails,
+retry the exact signed bytes. The [voter site](../../ui/format2-voter/README.md)
+saves an encrypted pending return for this purpose. A retry for an older
+position must agree with the later retained log. It never moves the saved
+head backwards. See the [storage limits](../hosting.md) and
+[history comparison](admission-wire.md#compare-two-admission-histories).
 
 ## Freeze before closing
 
@@ -124,7 +137,16 @@ Call `store.freeze(expected)` with the size and root the operator intends to clo
 
 After a successful freeze, a new ballot or credential change fails with `recording-frozen`. An exact committed retry can still retrieve its original evidence. Freezing the same head again returns the same verified history, even after reopening SQLite. Send those bytes to the [close commands](tally-wire.md#from-witnessed-admissions-to-a-final-packet).
 
-The [Quint model](../../specs/freeze.qnt) treats SQLite write transactions as atomic. The [store tests](../../tests/test_recording_store.ts) check a pending signature, a stale head, a competing signature after freeze, reopening and a valid new ballot after a zero-turnout freeze. The freeze does not enforce election time or detect a restored database. Use the [finalization journal](tally-wire.md#resume-a-frozen-election) to retain the subsequent signatures.
+The [Quint model](../../specs/freeze.qnt) treats SQLite write transactions as atomic. The [store tests](../../tests/test_recording_store.ts) check a pending signature, a stale head, a competing signature after freeze, reopening and a valid new ballot after a zero-turnout freeze. The freeze does not enforce election time.
+
+Before close signing the supervised poll also marks the retained head frozen,
+binding its size, root and exact history digest. An interrupted write can be
+completed from the verified frozen primary. Once the retained marker is
+present, an open primary at the same head fails recovery. Restoring both
+databases together can still conceal rollback. The
+[finalization journal](tally-wire.md#resume-a-frozen-election) retains the
+subsequent signatures. A [completed poll archive](../organizer.md#check-an-archived-result-after-database-loss)
+requires the final signed record and an independently kept summary.
 
 ## Sign a test checkpoint
 

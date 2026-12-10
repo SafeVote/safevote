@@ -4,7 +4,7 @@ The voter should run the definitions we prove things about. Implement each proto
 
 | Host | Execution path | Responsibility |
 | --- | --- | --- |
-| Browser | Lean-generated C compiled to WebAssembly in a dedicated worker | Provide fresh randomness, keep openings private, authorize the tracker, move bytes and show progress. Terminate the worker on cancellation or error. |
+| Browser | Lean-generated C compiled to WebAssembly in a dedicated worker | Provide fresh randomness, keep choices and seeds private, request a signature over the reviewed ballot header, move bytes and show progress. Terminate the worker on cancellation or error. |
 | Swift, Kotlin via JNI, Rust, Python | [Native C ABI](clients.md) by default | Manage buffers and threads. Test on each target OS and architecture. Use the same Wasm module where isolation or packaging makes it preferable. |
 | Node TypeScript | Local Lean executable with bounded Format 2 requests | Pass the expected mode, independent definition and election pins and original record. The service can transport evidence but cannot supply the voter's verdict. |
 
@@ -33,8 +33,8 @@ message chooses that library.
 | Operation | Current Lean build | Direction and evidence required |
 | --- | --- | --- |
 | Native public verification | Lean uses GMP on the tested Mac. | Keep it where available. Check the actual linked library and repeat the tests on each mobile target. |
-| Browser public verification | Lean public proof optimizations plus HACL* for eligible group powers. | Measure signed records at realistic sizes, cancellation and peak memory. |
-| Browser sealing | Lean with pinned HACL* for bounded 4096-bit powers. | Compare against native ballot bytes. Review the complete secret path and measure on phones before real use. |
+| Browser public verification | Portable Lean arithmetic with public proof optimizations. | Measure signed records at realistic sizes, cancellation and peak memory. |
+| Browser sealing | Portable Lean arithmetic in the private draft worker. | Compare against native ballot bytes. Review the complete secret path and measure on phones before real use. |
 | Native sealing | Ordinary Lean arithmetic in synthetic tests. | Compare vetted constant-time paths independently. Public verification speed does not qualify GMP for private exponents. |
 
 ### Why speed changes by platform
@@ -72,7 +72,7 @@ assumptions, Lean proofs and checks on the compiled code. The format 2 developer
 
 The [browser file reader](../ui/format2-voter/assignment.ts) checks the exact assignment bytes against a separately supplied SHA-256 code. The [voter session](../ui/format2-voter/session.ts) then uses Lean to check the assignment against the witnessed history before showing the ballot. The [browser host](../ui/format2-voter/app.tsx) hands the voter a request for a separate signing device. Once the signature has been checked, the session saves an [encrypted copy](../ui/format2-voter/retry.ts) of the exact signed submission before sending it. A retry reuses those bytes.
 
-The Format 1 operator uses [Lean tabulation](../SafeVote/Box/Tabulate.lean) to recover bounded counts from two verified shares. The operator must replay the complete signed record before accepting them. The browser never runs the operator search. Format 2 uses the Lean codec and log in the running service. Their [independent TypeScript counterparts](../tests/reference/README.md) run only in tests and vector generation. See [open work](open-work.md#first-priority--one-lean-core).
+The running service uses Lean for the Format 2 codec, log and election rules. The [independent TypeScript test oracles](../tests/reference/README.md) supply vectors and expected results for differential checks. They are excluded from the deployed clients. The [Format 1 tabulator](../SafeVote/Box/Tabulate.lean) remains available to reference tests through `safevote-reference`.
 
 ### Checking a saved receipt
 
@@ -82,19 +82,19 @@ Run `make receipt-test` for [session checks](../ui/receipt/test-session.ts) and 
 
 ## What crosses the boundary
 
-- **Recount.** Take the independently obtained pin, an optional private receipt and the ordered, LF-terminated public bytes. Feed the same Lean `Box.Reader` used by the CLI. Require the verified result, close, counts and receipt disposition or a refusal. A trap, malformed answer, exhausted budget or unavailable module is a failed check. Never retry through another algorithm or accept a server total. Bound memory before copying and feed chunks directly from the file stream.
-- **Seal.** The host gets cryptographic randomness from the platform. For `sv-box-1` it supplies fresh random scalars for encryption and proofs. The [format 2 draft](spec/03-context-hashing.md) instead specifies one fresh 32-byte seed per preparation with context-bound derivation in Lean. Keep the two formats distinct. Lean validates the context, choice ranges and randomness shape, builds the ciphertexts and proofs and returns the unsigned body. The device retains the openings for a possible challenge. Destroy a challenged draft and use fresh randomness before casting. Never transmit marks, seed, openings or signing keys, or put them in logs or persistent UI state.
-- **Authorize.** Keep passkeys, voting credentials, signing, storage, user interaction and delivery in the platform. Sign only the tracker of the reviewed body. A retry after uncertain delivery must reuse the saved signed envelope. Intake, publication, witnesses and any ledger remain outside this core.
+- **Recount.** Supply the independently obtained definition pin and election code with the original signed Format 2 record. Lean verifies the history, close and tally. For a [saved receipt](#checking-a-saved-receipt), match the tracker and revision against the verified ballot dispositions. Reject malformed replies, worker failures and exhausted budgets without displaying a server total as verified.
+- **Seal.** Supply the [private draft](clients.md#private-format-2-test-sessions) with a fresh 32-byte seed from the platform, the witnessed history, credential and choices. Lean validates the context and choices, derives the randomness, and prepares and checks the encrypted ballot. Keep the seed and marks out of requests to the service, persistent UI state and logs.
+- **Authorize.** The platform signs the exact input returned with the tracker under the ballot-header context. A tracker alone cannot authorize the ballot. Complete the one-shot draft with the signature and a fresh copy of the witnessed history. After uncertain delivery, retry with the same signed submission.
 
 ## Why compile ahead of time
 
 The [Lean FFI](https://lean-lang.org/doc/reference/latest/Run-Time-Code/Foreign-Function-Interface/) exposes generated C functions with explicit ownership. Pin the compiler, matching runtime, standard library and target SDK together. The [upstream Emscripten configuration](https://github.com/leanprover/lean4/blob/v4.36.0/src/CMakeLists.txt) uses threads. [Emscripten's browser requirements](https://emscripten.org/docs/porting/pthreads.html) include cross-origin isolation for shared memory. SafeVote must also work from a local file. A single-threaded WASI reactor in a worker avoids shared memory and a server requirement. Restrict imports and expose only the operations the page needs.
 
-We also tried the [matching Lean VIR interpreter](https://github.com/leanprover/lean-vir/releases/tag/v4.36.0). It needed a proved substitution for modular exponentiation and extra source preparation. On an Apple M5 Max, three runs per engine on the [sample election](../examples/box-1/) took 11.3–11.8 seconds in WebKit 27.2 and 13.5–14.2 seconds in Chromium 158. The existing TypeScript path took 0.93–0.94 and 1.42–1.43 seconds respectively. Native Lean took about 0.35 seconds including startup. Cases were counted, superseded and one altered total. These local measurements exclude browser download time. They justify testing direct compilation before committing to an interpreter.
+An earlier Format 1 experiment used the [matching Lean VIR interpreter](https://github.com/leanprover/lean-vir/releases/tag/v4.36.0). It needed a proved substitution for modular exponentiation and extra source preparation. On an Apple M5 Max, three runs per engine on the [sample election](../examples/box-1/) took 11.3–11.8 seconds in WebKit 27.2 and 13.5–14.2 seconds in Chromium 158. The retired TypeScript implementation took 0.93–0.94 and 1.42–1.43 seconds respectively. Native Lean took about 0.35 seconds including startup. Cases were counted, superseded and one altered total. These local measurements exclude browser download time. They justify testing direct compilation before committing to an interpreter.
 
 ## Measured browser prototype
 
-Run [the pinned build](../wasm/README.md) with `make wasm-test`. The voter bundle embeds the module inside its integrity-checked script and works from disk. A fresh Lean worker checks the actual unsigned ballot before review and again on challenge. On challenge Lean also checks the ciphertexts against the private openings and marks. The platform handles configuration display, tracker authorization and credential operations. The rehearsal compares native and Wasm builds of the same Lean algorithm.
+Run [the browser checks](../wasm/README.md#try-it) with `make wasm-test`. The Format 2 exercise checks the guided rehearsal and receipt page. Separate Format 1 reference tests exercise the streaming reader, sealing and challenge operations against `safevote-reference`. Those tests use synthetic records and a dedicated module outside the voter site.
 
 The separate [format 2 worker](../wasm/README.md#use-the-experimental-format-2-verifier) accepts public binary records only. It keeps one Lean instance per session and accepts one request at a time. Aborting, timing out or receiving a malformed reply ends the session. In both Chromium and WebKit the direct and worker clients matched native Lean on 483 encoding and log-entry checks and 206 Merkle decisions. The same paths agree on 11 checkpoint cases with real composite signatures and check the signed two-entry and three-entry views of the [native lock fixture](../tests/fixtures/lock.txt). The host supplies trusted worker and module bytes and an independently authenticated origin, intake key, witness list and threshold. The [13 receipt cases](../wasm/test-receipt.ts) exercise the signed entry at index two, substitutions and an authenticated leaf that fails entry decoding. Lean checks the canonical entry, path, position, note and quorum together. This establishes inclusion at that checkpoint. Freshness, consistency, ballot verification and counting remain separate.
 
@@ -300,6 +300,10 @@ assertion](../wasm/lean-layout.h) rejects a one-word layout. Rebuild any
 older experimental modules before using them. No production cutover follows
 from this fix.
 
+## Historical Format 1 measurements
+
+The streaming, sealing and arithmetic experiments below used synthetic `sv-box-1` records unless a row explicitly names Format 2. “Classic” identifies the retired TypeScript implementation. The [current benchmark](../wasm/benchmark-seal.md) compares Lean builds against native Lean. Use the Format 2 measurements above for the current ballot and tally formats.
+
 For the historical Format 1 streaming module, the 86,276-byte sample with three admissions gave these wall times. Each case ran once per engine with a new worker. This is a development baseline on the same Mac. Browser timings include worker startup and exclude download.
 
 | Operation | Chromium 158 | WebKit 27.2 |
@@ -444,6 +448,8 @@ The combined samples above ran after other builds and browser checks finished. D
 
 The [standalone fixed-base tests](../wasm/benchmark-seal.md#try-the-experimental-fixed-base-build-on-a-device) now exercise the shared key table and the private experiment together. On the same desktop, a single offline run for two and sixteen contests took 1.80 and 6.50 seconds in Chromium, and 1.58 and 6.28 in WebKit. The test intercepted both worker messages to verify the actual embedded module (`c1c2c9a6`). These are smoke-test timings. Repeat uninstrumented on representative phones.
 
+## Arithmetic experiments across formats
+
 ### Fixed-width powers
 
 Follow the [backend decision](crypto-reuse.md#4096-bit-modular-powers). Keep protocol decisions in Lean and use the upstream F* proof for a
@@ -500,7 +506,7 @@ The upstream constant-time scope covers the exponent in that primitive.
 It does not cover conversion from Lean integers, proof construction, the
 compiler, the browser or the complete secret path. The C implementation still needs
 to be linked to the mathematical model above. Review those boundaries and
-repeat on phones before considering deployment. The preview includes the HACL* adapter for synthetic elections.
+repeat on phones before considering deployment. Only the [dedicated comparison builds](../wasm/README.md#compare-hacl-with-the-portable-and-native-builds) exercise HACL* on Format 2 inputs.
 
 ### Paired backend measurements
 
@@ -595,7 +601,7 @@ browser outside that claim.
 
 Developer preview measurements cover synthetic elections. Evaluate public recounting and private sealing separately. For sealing, measure through the self-check against the [draft device budgets](spec/06-ballot.md#69-bounds-on-the-voters-device) of 4 seconds for the typical reference ballot and 10 seconds for the longest. Two contests on a laptop cannot establish either target. For recounting, set and test budgets per record size, including time to first progress, cancellation and peak memory.
 
-1. Compare exact outputs against native Lean for valid records, every receipt outcome, malformed framing, size boundaries, wrong pins, substituted ballots and altered totals. Compare deterministic unsigned bytes and challenge openings, then check the resulting signed envelope through admission and recount. Exercise failure, cancellation, repeated calls and parallel requests in Chromium and WebKit, offline and served.
+1. Compare exact outputs against native Lean for valid records, every receipt outcome, malformed framing, size boundaries, wrong pins, substituted ballots and altered totals. Compare the exact signing input and tracker, then check the signed submission through admission and recount. Exercise failure, cancellation, repeated calls and parallel requests in Chromium and WebKit, offline and served.
 2. Measure compressed download, initialization, peak memory, progress, sealing and recount latency on physical phones and larger elections. Demonstrate a bounded streaming path. Record the target, workload and regression budget before making a performance exception.
 3. Audit the runtime, integer backend, worker imports, entropy and key boundary. Require a reviewed constant-time backend for secret operations on each target. Equivalence and speed tests cannot establish timing safety. Worker termination limits lifetime and cannot guarantee erasure of all copies.
 4. Pin and reproduce the released artifact, verify its integrity and exercise the supported browser security policies. Keep independent conformance data. Any exception must document measured evidence, scope, owner and a condition for retirement.

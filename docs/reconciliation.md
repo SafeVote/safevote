@@ -1,17 +1,19 @@
 # Private reconciliation across voting channels
 
-**Question.** If the same eligible person uses two voting keys or sends returns through multiple channels, which return should reach the count?
+**Separate research model.** The current Format 2 [canvass](assurance.md#last-eligible-ballot) selects the last eligible ballot in log order for each voting handle. It applies signed decisions and credential changes. It does not decide whether a mail, in-person or provisional return takes precedence over an online ballot.
+
+The experiment below asks which return should reach the count when one person uses multiple keys or channels.
 
 The [Lean model](../SafeVote/Reconcile.lean) takes a frozen policy and synthetic private registry, a complete inventory of returns, and a separate provisional review file. It gives every return a disposition and identifies at most one effective return per person. It consumes no selections, ciphertexts, names, login identifiers or private keys. The example uses invented handles throughout.
 
-**Keep these files private.** Even an opaque return ID can identify a voter when joined to other records. The model deliberately has no public dispatch, publication step or connection to the `sv-box-1` tally. Never drop a ciphertext from an existing public record on the strength of this output. The current public verifier checks a different selection rule.
+**Keep these files private.** Even an opaque return ID can identify a voter when joined to other records. The private `sv-reconcile-1` report feeds neither the Format 2 tally nor the historical [Format 1 recount](box-wire.md). Never drop a ciphertext from a public record on the strength of this report.
 
 ## Replay the synthetic case
 
-From the repository root, run the two commands below. The three independently calculated fixture commitments are fixed to this particular sample.
+Run the standalone [Lean driver](../ReconcileMain.lean) from the repository root. It sits outside the public `safevote` command. The three independently calculated fixture commitments are fixed to this particular sample.
 
 ```sh
-lake build SafeVote
+lake build SafeVote.Reconcile.Codec
 lake env lean --run ReconcileMain.lean check \
   42853b93fa65e72f9b628656276335f87d1a193bd9ebd18b25b440869a71bcfa \
   868a3c829a0aee7c113babd77061dbed1c92ea399db667bf26b1121bfb6cea00 \

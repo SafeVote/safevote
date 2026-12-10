@@ -22,24 +22,25 @@ The threat model names two adversaries, and the format defends against both:
 
 ## 13.2 What the proof checks establish without number-theoretic assumptions
 
-The Lean theorems reduce a false selection, contest or share proof to a hash
-equalling one forced value, without any assumption about factoring or discrete
-logarithms. `recount_sound` carries this through to the tally: from an accepted
-record, each total is the number of counted ballots that encrypt one. So the
-correctness of the count on the sum path — that the totals match the counted
-ciphertexts — does not rest on the hardness of any number-theoretic problem,
-and in particular does not fail under adversary (b). This is a statement
-about the sum path only. On the open path, that the opened ballots are the
-counted ballots rests on the proof of shuffle, which does rest on such a
-problem (§13.5).
+The [Format 1 proofs](../../SafeVote/Box/SoundTotals.lean) concern binary
+marks. Under their opening and share hypotheses, `Box.recount_sound`
+identifies each total with the number of counted ballots that encrypt one.
+`Box.recount_forced` describes the alternative in which a hash takes a
+forced value.
 
-Said exactly and without overclaiming: the one step that is not formalised is
-the probabilistic argument that an adversary cannot make the hash take the
-forced value — the random-oracle argument, which the
-[assurance notes](../assurance.md) list as unproven, with the hash modelled as
-a random oracle. Soundness of the sum-path count therefore rests on the
-suite's hash behaving as a random oracle (an unformalised step) and on the
-verifier's arithmetic, and on nothing about factoring or discrete logarithms.
+The running Format 2 integer verifier also handles non-binary marks.
+[Aggregation](../../SafeVote/Format2/SumAggregate.lean) preserves the sum of
+the supplied openings. The [column theorem](../../SafeVote/Format2/SumShares.lean)
+`Checked.honest_total` identifies the reported total given an aggregate
+opening below the group order and honest factors for the sharing polynomial.
+It does not derive those hypotheses from a single accepting transcript.
+
+The draft's sum-path soundness argument relies on the verifier's arithmetic
+and the suite hash modelled as a random oracle. The probability that an
+adversary can force a suitable hash value remains unformalised
+([assurance notes](../assurance.md)). The argument does not rely on the
+difficulty of factoring or discrete logarithms. On the open path, preserving
+the grouping of marks into ballots also requires a sound shuffle (§13.5).
 
 **Against a quantum attacker** the same holds with a weaker bound. Each of
 these proofs is a Σ-protocol in which a false statement has, for any first
@@ -61,10 +62,11 @@ election code, the roll and the log rest on it. A challenge is derived by the
 suite's hash from the statement itself, never from a digest of it, and is a
 scalar of the group
 ([§1.5](01-notation-suites.md#15-the-suite-hash-and-hash-to-scalar)); on the
-reference suite that hash is SHA-256 as well. The closes and the count rows
-carry further fingerprints of the record, the first registered being SHAKE256
-([§8.1](08-lifecycle.md)), so that replacing bytes of a closed record without
-changing its signed close would need both functions to fail.
+reference suite that hash is SHA-256 as well. Closes and count rows may
+carry further fingerprints ([§8.1](08-lifecycle.md)). When a close includes
+a verified SHAKE256 fingerprint, replacing covered bytes while preserving
+both signed digests would require both hash functions to fail. The test
+close producer omits this optional fingerprint.
 
 ## 13.3 Where the assumptions sit
 
@@ -161,7 +163,7 @@ shuffle it did not perform.
 - **What stays on the hash alone.** For a contest that is counted by adding
   marks per option — vote for one, vote for N, approval, cumulative — the
   cross-check of [§10.3](10-tally.md) requires each option's total over the
-  opened ballots to equal its homomorphic total, which `recount_sound` covers.
+  opened ballots to equal its homomorphic total under the assumptions of §13.2.
   A false shuffle cannot change such a total and pass.
 - **What does not.** Which marks stand together on one ballot. A false
   shuffle that regroups marks into other ballots and keeps every total passes
@@ -204,7 +206,7 @@ can be compared from the text.
 
 | field | value | rule | under this value |
 | --- | --- | --- | --- |
-| `suiteId` | `sv2-int4096-sha256` | [§1.4](01-notation-suites.md) | Discrete log in a 4096-bit prime field. Answers (a); does not answer (b). Every Lean theorem of today is proved for it. Outside the bounds on a voter's phone except for a short ballot ([§6.9](06-ballot.md)). |
+| `suiteId` | `sv2-int4096-sha256` | [§1.4](01-notation-suites.md) | Discrete log in a 4096-bit prime field. Answers (a); does not answer (b). The running ballot and tally checks use this suite. Outside the bounds on a voter's phone except for a short ballot ([§6.9](06-ballot.md)). |
 | | `sv2-p384-sha512` | | Discrete log in P-384. Answers (a); does not answer (b). A quarter of the bytes and about a tenth of the browser's time; about 1.5 times the Lean verifier's time. Membership of a point rests on the curve's point count (§13.10). |
 | contest `ciphertextType` | `dl` | [§6.3](06-ballot.md) | Count on the sum path: the hash alone; on the open path: see `tally` and `shuffle` below. Secrecy while the group holds: fewer than k guardians. Secrecy after a break of the group: none (§13.4). |
 | contest `tally` | `sum` | [§10.1](10-tally.md) | Publishes totals per tally group and nothing about a single ballot. Soundness: the hash alone. |

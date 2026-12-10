@@ -5,6 +5,14 @@ as static files. It replaces the NDJSON hash chain of `sv-box-1`. The
 formats are the C2SP transparency-log formats, so standard tools read the
 tiles and the checkpoints, and a receipt verifies offline in logarithmic time.
 
+**Running test profile.** The [voter site](../../ui/format2-voter/README.md)
+checks a complete witnessed [SVA1 history](admission-wire.md) after casting.
+Its saved JSON receipt identifies a ballot for [offline replay](../../ui/receipt/README.md)
+against the final signed SVT1 record. The file alone cannot prove inclusion.
+The site retries the exact signed bytes after an uncertain result. It does
+not issue the `received` promise, provide the standalone proof in §7.5 or
+serve the static tree in §7.6.
+
 ## 7.1 Entries and the Merkle tree
 
 The log's leaves are **log entries** ([§2.4](02-encoding.md)): `[type, version,

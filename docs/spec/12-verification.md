@@ -1,8 +1,11 @@
 # 12. Refusal codes and verification steps
 
-Every verifier — Lean, TypeScript, and any written from this specification —
-runs the same numbered steps and reports the same refusal codes, so a refusal
-means the same thing everywhere. `sv-box-1` fixed no codes; `sv2` does.
+Verifiers implementing this specification follow the same numbered steps
+and report the same refusal codes. The running [Format 2 profile](README.md)
+uses Lean for verification in the native executable and browser workers.
+Each command checks a bounded kind of evidence. Its success covers the
+checks documented for that command. The complete sequence below remains
+the draft conformance target.
 
 ## 12.1 Refusal-code registry
 

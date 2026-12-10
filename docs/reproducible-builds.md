@@ -2,6 +2,8 @@
 
 A build is reproducible when anyone can build the published source and get the same bytes, file for file. A published file can then be checked against the source. This page explains what SafeVote compares, how to run the check and which results have been observed.
 
+For a build with networking disabled, follow the [release kit guide](release-kit.md). The kit collects inputs ahead of time, verifies them against an external digest or signature and runs the same manifest comparison in two fresh directories. On macOS arm64, the two offline builds of `290b276` matched all 40 manifest files. Both ran on the same host. Independent builders and the host toolchain remain [open work](open-work.md#builds-and-releases).
+
 ## What the check covers
 
 `make reproduce` builds the same commit in two clean directories and compares the SHA-256 of every file in the [manifest](../scripts/manifest.ts). Each build uses the installed tools and fetches the packages named by the lock files. The two builds run under different paths, time zones, locales and file mode masks. If any file differs, the check fails and names it.

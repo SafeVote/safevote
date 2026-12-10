@@ -64,29 +64,14 @@ Work in parallel against the same pins and bytes. The test fixture can know the 
 
 ### Validate the default browser path
 
-Run `make wasm-hacl-compare` for an offline comparison of two arithmetic backends on the same Lean protocol. Keep native fixtures, independent expected outcomes and failure tests. The fresh format 2 rehearsal covers one test contest. The hosted voter still needs the switch. The local format 2 browser uses the portable modules. Check HACL* parity and performance for these two modules before changing their backend.
+Both the rehearsal and hosted voter use portable Lean/Wasm for Format 2. Keep native fixtures, independent expected outcomes and refusal tests. Use the current modules for device measurements. The older HACL* comparison, streaming reader and challenge benchmarks describe the retired protocol and do not qualify a release.
 
 | Path | Exercise locally | Remaining evidence |
 | --- | --- | --- |
-| Format 1 public recount | `make wasm-test` | Run the [offline recount](../wasm/benchmark-recount.md#test-on-a-device) on phones. Record startup, peak memory at realistic turnout, cancellation during stalled reads and CPU release. Set byte and time budgets by record size. |
 | Signed format 2 recount and agreement | `make wasm-tally-device-test` | Run the [offline test](../wasm/README.md#test-a-signed-tally-on-a-phone) on physical phones at 4, 16 and 64 ballots. Record process memory and both deadlines, cancel mid-replay and retry. |
 | Private Format 2 session | `make wasm-draft-device-test` | Run the [offline signed reissue](../wasm/README.md#time-a-private-test-ballot-on-a-phone) on physical phones. Record display, preparation, completion, cancellation and memory. The device page reports [three-run medians and ranges](shared-core.md#format-2-private-review-on-desktop). Desktop tests check both labels, the selection limit, cancellation at every phase and discarding interrupted batches. The fixed signature excludes platform signing. |
-| Private sealing and self-check | `make wasm-dev` and `make wasm-test` | Compare [ordinary](../wasm/benchmark-seal.md#run-on-a-device) and [fixed-base](../wasm/benchmark-seal.md#try-the-experimental-fixed-base-build-on-a-device) preparation on the same phones. Measure 2 and 16 contests separately against 4 and 10 seconds. Require reviewed constant-time secret arithmetic. |
-| Challenge | `make wasm-test` | Retain draft retirement before inspecting openings, interrupted challenge, fresh preparation and exact signed retry tests during migration. |
 
-**Keep these regressions covered.** Test all five receipt outcomes, missing
-final line feed, exact and oversized lines, the [2,048-key roll and 32-bit bounds](../wasm/test-limits.ts),
-worker cancellation and retry. Preserve the caller's whole-record byte limit.
-
-**Next performance work.** Use the [developer profiler](../wasm/README.md#profile-the-core-locally)
-to separate modular powers from repeated election validation. Evaluate reusing
-only immutable public configuration tied to authenticated pins. The [four-way
-public check](shared-core.md#four-way-public-response-check) already builds one
-key table per ballot and performs no standalone powers at startup. Keep private
-values out of its table lookups. Repeat the [backend comparisons](shared-core.md#what-limits-speed)
-on idle devices in alternating order. Follow the [mixed-backend decision](shared-core.md#one-protocol-different-arithmetic-backends).
-
-- **Browser.** Repeat the [paired sealing measurements](shared-core.md#paired-backend-measurements) on physical phones. Record the distribution and peak memory on 2 and 16 contests. Measure the public recount separately. Keep the standard Wasm module as a control.
+- **Browser.** Measure cold start, peak memory, cancellation and retry on the current private and public workers. Set deadlines by record size. Before changing arithmetic, compare both backends on the same signed Format 2 inputs, check agreement and repeat in alternating order on idle devices. The [earlier measurements](shared-core.md#paired-backend-measurements) motivate the experiment.
 - **Native.** Retain GMP for public verification on hosts where it wins. Confirm what Swift and Kotlin actually link on device. Compare secret arithmetic independently, including conversion and cleanup. The desktop measurements do not establish mobile performance.
 - **Proof boundary.** Lean proves the numeric guards and the 32- and 64-bit conversions under the arithmetic contract. The compiled 32-bit probe checks all 136 word positions. The [context review](shared-core.md#hacl-context-and-buffer-review) covers buffer ownership, disjointness and three simulated allocation failures. Reproduce extraction, check the compiled adapter against the F* contract, bound memory use and review timing before any private rollout.
 
@@ -105,7 +90,7 @@ The binary browser module verifies signed checkpoints and receipts for canonical
 
 ## The developer preview
 
-Target the first tagged preview at the [format 2 rehearsal](#replace-format-1). The current format 1 demo is temporary. Shipping it as a supported separate product would add a second maintenance obligation. Publish the supported integer profile, the exact source and build instructions, the limits of the tests and proofs, and this list.
+Target the first tagged preview at the [format 2 rehearsal](#replace-format-1). Keep the historical reference tools outside the release. Publish the supported integer profile, the exact source and build instructions, the limits of the tests and proofs, and this list.
 
 Before it is tagged:
 
@@ -122,9 +107,9 @@ The preview exists so that people outside the project read it. For a reader with
 - **Arguments only their author has checked.** In the [proof of shuffle](assurance.md#verifiable-shuffle): the membership test of a whole list, the analysis of what a forger can do and the soundness estimate. In [long-term secrecy](#long-term-secrecy-of-the-ballot): the ballot type that shares a vote among the guardians. In [choices](#choices-an-election-authority-makes): the rules for which options may be combined.
 - **The draft's own list.** Its [pending clauses](spec/README.md#pending-clauses) and [open review points](spec/README.md#open-review-points), each with what would settle it.
 
-## The next record format
+## Format 2 implementation
 
-The [format 2 draft](spec/README.md) is the contract for the next record format. The rehearsal and two-origin test election write Format 2. The legacy hosted service still writes `sv-box-1`. The [replacement](#replace-format-1) has no legacy reader.
+The [Format 2 specification](spec/README.md) covers more than the running integer profile. The local rehearsal, supervised polls, hosted routes and offline checker use that profile. The [remaining deletion work](#replace-format-1) concerns historical tools and tests. There is no legacy hosted service or compatibility reader in the product.
 
 - **Review the draft.** Eight clauses are pending and eleven review points are open. Both lists are in the draft, each entry with its question, what is known, the options and what would settle it: [pending clauses](spec/README.md#pending-clauses) and [open review points](spec/README.md#open-review-points). Among them: the ballot types for long-term secrecy, the text of the shuffle clause, the registry of choices, the table of what an amendment may change, and the export profile. Small to medium each. Needs careful reading and, for some, cryptography.
 - **Building blocks.** Five are on `main`, each with an entry below: the encoding, the witnessed log, signature verification, a proof of shuffle and Lean proofs for any group. The [log entry](../SafeVote/Format2/LogEntry.lean) joins the encoding to the witnessed log. The public-tag [ballot header](../SafeVote/Format2/BallotHeader.lean) is the first body bound to an entry. The [integer context chain](assurance.md#format-2-election-context) now derives the election code and amended ballot context. The [roll checks](assurance.md#locked-roll-and-credential-succession) connect a personal path to a full structural audit and replay a supplied credential history. The [witnessed prefix](assurance.md#witnessed-credential-replacements) checks both row signatures and derives the changes for one handle at the checkpoint boundary. The [signed lock](assurance.md#signed-lock-and-recording) and later checkpoint now bind one recorded ballot to an election code. Extend the [pinned definition profile](assurance.md#pinned-definition-and-rules), validate the private guardian exchange, validate every credential against the authority roster, and replay all handles and other row types at close. Each was written beside the draft, so each entry says where it and the draft still differ.
@@ -214,7 +199,7 @@ The [active checker](../SafeVote/Format2/Audit.lean) uses one indexed admission 
 
 ## Private replacement and selection
 
-- **Keep replacement links private.** The [two-history test](private-replacement.md#what-the-current-public-record-reveals) distinguishes replacements in `sv-box-1` even at identical public totals. Require a new transcript to pass that privacy test. Keep private decisions out of the public tally. The [independent enumerator](../tests/test_private_selection.py) agrees with Lean on 16,250 synthetic reports. The [private Lean relation](../SafeVote/Reconcile/Selection.lean) checks an exact encrypted aggregate for one style and district. Authenticate the snapshot against witnessed admissions, verify the input ballot proofs and design a publicly verifiable proof that keeps the selection private. Large.
+- **Keep replacement links private.** The [two-history test](private-replacement.md#what-the-current-public-record-reveals) distinguishes replacements in the historical `sv-box-1` experiment even at identical public totals. Format 2 still links successive ballots through a public voter handle. Require a new transcript to pass that privacy test. Keep private decisions out of the public tally. The [independent enumerator](../tests/test_private_selection.py) agrees with Lean on 16,250 synthetic reports. The [private Lean relation](../SafeVote/Reconcile/Selection.lean) checks an exact encrypted aggregate for one style and district. Authenticate the snapshot against witnessed admissions, verify the input ballot proofs and design a publicly verifiable proof that keeps the selection private. Large.
 
 ## Long-term secrecy of the ballot
 
@@ -272,7 +257,7 @@ The [paired admission tests](../deploy/postgres/test-admission.ts) and [300-trac
 
 - **Apple WebViews.** Both Swift builds packaged the same page and passed signature checks. The local macOS WebView harness loaded the start screen but reported a hidden page and refused to start a worker. Confirm a foreground review on macOS and iOS and verify that backgrounding clears the draft. Keep the visibility guard.
 - **The Android host.** A local API 35 build passed the [APK checks](../tests/check_android.py) for the offline Format 2 ballot, including the absence of the old native bridge. Run the [Android workflow](../.github/workflows/android.yml) on the release candidate. Check contrast, insets and worker behavior on Android 15 and an earlier version.
-- **A record of arrivals for auditors.** The intake cannot read a ballot, so it can keep how each one arrived, such as the network address, the time and the device, without learning a vote. Auditors could then find many ballots that arrived the same way and name them exactly by their keys. [What it is for](mail-in.md#the-count-is-hard-to-check). Open: what is recorded, who may read it and for how long, how it is kept apart from the public record, and how a disputed group of ballots is handled. Medium.
+- **Evidence about delivery.** Determine whether auditors can investigate disputed groups of ballots using existing checkpoints and trackers. Evaluate [the privacy cost](mail-in.md#what-the-rehearsal-assumes-and-what-remains-untested) before collecting any additional metadata. Specify what evidence is necessary, who can inspect it, when to delete it, how to keep it separate from the public record and how to handle a disputed group. Medium.
 
 ## Builds and releases
 
@@ -280,7 +265,7 @@ Treat the following three items as **open release requirements for election use*
 
 ### Fully vendored build chain
 
-The [release kit](../scripts/release-kit.py) collects the tracked source, host Node and Lean releases, all seven npm lockfiles and their tarballs, the Lean and VIR source snapshots and the WASI SDK. `make kit-test` checks the collectors. The [offline build](../scripts/kit_build.py) requires a separately retained digest or an approved signature. The host operating system, bootstrap utilities, native SDKs, browser engines, mobile toolchains, CI runner and container inputs still need a complete inventory and independent retention.
+The [release kit](release-kit.md) collects the tracked source, host Node and Lean releases, all seven npm lockfiles and their tarballs, the Lean and VIR source snapshots and the WASI SDK. `make kit-test` checks source reconstruction against the commit, dependency coverage, approval and offline execution. A local macOS arm64 run on `290b276` matched all 40 manifest files across two network-disabled builds. This is one host. The [offline build](../scripts/kit_build.py) requires a separately retained digest or an approved signature. The host operating system, bootstrap utilities, native SDKs, browser engines, mobile toolchains, CI runner and container inputs still need a complete inventory and independent retention.
 
 - **Inventory and retain every input.** Start with the [development prerequisites](development.md) and [build manifest](reproducible-builds.md). Include transitive source and binary dependencies, bootstrap compilers and runtimes, Lean and Lake, the C and Wasm toolchains, cryptographic libraries, Node and package archives, proof and model checkers, browser test engines, mobile SDKs, OS packages, base images, CI actions and runner images. Include build scripts, generated inputs, fonts and test data. Track origin, version, digest, upstream signature where available, license, patches and dependency relationships in a signed machine-readable inventory.
 - **Archive a complete release kit.** Keep reviewed inputs in the repository or an immutable, independently mirrored archive addressed by digest. Include the archive in the offline kit. Separate acquisition and updates from the build. Do not redistribute restricted SDKs without permission. Record any missing rights, unavailable source or externally supplied bootstrap tools as explicit trust assumptions and unresolved gaps for the affected target.

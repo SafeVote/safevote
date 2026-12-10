@@ -1,14 +1,18 @@
 # Offline request contract v1
 
-Run `make reference-cli` for the historical [box operations](#public-remote-ballot-box) below. The four historical research examples use a [test driver](../tests/ArchivedMain.lean). Run `make archive-cli` and pipe a fixture into `.lake/build/bin/safevote-archive`. Both readers take one document on stdin with no command arguments. Neither reader is shipped with the Format 2 poll. The [public client bindings](clients.md) accept Format 2 records only. The `v1` in this document names the JSON contract, independently of the C ABI revision.
+Run `make reference-cli` for the historical [box operations](#public-remote-ballot-box) below. For the four historical research examples, run `make archive-cli` and pipe a fixture into the [test driver](../tests/ArchivedMain.lean) at `.lake/build/bin/safevote-archive` with no command arguments. Neither reader is shipped with the Format 2 poll. The [public client bindings](clients.md) accept Format 2 records only. The `v1` in this document names the JSON contract, independently of the C ABI revision.
 
-Each call processes one UTF-8 document. Requests use JSON arrays and unescaped strings. Fixed positions make repeated object keys impossible. ASCII space, tab, carriage return and newline can separate tokens. Every string uses only ASCII letters, digits, hyphen, underscore and period. Identifiers contain 1–64 characters. Case matters. Hosts handle localized labels independently of IDs.
+A single request is one UTF-8 document on stdin. Requests use JSON arrays and unescaped strings. Fixed positions make repeated object keys impossible. ASCII space, tab, carriage return and newline can separate tokens. Every string uses only ASCII letters, digits, hyphen, underscore and period. Identifiers contain 1–64 characters. Case matters. Hosts handle localized labels independently of IDs.
 
-The maximum input size is 1,048,576 bytes, nesting depth is 12, and an individual token can contain at most 617 characters. Decimal quantities in requests use strings of ASCII digits with no leading zero unless the value is zero. This preserves group elements across JavaScript, JVM and native callers. Response counts are small JSON integers. Response object order and whitespace carry no meaning.
+For a single request the maximum input size is 1,048,576 bytes, nesting depth is 12, and an individual token can contain at most 617 characters. Decimal quantities in requests use strings of ASCII digits with no leading zero unless the value is zero. This preserves group elements across JavaScript, JVM and native callers. Response counts are small JSON integers. Response object order and whitespace carry no meaning.
 
 ## Public remote ballot box
 
-Use [the box contract](box-wire.md#interfaces-and-claims) for `box-config`, `box-envelope` and `box-receipt`. A successful receipt check verifies admission. Stream the complete record through `recount` to check the totals or `recount-with-receipt` to also learn whether that return counted.
+For `box-config`, `box-envelope` and `box-receipt`, pipe a single request into `.lake/build/bin/safevote-reference` with no command arguments. A successful receipt check verifies admission.
+
+For a [streaming check](box-wire.md#interfaces-and-claims), run `.lake/build/bin/safevote-reference MODE PIN` with an independently obtained election fingerprint. Use `inspect` for a board before close, `aggregate` for a closed board or `recount` for a complete result. Each compact JSON row on stdin ends in LF, including the last. The 1,048,576-byte limit applies to each row before LF. The complete stream can be larger.
+
+To check whether a return counted, use `recount-with-receipt` and send the private ticket as the first line on stdin, followed by the complete public record. Keep the ticket out of command arguments. Check the returned `receipt` field even when the recount succeeds. See the [sample commands](remote-box.md#recount-the-format-1-sample).
 
 ## Tally
 

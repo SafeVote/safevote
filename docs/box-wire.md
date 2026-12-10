@@ -1,6 +1,8 @@
-# Public remote return and recount format
+# Format 1 reference for public returns and recounts
 
-This is the SafeVote `sv-box-1` profile. Use the [offline recount instructions](remote-box.md#recount-the-format-1-sample) to verify the [sample record](../examples/box-1/record.ndjson). For a new test election, follow the [Format 2 walkthrough](organizer.md#run-a-complete-format-2-test-election). Implementations include the [Lean protocol](../SafeVote/Box/Protocol.lean), [Lean recount](../SafeVote/Box/Recount.lean) and [reference checker](../remote/recount.ts).
+**Historical format.** This page describes the line-oriented `sv-box-1` protocol. The [current Format 2 verifier](spec/tally-wire.md) reads binary records and requires a definition pin and election code. Its [saved receipts](disputes.md) are different from the signed tickets below.
+
+Build the historical checker with `make reference-cli`. Use the [offline recount instructions](remote-box.md#recount-the-format-1-sample) to verify the [sample record](../examples/box-1/record.ndjson). For a new test election, follow the [Format 2 walkthrough](organizer.md#run-a-complete-format-2-test-election). Implementations include the [Lean protocol](../SafeVote/Box/Protocol.lean), [Lean recount](../SafeVote/Box/Recount.lean) and [reference checker](../remote/recount.ts).
 
 ## Framing
 
@@ -64,7 +66,7 @@ Neither the request nor the reply belongs in a public archive. A confirmed envel
 
 ## Interfaces and claims
 
-The `safevote-reference` executable takes a mode and independently obtained pin, reading rows from stdin. `inspect` ends immediately before the close, `aggregate` ends immediately after that close, and `recount` requires a complete result. For a private check, use `recount-with-receipt PIN`. Send a single compact ticket followed by LF, then the unmodified public record, all through stdin. The first line has the same byte bound and strict parser as a row. It stays outside the board hash. The CLI rejects receipts passed as command-line arguments. Keep the ticket out of shell history and process listings by using stdin. A valid count can have a disputed receipt. Check the returned `receipt` field explicitly.
+The [reference executable](../ReferenceMain.lean) at `.lake/build/bin/safevote-reference` takes a mode and independently obtained pin, reading rows from stdin. `inspect` ends immediately before the close, `aggregate` ends immediately after that close, and `recount` requires a complete result. For a private check, use `recount-with-receipt PIN`. Send a single compact ticket followed by LF, then the unmodified public record, all through stdin. The first line has the same byte bound and strict parser as a row. It stays outside the board hash. The CLI rejects receipts passed as command-line arguments. Keep the ticket out of shell history and process listings by using stdin. A valid count can have a disputed receipt. Check the returned `receipt` field explicitly.
 
 | Value | Meaning |
 | --- | --- |

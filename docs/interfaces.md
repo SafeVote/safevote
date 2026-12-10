@@ -51,7 +51,7 @@ never supplies the account or either history.
 
 ## The seam
 
-[ui/session.ts](../ui/session.ts) defines a general contract for separating logic and view. It describes a session with three functions. The [hosted voter](../ui/format2-voter/session.ts) exposes typed actions and a state callback. Its `phase` field determines which actions are available.
+The [hosted voter](../ui/format2-voter/session.ts) exposes typed actions and a state callback. Its `phase` field determines which actions are available. The [developer rehearsal](../scripts/dev/session.ts) uses the three functions in the [general session contract](../ui/session.ts).
 
 - `state()` returns the state now.
 - `send(intent)` takes what the person asked for. Its promise resolves with the state once everything the intent set off has finished, or once the logic has put a question to the person, whose answer is an intent of its own. It never rejects, because a failure is a state the person has to be shown. An intent that the screen in view does not offer, or that arrives while another is being carried out, changes nothing.
@@ -60,10 +60,10 @@ never supplies the account or either history.
 **State** is what the person can see.
 
 1. It is plain data that survives JSON unchanged. No functions, class instances, dates, byte arrays or `undefined`. A time is a number of seconds. Bytes are text. Every field is always present, and `null` says that there is nothing.
-2. It holds codes, not words. The state says `cause: "outside-window"` and the view turns that into a sentence from the [catalogue](../ui/i18n/README.md). A count, a list and a time travel as they are, and the view writes the plural, the list and the date. A name that the election or the device supplies, such as a title, a choice or the name of a saved file, is data and travels as it is.
+2. The session supplies message codes. The hosted voter reports `phase: "mismatch"` and the view turns that into a sentence from the [catalogue](../ui/i18n/README.md). A count, a list and a time travel as they are, and the view writes the plural, the list and the date. A name that the election or the device supplies, such as a title, a choice or the name of a saved file, is data and travels as it is.
 3. It holds only what is on screen. Keys, passphrases and the randomness of a ballot stay inside the session and never appear in a state. A sample state can therefore be kept in the repository and photographed. A screen that shows the person's choices has them in its state, so a real state stays on the person's device. It is never logged and never sent.
 4. A question put to the person, progress, a problem at a field, where attention should go and whether leaving would lose something are all state. Every interface has to be able to show them, so none of them may live in one interface's code.
-5. It is one closed union tagged by screen. A view that forgets a screen does not compile. What one screen alone has is a named record of its own, so the same state can be written in a language that has no unions.
+5. Use a closed set of screen names. The hosted voter shares one state shape across phases. The developer rehearsal uses a union tagged by `step` to distinguish the fields available before setup, during voting and after the count.
 
 A session using the general contract can track these fields alongside the screen's own data.
 
@@ -76,7 +76,7 @@ A session using the general contract can track these fields alongside the screen
 
 **An intent** is what the person asked for.
 
-1. It is plain data, named for what the person wants, such as `ballot.cast`, and not for the control that was pressed.
+1. Name the intent for the action the person wants. The rehearsal sends `{ type: "cast" }`.
 2. It carries what the person typed. That can be a passphrase, so an intent is never logged. A file the person picked travels as a `Picked` reference. The host keeps the file and the logic reads it through a port.
 3. Two kinds of intent come from no control. The host says that the page has opened or that the person went back or forward. The view says that a field with a problem was changed.
 
@@ -122,7 +122,7 @@ The [Format 2 voter](../ui/format2-voter/README.md) separates the following resp
 The import and global access rules below apply to the rehearsal’s `session.ts` and `view.tsx` as well. Run `make check` to enforce them.
 
 - A file under a `logic/` folder or a standalone `ui/*/session.ts` may not import SolidJS, a `.tsx` file, a component, the catalogue or a view. It may not name `document`, `window`, `fetch`, site storage, `crypto`, `Date` or a timer.
-- A file under a `view/` folder, a standalone `ui/*/view.tsx` or either organizer panel (`operation.tsx` and `setup-view.tsx`) can import session types. Runtime imports of the session, worker, host and transport are forbidden. It may not name `fetch`, site storage, `crypto`, `location`, `history` or `navigator`.
+- A file under a `view/` folder, a standalone `ui/*/view.tsx`, the operator terminal or either organizer panel (`operation.tsx` and `setup-view.tsx`) can import session types. Runtime imports of the session, worker, host and transport are forbidden. It may not name `fetch`, site storage, `crypto`, `location`, `history` or `navigator`.
 
 ## Tests
 

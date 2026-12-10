@@ -6,7 +6,9 @@ can settle is in the pending clauses and the open review points of the
 [README](README.md); what lies outside this specification is listed at the
 end.
 
-## D1. No fixed group sizes; curve size open {#d1-no-fixed-sizes}
+<a id="d1-no-fixed-sizes"></a>
+
+## D1. No fixed group sizes; curve size open
 
 **Options.** Assume 256-bit curves and 32-byte scalars (as `sv-box-1`'s box-wire
 does for its proofs); or make all group sizes suite parameters.
@@ -36,7 +38,9 @@ rumour being true. The second suite is on P-384 and no suite is on a 256-bit
 curve (D6). The width of a structural digest is a different matter and is
 fixed (D19).
 
-## D2. Arrays, not maps {#d2-arrays-not-maps}
+<a id="d2-arrays-not-maps"></a>
+
+## D2. Arrays, not maps
 
 **Options.** CBOR maps with named keys; or positional arrays.
 
@@ -54,7 +58,9 @@ none is used. If a lattice ciphertext or signature encoding turns out to need a
 map or a negative integer, the subset is widened here by evidence, and the
 encoding is not worked around.
 
-## D3. Text normalisation {#d3-text-normalisation}
+<a id="d3-text-normalisation"></a>
+
+## D3. Text normalisation
 
 **Options.** The verifier normalises to NFC (needs Unicode tables); or producers
 normalise and the verifier checks bytes only.
@@ -73,7 +79,9 @@ UTF-8, forbidden control characters and length only; tokens are ASCII compared
 bytewise; opened write-in text is counted by byte equality, and any merging of
 names is the canvass's adjudication.
 
-## D4. The voter's key {#d4-voter-credential}
+<a id="d4-voter-credential"></a>
+
+## D4. The voter's key
 
 Two questions: which key signs the ballot, and where that key lives.
 
@@ -179,7 +187,9 @@ the four-type subset of §2.1. The rejected alternative is a strict JSON subset
 under RFC 8785 (JCS): it keeps text tooling but is larger, limits numbers to
 IEEE-754 doubles, and has a harder uniqueness proof.
 
-## D6. The second suite is P-384 {#d6-curve-suite}
+<a id="d6-curve-suite"></a>
+
+## D6. The second suite is P-384
 
 **Options.** No curve suite; or a suite on P-256, ristretto255, P-384, P-521
 or a 448-bit group.
@@ -215,7 +225,9 @@ published result puts P-384 below the strength needed. The domain separation
 tag of the hash-to-group and the embedding of write-in text are
 PENDING(curve-suite).
 
-## D7. No RSA {#d7-no-rsa}
+<a id="d7-no-rsa"></a>
+
+## D7. No RSA
 
 **Options.** Keep an RSA type for compatibility; or drop RSA entirely.
 
@@ -227,10 +239,13 @@ disallow their use under NIST standards and guidelines after 2035" (IR 8547).
 The threat model names RSA-2048 as first to fall.
 
 **Choice.** No RSA signature or transport type in `sv2`. Every role this
-specification controls signs with a hybrid; RSA-PSS-2048 (all roles today)
-and RSA-OAEP (share transport today) are both dropped.
+specification controls signs with a hybrid. The [Format 1 reference
+protocol](../box-wire.md) used RSA-PSS-2048 for signatures and RSA-OAEP
+for share transport.
 
-## D8. Signature registry {#d8-signatures}
+<a id="d8-signatures"></a>
+
+## D8. Signature registry
 
 **Options.** A single post-quantum signature; a hybrid defined here; or a
 hybrid a standard defines.
@@ -267,7 +282,9 @@ so that it does not rest on the collision resistance of SHA-256: the
 composite hashes the statement with SHA-512, whose collision search NIST
 places in category 5 against category 2 for SHA-256 (IR 8547, table 8).
 
-## D9. Ciphertext type {#d9-ciphertext-type}
+<a id="d9-ciphertext-type"></a>
+
+## D9. Ciphertext type
 
 One ciphertext type per contest, named once in the contest and never on a
 ballot, a part or a column ([§4.2](04-definition-policy.md),
@@ -291,7 +308,9 @@ encryption gives "universally verifiable voting schemes with a perfectly
 private audit trail (PPAT) and practical complexity" (Cuvelier, Pereira and
 Peters, ePrint 2013/216, abstract).
 
-## D10. Witness format and signature types {#d10-witness-lines}
+<a id="d10-witness-lines"></a>
+
+## D10. Witness format and signature types
 
 **Options.** The two cosignature algorithms the C2SP documents define,
 ML-DSA-44 and Ed25519, one line of each per witness; or a line of the
@@ -331,7 +350,9 @@ which the electronic ballot box of the canton of Basel-Stadt "nicht
 entschlüsselt werden konnte" (Federal Chancellery, media release), which
 argues for a threshold below n; ElectionGuard's parameters.
 
-## D12. Paper records in the United States: the open path {#d12-paper}
+<a id="d12-paper"></a>
+
+## D12. Paper records in the United States: the open path
 
 The tally path is declared per contest and the format sets no default. For a
 jurisdiction that needs a paper record of each ballot the arrangement is the
@@ -343,7 +364,9 @@ the joint federal guidance ("printed or remade as a paper record"); Colorado
 Rule 16.2.6 duplication; draft VVSG 2.1's paper record in E2E verification;
 NIST 2026 expert interviews; VoteSecure's print-to-ballot-blank plan.
 
-## D13. Replacement rules {#d13-replacement}
+<a id="d13-replacement"></a>
+
+## D13. Replacement rules
 
 Support both office-mediated `reissue` (void and reissue, as with a mail ballot)
 and self-service `last-counts`, chosen per jurisdiction, and `none`;
@@ -357,7 +380,9 @@ protects only if replacement is hidden); the
 Swiss rule "Only one vote can be cast with the authentication credentials
 assigned to a voter" (OEV, Annex, 2.12.1), which is `none`.
 
-## D14. Scope of the core conformance class {#d14-core-class}
+<a id="d14-core-class"></a>
+
+## D14. Scope of the core conformance class
 
 Core conformance class: plurality and n-of-m candidate contests, measures and
 retention; write-in modes `registered` and `open`; sum path and open path with
@@ -366,7 +391,9 @@ outside the core class; list systems reserved. Evidence: the master plan's
 design cases (Kanawha County WV; Spain lists and Ireland STV as research cases);
 VVSG 1.1.8.
 
-## D15. What is published, and to whom {#d15-public-record}
+<a id="d15-public-record"></a>
+
+## D15. What is published, and to whom
 
 **Options.** Serve ballot bodies only to verifiers an authority admits, with
 their signed statements in the public log; serve them to anyone during the
@@ -395,7 +422,9 @@ the work of a ballot type that is publicly verifiable and keeps its secret,
 PENDING(forward-secret-ballot), and not of withholding the record. Never
 public is the eligibility file, which holds the names.
 
-## D16. Share transport {#d16-share-transport}
+<a id="d16-share-transport"></a>
+
+## D16. Share transport
 
 **Options.** A transport per suite, built in the suite group; or one transport
 for every suite, with a hybrid KEM.
@@ -416,7 +445,9 @@ long-term secrecy: under the type `dl` the decryption key follows from the
 public joint key. It ensures that the transport is never the weakest point.
 PENDING(share-transport) until the draft is an RFC and a vector agrees.
 
-## D17. Cast-as-intended methods {#d17-cast-as-intended}
+<a id="d17-cast-as-intended"></a>
+
+## D17. Cast-as-intended methods
 
 Two methods are registered: the committed draft check, and the second-device
 check, which uses the witnessed log. Which of them an election offers is
@@ -436,7 +467,9 @@ protocol" (Müller and Truderung, arXiv 2304.09456, abstract).
 The abstract-suite and random-oracle proofs may use Mathlib in a side package;
 the verifier binary keeps zero dependencies. (No format effect.)
 
-## D19. One hash for structure, the suite's hash for challenges {#d19-one-hash}
+<a id="d19-one-hash"></a>
+
+## D19. One hash for structure, the suite's hash for challenges
 
 **Options.** Every digest follows the suite's hash; every digest and every
 challenge is SHA-256; or structural digests are SHA-256 and challenges, nonces,
@@ -470,7 +503,9 @@ SHAKE256 with 48 bytes ([§8.1](08-lifecycle.md)). Two hashes inside every
 challenge are not used: what a challenge needs is a search problem at the size
 of the challenge space, which a second function does not enlarge.
 
-## D20. A row is its statement {#d20-row-identity}
+<a id="d20-row-identity"></a>
+
+## D20. A row is its statement
 
 **Options.** Identify a row by the digest of its body, signatures included; or
 by a digest of what it states.
@@ -487,7 +522,9 @@ the ballot header ([§2.4](02-encoding.md)). This is also what the signature
 types require: a composite signature can be altered into another valid one, so
 nothing may be identified by signature bytes ([§5.2](05-roll-credentials.md)).
 
-## D21. The roll is one tree {#d21-roll-tree}
+<a id="d21-roll-tree"></a>
+
+## D21. The roll is one tree
 
 **Options.** One tree per unit under a tree of units; or one RFC 6962 tree with
 the leaves ordered by unit and then by handle, and the unit ranges in the
@@ -499,7 +536,9 @@ is proven by the unit's leaves and the hashes along the two borders of its
 range ([§5.1](05-roll-credentials.md)). The roll is served as tiles but is not
 a log: nothing is appended to it and its head is fixed by the election code.
 
-## D22. Contest validity follows the ballots that exist {#d22-contest-validity}
+<a id="d22-contest-validity"></a>
+
+## D22. Contest validity follows the ballots that exist
 
 **Evidence.** Limited voting has fewer votes than seats (Constitution of
 Pennsylvania, Art. IX, §4; VVSG 2.0, 1.1.4-J). Cumulative voting gives several
@@ -513,7 +552,9 @@ carries one range proof for its bound, and a contest carries a limit proof
 exactly when its columns could hold more than `votesAllowed`
 ([§6.4](06-ballot.md), [§6.5](06-ballot.md)).
 
-## D23. Units of the open path {#d23-mix-units}
+<a id="d23-mix-units"></a>
+
+## D23. Units of the open path
 
 **Options.** Shuffle each contest alone; shuffle whole ballots; or let the
 definition group contests.
@@ -527,7 +568,9 @@ rows cannot be remade as paper of one style ([§10.2](10-tally.md)). At least k
 guardians mix, so that fewer than k colluding guardians do not know the
 permutation — the same bound as for decryption.
 
-## D24. A definition changes by a new version or a signed amendment {#d24-definition-changes}
+<a id="d24-definition-changes"></a>
+
+## D24. A definition changes by a new version or a signed amendment
 
 **Options.** After the lock: no change at all, so that any correction is a new
 election; a change that gives the record a new election code; or a signed row
@@ -559,7 +602,9 @@ be added or shuffled together ([§4.9](04-definition-policy.md)). The keys, the
 suite, the units and the style ids never change after the lock. Which other
 field may change at which stage is PENDING(amendable-fields).
 
-## D25. Policy presets are bodies named by digest {#d25-presets}
+<a id="d25-presets"></a>
+
+## D25. Policy presets are bodies named by digest
 
 **Options.** Remove the preset; or let a definition name one by digest and
 have the verifier compare.
@@ -572,7 +617,9 @@ election follows the state's rules" from a claim into a check. A preset is a
 published bundle an authority may adopt. It is never a default: a definition
 that names none states every rule itself.
 
-## D26. The format registers; the authority chooses {#d26-declared-choices}
+<a id="d26-declared-choices"></a>
+
+## D26. The format registers; the authority chooses
 
 **Options.** Fix one value for every rule; let implementations choose and
 document what they chose; or register the reasonable alternatives and have
@@ -597,7 +644,9 @@ stated claim for each property, it has steps, codes and vectors, and it is
 distinguishable in the record ([§4.14](04-definition-policy.md)); what no
 definition can switch off is listed ([§4.15](04-definition-policy.md)).
 
-## D27. The first shuffle type {#d27-shuffle-type}
+<a id="d27-shuffle-type"></a>
+
+## D27. The first shuffle type
 
 **Options.** The proof of shuffle of Terelius and Wikström; the argument of
 Bayer and Groth; or a proof whose soundness needs only the hash.
@@ -622,7 +671,9 @@ the proof of Terelius and Wikström widened to rows of ciphertexts under one
 permutation; `hash-only` is reserved and not specified
 ([§10.2](10-tally.md)). The text of `tw-rows` is PENDING(shuffle-algorithm).
 
-## Outside this specification {#outside-this-specification}
+<a id="outside-this-specification"></a>
+
+## Outside this specification
 
 - **The glossary line "A passkey is never the voting key."** A `webauthn-*`
   credential type makes a passkey the voting key, which contradicts that

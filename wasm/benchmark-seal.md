@@ -1,6 +1,6 @@
 # Measure ballot preparation through the local proof check
 
-Run from the repository root using the [Wasm build prerequisites](README.md#build) and a Chromium-family executable in `CHROMIUM`. The first command builds `safevote-reference`, the Wasm module and benchmark dependencies. The benchmark sends its synthetic sealing fixture to `safevote-reference private-box` on stdin. The remaining commands reuse them.
+This benchmark measures the Format 1 reference sealer. For Format 2, use the [private draft device test](README.md#time-a-private-test-ballot-on-a-phone). Run from the repository root using the [Wasm build prerequisites](README.md#build) and a Chromium-family executable in `CHROMIUM`. The first command builds `safevote-reference`, the Wasm module and benchmark dependencies. The benchmark sends its synthetic sealing fixture to `safevote-reference private-box` on stdin. The remaining commands reuse them.
 
 ```sh
 make wasm-seal-benchmark
@@ -21,7 +21,7 @@ The page sends a fixed election, marks and public test draws to the [Lean worker
 
 `make wasm-seal-device-test` runs the generated file offline in desktop Chromium and WebKit. It checks the two workers, native match, report fields and that the browser random source stays unchanged. A second run with workers disabled must give no timing report. Time starts after the election is loaded and excludes voter interaction, credential authorization and delivery.
 
-An earlier desktop run of the 16-contest page through the retired voter adapter took 12.19 seconds to prepare and 5.49 to check in Chromium, compared with 9.99 and 5.25 in WebKit. Both matched native Lean. This uses the same [portable reactor](../docs/shared-core.md#browser-rollout) as the recount page. The test uses `sv-box-1` and a synthetic ballot. It cannot establish compliance with the draft format 2 reference device or ballot budgets.
+An earlier desktop run of the 16-contest page through the retired voter adapter took 12.19 seconds to prepare and 5.49 to check in Chromium, compared with 9.99 and 5.25 in WebKit. Both matched native Lean. The sealing and recount pages use the same [Format 1 reference reactor](README.md#format-1-reference-tests). That measurement covered one synthetic `sv-box-1` ballot. It cannot establish compliance with Format 2 device or ballot budgets.
 
 ## Try the experimental fixed-base build on a device
 

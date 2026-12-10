@@ -1,6 +1,6 @@
 # Compare two local Wasm recount builds
 
-Use this check to isolate a change to the portable Lean verifier. Run it on a quiet machine with Node 24 or later and two **trusted**, uninstrumented voter modules. Node WASI does not isolate untrusted code. Use matching compiler and SDK versions and record the source revisions and build options for each module. The script reports SHA-256 digests so you can identify the exact files tested.
+Use this check to isolate a change to the portable Format 1 reference verifier. For Format 2, see [profiling the signed recount](README.md#profile-the-signed-recount-locally). Run it on a quiet machine with Node 24 or later and two **trusted**, uninstrumented `safevote.wasm` builds. Node WASI does not isolate untrusted code. Use matching compiler and SDK versions and record the source revisions and build options for each module. The script reports SHA-256 digests so you can identify the exact files tested.
 
 From the repository root, with the [Lean toolchain](../lean-toolchain) installed, run
 

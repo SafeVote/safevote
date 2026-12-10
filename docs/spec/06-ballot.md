@@ -170,7 +170,8 @@ sum to at most L", proven as `bitOK` is. Consequences:
   `L × (counted ballots of styles with the contest) − votes cast`
   ([chapter 10](10-tally.md)).
 - **Blank / abstain**: an option of kind `blank` is a column like any other;
-  L = 1 with a `blank` option is today's "Leave blank".
+  L = 1 with a `blank` option reproduces the Format 1 “Leave blank” column.
+  The two-option Format 2 rehearsal represents an abstention with two zeros.
 
 ## 6.6 Ranked contests
 
@@ -276,14 +277,12 @@ Two limits follow and are stated, not hidden:
    8.0 seconds. Devices slower than the low profile are outside the bound
    altogether. `sv2-int4096-sha256` is outside both bounds on that profile and
    suits a phone only for a short ballot.
-2. **The device's arithmetic is not constant-time.** A browser client computes
-   the group arithmetic on the script engine's big integers, whose running
-   time depends on the values, and no script code is promised to run in
-   constant time. The nonces of a ballot's encryption are handled that way,
-   and so is the lattice part of the voter's signature where the browser has
-   no ML-DSA of its own ([§5.3](05-roll-credentials.md)). A program that can
-   time the device's work closely may learn something about them; how much is
-   not measured.
+2. **Timing can reveal secrets.** The measured script implementations used
+   big integers whose running time depends on the values. The current
+   [voter site](../../ui/format2-voter/README.md) prepares ballots in Lean
+   compiled to WebAssembly and sends signing requests to a separate test
+   device. The measurements above do not establish constant-time arithmetic
+   or quantify leakage from ballot nonces or signing keys in that workflow.
 
 PENDING(comfort-thresholds): the bounds above are fixed; the profile is a
 stand-in. The clause closes when both reference ballots have been sealed and

@@ -8,8 +8,13 @@ affiliation]` per guardian, with the guardian's two keys and affiliation. The nu
 guardians n is the number of entries, and any k of them can open the encrypted
 totals. Polynomials are of degree k − 1; Lagrange weights are computed for any
 quorum over the field of the group order (q is proven prime and `q_inverse`
-exists). `weight`, `weight_sums` and `shareKeys_recombine` become one
-interpolation lemma; `sound_total` holds for any k distinct indices.
+exists). The [Format 2 sum verifier](../../SafeVote/Format2/SumShares.lean)
+checks k distinct guardian indices. Its `Checked.honest_total` theorem
+assumes an opening of the aggregate and honest factors for the sharing
+polynomial. The [test election](../../SafeVote/Format2/TestDefinition.lean)
+uses two of two guardians and public synthetic secrets. Its signed ceremony
+can be [replayed](../../tests/Ceremony.lean). Private share transport remains
+open (§9.3).
 
 **Validity** (rule 7 of [§4.6](04-definition-policy.md)). `2 ≤ k ≤ n`; the
 indices are 1 to n; no one affiliation holds k or more entries, so no single

@@ -92,9 +92,9 @@ scalar as its 32-byte big-endian value. `hash` is `sha256`. `h2s` is the method
 suite uses the exception of §1.5 for an order just below a power of two, since
 (2^256 − q) / 2^256 = 189 / 2^256 is below 2^-248. `h2g` is the method
 `int-cofactor` (§1.6). A value a is a group element when 0 < a < p and
-a^q mod p = 1; the identity is 1. This suite carries every Lean theorem
-proved today; no theorem assumes anything about p, q or g (see
-[assurance.md](../assurance.md)). Its order is 256-bit: that is a property of
+a^q mod p = 1; the identity is 1. The running Format 2 ballot and tally
+checks use this suite. Lean proves the group laws for its fixed parameters
+(see [assurance notes](../assurance.md)). Its order is 256-bit: that is a property of
 this suite, never an assumption the format may make. It is the cheaper suite
 for the Lean verifier and the dearer one for a voter's device
 ([§6.9](06-ballot.md)).
