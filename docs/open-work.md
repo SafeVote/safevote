@@ -45,8 +45,11 @@ only immutable public configuration tied to authenticated pins. The [four-way
 public check](shared-core.md#four-way-public-response-check) already builds one
 key table per ballot and performs no standalone powers at startup. Keep private
 values out of its table lookups. Repeat the [backend comparisons](shared-core.md#what-limits-speed)
-on idle devices in alternating order. Review [HACL*](shared-core.md#fixed-width-powers)
-conversions and secret arithmetic before enabling a backend.
+on idle devices in alternating order. For 4096-bit powers, prioritize the [HACL* adapter](shared-core.md#fixed-width-powers).
+The Lean word model and 136 position checks are in place. Match the pinned F*
+contract to the extracted C, check context creation, buffer lifetimes and
+disjointness, and review the complete secret path including conversions.
+Compare the same fixtures on native and Wasm before enabling either backend.
 
 ### Complete the shared core
 

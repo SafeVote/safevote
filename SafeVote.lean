@@ -23,6 +23,7 @@ import SafeVote.Box.SoundTotals
 import SafeVote.Profile.Quorum
 import SafeVote.Profile.Prime
 import SafeVote.Profile.Parameters
+import SafeVote.Profile.FixedWords
 import SafeVote.Reconcile
 import SafeVote.Reconcile.Codec
 import SafeVote.Reconcile.Selection

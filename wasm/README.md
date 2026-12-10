@@ -538,7 +538,9 @@ that also sends public subgroup checks and both factors of each public
 product through the adapter. The profiler verifies the exact dispatch
 counts for both alternatives.
 
-The first compares eight arithmetic boundary cases with Lean, checks that an oversized base or exponent traps, then runs the two offline browser suites. The second counts
+The first compares all 128 base word positions, eight exponent word positions
+and eight arithmetic boundary cases with Lean. It checks that an oversized
+base or exponent traps, then runs the two offline browser suites. The second counts
 calls on fixed synthetic inputs. The third times sealing and proof checking
 without instrumentation. See [measurements and limitations](../docs/shared-core.md#fixed-width-powers).
 

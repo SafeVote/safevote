@@ -417,6 +417,28 @@ The [standalone fixed-base tests](../wasm/benchmark-seal.md#try-the-experimental
 
 ### Fixed-width powers
 
+Keep protocol decisions in Lean and use the upstream F* proof for a
+primitive when its contract matches. The preferred candidate for the
+4096-bit group is the pinned [HACL* interface](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/code/bignum/Hacl.Bignum4096_32.fsti).
+Its [precomputed exponentiation contract](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/code/bignum/Hacl.Bignum.SafeAPI.fst)
+requires a valid Montgomery context, live buffers, disjoint memory as
+specified there, a reduced base and an exponent below the declared bound.
+
+[FixedWords](../SafeVote/Profile/FixedWords.lean) models the little-endian
+32-bit words. It proves both conversion directions, exact truncation
+outside the range and lossless conversion under the adapter's numeric
+guards. Given the numerical contract, `power_eq` proves that all 128
+output words match Lean's group power for any reduced base and any
+exponent below 2²⁵⁶, including zero. Lean checks the modulus is odd.
+The theorem takes the arithmetic contract as a hypothesis. It adds no
+axiom and does not import an F* proof into Lean.
+
+The [probe](../wasm/test-hacl.c) compares the compiled adapter to Lean
+at every base and exponent word position. It cubes sparse bases and
+uses base 3 to exercise exponent words, since powers of −1 only check
+parity. These tests supplement the model. Review the adapter's C calls,
+memory, and the path from the verified source to each binary separately.
+
 A [disposable experiment](../wasm/README.md#test-the-hacl-power-operation)
 calls [HACL*'s 4096-bit operation](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/dist/portable-gcc-compatible/Hacl_Bignum4096_32.h)
 for standalone powers modulo the group prime. The [adapter](../wasm/benchmark-hacl.c)
@@ -447,8 +469,8 @@ between the two experiments.
 
 The upstream constant-time scope covers the exponent in that primitive.
 It does not cover conversion from Lean integers, proof construction, the
-compiler, the browser or the complete secret path. There is no Lean proof
-linking the adapter to modular exponentiation. Review those boundaries and
+compiler, the browser or the complete secret path. The C implementation still needs
+to be linked to the mathematical model above. Review those boundaries and
 repeat on phones before considering deployment. No experimental backend is
 included in the voter bundle.
 

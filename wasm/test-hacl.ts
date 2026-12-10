@@ -30,7 +30,15 @@ for (const [i, name] of cases.entries()) {
   const api = instance.exports;
   assert(isProbe(api));
   assert.equal(api.start(), 1);
+  if (i === 0) {
+    for (let j = 0; j < 128 + 8; j++) {
+      const label = j < 128 ? "base word " + j : "exponent word " + (j - 128);
+      assert.equal(api.hacl_edge(cases.length + j), 1, label);
+    }
+  }
   if (i < 8) assert.equal(api.hacl_edge(i), 1, name);
   else assert.throws(() => api.hacl_edge(i), WebAssembly.RuntimeError, name);
 }
-console.log("HACL* agrees with Lean on eight edge cases and traps for both out-of-range inputs.");
+console.log(
+  "HACL* agrees with Lean on 136 word positions and eight edge cases and traps for both out-of-range inputs.",
+);

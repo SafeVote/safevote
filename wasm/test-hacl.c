@@ -39,7 +39,28 @@ int hacl_edge(unsigned i) {
             lean_inc(limit);
             e = limit;
             break;
-        default: return 0;
+        default: {
+            /* Exercise every word at its actual offset. Cubing a sparse
+               base tests result reconstruction too. Use base 3 for exponent
+               probes since (p - 1)^e would only observe the parity of e. */
+            if (i >= 10 + 128 + 8) {
+                lean_dec(a);
+                lean_dec(limit);
+                return 0;
+            }
+            lean_dec(a);
+            unsigned j = i - 10;
+            if (j < 128) {
+                a = lean_nat_shiftl(lean_box(0x13579bdf), lean_box(32 * j));
+                e = lean_box(3);
+            } else {
+                lean_object *word = lean_uint32_to_nat(0x80000001u);
+                a = lean_box(3);
+                e = lean_nat_shiftl(word, lean_box(32 * (j - 128)));
+                lean_dec(word);
+            }
+            break;
+        }
     }
     lean_object *expected = __real_lean_nat_powmod(a, e, m);
     lean_object *actual = lean_nat_powmod(a, e, m);

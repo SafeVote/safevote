@@ -1,0 +1,122 @@
+import SafeVote.Profile.Parameters
+
+/-! # Fixed-width little-endian words in the arithmetic benchmark
+
+This is a mathematical model of the indices, shifts and 32-bit casts in
+`wasm/benchmark-hacl.c`. It does not link the C implementation, runtime
+representation, compiler, HACL* arithmetic or execution time to this proof. -/
+
+namespace SafeVote.Profile.FixedWords
+
+/-- Word zero contains the least significant 32 bits. -/
+def words (x count : Nat) : List UInt32 :=
+  (List.range count).map fun i => (x >>> (32 * i)).toUInt32
+
+/-- Start at the highest index and accumulate down to index zero. -/
+def assemble (xs : List UInt32) : Nat :=
+  xs.reverse.foldl (fun hi lo => (hi <<< 32) + lo.toNat) 0
+
+theorem length_words (x count : Nat) : (words x count).length = count := by
+  simp [words]
+
+theorem word_at (x count i : Nat) (hi : i < count) :
+    ((words x count)[i]'(by rwa [length_words])).toNat =
+      x / 2 ^ (32 * i) % 2 ^ 32 := by
+  simp [words, Nat.shiftRight_eq_div_pow, Nat.toUInt32_eq, UInt32.toNat_ofNat']
+
+theorem word_bound (xs : List UInt32) (i : Nat) (hi : i < xs.length) :
+    xs[i].toNat < 2 ^ 32 :=
+  UInt32.toNat_lt _
+
+private theorem words_succ (x n : Nat) :
+    words x (n + 1) = x.toUInt32 :: words (x / 2 ^ 32) n := by
+  have step (i : Nat) : 2 ^ (32 * (i + 1)) = 2 ^ 32 * 2 ^ (32 * i) := by
+    rw [Nat.mul_succ, Nat.pow_add, Nat.mul_comm]
+  simp only [words, List.range_succ_eq_map, List.map_cons, List.map_map, Function.comp_def,
+    Nat.mul_zero, Nat.pow_zero, Nat.div_one, Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul,
+    step]
+
+private theorem assemble_cons (lo : UInt32) (xs : List UInt32) :
+    assemble (lo :: xs) = lo.toNat + 2 ^ 32 * assemble xs := by
+  simp only [assemble, List.foldl_reverse, List.foldr_cons, Nat.shiftLeft_eq]
+  rw [Nat.add_comm, Nat.mul_comm]
+
+/-- Outside the input range the model discards precisely the higher words. -/
+theorem assemble_words (x count : Nat) :
+    assemble (words x count) = x % 2 ^ (32 * count) := by
+  induction count generalizing x with
+  | zero => simp [assemble, words, Nat.mod_one]
+  | succ n ih =>
+    rw [words_succ, assemble_cons, ih, Nat.toUInt32_eq, UInt32.toNat_ofNat',
+        Nat.mul_succ, Nat.add_comm (32 * n), Nat.pow_add, Nat.mod_mul]
+
+theorem roundtrip_iff (x count : Nat) :
+    assemble (words x count) = x ↔ x < 2 ^ (32 * count) := by
+  rw [assemble_words]
+  exact Nat.mod_eq_iff_lt (Nat.ne_of_gt (Nat.pow_pos (by decide)))
+
+/-- Every fixed-width limb list is canonical at its own width, including
+    any leading zero words at the high end of the buffer. -/
+theorem words_assemble (xs : List UInt32) :
+    words (assemble xs) xs.length = xs := by
+  induction xs with
+  | nil => rfl
+  | cons lo tail ih =>
+    rw [List.length_cons, words_succ, assemble_cons, Nat.add_mul_div_left _ _ (by decide),
+      Nat.div_eq_of_lt lo.toNat_lt, Nat.zero_add, ih]
+    congr 1
+    apply UInt32.toNat_inj.mp
+    rw [Nat.toUInt32_eq, UInt32.toNat_ofNat', Nat.add_mul_mod_self_left,
+      Nat.mod_eq_of_lt lo.toNat_lt]
+
+theorem assemble_bound (xs : List UInt32) : assemble xs < 2 ^ (32 * xs.length) :=
+  (roundtrip_iff _ _).mp (congrArg assemble (words_assemble xs))
+
+/-- The numerical guard conditions used for a 4096-bit modulus, reduced
+    base, and at most 256-bit exponent suffice, including exponent zero. -/
+theorem guarded_inputs {m a e : Nat}
+    (width : m.log2 = 4095) (base : a < m) (exponent : e.log2 < 256) :
+    assemble (words m 128) = m ∧ assemble (words a 128) = a ∧ assemble (words e 8) = e := by
+  have fits := (Nat.log2_lt (k := 32 * 128) (Nat.ne_of_gt (Nat.zero_lt_of_lt base))).mp
+    (by rw [width]; decide)
+  refine ⟨(roundtrip_iff m 128).mpr fits, (roundtrip_iff a 128).mpr (Nat.lt_trans base fits),
+    (roundtrip_iff e 8).mpr ?_⟩
+  by_cases zero : e = 0
+  · rw [zero]; exact Nat.pow_pos (by decide)
+  · exact (Nat.log2_lt zero).mp exponent
+
+/-- Numerical part of the precomputed 4096-bit exponentiation contract
+    with a 256-bit exponent bound. The modulus represents the value in
+    the Montgomery context. Live, separate buffers and a valid context
+    are obligations of the foreign implementation and its caller. -/
+def PowerContract (run : List UInt32 → List UInt32 → List UInt32 → List UInt32) : Prop :=
+  ∀ m a e, m.length = 128 → a.length = 128 → e.length = 8 →
+    1 < assemble m → assemble m % 2 = 1 → assemble a < assemble m →
+    assemble e < 2 ^ 256 →
+    (run m a e).length = 128 ∧ assemble (run m a e) = assemble a ^ assemble e % assemble m
+
+set_option exponentiation.threshold 4096 in
+/-- Any implementation satisfying the numerical contract computes the
+    same group power as Lean after these two conversions. This is a
+    conditional theorem. It introduces no axiom about a particular library. -/
+theorem power_eq {run : List UInt32 → List UInt32 → List UInt32 → List UInt32}
+    (spec : PowerContract run) {a e : Nat} (base : a < p) (exponent : e < 2 ^ 256) :
+    run (words p 128) (words a 128) (words e 8) = words (power a e) 128 := by
+  have fits : p < 2 ^ (32 * 128) := by
+    have h := p_fits
+    rw [show (256 : Nat) = 2 ^ 8 by decide, ← Nat.pow_mul] at h
+    exact h
+  have hm := (roundtrip_iff p 128).mpr fits
+  have ha := (roundtrip_iff a 128).mpr (Nat.lt_trans base fits)
+  have he := (roundtrip_iff e 8).mpr exponent
+  have odd : p % 2 = 1 := by decide +kernel
+  have h := spec (words p 128) (words a 128) (words e 8)
+    (length_words ..) (length_words ..) (length_words ..)
+  rw [hm, ha, he] at h
+  obtain ⟨len, eq⟩ := h one_lt_p odd base exponent
+  have out := words_assemble (run (words p 128) (words a 128) (words e 8))
+  rw [eq, len] at out
+  rw [power, Nat.powMod_def]
+  exact out.symm
+
+end SafeVote.Profile.FixedWords
