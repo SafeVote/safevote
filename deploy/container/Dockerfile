@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # SafeVote local rehearsal image. SYNTHETIC DATA ONLY.
 #
@@ -14,8 +14,12 @@
 # assets and locked service packages), runtime (default) and dev (contributor
 # toolchain for .devcontainer). No secret is copied into any stage.
 
-ARG NODE_IMAGE=node:24-bookworm-slim
-ARG DEBIAN_IMAGE=debian:bookworm-slim
+# Each base image, and the Dockerfile frontend in the first line, is named by
+# its release and by its digest, so a tag that moves cannot change what is built.
+# The Node image holds the version in .node-version. The packages that apt-get
+# installs are not pinned.
+ARG NODE_IMAGE=node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
+ARG DEBIAN_IMAGE=debian:bookworm-20261123-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 
 # --- Lean toolchain, pinned by the repository's lean-toolchain file ----------
 FROM ${DEBIAN_IMAGE} AS elan

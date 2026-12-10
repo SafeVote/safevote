@@ -130,7 +130,7 @@ Secrets live only in named volumes: `rehearsal` and `organizer` for the practice
 | KMS signing and S3 Object Lock archive worker | `archive` | A key file and a directory on this machine. `worker` is the AWS version and is not runnable locally. |
 | Witnesses and guardians in separate custody | `election` volume | All keys co-located. This breaks the trust assumptions on purpose. |
 | Publication to independent mirrors | Not started | See the [publication interface](../../publication/README.md). |
-| Signed, digest-pinned images and SBOMs | Not done | Base images are tag-pinned. The Elan installer is fetched over TLS and not pinned by hash. |
+| Signed, digest-pinned images and SBOMs | Partly | The base images and the Dockerfile frontend are pinned by digest. The Elan installer is fetched over TLS and not pinned by hash: [scripts/install-lean.sh](../../scripts/install-lean.sh) is the checked install, and the image does not use it yet. The image is not signed, has no SBOM, and its Debian packages are not pinned. |
 
 ## Development container
 

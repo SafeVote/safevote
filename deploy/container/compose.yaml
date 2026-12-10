@@ -169,7 +169,7 @@ services:
 
   # Ballot writer. Reachable only on the stack's private network.
   postgres:
-    image: postgres:17-bookworm
+    image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
     profiles:
       - hosted
     restart: unless-stopped
@@ -204,7 +204,7 @@ services:
 
   # Separate writer authority. A second server, never a replica of the first.
   authority:
-    image: postgres:17-bookworm
+    image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
     profiles:
       - hosted
     restart: unless-stopped
@@ -240,7 +240,7 @@ services:
   # One-shot, as root so it can read the admin secrets. Installs both schemas,
   # creates the six service logins and applies the grant files.
   hosted-schema:
-    image: postgres:17-bookworm
+    image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
     profiles:
       - hosted
     restart: "no"
