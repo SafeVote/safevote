@@ -1,4 +1,5 @@
 import { agreementResponse } from "./agreement-response.ts";
+import { definitionResponse, definitionShape } from "./definition-response.ts";
 import { tallyLimit, tallyResponse, tallyShape } from "./tally-response.ts";
 import { spawnSync } from "node:child_process";
 import { runPublicVerifier } from "./public-input.ts";
@@ -82,6 +83,24 @@ export function verifyAgreement(
     Buffer.concat([length,left,right]));
 }
 
+export function verifyDefinition(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, evidence: Uint8Array,
+): Uint8Array {
+  if (!(evidence instanceof Uint8Array) || evidence.byteLength > tallyLimit)
+    throw RangeError("invalid definition input");
+  return checkViews(executable, mode, definitionPin, electionCode, "verify-definition", evidence);
+}
+
+export function verifyAmendedBallot(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, evidence: Uint8Array,
+): Uint8Array {
+  if (!(evidence instanceof Uint8Array) || evidence.byteLength > tallyLimit)
+    throw RangeError("invalid amended-ballot input");
+  return checkViews(executable, mode, definitionPin, electionCode, "verify-amended-ballot", evidence);
+}
+
 const maxEvidence = 4 * 1024 * 1024;
 
 function checkViews(
@@ -89,7 +108,7 @@ function checkViews(
   mode: "test" | "live",
   definitionPin: Uint8Array,
   electionCode: Uint8Array,
-  command: "verify-recorded" | "verify-extension" | "verify-tally" | "verify-agreement",
+  command: "verify-recorded" | "verify-extension" | "verify-tally" | "verify-agreement" | "verify-definition" | "verify-amended-ballot",
   input: Uint8Array,
 ): Uint8Array {
   if (
@@ -102,8 +121,13 @@ function checkViews(
     throw RangeError("invalid recorded-ballot input");
   const pin = Buffer.from(definitionPin).toString("hex");
   const code = Buffer.from(electionCode).toString("hex");
-  const result = runPublicVerifier(executable, [command, mode, pin, code], input, command === "verify-tally" ? tallyLimit + 1 : 1024);
+  const result = runPublicVerifier(executable, [command, mode, pin, code], input, command === "verify-tally" || command === "verify-definition" ? tallyLimit + 1 : 1024);
   if (result.error) throw result.error;
+  if (command === "verify-definition") {
+    if (result.stdout.at(-1) !== 10) throw Error("incomplete definition response");
+    const { entryCount, amendmentCount } = definitionShape(input);
+    return definitionResponse(result.stdout.subarray(0, -1), entryCount, amendmentCount, result.status);
+  }
   if (command === "verify-agreement") {
     if (result.stdout.at(-1) !== 10) throw Error("incomplete agreement response");
     const split = 4 + new DataView(input.buffer, input.byteOffset, 4).getUint32(0);
@@ -115,11 +139,13 @@ function checkViews(
     return tallyResponse(result.stdout.subarray(0, -1), tallyShape(input), result.status);
   }
   const answer = result.stdout.toString("utf8");
-  const success = command === "verify-recorded"
+  const success = command === "verify-recorded" || command === "verify-amended-ballot"
     ? /^recorded [0-9a-f]{64} [0-9a-f]{64} (0|[1-9][0-9]*)\n$/
     : /^consistent [0-9a-f]{64} [1-9][0-9]* [0-9a-f]{64} [1-9][0-9]*\n$/;
   if (
-    (result.status === 0 && success.test(answer)) ||
+    (result.status === 0 && success.test(answer) &&
+      (command !== "verify-amended-ballot" ||
+        answer.endsWith(" " + (definitionShape(input.subarray(4)).entryCount - 1) + "\n"))) ||
     (result.status === 1 && /^refuse [a-z][a-z0-9.-]{0,127}\n$/.test(answer))
   )
     return result.stdout.subarray(0, -1);

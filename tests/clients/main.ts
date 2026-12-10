@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   evaluate,
+  verifyDefinition,
+  verifyAmendedBallot,
   verifyTally,
   verifyAgreement,
   verifyExtension,
@@ -17,7 +19,19 @@ const directory = process.env["SAFEVOTE_TEST_RECORDING"];
 const extension = process.env["SAFEVOTE_TEST_EXTENSION"];
 const tally = process.env["SAFEVOTE_TEST_TALLY"];
 const agreement = process.env["SAFEVOTE_TEST_AGREEMENT"];
-if (agreement !== undefined) {
+const rules = process.env["SAFEVOTE_TEST_DEFINITION"];
+const amended = process.env["SAFEVOTE_TEST_AMENDED_BALLOT"];
+const folder = rules ?? amended;
+if (folder !== undefined) {
+  const read = (name: string): Buffer => readFileSync(join(folder, name));
+  const verify = rules === undefined ? verifyAmendedBallot : verifyDefinition;
+  const pin = read("definition.bin"),
+    code = read("election.bin"),
+    packet = read("evidence.bin");
+  assert.throws(() => verify(executable, "test", pin.subarray(1), code, packet), RangeError);
+  assert.throws(() => verify(executable, "test", pin, code, new Uint8Array(16777217)), RangeError);
+  process.stdout.write(verify(executable, "test", pin, code, packet));
+} else if (agreement !== undefined) {
   const read = (name: string): Buffer => readFileSync(join(agreement, name));
   const pin = read("definition.bin"),
     code = read("election.bin");

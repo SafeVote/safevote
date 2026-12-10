@@ -309,8 +309,13 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
         self.assertEqual(compare("test", pin, code, data, data[:-1]), b"refuse invalid-wire")
         self.assertEqual(compare("live", pin, code, data, data), b"refuse definition.invalid")
 
-    def test_tally_arguments_and_ownership(self):
-        call = self.tally_operation()
+    def test_public_packet_arguments_and_ownership(self):
+        for call in (self.tally_operation(), self.api._lib.safevote_verify_definition_v1,
+                     self.api._lib.safevote_verify_amended_ballot_v1):
+            with self.subTest(operation=call.__name__):
+                self.check_packet_arguments(call)
+
+    def check_packet_arguments(self, call):
         pin = bytes(32)
         maximum = 16 * 1024 * 1024
         # The pins do not consume any of the public packet's allowance.

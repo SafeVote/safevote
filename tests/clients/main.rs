@@ -3,6 +3,9 @@ pub mod safevote;
 use std::io::{self, Read, Write};
 
 fn main() {
+    let definition = std::env::var_os("SAFEVOTE_TEST_DEFINITION");
+    let amended = std::env::var_os("SAFEVOTE_TEST_AMENDED_BALLOT");
+    let tally = std::env::var_os("SAFEVOTE_TEST_TALLY");
     let response = if let Some(dir) = std::env::var_os("SAFEVOTE_TEST_AGREEMENT") {
         let dir = std::path::PathBuf::from(dir);
         let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
@@ -21,15 +24,22 @@ fn main() {
             }
         }
         Ok(result)
-    } else if let Some(dir) = std::env::var_os("SAFEVOTE_TEST_TALLY") {
+    } else if let Some(dir) = definition.as_ref().or(amended.as_ref()).or(tally.as_ref()) {
+        let operation = if definition.is_some() {
+            safevote::verify_definition
+        } else if amended.is_some() {
+            safevote::verify_amended_ballot
+        } else {
+            safevote::verify_tally
+        };
         let dir = std::path::PathBuf::from(dir);
         let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
         let pin = read("definition.bin").try_into().unwrap();
         let code = read("election.bin").try_into().unwrap();
         let evidence = read("evidence.bin");
-        let verify = |mode, packet: &[u8]| safevote::verify_tally(mode, &pin, &code, packet);
+        let verify = |mode, packet: &[u8]| operation(mode, &pin, &code, packet);
         let result = verify(safevote::Mode::Test, &evidence).unwrap();
-        if result.starts_with(b"{") {
+        if !result.starts_with(b"refuse ") {
             let live = verify(safevote::Mode::Live, &evidence).unwrap();
             assert_eq!(live, b"refuse definition.invalid");
             let oversized = vec![0; 16 * 1024 * 1024 + 1];

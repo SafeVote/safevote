@@ -169,6 +169,22 @@ This compares two supplied views. It cannot establish which view is most
 recent or whether a recorded ballot counts. Use a worker to keep the page
 responsive during both verifications.
 
+### Check changes to election rules
+
+Keep the original definition pin and election code. Pass the
+[SVD1 packet](../docs/spec/definition-wire.md) to
+`await verifier.verifyDefinition("test", pin, code, rules)`. Decode the
+returned bytes as UTF-8. Handle `refuse <code>` before parsing JSON.
+The report identifies each change by log position, including the affected
+contest IDs and whether earlier parts count or are void.
+
+For one first recording, pass the larger packet with the roll path, header
+and parts to `await verifier.verifyAmendedBallot("test", pin, code, packet)`.
+On success, compare `tracker` with the independently saved bytes. The
+`root` and `index` describe that recording. A later tally needs separate
+evidence. Each request allows 16 MiB of evidence. Both the direct and
+worker adapters run the [same tests](test-definition.ts) against native Lean.
+
 ### Recount a signed integer election
 
 Use `await verifier.verifyTally("test", definitionPin, electionCode, packet)`

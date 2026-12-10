@@ -9,6 +9,9 @@
 extern lean_obj_res initialize_safevote_SafeVote_Box_Seal(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_Recorded(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_TallyReport(uint8_t builtin);
+extern lean_obj_res initialize_safevote_SafeVote_Format2_DefinitionReport(uint8_t builtin);
+extern lean_obj_res safevote_lean_definition_v1(uint32_t mode, lean_obj_arg bytes);
+extern lean_obj_res safevote_lean_amended_ballot_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_agreement_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_tally_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_recorded_v1(uint32_t mode, lean_obj_arg bytes);
@@ -41,6 +44,10 @@ static void initialize(void) {
     lean_dec_ref(res);
     if (!ready) return;
     res = initialize_safevote_SafeVote_Format2_TallyReport(1);
+    ready = lean_io_result_is_ok(res);
+    lean_dec_ref(res);
+    if (!ready) return;
+    res = initialize_safevote_SafeVote_Format2_DefinitionReport(1);
     ready = lean_io_result_is_ok(res);
     lean_dec_ref(res);
     if (ready) lean_io_mark_end_initialization();
@@ -95,7 +102,10 @@ int safevote_seal_v1(const uint8_t *request, size_t request_len,
     return call_lean(safevote_lean_seal_v1, request, request_len, response, response_len);
 }
 
-enum evidence_kind { VERIFY_RECORDED, VERIFY_EXTENSION, VERIFY_TALLY, VERIFY_AGREEMENT };
+enum evidence_kind {
+    VERIFY_RECORDED, VERIFY_EXTENSION, VERIFY_TALLY, VERIFY_AGREEMENT,
+    VERIFY_DEFINITION, VERIFY_AMENDED_BALLOT
+};
 
 static int verify_pinned(uint32_t mode, enum evidence_kind operation,
                          const uint8_t *definition_pin, size_t definition_pin_len,
@@ -107,7 +117,9 @@ static int verify_pinned(uint32_t mode, enum evidence_kind operation,
     *response = NULL;
     *response_len = 0;
     const int compare = operation == VERIFY_EXTENSION || operation == VERIFY_AGREEMENT;
-    const size_t limit = operation == VERIFY_TALLY || operation == VERIFY_AGREEMENT
+    const size_t limit = operation == VERIFY_DEFINITION || operation == VERIFY_AMENDED_BALLOT
+        ? SAFEVOTE_MAX_DEFINITION_BYTES_V1
+        : operation == VERIFY_TALLY || operation == VERIFY_AGREEMENT
         ? SAFEVOTE_MAX_TALLY_BYTES_V1 : SAFEVOTE_MAX_RECORDED_BYTES_V1;
     if (mode > 1 || !definition_pin || definition_pin_len != SAFEVOTE_PIN_BYTES_V1 ||
         !election_code || election_code_len != SAFEVOTE_PIN_BYTES_V1 ||
@@ -136,6 +148,10 @@ static int verify_pinned(uint32_t mode, enum evidence_kind operation,
         return copy_reply(safevote_lean_extension_v1(mode, bytes), response, response_len);
     }
     if (evidence_len) memcpy(dest, evidence, evidence_len);
+    if (operation == VERIFY_DEFINITION)
+        return copy_reply(safevote_lean_definition_v1(mode, bytes), response, response_len);
+    if (operation == VERIFY_AMENDED_BALLOT)
+        return copy_reply(safevote_lean_amended_ballot_v1(mode, bytes), response, response_len);
     if (operation == VERIFY_TALLY)
         return copy_reply(safevote_lean_tally_v1(mode, bytes), response, response_len);
     return copy_reply(safevote_lean_recorded_v1(mode, bytes), response, response_len);
@@ -157,6 +173,26 @@ int safevote_verify_tally_v1(uint32_t mode,
                              const uint8_t *evidence, size_t evidence_len,
                              uint8_t **response, size_t *response_len) {
     return verify_pinned(mode, VERIFY_TALLY, definition_pin, definition_pin_len,
+                         election_code, election_code_len, evidence, evidence_len,
+                         NULL, 0, response, response_len);
+}
+
+int safevote_verify_definition_v1(uint32_t mode,
+                                  const uint8_t *definition_pin, size_t definition_pin_len,
+                                  const uint8_t *election_code, size_t election_code_len,
+                                  const uint8_t *evidence, size_t evidence_len,
+                                  uint8_t **response, size_t *response_len) {
+    return verify_pinned(mode, VERIFY_DEFINITION, definition_pin, definition_pin_len,
+                         election_code, election_code_len, evidence, evidence_len,
+                         NULL, 0, response, response_len);
+}
+
+int safevote_verify_amended_ballot_v1(uint32_t mode,
+                                      const uint8_t *definition_pin, size_t definition_pin_len,
+                                      const uint8_t *election_code, size_t election_code_len,
+                                      const uint8_t *evidence, size_t evidence_len,
+                                      uint8_t **response, size_t *response_len) {
+    return verify_pinned(mode, VERIFY_AMENDED_BALLOT, definition_pin, definition_pin_len,
                          election_code, election_code_len, evidence, evidence_len,
                          NULL, 0, response, response_len);
 }

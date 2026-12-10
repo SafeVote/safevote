@@ -23,6 +23,16 @@ object SafeVote {
                                evidence: ByteArray): ByteArray =
         verifyTallyNative(mode.code, definitionPin, electionCode, evidence)
 
+    /** Verify the witnessed pre-close definition history with independent pins. */
+    @JvmStatic fun verifyDefinition(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                                    evidence: ByteArray): ByteArray =
+        verifyDefinitionNative(mode.code, definitionPin, electionCode, evidence)
+
+    /** Verify a signed ballot in its amended state. This does not establish counting. */
+    @JvmStatic fun verifyAmendedBallot(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                                       evidence: ByteArray): ByteArray =
+        verifyAmendedBallotNative(mode.code, definitionPin, electionCode, evidence)
+
     /** Independently verify two SVT1 packets under the same trusted pins.
      * Returns "agreed <rootHex> <size>" or "refuse <code>" as UTF-8 bytes. */
     @JvmStatic fun verifyAgreement(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
@@ -53,6 +63,12 @@ object SafeVote {
 
     @JvmStatic private external fun verifyTallyNative(mode: Int, definitionPin: ByteArray,
                                                       electionCode: ByteArray, evidence: ByteArray): ByteArray
+
+    @JvmStatic private external fun verifyDefinitionNative(mode: Int, definitionPin: ByteArray,
+                                                           electionCode: ByteArray, evidence: ByteArray): ByteArray
+
+    @JvmStatic private external fun verifyAmendedBallotNative(mode: Int, definitionPin: ByteArray,
+                                                              electionCode: ByteArray, evidence: ByteArray): ByteArray
 
     @JvmStatic private external fun verifyAgreementNative(mode: Int, definitionPin: ByteArray,
                                                           electionCode: ByteArray, left: ByteArray,

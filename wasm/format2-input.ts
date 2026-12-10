@@ -1,4 +1,5 @@
 // Shared transport checks run before copying into either the worker or Wasm.
+import { definitionShape } from "../clients/typescript/definition-response.ts";
 import { tallyLimit, tallyShape } from "../clients/typescript/tally-response.ts";
 import type {
   Entry,
@@ -206,7 +207,7 @@ function evidenceLength(evidence: Uint8Array, limit = 4 * maxBytes): number {
   return length;
 }
 
-export function tallyInput(
+export function packetInput(
   mode: "test" | "live",
   definitionPin: Uint8Array,
   electionCode: Uint8Array,
@@ -332,6 +333,15 @@ export function extensionResult(value: unknown, first: number, second: number): 
 // reports truncated framing, which can never produce a successful reply.
 export function requestedPosition(bytes: Uint8Array): number {
   return bytes.byteLength < 88 ? -1 : new DataView(bytes.buffer, bytes.byteOffset).getUint32(64);
+}
+
+// Pins, a u32 length, then the signed definition history. The selected
+// ballot header must be the last entry in that history.
+export function amendedPosition(bytes: Uint8Array): number {
+  if (bytes.length < 68) return -1;
+  const length = new DataView(bytes.buffer, bytes.byteOffset).getUint32(64);
+  if (length > bytes.length - 68) return -1;
+  return definitionShape(bytes.subarray(68, 68 + length)).entryCount - 1;
 }
 
 export function recordedResult(

@@ -3,7 +3,9 @@ import java.io.File
 
 fun main() {
     val agreement = System.getenv("SAFEVOTE_TEST_AGREEMENT")
-    val tally = System.getenv("SAFEVOTE_TEST_TALLY")
+    val definition = System.getenv("SAFEVOTE_TEST_DEFINITION")
+    val amended = System.getenv("SAFEVOTE_TEST_AMENDED_BALLOT")
+    val packet = definition ?: amended ?: System.getenv("SAFEVOTE_TEST_TALLY")
     val extension = System.getenv("SAFEVOTE_TEST_EXTENSION")
     val directory = System.getenv("SAFEVOTE_TEST_RECORDING")
     val fixture = System.getenv("SAFEVOTE_TEST_SEAL_FIXTURE")
@@ -36,26 +38,29 @@ fun main() {
             }
             result
         }
-        tally != null -> {
-            val pin = File(tally, "definition.bin").readBytes()
-            val code = File(tally, "election.bin").readBytes()
-            val evidence = File(tally, "evidence.bin").readBytes()
-            val result = SafeVote.verifyTally(SafeVote.Mode.TEST, pin, code, evidence)
-            if (result.decodeToString().startsWith("{")) {
+        packet != null -> {
+            val verify = when {
+                definition != null -> SafeVote::verifyDefinition
+                amended != null -> SafeVote::verifyAmendedBallot
+                else -> SafeVote::verifyTally
+            }
+            val pin = File(packet, "definition.bin").readBytes()
+            val code = File(packet, "election.bin").readBytes()
+            val evidence = File(packet, "evidence.bin").readBytes()
+            val result = verify(SafeVote.Mode.TEST, pin, code, evidence)
+            if (!result.decodeToString().startsWith("refuse ")) {
                 for ((a, b) in listOf(ByteArray(31) to code, pin to ByteArray(33))) {
                     try {
-                        SafeVote.verifyTally(SafeVote.Mode.TEST, a, b, evidence)
-                        error("accepted malformed tally pin")
+                        verify(SafeVote.Mode.TEST, a, b, evidence).also { error("accepted invalid input") }
                     } catch (_: IllegalArgumentException) {}
                 }
-                val live = SafeVote.verifyTally(SafeVote.Mode.LIVE, pin, code, evidence)
+                val live = verify(SafeVote.Mode.LIVE, pin, code, evidence)
                 check(live.decodeToString() == "refuse definition.invalid")
                 val limit = 16 * 1024 * 1024
-                val malformed = SafeVote.verifyTally(SafeVote.Mode.TEST, pin, code, ByteArray(limit))
+                val malformed = verify(SafeVote.Mode.TEST, pin, code, ByteArray(limit))
                 check(malformed.decodeToString() == "refuse invalid-wire")
                 try {
-                    SafeVote.verifyTally(SafeVote.Mode.TEST, pin, code, ByteArray(limit + 1))
-                    error("accepted oversized tally")
+                    verify(SafeVote.Mode.TEST, pin, code, ByteArray(limit + 1)).also { error("accepted invalid input") }
                 } catch (_: IllegalArgumentException) {}
             }
             result

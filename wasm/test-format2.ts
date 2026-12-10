@@ -11,6 +11,7 @@ import { askLean, unhex } from "../tests/cbor/lines.ts";
 import { fieldsOf, item, itemsOf, parse, textOf } from "../tests/helpers.ts";
 import type * as Client from "./format2.ts";
 import type * as WorkerClient from "./format2-worker.ts";
+import { testDefinition } from "./test-definition.ts";
 import { testCheckpoints } from "./test-checkpoint.ts";
 import { testRecorded, testRevision, testViews } from "./test-recorded.ts";
 import { testWorkerLifecycle } from "./test-format2-worker.ts";
@@ -240,6 +241,8 @@ try {
   await page.addScriptTag({ content: await bundle("format2", "SafeVoteFormat2") });
   await page.addScriptTag({ content: await bundle("format2-worker", "Format2Worker") });
   await testWorkerLifecycle(page, wasm, thread);
+  await testDefinition(page, wasm, thread);
+  console.log(chosenEngine() + ": verified signed definition changes and the amended ballot.");
   await testTally(page, wasm, thread);
   console.log(
     chosenEngine() +

@@ -25,29 +25,40 @@ public enum SafeVote {
     /// is UTF-8 text, either "recorded <tracker> <root> <index>" or "refuse <code>".
     public static func verifyRecorded(mode: Mode, definitionPin: Data, electionCode: Data,
                                       evidence: Data) throws -> Data {
-        try definitionPin.withUnsafeBytes { pin in
-            try electionCode.withUnsafeBytes { code in
-                try call(evidence) { bytes, length, response, count in
-                    safevote_verify_recorded_v1(
-                        mode.rawValue, pin.bindMemory(to: UInt8.self).baseAddress, pin.count,
-                        code.bindMemory(to: UInt8.self).baseAddress, code.count,
-                        bytes, length, response, count)
-                }
-            }
-        }
+        try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_recorded_v1)
     }
 
     /// Verify public SVT1 evidence with independent 32-byte pins. Returns the
     /// original UTF-8 JSON report or "refuse <code>" without a trailing newline.
     public static func verifyTally(mode: Mode, definitionPin: Data, electionCode: Data,
                                    evidence: Data) throws -> Data {
+        try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_tally_v1)
+    }
+
+    /// Verify the witnessed pre-close definition history with independent pins.
+    public static func verifyDefinition(mode: Mode, definitionPin: Data, electionCode: Data,
+                                        evidence: Data) throws -> Data {
+        try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_definition_v1)
+    }
+
+    /// Verify the signed ballot in its amended state. This does not establish counting.
+    public static func verifyAmendedBallot(mode: Mode, definitionPin: Data, electionCode: Data,
+                                           evidence: Data) throws -> Data {
+        try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_amended_ballot_v1)
+    }
+
+    private static func verifyPinned(_ mode: Mode, _ definitionPin: Data, _ electionCode: Data,
+                                     _ evidence: Data, _ operation: (
+        UInt32, UnsafePointer<UInt8>?, Int, UnsafePointer<UInt8>?, Int,
+        UnsafePointer<UInt8>?, Int, UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?,
+        UnsafeMutablePointer<Int>?
+    ) -> Int32) throws -> Data {
         try definitionPin.withUnsafeBytes { pin in
             try electionCode.withUnsafeBytes { code in
                 try call(evidence) { bytes, length, response, count in
-                    safevote_verify_tally_v1(
-                        mode.rawValue, pin.bindMemory(to: UInt8.self).baseAddress, pin.count,
-                        code.bindMemory(to: UInt8.self).baseAddress, code.count,
-                        bytes, length, response, count)
+                    operation(mode.rawValue, pin.bindMemory(to: UInt8.self).baseAddress, pin.count,
+                              code.bindMemory(to: UInt8.self).baseAddress, code.count,
+                              bytes, length, response, count)
                 }
             }
         }

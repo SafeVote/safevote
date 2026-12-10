@@ -1,10 +1,11 @@
 // Experimental, synchronous public-data checks. Supply authenticated module
 // bytes and run in a dedicated worker for isolation and cancellation.
+import { definitionResponse, definitionShape } from "../clients/typescript/definition-response.ts";
 import { agreementResponse } from "../clients/typescript/agreement-response.ts";
 import { tallyLimit, tallyResponse, tallyShape } from "../clients/typescript/tally-response.ts";
 import {
   agreementInput,
-  tallyInput,
+  packetInput,
   bounded,
   checkOperation,
   proofInputs,
@@ -16,6 +17,7 @@ import {
   extensionInput,
   extensionResult,
   requestedPosition,
+  amendedPosition,
   recordedResult,
   savedTrackerCheck,
 } from "./format2-input.ts";
@@ -61,6 +63,20 @@ export type Format2 = {
     evidence: Uint8Array,
     savedTracker: Uint8Array,
   ): MyRecordingResult;
+  /** Verify an SVD1 history and return the owned Lean report or refusal bytes. */
+  verifyDefinition(
+    mode: "test" | "live",
+    definitionPin: Uint8Array,
+    electionCode: Uint8Array,
+    evidence: Uint8Array,
+  ): Uint8Array;
+  /** Check the final header and its ballot evidence under the amended definition. */
+  verifyAmendedBallot(
+    mode: "test" | "live",
+    definitionPin: Uint8Array,
+    electionCode: Uint8Array,
+    evidence: Uint8Array,
+  ): RecordedResult;
   /** Verify SVT1 public evidence. Returns the original Lean report or refusal bytes. */
   verifyTally(
     mode: "test" | "live",
@@ -136,6 +152,8 @@ type Reactor = {
   ): number;
   verify_agreement(this: void, mode: number, address: number, length: number): number;
   verify_tally(this: void, mode: number, address: number, length: number): number;
+  verify_definition(this: void, mode: number, address: number, length: number): number;
+  verify_amended_ballot(this: void, mode: number, address: number, length: number): number;
   verify_extension(this: void, mode: number, address: number, length: number): number;
   verify_recorded(this: void, mode: number, address: number, length: number): number;
   verify_receipt(
@@ -179,6 +197,8 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_extension",
     "verify_agreement",
     "verify_tally",
+    "verify_definition",
+    "verify_amended_ballot",
   ];
   return (
     e["memory"] instanceof WebAssembly.Memory &&
@@ -271,6 +291,8 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_extension,
     verify_agreement,
     verify_tally,
+    verify_definition,
+    verify_amended_ballot,
   } = reactor;
   _initialize();
   if (start() !== 1) throw Error("wasm-init");
@@ -316,6 +338,21 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
       return result === 1;
     });
   }
+  function checkRecording(
+    mode: "test" | "live",
+    bytes: Uint8Array,
+    verify: Reactor["verify_recorded"],
+    expected: number,
+  ): RecordedResult {
+    return withInput(bytes, (address, length) => {
+      const reply = read(verify(mode === "test" ? 0 : 1, address, length), 256);
+      const refusal = /^refuse ([a-z][a-z0-9.-]{0,127})$/.exec(reply);
+      if (refusal?.[1]) return { ok: false, error: refusal[1] };
+      const match = /^recorded ([0-9a-f]{64}) ([0-9a-f]{64}) (0|[1-9][0-9]{0,15})$/.exec(reply);
+      if (!match?.[1] || !match[2]) throw Error("wasm-reply");
+      return recordedResult(digest(match[1]), digest(match[2]), Number(match[3]), expected);
+    });
+  }
   const verifyRecorded: Format2["verifyRecorded"] = (
     mode,
     definitionPin,
@@ -323,19 +360,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     evidence,
   ) => {
     const bytes = recordedInput(mode, definitionPin, electionCode, evidence);
-    return withInput(bytes, (address, length) => {
-      const reply = read(verify_recorded(mode === "test" ? 0 : 1, address, length), 256);
-      const refusal = /^refuse ([a-z][a-z0-9.-]{0,127})$/.exec(reply);
-      if (refusal?.[1]) return { ok: false, error: refusal[1] };
-      const match = /^recorded ([0-9a-f]{64}) ([0-9a-f]{64}) (0|[1-9][0-9]{0,15})$/.exec(reply);
-      if (!match?.[1] || !match[2]) throw Error("wasm-reply");
-      return recordedResult(
-        digest(match[1]),
-        digest(match[2]),
-        Number(match[3]),
-        requestedPosition(bytes),
-      );
-    });
+    return checkRecording(mode, bytes, verify_recorded, requestedPosition(bytes));
   };
   return {
     check(entry, { depth, size }, input) {
@@ -355,8 +380,24 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
       });
     },
     verifyRecorded,
+    verifyDefinition(mode, definitionPin, electionCode, evidence) {
+      const bytes = packetInput(mode, definitionPin, electionCode, evidence);
+      const { entryCount, amendmentCount } = definitionShape(bytes.subarray(64));
+      return withInput(bytes, (address, length) => {
+        const result = verify_definition(mode === "test" ? 0 : 1, address, length);
+        return definitionResponse(
+          replyView(result, tallyLimit + 1).slice(),
+          entryCount,
+          amendmentCount,
+        );
+      });
+    },
+    verifyAmendedBallot(mode, definitionPin, electionCode, evidence) {
+      const bytes = packetInput(mode, definitionPin, electionCode, evidence);
+      return checkRecording(mode, bytes, verify_amended_ballot, amendedPosition(bytes));
+    },
     verifyTally(mode, definitionPin, electionCode, evidence) {
-      const bytes = tallyInput(mode, definitionPin, electionCode, evidence);
+      const bytes = packetInput(mode, definitionPin, electionCode, evidence);
       return withInput(bytes, (address, length) => {
         const result = verify_tally(mode === "test" ? 0 : 1, address, length);
         return tallyResponse(

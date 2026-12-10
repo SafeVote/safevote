@@ -27,20 +27,21 @@ async function execute(job: Job): Promise<unknown> {
         ? verifier.verifyAgreement(...args)
         : verifier.verifyExtension(...args);
     }
+    case "definition":
+    case "amended-ballot":
     case "tally":
-      return verifier.verifyTally(
+    case "recorded": {
+      const args = [
         job.mode,
         job.bytes.subarray(0, 32),
         job.bytes.subarray(32, 64),
         job.bytes.subarray(64),
-      );
-    case "recorded":
-      return verifier.verifyRecorded(
-        job.mode,
-        job.bytes.subarray(0, 32),
-        job.bytes.subarray(32, 64),
-        job.bytes.subarray(64),
-      );
+      ] as const;
+      if (job.kind === "definition") return verifier.verifyDefinition(...args);
+      if (job.kind === "amended-ballot") return verifier.verifyAmendedBallot(...args);
+      if (job.kind === "tally") return verifier.verifyTally(...args);
+      return verifier.verifyRecorded(...args);
+    }
     case "receipt":
       return verifier.verifyReceipt(job.trust, job.entry, job.index, job.proof, job.note);
     case "checkpoint":

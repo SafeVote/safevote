@@ -167,6 +167,17 @@ These are overlapping inclusive measurements. The portable contest
 verifier accounted for 79.7%. Benchmark public multiplication and table
 reuse first. Keep secret inputs off these indexed lookup paths.
 
+### Format 2 rules history
+
+The [rules and amended recording calls](clients.md#check-changes-to-election-rules)
+use the same [Lean entry points](../SafeVote/Format2/DefinitionReport.lean)
+in the CLI, native library and browser. TypeScript reads the entry and
+amendment counts to check the reply shape. Lean derives the election state
+and verifies the signatures and ballot parts. Run `make verify-definition clients`
+and the [browser checks](../wasm/README.md#check-the-format-2-encoding-in-browsers).
+The [test fixture](../tests/definition-fixture.ts) includes a properly
+witnessed log with a stale ballot, which all paths must reject.
+
 ### Format 2 recording evidence
 
 The [native ABI](clients.md#format-2-recording-evidence), `verify-recorded` command and Wasm use [one bounded

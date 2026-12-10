@@ -92,12 +92,29 @@ const char *verify_extension(uint32_t mode, const uint8_t *raw, size_t length) {
 
 extern lean_object *sv_format2_tally(uint32_t, lean_object *);
 
-/* Two 32-byte pins followed by the SVT1 public evidence. */
-const char *verify_tally(uint32_t mode, const uint8_t *raw, size_t length) {
+extern lean_object *safevote_lean_definition_v1(uint32_t, lean_object *);
+extern lean_object *safevote_lean_amended_ballot_v1(uint32_t, lean_object *);
+
+/* Two 32-byte pins followed by one bounded public packet. Lean validates
+   its complete framing, including the nested SVD1 in an amended ballot. */
+static const char *verify_packet(uint32_t mode, const uint8_t *raw, size_t length,
+                                 lean_object *(*check)(uint32_t, lean_object *)) {
     if (mode > 1 || length > 64 + 16 * 1024 * 1024) return NULL;
     if (answer) lean_dec(answer);
-    answer = sv_format2_tally(mode, copy(raw, length));
+    answer = check(mode, copy(raw, length));
     return lean_string_cstr(answer);
+}
+
+const char *verify_tally(uint32_t mode, const uint8_t *raw, size_t length) {
+    return verify_packet(mode, raw, length, sv_format2_tally);
+}
+
+const char *verify_definition(uint32_t mode, const uint8_t *raw, size_t length) {
+    return verify_packet(mode, raw, length, safevote_lean_definition_v1);
+}
+
+const char *verify_amended_ballot(uint32_t mode, const uint8_t *raw, size_t length) {
+    return verify_packet(mode, raw, length, safevote_lean_amended_ballot_v1);
 }
 
 extern lean_object *safevote_lean_agreement_v1(uint32_t, lean_object *);

@@ -66,6 +66,27 @@ All five clients accept two separate buffers and return the same UTF-8 reply wit
 
 The C function `safevote_verify_extension_v1` takes the same mode and pins as `safevote_verify_recorded_v1`, followed by two buffer and length pairs and the usual output slots. An empty view is an argument error (status 1). The size limit applies separately to each view (status 2).
 
+## Check changes to election rules
+
+Use the original locked definition digest and election code, 32 bytes
+each. The [rules packet and recording packet](spec/definition-wire.md)
+are different inputs. Both have a 16 MiB limit. The arguments are the same
+as for `verifyTally` below, substituting the corresponding packet.
+
+| Client | Rules history | First recording under the current rules |
+| --- | --- | --- |
+| C | `safevote_verify_definition_v1` | `safevote_verify_amended_ballot_v1` |
+| Python and Rust | `verify_definition` | `verify_amended_ballot` |
+| Swift, Kotlin and Node | `verifyDefinition` | `verifyAmendedBallot` |
+| [Browser worker](../wasm/README.md#check-changes-to-election-rules) | `await verifier.verifyDefinition(…)` | `await verifier.verifyAmendedBallot(…)` |
+
+A rules reply contains the exact UTF-8 JSON report or `refuse <code>`.
+Host recording replies use the same bytes as `verifyRecorded`. The browser
+returns its usual recording object. Always compare the tracker with the
+one saved at voting. The witness checkpoint ends at the selected header.
+A subsequent amendment can still void a contest. This profile covers
+only the original roll and the first revision for that handle.
+
 ## Format 2 integer recount
 
 Pass a bounded [SVT1 packet](spec/tally-wire.md) with independent 32-byte

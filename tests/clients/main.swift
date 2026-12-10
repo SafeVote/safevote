@@ -36,32 +36,31 @@ if let directory = environment["SAFEVOTE_TEST_AGREEMENT"] {
             }
         }
     }
-} else if let directory = environment["SAFEVOTE_TEST_TALLY"] {
+} else if let directory = environment["SAFEVOTE_TEST_DEFINITION"] ??
+          environment["SAFEVOTE_TEST_AMENDED_BALLOT"] ?? environment["SAFEVOTE_TEST_TALLY"] {
+    let verify = environment["SAFEVOTE_TEST_DEFINITION"] != nil ? SafeVote.verifyDefinition :
+        environment["SAFEVOTE_TEST_AMENDED_BALLOT"] != nil ? SafeVote.verifyAmendedBallot :
+        SafeVote.verifyTally
     let base = URL(fileURLWithPath: directory, isDirectory: true)
     let pin = try Data(contentsOf: base.appendingPathComponent("definition.bin"))
     let code = try Data(contentsOf: base.appendingPathComponent("election.bin"))
     let evidence = try Data(contentsOf: base.appendingPathComponent("evidence.bin"))
-    response = try SafeVote.verifyTally(mode: .test, definitionPin: pin, electionCode: code,
-                                        evidence: evidence)
-    if response.starts(with: "{".utf8) {
+    response = try verify(.test, pin, code, evidence)
+    if !response.starts(with: "refuse ".utf8) {
         for (a, b) in [(Data(count: 31), code), (pin, Data(count: 33))] {
             do {
-                _ = try SafeVote.verifyTally(mode: .test, definitionPin: a, electionCode: b,
-                                              evidence: evidence)
-                fatalError("accepted malformed tally pin")
+                _ = try verify(.test, a, b, evidence)
+                fatalError("accepted malformed pin")
             } catch SafeVoteError.transport(1) {}
         }
-        let live = try SafeVote.verifyTally(mode: .live, definitionPin: pin, electionCode: code,
-                                             evidence: evidence)
+        let live = try verify(.live, pin, code, evidence)
         precondition(live == Data("refuse definition.invalid".utf8))
         let limit = 16 * 1024 * 1024
-        let malformed = try SafeVote.verifyTally(mode: .test, definitionPin: pin, electionCode: code,
-                                                  evidence: Data(count: limit))
+        let malformed = try verify(.test, pin, code, Data(count: limit))
         precondition(malformed == Data("refuse invalid-wire".utf8))
         do {
-            _ = try SafeVote.verifyTally(mode: .test, definitionPin: pin, electionCode: code,
-                                          evidence: Data(count: limit + 1))
-            fatalError("accepted oversized tally")
+            _ = try verify(.test, pin, code, Data(count: limit + 1))
+            fatalError("accepted oversized evidence")
         } catch SafeVoteError.transport(2) {}
     }
 } else if let directory = environment["SAFEVOTE_TEST_EXTENSION"] {

@@ -13,7 +13,10 @@ class SafeVote:
             operation.argtypes = signature
             operation.restype = c.c_int
         pins = [c.c_uint32, c.c_char_p, c.c_size_t, c.c_char_p, c.c_size_t]
-        for operation in (self._lib.safevote_verify_recorded_v1, self._lib.safevote_verify_tally_v1):
+        for operation in (
+            self._lib.safevote_verify_recorded_v1, self._lib.safevote_verify_tally_v1,
+            self._lib.safevote_verify_definition_v1, self._lib.safevote_verify_amended_ballot_v1,
+        ):
             operation.argtypes = [*pins, *signature]
             operation.restype = c.c_int
         for operation in (self._lib.safevote_verify_extension_v1, self._lib.safevote_verify_agreement_v1):
@@ -46,6 +49,18 @@ class SafeVote:
         Return the exact UTF-8 JSON report or 'refuse <code>' without a newline.
         """
         return self._verify(self._lib.safevote_verify_tally_v1, mode,
+                            definition_pin, election_code, evidence)
+
+    def verify_definition(self, mode: str, definition_pin: bytes, election_code: bytes,
+                          evidence: bytes) -> bytes:
+        """Verify the witnessed pre-close definition history with independent pins."""
+        return self._verify(self._lib.safevote_verify_definition_v1, mode,
+                            definition_pin, election_code, evidence)
+
+    def verify_amended_ballot(self, mode: str, definition_pin: bytes, election_code: bytes,
+                              evidence: bytes) -> bytes:
+        """Verify a signed ballot in its amended state. This does not establish counting."""
+        return self._verify(self._lib.safevote_verify_amended_ballot_v1, mode,
                             definition_pin, election_code, evidence)
 
     def verify_agreement(self, mode: str, definition_pin: bytes, election_code: bytes,

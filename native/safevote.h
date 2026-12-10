@@ -10,6 +10,7 @@ extern "C" {
 #define SAFEVOTE_MAX_REQUEST_BYTES_V1 1048576
 #define SAFEVOTE_MAX_RECORDED_BYTES_V1 4194304
 #define SAFEVOTE_MAX_TALLY_BYTES_V1 16777216
+#define SAFEVOTE_MAX_DEFINITION_BYTES_V1 16777216
 #define SAFEVOTE_PIN_BYTES_V1 32
 
 enum safevote_status_v1 {
@@ -55,6 +56,22 @@ int safevote_verify_tally_v1(uint32_t mode,
                              const uint8_t *election_code, size_t election_code_len,
                              const uint8_t *evidence, size_t evidence_len,
                              uint8_t **response, size_t *response_len);
+
+/* Verify a witnessed pre-close definition timeline, or a ballot at the
+   corresponding amended state. Both take one packet of at most 16 MiB,
+   excluding the independently authenticated pins. Same mode, status, reply
+   ownership and byte lengths as safevote_verify_tally_v1. */
+int safevote_verify_definition_v1(uint32_t mode,
+                                  const uint8_t *definition_pin, size_t definition_pin_len,
+                                  const uint8_t *election_code, size_t election_code_len,
+                                  const uint8_t *evidence, size_t evidence_len,
+                                  uint8_t **response, size_t *response_len);
+
+int safevote_verify_amended_ballot_v1(uint32_t mode,
+                                      const uint8_t *definition_pin, size_t definition_pin_len,
+                                      const uint8_t *election_code, size_t election_code_len,
+                                      const uint8_t *evidence, size_t evidence_len,
+                                      uint8_t **response, size_t *response_len);
 
 /* Verify two public SVT1 packets under the same independently authenticated
    mode and pins, then compare both closes and the full ordered entry log.

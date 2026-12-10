@@ -1,5 +1,6 @@
 // Async host for a trusted, bundled format2-thread.ts. No network, implicit
 // fallback to the caller thread, or queue of pending public records.
+import { definitionResponse, definitionShape } from "../clients/typescript/definition-response.ts";
 import { agreementResponse } from "../clients/typescript/agreement-response.ts";
 import { tallyResponse, tallyShape } from "../clients/typescript/tally-response.ts";
 import type {
@@ -21,11 +22,12 @@ import {
   receiptInput,
   receiptResult,
   agreementInput,
-  tallyInput,
+  packetInput,
   recordedInput,
   extensionInput,
   extensionResult,
   requestedPosition,
+  amendedPosition,
   recordedResult,
   savedTrackerCheck,
 } from "./format2-input.ts";
@@ -36,7 +38,7 @@ export type WorkerFormat2 = {
 
 export type Job =
   | {
-      kind: "recorded" | "extension" | "tally" | "agreement";
+      kind: "recorded" | "extension" | "tally" | "agreement" | "definition" | "amended-ballot";
       mode: "test" | "live";
       bytes: Uint8Array<ArrayBuffer>;
     }
@@ -300,9 +302,29 @@ export async function createFormat2Worker(
       );
     },
     verifyRecorded,
+    async verifyDefinition(mode, definitionPin, electionCode, evidence) {
+      available();
+      const bytes = packetInput(mode, definitionPin, electionCode, evidence);
+      const { entryCount, amendmentCount } = definitionShape(bytes.subarray(64));
+      return request(
+        { kind: "definition", mode, bytes },
+        (value) => definitionResponse(value, entryCount, amendmentCount),
+        [bytes.buffer],
+      );
+    },
+    async verifyAmendedBallot(mode, definitionPin, electionCode, evidence) {
+      available();
+      const bytes = packetInput(mode, definitionPin, electionCode, evidence);
+      const expected = amendedPosition(bytes);
+      return request(
+        { kind: "amended-ballot", mode, bytes },
+        (value) => recordedReply(value, expected),
+        [bytes.buffer],
+      );
+    },
     async verifyTally(mode, definitionPin, electionCode, evidence) {
       available();
-      const bytes = tallyInput(mode, definitionPin, electionCode, evidence);
+      const bytes = packetInput(mode, definitionPin, electionCode, evidence);
       const shape = tallyShape(bytes.subarray(64));
       return request({ kind: "tally", mode, bytes }, (value) => tallyResponse(value, shape), [
         bytes.buffer,

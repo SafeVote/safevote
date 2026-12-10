@@ -16,6 +16,8 @@ os.environ.pop("SAFEVOTE_TEST_SEAL_FIXTURE", None)
 os.environ.pop("SAFEVOTE_TEST_RECORDING", None)
 os.environ.pop("SAFEVOTE_TEST_EXTENSION", None)
 os.environ.pop("SAFEVOTE_TEST_TALLY", None)
+os.environ.pop("SAFEVOTE_TEST_DEFINITION", None)
+os.environ.pop("SAFEVOTE_TEST_AMENDED_BALLOT", None)
 os.environ.pop("SAFEVOTE_TEST_AGREEMENT", None)
 
 def check(name, document, expected):
@@ -97,6 +99,32 @@ with tempfile.TemporaryDirectory() as directory:
     extension(later, fork, b"refuse log.consistency")
     extension(prefix, later[:-1], b"refuse invalid-wire")
     extension(bytes(4 * 1024 * 1024), bytes(4 * 1024 * 1024), b"refuse log.inclusion")
+
+# Match the witnessed definition report and amended recording byte for byte.
+with tempfile.TemporaryDirectory() as directory:
+    files = Path(directory)
+    subprocess.run(["node", "--input-type=module", "-e", """
+        import { writeFileSync } from "node:fs";
+        import { definitionFixture } from "./tests/definition-fixture.ts";
+        const {pin,election,valid,stale,recorded,staleBallot,wrongPart} = definitionFixture();
+        for (const [name, value] of Object.entries({
+            definition: Buffer.from(pin, "hex"), election: Buffer.from(election, "hex"),
+            valid, stale, recorded, staleBallot, wrongPart,
+        })) writeFileSync(process.argv[1] + "/" + name + ".bin", value);
+    """, directory], check=True)
+    pins = [(files / f"{name}.bin").read_bytes().hex() for name in ("definition", "election")]
+    for op, name, refusal in (("definition", "valid", None), ("definition", "stale", "ballot.state"),
+                              ("amended-ballot", "recorded", None),
+                              ("amended-ballot", "staleBallot", "ballot.state"),
+                              ("amended-ballot", "wrongPart", "ballot.part")):
+        data = (files / f"{name}.bin").read_bytes()
+        (files / "evidence.bin").write_bytes(data)
+        env_key = "SAFEVOTE_TEST_" + op.upper().replace("-", "_")
+        expected = (("refuse " + refusal).encode() if refusal else subprocess.check_output(
+            [".lake/build/bin/safevote", "verify-" + op, "test", *pins], input=data).removesuffix(b"\n"))
+        actual = subprocess.check_output(command, stdin=subprocess.DEVNULL, env={**os.environ, env_key: directory})
+        if actual != expected:
+            raise SystemExit(f"{client} returned a different {op} reply for {name}")
 
 # Use one public packet writer for all five clients. The CLI tests check
 # the report against independent roots and totals. Require byte parity here.
@@ -220,6 +248,14 @@ if agreement:
         (root / "election.bin").read_bytes(), (root / "left.bin").read_bytes(),
         (root / "right.bin").read_bytes()))
     sys.exit(0)
+for op in ("definition", "amended_ballot"):
+    folder = os.getenv("SAFEVOTE_TEST_" + op.upper())
+    if folder:
+        root = pathlib.Path(folder)
+        sys.stdout.buffer.write(getattr(api, "verify_" + op)("test",
+            (root / "definition.bin").read_bytes(), (root / "election.bin").read_bytes(),
+            (root / "evidence.bin").read_bytes()))
+        sys.exit(0)
 tally = os.getenv("SAFEVOTE_TEST_TALLY")
 if tally:
     root = pathlib.Path(tally)
