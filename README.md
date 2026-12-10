@@ -12,6 +12,8 @@
 
 **SafeVote is secure, verifiable, open-source voting from your own phone**, built so that you can answer that yourself.
 
+https://github.com/user-attachments/assets/dd598447-97bb-4034-9284-2815b684b33f
+
 - **Secure.** The server never sees how you voted. Your ballot is encrypted on your phone before it is sent, and no single person holds the key to the count.
 - **Verifiable.** You don’t have to trust anyone to count honestly. Your receipt shows that your ballot was counted, and anyone can recount the election and catch a changed result.
 - **Mathematically proven.** The counting rules are not just tested. They are proven in Lean 4 and re-checked by machine on every build.
