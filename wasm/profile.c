@@ -19,3 +19,14 @@ lean_object *__wrap_lp_safevote_SafeVote_Box_fromTrust(lean_object *input) {
     profile_event(3);
     return r;
 }
+
+/* Joint products use multiplications directly, bypassing lean_nat_powmod. */
+extern lean_object *__real_lp_safevote_SafeVote_Box_PublicProof_joint(
+    lean_object *, lean_object *, lean_object *);
+lean_object *__wrap_lp_safevote_SafeVote_Box_PublicProof_joint(
+    lean_object *a, lean_object *b, lean_object *response) {
+    profile_event(4);
+    lean_object *r = __real_lp_safevote_SafeVote_Box_PublicProof_joint(a, b, response);
+    profile_event(5);
+    return r;
+}

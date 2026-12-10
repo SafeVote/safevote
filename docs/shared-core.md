@@ -56,7 +56,17 @@ The [streaming benchmark](../wasm/benchmark-recount.md) read the 86,276-byte exa
 
 ### Where the time goes
 
-On the portable backend, [the developer profiler](../wasm/README.md#profile-the-core-locally) counted 82 modular powers for sealing, 101 for checking the same two-contest ballot and 373 for recounting the example without a receipt. In two Node WASI runs these took 98–99% of core time in every case. The first two workers each validated the same public election again, taking about one fifth of their core time, mostly in those powers. Preserve the independent check of the actual ballot. Evaluate sharing only a validated immutable election bound to its pin, with no marks, draws or openings retained.
+Before joint exponentiation, [the developer profiler](../wasm/README.md#profile-the-core-locally) counted 82 modular powers for sealing, 101 for checking the same two-contest ballot and 373 for recounting the example without a receipt. In two Node WASI runs these took 98–99% of core time in every case. The first two workers each validated the same public election again, taking about one fifth of their core time, mostly in those powers. Preserve the independent check of the actual ballot. Evaluate sharing only a validated immutable election bound to its pin, with no marks, draws or openings retained.
+
+### Sharing squarings in public verification
+
+The portable Wasm build computes `a^v × b^c mod p` in one pass over the public response. It shares squarings and uses a table of 16 products. Lean [proves equality](../SafeVote/Box/Joint.lean) with the original expression. Native and experimental GMP builds keep their own modular powers. The lookup depends on response digits. Use it only to verify public evidence.
+
+With the 86,276-byte example and superseded receipt, two alternating pairs of uninstrumented Node 24.24.0 WASI runs on an M5 Max used **11.89 and 9.86 CPU seconds before, 6.46 and 6.42 after**. Both modules gave the expected verdict and ended at 9,306,112 linear bytes. This covers stream start through finish, excluding initialization. Load varied. The portable module grew from 2,864,990 to 2,870,965 bytes.
+
+Without a receipt, `make wasm-profile` observes 113 single powers and 130 joint products in place of 373 single powers. During sealing, only the six public coefficient checks use the table. Opening a draft adds 14 single powers over checking it, with no extra joint lookups.
+
+### Sealing through the local check
 
 [Paired browser measurements](../wasm/benchmark-seal.md) on an Apple M5 Max used the experimental widening GMP build, two named choices and a blank per contest. Each row is one sample in seconds. Native Lean produced identical ballot bytes. Totals are rounded separately.
 

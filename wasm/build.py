@@ -124,9 +124,13 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None):
     (inc / "lean").mkdir(parents=True)
     prefix = Path(output("lake", "env", "lean", "--print-prefix"))
     shutil.copyfile(prefix / "include/lean/version.h", inc / "lean/version.h")
-    (inc / "lean/config.h").write_text(
-        "#pragma once\n#include <lean/version.h>\n#define LEAN_IS_STAGE0 0\n"
-    )
+    # The host version header describes the compiler. Give only the portable
+    # reactor the WASI target recognized by PublicProof.selected. The optional
+    # GMP baseline retains the host setting and its own optimized powers.
+    config = "#pragma once\n#include <lean/version.h>\n#define LEAN_IS_STAGE0 0\n"
+    if not gmp:
+        config += '#undef LEAN_PLATFORM_TARGET\n#define LEAN_PLATFORM_TARGET "wasm32-wasip1"\n'
+    (inc / "lean/config.h").write_text(config)
     (inc / "githash.h").write_text(f'#define LEAN_GITHASH "{LEAN}"\n')
     runtime = lean / "src/runtime"
     shim = vir / "wasm/upstream_shim/runtime"
@@ -172,6 +176,7 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None):
         objects.extend([gmp / ".libs/libgmp.a", "-lwasi-emulated-signal"])
     if profile:
         objects.extend(["-Wl,--wrap=lean_nat_powmod",
+                        "-Wl,--wrap=lp_safevote_SafeVote_Box_PublicProof_joint",
                         "-Wl,--wrap=lp_safevote_SafeVote_Box_fromTrust"])
     target = work / "safevote.wasm"
     run(sdk / "bin/clang++", "--target=wasm32-wasip1", "-mexec-model=reactor", *objects,
@@ -181,7 +186,7 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None):
     if profile:
         # Use a fresh, non-shippable reactor and only the fixed synthetic fixtures.
         print("Disposable profile module", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
-        run("node", "wasm/profile.ts", target)
+        run("node", "wasm/profile.ts", target, "gmp" if gmp else "portable")
         return
     if gmp:
         # Local measurements only. Never replace the voter artifact or feed

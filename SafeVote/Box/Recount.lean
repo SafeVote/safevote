@@ -90,7 +90,7 @@ private def partialProof (e : Election) (close : Bytes) (i j : Nat) (ct : Cipher
     let s ← response proof
     require (member d && s.valid) "invalid-share"
     let key := e.shareKey i
-    let t := commitments g ct.a key d s
+    let t := PublicProof.commitments g ct.a key d s
     let data := close ++ word i ++ word j ++ point key ++ ct.bytes ++ point d ++ t
     require (s.c == num (hash "share" data) % q) "invalid-share-proof"
     return d

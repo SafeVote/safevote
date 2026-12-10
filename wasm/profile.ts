@@ -72,6 +72,9 @@ async function profile(job: Job) {
   let calls = 0,
     powMs = 0,
     powStart = 0,
+    jointStart = 0,
+    jointMs = 0,
+    jointCalls = 0,
     configMs = 0,
     configStart = 0,
     configPowMs = 0;
@@ -95,6 +98,14 @@ async function profile(job: Job) {
         inConfig = false;
         configMs += t - configStart;
         break;
+      case 4:
+        jointStart = t;
+        break;
+      case 5:
+        jointCalls++;
+        jointMs += t - jointStart;
+        if (inConfig) configPowMs += t - jointStart;
+        break;
       default:
         throw Error("unknown probe");
     }
@@ -110,7 +121,7 @@ async function profile(job: Job) {
   assert(isApi(api));
   assert.equal(api.start(), 1);
   const initialized = performance.now();
-  calls = powMs = configMs = configPowMs = 0;
+  calls = powMs = jointCalls = jointMs = configMs = configPowMs = 0;
   let coreMs = 0;
   const invoke = (bytes: Uint8Array, fn: Entry, arg = bytes.length) => {
     const p = api.malloc(bytes.length);
@@ -145,7 +156,10 @@ async function profile(job: Job) {
     coreMs,
     powCalls: calls,
     powMs,
-    otherCoreMs: coreMs - powMs,
+    jointCalls,
+    jointMs,
+    arithmeticMs: powMs + jointMs,
+    otherCoreMs: coreMs - powMs - jointMs,
     trustMs: job.op === "recount" ? null : configMs,
     trustPowMs: job.op === "recount" ? null : configPowMs,
     linearBytesAtExit: api.memory.buffer.byteLength,
@@ -158,6 +172,8 @@ if (!isMainThread) {
   report(await profile(workerData));
 } else {
   const module = new Uint8Array(readFileSync(item(process.argv, 2)));
+  const backend = item(process.argv, 3);
+  assert(backend === "portable" || backend === "gmp");
   const pin = readFileSync("examples/box-1/fingerprint.txt", "utf8").trim();
   const input = readFileSync("examples/box-1/record.ndjson", "utf8");
   const rows = recordRowsOf(input);
@@ -230,6 +246,17 @@ if (!isMainThread) {
       worker.once("error", reject);
       worker.once("exit", () => reject(Error("worker stopped before reporting")));
     });
-    console.log(JSON.stringify({ ...stats, launchMs, wallMs: performance.now() - started }));
+    assert("jointCalls" in stats && typeof stats.jointCalls === "number");
+    // The seal has exactly six public coefficient products. The opening
+    // recheck may use the same products as the unsigned proof check only.
+    const publicProducts = { seal: 6, check_body: 38, challenge: 38, recount: 130 };
+    assert.equal(
+      stats.jointCalls,
+      backend === "portable" ? publicProducts[job.op] : 0,
+      "unexpected public product count",
+    );
+    console.log(
+      JSON.stringify({ backend, ...stats, launchMs, wallMs: performance.now() - started }),
+    );
   }
 }

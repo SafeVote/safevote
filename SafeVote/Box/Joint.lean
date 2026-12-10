@@ -1,0 +1,89 @@
+import SafeVote.Profile.Crypto
+
+/-! # Joint exponentiation for public proof responses
+
+Only the verifier uses this routine. It branches on both exponents. Never
+pass a nonce, a secret share, or the prover's simulated response here.
+The prover continues to call `Profile.commitments` directly. -/
+
+namespace SafeVote.Box.PublicProof
+open SafeVote.Profile
+
+private def powers (a : Nat) : Array Nat :=
+  let x := mul a a
+  #[1, a, x, mul x a]
+
+/-- Entry 4*i + j holds a^i * b^j modulo p, for digits from zero to three. -/
+private def table (a b : Nat) : Array Nat :=
+  let xs := powers a
+  let ys := powers b
+  (Array.range 16).map fun i => mul xs[i / 4]! ys[i % 4]!
+
+private def fourth (x : Nat) : Nat :=
+  let sq := mul x x
+  mul sq sq
+
+/-- Scan base-four digits from the most significant pair. Two shared
+    squarings and at most one table product per pair. The protocol checks
+    both scalars below q before entry, so the recursion has at most 128 steps. -/
+private def scan (t : Array Nat) (u v : Nat) : Nat :=
+  if u = 0 ∧ v = 0 then 1 % p
+  else
+    let r := fourth (scan t (u / 4) (v / 4))
+    let i := u % 4 * 4 + v % 4
+    if i = 0 then r else mul r t[i]!
+termination_by u + v
+decreasing_by omega
+
+private theorem powers_eq (a i : Nat) (hi : i < 4) :
+    (powers a)[i]! % p = a^i % p := by
+  have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
+  rcases this with rfl|rfl|rfl|rfl
+  · rfl
+  · simp [powers]
+  · simp [powers, mul, Nat.pow_two]
+  · simp [powers, mul, Nat.pow_succ a 2, Nat.pow_two, Nat.mod_mul_mod]
+
+private theorem table_eq (a b u v : Nat) (hu : u < 4) (hv : v < 4) :
+    (table a b)[u*4+v]! = a^u * b^v % p := by
+  rw [getElem!_pos _ _ (by simp [table]; omega)]
+  simp only [table, Array.getElem_map, Array.getElem_range, show (u*4+v)/4 = u by omega,
+    show (u*4+v)%4 = v by omega, mul]
+  rw [Nat.mul_mod, powers_eq a u hu, powers_eq b v hv, Nat.mod_mul_mod, Nat.mul_mod_mod]
+
+private theorem fourth_eq (x : Nat) : fourth (x % p) = x^4 % p := by
+  rw [show 4 = 2 * 2 from rfl, Nat.pow_mul]
+  simp only [fourth, mul, Nat.mod_mul_mod, Nat.mul_mod_mod, Nat.pow_two]
+
+private theorem scan_eq (a b u v : Nat) :
+    scan (table a b) u v = a^u * b^v % p := by
+  rw [scan]
+  split
+  · rename_i hz
+    obtain ⟨rfl, rfl⟩ := hz
+    simp
+  · have ih := scan_eq a b (u/4) (v/4)
+    simp only [ih, fourth_eq, Nat.mul_pow, ← Nat.pow_mul,
+      table_eq a b (u % 4) (v % 4) (by omega) (by omega)]
+    conv =>
+      rhs
+      rw [show u = u/4*4+u%4 by omega, show v = v/4*4+v%4 by omega, Nat.pow_add, Nat.pow_add b]
+    split
+    · rw [show u%4 = 0 by omega, show v%4 = 0 by omega, Nat.pow_zero, Nat.pow_zero,
+        Nat.mul_one, Nat.mul_one]
+    · rw [mul, Nat.mod_mul_mod, Nat.mul_mod_mod, Nat.mul_mul_mul_comm]
+termination_by u + v
+decreasing_by omega
+
+/-- One joint power product. The exponent inputs are a public response. -/
+def joint (a b : Nat) (s : Response) := scan (table a b) s.v s.c
+
+/-- The original expression remains the definition seen by protocol proofs. -/
+def product (a b : Nat) (s : Response) := mul (power a s.v) (power b s.c)
+
+theorem product_eq_joint : product = joint := by
+  funext a b s
+  rw [joint, scan_eq]
+  simp only [product, mul, power, Nat.powMod_def, Nat.mod_mul_mod, Nat.mul_mod_mod]
+
+end SafeVote.Box.PublicProof

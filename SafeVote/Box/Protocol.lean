@@ -1,4 +1,5 @@
 import SafeVote.Profile.Wire
+import SafeVote.Box.PublicProof
 
 /-! Pure checks for the public-revision protocol. All clocks and secret operations
     live in the host. Hashes of JSON cover compact arrays of canonical ASCII strings. -/
@@ -48,7 +49,7 @@ private def coefficient (epoch : Bytes) (i j : Nat) : Json → Check Nat
     let x ← groupPoint value
     let s ← response proof
     require (x != 1 && member x && s.valid) "invalid-coefficient"
-    let r := mul (power g s.v) (power x s.c)
+    let r := PublicProof.product g x s
     require (s.c == num (hash "knowledge" (epoch ++ word i ++ word j ++ point x ++ point r)) % q)
       "invalid-knowledge-proof"
     return x
@@ -102,12 +103,12 @@ private def checkContest (e : Election) (scope : Bytes) (width : Nat) : Json →
     let bits ← items encoded width ballot
     require (bits.length == width) "wrong-contest-size"
     for b in bits, i in [:width] do
-      require (bitOK (hash "selection" (scope ++ word i)) e.key b) "invalid-selection-proof"
+      require (PublicProof.bitOK (hash "selection" (scope ++ word i)) e.key b) "invalid-selection-proof"
     let votes := bits.map Ballot.ct
     let ct := product votes
     let s ← response proof
     require s.valid "invalid-contest-proof"
-    let t := commitments g e.key ct.a (mul ct.b (power g (q-1))) s
+    let t := PublicProof.commitments g e.key ct.a (mul ct.b (power g (q-1))) s
     require (s.c == num (hash "one" (scope ++ digest "vector" encoded ++ t)) % q)
       "invalid-contest-proof"
     return votes

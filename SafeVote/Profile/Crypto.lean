@@ -84,12 +84,18 @@ def commitments (left right publicLeft publicRight : Nat) (s : Response) : Bytes
   point (mul (power left s.v) (power publicLeft s.c)) ++
   point (mul (power right s.v) (power publicRight s.c))
 
-def bitOK (pin : Bytes) (key : Nat) (b : Ballot) : Bool := Id.run do
+/-- The verifier can use an equivalent reconstruction for public responses.
+    Keep the challenge, validity checks and their order in one definition. -/
+@[inline] def bitOKWith (reconstruct : Nat → Nat → Nat → Nat → Response → Bytes)
+    (_ : reconstruct = commitments)
+    (pin : Bytes) (key : Nat) (b : Ballot) : Bool := Id.run do
   unless b.ct.valid && b.zero.valid && b.one.valid do return false
-  let zero := commitments g key b.ct.a b.ct.b b.zero
-  let one := commitments g key b.ct.a (mul b.ct.b (power g (q - 1))) b.one
+  let zero := reconstruct g key b.ct.a b.ct.b b.zero
+  let one := reconstruct g key b.ct.a (mul b.ct.b (power g (q - 1))) b.one
   let e := num (domain "bit" (pin ++ point key ++ b.ct.bytes ++ zero ++ one)) % q
   return (b.zero.c + b.one.c) % q == e
+
+def bitOK := bitOKWith commitments rfl
 
 /-- For an audit-only ballot opening or synthetic practice. Never publish a cast nonce. -/
 def encryption (key nonce : Nat) (yes : Bool) : Cipher :=
