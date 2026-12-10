@@ -33,3 +33,4 @@ import SafeVote.Sig
 import SafeVote.Format2.LogEntry
 import SafeVote.Format2.BallotHeader
 import SafeVote.Format2.HeaderCommand
+import SafeVote.Format2.BallotPart

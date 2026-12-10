@@ -153,6 +153,10 @@ under the supplied election code (`row.id`), then the four public fields in
 order (`row.public`). The record verifier still has to establish that election
 code from the record and perform the credential and ballot checks in §12.2.
 
+### Public-tag ballot parts
+
+Compare the style identifier and the entire ordered sequence of contest identifiers with the effective style (`ballot.style`). Require one body per reference. Apply the 16 MiB bound before hashing each `dl` part. Check its digest and the embedded contest identifier against the reference (`ballot.part`). Check the column count (`ballot.column-count`) and the dimensions of the remaining fields (`ballot.shape`). The [structural reader](../assurance.md#binding-the-contest-parts) stops here. Step 10 also requires the suite and proof checks of [chapter 6](06-ballot.md).
+
 ## 12.2 Verification steps and the claim each establishes
 
 A verifier runs these in order and stops at the first refusal. Each step uses

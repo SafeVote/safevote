@@ -1,0 +1,144 @@
+import SafeVote.Format2.BallotHeader
+
+/-! # Format 2 ballot part binding
+
+The caller supplies the independently checked style at this log position.
+This layer checks framing and dimensions. A successful result still needs
+credential, group-membership and proof checks before admission. -/
+
+namespace SafeVote.Format2
+
+open Cbor
+open Profile (sha)
+
+/-- Dimensions derived from the effective definition for a `dl` contest.
+    The column count includes write-in slots. The text count is the number
+    of additional ciphertexts over all slots, zero for ordinary choices. -/
+structure ContestShape where
+  id : Token
+  columns : Nat
+  bound : Nat
+  votesAllowed : Nat
+  ranked : Bool
+  textCiphertexts : Nat
+
+structure BallotStyle where
+  id : Token
+  contests : List ContestShape
+  unique : (contests.map ContestShape.id).Nodup
+
+namespace BallotPart
+
+def maxBytes : Nat := 16 * 1024 * 1024
+
+/-- Ordered equality is intentional. A set comparison would accept swapped
+    contests, and a zip alone would silently drop extra or missing parts. -/
+def checkStyle (style : BallotStyle) (header : BallotHeader) : Except String Unit :=
+  if header.styleId = style.id ∧ header.parts.val.map Prod.fst = style.contests.map ContestShape.id
+  then .ok () else .error "ballot.style"
+
+theorem checkStyle_ok {style : BallotStyle} {header : BallotHeader}
+    (ok : checkStyle style header = .ok ()) :
+    header.styleId = style.id ∧ header.parts.val.map Prod.fst = style.contests.map ContestShape.id ∧
+    (header.parts.val.map Prod.fst).Nodup := by
+  unfold checkStyle at ok
+  split at ok
+  · rename_i h
+    exact ⟨h.1, h.2, h.2.symm ▸ style.unique⟩
+  · cases ok
+
+private def pair : Value → Bool
+  | .array [.bytes _, .bytes _] => true
+  | _ => false
+
+private def branches (bound : Nat) : Value → Bool
+  | .array xs => xs.length == bound + 1 && xs.all pair
+  | _ => false
+
+private def limitOK (s : ContestShape) : Value → Bool
+  | .array [] => s.ranked || s.columns * s.bound ≤ s.votesAllowed
+  | .array [proof] => !s.ranked && s.votesAllowed < s.columns * s.bound &&
+      branches s.votesAllowed proof
+  | _ => false
+
+private def textOK (s : ContestShape) : Value → Bool
+  | .array [] => s.textCiphertexts == 0
+  | .array [.array xs] => 0 < s.textCiphertexts && xs.length == s.textCiphertexts && xs.all pair
+  | _ => false
+
+/-- Check the structural conditions of §§6.1 and 6.3–6.7. The byte strings
+    are opaque at this stage, even a correctly shaped proof may be false. -/
+def inspect (s : ContestShape) : Value → Except String Unit
+  | .array [.text name, .array columns, .array proofs, limit, text] =>
+    if name ≠ s.id.val then .error "ballot.part"
+    else if columns.length ≠ s.columns then .error "ballot.column-count"
+    else if s.columns > 0 && s.bound > 0 && s.votesAllowed > 0 &&
+        columns.all pair && proofs.length == s.columns && proofs.all (branches s.bound) &&
+        limitOK s limit && textOK s text then .ok ()
+    else .error "ballot.shape"
+  | _ => .error "encoding.shape"
+
+theorem inspect_ok {s : ContestShape} {v : Value} (ok : inspect s v = .ok ()) :
+    ∃ columns proofs limit text,
+      v = .array [.text s.id.val, .array columns, .array proofs, limit, text] ∧
+      columns.length = s.columns ∧ proofs.length = s.columns := by
+  unfold inspect at ok
+  split at ok
+  · rename_i name columns proofs limit text
+    split at ok
+    · cases ok
+    rename_i hn
+    split at ok
+    · cases ok
+    rename_i hc
+    split at ok
+    · rename_i h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      exact ⟨columns, proofs, limit, text, by simp_all, by simpa using hc,
+        h.1.1.1.2⟩
+    · cases ok
+  · cases ok
+
+/-- Verify one fetched body before releasing its value for proof checking. -/
+def bind (s : ContestShape) (expected : Digest) (raw : ByteArray) : Except String Value :=
+  if raw.size > maxBytes then .error "row.oversize"
+  else if sha raw ≠ expected.val then .error "ballot.part"
+  else match Cbor.decode ⟨16, maxBytes⟩ raw with
+    | .error e => .error e.code
+    | .ok part =>
+      match inspect s part with
+      | .error e => .error e
+      | .ok () => .ok part
+
+theorem bind_ok {s : ContestShape} {expected : Digest} {raw : ByteArray} {part : Value}
+    (ok : bind s expected raw = .ok part) :
+    raw.size ≤ maxBytes ∧ sha raw = expected.val ∧ raw = Cbor.encode part ∧
+    inspect s part = .ok () := by
+  unfold bind at ok
+  split at ok
+  · cases ok
+  rename_i size
+  split at ok
+  · cases ok
+  rename_i digest
+  split at ok
+  · cases ok
+  rename_i value decoded
+  split at ok
+  · cases ok
+  rename_i checked
+  cases ok
+  exact ⟨Nat.le_of_not_gt size, by simpa using digest, Cbor.encode_of_decode decoded, checked⟩
+
+/-- Supply bodies in the order of the checked header. The caller can use
+    `bind` on individual blobs when streaming instead of collecting them. -/
+def check (style : BallotStyle) (header : BallotHeader) (bodies : List ByteArray) :
+    Except String Unit := do
+  checkStyle style header
+  if bodies.length < style.contests.length then throw "row.missing"
+  if bodies.length > style.contests.length then throw "ballot.part"
+  for s in style.contests, ref in header.parts.val, body in bodies do
+    let _ ← bind s ref.2 body
+
+end BallotPart
+end SafeVote.Format2

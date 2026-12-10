@@ -46,6 +46,8 @@ writeIn]`: the `columns` (one ciphertext per column, in canonical order), one
 one, and the `writeIn` field where §6.7 requires one. A part is unsigned; its
 header names it by its body digest.
 
+The [Lean implementation](../assurance.md#binding-the-contest-parts) checks this structure given the effective style. Its acceptance alone says nothing about the validity of the encrypted votes or the credential.
+
 ## 6.2 Randomness
 
 All randomness in a ballot derives from one 32-byte **seed** by the labelled
