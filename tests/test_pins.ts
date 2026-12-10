@@ -23,7 +23,7 @@ let actions = 0;
 for (const name of workflows) {
   const path = ".github/workflows/" + name;
   const text = read(path);
-  if (name === "ci.yml" || name === "wasm.yml") {
+  if (name === "ci.yml" || name === "wasm.yml" || name === "reproduce.yml") {
     assert.match(text, /^ +\.\/scripts\/install-lean\.sh$/m, path + " uses the pinned installer");
     assert.doesNotMatch(text, /elan-init\.sh|elan toolchain install/);
   }

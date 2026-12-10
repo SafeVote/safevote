@@ -1,0 +1,56 @@
+name: Reproducible Linux build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/reproduce.yml
+      - scripts/reproduce.sh
+      - scripts/manifest.ts
+      - scripts/build-native.sh
+      - scripts/build-web.ts
+      - scripts/install-lean.sh
+      - lean-toolchain
+      - lean-toolchain.sha256
+      - lakefile.toml
+      - lake-manifest.json
+      - native/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reproduce-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reproduce:
+    name: Compare two independent builds
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Install the pinned compiler without a build cache
+        run: |
+          export ELAN_HOME="$HOME/.elan"
+          mkdir "$ELAN_HOME"
+          ./scripts/install-lean.sh
+          echo "ELAN_HOME=$ELAN_HOME" >> "$GITHUB_ENV"
+          echo "$ELAN_HOME/bin" >> "$GITHUB_PATH"
+      - name: Build the checked-out commit twice
+        run: |
+          make doctor PINNED=1
+          make reproduce
+      - name: Keep the manifests for comparison across platforms
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-manifests
+          path: build/reproduce/*.json
+          if-no-files-found: error
