@@ -45,11 +45,11 @@ only immutable public configuration tied to authenticated pins. The [four-way
 public check](shared-core.md#four-way-public-response-check) already builds one
 key table per ballot and performs no standalone powers at startup. Keep private
 values out of its table lookups. Repeat the [backend comparisons](shared-core.md#what-limits-speed)
-on idle devices in alternating order. For 4096-bit powers, prioritize the [HACL* adapter](shared-core.md#fixed-width-powers).
-Lean proves the context guards for the fixed modulus, handles every exponent through `q` and reconstructs the result under the arithmetic contract. The compiled probe checks all 136 word positions. Match the pinned F*
-contract to the extracted C, check context creation, buffer lifetimes and
-disjointness, and review the complete secret path including conversions.
-Compare the same fixtures on native and Wasm before enabling either backend.
+on idle devices in alternating order. Follow the [mixed-backend decision](shared-core.md#one-protocol-different-arithmetic-backends).
+
+- **Browser.** Repeat the [paired sealing measurements](shared-core.md#paired-backend-measurements) on physical phones. Record the distribution and peak memory on 2 and 16 contests. Measure the public recount separately. Keep the standard Wasm module as a control.
+- **Native.** Retain GMP for public verification on hosts where it wins. Confirm what Swift and Kotlin actually link on device. Compare secret arithmetic independently, including conversion and cleanup. The desktop measurements do not establish mobile performance.
+- **Proof boundary.** Lean proves the numeric guards and the 32- and 64-bit conversions under the arithmetic contract. The compiled 32-bit probe checks all 136 word positions. The [context review](shared-core.md#hacl-context-and-buffer-review) covers buffer ownership, disjointness and three simulated allocation failures. Reproduce extraction, check the compiled adapter against the F* contract, bound memory use and review timing before any private rollout.
 
 ### Complete the shared core
 

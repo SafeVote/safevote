@@ -21,6 +21,50 @@ the exact submission needed for a retry under the existing privacy rules.
 
 The classic web build still uses TypeScript for the running format. Treat those algorithms and the existing TypeScript CBOR and log checks as migration references. Freeze new ports. Keep independent specification vectors, adversarial fixtures and differential tests after migration. Native and Wasm agreement tests compiler and adapter differences. They share protocol bugs. Independent reviewers must be able to implement the public specification without trusting either binary.
 
+## One protocol, different arithmetic backends
+
+**Decision, 10 December 2026.** Implement the voting rules once in Lean.
+For a given election the same inputs, including the same test randomness,
+must give identical ballot bytes, transcripts, tallies and refusals on
+every host. The choice of library for computing a power can vary without
+changing the election format. No voter, election definition or server
+message chooses that library.
+
+| Operation | Current Lean build | Direction and evidence required |
+| --- | --- | --- |
+| Native public verification | Lean uses GMP on the tested Mac. | Keep it where available. Check the actual linked library and repeat the tests on each mobile target. |
+| Browser public verification | Portable Wasm with proven Lean optimizations for public data. | Keep this baseline. Measure a replacement on signed records at realistic sizes, including cancellation and peak memory. |
+| Browser sealing | The opt-in Wasm voter uses portable Lean arithmetic. | Prioritize the direct HACL* 4096-bit operation. Require byte agreement, reviewed secret handling and phone measurements before switching. |
+| Native sealing | Ordinary Lean arithmetic in synthetic tests. | Compare vetted constant-time paths independently. Public verification speed does not qualify GMP for private exponents. |
+
+### Why speed changes by platform
+
+For a large modular power, [Lean's runtime](https://github.com/leanprover/lean4/blob/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9/src/runtime/object.cpp#L1629-L1642)
+calls `mpz::powm`. The Mac executable calls
+[GMP's `mpz_powm`](https://github.com/leanprover/lean4/blob/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9/src/runtime/mpz.cpp#L216-L222).
+The [ordinary Wasm build](../wasm/build.py) compiles without
+`LEAN_USE_GMP`. Its [portable loop](https://github.com/leanprover/lean4/blob/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9/src/runtime/mpz.cpp#L841-L858)
+repeatedly multiplies and takes remainders. Profiling found long division
+expensive. HACL* precomputes values for the fixed public modulus and
+reuses them across powers. On the Mac it competes with an already fast
+GMP implementation and pays for conversions between Lean integers and
+fixed-width arrays. The measurements below do not isolate each cost.
+
+### What may vary
+
+Keep the primitive contract explicit. Lean checks inputs and owns the
+election decision. Use the [upstream arithmetic contract](crypto-reuse.md#4096-bit-modular-powers)
+only within its domain. Pin the source, verify the build and select the
+backend at build time. Use shared fixtures for native, Wasm and the Lean
+reference, including invalid cases. A failed private operation must stop
+without retrying on a less protected implementation. Reserve the public verification
+tables for values that are already public.
+
+[Paired measurements](#paired-backend-measurements) guide the choice.
+The [adapter review](#hacl-context-and-buffer-review) separates F*
+assumptions, Lean proofs and checks on the compiled code. The default
+developer site still uses TypeScript during the migration below.
+
 ## Browser rollout
 
 | Local rehearsal | Recount | Ballot preparation and challenge checks |
@@ -417,7 +461,7 @@ The [standalone fixed-base tests](../wasm/benchmark-seal.md#try-the-experimental
 
 ### Fixed-width powers
 
-Keep protocol decisions in Lean and use the upstream F* proof for a
+Follow the [backend decision](crypto-reuse.md#4096-bit-modular-powers). Keep protocol decisions in Lean and use the upstream F* proof for a
 primitive when its contract matches. The preferred candidate for the
 4096-bit group is the pinned [HACL* interface](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/code/bignum/Hacl.Bignum4096_32.fsti).
 Its [precomputed exponentiation contract](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/code/bignum/Hacl.Bignum.SafeAPI.fst)
@@ -473,6 +517,95 @@ compiler, the browser or the complete secret path. The C implementation still ne
 to be linked to the mathematical model above. Review those boundaries and
 repeat on phones before considering deployment. No experimental backend is
 included in the voter bundle.
+
+### Paired backend measurements
+
+On 10 December 2026 an Apple M5 Max ran the [paired browser test](../wasm/README.md#compare-hacl-with-the-portable-and-native-builds).
+Each pair alternated which implementation ran first. Both used the
+same synthetic box-1 marks and draws, fresh pages and workers. Every
+unsigned ballot matched the native reference bytes. The portable module
+digest starts with `577348836ed9`, the HACL* module with `250c7f94040e`.
+The latter retains the Lean public verification optimizations.
+
+| Browser | Contests | Pairs | Seal only, portable → HACL* | Seal plus self-check, portable → HACL* |
+| --- | ---: | ---: | ---: | ---: |
+| Chromium 158 | 2 | 4 | 1.86 → 0.75 s | 2.62 → 1.48 s |
+| WebKit 27.2 | 2 | 4 | 1.47 → 0.63 s | 2.19 → 1.32 s |
+| Chromium 158 | 16 | 2 | 14.36 → 4.61 s | 19.38 → 9.60 s |
+| WebKit 27.2 | 16 | 2 | 14.39 → 4.61 s | 19.25 → 10.12 s |
+
+These are medians for two named choices plus a blank per contest.
+Concurrent tests affected timing. Individual 16-contest HACL* totals
+ranged from 7.06 to 12.14 seconds across the two engines. Repeat on
+idle physical phones before deciding whether the 10-second budget holds.
+
+The [native experiment](../wasm/test-native-hacl.py) timed whole fixture
+programs including startup, checks and refusals. These times cannot be
+compared to one browser ballot. Each row gives the median of four pairs.
+Each word width had its own control run. The test checks nonzero dispatch
+counts and identical stdout and exit status for each pair.
+
+| Native fixture | HACL* word size | Lean with GMP | Lean with HACL* |
+| --- | ---: | ---: | ---: |
+| Box-1 sealing and checks | 32 bits | 1.39 s | 9.06 s |
+| Box-1 sealing and checks | 64 bits | 1.31 s | 4.46 s |
+| Format 2 authenticated draft | 32 bits | 3.44 s | 13.76 s |
+| Format 2 authenticated draft | 64 bits | 3.90 s | 8.02 s |
+
+The 64-bit variant narrowed the native gap. Neither variant justified
+replacing native GMP for speed. The [secret-path review](open-work.md#complete-the-shared-core)
+remains a separate requirement on every platform.
+
+### HACL* context and buffer review
+
+The [synthetic adapter](../wasm/benchmark-hacl.c) uses the [pinned archive](../wasm/build.py).
+The archive matched the expected digest for HACL* commit
+`f557259007db9933442dde10aa995c1b00bd3446`, SHA-256
+`194ea0fe7e79b2a3f385712f9e47258a4a138a3633358a689ce0a52937efd4f4`.
+
+- **Construction.** The adapter selects the public group modulus and checks
+  it is odd and exactly 4096 bits, satisfying the [numeric precondition](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/code/bignum/Hacl.Spec.Bignum.MontArithmetic.fsti#L16-L33).
+  [F* initialization](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/code/bignum/Hacl.Bignum.MontArithmetic.fsti#L139-L154)
+  requires a live input and an eternal allocation region. On successful allocation
+  the [generated C](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/dist/portable-gcc-compatible/Hacl_Bignum4096_32.c#L1074-L1115)
+  owns the copied modulus and Montgomery constants. No pointer to the
+  temporary modulus array escapes.
+- **Each power.** The [precomputed operation](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/code/bignum/Hacl.Bignum.SafeAPI.fst#L257-L276)
+  requires a live, valid 128-word context. The adapter enforces `a < p` and
+  `e < 2²⁵⁶` with a fixed 256-bit bound. The base, exponent and result occupy
+  separate live stack arrays of 128, eight and 128 words, least significant
+  first, disjoint from the context. The primitive may write only the result.
+- **Lifetime.** Wasm retains the public context until worker disposal. Native
+  `pthread_once` publishes one immutable context and registers `atexit` cleanup.
+  The modulus must remain initialized during use. All callers must finish
+  before cleanup, including any exit handlers using the adapter. The atomic
+  counter provides no shutdown synchronization.
+- **Temporary data.** Volatile writes clear the three arrays on normal return.
+  Copies in Lean, library scratch space or registers may remain.
+
+**Allocation failures.** The initializer uses both limb allocations before
+returning the context. Checking only its return value misses those failures.
+When force-included while compiling the vendor C, the
+[allocation guard](../wasm/hacl-alloc.h) overrides the
+[KaRaMeL allocation hooks](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/dist/karamel/include/krml/internal/target.h#L62-L68)
+and traps immediately on any null result. The [isolated probe](../wasm/test-hacl-alloc.c) injects failure at each
+of the two array allocations and the context allocation. Native and Wasm
+both trapped in all three cases and passed a normal calculation. Discard a trapped Wasm instance. A native trap terminates the process.
+
+The optional native 64-bit
+[interface](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/dist/portable-gcc-compatible/Hacl_Bignum4096.h)
+uses 64 words for the modulus, base and output and four for the exponent.
+`Wide.bridge` relates the 64-bit conversion to the same number of bytes
+in 32-bit words. `Wide.assemble_power` gives the natural number under
+the corresponding numerical contract. The source review above concerns
+the 32-bit implementation.
+
+**Open obligations.** Confirm the guard is present in each artifact, test Wasm
+memory exhaustion and bound stack use. Reproduce extraction and compilation,
+connect the actual C conversions and power call to [Lean's conditional arithmetic proof](../SafeVote/Profile/FixedWords.lean),
+and assess timing across the entire secret path. The [upstream timing claim](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/dist/portable-gcc-compatible/Hacl_Bignum4096_32.c#L1179-L1208)
+covers the exponent within the primitive. It leaves the wrapper, compiler and
+browser outside that claim.
 
 ## Conditions for switching the default
 

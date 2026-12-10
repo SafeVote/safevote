@@ -19,6 +19,7 @@ const { values } = parseArgs({
     choices: { type: "string", default: "2" },
     trials: { type: "string", default: "1" },
     module: { type: "string" },
+    "compare-portable": { type: "boolean" },
     "fixed-device": { type: "string" },
     device: { type: "boolean" },
     help: { type: "boolean" },
@@ -26,7 +27,7 @@ const { values } = parseArgs({
 });
 if (values.help) {
   console.log(
-    "node wasm/benchmark-seal.ts [--contests 1..16] [--choices 2..31] [--trials 1..20] [--module PATH] [--device] [--fixed-device SHA256]\n--fixed-device requires --device and the trusted experimental --module.\nOne synthetic ballot. At most 128 selections including one blank per contest.",
+    "node wasm/benchmark-seal.ts [--contests 1..16] [--choices 2..31] [--trials 1..20] [--module PATH] [--compare-portable] [--device] [--fixed-device SHA256]\n--fixed-device requires --device and the trusted experimental --module.\nOne synthetic ballot. At most 128 selections including one blank per contest.",
   );
   process.exit(0);
 }
@@ -54,7 +55,11 @@ if (fixed !== undefined) {
     "expected a disposable fixed-base module",
   );
 }
+const paired = values["compare-portable"];
+if (paired) assert(values.module && !values.device, "comparison requires a desktop --module");
 const wasm = readFileSync(values.module ?? ordinary);
+const portable = paired ? readFileSync(ordinary) : undefined;
+if (portable) assert(!portable.equals(wasm), "comparison needs two different modules");
 const hash = (data: string | Uint8Array): string => createHash("sha256").update(data).digest("hex");
 
 const wasmSha256 = hash(wasm);
@@ -108,7 +113,7 @@ assert.equal(result["check"], "box-seal");
 assert.equal(result["electionPin"], pin);
 const expected = JSON.stringify(result["body"]);
 
-const bundle = async (entry: string) =>
+const bundle = async (entry: string, binary = wasm) =>
   item(
     (
       await build({
@@ -118,15 +123,16 @@ const bundle = async (entry: string) =>
         target: "es2022",
         minify: true,
         write: false,
-        define: { SAFE_VOTE_WASM: JSON.stringify(wasm.toString("base64")) },
+        define: { SAFE_VOTE_WASM: JSON.stringify(binary.toString("base64")) },
       })
     ).outputFiles,
     0,
   ).text;
 const scripts = await Promise.all(
-  ["ui/web/example.ts", "ui/web/verifier.ts", "remote/protocol.ts"].map(bundle),
+  ["ui/web/example.ts", "ui/web/verifier.ts", "remote/protocol.ts"].map((entry) => bundle(entry)),
 );
 const voterScript = await bundle("wasm/voter.ts");
+const control = portable ? await bundle("wasm/voter.ts", portable) : undefined;
 // Both the portable page and the desktop comparison exercise the actual
 // voter adapter. The synthetic draws exist only inside an isolated test page.
 async function measure(input: {
@@ -213,13 +219,14 @@ try {
   const samples = [];
   for (let run = 1; run <= trials; run++) {
     // Alternate first position. No page, worker or ballot is reused across trials.
-    for (const lean of run % 2 ? [true, false] : [false, true]) {
+    for (const candidate of run % 2 ? [true, false] : [false, true]) {
       const page = await browser.newPage();
       await page.context().setOffline(true);
       await page.goto(pathToFileURL(file).href);
       for (const content of scripts) await page.addScriptTag({ content });
       const classic = await page.evaluateHandle(() => SafeVoteBox);
-      if (lean) await page.addScriptTag({ content: voterScript });
+      const adapter = candidate ? voterScript : control;
+      if (adapter) await page.addScriptTag({ content: adapter });
       const sample = await page.evaluate(measure, {
         classic,
         pin,
@@ -227,18 +234,24 @@ try {
         voter,
         marks,
         draws,
-        lean,
+        lean: adapter !== undefined,
       });
       const { body, ...timing } = sample;
       assert(body === expected, "unsigned ballot differs from native Lean");
-      samples.push({ run, sealer: lean ? "wasm" : "typescript", ...timing });
+      assert.equal(timing.selfCheck, adapter ? "wasm" : "typescript");
+      samples.push({
+        run,
+        sealer: candidate ? "wasm" : control ? "portable" : "typescript",
+        ...timing,
+      });
       await page.context().close();
     }
   }
   console.log(
     JSON.stringify(
       {
-        schema: "sv-box-1-seal-benchmark-v1",
+        schema: portable ? "sv-box-1-paired-wasm-v1" : "sv-box-1-seal-benchmark-v1",
+        ...(portable ? { portableSha256: hash(portable) } : {}),
         engine: chosenEngine(),
         browser: browser.version(),
         platform: process.platform,

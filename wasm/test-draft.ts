@@ -498,7 +498,9 @@ try {
       return { beginMs: Math.round(prepared - start), finishMs: Math.round(completed - prepared) };
     },
     {
-      wasm: readFileSync("build/wasm/draft.wasm").toString("base64"),
+      wasm: readFileSync(
+        process.argv[2] === "--benchmark-hacl" ? 0 : "build/wasm/draft.wasm",
+      ).toString("base64"),
       thread: await bundle("thread"),
       pin: b64(f.pin),
       code: b64(f.code),

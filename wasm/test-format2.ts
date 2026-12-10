@@ -223,7 +223,9 @@ const cases = proofs.map((vector) => {
     path: itemsOf(inclusion ? left : right).map(hash),
   };
 });
-const wasm = readFileSync("build/wasm/format2.wasm").toString("base64");
+const wasm = readFileSync(
+  process.argv[2] === "--benchmark-hacl" ? 0 : "build/wasm/format2.wasm",
+).toString("base64");
 async function bundle(file: string, globalName: string): Promise<string> {
   const result = await build({
     entryPoints: ["wasm/" + file + ".ts"],

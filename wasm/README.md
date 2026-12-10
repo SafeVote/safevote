@@ -544,6 +544,36 @@ base or exponent traps, then runs the two offline browser suites. The second cou
 calls on fixed synthetic inputs. The third times sealing and proof checking
 without instrumentation. See [measurements and limitations](../docs/shared-core.md#fixed-width-powers).
 
+### Compare HACL* with the portable and native builds
+
+Use the same pinned archive and prerequisites as above. These commands
+run only synthetic fixtures. The two Format 2 commands pass an isolated
+module to the existing Chromium and WebKit tests over standard input.
+They never replace the modules used by the voter or practice page.
+
+```sh
+python3 wasm/build.py --benchmark-hacl "$HACL" --benchmark-contests 2 --benchmark-trials 4 --compare-portable
+python3 wasm/build.py --benchmark-hacl-draft "$HACL"
+python3 wasm/build.py --benchmark-hacl-format2 "$HACL"
+python3 -B wasm/test-native-hacl.py "$HACL" --bits 32 --trials 4
+python3 -B wasm/test-native-hacl.py "$HACL" --bits 64 --trials 4
+```
+
+`--compare-portable` replaces the TypeScript control in a desktop
+sealing benchmark with the standard Wasm module from `make wasm`.
+Each pair alternates which backend goes first. Check the two module
+digests and the ballot digest when comparing runs. Each run seals a
+fresh synthetic ballot and verifies it against native bytes.
+
+The [native test](test-native-hacl.py) compiles the generated Lean
+`Profile.Crypto` module in a temporary directory. Only this copy
+redirects group powers. It compares complete fixture programs, including
+startup, validation and refusal tests. Every run must report nonzero
+HACL* calls and agree with ordinary Lean on stdout and exit status.
+The normal client libraries remain unchanged. Run on an idle host for
+performance decisions. The [review](../docs/shared-core.md#hacl-context-and-buffer-review)
+describes the separate allocation tests and limits of the timing claims.
+
 ## Repeat the arithmetic experiment
 
 The [comparison](../docs/shared-core.md#what-limits-speed) changed the Lean runtime's integer backend while keeping the protocol and the tests fixed. This experiment is local and optional. It requires the two browsers above, a host C compiler, GNU Make and a separately obtained [GNU MP 6.3.0 source archive](https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz) with SHA-256 `a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898`. Check the archive before extracting. The script trusts the local header and static library. Review upstream terms before distributing anything linked with them.

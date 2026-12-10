@@ -2,6 +2,24 @@
 
 Keep the normal Lean build small. Before implementing a primitive, identify the exact statement we need, look for an existing proof, then decide whether the dependency belongs in a proof package, executable code or an independent test. This survey concerns the [format 2 draft](spec/README.md). It adds no library to the build.
 
+## 4096-bit modular powers
+
+Use the **HACL* integer API directly** for the accelerated browser experiment.
+Keep the reference operation and voting rules in Lean. Choose the backend
+per platform and per operation. Require identical bytes and refusals for
+the same input. Treat secret arithmetic separately from public verification.
+
+| Project | What it supplies | SafeVote decision |
+| --- | --- | --- |
+| [HACL*](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/dist/portable-gcc-compatible/Hacl_Bignum4096_32.h) | The exact precomputed 4096-bit modular power with a fixed exponent bound | Test its portable 32-bit interface in Wasm. Compare 32- and 64-bit words on native hosts. |
+| [EverCrypt](https://github.com/hacl-star/hacl-star/tree/f557259007db9933442dde10aa995c1b00bd3446/dist/gcc-compatible) | A provider that selects among implementations for supported algorithms | The pinned public headers expose no equivalent general 4096-bit modular power. Evaluate the provider separately if a supported hash or signature becomes a measured bottleneck. |
+| [ValeCrypt](https://hacl-star.github.io/HaclValeEverCrypt.html) | Optimized assembly underneath the provider | Keep CPU selection behind a supported API. Assembly cannot serve as the shared browser code. |
+
+The [boundary review](shared-core.md#hacl-context-and-buffer-review)
+records which upstream conditions apply and what the adapter still owes.
+The Lean correspondence theorem assumes the numerical part of the F* contract.
+Neither an upstream proof nor byte agreement establishes end-to-end timing safety.
+
 ## P-384 group law
 
 Use [Mathlib v4.36.0 at fc4f59e](https://github.com/leanprover-community/mathlib4/blob/fc4f59e577feb1a4956671bc04ac18aaaf8cd842/Mathlib/AlgebraicGeometry/EllipticCurve/Affine/Point.lean#L805) for the abelian group of nonsingular affine Weierstrass points. It matches our Lean version. Put the dependency in a separate proof package importing SafeVote. Keep the application, native library and Wasm build independent of Mathlib.
