@@ -25,7 +25,7 @@ private def contest (c : Tally.Result) : Json :=
 private def pin (bytes : Bytes) : Check Digest :=
   if h : bytes.size = 32 then .ok ⟨bytes,h⟩ else .error "invalid-arguments"
 
-private def limits : Definition.Caps := ⟨256,1024,2048,4294967295,0,16384⟩
+def limits : Definition.Caps := ⟨256,1024,2048,4294967295,0,16384⟩
 
 /-- Each view has one witnessed tally, derived from its own packet under
     the caller's mode and pins. No host-supplied intermediate verdicts. -/

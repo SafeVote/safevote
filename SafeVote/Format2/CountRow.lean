@@ -43,11 +43,12 @@ structure Body where
   prints : Items (Token × Field) 0
   signers : Items (UInt64 × Field) 1
 
-def Body.groups (b : Body) : List Group :=
-  b.rows.val.map fun g =>
+def RawGroup.view (g : RawGroup) : Group :=
     ⟨⟨g.cells.val,g.ballots.toNat⟩, g.totals.val.map UInt64.toNat,
      g.shares.val.map fun (i,fs) =>
        (i,fs.val.map fun (f,c,v) => (f.val,c.val,v.val))⟩
+
+def Body.groups (b : Body) : List Group := b.rows.val.map RawGroup.view
 
 def Body.fingerprints (b : Body) : List (Token × Bytes) :=
   b.prints.val.map fun (name,value) => (name,value.val)
@@ -64,16 +65,18 @@ private def field : Codec Field := .bytesUpTo maxBytes
 private def cell : Codec SumGroups.Cell :=
   (pair Codec.token Codec.token).iso (fun (u,c) => ⟨u,c⟩) (fun c => (c.unitId,c.category))
 
-private def group : Codec RawGroup :=
-  let factor := pair field (pair field field)
-  let share := pair Codec.uint64 (Codec.list factor 1 maxBytes)
+def shareCodec : Codec RawShare :=
+  pair Codec.uint64 (Codec.list (pair field (pair field field)) 1 maxBytes)
+
+def groupCodec : Codec RawGroup :=
+  let share := shareCodec
   (Codec.record (.field (.list cell 1 maxBytes) (.field .uint64
     (.field (.list .uint64 1 maxBytes) (.field (.list share 1 maxBytes) .nil))))).iso
     (fun (cs,n,ts,ss,()) => ⟨cs,n,ts,ss⟩) (fun g => (g.cells,g.ballots,g.totals,g.shares,()))
 
 def codec : Codec Body :=
   let path : Codec Unit := .enumeration [()] (fun _ => "sum")
-  (Codec.record (.field .token (.field path (.field (.list group 0 maxBytes)
+  (Codec.record (.field .token (.field path (.field (.list groupCodec 0 maxBytes)
     (.field (.list (pair .token field) 0 maxBytes)
     (.field (.list (pair .uint64 field) 1 maxBytes) .nil)))))).iso
     (fun (id,(),gs,fs,ss,()) => ⟨id,gs,fs,ss⟩)
@@ -81,9 +84,11 @@ def codec : Codec Body :=
 
 def publicFields (b : Body) : List Value := [.text b.contestId.val, .text "sum"]
 
-def statement (b : Body) : List Value :=
-  publicFields b ++ [.array (b.rows.val.map group.enc),
-    .array (b.prints.val.map (pair Codec.token field).enc)]
+def unsigned (id : Token) (rows : List RawGroup) (prints : List (Token × Field)) : List Value :=
+  [.text id.val, .text "sum", .array (rows.map groupCodec.enc),
+    .array (prints.map (pair Codec.token field).enc)]
+
+def statement (b : Body) : List Value := unsigned b.contestId b.rows.val b.prints.val
 
 theorem body_fields (b : Body) :
     codec.enc b = .array (statement b ++ [.array (b.signers.val.map (pair Codec.uint64 field).enc)]) :=

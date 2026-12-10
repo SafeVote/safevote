@@ -14,6 +14,7 @@ import SafeVote.Format2.AmendedCanvass
 import SafeVote.Format2.AdmissionReport
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.TallyReport
+import SafeVote.Format2.SumCommand
 
 open SafeVote.Wire
 
@@ -34,6 +35,7 @@ private def digest (hex : String) : Option ByteArray := do
 
 private inductive Evidence where
   | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | amendedCanvass | amendedTally
+  | sum (op : SafeVote.Format2.SumCommand.Operation)
   | reissue (propose : Bool)
   | review (policy : ByteArray)
   | amendedAgreement | agreementReport | amendedAgreementReport
@@ -49,6 +51,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     return (mode, ← digest d, ← digest e) : Option (UInt32 × ByteArray × ByteArray))
     | IO.println "refuse invalid-arguments"; return 1
   let limit := match kind with
+    | .sum op => SumCommand.limit op
     | .reissue propose => Reissue.maxBytes propose
     | .appendBallot => Recording.maxBytes
     | .submission | .proposal => 4 + 2 * DefinitionWire.maxBytes
@@ -61,6 +64,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .agreement | .agreementReport => 4 + 2 * TallyWire.maxBytes
   let evidence ← readRequest input limit
   let result := match kind with
+    | .sum op => SumCommand.check op mode definitionPin electionCode evidence
     | .reissue propose => Reissue.check mode definitionPin electionCode evidence propose
     | .appendBallot => Recording.check mode definitionPin electionCode evidence
     | .proposal => Submission.check mode definitionPin electionCode evidence true
@@ -95,6 +99,9 @@ private def privateBox (bytes : ByteArray) : SafeVote.Wire.Decode Lean.Json := d
 
 def main (args : List String) : IO UInt32 := do
   let input ← IO.getStdin
+  if let "prepare-sum" :: rest := args then return ← verify input rest (.sum .prepare)
+  if let "finish-sum" :: rest := args then return ← verify input rest (.sum .finish)
+  if let "rehearse-sum" :: rest := args then return ← verify input rest (.sum .rehearse)
   if let "propose-reissue" :: rest := args then return ← verify input rest (.reissue true)
   if let "check-reissue" :: rest := args then return ← verify input rest (.reissue false)
   if let "check-recording" :: rest := args then return ← verify input rest .appendBallot

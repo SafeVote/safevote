@@ -99,6 +99,7 @@ import SafeVote.Format2.PreparedStatement
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.DefinitionSelection
 import SafeVote.Format2.TallyReport
+import SafeVote.Format2.SumCommand
 import SafeVote.Format2.TallySound
 import SafeVote.Format2.CountedSource
 import SafeVote.Format2.MatrixSource

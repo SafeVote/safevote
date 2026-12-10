@@ -32,6 +32,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	node tests/test_checkpoint_signing.ts
 	node tests/test_recording_store.ts
 	node tests/test_tally.ts
+	node tests/test_sum_producer.ts
 	node tests/test_definition.ts
 	node tests/test_amended.ts
 	node tests/test_amended_close.ts
@@ -66,7 +67,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 # The signed fixtures do substantial 4096-bit arithmetic. Compile their
 # drivers against the same archives as the native clients.
 .PHONY: signed-ballot-test verify-canvass
-signed-ballot-test: drivers := SignedBallot ChoiceWire AuthenticatedDraft CheckpointTimes Recency RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyShare CeremonyFinal Ceremony Audit AccountScan MultiAudit RecordedViews Decision Close Lifecycle CountRow SumShares Tally
+signed-ballot-test: drivers := SignedBallot ChoiceWire AuthenticatedDraft CheckpointTimes Recency RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyShare CeremonyFinal Ceremony Audit AccountScan MultiAudit RecordedViews Decision Close Lifecycle CountRow SumShares TestGuardian Tally
 verify-canvass: drivers := Lifecycle
 signed-ballot-test verify-canvass: native
 	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
@@ -438,6 +439,7 @@ verify-definition: build
 .PHONY: verify-tally
 verify-tally: build
 	node tests/test_tally.ts
+	node tests/test_sum_producer.ts
 
 .PHONY: verify-recorded
 verify-recorded: build
