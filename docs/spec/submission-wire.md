@@ -164,7 +164,9 @@ durable primary without rollback or cloning.
 
 For a scheduled poll the coordinator checks time at dispatch and again under the reservation lock after proposal verification. Both ballots and credential reissues must pass the second check. A time denial gives `outside-window` when no other refusal takes precedence. Stale heads and competing pending requests still record the observation. Exact pending retries can finish after cutoff, and committed retries can return their original evidence without making a new reservation.
 
-[SQLite](../../remote/format2/store.ts) uses the host clock in whole seconds. [PostgreSQL](../../deploy/postgres/002_format2.sql) samples its own clock under lock and the [adapter](../../deploy/postgres/format2.ts) checks the same sample and decision with Lean before commit. The maximum starts at zero. Restoring an earlier database can lose that maximum. Neither store establishes clock accuracy or protects against a false time supplied by its clock operator. Manual rehearsals skip the time check.
+[SQLite](../../remote/format2/store.ts) uses the host clock in whole seconds. [PostgreSQL](../../deploy/postgres/002_format2.sql) samples its own clock under lock and the [adapter](../../deploy/postgres/format2.ts) checks the same sample and decision with Lean before commit. The maximum starts at zero. Restoring an earlier primary can lose that maximum. Neither store establishes clock accuracy or protects against a false time supplied by its clock operator. Manual rehearsals skip the time check.
+
+In a supervised scheduled poll, every primary transaction compares the maximum with a separate clock row in the prefix file under the election lock. Each advance commits to the prefix file first. A missing clock or a mismatch stops the transaction, including after a crash between commits. An operator must investigate the two copies before resuming. Restoring both to the same older state can go undetected.
 
 Both supervised polls also keep a [separate local copy](../../remote/format2/prefix.ts)
 of the witnessed history. The [retention adapter](../../remote/format2/retained-store.ts)

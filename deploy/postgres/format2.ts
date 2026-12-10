@@ -104,13 +104,15 @@ function second(value: unknown): number {
   if (typeof value !== "string" || !/^(0|[1-9][0-9]*)$/.test(value)) throw Error("damaged-history");
   return number(Number(value));
 }
-export function checkWindow(row: Row, window: Schedule): void {
+export function checkWindow(row: Row, window: Schedule): number {
+  const high = second(row["high"]);
   if (
     row["opens"] !== (window?.opens.toString() ?? null) ||
     row["closes"] !== (window?.closes.toString() ?? null) ||
-    (second(row["high"]) !== 0 && !window)
+    (high !== 0 && !window)
   )
     throw Error("damaged-history");
+  return high;
 }
 
 async function lockElection(client: PoolClient, pins: Pins) {
@@ -237,11 +239,21 @@ function operations(client: PoolClient, pins: Pins, window: Schedule): Transacti
 function postgres(pool: Pool, pins: Pins, window: Schedule): Persistence {
   let closed = false;
   return {
-    async atomic(fn) {
+    async atomic(fn, retainClock) {
       if (closed) throw Error("store-closed");
       return transaction(pool, async (client) => {
-        checkWindow(await lockElection(client, pins), window);
-        return fn(operations(client, pins, window));
+        const prior = checkWindow(await lockElection(client, pins), window);
+        const tx = operations(client, pins, window);
+        if (!window || !retainClock) return fn(tx);
+        // Cover reads and exact retries too. If either copy was restored,
+        // do not let the primary silently overwrite the retained observation.
+        await retainClock(prior, prior);
+        const result = await fn(tx);
+        const high = checkWindow(await lockElection(client, pins), window);
+        // Advance retention before COMMIT, including on ordinary refusals.
+        // A failed primary commit leaves a mismatch for the next lock to detect.
+        if (high !== prior) await retainClock(prior, high);
+        return result;
       });
     },
     close() {
@@ -291,7 +303,7 @@ export async function openPostgresRecordingStore(
       throw Error("damaged-history");
     window = verified.window;
   }
-  const store = recordingStore(pins, postgres(pool, pins, window));
+  const store = recordingStore(pins, postgres(pool, pins, window), window !== null);
   if (initial === undefined) await store.head();
   return store;
 }

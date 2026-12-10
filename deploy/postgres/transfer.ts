@@ -35,7 +35,7 @@ export async function transferWriter(
   pins: Pins,
   source: string,
   destination: string,
-  prefix: Pick<PrefixStore, "state">,
+  prefix: Pick<PrefixStore, "state" | "retainClock">,
 ): Promise<Head> {
   const trusted = { ...pins };
   const retained = await prefix.state();
@@ -62,8 +62,13 @@ export async function transferWriter(
       [...key, size, root, history],
     );
     if (!latest.rows[0]) throw Error("writer-retired");
-    checkWindow(locked.rows[0], head.window);
+    const high = checkWindow(locked.rows[0], head.window);
     if (!latest.rows[0].matches || latest.rows[0].frozen !== frozen) throw Error("stale-prefix");
+    // A refused request can advance time without changing the signed tip.
+    if (head.window) {
+      if (!prefix.retainClock) throw Error("stale-prefix");
+      await prefix.retainClock(high, high);
+    }
     const inconsistent = await client.query(
       `SELECT 1 FROM sv_format2.frozen WHERE ${scope} AND (size<>$4 OR root<>$5)
        UNION ALL

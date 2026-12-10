@@ -3,7 +3,7 @@
 // evidence are checked in Lean outside the lock and bound to the same bytes.
 import { finalize as finalizeElection, type Journal } from "./finalize.ts";
 import type { Operators, Guardians, Outcome } from "./operator.ts";
-import type { Persistence, Slot, Snapshot, Transaction } from "./persistence.ts";
+import type { Persistence, RetainClock, Slot, Snapshot, Transaction } from "./persistence.ts";
 import {
   checkRecording,
   checkReissue,
@@ -25,6 +25,8 @@ export interface PollState {
   replacement?: { before: VerifiedSnapshot; result: Reissued };
 }
 export interface RecordingStore {
+  /** Return a view that checks the independent clock inside every transaction. */
+  withClock(retain: RetainClock): RecordingStore;
   /** Recover the supervised poll's single approved replacement and any pending slot. */
   recoverPoll(
     initial: Uint8Array,
@@ -87,7 +89,22 @@ function journalFor(db: Persistence, frozen: Head): Journal {
     },
   };
 }
-export function recordingStore(trusted: Pins, db: Persistence): RecordingStore {
+export function recordingStore(trusted: Pins, db: Persistence, scheduled: boolean): RecordingStore {
+  return openView(trusted, db, scheduled);
+}
+
+function openView(
+  trusted: Pins,
+  primary: Persistence,
+  scheduled: boolean,
+  retainClock?: RetainClock,
+): RecordingStore {
+  const db: Persistence = retainClock
+    ? {
+        atomic: (fn) => primary.atomic(fn, retainClock),
+        close: () => primary.close(),
+      }
+    : primary;
   const pins = { ...trusted };
   // Keep one private snapshot so a proposal following head() need not
   // authenticate the same schedule twice. A different history, including
@@ -335,6 +352,11 @@ export function recordingStore(trusted: Pins, db: Persistence): RecordingStore {
     throw Error("recording-pending");
   }
   return {
+    withClock(retain) {
+      if (!scheduled) return this;
+      if (retainClock) throw Error("already-retained");
+      return openView(pins, primary, true, retain);
+    },
     recoverPoll,
     state: readState,
     head,

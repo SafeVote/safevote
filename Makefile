@@ -184,6 +184,9 @@ retention-test: poll-cli
 	node tests/test_device_gate.ts
 	node tests/test_prefix_delta.ts
 	node tests/test_prefix.ts
+	node tests/test_prefix_clock.ts
+	node tests/test_clock_interruption.ts
+	node tests/retained-window.ts
 	node tests/test_retained_store.ts
 	node tests/test_poll_archive.ts
 	node tests/test_archive_command.ts
@@ -203,6 +206,7 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	node tests/test_format2_voter_server.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
 	./deploy/test-postgres.sh deploy/postgres/test-window.ts
+	./deploy/test-postgres.sh deploy/postgres/test-retained-window.ts
 	./deploy/test-postgres.sh deploy/postgres/test-retention-traces.ts
 	./deploy/test-postgres.sh deploy/postgres/test-transfer.ts
 	./deploy/test-postgres.sh deploy/postgres/test-transfer-refusals.ts

@@ -28,8 +28,11 @@ export interface Transaction {
     next: Snapshot,
   ): Promise<void>;
 }
+// Compare under the primary lock before work, then advance independently
+// before committing. A primary rollback after the second write stops service.
+export type RetainClock = (prior: number, next: number) => Promise<void>;
 export interface Persistence {
   // Serialize transactions for a single election, roll back on rejection.
-  atomic<T>(fn: (tx: Transaction) => Promise<T>): Promise<T>;
+  atomic<T>(fn: (tx: Transaction) => Promise<T>, retainClock?: RetainClock): Promise<T>;
   close(): void;
 }

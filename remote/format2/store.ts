@@ -61,12 +61,16 @@ function sqlite(
   // Manual test elections never read the clock. A scheduled store requires
   // the durable column even on reopen, never a fresh in-memory default.
   const clock = window && statement<{ high: number }>(db, "SELECT high FROM election WHERE id=1");
+  function high(): number {
+    const row = clock?.get();
+    if (!row || !Number.isSafeInteger(row.high) || row.high < 0) throw Error("damaged-history");
+    return row.high;
+  }
   const observeWindow: Transaction["observeWindow"] = async (action, occupied) => {
     if (!window) return true;
-    const row = clock?.get();
-    if (!row) throw Error("damaged-history");
-    const decision = await clockDecision(window, row.high, nowSeconds(), action, occupied);
-    if (decision.high !== row.high) {
+    const prior = high();
+    const decision = await clockDecision(window, prior, nowSeconds(), action, occupied);
+    if (decision.high !== prior) {
       const result = db.prepare("UPDATE election SET high=? WHERE id=1").run(decision.high);
       if (result.changes !== 1) throw Error("damaged-history");
     }
@@ -137,7 +141,22 @@ function sqlite(
       db.prepare("INSERT INTO journal VALUES(1,?,?,?)").run(stage, request, response);
     },
   };
-  return { atomic: (fn) => atomic(db, () => fn(tx)), close: () => db.close() };
+  return {
+    atomic: (fn, retainClock) =>
+      atomic(db, async () => {
+        if (!window || !retainClock) return fn(tx);
+        // Check the independent floor under BEGIN IMMEDIATE. Retain any
+        // advance before committing the primary, including policy refusals.
+        const prior = high();
+        await retainClock(prior, prior);
+        const value = await fn(tx);
+        const final = high();
+        if (final < prior) throw Error("damaged-history");
+        if (final > prior) await retainClock(prior, final);
+        return value;
+      }),
+    close: () => db.close(),
+  };
 }
 
 /** Creation is explicit and exclusive. Reopening cannot silently create a
@@ -179,7 +198,11 @@ export async function openRecordingStore(
       if (checked.size !== opening.size || checked.root !== opening.root)
         throw Error("damaged-history");
     }
-    const result = recordingStore(pins, sqlite(db, checked.window, nowSeconds));
+    const result = recordingStore(
+      pins,
+      sqlite(db, checked.window, nowSeconds),
+      checked.window !== null,
+    );
     if (!first) await result.head();
     return result;
   } catch (error) {

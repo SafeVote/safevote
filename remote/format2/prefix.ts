@@ -6,7 +6,7 @@ import { closeSync, fstatSync, lstatSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { statement } from "../sqlite.ts";
 import { decodeDelta, deltaLimit, encodeDelta, historyLimit } from "./prefix-delta.ts";
-import { verifyAdmissionPrefix, verifyHead, type Head, type Pins } from "./recording.ts";
+import { verifyAdmissionPrefix, verifiedWindowHead, type Head, type Pins } from "./recording.ts";
 
 type Prefix = Head & { history: Buffer };
 type Tip = Prefix & { stored: Uint8Array; frozen: boolean };
@@ -15,6 +15,8 @@ export interface PrefixStore {
   state(): Promise<Prefix & { frozen: boolean }>;
   freeze(expected: Prefix): Promise<void>;
   retain(history: Buffer): Promise<Head>;
+  /** Scheduled polls only. Passing the same value twice compares without advancing. */
+  retainClock?(prior: number, next: number): Promise<void>;
   close(): void;
 }
 
@@ -68,7 +70,7 @@ async function connect(
   if (!path || path === ":memory:" || /^file:/i.test(path)) throw Error("invalid-prefix");
   const trusted = { definition: pins.definition, election: pins.election };
   const initial = opening === undefined ? undefined : copy(opening);
-  const first = initial && (await verifyHead(trusted, initial));
+  const first = initial && (await verifiedWindowHead(trusted, initial));
   const fd = openSync(path, initial ? "wx" : readOnly ? "r" : "r+", 0o600);
   let identity;
   try {
@@ -97,6 +99,13 @@ async function connect(
         ) STRICT;
         PRAGMA application_id=${application};
         PRAGMA user_version=1`);
+      if (first.window) {
+        db.exec(`CREATE TABLE clock (
+          id INTEGER PRIMARY KEY CHECK(id=1), definition TEXT NOT NULL, code TEXT NOT NULL,
+          high INTEGER NOT NULL CHECK(high BETWEEN 0 AND 9007199254740991)
+        ) STRICT; PRAGMA user_version=5`);
+        db.prepare("INSERT INTO clock VALUES(1,?,?,0)").run(trusted.definition, trusted.election);
+      }
     }
 
     // Version zero journals keep full SVA1 bytes on every append. Version
@@ -104,10 +113,12 @@ async function connect(
     // Never rewrite prior rows or switch interpretations on a live connection.
     const app = statement<{ application_id: number }>(db, "PRAGMA application_id");
     const schema = statement<{ user_version: number }>(db, "PRAGMA user_version");
-    // Bit zero selects the encoding. Bit one requires a matching freeze
-    // marker. Change the flag and insert the evidence in one transaction.
-    const format = (schema.get()?.user_version ?? -1) & 1;
-    if (app.get()?.application_id !== application) throw Error("invalid-prefix");
+    // Bit zero selects deltas, bit one requires a freeze marker and bit two
+    // requires a clock. Only freeze can change on a live connection.
+    const format = (schema.get()?.user_version ?? -1) & ~2;
+    if (![0, 1, 5].includes(format) || app.get()?.application_id !== application)
+      throw Error("invalid-prefix");
+    const scheduled = format === 5;
     const rowLimit = format === 0 ? historyLimit : deltaLimit;
     const fits = db.prepare("SELECT 1 WHERE (SELECT sum(length(history)) FROM prefix) <= ?");
 
@@ -145,6 +156,48 @@ async function connect(
         throw Error("invalid-prefix");
       return value;
     }
+    // The clock can advance without a new history or freeze, including on
+    // refusal. Keep its last observed value independently of the tip cache.
+    let seenHigh = 0;
+    function checkClock() {
+      const present = !!db
+        .prepare("SELECT 1 FROM sqlite_schema WHERE name='clock' AND type='table'")
+        .get();
+      if (present !== scheduled) throw Error("invalid-prefix");
+      if (!scheduled) return;
+      const row = statement<{ high: number }>(
+        db,
+        `SELECT high FROM clock
+        WHERE id=1 AND definition=? AND code=? AND typeof(high)='integer'
+        AND high BETWEEN 0 AND 9007199254740991 AND (SELECT count(*) FROM clock)=1`,
+      ).get(trusted.definition, trusted.election);
+      if (!row || row.high < seenHigh) throw Error("invalid-prefix");
+      seenHigh = row.high;
+    }
+    // The primary election lock is already held. Never wait on a verifier
+    // or acquire the primary lock from inside this short SQLite transaction.
+    async function retainClock(prior: number, high: number): Promise<void> {
+      if (!Number.isSafeInteger(prior) || prior < 0 || !Number.isSafeInteger(high) || high < prior)
+        throw Error("stale-prefix");
+      if (!db.isOpen) throw Error("prefix-closed");
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        revision();
+        checkClock();
+        if (prior !== seenHigh) throw Error("stale-prefix");
+        if (high !== prior) {
+          const changed = db
+            .prepare("UPDATE clock SET high=? WHERE id=1 AND high=?")
+            .run(high, prior);
+          if (changed.changes !== 1) throw Error("stale-prefix");
+        }
+        db.exec("COMMIT");
+        seenHigh = high;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    }
     // data_version changes on other connections' commits. Verify every link
     // on reopen or external change, one bounded row at a time, with no SQLite
     // transaction held while Lean runs. The last observed tip must survive.
@@ -173,14 +226,18 @@ async function connect(
             !(row.history instanceof Uint8Array)
           )
             throw Error("invalid-prefix");
-          const history = decodeDelta(format === 1 ? prior?.history : undefined, row.history);
+          const history = decodeDelta(format !== 0 ? prior?.history : undefined, row.history);
           const checked = await (
             prior
               ? verifyAdmissionPrefix(trusted, prior.history, history)
-              : verifyHead(trusted, history)
+              : verifiedWindowHead(trusted, history)
           ).catch(() => {
             throw Error("invalid-prefix");
           });
+          // A schedule is authenticated by the opening. Dropping both the
+          // clock table and its version bit cannot turn it into a manual poll.
+          if ("window" in checked && (checked.window !== null) !== scheduled)
+            throw Error("invalid-prefix");
           if (!same(checked, row)) throw Error("invalid-prefix");
           if (known && same(known, row) && known.history.equals(history)) found = true;
           prior = { size: row.size, root: row.root, history, stored: row.history, frozen: false };
@@ -192,6 +249,7 @@ async function connect(
         try {
           if (start !== revision() || cached !== known) continue;
           if (!found || !prior) throw Error("invalid-prefix");
+          checkClock();
           const frozen = schema.get()?.user_version === format + 2;
           const present = !!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='frozen'").get();
           if (frozen !== present || (known?.frozen && (!frozen || !same(known, prior))))
@@ -217,6 +275,7 @@ async function connect(
     await tip();
 
     return {
+      ...(scheduled && { retainClock }),
       async read() {
         const { size, root, history } = await tip();
         return { size, root, history: Buffer.from(history) };
@@ -278,7 +337,7 @@ async function connect(
           if (!same(prior, before)) throw Error("invalid-prefix");
           if (size <= before.size) throw Error("stale-prefix");
           if (!db.isOpen) throw Error("prefix-closed");
-          const stored = format === 1 ? encodeDelta(before.history, history) : history;
+          const stored = format !== 0 ? encodeDelta(before.history, history) : history;
           db.exec("BEGIN IMMEDIATE");
           try {
             if (revision() !== verifiedVersion || cached !== before) {

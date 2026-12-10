@@ -24,8 +24,14 @@ For a new ballot or key replacement, PostgreSQL samples `clock_timestamp()` afte
 
 The database owner and clock source are trusted. Neither the signed schedule nor a successful replay establishes clock accuracy. The [clock test](test-window.ts) uses an owner-controlled clock in a disposable cluster to exercise a blocked writer, backward time, rejected writes and handoff.
 
+## Supervised clock checks
+
+Use [`withRetention`](../../remote/format2/retained-store.ts) with the original [`prefix.sqlite`](../../remote/format2/prefix.ts) for every supervised operation. In a scheduled poll the adapter locks the election row, then checks that the retained `high` for the same two pins equals PostgreSQL’s value. Reads and exact retries also check equality without sampling the clock. Raw SQL and the unwrapped recording store enforce the primary’s voting window but do not maintain the retained clock.
+
+If `high` advances, the adapter commits that change to SQLite before committing PostgreSQL, including when the request was refused. A failed retention write aborts the PostgreSQL transaction. If PostgreSQL rolls back after the SQLite commit, the next supervised operation stops on the mismatch. Keep both copies and pause signing. Never reset a value or recreate the file from the current history to make the check pass.
+
 ## Transfer and recovery
 
-A [writer handoff](../../docs/hosting.md#format-2-writer-handoff) moves one election between logins on the same primary. [`transferWriter`](transfer.ts) checks the signed interval, retained history and freeze status under the source lock and copies `high` unchanged. The old election row remains reserved. The former login cannot complete a pending slot after the transfer.
+A [writer handoff](../../docs/hosting.md#format-2-writer-handoff) moves one election between logins on the same primary. [`transferWriter`](transfer.ts) checks the signed interval, exact retained history and freeze status under the source lock. For a scheduled election it also requires an exact match between the retained and primary `high` values, then copies `high` unchanged. The old election row remains reserved. The former login cannot complete a pending slot after the transfer.
 
-The [separate retained copy](../../remote/format2/prefix.ts) holds witnessed histories and a freeze marker. It cannot reconstruct the highest observed second, a pending reservation or the closing journal. An older primary backup can match the retained history while losing a cutoff observation. Follow the [primary-loss limits](../../docs/hosting.md#losing-the-primary-database) before attempting recovery.
+A refused request can advance `high` without changing the witnessed history. The [clock test](test-window.ts) shows that a fresh retention file with identical signed bytes but an older clock cannot authorize a transfer. There is no automatic repair. The retained file cannot reconstruct a pending reservation or the close journal, and losing or rolling back both copies together defeats this check. Follow the [primary-loss limits](../../docs/hosting.md#losing-the-primary-database) before attempting recovery.

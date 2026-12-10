@@ -22,11 +22,18 @@ function copy(input: Uint8Array, max: number): Buffer {
 }
 
 export function withRetention(
-  store: RecordingStore,
+  primary: RecordingStore,
   pins: Pins,
   prefix: PrefixStore,
 ): RecordingStore {
   const trusted = { ...pins };
+  // Keep the prefix transaction short and always acquire it second. A
+  // scheduled store must refuse before signing if its clock copy is missing.
+  const retain = prefix.retainClock?.bind(prefix);
+  const store = primary.withClock(async (prior, next) => {
+    if (!retain) throw Error("stale-prefix");
+    await retain(prior, next);
+  });
 
   // Both stores authenticate their reads. Only the prefix store may advance
   // the retained tip, after checking the complete extension against its predecessor.
@@ -125,6 +132,9 @@ export function withRetention(
   }
 
   return {
+    withClock() {
+      throw Error("already-retained");
+    },
     head,
     state,
     freeze,

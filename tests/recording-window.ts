@@ -40,7 +40,7 @@ async function manualBallot(open: Open) {
   }
 }
 
-async function scheduledElection() {
+export async function scheduledElection(): Promise<PublicElection> {
   const schedule = { opens: 100, closes: 200, publicUntil: 300, archiveUntil: 400 };
   const proposal = { ...freshTestProposal(), schedule };
   const authorities = createTestAuthorities();
