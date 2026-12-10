@@ -15,10 +15,15 @@ declare global {
 }
 
 // Prefix only the test page's Blob worker. Preserve the original worker
-// program and its pull protocol, with one additional startup marker.
-function observe(): void {
+// program and pull protocol. Mark receipt of one busy chunk in the last trial.
+function observe(target: number): void {
   const post: (message: object) => void = self.postMessage.bind(self);
   post({ boot: true });
+  let received = 0;
+  if (target)
+    self.addEventListener("message", (event: MessageEvent<unknown>) => {
+      if (event.data instanceof Uint8Array && ++received === target) post({ busy: true });
+    });
   const instantiate = WebAssembly.instantiate;
   let linear: WebAssembly.Memory | undefined;
   Object.defineProperty(WebAssembly, "instantiate", {
@@ -84,12 +89,20 @@ try {
       if (record.length <= chunkBytes) throw Error("need more than one chunk");
 
       const create = URL.createObjectURL.bind(URL);
+      let target = 0;
       URL.createObjectURL = (blob) =>
         blob instanceof Blob && blob.type === "text/javascript"
-          ? create(new Blob(["(", input.observer, ")();\n", blob], { type: blob.type }))
+          ? create(
+              new Blob(["(", input.observer, ")(" + String(target) + ");\n", blob], {
+                type: blob.type,
+              }),
+            )
           : create(blob);
       const OriginalWorker = Worker;
-      async function measure(cancel: boolean) {
+      async function measure(mode: "complete" | "boundary" | "busy") {
+        const cancel = mode !== "complete";
+        let alarm: ReturnType<typeof setTimeout> | undefined;
+        let markedAt = -1;
         const controller = new AbortController();
         const reason = Error("synthetic cancellation");
         const progress: { bytes: number; ms: number; linearBytes: number }[] = [];
@@ -106,9 +119,25 @@ try {
             super(url, options);
             this.addEventListener(
               "message",
-              (event: MessageEvent<{ boot?: boolean; next?: boolean; linearBytes: number }>) => {
+              (
+                event: MessageEvent<{
+                  boot?: boolean;
+                  busy?: boolean;
+                  next?: boolean;
+                  linearBytes: number;
+                }>,
+              ) => {
                 const ms = performance.now() - start;
                 const data = event.data;
+                if (data.busy) {
+                  event.stopImmediatePropagation();
+                  markedAt = performance.now();
+                  alarm = setTimeout(() => {
+                    abortedAt = performance.now();
+                    controller.abort(reason);
+                  }, 50);
+                  return;
+                }
                 if (data.boot) {
                   event.stopImmediatePropagation();
                   bootMs = ms;
@@ -135,7 +164,7 @@ try {
             yield chunk;
             // Resumption means the worker consumed the prior chunk. Stop at a
             // reproducible boundary rather than racing a machine-specific timer.
-            if (cancel) {
+            if (mode === "boundary") {
               abortedAt = performance.now();
               controller.abort(reason);
               return;
@@ -157,6 +186,7 @@ try {
           if (!cancel || error !== reason) throw error;
         } finally {
           clearTimeout(timeout);
+          clearTimeout(alarm);
         }
         const end = performance.now();
         if (
@@ -170,8 +200,9 @@ try {
         )
           throw Error("incomplete worker observations");
         if (
-          sent !== (cancel ? chunkBytes : record.length) ||
-          progress.length !== Math.ceil(sent / chunkBytes) ||
+          sent !== (cancel ? Math.min(record.length, (target || 1) * chunkBytes) : record.length) ||
+          progress.length !== (mode === "busy" ? target - 1 : Math.ceil(sent / chunkBytes)) ||
+          (mode === "busy" && markedAt < start) ||
           !progress.every((point, i) => point.bytes === Math.min((i + 1) * chunkBytes, sent))
         )
           throw Error("unexpected stream progress");
@@ -181,16 +212,30 @@ try {
           initialLinearBytes: initialBytes,
           progress,
           terminateCalls: terminated,
+          ...(mode === "busy" ? { feed: target, markerToAbortMs: abortedAt - markedAt } : {}),
           ...(cancel
             ? { abortToRejectionMs: end - abortedAt }
             : { peakLinearBytes: highWater, totalMs: end - start, nativeMatch: true }),
         };
       }
+      const complete = await measure("complete");
+      const cancel = await measure("boundary");
+      let longest = 0;
+      let previous = complete.readyMs;
+      for (const [index, point] of complete.progress.entries()) {
+        if (point.ms - previous > longest) {
+          longest = point.ms - previous;
+          target = index + 1;
+        }
+        previous = point.ms;
+      }
+      if (longest < 200) throw Error("no long feed for cancellation");
       return {
         recordBytes: record.length,
         chunkBytes,
-        complete: await measure(false),
-        cancel: await measure(true),
+        complete,
+        cancel,
+        busy: { baselineFeedMs: longest, ...(await measure("busy")) },
       };
     },
     { ...sample, observer: observe.toString(), source: wasm.toString("base64"), expected },
