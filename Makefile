@@ -3,12 +3,13 @@ export PATH := $(HOME)/.elan/bin:$(PATH)
 
 .PHONY: build native test proofs archive clients ui-test sig-test
 build:
-	"$(LAKE)" build SafeVote safevote safevote-diagnostics safevote-archive safevote-sig
+	"$(LAKE)" build safevote safevote-diagnostics safevote-sig
 
 native: build
 	./scripts/build-native.sh
 
 proofs: build
+	"$(LAKE)" build SafeVote
 	"$(LAKE)" env lean --run scripts/check-format2-imports.lean
 	"$(LAKE)" env leanchecker --fresh SafeVote
 	"$(LAKE)" env lean scripts/check-axioms.lean
@@ -103,14 +104,17 @@ voter-session-test: node_modules/.safevote-stamp
 	node tests/test_assignment_code.ts
 	node tests/test_hosted_voter_session.ts
 
-# Only the Format 1 reference checks and comparisons need this executable.
-.PHONY: reference-cli reference-test remote-test
+# The historical JSON readers are only needed for reference checks.
+.PHONY: archive-cli reference-cli reference-test remote-test
+archive-cli:
+	"$(LAKE)" build safevote-archive
+
 reference-cli:
 	"$(LAKE)" build safevote-reference
 
 remote-test: reference-test
-reference-test: build reference-cli wasm node_modules/.safevote-stamp
-	python3 tests/test_core.py ReferenceCliTests
+reference-test: build archive-cli reference-cli wasm node_modules/.safevote-stamp
+	python3 tests/test_reference_cli.py
 	node tests/test_seal.ts
 	node tests/test_box.ts
 	node tests/test_ceremony.ts

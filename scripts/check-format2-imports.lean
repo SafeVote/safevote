@@ -1,8 +1,8 @@
 import Lean
 
-/-! Check the shipped Format 2 entry points and private selection separately
-    from the diagnostic CLI. Importing the umbrella SafeVote library would
-    bring the legacy record reader into both checks. -/
+/-! Check the shipped Format 2 entry points, private selection and signature
+    driver separately from the diagnostic CLI. Importing the umbrella SafeVote
+    library would bring the legacy record reader into both checks. -/
 
 open Lean
 
@@ -29,11 +29,11 @@ private def nativeRoots : IO (List Name) := do
 
 /-- Read the actual entry imports with Lean's header parser. This needs
     neither the standalone executable nor the browser reactors to be built. -/
-private def headerRoots (path : String) : IO (List Name) := do
+private def headerRoots (path : String) (expected : Name := `SafeVote.Format2) : IO (List Name) := do
   let (imports, _, messages) ← Elab.parseImports (← IO.FS.readFile path) (some path)
   let roots := imports.toList.map (·.module)
-  if messages.hasErrors || !roots.any (fun m => (`SafeVote.Format2).isPrefixOf m) then
-    throw <| IO.userError s!"Cannot identify Format 2 imports in {path}"
+  if messages.hasErrors || !roots.any (expected.isPrefixOf ·) then
+    throw <| IO.userError s!"Cannot identify {expected} imports in {path}"
   return roots
 
 private def diagnosticModules : List Name :=
@@ -52,14 +52,16 @@ def main : IO Unit := do
   let poll ← headerRoots "Main.lean"
   let publicRoots ← headerRoots "wasm/BrowserFormat2.lean"
   let draftRoots ← headerRoots "wasm/BrowserDraft.lean"
-  let roots := (`SafeVote.Reconcile.Selection :: (native ++ poll ++ publicRoots ++ draftRoots)).eraseDups
-  let core ← checkedImports "Format 2 or selection" roots
+  let driver ← headerRoots "tests/sig/SigDriver.lean" `SafeVote.Sig
+  let roots := (`SafeVote.Reconcile.Selection ::
+    (native ++ poll ++ publicRoots ++ draftRoots ++ driver)).eraseDups
+  let core ← checkedImports "Format 2, selection or signature driver" roots
   let leaked := core.filter fun m => diagnosticModules.any (·.isPrefixOf m)
   unless leaked.isEmpty do
-    throw <| IO.userError s!"Diagnostic dependencies in Format 2 or selection: {leaked}"
+    throw <| IO.userError s!"Diagnostic dependencies in Format 2, selection or signature driver: {leaked}"
 
   let diagnostics ← checkedImports "diagnostics" (← headerRoots "DiagnosticsMain.lean")
   for m in diagnosticModules do
     unless diagnostics.contains m do
       throw <| IO.userError s!"Missing diagnostic dependency: {m}"
-  IO.println s!"Checked transitive imports of {roots.length} Format 2 and selection entry modules and the diagnostic CLI."
+  IO.println s!"Checked transitive imports of {roots.length} entry modules for Format 2, selection and the signature driver, plus the diagnostic CLI."

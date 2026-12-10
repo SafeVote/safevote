@@ -38,9 +38,9 @@ Run `make stack-test` for the end-to-end Chromium check with Compose. To test th
 
 Run `lake build` for the Format 2 verifier, `.lake/build/bin/safevote`. The rehearsal, both local polls and the offline example use that same executable. It refuses legacy and diagnostic commands before reading stdin.
 
-Use `make build` to add the signature driver, the [archived JSON examples](wire.md) in `safevote-archive` and the test-only `safevote-diagnostics`. Run `make diagnostics` for the CBOR, log and ballot-header batch tests. The poll package ships only `safevote`.
+The three executables built by `make build` are `safevote`, the test-only batch driver `safevote-diagnostics` and the signature driver `safevote-sig`. The poll package ships only `safevote`. Use `make diagnostics` for the CBOR, log and ballot-header batch tests. Run `make proofs` to build the full `SafeVote` library and replay its declarations in the Lean kernel.
 
-For archived Format 1 checks, run `make reference-cli` to build `.lake/build/bin/safevote-reference`. Both `make reference-test` and `make fuzz` build it automatically.
+For the [archived JSON examples](wire.md), `make archive-cli` builds `safevote-archive`. For Format 1 records, `make reference-cli` builds `safevote-reference`. Both executables go in `.lake/build/bin/`. `make reference-test` builds both before running the reference checks. `make fuzz` builds `safevote-reference` automatically.
 
 ## Pick a starting point
 

@@ -4,7 +4,7 @@
 
 ## Helios reference material
 
-The [pinned source and license notes](../third_party/README.md#license-boundary-for-the-helios-archive) distinguish the root Apache license, GPL notices and separately bundled libraries. The [comparison test](../tests/test_core.py) reads historical election data. The [Lean implementation](../SafeVote/Helios.lean) checks a mathematical relationship between supplied ciphertexts. The archived software stays outside the SafeVote build and runtime.
+The [pinned source and license notes](../third_party/README.md#license-boundary-for-the-helios-archive) distinguish the root Apache license, GPL notices and separately bundled libraries. The [comparison test](../tests/test_reference_cli.py) reads historical election data. The [Lean implementation](../SafeVote/Helios.lean) checks a mathematical relationship between supplied ciphertexts. The archived software stays outside the SafeVote build and runtime.
 
 ## Belenios — who gets counted
 

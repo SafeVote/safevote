@@ -1,6 +1,6 @@
 # Offline request contract v1
 
-The old hosted service uses `safevote-reference` only for the [box operations](#public-remote-ballot-box) below. The four historical research examples use a [test driver](../tests/ArchivedMain.lean). Run `lake build safevote-archive` and pipe a fixture into `.lake/build/bin/safevote-archive`. Both readers take one document on stdin with no command arguments. Neither reader is shipped with the Format 2 poll. The [public client bindings](clients.md) accept Format 2 records only. The `v1` in this document names the JSON contract, independently of the C ABI revision.
+Run `make reference-cli` for the historical [box operations](#public-remote-ballot-box) below. The four historical research examples use a [test driver](../tests/ArchivedMain.lean). Run `make archive-cli` and pipe a fixture into `.lake/build/bin/safevote-archive`. Both readers take one document on stdin with no command arguments. Neither reader is shipped with the Format 2 poll. The [public client bindings](clients.md) accept Format 2 records only. The `v1` in this document names the JSON contract, independently of the C ABI revision.
 
 Each call processes one UTF-8 document. Requests use JSON arrays and unescaped strings. Fixed positions make repeated object keys impossible. ASCII space, tab, carriage return and newline can separate tokens. Every string uses only ASCII letters, digits, hyphen, underscore and period. Identifiers contain 1–64 characters. Case matters. Hosts handle localized labels independently of IDs.
 

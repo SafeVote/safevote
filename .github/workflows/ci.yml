@@ -109,7 +109,7 @@ jobs:
             exit 1
           fi
           make doctor PINNED=1
-      # A restored development build already contains the legacy modules.
+      # The shared cache includes both test drivers, so check the single CLI on a miss.
       # On a miss, keep the default build for the full suite to reuse.
       - name: Build and verify the standard CLI without npm or legacy code
         if: matrix.suite == 'core' && steps.lake.outputs.cache-hit != 'true'
@@ -134,7 +134,15 @@ jobs:
         id: build
         run: |
           make build
+          test -x .lake/build/bin/safevote
+          test -x .lake/build/bin/safevote-diagnostics
+          test -x .lake/build/bin/safevote-sig
           test ! -e .lake/build/bin/safevote-reference
+          test ! -e .lake/build/bin/safevote-archive
+          test ! -e .lake/build/lib/lean/SafeVote.olean
+          test ! -e .lake/build/lib/lean/SafeVote/Wire.olean
+          test ! -e .lake/build/lib/lean/SafeVote/Wire/Decode.olean
+          test ! -e .lake/build/lib/lean/SafeVote/Box/Recount.olean
       - name: Save the shared Lake build
         if: matrix.suite == 'core' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.lake.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
