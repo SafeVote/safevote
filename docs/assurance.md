@@ -561,6 +561,24 @@ exercise two accounts at the admission stage with synthetic changes.
 
 The audit still holds the signed snapshot in memory. It caps the roll at 64 leaves, the log and ceremony at 256 entries each, encrypted parts at 4,096 and evidence beyond the separately bounded definition at 4 MiB. It cannot establish registration eligibility, freshness, decisions, closing or counting. Streaming the authenticated log remains open.
 
+### Last eligible ballot
+
+[Canvass.effective_iff](../SafeVote/Format2/Canvass.lean) characterizes the
+last decision for a specific handle and optional tracker. A handle decision
+and a ballot decision have different targets. The final void cutoff removes
+older ballots even if a subsequent credential change keeps earlier ballots.
+Under automatic acceptance, silence permits a ballot. Under reviewed
+acceptance, only acceptance or cure permits it. A handle exclusion overrides
+both until lifted.
+
+`counted_iff_last` characterizes the result in forward log order. A selected
+ballot belongs to a listed handle and no later eligible ballot of that handle
+exists. `counted_selected` establishes membership and eligibility. `unique`
+rules out two different winners for the same handle. `ordered` gives a
+subsequence of roll handles. The [tests](../tests/Canvass.lean) include
+rejection fallback and its interaction with voiding. These are statements
+about selection on supplied inputs, independent of their authentication.
+
 ### Pinned definition and rules
 
 [Definition.read](../SafeVote/Format2/Definition.lean) takes the expected

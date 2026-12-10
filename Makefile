@@ -39,6 +39,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	"$(LAKE)" env lean --run tests/Credential.lean
 	"$(LAKE)" env lean --run tests/Roll.lean
 	"$(LAKE)" env lean --run tests/Admission.lean
+	"$(LAKE)" env lean --run tests/Canvass.lean
 	"$(LAKE)" env lean --run tests/Attachments.lean
 	"$(LAKE)" env lean --run tests/GuardianProof.lean
 
