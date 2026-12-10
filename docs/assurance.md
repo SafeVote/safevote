@@ -2,6 +2,12 @@
 
 The original plaintext tally starts with an externally supplied manifest and a bounded batch of records. It validates a single ballot style containing one or more approval contests. Each record represents a final assessment by the host. A challenge is a terminal disposition in this input model. The code neither runs a voter challenge ceremony nor assigns that disposition itself.
 
+## Format 2 test enrollment
+
+[Lean enrollment](../SafeVote/Format2/TestEnrollment.lean) encodes one challenge, slot and complete ordered public key list. `message_injective` proves that equal bounded encodings have identical inputs. Every success of `verify` carries `Verified`, which includes the roster checks and all four composite verifier successes on the corresponding messages. The proof assumes the behavior of the signature verifier. It does not prove signature unforgeability, key ownership by a particular person, eligibility or correct key storage.
+
+The [host](../remote/format2/enrollment-proof.ts) chooses a fresh challenge and consumes an enrollment attempt once, including on failure. The [test](../tests/test_enrollment.ts) compares every transcript to an independent encoder and exercises replay and substitution refusals. See [the local contract](spec/submission-wire.md#enroll-test-public-keys).
+
 ## Format 2 candidate validation
 
 The [candidate reader](../SafeVote/Format2/SubmissionWire.lean) carries a proof that the log entry has its canonical bytes. Given a checked test-election history, [Candidate.transition](../SafeVote/Format2/Submission.lean) links the proposed change to the next revision, active credential and registered style, and preserves every other account. It reuses the account update checked by the public replay. The [session test](../tests/AuthenticatedDraft.lean) feeds completed ballot bytes into this check. [CLI tests](../tests/test_submission.ts) cover tampering and replay. These statements do not prove a row was durably appended or witnessed. See the [wire contract](spec/submission-wire.md).

@@ -105,6 +105,7 @@ import SafeVote.Format2.RecordCommand
 import SafeVote.Format2.Disposition
 import SafeVote.Format2.SetupCommand
 import SafeVote.Format2.TestCheckpoint
+import SafeVote.Format2.TestEnrollment
 import SafeVote.Format2.TallySound
 import SafeVote.Format2.CountedSource
 import SafeVote.Format2.MatrixSource

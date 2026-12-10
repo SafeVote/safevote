@@ -57,6 +57,21 @@ export function createTestSigner(kind: "row" | "record"): TestSigner {
       return Buffer.from(publicKey);
     },
     sign(rowType, input, electionCode) {
+      // Enrollment has its own composite context, never a log-row context.
+      // The isolated voter first checks the message and its own slot in Lean.
+      if (rowType === "enrollment" && !third && electionCode === undefined) {
+        if (!(input instanceof Uint8Array) || !input.length || input.length > 8300)
+          throw Error("Invalid test signing input");
+        return Buffer.from(
+          signComposite(
+            rowAlgorithm,
+            pair.mlDsa,
+            pair.p384,
+            Buffer.from(input),
+            Buffer.from("sv2/mldsa65-p384/test-enrollment"),
+          ),
+        );
+      }
       if (!allowed.has(rowType)) throw Error("Invalid test signing role");
       const message = signingInput(rowType, input);
       if (

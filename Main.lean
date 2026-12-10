@@ -20,6 +20,7 @@ import SafeVote.Format2.RecordCommand
 import SafeVote.Format2.Disposition
 import SafeVote.Format2.SetupCommand
 import SafeVote.Format2.TestCheckpoint
+import SafeVote.Format2.TestEnrollment
 
 open SafeVote.Wire
 
@@ -116,6 +117,19 @@ private def privateBox (bytes : ByteArray) : SafeVote.Wire.Decode Lean.Json := d
 def main (args : List String) : IO UInt32 := do
   let input ← IO.getStdin
   if let op :: rest := args then
+    let enrollment : Option SafeVote.Format2.TestEnrollment.Op := match op with
+      | "prepare-enrollment" => some .prepare
+      | "verify-enrollment" => some .verify
+      | "check-enrollment" => some .check
+      | _ => none
+    if let some step := enrollment then
+      if rest != ["test"] then
+        IO.println "refuse invalid-arguments"
+        return 1
+      let bytes ← readRequest input (SafeVote.Format2.TestEnrollment.limit step)
+      match SafeVote.Format2.TestEnrollment.check step bytes with
+      | .ok message => IO.println message; return 0
+      | .error reason => IO.println ("refuse " ++ reason); return 1
     if op == "prepare-checkpoint" || op == "finish-checkpoint" then
       if rest != ["test"] then
         IO.println "refuse invalid-arguments"

@@ -8,6 +8,20 @@ Run `make check-submission` to check the signed synthetic candidate, the state b
 
 Supply the independently obtained definition pin and election code as 64-digit hex strings. The first four input bytes give the length of the [SVA1 witnessed history](admission-wire.md), followed by that history and the exact SVB1 bytes returned by [private draft completion](../../SafeVote/Format2/PrivateDraft.lean). Never include signing keys, the seed, marks or opening values.
 
+## Enroll test public keys
+
+These three local commands accept only the literal mode `test`. A frame is a 32-bit big-endian length followed by that many bytes. The host samples a fresh 32-byte challenge. The four public keys, each 2,049 bytes, are ordered west voter, nonvoter, east voter and future replacement for the west voter. No two keys may share either component. This fixed rehearsal profile discloses the four public keys and their ordering to every participating device.
+
+| Native command | Input frames in order | Successful JSON field |
+| --- | --- | --- |
+| `prepare-enrollment test` | Challenge and four public keys | `messages` containing four base64 transcripts |
+| `check-enrollment test` | Device public key and one transcript of at most 8,300 bytes | `check` equal to `matched` |
+| `verify-enrollment test` | Challenge, four public keys and four 3,405-byte signatures in the same order | `check` equal to `enrolled` |
+
+[Lean](../../SafeVote/Format2/TestEnrollment.lean) encodes the transcript as deterministic CBOR of `["sv2/test-enrollment/v1", challenge, slot, keys]`. The slot is zero-based. The challenge and keys are byte strings. The device checks the canonical transcript and its own key in the selected slot before signing under the composite context `sv2/mldsa65-p384/test-enrollment`. No ballot or checkpoint uses this context.
+
+The host must retain its own challenge and ordered keys through verification. An attempt ends on its first completion call. A successful result authorizes one local setup. Replaying the same public bytes through the stateless verifier still gives the same verdict. The host enforces single use in memory. This exchange does not bind an organizer-approved roster, election definition or device identity yet.
+
 ## SVB1
 
 Integers are unsigned 32-bit big-endian. A frame is a length followed by exactly that many bytes. The signed candidate contains, in order,

@@ -391,6 +391,7 @@ wasm-draft-test: wasm-draft browser-install
 .PHONY: format2-operator-test
 format2-operator-test: build
 	node tests/test_signing.ts
+	node tests/test_enrollment.ts
 	node tests/test_election_operator.ts
 	node tests/test_finalize.ts
 	node tests/test_finalization_store.ts

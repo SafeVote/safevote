@@ -45,7 +45,14 @@ export function frame(data: Uint8Array, maximum: number = limit): Buffer {
 }
 async function run(pins: Pins | undefined, operation: string, input: Buffer): Promise<Fields> {
   if (
-    !["prepare-test", "prepare-checkpoint", "finish-checkpoint"].includes(operation) &&
+    ![
+      "prepare-test",
+      "prepare-checkpoint",
+      "finish-checkpoint",
+      "prepare-enrollment",
+      "verify-enrollment",
+      "check-enrollment",
+    ].includes(operation) &&
     (!pins || !digest(pins.definition) || !digest(pins.election))
   )
     throw Error("invalid-pin");
@@ -216,6 +223,9 @@ export async function checkReissue(
 export function setupReport(
   pins: Pins | undefined,
   operation:
+    | "prepare-enrollment"
+    | "verify-enrollment"
+    | "check-enrollment"
     | "prepare-checkpoint"
     | "finish-checkpoint"
     | "prepare-record"
