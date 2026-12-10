@@ -178,9 +178,9 @@ This is **design evidence only**. The model assumes one authenticated, unamended
 | `committedReservation`, `receiptBacked` | A commit uses the reserved packet. Each returned receipt identifies the saved packet. |
 | `freezeFixed` | A frozen slot has no pending work and keeps the same committed contents, including an empty result. |
 
-The [Lean replay](mbt/admission-window.ts) checks 20 clock decisions across six scenarios. It reads the clock, stored maximum, slot and freeze state from each Quint trace and compares [Lean’s answer](../SafeVote/Format2/AdmissionWindow.lean) with the next state. In the two weaker scenarios it requires the precise difference. A check only at dispatch permits a late reservation. A refused request that loses its clock update allows a restart to reopen voting. Run the replay with `make spec-test`.
+The [Lean replay](mbt/admission-window.ts) checks 25 clock decisions across seven scenarios. One trace keeps two ballots under review at the same time and checks that only the winner gets the slot. It reads the clock, stored maximum, slot and freeze state from each Quint trace and compares [Lean’s answer](../SafeVote/Format2/AdmissionWindow.lean) with the next state. In the two weaker scenarios it requires the precise difference. A check only at dispatch permits a late reservation. A refused request that loses its clock update allows a restart to reopen voting. Run the replay with `make spec-test`.
 
-Run `node specs/check.ts admission-window` for the eight scenarios and simulation. Run `node specs/check.ts verify admission-window` to check every state at this bound and search for both [counterexamples](#expected-violations).
+Run `node specs/check.ts admission-window` for the nine scenarios and simulation. Run `node specs/check.ts verify admission-window` to check every state at this bound and search for both [counterexamples](#expected-violations).
 
 ### Freezing the recording store
 
@@ -257,7 +257,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-All sixteen files typecheck. The 113 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 4 for recording, 8 for retention, 8 for the proposed voting window, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All sixteen files typecheck. The 114 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 4 for recording, 8 for retention, 9 for the proposed voting window, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 

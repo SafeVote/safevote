@@ -93,6 +93,11 @@ module admissionWindow {
 
   run preOpenTest = init.then(dispatch("A", true, false)).expect(s.checking == Set())
     .then(tick(1)).then(dispatch("A", true, false)).then(reserve("A", false, false)).expect(pending)
+  run concurrentTest = init.then(tick(1)).then(dispatch("A", true, false))
+    .then(dispatch("B", false, false)).expect(s.checking == Set("A"))
+    .then(dispatch("B", true, false)).expect(s.checking == Set("A", "B"))
+    .then(reserve("B", false, false)).expect(s.slot == "B" and s.checking == Set("A"))
+    .then(reserve("A", false, false)).expect(s.slot == "B" and s.checking == Set())
   run crossingTest = init.then(tick(1)).then(dispatch("A", true, false)).then(tick(3))
     .then(reserve("A", false, false)).expect(s.high == 3 and s.slot == "")
   run skewTest = init.then(tick(2)).then(dispatch("A", true, false)).then(tick(1))

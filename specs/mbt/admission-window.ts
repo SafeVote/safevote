@@ -19,13 +19,13 @@ function second(value: unknown) {
   return n;
 }
 
-// Each action after init occupies one ITF step. D is a fresh dispatch,
-// S a stale one, R the reservation after checking, F a freeze. Dashes
-// denote ticks, restarts, completion and an exact retry outside this rule.
-function scenario(name: string, actions: string) {
+// One step per Quint transition. A dash skips a clock tick, restart,
+// completion or exact retry. Only new operations use the clock rule.
+type Step = "-" | "A" | "B" | "staleB" | "reserveA" | "reserveB" | "freeze";
+function scenario(name: string, ...actions: Step[]) {
   const states = trace(scratch, "admission-window", "admissionWindow", name);
   assert.equal(states.length, actions.length + 1, name);
-  for (const [i, action] of actions.split("").entries()) {
+  for (const [i, action] of actions.entries()) {
     if (action === "-") continue;
     const before = item(states, i);
     const after = item(states, i + 1);
@@ -33,13 +33,19 @@ function scenario(name: string, actions: string) {
     const pending = !vacant && textOf(before["saved"]) === "";
     const frozen = textOf(before["frozenAt"]) !== "-";
     const checking = itemsOf(fieldsOf(after["checking"])["#set"]);
-    const allowed =
-      action === "F"
-        ? before["frozenAt"] !== after["frozenAt"]
-        : action === "R"
-          ? before["slot"] !== after["slot"]
-          : checking.length > 0;
-    const op = action === "F" ? ["freeze", pending] : ["reserve", action !== "S", vacant];
+    const previous = itemsOf(fieldsOf(before["checking"])["#set"]);
+    const packet = action === "A" || action === "reserveA" ? "A" : "B";
+    let allowed: boolean;
+    if (action === "freeze") allowed = before["frozenAt"] !== after["frozenAt"];
+    else if (action === "reserveA" || action === "reserveB") {
+      assert(previous.includes(packet) && !checking.includes(packet));
+      allowed = before["slot"] !== after["slot"];
+      if (allowed) assert.equal(after["slot"], packet);
+    } else {
+      assert(!previous.includes(packet));
+      allowed = checking.includes(packet);
+    }
+    const op = action === "freeze" ? ["freeze", pending] : ["reserve", action !== "staleB", vacant];
     requests.push([...op, frozen, second(before["high"]), second(before["now"])].join(" "));
     replies.push(second(after["high"]) + " " + String(allowed));
     tags.push(name + " step " + (i + 1));
@@ -47,17 +53,32 @@ function scenario(name: string, actions: string) {
 }
 
 try {
-  scenario("preOpenTest", "D-DR");
-  scenario("crossingTest", "-D-R");
-  scenario("skewTest", "-D-R-DR");
-  scenario("staleAtCutoffTest", "-S--DF");
-  scenario("drainTest", "-DR-F--F---D");
-  scenario("emptyFreezeTest", "-D-FR");
+  scenario("preOpenTest", "A", "-", "A", "reserveA");
+  scenario("concurrentTest", "-", "A", "staleB", "B", "reserveB", "reserveA");
+  scenario("crossingTest", "-", "A", "-", "reserveA");
+  scenario("skewTest", "-", "A", "-", "reserveA", "-", "A", "reserveA");
+  scenario("staleAtCutoffTest", "-", "staleB", "-", "-", "A", "freeze");
+  scenario(
+    "drainTest",
+    "-",
+    "A",
+    "reserveA",
+    "-",
+    "freeze",
+    "-",
+    "-",
+    "freeze",
+    "-",
+    "-",
+    "-",
+    "B",
+  );
+  scenario("emptyFreezeTest", "-", "B", "-", "freeze", "reserveB");
   const normal = replies.length;
   // Each weaker model must disagree with Lean at the intended decision.
-  scenario("dispatchOnlyTest", "-D-R");
+  scenario("dispatchOnlyTest", "-", "A", "-", "reserveA");
   const late = replies.length - 1;
-  scenario("lostLatchTest", "-S--DR");
+  scenario("lostLatchTest", "-", "staleB", "-", "-", "A", "reserveA");
   const lost = late + 1;
   const output = execFileSync(
     process.env["LAKE"] || "lake",
