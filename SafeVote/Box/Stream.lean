@@ -77,9 +77,8 @@ def Reader.finish (r : Reader) (mode : String) : Check Json :=
 /-- One bounded line per record. EOF must immediately follow a complete line
     in the requested stage. No partial results are returned on parse failure.
     This loop only reads chunks. `Reader` decides everything else. -/
-def stream (input : IO.FS.Stream) (mode expected : String) (receipt : Option String) :
-    IO (Check Json) := do
-  let mut reader ← match Reader.start mode expected receipt with
+def stream (input : IO.FS.Stream) (mode expected : String) : IO (Check Json) := do
+  let mut reader ← match Reader.start mode expected none with
     | .error err => return .error err
     | .ok start => pure start
   repeat

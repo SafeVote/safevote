@@ -197,8 +197,7 @@ def main (args : List String) : IO UInt32 := do
     | ["tabulate"] => do pure (SafeVote.Box.tabulateRequest (← readRequest input))
     | ["private-box"] => do pure (privateBox (← readRequest input))
     | "private-box" :: _ => pure (.error "invalid-arguments")
-    | [mode,pin] => SafeVote.Box.stream input mode pin none
-    | ["recount",pin,receipt] => SafeVote.Box.stream input "recount" pin (some receipt)
+    | [mode,pin] => SafeVote.Box.stream input mode pin
     | _ => pure (.error "invalid-arguments")
   (← IO.getStdout).putStrLn (render result)
   return if result.isOk then 0 else 1

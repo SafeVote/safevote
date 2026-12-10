@@ -47,6 +47,14 @@ class ReferenceCliTests(unittest.TestCase):
                 self.assertEqual(self.cli(["safevote-1", name, [], []]),
                                  {"version": 1, "ok": False, "error": "unknown-operation"})
 
+    def test_receipt_argument_rejected(self):
+        # A harmless placeholder exercises the old route without putting a
+        # real receipt into process listings. Reject it before reading a record.
+        run = subprocess.run([CLI, "recount", "00" * 32, "[]"], input=b"", capture_output=True)
+        self.assertEqual(run.returncode, 1)
+        self.assertEqual(json.loads(run.stdout),
+                         {"version": 1, "ok": False, "error": "invalid-arguments"})
+
     def test_plaintext_example(self):
         self.assertEqual(self.cli_bytes(EXAMPLE), EXPECTED)
 
