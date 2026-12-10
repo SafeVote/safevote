@@ -32,7 +32,7 @@ if command -v cc >/dev/null 2>&1; then printf 'Found    C compiler\n'
 else missing "C compiler for Lean executables"
 fi
 # The default web build compiles Lean to Wasm. Its fetch step checks out the
-# two source trees with Git and fetches the pinned SDK and HACL* archives.
+# two source trees with Git and fetches the pinned SDK. Only the legacy build also fetches HACL*.
 if command -v python3 >/dev/null 2>&1 && python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
   printf 'Found    %s\n' "$(python3 --version)"
 else

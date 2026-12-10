@@ -61,7 +61,7 @@ RUN python3 wasm/build.py --fetch --hacl-web \
  && python3 wasm/build.py --draft \
  && python3 wasm/build.py --format2
 
-# --- Browser assets and service packages: `make web hosted-install` ----------
+# --- Browser assets and service packages: `make legacy-web hosted-install` ----------
 FROM nodebase AS web
 # The same version rule as scripts/doctor.sh.
 RUN node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>24||(a===24&&b>=12)?0:1)'
@@ -81,7 +81,7 @@ RUN --mount=type=bind,from=browser,source=/src/build/wasm-hacl,target=/reactor \
     --mount=type=bind,from=browser,source=/src/build/wasm,target=/app/build/wasm \
     node scripts/build-web.ts --wasm-hacl /reactor/safevote.wasm \
       --sha256 "$(cat /reactor/safevote.wasm.sha256)" \
- && node tests/test_integrity.ts
+ && node tests/test_integrity.ts --legacy
 # Build tools are not needed to run a service. The three service package trees stay.
 RUN rm -rf node_modules
 

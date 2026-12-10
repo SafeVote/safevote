@@ -102,7 +102,7 @@ Run `make served-test` to build the Format 2 web files, install the organizer de
 
 ## Integrity values in served pages
 
-`make web` writes the SHA-256 of each external script and stylesheet into the `integrity` attribute of its tag on served pages. A browser refuses a file that does not match. `make integrity-browser-test` exercises a one-byte change on the rehearsal and legacy voter pages in Chromium, and in WebKit with `SV_ENGINE=webkit`. No source page carries a value.
+`make web` writes the SHA-256 of each external script and stylesheet into the `integrity` attribute of its tag on served pages. A browser refuses a file that does not match. `make integrity-browser-test` exercises a one-byte change on the Format 2 voter, organizer and rehearsal pages in Chromium, and in WebKit with `SV_ENGINE=webkit`. It also opens the standalone receipt checker from disk and verifies that its page policy blocks altered inline scripts and styles. The build adds the integrity values.
 
 Limits:
 

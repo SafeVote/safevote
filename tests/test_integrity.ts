@@ -1,13 +1,16 @@
-// The integrity values that `make legacy-web` writes into the pages a service sends.
+// Check `make web` by default. Pass --legacy only after `make legacy-web`.
 // Needs no browser. tests/test_integrity_browser.ts shows a browser enforcing them.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { integrityOf, withIntegrity } from "../scripts/integrity.ts";
 
 const root = resolve(import.meta.dirname, "..");
-const built = join(root, "build/web");
+const args = process.argv.slice(2);
+const legacy = args.length === 1 && args[0] === "--legacy";
+assert(legacy || args.length === 0, "Usage: node tests/test_integrity.ts [--legacy]");
+const built = join(root, "build");
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 const digest = (data: Uint8Array): string => createHash("sha256").update(data).digest("base64");
 
@@ -53,32 +56,58 @@ const refused: [tag: string, why: RegExp][] = [
 ];
 for (const [tag, why] of refused) assert.throws(() => withIntegrity(tag, fileOf), why, tag);
 
-// The pages `make legacy-web` wrote. Each is found by walking build/web, so a new page is checked too.
-const pages = readdirSync(built, { recursive: true, encoding: "utf8" })
-  .filter((file) => file.endsWith(".html"))
-  .toSorted();
-const hashes = new Map<string, Set<string>>();
-for (const file of readdirSync(built, { recursive: true, encoding: "utf8" })) {
-  if (!/\.(?:js|css)$/.test(file)) continue;
-  const known = hashes.get(basename(file)) ?? new Set<string>();
-  hashes.set(basename(file), known.add("sha256-" + digest(readFileSync(join(built, file)))));
+// Each origin has its own routes. In particular, the rehearsal and voter
+// both load app.js and style.css, with different bytes for each page.
+type Assets = readonly (readonly [address: string, file: string])[];
+const served = new Map<string, Assets>();
+served.set("web/scripts/dev/index.html", [
+  ["/scripts/dev/style.css", "web/scripts/dev/style.css"],
+  ["/scripts/dev/app.js", "web/scripts/dev/app.js"],
+]);
+if (legacy) {
+  served.set("web/remote/index.html", [
+    ["style.css", "web/remote/style.css"],
+    ["../ui/web/example.js", "web/ui/web/example.js"],
+    ["../ui/web/verifier.js", "web/ui/web/verifier.js"],
+    ["protocol.js", "web/remote/protocol.js"],
+    ["vault.js", "web/remote/vault.js"],
+    ["recount.js", "web/remote/recount.js"],
+    ["client.js", "web/remote/client.js"],
+  ]);
+  served.set("web/remote/organizer/index.html", [
+    ["/organizer.css", "web/remote/organizer/organizer.css"],
+    ["/example.js", "web/ui/web/example.js"],
+    ["/verifier.js", "web/ui/web/verifier.js"],
+    ["/protocol.js", "web/remote/protocol.js"],
+    ["/organizer.js", "web/remote/organizer/organizer.js"],
+  ]);
+} else {
+  served.set("format2-voter/index.html", [
+    ["/style.css", "format2-voter/style.css"],
+    ["/app.js", "format2-voter/app.js"],
+  ]);
+  served.set("organizer-review/index.html", [
+    ["/organizer.css", "organizer-review/organizer.css"],
+    ["/organizer.js", "organizer-review/organizer.js"],
+  ]);
 }
-assert.deepEqual(
-  pages,
-  [
-    "remote/offline.html",
-    "remote/index.html",
-    "remote/organizer/index.html",
-    "scripts/dev/index.html",
-  ].toSorted(),
+
+const offline = "web/remote/offline.html";
+const folders = legacy ? ["web"] : ["web", "format2-voter", "organizer-review"];
+const pages = folders.flatMap((folder) =>
+  readdirSync(join(built, folder), { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".html"))
+    .map((file) => folder + "/" + file),
 );
+assert.deepEqual(pages.toSorted(), [...served.keys(), offline].toSorted());
+
 let checked = 0;
 for (const file of pages) {
   const text = readFileSync(join(built, file), "utf8");
   const loads = [...text.matchAll(/<script\b[^>]*>|<link\b[^>]*\brel="stylesheet"[^>]*>/gi)].map(
     ([tag]) => tag,
   );
-  if (file === "remote/offline.html") {
+  if (file === offline) {
     for (const tag of ["script", "style"]) {
       const matches = [
         ...text.matchAll(new RegExp("<" + tag + ">([\\s\\S]*?)</" + tag + ">", "g")),
@@ -87,42 +116,46 @@ for (const file of pages) {
       const source = matches[0]?.[1];
       assert(source && text.includes(tag + "-src 'sha256-" + digest(bytes(source)) + "'"));
     }
-    assert.equal(loads.length, 1);
-    assert.equal(loads[0], "<script>");
+    assert.deepEqual(loads, ["<script>"]);
     assert(text.includes("default-src 'none'") && !text.includes("connect-src"));
     continue;
   }
-  assert(loads.length > 1, file + " loads a stylesheet and at least one script");
-  for (const tag of loads) {
-    const value = /\sintegrity="([^"]*)"/.exec(tag)?.[1];
-    const address = /\s(?:src|href)="([^"]*)"/.exec(tag)?.[1];
-    assert(address, file + " has a tag without an address: " + tag);
-    assert(value, file + " has a tag without an integrity value: " + tag);
-    // The journeys prove which file each service sends for an address. Here the
-    // value must be the hash of a built file of that name.
-    assert(
-      hashes.get(basename(address))?.has(value),
-      `${file}: ${address} carries ${value}, which is the hash of no built file of that name`,
-    );
+  const expected = served.get(file);
+  assert(expected);
+  assert.equal(loads.length, expected.length, file);
+  for (const [i, [address, path]] of expected.entries()) {
+    const tag = loads[i];
+    assert(tag);
+    const script = address.endsWith(".js");
+    assert.equal(tag.startsWith("<script"), script, file + " tag for " + address);
+    const attribute = script ? /\ssrc="([^"]*)"/ : /\shref="([^"]*)"/;
+    assert.equal(attribute.exec(tag)?.[1], address, file);
+    const value = "sha256-" + digest(readFileSync(join(built, path)));
+    assert.equal(/\sintegrity="([^"]*)"/.exec(tag)?.[1], value, file + " integrity for " + address);
     checked++;
   }
 }
-// Only the Wasm build needs two extra permissions for the local worker.
-const source = readFileSync(join(root, "remote/index.html"), "utf8");
-const wasm = existsSync(join(built, "remote/wasm.enabled"));
-assert.equal(
-  readFileSync(join(built, "remote/index.html"), "utf8").replace(/ integrity="sha256-[^"]+"/g, ""),
-  wasm
-    ? source.replace(
-        "script-src 'self' file:;",
-        "script-src 'self' file: 'wasm-unsafe-eval'; worker-src blob:;",
-      )
-    : source,
-);
-// No source page carries a value: the build writes them.
-for (const file of ["remote", "remote/organizer", "scripts/dev"])
+
+if (legacy) {
+  const source = readFileSync(join(root, "remote/index.html"), "utf8");
+  const wasm = existsSync(join(built, "web/remote/wasm.enabled"));
+  assert.equal(
+    readFileSync(join(built, "web/remote/index.html"), "utf8").replace(
+      / integrity="sha256-[^"]+"/g,
+      "",
+    ),
+    wasm
+      ? source.replace(
+          "script-src 'self' file:;",
+          "script-src 'self' file: 'wasm-unsafe-eval'; worker-src blob:;",
+        )
+      : source,
+  );
+}
+// No source page carries a value. The build writes each hash.
+for (const file of [legacy ? "remote" : "ui/format2-voter", "remote/organizer", "scripts/dev"])
   assert.doesNotMatch(readFileSync(join(root, file, "index.html"), "utf8"), /\sintegrity\s*=/i);
 
 console.log(
-  `Integrity values checked: ${checked} script and stylesheet tags on ${pages.length - 1} served pages and inline hashes on the offline receipt checker.`,
+  `Integrity values checked: ${checked} script and stylesheet tags on ${served.size} served pages and inline hashes on the offline receipt checker.`,
 );

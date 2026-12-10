@@ -104,7 +104,7 @@ jobs:
             exit 1
           fi
           make wasm-web
-          node tests/test_integrity.ts
+          node tests/test_integrity.ts --legacy
           test ! -e build/web/licenses/HACL-LICENSE
       - name: Exercise isolated fixed-base sealing on both offline pages
         run: make wasm-fixed-device

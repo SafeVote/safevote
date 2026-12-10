@@ -91,6 +91,7 @@ draft-clients: native node_modules/.safevote-stamp
 	./scripts/check-draft-clients.sh
 
 ui-test: build legacy-web
+	node tests/test_integrity.ts --legacy
 	python3 scripts/bundle-ui-fixture.py --check
 	node tests/test_i18n.ts
 	node tests/test_video.ts
@@ -171,7 +172,7 @@ hosted-format2-browser-test: build review-web voter-web receipt dev-web hosted-i
 	./deploy/test-postgres.sh deploy/postgres/test-format2-browser.ts
 
 .PHONY: served-test
-served-test: build web remote/organizer/node_modules/.safevote-stamp
+served-test: build integrity-test remote/organizer/node_modules/.safevote-stamp
 	node tests/test_served.ts
 
 hosted-test: build legacy-web hosted-install hosted-format2-test
@@ -279,15 +280,13 @@ typecheck: node_modules/.safevote-stamp hosted-install browser-install screens-i
 
 # A page that a service sends names the SHA-256 of each script and stylesheet, and
 # a browser refuses a file that does not match. integrity-test checks the built
-# pages, and ui-test runs it too. integrity-browser-test opens the pages in a
+# Format 2 pages, and served-test runs it too. integrity-browser-test opens them in a
 # browser and changes one byte: Chromium, or WebKit with SV_ENGINE=webkit.
 .PHONY: integrity-test integrity-browser-test
-integrity-test: legacy-web
+integrity-test: web
 	node tests/test_integrity.ts
 
-ui-test: integrity-test
-
-integrity-browser-test: legacy-web browser-install
+integrity-browser-test: integrity-test browser-install
 	node tests/test_integrity_browser.ts
 
 # Reproducible builds: docs/reproducible-builds.md. manifest builds everything
@@ -599,7 +598,7 @@ wasm-test: legacy-web build browser-install
 	SV_ENGINE=webkit node ui/receipt/test-browser.ts
 	node tests/test_dev_server.ts
 	"$(LAKE)" env lean tests/RecountLimits.lean
-	node tests/test_integrity.ts
+	node tests/test_integrity.ts --legacy
 	node wasm/test-browser.ts build/wasm-hacl/safevote.wasm
 	SV_ENGINE=webkit node wasm/test-browser.ts build/wasm-hacl/safevote.wasm
 	node wasm/test-voter.ts
