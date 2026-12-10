@@ -46,3 +46,22 @@ export function verifyRecorded(
     return result.stdout.subarray(0, -1);
   throw Error("Invalid SafeVote recorded-ballot response");
 }
+
+/** Match the verified recording to a tracker saved separately by the voter. */
+export function verifyMyRecording(
+  executable: string,
+  mode: "test" | "live",
+  definitionPin: Uint8Array,
+  electionCode: Uint8Array,
+  evidence: Uint8Array,
+  savedTracker: Uint8Array,
+): Uint8Array {
+  if (!(savedTracker instanceof Uint8Array) || savedTracker.byteLength !== 32)
+    throw RangeError("expected a 32-byte saved tracker");
+  const expected = Buffer.from(savedTracker).toString("hex");
+  const reply = verifyRecorded(executable, mode, definitionPin, electionCode, evidence);
+  const text = Buffer.from(reply).toString("utf8");
+  if (text.startsWith("recorded ") && !text.startsWith(`recorded ${expected} `))
+    return Buffer.from("refuse host.tracker-mismatch");
+  return reply;
+}

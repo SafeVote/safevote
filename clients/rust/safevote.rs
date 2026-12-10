@@ -63,6 +63,24 @@ pub fn verify_recorded(
     unsafe { response(status, output, size) }
 }
 
+/// Match the verified recording to a tracker saved separately by the voter.
+pub fn verify_my_recording(
+    mode: Mode,
+    definition_pin: &[u8; 32],
+    election_code: &[u8; 32],
+    evidence: &[u8],
+    saved_tracker: &[u8; 32],
+) -> Result<Vec<u8>, c_int> {
+    let reply = verify_recorded(mode, definition_pin, election_code, evidence)?;
+    if reply.starts_with(b"recorded ") {
+        let expected: String = saved_tracker.iter().map(|b| format!("{b:02x}")).collect();
+        if !reply.starts_with(format!("recorded {expected} ").as_bytes()) {
+            return Ok(b"refuse host.tracker-mismatch".to_vec());
+        }
+    }
+    Ok(reply)
+}
+
 type Operation = unsafe extern "C" fn(*const u8, usize, *mut *mut u8, *mut usize) -> c_int;
 
 fn call(request: &[u8], operation: Operation) -> Result<Vec<u8>, c_int> {

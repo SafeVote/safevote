@@ -2,6 +2,7 @@ import CSafeVote
 import Foundation
 
 public enum SafeVoteError: Error {
+    case invalidSavedTracker
     case transport(Int32)
 }
 
@@ -34,6 +35,19 @@ public enum SafeVote {
                 }
             }
         }
+    }
+
+    /// Match the verified recording to a tracker saved separately by the voter.
+    public static func verifyMyRecording(mode: Mode, definitionPin: Data, electionCode: Data,
+                                         evidence: Data, savedTracker: Data) throws -> Data {
+        guard savedTracker.count == 32 else { throw SafeVoteError.invalidSavedTracker }
+        let expected = savedTracker.map { String(format: "%02x", $0) }.joined()
+        let reply = try verifyRecorded(mode: mode, definitionPin: definitionPin,
+                                       electionCode: electionCode, evidence: evidence)
+        if reply.starts(with: "recorded ".utf8) && !reply.starts(with: "recorded \(expected) ".utf8) {
+            return Data("refuse host.tracker-mismatch".utf8)
+        }
+        return reply
     }
 
     private static func call(_ request: Data, _ operation: (

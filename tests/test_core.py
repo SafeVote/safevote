@@ -220,6 +220,17 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
         expected = (b"recorded 41fa532a91e17469967703dfea3ad3f3210488cf0ca1b5a47f35d57f131a3979 "
                     b"456fb6790c0416722537835c51da24a93acb75e38b21135c3a1f8ba60e27e3b8 7")
         self.assertEqual(verify("test", pin, code, data), expected)
+        mine = self.api.verify_my_recording
+        saved = bytes.fromhex("41fa532a91e17469967703dfea3ad3f3210488cf0ca1b5a47f35d57f131a3979")
+        wrong = saved[:-1] + bytes([saved[-1] ^ 1])
+        self.assertEqual(mine("test", pin, code, data, saved), expected)
+        self.assertEqual(mine("test", pin, code, data, wrong), b"refuse host.tracker-mismatch")
+        self.assertEqual(mine("test", pin, code, data[:-1], wrong), b"refuse invalid-wire")
+        for bad in (bytes(31), bytes(33)):
+            with self.assertRaises(ValueError):
+                mine("test", pin, code, data, bad)
+        with self.assertRaises(TypeError):
+            mine("test", pin, code, data, saved.hex())
         self.assertEqual(verify("live", pin, code, data), b"refuse definition.invalid")
         self.assertEqual(verify("test", code, code, data), b"refuse row.body-digest")
         self.assertEqual(verify("test", pin, pin, data), b"refuse lock.code")

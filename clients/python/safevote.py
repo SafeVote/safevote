@@ -41,6 +41,19 @@ class SafeVote:
                           definition_pin, len(definition_pin), election_code, len(election_code),
                           evidence, len(evidence))
 
+    def verify_my_recording(self, mode: str, definition_pin: bytes, election_code: bytes,
+                            evidence: bytes, saved_tracker: bytes) -> bytes:
+        """Match the verified recording to a tracker saved separately by the voter."""
+        if type(saved_tracker) is not bytes:
+            raise TypeError("saved tracker must be bytes")
+        if len(saved_tracker) != 32:
+            raise ValueError("expected a 32-byte saved tracker")
+        reply = self.verify_recorded(mode, definition_pin, election_code, evidence)
+        if reply.startswith(b"recorded ") and not reply.startswith(
+                b"recorded " + saved_tracker.hex().encode("ascii") + b" "):
+            return b"refuse host.tracker-mismatch"
+        return reply
+
     def _call(self, operation, *args) -> bytes:
         output = c.c_void_p()
         size = c.c_size_t()

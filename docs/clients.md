@@ -16,15 +16,23 @@ Use the [shared Lean core](shared-core.md) for both sealing and verification. Br
 
 Supply the expected mode (test or live), an independently authenticated 32-byte definition digest and 32-byte election code, and at most 4 MiB of [binary evidence](../wasm/README.md#recorded-ballot-evidence). Keep the saved tracker separate.
 
-| Host | Call for test mode |
-| --- | --- |
-| Swift | `try SafeVote.verifyRecorded(mode: .test, definitionPin: pin, electionCode: code, evidence: data)` |
-| Kotlin | `SafeVote.verifyRecorded(SafeVote.Mode.TEST, pin, code, data)` |
-| Rust | `safevote::verify_recorded(Mode::Test, &pin, &code, &data)` |
-| Python | `api.verify_recorded("test", pin, code, data)` |
-| Node | `verifyRecorded(executable, "test", pin, code, data)` |
+To check a particular voter’s receipt, pass the **32 raw bytes** of the tracker saved when voting. Never obtain this value from the evidence or the verifier’s reply. The tracker stays in the calling client. Only the public evidence, mode and pins reach the verifier.
 
-The [C API](../native/safevote.h) accepts mode 0 for test and 1 for live. Status zero means the caller owns a reply to free with `safevote_free_v1`. Node uses the CLI. All five return UTF-8 bytes without a trailing newline. Handle `refuse <code>` separately from transport errors. On `recorded <tracker> <root> <index>`, compare the hexadecimal tracker with the voter’s saved value before displaying a match. The zero-based index identifies an entry at that checkpoint. A later replacement can void an earlier recorded ballot. Freshness and counting require separate evidence.
+| Host | Check a saved tracker in test mode |
+| --- | --- |
+| Swift | `try SafeVote.verifyMyRecording(mode: .test, definitionPin: pin, electionCode: code, evidence: data, savedTracker: saved)` |
+| Kotlin | `SafeVote.verifyMyRecording(SafeVote.Mode.TEST, pin, code, data, saved)` |
+| Rust | `safevote::verify_my_recording(Mode::Test, &pin, &code, &data, &saved)` |
+| Python | `api.verify_my_recording("test", pin, code, data, saved)` |
+| Node | `verifyMyRecording(executable, "test", pin, code, data, saved)` |
+
+All five return UTF-8 bytes without a trailing newline. Handle the three outcomes separately.
+
+- `recorded <tracker> <root> <index>` means Lean verified the recording and the client matched its tracker. The zero-based index identifies an entry at that checkpoint. A later replacement can void an earlier recorded ballot. Freshness and counting require separate evidence.
+- `refuse host.tracker-mismatch` means the recording verified but belongs to a different tracker.
+- Other `refuse <code>` replies pass through unchanged from Lean. A malformed saved tracker is an argument error. Swift throws `SafeVoteError.invalidSavedTracker`, Kotlin throws `IllegalArgumentException`, Rust requires `&[u8; 32]`, Python raises `TypeError` or `ValueError`, and Node throws `RangeError`.
+
+To verify public evidence alone, call `verifyRecorded` (Rust and Python use `verify_recorded`) with the same arguments except the last one. This lower-level call never checks a saved tracker. The [C API](../native/safevote.h) accepts mode 0 for test and 1 for live. Status zero means the caller owns a reply to free with `safevote_free_v1`. Node uses the CLI.
 
 The 4 MiB allowance covers evidence alone. The C function returns status 1 for a bad mode or pin length and 2 for oversized evidence. Swift throws `SafeVoteError.transport(status)`, Rust returns `Err(status)` and Python raises `ValueError` for a nonzero status. Kotlin rejects bad lengths with `IllegalArgumentException` before entering Lean and raises `IllegalStateException` for a failed native call. Node throws `RangeError` for invalid arguments. A valid request can still produce a `refuse` reply from Lean.
 

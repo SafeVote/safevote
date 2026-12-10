@@ -45,8 +45,11 @@ with tempfile.TemporaryDirectory() as directory:
                                 check=True)
         if result.stdout != expected:
             raise SystemExit(f"{client} returned a different recording verdict: {result.stdout!r}")
-    recorded(recording, b"recorded d062a2b8a0976c8ae3dcebcf4a947d9105327f06d6a507798bb2263e3d462a87 "
-                        b"ac9da87692aac0986e3e079d55b26aaae290534928f2a61771cce1f84c9fa3d1 9")
+    # Supply the independent fixture value, never a tracker extracted from a client reply.
+    tracker = b"d062a2b8a0976c8ae3dcebcf4a947d9105327f06d6a507798bb2263e3d462a87"
+    (files / "tracker.bin").write_bytes(bytes.fromhex(tracker.decode("ascii")))
+    recorded(recording, b"recorded " + tracker +
+             b" ac9da87692aac0986e3e079d55b26aaae290534928f2a61771cce1f84c9fa3d1 9")
     recorded(recording[:-1], b"refuse invalid-wire")
     # Evidence has its own 4 MiB allowance, separate from the two pins.
     # Zero entry count reaches Lean and is distinct from a transport error.
@@ -130,8 +133,9 @@ api = SafeVote(lib)
 recording = os.getenv("SAFEVOTE_TEST_RECORDING")
 if recording:
     root = pathlib.Path(recording)
-    sys.stdout.buffer.write(api.verify_recorded("test", (root / "definition.bin").read_bytes(),
-        (root / "election.bin").read_bytes(), (root / "evidence.bin").read_bytes()))
+    sys.stdout.buffer.write(api.verify_my_recording("test", (root / "definition.bin").read_bytes(),
+        (root / "election.bin").read_bytes(), (root / "evidence.bin").read_bytes(),
+        (root / "tracker.bin").read_bytes()))
     sys.exit(0)
 fixture = os.getenv("SAFEVOTE_TEST_SEAL_FIXTURE")
 sys.stdout.buffer.write(api.seal_bytes(pathlib.Path(fixture).read_bytes()) if fixture

@@ -17,6 +17,19 @@ object SafeVote {
                                   evidence: ByteArray): ByteArray =
         verifyRecordedNative(mode.code, definitionPin, electionCode, evidence)
 
+    /** Match the verified recording to a tracker saved separately by the voter. */
+    @JvmStatic fun verifyMyRecording(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                                     evidence: ByteArray, savedTracker: ByteArray): ByteArray {
+        require(savedTracker.size == 32) { "Expected a 32-byte saved tracker" }
+        val expected = savedTracker.copyOf().joinToString("") { "%02x".format(it) }
+        val reply = verifyRecorded(mode, definitionPin, electionCode, evidence)
+        val text = reply.decodeToString()
+        if (text.startsWith("recorded ") && !text.startsWith("recorded $expected ")) {
+            return "refuse host.tracker-mismatch".encodeToByteArray()
+        }
+        return reply
+    }
+
     @JvmStatic private external fun verifyRecordedNative(mode: Int, definitionPin: ByteArray,
                                                          electionCode: ByteArray, evidence: ByteArray): ByteArray
 }

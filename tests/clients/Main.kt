@@ -16,6 +16,21 @@ fun main() {
                 } catch (_: IllegalArgumentException) {}
             }
             val result = SafeVote.verifyRecorded(SafeVote.Mode.TEST, pin, code, evidence)
+            val saved = File(directory, "tracker.bin").readBytes()
+            fun match(tracker: ByteArray) =
+                SafeVote.verifyMyRecording(SafeVote.Mode.TEST, pin, code, evidence, tracker)
+            for (bad in listOf(ByteArray(31), ByteArray(33))) {
+                try {
+                    match(bad)
+                    error("accepted malformed saved tracker")
+                } catch (_: IllegalArgumentException) {}
+            }
+            check(match(saved).contentEquals(result))
+            val wrong = saved.copyOf()
+            wrong[31] = (wrong[31].toInt() xor 1).toByte()
+            val expected = if (result.decodeToString().startsWith("recorded "))
+                "refuse host.tracker-mismatch".encodeToByteArray() else result
+            check(match(wrong).contentEquals(expected))
             if (result.decodeToString().startsWith("recorded ")) {
                 val live = SafeVote.verifyRecorded(SafeVote.Mode.LIVE, pin, code, evidence)
                 check(live.decodeToString() == "refuse definition.invalid")

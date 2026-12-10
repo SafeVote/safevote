@@ -15,6 +15,24 @@ if let directory = environment["SAFEVOTE_TEST_RECORDING"] {
     }
     response = try SafeVote.verifyRecorded(mode: .test, definitionPin: pin, electionCode: code,
                                            evidence: evidence)
+    let saved = try Data(contentsOf: base.appendingPathComponent("tracker.bin"))
+    func check(_ tracker: Data) throws -> Data {
+        try SafeVote.verifyMyRecording(mode: .test, definitionPin: pin, electionCode: code,
+                                       evidence: evidence, savedTracker: tracker)
+    }
+    for bad in [Data(count: 31), Data(count: 33)] {
+        do {
+            _ = try check(bad)
+            fatalError("accepted malformed saved tracker")
+        } catch SafeVoteError.invalidSavedTracker {}
+    }
+    let matched = try check(saved)
+    precondition(matched == response)
+    var wrong = saved
+    wrong[31] ^= 1
+    let changed = try check(wrong)
+    precondition(changed == (response.starts(with: "recorded ".utf8)
+                             ? Data("refuse host.tracker-mismatch".utf8) : response))
     if response.starts(with: "recorded ".utf8) {
         let live = try SafeVote.verifyRecorded(mode: .live, definitionPin: pin, electionCode: code,
                                                evidence: evidence)

@@ -11,6 +11,24 @@ fn main() {
         let evidence = read("evidence.bin");
         let result =
             safevote::verify_recorded(safevote::Mode::Test, &pin, &code, &evidence).unwrap();
+        let saved: [u8; 32] = read("tracker.bin").try_into().unwrap();
+        let verify = |tracker| {
+            safevote::verify_my_recording(safevote::Mode::Test, &pin, &code, &evidence, tracker)
+                .unwrap()
+        };
+        // The API only accepts &[u8; 32]. Reject other sizes at the byte-slice boundary.
+        for bad in [vec![0u8; 31], vec![0u8; 33]] {
+            assert!(<&[u8; 32]>::try_from(bad.as_slice()).is_err());
+        }
+        assert_eq!(verify(&saved), result);
+        let mut wrong = saved;
+        wrong[31] ^= 1;
+        let expected: &[u8] = if result.starts_with(b"recorded ") {
+            b"refuse host.tracker-mismatch"
+        } else {
+            &result
+        };
+        assert_eq!(verify(&wrong), expected);
         if result.starts_with(b"recorded ") {
             let live = safevote::verify_recorded(safevote::Mode::Live, &pin, &code, &evidence);
             assert_eq!(live.unwrap(), b"refuse definition.invalid");
