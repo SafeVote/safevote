@@ -238,6 +238,29 @@ function signedByThree(
   return signed;
 }
 
+/** Ephemeral key for a generated synthetic election. Only public bytes
+ * and a signing closure leave this harness. */
+export function fixtureKey(record = false): {
+  pk: Uint8Array;
+  sign: ReturnType<typeof recordSigner>;
+} {
+  const keys = keyPair(recordAlgorithm, record ? recordThird : undefined);
+  return {
+    pk: keyBytes(keys),
+    sign: (message, context) =>
+      record
+        ? signedByThree(
+            recordAlgorithm,
+            recordThird,
+            keys,
+            message,
+            context,
+            ascii("mldsa65-p384-slh192s"),
+          )
+        : signedBy(recordAlgorithm, keys, false, message, context),
+  };
+}
+
 /** A copy whose lattice part or curve part is made anew by the keys that signed it. */
 function remade(
   algorithm: Algorithm,

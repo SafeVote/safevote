@@ -121,3 +121,55 @@ export function revisionFixture(): {
     ],
   };
 }
+
+// Independent framing for the signed prefix, replacement and competing view.
+export function viewFixture(): {
+  pin: string;
+  election: string;
+  old: Buffer;
+  later: Buffer;
+  fork: Buffer;
+  oldRoot: string;
+  laterRoot: string;
+  forkRoot: string;
+} {
+  const lines = readFileSync("tests/fixtures/views.txt", "utf8").trim().split(/\r?\n/);
+  assert.equal(lines.length, 35);
+  const raw = (i: number) => Buffer.from(item(lines, i), "base64");
+  const frame = (i: number) => Buffer.concat([u32(raw(i).length), raw(i)]);
+  const initial = [9, 10, 11, 12, 13, 14, 15, 16];
+  const packet = (
+    entries: number[],
+    credential: number,
+    note: number,
+    header: number,
+    part: number,
+  ) =>
+    Buffer.concat([
+      ...[entries.length - 1, entries.length, 6, 0, 0, 1].map(u32),
+      ...[0, 3, 4, credential, note, 7, header, ...entries, 19, 20, 21, 22, 23, 24, part].map(
+        frame,
+      ),
+    ]);
+  const history = Buffer.concat([
+    Buffer.from("SVH1"),
+    u32(1),
+    u32(1),
+    u32(8),
+    ...[26, 5, 27, 28].map(frame),
+    u32(1),
+    frame(29),
+  ]);
+  const root = (note: number) =>
+    Buffer.from(item(raw(note).toString("utf8").split("\n"), 2), "base64").toString("hex");
+  return {
+    pin: raw(1).toString("hex"),
+    election: raw(2).toString("hex"),
+    old: packet(initial, 28, 30, 27, 29),
+    later: Buffer.concat([packet([...initial, 17, 18], 5, 6, 8, 25), history]),
+    fork: Buffer.concat([packet([...initial, 17, 32], 5, 31, 33, 34), history]),
+    oldRoot: root(30),
+    laterRoot: root(6),
+    forkRoot: root(31),
+  };
+}

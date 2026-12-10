@@ -634,6 +634,26 @@ credentials, wrong positions and substituted parts. The first ballot
 remains recorded even though the signed amendment voided it. Verifying
 a position does not establish which ballot is counted at close.
 
+### Comparing recorded views
+
+[Recorded.checkViews](../SafeVote/Format2/Recorded.lean) verifies both packets
+under the same external mode, definition digest and election code. It requires
+identical lock bytes and compares the entire earlier sequence of committed
+entry bytes against the beginning of the later one. `Views.preserves` proves
+that the earlier selected entry remains at its original index, even if the
+later packet selects another ballot. Equal histories pass.
+
+The [compiled test](../tests/RecordedViews.lean) and [CLI](clients.md#comparing-two-signed-views)
+accept two different signed ten-entry extensions of the same eight-entry
+history. Comparing the extensions to each other exposes the fork. Reversing
+an extension exposes rollback. The [generator](../tests/generate-views.ts)
+uses fresh synthetic authorities and public test draws. Run `make build` then
+`node tests/generate-views.ts > build/views.txt` for another election.
+
+This checks two supplied views. Neither reveals the existence of a withheld
+third view. Verifiers still need a trusted earlier view and independent evidence
+of freshness, availability, final selection and counting.
+
 ## Witnessed log of the format 2 draft
 
 The [format 2 draft](spec/07-log.md) keeps a record in a Merkle log whose checkpoints witnesses cosign. `SafeVote/Log` holds the verification of such a log: the tree of RFC 6962, the signed notes, checkpoints, cosignatures and tiles of the C2SP documents, and a quorum rule. The running record is still `sv-box-1` and nothing in it uses this yet. `Collide x y` says that x and y are different inputs to SHA-256 with the same digest. `CollideIn xs ys` says that such a pair exists with x in the first list and y in the second. `mthInputs`, `inclusionInputs` and `consistencyInputs` list every input hashed for a tree and when a proof is checked. A policy names a log, its witnesses and a threshold. A signer has one name and any number of keys, and has signed only if every one of its keys has. [Tree](../SafeVote/Log/Merkle.lean) · [Proofs](../SafeVote/Log/Sound.lean) · [Signature types](../SafeVote/Log/Signature.lean) · [Policy](../SafeVote/Log/Policy.lean) · [Accepted checkpoints](../SafeVote/Log/Quorum.lean) · [Tiles](../SafeVote/Log/Tiles.lean)

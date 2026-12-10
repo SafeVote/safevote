@@ -93,11 +93,20 @@ def authenticate (c : Config) (rows : List RollPrefix.Row) (note body : Bytes) :
 
 variable {c : Config} {rows : List RollPrefix.Row} {note body : Bytes}
 
+/-- The committed entry bytes must form an exact prefix. Attachments and
+    signatures on the two checkpoints are verified separately. -/
+def rawPrefix (earlier later : List Bytes) : Bool :=
+  later.take earlier.length == earlier
+
+theorem rawPrefix_ok {earlier later : List Bytes} (ok : rawPrefix earlier later = true) :
+    later.take earlier.length = earlier :=
+  eq_of_beq ok
+
 /-- Compare two complete views from the same configuration. Compare raw
     committed entries even when the later view has valid signatures. -/
 def Checked.extendsView (_later : Checked c rows note body) {earlier : List RollPrefix.Row}
     {prior : Bytes} (_old : Checked c earlier prior body) : Bool :=
-  (rows.take earlier.length).map RollPrefix.Row.raw == earlier.map RollPrefix.Row.raw
+  rawPrefix (earlier.map RollPrefix.Row.raw) (rows.map RollPrefix.Row.raw)
 
 /-- Only the changes preceding this position can affect this ballot. -/
 def Checked.before (v : Checked c rows note body) (handle : Digest) (i : Nat) :=
@@ -398,9 +407,6 @@ theorem Confirmation.preserves {later : Checked c rows note body} {prior : Bytes
     {e : SignedBallot.Evidence} (v : Confirmation later old i headers path budget e) :
     (rows.map RollPrefix.Row.raw).take earlier.length = earlier.map RollPrefix.Row.raw ∧
     (rows.map RollPrefix.Row.raw)[i]? = some (LogEntry.codec.encode e.entry) := by
-  have same := v.extended
-  unfold Checked.extendsView at same
-  rw [← List.map_take]
-  exact ⟨eq_of_beq same, v.verified.recorded.1⟩
+  exact ⟨by simpa using rawPrefix_ok v.extended, v.verified.recorded.1⟩
 
 end SafeVote.Format2.LockedLog

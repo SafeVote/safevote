@@ -38,6 +38,22 @@ The 4 MiB allowance covers evidence alone. The C function returns status 1 for a
 
 Run `make clients` on a development host. These tests exercise Swift and the Kotlin JVM binding on the host. Mobile packaging and device tests remain open.
 
+## Comparing two signed views
+
+Run `.lake/build/bin/safevote verify-extension test PIN CODE` with the same
+independently obtained hex pins as for `verify-recorded`. Use `live` only for
+a live definition. Write the earlier evidence length as an unsigned four-byte
+big-endian integer, the earlier binary evidence, then the later evidence
+through EOF. Each packet must be nonempty and at most 4 MiB. Keep the earlier
+packet independently so the source of the later view cannot choose both.
+
+`consistent <earlier-root> <earlier-size> <later-root> <later-size>` includes
+hex roots and decimal log sizes. Equal histories pass. A shorter history or
+changed prefix returns `refuse log.consistency` after both verifications pass.
+A valid extension can still contain a replacement that voids the original
+ballot. See [the proof and limits](assurance.md#comparing-recorded-views).
+Run `make verify-recorded` for signed examples.
+
 ## Remote recount
 
 Each host can send `["safevote-1","box-recount",pin,[ticket,rows]]` using its existing byte adapter. Obtain the pin independently, parse the public rows in order and supply an empty array instead of a ticket for a result-only check. Inspect both the verified count and the receipt disposition. [All five host tests](../scripts/check-clients.sh) replay the [sample](../examples/box-1/) and require rejection after changing the claimed total. The 1 MiB request cap still applies. Use the [incremental CLI](box-wire.md#interfaces-and-claims) for larger archives. The new voting flow runs in a browser. The native mobile shells still package the separate practice election.

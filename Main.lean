@@ -21,7 +21,7 @@ private def digest (hex : String) : Option ByteArray := do
   guard (b.size == 32)
   return b
 
-private def recorded (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
+private def recorded (input : IO.FS.Stream) (args : List String) (compareViews : Bool) : IO UInt32 := do
   let some (mode, definitionPin, electionCode) := (do
     let [name,d,e] := args | none
     let mode ← match name with
@@ -30,14 +30,18 @@ private def recorded (input : IO.FS.Stream) (args : List String) : IO UInt32 := 
       | _ => none
     return (mode, ← digest d, ← digest e) : Option (UInt32 × ByteArray × ByteArray))
     | IO.println "refuse invalid-arguments"; return 1
-  let evidence ← readRequest input SafeVote.Format2.Recorded.maxBytes
-  match SafeVote.Format2.Recorded.check mode (definitionPin ++ electionCode ++ evidence) with
+  let budget := SafeVote.Format2.Recorded.maxBytes
+  let evidence ← readRequest input (if compareViews then 4 + 2 * budget else budget)
+  let result := if compareViews then SafeVote.Format2.Recorded.extension mode definitionPin electionCode evidence
+    else SafeVote.Format2.Recorded.check mode (definitionPin ++ electionCode ++ evidence)
+  match result with
   | .ok message => IO.println message; return 0
   | .error reason => IO.println ("refuse " ++ reason); return 1
 
 def main (args : List String) : IO UInt32 := do
   let input ← IO.getStdin
-  if let "verify-recorded" :: rest := args then return ← recorded input rest
+  if let "verify-recorded" :: rest := args then return ← recorded input rest false
+  if let "verify-extension" :: rest := args then return ← recorded input rest true
   if let "cbor" :: rest := args then return ← SafeVote.Cbor.command input rest
   if args == ["ballot-header"] then
     return ← SafeVote.Format2.HeaderCommand.serve input (← IO.getStdout)

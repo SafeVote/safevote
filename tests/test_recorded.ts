@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { recordedFixture, revisionFixture } from "./recorded-fixture.ts";
+import { recordedFixture, revisionFixture, viewFixture } from "./recorded-fixture.ts";
 
 const { definition, election, evidence, expectedRecording } = recordedFixture();
 const pin = Buffer.from(definition, "base64").toString("hex");
@@ -41,3 +41,44 @@ for (const [name, bytes, reason] of revision.refusals) {
 console.log(
   "Both revisions verified at their own positions. Missing and substituted history refused.",
 );
+
+// A pair of valid recording proofs can refer to different ballot positions
+// within the same log. Equality of the two witnessed histories is allowed.
+function views(first: Buffer, second: Buffer, length = first.length): Buffer {
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(length);
+  return Buffer.concat([size, first, second]);
+}
+function compareViews(parameters: string[], input: Buffer, status: number, answer: string): void {
+  const child = spawnSync(".lake/build/bin/safevote", ["verify-extension", ...parameters], {
+    input,
+    encoding: "utf8",
+  });
+  assert.equal(child.status, status, child.stderr);
+  assert.equal(child.stdout, answer + "\n");
+}
+const pair = views(revision.earlier, revision.current);
+compareViews(revisedArgs, pair, 0, `consistent ${revision.root} 10 ${revision.root} 10`);
+compareViews(args, views(evidence, evidence), 0, `consistent ${root} 8 ${root} 8`);
+compareViews(revisedArgs, views(revision.earlier, evidence), 1, "refuse row.body-digest");
+compareViews(revisedArgs, pair.subarray(0, -1), 1, "refuse invalid-wire");
+compareViews(["live", pin, code], views(evidence, evidence), 1, "refuse definition.invalid");
+compareViews([], Buffer.alloc(0), 1, "refuse invalid-arguments");
+for (const broken of [
+  Buffer.alloc(3),
+  views(Buffer.alloc(0), evidence),
+  views(evidence, Buffer.alloc(0)),
+  views(evidence, evidence, 0xffffffff),
+  views(evidence, evidence, evidence.length + 1),
+  views(Buffer.alloc(4 * 1024 * 1024 + 1), evidence),
+  views(evidence, Buffer.alloc(4 * 1024 * 1024 + 1)),
+])
+  compareViews(args, broken, 1, "refuse invalid-wire");
+console.log("Two-view framing, independent pins and equal authenticated views passed.");
+const v = viewFixture();
+const viewArgs = ["test", v.pin, v.election];
+compareViews(viewArgs, views(v.old, v.later), 0, `consistent ${v.oldRoot} 8 ${v.laterRoot} 10`);
+compareViews(viewArgs, views(v.old, v.fork), 0, `consistent ${v.oldRoot} 8 ${v.forkRoot} 10`);
+compareViews(viewArgs, views(v.later, v.old), 1, "refuse log.consistency");
+compareViews(viewArgs, views(v.later, v.fork), 1, "refuse log.consistency");
+console.log("Signed extensions accepted, signed rollback and divergent replacement refused.");
