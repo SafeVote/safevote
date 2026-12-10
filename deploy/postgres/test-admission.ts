@@ -29,7 +29,7 @@ async function observe(
     const child = message.process;
     if (child instanceof ChildProcess)
       child.once("spawn", () => {
-        if (child.spawnfile.endsWith("/.lake/build/bin/safevote")) envelopes++;
+        if (child.spawnfile.endsWith("/.lake/build/bin/safevote-reference")) envelopes++;
       });
   };
   W.signed = (...args) => {

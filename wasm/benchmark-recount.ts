@@ -36,7 +36,7 @@ async function synthetic(): Promise<{ pin: string; record: string }> {
 }
 
 const sample = await synthetic();
-const expected = execFileSync(".lake/build/bin/safevote", ["recount", sample.pin], {
+const expected = execFileSync(".lake/build/bin/safevote-reference", ["recount", sample.pin], {
   input: sample.record,
   encoding: "utf8",
 }).trimEnd();

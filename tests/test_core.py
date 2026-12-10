@@ -19,6 +19,7 @@ from safevote import SafeVote
 
 LIB = ROOT / "build" / ("libsafevote.dylib" if sys.platform == "darwin" else "libsafevote.so")
 CLI = ROOT / ".lake/build/bin/safevote"
+REFERENCE = ROOT / ".lake/build/bin/safevote-reference"
 REHEARSAL = ROOT / "examples/sv2/rehearsal"
 EXAMPLE = (ROOT / "tests/fixtures/tally.json").read_bytes()
 EXPECTED = json.loads((ROOT / "tests/fixtures/tally.expected.json").read_bytes())
@@ -29,10 +30,10 @@ def sample():
 
 
 class ReferenceCliTests(unittest.TestCase):
-    """The archived wire models are available only through the standalone CLI."""
+    """The archived wire models are available only through the reference CLI."""
 
     def cli_bytes(self, data):
-        run = subprocess.run([CLI], input=data, capture_output=True)
+        run = subprocess.run([REFERENCE], input=data, capture_output=True)
         response = json.loads(run.stdout)
         self.assertEqual(run.returncode, 0 if response["ok"] else 1)
         return response
@@ -50,7 +51,7 @@ class ReferenceCliTests(unittest.TestCase):
     def test_receipt_argument_rejected(self):
         # A harmless placeholder exercises the old route without putting a
         # real receipt into process listings. Reject it before reading a record.
-        run = subprocess.run([CLI, "recount", "00" * 32, "[]"], input=b"", capture_output=True)
+        run = subprocess.run([REFERENCE, "recount", "00" * 32, "[]"], input=b"", capture_output=True)
         self.assertEqual(run.returncode, 1)
         self.assertEqual(json.loads(run.stdout),
                          {"version": 1, "ok": False, "error": "invalid-arguments"})

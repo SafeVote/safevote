@@ -17,6 +17,7 @@ on:
       - lakefile.toml
       - lake-manifest.json
       - Main.lean
+      - ReferenceMain.lean
       - SafeVote.lean
       - SafeVote/**
       - wasm/**

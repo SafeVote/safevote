@@ -20,7 +20,7 @@ const outcomes: readonly ReceiptOutcome[] = [
 ];
 export type AuditedRecord = { sha256: string; result: Recount };
 export type ReceiptFile = { ticket: unknown; sha256: string };
-const exe = fileURLToPath(new URL("../.lake/build/bin/safevote", import.meta.url));
+const exe = fileURLToPath(new URL("../.lake/build/bin/safevote-reference", import.meta.url));
 const hex = (s: unknown, n: number): s is string =>
   typeof s === "string" && s.length === n && /^[0-9a-f]+$/.test(s);
 const decimal = (s: unknown): s is string =>

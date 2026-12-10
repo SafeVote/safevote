@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
-const exe = fileURLToPath(new URL("../.lake/build/bin/safevote", import.meta.url));
+const exe = fileURLToPath(new URL("../.lake/build/bin/safevote-reference", import.meta.url));
 const maxBytes = 1048576;
 
 // Only stdin carries the private request. Discard raw process errors, which

@@ -1,6 +1,6 @@
 # Measure ballot preparation through the local proof check
 
-Run from the repository root using the [Wasm build prerequisites](README.md#build) and a Chromium-family executable in `CHROMIUM`. The first command builds the native library, Wasm module and benchmark dependencies. The remaining commands reuse them.
+Run from the repository root using the [Wasm build prerequisites](README.md#build) and a Chromium-family executable in `CHROMIUM`. The first command builds `safevote-reference`, the Wasm module and benchmark dependencies. The benchmark sends its synthetic sealing fixture to `safevote-reference private-box` on stdin. The remaining commands reuse them.
 
 ```sh
 make wasm-seal-benchmark

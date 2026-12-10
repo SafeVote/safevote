@@ -5,7 +5,7 @@ Use this check to isolate a change to the portable Lean verifier. Run it on a qu
 From the repository root, with the [Lean toolchain](../lean-toolchain) installed, run
 
 ```sh
-lake build safevote
+lake build safevote-reference
 node wasm/compare-recount.ts /path/to/base.wasm /path/to/candidate.wasm 4
 ```
 

@@ -3,7 +3,7 @@ export PATH := $(HOME)/.elan/bin:$(PATH)
 
 .PHONY: build native test proofs archive clients ui-test sig-test
 build:
-	"$(LAKE)" build
+	"$(LAKE)" build SafeVote safevote safevote-reference safevote-sig
 
 native: build
 	./scripts/build-native.sh
@@ -155,7 +155,7 @@ hosted-install: remote/organizer/node_modules/.safevote-stamp remote/federation/
 	@touch $@
 
 .PHONY: hosted-format2-test
-hosted-format2-test: build hosted-install
+hosted-format2-test: poll-cli hosted-install
 	node tests/test_poll_options.ts
 	./deploy/test-postgres.sh deploy/postgres/test-provision-poll.ts
 	./deploy/test-postgres.sh deploy/postgres/test-poll-store.ts
@@ -166,7 +166,7 @@ hosted-format2-test: build hosted-install
 	./deploy/test-postgres.sh deploy/postgres/test-format2-routes.ts
 
 .PHONY: hosted-format2-browser-test
-hosted-format2-browser-test: build review-web voter-web receipt dev-web hosted-install browser-install
+hosted-format2-browser-test: poll-cli review-web voter-web receipt dev-web hosted-install browser-install
 	node tests/test_operation_session.ts
 	node tests/test_voter_transport.ts
 	node tests/test_hosted_voter_session.ts
@@ -175,7 +175,7 @@ hosted-format2-browser-test: build review-web voter-web receipt dev-web hosted-i
 	./deploy/test-postgres.sh deploy/postgres/test-format2-browser.ts
 
 .PHONY: served-test
-served-test: build integrity-test remote/organizer/node_modules/.safevote-stamp
+served-test: poll-cli integrity-test remote/organizer/node_modules/.safevote-stamp
 	node tests/test_served.ts
 
 hosted-test: build legacy-web hosted-install hosted-format2-test
@@ -356,8 +356,8 @@ help:
 	  'make run-postgres-election  Run the two-site test poll with a provisioned PostgreSQL writer' \
 	  'make postgres-poll-test  Rehearse the poll on a disposable PostgreSQL cluster' \
 	  'make review-election  Create and approve a Format 2 test election with a passkey' \
-	  'make organizer  Start a persistent practice workspace on localhost' \
-	  'make stack      Start the container rehearsal' \
+	  'make organizer  Start the older Format 1 practice workspace' \
+	  'make stack      Start the Format 1 container rehearsal' \
 	  'make wasm-dev   Run the rehearsal with Lean WebAssembly in the browser' \
 	  'make wasm-test  Check browser Lean in Chromium and WebKit' \
 	  'make wasm-profile  Attribute core time on a fixed public example' \
@@ -390,7 +390,7 @@ help:
 doctor:
 	@LAKE="$(LAKE)" ./scripts/doctor.sh
 
-dev: doctor build dev-web
+dev: doctor poll-cli dev-web
 	node scripts/dev/server.ts
 
 .PHONY: comparison-examples
@@ -408,7 +408,7 @@ wasm-draft-test: wasm-draft browser-install
 # CI has already built both workers. The standalone target builds them in
 # sequence since their compiler scratch directory is shared.
 .PHONY: format2-operator-test
-format2-operator-test: build
+format2-operator-test: poll-cli
 	node tests/test_signing.ts
 	node tests/test_enrollment.ts
 	node tests/test_format2_device.ts
@@ -503,17 +503,17 @@ verify-recorded: build
 
 .PHONY: poll-cli package-poll
 poll-cli:
-	"$(LAKE)" build safevote-poll
+	"$(LAKE)" build safevote
 
 POLL_PACKAGE ?= $(CURDIR)/build/postgres-poll
 package-poll: poll-cli review-web voter-web
 	node scripts/package-poll.ts "$(POLL_PACKAGE)"
 
-verify: build
+verify: poll-cli
 	node scripts/verify-example.ts
 
 .PHONY: poll-assets run-election poll-test provision-postgres-poll run-postgres-election postgres-poll-test
-poll-assets: build review-web voter-web receipt remote/organizer/node_modules/.safevote-stamp
+poll-assets: poll-cli review-web voter-web receipt remote/organizer/node_modules/.safevote-stamp
 
 provision-postgres-poll: deploy/node_modules/.safevote-stamp
 	node deploy/postgres/provision-poll.ts
@@ -521,7 +521,7 @@ provision-postgres-poll: deploy/node_modules/.safevote-stamp
 run-postgres-election: poll-assets deploy/node_modules/.safevote-stamp
 	node scripts/dev/organizer-review.ts --vote --postgres
 
-postgres-poll-test: poll-assets poll-cli deploy/node_modules/.safevote-stamp browser-install
+postgres-poll-test: poll-assets deploy/node_modules/.safevote-stamp browser-install
 	./deploy/test-postgres.sh deploy/postgres/test-poll.ts
 
 run-election: poll-assets
@@ -535,7 +535,7 @@ poll-test: poll-assets browser-install
 review-web: node_modules/.safevote-stamp
 	node scripts/build-organizer-review.ts
 
-review-election: build review-web remote/organizer/node_modules/.safevote-stamp
+review-election: poll-cli review-web remote/organizer/node_modules/.safevote-stamp
 	node scripts/dev/organizer-review.ts
 
 organizer: doctor legacy-web remote/organizer/node_modules/.safevote-stamp
@@ -557,7 +557,7 @@ TALLY_SIZES ?= 4
 benchmark: build build/wasm/format2.wasm browser-install node_modules/.safevote-stamp
 	node wasm/benchmark-tally.ts $(TALLY_SIZES)
 
-dev-test: build dev-web browser-install
+dev-test: poll-cli dev-web browser-install
 	node tests/test_dev_session.ts
 	node tests/test_dev_server.ts
 	node tests/test_dev.ts
@@ -611,7 +611,7 @@ wasm-web: wasm node_modules/.safevote-stamp dev-cores
 
 wasm-dev: dev
 
-wasm-hacl-compare: wasm wasm-hacl native browser-install node_modules/.safevote-stamp
+wasm-hacl-compare: wasm wasm-hacl build browser-install node_modules/.safevote-stamp
 	@set -e; for n in 2 16; do \
 	  node wasm/benchmark-seal.ts --hacl-device --contests "$$n"; \
 	  for engine in chromium webkit; do \
@@ -637,15 +637,15 @@ wasm-test: legacy-web build browser-install
 
 # Opt-in benchmark for a single synthetic ballot. No voter site is published.
 .PHONY: wasm-seal-benchmark
-wasm-seal-benchmark: wasm native browser-install node_modules/.safevote-stamp
+wasm-seal-benchmark: wasm build browser-install node_modules/.safevote-stamp
 	node wasm/benchmark-seal.ts $(SEAL_BENCH_ARGS)
 
 .PHONY: wasm-fixed-device
-wasm-fixed-device: native browser-install node_modules/.safevote-stamp
+wasm-fixed-device: build browser-install node_modules/.safevote-stamp
 	python3 wasm/build.py --fetch --benchmark-fixed --device
 
 .PHONY: wasm-seal-device wasm-seal-device-test
-wasm-seal-device: wasm native browser-install node_modules/.safevote-stamp
+wasm-seal-device: wasm build browser-install node_modules/.safevote-stamp
 	node wasm/benchmark-seal.ts --device $(SEAL_BENCH_ARGS)
 
 wasm-seal-device-test: wasm-seal-device

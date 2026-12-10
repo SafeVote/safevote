@@ -24,7 +24,7 @@ tally[2][0] = "2";
 const edited = Buffer.from(rows.map((row) => JSON.stringify(row) + "\n").join(""));
 
 function native(input: Buffer, status: number): string {
-  const result = spawnSync(".lake/build/bin/safevote", ["recount-with-receipt", pin], {
+  const result = spawnSync(".lake/build/bin/safevote-reference", ["recount-with-receipt", pin], {
     input: Buffer.concat([receipt, input]),
     encoding: "utf8",
   });

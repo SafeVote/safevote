@@ -74,7 +74,7 @@ const cases = [
 const expected = [...cases.map((c) => ({ ...c, pin })), ...isolated].map(
   ({ name, text, ticket, pin: checkPin }) => {
     const args = ticket === undefined ? ["recount", checkPin] : ["recount-with-receipt", checkPin];
-    const native = spawnSync(".lake/build/bin/safevote", args, {
+    const native = spawnSync(".lake/build/bin/safevote-reference", args, {
       encoding: "utf8",
       input: ticket === undefined ? text : ticket.trimEnd() + "\n" + text,
     });
@@ -102,7 +102,7 @@ const boundaries = [
 const block = Buffer.alloc(65536);
 const blocks = 16;
 for (const { tail, error } of boundaries) {
-  const child = spawn(".lake/build/bin/safevote", ["recount", pin]);
+  const child = spawn(".lake/build/bin/safevote-reference", ["recount", pin]);
   const [status, reply, diagnostic] = await Promise.all([
     once(child, "close"),
     readText(child.stdout),

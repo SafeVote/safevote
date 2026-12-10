@@ -26,6 +26,12 @@ Use `make hosted-format2-test` for the service and HTTP role checks. Set `PG_BIN
 
 Run `make hosted-format2-browser-test` for two PostgreSQL journeys. The [separate sites](../tests/format2-origins.ts) use the real organizer sign-up page and two Chromium virtual passkeys. One organizer enters a custom question and ballot styles on a phone-sized dashboard, reviews the election and approves it. The test restarts the organizer service and reopens the approval journal before enrolling. The voter uses a separate browser, downloads signing requests and imports signatures from temporary test devices. The registrar replaces a key. The operator must review the new record after a stale close. Native Lean checks both receipts and the dashboard totals against the downloaded tally. Use `SV_ENGINE=webkit make hosted-format2-browser-test` for a WebKit voter. Both runs need Chromium for organizer passkeys. The second journey uses the guided rehearsal, shuts the service down, opens a new pool, disables every signing callback and compares both signed artifacts byte for byte. This tests recovery of a completed election. It does not recover a browser draft or the private keys of an unfinished election.
 
+## Which executable to use
+
+Run `lake build` for the Format 2 verifier, `.lake/build/bin/safevote`. The rehearsal, both local polls and the offline example use that same executable. It refuses legacy and diagnostic commands before reading stdin.
+
+Use `make build` for the full development suite. It also builds the signature driver and `safevote-reference`, which the old hosted service and batch tests still need. The poll package and release manifest exclude the reference executable.
+
 ## Pick a starting point
 
 | Command | What it does | What it stores |

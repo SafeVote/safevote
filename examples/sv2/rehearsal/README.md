@@ -4,11 +4,14 @@ A synthetic voter chose Yes on the library measure. After a credential
 replacement voided the first ballot, the voter chose No. The signed public
 record includes both ballots. Only the second contributes to the result.
 
-Run `make verify` from the repository root. It builds the Lean verifier,
-replays `record.svt` in test mode, and compares both receipt files with the
-verified trackers, revisions and counting decisions. The expected result is
-zero Yes votes and one No vote. Verification uses local files once the build
-tools and dependencies are installed.
+Run `make verify` from the repository root. It builds the standalone Format 2
+verifier, `safevote`, replays `record.svt` in test mode, and compares
+both receipt files with the verified trackers, revisions and counting
+decisions. The expected result is zero Yes votes and one No vote. Verification
+uses local files once the build tools and dependencies are installed.
+
+The `safevote` executable accepts only Format 2 commands. The older research
+commands live in a separate executable, `safevote-reference`.
 
 To inspect the Lean report directly after building, run this from the root.
 

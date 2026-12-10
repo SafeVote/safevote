@@ -1,7 +1,7 @@
 name = "safevote"
 version = "0.1.0"
 leanOptions = { warningAsError = true }
-defaultTargets = ["SafeVote", "safevote", "safevote-sig"]
+defaultTargets = ["safevote"]
 
 [[lean_lib]]
 name = "SafeVote"
@@ -17,8 +17,8 @@ name = "safevote"
 root = "Main"
 
 [[lean_exe]]
-name = "safevote-poll"
-root = "PollMain"
+name = "safevote-reference"
+root = "ReferenceMain"
 
 [[lean_exe]]
 name = "safevote-sig"

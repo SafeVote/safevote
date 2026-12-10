@@ -28,7 +28,7 @@ const lean = execFileSync(
 // Private operations never enter through the public verifier. Refusals are
 // fixed codes, with no request bytes in the result or process diagnostics.
 const refuse = (args: string[], input: Uint8Array, expected: string): void => {
-  const p = spawnSync(".lake/build/bin/safevote", args, { input, encoding: "utf8" });
+  const p = spawnSync(".lake/build/bin/safevote-reference", args, { input, encoding: "utf8" });
   assert.equal(p.status, 1);
   assert(p.stderr === "");
   assert(p.stdout === JSON.stringify({ error: expected, ok: false, version: 1 }) + "\n");

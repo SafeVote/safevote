@@ -38,7 +38,7 @@ private def headerRoots (path : String) : IO (List Name) := do
 
 def main : IO Unit := do
   let native ← nativeRoots
-  let poll ← headerRoots "PollMain.lean"
+  let poll ← headerRoots "Main.lean"
   let publicRoots ← headerRoots "wasm/BrowserFormat2.lean"
   let draftRoots ← headerRoots "wasm/BrowserDraft.lean"
   let roots := (`SafeVote.Reconcile.Selection :: (native ++ poll ++ publicRoots ++ draftRoots)).eraseDups

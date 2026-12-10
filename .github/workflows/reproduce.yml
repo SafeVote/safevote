@@ -29,6 +29,7 @@ on:
       - native/**
       - scripts/web-notices.ts
       - Main.lean
+      - ReferenceMain.lean
       - SafeVote.lean
       - SafeVote/**
       - third_party/lean4-hash/**

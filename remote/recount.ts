@@ -94,7 +94,7 @@ export const tabulate: Recounter["tabulate"] = async (pin, config, aggregate, sh
   return totals;
 };
 
-const exe = fileURLToPath(new URL("../.lake/build/bin/safevote", import.meta.url));
+const exe = fileURLToPath(new URL("../.lake/build/bin/safevote-reference", import.meta.url));
 const maxLine = 1048576;
 
 // Snapshot the private receipt before opening a pipe. Never pass it through

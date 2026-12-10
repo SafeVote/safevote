@@ -9,7 +9,7 @@ A build is reproducible when anyone can build the published source and get the s
 | Part | Files |
 | --- | --- |
 | `web` | Every file under `build/web/`, `build/format2-voter/` and `build/organizer-review/` from `make web`. |
-| `verifier` | The Lean verifier `.lake/build/bin/safevote` and the two static libraries that the host library is linked from. |
+| `verifier` | The Format 2 Lean verifier `.lake/build/bin/safevote` and the two static libraries that the host library is linked from. |
 | `native` | The [host library](clients.md) `build/libsafevote.dylib` or `build/libsafevote.so`. Both platforms include the Lean runtime library beside it. |
 | `desk` | Every file in `build/SafeVote Desk.app`, including its bundled copy of `build/wasm/draft.html`. macOS only. |
 

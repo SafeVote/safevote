@@ -19,10 +19,10 @@ import { coreNotices } from "./web-notices.ts";
 const source = resolve(import.meta.dirname, "..");
 const executable = ".lake/build/bin/safevote";
 
-function copy(destination: string, name: string, from = name): void {
-  const input = join(source, from);
+function copy(destination: string, name: string): void {
+  const input = join(source, name);
   const output = join(destination, name);
-  if (!lstatSync(input).isFile()) throw Error("Expected a regular file: " + from);
+  if (!lstatSync(input).isFile()) throw Error("Expected a regular file: " + name);
   mkdirSync(dirname(output), { recursive: true });
   copyFileSync(input, output, constants.COPYFILE_EXCL);
 }
@@ -173,7 +173,7 @@ function packagePoll(destination: string): void {
   mkdirSync(destination, { mode: 0o700 });
   try {
     copyPollFiles(destination);
-    copy(destination, executable, executable + "-poll");
+    copy(destination, executable);
     for (const name of ["poll-config", "poll-store", "format2"])
       copy(destination, "deploy/postgres/" + name + ".ts");
     install(destination, "deploy");

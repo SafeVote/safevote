@@ -22,7 +22,7 @@ export async function finalCommitment(
   file: string,
   frozenClose: string,
 ): Promise<FinalCommitment> {
-  const bin = fileURLToPath(new URL("../.lake/build/bin/safevote", import.meta.url));
+  const bin = fileURLToPath(new URL("../.lake/build/bin/safevote-reference", import.meta.url));
   const child = spawn(bin, ["recount", pin], { stdio: ["pipe", "pipe", "inherit"] });
   const digest = createHash("sha256");
   const response: Buffer[] = [];

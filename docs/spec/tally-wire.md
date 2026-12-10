@@ -120,7 +120,10 @@ Use `make verify-tally` to replay the synthetic records and refusals.
 
 ## Check which ballots counted
 
-Run `.lake/build/bin/safevote verify-disposition test PIN CODE < packet.svt`
+Build the standalone verifier with `lake build safevote`. For the
+[signed example and two receipts](../../examples/sv2/rehearsal/), run `make verify`.
+For your own test record, run
+`.lake/build/bin/safevote verify-disposition test PIN CODE < packet.svt`
 or call the Wasm client's `verifyDisposition` with the same pins and bytes.
 Lean verifies the full tally before returning the usual result plus a
 `ballots` array in log order. Each row contains the log `position`, hex

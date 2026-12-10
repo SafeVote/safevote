@@ -29,7 +29,7 @@ Use the pinned Lean toolchain and Node with built-in SQLite and Web Crypto. The 
 make build
 PIN=$(cat examples/box-1/fingerprint.txt)
 cat examples/box-1/superseded.json examples/box-1/record.ndjson | \
-  .lake/build/bin/safevote recount-with-receipt "$PIN"
+  .lake/build/bin/safevote-reference recount-with-receipt "$PIN"
 node remote/cli.ts verify "$PIN" examples/box-1/record.ndjson examples/box-1/counted.json
 ```
 

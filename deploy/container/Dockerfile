@@ -8,7 +8,7 @@
 # in this directory.
 #
 # Build from the repository root:
-#   docker build -f deploy/container/Dockerfile -t safevote-rehearsal:local .
+#   docker build --target runtime -f deploy/container/Dockerfile -t safevote-rehearsal:local .
 #
 # The browser and verifier use the same pinned Lean sources. Compiler
 # checkouts and the WASI SDK stay out of the rehearsal runtime.
@@ -34,12 +34,12 @@ RUN ./scripts/install-lean.sh
 
 # --- Verifier executable ----------------------------------------------------
 FROM elan AS lean
-COPY lakefile.toml lake-manifest.json Main.lean ReconcileMain.lean SafeVote.lean ./
+COPY lakefile.toml lake-manifest.json Main.lean ReferenceMain.lean ReconcileMain.lean SafeVote.lean ./
 COPY SafeVote ./SafeVote
 COPY third_party/lean4-hash ./third_party/lean4-hash
-# The default targets also include a signature test driver under tests/sig.
-# Only the library and verifier sources are present in this stage.
-RUN lake build SafeVote safevote
+# Build the current verifier and the older service executable separately.
+# The signature test driver is not part of this image.
+RUN lake build SafeVote safevote safevote-reference
 COPY examples/sv2/rehearsal/ ./examples/sv2/rehearsal/
 # Replay a signed election before compiling the browser modules.
 RUN example=examples/sv2/rehearsal \
@@ -97,6 +97,8 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=web /app /app
 COPY --from=lean /src/.lake/build/bin/safevote /app/.lake/build/bin/safevote
+# Only the old Compose routes still need this separate executable.
+COPY --from=lean /src/.lake/build/bin/safevote-reference /app/.lake/build/bin/safevote-reference
 # Exercise the runtime executable and Node client against both receipts.
 RUN node scripts/verify-example.ts \
  && mkdir -p /data /public /archive && chown node:node /data /public /archive

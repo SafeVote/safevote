@@ -146,7 +146,10 @@ Compare the saved tracker and revision with a unique row. A missing tracker
 means the record cannot confirm that ballot. A false counted flag alone
 does not tell you why a recorded ballot was excluded.
 
-The [offline example](../scripts/verify-example.ts) uses the Node binding.
+Run `make verify` to check [both sample receipts](../examples/sv2/rehearsal/).
+The [offline example](../scripts/verify-example.ts) passes the standalone
+Format 2 executable `safevote` to the Node binding. The legacy commands
+remain available separately in `safevote-reference`.
 `make clients` compares each binding’s response bytes with native Lean on
 valid and empty results, a wrong signed total, truncation and boundary inputs.
 

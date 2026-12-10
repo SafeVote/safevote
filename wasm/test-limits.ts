@@ -64,7 +64,7 @@ export async function checkElectionLimits(
   }
   const expected = trials.map((trial) => {
     const native = runPublicVerifier(
-      ".lake/build/bin/safevote",
+      ".lake/build/bin/safevote-reference",
       ["recount", trial.pin],
       Buffer.from((trial.prefix ? prefix : "") + trial.tail),
       1 << 20,

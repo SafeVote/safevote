@@ -100,8 +100,7 @@ jobs:
         with:
           path: .lake/build
           key: lake-build-v1-${{ steps.pins.outputs.key }}-${{ hashFiles('lake-manifest.json', 'lakefile.toml', '**/*.lean') }}
-      - name: Check prerequisites and build the shared executables
-        id: build
+      - name: Check prerequisites and the Lake cache
         env:
           EXACT: ${{ steps.lake.outputs.cache-hit }}
         run: |
@@ -110,7 +109,23 @@ jobs:
             exit 1
           fi
           make doctor PINNED=1
-          make build
+      # A restored development build already contains the legacy modules.
+      # On a miss, keep the default build for the full suite to reuse.
+      - name: Build and verify the standard CLI without npm or legacy code
+        if: matrix.suite == 'core' && steps.lake.outputs.cache-hit != 'true'
+        run: |
+          mkdir "$RUNNER_TEMP/no-npm"
+          ln -s /usr/bin/false "$RUNNER_TEMP/no-npm/npm"
+          export PATH="$RUNNER_TEMP/no-npm:$PATH"
+          lake build
+          test -x .lake/build/bin/safevote
+          make verify
+          test ! -e .lake/build/bin/safevote-reference
+          test ! -e .lake/build/lib/lean/SafeVote/Wire.olean
+          test ! -e node_modules
+      - name: Build the shared executables
+        id: build
+        run: make build
       - name: Save the shared Lake build
         if: matrix.suite == 'core' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.lake.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

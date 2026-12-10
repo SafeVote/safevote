@@ -51,7 +51,7 @@ export const read = (file: PathLike): unknown => JSON.parse(readFileSync(file, "
 /** Writes a new owner-only JSON file and refuses to replace an existing one. */
 export const save = (file: PathLike, value: unknown): void =>
   writeFileSync(file, JSON.stringify(value) + "\n", { mode: 0o600, flag: "wx", flush: true });
-const exe = fileURLToPath(new URL("../.lake/build/bin/safevote", import.meta.url));
+const exe = fileURLToPath(new URL("../.lake/build/bin/safevote-reference", import.meta.url));
 // One-shot checks sit on the hosted request path, so a stuck verifier must not hold it.
 const verifyTimeoutMs = 30000;
 /** A fresh 2048-bit RSA private key as PKCS#8 PEM. */

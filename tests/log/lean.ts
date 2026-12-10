@@ -1,11 +1,11 @@
-// The Lean side of the comparison: `safevote log`, one process for a batch of requests.
+// The Lean side of the comparison: `safevote-reference log`, one process for a batch of requests.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isFields, type Reply } from "./answer.ts";
 
 /** Where the built Lean executable is expected. */
 export const leanExecutable: string = fileURLToPath(
-  new URL("../../.lake/build/bin/safevote", import.meta.url),
+  new URL("../../.lake/build/bin/safevote-reference", import.meta.url),
 );
 
 function replyOf(line: string): Reply {

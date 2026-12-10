@@ -1,7 +1,7 @@
 // Synthetic rows in the shape of the example structures of
 // SafeVote/Cbor/Examples.lean, which follow the draft schema of format 2
 // (docs/spec/schema.cddl): a definition cut down to five fields, the header of a
-// ballot and a credential. `safevote cbor row` reads exactly these. Every byte
+// ballot and a credential. `safevote-reference cbor row` reads exactly these. Every byte
 // and every word comes from the seeded generator.
 import { encode, type Value } from "../reference/cbor.ts";
 import type { Rng } from "../fuzz/prng.ts";

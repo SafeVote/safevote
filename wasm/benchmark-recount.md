@@ -1,6 +1,6 @@
 # Observe a streamed Lean recount in a browser
 
-Run this opt-in probe from the repository root. It accepts only the committed synthetic example (`sample`, the default) or the deterministic six-admission test case (`interleaved`, seed 42). It cannot select an external record. Use a trusted local Wasm build and the matching native Lean executable.
+Run this opt-in probe from the repository root. It accepts only the committed synthetic example (`sample`, the default) or the deterministic six-admission test case (`interleaved`, seed 42). It cannot select an external record. Use a trusted local Wasm build and the matching native Lean executable, `safevote-reference`.
 
 ```sh
 CHROMIUM=/path/to/chromium make wasm-recount-benchmark

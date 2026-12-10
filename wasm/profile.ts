@@ -336,7 +336,7 @@ if (!isMainThread) {
       pin,
       op: "recount",
       input,
-      expected: execFileSync(".lake/build/bin/safevote", ["recount", pin], {
+      expected: execFileSync(".lake/build/bin/safevote-reference", ["recount", pin], {
         input,
         encoding: "utf8",
       }).trimEnd(),

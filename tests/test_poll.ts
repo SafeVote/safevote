@@ -12,6 +12,7 @@ import {
   symlinkSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -49,23 +50,38 @@ if (postgres) {
     "tests",
   ])
     assert(!existsSync(join(root, path)), "unexpected poll file: " + path);
-  // The shipped executable must reject removed commands without waiting for EOF.
-  for (const args of [[], ["recount", "00".repeat(32)], ["private-box"], ["tabulate"], ["log"]]) {
-    const cli = spawn(join(root, ".lake/build/bin/safevote"), args, { cwd, timeout: 10000 });
-    let reply = "";
-    cli.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-      reply += chunk;
-    });
-    await once(cli, "close");
-    assert.equal(cli.exitCode, 1);
-    assert.equal(reply, "refuse invalid-arguments\n");
-  }
 } else {
   copyPollFiles(root);
   copyFileSync("remote/format2/store.ts", join(root, "remote/format2/store.ts"));
   mkdirSync(join(root, ".lake/build/bin"), { recursive: true });
   for (const name of [".lake/build/bin/safevote", "remote/organizer/node_modules"])
     symlinkSync(resolve(name), join(root, name));
+}
+const executable = join(root, ".lake/build/bin/safevote");
+assert.deepEqual(
+  readdirSync(dirname(executable)),
+  ["safevote"],
+  "the poll must not contain safevote-reference",
+);
+// The shipped executable must reject removed commands without waiting for EOF.
+for (const args of [
+  [],
+  ["recount", "00".repeat(32)],
+  ["recount-with-receipt", "00".repeat(32)],
+  ["private-box"],
+  ["tabulate"],
+  ["log"],
+  ["cbor", "lines"],
+  ["ballot-header"],
+]) {
+  const cli = spawn(executable, args, { cwd, timeout: 10000 });
+  let reply = "";
+  cli.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+    reply += chunk;
+  });
+  await once(cli, "close");
+  assert.equal(cli.exitCode, 1);
+  assert.equal(reply, "refuse invalid-arguments\n");
 }
 const browser = await launchChromium(process.env["CHROMIUM"]);
 const child = spawn(
@@ -219,7 +235,7 @@ try {
   }
   function verify(command: string, bytes: Buffer) {
     const result = runPublicVerifier(
-      ".lake/build/bin/safevote",
+      executable,
       [command, "test", definition, election],
       bytes,
       4096,

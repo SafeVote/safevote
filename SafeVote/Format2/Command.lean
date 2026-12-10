@@ -1,3 +1,4 @@
+import SafeVote.BoundedInput
 import SafeVote.Format2.Recording
 import SafeVote.Format2.Reissue
 import SafeVote.Format2.Recorded
@@ -18,15 +19,6 @@ import SafeVote.Format2.TestCheckpoint
 import SafeVote.Format2.TestEnrollment
 
 namespace SafeVote.Format2.Command
-
-/-- Read through EOF, or stop as soon as the request exceeds the byte budget. -/
-def readRequest (s : IO.FS.Stream) (limit : Nat) : IO ByteArray := do
-  let mut bytes := ByteArray.empty
-  repeat
-    let chunk ← s.read (min 65536 (limit + 1 - bytes.size)).toUSize
-    bytes := bytes ++ chunk
-    if chunk.isEmpty || bytes.size > limit then return bytes
-  return bytes
 
 private def digest (hex : String) : Option ByteArray := do
   guard (hex.utf8ByteSize == 64)
@@ -98,9 +90,8 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
   | .ok message => IO.println message; return 0
   | .error reason => IO.println ("refuse " ++ reason); return 1
 
-/-- Dispatch only bounded Format 2 requests. Unknown commands pass through
-    untouched so the caller can refuse them or run the reference tools. -/
-def run (input : IO.FS.Stream) (args : List String) (fallback : IO UInt32) : IO UInt32 := do
+/-- Reject unknown commands before reading any request bytes. -/
+def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let op :: rest := args then
     let enrollment : Option SafeVote.Format2.TestEnrollment.Op := match op with
       | "prepare-enrollment" => some .prepare
@@ -172,6 +163,7 @@ def run (input : IO.FS.Stream) (args : List String) (fallback : IO UInt32) : IO 
   if let "verify-operation" :: rest := args then return ← verify input rest .operation
   if let "verify-disposition" :: rest := args then return ← verify input rest .disposition
   if let "verify-tally" :: rest := args then return ← verify input rest .tally
-  fallback
+  IO.println "refuse invalid-arguments"
+  return 1
 
 end SafeVote.Format2.Command

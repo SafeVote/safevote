@@ -16,7 +16,7 @@ def test(work, archive, trials, bits):
         raise SystemExit("Use the pinned Lean toolchain")
     dist = hacl_dist(work, archive)
     test_hacl_alloc(work, dist, wide=bits == 64)
-    run("lake", "build", "safevote", "SafeVote:static", "Hash:static")
+    run("lake", "build", "safevote-reference", "SafeVote:static", "Hash:static")
     portable = dist / "portable-gcc-compatible"
     cc = [os.environ.get("CC", "cc"), "-std=c11", "-O2", "-DNDEBUG", "-D_DEFAULT_SOURCE",
           "-I" + output("lean", "--print-prefix") + "/include", f"-I{portable}",
@@ -68,15 +68,15 @@ def test(work, archive, trials, bits):
                 print(f"  {suffix} process ms: median {median(times):.1f}, "
                       f"range {min(times):.1f}–{max(times):.1f}", flush=True)
 
-    for driver in ("Seal", "AuthenticatedDraft", "Tally", "Main"):
-        if driver == "Main":
-            source = IR / "Main.c"
+    for driver in ("Seal", "AuthenticatedDraft", "Tally", "ReferenceMain"):
+        if driver == "ReferenceMain":
+            source = IR / "ReferenceMain.c"
         else:
             source = work / f"{driver}.c"
             run("lake", "env", "lean", "-c", source, f"tests/{driver}.lean")
         for suffix, extra in (("lean", []), ("hacl", injected)):
             run(*leanc, "-o", work / f"{driver}-{suffix}", source, *extra, *libraries)
-        if driver != "Main":
+        if driver != "ReferenceMain":
             compare(driver, driver, ["with-profile"] if driver == "Seal" else [])
             continue
         example = ROOT / "examples/box-1"

@@ -66,7 +66,9 @@ export interface Input {
   chunk: number;
 }
 
-const executable = fileURLToPath(new URL("../../.lake/build/bin/safevote", import.meta.url));
+const executable = fileURLToPath(
+  new URL("../../.lake/build/bin/safevote-reference", import.meta.url),
+);
 const isFields = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const isCount = (value: unknown): value is number =>

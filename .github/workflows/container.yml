@@ -24,6 +24,9 @@ on:
       - scripts/build-dev.ts
       - scripts/web-notices.ts
       - scripts/integrity.ts
+      - scripts/verify-example.ts
+      - examples/sv2/rehearsal/**
+      - clients/typescript/**
       - lakefile.toml
       - lake-manifest.json
       - SafeVote.lean
@@ -35,6 +38,7 @@ on:
       - ui/**
       - remote/**
       - Main.lean
+      - ReferenceMain.lean
       - ReconcileMain.lean
       - package.json
       - package-lock.json
@@ -112,7 +116,7 @@ jobs:
           # The private receipt is the first line. The public record follows.
           cat "$RUNNER_TEMP/receipt.json" "$RUNNER_TEMP/record.ndjson" \
             | docker compose run --rm --no-deps -T election \
-              sh -c '.lake/build/bin/safevote recount-with-receipt "$(cat /data/rehearsal/public/fingerprint.txt)"' \
+              sh -c '.lake/build/bin/safevote-reference recount-with-receipt "$(cat /data/rehearsal/public/fingerprint.txt)"' \
             | tee "$RUNNER_TEMP/summary.json"
           grep -q '"ok":true' "$RUNNER_TEMP/summary.json"
           grep -q '"check":"verified-recount"' "$RUNNER_TEMP/summary.json"
@@ -205,7 +209,7 @@ jobs:
           # The private receipt is the first line. The public record follows.
           cat "$RUNNER_TEMP/receipt.json" "$RUNNER_TEMP/record.ndjson" \
             | docker compose run --rm --no-deps -T election \
-              sh -c '.lake/build/bin/safevote recount-with-receipt "$(cat /data/rehearsal/public/fingerprint.txt)"' \
+              sh -c '.lake/build/bin/safevote-reference recount-with-receipt "$(cat /data/rehearsal/public/fingerprint.txt)"' \
             | tee "$RUNNER_TEMP/summary.json"
           grep -q '"ok":true' "$RUNNER_TEMP/summary.json"
           grep -q '"check":"verified-recount"' "$RUNNER_TEMP/summary.json"

@@ -1,7 +1,6 @@
 // Opt-in, offline sv-box-1 benchmark. Every input is public and synthetic.
 // Run with "node wasm/benchmark-seal.ts --help". Never use these draws to vote.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, tmpdir } from "node:os";
@@ -9,6 +8,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
+import { runBox } from "../remote/native-box.ts";
 import { B, W } from "../remote/shared.ts";
 import { coreNotices, haclNotices } from "../scripts/web-notices.ts";
 import { observe, withSealMemory } from "./observe-memory.ts";
@@ -112,24 +112,7 @@ const fixture = B.json([
   [pin, config],
   [voter, "1", marks.map(String), draws],
 ]);
-const native = fieldsOf(
-  parse(
-    execFileSync(
-      "python3",
-      [
-        "-c",
-        `
-import pathlib, sys
-sys.path.insert(0, "clients/python")
-from safevote import SafeVote
-library = pathlib.Path("build") / ("libsafevote.dylib" if sys.platform == "darwin" else "libsafevote.so")
-sys.stdout.buffer.write(SafeVote(library.resolve()).seal_bytes(sys.stdin.buffer.read()))
-`,
-      ],
-      { input: fixture, encoding: "utf8" },
-    ),
-  ),
-);
+const native = fieldsOf(parse(await runBox("private-box", fixture)));
 assert.equal(native["ok"], true, "native Lean refused the synthetic fixture");
 const result = fieldsOf(native["result"]);
 assert.equal(result["check"], "box-seal");

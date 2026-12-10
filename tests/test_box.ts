@@ -398,7 +398,7 @@ async function exercise(): Promise<void> {
   // Lean stops reading at the first refusal and exits. If the rest of the input is not yet
   // written, that write fails with EPIPE. Only a refusal may leave input unread.
   const streamTicket = (input: string): Record<string, unknown> => {
-    const child = spawnSync(".lake/build/bin/safevote", ["recount-with-receipt", pin], {
+    const child = spawnSync(".lake/build/bin/safevote-reference", ["recount-with-receipt", pin], {
       input,
       encoding: "utf8",
     });

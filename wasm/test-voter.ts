@@ -20,10 +20,14 @@ function recountCase() {
   tally[2][0] = "2";
   const changed = rows.map((row) => JSON.stringify(row) + "\n").join("");
   const native = (text: string, status: number) => {
-    const result = spawnSync(".lake/build/bin/safevote", ["recount-with-receipt", fingerprint], {
-      input: ticket + "\n" + text,
-      encoding: "utf8",
-    });
+    const result = spawnSync(
+      ".lake/build/bin/safevote-reference",
+      ["recount-with-receipt", fingerprint],
+      {
+        input: ticket + "\n" + text,
+        encoding: "utf8",
+      },
+    );
     assert.equal(result.status, status, result.stderr);
     return fieldsOf(parse(result.stdout));
   };
