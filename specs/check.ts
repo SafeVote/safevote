@@ -135,7 +135,7 @@ const recording = [
 ];
 const relations: Relation[] = [
   {
-    // Proposed independent assignment authority. No implementation replay yet.
+    // Local traces exercise the stores. The independent authority remains a design.
     file: "assignment-recovery",
     step: "step",
     holds: [
@@ -144,6 +144,7 @@ const relations: Relation[] = [
       "currentServiceOnly",
       "noStaleGrants",
       "onlyAssignedAccount",
+      "permanentRetirement",
       "serializedCheckpoints",
     ],
     simulate: ["assignmentRecovery", 1000, 40],

@@ -14,6 +14,9 @@ const entries = [
   "remote/organizer/format2.ts",
   "remote/organizer/assignments.ts",
   "remote/organizer/management.ts",
+  "remote/organizer/poll-access.ts",
+  "remote/organizer/recent-accounts.ts",
+  "remote/organizer/handover.ts",
   "remote/organizer/lifecycle.ts",
   "remote/organizer/review.ts",
   "remote/organizer/proposal.ts",
@@ -35,6 +38,7 @@ const accountPackages = [
   "better-auth/node",
   "@better-auth/passkey",
 ];
+const succession = "remote/organizer/succession.ts";
 const allowed = new Map<string, readonly string[]>([
   ["remote/format2/authorities.ts", ["remote/format2/checkpoint.ts", "remote/format2/signing.ts"]],
   [
@@ -75,7 +79,10 @@ const allowed = new Map<string, readonly string[]>([
     "remote/organizer/identity.ts",
     ["node:sqlite", "node:crypto", "node:stream/consumers", ...accountPackages],
   ],
-  ["remote/organizer/approval-store.ts", ["node:fs", "node:sqlite", "remote/sqlite.ts"]],
+  [
+    "remote/organizer/approval-store.ts",
+    ["node:fs", "node:sqlite", "remote/sqlite.ts", succession],
+  ],
   [
     "remote/organizer/access-checkpoint.ts",
     [
@@ -84,12 +91,17 @@ const allowed = new Map<string, readonly string[]>([
       "node:util",
       "remote/sqlite.ts",
       "remote/organizer/approval-store.ts",
+      succession,
     ],
   ],
   ["remote/sqlite.ts", []],
   ["remote/organizer/format2.ts", ["remote/format2/routes.ts"]],
   ["remote/organizer/assignments.ts", []],
-  ["remote/organizer/management.ts", []],
+  [succession, [fields]],
+  ["remote/organizer/management.ts", [succession]],
+  ["remote/organizer/poll-access.ts", []],
+  ["remote/organizer/handover.ts", [succession]],
+  ["remote/organizer/recent-accounts.ts", [succession]],
   [
     "remote/organizer/lifecycle.ts",
     [recording, "remote/organizer/assignments.ts", "remote/organizer/review-port.ts"],

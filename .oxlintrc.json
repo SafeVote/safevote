@@ -95,6 +95,9 @@
       "files": [
         "**/logic/**",
         "ui/*/session.ts",
+        "remote/organizer/handover.ts",
+        "remote/organizer/recent-accounts.ts",
+        "remote/organizer/succession.ts",
         "scripts/dev/session.ts"
       ],
       "rules": {
@@ -109,6 +112,7 @@
                   "**/*.tsx",
                   "**/components/*",
                   "**/view/*",
+                  "**/role-terminal.ts",
                   "**/view/**"
                 ],
                 "message": "Logic has no markup. It hands plain state to whatever draws it. See docs/interfaces.md."
@@ -240,6 +244,7 @@
         "**/view/**",
         "ui/*/view.tsx",
         "remote/organizer/operation.tsx",
+        "scripts/dev/role-terminal.ts",
         "scripts/dev/view.tsx"
       ],
       "rules": {
@@ -252,6 +257,9 @@
                   "**/logic/*",
                   "**/logic/**",
                   "**/session.ts",
+                  "**/handover.ts",
+                  "**/succession.ts",
+                  "**/recent-accounts.ts",
                   "**/operation-port.ts"
                 ],
                 "allowTypeImports": true,

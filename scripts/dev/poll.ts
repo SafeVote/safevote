@@ -11,6 +11,9 @@ import type { CreateStore } from "./election.ts";
 import { electionService } from "../../remote/format2/service.ts";
 import { startVoterServer } from "../../remote/format2/voter-server.ts";
 import { openAccessCheckpoint } from "../../remote/organizer/access-checkpoint.ts";
+import { handover } from "../../remote/organizer/handover.ts";
+import { bindPollAccess } from "../../remote/organizer/poll-access.ts";
+import { roleCommand, roleTerminal, roleMessage } from "./role-terminal.ts";
 import { management, pollAccess } from "../../remote/organizer/management.ts";
 import type { PollDirectory, PollBinding } from "../../remote/organizer/approval-store.ts";
 import { bindLifecycle } from "../../remote/organizer/lifecycle.ts";
@@ -32,6 +35,7 @@ interface Options {
   reopen: (pins: Pins) => Promise<RecordingStore>;
   roll: TestRoll;
   id: string;
+  recent: (reference: string) => boolean;
   prompt: (text: string) => Promise<string>;
   install: (grant: ManageFormat2 | undefined) => void;
 }
@@ -82,13 +86,10 @@ export async function runPoll(options: Options): Promise<void> {
       const directory = options.openDirectory();
       try {
         if (!port) directory.bindPoll(roles);
-        function active(role: "registrar" | "operator") {
-          return access.active(directory, roles, role);
-        }
-        // Require the exact approved binding even on restart. A previously
-        // withdrawn role stays disabled. Missing or changed bindings stop startup.
+        const bound = bindPollAccess(access, directory, roles);
+        const change = handover(access, directory, roles, options.recent, roleTerminal(prompt));
         for (const role of ["registrar", "operator"] as const)
-          if (!active(role)) console.log("Access remains revoked for " + role + ".");
+          if (!bound.active(role)) console.log("Access remains revoked for " + role + ".");
         const store = port ? await options.reopen(pins) : await options.createStore(pins, history);
         try {
           const witness = async (note: Buffer) => operators.witness(note);
@@ -106,7 +107,7 @@ export async function runPoll(options: Options): Promise<void> {
             question,
             head: service.voter.head,
             registrar: {
-              reference: registrar,
+              reference: bound.registrar,
               ...(recovered?.replacement && { completed: recovered.replacement }),
               body: roles.body,
               credential: roles.credential,
@@ -117,7 +118,7 @@ export async function runPoll(options: Options): Promise<void> {
               },
             },
             operator: {
-              reference: operator,
+              reference: bound.operator,
               async finish(head) {
                 // A failed finalization can still leave a durable freeze. Stop
                 // signing before it commits, even if the closing journal needs a retry.
@@ -138,7 +139,11 @@ export async function runPoll(options: Options): Promise<void> {
             assets,
             port,
           });
-          const binding = management(grant, active);
+          const binding = management(
+            grant,
+            (role) => bound.active(role),
+            () => bound.serial(),
+          );
           try {
             install(binding.grant);
             if (port) console.log("Poll reopened " + site.origin);
@@ -157,28 +162,15 @@ export async function runPoll(options: Options): Promise<void> {
             }
             for (;;) {
               const command = await prompt(
-                "Enter primary, second or replacement followed by a request file path to sign. Enter second or replacement alone for that assignment, restart to reopen the poll, revoke registrar or revoke operator to remove access, or quit to retire all devices.",
+                "Enter primary, second or replacement followed by a request file path to sign. Enter second or replacement alone for that assignment, restart to reopen the poll, revoke registrar or revoke operator to remove access, assign registrar or assign operator to fill a vacancy, or quit to retire all devices.",
               );
               if (command === "quit") return;
               if (command === "restart") break;
-              if (command === "revoke registrar" || command === "revoke operator") {
-                const role = command === "revoke registrar" ? "registrar" : "operator";
-                const consequence =
-                  role === "operator"
-                    ? "This account will lose access to closing and tally downloads."
-                    : "This account will lose access to key replacement.";
-                const confirm = await prompt(
-                  "Type " +
-                    command +
-                    " to confirm. " +
-                    consequence +
-                    " This cannot be undone for this poll.",
-                );
-                if (confirm !== command) console.log("Role unchanged.");
-                else {
-                  access.revoke(directory, roles, role);
-                  console.log("Revoked " + role + ". Work already started may finish.");
-                }
+              const request = roleCommand(command);
+              if (request) {
+                const result = await change(request.action, request.role);
+                console.log(roleMessage(result, request.role));
+                if (result === "assigned") break;
                 continue;
               }
               if (closed) {

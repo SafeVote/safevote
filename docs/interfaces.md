@@ -12,6 +12,8 @@ In the [developer rehearsal](../scripts/dev/app.tsx), the host reads the link, c
 
 The [organizer action panel](../remote/organizer/operation.tsx) renders the assigned action, confirmation and result. Its [session](../remote/organizer/logic/operation.ts) invalidates the snapshot on account changes. Only the [host](../remote/organizer/operation-host.tsx) makes requests and downloads evidence.
 
+The [operator terminal](../scripts/dev/role-terminal.ts) parses commands, presents prompts and translates results. The [handover session](../remote/organizer/handover.ts) receives a dialog and a freshness check through ports. The [host](../scripts/dev/poll.ts) connects these to the live stores and drains the old binding before reopening. The terminal never decides whether an account may take over.
+
 The [hosted Format 2 voter](../ui/format2-voter/README.md) keeps the current screen and choices in plain data. Its host passes selected files to the assignment and signature readers. The view never sees the assignment contents, retry key or pending packet. The session provides the request and receipt only to the download port.
 
 The [offline receipt checker](../ui/receipt/README.md) accepts two trusted codes, a saved receipt and an SVT1 record. It shares the bounded file reader with the comparison tool. Only the public Lean verifier enters its worker.

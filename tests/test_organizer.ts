@@ -520,7 +520,13 @@ try {
     startOrganizer(dir, { port: 0, rateLimits: { manage: 0 } }),
     /invalid-rate-limits/,
   );
-  app = await startOrganizer(dir, { port: 0 });
+  const observed: [string, number][] = [];
+  app = await startOrganizer(dir, {
+    port: 0,
+    onReference(reference, authenticatedAt) {
+      observed.push([reference, authenticatedAt]);
+    },
+  });
   assert.equal(statSync(join(dir, "session-secret")).mode & 0o777, 0o600);
   const landing = await send("/");
   assert.equal(landing.status, 200);
@@ -551,7 +557,8 @@ try {
   assert.deepEqual(Buffer.from(await landing.arrayBuffer()), dashboard);
   assert.deepEqual(Buffer.from(await (await send("/register")).arrayBuffer()), dashboard);
   await removedRoutes(dir, {});
-  const signed = signIn(dir, "signed");
+  const signedAt = Math.floor(Date.now() / 1000) - 120;
+  const signed = signIn(dir, "signed", signedAt * 1000 + 789);
   await removedRoutes(dir, signed);
   for (const path of ["operation", "review", "reference"])
     await refused(send("/manage/" + path), 401, "sign-in-required");
@@ -561,8 +568,19 @@ try {
   assert.deepEqual(await json(send("/manage/operation", undefined, undefined, signed)), {
     operation: null,
   });
-  const { reference } = await json(send("/manage/reference", undefined, undefined, signed));
+  await refused(send("/manage/reference", {}, undefined, signed), 404, "not-found");
+  assert.deepEqual(await json(send("/manage/session", undefined, undefined, signed)), {
+    signedIn: true,
+    google: false,
+  });
+  assert.deepEqual(observed, []);
+  const referenceResponse = await send("/manage/reference", undefined, undefined, signed);
+  assert.equal(referenceResponse.status, 200);
+  const referenceBody = await json(referenceResponse);
+  const { reference } = referenceBody;
   assert(typeof reference === "string" && /^[A-Za-z0-9_-]{43}$/.test(reference));
+  assert.deepEqual(referenceBody, { reference });
+  assert.deepEqual(observed, [[reference, signedAt]]);
   for (const path of ["api/finish", "api/replace", "approve", "propose"])
     await refused(send("/manage/" + path, {}, undefined, signed), 404, "not-found");
   await refused(send("/manage/approve", {}, "https://untrusted.invalid"), 403, "wrong-origin");

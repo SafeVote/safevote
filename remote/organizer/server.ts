@@ -191,6 +191,8 @@ export interface OrganizerOptions {
    */
   trustedProxies?: number;
   rateLimits?: Partial<RateLimits>;
+  /** Observe a signed-in account requesting its own reference. Sign-in time is in Unix seconds. */
+  onReference?: (reference: string, authenticatedAt: number) => void;
   /** Opt in to the authenticated registrar and operator routes for a pinned election. */
   format2?: ManageFormat2;
   /** Public review and consent only, assigned to an authenticated organizer. */
@@ -211,6 +213,7 @@ export async function startOrganizer(
     google,
     trustedProxies = 0,
     rateLimits,
+    onReference,
     format2,
     review,
     propose,
@@ -331,8 +334,11 @@ export async function startOrganizer(
           return send(200, { review: null, canPropose: true });
         return send(200, { review: assigned?.read() ?? null });
       }
-      if (req.method === "GET" && path === "/manage/reference")
-        return send(200, { reference: reference(actor) });
+      if (req.method === "GET" && path === "/manage/reference") {
+        const ref = reference(actor);
+        onReference?.(ref, session.authenticatedAt);
+        return send(200, { reference: ref });
+      }
       // Sign-up is open, so an address is limited across all of its accounts too.
       manageLimit("address " + address);
       manageLimit("account " + actor.subject);

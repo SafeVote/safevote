@@ -142,6 +142,7 @@ spec: specs/node_modules/.safevote-stamp
 
 spec-test: build specs/node_modules/.safevote-stamp
 	node specs/mbt/management.ts
+	node specs/mbt/assignment-recovery.ts
 	node specs/mbt/recording.ts
 	node specs/mbt/intake.ts
 
@@ -164,6 +165,9 @@ hosted-format2-test: poll-cli hosted-install
 	node tests/test_format2_assignments.ts
 	node tests/test_approval_store.ts
 	node tests/test_access_checkpoint.ts
+	node tests/test_succession.ts
+	node tests/test_recent_accounts.ts
+	node tests/test_handover.ts
 	node tests/test_format2_voter_server.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-routes.ts

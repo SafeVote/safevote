@@ -97,6 +97,14 @@ function malformed(path: string) {
 }
 
 const third = Buffer.alloc(32, 2).toString("base64url");
+const fourth = Buffer.alloc(32, 3).toString("base64url");
+const initial = {
+  registrar: first,
+  operator: second,
+  serial: 0,
+  registrarSuccessor: null,
+  operatorSuccessor: null,
+};
 const poll: PollBinding = {
   id,
   scope,
@@ -110,6 +118,8 @@ const roles = ["registrar", "operator"] as const;
 
 function refused(db: PollDirectory, binding: PollBinding, error = /approval-mismatch/) {
   assert.throws(() => db.bindPoll(binding), error);
+  assert.throws(() => db.snapshot(binding), error);
+  assert.throws(() => db.change(binding, initial, "registrar", null), error);
   for (const role of roles) {
     assert.throws(() => db.active(binding, role), error);
     assert.throws(() => db.revoke(binding, role), error);
@@ -213,7 +223,7 @@ function pollRestart(path: string) {
   }
 }
 
-function upgrade(path: string) {
+function upgrade(path: string, version: 1 | 2) {
   // An approval-only journal predates poll assignments. Reopening a running
   // poll must never create its missing directory as a side effect.
   const old = new DatabaseSync(path);
@@ -230,17 +240,52 @@ function upgrade(path: string) {
     const insert = old.prepare("INSERT INTO approvals VALUES(?,?,?,?,?,?)");
     insert.run(id, first, scope.definition, scope.roll, scope.code, 1);
     insert.run("pending", first, scope.definition, scope.roll, scope.code, 0);
+    if (version === 2) {
+      old.exec(`
+        ALTER TABLE approvals ADD COLUMN poll_bound INTEGER NOT NULL DEFAULT 0 CHECK(poll_bound IN (0,1));
+        UPDATE approvals SET poll_bound=1 WHERE approved=1;
+        CREATE TABLE poll_bindings (
+          id TEXT PRIMARY KEY REFERENCES approvals(id),
+          registrar TEXT NOT NULL, definition TEXT NOT NULL, roll TEXT NOT NULL, code TEXT NOT NULL,
+          issuer TEXT NOT NULL, operator TEXT NOT NULL CHECK(operator <> registrar),
+          body BLOB NOT NULL CHECK(length(body) BETWEEN 1 AND 1048576),
+          credential BLOB NOT NULL CHECK(length(credential) BETWEEN 1 AND 1048576),
+          registrar_revoked INTEGER NOT NULL DEFAULT 0 CHECK(registrar_revoked IN (0,1)),
+          operator_revoked INTEGER NOT NULL DEFAULT 0 CHECK(operator_revoked IN (0,1))
+        ) STRICT;
+        PRAGMA user_version=2;
+      `);
+      old
+        .prepare("INSERT INTO poll_bindings VALUES(?,?,?,?,?,?,?,?,?,1,0)")
+        .run(
+          id,
+          first,
+          scope.definition,
+          scope.roll,
+          scope.code,
+          poll.issuer,
+          second,
+          poll.body,
+          poll.credential,
+        );
+    }
   } finally {
     old.close();
   }
-  assert.throws(() => openApprovalStore(path, false), /wrong-approval-store/);
-  const db = openApprovalStore(path);
+  if (version === 1) assert.throws(() => openApprovalStore(path, false), /wrong-approval-store/);
+  const db = openApprovalStore(path, version === 1);
   try {
     assert.equal(db.approved(id, first, scope), true);
     assert.equal(db.approved("pending", first, scope), false);
     refused(db, { ...poll, id: "pending" });
     db.bindPoll(poll);
-    assert.equal(db.active(poll, "registrar"), true);
+    const state = db.snapshot(poll);
+    if (version === 1) assert.deepEqual(state, initial);
+    else {
+      assert.deepEqual(state, { ...initial, registrar: null, serial: 1 });
+      db.change(poll, state, "registrar", third);
+      assert.equal(db.snapshot(poll).registrar, third);
+    }
   } finally {
     db.close();
   }
@@ -260,6 +305,13 @@ function damagedPoll(path: string) {
       ["approvals SET poll_bound", "0", "1"],
       ["poll_bindings SET registrar_revoked", "2", "1"],
       ["poll_bindings SET operator_revoked", "-1", "0"],
+      ["poll_bindings SET registrar_retired", "1", "0"],
+      ["poll_bindings SET operator_retired", "-1", "0"],
+      ["poll_bindings SET registrar_successor", `'${third}' || char(0) || 'tail'`, "NULL"],
+      ["poll_bindings SET registrar_successor", "'bad'", "NULL"],
+      ["poll_bindings SET registrar_successor", `'${first}'`, "NULL"],
+      ["poll_bindings SET registrar_successor", `'${second}'`, "NULL"],
+      ["poll_bindings SET operator_successor", `'${third}'`, "NULL"],
       ["poll_bindings SET body", "x'010003'", "x'010002'"],
     ] as const) {
       raw.exec(`UPDATE ${field}=${bad}`);
@@ -355,17 +407,87 @@ async function pollRace(path: string) {
   }
 }
 
+async function successionRace(path: string) {
+  const db = openApprovalStore(path);
+  try {
+    db.stage(id, first, scope);
+    db.approve(id, first, scope);
+    db.bindPoll(poll);
+    assert.deepEqual(db.snapshot(poll), initial);
+    // @ts-expect-error A JavaScript writer must still supply a complete prior.
+    assert.throws(() => db.change(poll, null, "registrar", null), /approval-mismatch/);
+    // @ts-expect-error A JavaScript writer may supply an unknown role.
+    assert.throws(() => db.change(poll, initial, "reviewer", null), /invalid-succession/);
+    assert.throws(() => db.change(poll, initial, "registrar", third), /invalid-succession/);
+    db.change(poll, initial, "registrar", null);
+    // The other role is unchanged, but its writer must still refresh the prior.
+    assert.throws(() => db.change(poll, initial, "operator", null), /approval-mismatch/);
+    const withdrawn = db.snapshot(poll);
+    assert.deepEqual(withdrawn, { ...initial, registrar: null, serial: 1 });
+    for (const bad of [first, second, "bad", null])
+      assert.throws(() => db.change(poll, withdrawn, "registrar", bad), /invalid-succession/);
+
+    const replies = await compete(path, [
+      ["appoint", third],
+      ["appoint", fourth],
+    ]);
+    assert.deepEqual(replies.toSorted(), ["approval-mismatch", "ok"]);
+    const [winner, loser] =
+      replies[0] === "ok" ? ([third, fourth] as const) : ([fourth, third] as const);
+    const current = db.snapshot(poll);
+    assert.deepEqual(current, {
+      ...initial,
+      registrar: winner,
+      registrarSuccessor: winner,
+      serial: 2,
+    });
+    const fork = { ...current, registrar: loser, registrarSuccessor: loser };
+    assert.throws(() => db.change(poll, fork, "operator", null), /approval-mismatch/);
+    db.bindPoll(poll);
+    assert.equal(db.active(poll, "registrar"), true);
+    db.revoke(poll, "registrar");
+    db.revoke(poll, "registrar");
+    assert.equal(db.active(poll, "registrar"), false);
+    const retired = db.snapshot(poll);
+    assert.deepEqual(retired, { ...current, registrar: null, serial: 3 });
+    assert.throws(() => db.change(poll, retired, "registrar", loser), /invalid-succession/);
+    db.change(poll, retired, "operator", null);
+    const prior = db.snapshot(poll);
+    assert.throws(() => db.change(poll, prior, "operator", winner), /invalid-succession/);
+    db.change(poll, prior, "operator", loser);
+  } finally {
+    db.close();
+  }
+  const reopened = openApprovalStore(path, false);
+  try {
+    const restored = reopened.snapshot(poll);
+    assert.equal(restored.serial, 5);
+    assert.equal(restored.registrar, null);
+    assert(restored.operator && restored.operator === restored.operatorSuccessor);
+    assert.deepEqual(
+      new Set([restored.registrarSuccessor, restored.operator]),
+      new Set([third, fourth]),
+    );
+    reopened.change(poll, restored, "operator", null);
+    assert.deepEqual(reopened.snapshot(poll), { ...restored, operator: null, serial: 6 });
+  } finally {
+    reopened.close();
+  }
+}
+
 const channel = parentPort;
 if (channel) {
   const [, , path, action, reference] = process.argv;
   assert(path && reference);
   const db = openApprovalStore(path);
+  const prior = action === "appoint" ? db.snapshot(poll) : undefined;
   channel.once("message", () => {
     let reply = "ok";
     try {
       if (action === "stage") db.stage(id, reference, scope);
       else if (action === "bind") db.bindPoll({ ...poll, operator: reference });
       else if (action === "revoke") db.revoke({ ...poll, operator: reference }, "operator");
+      else if (action === "appoint" && prior) db.change(poll, prior, "registrar", reference);
       else assert.fail("unexpected worker action");
     } catch (error) {
       assert(error instanceof Error && error.message === "approval-mismatch");
@@ -386,7 +508,9 @@ if (channel) {
     await race(join(dir, "race.sqlite"));
     pollRestart(join(dir, "poll.sqlite"));
     await pollRace(join(dir, "poll-race.sqlite"));
-    upgrade(join(dir, "upgrade.sqlite"));
+    await successionRace(join(dir, "succession.sqlite"));
+    upgrade(join(dir, "upgrade.sqlite"), 1);
+    upgrade(join(dir, "upgrade-v2.sqlite"), 2);
     damagedPoll(join(dir, "damaged.sqlite"));
     const foreignPath = join(dir, "foreign.sqlite");
     const foreign = new DatabaseSync(foreignPath);
@@ -394,7 +518,7 @@ if (channel) {
     foreign.close();
     assert.throws(() => openApprovalStore(foreignPath), /wrong-approval-store/);
     console.log(
-      "Organizer approvals and poll assignments survived restart, races and independent role revocation.",
+      "Organizer approvals, role succession and revocation survived upgrades, restarts and competing writers.",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

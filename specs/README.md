@@ -2,7 +2,7 @@
 
 Lean implements ballot preparation, admission and the public verifier. Its proofs cover specific computations, including how a signed append preserves the prior log. Quint models how the service coordinates those operations while requests arrive twice or at once, replies are lost, processes stop, the clock passes the deadline, a second writer appears or a witness loses its files.
 
-Most [Quint](https://quint-lang.org) models transcribe the checks in the running code. The [assignment recovery model](assignment-recovery.qnt) explores a proposed design for replacing an organizer after access is withdrawn. Its results apply only to that design. The tables distinguish three kinds of evidence.
+Most [Quint](https://quint-lang.org) models transcribe the checks in the running code. The [assignment recovery model](assignment-recovery.qnt) explores a proposed design for replacing an organizer after access is withdrawn. Its exhaustive results apply only to that design. Four traces also exercise the local assignment stores. The tables distinguish three kinds of evidence.
 
 | Result | Meaning |
 | --- | --- |
@@ -48,7 +48,7 @@ The first column names the invariant. Where an implementation test exists, the t
 
 ### Proposed assignment recovery
 
-The [recovery model](assignment-recovery.qnt) fixes one election, issuer, approved scope and signer roster. Accounts A and B start as registrar and operator. Each role can be withdrawn once, then assigned once to C or D. The host can restart once and a caller can retain one grant. Six scenarios cover succession, competing changes, restart, rollback, swapped assignments with the same serial number and loss of the local copy.
+The [recovery model](assignment-recovery.qnt) fixes one election, issuer, approved scope and signer roster. Accounts A and B start as registrar and operator. After an original account loses access, an unused account C or D can take its place. Retiring the successor leaves that role permanently vacant. Both original and successor accounts are barred from reuse in either role. The host can restart once and a caller can retain one grant. Seven scenarios cover succession, final retirement, competing changes, restart, rollback, swapped assignments with the same serial number and loss of the local copy.
 
 The design assumes authenticated accounts and an independent authority that survives host loss, never rolls back and serializes checkpoint changes with admission of new work. Reopening requires contact with the authority, availability of the original signers and an exact local copy. The model treats signer availability as a yes or no answer. It leaves signer custody, cryptography and work already in progress outside the check.
 
@@ -56,12 +56,13 @@ The design assumes authenticated accounts and an independent authority that surv
 | --- | --- |
 | `rolesSeparated` | The two roles cannot belong to the same account. |
 | `withdrawBeforeTakeover` | Each original holder stays until withdrawal and cannot return afterwards. |
-| `currentServiceOnly` | At each opening, grant issue or invocation, the host must be ready and match the authority's serial number and both assignments. |
+| `currentServiceOnly` | At each opening, grant issue or invocation, the host must be ready and match the authority's serial number, live assignments and retained successor accounts. |
 | `noStaleGrants` | Each admitted grant belongs to the current host generation and checkpoint serial number. |
 | `onlyAssignedAccount` | Each admitted grant names the account currently assigned to the requested role. |
-| `serializedCheckpoints` | The serial number equals both the count of accepted writes and the total number of withdrawals and reassignments implied by the two roles. |
+| `permanentRetirement` | A retired successor stays recorded against a vacant role and cannot hold either role or start work. |
+| `serializedCheckpoints` | The serial number counts accepted writes. It equals the sum of the two role phases, from 0 for the original holder through 1 for withdrawal, 2 for takeover and 3 for final retirement. |
 
-These checks cover the proposed design only. There is no replay against a running service.
+The [local trace replays](#how-the-models-are-tied-to-the-code) cover the SQLite stores and grant checks. The rehearsal has no independent checkpoint authority or signer recovery after host loss.
 
 ### Organizer access
 
@@ -165,7 +166,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-All eleven files typecheck. The 83 scenario tests cover 6 for assignment recovery, 4 for management, 4 for recording, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All eleven files typecheck. The 84 scenario tests cover 7 for assignment recovery, 4 for management, 4 for recording, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -173,7 +174,7 @@ Random walks from a fixed seed. None violated an invariant.
 
 | Instance | Relation | Walks | Steps | Invariants |
 | --- | --- | --- | --- | --- |
-| `assignmentRecovery` | `step` | 1000 | 40 | 6 |
+| `assignmentRecovery` | `step` | 1000 | 40 | 7 |
 | `management` | `step` | 1000 | 40 | 5 |
 | `recording` | `step` | 1000 | 40 | 7 |
 | `freeze` | `stepFreeze` | 1000 | 40 | 11 |
@@ -192,7 +193,7 @@ Assignment recovery, management, recording, freeze and reissue each use the same
 
 | Instance | Relation | States | Invariants that hold |
 | --- | --- | --- | --- |
-| `assignmentRecovery` | `step` | 2,546 | All 6 |
+| `assignmentRecovery` | `step` | 9,064 | All 7 |
 | `management` | `step` | 1,460 | All 5 |
 | `recording` | `step` | 5,243 | All 7 |
 | `freeze` | `stepFreeze` | 26,281 | All 11 |
@@ -273,6 +274,7 @@ npm ci --prefix specs --ignore-scripts --no-audit --no-fund
 
 node specs/check.ts            # typecheck, scenario tests, simulation: Node only
 node specs/check.ts handoff    # the same for one model
+node specs/mbt/assignment-recovery.ts  # four local assignment traces
 node specs/mbt/intake.ts       # model-based test of the local intake: needs `make build`
 
 (cd specs && npx quint veil install)        # once: a Lean toolchain and Veil, in your home directory
@@ -297,6 +299,8 @@ PATH="$HOME/.elan/bin:$PATH" npx quint verify witness.qnt --backend veil --main 
 Put the model file before `--invariants`. Pass `--backend typescript` to `run` and `test`: the default backend downloads a separate evaluator.
 
 ## How the models are tied to the code
+
+[mbt/assignment-recovery.ts](mbt/assignment-recovery.ts) compares 42 states across four traces with the local approval journal, role checkpoint and organizer grant checks. `successionTest` covers a withdrawn account and its replacement, `competingUpdatesTest` rejects a stale write, `rollbackTest` restores an older journal, and `retirementTest` tries to reuse the former successor. The test uses local SQLite files to stand in for the authority. It does not exercise independent custody, recovery of signing keys or restoration of a lost host.
 
 [mbt/management.ts](mbt/management.ts) replays the 14 states of `retainedRevocationTest` and 17 states of `drainTest` against the organizer binding, SQLite approval journal and [separate local checkpoint](../remote/organizer/access-checkpoint.ts). A saved grant must stop working after withdrawal. The supervisor rejects a directory snapshot that would restore it. A second trace holds a lookup and callback open during shutdown, then tries old grants against the reopened service. The test substitutes stand-ins for the election operations behind the ports.
 

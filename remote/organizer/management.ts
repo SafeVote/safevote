@@ -1,34 +1,73 @@
 import type { AccessCheckpoint } from "./access-checkpoint.ts";
 import type { PollBinding, PollDirectory } from "./approval-store.ts";
 import type { ManageFormat2 } from "./format2.ts";
+import {
+  advanceSuccession,
+  canFollow,
+  sameSuccession,
+  type Role,
+  type Succession,
+} from "./succession.ts";
 
-type Role = "registrar" | "operator";
-
-// One supervisor remembers every withdrawal it has observed for its poll.
-// Keep this object across directory reopenings, even when all grants retire.
+// Keep the last observed assignments across directory reopenings, even when
+// all grants retire. Neither a restored pair nor a fork may replace them.
 export function pollAccess(checkpoint: AccessCheckpoint): {
+  snapshot(directory: PollDirectory, poll: PollBinding): Succession;
   active(directory: PollDirectory, poll: PollBinding, role: Role): boolean;
-  revoke(directory: PollDirectory, poll: PollBinding, role: Role): void;
+  revoke(directory: PollDirectory, poll: PollBinding, role: Role, prior?: Succession): void;
+  assign(
+    directory: PollDirectory,
+    poll: PollBinding,
+    prior: Succession,
+    role: Role,
+    reference: string,
+  ): void;
 } {
-  const revoked = new Set<Role>();
-  function active(directory: PollDirectory, poll: PollBinding, role: Role): boolean {
-    const authorized = directory.active(poll, role);
-    if (!authorized) revoked.add(role);
-    const withdrawn = checkpoint.revoked(poll, role);
-    if (withdrawn) revoked.add(role);
-    if (withdrawn !== !authorized) throw Error("role-rollback");
-    if (authorized && revoked.has(role)) throw Error("role-rollback");
-    return authorized;
+  let observed: Succession | undefined;
+
+  function snapshot(directory: PollDirectory, poll: PollBinding): Succession {
+    const current = directory.snapshot(poll);
+    const held = checkpoint.snapshot(poll);
+    if (!sameSuccession(current, held)) throw Error("role-rollback");
+    if (observed && !canFollow(observed, current)) throw Error("role-rollback");
+    observed = current;
+    return current;
   }
+
+  function active(directory: PollDirectory, poll: PollBinding, role: Role): boolean {
+    if (role !== "registrar" && role !== "operator") throw Error("invalid-succession");
+    return snapshot(directory, poll)[role] !== null;
+  }
+
+  function commit(
+    directory: PollDirectory,
+    poll: PollBinding,
+    prior: Succession,
+    role: Role,
+    next: string | null,
+  ) {
+    const changed = advanceSuccession(poll, prior, role, next);
+    // If the second write fails, both this supervisor and a fresh one must
+    // refuse the old journal. Never repair a disagreement by retrying.
+    checkpoint.change(poll, prior, role, next);
+    observed = changed;
+    directory.change(poll, prior, role, next);
+  }
+
   return {
+    snapshot,
     active,
-    revoke(directory, poll, role) {
-      if (!active(directory, poll, role)) return;
-      // Commit withdrawal to the separate copy first. An interrupted pair
-      // must stop access even after the supervisor loses its in-memory set.
-      checkpoint.revoke(poll, role);
-      revoked.add(role);
-      directory.revoke(poll, role);
+    revoke(directory, poll, role, prior) {
+      if (role !== "registrar" && role !== "operator") throw Error("invalid-succession");
+      const current = snapshot(directory, poll);
+      if (prior !== undefined && !sameSuccession(current, prior)) throw Error("stale-succession");
+      if (current[role] !== null) commit(directory, poll, current, role, null);
+    },
+    assign(directory, poll, prior, role, reference) {
+      const current = snapshot(directory, poll);
+      if (!prior || !sameSuccession(current, prior)) throw Error("stale-succession");
+      if (typeof reference !== "string") throw Error("invalid-succession");
+      commit(directory, poll, current, role, reference);
     },
   };
 }
@@ -38,6 +77,7 @@ export function pollAccess(checkpoint: AccessCheckpoint): {
 export function management(
   authorize: ManageFormat2,
   active: (role: Role) => boolean,
+  serial?: () => number,
 ): { grant: ManageFormat2; drain(): Promise<void> } {
   let live = true;
   const pending = new Set<Promise<void>>();
@@ -61,18 +101,21 @@ export function management(
     }
   }
 
-  function guard<A extends unknown[], T>(role: Role, call: (...args: A) => Promise<T>) {
-    return async (...args: A) => {
-      if (!allowed(role)) throw Error("stale-head");
-      return track(() => call(...args));
-    };
-  }
-
   const grant: ManageFormat2 = async (actor, action, reference) => {
     const role = action === "replace" ? "registrar" : action === "finish" ? "operator" : undefined;
     if (!role || !allowed(role)) return undefined;
+    const version = serial?.();
+    if (!live) return undefined;
+    const fresh = () => allowed(role) && serial?.() === version && live;
     const current = await track(() => authorize(actor, action, reference));
-    if (!current || current.role !== role || !allowed(role)) return undefined;
+    if (!current || current.role !== role || !fresh()) return undefined;
+
+    function guard<A extends unknown[], T>(call: (...args: A) => Promise<T>) {
+      return async (...args: A) => {
+        if (!fresh()) throw Error("stale-head");
+        return track(() => call(...args));
+      };
+    }
 
     // The authorizer may reuse a frozen grant across requests or bindings.
     // Capture the original methods and expose only the requested operation.
@@ -80,20 +123,20 @@ export function management(
     const review = current.review;
     const details = review && {
       ...review,
-      head: guard(role, review.head.bind(review)),
+      head: guard(review.head.bind(review)),
     };
     const common = { pins, ...(details && { review: details }) };
     if (current.role === "registrar")
       return {
         ...common,
         role: "registrar",
-        port: { replace: guard(role, current.port.replace.bind(current.port)) },
+        port: { replace: guard(current.port.replace.bind(current.port)) },
       };
     return {
       ...common,
       role: "operator",
-      port: { finish: guard(role, current.port.finish.bind(current.port)) },
-      ...(current.report && { report: guard(role, current.report.bind(current)) }),
+      port: { finish: guard(current.port.finish.bind(current.port)) },
+      ...(current.report && { report: guard(current.report.bind(current)) }),
     };
   };
 

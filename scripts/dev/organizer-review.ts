@@ -8,6 +8,8 @@ import { createTestAuthorities } from "../../remote/format2/authorities.ts";
 import { createProposalSlot, type ProposalSlot } from "../../remote/format2/proposal.ts";
 import { verifyHead } from "../../remote/format2/recording.ts";
 import { provisionTestElection } from "../../remote/format2/setup.ts";
+import { recentAccounts } from "../../remote/organizer/recent-accounts.ts";
+import { validReference } from "../../remote/organizer/succession.ts";
 import { openApprovalStore } from "../../remote/organizer/approval-store.ts";
 import type { ManageFormat2 } from "../../remote/organizer/format2.ts";
 import { bindProposal, type ProposalBinding } from "../../remote/organizer/proposal.ts";
@@ -56,11 +58,7 @@ async function assign() {
     const code = await prompt(
       "Paste the account code here and press Enter. Input stays hidden. Type quit to cancel.",
     );
-    if (
-      /^[a-zA-Z0-9_-]{43}$/.test(code) &&
-      Buffer.from(code, "base64url").toString("base64url") === code
-    )
-      return code;
+    if (validReference(code)) return code;
     console.log("That isn’t a complete account code. Copy it again from the registration page.");
   }
 }
@@ -106,9 +104,11 @@ async function run(
 ) {
   let binding: ProposalBinding | undefined;
   let management: ManageFormat2 | undefined;
+  const accounts = recentAccounts(() => Math.floor(Date.now() / 1000));
   const admin = await startOrganizer(directory, {
     port: args.has("--ephemeral") ? 0 : 9090,
     ...(voting && {
+      onReference: (reference, time) => accounts.observe(reference, time),
       format2: async (actor, action, ref) => management?.(actor, action, ref),
     }),
     review: (issuer, ref) => binding?.review(issuer, ref),
@@ -202,6 +202,7 @@ async function run(
                 election,
                 roll,
                 id,
+                recent: (account) => accounts.recent(account),
                 prompt,
                 install(grant: ManageFormat2 | undefined) {
                   management = grant;

@@ -124,7 +124,8 @@ function rollback(dir: string) {
     assert.throws(() => access.revoke(db, poll, "registrar"), /role-rollback/);
     assert.throws(() => access.active(db, poll, "registrar"), /role-rollback/);
     assert.equal(db.active(poll, "registrar"), true);
-    assert.equal(access.active(db, poll, "operator"), true);
+    // Both assignments share one serial. A disagreement blocks the entire pair.
+    assert.throws(() => access.active(db, poll, "operator"), /role-rollback/);
 
     // The reverse disagreement (journal alone records a withdrawal) also
     // blocks use and must not be silently repaired by another withdrawal.
@@ -154,7 +155,8 @@ function rollback(dir: string) {
     final.close();
   }
 
-  interruptedWrite(snapshot, join(dir, "interrupted.sqlite"));
+  interruptedWrite(snapshot, join(dir, "interrupted.sqlite"), null);
+  interruptedWrite(snapshot, join(dir, "interrupted-assignment.sqlite"), other);
   liveSupervisor(journal, path);
 }
 
@@ -166,17 +168,38 @@ function liveSupervisor(journal: string, path: string) {
   const access = pollAccess(checkpoint);
   try {
     for (const role of roles) assert.equal(access.active(db, poll, role), false);
-    for (const [file, table] of [
-      [journal, "poll_bindings"],
-      [path, "access_checkpoint"],
-    ] as const) {
-      const raw = new DatabaseSync(file);
-      try {
-        raw.exec("UPDATE " + table + " SET registrar_revoked=0, operator_revoked=0");
-      } finally {
-        raw.close();
+    const remembered = access.snapshot(db, poll);
+    assert.equal(remembered.serial, 2);
+    assert(Object.isFrozen(remembered));
+    const supplied = {
+      ...remembered,
+      registrar: poll.registrar,
+      operator: other,
+      operatorSuccessor: other,
+    };
+    function rewriteBoth(set: string) {
+      for (const [file, table] of [
+        [journal, "poll_bindings"],
+        [path, "access_checkpoint"],
+      ] as const) {
+        const raw = new DatabaseSync(file);
+        try {
+          raw.exec("UPDATE " + table + " SET " + set);
+        } finally {
+          raw.close();
+        }
       }
     }
+    // A different history can have the same serial or a higher one while
+    // bringing back an original account that was already withdrawn.
+    rewriteBoth("registrar_revoked=0, operator_successor='" + other + "'");
+    assert.deepEqual(db.snapshot(poll), supplied);
+    assert.deepEqual(checkpoint.snapshot(poll), supplied);
+    assert.throws(() => access.snapshot(db, poll), /role-rollback/);
+    rewriteBoth("operator_retired=1");
+    assert.equal(db.snapshot(poll).serial, 3);
+    assert.throws(() => access.snapshot(db, poll), /role-rollback/);
+    rewriteBoth("operator_revoked=0, operator_successor=NULL, operator_retired=0");
     for (const role of roles) {
       assert.equal(db.active(poll, role), true);
       assert.equal(checkpoint.revoked(poll, role), false);
@@ -188,33 +211,45 @@ function liveSupervisor(journal: string, path: string) {
   }
 }
 
-// The checkpoint must already contain the withdrawal when the journal
+// The checkpoint must already contain the change when the journal
 // write fails, even if the supervisor then exits.
-function interruptedWrite(journal: string, path: string) {
+function interruptedWrite(journal: string, path: string, next: string | null) {
   const checkpoint = openAccessCheckpoint(path, true);
   const db = openApprovalStore(journal, false);
   try {
     checkpoint.initialize(poll);
+    const access = pollAccess(checkpoint);
+    if (next !== null) access.revoke(db, poll, "operator");
+    const prior = access.snapshot(db, poll);
     const failing = {
       ...db,
-      revoke() {
+      change() {
         throw Error("journal-write-failed");
       },
     };
     assert.throws(
-      () => pollAccess(checkpoint).revoke(failing, poll, "operator"),
+      () =>
+        next === null
+          ? access.revoke(failing, poll, "operator")
+          : access.assign(failing, poll, prior, "operator", next),
       /journal-write-failed/,
     );
-    assert.equal(db.active(poll, "operator"), true);
+    assert.deepEqual(db.snapshot(poll), prior);
+    assert.throws(() => access.snapshot(db, poll), /role-rollback/);
   } finally {
     db.close();
     checkpoint.close();
   }
   const recovered = openAccessCheckpoint(path, false);
+  const reopened = openApprovalStore(journal, false);
   try {
-    assert.equal(recovered.revoked(poll, "operator"), true);
+    assert.equal(recovered.snapshot(poll).operator, next);
     assert.equal(recovered.revoked(poll, "registrar"), false);
+    const access = pollAccess(recovered);
+    assert.throws(() => access.snapshot(reopened, poll), /role-rollback/);
+    assert.throws(() => access.revoke(reopened, poll, "operator"), /role-rollback/);
   } finally {
+    reopened.close();
     recovered.close();
   }
 }
@@ -229,6 +264,8 @@ function damaged(path: string) {
     for (const sql of [
       "UPDATE access_checkpoint SET registrar_revoked=2",
       "UPDATE access_checkpoint SET registrar_revoked=1, operator_revoked=-1",
+      "UPDATE access_checkpoint SET operator_revoked=0, registrar_retired=1",
+      "UPDATE access_checkpoint SET registrar_retired=0, operator_successor='" + other + "'",
       "DELETE FROM access_checkpoint",
     ]) {
       raw.exec(sql);

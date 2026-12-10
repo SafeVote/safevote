@@ -4,6 +4,16 @@ import { closeSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { EnrollmentScope } from "../format2/enrollment-proof.ts";
 import { statement } from "../sqlite.ts";
+import {
+  advanceSuccession,
+  readSuccession,
+  sameSuccession,
+  successionValues,
+  validReference,
+  type Role,
+  type Succession,
+  type SuccessionRow,
+} from "./succession.ts";
 
 export interface ApprovalStore {
   /** Pin a proposal once. An exact retry preserves any prior approval. */
@@ -24,19 +34,13 @@ export interface PollBinding {
   body: Uint8Array;
   credential: Uint8Array;
 }
-type Role = "registrar" | "operator";
 export interface PollDirectory {
   bindPoll(b: PollBinding): void;
+  snapshot(b: PollBinding): Succession;
+  /** Compare the entire prior state, including the other role, before changing either account. */
+  change(b: PollBinding, prior: Succession, role: Role, next: string | null): void;
   active(b: PollBinding, role: Role): boolean;
   revoke(b: PollBinding, role: Role): void;
-}
-
-function validReference(reference: string): boolean {
-  return (
-    typeof reference === "string" &&
-    /^[a-zA-Z0-9_-]{43}$/.test(reference) &&
-    Buffer.from(reference, "base64url").toString("base64url") === reference
-  );
 }
 
 type ApprovalValues = [
@@ -121,11 +125,14 @@ function initialize(db: DatabaseSync, create: boolean): void {
         ) STRICT;
         PRAGMA application_id=${application};
       `);
-    } else if (app !== application || (version !== 2 && !(create && version === 1)))
+    } else if (
+      app !== application ||
+      (version !== 3 && version !== 2 && !(create && version === 1))
+    )
       throw Error("wrong-approval-store");
     // Upgrade an approval-only journal once. Never replace missing poll state
     // in a journal that already records assignments and revocations.
-    if (version !== 2) {
+    if (version === 0 || version === 1) {
       db.exec(`
         ALTER TABLE approvals ADD COLUMN poll_bound INTEGER NOT NULL DEFAULT 0 CHECK(poll_bound IN (0,1));
         CREATE TABLE poll_bindings (
@@ -137,11 +144,21 @@ function initialize(db: DatabaseSync, create: boolean): void {
           registrar_revoked INTEGER NOT NULL DEFAULT 0 CHECK(registrar_revoked IN (0,1)),
           operator_revoked INTEGER NOT NULL DEFAULT 0 CHECK(operator_revoked IN (0,1))
         ) STRICT;
-        PRAGMA user_version=2;
       `);
     }
     const table = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?");
     if (!table.get("approvals") || !table.get("poll_bindings")) throw Error("wrong-approval-store");
+    // A version 2 journal already records withdrawals of the original accounts.
+    // Preserve those bits on reopen, adding no successors and no retirements.
+    if (version !== 3) {
+      db.exec(`
+        ALTER TABLE poll_bindings ADD COLUMN registrar_successor TEXT;
+        ALTER TABLE poll_bindings ADD COLUMN operator_successor TEXT;
+        ALTER TABLE poll_bindings ADD COLUMN registrar_retired INTEGER NOT NULL DEFAULT 0 CHECK(registrar_retired IN (0,1));
+        ALTER TABLE poll_bindings ADD COLUMN operator_retired INTEGER NOT NULL DEFAULT 0 CHECK(operator_retired IN (0,1));
+        PRAGMA user_version=3;
+      `);
+    }
   });
 }
 
@@ -176,22 +193,28 @@ export function openApprovalStore(
     const addPoll = db.prepare(`
       INSERT INTO poll_bindings(id,registrar,definition,roll,code,issuer,operator,body,credential)
       VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`);
-    const poll = statement<{ registrar_revoked: number; operator_revoked: number }>(
+    const poll = statement<SuccessionRow>(
       db,
-      `SELECT registrar_revoked,operator_revoked FROM poll_bindings
+      `SELECT registrar_revoked,operator_revoked,registrar_successor,operator_successor,
+              registrar_retired,operator_retired FROM poll_bindings
        WHERE id=? AND registrar=? AND definition=? AND roll=? AND code=?
-         AND issuer=? AND operator=? AND body=? AND credential=?`,
+         AND issuer=? AND operator=? AND body=? AND credential=?
+         AND registrar_revoked IN (0,1) AND operator_revoked IN (0,1)
+         AND registrar_retired IN (0,1) AND operator_retired IN (0,1)
+         AND (registrar_successor IS NULL OR length(CAST(registrar_successor AS BLOB))=43)
+         AND (operator_successor IS NULL OR length(CAST(operator_successor AS BLOB))=43)`,
     );
-    const revoke = {
-      registrar: db.prepare("UPDATE poll_bindings SET registrar_revoked=1 WHERE id=?"),
-      operator: db.prepare("UPDATE poll_bindings SET operator_revoked=1 WHERE id=?"),
-    };
-    function access(b: PollBinding, action: "bind" | "active" | "revoke", role?: Role): boolean {
-      if (!b || (action !== "bind" && role !== "registrar" && role !== "operator"))
-        throw Error("invalid-approval");
+    const update = db.prepare(`
+      UPDATE poll_bindings SET registrar_revoked=?, operator_revoked=?,
+        registrar_successor=?, operator_successor=?, registrar_retired=?, operator_retired=?
+      WHERE id=?`);
+    function access(
+      b: PollBinding,
+      action: "bind" | "read" | ((current: Succession) => Succession),
+    ): Succession {
       const values = pollValues(b);
       const approved = values.slice(0, 5);
-      return transaction(db, action !== "active", () => {
+      return transaction(db, action !== "read", () => {
         const row = lookup.get(...approved);
         if (row?.approved !== 1) throw Error("approval-mismatch");
         // The marker and first binding commit together. A missing binding
@@ -200,28 +223,45 @@ export function openApprovalStore(
           if (markBound.run(...approved).changes !== 1 || addPoll.run(...values).changes !== 1)
             throw Error("approval-mismatch");
         } else if (row.poll_bound !== 1) throw Error("approval-mismatch");
-        const flags = poll.get(...values);
-        if (
-          !flags ||
-          ![0, 1].includes(flags.registrar_revoked) ||
-          ![0, 1].includes(flags.operator_revoked)
-        )
+        const stored = poll.get(...values);
+        if (!stored) throw Error("approval-mismatch");
+        let current: Succession;
+        try {
+          current = readSuccession(b, stored);
+        } catch {
           throw Error("approval-mismatch");
-        if (!role) return true;
-        if (action === "revoke" && revoke[role].run(values[0]).changes !== 1)
+        }
+        if (typeof action !== "function") return current;
+        // BEGIN IMMEDIATE keeps the checked approval and both roles fixed
+        // between the comparison and the write, even across connections.
+        const next = action(current);
+        if (next !== current && update.run(...successionValues(b, next), values[0]).changes !== 1)
           throw Error("approval-mismatch");
-        return (role === "registrar" ? flags.registrar_revoked : flags.operator_revoked) === 0;
+        return next;
       });
     }
     return {
       bindPoll(b) {
         access(b, "bind");
       },
+      snapshot(b) {
+        return access(b, "read");
+      },
+      change(b, prior, role, next) {
+        access(b, (current) => {
+          if (!prior || !sameSuccession(current, prior)) throw Error("approval-mismatch");
+          return advanceSuccession(b, current, role, next);
+        });
+      },
       active(b, role) {
-        return access(b, "active", role);
+        if (role !== "registrar" && role !== "operator") throw Error("invalid-approval");
+        return access(b, "read")[role] !== null;
       },
       revoke(b, role) {
-        access(b, "revoke", role);
+        if (role !== "registrar" && role !== "operator") throw Error("invalid-approval");
+        access(b, (current) =>
+          current[role] === null ? current : advanceSuccession(b, current, role, null),
+        );
       },
       stage(id, reference, scope) {
         const values = binding(id, reference, scope);

@@ -1,4 +1,4 @@
-// Exercise the terminal, both organizer accounts and the voter using only
+// Exercise the terminal, organizer accounts and the voter using only
 // their public interfaces. Private rehearsal files stay in a disposable cwd.
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -147,6 +147,21 @@ async function revoke(role: "registrar" | "operator", confirm: boolean) {
   await expectLine(confirm ? new RegExp("^Revoked " + role) : /^Role unchanged/);
 }
 
+async function assignOperator(account: string, action: "reject" | "cancel" | "confirm") {
+  send("assign operator");
+  await expectLine(/^Paste the new operator account code\./);
+  send(account);
+  const reply = await expectLine(/^(Type assign operator to confirm\.|Role unchanged\.)/);
+  if (action === "reject") {
+    assert(reply.startsWith("Role unchanged."));
+    return;
+  }
+  assert(reply.startsWith("Type assign operator to confirm."));
+  send(action === "confirm" ? "assign operator" : "cancel");
+  const result = await expectLine(/^(Assigned operator\. Restarting the poll\.|Role unchanged\.)/);
+  assert.equal(result.startsWith("Assigned operator."), action === "confirm");
+}
+
 // Snapshot the open journal before either withdrawal. Only the immutable
 // replacement bytes and local poll ID are missing from the public workflow.
 async function snapshotApproval(path: string) {
@@ -186,7 +201,6 @@ async function register(origin: string) {
   await page.getByRole("heading", { name: "Your account code", exact: true }).waitFor();
   const account = await page.locator("code").innerText();
   assert(/^[A-Za-z0-9_-]{43}$/.test(account));
-  send(account);
   return { page, account };
 }
 async function download(page: Page, id: string) {
@@ -200,9 +214,11 @@ try {
   const origin = /http:\/\/localhost:\d+/.exec(opening)?.[0] ?? "";
   assert(origin);
   const registrar = await register(origin);
+  send(registrar.account);
   await expectLine(/second account/);
   const operator = await register(origin);
   assert(registrar.account !== operator.account);
+  send(operator.account);
   await expectLine(/Open or reload/);
   const admin = registrar.page;
   await admin.bringToFront();
@@ -240,14 +256,17 @@ try {
     assert.equal(crossOrigin.status(), 403);
     assert.deepEqual(parse(await crossOrigin.text()), { error });
   }
-  async function restart(registrarRevoked = false) {
-    send("restart");
+  async function expectReopened(registrarRevoked: boolean) {
     if (registrarRevoked)
       assert.equal(
         await expectLine(/^(Access remains revoked|Poll reopened)/),
         "Access remains revoked for registrar.",
       );
     assert.equal(await valueAfter("Poll reopened"), site);
+  }
+  async function restart(registrarRevoked = false) {
+    send("restart");
+    await expectReopened(registrarRevoked);
   }
   let ballotDatabase: string | undefined;
   async function vote(role: "primary" | "replacement" | "second") {
@@ -368,6 +387,23 @@ try {
   assert((await operate(operator.page, 11)).equals(tally));
   await revoke("operator", true);
   await expectNoOperation(operator.page);
+  const successor = await register(origin);
+  assert(successor.account !== registrar.account && successor.account !== operator.account);
+  await assignOperator(successor.account, "cancel");
+  await expectNoOperation(successor.page);
+  const unknownAccount = Buffer.alloc(32, 0x7e).toString("base64url");
+  await assignOperator(unknownAccount, "reject");
+  await assignOperator(operator.account, "reject");
+  await expectNoOperation(operator.page);
+  await assignOperator(successor.account, "confirm");
+  await expectReopened(true);
+  await expectNoOperation(admin);
+  await expectNoOperation(operator.page);
+  assert((await operate(successor.page, 11)).equals(tally));
+  await restart(true);
+  await expectNoOperation(admin);
+  await expectNoOperation(operator.page);
+  assert((await operate(successor.page, 11)).equals(tally));
   send("quit");
   assert.equal((await exit)[0], 0);
   if (postgres) {
@@ -392,7 +428,8 @@ try {
     });
     writeFileSync(join(socket, "browser-record.svt"), tally, { flag: "wx", mode: 0o600 });
   }
-  assert(!emitted.includes(registrar.account) && !emitted.includes(operator.account));
+  for (const account of [registrar.account, operator.account, successor.account, unknownAccount])
+    assert(!emitted.includes(account));
   for (const url of [site, origin])
     await assert.rejects(fetch(url, { signal: AbortSignal.timeout(2000) }), TypeError);
   await checkReceipts(
@@ -403,8 +440,8 @@ try {
     ["excluded", "counted", "counted"],
   );
   if (saved) {
-    // A new supervisor has no in-memory record of either withdrawal. Pair
-    // the actual checkpoint with the old journal without touching the original.
+    // A new supervisor has no memory of either withdrawal or the handover.
+    // Compare the current checkpoint to the pre-withdrawal copy of the journal.
     const binding = {
       ...saved,
       issuer: origin,
@@ -426,7 +463,7 @@ try {
     }
   }
   console.log(
-    "Poll CLI: two passkey accounts, three file signatures, replacement, role revocation, verified count, clean shutdown and offline receipts passed.",
+    "Poll CLI: three passkey accounts, three file signatures, replacement, revocation, operator handover, verified count, clean shutdown and offline receipts passed.",
   );
 } finally {
   if (child.exitCode === null) child.kill("SIGKILL");

@@ -4,17 +4,24 @@
 /// and signer roster. An independent authenticated authority serializes
 /// checkpoint updates and admission of new work. It survives host loss and
 /// never rolls back. Each role can be withdrawn once and then assigned once
-/// to either authorized successor. Accounts are authenticated. Work already
-/// started, actual signer custody, cryptography and liveness are out of scope.
+/// to an unused successor. Retiring that successor is final. Accounts are
+/// authenticated. Work already started, actual signer custody, cryptography
+/// and liveness are out of scope.
 module assignmentRecovery {
   pure val roles = Set("registrar", "operator")
   pure val successors = Set("C", "D")
   pure def original(role: str): str = if (role == "registrar") "A" else "B"
-  type Checkpoint = { serial: int, registrar: str, operator: str }
-  pure val initial = { serial: 0, registrar: "A", operator: "B" }
-  pure val missing = { serial: -1, registrar: "", operator: "" }
+  type Checkpoint = {
+    serial: int, registrar: str, operator: str, registrarSuccessor: str, operatorSuccessor: str,
+  }
+  pure val initial = { serial: 0, registrar: "A", operator: "B",
+    registrarSuccessor: "", operatorSuccessor: "" }
+  pure val missing = { ...initial, serial: -1, registrar: "", operator: "" }
   pure def holder(c: Checkpoint, role: str): str =
     if (role == "registrar") c.registrar else c.operator
+
+  pure def successor(c: Checkpoint, role: str): str =
+    if (role == "registrar") c.registrarSuccessor else c.operatorSuccessor
 
   type Grant = { role: str, account: str, serial: int, host: int }
   type State = {
@@ -23,26 +30,32 @@ module assignmentRecovery {
     retained: Set[Grant],
     // Observations only. Check each successful opening, issue or invocation
     // before the next transition can advance the checkpoint.
-    withdrawn: Set[str], writes: int, opened: bool, admitted: Set[Grant],
+    withdrawn: Set[str], retired: Set[str], writes: int, opened: bool, admitted: Set[Grant],
   }
   var s: State
   action init = s' = { authority: initial, disk: initial, host: 0, ready: true,
-    retained: Set(), withdrawn: Set(), writes: 0, opened: true, admitted: Set() }
+    retained: Set(), withdrawn: Set(), retired: Set(), writes: 0, opened: true, admitted: Set() }
   val quiet = { ...s, opened: false, admitted: Set() }
 
   /// A competing proposal may name an obsolete predecessor. Each accepted
   /// write changes one role at the authority. The host copy can lag behind.
   action change(prior: Checkpoint, role: str, account: str): bool = {
     val previous = holder(prior, role)
-    val revoke = previous == original(role) and account == ""
-    val takeover = previous == "" and successors.contains(account)
-      and account != prior.registrar and account != prior.operator
+    val revoke = previous != "" and account == ""
+    val takeover = previous == "" and successor(prior, role) == ""
+      and successors.contains(account)
+      and account != prior.registrarSuccessor and account != prior.operatorSuccessor
+    // A withdrawal clears only the live account. The checkpoint must
+    // retain the old successor even when both roles are now vacant.
+    val saved = if (takeover) account else successor(prior, role)
     val updated = if (role == "registrar")
-      { ...prior, serial: prior.serial + 1, registrar: account }
-      else { ...prior, serial: prior.serial + 1, operator: account }
+      { ...prior, serial: prior.serial + 1, registrar: account, registrarSuccessor: saved }
+      else { ...prior, serial: prior.serial + 1, operator: account, operatorSuccessor: saved }
     s' = if (prior == s.authority and (revoke or takeover))
       { ...quiet, authority: updated, writes: s.writes + 1,
-        withdrawn: if (account == "") s.withdrawn.union(Set(role)) else s.withdrawn }
+        withdrawn: if (revoke) s.withdrawn.union(Set(role)) else s.withdrawn,
+        retired: if (revoke and successors.contains(previous))
+          s.retired.union(Set(previous)) else s.retired }
       else quiet
   }
 
@@ -76,7 +89,7 @@ module assignmentRecovery {
   action step = any {
     { nondet prior = Set(s.authority, s.disk).oneOf()
       nondet role = roles.oneOf()
-      nondet account = Set("", "C", "D").oneOf()
+      nondet account = Set("", "A", "B", "C", "D").oneOf()
       change(prior, role, account) },
     copyCurrent,
     { nondet backup = Set(s.disk, initial, missing,
@@ -93,18 +106,25 @@ module assignmentRecovery {
 
   invariant rolesSeparated = s.authority.registrar == "" or s.authority.registrar != s.authority.operator
   invariant withdrawBeforeTakeover = roles.forall(role =>
-    if (s.withdrawn.contains(role)) holder(s.authority, role) != original(role)
+    if (s.withdrawn.contains(role))
+      holder(s.authority, role) == "" or
+        (successors.contains(holder(s.authority, role)) and
+          holder(s.authority, role) == successor(s.authority, role))
     else holder(s.authority, role) == original(role))
   invariant currentServiceOnly = (s.opened or s.admitted != Set()) implies
     (s.ready and s.disk == s.authority)
   invariant noStaleGrants = s.admitted.forall(g => g.host == s.host and g.serial == s.authority.serial)
   invariant onlyAssignedAccount = s.admitted.forall(g =>
     g.account != "" and holder(s.authority, g.role) == g.account)
-  pure def phase(account: str): int =
-    if (account == "") 1 else if (successors.contains(account)) 2 else 0
+  invariant permanentRetirement = s.retired.forall(account =>
+    roles.exists(role => successor(s.authority, role) == account and holder(s.authority, role) == "")
+      and roles.forall(role => holder(s.authority, role) != account)
+      and s.admitted.forall(g => g.account != account))
+  pure def phase(c: Checkpoint, role: str): int =
+    (if (successor(c, role) == "") 0 else 2) + (if (holder(c, role) == "") 1 else 0)
   invariant serializedCheckpoints =
     s.authority.serial == s.writes and
-    s.authority.serial == phase(s.authority.registrar) + phase(s.authority.operator)
+    s.authority.serial == phase(s.authority, "registrar") + phase(s.authority, "operator")
 
   pure val old = { role: "registrar", account: "A", serial: 0, host: 0 }
   run successionTest = init.then(issue("registrar", "A"))
@@ -120,7 +140,7 @@ module assignmentRecovery {
     .then(change(s.authority, "operator", "C")).then(change(s.authority, "registrar", ""))
     .then(change(s.authority, "registrar", "C")).expect(s.authority.registrar == "")
     .then(change(s.authority, "registrar", "D")).expect(s.authority ==
-      { serial: 4, registrar: "D", operator: "C" })
+      { serial: 4, registrar: "D", operator: "C", registrarSuccessor: "D", operatorSuccessor: "C" })
 
   run restartTest = init.then(issue("registrar", "A")).then(invoke(old, "operator"))
     .expect(s.admitted == Set()).then(restart(s.disk)).then(recover(false, true))
@@ -135,10 +155,21 @@ module assignmentRecovery {
     .then(issue("operator", "B")).expect(s.admitted == Set())
     .then(issue("registrar", "A")).expect(s.admitted != Set())
 
-  run sameSerialTest = init.then(restart({ serial: 0, registrar: "B", operator: "A" }))
+  run sameSerialTest = init.then(restart({ ...initial, registrar: "B", operator: "A" }))
     .then(recover(true, true)).expect(not(s.ready))
 
   run lostCopyTest = init.then(change(initial, "operator", "")).then(restart(missing))
     .then(recover(true, true)).expect(not(s.ready)).then(copyCurrent)
     .then(recover(true, true)).expect(s.ready and s.disk.operator == "")
+
+  run retirementTest = init.then(change(initial, "registrar", ""))
+    .then(change(s.authority, "registrar", "C")).then(copyCurrent).then(recover(true, true))
+    .then(issue("registrar", "C")).expect(s.admitted != Set())
+    .then(change(s.authority, "registrar", "")).then(copyCurrent).then(recover(true, true))
+    .then(invoke({ role: "registrar", account: "C", serial: 2, host: 0 }, "registrar"))
+    .expect(s.admitted == Set() and s.authority.registrarSuccessor == "C")
+    .then(change(s.authority, "registrar", "D")).expect(s.authority.registrar == "")
+    .then(change(s.authority, "operator", "")).then(change(s.authority, "operator", "C"))
+    .expect(s.authority.operator == "" and s.authority.serial == 4)
+    .then(change(s.authority, "operator", "D")).expect(s.authority.operator == "D")
 }

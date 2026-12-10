@@ -60,6 +60,10 @@ export function copyPollFiles(destination: string): void {
       "format2",
       "assignments",
       "management",
+      "poll-access",
+      "handover",
+      "recent-accounts",
+      "succession",
       "review",
       "review-port",
       "lifecycle",
@@ -68,9 +72,14 @@ export function copyPollFiles(destination: string): void {
       "proposal",
     ].map((name) => "remote/organizer/" + name + ".ts"),
     "scripts/web-notices.ts",
-    ...["organizer-review", "assignment", "file-signer", "poll", "voter-assets"].map(
-      (name) => "scripts/dev/" + name + ".ts",
-    ),
+    ...[
+      "organizer-review",
+      "assignment",
+      "file-signer",
+      "poll",
+      "role-terminal",
+      "voter-assets",
+    ].map((name) => "scripts/dev/" + name + ".ts"),
     ...[
       "index.html",
       "organizer.js",
