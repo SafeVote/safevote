@@ -19,13 +19,14 @@
 import { parseArgs } from "node:util";
 import { rngFor } from "./fuzz/prng.ts";
 import { ask, vectorFile, type Case, type Suite, type Target } from "./sig/harness.ts";
+import { composite } from "./sig/composite.ts";
 import { ecdsa } from "./sig/ecdsa.ts";
 import { ed25519 } from "./sig/ed25519.ts";
 import { hashes } from "./sig/hashes.ts";
 import { mlDsa } from "./sig/ml_dsa.ts";
 import { slhDsa } from "./sig/slh_dsa.ts";
 
-const suites: readonly Suite[] = [hashes, mlDsa, ecdsa, ed25519, slhDsa];
+const suites: readonly Suite[] = [hashes, mlDsa, ecdsa, ed25519, slhDsa, composite];
 
 const { values } = parseArgs({
   options: {

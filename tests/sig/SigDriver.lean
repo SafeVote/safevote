@@ -112,13 +112,27 @@ def ecdsa? (c h : String) : Option Ecdsa.Algorithm := do
     | _ => none
   return ⟨s!"ecdsa-{c}-{h}", ← curve? c, Hash⟩
 
-/-- The signature type that a request names. -/
+def composite? (name : String) : Option Composite.Algorithm :=
+  match name with
+  | "mldsa44-ecdsa-p256-sha256" => some Composite.MLDSA44_ECDSA_P256_SHA256
+  | "mldsa65-ecdsa-p256-sha512" => some Composite.MLDSA65_ECDSA_P256_SHA512
+  | "mldsa65-ecdsa-p384-sha512" => some Composite.MLDSA65_ECDSA_P384_SHA512
+  | "mldsa87-ecdsa-p384-sha512" => some Composite.MLDSA87_ECDSA_P384_SHA512
+  | "mldsa87-ecdsa-p521-sha512" => some Composite.MLDSA87_ECDSA_P521_SHA512
+  | _ => none
+
+/-- The signature type that a request names. Only the three-part type takes a second context,
+    the one of its SLH-DSA part. -/
 def sigType? (kind : List String) (second : List ByteArray) : Option SigType :=
   match kind, second with
   | ["ed25519"], [] => some .ed25519
   | [name], [] => (mlDsa? name).map .mlDsa <|> (slhDsa? name).map .slhDsa
   | ["ecdsa", c, h], [] => (ecdsa? c h).map .ecdsa
   | ["ecdsa-der", c, h], [] => (ecdsa? c h).map .ecdsaDer
+  | ["composite", name], [] => (composite? name).map .composite
+  | ["composite-der", name], [] => (composite? name).map .compositeDer
+  | ["composite-slh", name, slh], [slhCtx] =>
+    do return .compositeSlhDsa (← composite? name) (← slhDsa? slh) slhCtx
   | _, _ => none
 
 /-- The verdict of one verification request, or `none` for a request that is not understood.
