@@ -53,6 +53,19 @@ export function createTrail<S extends Stop>(options: TrailOptions<S>): Trail<S> 
   let usable = true;
   let asking = false;
 
+  // Resolve an inherited address while the preceding stop is still known.
+  // By the time a move is declined, the browser already shows the other address.
+  function inherit(stop: S): S {
+    const address = stops[at]?.address;
+    return stop.address === null && address !== undefined && address !== null
+      ? { ...stop, address }
+      : stop;
+  }
+  function replace(stop: S): void {
+    const next = inherit(stop);
+    stops[at] = next;
+    write("replace", next);
+  }
   function write(method: "push" | "replace", stop: S): void {
     if (!usable) return;
     try {
@@ -84,14 +97,14 @@ export function createTrail<S extends Stop>(options: TrailOptions<S>): Trail<S> 
       await history.go(at - reached);
       return;
     }
-    // The distance from a stray is unknown, so the current screen goes on top of it, as the
-    // first stop of a new lap. Every stop then has an entry of its own.
+    // Its distance is unknown. Replace the declined address so neither a
+    // reload nor Back from an extra entry can open the rejected election.
     const here = stops[at];
     if (!here) return;
     lap++;
     stops = [here];
     at = 0;
-    write("push", here);
+    write("replace", here);
   }
   async function arrive(reached: number | undefined): Promise<void> {
     if (reached === undefined) {
@@ -120,14 +133,12 @@ export function createTrail<S extends Stop>(options: TrailOptions<S>): Trail<S> 
       write("replace", stop);
     },
     push(stop) {
-      stops = [...stops.slice(0, at + 1), stop];
+      const next = inherit(stop);
+      stops = [...stops.slice(0, at + 1), next];
       at++;
-      write("push", stop);
+      write("push", next);
     },
-    replace(stop) {
-      stops[at] = stop;
-      write("replace", stop);
-    },
+    replace,
     async back(wanted, fallback) {
       for (let to = at - 1; to >= 0; to--) {
         const stop = stops[to];
@@ -138,8 +149,7 @@ export function createTrail<S extends Stop>(options: TrailOptions<S>): Trail<S> 
         if (usable) await history.go(to - from);
         return stop;
       }
-      stops[at] = fallback;
-      write("replace", fallback);
+      replace(fallback);
       return fallback;
     },
     async traverse() {

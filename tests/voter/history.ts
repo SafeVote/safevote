@@ -198,18 +198,34 @@ export const history: readonly Case[] = [
       { question: "leave-receipt", busy: false },
     );
     await there.run.send({ type: "question.stay" });
-    // The receipt stays in view, on top of the address that was typed.
+    // The receipt and the address of its election stay together.
     const stayed = there.run.on("receipt");
     assert.deepEqual(
       { question: stayed.question, visit: stayed.visit },
       { question: null, visit: asking.visit },
     );
-    assert.equal(there.run.world.position().linked, maple.pin);
+    assert.equal(there.run.world.position().linked, cedar.pin);
     assert.equal(there.run.world.position().at, there.run.world.position().length - 1);
 
     await there.run.visit(maple.pin);
     await there.run.send({ type: "question.proceed" });
     assert.equal(there.run.on("open-failed").reason, "mismatch");
+  }),
+
+  test("declining a typed address keeps the ballot’s election on reload", async (t) => {
+    const { run } = await marking(t);
+    await mark(run);
+    for (const linked of [maple.pin, null]) {
+      await run.visit(linked);
+      assert.equal(run.on("mark").question, "leave-ballot");
+      const before = run.world.position();
+      await run.send({ type: "question.stay" });
+      assert.deepEqual(run.on("mark").marks, [1, 0]);
+      assert.deepEqual(run.world.position(), { ...before, linked: cedar.pin });
+    }
+    const next = await t.again(run);
+    next.on("open");
+    assert.equal(next.world.position().linked, cedar.pin);
   }),
 
   test("a tab that refuses history changes still takes the voter through, without Back", async (t) => {

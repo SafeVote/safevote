@@ -728,6 +728,17 @@ try {
   await text("If you cast a new ballot, it replaces the earlier one.");
   await page.getByLabel("Alex Taylor").check();
   await page.getByLabel("No", { exact: true }).check();
+  // Declining a typed election link must restore this ballot's URL before reload.
+  await page.evaluate(() => {
+    location.hash = "pin=" + "0".repeat(64);
+  });
+  await asked("Leave your ballot?");
+  const entries = await page.evaluate(() => history.length);
+  await answer("Stay on my ballot");
+  await page.waitForFunction((expected) => location.hash === expected, "#pin=" + pin);
+  assert.equal(await page.evaluate(() => history.length), entries);
+  await heading("Step 3 of 5 Mark your ballot");
+  assert(await page.getByLabel("Alex Taylor").isChecked());
   // A reload asks first. After it the address still names the election.
   await page.reload();
   await heading(opened);

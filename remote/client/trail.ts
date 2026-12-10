@@ -63,6 +63,17 @@ export function createTrail<S extends Stop>(options: TrailOptions<S>): Trail<S> 
   // The stop an in-app Back is travelling to. It was already allowed.
   let expected: number | undefined;
 
+  // Resolve an inherited address while the preceding stop is still known.
+  // By the time a move is declined, the browser already shows the other address.
+  function inherit(stop: S): S {
+    const url = stops[at]?.url;
+    return stop.url === undefined && url !== undefined ? { ...stop, url } : stop;
+  }
+  function replace(stop: S): void {
+    const next = inherit(stop);
+    stops[at] = next;
+    write("replaceState", next);
+  }
   function write(method: "pushState" | "replaceState", stop: S): void {
     if (!usable) return;
     const mark: Mark = { sv: token, lap, at };
@@ -94,13 +105,14 @@ export function createTrail<S extends Stop>(options: TrailOptions<S>): Trail<S> 
       history.go(at - reached);
       return;
     }
-    // The distance from a stray is unknown, so the current screen goes on top of it.
+    // Its distance is unknown. Replace the declined address so neither a
+    // reload nor Back from an extra entry can open the rejected election.
     const here = stops[at];
     if (!here) return;
     lap++;
-    stops = [here, here];
-    at = 1;
-    write("pushState", here);
+    stops = [here];
+    at = 0;
+    write("replaceState", here);
   }
   async function show(stop: S): Promise<void> {
     try {
@@ -177,14 +189,12 @@ export function createTrail<S extends Stop>(options: TrailOptions<S>): Trail<S> 
       write("replaceState", stop);
     },
     push(stop) {
-      stops = [...stops.slice(0, at + 1), stop];
+      const next = inherit(stop);
+      stops = [...stops.slice(0, at + 1), next];
       at++;
-      write("pushState", stop);
+      write("pushState", next);
     },
-    replace(stop) {
-      stops[at] = stop;
-      write("replaceState", stop);
-    },
+    replace,
     back(wanted, fallback) {
       for (let to = at - 1; to >= 0; to--) {
         const stop = stops[to];
@@ -198,8 +208,7 @@ export function createTrail<S extends Stop>(options: TrailOptions<S>): Trail<S> 
         }
         return;
       }
-      stops[at] = fallback;
-      write("replaceState", fallback);
+      replace(fallback);
       void show(fallback);
     },
   };
