@@ -318,6 +318,8 @@ wasm-test: wasm-web build browser-install
 	node tests/test_integrity.ts
 	node wasm/test-browser.ts
 	SV_ENGINE=webkit node wasm/test-browser.ts
+	node wasm/test-voter.ts
+	SV_ENGINE=webkit node wasm/test-voter.ts
 	SV_WASM_TEST=1 node tests/test_remote_browser.ts
 	SV_WASM_TEST=1 SV_ENGINE=webkit node tests/test_remote_browser.ts
 	SV_WASM_TEST=1 node tests/test_dev.ts

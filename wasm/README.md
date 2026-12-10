@@ -34,7 +34,7 @@ Run `make wasm-profile` with Node 24 and the [build prerequisites](#build). This
 
 [The harness](profile.ts) prints one JSON row each for sealing, checking, challenging and recounting. Times are milliseconds. Read `powMs / coreMs` for the share inside modular exponentiation. `trustMs` measures election validation in the first three operations. Its `trustPowMs` is already counted in both totals. The stream takes another path, so its trust fields are null. `launchMs` ends at worker startup, `compileMs` includes WASI setup and `initMs` includes instantiation and Lean initialization. `wallMs` also includes worker script loading, copies and result checks. Linear memory at exit excludes host memory. Probe overhead and scheduling affect every timing.
 
-For end-to-end browser timings use [the synthetic ballot benchmark](benchmark-seal.md). For a local GMP tree prepared below, `python3 wasm/build.py --benchmark-gmp "$GMP" --profile` runs just the Node profile. After `make native browser-install browser-engines`, use `--benchmark-contests 16` in place of `--profile` to run a paired ballot in each browser.
+For end-to-end browser timings use [the synthetic ballot benchmark](benchmark-seal.md) or [the streamed recount benchmark](benchmark-recount.md). The latter measures startup, chunk acknowledgements, peak linear memory and cancellation on an offline test page. For a local GMP tree prepared below, `python3 wasm/build.py --benchmark-gmp "$GMP" --profile` runs just the Node profile. After `make native browser-install browser-engines`, use `--benchmark-contests 16` in place of `--profile` to run a paired ballot in each browser.
 
 ## Repeat the arithmetic experiment
 

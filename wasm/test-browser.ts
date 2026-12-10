@@ -1,9 +1,12 @@
 // Run with SV_ENGINE=chromium or webkit. Compare both successful verdicts and
 // refusals, including a changed final total, against the native Lean binary.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { text as readText } from "node:stream/consumers";
+import { pipeline } from "node:stream/promises";
 import { build } from "esbuild";
 import { W } from "../remote/shared.ts";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
@@ -63,6 +66,7 @@ const cases = [
   { name: "superseded", text: record, ticket: superseded },
   { name: "wrong-total", text: edited, ticket: counted },
   { name: "not-requested", text: record },
+  { name: "truncated-record", text: record.slice(0, -1) },
   { name: "empty-record", text: "" },
   { name: "invalid-wire", text: "[0]\n" },
 ];
@@ -84,6 +88,33 @@ const expected = [...cases.map((c) => ({ ...c, pin })), ...isolated].map(
     return native.stdout.trimEnd();
   },
 );
+
+// A complete header distinguishes an unfinished second line from an empty
+// record. At the exact limit LF must reach the parser, EOF must report a
+// partial line, and one more data byte must fail without requesting LF.
+const firstLine = record.slice(0, record.indexOf("\n") + 1);
+const boundaries = [
+  { tail: "\n", error: "invalid-wire" },
+  { tail: "", error: "truncated-record" },
+  { tail: "x", error: "request-limit" },
+];
+const block = Buffer.alloc(65536);
+const blocks = 16;
+for (const { tail, error } of boundaries) {
+  const child = spawn(".lake/build/bin/safevote", ["recount", pin]);
+  const [status, reply, diagnostic] = await Promise.all([
+    once(child, "close"),
+    readText(child.stdout),
+    readText(child.stderr),
+    pipeline(
+      [Buffer.from(firstLine), ...Array.from({ length: blocks }, () => block), Buffer.from(tail)],
+      child.stdin,
+    ),
+  ]);
+  assert.equal(status[0], 1, diagnostic);
+  assert.equal(reply.trimEnd(), JSON.stringify({ error, ok: false, version: 1 }));
+  expected.push(reply.trimEnd());
+}
 
 // The deterministic draws in tests/Seal.lean are only for this public fixture.
 const draws = Array.from({ length: 30 }, (_, i) => W.scalar(W.Q - BigInt(i + 1)));
@@ -123,7 +154,7 @@ try {
   await page.addScriptTag({ content: item(bundle.outputFiles, 0).text });
   page.on("console", (msg) => console.log(chosenEngine(), msg.text()));
   const result = await page.evaluate(
-    async ({ source, recordCases, expectedPin, sealRequest, parallel }) => {
+    async ({ source, recordCases, expectedPin, sealRequest, parallel, limits }) => {
       const api = globalThis.SafeVoteLean;
       const bytes = Uint8Array.from(atob(source), (c) => c.charCodeAt(0));
       const encoder = new TextEncoder();
@@ -193,6 +224,23 @@ try {
         ),
       );
       results.push(...concurrent);
+      // Transfer only the recipe to Playwright. Reuse one fragment across
+      // pulls and put the final byte of the 1 MiB line in its own chunk.
+      const fragment = new Uint8Array(limits.width);
+      for (const { tail, error } of limits.cases) {
+        async function* fragmented(): AsyncGenerator<Uint8Array> {
+          yield encode(limits.header);
+          for (let i = 1; i < limits.count; i++) yield fragment;
+          yield fragment.subarray(0, -1);
+          yield fragment.subarray(-1);
+          if (tail) {
+            yield encode(tail);
+            throw Error("read past " + error);
+          }
+        }
+        results.push(await api.recount(bytes, expectedPin, fragmented()));
+      }
+
       const payload = encode(sealRequest);
       const started = performance.now();
       const sealed = await api.seal(bytes, payload);
@@ -204,6 +252,7 @@ try {
     {
       source: wasm.toString("base64"),
       recordCases: cases,
+      limits: { header: firstLine, width: block.length, count: blocks, cases: boundaries },
       parallel: isolated,
       expectedPin: pin,
       sealRequest: request,

@@ -52,6 +52,8 @@ In another run, allowing the Wasm compiler to use a single 64-bit product for tw
 
 Changing the arithmetic backend alone removed most of the delay. This experiment cannot separate the remaining costs of Wasm, the Lean runtime, compilation, the integer algorithms and the browser. Portable GMP still uses variable-time operations here. The numbers describe one run on a development machine. The classic TypeScript sealer took 0.35–0.36 s in Chromium and 0.27–0.33 s in WebKit over three trials. That path already had a checked configuration. The Lean operation rechecks the pin and configuration. Neither sealing measurement includes the separate local self-check.
 
+The [streaming benchmark](../wasm/benchmark-recount.md) read the 86,276-byte example in eleven chunks in Chromium 158 and WebKit 27.2. Both returned the native verdict and reached 9,043,968 bytes of Wasm linear memory. The separate cancellation trial stopped after one acknowledged chunk and called worker termination once. That measures host behavior. It cannot establish when the operating system reclaimed memory or the cost of a larger record.
+
 ### Where the time goes
 
 On the portable backend, [the developer profiler](../wasm/README.md#profile-the-core-locally) counted 82 modular powers for sealing, 101 for checking the same two-contest ballot and 373 for recounting the example without a receipt. In two Node WASI runs these took 98–99% of core time in every case. The first two workers each validated the same public election again, taking about one fifth of their core time, mostly in those powers. Preserve the independent check of the actual ballot. Evaluate sharing only a validated immutable election bound to its pin, with no marks, draws or openings retained.

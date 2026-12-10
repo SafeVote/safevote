@@ -1,0 +1,101 @@
+// Exercise the exact offline bundle the voter opens. Direct client tests alone
+// cannot detect rerouting a failed Wasm operation through the reference engine.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { chosenEngine, launchBrowser } from "../tests/browser.ts";
+import { item, recordRowsOf } from "../tests/helpers.ts";
+
+const read = (name: string): string => readFileSync("examples/box-1/" + name, "utf8");
+const rows = recordRowsOf(read("record.ndjson"));
+const header = item(rows, 0);
+const key = item(rows, 1);
+assert(header[0] === "sv-box-1" && key[0] === "key");
+const browser = await launchBrowser(process.env["CHROMIUM"]);
+try {
+  const page = await browser.newPage();
+  await page.context().setOffline(true);
+  let network = 0;
+  let workers = 0;
+  let messages = 0;
+  page.on("request", (r) => {
+    if (!/^(file|blob):/.test(r.url())) network++;
+  });
+  page.on("worker", () => workers++);
+  await page.goto(pathToFileURL("build/web/remote/offline.html").href);
+  // Count unexpected diagnostics without copying their contents into CI logs.
+  page.on("console", () => messages++);
+  page.on("pageerror", () => messages++);
+  await page.evaluate(
+    async ({ cfg, pin, voter }) => {
+      const box = globalThis.SafeVoteBox;
+      const e = await box.election(pin, cfg);
+      cfg[1] = "00"; // A caller cannot change the configuration after checking its pin.
+      const marks = [1, 2];
+      const prepare = () => box.prepare(e, voter, 2, marks);
+      const draft = await prepare();
+      const verify = () => box.checkBody(e, draft.body);
+      const challenge = () => box.challengeDraft(e, draft, marks);
+      let refusal = 0;
+      const reject = async (action: Promise<unknown>, code: string): Promise<void> => {
+        const index = ++refusal;
+        const matched = await action.then(
+          () => false,
+          (err: unknown) => err instanceof Error && err.message === code,
+        );
+        if (!matched) throw Error("expected " + code + " at refusal " + index);
+      };
+
+      // Use a valid draft here so a fallback would succeed.
+      const original = globalThis.Worker;
+      try {
+        globalThis.Worker = new Proxy(original, {
+          construct() {
+            throw Error("worker-disabled");
+          },
+        });
+        await reject(prepare(), "worker-disabled");
+        await reject(verify(), "worker-disabled");
+        await reject(challenge(), "worker-disabled");
+      } finally {
+        globalThis.Worker = original;
+      }
+      if ((await verify()).length !== e.width) throw Error("wrong ciphertext count");
+      if ((await challenge()) !== undefined) throw Error("challenge exposed a payload");
+      await reject(box.challengeDraft(e, draft, [0, 2]), "opening-mismatch");
+      const copied = structuredClone(draft);
+      const row = copied.openings[0];
+      if (!row || row[1] === undefined) throw Error("missing opening");
+      row[0] = row[1];
+      await reject(box.challengeDraft(e, copied, marks), "opening-mismatch");
+      const revised = structuredClone(draft);
+      revised.body[1] = "1";
+      await reject(box.challengeDraft(e, revised, marks), "invalid-selection-proof");
+      const forged = structuredClone(draft);
+      const contest = forged.body[2][0];
+      if (!contest) throw Error("missing contest");
+      contest[1][0] = "0".repeat(64);
+      await reject(box.checkBody(e, forged.body), "invalid-contest-proof");
+      await reject(box.challengeDraft(e, forged, marks), "invalid-contest-proof");
+      await reject(box.challengeDraft({ ...e }, draft, marks), "invalid-election");
+
+      // Mutate after dispatch, before the worker returns. Both the pending
+      // result and any later requests using the stale context must fail.
+      const pending = reject(challenge(), "verifier-failure");
+      e.pin = "0".repeat(64);
+      await reject(verify(), "invalid-election");
+      await reject(challenge(), "invalid-election");
+      await pending;
+    },
+    { cfg: header[1], pin: read("fingerprint.txt").trim(), voter: key[1] },
+  );
+  assert.equal(network, 0);
+  assert.equal(messages, 0);
+  assert.equal(workers, 9);
+  console.log(
+    "Bundled offline voter rejects altered drafts and unavailable Wasm in",
+    chosenEngine(),
+  );
+} finally {
+  await browser.close();
+}
