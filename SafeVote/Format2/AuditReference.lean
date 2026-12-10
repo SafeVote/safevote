@@ -25,10 +25,10 @@ structure Input where
 
 /-- Local limits on the reference workload, independent of election rules.
     Limit the list dimensions before traversing their contents. -/
-def fits (x : Input) : Bool := Id.run do
+def fits (x : Input) (extraBytes : Nat := 0) : Bool := Id.run do
   unless (x.rows.take 257).length ≤ 256 && (x.ceremonyBodies.take 257).length ≤ 256 &&
       (x.roll.take 65).length ≤ 64 && (x.ballots.take 257).length ≤ 256 do return false
-  let mut size := x.note.size + x.lock.size + x.rollHead.size
+  let mut size := extraBytes + x.note.size + x.lock.size + x.rollHead.size
   for b in x.ceremonyBodies do size := size + b.size
   for r in x.rows do
     size := size + r.raw.size

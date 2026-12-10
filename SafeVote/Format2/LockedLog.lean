@@ -42,10 +42,11 @@ private def decode (row : RollPrefix.Row) : Check LogEntry :=
 private def ceremonyType (t : String) : Bool :=
   ["ceremony-commit", "ceremony-share", "ceremony-final"].contains t
 
-/-- Match the exact ordered external ceremony, followed immediately by
-    the single lock. This is a partial, pre-close log reader. Never silently
-    treat a definition change or a close as an irrelevant extension. -/
-def locate (c : Config) (rows : List RollPrefix.Row) : Check LogEntry := do
+/-- The default reader stops before either close. The canvass reader only
+    locates the lock here. Its caller must authenticate both close bodies,
+    their order, signatures, roots and all intervening decisions. -/
+def locate (c : Config) (rows : List RollPrefix.Row) (throughCanvass : Bool := false) :
+    Check LogEntry := do
   let mut rest := rows
   for raw in c.ceremony do
     let row :: tail := rest | throw "lock.order"
@@ -60,29 +61,30 @@ def locate (c : Config) (rows : List RollPrefix.Row) : Check LogEntry := do
     let e ← decode later
     let t := e.rowType.val
     require (t != "lock" && !ceremonyType t) "lock.order"
-    if ["close-row", "mix-row", "open-row", "ballots-row", "count-row", "export-row"].contains t then
+    if (t == "close-row" && !throughCanvass) || ["mix-row", "open-row", "ballots-row", "count-row", "export-row"].contains t then
       throw "close.order"
     if t == "definition-amend" then throw "class.unsupported"
-    if t == "roll-amend" || t == "ballot-header" || t == "decision" then
+    if t == "roll-amend" || t == "ballot-header" || t == "decision" || t == "close-row" then
       require e.critical "encoding.shape"
       require (e.version == c.version) "row.unknown-critical"
     else if e.critical then throw "row.unknown-critical"
   return lock
 
-structure Checked (c : Config) (rows : List RollPrefix.Row) (note body : Bytes) where
+structure Checked (c : Config) (rows : List RollPrefix.Row) (note body : Bytes)
+    (throughCanvass : Bool := false) where
   separated : c.separated = true
   frozen : c.history.amendments = []
   entry : LogEntry
-  located : locate c rows = .ok entry
+  located : locate c rows throughCanvass = .ok entry
   locked : ElectionLock.Checked c.version c.history c.expected c.recordKeys ⟨entry, body⟩
   witnessed : RollPrefix.Prefix (c.context rows.length 1) c.trust c.rowKeys note rows
 
-def authenticate (c : Config) (rows : List RollPrefix.Row) (note body : Bytes) :
-    Check (Checked c rows note body) := do
+def authenticate (c : Config) (rows : List RollPrefix.Row) (note body : Bytes)
+    (throughCanvass : Bool := false) : Check (Checked c rows note body throughCanvass) := do
   require (rows.length < 2^64) "limits.exceeded"
   if separated : c.separated = true then
     if frozen : c.history.amendments = [] then
-      match located : locate c rows with
+      match located : locate c rows throughCanvass with
       | .error code => throw code
       | .ok entry =>
         let locked ← ElectionLock.verify c.version c.history c.expected c.recordKeys ⟨entry, body⟩

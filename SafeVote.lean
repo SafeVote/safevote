@@ -63,3 +63,4 @@ import SafeVote.Format2.Audit
 import SafeVote.Format2.Canvass
 import SafeVote.Format2.Decision
 import SafeVote.Format2.Close
+import SafeVote.Format2.Lifecycle

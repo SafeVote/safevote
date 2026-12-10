@@ -2,7 +2,7 @@
 // node tests/generate-views.ts > build/views.txt
 // node tests/generate-views.ts --multi > build/multi.txt
 // node tests/generate-views.ts --closed > build/closed.txt
-// Review the public fixture with RecordedViews.lean or MultiAudit.lean before replacing it.
+// Review the generated evidence with the matching compiled Lean tests before replacing a fixture.
 // Every run creates a new test election. No signing key is serialized.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -328,6 +328,49 @@ if (extra) {
     ];
     fields.push(...invalid.flatMap(pairBytes));
     assert.equal(fields.length, 68);
+
+    // Witness each malformed layout separately. An earlier note over a
+    // different root would mask the intended lifecycle refusal. Every
+    // unaffected close is signed over the exact entries that precede it.
+    const missingVoting = close("canvass", after, []);
+    const reversed = close("voting", [...after, missingVoting.entry], []);
+    const early = close("voting", after.slice(0, -1), []);
+    const late = [...after.slice(0, -1), early.entry, second.entry];
+    const lateCanvass = close("canvass", late, []);
+    const trailing = decision(active.handle, [], "accepted", "reason.eligible");
+    const endAt = (rows: Signed[]) => {
+      const prior = [...after, ...rows.map((r) => r.entry)];
+      const end = close("canvass", prior, []);
+      return { checkpoint: note([...prior, end.entry]), end };
+    };
+    const failures = [
+      endAt([voting, item(invalid, 3)]), // another handle's tracker
+      endAt([voting, item(invalid, 2)]), // witness signed as canvass member
+      endAt([item(invalid, 0)]), // incorrect voting root
+      endAt([item(invalid, 1)]), // canvass member signed as witness
+    ];
+    // 68–76 checkpoints in order: missing voting, missing canvass, reversed,
+    // late ballot, trailing decision, wrong target, signer, root and quorum.
+    fields.push(
+      note([...after, missingVoting.entry]),
+      note([...after, voting.entry]),
+      note([...after, missingVoting.entry, reversed.entry]),
+      note([...late, lateCanvass.entry]),
+      note([...prefix(voting), canvass.entry, trailing.entry]),
+      ...failures.map((f) => f.checkpoint),
+    );
+    // 77–94 entry/body pairs. The late vote itself remains field 19.
+    fields.push(
+      ...[
+        missingVoting,
+        reversed,
+        early,
+        lateCanvass,
+        trailing,
+        ...failures.map((f) => f.end),
+      ].flatMap(pairBytes),
+    );
+    assert.equal(fields.length, 95);
   }
 } else {
   // First 30 fields follow revision.txt. Append the earlier checkpoint,

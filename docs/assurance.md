@@ -581,6 +581,48 @@ include a two-member quorum, duplicate indices, wrong roles and an invalid
 extra signature. Full lifecycle verification must supply the exact log prefix
 and recompute fingerprint values over the corresponding named bodies.
 
+### Authenticated counted set
+
+[Lifecycle.verify](../SafeVote/Format2/Lifecycle.lean) takes a pinned
+definition, the expected election code, the complete witnessed snapshot and
+the decision and close bodies in log order. The existing admission audit
+checks every registration and ballot, including those later set aside.
+Its 4 MiB evidence budget includes the new bodies. The 64-registration
+and 256-entry limits still apply. A ballot decision must refer to a tracker
+already recorded for that same handle. A handle decision must name a
+registration on the locked roll.
+
+The first close must be for voting, the second for canvass and the latter
+must end this snapshot. A ballot after voting closes fails. Decisions and
+roll replacements can continue until canvass closes. Each close binds the
+exact prefix before its own position. For `shake256-48`, the reader hashes
+the [§8.1 stream](spec/08-lifecycle.md#81-the-two-closes), including original
+credentials, replacement credentials, contest parts and the first close
+in the second fingerprint. The result lists unrecognized fingerprint
+names separately for each close. An empty fingerprint list is permitted.
+
+`Checked.closed_prefixes` relates signed sizes and roots to the two prefixes.
+`Checked.no_duplicates` proves there is no repeated handle among selected
+ballots. [The cutoff proof](../SafeVote/Format2/Cutoff.lean) connects the
+final account table to all witnessed credential changes.
+`Checked.survives_voids` proves that no selected ballot precedes a voiding
+replacement for its handle. `Checked.counted_iff_last` applies the
+[selection theorem](#last-eligible-ballot) to the schedule returned by the
+reader. These results do not prove every parsing and scheduling rule or
+the cryptographic primitives.
+
+Run `make signed-ballot-test` for the [closed election](../tests/Lifecycle.lean).
+Regenerate with `node tests/generate-views.ts --closed > build/closed.txt`
+after `make build`. The three-registration fixture exercises reissue,
+rejection, cure and withdrawal. Nine separately witnessed variants isolate
+ordering, ownership, signature, root and quorum failures. A tenth carries
+a signed but wrong fingerprint.
+
+This Lean API covers a bounded version-one public-tag integer election.
+It refuses unsupported extensions, definition amendments and post-canvass
+rows. It does not establish the truth of eligibility decisions, checkpoint
+freshness, absence of competing closes, decryption or reported totals.
+
 ### Last eligible ballot
 
 [Canvass.effective_iff](../SafeVote/Format2/Canvass.lean) characterizes the
