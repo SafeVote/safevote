@@ -4,8 +4,8 @@ import { closeSync, openSync, unlinkSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// Large synchronous socket writes can stall on macOS while the verifier
-// is still reading. Pass a seekable descriptor for public evidence only.
+// Synchronous socket writes can stall on macOS even below 256 KiB. Use
+// a seekable descriptor for every public verification request there.
 // Unlink the empty file before writing anything. Positional writes leave
 // its read offset at zero. No private preparation or saved tracker goes here.
 export function runPublicVerifier(
@@ -14,8 +14,7 @@ export function runPublicVerifier(
   input: Uint8Array,
   maxBuffer = 1024,
 ): SpawnSyncReturns<Buffer> {
-  if (process.platform !== "darwin" || input.byteLength <= 256 * 1024)
-    return spawnSync(executable, args, { input, maxBuffer });
+  if (process.platform !== "darwin") return spawnSync(executable, args, { input, maxBuffer });
   const path = join(tmpdir(), "safevote-public-" + randomUUID());
   const fd = openSync(path, "wx+", 0o600);
   try {

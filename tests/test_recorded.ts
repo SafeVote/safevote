@@ -3,22 +3,31 @@ import { createHash } from "node:crypto";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { recordedFixture, revisionFixture, viewFixture } from "./recorded-fixture.ts";
 
-// Preserve offsets, exact binary contents and EOF on the large-input path.
+// A malformed pair with one empty view is below the former 256 KiB cutoff.
+// Check the descriptor before reading so a regression fails without waiting for EOF.
+const { definition, election, evidence, expectedRecording } = recordedFixture();
 const backing = Buffer.alloc(1024 * 1024 + 33, 0x55);
 const large = backing.subarray(11, -9);
 large[0] = 0;
 large[large.length - 1] = 255;
-const digest = runPublicVerifier(
-  process.execPath,
-  [
-    "-e",
-    "process.stdout.write(require('node:crypto').createHash('sha256').update(require('node:fs').readFileSync(0)).digest())",
-  ],
-  large,
-);
-assert.equal(digest.status, 0, digest.stderr.toString());
-assert.deepEqual(digest.stdout, createHash("sha256").update(large).digest());
-const { definition, election, evidence, expectedRecording } = recordedFixture();
+for (const input of [views(Buffer.alloc(0), evidence), large]) {
+  const digest = runPublicVerifier(
+    process.execPath,
+    [
+      "-e",
+      `const fs = require("node:fs");
+       if (process.platform === "darwin") {
+         const stat = fs.fstatSync(0);
+         if (!stat.isFile() || stat.nlink !== 0) process.exit(1);
+       }
+       process.stdout.write(require("node:crypto").createHash("sha256").update(fs.readFileSync(0)).digest());`,
+    ],
+    input,
+  );
+  if (digest.error) throw digest.error;
+  assert.equal(digest.status, 0, digest.stderr.toString());
+  assert.deepEqual(digest.stdout, createHash("sha256").update(input).digest());
+}
 const pin = Buffer.from(definition, "base64").toString("hex");
 const code = Buffer.from(election, "base64").toString("hex");
 const args = ["test", pin, code];
