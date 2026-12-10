@@ -3,6 +3,7 @@ import SafeVote.Cbor.Tool
 import SafeVote.Log.Command
 import SafeVote.Format2.HeaderCommand
 import SafeVote.Format2.Recorded
+import SafeVote.Format2.TallyReport
 
 open SafeVote.Wire
 
@@ -21,7 +22,11 @@ private def digest (hex : String) : Option ByteArray := do
   guard (b.size == 32)
   return b
 
-private def recorded (input : IO.FS.Stream) (args : List String) (compareViews : Bool) : IO UInt32 := do
+private inductive Evidence where
+  | recording | extension | tally
+
+open SafeVote.Format2 in
+private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence) : IO UInt32 := do
   let some (mode, definitionPin, electionCode) := (do
     let [name,d,e] := args | none
     let mode ← match name with
@@ -30,18 +35,24 @@ private def recorded (input : IO.FS.Stream) (args : List String) (compareViews :
       | _ => none
     return (mode, ← digest d, ← digest e) : Option (UInt32 × ByteArray × ByteArray))
     | IO.println "refuse invalid-arguments"; return 1
-  let budget := SafeVote.Format2.Recorded.maxBytes
-  let evidence ← readRequest input (if compareViews then 4 + 2 * budget else budget)
-  let result := if compareViews then SafeVote.Format2.Recorded.extension mode definitionPin electionCode evidence
-    else SafeVote.Format2.Recorded.check mode (definitionPin ++ electionCode ++ evidence)
+  let limit := match kind with
+    | .recording => Recorded.maxBytes
+    | .extension => 4 + 2 * Recorded.maxBytes
+    | .tally => TallyWire.maxBytes
+  let evidence ← readRequest input limit
+  let result := match kind with
+    | .recording => Recorded.check mode (definitionPin ++ electionCode ++ evidence)
+    | .extension => Recorded.extension mode definitionPin electionCode evidence
+    | .tally => TallyReport.check mode definitionPin electionCode evidence
   match result with
   | .ok message => IO.println message; return 0
   | .error reason => IO.println ("refuse " ++ reason); return 1
 
 def main (args : List String) : IO UInt32 := do
   let input ← IO.getStdin
-  if let "verify-recorded" :: rest := args then return ← recorded input rest false
-  if let "verify-extension" :: rest := args then return ← recorded input rest true
+  if let "verify-recorded" :: rest := args then return ← verify input rest .recording
+  if let "verify-extension" :: rest := args then return ← verify input rest .extension
+  if let "verify-tally" :: rest := args then return ← verify input rest .tally
   if let "cbor" :: rest := args then return ← SafeVote.Cbor.command input rest
   if args == ["ballot-header"] then
     return ← SafeVote.Format2.HeaderCommand.serve input (← IO.getStdout)

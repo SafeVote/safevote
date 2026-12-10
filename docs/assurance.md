@@ -713,6 +713,16 @@ valid aggregate opening below the group order and honest factors for
 the sharing polynomial. `Scope.forced` constrains a false proof's challenge.
 It gives no bound on the probability of such a proof succeeding.
 
+[Checked.atGroup](../SafeVote/Format2/TallySound.lean) links a reported
+group by position to the signed row at that offset in the witnessed suffix.
+`GroupEvidence.authenticated` identifies the collector output for that
+contest. `column` and `guardian` connect the reported number to the product
+of those ciphertexts and each guardian's proof. `honest_total` proves the
+number equals the sum of their plaintexts, with one opening per reported
+ballot, given valid openings under the ceremony key, no wraparound and
+honest factors from a common sharing polynomial of degree below threshold.
+It does not prove the collector itself implements ballot selection.
+
 [Compiled tests](../tests/Tally.lean) replay a synthetic signed election
 and an empty contest. Validly witnessed variants include a false total,
 a copied proof, a wrong root, missing or reversed guardians, an unauthorized

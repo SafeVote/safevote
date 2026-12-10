@@ -9,6 +9,7 @@ extern "C" {
 
 #define SAFEVOTE_MAX_REQUEST_BYTES_V1 1048576
 #define SAFEVOTE_MAX_RECORDED_BYTES_V1 4194304
+#define SAFEVOTE_MAX_TALLY_BYTES_V1 16777216
 #define SAFEVOTE_PIN_BYTES_V1 32
 
 enum safevote_status_v1 {
@@ -43,6 +44,17 @@ int safevote_verify_recorded_v1(uint32_t mode,
                                 const uint8_t *election_code, size_t election_code_len,
                                 const uint8_t *evidence, size_t evidence_len,
                                 uint8_t **response, size_t *response_len);
+
+/* Verify a public format 2 sum tally. Supply the same independently
+   authenticated mode and 32-byte pins as safevote_verify_recorded_v1.
+   Evidence is a single SVT1 packet, at most 16 MiB excluding both pins.
+   Same status and ownership as safevote_eval_v1. On status zero the UTF-8
+   reply is one JSON object or "refuse <code>", without a newline or NUL. */
+int safevote_verify_tally_v1(uint32_t mode,
+                             const uint8_t *definition_pin, size_t definition_pin_len,
+                             const uint8_t *election_code, size_t election_code_len,
+                             const uint8_t *evidence, size_t evidence_len,
+                             uint8_t **response, size_t *response_len);
 
 /* Verify two public recordings against the same pins and compare their logs.
    Each evidence buffer must contain 1 through 4194304 bytes. Same status and

@@ -25,6 +25,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	"$(LAKE)" env lean --run tests/FixedBase.lean
 	python3 tests/test_core.py
 	node tests/test_recorded.ts
+	node tests/test_tally.ts
 	python3 tests/test_remote_profile.py
 	python3 tests/test_reconcile.py
 	python3 tests/test_private_selection.py
@@ -288,6 +289,7 @@ help:
 	  'make dev        Start a temporary election on this computer' \
 	  'make verify     Check two sample receipts in Lean, offline' \
 	  'make verify-recorded  Replay the signed format 2 ballot fixture' \
+	  'make verify-tally  Recount witnessed format 2 integer elections' \
 	  'make verify-canvass  Check signed closes, selection and encrypted products' \
 	  'make benchmark  Measure encrypted admission and independent recounts' \
 	  'make organizer  Start a persistent practice workspace on localhost' \
@@ -320,6 +322,10 @@ doctor:
 
 dev: doctor build web
 	node scripts/dev/server.ts
+
+.PHONY: verify-tally
+verify-tally: build
+	node tests/test_tally.ts
 
 .PHONY: verify-recorded
 verify-recorded: build

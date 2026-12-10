@@ -263,6 +263,64 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
             self.assertIsNone(out.value)
             self.assertEqual(size.value, 0)
 
+    def tally_operation(self):
+        call = self.api._lib.safevote_verify_tally_v1
+        call.argtypes = self.api._lib.safevote_verify_recorded_v1.argtypes
+        call.restype = c.c_int
+        return call
+
+    def test_tally_public_evidence(self):
+        # Share the CLI's signed fixture and packet writer. No Python SVT1 encoder.
+        fixture = subprocess.check_output(["node", "--input-type=module", "-e", """
+            import { tallyFixture } from "./tests/tally-fixture.ts";
+            const { pin, election, valid, wrongTotal } = tallyFixture();
+            console.log(pin, election, valid.toString("base64"), wrongTotal.toString("base64"));
+        """], cwd=ROOT)
+        digest, election, valid, wrong = fixture.decode("ascii").split()
+        pin, code = bytes.fromhex(digest), bytes.fromhex(election)
+        data = base64.b64decode(valid, validate=True)
+        call = self.tally_operation()
+
+        def verify(mode, definition, expected, evidence):
+            return self.api._call(call, mode, definition, 32, expected, 32, evidence, len(evidence))
+
+        reply = verify(0, pin, code, data)
+        self.assertNotIn(b"\n", reply)
+        self.assertNotIn(b"\x00", reply)
+        self.assertEqual(subprocess.check_output(
+            [CLI, "verify-tally", "test", digest, election], input=data), reply + b"\n")
+        report = json.loads(reply)
+        self.assertEqual(report["counted"], 2)
+        self.assertEqual(report["contests"][0]["groups"][0]["totals"], [1, 1])
+        self.assertEqual(verify(0, pin, code, base64.b64decode(wrong, validate=True)),
+                         b"refuse tally.combine")
+        self.assertEqual(verify(1, pin, code, data), b"refuse definition.invalid")
+        self.assertEqual(verify(0, code, code, data), b"refuse row.body-digest")
+        self.assertEqual(verify(0, pin, pin, data), b"refuse lock.code")
+        self.assertEqual(verify(0, pin, code, data[:-1]), b"refuse invalid-wire")
+
+    def test_tally_arguments_and_ownership(self):
+        call = self.tally_operation()
+        pin = bytes(32)
+        maximum = 16 * 1024 * 1024
+        # The pins do not consume any of the public packet's allowance.
+        for body, n in ((None, 0), (bytes(maximum), maximum)):
+            self.assertEqual(self.api._call(call, 0, pin, 32, pin, 32, body, n),
+                             b"refuse invalid-wire")
+        for mode, d, dl, e, el, body, n, expected in (
+                (2, pin, 32, pin, 32, None, 0, 1),
+                (0, None, 32, pin, 32, None, 0, 1),
+                (0, pin, 31, pin, 32, None, 0, 1),
+                (0, pin, 32, None, 32, None, 0, 1),
+                (0, pin, 32, pin, 33, None, 0, 1),
+                (0, pin, 32, pin, 32, None, 1, 1),
+                (0, pin, 32, pin, 32, b"", maximum + 1, 2),
+                (0, pin, 32, pin, 32, b"", c.c_size_t(-1).value, 2)):
+            out, size = c.c_void_p(1), c.c_size_t(1)
+            self.assertEqual(call(mode, d, dl, e, el, body, n, c.byref(out), c.byref(size)), expected)
+            self.assertIsNone(out.value)
+            self.assertEqual(size.value, 0)
+
     def test_extension_arguments_and_ownership(self):
         pin = bytes(32)
         verify = self.api.verify_extension

@@ -144,8 +144,8 @@ The [active checker](../SafeVote/Format2/Audit.lean) uses one indexed admission 
 
 1. **Implemented.** [SumInput.verify](../SafeVote/Format2/SumInput.lean) derives contest parts from the closed audit. [Cell coverage and encrypted products](assurance.md#encrypted-group-products) are checked against the pinned definition and declared group sizes. Tests cross opposite display orders, voiding and withdrawal.
 2. **Implemented.** The [signed integer recount](assurance.md#signed-integer-tallies) checks the final checkpoint, signed count rows, fingerprints, exact contest coverage, ordered guardian proofs, interpolation, ranges and totals. An empty contest needs its own signed row.
-3. **Next.** Expose the bounded recount through shared clients. Test multiple contests and multiple groups in one signed election, reordering and cross-group proof substitution. Keep group-only checks internal.
-4. Link each reported column to the exact selected ballot parts and their openings under explicit cryptographic assumptions. Extend coverage to amended definitions. The open tally path and encrypted write-ins remain separate.
+3. The [CLI and C ABI](spec/tally-wire.md) replay one bounded packet through the Lean verifier. Expose the same call through host and browser clients. Test multiple contests and multiple groups in one signed election, reordering and cross-group proof substitution. Keep group-only checks internal.
+4. The [column proof](../SafeVote/Format2/TallySound.lean) reaches the counted-part collector under explicit opening and guardian assumptions. Prove that the collector includes exactly the participating parts of selected ballots, with no omission or duplication. Extend coverage to amended definitions. The open tally path and encrypted write-ins remain separate.
 
 ## Private replacement and selection
 

@@ -1,0 +1,119 @@
+# SVT1 local evidence for a format 2 sum tally
+
+SVT1 packages public evidence for the development verifier. Its layout and
+resource limits may change. It defines no publication, storage or network
+protocol. The signed record follows [chapter 2](02-encoding.md), and the
+[sum tally rules](10-tally.md#101-the-sum-path-in-full) apply to the record
+independently of this transport.
+
+## Run the verifier
+
+From the repository root, build with `make build`. For a test election, run
+
+```sh
+.lake/build/bin/safevote verify-tally test PIN CODE < packet.svt
+```
+
+Replace `PIN` with the SHA-256 digest of the exact definition bytes and
+`CODE` with the [election code](03-context-hashing.md#32-the-context-chain)
+`H_K`, each as 64 hex characters. Choose the expected mode (`test` or
+`live`) and obtain both values independently of the packet. A sender who
+also chooses the expected pins could substitute an entirely different
+election. The envelope contains no fields for these three trusted inputs.
+
+Supply one binary packet on standard input. The
+[TypeScript fixture helper](../../tests/tally-fixture.ts) shows how to pack
+the public test data. Its fixture pins are for that synthetic election only.
+
+## Byte layout
+
+Every integer in the envelope is an unsigned 32-bit big-endian word. A
+**frame** is one such word giving the payload length in bytes followed by
+exactly that many bytes. Supply the original entry, body or signed note
+bytes unchanged. There is no base64, padding, delimiter or final newline.
+
+The first 32 bytes are the four ASCII bytes `SVT1` (`53 56 54 31` in hex)
+and seven counts in the order below. Each count gives the number of items
+in its section, even when an item takes several frames.
+
+| Byte offset | Count | Maximum |
+| ---: | --- | ---: |
+| 4 | Prefix entries | 256 |
+| 8 | Ceremony bodies | 256 |
+| 12 | Roll pairs | 64 |
+| 16 | Credential replacements | Prefix entry count |
+| 20 | Ballot evidence items | 256 |
+| 24 | Lifecycle bodies | 256 |
+| 28 | Count rows | 256 |
+
+Starting at byte 32, read **five frames** in order. They contain the
+definition, the signed checkpoint note through the close of canvass, the
+lock body, the roll head body and the final signed checkpoint note through
+the count rows.
+
+Then read these seven sections in order, with no repeated section counts.
+
+| Section | One item | Ordering |
+| --- | --- | --- |
+| Prefix entries | One frame containing a log entry | Every entry from position zero through the canvass close, inclusive |
+| Ceremony bodies | One body frame | In the order of their entries |
+| Roll pairs | Leaf frame, initial credential frame | Locked roll order, including nonvoters |
+| Credential replacements | Position word, amendment body frame, new credential frame | Strictly increasing zero-based positions in the prefix, counting every entry |
+| Ballot evidence | Header body frame, credential frame, part count word, then that many part frames | Every ballot header in log order, including superseded or excluded ballots. Parts follow the header's references in order |
+| Lifecycle bodies | One decision or close body frame | Decisions and both closes interleaved in log order |
+| Count rows | Entry frame, then its body frame | Every entry after the canvass close, in the order covered by the final note |
+
+The packet ends immediately after the last section. Framing words never
+enter a record digest, signature, Merkle leaf or fingerprint.
+
+## Local bounds and verification
+
+The complete envelope, including every framing word, is limited to **16 MiB**.
+A second **4 MiB** budget covers the payload bytes of the first checkpoint
+note, lock body, roll head and the first six sections. It excludes framing
+words, the definition, the final note and the count rows. Both limits apply
+alongside the following bounds.
+
+- An entry frame holds at most 65,535 payload bytes.
+- Each note, lock, ceremony body, roll leaf, credential, amendment, ballot
+  header and lifecycle body holds at most 1 MiB.
+- The definition, roll head, each ballot part and each count body must fit
+  within 16 MiB and any smaller remaining budget.
+- A ballot has at most 256 parts, with at most 4,096 parts across the packet.
+
+The [Lean reader](../../SafeVote/Format2/TallyWire.lean) checks counts
+before iterating and lengths before copying payloads. A bad marker,
+truncation or trailing data gives `invalid-wire`. An exceeded bound gives
+`limits.exceeded`. Duplicate, decreasing or out-of-range replacement
+positions give `encoding.shape`.
+
+Successful parsing only reconstructs the inputs. The verifier must still
+authenticate the definition, roll, ceremony, lock and witnessed log, match
+each body to its entry, check the closes and admission history, derive the
+counted ballots and verify the tally. The final checkpoint covers the exact
+prefix followed by the supplied count entries. The root signed inside the
+canvass close covers the entries **before** that close and binds the
+guardian share proofs. Two consistent notes alone cannot establish that
+the sender supplied the latest public view.
+
+## Result
+
+Success exits with status 0 and one UTF-8 JSON object. Failure exits with
+status 1 and one line `refuse <reason>`. A refusal never carries partial
+counts. The [C API](../../native/safevote.h) returns the same bytes without
+the final newline. A C status of zero means a response is available, which
+can include a refusal. Free that response with `safevote_free_v1`.
+
+| JSON field | Meaning |
+| --- | --- |
+| `root`, `size` | Hexadecimal final checkpoint root and number of log entries, including all count rows |
+| `canvassRoot` | Hexadecimal root inside the canvass row, used in guardian proofs |
+| `counted` | Number of selected ballots across the election |
+| `votingUnknown`, `canvassUnknown` | Fingerprint algorithms present but unchecked at each close |
+| `contests` | One object per declared contest in count-row order, with `id`, `unknown` (unchecked fingerprint algorithms) and `groups` |
+| `groups[]` | The published `cells` (each with `unit` and `category`), contributing `ballots` and integer `totals` in canonical column order |
+
+Match contests by identifier and use the pinned definition for labels.
+An empty contest has an empty group list. Report any unchecked algorithms
+to the caller. A successful recount does not validate those fingerprints.
+Use `make verify-tally` to replay the synthetic records and refusals.
