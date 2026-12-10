@@ -64,6 +64,8 @@ The portable Wasm build computes `a^v × b^c mod p` in one pass over the public 
 
 With the 86,276-byte example and superseded receipt, two alternating pairs of uninstrumented Node 24.24.0 WASI runs on an M5 Max used **11.89 and 9.86 CPU seconds before, 6.46 and 6.42 after**. Both modules gave the expected verdict and ended at 9,306,112 linear bytes. This covers stream start through finish, excluding initialization. Load varied. The portable module grew from 2,864,990 to 2,870,965 bytes.
 
+The [paired harness](../wasm/compare-recount.md) now measures thread CPU separately from elapsed time. In a separate Node 24.24.0 run on the same machine with the earlier `827fb7a` baseline and the joint product change alone (module hashes starting `a786eeb0` and `ffc01793`), the two pairs used 9.79 and 9.82 thread CPU seconds before, 6.48 and 6.41 after. Both builds also rejected the changed tally. This measures one public example. Scheduling can reverse the elapsed-time ordering under load.
+
 Without a receipt, `make wasm-profile` observes 113 single powers and 130 joint products in place of 373 single powers. During sealing, only the six public coefficient checks use the table. Opening a draft adds 14 single powers over checking it, with no extra joint lookups.
 
 ### Sealing through the local check

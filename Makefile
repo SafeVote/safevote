@@ -255,6 +255,9 @@ help:
 	  'make stack      Start the container rehearsal' \
 	  'make wasm-dev   Run the rehearsal with Lean WebAssembly in the browser' \
 	  'make wasm-test  Check browser Lean in Chromium and WebKit' \
+	  'make wasm-profile  Attribute core time on a fixed public example' \
+	  'make wasm-seal-benchmark  Time browser ballot preparation and proof checking' \
+	  'make wasm-recount-benchmark  Measure streaming, memory and cancellation' \
 	  'make web        Build all offline browser assets' \
 	  'make check      Check formatting, lint rules and strict types' \
 	  'make format     Rewrite TypeScript and CSS in the project style' \
@@ -331,6 +334,10 @@ wasm-test: wasm-web build browser-install
 .PHONY: wasm-seal-benchmark
 wasm-seal-benchmark: wasm native browser-install node_modules/.safevote-stamp
 	node wasm/benchmark-seal.ts $(SEAL_BENCH_ARGS)
+
+.PHONY: wasm-recount-benchmark
+wasm-recount-benchmark: wasm build browser-install node_modules/.safevote-stamp
+	node wasm/benchmark-recount.ts $(RECOUNT_FIXTURE)
 
 # Developer-only, fixed public inputs. Never installs the instrumented reactor.
 .PHONY: wasm-profile

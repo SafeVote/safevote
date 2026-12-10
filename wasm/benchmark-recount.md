@@ -3,8 +3,8 @@
 Run this opt-in probe from the repository root. It accepts only the committed synthetic example (`sample`, the default) or the deterministic six-admission test case (`interleaved`, seed 42). It cannot select an external record. Use a trusted local Wasm build and the matching native Lean executable.
 
 ```sh
-make build wasm browser-engines node_modules/.safevote-stamp
-CHROMIUM=/path/to/chromium node wasm/benchmark-recount.ts
+CHROMIUM=/path/to/chromium make wasm-recount-benchmark
+make browser-engines
 SV_ENGINE=webkit node wasm/benchmark-recount.ts
 SV_ENGINE=webkit node wasm/benchmark-recount.ts interleaved
 ```
