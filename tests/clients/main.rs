@@ -1,6 +1,6 @@
 #[path = "../../clients/rust/safevote.rs"]
 pub mod safevote;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 
 fn main() {
     let definition = std::env::var_os("SAFEVOTE_TEST_DEFINITION");
@@ -134,12 +134,9 @@ fn main() {
             );
         }
         Ok(result)
-    } else if let Some(fixture) = std::env::var_os("SAFEVOTE_TEST_SEAL_FIXTURE") {
-        safevote::seal(&std::fs::read(fixture).unwrap())
     } else {
-        let mut bytes = Vec::new();
-        io::stdin().read_to_end(&mut bytes).unwrap();
-        safevote::evaluate(&bytes)
+        eprintln!("Expected a Format 2 fixture selector.");
+        std::process::exit(2);
     };
     io::stdout().write_all(&response.unwrap()).unwrap();
 }

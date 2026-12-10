@@ -145,9 +145,8 @@ if let directory = environment["SAFEVOTE_TEST_REVIEW"] {
             fatalError("accepted oversized recording")
         } catch SafeVoteError.transport(2) {}
     }
-} else if let fixture = environment["SAFEVOTE_TEST_SEAL_FIXTURE"] {
-    response = try SafeVote.seal(Data(contentsOf: URL(fileURLWithPath: fixture)))
 } else {
-    response = try SafeVote.evaluate(FileHandle.standardInput.readDataToEndOfFile())
+    FileHandle.standardError.write(Data("Expected a Format 2 fixture selector.\n".utf8))
+    exit(2)
 }
 try FileHandle.standardOutput.write(contentsOf: response)

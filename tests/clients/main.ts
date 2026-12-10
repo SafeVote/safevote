@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  evaluate,
   verifyAmendedCanvass,
   verifyAmendedTally,
   verifyAdmissions,
@@ -21,8 +20,7 @@ import {
 } from "../../clients/typescript/safevote.ts";
 
 const [, , executable] = process.argv;
-if (executable === undefined)
-  throw Error("Pass the SafeVote executable. The request is read from stdin.");
+if (executable === undefined) throw Error("Pass the SafeVote executable.");
 const directory = process.env["SAFEVOTE_TEST_RECORDING"];
 const extension = process.env["SAFEVOTE_TEST_EXTENSION"];
 const disposition = process.env["SAFEVOTE_TEST_DISPOSITION"];
@@ -157,4 +155,4 @@ if (review !== undefined) {
     );
   }
   process.stdout.write(result);
-} else process.stdout.write(evaluate(executable, readFileSync(0)));
+} else throw Error("Missing Format 2 test operation");

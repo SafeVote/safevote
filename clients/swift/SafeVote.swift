@@ -7,15 +7,6 @@ public enum SafeVoteError: Error {
 }
 
 public enum SafeVote {
-    public static func evaluate(_ request: Data) throws -> Data {
-        try call(request, safevote_eval_v1)
-    }
-
-    /// Local synthetic drafts only. Never log or transmit the private packet.
-    public static func seal(_ request: Data) throws -> Data {
-        try call(request, safevote_seal_v1)
-    }
-
     public enum Mode: UInt32 {
         case test = 0
         case live = 1

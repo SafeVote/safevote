@@ -15,7 +15,6 @@ fun main() {
         System.getenv("SAFEVOTE_TEST_TALLY")
     val extension = System.getenv("SAFEVOTE_TEST_EXTENSION")
     val directory = System.getenv("SAFEVOTE_TEST_RECORDING")
-    val fixture = System.getenv("SAFEVOTE_TEST_SEAL_FIXTURE")
     val response = when {
         review != null -> {
             fun read(name: String) = File(review, name).readBytes()
@@ -145,8 +144,10 @@ fun main() {
             }
             result
         }
-        fixture != null -> SafeVote.seal(File(fixture).readBytes())
-        else -> SafeVote.evaluate(System.`in`.readBytes())
+        else -> {
+            System.err.println("Expected a Format 2 fixture selector.")
+            kotlin.system.exitProcess(2)
+        }
     }
     System.out.write(response)
 }

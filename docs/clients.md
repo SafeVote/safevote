@@ -1,6 +1,8 @@
 # Calling the Lean core
 
-Swift, Kotlin, Rust and Python use the same native entry point. The Node TypeScript client invokes the local executable. Validation and arithmetic run in Lean on both paths.
+The five public clients verify **Format 2** evidence. Swift, Kotlin, Rust and Python use operation-specific functions in the [native C interface](../native/safevote.h). The Node TypeScript client invokes the same Lean checks through the local executable.
+
+The `_v1` suffix on native functions identifies the **C ABI revision**. It says nothing about the election record format. The [older JSON requests](wire.md) and [`sv-box-1` examples](box-wire.md) remain available through the Lean CLI for compatibility testing. There is no generic JSON call or legacy sealing operation in the client bindings.
 
 ```sh
 make native
@@ -10,7 +12,7 @@ This produces `build/libsafevote.dylib` on macOS or `build/libsafevote.so` on Li
 
 ## Browser and device policy
 
-Use the [shared Lean core](shared-core.md) for both sealing and verification. Browser WebAssembly is the migration target. The native ABI exposes verification and a separate in-memory sealing operation. The platform supplies randomness. A host may use Wasm where measured packaging or isolation benefits justify it.
+Use the [shared Lean core](shared-core.md) for verification. Browser clients run Lean WebAssembly in workers. For synthetic elections, a separate [private Format 2 session](#private-format-2-test-sessions) prepares a draft in memory with fresh randomness supplied by the host. Keep choices and seeds out of public verification requests.
 
 ## Format 2 recording evidence
 
@@ -216,21 +218,9 @@ window was met. Source challenges are single-use across sessions.
 the CLI on a missed window, signed SVT1 and SVX1 deliveries and swapped
 responses.
 
-## Remote recount
-
-Each host can send `["safevote-1","box-recount",pin,[ticket,rows]]` using its existing byte adapter. Obtain the pin independently, parse the public rows in order and supply an empty array instead of a ticket for a result-only check. Inspect both the verified count and the receipt disposition. [All five host tests](../scripts/check-clients.sh) replay the [sample](../examples/box-1/) and require rejection after changing the claimed total. The 1 MiB request cap still applies. Use the [incremental CLI](box-wire.md#interfaces-and-claims) for larger archives. The new voting flow runs in a browser. The native mobile shells still package the separate practice election.
-
-## Private ballot preparation
-
-For synthetic elections only, call `safevote_seal_v1` in memory with the same buffer ownership and 1 MiB bound as `safevote_eval_v1`. The evidence verifier and CLI deliberately refuse the private operation. Never log its request or send it to an election service.
-
-The canonical compact JSON array is `["safevote-1","box-seal",[pin,config],[voter,revision,marks,draws]]`. Use the checked election configuration and independent pin. The voter is the public modulus. Revision is a decimal string in 1 through 4294967295. Marks are zero-based decimal strings in contest order, with the implicit blank last. For every choice including blank, draw four independent uniform nonzero scalars below q in order (encryption nonce, proof witness, simulated challenge, simulated response), then draw one extra witness per contest. Each is 32 bytes in lowercase hex. Use rejection sampling with the platform CSPRNG. Retain only the encryption nonces needed to challenge a discarded draft. The deterministic [test draws](../tests/Seal.lean) are public and predictable.
-
-Check `ok`, `check == "box-seal"`, the election pin and returned body before authorization. Only the unsigned public body is returned with the operation and pin. Keep the voting key under platform control. This operation supplies no constant-time or memory-erasure guarantees. [Proof scope](assurance.md#ballot-preparation)
-
 ## Native ownership and execution
 
-Include [safevote.h](../native/safevote.h). Pass a byte pointer, its length and two output slots to `safevote_eval_v1`. Null input with length zero is an empty document and produces a wire error. On status 0, inspect the JSON `ok` field, consume exactly the returned length and call `safevote_free_v1` once. The returned bytes have no trailing NUL. With valid output slots, a transport error clears both slots. Oversized native requests return status 2 before input copying.
+Choose the function in [safevote.h](../native/safevote.h) that matches the evidence type. Pass each byte buffer with its length and supply both output pointers. Check the operation’s size bounds before copying the input. Status 0 means a reply is available. A reply can still be a refusal. Consume exactly the returned length and call `safevote_free_v1` once. There is no trailing NUL. With valid output slots, a transport error clears both slots. Status 1 indicates an invalid argument and status 2 an oversized input.
 
 The bridge initializes Lean once per process and attaches calling POSIX threads. Concurrent calls have independent requests and responses. Keep the library loaded for the process lifetime, including until its calling threads have exited. The host build assumes SafeVote controls Lean runtime initialization. Embedding beside another independent Lean runtime owner requires a coordinated initializer. The core performs no file, device, clock or network I/O.
 
@@ -238,13 +228,13 @@ The bridge initializes Lean once per process and attaches calling POSIX threads.
 
 | Host | Entry point | Integration |
 | --- | --- | --- |
-| Swift | [SafeVote.evaluate(Data) and SafeVote.seal(Data)](../clients/swift/SafeVote.swift) | Import the supplied [Clang module](../native/module.modulemap) and link the native library. The wrapper copies response bytes into Foundation Data. |
-| Kotlin/JVM | [SafeVote.evaluate(ByteArray) and SafeVote.seal(ByteArray)](../clients/kotlin/SafeVote.kt) | Compile the [JNI bridge](../clients/kotlin/safevote_jni.c) against JNI and the C header and link it to SafeVote. The host smoke test builds and loads both libraries. |
-| Rust | [evaluate and seal](../clients/rust/safevote.rs) | The wrapper accepts a byte slice, copies the result to a Vec, and releases the native allocation. It uses the standard library. |
-| Python | [SafeVote](../clients/python/safevote.py) | Pass an absolute path to the shared library. `evaluate` accepts a JSON-compatible request, `evaluate_bytes` accepts wire bytes and `seal_bytes` accepts the private preparation packet. |
-| TypeScript on Node | [evaluate](../clients/typescript/safevote.ts) | Supply the executable path and a Uint8Array. The adapter uses a synchronous local subprocess. Use a worker when integrating with an interactive host. |
+| Swift | [SafeVote.verifyRecorded](../clients/swift/SafeVote.swift) | Import the supplied [Clang module](../native/module.modulemap) and link the native library. The wrapper copies response bytes into Foundation Data. |
+| Kotlin/JVM | [SafeVote.verifyRecorded](../clients/kotlin/SafeVote.kt) | Compile the [JNI bridge](../clients/kotlin/safevote_jni.c) against JNI and the C header and link it to SafeVote. The host smoke test builds and loads both libraries. |
+| Rust | [verify_recorded](../clients/rust/safevote.rs) | The wrapper accepts a byte slice, copies the result to a Vec, and releases the native allocation. It uses the standard library. |
+| Python | [SafeVote.verify_recorded](../clients/python/safevote.py) | Construct `SafeVote` with an absolute path to the shared library. Pass the mode, both pins and the original evidence bytes to the method. |
+| TypeScript on Node | [verifyRecorded](../clients/typescript/safevote.ts) | Supply the executable path, mode, pins and evidence as shown in the [recording example](#format-2-recording-evidence). The adapter uses a synchronous local subprocess. Use a worker when integrating with an interactive host. |
 
-The client checks compile or load each wrapper, then compare responses to shared fixtures for the plaintext tally, ElectionGuard context and remote ballot replacement. Every host also sends a changed manifest and a replayed ballot and checks the error. To preserve the digest across clients, pass the original manifest file bytes as hex chunks. Lean performs the hashing. [Client checks](../scripts/check-clients.sh) · [Wire contract](wire.md#electionguard-210-context)
+The [client checks](../scripts/check-clients.sh) compile or load each wrapper and compare replies on shared Format 2 fixtures. These include a [credential replacement](../tests/fixtures/revision.txt) and [signed views of a log](../tests/fixtures/views.txt). The checks exercise both accepted evidence and refusals such as truncated input and a wrong election code. Run the [private session checks](#private-session-bindings) separately.
 
 ```sh
 make clients                         # all five host toolchains
@@ -255,7 +245,7 @@ The checks use Python 3, Swift with Foundation, Rust with edition 2024 support, 
 
 ## Device and browser targets
 
-For iOS, compile the Lean-generated C and matching runtime for each supported device and simulator ABI, link them behind the C header, then exercise the vectors from Swift on-device. For Android, package matching native libraries per NDK ABI and load the JNI bridge from the Kotlin wrapper. Target builds must also check runtime size, threading, allocation failure behavior, and handling of sensitive memory. The plaintext reference path offers no memory-erasure guarantee.
+For iOS, compile the Lean-generated C and matching runtime for each supported device and simulator ABI, link them behind the C header, then exercise the vectors from Swift on-device. For Android, package matching native libraries per NDK ABI and load the JNI bridge from the Kotlin wrapper. Target builds must also check runtime size, threading, allocation failure behavior, and handling of sensitive memory. The synthetic sessions offer no memory-erasure guarantee.
 
 The [offline practice ballot](../ui/README.md) runs the same `build/wasm/draft.html` page in a browser, a SwiftUI WebView on macOS and iOS, or a Kotlin WebView on Android. All three use the [Lean WebAssembly build](../wasm/README.md) without a native bridge. The native client bindings described here are separate from the exercise.
 

@@ -1,7 +1,6 @@
-"""Exercise the production Lean binary and ABI with an independent tally oracle."""
+"""Format 2 native ABI tests and separate reference-model checks through the Lean CLI."""
 import base64
 import ctypes as c
-import hashlib
 import hmac
 import json
 import os
@@ -17,10 +16,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "clients/python"))
 from safevote import SafeVote
-from seal_fixture import BODY_SHA256, compact, synthetic_packet
 
 LIB = ROOT / "build" / ("libsafevote.dylib" if sys.platform == "darwin" else "libsafevote.so")
 CLI = ROOT / ".lake/build/bin/safevote"
+REHEARSAL = ROOT / "examples/sv2/rehearsal"
 EXAMPLE = (ROOT / "tests/fixtures/tally.json").read_bytes()
 EXPECTED = json.loads((ROOT / "tests/fixtures/tally.expected.json").read_bytes())
 
@@ -29,53 +28,27 @@ def sample():
     return json.loads(EXAMPLE)
 
 
-class CoreTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.api = SafeVote(LIB)
+class ReferenceCliTests(unittest.TestCase):
+    """The archived wire models are available only through the standalone CLI."""
 
-    def test_relocated_library(self):
-        # A fresh process cannot reuse the original library loaded by setUpClass.
-        # Give it just the shipped pair, no toolchain or loader search paths.
-        runtime = LIB.with_name("libleanshared" + LIB.suffix)
-        prefix = subprocess.check_output(["lean", "--print-prefix"]).strip()
-        image = LIB.read_bytes()
-        for folder in (prefix, os.fsencode(ROOT)):
-            self.assertNotIn(folder, image, "build path embedded in host library")
-        with tempfile.TemporaryDirectory() as folder:
-            moved = Path(folder, "relocated build")
-            moved.mkdir()
-            for source in (LIB, runtime):
-                self.assertFalse(source.is_symlink())
-                shutil.copyfile(source, moved / source.name)
-            check = """
-import sys
-from pathlib import Path
-sys.path.insert(0, sys.argv[1])
-from safevote import SafeVote
-api = SafeVote(sys.argv[2])
-if sys.platform.startswith("linux"):
-    mapped = Path("/proc/self/maps").read_text().splitlines()
-    if not any(line.endswith(" " + sys.argv[3]) for line in mapped):
-        raise RuntimeError("the relocated Lean runtime was not loaded")
-sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
-"""
-            reply = subprocess.check_output(
-                [sys.executable, "-I", "-c", check, ROOT / "clients/python",
-                 moved / LIB.name, (moved / runtime.name).resolve()],
-                cwd=folder, env={"PATH": os.defpath}, input=EXAMPLE,
-            )
-            self.assertEqual(json.loads(reply), EXPECTED)
+    def cli_bytes(self, data):
+        run = subprocess.run([CLI], input=data, capture_output=True)
+        response = json.loads(run.stdout)
+        self.assertEqual(run.returncode, 0 if response["ok"] else 1)
+        return response
 
-    def test_entry_points(self):
-        for data, status in [(EXAMPLE, 0), (b'invalid', 1), (b' ' * 1048576 + b'X', 1)]:
-            run = subprocess.run([CLI], input=data, capture_output=True, check=False)
-            self.assertEqual(run.returncode, status)
-            if len(data) <= 1048576:
-                self.assertEqual(run.stdout.rstrip(), self.api.evaluate_bytes(data))
-            else:
-                self.assertEqual(json.loads(run.stdout)["error"], "request-limit")
-        self.assertEqual(self.api.evaluate(sample()), EXPECTED)
+    def cli(self, request):
+        return self.cli_bytes(json.dumps(request).encode("utf-8"))
+
+    def test_retired_profile_operations(self):
+        for name in ("remote-receipt", "remote-prefix", "remote-result",
+                     "remote-private-audit", "remote-prepare", "remote-challenge"):
+            with self.subTest(operation=name):
+                self.assertEqual(self.cli(["safevote-1", name, [], []]),
+                                 {"version": 1, "ok": False, "error": "unknown-operation"})
+
+    def test_plaintext_example(self):
+        self.assertEqual(self.cli_bytes(EXAMPLE), EXPECTED)
 
     def test_domain_rejections(self):
         cases = [
@@ -108,7 +81,7 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
                 for index in path[:-1]:
                     dst = dst[index]
                 dst[path[-1]] = value
-                self.assertEqual(self.api.evaluate(request), {"version": 1, "ok": False, "error": expected})
+                self.assertEqual(self.cli(request), {"version": 1, "ok": False, "error": expected})
 
     def test_randomized_reference_count(self):
         rng = random.Random(784)
@@ -129,27 +102,26 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
                         totals[s] += kind == "cast"
                 req[3].append(["demo", str(i), kind, answers])
             rng.shuffle(req[3])
-            res = self.api.evaluate(req)["result"]
+            res = self.cli(req)["result"]
             self.assertEqual((res["cast"], res["challenged"]), (cast, len(req[3]) - cast))
             self.assertEqual([dict(c["counts"]) for c in res["contests"]], counts)
 
     def test_batch_size_and_empty_election(self):
         req = sample()
         req[3] = []
-        self.assertEqual(self.api.evaluate(req)["result"]["cast"], 0)
+        self.assertEqual(self.cli(req)["result"]["cast"], 0)
         req[3] = [["demo", str(i), "cast", [["mayor", []], ["council", []]]] for i in range(1024)]
-        self.assertEqual(self.api.evaluate(req)["result"]["cast"], 1024)
+        self.assertEqual(self.cli(req)["result"]["cast"], 1024)
         req[3].append(req[3][0])
-        self.assertFalse(self.api.evaluate(req)["ok"])
+        self.assertFalse(self.cli(req)["ok"])
 
     def test_wire_limits(self):
         for data in [b'', b'[]x', b'{}', b'["a",]', b'["unterminated', b'"\\u0061"',
                      b'\xff', b'["a\x00b"]', b'[' * 13 + b']' * 13, b'"' + b'a' * 618 + b'"',
                      b'[1e90000]', EXAMPLE + b'[]']:
             with self.subTest(data=data[:30]):
-                self.assertFalse(json.loads(self.api.evaluate_bytes(data))["ok"])
-        with self.assertRaisesRegex(ValueError, "status 2"):
-            self.api.evaluate_bytes(b' ' * 1048577)
+                self.assertFalse(self.cli_bytes(data)["ok"])
+        self.assertEqual(self.cli_bytes(b' ' * 1048577)["error"], "request-limit")
 
     def test_helios_fixture(self):
         data = json.loads((ROOT / "third_party/helios-server/helios/fixtures/legacy-data.json").read_bytes())
@@ -164,7 +136,7 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
             return [choice["alpha"], choice["beta"]]
 
         def check(xs, claim):
-            return self.api.evaluate(["safevote-1", "helios-product", xs, claim])
+            return self.cli(["safevote-1", "helios-product", xs, claim])
 
         for i, contest in enumerate(tally["tally"]):
             for j, cell in enumerate(contest):
@@ -182,28 +154,145 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
             self.assertEqual(check([], ["1", value])["error"], "invalid-group-element")
         self.assertEqual(check([], ["01", "1"])["error"], "invalid-decimal")
 
-    def test_local_sealing_boundary(self):
-        # Same public fixture as tests/Seal.lean and tests/test_seal.ts. No
-        # production entropy, private credential or subprocess is involved.
-        packet = synthetic_packet()
-        pin = packet[2][0]
+    def test_electionguard_context(self):
+        path = ROOT / "examples/eg-context.json"
+        req = json.loads(path.read_bytes())
+        expected = json.loads((ROOT / "examples/eg-context.expected.json").read_bytes())
+        self.assertEqual(self.cli_bytes(path.read_bytes()), expected)
+        # External known answer for the standard group, five guardians, quorum three.
+        self.assertEqual(req[3][0], "944286970eafdb6f347f4eb93b30d48fa3edcc89bfbaea6f5ae8f29afb05ddce")
 
-        # The verification entry point cannot dispatch a private request.
-        self.assertEqual(self.api.evaluate(packet)["error"], "unknown-operation")
-        reply = json.loads(self.api.seal_bytes(compact(packet)))
-        body = reply["result"]["body"]
-        self.assertEqual(reply, {"version": 1, "ok": True, "result": {
-            "check": "box-seal", "electionPin": pin, "body": body}})
-        self.assertEqual(hashlib.sha256(compact(body)).hexdigest(), BODY_SHA256)
-        packet[3][3][0] = "00" * 32
-        self.assertEqual(json.loads(self.api.seal_bytes(compact(packet))),
-                         {"version": 1, "ok": False, "error": "invalid-randomness"})
-        out, size = c.c_void_p(1), c.c_size_t(1)
-        data = bytes(1048577)
-        status = self.api._lib.safevote_seal_v1(data, len(data), c.byref(out), c.byref(size))
-        self.assertEqual(status, 2)
-        self.assertIsNone(out.value)
-        self.assertEqual(size.value, 0)
+        p, q, g = req[2][1]
+        group = bytes.fromhex("".join(p) + q + "".join(g))
+        key = b"v2.1.0".ljust(32, b"\0")
+
+        def hashes(n, k, data):
+            hp = hmac.digest(key, b"\0" + group + n.to_bytes(4, "big") + k.to_bytes(4, "big"), "sha256")
+            hb = hmac.digest(hp, b"\x01" + len(data).to_bytes(4, "big") + data, "sha256")
+            return [hp.hex(), hb.hex()]
+
+        self.assertEqual(hashes(5, 3, bytes.fromhex("".join(req[2][4]))), req[3])
+        rng = random.Random(21551)
+        for size in (0, 1, 50, 51, 59, 255, 256, 257, 65536):
+            # Independent HMAC oracle, including raw non-UTF8 bytes, SHA block
+            # boundaries, wire chunk boundaries and the maximum manifest.
+            data = rng.randbytes(size)
+            n = rng.randrange(1, 2**31)
+            k = rng.randrange(1, n + 1)
+            chunks = [data[i:i + 256].hex() for i in range(0, size, 256)]
+            req[2][2:] = [str(n), str(k), chunks]
+            req[3] = hashes(n, k, data)
+            with self.subTest(size=size):
+                response = self.cli(req)
+                self.assertTrue(response["ok"], response)
+                self.assertEqual(response["result"]["baseHash"], req[3][1])
+
+    def test_electionguard_rejects_wrong_context(self):
+        cases = [
+            ([2, 0], "2.0.0", "unsupported-eg-version"),
+            ([2, 1, 0], [], "nonstandard-group"),
+            ([2, 1, 1], "00" * 32, "nonstandard-group"),
+            ([2, 1, 2], ["ff" * 256, "ff" * 256], "nonstandard-group"),
+            ([2, 2], str(2**31), "invalid-quorum"),
+            ([2, 3], "0", "invalid-quorum"),
+            ([2, 3], "6", "invalid-quorum"),
+            ([2, 3], "4", "parameter-hash-mismatch"),
+            ([3, 0], "01" * 32, "parameter-hash-mismatch"),
+            ([3, 1], "ff" * 32, "base-hash-mismatch"),
+            ([3, 1], "01", "invalid-hex"),
+            ([2, 4], ["ff00"], "base-hash-mismatch"),
+            ([2, 4], ["00", "ff"], "invalid-chunk"),
+            ([2, 4], [""], "invalid-chunk"),
+            ([2, 4], ["ab" * 257], "invalid-chunk"),
+            ([2, 4], ["00" * 256] * 256 + ["00"], "collection-limit"),
+            ([2, 4], ["1"], "invalid-hex"),
+            ([2, 4], ["GG"], "invalid-hex"),
+        ]
+        for path, value, error in cases:
+            with self.subTest(path=path, error=error):
+                req = json.loads((ROOT / "examples/eg-context.json").read_bytes())
+                target = req
+                for i in path[:-1]:
+                    target = target[i]
+                target[path[-1]] = value
+                self.assertEqual(self.cli(req), {"version": 1, "ok": False, "error": error})
+
+    def test_remote_last_authorized_model(self):
+        req = json.loads((ROOT / "examples/remote-last-authorized.json").read_bytes())
+        expected = json.loads((ROOT / "examples/remote-last-authorized.expected.json").read_bytes())
+        self.assertEqual(self.cli(req), expected)
+        rng = random.Random(790)
+        for count in (0, 1, 2, 7, 23, 1024):
+            events = [[req[2], str(rng.randrange(17)), str(i)] for i in range(count)]
+            latest = {tag: ballot for _, tag, ballot in events}
+            req[3] = events
+            result = self.cli(req)["result"]
+            self.assertEqual(result["effective"], [b for _, t, b in events if latest[t] == b])
+            self.assertEqual(result["superseded"], count - len(latest))
+
+        event = [req[2], "tag", "ballot"]
+        for events, error in [
+            ([event, event], "duplicate-record"),
+            ([event, [req[2], "other", "ballot"]], "duplicate-record"),
+            ([event, ["other-election", "tag", "other-ballot"]], "election-mismatch"),
+            ([[req[2], "", "ballot"]], "invalid-remote-id"),
+            ([event] * 1025, "collection-limit"),
+        ]:
+            req[3] = events
+            self.assertEqual(self.cli(req), {"version": 1, "ok": False, "error": error})
+
+
+class CoreTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.api = SafeVote(LIB)
+        cls.pin = bytes.fromhex((REHEARSAL / "definition.txt").read_text())
+        cls.code = bytes.fromhex((REHEARSAL / "election.txt").read_text())
+        cls.record = (REHEARSAL / "record.svt").read_bytes()
+        cls.disposition = subprocess.check_output(
+            [CLI, "verify-disposition", "test", cls.pin.hex(), cls.code.hex()],
+            input=cls.record).removesuffix(b"\n")
+
+    def test_retired_entry_points_absent(self):
+        for name in ("evaluate", "evaluate_bytes", "seal_bytes"):
+            self.assertFalse(hasattr(self.api, name), name)
+        for name in ("safevote_eval_v1", "safevote_seal_v1",
+                     "safevote_lean_eval_v1", "safevote_lean_seal_v1", "safevote_lean_limit_v1"):
+            self.assertFalse(hasattr(self.api._lib, name), name)
+
+    def test_relocated_library(self):
+        # A fresh process cannot reuse the original library loaded by setUpClass.
+        # Give it just the shipped pair, no toolchain or loader search paths.
+        runtime = LIB.with_name("libleanshared" + LIB.suffix)
+        prefix = subprocess.check_output(["lean", "--print-prefix"]).strip()
+        image = LIB.read_bytes()
+        for folder in (prefix, os.fsencode(ROOT)):
+            self.assertNotIn(folder, image, "build path embedded in host library")
+        with tempfile.TemporaryDirectory() as folder:
+            moved = Path(folder, "relocated build")
+            moved.mkdir()
+            for source in (LIB, runtime):
+                self.assertFalse(source.is_symlink())
+                shutil.copyfile(source, moved / source.name)
+            check = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from safevote import SafeVote
+api = SafeVote(sys.argv[2])
+if sys.platform.startswith("linux"):
+    mapped = Path("/proc/self/maps").read_text().splitlines()
+    if not any(line.endswith(" " + sys.argv[3]) for line in mapped):
+        raise RuntimeError("the relocated Lean runtime was not loaded")
+sys.stdout.buffer.write(api.verify_disposition(
+    "test", bytes.fromhex(sys.argv[4]), bytes.fromhex(sys.argv[5]), sys.stdin.buffer.read()))
+"""
+            reply = subprocess.check_output(
+                [sys.executable, "-I", "-c", check, ROOT / "clients/python",
+                 moved / LIB.name, (moved / runtime.name).resolve(), self.pin.hex(), self.code.hex()],
+                cwd=folder, env={"PATH": os.defpath}, input=self.record,
+            )
+            self.assertEqual(reply, self.disposition)
 
     def test_recorded_ballot(self):
         # Same public fixture as tests/Ceremony.lean. The host protocol frames
@@ -263,12 +352,6 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
             self.assertIsNone(out.value)
             self.assertEqual(size.value, 0)
 
-    def tally_operation(self):
-        call = self.api._lib.safevote_verify_tally_v1
-        call.argtypes = self.api._lib.safevote_verify_recorded_v1.argtypes
-        call.restype = c.c_int
-        return call
-
     def test_tally_public_evidence(self):
         # Share the CLI's signed fixture and packet writer. No Python SVT1 encoder.
         fixture = subprocess.check_output(["node", "--input-type=module", "-e", """
@@ -279,12 +362,8 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
         digest, election, valid, wrong, other = fixture.decode("ascii").split()
         pin, code = bytes.fromhex(digest), bytes.fromhex(election)
         data = base64.b64decode(valid, validate=True)
-        call = self.tally_operation()
-
-        def verify(mode, definition, expected, evidence):
-            return self.api._call(call, mode, definition, 32, expected, 32, evidence, len(evidence))
-
-        reply = verify(0, pin, code, data)
+        verify = self.api.verify_tally
+        reply = verify("test", pin, code, data)
         self.assertNotIn(b"\n", reply)
         self.assertNotIn(b"\x00", reply)
         self.assertEqual(subprocess.check_output(
@@ -293,11 +372,11 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
         self.assertEqual(report["counted"], 2)
         self.assertEqual(report["contests"][0]["groups"][0]["totals"], [1, 1])
         invalid = base64.b64decode(wrong, validate=True)
-        self.assertEqual(verify(0, pin, code, invalid), b"refuse tally.combine")
-        self.assertEqual(verify(1, pin, code, data), b"refuse definition.invalid")
-        self.assertEqual(verify(0, code, code, data), b"refuse row.body-digest")
-        self.assertEqual(verify(0, pin, pin, data), b"refuse lock.code")
-        self.assertEqual(verify(0, pin, code, data[:-1]), b"refuse invalid-wire")
+        self.assertEqual(verify("test", pin, code, invalid), b"refuse tally.combine")
+        self.assertEqual(verify("live", pin, code, data), b"refuse definition.invalid")
+        self.assertEqual(verify("test", code, code, data), b"refuse row.body-digest")
+        self.assertEqual(verify("test", pin, pin, data), b"refuse lock.code")
+        self.assertEqual(verify("test", pin, code, data[:-1]), b"refuse invalid-wire")
 
         compare = self.api.verify_agreement
         agreed = f"agreed {report['root']} {report['size']}".encode("ascii")
@@ -311,21 +390,16 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
 
     def test_disposition_public_evidence(self):
         # The two receipts were saved separately by the synthetic browser.
-        directory = ROOT / "examples/sv2/rehearsal"
-        pin, code = (bytes.fromhex((directory / name).read_text())
-                     for name in ("definition.txt", "election.txt"))
-        record = (directory / "record.svt").read_bytes()
+        pin, code, record = self.pin, self.code, self.record
         verify = self.api.verify_disposition
         reply = verify("test", pin, code, record)
-        self.assertEqual(subprocess.check_output(
-            [CLI, "verify-disposition", "test", pin.hex(), code.hex()], input=record),
-            reply + b"\n")
+        self.assertEqual(reply, self.disposition)
         report = json.loads(reply)
         self.assertEqual(report["counted"], 1)
         self.assertEqual(report["contests"][0]["groups"][0]["totals"], [0, 1])
         self.assertEqual(report["ballots"], [
             {"position": pos, "revision": rev, "counted": rev == 2,
-             "tracker": json.loads((directory / f"receipt-{rev}.json").read_bytes())["tracker"]}
+             "tracker": json.loads((REHEARSAL / f"receipt-{rev}.json").read_bytes())["tracker"]}
             for rev, pos in ((1, 7), (2, 9))])
         self.assertEqual(verify("live", pin, code, record), b"refuse invalid-arguments")
         self.assertEqual(verify("test", code, code, record), b"refuse row.body-digest")
@@ -335,7 +409,7 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
             verify("test", pin.hex(), code, record)
 
     def test_public_packet_arguments_and_ownership(self):
-        for call in (self.tally_operation(), self.api._lib.safevote_verify_disposition_v1,
+        for call in (self.api._lib.safevote_verify_tally_v1, self.api._lib.safevote_verify_disposition_v1,
                      self.api._lib.safevote_verify_definition_v1,
                      self.api._lib.safevote_verify_amended_ballot_v1,
                      self.api._lib.safevote_verify_admissions_v1,
@@ -425,103 +499,47 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
             self.assertIsNone(out.value)
             self.assertEqual(size.value, 0)
 
-    def test_parallel_calls_and_abi_ownership(self):
-        requests = [EXAMPLE, b'invalid'] * 64
+    def test_parallel_calls(self):
+        # Interleave accepted public packets with distinct logical refusals on
+        # the same native library. Each reply must belong to the right caller.
+        cases = [
+            ("test", self.pin, self.code, self.record, self.disposition),
+            ("test", self.pin, self.code, self.record[:-1], b"refuse invalid-wire"),
+            ("live", self.pin, self.code, self.record, b"refuse invalid-arguments"),
+            ("test", self.code, self.code, self.record, b"refuse row.body-digest"),
+        ] * 4
         with ThreadPoolExecutor(max_workers=8) as pool:
-            results = list(pool.map(self.api.evaluate_bytes, requests))
-        self.assertEqual([json.loads(r)["ok"] for r in results], [True, False] * 64)
-        out, size = c.c_void_p(1), c.c_size_t(1)
-        self.assertEqual(self.api._lib.safevote_eval_v1(None, 1, c.byref(out), c.byref(size)), 1)
+            replies = list(pool.map(lambda case: self.api.verify_disposition(*case[:-1]), cases))
+        self.assertEqual(replies, [case[-1] for case in cases])
+
+    def test_disposition_output_ownership(self):
+        lib = self.api._lib
+        call = lib.safevote_verify_disposition_v1
+        args = (0, self.pin, 32, self.code, 32, self.record, len(self.record))
+        out, size = c.c_void_p(), c.c_size_t()
+        for target, length in ((None, c.byref(size)), (c.byref(out), None), (None, None)):
+            self.assertEqual(call(*args, target, length), 1)
         self.assertIsNone(out.value)
         self.assertEqual(size.value, 0)
+        lib.safevote_free_v1(None)
 
-    def test_electionguard_context(self):
-        path = ROOT / "examples/eg-context.json"
-        req = json.loads(path.read_bytes())
-        expected = json.loads((ROOT / "examples/eg-context.expected.json").read_bytes())
-        self.assertEqual(self.api.evaluate(req), expected)
-        self.assertEqual(json.loads(subprocess.check_output([CLI], input=path.read_bytes())), expected)
-        # External known answer for the standard group, five guardians, quorum three.
-        self.assertEqual(req[3][0], "944286970eafdb6f347f4eb93b30d48fa3edcc89bfbaea6f5ae8f29afb05ddce")
-
-        p, q, g = req[2][1]
-        group = bytes.fromhex("".join(p) + q + "".join(g))
-        key = b"v2.1.0".ljust(32, b"\0")
-
-        def hashes(n, k, data):
-            hp = hmac.digest(key, b"\0" + group + n.to_bytes(4, "big") + k.to_bytes(4, "big"), "sha256")
-            hb = hmac.digest(hp, b"\x01" + len(data).to_bytes(4, "big") + data, "sha256")
-            return [hp.hex(), hb.hex()]
-
-        self.assertEqual(hashes(5, 3, bytes.fromhex("".join(req[2][4]))), req[3])
-        rng = random.Random(21551)
-        for size in (0, 1, 50, 51, 59, 255, 256, 257, 65536):
-            # Independent HMAC oracle, including raw non-UTF8 bytes, SHA block
-            # boundaries, wire chunk boundaries and the maximum manifest.
-            data = rng.randbytes(size)
-            n = rng.randrange(1, 2**31)
-            k = rng.randrange(1, n + 1)
-            chunks = [data[i:i + 256].hex() for i in range(0, size, 256)]
-            req[2][2:] = [str(n), str(k), chunks]
-            req[3] = hashes(n, k, data)
-            with self.subTest(size=size):
-                response = self.api.evaluate(req)
-                self.assertTrue(response["ok"], response)
-                self.assertEqual(response["result"]["baseHash"], req[3][1])
-
-    def test_electionguard_rejects_wrong_context(self):
-        cases = [
-            ([2, 0], "2.0.0", "unsupported-eg-version"),
-            ([2, 1, 0], [], "nonstandard-group"),
-            ([2, 1, 1], "00" * 32, "nonstandard-group"),
-            ([2, 1, 2], ["ff" * 256, "ff" * 256], "nonstandard-group"),
-            ([2, 2], str(2**31), "invalid-quorum"),
-            ([2, 3], "0", "invalid-quorum"),
-            ([2, 3], "6", "invalid-quorum"),
-            ([2, 3], "4", "parameter-hash-mismatch"),
-            ([3, 0], "01" * 32, "parameter-hash-mismatch"),
-            ([3, 1], "ff" * 32, "base-hash-mismatch"),
-            ([3, 1], "01", "invalid-hex"),
-            ([2, 4], ["ff00"], "base-hash-mismatch"),
-            ([2, 4], ["00", "ff"], "invalid-chunk"),
-            ([2, 4], [""], "invalid-chunk"),
-            ([2, 4], ["ab" * 257], "invalid-chunk"),
-            ([2, 4], ["00" * 256] * 256 + ["00"], "collection-limit"),
-            ([2, 4], ["1"], "invalid-hex"),
-            ([2, 4], ["GG"], "invalid-hex"),
-        ]
-        for path, value, error in cases:
-            with self.subTest(path=path, error=error):
-                req = json.loads((ROOT / "examples/eg-context.json").read_bytes())
-                target = req
-                for i in path[:-1]:
-                    target = target[i]
-                target[path[-1]] = value
-                self.assertEqual(self.api.evaluate(req), {"version": 1, "ok": False, "error": error})
-
-    def test_remote_last_authorized_model(self):
-        req = json.loads((ROOT / "examples/remote-last-authorized.json").read_bytes())
-        expected = json.loads((ROOT / "examples/remote-last-authorized.expected.json").read_bytes())
-        self.assertEqual(self.api.evaluate(req), expected)
-        rng = random.Random(790)
-        for count in (0, 1, 2, 7, 23, 1024):
-            events = [[req[2], str(rng.randrange(17)), str(i)] for i in range(count)]
-            latest = {tag: ballot for _, tag, ballot in events}
-            req[3] = events
-            result = self.api.evaluate(req)["result"]
-            self.assertEqual(result["effective"], [b for _, t, b in events if latest[t] == b])
-            self.assertEqual(result["superseded"], count - len(latest))
-
-        event = [req[2], "tag", "ballot"]
-        for events, error in [
-            ([event, event], "duplicate-record"),
-            ([event, [req[2], "other", "ballot"]], "duplicate-record"),
-            ([event, ["other-election", "tag", "other-ballot"]], "election-mismatch"),
-            ([[req[2], "", "ballot"]], "invalid-remote-id"),
-            ([event] * 1025, "collection-limit"),
-        ]:
-            req[3] = events
-            self.assertEqual(self.api.evaluate(req), {"version": 1, "ok": False, "error": error})
+        # Keep both replies alive at once, free the later one first and read
+        # the earlier one again. These are byte buffers with explicit lengths.
+        self.assertEqual(call(*args, c.byref(out), c.byref(size)), 0)
+        try:
+            self.assertTrue(out.value)
+            self.assertEqual(c.string_at(out, size.value), self.disposition)
+            other, n = c.c_void_p(), c.c_size_t()
+            self.assertEqual(call(1, *args[1:], c.byref(other), c.byref(n)), 0)
+            self.assertTrue(other.value)
+            self.assertNotEqual(out.value, other.value)
+            try:
+                self.assertEqual(c.string_at(other, n.value), b"refuse invalid-arguments")
+            finally:
+                lib.safevote_free_v1(other)
+            self.assertEqual(c.string_at(out, size.value), self.disposition)
+        finally:
+            lib.safevote_free_v1(out)
 
 
 if __name__ == "__main__":

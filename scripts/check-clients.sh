@@ -6,13 +6,10 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 compare() {
     python3 - "$client" "$@" <<'PY'
-import base64, hashlib, json, os, struct, subprocess, sys, tempfile
+import base64, json, os, struct, subprocess, sys, tempfile
 from pathlib import Path
-sys.path.insert(0, "tests")
-from seal_fixture import BODY_SHA256, compact, synthetic_packet
 
 client, command = sys.argv[1], sys.argv[2:]
-os.environ.pop("SAFEVOTE_TEST_SEAL_FIXTURE", None)
 os.environ.pop("SAFEVOTE_TEST_RECORDING", None)
 os.environ.pop("SAFEVOTE_TEST_EXTENSION", None)
 os.environ.pop("SAFEVOTE_TEST_TALLY", None)
@@ -26,11 +23,6 @@ os.environ.pop("SAFEVOTE_TEST_AGREEMENT", None)
 os.environ.pop("SAFEVOTE_TEST_REVIEW", None)
 os.environ.pop("SAFEVOTE_TEST_TIMES", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_AGREEMENT", None)
-
-def check(name, document, expected):
-    result = subprocess.run(command, input=document, stdout=subprocess.PIPE, check=True)
-    if json.loads(result.stdout) != expected:
-        raise SystemExit(f"client response differs for {name}")
 
 # The same public, independently signed reissue under every binding.
 # Frame bytes for the host, leaving the protocol and every verdict to Lean.
@@ -306,59 +298,6 @@ with tempfile.TemporaryDirectory() as directory:
 
     check_agreement(directory, (pin, code), "verify-tally", "SAFEVOTE_TEST_AGREEMENT")
 
-# Test executables only. Supply a known public fixture, never private stdin or
-# real ballot data. The Node CLI remains a public evidence verifier.
-if client != "typescript":
-    with tempfile.TemporaryDirectory() as directory:
-        fixture = Path(directory) / "synthetic-seal.json"
-        def run_seal(packet):
-            fixture.write_bytes(compact(packet))
-            result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                    env={**os.environ, "SAFEVOTE_TEST_SEAL_FIXTURE": str(fixture)},
-                                    check=True)
-            return json.loads(result.stdout)
-
-        packet = synthetic_packet()
-        reply = run_seal(packet)
-        body = reply["result"]["body"]
-        if reply != {"version": 1, "ok": True, "result": {
-                "check": "box-seal", "electionPin": packet[2][0], "body": body}} or (
-                hashlib.sha256(compact(body)).hexdigest() != BODY_SHA256):
-            raise SystemExit("client returned the wrong synthetic ballot")
-        packet[3][3][0] = "00" * 32
-        if run_seal(packet) != {"version": 1, "ok": False, "error": "invalid-randomness"}:
-            raise SystemExit("client failed to reject a zero nonce")
-
-for base in (Path("tests/fixtures/tally"), Path("examples/eg-context"),
-             Path("examples/remote-last-authorized")):
-    check(base.name, base.with_suffix(".json").read_bytes(),
-          json.loads(base.with_suffix(".expected.json").read_bytes()))
-
-context = json.loads(Path("examples/eg-context.json").read_bytes())
-context[2][-1] = ["00"]
-check("changed manifest", json.dumps(context).encode(),
-      {"version": 1, "ok": False, "error": "base-hash-mismatch"})
-history = json.loads(Path("examples/remote-last-authorized.json").read_bytes())
-history[3].append(history[3][0])
-check("replayed ballot", json.dumps(history).encode(),
-      {"version": 1, "ok": False, "error": "duplicate-record"})
-
-box = Path("examples/box-1")
-rows = [json.loads(line) for line in (box / "record.ndjson").read_bytes().splitlines()]
-pin = (box / "fingerprint.txt").read_text().strip()
-ticket = json.loads((box / "superseded.json").read_text())
-request = ["safevote-1", "box-recount", pin, [ticket, rows]]
-check("public remote recount", json.dumps(request).encode(),
-      {"version": 1, "ok": True, "result": json.loads((box / "expected.json").read_text())})
-rows[-1][2][0] = "2"
-check("recount with wrong totals", json.dumps(request).encode(),
-      {"version": 1, "ok": False, "error": "wrong-total"})
-
-# Removed private-audit commands have no reader, even on older host adapters.
-for op in ("remote-receipt", "remote-prefix", "remote-result", "remote-private-audit",
-           "remote-prepare", "remote-challenge"):
-    check(op, json.dumps(["safevote-1", op, [], []]).encode(),
-          {"version": 1, "ok": False, "error": "unknown-operation"})
 PY
 }
 if [ "$#" -eq 0 ]; then set -- python swift rust typescript kotlin; fi
@@ -409,9 +348,7 @@ if recording:
         (root / "election.bin").read_bytes(), (root / "evidence.bin").read_bytes(),
         (root / "tracker.bin").read_bytes()))
     sys.exit(0)
-fixture = os.getenv("SAFEVOTE_TEST_SEAL_FIXTURE")
-sys.stdout.buffer.write(api.seal_bytes(pathlib.Path(fixture).read_bytes()) if fixture
-                        else api.evaluate_bytes(sys.stdin.buffer.read()))' ;;
+raise SystemExit("Missing Format 2 test operation")' ;;
         swift)
             swiftc -I native -L "$lib" -lsafevote -Xlinker -rpath -Xlinker "$lib" \
                 clients/swift/SafeVote.swift tests/clients/main.swift -o "$out/swift"

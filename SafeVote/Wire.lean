@@ -114,10 +114,4 @@ def render : Decode Json → String
   | .ok v => (Json.mkObj [("version", 1), ("ok", true), ("result", v)]).compress
   | .error e => (Json.mkObj [("version", 1), ("ok", false), ("error", e)]).compress
 
-@[export safevote_lean_limit_v1]
-def requestLimit (_ : UInt8) : USize := maxBytes.toUSize
-
-@[export safevote_lean_eval_v1]
-def evalBytes (input : ByteArray) : String := render (evaluate input)
-
 end SafeVote.Wire

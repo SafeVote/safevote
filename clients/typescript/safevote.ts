@@ -6,19 +6,7 @@ import { dispositionResponse, dispositionShape } from "./disposition-response.ts
 import { admissionResponse, admissionShape } from "./admission-response.ts";
 import { definitionResponse, definitionShape } from "./definition-response.ts";
 import { amendedTallyShape, tallyLimit, tallyResponse, tallyShape } from "./tally-response.ts";
-import { spawnSync } from "node:child_process";
 import { runPublicVerifier } from "./public-input.ts";
-
-/** One offline call to the host executable. Domain errors are JSON with ok=false. */
-export function evaluate(executable: string, request: Uint8Array): Uint8Array {
-  const result = spawnSync(executable, [], { input: request, maxBuffer: 1048576 });
-  if (result.error) throw result.error;
-  if (result.status !== 0 && result.status !== 1) {
-    throw new Error(`SafeVote process terminated (${result.signal ?? result.status})`);
-  }
-  if (!result.stdout.length) throw new Error("SafeVote returned no response");
-  return result.stdout;
-}
 
 /** Verify public recording evidence with independently supplied mode and pins.
  * Returns UTF-8 `recorded <tracker> <root> <index>` or `refuse <code>` without

@@ -1,5 +1,7 @@
 # Offline request contract v1
 
+This legacy JSON contract is available on the Lean executable with no command arguments. The [public client bindings](clients.md) accept Format 2 records only. The `v1` in this document names the JSON contract, independently of the C ABI revision.
+
 Each call processes one UTF-8 document. Requests use JSON arrays and unescaped strings. Fixed positions make repeated object keys impossible. ASCII space, tab, carriage return and newline can separate tokens. Every string uses only ASCII letters, digits, hyphen, underscore and period. Identifiers contain 1–64 characters. Case matters. Hosts handle localized labels independently of IDs.
 
 The maximum input size is 1,048,576 bytes, nesting depth is 12, and an individual token can contain at most 617 characters. Decimal quantities in requests use strings of ASCII digits with no leading zero unless the value is zero. This preserves group elements across JavaScript, JVM and native callers. Response counts are small JSON integers. Response object order and whitespace carry no meaning.
@@ -60,7 +62,7 @@ Supply a frozen, oldest-first sequence of up to 1,024 already-authorized submiss
 
 ## Failure handling
 
-Domain errors return `{"version":1,"ok":false,"error":"invalid-ballot"}` or another code from the table. No partial count is returned. The CLI exits with status 0 for success and 1 for rejection. Native transport failures use the statuses in the [C header](../native/safevote.h).
+Domain errors return `{"version":1,"ok":false,"error":"invalid-ballot"}` or another code from the table. No partial count is returned. The CLI exits with status 0 for success and 1 for rejection.
 
 | Error code | Cause |
 | --- | --- |

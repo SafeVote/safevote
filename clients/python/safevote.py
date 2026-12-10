@@ -1,6 +1,5 @@
-"""ctypes client for the SafeVote v1 host library."""
+"""Format 2 public evidence checks through the SafeVote v1 host ABI."""
 import ctypes as c
-import json
 
 
 class SafeVote:
@@ -9,9 +8,6 @@ class SafeVote:
         signature = [
             c.c_char_p, c.c_size_t, c.POINTER(c.c_void_p), c.POINTER(c.c_size_t)
         ]
-        for operation in (self._lib.safevote_eval_v1, self._lib.safevote_seal_v1):
-            operation.argtypes = signature
-            operation.restype = c.c_int
         pins = [c.c_uint32, c.c_char_p, c.c_size_t, c.c_char_p, c.c_size_t]
         for operation in (
             self._lib.safevote_verify_recorded_v1, self._lib.safevote_verify_tally_v1,
@@ -33,13 +29,6 @@ class SafeVote:
         self._lib.safevote_verify_review_v1.restype = c.c_int
         self._lib.safevote_free_v1.argtypes = [c.c_void_p]
         self._lib.safevote_free_v1.restype = None
-
-    def evaluate_bytes(self, request: bytes) -> bytes:
-        return self._call(self._lib.safevote_eval_v1, request, len(request))
-
-    def seal_bytes(self, request: bytes) -> bytes:
-        """Local synthetic drafts only. Never log or transmit the private packet."""
-        return self._call(self._lib.safevote_seal_v1, request, len(request))
 
     def verify_recorded(self, mode: str, definition_pin: bytes, election_code: bytes,
                         evidence: bytes) -> bytes:
@@ -178,6 +167,3 @@ class SafeVote:
             return c.string_at(output, size.value)
         finally:
             self._lib.safevote_free_v1(output)
-
-    def evaluate(self, request):
-        return json.loads(self.evaluate_bytes(json.dumps(request).encode("utf-8")))

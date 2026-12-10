@@ -202,9 +202,10 @@ exports/results.json    exports/cvr/…    exports/events.json
 `blob/<definitionDigest>`. The roll is served as tiles but is not a log
 ([§5.1](05-roll-credentials.md)).
 
-The C interface gains `open`, `feed` and `finish` entry points beside
-`safevote_eval_v1`, so all five bindings verify county-size records
-incrementally.
+The proposed streaming interface would add `open`, `feed` and `finish`
+operations to verify county-size records incrementally. The current
+[Format 2 bindings](../clients.md) take bounded packets per operation.
+The `_v1` suffix identifies the C ABI revision.
 
 ## 7.7 Everything a verifier needs is public
 

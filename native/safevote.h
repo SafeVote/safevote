@@ -7,7 +7,6 @@
 extern "C" {
 #endif
 
-#define SAFEVOTE_MAX_REQUEST_BYTES_V1 1048576
 #define SAFEVOTE_MAX_RECORDED_BYTES_V1 4194304
 #define SAFEVOTE_MAX_TALLY_BYTES_V1 16777216
 #define SAFEVOTE_MAX_DEFINITION_BYTES_V1 16777216
@@ -24,25 +23,17 @@ enum safevote_status_v1 {
     SAFEVOTE_ALLOCATION = 4
 };
 
-/* One bounded request. Supply both output pointers. On success the caller owns
-   exactly *response_len bytes and releases them with safevote_free_v1.
-   Each call is independent. The library owns a process-lifetime Lean runtime. */
-int safevote_eval_v1(const uint8_t *request, size_t request_len,
-                     uint8_t **response, size_t *response_len);
-
-/* In-memory box-seal for synthetic elections. Same bounds, status and ownership
-   as safevote_eval_v1. The request contains private choices and fresh random
-   scalars. Never log it or send it to a service. Only the unsigned body or a
-   refusal is returned. No constant-time execution or memory erasure guarantee. */
-int safevote_seal_v1(const uint8_t *request, size_t request_len,
-                     uint8_t **response, size_t *response_len);
+/* The v1 suffix identifies the C ABI. All operations use Format 2.
+   Supply both output pointers. On status zero the caller owns exactly
+   *response_len bytes and releases them with safevote_free_v1. The library
+   owns a process-lifetime Lean runtime. */
 
 /* Verify public recorded-ballot evidence using independently authenticated
    mode (0 for test, 1 for live), definition digest and election code.
    Both pins are exactly 32 bytes. Evidence is at most 4 MiB, excluding pins.
-   Same status and ownership as safevote_eval_v1. A response is UTF-8 text,
-   without a newline or NUL: "recorded <trackerHex> <rootHex> <index>" or
-   "refuse <code>". A response alone does not establish acceptance. */
+   A response is UTF-8 text without a newline or NUL:
+   "recorded <trackerHex> <rootHex> <index>" or "refuse <code>".
+   A response alone does not establish acceptance. */
 int safevote_verify_recorded_v1(uint32_t mode,
                                 const uint8_t *definition_pin, size_t definition_pin_len,
                                 const uint8_t *election_code, size_t election_code_len,
@@ -52,8 +43,8 @@ int safevote_verify_recorded_v1(uint32_t mode,
 /* Verify a public format 2 sum tally. Supply the same independently
    authenticated mode and 32-byte pins as safevote_verify_recorded_v1.
    Evidence is a single SVT1 packet, at most 16 MiB excluding both pins.
-   Same status and ownership as safevote_eval_v1. On status zero the UTF-8
-   reply is one JSON object or "refuse <code>", without a newline or NUL. */
+   On status zero the UTF-8 reply is one JSON object or "refuse <code>",
+   without a newline or NUL. */
 int safevote_verify_tally_v1(uint32_t mode,
                              const uint8_t *definition_pin, size_t definition_pin_len,
                              const uint8_t *election_code, size_t election_code_len,

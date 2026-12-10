@@ -47,28 +47,6 @@ static jbyteArray finish(JNIEnv *env, int status, uint8_t *output, size_t output
     return result;
 }
 
-static jbyteArray call(JNIEnv *env, jbyteArray request,
-                       int (*operation)(const uint8_t *, size_t, uint8_t **, size_t *)) {
-    uint8_t *input, *output = NULL;
-    size_t input_len, output_len = 0;
-    if (!copy_input(env, request, SAFEVOTE_MAX_REQUEST_BYTES_V1, &input, &input_len)) return NULL;
-    int status = operation(input, input_len, &output, &output_len);
-    free(input);
-    return finish(env, status, output, output_len);
-}
-
-JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_evaluate(
-        JNIEnv *env, jclass cls, jbyteArray request) {
-    (void)cls;
-    return call(env, request, safevote_eval_v1);
-}
-
-JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_seal(
-        JNIEnv *env, jclass cls, jbyteArray request) {
-    (void)cls;
-    return call(env, request, safevote_seal_v1);
-}
-
 enum verification {
     VERIFY_RECORDED, VERIFY_EXTENSION, VERIFY_TALLY, VERIFY_AGREEMENT, VERIFY_AMENDED_AGREEMENT,
     VERIFY_AGREEMENT_REPORT, VERIFY_AMENDED_AGREEMENT_REPORT,

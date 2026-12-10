@@ -108,7 +108,6 @@ theorem requestUsing_eq (init : (key : Nat) → Bases key) : requestUsing init =
   rfl
 
 /-- Private in-memory operation. The public evidence verifier never dispatches here. -/
-@[export safevote_lean_seal_v1]
 def sealResponse (input : ByteArray) : String := Wire.render (request input)
 
 /-- Check the actual unsigned body, including its voter, revision and proofs.

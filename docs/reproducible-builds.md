@@ -113,7 +113,7 @@ Limits:
 
 ## Moving the host library
 
-On Linux the default compiler and linker come from the pinned Lean release and use system C headers. An explicit `CC` overrides the compiler. The library uses `$ORIGIN` to find `libleanshared.so`. The [relocation test](../tests/test_core.py) moves the pair into a fresh directory and evaluates an example without loader search paths. On Linux it also checks the loaded runtime in the new process's memory map. Ship both files in a directory protected against modification.
+On Linux the default compiler and linker come from the pinned Lean release and use system C headers. An explicit `CC` overrides the compiler. The library uses `$ORIGIN` to find `libleanshared.so`. The [relocation test](../tests/test_core.py) moves the pair into a fresh directory and verifies a Format 2 ballot disposition through the Python binding without loader search paths. On Linux it also checks the loaded runtime in the new process's memory map. Ship both files in a directory protected against modification.
 
 ## Not yet reproducible
 
