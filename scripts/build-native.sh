@@ -9,19 +9,20 @@ cd "$(dirname "$0")/.."
 lake build SafeVote:static Hash:static
 prefix=$(lean --print-prefix)
 mkdir -p build
+# Stage on the destination filesystem. Concurrent client tests must never
+# see a missing or partially linked library while another build runs.
+work=$(mktemp -d build/.native.XXXXXXXX)
+trap 'rm -rf "$work"' EXIT
 
 case $(uname -s) in
   Darwin)
     lib=libsafevote.dylib
     runtime=libleanshared.dylib
-    work=$(mktemp -d)
-    trap 'rm -rf "$work"' EXIT
     # A fixed version, so the library does not record the macOS version of the
     # machine that built it. scripts/build-swift-desk.sh builds the desk app for
     # the same one.
     macos=13.0
     sdk=$(xcrun --sdk macosx --show-sdk-path)
-    rm -f "build/$lib" "build/$runtime"
     # The compiler and the linker are the ones inside the Lean toolchain that
     # lean-toolchain pins. Lake builds the verifier with them too. That compiler
     # brings no C library headers, so those come from the macOS SDK.
@@ -34,7 +35,7 @@ case $(uname -s) in
     # Linked as Lake links the verifier: with the toolchain's linker, against the
     # toolchain's own list of system library symbols. @loader_path is the folder
     # the library is loaded from.
-    if ! MACOSX_DEPLOYMENT_TARGET=$macos "$prefix/bin/clang" -dynamiclib -o "build/$lib" \
+    if ! MACOSX_DEPLOYMENT_TARGET=$macos "$prefix/bin/clang" -dynamiclib -o "$work/$lib" \
       "$work/safevote.o" .lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a \
       -L "$prefix/lib/lean" -lleanshared --sysroot "$prefix" -L "$prefix/lib/libc" -fuse-ld=lld \
       "-Wl,-install_name,@rpath/$lib" -Wl,-rpath,@loader_path 2>"$work/link.log"; then
@@ -47,7 +48,7 @@ case $(uname -s) in
     # Only those lines are dropped. Any other message from the linker is shown.
     grep -v 'which is newer than target minimum of' "$work/link.log" >&2 || true
     # -c copies without using more disk space where the file system can.
-    cp -c "$prefix/lib/lean/$runtime" "build/$runtime"
+    cp -c "$prefix/lib/lean/$runtime" "$work/$runtime"
     ;;
   Linux)
     lib=libsafevote.so
@@ -59,17 +60,18 @@ case $(uname -s) in
     else
       set -- "$prefix/bin/clang" -isystem "$prefix/include/clang" -fuse-ld=lld
     fi
-    rm -f "build/$lib" "build/$runtime"
     "$@" -std=c11 -O2 -fPIC -pthread -shared "-Wl,-soname,$lib" \
       "-ffile-prefix-map=$prefix=lean" "-ffile-prefix-map=$PWD=." \
       -I"$prefix/include" native/safevote.c \
       .lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a \
       -L"$prefix/lib/lean" -lleanshared \
-      '-Wl,-z,origin,--enable-new-dtags,-rpath,$ORIGIN' -o "build/$lib"
-    cp "$prefix/lib/lean/$runtime" "build/$runtime"
+      '-Wl,-z,origin,--enable-new-dtags,-rpath,$ORIGIN' -o "$work/$lib"
+    cp "$prefix/lib/lean/$runtime" "$work/$runtime"
     ;;
   *)
     echo 'The host library build supports macOS and Linux.' >&2
     exit 1
     ;;
 esac
+mv -f "$work/$runtime" "build/$runtime"
+mv -f "$work/$lib" "build/$lib"
