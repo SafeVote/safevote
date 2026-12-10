@@ -275,13 +275,15 @@ export async function startOrganizer(
   // A browser that pinned localhost or an address would refuse every other
   // plain HTTP service a developer runs there, on any port.
   const strict = host !== null && pinnable(host.hostname);
-  // Set once the listening port, and with it the origin, is known.
-  const reviewOnly = !!propose || !!review;
-  const assets = reviewOnly ? reviewAssets : workspaceAssets;
+  // A management-only poll has no proposal port. It still uses the Format 2
+  // dashboard and must never create a legacy election database.
+  const managed = !!format2 || !!propose || !!review;
+  const assets = managed ? reviewAssets : workspaceAssets;
   const publicFiles = new URL(
-    reviewOnly ? "../../build/organizer-review/" : "../../build/web/remote/organizer/",
+    managed ? "../../build/organizer-review/" : "../../build/web/remote/organizer/",
     import.meta.url,
   );
+  // Set once the listening port, and with it the origin, is known.
   let ready: { origin: string; control: Control | undefined; auth: Identity } | undefined;
   const joinLimit = limiter(rates.join),
     manageLimit = limiter(rates.manage);
@@ -516,7 +518,7 @@ export async function startOrganizer(
     auth?.close();
   });
   try {
-    if (!reviewOnly) {
+    if (!managed) {
       const { openControl } = await import("../control/index.ts");
       control = openControl(join(directory, "roll.sqlite"), {
         policy,

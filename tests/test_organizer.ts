@@ -572,6 +572,17 @@ try {
 
   await managedActions();
 
+  // Managed actions alone must select Format 2 even without proposal or review ports.
+  const management = join(dir, "management-only");
+  app = await startOrganizer(management, { port: 0, format2: async () => undefined });
+  const managedSession = signIn(management, "registrar", Date.now());
+  assert(!readdirSync(management).includes("roll.sqlite"));
+  await refused(send("/manage/elections", undefined, undefined, managedSession), 404, "not-found");
+  await refused(send("/join/preview", {}), 404, "not-found");
+  for (const path of ["/protocol.js", "/verifier.js", "/example.js"])
+    await refused(send(path), 404, "not-found");
+  await stop();
+
   // One trusted proxy: the address it appended is the client, whatever the client claimed.
   const limited = join(dir, "limited");
   app = await startOrganizer(limited, {
