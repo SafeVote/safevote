@@ -1,4 +1,5 @@
 import SafeVote.Profile.Bytes
+import SafeVote.Profile.Interpolation
 
 /-! # A suite: the group the proofs are checked in
 
@@ -113,17 +114,6 @@ variable {S : Suite G}
 /-! ## The order -/
 
 theorem q_pos (L : S.Laws) : 0 < S.q := Nat.lt_trans Nat.zero_lt_one L.one_lt_q
-
-/-- For different numbers below `q`, the difference modulo `q` is not zero. -/
-theorem difference_pos (L : S.Laws) {c c' : Nat} (hc : c < S.q) (hc' : c' < S.q) (hne : c ≠ c') :
-    0 < (c' + S.q - c) % S.q ∧ (c' + S.q - c) % S.q < S.q := by
-  refine ⟨?_, Nat.mod_lt _ L.q_pos⟩
-  rcases Nat.lt_or_gt_of_ne hne with h | h
-  · rw [show c' + S.q - c = (c' - c) + S.q by omega, Nat.add_mod_right,
-      Nat.mod_eq_of_lt (by omega)]
-    omega
-  · rw [Nat.mod_eq_of_lt (by omega)]
-    omega
 
 /-! ## Products -/
 

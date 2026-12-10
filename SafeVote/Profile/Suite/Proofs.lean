@@ -152,7 +152,7 @@ theorem challenge_inverse (L : S.Laws) {s s' : Response} (hs : S.validResponse s
     (hs' : S.validResponse s' = true) (hne : s.c ≠ s'.c) :
     (s'.c + S.q - s.c) % S.q * Nat.powMod ((s'.c + S.q - s.c) % S.q) (S.q - 2) S.q % S.q = 1 := by
   rw [validResponse_iff] at hs hs'
-  obtain ⟨hpos, hlt⟩ := L.difference_pos hs.1 hs'.1 hne
+  obtain ⟨hpos, hlt⟩ := difference_pos L.q_pos hs.1 hs'.1 hne
   exact L.inverse _ hpos hlt
 
 /-! ## The Chaum-Pedersen check -/

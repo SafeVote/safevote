@@ -137,16 +137,6 @@ theorem mul_left_cancel {a x y : Nat} (ha : power a q = 1) (hx : x < p) (hy : y 
     rw [← mul_assoc, power_succ, Nat.sub_add_cancel q_pos, ha, one_mul hz]
   rw [← hinv x hx, ← hinv y hy, h]
 
-/-- For different numbers below `q`, the difference modulo `q` is not zero. -/
-theorem difference_pos {c c' : Nat} (hc : c < q) (hc' : c' < q) (hne : c ≠ c') :
-    0 < (c' + q - c) % q ∧ (c' + q - c) % q < q := by
-  refine ⟨?_, Nat.mod_lt _ q_pos⟩
-  rcases Nat.lt_or_gt_of_ne hne with h | h
-  · rw [show c' + q - c = (c' - c) + q by omega, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-    omega
-  · rw [Nat.mod_eq_of_lt (by omega)]
-    omega
-
 /-- Dividing by `g` and multiplying by it cancel. -/
 theorem g_inverse : mul (power g (q - 1)) g = 1 := by
   rw [power_succ, Nat.sub_add_cancel q_pos, g_order]

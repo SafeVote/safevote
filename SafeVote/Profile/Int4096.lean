@@ -1,5 +1,5 @@
 import SafeVote.Profile.Group
-import SafeVote.Profile.Suite.Proofs
+import SafeVote.Profile.Suite.Threshold
 
 /-! # The fixed 4096-bit group as a suite
 
