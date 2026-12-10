@@ -1,0 +1,63 @@
+# SVA1 local evidence for admission across rule changes
+
+Run `make verify-admissions` for six independently witnessed checkpoints
+of one synthetic election. To verify a public packet locally, run
+
+```sh
+.lake/build/bin/safevote verify-admissions test PIN CODE < admissions.sva
+```
+
+Choose the expected mode (`test` or `live`) and supply the SHA-256 digest
+of the original locked definition and election code H_K as two independently
+obtained 64-digit hex strings. Neither changes when the rules change.
+The packet is an offline development format. It contains no private keys,
+ballot openings, publication instructions or network addresses.
+
+## Layout
+
+Every integer is a big-endian unsigned 32-bit word. A frame consists of
+a byte length word followed by that many bytes. Reject trailing data.
+The whole input, including framing, is at most 16 MiB.
+
+1. Four ASCII bytes `SVA1`.
+2. Three words giving the numbers of registrations (at most 64),
+   credential replacements (at most 256) and ballots (at most 256).
+3. A single frame containing the [SVD1 history](definition-wire.md),
+   capped here at 256 log entries. In this envelope only, the history
+   can contain roll amendments with the attachments in step 5.
+4. For every registration in roll order, a leaf frame and initial
+   credential frame. Include voters who never cast a ballot.
+5. For every replacement in increasing log order, the zero-based
+   position word, signed roll amendment body frame and new credential
+   frame. Each position must be a roll amendment and every roll amendment
+   must have exactly one attachment.
+6. For every ballot in log order, the header frame, active credential
+   frame, part count word and a frame per encrypted part in signed order.
+   Allow at most 256 parts per ballot and 4,096 overall.
+
+See the [fixture writer](../../tests/amended-fixture.ts) and the
+[bounded Lean reader](../../SafeVote/Format2/AdmissionWire.lean).
+
+## Interpretation
+
+The verifier checks the checkpoint, ceremony, lock, complete roll, original
+credentials and every amendment. It traverses the entries in order. Only
+a definition amendment advances the state. A credential replacement
+changes one account and preserves its revision counter. Each ballot must
+use the style, eligible unit, credential, revision and proof context at
+its own position. Invalid evidence remains an error even for a part voided
+later.
+
+Success returns one JSON object with checkpoint `root` and `size`, final
+amendment `state`, `registrations`, `replacements` and ordered `ballots`.
+Each ballot gives its zero-based `position`, hex `tracker`, `state`,
+`revision` and `parts`. The last field lists only contest IDs that survive
+the definition changes in the supplied prefix, preserving signed order.
+An empty list is valid. A refusal is one line of the form `refuse <code>`.
+
+**A listed part can still be excluded from the count.** For example, a
+later credential reissue may void an entire ballot whose contest rules
+are unchanged. This report covers admission before close. It makes no
+claim of eligibility at canvass, final turnout, freshness or tally accuracy.
+The [stage policy](04-definition-policy.md#410-what-may-change-and-when)
+is still under review.

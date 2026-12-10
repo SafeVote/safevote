@@ -125,7 +125,7 @@ theorem Updated.registration_eq {before : Accounts c styles} {handle : Digest}
   · rw [same, u.changed, u.found, Option.map_some, Option.map_some, u.immutable]
   · rw [u.unchanged tag same]
 
-private def update (before : Accounts c styles) (handle : Digest)
+def update (before : Accounts c styles) (handle : Digest)
     {step : Account c styles → Account c styles → Prop}
     (old : Account c styles) (found : before[handle.val]? = some old)
     (named : old.registration.leaf.handle = handle)
@@ -140,31 +140,46 @@ private def update (before : Accounts c styles) (handle : Digest)
 def Account.config (a : Account c styles) : LockedLog.Config :=
   {c with style := a.registration.style.ballot}
 
-def Replacement (size position : Nat) (change : Roll.Change) (old next : Account c styles) : Prop :=
+/-- Only the policy for this log position governs credential succession.
+    The immutable registration still belongs to the original index. -/
+def replacementContext (old : Account c styles) (policy : SignedBallot.Policy)
+    (replacement : Admission.Policy) (size : Nat) : Roll.Context :=
+  ({old.config with policy, replacement} : LockedLog.Config).context size 1
+
+def ReplacementWith (policy : SignedBallot.Policy) (replacement : Admission.Policy)
+    (size position : Nat) (change : Roll.Change) (old next : Account c styles) : Prop :=
   change.position.toNat = position ∧
-  Roll.Chain (old.config.context size 1) old.registration.leaf.handle old.current
+  Roll.Chain (replacementContext old policy replacement size) old.registration.leaf.handle old.current
     [change] next.current ∧
-  Admission.step c.replacement old.admission (.replace change.effect) = .ok next.admission
+  Admission.step replacement old.admission (.replace change.effect) = .ok next.admission
 
 /-- Consume an already authenticated change only at the position being
     scanned. Its chain checks the old id, authority exclusion and cutoff. -/
-def replace (table : Accounts c styles) (size position : Nat) (change : Roll.Change) :
-    Check (Updated table change.handle (Replacement size position change)) := do
+def replaceWith (table : Accounts c styles) (policy : SignedBallot.Policy)
+    (replacement : Admission.Policy) (size position : Nat) (change : Roll.Change) :
+    Check (Updated table change.handle (ReplacementWith policy replacement size position change)) := do
   require (size < 2^64) "limits.exceeded"
   if atIndex : change.position.toNat = position then
     match found : table[change.handle.val]? with
     | none => throw "amend.credential"
     | some old =>
       if named : old.registration.leaf.handle = change.handle then
-        let chain ← Roll.replay (old.config.context size 1) old.registration.leaf.handle
-          old.current [change]
-        match admitted : Admission.step c.replacement old.admission (.replace change.effect) with
+        let chain ← Roll.replay (replacementContext old policy replacement size)
+          old.registration.leaf.handle old.current [change]
+        match admitted : Admission.step replacement old.admission (.replace change.effect) with
         | .error e => throw e
         | .ok state =>
           return update table change.handle old found named chain.val state
             ⟨atIndex, chain.property, admitted⟩
       else throw "amend.credential"
   else throw "amend.credential"
+
+def Replacement (size position : Nat) (change : Roll.Change) (old next : Account c styles) : Prop :=
+  ReplacementWith c.policy c.replacement size position change old next
+
+def replace (table : Accounts c styles) (size position : Nat) (change : Roll.Change) :
+    Check (Updated table change.handle (Replacement size position change)) :=
+  replaceWith table c.policy c.replacement size position change
 
 def Ballot (work : ContestRandomness.Budget) (entry : LogEntry) (item : LockedLog.Earlier)
     (h : BallotHeader) (old next : Account c styles) : Prop :=

@@ -1,3 +1,4 @@
+import SafeVote.Format2.AmendedAccount
 import SafeVote.Format2.DefinitionBallot
 import SafeVote.Format2.DefinitionTimeline
 import SafeVote.Format2.DefinitionSelection
@@ -38,6 +39,14 @@ def main : IO Unit := do
   let input : DefinitionWire.Input := ⟨← get 0, ← get 22, ← get 23, ← get 45, [], entries,
     bodies, [(← get 6, ← get 3), (← get 8, ← get 4)]⟩
   let r ← unwrap (DefinitionTimeline.verify .test pin code input)
+  let rows := entries.map fun raw => RollPrefix.Row.mk raw none
+  refused (DefinitionTimeline.verifyRows .test pin code input rows.reverse) "invalid-wire"
+  for expected in [input.locked, ← get 3, ← get 4], state in [0:3] do
+    let some epoch := r.epochAt? state | throw (IO.userError "missing definition state")
+    unless epoch.raw == expected && epoch.pin == ContestProof.digest expected do
+      throw (IO.userError "wrong definition for state")
+  unless (r.epochAt? 3).isNone && r.projected.isEmpty do
+    throw (IO.userError "extra definition or unexpected replacement")
   let [first, second] := r.view.ids | throw (IO.userError "expected two amendments")
   let [(9, entry)] := r.view.headers | throw (IO.userError "expected the final ballot")
   let current := r.view.current.checked.election
@@ -79,4 +88,24 @@ def main : IO Unit := do
   -- Same index and header, different H_A because the order changed.
   let reversed := {history with amendments := [second, first], fits := by simp}
   checkReversed current reversed path budget e
+  let some seedStyle := original.styles.head? | throw (IO.userError "no style")
+  let config := r.start.checked.config ⟨ContestProof.digest input.head,
+    r.ceremony.digest, r.ceremony.keys, r.ceremony.entries, code⟩ seedStyle
+  let index ← unwrap (Audit.AccountIndex.build config original.styles [(path.leafBody,e.credentialBody)])
+  let item : LockedLog.Earlier := ⟨e.headerBody,e.credentialBody,e.parts⟩
+  match bound : BallotHeader.bind config.version config.history.code entry item.header with
+  | .error reason => throw (IO.userError reason)
+  | .ok h =>
+    let step := fun (table : Audit.Accounts config original.styles) (d : Definition.Election)
+         (ids : List Digest) => AmendedAccount.ballot table d ids entry item h bound
+    let u ← unwrap (step index.table current r.view.ids)
+    let kept ← unwrap (AmendedAccount.select r.view u)
+    unless kept == h.parts.val && u.next.admission.ballots == 1 do throw (IO.userError "selection")
+    refused (step index.table current []) "ballot.state"
+    refused (step index.table current [second,first]) "proof.selection"
+    refused (step index.table {current with policy.allowed := []} r.view.ids) "credential.type"
+    refused (step index.table {current with styles := []} r.view.ids) "ballot.style"
+    refused (step index.table {current with styles := unassigned} r.view.ids) "ballot.style"
+    refused (step u.table current r.view.ids) "ballot.revision"
+    refused (step ∅ current r.view.ids) "ballot.handle"
   IO.println "Amended ballot preparation and verification passed."

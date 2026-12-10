@@ -136,6 +136,18 @@ private def rowTests (pin : Digest) (raw : Bytes) : IO Unit := do
   let row := fun (name : Token) (critical : Bool) (version : UInt64) =>
     LogEntry.codec.encode ⟨name, version, critical, pin, pin, []⟩
   let scan := fun entries => DefinitionTimeline.scan start.val pin 7 entries []
+  let scanRoll := fun entries => DefinitionTimeline.scan start.val pin 7 entries [] true
+  let roll := row (.of "roll-amend") true 1
+  failWith (scan [roll]) "class.unsupported"
+  failWith (scanRoll [row (.of "roll-amend") false 1]) "encoding.shape"
+  failWith (scanRoll [row (.of "roll-amend") true 2]) "row.unknown-critical"
+  failWith (scanRoll [row (.of "decision") true 1]) "class.unsupported"
+  failWith (scanRoll [row (.of "close-row") true 1]) "close.order"
+  let header := LogEntry.codec.encode ⟨.of "ballot-header", 1, true, pin, pin,
+    [.bytes pin.val, .bytes pin.val, .uint 0, .uint 1]⟩
+  let .ok view := scanRoll [roll, header] | throw (IO.userError "roll changed definition state")
+  unless view.ids.isEmpty && view.successors.isEmpty && view.headers.map Prod.fst == [8] do
+    throw (IO.userError "roll changed definition sequence or ballot position")
   let extension := row (.of "future-extension") false 2
   let .ok _ := scan [extension, row (.of "readiness") false 1, row (.of "check-report") false 1]
     | throw (IO.userError "skippable entry refused")

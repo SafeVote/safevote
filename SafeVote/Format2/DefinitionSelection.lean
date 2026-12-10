@@ -130,14 +130,14 @@ private theorem mandatory {next : Index} {cs : List Contest} {es : Effects}
       exact ⟨a, List.mem_cons_of_mem _ mem, eq⟩
 
 private theorem effects_at {mode : Definition.Mode} {a code first} {start last : Epoch mode}
-    {ids entries bodies out report headers}
-    (t : Trace a code first start ids entries bodies last out report headers)
+    {ids entries bodies out report headers successors}
+    (t : Trace a code first start ids entries bodies last out report headers successors)
     {change : Change} (mem : change ∈ report) :
     ∃ old next, fields change.before = .ok old ∧ fields change.after = .ok next ∧
       Checked old next change.effects := by
   induction t with
   | done => simp at mem
-  | @amend _ old _ _ _ _ _ _ _ _ _ _ _ _ _ step _ ih =>
+  | @amend _ old _ _ _ _ _ _ _ _ _ _ _ _ _ _ step _ ih =>
     rcases List.mem_cons.mp mem with rfl | tail
     · exact ⟨_, _, old.projected, step.current.projected, step.effects⟩
     · exact ih tail
@@ -146,7 +146,7 @@ private theorem effects_at {mode : Definition.Mode} {a code first} {start last :
 /-- A dropped contest or incompatible change in any later signed transition
     rules out the old part, independently of the final contest and style. -/
 theorem mandatory_excluded {mode : Definition.Mode} {start : Epoch mode} {view : View mode}
-    {code first entries bodies} (ok : scan start code first entries bodies = .ok view)
+    {code first entries bodies withRoll} (ok : scan start code first entries bodies withRoll = .ok view)
     {change : Change} (mem : change ∈ view.changes) (later : state < change.state)
     {old next : Fields} (before : fields change.before = .ok old)
     (after : fields change.after = .ok next) {c : Contest} (inside : c ∈ old.contests)

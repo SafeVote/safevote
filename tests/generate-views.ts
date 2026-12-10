@@ -7,6 +7,7 @@
 // node tests/generate-views.ts --scale 16  # optional last argument is a new output directory
 // node tests/generate-views.ts --scale-v2 2  # same workload, lock the second version
 // node tests/generate-views.ts --definition-amend > build/definition-amend.txt
+// node tests/generate-views.ts --amended-audit > build/amended-audit.txt
 // Review the generated evidence with the matching compiled Lean tests before replacing a fixture.
 // Every run creates a new test election. No signing key is serialized.
 import assert from "node:assert/strict";
@@ -26,7 +27,8 @@ import { frameTally } from "./tally-fixture.ts";
 
 const options = process.argv.slice(2);
 const laterLock = options[0] === "--scale-v2";
-const amendments = options.length === 1 && options[0] === "--definition-amend";
+const amendedAudit = options.length === 1 && options[0] === "--amended-audit";
+const amendments = amendedAudit || (options.length === 1 && options[0] === "--definition-amend");
 const scaledRun = options[0] === "--scale" || laterLock;
 const scale = scaledRun ? Number(options[1]) : 0;
 if (
@@ -43,10 +45,10 @@ if (
 const districts = options.length === 1 && options[0] === "--districts";
 const tally = options.length === 1 && options[0] === "--tally";
 const closed = districts || tally || (options.length === 1 && options[0] === "--closed");
-const multi = closed || (options.length === 1 && options[0] === "--multi");
+const multi = amendedAudit || closed || (options.length === 1 && options[0] === "--multi");
 assert(
   options.length === 0 || multi || amendments || scale > 0,
-  "expected --multi, --closed, --tally, --districts, --definition-amend, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  "expected --multi, --closed, --tally, --districts, --definition-amend, --amended-audit, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -402,6 +404,23 @@ function close(
   return row("close-row", [...projection, additionalHashes], projection, signer, hk);
 }
 
+const reissue = (previous = oldId) =>
+  row(
+    "roll-amend",
+    [handle, previous, newId, "void-earlier", "lost"],
+    [handle, newId, "void-earlier"],
+    [issuer.row, reviewer.row],
+    hk,
+  );
+
+async function emitFields(fields: Uint8Array[]) {
+  // A CLI test reads this election from a pipe. Drain it before exiting.
+  const text = fields.map((field) => Buffer.from(field).toString("base64")).join("\n") + "\n";
+  await new Promise<void>((resolve, reject) => {
+    process.stdout.write(text, (err) => (err ? reject(err) : resolve()));
+  });
+}
+
 // Signed post-lock changes (§§4.9–4.10). Keep the original code for row
 // signatures. Only the ballot proofs follow the chain of state digests.
 if (amendments) {
@@ -432,6 +451,74 @@ if (amendments) {
   const correction = [["correction", "Test notice 12", []]];
   const title = amend(1n, pin, v2, "count", correction);
   const optionsChanged = amend(2n, sha256(v2), v3, "void", []);
+  const state1 = digest("state", hk, title.id);
+  const state2 = digest("state", state1, optionsChanged.id);
+  if (amendedAudit) {
+    assert(extra);
+    const { quiet, active } = extra;
+    // Each body, including every negative case, has its own honest proof
+    // for its declared state, credential and revision.
+    const sealed = sealParts([
+      "--scale",
+      ballotHash(primary, oldId, 1n),
+      ballotHash(primary, newId, 2n, state2),
+      ballotHash(active, active.id, 1n, state1),
+      ballotHash(primary, newId, 2n, state1),
+      ballotHash(primary, oldId, 2n, state2),
+      ballotHash(primary, newId, 3n, state2),
+    ]);
+    assert.equal(sealed.length, 6);
+    const west1 = ballot(oldId, 1n, item(sealed, 0), voter);
+    const west2 = ballot(newId, 2n, item(sealed, 1), replacement, primary, 2n);
+    const east1 = ballot(active.id, 1n, item(sealed, 2), active.owner, active, 1n);
+    const change = reissue();
+    const before = [...ceremony, lock, west1, title, east1, optionsChanged].map((r) => r.entry);
+    const after = [...before, change.entry, west2.entry];
+    const alternate = (r: Signed, i: number) => [
+      ...pairBytes(r),
+      item(sealed, i),
+      note([...before, change.entry, r.entry]),
+    ];
+    const wrongRoll = reissue(active.id);
+    const fields = [
+      raw,
+      pin,
+      hk,
+      head,
+      leaf,
+      newKey,
+      note(after),
+      lock.body,
+      west2.body, // 0–8
+      ...after, // 9–21: ceremony, lock, West, title, East, reorder, reissue, West
+      ...ceremony.map((r) => r.body), // 22–27
+      item(sealed, 1),
+      change.body,
+      west1.body,
+      oldKey,
+      item(sealed, 0), // 28–32
+      quiet.leaf,
+      quiet.credential,
+      active.leaf,
+      active.credential,
+      east1.body,
+      item(sealed, 2), // 33–38
+      title.body,
+      v2,
+      optionsChanged.body,
+      v3, // 39–42
+      ...[8, 9, 10, 11, 12].map((n) => note(after.slice(0, n))), // 43–47
+      ...alternate(ballot(newId, 2n, item(sealed, 3), replacement, primary, 1n), 3), // 48–51 stale state
+      ...alternate(ballot(oldId, 2n, item(sealed, 4), voter, primary, 2n), 4), // 52–55 retired credential
+      ...alternate(ballot(newId, 3n, item(sealed, 5), replacement, primary, 2n), 5), // 56–59 skipped revision
+      ...pairBytes(wrongRoll),
+      note([...before, wrongRoll.entry, west2.entry]), // 60–62 unrelated old id
+      note([...before, west2.entry, change.entry]), // 63 new credential used before reissue
+    ];
+    assert.equal(fields.length, 64);
+    await emitFields(fields);
+    process.exit(0);
+  }
   const badFirst = [
     amend(1n, pin, v2, "count", correction, [authority.record, reviewer.record]),
     amend(1n, pin, v2, "count", correction, [issuer.record, authority.record]),
@@ -445,8 +532,6 @@ if (amendments) {
   const shrink = amend(1n, pin, zeroRoll, "count", correction);
   const restoredRoll = bytes(definition.with(3, [3n, [sha256(zeroRoll)]]));
   const restore = amend(2n, sha256(zeroRoll), restoredRoll, "count", correction);
-  const state1 = digest("state", hk, title.id);
-  const state2 = digest("state", state1, optionsChanged.id);
   const sealed = sealParts([
     "--scale",
     ballotHash(primary, oldId, 1n, state2),
@@ -500,11 +585,7 @@ if (amendments) {
     note([...prefix, shrink.entry, restore.entry]), // 63–66
   ];
   assert.equal(fields.length, 67);
-  // A CLI test reads this election from a pipe. Drain it before exiting.
-  const text = fields.map((field) => Buffer.from(field).toString("base64")).join("\n") + "\n";
-  await new Promise<void>((resolve, reject) => {
-    process.stdout.write(text, (err) => (err ? reject(err) : resolve()));
-  });
+  await emitFields(fields);
   process.exit(0);
 }
 
@@ -622,13 +703,7 @@ if (scale) {
 }
 
 const first = ballot(oldId, 1n, item(parts, 0), voter);
-const change = row(
-  "roll-amend",
-  [handle, oldId, newId, "void-earlier", "lost"],
-  [handle, newId, "void-earlier"],
-  [issuer.row, reviewer.row],
-  hk,
-);
+const change = reissue();
 const second = ballot(newId, 2n, item(parts, 1), replacement);
 const before = [...ceremony, lock, first].map((r) => r.entry);
 const common = [raw, pin, hk, head, leaf, newKey];

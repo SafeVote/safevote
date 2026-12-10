@@ -91,7 +91,7 @@ def ballot (mode : UInt32) (definitionPin electionCode input : Bytes) : Check St
     return s!"recorded {hex entry.id} {root} {position}"
   else throw "limits.exceeded"
 
-private def respond (run : UInt32 → Bytes → Bytes → Bytes → Check String)
+def respond (run : UInt32 → Bytes → Bytes → Bytes → Check String)
     (mode : UInt32) (input : Bytes) : String :=
   if input.size < 64 then "refuse invalid-wire"
   else if input.size > 64 + DefinitionWire.maxBytes then "refuse limits.exceeded"

@@ -1,3 +1,4 @@
+import SafeVote.Format2.AmendedAccount
 import SafeVote.Format2.AccountScan
 import SafeVote.Format2.Audit
 
@@ -92,4 +93,25 @@ def main : IO Unit := do
   refused (scan {empty with rows := List.replicate 257 ⟨.empty,none⟩} []) "limits.exceeded"
   refused (scan empty (List.replicate 257 change)) "limits.exceeded"
   refused (scan {empty with note := zeros (4 * 1024 * 1024 + 1)} []) "limits.exceeded"
+  let start ← unwrap (Audit.AccountIndex.build c d.election.styles x.roll)
+  let a ← unwrap (LogEntry.decode ⟨16,Log.maxEntryBytes⟩ h1)
+  let b ← unwrap (LogEntry.decode ⟨16,Log.maxEntryBytes⟩ h2)
+  match bound : BallotHeader.bind c.version c.history.code a old.header with
+  | .error reason => throw (IO.userError reason)
+  | .ok h =>
+    let u ← unwrap (AmendedAccount.ballot start.table d.election [] a old h bound)
+    let restricted := {d.election with policy.replacement := .single}
+    refused (AmendedAccount.replace u.table restricted 10 8 change) "amend.effect"
+    refused (AmendedAccount.replace u.table {d.election with policy.allowed := []} 10 8 change)
+      "amend.credential"
+    let updated ← unwrap (AmendedAccount.replace u.table d.election 10 8 change)
+    match bound2 : BallotHeader.bind c.version c.history.code b new.header with
+    | .error reason => throw (IO.userError reason)
+    | .ok h' =>
+      let accept := fun table election => AmendedAccount.ballot table election [] b new h' bound2
+      refused (accept u.table d.election) "ballot.credential"
+      refused (accept updated.table restricted) "ballot.replacement"
+      let result ← unwrap (accept updated.table d.election)
+      unless result.next.admission.ballots == 2 && result.next.current.id == change.newId do
+        throw (IO.userError "revision admission failed")
   IO.println "Indexed scan matched signed replay, isolated interleaved accounts and exhausted both cursors."

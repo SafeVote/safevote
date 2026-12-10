@@ -831,6 +831,27 @@ close with equal totals, different canvass decisions, and the same
 contests published in opposite orders. They accept a fresh valid witness
 signature over unchanged history and refuse a damaged signature.
 
+### Admission across rule changes
+
+[AdmissionReport.verify](../SafeVote/Format2/AdmissionReport.lean) binds
+the complete roll to the lock and checks every credential amendment under
+the original issuer and reviewer keys. The [timeline](../SafeVote/Format2/DefinitionTimeline.lean)
+retains each validated successor. `verifyRows_ok` ties them to the supplied
+definition bytes in order and identifies the exact projected roll evidence.
+
+[AmendedScan](../SafeVote/Format2/AmendedScan.lean) updates a single indexed
+account at each ballot or credential replacement. `Trace.consumed` proves
+the report preserves the exact tracker sequence, consumes the header
+digests and replacement positions in order, and uses precisely the
+definition amendment IDs in the log. `Trace.registration_eq` preserves
+each registration. [AmendedAccount](../SafeVote/Format2/AmendedAccount.lean)
+checks current policy, unit, style, credential and revision. `Verified.part`
+links each encrypted part to its signed digest and the active proof context.
+The [six-checkpoint regression](../tests/test_amended.ts) verifies earlier
+parts even when a later amendment voids them. [SVA1](spec/admission-wire.md)
+reports only the effects of definition changes on parts. It does not certify
+which ballots will count.
+
 ### Pinned definition and rules
 
 [Definition.read](../SafeVote/Format2/Definition.lean) takes the expected

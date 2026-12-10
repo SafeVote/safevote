@@ -91,6 +91,7 @@ structure View (mode : Definition.Mode) where
   ids : List Digest
   changes : List Change
   headers : List (Nat × LogEntry)
+  successors : List (Epoch mode)
 
 private def inspectHeader (entry : LogEntry) (n : Nat) : Check Unit := do
   let [.bytes handle, .bytes credential, .uint state, .uint rev] := entry.publicFields
@@ -99,8 +100,24 @@ private def inspectHeader (entry : LogEntry) (n : Nat) : Check Unit := do
   require (rev > 0) "ballot.revision"
   require (state.toNat == n) "ballot.state"
 
+/-- In the whole-roll profile, projection and signature checks for roll
+    replacements are separate from the ordered definition transitions. -/
+private def inspectOther (withRoll : Bool) (entry : LogEntry) : Check Unit := do
+  let t := entry.rowType.val
+  if t == "lock" || ["ceremony-commit","ceremony-share","ceremony-final"].contains t then
+    throw "lock.order"
+  else if ["close-row","count-row","open-row","ballots-row","mix-row","export-row"].contains t then
+    throw "close.order"
+  else if t == "roll-amend" then
+    require withRoll "class.unsupported"
+    require entry.critical "encoding.shape"
+    require (entry.version == 1) "row.unknown-critical"
+  else if t == "decision" then throw "class.unsupported"
+  else if entry.critical then throw "row.unknown-critical"
+
 def scan (start : Epoch mode) (code : Digest) (first : Nat)
-    (entries : List Bytes) (changes : List (Bytes × Bytes)) : Check (View mode) := do
+    (entries : List Bytes) (changes : List (Bytes × Bytes)) (withRoll : Bool := false) :
+    Check (View mode) := do
   let a := start.checked.election.authorities
   match valid : Authorities.validate a with
   | .error e => throw e
@@ -110,6 +127,7 @@ def scan (start : Epoch mode) (code : Digest) (first : Nat)
     let mut remaining := changes
     let mut report := []
     let mut headers := []
+    let mut successors := []
     for raw in entries, pos in [first:first + entries.length] do
       let entry ← LogEntry.decodeRow ⟨16,Log.maxEntryBytes⟩ raw
       let t := entry.rowType.val
@@ -122,20 +140,17 @@ def scan (start : Epoch mode) (code : Digest) (first : Nat)
         let next := step.current
         report := Change.mk pos next.number ids.length state next.pin step.signed.body.effects
           current.checked.value next.checked.value next.checked.election.policy.limits.roll :: report
+        successors := next :: successors
         current := next
       else if t == "ballot-header" then
         require entry.critical "encoding.shape"
         require (entry.version == 1) "row.unknown-critical"
         inspectHeader entry ids.length
         headers := (pos,entry) :: headers
-      else if t == "lock" || ["ceremony-commit","ceremony-share","ceremony-final"].contains t then
-        throw "lock.order"
-      else if ["close-row","count-row","open-row","ballots-row","mix-row","export-row"].contains t then
-        throw "close.order"
-      else if t == "roll-amend" || t == "decision" then throw "class.unsupported"
-      else if entry.critical then throw "row.unknown-critical"
+      else
+        inspectOther withRoll entry
     require remaining.isEmpty "invalid-wire"
-    return ⟨current, ids, report.reverse, headers.reverse⟩
+    return ⟨current, ids, report.reverse, headers.reverse, successors.reverse⟩
 
 /-- Ordered projection of the original bytes. A successful scan separately
     proves that every entry decoded, including those not projected here. -/
@@ -151,42 +166,42 @@ def amendmentIds (entries : List Bytes) : List Digest :=
     definition's own version. -/
 inductive Trace (a : Authorities.Block) (code : Digest) :
     Nat → Epoch mode → List Digest → List Bytes → List (Bytes × Bytes) →
-    Epoch mode → List Digest → List Change → List (Nat × LogEntry) → Prop where
-  | done {pos current ids} : Trace a code pos current ids [] [] current ids [] []
-  | amend {pos old ids raw rows body definition rest final out report headers entry}
+    Epoch mode → List Digest → List Change → List (Nat × LogEntry) → List (Epoch mode) → Prop where
+  | done {pos current ids} : Trace a code pos current ids [] [] current ids [] [] []
+  | amend {pos old ids raw rows body definition rest final out report headers successors entry}
       (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ raw = .ok entry)
       (kind : entry.rowType.val = "definition-amend")
       (step : Link a code old ids.length entry body definition)
       (tail : Trace a code (pos + 1) step.current (ids ++ [entry.id]) rows rest
-        final out report headers) :
+        final out report headers successors) :
       Trace a code pos old ids (raw :: rows) ((body,definition) :: rest) final out
         (Change.mk pos step.current.number (ids ++ [entry.id]).length
           (ElectionContext.state code (ids ++ [entry.id])) step.current.pin step.signed.body.effects
-          old.checked.value step.current.checked.value step.current.checked.election.policy.limits.roll :: report) headers
-  | header {pos old ids raw rows rest final out report headers entry}
+          old.checked.value step.current.checked.value step.current.checked.election.policy.limits.roll :: report) headers (step.current :: successors)
+  | header {pos old ids raw rows rest final out report headers successors entry}
       (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ raw = .ok entry)
       (kind : entry.rowType.val = "ballot-header")
       (critical : entry.critical = true) (version : entry.version = 1)
       (checked : inspectHeader entry ids.length = .ok ())
-      (tail : Trace a code (pos + 1) old ids rows rest final out report headers) :
-      Trace a code pos old ids (raw :: rows) rest final out report ((pos,entry) :: headers)
-  | skip {pos old ids raw rows rest final out report headers entry}
+      (tail : Trace a code (pos + 1) old ids rows rest final out report headers successors) :
+      Trace a code pos old ids (raw :: rows) rest final out report ((pos,entry) :: headers) successors
+  | skip {pos old ids raw rows rest final out report headers successors entry}
       (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ raw = .ok entry)
       (other : entry.rowType.val ≠ "definition-amend")
       (notHeader : entry.rowType.val ≠ "ballot-header")
-      (tail : Trace a code (pos + 1) old ids rows rest final out report headers) :
-      Trace a code pos old ids (raw :: rows) rest final out report headers
+      (tail : Trace a code (pos + 1) old ids rows rest final out report headers successors) :
+      Trace a code pos old ids (raw :: rows) rest final out report headers successors
 
 private abbrev LoopState (mode : Definition.Mode) :=
   Epoch mode × List Digest × List (Bytes × Bytes) × List Change ×
-    List (Nat × LogEntry) × Std.Legacy.Range
+    List (Nat × LogEntry) × List (Epoch mode) × Std.Legacy.Range
 
 variable {start : Epoch mode} {code : Digest} {first : Nat} {entries : List Bytes}
-  {changes : List (Bytes × Bytes)} {view : View mode}
+  {changes : List (Bytes × Bytes)} {view : View mode} {withRoll : Bool}
 
-theorem scan_trace (ok : scan start code first entries changes = .ok view) :
+theorem scan_trace (ok : scan start code first entries changes withRoll = .ok view) :
     Trace start.checked.election.authorities code first start [] entries changes
-      view.current view.ids view.changes view.headers := by
+      view.current view.ids view.changes view.headers view.successors := by
   unfold scan at ok
   dsimp only at ok
   split at ok
@@ -195,20 +210,21 @@ theorem scan_trace (ok : scan start code first entries changes = .ok view) :
   obtain ⟨_, empty, done⟩ := Box.bind_ok.mp finish
   rw [← Box.pure_ok.mp done]
   have last := Box.forIn_ok (inv := fun rows (s : LoopState mode) =>
-    let rg := s.2.2.2.2.2
+    let rg := s.2.2.2.2.2.2
     rg.stop - rg.start = rows.length ∧ rg.step = 1 ∧
-    ∀ final ids report headers,
+    ∀ final ids report headers successors,
       Trace start.checked.election.authorities code rg.start s.1 s.2.1 rows s.2.2.1
-        final ids report headers →
+        final ids report headers successors →
       Trace start.checked.election.authorities code first start [] entries changes final ids
-        (s.2.2.2.1.reverse ++ report) (s.2.2.2.2.1.reverse ++ headers))
+        (s.2.2.2.1.reverse ++ report) (s.2.2.2.2.1.reverse ++ headers)
+        (s.2.2.2.2.2.1.reverse ++ successors))
     (post := fun s => s.2.2.1.isEmpty = true →
       Trace start.checked.election.authorities code first start [] entries changes
-        s.1 s.2.1 s.2.2.2.1.reverse s.2.2.2.2.1.reverse)
+        s.1 s.2.1 s.2.2.2.1.reverse s.2.2.2.2.1.reverse s.2.2.2.2.2.1.reverse)
     ?_ ?_ entries _ out ?_ loop
   · exact last (Box.require_ok.mp empty)
   · intro raw rows s result inv step
-    obtain ⟨current, ids, remaining, report, headers, rg⟩ := s
+    obtain ⟨current, ids, remaining, report, headers, successors, rg⟩ := s
     obtain ⟨length, stride, ih⟩ := inv
     dsimp only [List.length_cons] at length stride ih step
     have next : Std.Stream.next? rg = some (rg.start, { rg with start := rg.start + rg.step }) :=
@@ -225,11 +241,11 @@ theorem scan_trace (ok : scan start code first entries changes = .ok view) :
         obtain ⟨link, _, step⟩ := Box.bind_ok.mp step
         rw [← Box.pure_ok.mp step]
         refine ⟨len, stride, ?_⟩
-        intro final out cs hs tail
+        intro final out cs hs es tail
         dsimp only at tail
         rw [stride] at tail
         simpa only [List.reverse_cons, List.append_assoc, List.singleton_append] using
-          ih _ _ _ _ (.amend decoded (eq_of_beq amend) link tail)
+          ih _ _ _ _ _ (.amend decoded (eq_of_beq amend) link tail)
       next => cases step
     next other =>
       split at step
@@ -240,35 +256,33 @@ theorem scan_trace (ok : scan start code first entries changes = .ok view) :
         cases u
         rw [← Box.pure_ok.mp step]
         refine ⟨len, stride, ?_⟩
-        intro final out cs hs tail
+        intro final out cs hs es tail
         dsimp only at tail
         rw [stride] at tail
         simpa only [List.reverse_cons, List.append_assoc, List.singleton_append] using
-          ih _ _ _ _ (.header decoded (eq_of_beq header) (Box.require_ok.mp critical)
+          ih _ _ _ _ _ (.header decoded (eq_of_beq header) (Box.require_ok.mp critical)
             (eq_of_beq (Box.require_ok.mp version)) checked tail)
       next notHeader =>
-        iterate 4
-          split at step
-          · cases step
+        obtain ⟨_, _, step⟩ := Box.bind_ok.mp step
         rw [← Box.pure_ok.mp step]
         refine ⟨len, stride, ?_⟩
-        intro final out cs hs tail
+        intro final out cs hs es tail
         dsimp only at tail
         rw [stride] at tail
-        exact ih _ _ _ _ (.skip decoded (fun eq => other (by simp [eq]))
+        exact ih _ _ _ _ _ (.skip decoded (fun eq => other (by simp [eq]))
           (fun eq => notHeader (by simp [eq])) tail)
   · intro s inv empty
     obtain ⟨_, _, ih⟩ := inv
     have noMore := List.isEmpty_iff.mp empty
-    simpa using ih _ _ [] [] (by rw [noMore]; exact .done)
+    simpa using ih _ _ [] [] [] (by rw [noMore]; exact .done)
   · refine ⟨?_, rfl, ?_⟩
     · exact Nat.add_sub_cancel_left _ _
-    · intro final ids cs hs trace
+    · intro final ids cs hs es trace
       exact trace
 
 theorem Trace.projection {a code first} {start final : Epoch mode}
-    {ids entries changes out report headers}
-    (t : Trace a code first start ids entries changes final out report headers) :
+    {ids entries changes out report headers successors}
+    (t : Trace a code first start ids entries changes final out report headers successors) :
     out = ids ++ amendmentIds entries ∧
     final.number.toNat = start.number.toNat + changes.length ∧
     changes.length = (amendmentIds entries).length ∧ report.length = changes.length ∧
@@ -285,9 +299,23 @@ theorem Trace.projection {a code first} {start final : Epoch mode}
   | header decoded kind _ _ _ _ ih => simpa [amendmentIds, decoded, kind] using ih
   | skip decoded other _ _ ih => simpa [amendmentIds, decoded, other] using ih
 
+/-- Each cached successor is the exact supplied definition, in scan order,
+    pinned by its matching signed change. -/
+theorem Trace.successors_ok {a code first} {start final : Epoch mode}
+    {ids entries changes out report headers successors}
+    (t : Trace a code first start ids entries changes final out report headers successors) :
+    successors.map Epoch.raw = changes.map Prod.snd ∧
+    successors.map Epoch.pin = report.map Change.definition ∧
+    successors.map (fun e => e.checked.value) = report.map Change.after := by
+  induction t with
+  | done => exact ⟨rfl, rfl, rfl⟩
+  | amend _ _ link _ ih =>
+    simp only [List.map_cons, link.published, ih.1, ih.2.1, ih.2.2, and_self]
+  | header _ _ _ _ _ _ ih | skip _ _ _ _ ih => exact ih
+
 /-- Neither attached bodies nor unrelated log entries can add to, omit
     or reorder the authenticated amendment sequence. -/
-theorem scan_ok (ok : scan start code first entries changes = .ok view) :
+theorem scan_ok (ok : scan start code first entries changes withRoll = .ok view) :
     view.ids = amendmentIds entries ∧
     view.current.number.toNat = start.number.toNat + view.ids.length ∧
     view.changes.length = view.ids.length ∧ view.current.fields.fixed = start.fields.fixed := by
@@ -299,8 +327,8 @@ theorem scan_ok (ok : scan start code first entries changes = .ok view) :
     to exactly the amendment prefix through that slot. The state starts at
     one even when the locked definition has a larger version number. -/
 theorem Trace.atChange {a code first} {start final : Epoch mode}
-    {ids entries changes out report headers}
-    (t : Trace a code first start ids entries changes final out report headers)
+    {ids entries changes out report headers successors}
+    (t : Trace a code first start ids entries changes final out report headers successors)
     {i : Nat} {c : Change} (atReport : report[i]? = some c) :
     c.state = ids.length + i + 1 ∧ c.version.toNat = start.number.toNat + i + 1 ∧
     c.digest = ElectionContext.state code (out.take c.state) ∧
@@ -334,10 +362,22 @@ structure Result (mode : Definition.Mode) where
   view : View mode
   checkpoint : Log.Verified
   ceremony : Ceremony.Result
+  projected : List RollAmendment.Evidence
 
-def verify (mode : Definition.Mode) (pin code : Digest) (x : DefinitionWire.Input) :
+/-- State zero is the lock, independently of its pre-lock version number. -/
+def Result.epochAt? (r : Result mode) (state : Nat) : Option (Epoch mode) :=
+  (r.start :: r.view.successors)[state]?
+
+private def verifyCore (mode : Definition.Mode) (pin code : Digest) (x : DefinitionWire.Input)
+    (supplied : Option (List RollPrefix.Row)) :
     Check (Result mode) := do
   require (x.entries.length ≤ 4096 && x.changes.length ≤ 64) "limits.exceeded"
+  let rows ← match supplied with
+    | none => pure (x.entries.map fun raw => RollPrefix.Row.mk raw none)
+    | some rows => do
+      require (rows.length ≤ 4096) "limits.exceeded"
+      require (rows.map RollPrefix.Row.raw == x.entries) "invalid-wire"
+      pure rows
   let ⟨start, _, _⟩ ← epoch mode pin x.locked
   let drafts ← DefinitionHistory.verify start.checked x.prior
   let d := start.checked
@@ -345,9 +385,8 @@ def verify (mode : Definition.Mode) (pin code : Digest) (x : DefinitionWire.Inpu
   let log ← a.trust.verify x.note
   require (x.entries.length == log.checkpoint.size &&
     Log.mth x.entries == log.checkpoint.root) "log.root"
-  let rows := x.entries.map fun raw => RollPrefix.Row.mk raw none
-  -- This also checks for duplicate ids. No roll changes in this profile.
-  let _ ← RollPrefix.project rows
+  -- Enforce exact attachment placement and reject duplicate ids in both profiles.
+  let projected ← RollPrefix.project rows
   let ceremony ← Ceremony.replay d ⟨256,256⟩ rows x.ceremony
   let n := a.guardians.length
   require (ceremony.keys.count.toNat == n && ceremony.entries.length == n * (n+1))
@@ -360,9 +399,51 @@ def verify (mode : Definition.Mode) (pin code : Digest) (x : DefinitionWire.Inpu
   require (lock.rowType.val == "lock") "lock.order"
   let history : BallotContext.History := ⟨pin,headDigest,ceremony.digest,ceremony.keys,[],by decide⟩
   let _ ← ElectionLock.verify 1 history code a.recordKeys ⟨lock, x.lock⟩
-  let view ← scan start code (ceremony.entries.length + 1) rest x.changes
+  let view ← scan start code (ceremony.entries.length + 1) rest x.changes supplied.isSome
   -- The roll remains locked even if a later version restores its limit.
   require (view.changes.all fun c => head.size.toNat ≤ c.rollLimit) "limits.exceeded"
-  return ⟨start,drafts.oldest,view,log,ceremony⟩
+  return ⟨start,drafts.oldest,view,log,ceremony,projected⟩
+
+/-- Original SVD1 profile. There are no roll-amendment attachments. -/
+def verify (mode : Definition.Mode) (pin code : Digest) (x : DefinitionWire.Input) :
+    Check (Result mode) :=
+  verifyCore mode pin code x none
+
+/-- Whole-roll pre-close rules audit. This checks attachment placement,
+    not replacement signatures, roll succession or ballot admission.
+    The caller must authenticate those against these exact rows. -/
+def verifyRows (mode : Definition.Mode) (pin code : Digest) (x : DefinitionWire.Input)
+    (rows : List RollPrefix.Row) : Check (Result mode) :=
+  verifyCore mode pin code x (some rows)
+
+/-- A successful whole-roll audit returns exactly the replacement evidence
+    projected from the authenticated raw entries. Each state after the lock
+    retains the supplied definition bytes and the signed amendment's pin. -/
+theorem verifyRows_ok {pin : Digest} {x : DefinitionWire.Input} {rows : List RollPrefix.Row}
+    {r : Result mode} (ok : verifyRows mode pin code x rows = .ok r) :
+    rows.map RollPrefix.Row.raw = x.entries ∧
+    RollPrefix.project rows = .ok r.projected ∧
+    r.start.raw = x.locked ∧ r.start.pin = pin ∧
+    r.view.successors.map Epoch.raw = x.changes.map Prod.snd ∧
+    r.view.successors.map Epoch.pin = r.view.changes.map Change.definition := by
+  unfold verifyRows verifyCore at ok
+  obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, same, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, eq, ok⟩ := Box.bind_ok.mp ok
+  rw [← Box.pure_ok.mp eq] at ok
+  obtain ⟨⟨start, raw, pinned⟩, _, ok⟩ := Box.bind_ok.mp ok
+  dsimp only at ok
+  iterate 3 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨projected, projectedOk, ok⟩ := Box.bind_ok.mp ok
+  iterate 4 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  split at ok
+  · iterate 3 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+    obtain ⟨_, scanned, ok⟩ := Box.bind_ok.mp ok
+    obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+    rw [← Box.pure_ok.mp ok]
+    have aligned := (scan_trace scanned).successors_ok
+    exact ⟨eq_of_beq (Box.require_ok.mp same), projectedOk, raw, pinned, aligned.1, aligned.2.1⟩
+  · cases ok
 
 end SafeVote.Format2.DefinitionTimeline
