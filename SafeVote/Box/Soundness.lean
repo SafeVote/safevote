@@ -26,6 +26,12 @@ executable definitions of this profile, and its use for the four proofs of the
 box. The words `InGroup`, `SameLog`, `Encrypts`, `witness` and
 `forcedChallenge` are the notions of the suite at `int4096`.
 
+The selection proof is the limit proof of `Profile/Suite/Limit.lean` with
+limit one: `bitOK` runs the same check on two answers (`bitOK_limit`), its
+commitments are the branch commitments (`bit_commits`) and `forcedBit` is the
+forced value for two branches (`forcedBit_eq`). Its hash input is the one of
+this format, which has no field for the limit.
+
 The other half is the random-oracle argument: a hash function modelled as a
 random function hits a value fixed by its own input with probability about
 `1 / q` per attempt. That argument is not formalised here. Nothing in this
@@ -230,9 +236,47 @@ theorem shifted_member {ct : Cipher} (h : InGroup ct) :
     member (mul ct.b (power g (q - 1))) = true :=
   member_mul h.2 (member_power g_member (q - 1))
 
+/-- Two valid answers are the valid answers of a limit proof with two
+    branches. -/
+private theorem answers_valid {x y : Response} (hx : x.valid = true) (hy : y.valid = true) :
+    ∀ s ∈ [x, y], int4096.validResponse s = true := by
+  intro s hs
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
+  rcases hs with rfl | rfl
+  · exact hx
+  · exact hy
+
+/-- `bitOK` is the limit check with limit one. It accepts exactly when the
+    ciphertext is valid and the two answers pass `answersOK`, the check of a
+    limit proof, for the limit one and the challenge of this format. -/
+theorem bitOK_limit {pin : Bytes} {key : Nat} {b : Ballot} :
+    bitOK pin key b = true ↔
+      b.ct.valid = true ∧
+        int4096.answersOK 1 [b.zero, b.one] (bitChallenge pin key b) = true := by
+  rw [bitOK_iff, Suite.answersOK_iff]
+  constructor
+  · rintro ⟨hct, hz, ho, hsum⟩
+    refine ⟨hct, one_lt_q, rfl, answers_valid hz ho, ?_⟩
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    exact hsum
+  · rintro ⟨hct, -, -, hvalid, hsum⟩
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at hsum
+    exact ⟨hct, hvalid b.zero (List.mem_cons_self ..),
+      hvalid b.one (List.mem_cons_of_mem _ (List.mem_cons_self ..)), hsum⟩
+
+/-- The selection proof is a limit proof with two branches. The commitments
+    `bitOK` recomputes are the branch commitments of the suite for the two
+    answers of the ballot. -/
+theorem bit_commits (key : Nat) (b : Ballot) :
+    int4096.branchCommits key b.ct.a b.ct.b [b.zero, b.one] =
+      [zeroCommit key b, oneCommit key b] := by
+  simp only [Suite.branchCommits]
+  rfl
+
 /-- Two openings of the same pair of commitments for one valid ciphertext
     carry the same two challenges, or the ciphertext encrypts zero or one.
-    This is special soundness and the unique-challenge form in one statement. -/
+    This is special soundness and the unique-challenge form in one statement.
+    It is `Suite.Laws.limit_openings` for two branches. -/
 theorem bit_openings {key : Nat} (hkey : member key = true) {b b' : Ballot}
     (hct : b.ct.valid = true) (hsame : b'.ct = b.ct)
     (hz : b.zero.valid = true) (ho : b.one.valid = true)
@@ -240,16 +284,17 @@ theorem bit_openings {key : Nat} (hkey : member key = true) {b b' : Ballot}
     (hzero : zeroCommit key b' = zeroCommit key b) (hone : oneCommit key b' = oneCommit key b) :
     (b'.zero.c = b.zero.c ∧ b'.one.c = b.one.c) ∨ EncryptsBit key b.ct := by
   have hin := valid_inGroup hct
-  unfold zeroCommit at hzero
-  unfold oneCommit at hone
-  rw [hsame] at hzero hone
-  by_cases h0 : b'.zero.c = b.zero.c
-  · by_cases h1 : b'.one.c = b.one.c
-    · exact .inl ⟨h0, h1⟩
-    · exact .inr (.inr ((encrypts_one_iff hkey hin.2).mpr
-        (chaum_pedersen_sound g_member hkey hin.1 (shifted_member hin) ho' ho h1 hone)))
-  · exact .inr (.inl ((encrypts_zero_iff hkey).mpr
-      (chaum_pedersen_sound g_member hkey hin.1 hin.2 hz' hz h0 hzero)))
+  have hcommits : int4096.branchCommits key b.ct.a b.ct.b [b'.zero, b'.one] =
+      int4096.branchCommits key b.ct.a b.ct.b [b.zero, b.one] := by
+    have h' := bit_commits key b'
+    rw [hsame] at h'
+    rw [h', bit_commits, hzero, hone]
+  rcases int4096_laws.limit_openings hkey hin.1 hin.2 (answers_valid hz ho)
+      (answers_valid hz' ho') hcommits with h | ⟨j, hj, henc⟩
+  · simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at h
+    exact .inl h
+  · simp only [List.length_cons, List.length_nil] at hj
+    exact .inr (Suite.encryptsBit_iff.mpr ⟨j, by omega, henc⟩)
 
 /-- Special soundness of `bitOK`. Two accepted ballots with the same
     ciphertext and the same recomputed commitments that split the challenge
@@ -274,25 +319,27 @@ noncomputable def forcedBit (key : Nat) (ct : Cipher) (zero one : Bytes) : Nat :
   (forcedChallenge g key ct.a ct.b zero +
     forcedChallenge g key ct.a (mul ct.b (power g (q - 1))) one) % q
 
+/-- `forcedBit` is the forced value of a limit proof with two branches. -/
+theorem forcedBit_eq (key : Nat) (ct : Cipher) (zero one : Bytes) :
+    forcedBit key ct zero one = int4096.forcedLimit key ct [zero, one] := by
+  simp only [Suite.forcedLimit, Suite.forcedSum, Nat.add_zero]
+  rfl
+
 /-- The unique-challenge form of `bitOK`. If an accepted ballot's ciphertext
     encrypts neither zero nor one, the hash `bitOK` computed equals
     `forcedBit`, a value fixed by the key, the ciphertext and the two
-    commitments. All four are part of the hash input.
+    commitments. All four are part of the hash input. This is
+    `Suite.Laws.answers_forced` for the limit one.
 
     That a hash equals a value fixed by its own input with probability about
     `1 / q` is the random-oracle argument. It is not formalised. -/
 theorem bitOK_forced {key : Nat} (hkey : member key = true) {pin : Bytes}
     {b : Ballot} (h : bitOK pin key b = true) (hfalse : ¬ EncryptsBit key b.ct) :
     bitChallenge pin key b = forcedBit key b.ct (zeroCommit key b) (oneCommit key b) := by
-  obtain ⟨hct, hz, ho, hsum⟩ := bitOK_iff.mp h
-  have hin := valid_inGroup hct
-  have h0 : ¬ SameLog g key b.ct.a b.ct.b :=
-    fun hs => hfalse (.inl ((encrypts_zero_iff hkey).mpr hs))
-  have h1 : ¬ SameLog g key b.ct.a (mul b.ct.b (power g (q - 1))) :=
-    fun hs => hfalse (.inr ((encrypts_one_iff hkey hin.2).mpr hs))
-  rw [← hsum, forcedBit, zeroCommit, oneCommit,
-    ← chaum_pedersen_forced g_member hkey hin.1 hin.2 hz h0,
-    ← chaum_pedersen_forced g_member hkey hin.1 (shifted_member hin) ho h1]
+  obtain ⟨hct, hanswers⟩ := bitOK_limit.mp h
+  rw [forcedBit_eq, ← bit_commits]
+  exact int4096_laws.answers_forced hkey (valid_inGroup hct) hanswers
+    fun hup => hfalse (Suite.encryptsBit_iff.mpr hup)
 
 /-! ## The contest proof -/
 

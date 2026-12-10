@@ -213,14 +213,8 @@ end
 theorem one_selection {key : Nat} (hkey : member key = true)
     {votes : List Cipher} (hlen : votes.length < q)
     (hbits : ∀ ct ∈ votes, EncryptsBit key ct) (hone : Encrypts key (product votes) 1) :
-    ones key votes = 1 := by
-  obtain ⟨parts, hparts, hle⟩ := bits_parts hbits
-  have hsum := Suite.sum_le_length hle
-  have hplen : parts.length = votes.length := by rw [hparts, List.length_map]
-  rw [hparts, ones_parts hkey hle]
-  rw [hparts, product_lifted hkey] at hone
-  obtain ⟨r, hr⟩ := hone
-  exact lifted_number hkey (by omega) one_lt_q hr
+    ones key votes = 1 :=
+  int4096_laws.selections_count hkey hlen hbits one_lt_q hone
 
 private theorem mem_le_sum {l : List Nat} {x : Nat} (h : x ∈ l) : x ≤ l.sum := by
   induction l with
