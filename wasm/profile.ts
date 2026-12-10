@@ -10,7 +10,7 @@ import { item, recordRowsOf } from "../tests/helpers.ts";
 
 interface Job {
   module: Uint8Array<ArrayBuffer>;
-  op: "seal" | "check_body" | "recount";
+  op: "seal" | "check_body" | "challenge" | "recount";
   input: string;
   pin: string;
   expected: string;
@@ -23,6 +23,7 @@ type Api = WebAssembly.Exports & {
   free(address: number): void;
   seal: Entry;
   check_body: Entry;
+  challenge: Entry;
   stream_start: Entry;
   stream_feed: Entry;
   stream_finish(): number;
@@ -35,7 +36,10 @@ function isJob(value: unknown): value is Job {
     "module" in value &&
     value.module instanceof Uint8Array &&
     "op" in value &&
-    (value.op === "seal" || value.op === "check_body" || value.op === "recount") &&
+    (value.op === "seal" ||
+      value.op === "check_body" ||
+      value.op === "challenge" ||
+      value.op === "recount") &&
     "input" in value &&
     typeof value.input === "string" &&
     "expected" in value &&
@@ -54,6 +58,7 @@ function isApi(api: WebAssembly.Exports): api is Api {
       "free",
       "seal",
       "check_body",
+      "challenge",
       "stream_start",
       "stream_feed",
       "stream_finish",
@@ -161,9 +166,13 @@ if (!isMainThread) {
   assert(header[0] === "sv-box-1" && voter[0] === "key");
   const trust = [pin, header[1]];
   const draws = Array.from({ length: 30 }, (_, i) => W.scalar(W.Q - BigInt(i + 1)));
-  const fixture = execFileSync("lake", ["env", "lean", "--run", "tests/Seal.lean", "with-check"], {
-    encoding: "utf8",
-  })
+  const fixture = execFileSync(
+    "lake",
+    ["env", "lean", "--run", "tests/Seal.lean", "with-profile"],
+    {
+      encoding: "utf8",
+    },
+  )
     .trimEnd()
     .split("\n");
   const body: unknown = JSON.parse(item(fixture, 0));
@@ -190,6 +199,13 @@ if (!isMainThread) {
       op: "check_body",
       input: JSON.stringify(["safevote-1", "box-check-body", trust, body]),
       expected: item(fixture, 1),
+    },
+    {
+      module,
+      pin,
+      op: "challenge",
+      input: item(fixture, 2),
+      expected: item(fixture, 3),
     },
     {
       module,

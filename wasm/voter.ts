@@ -4,8 +4,7 @@ import type { BoxProtocol, CastBody, Election } from "../remote/protocol.ts";
 import type { Recounter } from "../remote/recount.ts";
 import { lines } from "../remote/record-lines.ts";
 import { isFields, isRecount } from "../remote/results.ts";
-import { challengeWith } from "../remote/openings.ts";
-import { checkBody, recount, seal } from "./client.ts";
+import { challenge, checkBody, recount, seal } from "./client.ts";
 
 declare const SAFE_VOTE_WASM: string;
 let binary: Uint8Array | undefined;
@@ -66,7 +65,24 @@ const box: BoxProtocol = {
     return e;
   },
   checkBody: verifyBody,
-  challengeDraft: challengeWith(verifyBody),
+  async challengeDraft(e, draft, marks) {
+    // Send the exact draft to the proof checker again. Re-encrypting freshly
+    // prepared choices alone would not check the ballot the voter discarded.
+    const trust = context(e);
+    const input = platform.json([
+      "safevote-1",
+      "box-challenge",
+      trust,
+      [draft.body, marks.map(String), draft.openings.map((row) => row.map(web.scalar))],
+    ]);
+    try {
+      const result = answer(await challenge(core(), input), trust[0]);
+      if (e.pin !== trust[0] || result["check"] !== "box-challenge")
+        throw Error("verifier-failure");
+    } finally {
+      input.fill(0);
+    }
+  },
   async prepare(e, voter, revision, marks) {
     const trust = context(e);
     const draws: string[] = [];

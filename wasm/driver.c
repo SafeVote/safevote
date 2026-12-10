@@ -10,6 +10,7 @@ extern uint8_t sv_stream_failed(lean_object *state);
 extern lean_object *sv_stream_finish(lean_object *state);
 extern lean_object *sv_seal(lean_object *input);
 extern lean_object *safevote_lean_check_body_v1(lean_object *input);
+extern lean_object *safevote_lean_challenge_v1(lean_object *input);
 extern lean_object *initialize_BrowserRecount(uint8_t builtin);
 extern lean_object *initialize_BrowserSeal(uint8_t builtin);
 extern void vir_set_io_initializing(uint8_t);
@@ -87,5 +88,11 @@ const char *seal(const uint8_t *raw, size_t length) {
 const char *check_body(const uint8_t *raw, size_t length) {
     if (length > 1048576) return "{\"error\":\"request-limit\",\"ok\":false,\"version\":1}";
     answer = safevote_lean_check_body_v1(copy_input(raw, length));
+    return lean_string_cstr(answer);
+}
+
+const char *challenge(const uint8_t *raw, size_t length) {
+    if (length > 1048576) return "{\"error\":\"request-limit\",\"ok\":false,\"version\":1}";
+    answer = safevote_lean_challenge_v1(copy_input(raw, length));
     return lean_string_cstr(answer);
 }

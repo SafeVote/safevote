@@ -82,5 +82,33 @@ def main (args : List String) : IO Unit := do
   reject "request-limit" (checkBodyRequest (zeros (maxBytes + 1)))
   unless checkBodyResponse raw == SafeVote.Wire.render (.ok checked) do
     throw (IO.userError "unexpected browser check result")
+  let firstNonces := first.selections.map (·.nonce)
+  let secondNonces := second.selections.map (·.nonce)
+  let openings := [firstNonces, secondNonces]
+  let openPacket := fun (source draft : Json) =>
+    let encoded := openings.map fun row => Json.arr (row.map (fun n => hex (scalar n))).toArray
+    (Json.arr #[.str "safevote-1", .str "box-challenge", source,
+      .arr #[draft, .arr #[.str "1", .str "2"], .arr encoded.toArray]]).compress.toUTF8
+  let opened := openPacket trust unsigned
+  let success := Json.mkObj [("check", .str "box-challenge"), ("electionPin", pin)]
+  unless challengeResponse opened == SafeVote.Wire.render (.ok success) do
+    throw (IO.userError "unexpected opening result")
+  let mismatch := fun (choices : List Nat) (rows : List (List Nat)) =>
+    reject "opening-mismatch" ((challenge e unsigned choices rows).map fun _ => Json.null)
+  mismatch [1, 0] openings
+  mismatch [1, 3] openings
+  mismatch [1] openings
+  mismatch marks [firstNonces]
+  mismatch marks [firstNonces, secondNonces ++ [1]]
+  mismatch marks [firstNonces.set 0 0, secondNonces]
+  mismatch marks [firstNonces.set 0 q, secondNonces]
+  mismatch marks [firstNonces.set 0 (q - 5), secondNonces]
+  reject "invalid-selection-proof" (challengeRequest (openPacket trust wrongRevision))
+  reject "election-pin-mismatch" (challengeRequest (openPacket (.arr #[hex (zeros 32), config]) unsigned))
+  reject "noncanonical-record" (challengeRequest (opened.push 10))
+  reject "request-limit" (challengeRequest (zeros (maxBytes + 1)))
   IO.println unsigned.compress
-  if args == ["with-check"] then IO.println (checkBodyResponse raw)
+  if args == ["with-check"] || args == ["with-profile"] then IO.println (checkBodyResponse raw)
+  if args == ["with-profile"] then
+    IO.println (String.fromUTF8! opened)
+    IO.println (challengeResponse opened)

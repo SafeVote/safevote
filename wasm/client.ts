@@ -106,7 +106,7 @@ export async function recount(
 }
 
 async function local(
-  kind: "seal" | "check-body",
+  kind: "seal" | "check-body" | "challenge",
   wasm: Uint8Array,
   request: Uint8Array,
   signal?: AbortSignal,
@@ -128,4 +128,13 @@ export function checkBody(
   signal?: AbortSignal,
 ): Promise<string> {
   return local("check-body", wasm, request, signal);
+}
+
+/** Open a discarded draft locally. The caller must clear the request it owns. */
+export function challenge(
+  wasm: Uint8Array,
+  request: Uint8Array,
+  signal?: AbortSignal,
+): Promise<string> {
+  return local("challenge", wasm, request, signal);
 }

@@ -106,4 +106,19 @@ theorem contest_accepted {key : Nat} (hkey : member key = true)
   refine ⟨bits, _, rfl, hlen.trans hw, ?_, hp, contestResponse_accepted hkey _ _ _ hp⟩
   simpa only [Nat.zero_add] using hvalid
 
+/-- Success relates the ciphertexts obtained by checking the supplied body
+    to the claimed choice at every position, including the implicit blank.
+    Both dimensions are exact, so neither zip can silently truncate evidence. -/
+theorem challenge_ok {e : Election} {body : Json} {marks : List Nat}
+    {openings : List (List Nat)} (h : challenge e body marks openings = .ok ()) :
+    marks.length = e.widths.length ∧ openings.map List.length = e.widths ∧
+    (∀ row ∈ marks.zip openings, row.1 < row.2.length) ∧
+    (∀ nonce ∈ openings.flatten, 0 < nonce ∧ nonce < q) ∧
+    checkedVotes e body = .ok ((marks.zip openings).flatMap fun (mark, nonces) =>
+      nonces.zipIdx.map fun (nonce, index) => encryption e.key nonce (mark == index)) := by
+  simp only [challenge, bind_ok, require_ok, Bool.and_eq_true, beq_iff_eq,
+    List.all_eq_true, decide_eq_true_eq] at h
+  obtain ⟨votes, checked, _, ⟨hm, ho⟩, _, hb, _, hr, rfl⟩ := h
+  exact ⟨hm, ho, hb, hr, checked⟩
+
 end SafeVote.Box.Seal

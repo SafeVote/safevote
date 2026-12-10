@@ -278,9 +278,54 @@ try {
     expectedRefusal("noncanonical-record"),
     expectedRefusal("invalid-wire"),
   ]);
+  // Each bit consumes four draws. The final draw for each contest is its
+  // proof witness. Only the first draw of each bit opens the ciphertext.
+  const nonces = [
+    [0, 4, 8, 12],
+    [17, 21, 25],
+  ].map((row) => row.map((i) => item(draws, i)));
+  const duplicate = structuredClone(nonces);
+  item(duplicate, 0)[0] = item(item(nonces, 0), 1);
+  const openPacket = (marks: string[], nonceRows: string[][]): string =>
+    JSON.stringify([
+      "safevote-1",
+      "box-challenge",
+      [pin, header[1]],
+      [JSON.parse(body) as unknown, marks, nonceRows],
+    ]);
+  const opening = openPacket(["1", "2"], nonces);
+  const opened = await page.evaluate(
+    async ({ source, inputs }) => {
+      const wasmBytes = Uint8Array.from(atob(source), (c) => c.charCodeAt(0));
+      const results: string[] = [];
+      for (const input of inputs) {
+        const packetBytes = new TextEncoder().encode(input);
+        results.push(await globalThis.SafeVoteLean.challenge(wasmBytes, packetBytes));
+        packetBytes.fill(0);
+      }
+      return results;
+    },
+    {
+      source: wasm.toString("base64"),
+      inputs: [
+        opening,
+        openPacket(["1", "0"], nonces),
+        openPacket(["1", "2"], duplicate),
+        opening.replace('"4294967295"', '"1"'),
+        opening.replace(pin, "0".repeat(64)),
+      ],
+    },
+  );
+  assert.deepEqual(opened, [
+    JSON.stringify({ ok: true, result: { check: "box-challenge", electionPin: pin }, version: 1 }),
+    expectedRefusal("opening-mismatch"),
+    expectedRefusal("opening-mismatch"),
+    expectedRefusal("invalid-selection-proof"),
+    expectedRefusal("election-pin-mismatch"),
+  ]);
   assert.deepEqual(requests, []);
   console.log(
-    "Lean Wasm matches native ballot sealing, proof checks and recount in",
+    "Lean Wasm matches native ballot sealing, proof checks, challenge and recount in",
     chosenEngine(),
     browser.version(),
   );

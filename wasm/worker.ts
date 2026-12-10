@@ -4,7 +4,7 @@ export type Job = {
   wasm: Uint8Array<ArrayBuffer>;
   operation:
     | { kind: "recount"; pin: string; withReceipt: boolean }
-    | { kind: "seal" | "check-body"; input: Uint8Array<ArrayBuffer> };
+    | { kind: "seal" | "check-body" | "challenge"; input: Uint8Array<ArrayBuffer> };
 };
 
 export type Reply = { next: true } | { result: string } | { error: string };
@@ -20,6 +20,7 @@ type Reactor = {
   stream_finish(this: void): number;
   seal(this: void, address: number, size: number): number;
   check_body(this: void, address: number, size: number): number;
+  challenge(this: void, address: number, size: number): number;
 };
 
 export function runWorker(): void {
@@ -35,6 +36,7 @@ export function runWorker(): void {
     "stream_finish",
     "seal",
     "check_body",
+    "challenge",
   ];
   function isReactor(exports: WebAssembly.Exports): exports is WebAssembly.Exports & Reactor {
     return (
@@ -91,6 +93,7 @@ export function runWorker(): void {
       stream_finish,
       seal,
       check_body,
+      challenge,
     } = instance.exports;
     _initialize();
     if (start() !== 1) throw Error("wasm-init");
@@ -119,8 +122,10 @@ export function runWorker(): void {
         bytes.fill(0);
       }
     };
-    if (operation.kind !== "recount")
-      return read(invoke(operation.input, operation.kind === "seal" ? seal : check_body));
+    if (operation.kind !== "recount") {
+      const local = { seal, "check-body": check_body, challenge };
+      return read(invoke(operation.input, local[operation.kind]));
+    }
     const pin = new TextEncoder().encode(operation.pin + "\0");
     const problem = invoke(pin, (address) => stream_start(address, operation.withReceipt ? 1 : 0));
     if (problem !== 0) return read(problem);

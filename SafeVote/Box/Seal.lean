@@ -96,6 +96,14 @@ def request (input : Bytes) : Check Json := do
 @[export safevote_lean_seal_v1]
 def sealResponse (input : ByteArray) : String := Wire.render (request input)
 
+/-- Check the actual unsigned body, including its voter, revision and proofs.
+    Both pre-signing inspection and challenge enter through this function. -/
+def checkedVotes (e : Election) (body : Json) : Check (List Cipher) := do
+  let .arr #[voter, revision, .arr cs] := body | throw "invalid-ballot-shape"
+  let key ← rsa voter
+  require (rsaKey key) "invalid-election-keys"
+  checkContests e key (← uint revision) cs
+
 /-- Check a draft before it is signed. The private request contains the public
     election and unsigned body only, never the opening nonces or selected marks.
     Return just the verified ciphertexts in contest and selection order. -/
@@ -103,15 +111,41 @@ def checkBodyRequest (input : Bytes) : Check Json := do
   let .arr #[.str "safevote-1", .str "box-check-body", trust, body] ←
     parse input | throw "invalid-wire"
   let e ← fromTrust trust
-  let .arr #[voter, revision, .arr cs] := body | throw "invalid-ballot-shape"
-  let key ← rsa voter
-  require (rsaKey key) "invalid-election-keys"
-  let votes ← checkContests e key (← uint revision) cs
+  let votes ← checkedVotes e body
   let ciphertexts := votes.map fun ct => Json.arr #[groupJson ct.a, groupJson ct.b]
   return Json.mkObj [("check", .str "box-check-body"), ("electionPin", hex e.pin),
     ("ciphertexts", toJson ciphertexts)]
 
 @[export safevote_lean_check_body_v1]
 def checkBodyResponse (input : ByteArray) : String := Wire.render (checkBodyRequest input)
+
+/-- Open a discarded draft locally. Recheck all proofs, require exactly one
+    in-range mark and one nonce per selection for each declared contest, then
+    compare the ciphertexts with the encryptions of the claimed choices. -/
+def challenge (e : Election) (body : Json) (marks : List Nat) (openings : List (List Nat)) :
+    Check Unit := do
+  let votes ← checkedVotes e body
+  require (marks.length == e.widths.length && openings.map List.length == e.widths)
+    "opening-mismatch"
+  let rows := marks.zip openings
+  require (rows.all fun row => row.1 < row.2.length) "opening-mismatch"
+  require (openings.flatten.all fun nonce => 0 < nonce && nonce < q) "opening-mismatch"
+  let expected := rows.flatMap fun (mark, nonces) =>
+    nonces.zipIdx.map fun (nonce, index) => encryption e.key nonce (mark == index)
+  require (decide (votes = expected)) "opening-mismatch"
+
+/-- Only the verdict and election pin leave the private challenge operation. -/
+def challengeRequest (input : Bytes) : Check Json := do
+  let .arr #[.str "safevote-1", .str "box-challenge", trust, .arr #[body, marks, openings]] ←
+    parse input | throw "invalid-wire"
+  let e ← fromTrust trust
+  let chosen ← Wire.items marks 16 uint
+  let rows ← Wire.items openings 16 fun row =>
+    Wire.items row 32 fun nonce => return num (← Wire.hex32 nonce)
+  challenge e body chosen rows
+  return Json.mkObj [("check", .str "box-challenge"), ("electionPin", hex e.pin)]
+
+@[export safevote_lean_challenge_v1]
+def challengeResponse (input : ByteArray) : String := Wire.render (challengeRequest input)
 
 end SafeVote.Box.Seal
