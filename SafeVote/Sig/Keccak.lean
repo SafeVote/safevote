@@ -161,16 +161,19 @@ structure Sponge where
   r : Nat
   pos : Nat
 
-/-- Algorithm 8, steps 1 to 6, for `KECCAK[c]` on the message `M` followed by its suffix:
-    `S = f(S ⊕ (Pᵢ ‖ 0^c))` for each block `Pᵢ` of `r` bytes. -/
-def absorb (c : Nat) (suffix : UInt8) (M : Bytes) : Sponge := Id.run do
-  let r := (1600 - c) / 8
-  let P := M ++ pad suffix r M.size
-  let mut S : State := {}
+/-- Absorb all complete rate blocks. The incremental caller retains any
+    trailing bytes until the next chunk or final padding. -/
+private def blocks (r : Nat) (initial : State) (P : Bytes) : State := Id.run do
+  let mut S := initial
   for i in [0:P.size / r] do
     S := keccakP (.ofLanes fun x y =>
       if 8 * (x + 5 * y) < r then S.lane x y ^^^ laneAt P (i * r + 8 * (x + 5 * y)) else S.lane x y)
-  return ⟨S, r, 0⟩
+  return S
+
+/-- Algorithm 8, steps 1 to 6, for `KECCAK[c]` on the message `M` followed by its suffix. -/
+def absorb (c : Nat) (suffix : UInt8) (M : Bytes) : Sponge :=
+  let r := (1600 - c) / 8
+  ⟨blocks r {} (M ++ pad suffix r M.size), r, 0⟩
 
 /-- Algorithm 8, steps 7 to 10: the next `d` bytes of output. Asking for output in several
     pieces gives the same bytes as asking for it at once. -/
@@ -195,5 +198,23 @@ def sha3_512 (M : Bytes) : Bytes := ((absorb 1024 0x06 M).squeeze 64).1
 /-- §6.2, with the output length `d` in bytes. -/
 def shake128 (M : Bytes) (d : Nat) : Bytes := ((absorb 256 0x1F M).squeeze d).1
 def shake256 (M : Bytes) (d : Nat) : Bytes := ((absorb 512 0x1F M).squeeze d).1
+
+/-- A SHAKE256 input prefix. Taking an output does not pad the prefix used
+    by a subsequent update. The rate for capacity 512 is 136 bytes. -/
+structure Shake256 where
+  private mk ::
+  private state : State
+  private tail : Bytes
+
+def Shake256.empty : Shake256 := ⟨{}, .empty⟩
+
+def Shake256.update (s : Shake256) (chunk : Bytes) : Shake256 :=
+  let data := s.tail ++ chunk
+  let stop := data.size / 136 * 136
+  ⟨blocks 136 s.state data, data.extract stop data.size⟩
+
+def Shake256.finish (s : Shake256) (size : Nat) : Bytes :=
+  let last := s.tail ++ pad 0x1F 136 s.tail.size
+  (Sponge.squeeze ⟨blocks 136 s.state last, 136, 0⟩ size).1
 
 end SafeVote.Sig.Keccak

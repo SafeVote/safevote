@@ -40,6 +40,8 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	"$(LAKE)" env lean --run tests/Roll.lean
 	"$(LAKE)" env lean --run tests/Admission.lean
 	"$(LAKE)" env lean --run tests/Canvass.lean
+	"$(LAKE)" env lean --run tests/ShakeInput.lean
+	"$(LAKE)" env lean --run tests/TallyLog.lean
 	"$(LAKE)" env lean --run tests/SumGroups.lean
 	"$(LAKE)" env lean --run tests/SumAggregate.lean
 	"$(LAKE)" env lean --run tests/Attachments.lean

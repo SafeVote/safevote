@@ -677,6 +677,27 @@ totals and completeness across contests remain open. The source mapping
 is tested on signed histories. A full proof from log bytes to the reported
 tally remains open.
 
+### Witnessed tally suffix
+
+[TallyLog.anchor](../SafeVote/Format2/TallyLog.lean) takes an authenticated
+canvass and reconstructs the final tree from the exact original entries and the
+new suffix. It verifies the new signed checkpoint with the definition’s keys,
+checks the size and root, and rejects duplicate entry identifiers across the
+boundary. `Anchored.extends_canvass` proves that the earlier signed checkpoint
+is the root at its original size and the canvass entry remains at its index.
+Guardian proofs use the root **inside** the canvass row, which excludes that
+row. The earlier checkpoint includes it. The final checkpoint also includes
+the tally.
+
+The [coverage rule](../tests/TallyLog.lean) accepts arbitrary contest order
+and requires a permutation without duplicates. `Coverage.once` proves that
+every declared identifier occurs once and every other identifier zero times.
+The workload limit is 256 added rows and 64 MiB of added entries and bodies,
+plus the bounded signed note. [Incremental SHAKE256](../tests/ShakeInput.lean)
+keeps one partial block and the sponge state. Finishing a prefix leaves it
+available for the next update. This is tested code, with no SHAKE correctness
+theorem.
+
 ### Pinned definition and rules
 
 [Definition.read](../SafeVote/Format2/Definition.lean) takes the expected

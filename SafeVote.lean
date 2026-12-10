@@ -65,3 +65,4 @@ import SafeVote.Format2.Decision
 import SafeVote.Format2.Close
 import SafeVote.Format2.Lifecycle
 import SafeVote.Format2.SumInput
+import SafeVote.Format2.TallyLog

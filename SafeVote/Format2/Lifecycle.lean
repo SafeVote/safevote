@@ -90,17 +90,22 @@ def schedule (a : Authorities.Block) (valid : Authorities.validate a = .ok ())
 def Boundary.prior (b : Boundary) (x : Input) :=
   (x.snapshot.rows.take b.position).map RollPrefix.Row.raw
 
-def fingerprint (b : Boundary) : Bytes :=
-  Sig.Keccak.shake256 (join ("sv2/fingerprint".toUTF8.push 0 :: b.chunks.reverse)) 48
+def Boundary.stream (b : Boundary) : Sig.Keccak.Shake256 :=
+  let initial := Sig.Keccak.Shake256.empty.update ("sv2/fingerprint".toUTF8.push 0)
+  b.chunks.reverse.foldl Sig.Keccak.Shake256.update initial
+
+def fingerprint (b : Boundary) : Bytes := b.stream.finish 48
 
 /-- Preserve every unsupported fingerprint name for the reporting layer. -/
-def checkPrints (b : Boundary) (values : List (Cbor.Token × Bytes)) : Check (List String) := do
+def checkHashes (hash : Unit → Bytes) (values : List (Cbor.Token × Bytes)) : Check (List String) := do
   let mut unknown := []
   for (k,v) in values do
     if k.val == "shake256-48" then
-      require (v == fingerprint b) "log.fingerprint"
+      require (v == hash ()) "log.fingerprint"
     else unknown := k.val :: unknown
   return unknown.reverse
+
+def checkPrints (b : Boundary) := checkHashes (fun _ => fingerprint b)
 
 variable {caps : Definition.Caps} {mode : Definition.Mode} {pin : Digest} {raw : Bytes}
   {d : Definition.Checked caps mode pin raw} {code : Digest} {x : Input}
