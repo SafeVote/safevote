@@ -7,13 +7,12 @@ import { treeHash } from "../engine/log.ts";
 import { item } from "./helpers.ts";
 
 export const definitionLines = (path: string): Buffer[] =>
-  readFileSync(path, "utf8")
+  parseDefinitionLines(readFileSync(path, "utf8"));
+export const parseDefinitionLines = (text: string): Buffer[] =>
+  text
     .trim()
     .split(/\r?\n/)
     .map((line) => Buffer.from(line, "base64"));
-const fields = definitionLines("tests/fixtures/definition-amend.txt");
-assert.equal(fields.length, 56);
-const raw = (index: number) => item(fields, index);
 const hex = (data: Uint8Array) => Buffer.from(data).toString("hex");
 const word = (n: number) => {
   const bytes = Buffer.alloc(4);
@@ -49,7 +48,9 @@ export function frameDefinition(v: DefinitionView): Buffer {
   ]);
 }
 
-export function definitionFixture(): {
+export function definitionFixture(
+  fields: Buffer[] = definitionLines("tests/fixtures/definition-amend.txt"),
+): {
   pin: string;
   election: string;
   valid: Buffer;
@@ -70,6 +71,9 @@ export function definitionFixture(): {
     siblings?: Buffer[],
   ) => Buffer;
 } {
+  // The original checked-in election predates the optional history checks.
+  assert(fields.length === 56 || fields.length === 67);
+  const raw = (index: number) => item(fields, index);
   const prefix = fields.slice(24, 31);
   const view: DefinitionView = {
     locked: raw(0),

@@ -28,6 +28,7 @@ function change(value: unknown, index: number): boolean {
       Array.isArray(path) && path.every(natural)) &&
     Array.isArray(value["effects"]) && value["effects"].every((effect: unknown) =>
       Array.isArray(effect) && effect.length === 2 && typeof effect[0] === "string" &&
+      /^[A-Za-z0-9_.:-]{1,64}$/.test(effect[0]) &&
       (effect[1] === "count" || effect[1] === "void"));
 }
 export function definitionResponse(value: unknown, entryCount: number, amendmentCount: number,
@@ -40,7 +41,8 @@ export function definitionResponse(value: unknown, entryCount: number, amendment
       const result: unknown = JSON.parse(text);
       if (object(result) && epoch(result) && digest(result["root"]) &&
           version(result["lockedVersion"]) && version(result["oldest"]) &&
-          entryCount > 0 && result["size"] === entryCount && result["state"] === amendmentCount &&
+          entryCount > 0 && entryCount <= 4096 && amendmentCount <= 64 &&
+          result["size"] === entryCount && result["state"] === amendmentCount &&
           Array.isArray(result["amendments"]) && result["amendments"].length === amendmentCount &&
           result["amendments"].every(change)) return value;
     }

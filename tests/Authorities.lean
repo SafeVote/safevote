@@ -1,4 +1,4 @@
-import SafeVote.Format2.DefinitionHistory
+import SafeVote.Format2.DefinitionTimeline
 
 open SafeVote SafeVote.Profile SafeVote.Format2 SafeVote.Cbor
 
@@ -128,10 +128,33 @@ private def historyTests : IO Unit := do
       .array [.uint 2, .array [.bytes (zeros 32), .bytes (zeros 32)]]] do
     changed 3 bad "encoding.shape"
 
+-- Body-only records are not skippable extensions. No signature or checkpoint
+-- is needed to test this post-lock scanner under a synthetic definition.
+private def rowTests (pin : Digest) (raw : Bytes) : IO Unit := do
+  let .ok start := DefinitionTimeline.epoch .test pin raw
+    | throw (IO.userError "invalid initial epoch")
+  let row := fun (name : Token) (critical : Bool) (version : UInt64) =>
+    LogEntry.codec.encode ⟨name, version, critical, pin, pin, []⟩
+  let scan := fun entries => DefinitionTimeline.scan start.val pin 7 entries []
+  let extension := row (.of "future-extension") false 2
+  let .ok _ := scan [extension, row (.of "readiness") false 1, row (.of "check-report") false 1]
+    | throw (IO.userError "skippable entry refused")
+  let .ok [] := RollPrefix.project [⟨extension, none⟩]
+    | throw (IO.userError "prefix refused an unknown noncritical extension")
+  failWith (scan [row (.of "future-extension") true 2]) "row.unknown-critical"
+  failWith (scan [extension, .empty]) "encoding.truncated"
+  for name in ([.of "definition", .of "policy-preset", .of "roll-head", .of "roll-leaf",
+      .of "credential", .of "ballot-part", .of "mix-chunk", .of "open-chunk",
+      .of "received", .of "refusal"] : List Token) do
+    failWith (RollPrefix.project [⟨row name false 1, none⟩]) "encoding.shape"
+    failWith (scan [extension, row name false 1]) "encoding.shape"
+    failWith (scan [row name true 2]) "encoding.shape"
+
 def run : IO Unit := do
   historyTests
   let raw := Cbor.encode (.array fields)
   let pin := ContestProof.digest raw
+  rowTests pin raw
   let .ok d := Definition.read caps .test pin raw | throw (IO.userError "refused definition")
   let [s] := d.election.styles | throw (IO.userError "bad style count")
   let [a, b] := s.ballot.contests | throw (IO.userError "bad contest count")

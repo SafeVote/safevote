@@ -5,10 +5,12 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { definitionResponse } from "../clients/typescript/definition-response.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import {
   definitionFixture,
   definitionLines,
+  parseDefinitionLines,
   frameDefinition as frame,
   type DefinitionView as View,
 } from "./definition-fixture.ts";
@@ -89,6 +91,25 @@ assert.deepEqual(final, {
   size: 10,
   amendments,
 });
+// Keep the transport lossless even above the last safe binary64 integer.
+const wide = Buffer.from(
+  JSON.stringify({
+    ...final,
+    version: "18446744073709551615",
+    lockedVersion: "18446744073709551613",
+    amendments: amendments.map((a, i) =>
+      Object.assign({}, fieldsOf(a), { version: String(18446744073709551614n + BigInt(i)) }),
+    ),
+  }),
+);
+assert.equal(definitionResponse(wide, 10, 2, 0), wide);
+for (const version of [2 ** 53, "7", "18446744073709551616", "01", 0]) {
+  const bytes = Buffer.from(JSON.stringify({ ...final, version }));
+  assert.throws(() => definitionResponse(bytes, 10, 2, 0), /invalid-definition-response/);
+}
+assert.throws(() => definitionResponse(wide, 9, 2, 0), /invalid-definition-response/);
+assert.throws(() => definitionResponse(wide, 10, 1, 0), /invalid-definition-response/);
+assert.throws(() => definitionResponse(wide, 10, 2, 1), /invalid-definition-response/);
 const beforeBallot = view.entries.slice(0, -1);
 assert.deepEqual(fieldsOf(parse(run(frame({ ...view, note: raw(55), entries: beforeBallot })))), {
   ...final,
@@ -160,6 +181,68 @@ checkBallot(ballotFrame(packet, raw(38), raw(39), 0, [raw(1)]), "roll.root");
 checkBallot(recorded.subarray(0, -1), "invalid-wire");
 checkBallot(Buffer.concat([recorded, Buffer.of(0)]), "invalid-wire");
 console.log("Checked the signed state-two ballot, its roll position, part and tracker.");
+
+// The original keys were discarded. Generate a fresh election with three
+// cosigned cuts of one history instead of replacing the checked-in vectors.
+const generated = parseDefinitionLines(
+  execFileSync(process.execPath, ["tests/generate-views.ts", "--definition-amend"], {
+    encoding: "utf8",
+    maxBuffer: 2 << 20,
+  }),
+);
+assert.equal(generated.length, 67);
+const fresh = definitionFixture(generated);
+const trustedHistory = ["test", fresh.pin, fresh.election];
+const firstEntries = [...fresh.view.entries.slice(0, 7), fresh.raw(40)];
+const amendedEntries = [...firstEntries, fresh.raw(5), fresh.raw(7)];
+const repeatedEntries = [...amendedEntries, fresh.raw(37)];
+const firstPacket = frame({
+  ...fresh.view,
+  entries: firstEntries,
+  note: fresh.raw(56),
+  changes: [],
+});
+const amendedPacket = frame({ ...fresh.view, entries: amendedEntries, note: fresh.raw(57) });
+const repeatedPacket = frame({ ...fresh.view, entries: repeatedEntries, note: fresh.raw(58) });
+const checkFresh = (input: Buffer, refusal?: string) =>
+  run(input, refusal, trustedHistory, "verify-amended-ballot");
+// Each ballot verifies when it is the first header for this handle.
+assert.match(
+  checkFresh(fresh.ballotFrame(firstPacket, fresh.raw(41), fresh.raw(42))),
+  new RegExp("^recorded [0-9a-f]{64} " + hex(treeHash(firstEntries)) + " 7$"),
+);
+assert.equal(checkFresh(fresh.recorded), "recorded " + fresh.tracker + " " + fresh.root + " 9");
+// Both longer histories verify as rule timelines. Neither is acceptable
+// evidence for this command's first-revision, final-header contract.
+for (const [packetBytes, entries] of [
+  [amendedPacket, amendedEntries],
+  [repeatedPacket, repeatedEntries],
+] as const) {
+  const report = fieldsOf(parse(run(packetBytes, undefined, trustedHistory)));
+  assert.equal(report["root"], hex(treeHash(entries)));
+  assert.equal(report["state"], 2);
+}
+checkFresh(fresh.ballotFrame(amendedPacket, fresh.raw(41), fresh.raw(42)), "log.inclusion");
+checkFresh(fresh.ballotFrame(repeatedPacket, fresh.raw(38), fresh.raw(39)), "ballot.revision");
+console.log(
+  "Refused a non-final header and a second ballot for the same handle across amendments.",
+);
+
+// Neither a signed change nor a later restoration of the cap can excuse an
+// intermediate definition that no longer fits the pinned one-leaf roll.
+const shrink: View = {
+  ...fresh.view,
+  entries: [...fresh.view.entries.slice(0, 7), fresh.raw(60)],
+  note: fresh.raw(62),
+  changes: [[fresh.raw(61), fresh.raw(59)]],
+};
+const restore: View = {
+  ...shrink,
+  entries: [...shrink.entries, fresh.raw(64)],
+  note: fresh.raw(66),
+  changes: [...shrink.changes, [fresh.raw(65), fresh.raw(63)]],
+};
+for (const rules of [shrink, restore]) run(frame(rules), "limits.exceeded", trustedHistory);
 
 // Generate a separate full SVT1 election and verify its lock under the same
 // two pins with zero or one published draft. The generator also checks the

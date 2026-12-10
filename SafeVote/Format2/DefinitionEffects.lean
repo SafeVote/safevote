@@ -17,13 +17,21 @@ private def fieldId : Value → Check Token
   | .array (id :: _) => Definition.token id
   | _ => throw "encoding.shape"
 
-/-- The complete §4.9 tally shape, including the ordered option ids.
+/-- Compare the meaning of a column even when its id is reused.
+    The definition reader separately validates the kind and references. -/
+private def optionIdentity : Value → Check Value
+  | .array [id, .text kind, .array candidates, .array parties, _, _] => do
+    let key ← Definition.token id
+    return .array [.text key.val, .text kind, .array candidates, .array parties]
+  | _ => throw "encoding.shape"
+
+/-- The complete §4.9 tally shape, including the ordered option identities.
     A change of title alone can preserve the earlier ciphertext columns. -/
 def contest (v : Value) : Check Contest := do
   let .array [id, _, _, _, variation, votes, _, ranks, range, .array options,
       writeIns, cipher, tally, mix, shuffle, _, _, _] := v | throw "encoding.shape"
-  let ids ← options.mapM fieldId
-  let layout := Value.array [.array (ids.map fun i => .text i.val), writeIns, cipher,
+  let identities ← options.mapM optionIdentity
+  let layout := Value.array [.array identities, writeIns, cipher,
     votes, ranks, range, variation, tally, mix, shuffle]
   return ⟨← Definition.token id, Cbor.encode v, Cbor.encode layout⟩
 

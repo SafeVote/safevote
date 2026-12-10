@@ -47,7 +47,9 @@ The [reader](../../SafeVote/Format2/DefinitionTimeline.lean) verifies the
 checkpoint, ordered entries, signed ceremony and lock. After the lock it
 binds each amendment to both original record keys, the previous definition,
 the next version and the next amendment number. It checks fixed fields and
-the ordered effects under [chapter 4](04-definition-policy.md). Each header's
+the ordered effects under [chapter 4](04-definition-policy.md). The locked
+roll must fit every intervening definition, even if a later version restores
+a higher limit. Each header's
 public state must equal the number of preceding amendments.
 
 The JSON report gives the checkpoint `root` and `size`, `oldest` supplied
@@ -83,6 +85,8 @@ the tracker to the one the voter saved independently.
 The rules report checks public header projections. It does not authenticate
 each ballot body. The recording check authenticates only the selected ballot.
 Neither establishes freshness, compliance with a wall-clock deadline, the
-truth of cited evidence, or which ballots counted. Neither handles roll
+truth of cited evidence, or which ballots counted. The stage reports only
+that the prefix has no close. It cannot distinguish before opening from
+voting in progress. Neither check handles roll
 changes, decisions, closes or later tally rows. The field-by-stage policy
 in §4.10 remains open. See [assurance notes](../assurance.md#pinned-definition-and-rules).

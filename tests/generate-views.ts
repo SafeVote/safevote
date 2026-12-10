@@ -440,6 +440,11 @@ if (amendments) {
     amend(1n, pin, changed, "count", correction),
   ];
   const badEffect = amend(2n, sha256(v2), v3, "count", []);
+  const policy = arrayAt(second, 11);
+  const zeroRoll = bytes(second.with(11, policy.with(11, arrayAt(policy, 11).with(3, 0n))));
+  const shrink = amend(1n, pin, zeroRoll, "count", correction);
+  const restoredRoll = bytes(definition.with(3, [3n, [sha256(zeroRoll)]]));
+  const restore = amend(2n, sha256(zeroRoll), restoredRoll, "count", correction);
   const state1 = digest("state", hk, title.id);
   const state2 = digest("state", state1, optionsChanged.id);
   const sealed = sealParts([
@@ -451,6 +456,10 @@ if (amendments) {
   const stale = ballot(oldId, 1n, item(sealed, 1), voter);
   const prefix = [...ceremony, lock].map((r) => r.entry);
   const both = [...prefix, title.entry, optionsChanged.entry];
+  // Before either amendment the state-zero ballot is current. These
+  // checkpoints reuse the exact signed headers at three successive cuts.
+  const first = [...prefix, stale.entry];
+  const changedAfterFirst = [...first, title.entry, optionsChanged.entry];
   // Each alternate has a fresh cosigned checkpoint over its own entries.
   const fields = [
     raw,
@@ -480,9 +489,22 @@ if (amendments) {
     state1,
     state2,
     note(both), // 52–55
+    note(first),
+    note(changedAfterFirst),
+    note([...changedAfterFirst, current.entry]), // 56–58
+    zeroRoll,
+    ...pairBytes(shrink),
+    note([...prefix, shrink.entry]), // 59–62
+    restoredRoll,
+    ...pairBytes(restore),
+    note([...prefix, shrink.entry, restore.entry]), // 63–66
   ];
-  assert.equal(fields.length, 56);
-  for (const field of fields) console.log(Buffer.from(field).toString("base64"));
+  assert.equal(fields.length, 67);
+  // A CLI test reads this election from a pipe. Drain it before exiting.
+  const text = fields.map((field) => Buffer.from(field).toString("base64")).join("\n") + "\n";
+  await new Promise<void>((resolve, reject) => {
+    process.stdout.write(text, (err) => (err ? reject(err) : resolve()));
+  });
   process.exit(0);
 }
 

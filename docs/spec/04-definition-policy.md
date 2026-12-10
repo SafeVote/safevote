@@ -324,12 +324,21 @@ version's contest order, and no other entry (`amend.contests`):
 
 - `void`: parts of the contest made under an earlier state do not count. It is
   required where the contest is dropped and where its **tally shape** changes:
-  its option ids or their order, its write-in descriptor, its ciphertext type,
-  `votesAllowed`, `ranksAllowed`, `optionRange`, `variation`, `tally`,
+  its ordered option identities, its write-in descriptor, its ciphertext
+  type, `votesAllowed`, `ranksAllowed`, `optionRange`, `variation`, `tally`,
   `mixGroup` or `shuffle`. Parts of different shapes cannot be added or
   shuffled together.
 - `count`: earlier parts count together with later ones. It is allowed only
   where the tally shape is unchanged, as for a corrected name or title.
+
+**Draft change — option identity.** Earlier drafts compared only option ids
+and their order. Each option now contributes its exact
+`[id, kind, candidateIds, endorsementPartyIds]` in canonical contest order.
+Both lists retain their order. Reusing an id to assign a column to a different
+candidate or to turn a choice into a blank requires `void`. Correcting a
+display name alone still permits `count`. This check relies on stable candidate
+and party ids. It cannot tell whether an edited name still describes the same
+person or organisation.
 
 A contest whose encoded body is the same in both versions has no entry, and its
 parts count. A contest that the new version adds has none either: earlier

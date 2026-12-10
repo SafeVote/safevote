@@ -1,5 +1,6 @@
 import SafeVote.Format2.DefinitionBallot
 import SafeVote.Format2.DefinitionTimeline
+import SafeVote.Format2.DefinitionSelection
 
 /-! Reproduce the signed fixture's encrypted part from the witnessed state.
     The seed is public test data shared with tests/ViewParts.lean. -/
@@ -56,6 +57,18 @@ def main : IO Unit := do
   unless prepared.val.parts == e.parts do throw (IO.userError "prepared ciphertext or proof changed")
   let old ← unwrap (LogEntry.decode ⟨16, Log.maxEntryBytes⟩ (← get 40))
   let stale : SignedBallot.Evidence := ⟨e.credentialBody, old, ← get 41, [← get 42]⟩
+  -- The same signed state-zero ballot is well formed at the lock. Its
+  -- contest survives the title edit, but not the later option reorder.
+  let original := r.start.checked.election
+  let initial : BallotContext.History := {history with amendments := [], fits := by decide}
+  let prior ← unwrap (Roll.checkPath original.units initial.rollHeadDigest path)
+  let earlier ← unwrap (verify original initial prior 1 budget stale)
+  let discarded ← unwrap (DefinitionSelection.select r.view prior.leaf earlier.ballot.header)
+  let retained ← unwrap (DefinitionSelection.select r.view member.leaf checked.ballot.header)
+  unless discarded.isEmpty && retained == checked.ballot.header.parts.val && !retained.isEmpty do
+    throw (IO.userError "wrong signed part survived the option change")
+  refused (DefinitionSelection.select r.view member.leaf {checked.ballot.header with state := 3})
+    "ballot.state"
   refused (verify current history member 1 budget stale) "ballot.state"
   refused (verify current history member 2 budget e) "ballot.revision"
   refused (derive current history member 0) "ballot.revision"

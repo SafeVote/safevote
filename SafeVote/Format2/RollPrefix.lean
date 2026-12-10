@@ -1,4 +1,5 @@
 import SafeVote.Format2.RollAmendment
+import SafeVote.Format2.LogRow
 import SafeVote.Log.Quorum
 
 /-! # A witnessed prefix for credential succession
@@ -39,9 +40,10 @@ private def scan (all : List Row) (i : Nat) (seen : Std.TreeSet Nat)
   match rows with
   | [] => .ok ⟨acc.reverse, by simpa only [List.append_nil] using extend [] .nil⟩
   | row :: rest =>
-    match decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ row.raw with
+    match checked : LogEntry.decodeRow ⟨16, Log.maxEntryBytes⟩ row.raw with
     | .error code => .error code
     | .ok entry =>
+      have decoded := (LogEntry.decodeRow_ok checked).1
       let id := num entry.id.val
       if seen.contains id then .error "row.duplicate"
       else if kind : entry.rowType.val = "roll-amend" then

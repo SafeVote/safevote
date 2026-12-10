@@ -2,6 +2,7 @@ import SafeVote.Format2.DefinitionAmendment
 import SafeVote.Format2.DefinitionEffects
 import SafeVote.Format2.DefinitionHistory
 import SafeVote.Format2.DefinitionWire
+import SafeVote.Format2.LogRow
 import SafeVote.Format2.Ceremony
 import SafeVote.Box.Protocol
 
@@ -83,6 +84,7 @@ structure Change where
   effects : DefinitionEffects.Effects
   before : Value
   after : Value
+  rollLimit : Nat
 
 structure View (mode : Definition.Mode) where
   current : Epoch mode
@@ -109,7 +111,7 @@ def scan (start : Epoch mode) (code : Digest) (first : Nat)
     let mut report := []
     let mut headers := []
     for raw in entries, pos in [first:first + entries.length] do
-      let entry ← LogEntry.decode ⟨16,Log.maxEntryBytes⟩ raw
+      let entry ← LogEntry.decodeRow ⟨16,Log.maxEntryBytes⟩ raw
       let t := entry.rowType.val
       if t == "definition-amend" then
         let (body, definition) :: rest := remaining | throw "row.missing"
@@ -119,7 +121,7 @@ def scan (start : Epoch mode) (code : Digest) (first : Nat)
         let state := ElectionContext.state code ids
         let next := step.current
         report := Change.mk pos next.number ids.length state next.pin step.signed.body.effects
-          current.checked.value next.checked.value :: report
+          current.checked.value next.checked.value next.checked.election.policy.limits.roll :: report
         current := next
       else if t == "ballot-header" then
         require entry.critical "encoding.shape"
@@ -160,7 +162,7 @@ inductive Trace (a : Authorities.Block) (code : Digest) :
       Trace a code pos old ids (raw :: rows) ((body,definition) :: rest) final out
         (Change.mk pos step.current.number (ids ++ [entry.id]).length
           (ElectionContext.state code (ids ++ [entry.id])) step.current.pin step.signed.body.effects
-          old.checked.value step.current.checked.value :: report) headers
+          old.checked.value step.current.checked.value step.current.checked.election.policy.limits.roll :: report) headers
   | header {pos old ids raw rows rest final out report headers entry}
       (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ raw = .ok entry)
       (kind : entry.rowType.val = "ballot-header")
@@ -213,7 +215,8 @@ theorem scan_trace (ok : scan start code first entries changes = .ok view) :
       ite_eq_left (by omega)
     rw [next] at step
     dsimp only at step
-    obtain ⟨entry, decoded, step⟩ := Box.bind_ok.mp step
+    obtain ⟨entry, row, step⟩ := Box.bind_ok.mp step
+    have decoded := (LogEntry.decodeRow_ok row).1
     have len : rg.stop - (rg.start + rg.step) = rows.length := by omega
     split at step
     next amend =>
@@ -358,6 +361,8 @@ def verify (mode : Definition.Mode) (pin code : Digest) (x : DefinitionWire.Inpu
   let history : BallotContext.History := ⟨pin,headDigest,ceremony.digest,ceremony.keys,[],by decide⟩
   let _ ← ElectionLock.verify 1 history code a.recordKeys ⟨lock, x.lock⟩
   let view ← scan start code (ceremony.entries.length + 1) rest x.changes
+  -- The roll remains locked even if a later version restores its limit.
+  require (view.changes.all fun c => head.size.toNat ≤ c.rollLimit) "limits.exceeded"
   return ⟨start,drafts.oldest,view,log,ceremony⟩
 
 end SafeVote.Format2.DefinitionTimeline

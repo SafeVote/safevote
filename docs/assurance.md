@@ -855,10 +855,16 @@ for each changed or removed contest, in the previous contest order.
 `Covers.count` proves that retaining earlier parts requires the contest
 to survive with equal tally shape bytes. The [test](../tests/DefinitionEffects.lean)
 distinguishes a title edit from reversing options, changing a limit or
-dropping the contest. Comparison alone does not authenticate an amendment.
+dropping the contest. The [draft option identity](spec/04-definition-policy.md#49-amendments-after-the-lock)
+includes kind and candidate and endorsement references, so reassigning
+a column to another candidate requires voiding earlier parts. This assumes
+stable candidate identifiers. Comparison alone does not authenticate an amendment.
 
 The [SVD1 reader](spec/definition-wire.md) authenticates each amendment
-with both locked record keys. In [DefinitionTimeline](../SafeVote/Format2/DefinitionTimeline.lean),
+with both locked record keys. It checks the roll cap at every step, even
+if a later amendment restores it. [LogRow](../SafeVote/Format2/LogRow.lean)
+rejects body-only types in the timeline and shared roll prefix while
+preserving unknown noncritical extensions. In [DefinitionTimeline](../SafeVote/Format2/DefinitionTimeline.lean),
 `scan_trace` relates a successful scan to the original entries. `scan_ok`
 proves the exact ordered amendment IDs, version increment, report length
 and preservation of the fixed fields. `Trace.atChange` ties each report
@@ -874,6 +880,19 @@ at state two. It rejects stale state even in a separately witnessed log.
 This does not prove the signature algorithms, check all earlier ballots
 or apply the effects to a completed tally.
 
+[DefinitionSelection](../SafeVote/Format2/DefinitionSelection.lean)
+takes a ballot already verified at its own state and selected by the final
+admission policy. It keeps only signed parts present in the final contest
+list and roll style with no subsequent void. `select_ok` proves exact
+membership and order. `mandatory_excluded` connects required voids in a
+successful timeline scan to exclusion. `no_resurrection` proves no later
+change can restore such a part. [Examples](../tests/DefinitionSelection.lean)
+include removal and reintroduction under the same identifier. The
+[signed test](../tests/DefinitionBallot.lean) checks an earlier and a later
+encrypted ballot against their own rules and retains only the later part
+after an option reorder. Connecting this filter to the closed audit and
+guardian products remains open.
+
 [Authorities](../SafeVote/Format2/Authorities.lean) checks signing classes,
 widths, P-384 points, thresholds, guardian indices and affiliation limits.
 The distinctness proof covers names and each component of each key. It
@@ -884,8 +903,8 @@ contest list and option lists. The style can rotate display order.
 
 The reader supports English, flat units, unaffiliated candidates and
 measures with ordinary marks, sum tally, plurality counting, draft checks,
-automatic acceptance and hybrid credentials. It refuses unsupported
-profiles, including presets, amendments, other languages, parties, ranked
+automatic or reviewed acceptance and hybrid credentials. It refuses unsupported
+profiles, including presets, other languages, parties, ranked
 contests and write-ins. In addition to the 16 MiB bound, this profile
 allows 262,144 CBOR nodes, 1,024 contests, 65,536 style–contest pairs and a
 maximum of 99 witnesses and 64 guardians. It refuses impossible

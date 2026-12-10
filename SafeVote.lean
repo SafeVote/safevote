@@ -71,6 +71,7 @@ import SafeVote.Format2.SumCollect
 import SafeVote.Format2.TallyLog
 import SafeVote.Format2.Tally
 import SafeVote.Format2.DefinitionReport
+import SafeVote.Format2.DefinitionSelection
 import SafeVote.Format2.TallyReport
 import SafeVote.Format2.TallySound
 import SafeVote.Format2.CountedSource

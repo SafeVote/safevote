@@ -3,10 +3,21 @@ import SafeVote.Format2.DefinitionEffects
 open SafeVote SafeVote.Cbor SafeVote.Format2 SafeVote.Format2.DefinitionEffects
 
 -- Isolate the two-version comparison. Complete signed records are tested separately.
+private def name (title : String) : Value := .array [.array [.text "en", .text title]]
+
+private def option (id kind title : String) (candidates : List String := [])
+    (parties : List String := []) : Value :=
+  .array [.text id, .text kind, .array (candidates.map Value.text),
+    .array (parties.map Value.text), name title, .array []]
+
+private def race (id kind title : String) (options : List Value) (votes : UInt64 := 1) : Value :=
+  .array [.text id, .text kind, name title, .text "ward", .text "approval",
+    .uint votes, .uint (if kind == "candidate" then 1 else 0), .uint 0, .uint 1, .array options,
+    .array [], .text "dl", .text "sum", .array [], .array [],
+    .array [.text "plurality", .array []], .array [], .array []]
+
 private def city (id title : String) (options : List String) (votes : UInt64 := 1) : Value :=
-  .array [.text id, .text "measure", .text title, .text "ward", .text "approval",
-    .uint votes, .uint 0, .uint 0, .uint 1, .array (options.map fun x => .array [.text x]),
-    .array [], .text "dl", .text "sum", .array [], .array [], .array [], .array [], .array []]
+  race id "measure" title (options.map fun x => option x "choice" x) votes
 
 private def view (cs : List Value) (units : List String := ["a","b"])
     (styles : List String := ["s","t"]) (authority := "locked") (eid := "office") : Value :=
@@ -49,6 +60,27 @@ def main : IO Unit := do
       city "city" "Name" ["a","b"] 2] do
     compareViews old (view [change,other]) [drop]
     compareViews old (view [change,other]) [keep] bad
+  -- Both sides are supported contests. Only the reference or kind changes.
+  let candidate := fun who title =>
+    race "city" "candidate" "Mayor" [option "a" "candidate" title [who]]
+  let original := candidate "alice" "A"
+  let replaced := candidate "bob" "A"
+  let renamed := candidate "alice" "Alice"
+  let blank := race "city" "measure" "Name" [option "a" "blank" "a", option "b" "choice" "b"]
+  let units := (∅ : Definition.Ids).insert "ward"
+  let candidates := ((∅ : Definition.Ids).insert "alice").insert "bob"
+  for v in [original, replaced, renamed, first, blank] do
+    let .ok _ := Definition.contest ⟨2,2,2,1,0,20⟩ units candidates v
+      | throw (IO.userError "unsupported test contest")
+  compareViews (view [original]) (view [renamed]) [keep]
+  for (before, after) in [(original, replaced), (first, blank)] do
+    compareViews (view [before]) (view [after]) [keep] bad
+    compareViews (view [before]) (view [after]) [drop]
+  -- Party endorsements are reserved in the schema. Exercise the projection
+  -- without claiming that the current definition reader accepts parties.
+  let endorsed := fun ids =>
+    view [race "city" "candidate" "Mayor" [option "a" "candidate" "A" ["alice"] ids]]
+  compareViews (endorsed ["left","right"]) (endorsed ["right","left"]) [keep] bad
   for change in [view [first,other] ["b","a"], view [first,other] ["a","c"],
       view [first,other] (styles := ["s"]), view [first,other] (authority := "new"),
       view [first,other] (eid := "other")] do
