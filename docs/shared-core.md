@@ -57,6 +57,34 @@ Run [the pinned build](../wasm/README.md) with `make wasm-test`. The voter bundl
 
 The separate [format 2 worker](../wasm/README.md#use-the-experimental-format-2-verifier) accepts public binary records only. It keeps one Lean instance per session and accepts one request at a time. Aborting, timing out or receiving a malformed reply ends the session. In both Chromium and WebKit the direct and worker clients matched native Lean on 483 encoding and log-entry checks and 206 Merkle decisions. The same paths agree on 11 checkpoint cases with real composite signatures and check the signed two-entry and three-entry views of the [native lock fixture](../tests/fixtures/lock.txt). The host supplies trusted worker and module bytes and an independently authenticated origin, intake key, witness list and threshold. The [13 receipt cases](../wasm/test-receipt.ts) exercise the signed entry at index two, substitutions and an authenticated leaf that fails entry decoding. Lean checks the canonical entry, path, position, note and quorum together. This establishes inclusion at that checkpoint. Freshness, consistency, ballot verification and counting remain separate.
 
+### Format 2 private review on desktop
+
+On 10 December 2026 the [offline device page](../wasm/README.md#time-a-private-test-ballot-on-a-phone)
+ran three complete trials per engine on an Apple M5 Max with macOS 27.2.1.
+These were desktop browsers with a 390 CSS pixel viewport. Other tests were
+running. The public fixture has one contest, two options, a replaced key
+and an existing signature. Each trial uses two fresh workers and checks
+the displayed ballot, tracker, signing bytes and completed candidate.
+Times are medians in milliseconds with the minimum and maximum in parentheses.
+
+| Phase | Chromium 158 | WebKit 27.2 |
+| --- | ---: | ---: |
+| Display | 1,555 (1,526–1,689) | 1,476 (1,472–1,479) |
+| Prepare and self-check | 2,519 (2,505–2,598) | 2,313 (2,311–2,344) |
+| Finish | 1,749 (1,748–2,106) | 1,751 (1,747–1,763) |
+| End to end | 6,034 (5,781–6,180) | 5,542 (5,532–5,584) |
+
+The end-to-end timer runs from the display request through comparison of
+the completed candidate. Each trial has its own total. Browser paint,
+human review, platform signing and network latency are outside these
+measurements. They cannot establish phone latency, peak memory or
+constant-time behavior. Repeat on physical devices with **Run 3 tests**
+and retain the module hash and all four ranges alongside the device details.
+
+The private module at `e0fe1de` was 3,923,654 bytes, 596,567 bytes with
+`gzip -9n`. Its SHA-256 was
+`801b32bc711e2dcb97096a8be42f306a973557673f16d2541f1af3d96a43e007`.
+
 ### Format 2 integer recount
 
 The native executable, C ABI and both browser adapters call
