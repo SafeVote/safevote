@@ -189,7 +189,9 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
         portable = dist / "portable-gcc-compatible"
         sources += [SRC / "benchmark-hacl.c", portable / "Hacl_Bignum.c",
                     portable / "Hacl_Bignum4096_32.c"]
-    sources += dependencies(lean / "stage0/stdlib", adapters)
+    generated = dependencies(lean / "stage0/stdlib", adapters)
+    sources += generated
+    generated_paths = set(generated)
     print(f"Compiling {len(sources)} files with {jobs} workers", flush=True)
     flags = [
         "--target=wasm32-wasip1", "-DNDEBUG", "-DLEAN_BUILD_TYPE=Release",
@@ -216,6 +218,11 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
             extra.extend(["-DLEAN_USE_GMP", f"-I{gmp}", f"-ffile-prefix-map={gmp}=gmp"])
         if profile and not gmp and source.name == "mpz.cpp":
             extra.extend(["-Dmpn_mul=profile_mul", "-Dmpn_div=profile_div"])
+        if source in generated_paths:
+            # Lean's pinned lean.h uses this switch for LEAN_SCALAR_PTR_LITERAL:
+            # wasm32 needs two pointer slots per eight bytes (SHA-512 and Keccak).
+            # Never select the Emscripten runtime in the WASI C++ sources.
+            extra.extend(["-DLEAN_EMSCRIPTEN", "-include", str(SRC / "lean-layout.h")])
         if source.name == "object.cpp":
             # Use VIR's single-threaded once cells instead of native atomic wait.
             extra.extend(f"-Dlean_{k}_once_cold=upstream_{k}_once_cold"
