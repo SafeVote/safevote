@@ -3,6 +3,7 @@ import SafeVote.Cbor.Tool
 import SafeVote.Log.Command
 import SafeVote.Format2.HeaderCommand
 import SafeVote.Format2.Recorded
+import SafeVote.Format2.AmendedTally
 import SafeVote.Format2.AmendedCanvass
 import SafeVote.Format2.AdmissionReport
 import SafeVote.Format2.DefinitionReport
@@ -26,7 +27,7 @@ private def digest (hex : String) : Option ByteArray := do
   return b
 
 private inductive Evidence where
-  | recording | extension | tally | agreement | definition | amendedBallot | admissions | amendedCanvass
+  | recording | extension | tally | agreement | definition | amendedBallot | admissions | amendedCanvass | amendedTally
 
 open SafeVote.Format2 in
 private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence) : IO UInt32 := do
@@ -41,13 +42,14 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
   let limit := match kind with
     | .recording => Recorded.maxBytes
     | .extension => 4 + 2 * Recorded.maxBytes
-    | .definition | .amendedBallot | .admissions | .amendedCanvass => DefinitionWire.maxBytes
+    | .definition | .amendedBallot | .admissions | .amendedCanvass | .amendedTally => DefinitionWire.maxBytes
     | .tally => TallyWire.maxBytes
     | .agreement => 4 + 2 * TallyWire.maxBytes
   let evidence ← readRequest input limit
   let result := match kind with
     | .recording => Recorded.check mode (definitionPin ++ electionCode ++ evidence)
     | .extension => Recorded.extension mode definitionPin electionCode evidence
+    | .amendedTally => AmendedTally.check mode definitionPin electionCode evidence
     | .amendedCanvass => AmendedCanvass.check mode definitionPin electionCode evidence
     | .admissions => AdmissionReport.check mode definitionPin electionCode evidence
     | .amendedBallot => DefinitionReport.ballot mode definitionPin electionCode evidence
@@ -63,6 +65,7 @@ def main (args : List String) : IO UInt32 := do
   if let "verify-recorded" :: rest := args then return ← verify input rest .recording
   if let "verify-extension" :: rest := args then return ← verify input rest .extension
   if let "verify-agreement" :: rest := args then return ← verify input rest .agreement
+  if let "verify-amended-tally" :: rest := args then return ← verify input rest .amendedTally
   if let "verify-amended-canvass" :: rest := args then return ← verify input rest .amendedCanvass
   if let "verify-admissions" :: rest := args then return ← verify input rest .admissions
   if let "verify-amended-ballot" :: rest := args then return ← verify input rest .amendedBallot

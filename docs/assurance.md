@@ -845,6 +845,25 @@ one handle and `original` preserves the admitted receipt and surviving
 parts. A selected ballot can have zero surviving parts. See the
 [SVC1 packet](spec/amended-canvass-wire.md) for examples and limits.
 
+### Recount across rule changes
+
+[AmendedTally](../SafeVote/Format2/AmendedTally.lean) checks a witnessed
+extension through all count rows. `Checked.extends_prefix` preserves the
+earlier root and exact canvass entry. `Checked.once` gives the multiplicity
+of each final contest. [The timeline](../SafeVote/Format2/DefinitionTimeline.lean)
+binds the original election code to the authenticated lock.
+
+[SignedPart](../SafeVote/Format2/AmendedCanvassSource.lean) identifies
+the original signed slot and registration cell. In
+[AmendedSum](../SafeVote/Format2/AmendedSum.lean), `Collected.ordered`
+preserves precisely the selected ballots retaining that contest, in order.
+`Checked.turnout` equates the sum of group sizes to their number. The
+recount reuses the integer product and guardian checks. The [signed
+alternatives](../tests/test_amended_tally.ts) exercise a wrong total,
+a voided part substituted at equal turnout, stale shares and a missing
+fingerprint input. These checks assume independently supplied pins and
+the cryptographic assumptions of the [sum path](#signed-integer-tallies).
+
 ### Admission across rule changes
 
 [AdmissionReport.verify](../SafeVote/Format2/AdmissionReport.lean) binds

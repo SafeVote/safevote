@@ -45,6 +45,15 @@ def read (mode : Definition.Mode) (expected code : Digest) (input : Bytes) :
   let tally ← Tally.verify closed suffix
   return ⟨raw,base,suffix,d,closed,tally⟩
 
+def report (final : Log.Checkpoint) (root : Digest) (counted : Nat)
+    (votingUnknown canvassUnknown : List String) (results : List Tally.Result) : String :=
+  (Json.mkObj [
+    ("root", toJson (Hash.Sha256.Hex.encode final.root)), ("size", toJson final.size),
+    ("canvassRoot", toJson (Hash.Sha256.Hex.encode root.val)),
+    ("counted", toJson counted), ("votingUnknown", toJson votingUnknown),
+    ("canvassUnknown", toJson canvassUnknown),
+    ("contests", toJson (results.map contest))]).compress
+
 def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
   require (mode ≤ 1) "invalid-arguments"
   let expected ← pin definitionPin
@@ -53,12 +62,8 @@ def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check Str
   let closed := view.closed
   let tally := view.tally
   let final := tally.anchored.log.checkpoint
-  return (Json.mkObj [
-    ("root", toJson (Hash.Sha256.Hex.encode final.root)), ("size", toJson final.size),
-    ("canvassRoot", toJson (Hash.Sha256.Hex.encode closed.canvass.body.root.val)),
-    ("counted", toJson closed.counted.length), ("votingUnknown", toJson closed.votingUnknown),
-    ("canvassUnknown", toJson closed.canvassUnknown),
-    ("contests", toJson (tally.results.map contest))]).compress
+  return report final closed.canvass.body.root closed.counted.length closed.votingUnknown
+    closed.canvassUnknown tally.results
 
 /-- Both public packets are verified independently. A comparison is
     meaningful only after every check succeeds under the same trust pins.

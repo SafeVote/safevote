@@ -33,7 +33,7 @@ theorem admitted_parts {v : Lifecycle.Checked d code x} {id : Token} {inputs : L
   obtain ⟨_, _, _, _, _, _, shape, digest, _, _, _, _, _, _, _, _, _, _, _, verified⟩ := signed
   exact ⟨shape, _, _, _, digest, verified⟩
 
-private def multiply (shape : ContestShape) (inputs : List Contribution)
+def multiply (shape : ContestShape) (inputs : List Contribution)
     (admitted : ∀ g, ∀ raw ∈ parts inputs g, SumAggregate.Admitted raw) (groups : List Group) :
     Check { outputs // Products shape inputs groups outputs } :=
   match groups with

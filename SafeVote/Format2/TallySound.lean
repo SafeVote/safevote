@@ -27,11 +27,11 @@ theorem Rows.atIndex {state : Sig.Keccak.Shake256} {rows : List TallyLog.Row}
     | zero => exact ⟨_, rfl, ok, (Option.some.inj found).symm⟩
     | succ i => exact ih (i := i) found
 
-theorem Groups.atIndex {shape : ContestShape} {gs : List CountRow.Group}
-    {columns : List (List Cipher)} {start : Nat} (checked : Groups v shape start gs columns)
+theorem Groups.atIndex {params : Parameters} {shape : ContestShape} {gs : List CountRow.Group}
+    {columns : List (List Cipher)} {start : Nat} (checked : Groups params shape start gs columns)
     {i : Nat} {g : CountRow.Group} {cs : List Cipher}
     (group : gs[i]? = some g) (output : columns[i]? = some cs) :
-    Nonempty (Opened v shape (start + i) g cs) := by
+    Nonempty (Opened params shape (start + i) g cs) := by
   induction checked generalizing i with
   | nil => simp at group
   | @cons start first rest col cols opened tail ih =>
@@ -62,7 +62,8 @@ structure GroupEvidence (t : Checked v x) (ri gi : Nat) (out : Result)
   size : (SumInput.parts verified.grouped.inputs reported.1).length = reported.1.ballots
   product : SumAggregate.aggregate verified.grouped.contest.shape
     (SumInput.parts verified.grouped.inputs reported.1) = .ok columns
-  opened : Opened v verified.grouped.contest.shape gi ⟨reported.1, reported.2, shares⟩ columns
+  opened : Opened (parameters v) verified.grouped.contest.shape gi
+    ⟨reported.1, reported.2, shares⟩ columns
   matrix : List (List Cipher)
   decoded : (SumInput.parts verified.grouped.inputs reported.1).mapM
     (SumAggregate.read verified.grouped.contest.shape) = .ok matrix

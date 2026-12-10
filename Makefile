@@ -29,6 +29,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	node tests/test_definition.ts
 	node tests/test_amended.ts
 	node tests/test_amended_close.ts
+	node tests/test_amended_tally.ts
 	python3 tests/test_remote_profile.py
 	python3 tests/test_reconcile.py
 	python3 tests/test_private_selection.py
@@ -292,6 +293,7 @@ help:
 	  'make dev        Start a temporary election on this computer' \
 	  'make verify     Check two sample receipts in Lean, offline' \
 	  'make verify-recorded  Replay the signed format 2 ballot fixture' \
+	  'make verify-amended-tally    Recount signed totals after definition changes' \
 	  'make verify-amended-canvass  Check both closes and final ballot selection after amendments' \
 	  'make verify-admissions  Replay every ballot through rule and credential changes' \
 	  'make verify-definition  Check witnessed rule changes and a recorded ballot' \
@@ -329,6 +331,10 @@ doctor:
 
 dev: doctor build web
 	node scripts/dev/server.ts
+
+.PHONY: verify-amended-tally
+verify-amended-tally: build
+	node tests/test_amended_tally.ts
 
 .PHONY: verify-amended-canvass
 verify-amended-canvass: build

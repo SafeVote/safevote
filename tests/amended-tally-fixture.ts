@@ -1,0 +1,66 @@
+// Test-only SVX1 envelopes. Each count follows a separately witnessed SVC1.
+// The numeric indices refer to the layout in generate-views.ts --amended-tally.
+import assert from "node:assert/strict";
+import { closedAmendedFixture } from "./closed-amended-fixture.ts";
+import { definitionLines } from "./definition-fixture.ts";
+import { item } from "./helpers.ts";
+
+function word(n: number): Buffer {
+  const out = Buffer.alloc(4);
+  out.writeUInt32BE(n);
+  return out;
+}
+
+export function frameAmendedTally(
+  canvass: Buffer,
+  note: Buffer,
+  counts: [Buffer, Buffer][],
+): Buffer {
+  return Buffer.concat([
+    Buffer.from("SVX1"),
+    word(counts.length),
+    ...[canvass, note, ...counts.flat()].flatMap((b) => [word(b.length), b]),
+  ]);
+}
+
+export function amendedTallyFixture(): {
+  pin: string;
+  election: string;
+  valid: Buffer;
+  accepted: Buffer;
+  empty: Buffer;
+  wrongTotal: Buffer;
+  extraPart: Buffer;
+  substituted: Buffer;
+  wrongFingerprint: Buffer;
+  staleShares: Buffer;
+  entries: Buffer[];
+  acceptedEntries: Buffer[];
+  emptyEntries: Buffer[];
+  wrongNote: Buffer;
+  wrongBody: Buffer;
+} {
+  const fields = definitionLines("tests/fixtures/amended-close.txt");
+  assert.equal(fields.length, 123);
+  const raw = (i: number) => item(fields, i);
+  const base = closedAmendedFixture();
+  const packet = (i: number, canvass = base.valid) =>
+    frameAmendedTally(canvass, raw(i), [[raw(i + 1), raw(i + 2)]]);
+  return {
+    pin: base.pin,
+    election: base.election,
+    valid: packet(99),
+    accepted: packet(117, base.accepted),
+    empty: packet(111, base.rejected),
+    wrongTotal: packet(102),
+    extraPart: packet(105),
+    substituted: packet(108),
+    wrongFingerprint: packet(114),
+    staleShares: packet(120, base.accepted),
+    entries: [...base.view.rules.entries, raw(100)],
+    acceptedEntries: [...base.acceptedEntries, raw(118)],
+    emptyEntries: [...base.rejectedEntries, raw(112)],
+    wrongNote: frameAmendedTally(base.valid, raw(102), [[raw(100), raw(101)]]),
+    wrongBody: frameAmendedTally(base.valid, raw(99), [[raw(100), raw(104)]]),
+  };
+}

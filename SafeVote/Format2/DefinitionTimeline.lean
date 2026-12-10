@@ -422,6 +422,69 @@ def verifyRows (mode : Definition.Mode) (pin code : Digest) (x : DefinitionWire.
     (rows : List RollPrefix.Row) (throughCanvass : Bool := false) : Check (Result mode) :=
   verifyCore mode pin code x (some rows) throughCanvass
 
+/-- The same locked authorities authenticate the supplied note and the
+    actual lock slot. The election code recomputed from the original pin,
+    roll head, ceremony and key material equals the independently supplied
+    code. There is no assumption that a digest has a unique preimage. -/
+structure Pins (expectedPin expectedCode : Digest) (x : DefinitionWire.Input)
+    (rows : List RollPrefix.Row) (r : Result mode) : Prop where
+  entries : rows.map RollPrefix.Row.raw = x.entries
+  projected : RollPrefix.project rows = .ok r.projected
+  locked : r.start.raw = x.locked
+  pin : r.start.pin = expectedPin
+  signed : r.start.checked.election.authorities.trust.verify x.note = .ok r.checkpoint
+  length : rows.length = r.checkpoint.checkpoint.size
+  root : Log.mth (rows.map RollPrefix.Row.raw) = r.checkpoint.checkpoint.root
+  code : ElectionContext.election r.start.pin (ContestProof.digest x.head)
+    r.ceremony.digest r.ceremony.keys = expectedCode
+  lock : ∃ entry, (rows.map RollPrefix.Row.raw)[r.ceremony.entries.length]? =
+      some (LogEntry.codec.encode entry) ∧
+    ∃ verified, ElectionLock.verify 1
+      ⟨expectedPin, ContestProof.digest x.head, r.ceremony.digest, r.ceremony.keys, [], by decide⟩
+      expectedCode r.start.checked.election.authorities.recordKeys ⟨entry, x.lock⟩ = .ok verified
+  successors : r.view.successors.map Epoch.raw = x.changes.map Prod.snd
+  definitions : r.view.successors.map Epoch.pin = r.view.changes.map Change.definition
+
+theorem verifyRows_pins {pin : Digest} {x : DefinitionWire.Input} {rows : List RollPrefix.Row}
+    {r : Result mode} (ok : verifyRows mode pin code x rows throughCanvass = .ok r) :
+    Pins pin code x rows r := by
+  unfold verifyRows verifyCore at ok
+  iterate 2 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, same, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, eq, ok⟩ := Box.bind_ok.mp ok
+  rw [← Box.pure_ok.mp eq] at ok
+  obtain ⟨⟨start, raw, pinned⟩, _, ok⟩ := Box.bind_ok.mp ok
+  dsimp only at ok
+  obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨log, signed, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, checkpoint, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨projected, projectedOk, ok⟩ := Box.bind_ok.mp ok
+  iterate 4 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  split at ok
+  next bytes rest position =>
+    obtain ⟨entry, decoded, ok⟩ := Box.bind_ok.mp ok
+    obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+    obtain ⟨verified, lock, ok⟩ := Box.bind_ok.mp ok
+    obtain ⟨_, scanned, ok⟩ := Box.bind_ok.mp ok
+    obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+    rw [← Box.pure_ok.mp ok]
+    have aligned := (scan_trace scanned).successors_ok
+    have entries := eq_of_beq (Box.require_ok.mp same)
+    have note := Box.require_ok.mp checkpoint
+    simp only [Bool.and_eq_true, beq_iff_eq] at note
+    refine ⟨entries, projectedOk, raw, pinned, signed, ?_, ?_, ?_, ?_, aligned.1, aligned.2.1⟩
+    · rw [← List.length_map (f := RollPrefix.Row.raw), entries]
+      exact note.1
+    · rw [entries]
+      exact note.2
+    · dsimp only
+      rw [pinned]
+      exact verified.code.symm.trans verified.pinned
+    · refine ⟨entry, ?_, verified, lock⟩
+      dsimp only
+      rw [entries, ← List.head?_drop, position, List.head?_cons, (LogEntry.decode_ok decoded).1]
+  next => cases ok
+
 /-- A successful whole-roll audit returns exactly the replacement evidence
     projected from the authenticated raw entries. Each state after the lock
     retains the supplied definition bytes and the signed amendment's pin. -/
@@ -432,24 +495,7 @@ theorem verifyRows_ok {pin : Digest} {x : DefinitionWire.Input} {rows : List Rol
     r.start.raw = x.locked ∧ r.start.pin = pin ∧
     r.view.successors.map Epoch.raw = x.changes.map Prod.snd ∧
     r.view.successors.map Epoch.pin = r.view.changes.map Change.definition := by
-  unfold verifyRows verifyCore at ok
-  obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, same, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, eq, ok⟩ := Box.bind_ok.mp ok
-  rw [← Box.pure_ok.mp eq] at ok
-  obtain ⟨⟨start, raw, pinned⟩, _, ok⟩ := Box.bind_ok.mp ok
-  dsimp only at ok
-  iterate 3 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨projected, projectedOk, ok⟩ := Box.bind_ok.mp ok
-  iterate 4 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-  split at ok
-  · iterate 3 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨_, scanned, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-    rw [← Box.pure_ok.mp ok]
-    have aligned := (scan_trace scanned).successors_ok
-    exact ⟨eq_of_beq (Box.require_ok.mp same), projectedOk, raw, pinned, aligned.1, aligned.2.1⟩
-  · cases ok
+  have pins := verifyRows_pins ok
+  exact ⟨pins.entries, pins.projected, pins.locked, pins.pin, pins.successors, pins.definitions⟩
 
 end SafeVote.Format2.DefinitionTimeline

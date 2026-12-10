@@ -24,30 +24,63 @@ structure Result where
 def result (b : CountRow.Body) (unknown : List String) : Result :=
   ⟨b.contestId, b.groups.map (fun g => (g.group,g.totals)), unknown⟩
 
-abbrev Opened (v : Lifecycle.Checked d code base) (s : ContestShape) (i : Nat)
+/-- Public inputs for checking every opening in a tally. The root is
+    the one signed inside the canvass close, before that entry is appended. -/
+structure Parameters where
+  code : Digest
+  canvassRoot : Digest
+  keys : ElectionContext.Keys
+  threshold : Nat
+
+def parameters (v : Lifecycle.Checked d code base) : Parameters :=
+  ⟨code, v.canvass.body.root, v.admitted.result.keys, d.election.authorities.threshold.toNat⟩
+
+abbrev Opened (params : Parameters) (s : ContestShape) (i : Nat)
     (g : CountRow.Group) (cts : List Cipher) :=
-  SumShares.Checked code v.canvass.body.root s i v.admitted.result.keys
-    d.election.authorities.threshold.toNat g.group.ballots cts g.totals g.shares
+  SumShares.Checked params.code params.canvassRoot s i params.keys
+    params.threshold g.group.ballots cts g.totals g.shares
 
 /-- Pair every signed group with its own derived columns, preserving
     its zero-based group index. Neither side may have any leftover item. -/
-inductive Groups (v : Lifecycle.Checked d code base) (s : ContestShape) :
+inductive Groups (params : Parameters) (s : ContestShape) :
     Nat → List CountRow.Group → List (List Cipher) → Prop where
-  | nil {i} : Groups v s i [] []
-  | cons {i g gs cs rest} (opened : Nonempty (Opened v s i g cs))
-      (tail : Groups v s (i+1) gs rest) : Groups v s i (g::gs) (cs::rest)
+  | nil {i} : Groups params s i [] []
+  | cons {i g gs cs rest} (opened : Nonempty (Opened params s i g cs))
+      (tail : Groups params s (i+1) gs rest) : Groups params s i (g::gs) (cs::rest)
 
-private def groups (v : Lifecycle.Checked d code base) (s : ContestShape)
+def groups (params : Parameters) (s : ContestShape)
     (i : Nat) (gs : List CountRow.Group) (cols : List (List Cipher)) :
-    Check (PLift (Groups v s i gs cols)) :=
+    Check (PLift (Groups params s i gs cols)) :=
   match gs, cols with
   | [], [] => .ok ⟨.nil⟩
   | g::gs, cs::rest => do
-    let ok ← SumShares.verify code v.canvass.body.root s i v.admitted.result.keys
-      d.election.authorities.threshold.toNat g.group.ballots cs g.totals g.shares
-    let tail ← groups v s (i+1) gs rest
+    let ok ← SumShares.verify params.code params.canvassRoot s i params.keys
+      params.threshold g.group.ballots cs g.totals g.shares
+    let tail ← groups params s (i+1) gs rest
     return ⟨.cons ⟨ok⟩ tail.down⟩
   | _, _ => .error "tally.group"
+
+structure Authenticated (a : Authorities.Block) (code : Digest) (state : Sig.Keccak.Shake256)
+    (r : TallyLog.Row) where
+  entry : LogEntry
+  decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ r.raw = .ok entry
+  signed : CountRow.Checked a 1 code entry r.body
+  unknown : List String
+  fingerprints : Lifecycle.checkHashes (fun _ => state.finish 48) signed.body.fingerprints = .ok unknown
+
+def authenticate (a : Authorities.Block) (valid : Authorities.validate a = .ok ())
+    (code : Digest) (state : Sig.Keccak.Shake256) (r : TallyLog.Row) :
+    Check (Authenticated a code state r) := do
+  match decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ r.raw with
+  | .error reason => throw reason
+  | .ok entry =>
+    require (entry.rowType.val == "count-row") "tally.rows"
+    let signed ← CountRow.verifyWith a valid 1 code entry r.body
+    let b := signed.body
+    match fingerprints : Lifecycle.checkHashes (fun _ => state.finish 48) b.fingerprints with
+    | .error reason => throw reason
+    | .ok unknown =>
+      return ⟨entry,decoded,signed,unknown,fingerprints⟩
 
 structure Verified (v : Lifecycle.Checked d code base) (state : Sig.Keccak.Shake256)
     (r : TallyLog.Row) where
@@ -57,22 +90,15 @@ structure Verified (v : Lifecycle.Checked d code base) (state : Sig.Keccak.Shake
   unknown : List String
   fingerprints : Lifecycle.checkHashes (fun _ => state.finish 48) signed.body.fingerprints = .ok unknown
   grouped : SumInput.Checked v signed.body.contestId (signed.body.groups.map CountRow.Group.group)
-  combined : Groups v grouped.contest.shape 0 signed.body.groups grouped.outputs
+  combined : Groups (parameters v) grouped.contest.shape 0 signed.body.groups grouped.outputs
 
 def row (v : Lifecycle.Checked d code base) (state : Sig.Keccak.Shake256)
     (r : TallyLog.Row) : Check (Verified v state r) := do
-  match decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ r.raw with
-  | .error reason => throw reason
-  | .ok entry =>
-    require (entry.rowType.val == "count-row") "tally.rows"
-    let signed ← CountRow.verifyWith d.election.authorities v.valid 1 code entry r.body
-    let b := signed.body
-    match fingerprints : Lifecycle.checkHashes (fun _ => state.finish 48) b.fingerprints with
-    | .error reason => throw reason
-    | .ok unknown =>
-      let grouped ← SumInput.verify v b.contestId (b.groups.map CountRow.Group.group)
-      let opened ← groups v grouped.contest.shape 0 b.groups grouped.outputs
-      return ⟨entry,decoded,signed,unknown,fingerprints,grouped,opened.down⟩
+  let auth ← authenticate d.election.authorities v.valid code state r
+  let b := auth.signed.body
+  let grouped ← SumInput.verify v b.contestId (b.groups.map CountRow.Group.group)
+  let opened ← groups (parameters v) grouped.contest.shape 0 b.groups grouped.outputs
+  return ⟨auth.entry,auth.decoded,auth.signed,auth.unknown,auth.fingerprints,grouped,opened.down⟩
 
 inductive Rows (v : Lifecycle.Checked d code base) :
     Sig.Keccak.Shake256 → List TallyLog.Row → List Result → Prop where

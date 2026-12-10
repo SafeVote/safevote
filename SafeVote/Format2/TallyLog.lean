@@ -31,16 +31,19 @@ def Input.fullRows (x : Input) (base : Lifecycle.Input) :=
 variable {caps : Definition.Caps} {mode : Definition.Mode} {pin code : Digest}
   {raw : Bytes} {d : Definition.Checked caps mode pin raw} {base : Lifecycle.Input}
 
-structure Anchored (v : Lifecycle.Checked d code base) (x : Input) where
+/-- Anchoring checks the original prefix and suffix bytes against the trust
+    pinned at lock. The caller separately authenticates the closed prefix. -/
+structure AnchoredWith (trust : Log.CheckpointTrust) (base : Lifecycle.Input) (x : Input) where
   log : Log.Verified
-  signed : d.election.authorities.trust.verify x.note = .ok log
+  signed : trust.verify x.note = .ok log
   size : (x.entries base).length = log.checkpoint.size
   root : Log.mth (x.entries base) = log.checkpoint.root
   projected : ∃ changes, RollPrefix.project (x.fullRows base) = .ok changes
 
-def anchor (v : Lifecycle.Checked d code base) (x : Input) : Check (Anchored v x) := do
+def anchorWith (trust : Log.CheckpointTrust) (base : Lifecycle.Input) (x : Input) :
+    Check (AnchoredWith trust base x) := do
   require (fits x) "limits.exceeded"
-  match signed : d.election.authorities.trust.verify x.note with
+  match signed : trust.verify x.note with
   | .error reason => throw reason
   | .ok log =>
     if size : (x.entries base).length = log.checkpoint.size then
@@ -51,7 +54,35 @@ def anchor (v : Lifecycle.Checked d code base) (x : Input) : Check (Anchored v x
         | .ok changes => return ⟨log,signed,size,root,changes,read⟩
     throw "log.root"
 
+abbrev Anchored (_v : Lifecycle.Checked d code base) (x : Input) :=
+  AnchoredWith d.election.authorities.trust base x
+
+def anchor (v : Lifecycle.Checked d code base) (x : Input) : Check (Anchored v x) :=
+  anchorWith d.election.authorities.trust base x
+
 variable {v : Lifecycle.Checked d code base} {x : Input}
+
+/-- The appended rows preserve the original checkpoint and exact closing
+    entry. The source can be any authenticated lifecycle with these facts. -/
+theorem AnchoredWith.extends_prefix {trust : Log.CheckpointTrust} {record : Lifecycle.Schedule}
+    {first : Log.Checkpoint} (a : AnchoredWith trust base x)
+    (positioned : Lifecycle.Positioned base record)
+    (length : base.snapshot.rows.length = first.size)
+    (root : Log.mth (base.snapshot.rows.map RollPrefix.Row.raw) = first.root) :
+    a.log.checkpoint.size = first.size + x.rows.length ∧
+      Log.mth ((x.entries base).take first.size) = first.root ∧
+      (x.entries base)[record.canvass.position]? =
+        some (LogEntry.codec.encode record.canvass.entry) := by
+  have bound : record.canvass.position < (base.snapshot.rows.map RollPrefix.Row.raw).length := by
+    rw [List.length_map, ← positioned.2.1]
+    omega
+  refine ⟨?_, ?_, ?_⟩
+  · rw [← a.size, Input.entries, List.length_append, List.length_map, List.length_map, ← length]
+  · rw [← length, Input.entries, List.take_append_of_le_length (by simp)]
+    rw [← List.map_take, List.take_length]
+    exact root
+  · rw [Input.entries, List.getElem?_append_left bound]
+    exact positioned.2.2.2
 
 /-- The final witnessed tree extends the earlier checkpoint by exactly
     the supplied suffix. The earlier checkpoint includes the canvass row.
@@ -61,25 +92,16 @@ theorem Anchored.extends_canvass (a : Anchored v x) :
     a.log.checkpoint.size = first.size + x.rows.length ∧
       Log.mth ((x.entries base).take first.size) = first.root ∧
       (x.entries base)[v.record.canvass.position]? =
-        some (LogEntry.codec.encode v.record.canvass.entry) := by
-  dsimp only
-  have length := v.admitted.view.witnessed.length
-  have bound : v.record.canvass.position < (base.snapshot.rows.map RollPrefix.Row.raw).length := by
-    rw [List.length_map, ← v.positioned.2.1]
-    omega
-  refine ⟨?_, ?_, ?_⟩
-  · rw [← a.size, Input.entries, List.length_append, List.length_map, List.length_map, ← length]
-  · rw [← length, Input.entries, List.take_append_of_le_length (by simp)]
-    rw [← List.map_take, List.take_length]
-    exact v.admitted.view.witnessed.root
-  · rw [Input.entries, List.getElem?_append_left bound]
-    exact v.positioned.2.2.2
+        some (LogEntry.codec.encode v.record.canvass.entry) :=
+  a.extends_prefix v.positioned v.admitted.view.witnessed.length v.admitted.view.witnessed.root
 
 /-- Consume the original stream through and including the canvass row.
     The boundary's chunks already include all named objects before it. -/
-def start (v : Lifecycle.Checked d code base) : Sig.Keccak.Shake256 :=
-  let b := v.record.canvass
+def startWith (b : Lifecycle.Boundary) : Sig.Keccak.Shake256 :=
   (b.stream.update (LogEntry.codec.encode b.entry)).update b.body
+
+def start (v : Lifecycle.Checked d code base) : Sig.Keccak.Shake256 :=
+  startWith v.record.canvass
 
 def advance (state : Sig.Keccak.Shake256) (r : Row) :=
   (state.update r.raw).update r.body
