@@ -11,7 +11,12 @@ fn main() {
     let tally = std::env::var_os("SAFEVOTE_TEST_TALLY");
     let pair = std::env::var_os("SAFEVOTE_TEST_AMENDED_AGREEMENT");
     let response = if let Some(dir) = pair.as_ref().cloned().or_else(|| std::env::var_os("SAFEVOTE_TEST_AGREEMENT")) {
-        let verify = if pair.is_some() { safevote::verify_amended_agreement } else { safevote::verify_agreement };
+        let verify = match (pair.is_some(), std::env::var_os("SAFEVOTE_TEST_TIMES").is_some()) {
+            (true, true) => safevote::verify_amended_agreement_report,
+            (false, true) => safevote::verify_agreement_report,
+            (true, false) => safevote::verify_amended_agreement,
+            (false, false) => safevote::verify_agreement,
+        };
         let dir = std::path::PathBuf::from(dir);
         let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
         let pin = read("definition.bin").try_into().unwrap();

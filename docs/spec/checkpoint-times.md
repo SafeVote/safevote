@@ -5,6 +5,24 @@ of them later. Keep the times for each copy separate. They answer “When
 did these signers say they saw this tree?” A valid signature cannot tell
 you if a newer tree exists.
 
+## Try the signed examples
+
+Run `make comparison-examples` from the repository root. It creates a new
+folder under `build/` and prints five commands you can run directly.
+Each subfolder includes individual public packets, the test pins in
+`pins.json` and paired CLI inputs. All keys and records are synthetic.
+
+| Example | Expected outcome |
+| --- | --- |
+| `renewed.pair` | Match with different final witness times |
+| `different-count-order.pair` | `refuse log.tally-conflict` |
+| `same-record.pair` | Match with identical times |
+| `different-decision.pair` | `refuse log.canvass-conflict` despite identical totals |
+| `wrong-total.pair` | `refuse tally.combine` because one record fails its own recount |
+
+These pins come from the test fixtures. In a real comparison, authenticate
+the pins separately from the sources of both records.
+
 ## Run the check
 
 Run `make verify-agreement-report` for synthetic records, or supply the

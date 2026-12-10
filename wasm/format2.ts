@@ -3,6 +3,10 @@
 import { canvassResponse, canvassShape } from "../clients/typescript/canvass-response.ts";
 import { admissionResponse, admissionShape } from "../clients/typescript/admission-response.ts";
 import { definitionResponse, definitionShape } from "../clients/typescript/definition-response.ts";
+import {
+  agreementReportResponse,
+  MAX_AGREEMENT_REPORT_BYTES,
+} from "../clients/typescript/agreement-report-response.ts";
 import { agreementResponse } from "../clients/typescript/agreement-response.ts";
 import {
   tallyLimit,
@@ -129,6 +133,11 @@ export type Format2 = {
     left: Uint8Array,
     right: Uint8Array,
   ): Uint8Array;
+  /** Recount both SVT1 packets and return both sets of signed checkpoint details.
+   * The timestamps alone do not establish freshness. */
+  verifyAgreementReport: Format2["verifyAgreement"];
+  /** The same report for a pair of amended SVX1 records. */
+  verifyAmendedAgreementReport: Format2["verifyAgreement"];
   verifyRecorded(
     mode: "test" | "live",
     definitionPin: Uint8Array,
@@ -189,6 +198,13 @@ type Reactor = {
   ): number;
   verify_agreement(this: void, mode: number, address: number, length: number): number;
   verify_amended_agreement(this: void, mode: number, address: number, length: number): number;
+  verify_agreement_report(this: void, mode: number, address: number, length: number): number;
+  verify_amended_agreement_report(
+    this: void,
+    mode: number,
+    address: number,
+    length: number,
+  ): number;
   verify_tally(this: void, mode: number, address: number, length: number): number;
   verify_definition(this: void, mode: number, address: number, length: number): number;
   verify_admissions(this: void, mode: number, address: number, length: number): number;
@@ -238,6 +254,8 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_extension",
     "verify_agreement",
     "verify_amended_agreement",
+    "verify_agreement_report",
+    "verify_amended_agreement_report",
     "verify_tally",
     "verify_definition",
     "verify_admissions",
@@ -336,6 +354,8 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_extension,
     verify_agreement,
     verify_amended_agreement,
+    verify_agreement_report,
+    verify_amended_agreement_report,
     verify_tally,
     verify_definition,
     verify_admissions,
@@ -414,8 +434,19 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
         right,
       );
       return withInput(bytes, (address, length) => {
-        const verify = kind === "amended-agreement" ? verify_amended_agreement : verify_agreement;
+        const verify = {
+          agreement: verify_agreement,
+          "amended-agreement": verify_amended_agreement,
+          "agreement-report": verify_agreement_report,
+          "amended-agreement-report": verify_amended_agreement_report,
+        }[kind];
         const result = verify(mode === "test" ? 0 : 1, address, length);
+        if (kind === "agreement-report" || kind === "amended-agreement-report")
+          return agreementReportResponse(
+            replyView(result, MAX_AGREEMENT_REPORT_BYTES + 1).slice(),
+            leftSize,
+            rightSize,
+          );
         return agreementResponse(replyView(result, 256).slice(), leftSize, rightSize);
       });
     };
@@ -498,6 +529,8 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     },
     verifyAgreement: agreement("agreement"),
     verifyAmendedAgreement: agreement("amended-agreement"),
+    verifyAgreementReport: agreement("agreement-report"),
+    verifyAmendedAgreementReport: agreement("amended-agreement-report"),
     verifyExtension(mode, definitionPin, electionCode, earlier, later) {
       const { bytes, first, second } = extensionInput(
         mode,

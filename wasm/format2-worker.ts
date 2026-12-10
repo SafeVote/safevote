@@ -3,6 +3,7 @@
 import { canvassResponse, canvassShape } from "../clients/typescript/canvass-response.ts";
 import { admissionResponse, admissionShape } from "../clients/typescript/admission-response.ts";
 import { definitionResponse, definitionShape } from "../clients/typescript/definition-response.ts";
+import { agreementReportResponse } from "../clients/typescript/agreement-report-response.ts";
 import { agreementResponse } from "../clients/typescript/agreement-response.ts";
 import {
   amendedTallyShape,
@@ -297,7 +298,10 @@ export async function createFormat2Worker(
       );
       return request(
         { kind, mode, bytes },
-        (value) => agreementResponse(value, leftSize, rightSize),
+        (value) =>
+          (kind === "agreement-report" || kind === "amended-agreement-report"
+            ? agreementReportResponse
+            : agreementResponse)(value, leftSize, rightSize),
         [bytes.buffer],
       );
     };
@@ -396,6 +400,8 @@ export async function createFormat2Worker(
     },
     verifyAgreement: agreement("agreement"),
     verifyAmendedAgreement: agreement("amended-agreement"),
+    verifyAgreementReport: agreement("agreement-report"),
+    verifyAmendedAgreementReport: agreement("amended-agreement-report"),
     async verifyExtension(mode, definitionPin, electionCode, earlier, later) {
       available();
       const { bytes, first, second } = extensionInput(

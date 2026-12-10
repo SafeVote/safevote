@@ -13,7 +13,9 @@ let operations: [(String, Verify)] = [
 ]
 let amendedAgreement = environment["SAFEVOTE_TEST_AMENDED_AGREEMENT"]
 if let directory = amendedAgreement ?? environment["SAFEVOTE_TEST_AGREEMENT"] {
-    let verifyPair = amendedAgreement == nil ? SafeVote.verifyAgreement : SafeVote.verifyAmendedAgreement
+    let verifyPair = environment["SAFEVOTE_TEST_TIMES"] == nil
+        ? (amendedAgreement == nil ? SafeVote.verifyAgreement : SafeVote.verifyAmendedAgreement)
+        : (amendedAgreement == nil ? SafeVote.verifyAgreementReport : SafeVote.verifyAmendedAgreementReport)
     let base = URL(fileURLWithPath: directory, isDirectory: true)
     let pin = try Data(contentsOf: base.appendingPathComponent("definition.bin"))
     let code = try Data(contentsOf: base.appendingPathComponent("election.bin"))

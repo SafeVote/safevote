@@ -10,6 +10,8 @@ import {
   verifyAmendedBallot,
   verifyTally,
   verifyAgreement,
+  verifyAgreementReport,
+  verifyAmendedAgreementReport,
   verifyAmendedAgreement,
   verifyExtension,
   verifyMyRecording,
@@ -49,7 +51,13 @@ if (folder !== undefined) {
   assert.throws(() => verify(executable, "test", pin, code, new Uint8Array(16777217)), RangeError);
   process.stdout.write(verify(executable, "test", pin, code, packet));
 } else if (agreement !== undefined) {
-  const compare = amendedAgreement === undefined ? verifyAgreement : verifyAmendedAgreement;
+  const compare = process.env["SAFEVOTE_TEST_TIMES"]
+    ? amendedAgreement === undefined
+      ? verifyAgreementReport
+      : verifyAmendedAgreementReport
+    : amendedAgreement === undefined
+      ? verifyAgreement
+      : verifyAmendedAgreement;
   const read = (name: string): Buffer => readFileSync(join(agreement, name));
   const pin = read("definition.bin"),
     code = read("election.bin");

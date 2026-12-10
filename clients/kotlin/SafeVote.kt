@@ -64,6 +64,22 @@ object SafeVote {
         return verifyAmendedAgreementNative(mode.code, definitionPin, electionCode, left, right)
     }
 
+    /** Independently verify two SVT1 packets under the same trusted pins.
+     * Returns signed times as JSON or "refuse <code>" as UTF-8 bytes. */
+    @JvmStatic fun verifyAgreementReport(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                                   left: ByteArray, right: ByteArray): ByteArray {
+        require(left.isNotEmpty() && right.isNotEmpty()) { "Expected two nonempty tally packets" }
+        return verifyAgreementReportNative(mode.code, definitionPin, electionCode, left, right)
+    }
+
+    /** Independently verify two SVX1 packets under the same trusted pins.
+     * Returns signed times as JSON or "refuse <code>" as UTF-8 bytes. */
+    @JvmStatic fun verifyAmendedAgreementReport(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                                   left: ByteArray, right: ByteArray): ByteArray {
+        require(left.isNotEmpty() && right.isNotEmpty()) { "Expected two nonempty tally packets" }
+        return verifyAmendedAgreementReportNative(mode.code, definitionPin, electionCode, left, right)
+    }
+
     /** Replay both recordings. Equal logs are consistent. No freshness claim. */
     @JvmStatic fun verifyExtension(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
                                    earlier: ByteArray, later: ByteArray): ByteArray {
@@ -107,6 +123,14 @@ object SafeVote {
                                                           right: ByteArray): ByteArray
 
     @JvmStatic private external fun verifyAmendedAgreementNative(mode: Int, definitionPin: ByteArray,
+                                                          electionCode: ByteArray, left: ByteArray,
+                                                          right: ByteArray): ByteArray
+
+    @JvmStatic private external fun verifyAgreementReportNative(mode: Int, definitionPin: ByteArray,
+                                                          electionCode: ByteArray, left: ByteArray,
+                                                          right: ByteArray): ByteArray
+
+    @JvmStatic private external fun verifyAmendedAgreementReportNative(mode: Int, definitionPin: ByteArray,
                                                           electionCode: ByteArray, left: ByteArray,
                                                           right: ByteArray): ByteArray
 

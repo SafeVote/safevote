@@ -13,6 +13,8 @@ async function execute(job: Job): Promise<unknown> {
   }
   if (!verifier) throw Error("wasm-init");
   switch (job.kind) {
+    case "agreement-report":
+    case "amended-agreement-report":
     case "amended-agreement":
     case "agreement":
     case "extension": {
@@ -24,6 +26,9 @@ async function execute(job: Job): Promise<unknown> {
         job.bytes.subarray(68, cut),
         job.bytes.subarray(cut),
       ] as const;
+      if (job.kind === "agreement-report") return verifier.verifyAgreementReport(...args);
+      if (job.kind === "amended-agreement-report")
+        return verifier.verifyAmendedAgreementReport(...args);
       if (job.kind === "amended-agreement") return verifier.verifyAmendedAgreement(...args);
       return job.kind === "agreement"
         ? verifier.verifyAgreement(...args)

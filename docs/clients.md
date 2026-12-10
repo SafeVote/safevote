@@ -172,6 +172,17 @@ valid records. Preserve both copies for investigation. Use the single
 recount for totals and unchecked fingerprint names. Agreement cannot
 establish whether the records came from independent sources or are current.
 
+## Read both sets of checkpoint times
+
+To receive a [signed times report](spec/checkpoint-times.md), keep the
+same arguments and append `Report` to either comparison method in Swift,
+Kotlin, Node and the browser. Python and Rust expose
+`verify_agreement_report` and `verify_amended_agreement_report`. The C
+symbols are `safevote_verify_agreement_report_v1` and
+`safevote_verify_amended_agreement_report_v1`. Check for a refusal first,
+then decode the owned UTF-8 JSON. Preserve the side and checkpoint for
+each signer. The records can agree while the signature times differ.
+
 ## Remote recount
 
 Each host can send `["safevote-1","box-recount",pin,[ticket,rows]]` using its existing byte adapter. Obtain the pin independently, parse the public rows in order and supply an empty array instead of a ticket for a result-only check. Inspect both the verified count and the receipt disposition. [All five host tests](../scripts/check-clients.sh) replay the [sample](../examples/box-1/) and require rejection after changing the claimed total. The 1 MiB request cap still applies. Use the [incremental CLI](box-wire.md#interfaces-and-claims) for larger archives. The new voting flow runs in a browser. The native mobile shells still package the separate practice election.

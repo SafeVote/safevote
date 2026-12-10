@@ -296,6 +296,7 @@ help:
 	  'make dev        Start a temporary election on this computer' \
 	  'make verify     Check two sample receipts in Lean, offline' \
 	  'make verify-recorded  Replay the signed format 2 ballot fixture' \
+	  'make comparison-examples  Write synthetic public records and paired files for offline checks' \
 	  'make verify-agreement-report   Inspect both sources’ signed checkpoint times' \
 	  'make verify-amended-agreement  Compare two complete amended election histories' \
 	  'make verify-amended-tally    Recount signed totals after definition changes' \
@@ -336,6 +337,10 @@ doctor:
 
 dev: doctor build web
 	node scripts/dev/server.ts
+
+.PHONY: comparison-examples
+comparison-examples: build
+	node scripts/comparison-examples.ts
 
 .PHONY: verify-agreement-report
 verify-agreement-report: build

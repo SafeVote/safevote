@@ -255,6 +255,15 @@ does not bound total process memory. Two large recounts can exceed the
 normal 30-second worker timeout. Treat cancellation and timeouts as
 incomplete checks. Never display them as a conflict or a successful count.
 
+### Inspect signed times on both copies
+
+Use `verifyAgreementReport` for SVT1 or `verifyAmendedAgreementReport` for
+SVX1 with the same pair of packets and pins. Both the worker and direct
+API return the [report](../docs/spec/checkpoint-times.md) as UTF-8 bytes,
+or the short refusal. The [offline check](test-agreement-report.ts)
+compares the bytes to native Lean, including a renewed witness signature.
+The worker rejects an inconsistent root or duplicate signer index.
+
 ### Test a signed tally on a phone
 
 Run `make wasm-tally-device` to build `build/device/tally-4.html`.

@@ -22,6 +22,7 @@ os.environ.pop("SAFEVOTE_TEST_AMENDED_TALLY", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_CANVASS", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_BALLOT", None)
 os.environ.pop("SAFEVOTE_TEST_AGREEMENT", None)
+os.environ.pop("SAFEVOTE_TEST_TIMES", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_AGREEMENT", None)
 
 def check(name, document, expected):
@@ -106,11 +107,12 @@ with tempfile.TemporaryDirectory() as directory:
 
 def check_agreement(directory, pins, operation, variable):
     files = Path(directory)
-    def agreement(left, right, expected):
+    def agreement(left, right, expected, times=False):
         (files / "left.bin").write_bytes(left)
         (files / "right.bin").write_bytes(right)
         result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                env={**os.environ, variable: directory}, check=True)
+                                env={**os.environ, variable: directory,
+                                     **({"SAFEVOTE_TEST_TIMES": "1"} if times else {})}, check=True)
         if result.stdout != expected:
             raise SystemExit(f"{client} returned a different agreement verdict: {result.stdout!r}")
     valid = (files / "valid.bin").read_bytes()
@@ -120,6 +122,12 @@ def check_agreement(directory, pins, operation, variable):
     agreement(valid, (files / "empty.bin").read_bytes(), b"refuse log.canvass-conflict")
     agreement((files / "wrongTotal.bin").read_bytes(), valid, b"refuse tally.combine")
     agreement(valid, valid[:-1], b"refuse invalid-wire")
+    report_command = operation.replace("tally", "agreement-report")
+    paired = len(valid).to_bytes(4, "big") + valid + valid
+    times = subprocess.check_output(
+        [".lake/build/bin/safevote", report_command, "test", *pins], input=paired).removesuffix(b"\n")
+    agreement(valid, valid, times, times=True)
+    agreement(valid, (files / "empty.bin").read_bytes(), b"refuse log.canvass-conflict", times=True)
     agreement(bytes(16 * 1024 * 1024), bytes(16 * 1024 * 1024), b"refuse invalid-wire")
 
 # Both signed decisions and fingerprint failures must survive the binding.
@@ -326,7 +334,10 @@ amended_pair = os.getenv("SAFEVOTE_TEST_AMENDED_AGREEMENT")
 agreement = amended_pair or os.getenv("SAFEVOTE_TEST_AGREEMENT")
 if agreement:
     root = pathlib.Path(agreement)
-    compare_pair = api.verify_amended_agreement if amended_pair else api.verify_agreement
+    if os.getenv("SAFEVOTE_TEST_TIMES"):
+        compare_pair = api.verify_amended_agreement_report if amended_pair else api.verify_agreement_report
+    else:
+        compare_pair = api.verify_amended_agreement if amended_pair else api.verify_agreement
     sys.stdout.buffer.write(compare_pair("test", (root / "definition.bin").read_bytes(),
         (root / "election.bin").read_bytes(), (root / "left.bin").read_bytes(),
         (root / "right.bin").read_bytes()))

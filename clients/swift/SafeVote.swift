@@ -96,6 +96,20 @@ public enum SafeVote {
         try verifyPair(mode, definitionPin, electionCode, left, right, safevote_verify_amended_agreement_v1)
     }
 
+    /// Independently verify two SVT1 packets under the same trusted pins.
+    /// Returns signed times as JSON or "refuse <code>" as UTF-8 bytes.
+    public static func verifyAgreementReport(mode: Mode, definitionPin: Data, electionCode: Data,
+                                       left: Data, right: Data) throws -> Data {
+        try verifyPair(mode, definitionPin, electionCode, left, right, safevote_verify_agreement_report_v1)
+    }
+
+    /// Independently verify two SVX1 packets under the same trusted pins.
+    /// Returns signed times as JSON or "refuse <code>" as UTF-8 bytes.
+    public static func verifyAmendedAgreementReport(mode: Mode, definitionPin: Data, electionCode: Data,
+                                       left: Data, right: Data) throws -> Data {
+        try verifyPair(mode, definitionPin, electionCode, left, right, safevote_verify_amended_agreement_report_v1)
+    }
+
     /// Replay both recordings. Equal logs are consistent. No freshness claim.
     public static func verifyExtension(mode: Mode, definitionPin: Data, electionCode: Data,
                                        earlier: Data, later: Data) throws -> Data {

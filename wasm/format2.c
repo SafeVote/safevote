@@ -134,6 +134,8 @@ const char *verify_amended_ballot(uint32_t mode, const uint8_t *raw, size_t leng
 
 extern lean_object *safevote_lean_agreement_v1(uint32_t, lean_object *);
 extern lean_object *safevote_lean_amended_agreement_v1(uint32_t, lean_object *);
+extern lean_object *safevote_lean_agreement_report_v1(uint32_t, lean_object *);
+extern lean_object *safevote_lean_amended_agreement_report_v1(uint32_t, lean_object *);
 
 /* Pins, a big-endian left length and two public SVT1 or SVX1 packets.
    Lean checks the per-packet bounds before verifying either tally. */
@@ -151,4 +153,12 @@ const char *verify_agreement(uint32_t mode, const uint8_t *raw, size_t length) {
 
 const char *verify_amended_agreement(uint32_t mode, const uint8_t *raw, size_t length) {
     return verify_pair(mode, raw, length, safevote_lean_amended_agreement_v1);
+}
+
+const char *verify_agreement_report(uint32_t mode, const uint8_t *raw, size_t length) {
+    return verify_pair(mode, raw, length, safevote_lean_agreement_report_v1);
+}
+
+const char *verify_amended_agreement_report(uint32_t mode, const uint8_t *raw, size_t length) {
+    return verify_pair(mode, raw, length, safevote_lean_amended_agreement_report_v1);
 }

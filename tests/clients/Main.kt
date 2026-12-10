@@ -16,7 +16,13 @@ fun main() {
     val fixture = System.getenv("SAFEVOTE_TEST_SEAL_FIXTURE")
     val response = when {
         agreement != null -> {
-            val verifyPair = if (amendedAgreement != null) SafeVote::verifyAmendedAgreement else SafeVote::verifyAgreement
+            val times = System.getenv("SAFEVOTE_TEST_TIMES") != null
+            val verifyPair = when {
+                times && amendedAgreement != null -> SafeVote::verifyAmendedAgreementReport
+                times -> SafeVote::verifyAgreementReport
+                amendedAgreement != null -> SafeVote::verifyAmendedAgreement
+                else -> SafeVote::verifyAgreement
+            }
             val pin = File(agreement, "definition.bin").readBytes()
             val code = File(agreement, "election.bin").readBytes()
             val left = File(agreement, "left.bin").readBytes()

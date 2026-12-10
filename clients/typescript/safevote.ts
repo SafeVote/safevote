@@ -1,3 +1,4 @@
+import { agreementReportResponse, MAX_AGREEMENT_REPORT_BYTES } from "./agreement-report-response.ts";
 import { agreementResponse } from "./agreement-response.ts";
 import { canvassResponse, canvassShape } from "./canvass-response.ts";
 import { admissionResponse, admissionShape } from "./admission-response.ts";
@@ -99,8 +100,27 @@ export function verifyAmendedAgreement(
   return compareTallies("verify-amended-agreement", executable, mode, definitionPin, electionCode, left, right);
 }
 
+/** Compare two SVT1 records and return both sets of signed times. */
+export function verifyAgreementReport(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, left: Uint8Array, right: Uint8Array,
+): Uint8Array {
+  return compareTallies("verify-agreement-report", executable, mode, definitionPin, electionCode, left, right);
+}
+
+/** Compare two SVX1 records and return both sets of signed times. */
+export function verifyAmendedAgreementReport(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, left: Uint8Array, right: Uint8Array,
+): Uint8Array {
+  return compareTallies("verify-amended-agreement-report", executable, mode, definitionPin, electionCode, left, right);
+}
+
+type Comparison = "verify-agreement" | "verify-amended-agreement"
+  | "verify-agreement-report" | "verify-amended-agreement-report";
+
 function compareTallies(
-  command: "verify-agreement" | "verify-amended-agreement",
+  command: Comparison,
   executable: string, mode: "test" | "live", definitionPin: Uint8Array,
   electionCode: Uint8Array, left: Uint8Array, right: Uint8Array,
 ): Uint8Array {
@@ -157,7 +177,7 @@ function checkViews(
   mode: "test" | "live",
   definitionPin: Uint8Array,
   electionCode: Uint8Array,
-  command: "verify-recorded" | "verify-extension" | "verify-tally" | "verify-amended-tally" | "verify-agreement" | "verify-amended-agreement" | "verify-definition" | "verify-amended-ballot" | "verify-admissions" | "verify-amended-canvass",
+  command: "verify-recorded" | "verify-extension" | "verify-tally" | "verify-amended-tally" | Comparison | "verify-definition" | "verify-amended-ballot" | "verify-admissions" | "verify-amended-canvass",
   input: Uint8Array,
 ): Uint8Array {
   if (
@@ -170,7 +190,11 @@ function checkViews(
     throw RangeError("invalid recorded-ballot input");
   const pin = Buffer.from(definitionPin).toString("hex");
   const code = Buffer.from(electionCode).toString("hex");
-  const result = runPublicVerifier(executable, [command, mode, pin, code], input, command === "verify-tally" || command === "verify-amended-tally" || command === "verify-definition" || command === "verify-admissions" || command === "verify-amended-canvass" ? tallyLimit + 1 : 1024);
+  const detailed = command === "verify-agreement-report" || command === "verify-amended-agreement-report";
+  const large = command === "verify-tally" || command === "verify-amended-tally" ||
+    command === "verify-definition" || command === "verify-admissions" || command === "verify-amended-canvass";
+  const cap = detailed ? MAX_AGREEMENT_REPORT_BYTES + 1 : large ? tallyLimit + 1 : 1024;
+  const result = runPublicVerifier(executable, [command, mode, pin, code], input, cap);
   if (result.error) throw result.error;
   if (command === "verify-amended-canvass") {
     if (result.stdout.at(-1) !== 10) throw Error("incomplete canvass response");
@@ -185,11 +209,13 @@ function checkViews(
     const { entryCount, amendmentCount } = definitionShape(input);
     return definitionResponse(result.stdout.subarray(0, -1), entryCount, amendmentCount, result.status);
   }
-  if (command === "verify-agreement" || command === "verify-amended-agreement") {
-    const shape = command === "verify-agreement" ? tallyShape : amendedTallyShape;
+  if (detailed || command === "verify-agreement" || command === "verify-amended-agreement") {
+    const shape = command === "verify-agreement" || command === "verify-agreement-report"
+      ? tallyShape : amendedTallyShape;
     if (result.stdout.at(-1) !== 10) throw Error("incomplete agreement response");
     const split = 4 + new DataView(input.buffer, input.byteOffset, 4).getUint32(0);
-    return agreementResponse(result.stdout.subarray(0,-1), shape(input.subarray(4, split)).size,
+    const decode = detailed ? agreementReportResponse : agreementResponse;
+    return decode(result.stdout.subarray(0,-1), shape(input.subarray(4, split)).size,
       shape(input.subarray(split)).size, result.status);
   }
   if (command === "verify-tally" || command === "verify-amended-tally") {

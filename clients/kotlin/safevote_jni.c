@@ -71,6 +71,7 @@ JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_seal(
 
 enum verification {
     VERIFY_RECORDED, VERIFY_EXTENSION, VERIFY_TALLY, VERIFY_AGREEMENT, VERIFY_AMENDED_AGREEMENT,
+    VERIFY_AGREEMENT_REPORT, VERIFY_AMENDED_AGREEMENT_REPORT,
     VERIFY_DEFINITION, VERIFY_AMENDED_BALLOT, VERIFY_ADMISSIONS, VERIFY_AMENDED_CANVASS,
     VERIFY_AMENDED_TALLY
 };
@@ -90,23 +91,25 @@ static jbyteArray verify(JNIEnv *env, enum verification operation, jint mode,
     if ((*env)->ExceptionCheck(env)) return NULL;
     uint8_t *input, *output = NULL;
     size_t input_len, output_len = 0;
+    const int agreement = operation == VERIFY_AGREEMENT || operation == VERIFY_AMENDED_AGREEMENT ||
+        operation == VERIFY_AGREEMENT_REPORT || operation == VERIFY_AMENDED_AGREEMENT_REPORT;
     const jsize limit = operation == VERIFY_DEFINITION || operation == VERIFY_AMENDED_BALLOT ||
         operation == VERIFY_ADMISSIONS || operation == VERIFY_AMENDED_CANVASS
         ? SAFEVOTE_MAX_DEFINITION_BYTES_V1
-        : operation == VERIFY_TALLY || operation == VERIFY_AGREEMENT ||
-          operation == VERIFY_AMENDED_AGREEMENT || operation == VERIFY_AMENDED_TALLY
+        : agreement || operation == VERIFY_TALLY || operation == VERIFY_AMENDED_TALLY
         ? SAFEVOTE_MAX_TALLY_BYTES_V1 : SAFEVOTE_MAX_RECORDED_BYTES_V1;
     if (!copy_input(env, evidence, limit, &input, &input_len)) return NULL;
     int status;
-    if (operation == VERIFY_EXTENSION || operation == VERIFY_AGREEMENT ||
-        operation == VERIFY_AMENDED_AGREEMENT) {
+    if (operation == VERIFY_EXTENSION || agreement) {
         uint8_t *second;
         size_t second_len;
         if (!copy_input(env, later, limit, &second, &second_len)) {
             free(input);
             return NULL;
         }
-        status = (operation == VERIFY_AMENDED_AGREEMENT ? safevote_verify_amended_agreement_v1
+        status = (operation == VERIFY_AMENDED_AGREEMENT_REPORT ? safevote_verify_amended_agreement_report_v1
+                : operation == VERIFY_AGREEMENT_REPORT ? safevote_verify_agreement_report_v1
+                : operation == VERIFY_AMENDED_AGREEMENT ? safevote_verify_amended_agreement_v1
                 : operation == VERIFY_AGREEMENT ? safevote_verify_agreement_v1
                                                 : safevote_verify_extension_v1)(
             (uint32_t)mode, pin, sizeof pin, code, sizeof code,
@@ -197,4 +200,18 @@ JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyAmendedAgreementNa
         jbyteArray left, jbyteArray right) {
     (void)cls;
     return verify(env, VERIFY_AMENDED_AGREEMENT, mode, definition, election, left, right);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyAgreementReportNative(
+        JNIEnv *env, jclass cls, jint mode, jbyteArray definition, jbyteArray election,
+        jbyteArray left, jbyteArray right) {
+    (void)cls;
+    return verify(env, VERIFY_AGREEMENT_REPORT, mode, definition, election, left, right);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyAmendedAgreementReportNative(
+        JNIEnv *env, jclass cls, jint mode, jbyteArray definition, jbyteArray election,
+        jbyteArray left, jbyteArray right) {
+    (void)cls;
+    return verify(env, VERIFY_AMENDED_AGREEMENT_REPORT, mode, definition, election, left, right);
 }
