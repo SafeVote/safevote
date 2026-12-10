@@ -1,6 +1,6 @@
 // One local synthetic election. Keep private test files away from both
 // origins and expose no device-signing route. Signers retire with the CLI.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { RecordingStore } from "../../remote/format2/coordinator.ts";
@@ -20,7 +20,7 @@ import { management, pollAccess } from "../../remote/organizer/management.ts";
 import type { PollDirectory, PollBinding } from "../../remote/organizer/approval-store.ts";
 import { bindLifecycle } from "../../remote/organizer/lifecycle.ts";
 import type { ManageFormat2 } from "../../remote/organizer/format2.ts";
-import { privateAssignment } from "./assignment.ts";
+import { assignmentFiles, privateAssignment } from "./assignment.ts";
 import { deviceGate } from "./device-gate.ts";
 import { signFile } from "./file-signer.ts";
 import { voterAssets } from "./voter-assets.ts";
@@ -67,14 +67,14 @@ export async function runPoll(options: Options): Promise<void> {
   };
   const folder = resolve("build", "reviews", id, "private");
   mkdirSync(folder, { mode: 0o700 });
-  const paths = new Set<string>();
-  function assignment(name: string, bytes: () => Buffer) {
-    const path = join(folder, name + ".json");
-    if (!paths.has(name)) {
-      writeFileSync(path, bytes(), { mode: 0o600, flag: "wx" });
-      paths.add(name);
-    }
+  const issue = assignmentFiles(folder);
+  function assignment(name: "Primary" | "Second" | "Replacement", create: () => Buffer) {
+    const { path, code } = issue(name, create);
     console.log(name + " assignment " + path);
+    console.log(name + " assignment code " + code);
+  }
+  function primaryAssignment() {
+    assignment("Primary", () => privateAssignment(pins, primary.handle, { ...primary, history }));
   }
 
   const assets = voterAssets(fileURLToPath(new URL("../../build/format2-voter/", import.meta.url)));
@@ -174,18 +174,16 @@ export async function runPoll(options: Options): Promise<void> {
               port = Number(new URL(site.origin).port);
               console.log("Voter site " + site.origin);
               console.log(
-                "Keep assignment files private. Keep the voting page visible and compare the signing request digest before approving.",
+                "Keep assignment files private. Enter the assignment code from this terminal on the voting page. Keep the page visible and compare the signing request digest before approving.",
               );
               console.log(
                 "Reload the two organizer dashboards to review a key replacement or close voting. Save the final record before quitting.",
               );
-              assignment("Primary", () =>
-                privateAssignment(pins, primary.handle, { ...primary, history }),
-              );
+              primaryAssignment();
             }
             for (;;) {
               const command = await prompt(
-                "Enter primary, second or replacement followed by a request file path to sign. Enter second or replacement alone for that assignment, restart to reopen the poll, revoke registrar or revoke operator to remove access, assign registrar or assign operator to fill a vacancy, or quit to retire all devices.",
+                "Enter primary, second or replacement followed by a request file path to sign. Enter a device name alone for its assignment and code, restart to reopen the poll, revoke registrar or revoke operator to remove access, assign registrar or assign operator to fill a vacancy, or quit to retire all devices.",
               );
               if (command === "quit") return;
               if (command === "restart") break;
@@ -204,6 +202,11 @@ export async function runPoll(options: Options): Promise<void> {
               }
               if (devices.closed()) {
                 console.log("Voting has closed. Save the record on the closing dashboard.");
+                continue;
+              }
+              if (command === "primary") {
+                if (devices.allowed("primary")) primaryAssignment();
+                else console.log("That device is not active.");
                 continue;
               }
               if (command === "second") {

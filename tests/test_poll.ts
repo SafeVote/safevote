@@ -139,6 +139,18 @@ async function expectLine(pattern: RegExp) {
 async function valueAfter(label: string) {
   return (await expectLine(new RegExp("^" + label + " "))).slice(label.length).trim();
 }
+async function issuedAssignment(name: "Primary" | "Replacement" | "Second") {
+  const path = await valueAfter(name + " assignment");
+  assert(isAbsolute(path));
+  const label = name + " assignment code ";
+  const line = await lines.next();
+  assert(!line.done && line.value.startsWith(label), "Missing " + name + " assignment code");
+  const code = line.value.slice(label.length);
+  const digest = createHash("sha256").update(readFileSync(path)).digest("hex");
+  assert(code === digest, name + " assignment code mismatch");
+  return { path, code };
+}
+
 function send(command: string) {
   child.stdin.write(command + "\n");
 }
@@ -261,9 +273,8 @@ try {
     assert.equal(crossOrigin.status(), 403);
     assert.deepEqual(parse(await crossOrigin.text()), { error });
   }
-  const primaryAssignment = await valueAfter("Primary assignment");
-  assert(isAbsolute(primaryAssignment));
-  const folder = dirname(primaryAssignment);
+  const primaryAssignment = await issuedAssignment("Primary");
+  const folder = dirname(primaryAssignment.path);
   const ballotDatabase = join(folder, "test.sqlite");
   const prefixPath = join(folder, "prefix.sqlite");
   const prefixFile = lstatSync(prefixPath);
@@ -312,23 +323,27 @@ try {
     const assignment =
       role === "primary"
         ? primaryAssignment
-        : await valueAfter(role === "second" ? "Second assignment" : "Replacement assignment");
-    assert(isAbsolute(assignment));
+        : await issuedAssignment(role === "second" ? "Second" : "Replacement");
     if (role === "replacement") {
-      const issued = readFileSync(assignment);
+      const issued = readFileSync(assignment.path);
       await restart(true);
       await expectNoOperation(admin);
       send("primary /unavailable");
       await expectLine(/^That device is not active/);
       send("replacement");
-      assert.equal(await valueAfter("Replacement assignment"), assignment);
-      assert(readFileSync(assignment).equals(issued));
+      assert.deepEqual(await issuedAssignment("Replacement"), assignment);
+      assert(readFileSync(assignment.path).equals(issued));
     }
-    assert.equal(dirname(assignment), folder);
+    if (role === "second") {
+      send("second");
+      assert.deepEqual(await issuedAssignment("Second"), assignment);
+    }
+    assert.equal(dirname(assignment.path), folder);
     assert.equal(existsSync(ballotDatabase), !postgres);
     await voter.bringToFront();
     await voter.goto(site);
-    await voter.getByTestId("assignment").setInputFiles(assignment);
+    await voter.getByTestId("assignment-code").fill(assignment.code);
+    await voter.getByTestId("assignment").setInputFiles(assignment.path);
     assert.equal(await voter.getByTestId("question").textContent(), question);
     await voter.getByTestId(role === "primary" ? "yes" : "no").check();
     await voter.getByTestId("review").click();

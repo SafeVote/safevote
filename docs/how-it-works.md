@@ -46,7 +46,7 @@ sequenceDiagram
 
 The **election code** is a 64-character value computed from the ballot text, the voting dates, the list of voting keys and the public keys of the people who run the election. Your phone recomputes it from what the voting site sends and refuses to continue if the two differ. It works like checking the serial number on an official form against the number printed in a notice you already trust. Change one candidate name or one operator and the code changes.
 
-**What you can check yourself.** Compare the [sample fingerprint](../examples/box-1/fingerprint.txt) with the calculation in the [wire format](box-wire.md#hash-and-proof-statements). The [Format 2 voter](../ui/format2-voter/README.md) requires both a definition pin and an election code in the assignment.
+**What you can check yourself.** Compare the [sample fingerprint](../examples/box-1/fingerprint.txt) with the calculation in the [wire format](box-wire.md#hash-and-proof-statements). The [Format 2 voter](../ui/format2-voter/README.md) uses a definition pin and an election code inside the private assignment. Before selecting the file, paste the separate SHA-256 assignment code from the trusted terminal. It identifies the exact file, including the private retry key.
 
 **What it relies on.** You must get the code through a channel you trust, separately from the site and from any results file. Someone who gives you both a false notice and a false election can mislead you. The code proves which election you opened. It does not prove who should be on the voter list.
 

@@ -30,7 +30,7 @@ The [operator terminal](../scripts/dev/role-terminal.ts) parses commands, presen
 
 ## Voter and offline tools
 
-The [hosted Format 2 voter](../ui/format2-voter/README.md) keeps the current screen and choices in plain data. Its host passes selected files to the assignment and signature readers. The view never sees the assignment contents, retry key or pending packet. The session provides the request and receipt only to the download port.
+The [hosted Format 2 voter](../ui/format2-voter/README.md) keeps the current screen and choices in plain data. The voter pastes the separately supplied SHA-256 code before selecting the assignment file. The view passes both to `open(file, expected)` and clears the field. The session checks for exactly 64 lowercase hexadecimal digits. The [file reader](../ui/format2-voter/assignment.ts) hashes the complete file with Web Crypto and decodes the same bytes only if the code matches. The assignment code, file contents, retry key and pending packet stay out of the session’s display state. The session provides the request and receipt only to the download port.
 
 The [offline receipt checker](../ui/receipt/README.md) accepts two trusted codes, a saved receipt and an SVT1 record. It shares the bounded file reader with the comparison tool. Only the public Lean verifier enters its worker.
 
@@ -82,7 +82,7 @@ A session using the general contract can track these fields alongside the screen
 
 ## Ports
 
-Pass platform operations into the session through small typed interfaces. The [voter session](../ui/format2-voter/session.ts) asks its host to read the assignment and signature, retrieve witnessed history, run ballot operations, hash a request, save files and submit a signed ballot. The [browser host](../ui/format2-voter/app.tsx) connects these requests to workers, file readers and the network. Tests can supply fakes and inspect the order of calls.
+Pass platform operations into the session through small typed interfaces. The [voter session](../ui/format2-voter/session.ts) asks its host to check and read the assignment, read the signature, retrieve witnessed history, run ballot operations, hash a request, save files and submit a signed ballot. The [browser host](../ui/format2-voter/app.tsx) connects these requests to workers, file readers and the network. Tests can supply fakes and inspect the order of calls.
 
 Keep sensitive data out of the rendered state. Hiding the voter page clears the current screen. A signed ballot awaiting confirmation must survive a page reset. The [retry store](../ui/format2-voter/retry.ts) encrypts the signed submission and saves it before the network request. Delete that entry only after a verified recording. Retry the exact bytes.
 
@@ -90,7 +90,7 @@ Keep sensitive data out of the rendered state. Hiding the voter page clears the 
 
 A view takes the state and the actions it can request. Text that is still being typed, an open disclosure and hover belong to the view. Anything that decides what happens next, or that must survive leaving the screen, belongs to the state.
 
-When a browser file input supplies a `File`, the voter view passes it to `open` or `sign`. Only the host reads the contents. An interface using `Picked` can instead pass a reference through an intent.
+The voter view passes a selected assignment file and the entered code to `open`, or a signature file to `sign`. Only the host reads the contents. An interface using `Picked` can instead pass a reference through an intent.
 
 The logic can fill a field too, as when a code is read from a file. The state then holds the logic's text. The view takes it when the screen starts afresh and when the logic changes it, and otherwise keeps what the person typed.
 
@@ -140,6 +140,7 @@ The [setup session tests](../tests/test_setup_session.ts) pause requests to chec
 
 The [voter session tests](../tests/test_hosted_voter_session.ts) check state and the order of calls through fake ports.
 
+- The [assignment tests](../tests/test_assignment_code.ts) change the retry key, prior credential and witnessed history. A mismatch must stop before JSON parsing, key import or storage access.
 - A failure while opening or preparing a ballot must leave no saved submission.
 - An uncertain response must preserve the pending bytes and withhold the receipt. A verified retry clears the pending entry.
 - [Transport checks](../tests/test_voter_transport.ts) exercise the request boundary. [Browser storage checks](../tests/test_voter_retry.ts) exercise encrypted retry across tabs.

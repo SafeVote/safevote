@@ -160,6 +160,11 @@ code independently. Type restart at the poll prompt to reopen the voter
 site and store while retaining the same devices. Keep the terminal process
 running through closing and receipt export.
 
+For each test voter, paste the 64-character assignment code from the
+terminal into the voter page before opening that private assignment file.
+Keep the code and original file for retries. Do not derive the expected
+code from a file you are trying to check.
+
 To recover the final record after shutdown, use the same database writer.
 Set PIN and CODE to the saved definition pin and election code. Set PREFIX
 to the path of build/reviews/<id>/private/prefix.sqlite for this poll.

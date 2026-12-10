@@ -1,8 +1,8 @@
-// Private, independently supplied test assignment. The file is a trust input,
-// not an authentication mechanism. Never fetch it from the ballot service.
+// Check the complete private file against a digest supplied independently
+// of the file and the ballot service. Never fetch either from that service.
 import { decode } from "./transport.ts";
 import { openRetry } from "./retry.ts";
-import type { Assignment } from "./session.ts";
+import { validAssignmentDigest, type Assignment } from "./session.ts";
 const mib = 1024 * 1024;
 function bytes(text: unknown, max: number) {
   if (typeof text !== "string") throw Error("assignment");
@@ -17,11 +17,21 @@ function unhex(text: string) {
     Number.parseInt(text.slice(i * 2, i * 2 + 2), 16),
   );
 }
-export async function readAssignment(file: File): Promise<Assignment> {
-  if (file.size < 1 || file.size > 46 * mib) throw Error("assignment");
-  const text = new TextDecoder("utf8", { fatal: true, ignoreBOM: true }).decode(
-    await file.arrayBuffer(),
-  );
+async function sha256(input: BufferSource) {
+  const digest = await crypto.subtle.digest("SHA-256", input);
+  return Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, "0")).join("");
+}
+export async function readAssignment(file: File, expected: string): Promise<Assignment> {
+  if (!validAssignmentDigest(expected)) throw Error("assignment-mismatch");
+  const size = file.size;
+  if (!Number.isSafeInteger(size) || size < 1 || size > 46 * mib) throw Error("assignment");
+  const raw = await file.arrayBuffer();
+  if (!(raw instanceof ArrayBuffer) || raw.byteLength !== size) throw Error("assignment");
+  // Decode the very same bytes that passed the comparison. A mismatch must
+  // never reach the JSON reader, the retry key or the local retry store.
+  const snapshot = raw.slice(0);
+  if ((await sha256(snapshot)) !== expected) throw Error("assignment-mismatch");
+  const text = new TextDecoder("utf8", { fatal: true, ignoreBOM: true }).decode(snapshot);
   const data: unknown = JSON.parse(text);
   if (
     !Array.isArray(data) ||
@@ -47,8 +57,7 @@ export async function readAssignment(file: File): Promise<Assignment> {
   // The same device and credential share a retry slot even if the supplied
   // history was refreshed. A changed key must not hide a pending return.
   const context = new TextEncoder().encode(JSON.stringify(data.slice(0, 5)));
-  const digest = await crypto.subtle.digest("SHA-256", context);
-  const scope = Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, "0")).join("");
+  const scope = await sha256(context);
   const key = bytes(data[8], 32);
   try {
     if (key.length !== 32) throw Error("assignment");

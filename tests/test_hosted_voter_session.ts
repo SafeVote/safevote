@@ -1,6 +1,7 @@
 // Drive the real session across each asynchronous boundary. Browser tests
 // supply the actual Lean workers, signing device and encrypted retry store.
 import assert from "node:assert/strict";
+import { hash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import type { Pending } from "../ui/format2-voter/retry.ts";
 import { voterSession, type State } from "../ui/format2-voter/session.ts";
@@ -10,7 +11,12 @@ import { draftFixture } from "./draft-fixture.ts";
 const sample = draftFixture();
 const { root, size } = readPresentation(sample.presentation);
 const file = new File([], "test");
-const pins = { definition: sample.pin.toString("hex"), election: sample.code.toString("hex") };
+const digest = hash("sha256", new Uint8Array());
+const different = hash("sha256", "other assignment");
+const pins = Object.freeze({
+  definition: sample.pin.toString("hex"),
+  election: sample.code.toString("hex"),
+});
 const input = {
   pin: sample.pin,
   code: sample.code,
@@ -37,6 +43,7 @@ type Failure = Step | "wrong-position" | "wrong-size" | "wrong-revision";
 function harness(pause?: Step) {
   const events: string[] = [];
   const screens: State[] = [];
+  const opened: [File, string][] = [];
   const downloads: { name: string; bytes: Buffer }[] = [];
   const choices: State["choice"][] = [];
   const saved = new Map<File, Pending>();
@@ -54,8 +61,10 @@ function harness(pause?: Step) {
   }
   const actions = voterSession(
     {
-      async open(assignment) {
+      async open(assignment, expected) {
+        opened.push([assignment, expected]);
         await step("open");
+        if (expected !== digest) throw Error("assignment-mismatch");
         return {
           pins,
           input,
@@ -80,7 +89,8 @@ function harness(pause?: Step) {
           },
         };
       },
-      async current() {
+      async current(scope) {
+        assert.deepEqual(scope, pins);
         await step("current");
         return { head, history: sample.evidence };
       },
@@ -145,8 +155,8 @@ function harness(pause?: Step) {
     return state;
   }
   async function begin(assignment = file, choice: "yes" | "no" | null = null) {
-    actions.open(assignment);
-    actions.open(assignment);
+    actions.open(assignment, digest);
+    actions.open(assignment, digest);
     await setImmediate();
     actions.select(choice);
     actions.review();
@@ -164,6 +174,7 @@ function harness(pause?: Step) {
     actions,
     current,
     screens,
+    opened,
     events,
     choices,
     downloads,
@@ -177,10 +188,87 @@ function harness(pause?: Step) {
   };
 }
 
+// Reset must remount even an unopened form to clear a partially typed digest.
+{
+  const run = harness();
+  const start = run.current();
+  run.actions.reset();
+  assert.deepEqual(run.current(), start);
+  assert.notEqual(run.current(), start);
+}
+
+// Reject malformed checksums before the host can read the assignment.
+for (const invalid of [
+  "",
+  digest.slice(1),
+  digest + "0",
+  digest.toUpperCase(),
+  "g" + digest.slice(1),
+  " " + digest,
+  digest + "\n",
+]) {
+  const run = harness();
+  run.actions.open(file, invalid);
+  await setImmediate();
+  assert.deepEqual(run.current(), { ...run.screens[0], phase: "mismatch" });
+  assert.deepEqual(run.events, []);
+}
+
+// A valid checksum for another file and an unrelated host failure both
+// leave the saved packet untouched. Only reset permits a fresh attempt.
+for (const phase of ["mismatch", "error"] as const) {
+  const run = harness();
+  const expected = phase === "mismatch" ? different : digest;
+  if (phase === "error") run.host.failure = "open";
+  run.saved.set(file, structuredClone(packet));
+  run.actions.open(file, expected);
+  await setImmediate();
+  assert.deepEqual(run.current(), { ...run.screens[0], phase });
+  assert.equal(run.opened[0]?.[0], file);
+  assert.equal(run.opened[0]?.[1], expected);
+  delete run.host.failure;
+  run.actions.open(file, digest);
+  run.actions.retry();
+  run.actions.request();
+  run.actions.receipt();
+  await setImmediate();
+  assert.deepEqual(run.events, ["open"]);
+  assert.deepEqual(run.downloads, []);
+  assert.deepEqual(run.saved.get(file), structuredClone(packet));
+  run.actions.reset();
+  run.actions.open(file, digest);
+  await setImmediate();
+  assert.deepEqual(run.events, ["open", "open", "read"]);
+  assert.equal(run.opened[1]?.[1], digest);
+  assert.equal(run.current().phase, "retry");
+  run.actions.retry();
+  await setImmediate();
+  assert.equal(run.current().phase, "recorded");
+  assert.deepEqual(run.casts, [
+    structuredClone({ scope: pins, expected: head, submission: packet.submission }),
+  ]);
+  for (const value of [digest, different]) assert(!JSON.stringify(run.screens).includes(value));
+}
+
+// A mismatch reported after reset belongs to the abandoned file.
+{
+  const run = harness("open");
+  run.actions.open(file, different);
+  run.actions.reset();
+  run.actions.open(file, digest);
+  await setImmediate();
+  assert.equal(run.current().phase, "choose");
+  const shown = run.screens.length;
+  run.gate.resolve();
+  await setImmediate();
+  assert.equal(run.screens.length, shown);
+  assert.deepEqual(run.events, ["open", ...opening]);
+}
+
 // Unanswered and intentionally blank take different paths, even after editing.
 {
   const { actions, current, screens, choices, events, downloads, submit } = harness();
-  actions.open(file);
+  actions.open(file, digest);
   await setImmediate();
   assert.equal(current().choice, "unset");
   actions.review();
@@ -199,6 +287,7 @@ function harness(pause?: Step) {
   actions.prepare();
   await setImmediate();
   assert.equal(current().phase, "sign");
+  assert.equal(current().requestDigest, "01".repeat(32));
   assert.equal(current().choice, "unset");
   actions.request();
   assert.deepEqual(downloads.pop(), { name: "safevote-test-request.bin", bytes: sample.review });
@@ -216,6 +305,7 @@ function harness(pause?: Step) {
   actions.reset();
   actions.receipt();
   assert.deepEqual(current(), screens[0]);
+  assert(!JSON.stringify(screens).includes(digest));
   assert.deepEqual(downloads, []);
 }
 
@@ -284,7 +374,7 @@ for (const fault of [...sending, "wrong-size", "wrong-position", "wrong-revision
   await setImmediate();
   assert.equal(run.current().phase, "retry");
   run.actions.reset();
-  run.actions.open(file);
+  run.actions.open(file, digest);
   await setImmediate();
   assert.equal(run.current().phase, "retry");
   assert.deepEqual(run.downloads, []);
@@ -317,7 +407,7 @@ for (const fault of [...sending, "wrong-size", "wrong-position", "wrong-revision
   const run = harness();
   run.host.primary = true;
   run.saved.set(file, structuredClone(packet));
-  run.actions.open(file);
+  run.actions.open(file, digest);
   await setImmediate();
   run.actions.retry();
   await setImmediate();

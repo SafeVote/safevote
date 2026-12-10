@@ -5,9 +5,22 @@ import type { Head, Pins } from "./transport.ts";
 import type { Retry, Pending } from "./retry.ts";
 import { readPresentation } from "../draft/session.ts";
 
+export function validAssignmentDigest(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+}
+
 type Choice = "yes" | "no" | null;
 export interface State {
-  phase: "start" | "busy" | "choose" | "review" | "sign" | "retry" | "recorded" | "error";
+  phase:
+    | "start"
+    | "busy"
+    | "choose"
+    | "review"
+    | "sign"
+    | "retry"
+    | "recorded"
+    | "mismatch"
+    | "error";
   title: string;
   question: string;
   options: { id: "yes" | "no"; label: string }[];
@@ -16,7 +29,7 @@ export interface State {
   requestDigest: string;
 }
 export interface Actions {
-  open(file: File): void;
+  open(file: File, expected: string): void;
   select(choice: Choice): void;
   review(): void;
   edit(): void;
@@ -36,7 +49,7 @@ export interface Assignment {
 interface Ports {
   client: BallotClient;
   present(input: BallotInput, nextEvidence?: Uint8Array): Promise<Uint8Array>;
-  open(file: File): Promise<Assignment>;
+  open(file: File, expected: string): Promise<Assignment>;
   current(pins: Pins): Promise<{ head: Head; history: Uint8Array }>;
   cast(pins: Pins, head: Head, submission: Uint8Array): Promise<Uint8Array>;
   download(request: Uint8Array, name: string): void;
@@ -122,10 +135,18 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
   }
   set(initial);
   return {
-    open(file) {
+    open(file, expected) {
       if (state.phase !== "start") return;
       run(async (epoch) => {
-        const assignment = await ports.open(file);
+        let assignment: Assignment;
+        try {
+          if (!validAssignmentDigest(expected)) throw Error("assignment-mismatch");
+          assignment = await ports.open(file, expected);
+        } catch (error) {
+          if (!(error instanceof Error && error.message === "assignment-mismatch")) throw error;
+          if (epoch === generation) set({ ...initial, phase: "mismatch" });
+          return;
+        }
         if (epoch !== generation) {
           assignment.retry.close();
           return;
@@ -237,7 +258,8 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
     },
     reset() {
       discard();
-      set(initial);
+      // Remount even an unopened form so a hidden tab drops a typed digest.
+      set({ ...initial });
     },
   };
 }

@@ -1,4 +1,14 @@
-import { createEffect, createMemo, For, Match, on, Show, Switch, type JSX } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  For,
+  Match,
+  on,
+  onCleanup,
+  Show,
+  Switch,
+  type JSX,
+} from "solid-js";
 import { Button } from "../components/button.tsx";
 import { Panel } from "../components/card.tsx";
 import { Choice } from "../components/choice.tsx";
@@ -20,9 +30,15 @@ const { t } = createI18n(
       "phase.sign": "Sign and submit",
       "phase.retry": "Recording unconfirmed",
       "phase.recorded": "Ballot recorded",
+      "phase.mismatch": "We couldn’t verify this assignment",
       "phase.error": "We couldn’t finish this step",
       start:
-        "Use the private assignment file you received separately from the election organizer. Have your signing device ready.",
+        "Paste the code you received from the organizer through a separate, trusted channel. Then choose your private assignment file.",
+      code: "Assignment code (SHA-256)",
+      codeHelp: "Use exactly 64 characters, only digits 0–9 and lowercase letters a–f.",
+      mismatch:
+        "The code is missing or doesn’t match the file. Paste all 64 characters and choose the original file again. If that fails, contact the organizer.",
+      again: "Try again",
       assignment: "Open assignment file",
       private: "Keep this file private. Never select a signing key here.",
       warning: "Practice only. This election uses public test secrets. Your vote is not private.",
@@ -49,7 +65,7 @@ const { t } = createI18n(
       retry: "Retry the same ballot",
       uncertain:
         "Your ballot may already be recorded. Retry to check it using the exact same signed ballot. You don’t need to sign again.",
-      stay: "This browser saved an encrypted copy for retry. If you leave, reopen the same assignment in this browser. Don’t clear its site data.",
+      stay: "This browser saved an encrypted copy for retry. If you leave, use the same code and assignment file to reopen it in this browser. Don’t clear its site data.",
       recorded:
         "SafeVote found your ballot in the verified election record. You can check whether it counted after the results are available.",
       tracker: "Your ballot tracker",
@@ -107,6 +123,51 @@ function Pick(props: {
   );
 }
 
+// A textarea wraps the full code and preserves pasted line breaks for validation.
+function Assignment(props: { actions: Actions }): JSX.Element {
+  let code: HTMLTextAreaElement | undefined;
+  onCleanup(() => {
+    if (code) code.value = "";
+    code = undefined;
+  });
+  function open(file: File) {
+    if (!code) return;
+    const expected = code.value;
+    code.value = "";
+    props.actions.open(file, expected);
+  }
+  return (
+    <>
+      <p>{t("start")}</p>
+      <div class="voter-file">
+        <label for="assignment-code">{t("code")}</label>
+        <textarea
+          ref={(element) => {
+            code = element;
+          }}
+          id="assignment-code"
+          data-testid="assignment-code"
+          rows={3}
+          dir="ltr"
+          autocomplete="off"
+          autocapitalize="none"
+          autocorrect="off"
+          spellcheck={false}
+          required
+          aria-describedby="assignment-code-help"
+        />
+        <p class="voter-note" id="assignment-code-help">
+          {t("codeHelp")}
+        </p>
+      </div>
+      <Pick id="assignment" hint="assignment-help" choose={open} />
+      <p class="voter-note" id="assignment-help">
+        {t("private")}
+      </p>
+    </>
+  );
+}
+
 export function Voter(props: { state: State; actions: Actions }): JSX.Element {
   const phase = createMemo(() => props.state.phase);
   const answer = () =>
@@ -145,16 +206,11 @@ export function Voter(props: { state: State; actions: Actions }): JSX.Element {
         </h1>
         <Panel class="voter-card">
           <Switch>
-            <Match when={phase() === "start"}>
-              <p>{t("start")}</p>
-              <Pick
-                id="assignment"
-                hint="assignment-help"
-                choose={(file) => props.actions.open(file)}
-              />
-              <p class="voter-note" id="assignment-help">
-                {t("private")}
-              </p>
+            <Match keyed when={props.state.phase === "start" && props.state}>
+              <Assignment actions={props.actions} />
+            </Match>
+            <Match when={phase() === "mismatch"}>
+              <p role="alert">{t("mismatch")}</p>
             </Match>
             <Match when={phase() === "busy"}>
               <output>{t("waiting")}</output>
@@ -268,10 +324,14 @@ export function Voter(props: { state: State; actions: Actions }): JSX.Element {
           <Show when={phase() !== "start" && phase() !== "busy" && phase() !== "retry"}>
             <Button
               data-testid="reset"
-              variant={phase() === "error" ? "outline" : "link"}
+              variant={phase() === "error" || phase() === "mismatch" ? "outline" : "link"}
               onClick={() => props.actions.reset()}
             >
-              {phase() === "recorded" ? t("done") : t("reset")}
+              {phase() === "recorded"
+                ? t("done")
+                : phase() === "mismatch"
+                  ? t("again")
+                  : t("reset")}
             </Button>
           </Show>
         </Panel>

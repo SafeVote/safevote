@@ -63,6 +63,7 @@ const ballot: State = {
 const sample = (state: State): { state: State } => ({ state: structuredClone(state) });
 
 export const Assignment: Story = { args: sample(initial) };
+export const AssignmentMismatch: Story = { args: sample({ ...initial, phase: "mismatch" }) };
 export const Working: Story = { args: sample({ ...initial, phase: "busy" }) };
 export const Unanswered: Story = { args: sample(ballot) };
 export const Selected: Story = { args: sample({ ...ballot, choice: "yes" }) };

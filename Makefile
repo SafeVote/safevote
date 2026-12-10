@@ -99,6 +99,8 @@ ui-test: integrity-test voter-session-test organizer-session-test
 .PHONY: voter-session-test
 voter-session-test: node_modules/.safevote-stamp
 	node tests/test_voter_transport.ts
+	node tests/test_assignment_files.ts
+	node tests/test_assignment_code.ts
 	node tests/test_hosted_voter_session.ts
 
 # Only the Format 1 reference checks and comparisons need this executable.

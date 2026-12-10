@@ -1,5 +1,6 @@
 // The separate device signs a downloaded request. No test functions are injected.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { readFileSync } from "node:fs";
 import type { Browser } from "playwright-core";
@@ -13,6 +14,8 @@ interface VoterView {
   readonly history: Buffer;
   readonly credential: Buffer;
 }
+
+const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
 // Lose the first response only after the durable write.
 export function withLostResponse(voter: ElectionService["voter"]): {
@@ -61,10 +64,12 @@ export async function voteTwice(
   page.setDefaultTimeout(60000);
   try {
     const unexpected: string[] = [];
+    let apiRequests = 0;
     page.on("pageerror", () => unexpected.push("page error"));
     page.on("request", (request) => {
       const url = new URL(request.url());
       if (url.protocol === "blob:") return;
+      if (url.pathname === "/api/head" || url.pathname === "/api/cast") apiRequests++;
       if (
         url.origin !== origin ||
         url.search ||
@@ -82,15 +87,30 @@ export async function voteTwice(
     };
     const upload = async (id: string, buffer: Buffer) =>
       field(id).setInputFiles({ name: id + ".bin", mimeType: "application/octet-stream", buffer });
+    const code = field("assignment-code");
+    async function openAssignment(bytes: Buffer, expected = digest(bytes)) {
+      assert.equal(await code.inputValue(), "");
+      if (expected) await code.fill(expected);
+      await upload("assignment", bytes);
+    }
+    async function mismatch(bytes: Buffer, expected: string) {
+      const before = apiRequests;
+      await openAssignment(bytes, expected);
+      await phase("mismatch");
+      assert.equal(await code.count(), 0);
+      assert.equal(await field("retry").count(), 0);
+      await field("reset").click();
+      assert.equal(await code.inputValue(), "");
+      assert.equal(apiRequests, before, "mismatched assignment contacted the voting service");
+    }
     await phase("start");
-    await upload(
-      "assignment",
-      privateAssignment(
-        { ...election.pins, definition: "00".repeat(32) },
-        election.handle,
-        election,
-      ),
+    // A matching file code does not authenticate the election inside it.
+    const wrongElection = privateAssignment(
+      { ...election.pins, definition: "00".repeat(32) },
+      election.handle,
+      election,
     );
+    await openAssignment(wrongElection);
     await phase("error");
     await field("reset").click();
     async function cast(view: VoterView, sign: Sign, choice: "yes" | "no") {
@@ -101,8 +121,13 @@ export async function voteTwice(
         view,
         original ? undefined : election,
       );
-      await upload("assignment", assignment);
+      if (original) {
+        await mismatch(assignment, "");
+        await mismatch(assignment, digest(wrongElection));
+      }
+      await openAssignment(assignment);
       await phase("choose");
+      assert.equal(await code.count(), 0);
       assert.equal(await field("question").textContent(), election.question);
       assert(await field("review").isDisabled());
       await field("blank").check();
@@ -121,7 +146,9 @@ export async function voteTwice(
         await phase("retry");
         await page.reload();
         await phase("start");
-        await upload("assignment", assignment);
+        // An invalid code must neither disclose nor discard the saved packet.
+        await mismatch(assignment, digest(assignment) + "\n");
+        await openAssignment(assignment);
         await phase("retry");
         await field("retry").click();
       }

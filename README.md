@@ -47,14 +47,14 @@ The first run builds the native Lean verifier and two Format 2 WebAssembly modul
 | Question | Evidence you can inspect |
 | --- | --- |
 | **Who may vote?** | The [organizer](docs/organizer.md#voter-lists-and-invitations) approves three fictional registrations and their ballot styles. Establishing a real person’s eligibility and delivering the right assignment remain open work. |
-| **What leaves my browser?** | The [voter site](ui/format2-voter/README.md) sends a signed, encrypted ballot. Your assignment file, retry key and plaintext answer stay out of the requests to the voting service. |
-| **What if I lose the connection?** | The browser saves the signed return before submitting it. Reopen the same assignment at the same address in the same browser profile and choose **Retry the same ballot**. The [retry store](ui/format2-voter/retry.ts) preserves the original signed bytes. Clearing site data can prevent recovery. |
+| **What leaves my browser?** | The [voter site](ui/format2-voter/README.md) sends a signed, encrypted ballot. Your assignment file, assignment code, retry key and plaintext answer stay out of the requests to the voting service. |
+| **What if I lose the connection?** | The browser saves the signed return before submitting it. At the same address in the same browser profile, reenter the assignment code, reopen the original file and choose **Retry the same ballot**. The [retry store](ui/format2-voter/retry.ts) preserves the original signed bytes. Clearing site data can prevent recovery. |
 | **Which ballot counts?** | The [offline checker](ui/receipt/README.md) matches the tracker and revision on your receipt against the signed record. In the [two-account poll](docs/organizer.md#run-a-complete-format-2-test-election), replacing the primary voter’s key excludes the original ballot. |
 | **Could someone change a total?** | [Lean checks the tally](SafeVote/Format2/Tally.lean) against the verified ballots. Try the changed record in `make dev`. The [browser tests](tests/record-fresh.ts) also check a signed but incorrect total. |
 
 ### From marking a ballot to saving a receipt
 
-In [`make run-election`](docs/organizer.md#run-a-complete-format-2-test-election), open your private assignment on the voter site. Choose **Yes**, **No** or **Leave blank**, then select **Review answer**. The example below shows a vote against opening the library on Sundays.
+In [`make run-election`](docs/organizer.md#run-a-complete-format-2-test-election), paste the 64 lowercase hexadecimal digits from the trusted terminal into **Assignment code (SHA-256)** on the voter site. Select **Open assignment file** and choose the matching private file. Choose **Yes**, **No** or **Leave blank**, then select **Review answer**. The example below shows a vote against opening the library on Sundays.
 
 <p align="center">
   <a href="docs/screenshots/voter-ballot.png"><img src="docs/screenshots/voter-ballot.png" width="31%" alt="Library ballot with Yes, No and Leave blank options, none selected"></a>
