@@ -59,9 +59,21 @@ The [format 2 draft](spec/README.md) is the contract for the next record format.
 
 ## Long-term secrecy of the ballot
 
-Today every sealed ballot is published, which is what lets anyone recount the election. The seal rests on discrete logarithms in one group. Someone who keeps a copy of the record could open the ballots after a later break of that group, and learn how each voting key voted. The count cannot be changed that way.
+Today every sealed ballot is published, which is what lets anyone recount the election. The seal rests on discrete logarithms in one group. Someone who keeps a copy of the record could open the ballots after a later break of that group and learn how each voting key voted. The count cannot be changed that way, because it rests on the hash function alone.
 
-Closing this without giving up the first fixed point is open design work. The next format will register ballot types as options, each publicly verifiable, each stating what the secrecy of the ballot and the soundness of the count rest on. A note on the options and their open problems is **in progress**.
+The next format registers ballot types as options. Each is publicly verifiable, and each states what the secrecy of a ballot and the soundness of the count rest on. A design note of December 2026 compared five. It was a short pass over the literature: nothing is prototyped, and its own arguments have not been reviewed.
+
+One trade holds for all of them. A public value that hides a vote whatever is broken later cannot also fix that vote by the hash function alone. With such values on the record, the count rests on discrete logarithms staying hard while the election runs, or on honest key holders. A ballot type has to declare that.
+
+- **Sealed ballots, as today.** This stays the default, and it is the only type so far for contests where ballots are opened one by one. Open: the declared rules of the type say the limit above in plain words. Small.
+- **The vote shared among the key holders.** The record holds a commitment that tells nothing about the vote under any later break. The voter's device splits the opening into one piece for each key holder and sends each piece in an envelope closed with two independent locks, one classical and one post-quantum. Each key holder publishes only the sum of its pieces, and anyone checks the sums against the commitments. It is the scheme of Cramer, Franklin, Schoenmakers and Yung of 1996 with a modern envelope. The note's preliminary view is to build this type first, for contests counted by totals. Open before it can be registered:
+  - **Settling a wrong piece in public.** A proposed rule gives each key holder one envelope key for every voter, so that a complaint becomes a recomputation anyone can do. It needs a written proof, and it costs a large list of keys. Medium. Needs cryptography.
+  - **One counted set for each contest,** fixed before any sum is published, so that key holders cannot single out one ballot. Small.
+  - **A count that survives a break during the election.** As the scheme stands, a voter who can take discrete logarithms could move the totals. A check among the key holders is sketched and not reviewed. Large. Research.
+  - **The rest:** where envelopes are stored and when keys and pieces are destroyed, what the Lean verifier can state for this type, and measurements on phones. Medium each.
+- **Commitments on the record, openings in a private store of the key holders.** This works for ballots opened one by one. One copy of the store and a later break open every ballot, so secrecy from insiders rests on guarding and destroying the store. Open: read the construction in its primary text and fit it to the groups the format has. Medium to start.
+- **Sealed ballots with a second, post-quantum half.** Both locks must fall before a mark can be read. It needs a proof across both families that a phone can make, and a checkable way for the key holders to open the post-quantum total. Neither exists yet. Research.
+- **No link between ballot and person.** The voter proves the right to vote without saying who they are. Secrecy then depends on nobody connecting the voter's network connection with the ballot, which cryptography cannot ensure, and the type conflicts with publishing who voted and with voiding one voter's ballot. Research, and not an answer by itself.
 
 ## Choices an election authority makes
 
