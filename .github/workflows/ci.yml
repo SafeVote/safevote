@@ -120,6 +120,12 @@ jobs:
           lake build
           test -x .lake/build/bin/safevote
           make verify
+          test ! -e .lake/build/bin/safevote-diagnostics
+          test ! -e .lake/build/bin/safevote-reference
+          make diagnostics
+          test -x .lake/build/bin/safevote-diagnostics
+          node tests/test_header.ts
+          test ! -e .lake/build/lib/lean/SafeVote/Wire/Decode.olean
           test ! -e .lake/build/bin/safevote-reference
           test ! -e .lake/build/lib/lean/SafeVote/Wire.olean
           test ! -e node_modules

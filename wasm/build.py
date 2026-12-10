@@ -220,7 +220,7 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
     elif cbor:
         modules, driver = ["BrowserCbor"], "cbor.c"
         target, exports = work / "cbor.wasm", ["cbor_line", "log_line"]
-        run("lake", "build", "SafeVote.Cbor.Tool", "SafeVote.Log.Command", "safevote-reference")
+        run("lake", "build", "SafeVote.Cbor.Tool", "SafeVote.Log.Command", "safevote-diagnostics")
     else:
         modules, driver = ["BrowserRecount", "BrowserSeal"], "driver.c"
         target = work / "safevote.wasm"
@@ -231,7 +231,7 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
     # Only disposable comparisons need native CLI fixtures. The Format 2
     # parity suite also runs the CBOR and log batch corpora.
     if format2 and hacl_parity:
-        run("lake", "build", "safevote", "safevote-reference")
+        run("lake", "build", "safevote", "safevote-diagnostics")
     elif profile_tally:
         run("lake", "build", "safevote")
     elif profile or fixed or gmp or (dist and not hacl_web and not hacl_parity):

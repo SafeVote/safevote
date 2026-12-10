@@ -17,7 +17,7 @@ export function compare(source: string, answers: string[]): void {
     assert.equal(answer, expected[i], `${source} vector ${i + 1}: ${requests[i]}`);
 }
 
-const native = execFileSync(".lake/build/bin/safevote-reference", ["cbor", "lines"], {
+const native = execFileSync(".lake/build/bin/safevote-diagnostics", ["cbor", "lines"], {
   input: requests.join("\n") + "\n",
   encoding: "utf8",
 });
@@ -34,7 +34,7 @@ export const logRequests: string[] = vectors.map((vector) => {
   assert(Object.hasOwn(vector, "request"));
   return JSON.stringify(vector["request"]) + "\n";
 });
-const nativeLog = execFileSync(".lake/build/bin/safevote-reference", ["log"], {
+const nativeLog = execFileSync(".lake/build/bin/safevote-diagnostics", ["log"], {
   input: logRequests.join(""),
   encoding: "utf8",
 });

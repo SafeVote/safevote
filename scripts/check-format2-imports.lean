@@ -1,8 +1,8 @@
 import Lean
 
-/-! Check just the dependencies of the native, poll and browser Format 2 entry
-    points and the private selection relation. Importing the umbrella
-    SafeVote library would bring the reference CLI into the check. -/
+/-! Check the shipped Format 2 entry points and private selection separately
+    from the diagnostic CLI. Importing the umbrella SafeVote library would
+    bring the legacy record reader into both checks. -/
 
 open Lean
 
@@ -36,15 +36,30 @@ private def headerRoots (path : String) : IO (List Name) := do
     throw <| IO.userError s!"Cannot identify Format 2 imports in {path}"
   return roots
 
+private def diagnosticModules : List Name :=
+  [`SafeVote.Cbor.Tool, `SafeVote.Log.Command, `SafeVote.Format2.HeaderCommand]
+
+private def checkedImports (label : String) (roots : List Name) : IO (Array Name) := do
+  let env ← importModules (roots.toArray.map fun m => { module := m }) {}
+  let modules := env.header.moduleNames
+  let disallowed := modules.filter forbidden
+  unless disallowed.isEmpty do
+    throw <| IO.userError s!"Legacy dependencies in {label}: {disallowed}"
+  return modules
+
 def main : IO Unit := do
   let native ← nativeRoots
   let poll ← headerRoots "Main.lean"
   let publicRoots ← headerRoots "wasm/BrowserFormat2.lean"
   let draftRoots ← headerRoots "wasm/BrowserDraft.lean"
   let roots := (`SafeVote.Reconcile.Selection :: (native ++ poll ++ publicRoots ++ draftRoots)).eraseDups
-  let env ← importModules (roots.toArray.map fun m => { module := m }) {}
-  let modules := env.header.moduleNames
-  let disallowed := modules.filter forbidden
-  unless disallowed.isEmpty do
-    throw <| IO.userError s!"Legacy dependencies in Format 2 or selection: {disallowed}"
-  IO.println s!"Checked transitive imports of {roots.length} Format 2 and selection entry modules."
+  let core ← checkedImports "Format 2 or selection" roots
+  let leaked := core.filter fun m => diagnosticModules.any (·.isPrefixOf m)
+  unless leaked.isEmpty do
+    throw <| IO.userError s!"Diagnostic dependencies in Format 2 or selection: {leaked}"
+
+  let diagnostics ← checkedImports "diagnostics" (← headerRoots "DiagnosticsMain.lean")
+  for m in diagnosticModules do
+    unless diagnostics.contains m do
+      throw <| IO.userError s!"Missing diagnostic dependency: {m}"
+  IO.println s!"Checked transitive imports of {roots.length} Format 2 and selection entry modules and the diagnostic CLI."

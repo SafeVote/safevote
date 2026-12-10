@@ -1,6 +1,6 @@
 import SafeVote.Log.Policy
 import SafeVote.Log.Tiles
-import SafeVote.Wire.Decode
+import SafeVote.JsonDecode
 
 /-! # The `log` mode of the executable
 
@@ -20,7 +20,7 @@ given the same requests must give the same replies. `tests/log/vectors.json`
 holds requests with the replies expected. -/
 
 namespace SafeVote.Log.Command
-open Lean SafeVote.Wire
+open Lean SafeVote.JsonDecode
 open SafeVote.Profile (Bytes)
 
 /-- The longest request line, in bytes. -/
@@ -38,7 +38,7 @@ private def text (j : Json) : Decode String := wire (string j)
 private def list {α : Type} (j : Json) (max : Nat) (decode : Json → Decode α) : Decode (List α) :=
   wire (items j max decode)
 private def nat (j : Json) : Decode Nat := do
-  let n ← wire (SafeVote.Wire.decimal j)
+  let n ← wire (SafeVote.JsonDecode.decimal j)
   if n > maxNumber then throw "invalid-wire"
   return n
 private def number (n : Nat) : Json := .str (toString n)

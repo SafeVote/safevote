@@ -32,7 +32,7 @@ Use [`make poll-image-test`](../deploy/container/README.md#format-2-poll-image) 
 
 Run `lake build` for the Format 2 verifier, `.lake/build/bin/safevote`. The rehearsal, both local polls and the offline example use that same executable. It refuses legacy and diagnostic commands before reading stdin.
 
-Use `make build` for the full development suite. It also builds the signature driver and `safevote-reference`, which the old hosted service and batch tests still need. The poll package and release manifest exclude the reference executable.
+Use `make build` for the full development suite. It adds the signature driver, the legacy service executable `safevote-reference` and the test-only `safevote-diagnostics`. Run `make diagnostics` for the CBOR, log and ballot-header batch tests without the legacy service. The poll package ships only `safevote`.
 
 ## Pick a starting point
 

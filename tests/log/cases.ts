@@ -1,5 +1,5 @@
 // Seeded cases for the comparison of the two implementations of the log. A case
-// is a few requests to `safevote log`, each with the reply the generator expects
+// is a few requests to `safevote-diagnostics log`, each with the reply the generator expects
 // where it knows one. A seed and a case number give the same case on every machine.
 //
 // What the generator expects is its own reading of RFC 9162 and the C2SP

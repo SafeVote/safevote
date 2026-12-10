@@ -1,4 +1,4 @@
-// The questions `safevote-reference cbor lines` answers, put to both codecs. A request is
+// The questions `safevote-diagnostics cbor lines` answers, put to both codecs. A request is
 // the line `<entry> <depth> <size> <hex>` and the answer is
 // `accept <bytes read> <value>` or `refuse <code>`, as SafeVote/Cbor/Tool.lean
 // and examples/sv2/encoding/README.md describe. This file gives the TypeScript
@@ -16,7 +16,7 @@ import {
 
 /** Where the built Lean executable is expected. */
 export const executable: string = fileURLToPath(
-  new URL("../../.lake/build/bin/safevote-reference", import.meta.url),
+  new URL("../../.lake/build/bin/safevote-diagnostics", import.meta.url),
 );
 
 /** Bytes in lowercase hexadecimal. */

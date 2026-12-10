@@ -24,3 +24,7 @@ root = "ReferenceMain"
 name = "safevote-sig"
 srcDir = "tests/sig"
 root = "SigDriver"
+
+[[lean_exe]]
+name = "safevote-diagnostics"
+root = "DiagnosticsMain"

@@ -1,4 +1,4 @@
-// Writes tests/log/vectors.json: requests to `safevote log` with the reply a
+// Writes tests/log/vectors.json: requests to `safevote-diagnostics log` with the reply a
 // correct implementation gives. The proofs come from the test data of
 // transparency-dev/merkle, the notes and checkpoints from the examples of the
 // C2SP documents, and the rest is written here with synthetic keys.

@@ -449,7 +449,7 @@ Remove that directory when finished.
 With Node 24, the build prerequisites above and `CHROMIUM` set to a Chromium-family executable, run
 
 ```sh
-lake build safevote safevote-reference
+lake build safevote safevote-diagnostics
 make node_modules/.safevote-stamp browser-engines
 python3 wasm/build.py --test-cbor
 python3 wasm/build.py --format2
@@ -457,7 +457,7 @@ SV_ENGINE=chromium node wasm/test-format2.ts
 SV_ENGINE=webkit node wasm/test-format2.ts
 ```
 
-Add `--fetch` on the first build if the pinned inputs are missing. The [disposable adapter](BrowserCbor.lean) calls the same Lean functions as `safevote-reference cbor lines` and `safevote-reference log`. The [harness](test-cbor.ts) sends only requests to offline Chromium and WebKit pages. Any page request fails the test.
+Add `--fetch` on the first build if the pinned inputs are missing. The [disposable adapter](BrowserCbor.lean) calls the same Lean functions as `safevote-diagnostics cbor lines` and `safevote-diagnostics log`. The [harness](test-cbor.ts) sends only requests to offline Chromium and WebKit pages. Any page request fails the test.
 
 - For the [encoding vectors](../examples/sv2/encoding/vectors.txt), both browsers and native Lean must give the recorded answer exactly, including consumed lengths and refusal codes.
 - For the [witnessed-log vectors](../tests/log/vectors.json), native Lean must give the recorded JSON value for every request, including invalid inputs. Each browser must then match the native reply byte for byte. This covers tree proofs, signed checkpoints, witness policies, receipts, tiles and bundles.

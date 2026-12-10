@@ -41,6 +41,23 @@ class ReferenceCliTests(unittest.TestCase):
     def cli(self, request):
         return self.cli_bytes(json.dumps(request).encode("utf-8"))
 
+    def test_diagnostics_are_separate(self):
+        for args in (["cbor", "lines"], ["log"], ["ballot-header"]):
+            for binary in (CLI, REFERENCE):
+                with self.subTest(binary=binary.name, args=args):
+                    result = subprocess.run([binary, *args], input=b"", capture_output=True)
+                    self.assertEqual(result.returncode, 1)
+                    if binary == CLI:
+                        self.assertEqual(result.stdout, b"refuse invalid-arguments\n")
+                    else:
+                        self.assertEqual(json.loads(result.stdout)["error"], "invalid-arguments")
+        for args in ([], ["private-box"], ["recount", "00" * 32], ["verify-tally"]):
+            with self.subTest(args=args):
+                result = subprocess.run([CLI.with_name("safevote-diagnostics"), *args],
+                                        input=b"", capture_output=True)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, b"refuse invalid-arguments\n")
+
     def test_retired_profile_operations(self):
         for name in ("box-recount", "remote-receipt", "remote-prefix", "remote-result",
                      "remote-private-audit", "remote-prepare", "remote-challenge"):

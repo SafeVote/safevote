@@ -1,6 +1,6 @@
 // The encoding of format 2. tests/reference/cbor.ts is held against the vectors of
 // examples/sv2/encoding and against the Lean executable, which answers for the
-// same inputs through `safevote cbor`. The two must say the same thing about
+// same inputs through `safevote-diagnostics cbor`. The two must say the same thing about
 // every input, down to the value and the refusal code. Run `make build` first.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -553,7 +553,7 @@ for (const bad of [-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53]) {
 
 // ---------------------------------------------------------------------------
 // The tool on one input from its standard input, and on requests it cannot read.
-/** The exit status of `safevote cbor` with these arguments and this input, and what it printed. */
+/** The exit status of `safevote-diagnostics cbor` with these arguments and this input, and what it printed. */
 function run(args: string[], input: Uint8Array | string): [number | null, string] {
   const done = spawnSync(executable, ["cbor", ...args], {
     input,

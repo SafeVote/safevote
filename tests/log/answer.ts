@@ -1,4 +1,4 @@
-// The requests of `safevote log`, answered by tests/reference/log.ts.
+// The requests of `safevote-diagnostics log`, answered by tests/reference/log.ts.
 //
 // A request is a JSON array: the name of an operation and its arguments. Bytes
 // are lowercase hexadecimal strings and numbers are decimal strings. A reply is

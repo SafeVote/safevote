@@ -3,7 +3,7 @@ export PATH := $(HOME)/.elan/bin:$(PATH)
 
 .PHONY: build native test proofs archive clients ui-test sig-test
 build:
-	"$(LAKE)" build SafeVote safevote safevote-reference safevote-sig
+	"$(LAKE)" build SafeVote safevote safevote-diagnostics safevote-reference safevote-sig
 
 native: build
 	./scripts/build-native.sh
@@ -462,26 +462,29 @@ draft-native-test: native node_modules/.safevote-stamp
 	python3 tests/test_native_draft.py
 
 .PHONY: verify-agreement-report
-verify-agreement-report: build
+verify-agreement-report: poll-cli
 	node tests/test_agreement_report.ts
 	node tests/test_witness_quorums.ts
 	node tests/test_review.ts
 
 .PHONY: verify-amended-agreement
-verify-amended-agreement: build
+verify-amended-agreement: poll-cli
 	node tests/test_amended_agreement.ts
 
 .PHONY: verify-amended-tally
-verify-amended-tally: build
+verify-amended-tally: poll-cli
 	node tests/test_amended_tally.ts
 	node tests/test_mixed_amended_tally.ts
 
 .PHONY: verify-amended-canvass
-verify-amended-canvass: build
+verify-amended-canvass: poll-cli
 	node tests/test_amended_close.ts
 
-.PHONY: check-submission
-check-submission: build
+.PHONY: diagnostics check-submission
+diagnostics:
+	"$(LAKE)" build safevote-diagnostics
+
+check-submission: poll-cli diagnostics
 	node tests/test_submission.ts
 	node tests/test_recording.ts
 	node tests/test_reissue.ts
@@ -489,23 +492,23 @@ check-submission: build
 	node tests/test_recording_store.ts
 
 .PHONY: verify-admissions
-verify-admissions: build
+verify-admissions: poll-cli
 	node tests/test_admission_prefix.ts
 	node tests/test_amended.ts
 
 .PHONY: verify-definition
-verify-definition: build
+verify-definition: poll-cli
 	node tests/test_definition.ts
 
 .PHONY: verify-tally
-verify-tally: build
+verify-tally: poll-cli
 	node tests/test_disposition.ts
 	node tests/test_tally.ts
 	node tests/test_sum_producer.ts
 	node tests/test_close_operator.ts
 
 .PHONY: verify-recorded
-verify-recorded: build
+verify-recorded: poll-cli
 	node tests/test_recorded.ts
 
 .PHONY: poll-cli package-poll

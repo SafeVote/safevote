@@ -50,7 +50,7 @@ function typescript(stream: Uint8Array): [read: number, write: number] {
   return [median(reads), median(writes)];
 }
 
-/** The same from `safevote-reference cbor speed`, which times itself. */
+/** The same from `safevote-diagnostics cbor speed`, which times itself. */
 function lean(stream: Uint8Array, entry: "item" | "row"): [read: number, write: number] {
   const done = spawnSync(
     executable,

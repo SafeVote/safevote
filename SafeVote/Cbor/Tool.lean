@@ -4,7 +4,7 @@ import SafeVote.Format2.LogEntry
 
 /-! # The encoding at the command line
 
-`safevote cbor` answers for the decoder so that another implementation can be
+`safevote-diagnostics cbor` answers for the decoder so that another implementation can be
 held against it. It prints one line for each input:
 
     accept <bytes read> <the value>
@@ -15,10 +15,10 @@ decimal integers, `h'..'` in lowercase hexadecimal, `[a, b]`, and text between
 double quotes in printable ASCII, with `\"`, `\\` and `\uXXXX` for each UTF-16
 unit of every other character.
 
-    safevote cbor <entry> <depth> <size>   standard input as one input
-    safevote cbor lines                    a line `<entry> <depth> <size> <hex>` at a time,
+    safevote-diagnostics cbor <entry> <depth> <size>   standard input as one input
+    safevote-diagnostics cbor lines                    a line `<entry> <depth> <size> <hex>` at a time,
                                            the hexadecimal in lowercase
-    safevote cbor speed <depth> <size> <entry> <runs>
+    safevote-diagnostics cbor speed <depth> <size> <entry> <runs>
                                            standard input as rows one after another:
                                            the time to read them and to write them again
 
@@ -117,7 +117,7 @@ def reply (entry : String) (limits : Limits) (bs : ByteArray) : String :=
     | .error e => "refuse " ++ e.code
     | .ok line => line
 
-/-- The answer for one line of `safevote cbor lines`, with or without its
+/-- The answer for one line of `safevote-diagnostics cbor lines`, with or without its
     newline. A line that ends after the size stands for the empty input. -/
 def replyLine (line : String) : String :=
   let ask (entry depth size hex : String) : String :=
@@ -164,7 +164,7 @@ def speedRun (limits : Limits) (asRows : Bool) (bs : ByteArray) : IO String := d
       return s!"rows {values.size} bytes {bs.size} read-ns {middle - start} " ++
         s!"write-ns {stop - middle} same {written == bs}"
 
-/-- `safevote cbor …`. Returns the exit status: 0 for an accepted input or a
+/-- `safevote-diagnostics cbor …`. Returns the exit status: 0 for an accepted input or a
     finished batch, 1 for a refusal or a request that makes no sense. -/
 def command (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   let output ← IO.getStdout
