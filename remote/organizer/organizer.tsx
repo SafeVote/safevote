@@ -5,7 +5,6 @@ import {
   createSignal,
   For,
   onCleanup,
-  onMount,
   Show,
   useContext,
   type Accessor,
@@ -17,14 +16,8 @@ import { Button } from "../../ui/components/button.tsx";
 import { Input } from "../../ui/components/input.tsx";
 import { Panel } from "../../ui/components/card.tsx";
 import { i18n } from "../../ui/i18n/organizer.ts";
-import {
-  confirmsReview,
-  isReviewReply,
-  matchesProposal,
-  proposalLabel,
-  type Proposal,
-} from "./logic/review.ts";
-import type { ElectionReview as Review, ProposalInput } from "./review-port.ts";
+import { createSetupHost } from "./setup-host.ts";
+import { SetupView } from "./setup-view.tsx";
 import { OperationHost } from "./operation-host.tsx";
 
 const { t, lookup } = i18n;
@@ -125,13 +118,6 @@ function attend(target: HTMLElement, block: ScrollLogicalPosition = "center") {
   if (target.tabIndex < 0 && !target.hasAttribute("tabindex")) target.tabIndex = -1;
   target.focus({ preventScroll: true });
   target.scrollIntoView({ block });
-}
-/** After the next render, focus the first match inside the screen. */
-function attendTo(selector: string) {
-  queueMicrotask(() => {
-    const target = byId("screen").querySelector<HTMLElement>(selector);
-    if (target) attend(target);
-  });
 }
 /** The heading of the screen, which takes focus when the screen changes. */
 function mainHeading(): HTMLElement | null {
@@ -709,7 +695,7 @@ async function accountReference() {
   return (await api("/manage/reference", isReference)).reference;
 }
 async function myCode() {
-  const reference = await accountReference();
+  const { reference } = await api("/manage/account-code", isReference);
   navigate(() => <AccountCode reference={reference} />, t("code.title"));
 }
 function AccountCode(props: { reference: string }) {
@@ -774,163 +760,61 @@ function AssignedDashboard() {
   );
 }
 function AssignedReview(props: { hideUnassigned: boolean }) {
-  type ProblemCode =
-    | "unassigned"
-    | "unavailable"
-    | "stale"
-    | "forbidden"
-    | "signin"
-    | "unconfirmed"
-    | "proposalFailed";
   const owner = session();
-  const [data, setData] = createSignal<Review | "propose" | ProblemCode | null>(null);
-  // Preserve edits across tab changes only while the same account still
-  // holds the proposal assignment. Nothing is persisted between sessions.
-  const draftProposal: Proposal = { title: "", question: "", styles: ["west", "west", "east"] };
-  let generation = 0;
-  let account: string | undefined;
-  const current = (ticket: number) => ticket === generation && session() === owner && !lapsed();
-
-  function problem(error: unknown, fallback: ProblemCode): ProblemCode {
-    switch (codeOf(error)) {
-      case "sign-in-required":
-      case "fresh-sign-in-required":
-        return "signin";
-      case "review-forbidden":
-        return "forbidden";
-      case "stale-review":
-        return "stale";
-      default:
-        return fallback;
-    }
-  }
-  async function load() {
-    const mine = ++generation;
-    setData(null);
-    try {
-      const { review, canPropose } = await api("/manage/review", isReviewReply);
-      if (!current(mine)) return;
-      if (!review && !canPropose) {
-        setData("unassigned");
-        return;
-      }
-      const actor = await accountReference();
-      if (!current(mine)) return;
-      if (account !== undefined && actor !== account) {
-        setData("forbidden");
-        return;
-      }
-      account = actor;
-      setData(review ?? "propose");
-    } catch (error) {
-      if (current(mine) && codeOf(error) !== "not-found") setData(problem(error, "unavailable"));
-    }
-  }
-  async function submit(shown: Review | ProposalInput) {
-    const approval = "registrations" in shown;
-    if (!current(generation)) return;
-    if (approval ? shown.approved || shown !== data() : data() !== "propose") return;
-    const mine = ++generation;
-    try {
-      const actor = await accountReference();
-      if (!current(mine)) return;
-      if (actor !== account) throw Error("review-forbidden");
-      const { review } = approval
-        ? await api("/manage/approve", isReviewReply, {
-            definition: shown.definition,
-            roll: shown.roll,
-            code: shown.code,
-          })
-        : await api("/manage/propose", isReviewReply, shown);
-      if (!current(mine)) return;
-      if (approval ? !confirmsReview(shown, review) : !matchesProposal(shown, review))
-        throw Error("stale-review");
-      if ((await accountReference()) !== account) throw Error("review-forbidden");
-      if (!current(mine)) return;
-      setData(review);
-      attendTo(approval ? "#review-approved" : "#review-title");
-    } catch (error) {
-      if (!current(mine)) return;
-      // No automatic replay after signing in or after an ambiguous response.
-      setData(problem(error, approval ? "unconfirmed" : "proposalFailed"));
-      attendTo("#review-problem");
-    }
-  }
-  const suspend = () => {
-    generation++;
-    setData(null);
-  };
-  const resumed = () => {
-    if (document.hidden) suspend();
-    else void load();
-  };
-  onMount(() => {
-    void load();
-    document.addEventListener("visibilitychange", resumed);
-    onCleanup(() => {
-      generation++;
-      document.removeEventListener("visibilitychange", resumed);
-    });
+  const current = () => session() === owner && !lapsed();
+  const host = createSetupHost({
+    current,
+    reference: accountReference,
+    request: async (path, body): Promise<unknown> => (await send(path, body)).json(),
+    focus(selector) {
+      const target = byId("screen").querySelector<HTMLElement>(selector);
+      if (target)
+        queueMicrotask(() => {
+          if (target.isConnected && current() && !document.hidden) attend(target);
+        });
+    },
   });
   return (
-    <Show
-      when={
-        session() === owner &&
-        !lapsed() &&
-        !(props.hideUnassigned && data() === "unassigned") &&
-        data()
-      }
-      keyed
-    >
-      {(value) => (
-        <Panel class="panel assigned-review" data-testid="review.panel">
-          {value === "propose" ? (
-            <ProposalForm draft={draftProposal} propose={submit} />
-          ) : typeof value === "string" ? (
-            <>
-              <h2 id="review-problem">
-                {value === "stale"
-                  ? t("error.stale-review")
-                  : value === "forbidden"
-                    ? t("error.review-forbidden")
-                    : t(`review.${value}` as const)}
-              </h2>
-              <Actions>
-                <Act testId="review.reload" run={value === "signin" ? () => signIn(false) : home}>
-                  {value === "signin" ? t("session.signIn") : t("review.reload")}
-                </Act>
-              </Actions>
-            </>
-          ) : (
-            <ReviewDetails review={value} approve={() => submit(value)} />
-          )}
-        </Panel>
-      )}
+    <Show when={current()}>
+      <SetupView
+        state={host.data()}
+        hideUnassigned={props.hideUnassigned}
+        form={() => <ProposalForm host={host} />}
+        reload={home}
+        signIn={() => signIn(false)}
+        approve={host.submit}
+        action={(testId, label, run, progress) => (
+          <Actions>
+            <Act testId={testId} run={run} progress={progress}>
+              {label}
+            </Act>
+          </Actions>
+        )}
+      />
     </Show>
   );
 }
 
-function ProposalForm(props: {
-  draft: Proposal;
-  propose: (value: ProposalInput) => Promise<void>;
-}) {
+function ProposalForm(props: { host: ReturnType<typeof createSetupHost> }) {
+  const { draft, validate, submit: propose } = props.host;
   const title = control<HTMLInputElement>();
   const wording = control<HTMLInputElement>();
-  const styles = props.draft.styles.map(() => control<HTMLSelectElement>());
+  const styles = draft.styles.map(() => control<HTMLSelectElement>());
   function submit() {
-    const errors: Problem[] = [];
-    const name = proposalLabel(title.el.value);
-    const text = proposalLabel(wording.el.value);
-    if (!name) errors.push([title, t("proposal.invalidTitle")]);
-    if (!text) errors.push([wording, t("proposal.invalidQuestion")]);
-    const selected: Proposal["styles"] = [];
-    for (const field of styles) {
-      const style = field.el.value;
-      if (style === "west" || style === "east") selected.push(style);
-      else errors.push([field, t("proposal.invalidStyle")]);
-    }
-    if (!name || !text || errors.length) throw new Invalid(errors);
-    return props.propose({ title: name, question: text, styles: selected });
+    const result = validate({
+      title: title.el.value,
+      question: wording.el.value,
+      styles: styles.map((field) => field.el.value),
+    });
+    if (result.ok) return propose(result.value);
+    const errors = result.errors.map((field): Problem => {
+      if (field === "title") return [title, t("proposal.invalidTitle")];
+      if (field === "question") return [wording, t("proposal.invalidQuestion")];
+      const styleControl = styles[field];
+      if (!styleControl) throw Error("invalid-proposal");
+      return [styleControl, t("proposal.invalidStyle")];
+    });
+    throw new Invalid(errors);
   }
   return (
     <>
@@ -943,9 +827,9 @@ function ProposalForm(props: {
           data-testid="field.proposal.title"
           autocomplete="off"
           readOnly={busy()}
-          value={props.draft.title}
+          value={draft.title}
           onInput={(event) => {
-            props.draft.title = event.currentTarget.value;
+            draft.title = event.currentTarget.value;
             mend(title);
           }}
         />
@@ -956,9 +840,9 @@ function ProposalForm(props: {
           data-testid="field.proposal.question"
           autocomplete="off"
           readOnly={busy()}
-          value={props.draft.question}
+          value={draft.question}
           onInput={(event) => {
-            props.draft.question = event.currentTarget.value;
+            draft.question = event.currentTarget.value;
             mend(wording);
           }}
         />
@@ -974,15 +858,14 @@ function ProposalForm(props: {
                   data-testid={"field.proposal.style/" + i()}
                   disabled={busy()}
                   onChange={(event) => {
-                    const style = event.currentTarget.value;
-                    if (style === "east" || style === "west") props.draft.styles[i()] = style;
+                    draft.styles[i()] = event.currentTarget.value;
                     mend(field);
                   }}
                 >
-                  <option value="west" selected={props.draft.styles[i()] === "west"}>
+                  <option value="west" selected={draft.styles[i()] === "west"}>
                     {t("proposal.west")}
                   </option>
-                  <option value="east" selected={props.draft.styles[i()] === "east"}>
+                  <option value="east" selected={draft.styles[i()] === "east"}>
                     {t("proposal.east")}
                   </option>
                 </select>
@@ -996,69 +879,6 @@ function ProposalForm(props: {
           {t("proposal.submit")}
         </Act>
       </Actions>
-    </>
-  );
-}
-
-function ReviewDetails(props: { review: Review; approve: Action }) {
-  const review = props.review;
-  return (
-    <>
-      <p class="eyebrow">{t("review.heading")}</p>
-      <h2 id="review-title">
-        <bdi>{review.title}</bdi>
-      </h2>
-      <p class="review-question">
-        <bdi>{review.question}</bdi>
-      </p>
-      <div class="review-columns">
-        <div>
-          <h3>{t("review.voters")}</h3>
-          <p class="muted">{t("review.handles")}</p>
-          <ol>
-            <For each={review.registrations}>
-              {(voter) => (
-                <li>
-                  {t("review.style", { style: voter.style })}
-                  <code dir="ltr">{voter.handle}</code>
-                </li>
-              )}
-            </For>
-          </ol>
-        </div>
-        <div>
-          <h3>{t("review.codes")}</h3>
-          <p class="muted">{t("review.compare")}</p>
-          <dl>
-            <dt>{t("review.definition")}</dt>
-            <dd>
-              <code dir="ltr">{review.definition}</code>
-            </dd>
-            <dt>{t("review.roll")}</dt>
-            <dd>
-              <code dir="ltr">{review.roll}</code>
-            </dd>
-            <dt>{t("review.code")}</dt>
-            <dd>
-              <code dir="ltr">{review.code}</code>
-            </dd>
-          </dl>
-        </div>
-      </div>
-      <Show
-        when={!review.approved}
-        fallback={
-          <p class="done" data-testid="review.approved" id="review-approved">
-            {t("review.approved")}
-          </p>
-        }
-      >
-        <Actions>
-          <Act testId="review.approve" run={props.approve} progress={t("review.approving")}>
-            {t("review.approve")}
-          </Act>
-        </Actions>
-      </Show>
     </>
   );
 }

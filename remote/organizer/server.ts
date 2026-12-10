@@ -191,7 +191,7 @@ export interface OrganizerOptions {
    */
   trustedProxies?: number;
   rateLimits?: Partial<RateLimits>;
-  /** Observe a signed-in account requesting its own reference. Sign-in time is in Unix seconds. */
+  /** Observe explicit account-code requests only. Sign-in time is in Unix seconds. */
   onReference?: (reference: string, authenticatedAt: number) => void;
   /** Opt in to the authenticated registrar and operator routes for a pinned election. */
   format2?: ManageFormat2;
@@ -305,10 +305,12 @@ export async function startOrganizer(
           : req.url === "/manage/api/finish"
             ? "finish"
             : undefined;
+      const accountCode = req.url === "/manage/account-code";
       const read =
         req.method === "GET" &&
         (path === "/manage/session" ||
           path === "/manage/reference" ||
+          accountCode ||
           req.url === "/manage/operation" ||
           req.url === "/manage/review");
       const write =
@@ -334,9 +336,9 @@ export async function startOrganizer(
           return send(200, { review: null, canPropose: true });
         return send(200, { review: assigned?.read() ?? null });
       }
-      if (req.method === "GET" && path === "/manage/reference") {
+      if (req.method === "GET" && (path === "/manage/reference" || accountCode)) {
         const ref = reference(actor);
-        onReference?.(ref, session.authenticatedAt);
+        if (accountCode) onReference?.(ref, session.authenticatedAt);
         return send(200, { reference: ref });
       }
       // Sign-up is open, so an address is limited across all of its accounts too.

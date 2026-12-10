@@ -244,6 +244,7 @@
         "**/view/**",
         "ui/*/view.tsx",
         "remote/organizer/operation.tsx",
+        "remote/organizer/setup-view.tsx",
         "scripts/dev/role-terminal.ts",
         "scripts/dev/view.tsx"
       ],
@@ -274,6 +275,7 @@
                   "**/retry.ts",
                   "**/local-files.ts",
                   "**/operation-host.tsx",
+                  "**/setup-host.ts",
                   "**/journey.ts",
                   "**/ballot.ts"
                 ],

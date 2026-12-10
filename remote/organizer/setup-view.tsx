@@ -1,0 +1,118 @@
+import { For, Show, type JSX } from "solid-js";
+import { Panel } from "../../ui/components/card.tsx";
+import { i18n } from "../../ui/i18n/organizer.ts";
+import type { SetupState } from "./logic/setup.ts";
+import type { ElectionReview as Review } from "./review-port.ts";
+
+const { t } = i18n;
+
+export function SetupView(props: {
+  state: SetupState;
+  hideUnassigned: boolean;
+  form: () => JSX.Element;
+  reload: () => Promise<void>;
+  signIn: () => Promise<void>;
+  approve: (shown: Review) => Promise<void>;
+  action: (
+    testId: string,
+    label: string,
+    run: () => Promise<void>,
+    progress?: string,
+  ) => JSX.Element;
+}): JSX.Element {
+  return (
+    <Show when={!(props.hideUnassigned && props.state === "unassigned") && props.state} keyed>
+      {(value) => (
+        <Panel class="panel assigned-review" data-testid="review.panel">
+          {value === "propose" ? (
+            props.form()
+          ) : typeof value === "string" ? (
+            <>
+              <h2 id="review-problem">
+                {value === "stale"
+                  ? t("error.stale-review")
+                  : value === "forbidden"
+                    ? t("error.review-forbidden")
+                    : t(`review.${value}` as const)}
+              </h2>
+              {value === "signin"
+                ? props.action("review.reload", t("session.signIn"), props.signIn)
+                : props.action("review.reload", t("review.reload"), props.reload)}
+            </>
+          ) : (
+            <ReviewDetails
+              review={value}
+              button={() =>
+                props.action(
+                  "review.approve",
+                  t("review.approve"),
+                  () => props.approve(value),
+                  t("review.approving"),
+                )
+              }
+            />
+          )}
+        </Panel>
+      )}
+    </Show>
+  );
+}
+
+function ReviewDetails(props: { review: Review; button: () => JSX.Element }) {
+  const review = props.review;
+  return (
+    <>
+      <p class="eyebrow">{t("review.heading")}</p>
+      <h2 id="review-title">
+        <bdi>{review.title}</bdi>
+      </h2>
+      <p class="review-question">
+        <bdi>{review.question}</bdi>
+      </p>
+      <div class="review-columns">
+        <div>
+          <h3>{t("review.voters")}</h3>
+          <p class="muted">{t("review.handles")}</p>
+          <ol>
+            <For each={review.registrations}>
+              {(voter) => (
+                <li>
+                  {t("review.style", { style: voter.style })}
+                  <code dir="ltr">{voter.handle}</code>
+                </li>
+              )}
+            </For>
+          </ol>
+        </div>
+        <div>
+          <h3>{t("review.codes")}</h3>
+          <p class="muted">{t("review.compare")}</p>
+          <dl>
+            <dt>{t("review.definition")}</dt>
+            <dd>
+              <code dir="ltr">{review.definition}</code>
+            </dd>
+            <dt>{t("review.roll")}</dt>
+            <dd>
+              <code dir="ltr">{review.roll}</code>
+            </dd>
+            <dt>{t("review.code")}</dt>
+            <dd>
+              <code dir="ltr">{review.code}</code>
+            </dd>
+          </dl>
+        </div>
+      </div>
+      <Show
+        when={!review.approved}
+        fallback={
+          <p class="done" data-testid="review.approved" id="review-approved">
+            {t("review.approved")}
+          </p>
+        }
+      >
+        {props.button()}
+      </Show>
+    </>
+  );
+}

@@ -10,6 +10,8 @@ Keep views, session logic and platform operations separate. A screen should be p
 
 In the [developer rehearsal](../scripts/dev/app.tsx), the host reads the link, connects the journey to the service and downloads files on request. The [session](../scripts/dev/session.ts) owns progress, retry decisions and the current step. A lost reply locks the exact pending choice, including option zero. Only the session can request the next cast. The [view](../scripts/dev/view.tsx) receives display fields and sends intents. The record bytes and link stay outside the rendered state. Run `node tests/test_dev_session.ts` to exercise the transitions without a browser.
 
+The [organizer setup session](../remote/organizer/logic/setup.ts) checks the account before and after requests, holds the exact review shown for approval and ignores superseded replies. [Form logic](../remote/organizer/logic/proposal-form.ts) supplies defaults and returns a validated copy of the proposal. The [setup host](../remote/organizer/setup-host.ts) connects requests, visibility changes and focus to the session. The [view](../remote/organizer/setup-view.tsx) displays review details, approval and errors. The [dashboard](../remote/organizer/organizer.tsx) still owns the proposal controls, field messages, sign-in, navigation and shared request and focus helpers.
+
 The [organizer action panel](../remote/organizer/operation.tsx) renders the assigned action, confirmation and result. Its [session](../remote/organizer/logic/operation.ts) invalidates the snapshot on account changes. Only the [host](../remote/organizer/operation-host.tsx) makes requests and downloads evidence.
 
 The [operator terminal](../scripts/dev/role-terminal.ts) parses commands, presents prompts and translates results. The [handover session](../remote/organizer/handover.ts) receives a dialog and a freshness check through ports. The [host](../scripts/dev/poll.ts) connects these to the live stores and drains the old binding before reopening. The terminal never decides whether an account may take over.
@@ -106,7 +108,7 @@ The [Format 2 voter](../ui/format2-voter/README.md) separates the following resp
 The import and global access rules below apply to the rehearsal’s `session.ts` and `view.tsx` as well. Run `make check` to enforce them.
 
 - A file under a `logic/` folder or a standalone `ui/*/session.ts` may not import SolidJS, a `.tsx` file, a component, the catalogue or a view. It may not name `document`, `window`, `fetch`, site storage, `crypto`, `Date` or a timer.
-- A file under a `view/` folder, a standalone `ui/*/view.tsx` or the organizer operation panel can import session types. Runtime imports of the session, worker, host and transport are forbidden. It may not name `fetch`, site storage, `crypto`, `location`, `history` or `navigator`.
+- A file under a `view/` folder, a standalone `ui/*/view.tsx` or either organizer panel (`operation.tsx` and `setup-view.tsx`) can import session types. Runtime imports of the session, worker, host and transport are forbidden. It may not name `fetch`, site storage, `crypto`, `location`, `history` or `navigator`.
 
 ## Tests
 
@@ -117,6 +119,8 @@ The import and global access rules below apply to the rehearsal’s `session.ts`
 | The parts joined to real services | One or two browser journeys for each interface | The journey a person takes, start to finish. |
 
 A test of an interface asserts behaviour, security or accessibility. It does not assert wording, layout or colour, so the design can keep changing without tests being rewritten. Wording is reviewed in the catalogue and in the pictures.
+
+The [setup session tests](../tests/test_setup_session.ts) pause requests to check account changes, duplicate submissions and late replies. The [form tests](../tests/test_proposal_form.ts) check field order, label limits and independent drafts. Both run in Node. The [organizer browser journey](../tests/test_organizer_review.ts) confirms approval after a lost reply without resubmitting and verifies the resulting roll in Lean.
 
 The [voter session tests](../tests/test_hosted_voter_session.ts) check state and the order of calls through fake ports.
 

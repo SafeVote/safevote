@@ -7,12 +7,13 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { launchChromium } from "./browser.ts";
+import { en } from "../ui/i18n/locales/en/organizer.ts";
+import { chosenEngine, launchBrowser } from "./browser.ts";
 import { virtualPasskey } from "./virtual-passkey.ts";
 import { parse, fieldsOf, textOf, item } from "./helpers.ts";
 
 const cwd = mkdtempSync(join(tmpdir(), "sv-organizer-review-"));
-const browser = await launchChromium(process.env["CHROMIUM"]);
+const browser = await launchBrowser(process.env["CHROMIUM"]);
 const child = spawn(process.execPath, [resolve("scripts/dev/organizer-review.ts"), "--ephemeral"], {
   cwd,
   timeout: 90000,
@@ -38,7 +39,10 @@ try {
   const origin = /http:\/\/localhost:\d+/.exec(opening)?.[0];
   assert(origin);
   const page = await browser.newPage();
-  await virtualPasskey(page);
+  // Chromium exercises its native WebAuthn implementation through CDP.
+  // WebKit uses Playwright's virtual authenticator for this browser context.
+  if (chosenEngine() === "webkit") await page.context().credentials.install();
+  else await virtualPasskey(page);
   const requests: string[] = [];
   page.on("request", (request) => requests.push(new URL(request.url()).pathname));
   await page.goto(origin + "/register");
@@ -56,8 +60,25 @@ try {
   assert(!(await page.evaluate(() => "SafeVoteWeb" in window || "SafeVotePlatform" in window)));
   const title = "Brookside community vote";
   const question = "Should the town open a second library?";
-  await page.getByTestId("field.proposal.title").fill(title);
-  await page.getByTestId("field.proposal.question").fill(question);
+  const titleField = page.getByTestId("field.proposal.title");
+  const questionField = page.getByTestId("field.proposal.question");
+  const propose = page.getByTestId("review.propose");
+  // The wire limit is in UTF-8 bytes. Correcting the first error must
+  // leave the other one visible, without staging a partial proposal.
+  await titleField.fill("   ");
+  await questionField.fill("é".repeat(129));
+  await propose.click();
+  assert(await titleField.evaluate((field) => field === document.activeElement));
+  assert.equal(await titleField.getAttribute("aria-invalid"), "true");
+  assert.equal(await questionField.getAttribute("aria-invalid"), "true");
+  await titleField.fill(title);
+  assert.notEqual(await titleField.getAttribute("aria-invalid"), "true");
+  assert.equal(await questionField.getAttribute("aria-invalid"), "true");
+  await propose.click();
+  assert(await questionField.evaluate((field) => field === document.activeElement));
+  assert(!requests.includes("/manage/propose"));
+  await questionField.fill(question);
+  assert.notEqual(await questionField.getAttribute("aria-invalid"), "true");
   const screenshots = process.env["SV_SCREENSHOTS"];
   async function capture(name: string) {
     if (!screenshots) return;
@@ -70,15 +91,44 @@ try {
     });
   }
   await capture("organizer");
-  await page.getByTestId("review.propose").click();
+  await propose.click();
   await page.getByTestId("review.approve").waitFor();
   await expectLine(/Election code/);
   await capture("roster");
   child.stdin.write("\n");
   await expectLine(/Still waiting for dashboard approval/);
+  const panel = page.getByTestId("review.panel");
+  const reviewed = await panel.locator("dl code").allTextContents();
+  assert.equal(reviewed.length, 3);
+  // Commit the actual approval but lose the reply. Only an explicit read
+  // of the saved review may resolve the ambiguity. Never post consent twice.
+  let approvalStatus = 0;
+  await page.route(
+    "**/manage/approve",
+    async (route) => {
+      approvalStatus = (await route.fetch()).status();
+      await route.abort();
+    },
+    { times: 1 },
+  );
   await page.getByTestId("review.approve").click();
+  await page.getByRole("heading", { name: en["review.unconfirmed"], exact: true }).waitFor();
+  assert.equal(approvalStatus, 200);
+  assert.equal(await page.getByTestId("review.approved").count(), 0);
+  assert.equal(await page.getByTestId("review.approve").count(), 0);
+  const beforeReload = requests.length;
+  await page.getByTestId("review.reload").click();
   await page.getByTestId("review.approved").waitFor();
-  const display = await page.getByTestId("review.panel").innerText();
+  const reload = requests.slice(beforeReload);
+  const read = reload.indexOf("/manage/review");
+  assert(read > 0 && reload.slice(0, read).includes("/manage/reference"));
+  assert(reload.slice(read + 1).includes("/manage/reference"));
+  assert.deepEqual(await panel.locator("dl code").allTextContents(), reviewed);
+  assert.deepEqual(
+    requests.filter((path) => path === "/manage/propose" || path === "/manage/approve"),
+    ["/manage/propose", "/manage/approve"],
+  );
+  const display = await panel.innerText();
   child.stdin.write("\n");
   await expectLine(/verify-admissions test/);
   assert.equal((await exit)[0], 0);
@@ -102,7 +152,7 @@ try {
   assert.equal(report["registrations"], 3);
   assert.deepEqual(report["ballots"], []);
   console.log(
-    "Organizer CLI: assigned passkey, explicit dashboard consent and saved witnessed roll verified in Lean.",
+    "Organizer CLI: assigned passkey, field validation, approval recovered without resubmission and witnessed roll verified in Lean.",
   );
 } finally {
   if (child.exitCode === null) child.kill();

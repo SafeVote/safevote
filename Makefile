@@ -91,7 +91,7 @@ clients: build native
 draft-clients: native node_modules/.safevote-stamp
 	./scripts/check-draft-clients.sh
 
-ui-test: integrity-test voter-session-test
+ui-test: integrity-test voter-session-test organizer-session-test
 	python3 scripts/bundle-ui-fixture.py --check
 	node tests/test_i18n.ts
 	node tests/test_video.ts
@@ -172,9 +172,14 @@ hosted-format2-test: poll-cli hosted-install
 	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-routes.ts
 
-.PHONY: hosted-format2-browser-test
-hosted-format2-browser-test: voter-session-test poll-cli review-web voter-web receipt dev-web hosted-install browser-install
+.PHONY: organizer-session-test
+organizer-session-test:
 	node tests/test_operation_session.ts
+	node tests/test_setup_session.ts
+	node tests/test_proposal_form.ts
+
+.PHONY: hosted-format2-browser-test
+hosted-format2-browser-test: organizer-session-test voter-session-test poll-cli review-web voter-web receipt dev-web hosted-install browser-install
 	node tests/test_voter_retry.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-origins.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-browser.ts
@@ -208,10 +213,10 @@ ENGINE_FLAGS ?=
 browser-engines: browser-install
 	cd tests && npx --no-install playwright-core install $(ENGINE_FLAGS) $(ENGINES)
 
-# The journeys that need no virtual authenticator, in WebKit. Every browser on an iPhone runs on it.
-engines-test: poll-cli web browser-install
+# Exercise the voter journeys and organizer approval with a virtual passkey.
+engines-test: poll-cli web review-web hosted-install browser-install
 	for engine in $(ENGINES); do \
-	  for journey in test_voter_retry test_dev; do \
+	  for journey in test_voter_retry test_dev test_organizer_review; do \
 	    SV_ENGINE=$$engine node tests/$$journey.ts || exit 1; \
 	  done; \
 	done

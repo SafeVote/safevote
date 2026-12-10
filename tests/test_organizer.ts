@@ -560,7 +560,7 @@ try {
   const signedAt = Math.floor(Date.now() / 1000) - 120;
   const signed = signIn(dir, "signed", signedAt * 1000 + 789);
   await removedRoutes(dir, signed);
-  for (const path of ["operation", "review", "reference"])
+  for (const path of ["operation", "review", "reference", "account-code"])
     await refused(send("/manage/" + path), 401, "sign-in-required");
   assert.deepEqual(await json(send("/manage/review", undefined, undefined, signed)), {
     review: null,
@@ -580,6 +580,24 @@ try {
   const { reference } = referenceBody;
   assert(typeof reference === "string" && /^[A-Za-z0-9_-]{43}$/.test(reference));
   assert.deepEqual(referenceBody, { reference });
+  // Dashboard reads must never volunteer an account for succession.
+  assert.deepEqual(
+    await json(send("/manage/reference?dashboard", undefined, undefined, signed)),
+    referenceBody,
+  );
+  for (const path of ["/manage/account-code?dashboard", "/manage/account-code/"])
+    await refused(send(path, undefined, undefined, signed), 404, "not-found");
+  await refused(send("/manage/account-code", {}, undefined, signed), 404, "not-found");
+  assert.equal(
+    await status(
+      fetch(live().origin + "/manage/account-code", { method: "HEAD", headers: signed }),
+    ),
+    404,
+  );
+  assert.deepEqual(observed, []);
+  const codeResponse = await send("/manage/account-code", undefined, undefined, signed);
+  assert.equal(codeResponse.status, 200);
+  assert.deepEqual(await json(codeResponse), referenceBody);
   assert.deepEqual(observed, [[reference, signedAt]]);
   for (const path of ["api/finish", "api/replace", "approve", "propose"])
     await refused(send("/manage/" + path, {}, undefined, signed), 404, "not-found");

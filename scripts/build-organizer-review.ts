@@ -19,10 +19,25 @@ const script = await build({
   metafile: true,
   define: { "process.env.NODE_ENV": '"production"' },
 });
+// Several server modules, including handover and succession, also bundle
+// cleanly for browsers. Admit only the dashboard and its public dependencies.
+const browserFiles = new Set([
+  "remote/organizer/organizer.tsx",
+  "remote/organizer/setup-host.ts",
+  "remote/organizer/setup-view.tsx",
+  "remote/organizer/operation-host.tsx",
+  "remote/organizer/operation.tsx",
+  "remote/organizer/operation-port.ts",
+  "remote/organizer/review-port.ts",
+  "ui/format2-voter/transport.ts",
+  "ui/i18n/index.ts",
+  "ui/i18n/organizer.ts",
+]);
 for (const path of Object.keys(script.metafile.inputs))
   if (
-    /^(tests|engine|wasm|ui\/web|remote\/(control|format2|platform|protocol|vault))/.test(path) ||
-    /^ui\/i18n\/(?:locales\/[^/]+\/)?voter\.ts$/.test(path)
+    !browserFiles.has(path) &&
+    !/^(node_modules|ui\/components|remote\/organizer\/logic)\//.test(path) &&
+    !/^ui\/i18n\/locales\/[^/]+\/organizer\.ts$/.test(path)
   )
     throw Error("Unexpected organizer dependency: " + path);
 const [bundle] = script.outputFiles;
