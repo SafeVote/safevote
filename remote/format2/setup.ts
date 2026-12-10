@@ -1,8 +1,8 @@
 // Test election authority. Voter devices supply an already verified roll.
 // No voter signing capability is passed in or returned by this module.
 import { consumeEnrollment, type VoterKeys } from "./enrollment-proof.ts";
-import { generateTestKey, testPublicKey, signCheckpoint } from "./checkpoint.ts";
-import { createTestSigner, type TestSigner } from "./signing.ts";
+import { signWithCheckpointPorts, type CheckpointSigner } from "./checkpoint-ports.ts";
+import type { AuthoritySigner, TestAuthorities } from "./authorities.ts";
 import { frame, operatorBytes, setupReport, type Pins } from "./recording.ts";
 import { isFields } from "../results.ts";
 import type { Operators } from "./operator.ts";
@@ -21,8 +21,20 @@ export interface PublicElection {
   readonly operators: Operators;
 }
 
-function pair() {
-  return { row: createTestSigner("row"), record: createTestSigner("record") };
+// Pin public bytes and callbacks before the first await. Even if a host
+// rotates a key mid-ceremony, its replies must match the original definition.
+function publicBytes(key: Uint8Array, width: number) {
+  if (!(key instanceof Uint8Array) || key.length !== width) throw Error("invalid-authority-key");
+  return Buffer.from(key);
+}
+function capture(port: AuthoritySigner, width: number): AuthoritySigner {
+  return { publicKey: publicBytes(port.publicKey, width), sign: port.sign.bind(port) };
+}
+function checkpoint(port: CheckpointSigner): CheckpointSigner {
+  return { publicKey: publicBytes(port.publicKey, 2049), sign: port.sign.bind(port) };
+}
+function pair(port: TestAuthorities["issuer"]) {
+  return { row: capture(port.row, 2049), record: capture(port.record, 2097) };
 }
 function digest(s: unknown) {
   if (typeof s !== "string" || !/^[0-9a-f]{64}$/.test(s)) throw Error("verifier-failure");
@@ -37,17 +49,17 @@ function account(item: unknown): PublicAccount {
     credential: operatorBytes(item["credential"], 1048576),
   };
 }
-function signer(pins: Pins, role: "voting" | "canvass" | "count", key: TestSigner) {
+function signer(pins: Pins, role: "voting" | "canvass" | "count", key: AuthoritySigner) {
   return async (statement: Uint8Array) => {
     const input = frame(statement);
     const request = await setupReport(pins, "prepare-record", input);
     if (request["role"] !== role) throw Error("unexpected-role");
     const message = operatorBytes(request["message"], 16 * 1024 * 1024);
-    const signature = key.sign(role === "count" ? "count-row" : "close-row", message);
+    const signature = await key.sign(role === "count" ? "count-row" : "close-row", message);
     const result = await setupReport(
       pins,
       "attach-record",
-      Buffer.concat([input, frame(signature)]),
+      Buffer.concat([input, frame(signature, 19629)]),
     );
     return {
       entry: operatorBytes(result["entry"], 65535),
@@ -56,26 +68,29 @@ function signer(pins: Pins, role: "voting" | "canvass" | "count", key: TestSigne
   };
 }
 
-/** Entirely synthetic. The test guardians use publicly known exponents.
- * Every invocation creates distinct signing keys and a new definition pin. */
-export async function provisionTestElection(roll: VoterKeys): Promise<PublicElection> {
+/** The host supplies one verified roll and scoped authority ports.
+ * The fixed test definition still uses public guardian exponents. */
+export async function provisionTestElection(
+  roll: VoterKeys,
+  signers: TestAuthorities,
+): Promise<PublicElection> {
   const voterKeys = consumeEnrollment(roll);
-  const issuer = pair(),
-    reviewer = pair(),
-    intake = generateTestKey(),
-    witness = generateTestKey(),
-    witnessRecord = createTestSigner("record"),
-    authority = pair(),
-    east = pair(),
-    west = pair();
+  const issuer = pair(signers.issuer),
+    reviewer = pair(signers.reviewer),
+    intake = checkpoint(signers.intake),
+    witness = checkpoint(signers.witness),
+    witnessRecord = capture(signers.witnessRecord, 2097),
+    authority = pair(signers.authority),
+    east = pair(signers.east),
+    west = pair(signers.west);
   const keys = Buffer.concat(
     [
       issuer.row.publicKey,
       issuer.record.publicKey,
       reviewer.row.publicKey,
       reviewer.record.publicKey,
-      testPublicKey(intake),
-      testPublicKey(witness),
+      intake.publicKey,
+      witness.publicKey,
       witnessRecord.publicKey,
       authority.row.publicKey,
       authority.record.publicKey,
@@ -107,23 +122,28 @@ export async function provisionTestElection(roll: VoterKeys): Promise<PublicElec
   ] as const;
   const requests = plan["requests"];
   if (!Array.isArray(requests) || requests.length !== roles.length) throw Error("verifier-failure");
-  const signatures = roles.map(([role, kind, key], index) => {
+  const jobs = roles.map(([role, kind, key], index) => {
     const request: unknown = requests[index];
     if (!isFields(request) || request["role"] !== role || request["kind"] !== kind)
       throw Error("unexpected-role");
-    return frame(key.sign(kind, operatorBytes(request["message"], 1048576)), 19629);
+    return { key, kind, message: operatorBytes(request["message"], 1048576) };
   });
+  // A signer can be a single serialized device. Never overlap two
+  // operations on it or start another request after a refusal.
+  const signatures: Buffer[] = [];
+  for (const { key, kind, message } of jobs)
+    signatures.push(frame(await key.sign(kind, message), 19629));
   const signed = Buffer.concat([keys, ...signatures]);
   const proposal = await setupReport(pins, "propose-test", signed);
   const attest = async (text: Uint8Array) => {
     const signedAt = Math.floor(Date.now() / 1000);
     return Buffer.from(
-      await signCheckpoint({
+      await signWithCheckpointPorts({
         mode: "test",
         origin: "log.example/lock",
         text,
-        intake: { key: intake, signedAt },
-        witnesses: [{ key: witness, name: "witness.example/review", signedAt }],
+        intake: { signer: intake, signedAt },
+        witnesses: [{ signer: witness, name: "witness.example/review", signedAt }],
       }),
     );
   };

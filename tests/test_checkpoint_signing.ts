@@ -3,9 +3,13 @@ import assert from "node:assert/strict";
 import { createPublicKey, generateKeyPairSync } from "node:crypto";
 import { printNote, readNote, signedMessage, treeHash } from "./reference/log.ts";
 import {
+  createCheckpointSigner,
   generateTestKey,
   signCheckpoint,
+  signWithCheckpointPorts,
   testPublicKey,
+  type CheckpointPorts,
+  type CheckpointSigner,
   type TestCheckpoint,
 } from "../remote/format2/checkpoint.ts";
 import { frame, setupReport } from "../remote/format2/recording.ts";
@@ -54,6 +58,109 @@ const roster = [
   const { line, pk } = makeComposite(text, time, name);
   return { name, time, line, pk };
 });
+// External signers receive just their own preimages. Replaying independent
+// signatures makes the complete note deterministic for this comparison.
+const [logRole, witnessRole] = roster;
+assert(logRole && witnessRole);
+let invoked = 0;
+function roleSigner(
+  role: (typeof roster)[number],
+  signature = role.line.signature,
+): CheckpointSigner {
+  return {
+    publicKey: unhex(role.pk),
+    async sign(message) {
+      invoked++;
+      assert.deepEqual(message, signedMessage("subtree/v1", role.name, role.time, text));
+      assert.equal(message.buffer.byteLength, message.length);
+      message.fill(0);
+      return signature.slice(8);
+    },
+  };
+}
+const ports: CheckpointPorts = {
+  mode: "test",
+  origin,
+  text,
+  intake: { signer: roleSigner(logRole), signedAt: logRole.time },
+  witnesses: [
+    { name: witnessRole.name, signer: roleSigner(witnessRole), signedAt: witnessRole.time },
+  ],
+};
+const supplied = Buffer.from(text);
+const waiting = signWithCheckpointPorts({ ...ports, text: supplied });
+supplied.fill(0);
+assert.deepEqual(await waiting, printNote({ text, lines: roster.map(({ line }) => line) }));
+assert.equal(invoked, 2);
+await assert.rejects(signWithCheckpointPorts({ ...ports, origin: east.name }));
+await assert.rejects(
+  signWithCheckpointPorts({ ...ports, witnesses: [{ ...ports.intake, name: east.name }] }),
+);
+// @ts-expect-error Live mode cannot be selected by bypassing TypeScript.
+await assert.rejects(signWithCheckpointPorts({ ...ports, mode: "live" }));
+assert.equal(invoked, 2);
+await assert.rejects(
+  signWithCheckpointPorts({
+    ...ports,
+    intake: { signedAt: logRole.time, signer: roleSigner(logRole, witnessRole.line.signature) },
+    witnesses: [
+      {
+        name: east.name,
+        signedAt: witnessRole.time,
+        signer: roleSigner(witnessRole, logRole.line.signature),
+      },
+    ],
+  }),
+  /log.signature/,
+);
+
+// A valid composite signature under a different application context must fail
+// even for the exact public key, name, time and preimage sent by the coordinator.
+const otherContext = makeComposite(
+  text,
+  witnessRole.time,
+  east.name,
+  undefined,
+  "sv2/mldsa65-p384/ballot-header",
+);
+await assert.rejects(
+  signWithCheckpointPorts({
+    ...ports,
+    witnesses: [
+      {
+        name: east.name,
+        signedAt: witnessRole.time,
+        signer: roleSigner({ ...witnessRole, ...otherContext }),
+      },
+    ],
+  }),
+  /log.signature/,
+);
+const isolated = createCheckpointSigner();
+assert.deepEqual(new Set(Reflect.ownKeys(isolated)), new Set(["publicKey", "sign"]));
+const publicKey = isolated.publicKey;
+isolated.publicKey.fill(0);
+assert.deepEqual(isolated.publicKey, publicKey);
+const local = await signWithCheckpointPorts({
+  ...ports,
+  intake: { signer: isolated, signedAt: 0 },
+});
+assert.deepEqual(readNote(local).text, text);
+await assert.rejects(
+  signWithCheckpointPorts({
+    ...ports,
+    intake: {
+      signedAt: 0,
+      signer: {
+        publicKey,
+        async sign() {
+          throw Error("offline");
+        },
+      },
+    },
+  }),
+  /offline/,
+);
 const header = Buffer.concat([
   frame(text),
   Buffer.from([0, 0, 0, roster.length]),

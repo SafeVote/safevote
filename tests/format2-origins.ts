@@ -1,5 +1,6 @@
 // Real organizer sessions and an independent voter origin. The composition
 // root enrolls public keys. No origin has an HTTP signing endpoint.
+import { createTestAuthorities } from "../remote/format2/authorities.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -74,7 +75,7 @@ export async function runOrigins(
       assert.notEqual(registerRef, closeRef);
       const roll = await openTestRoll();
       closeRoll = () => roll.close();
-      const election = await provisionTestElection(roll.keys);
+      const election = await provisionTestElection(roll.keys, createTestAuthorities());
       const { pins, operators } = election;
       await roll.bind(pins.election);
       const store = await createStore(pins, election.history);

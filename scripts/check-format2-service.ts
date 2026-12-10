@@ -4,6 +4,7 @@
 import { build } from "esbuild";
 
 const entries = [
+  "remote/format2/setup.ts",
   "remote/format2/voter-server.ts",
   "remote/organizer/format2.ts",
   "remote/organizer/assignments.ts",
@@ -18,6 +19,12 @@ const close = "remote/format2/close.ts";
 const sum = "remote/format2/sum.ts";
 const fields = "remote/results.ts";
 const allowed = new Map<string, readonly string[]>([
+  [
+    "remote/format2/setup.ts",
+    ["remote/format2/enrollment-proof.ts", "remote/format2/checkpoint-ports.ts", recording, fields],
+  ],
+  ["remote/format2/enrollment-proof.ts", ["node:crypto", recording]],
+  ["remote/format2/checkpoint-ports.ts", [recording]],
   ["remote/format2/voter-server.ts", ["node:http", "remote/format2/routes.ts"]],
   ["remote/organizer/format2.ts", ["remote/format2/routes.ts"]],
   ["remote/organizer/assignments.ts", []],

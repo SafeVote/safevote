@@ -2,8 +2,14 @@
 // checks the history and supplies the exact checkpoint text rendered by Lean.
 // This in-process signer models neither independent witnesses nor durable state.
 import { createPublicKey, generateKeyPairSync, type KeyObject } from "node:crypto";
-import { frame, operatorBytes, setupReport } from "./recording.ts";
+import { signWithCheckpointPorts, type CheckpointSigner } from "./checkpoint-ports.ts";
 import { rowAlgorithm, signComposite } from "./composite.ts";
+
+export {
+  signWithCheckpointPorts,
+  type CheckpointSigner,
+  type CheckpointPorts,
+} from "./checkpoint-ports.ts";
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
@@ -62,57 +68,45 @@ export interface TestCheckpoint {
   readonly witnesses: readonly (TimedKey & { readonly name: string })[];
 }
 
-/** Lean checks the proposed text and roster before signing and verifies the
- * finished note against the same complete roster before returning its bytes.
- * Capture public inputs and immutable key references before the first await. */
-export async function signCheckpoint(request: TestCheckpoint): Promise<Bytes> {
-  const { mode, origin, intake, witnesses } = request;
-  if (mode !== "test" || !witnesses.length || witnesses.length >= 100)
-    throw Error("Invalid test checkpoint request");
-  const signers = [{ ...intake, name: origin }, ...witnesses].map(({ name, signedAt, key }) => {
-    if (
-      typeof name !== "string" ||
-      name.length > 255 ||
-      !Number.isSafeInteger(signedAt) ||
-      signedAt < 0
-    )
-      throw Error("Invalid test checkpoint signer");
-    const encoded = Buffer.from(name);
-    if (encoded.toString() !== name) throw Error("Invalid test checkpoint name");
-    const time = Buffer.alloc(8);
-    time.writeBigUInt64BE(BigInt(signedAt));
-    const pair = { mlDsa: key.mlDsa, p384: key.p384 };
-    return {
-      pair,
-      fields: [
-        frame(encoded, 255),
-        frame(testPublicKey(pair), latticeBytes + pointBytes),
-        frame(time, 8),
-      ],
-    };
-  });
-  const n = Buffer.alloc(4);
-  n.writeUInt32BE(signers.length);
-  const input = Buffer.concat([frame(request.text, 318), n, ...signers.flatMap((s) => s.fields)]);
-  const messages: unknown = (await setupReport(undefined, "prepare-checkpoint", input))["messages"];
-  if (!Array.isArray(messages) || messages.length !== signers.length)
-    throw Error("verifier-failure");
-  const signatures = signers.map(({ pair }, i) =>
-    frame(
-      signComposite(
+function localSigner({ mlDsa, p384 }: TestKey): CheckpointSigner {
+  const key = testPublicKey({ mlDsa, p384 });
+  return Object.freeze({
+    get publicKey() {
+      return key.slice();
+    },
+    async sign(message: Uint8Array) {
+      if (!(message instanceof Uint8Array) || !message.length || message.length > 600)
+        throw Error("Invalid test checkpoint input");
+      return signComposite(
         rowAlgorithm,
-        pair.mlDsa,
-        pair.p384,
-        operatorBytes(messages[i], 600),
+        mlDsa,
+        p384,
+        message,
         Buffer.from("sv2/mldsa65-p384/checkpoint"),
-      ),
-      3405,
-    ),
-  );
-  const reply = await setupReport(
-    undefined,
-    "finish-checkpoint",
-    Buffer.concat([input, ...signatures]),
-  );
-  return new Uint8Array(operatorBytes(reply["note"], 1024 * 1024));
+      );
+    },
+  });
+}
+
+/** One fresh local synthetic key pair. No private key appears on the port. */
+export function createCheckpointSigner(): CheckpointSigner {
+  return localSigner(generateTestKey());
+}
+
+/** Compatibility adapter for tests that already own both private key objects. */
+export async function signCheckpoint(request: TestCheckpoint): Promise<Bytes> {
+  // Bound the number of public key exports before adapting the test roster.
+  if (request.witnesses.length >= 100) throw Error("Invalid test checkpoint request");
+  const { mode, origin, text, intake, witnesses } = request;
+  return signWithCheckpointPorts({
+    mode,
+    origin,
+    text,
+    intake: { signer: localSigner(intake.key), signedAt: intake.signedAt },
+    witnesses: witnesses.map(({ name, key, signedAt }) => ({
+      name,
+      signer: localSigner(key),
+      signedAt,
+    })),
+  });
 }

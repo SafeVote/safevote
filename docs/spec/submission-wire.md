@@ -76,7 +76,7 @@ The [Quint model](../../specs/freeze.qnt) treats SQLite write transactions as at
 
 ## Sign a test checkpoint
 
-The local [signing adapter](../../remote/format2/checkpoint.ts) sends only
+The [checkpoint coordinator](../../remote/format2/checkpoint-ports.ts) sends only
 public bytes to [Lean](../../SafeVote/Format2/TestCheckpoint.lean). Both
 commands take `test` as their only argument after the operation name.
 
@@ -86,7 +86,9 @@ commands take `test` as their only argument after the operation name.
    eight-byte big-endian timestamp. Lean validates the roster, log origin
    and extension-free text and returns the exact signing inputs as base64
    strings in `messages`.
-2. The local process signs each message using its ephemeral private key.
+2. Each intake or witness callback receives a copy of its own message.
+   It returns a signature without exporting its private key. The local
+   [test adapter](../../remote/format2/checkpoint.ts) uses ephemeral keys.
    `finish-checkpoint` takes the same input followed by one framed signature
    per signer in the original order. Lean constructs the note and checks it
    against the intake and every requested witness. A successful response
