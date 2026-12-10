@@ -8,7 +8,15 @@ The [candidate reader](../SafeVote/Format2/SubmissionWire.lean) carries a proof 
 
 ## Format 2 recording across a restart
 
-[Recorded.prefix](../SafeVote/Format2/Recording.lean) identifies the old root and exact appended entry in the returned history. `Recorded.appended` proves the new size and root. Both statements rely on accepted input and replay. They do not prove SQLite durability. The [Quint model](../specs/README.md#format-2-recording) explores worker interleavings under a durable transaction assumption. [SQLite tests](../tests/test_recording_store.ts) interrupt the process before and after commit, abort a transaction between writes and race two valid signatures. The [signing test](../tests/test_checkpoint_signing.ts) uses fresh ephemeral keys and checks their signatures in Lean. The recording tests use pre-signed histories.
+[Recorded.prefix](../SafeVote/Format2/Recording.lean) identifies the old root and exact appended entry in the returned history. `Recorded.appended` proves the new size and root. Both statements rely on accepted input and replay. They do not prove SQLite durability. The [Quint model](../specs/README.md#format-2-recording) explores worker interleavings under a durable transaction assumption. [SQLite tests](../tests/test_recording_store.ts) interrupt the process before and after commit, abort a transaction between writes and race two valid signatures. The [signing test](../tests/test_checkpoint_signing.ts) uses fresh ephemeral keys and checks their signatures in Lean. The restart tests use pre-signed histories.
+
+The [browser rehearsal](../tests/record-fresh.ts) starts each engine with a freshly signed three-person test roll. Lean in Wasm prepares two ballots with browser entropy. A synthetic signer in the test process signs each reviewed input. Native Lean checks both appends. The second writer must wait for the first reservation and refresh its stale view. An exact retry returns the first receipt. The browser replays the nine entries in Wasm and matches both saved trackers and positions. This checks inclusion through that checkpoint. It leaves the final disposition and tally open. The ceremony uses synthetic material and the witness runs in the test process.
+
+### How Quint and Lean work together
+
+Lean proves properties of functions used by the verifier. Quint explores possible orders of service operations, including failure and retry. The [recording trace](../specs/mbt/recording.ts) runs one model scenario against real SQLite connections and native Lean. This helps detect differences between the model and implementation. It does not establish that every execution follows the model.
+
+For the [witness model](../specs/witness.qnt), Veil also turns Quint obligations into [Lean proofs](../specs/proofs/witness.lean). Assuming honest witnesses retain their history and any two certifying quorums share an honest witness, certified prefixes are ordered, a certified close extends them, and two distinct closes cannot both be certified. These results apply to the model across arbitrary run lengths. The separate recording state count is bounded.
 
 ## What Lean checks
 

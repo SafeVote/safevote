@@ -40,6 +40,9 @@ on:
       - tests/accessibility.ts
       - tests/browser.ts
       - tests/helpers.ts
+      - tests/generate-views.ts
+      - tests/fresh-recording.ts
+      - tests/record-fresh.ts
       - tests/fuzz/**
       - tests/log/**
       - tests/fixtures/**
@@ -109,6 +112,8 @@ jobs:
           SV_ENGINE=webkit node wasm/test-format2.ts
       - name: Check isolated private Format 2 test sessions
         run: make wasm-draft-test wasm-draft-device-test wasm-practice-test
+      - name: Record fresh ballots and verify both trackers offline
+        run: make format2-recording-run
       - name: Compare signed public records offline
         run: |
           node ui/compare/build.ts

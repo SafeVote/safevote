@@ -9,6 +9,7 @@
 // node tests/generate-views.ts --scale-v2 2  # same workload, lock the second version
 // node tests/generate-views.ts --definition-amend > build/definition-amend.txt
 // node tests/generate-views.ts --practice-reissue > build/practice-reissue.txt
+// node tests/generate-views.ts --fresh-recording  # in-memory rehearsal, no fixture written
 // node tests/generate-views.ts --amended-audit > build/amended-audit.txt
 // node tests/generate-views.ts --amended-close > build/amended-close.txt  # through both closes
 // node tests/generate-views.ts --amended-tally > build/amended-close.txt  # include count cases
@@ -27,6 +28,7 @@ import { decode, encode, type Value } from "../engine/cbor.ts";
 import { printCheckpoint, printNote, readNote, sha256, treeHash } from "../engine/log.ts";
 import { W } from "../remote/shared.ts";
 import { frameAdmissions } from "./amended-fixture.ts";
+import { freshCheckpoints, freshVoter } from "./fresh-recording.ts";
 import { item } from "./helpers.ts";
 import { makeComposite } from "./log/checkpoint.ts";
 import { fixtureKey } from "./sig/composite.ts";
@@ -39,8 +41,12 @@ const mixed = restored || (options.length === 1 && options[0] === "--mixed-amend
 const amendedTally = options.length === 1 && options[0] === "--amended-tally";
 const amendedClose = amendedTally || (options.length === 1 && options[0] === "--amended-close");
 const practiceReissue = options.length === 1 && options[0] === "--practice-reissue";
+const freshRecording = options.length === 1 && options[0] === "--fresh-recording";
 const amendedAudit =
-  practiceReissue || amendedClose || (options.length === 1 && options[0] === "--amended-audit");
+  freshRecording ||
+  practiceReissue ||
+  amendedClose ||
+  (options.length === 1 && options[0] === "--amended-audit");
 const amendments =
   mixed || amendedAudit || (options.length === 1 && options[0] === "--definition-amend");
 const scaledRun = options[0] === "--scale" || laterLock;
@@ -63,7 +69,7 @@ const closed = districts || tally || (options.length === 1 && options[0] === "--
 const multi = mixed || amendedAudit || closed || (options.length === 1 && options[0] === "--multi");
 assert(
   options.length === 0 || multi || amendments || scale > 0,
-  "expected --multi, --closed, --tally, --districts, --definition-amend, --practice-reissue, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  "expected --multi, --closed, --tally, --districts, --definition-amend, --practice-reissue, --fresh-recording, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -164,11 +170,18 @@ if (districts) {
   ];
   definition[11] = arrayAt(definition, 11).with(11, [2n, 2n, 4n, 3n, 0n]);
 }
+// Bind the same ephemeral log keys used for all subsequent recording attempts.
+const freshLog = freshRecording ? freshCheckpoints(origin, witnessName) : undefined;
 definition[10] = [
   keys(issuer),
   keys(reviewer),
-  [origin, named(intake)],
-  [panel.map((member) => [member.name, ...keys(member)]), quorums ? 2n : 1n],
+  [origin, freshLog ? [rowType, freshLog.intakeKey] : named(intake)],
+  [
+    freshLog
+      ? [[witnessName, [rowType, freshLog.witnessKey], named(witness.record)]]
+      : panel.map((member) => [member.name, ...keys(member)]),
+    quorums ? 2n : 1n,
+  ],
   [[keys(authority)], 1n],
   [
     2n,
@@ -336,13 +349,11 @@ const ballot = (
     refs.push(["library", sha256(item(parts, revision === 1n ? 3 : 4))]);
   return header(id, revision, refs, owner, account, state);
 };
+function checkpoint(entries: Uint8Array[]) {
+  return printCheckpoint({ origin, size: entries.length, root: treeHash(entries), extensions: [] });
+}
 function note(entries: Uint8Array[]) {
-  const text = printCheckpoint({
-    origin,
-    size: entries.length,
-    root: treeHash(entries),
-    extensions: [],
-  });
+  const text = checkpoint(entries);
   const time = 1800000000 + entries.length;
   return printNote({
     text,
@@ -491,21 +502,22 @@ async function emitFields(fields: Uint8Array[]) {
   });
 }
 
-// Two independently witnessed prefixes of the same three-person roll.
-// The only post-lock entry replaces an unused credential. No vote is sealed.
-if (practiceReissue) {
+// Both practices start with a signed three-person roll and no votes.
+if (practiceReissue || freshLog) {
   assert(extra);
   const { quiet, active } = extra;
-  const change = reissue();
   const prefix = [...ceremony, lock].map((r) => Buffer.from(r.entry));
-  const packet = (updated: boolean) => {
-    const entries = updated ? [...prefix, Buffer.from(change.entry)] : prefix;
+  const packet = async (change?: ReturnType<typeof reissue>) => {
+    const entries = change ? [...prefix, Buffer.from(change.entry)] : prefix;
+    const signed = freshLog
+      ? await freshLog.witness(Buffer.from(checkpoint(entries)))
+      : note(entries);
     return frameAdmissions({
       rules: {
         locked: Buffer.from(raw),
         head: Buffer.from(head),
         lock: Buffer.from(lock.body),
-        note: Buffer.from(note(entries)),
+        note: Buffer.from(signed),
         prior: [],
         entries,
         ceremony: ceremony.map((r) => Buffer.from(r.body)),
@@ -516,11 +528,23 @@ if (practiceReissue) {
         [Buffer.from(quiet.leaf), Buffer.from(quiet.credential)],
         [Buffer.from(active.leaf), Buffer.from(active.credential)],
       ],
-      replacements: updated ? [[prefix.length, Buffer.from(change.body), Buffer.from(newKey)]] : [],
+      replacements: change ? [[prefix.length, Buffer.from(change.body), Buffer.from(newKey)]] : [],
       ballots: [],
     });
   };
-  await emitFields([pin, hk, handle, oldKey, newKey, packet(false), packet(true)]);
+  if (freshLog) {
+    const { runFreshRecording } = await import("./record-fresh.ts");
+    await runFreshRecording({
+      pin: Buffer.from(pin),
+      code: Buffer.from(hk),
+      evidence: await packet(),
+      primary: freshVoter(handle, oldKey, voter),
+      second: freshVoter(active.handle, active.credential, active.owner),
+      witness: freshLog.witness,
+    });
+  } else {
+    await emitFields([pin, hk, handle, oldKey, newKey, await packet(), await packet(reissue())]);
+  }
   process.exit(0);
 }
 

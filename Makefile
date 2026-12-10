@@ -366,6 +366,17 @@ wasm-draft-test: wasm-draft browser-install
 	SV_ENGINE=chromium node wasm/test-draft.ts
 	SV_ENGINE=webkit node wasm/test-draft.ts
 
+# CI has already built both workers. The standalone target builds them in
+# sequence since their compiler scratch directory is shared.
+.PHONY: format2-recording-test format2-recording-run
+format2-recording-test: build wasm-draft browser-install
+	python3 wasm/build.py --fetch --format2
+	$(MAKE) format2-recording-run
+
+format2-recording-run:
+	SV_ENGINE=chromium node tests/generate-views.ts --fresh-recording
+	SV_ENGINE=webkit node tests/generate-views.ts --fresh-recording
+
 .PHONY: wasm-practice wasm-practice-test
 wasm-practice: wasm-draft
 	node ui/draft/build.ts
