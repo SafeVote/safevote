@@ -1,4 +1,5 @@
 // Shared transport checks run before copying into either the worker or Wasm.
+import { tallyLimit } from "../clients/typescript/tally-response.ts";
 import type {
   Entry,
   CheckpointTrust,
@@ -203,6 +204,20 @@ function evidenceLength(evidence: Uint8Array): number {
   const length = evidence.byteLength;
   if (length > 4 * maxBytes) throw RangeError("invalid-format2-input");
   return length;
+}
+
+export function tallyInput(
+  mode: "test" | "live",
+  definitionPin: Uint8Array,
+  electionCode: Uint8Array,
+  evidence: Uint8Array,
+): Uint8Array<ArrayBuffer> {
+  if (!(evidence instanceof Uint8Array) || evidence.byteLength > tallyLimit)
+    throw RangeError("invalid-format2-input");
+  const length = evidence.byteLength;
+  const bytes = pinnedFrame(mode, definitionPin, electionCode, length);
+  bytes.set(new Uint8Array(evidence.buffer, evidence.byteOffset, length), 64);
+  return bytes;
 }
 
 export function recordedInput(

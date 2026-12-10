@@ -13,8 +13,9 @@ class SafeVote:
             operation.argtypes = signature
             operation.restype = c.c_int
         pins = [c.c_uint32, c.c_char_p, c.c_size_t, c.c_char_p, c.c_size_t]
-        self._lib.safevote_verify_recorded_v1.argtypes = [*pins, *signature]
-        self._lib.safevote_verify_recorded_v1.restype = c.c_int
+        for operation in (self._lib.safevote_verify_recorded_v1, self._lib.safevote_verify_tally_v1):
+            operation.argtypes = [*pins, *signature]
+            operation.restype = c.c_int
         self._lib.safevote_verify_extension_v1.argtypes = [
             *pins, c.c_char_p, c.c_size_t, *signature
         ]
@@ -37,6 +38,15 @@ class SafeVote:
         success. A 'refuse' response carries the verifier's refusal code.
         """
         return self._verify(self._lib.safevote_verify_recorded_v1, mode,
+                            definition_pin, election_code, evidence)
+
+    def verify_tally(self, mode: str, definition_pin: bytes, election_code: bytes,
+                     evidence: bytes) -> bytes:
+        """Verify a public SVT1 packet with independently authenticated mode and pins.
+
+        Return the exact UTF-8 JSON report or 'refuse <code>' without a newline.
+        """
+        return self._verify(self._lib.safevote_verify_tally_v1, mode,
                             definition_pin, election_code, evidence)
 
     def verify_extension(self, mode: str, definition_pin: bytes, election_code: bytes,

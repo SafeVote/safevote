@@ -1,3 +1,4 @@
+import { tallyLimit, tallyResponse, tallyShape } from "./tally-response.ts";
 import { spawnSync } from "node:child_process";
 import { runPublicVerifier } from "./public-input.ts";
 
@@ -52,6 +53,19 @@ export function verifyExtension(
   );
 }
 
+/** Replay one public SVT1 packet. The caller authenticates both pins. */
+export function verifyTally(
+  executable: string,
+  mode: "test" | "live",
+  definitionPin: Uint8Array,
+  electionCode: Uint8Array,
+  evidence: Uint8Array,
+): Uint8Array {
+  if (!(evidence instanceof Uint8Array) || evidence.byteLength > tallyLimit)
+    throw RangeError("invalid tally input");
+  return checkViews(executable, mode, definitionPin, electionCode, "verify-tally", evidence);
+}
+
 const maxEvidence = 4 * 1024 * 1024;
 
 function checkViews(
@@ -59,7 +73,7 @@ function checkViews(
   mode: "test" | "live",
   definitionPin: Uint8Array,
   electionCode: Uint8Array,
-  command: "verify-recorded" | "verify-extension",
+  command: "verify-recorded" | "verify-extension" | "verify-tally",
   input: Uint8Array,
 ): Uint8Array {
   if (
@@ -72,8 +86,12 @@ function checkViews(
     throw RangeError("invalid recorded-ballot input");
   const pin = Buffer.from(definitionPin).toString("hex");
   const code = Buffer.from(electionCode).toString("hex");
-  const result = runPublicVerifier(executable, [command, mode, pin, code], input);
+  const result = runPublicVerifier(executable, [command, mode, pin, code], input, command === "verify-tally" ? tallyLimit + 1 : 1024);
   if (result.error) throw result.error;
+  if (command === "verify-tally") {
+    if (result.stdout.at(-1) !== 10) throw Error("incomplete tally response");
+    return tallyResponse(result.stdout.subarray(0, -1), tallyShape(input), result.status);
+  }
   const answer = result.stdout.toString("utf8");
   const success = command === "verify-recorded"
     ? /^recorded [0-9a-f]{64} [0-9a-f]{64} (0|[1-9][0-9]*)\n$/

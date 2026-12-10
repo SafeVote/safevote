@@ -2,7 +2,35 @@ import Foundation
 
 let response: Data
 let environment = ProcessInfo.processInfo.environment
-if let directory = environment["SAFEVOTE_TEST_EXTENSION"] {
+if let directory = environment["SAFEVOTE_TEST_TALLY"] {
+    let base = URL(fileURLWithPath: directory, isDirectory: true)
+    let pin = try Data(contentsOf: base.appendingPathComponent("definition.bin"))
+    let code = try Data(contentsOf: base.appendingPathComponent("election.bin"))
+    let evidence = try Data(contentsOf: base.appendingPathComponent("evidence.bin"))
+    response = try SafeVote.verifyTally(mode: .test, definitionPin: pin, electionCode: code,
+                                        evidence: evidence)
+    if response.starts(with: "{".utf8) {
+        for (a, b) in [(Data(count: 31), code), (pin, Data(count: 33))] {
+            do {
+                _ = try SafeVote.verifyTally(mode: .test, definitionPin: a, electionCode: b,
+                                              evidence: evidence)
+                fatalError("accepted malformed tally pin")
+            } catch SafeVoteError.transport(1) {}
+        }
+        let live = try SafeVote.verifyTally(mode: .live, definitionPin: pin, electionCode: code,
+                                             evidence: evidence)
+        precondition(live == Data("refuse definition.invalid".utf8))
+        let limit = 16 * 1024 * 1024
+        let malformed = try SafeVote.verifyTally(mode: .test, definitionPin: pin, electionCode: code,
+                                                  evidence: Data(count: limit))
+        precondition(malformed == Data("refuse invalid-wire".utf8))
+        do {
+            _ = try SafeVote.verifyTally(mode: .test, definitionPin: pin, electionCode: code,
+                                          evidence: Data(count: limit + 1))
+            fatalError("accepted oversized tally")
+        } catch SafeVoteError.transport(2) {}
+    }
+} else if let directory = environment["SAFEVOTE_TEST_EXTENSION"] {
     let base = URL(fileURLWithPath: directory, isDirectory: true)
     let pin = try Data(contentsOf: base.appendingPathComponent("definition.bin"))
     let code = try Data(contentsOf: base.appendingPathComponent("election.bin"))

@@ -1,11 +1,13 @@
 // Only public inputs cross into the offline browser. Check all reported
 // lengths, refusal codes, leaf bytes and proof decisions against native Lean.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { build } from "esbuild";
-import { chosenEngine, launchBrowser } from "../tests/browser.ts";
+import { tallyFixture } from "../tests/tally-fixture.ts";
+import { type Page, chosenEngine, launchBrowser } from "../tests/browser.ts";
 import { askLean, unhex } from "../tests/cbor/lines.ts";
-import { fieldsOf, item, itemsOf, textOf } from "../tests/helpers.ts";
+import { fieldsOf, item, itemsOf, parse, textOf } from "../tests/helpers.ts";
 import type * as Client from "./format2.ts";
 import type * as WorkerClient from "./format2-worker.ts";
 import { testCheckpoints } from "./test-checkpoint.ts";
@@ -16,6 +18,103 @@ import { expected, requests, vectors } from "./format2-fixtures.ts";
 declare global {
   var SafeVoteFormat2: typeof Client;
   var Format2Worker: typeof WorkerClient;
+}
+
+async function testTally(page: Page, wasm: string, thread: string): Promise<void> {
+  const { pin: definition, election, valid, wrongTotal } = tallyFixture();
+  const oracle = (input: Buffer, refusal?: string) => {
+    const { status, stdout, stderr } = spawnSync(
+      ".lake/build/bin/safevote",
+      ["verify-tally", "test", definition, election],
+      { input },
+    );
+    assert.equal(status, refusal ? 1 : 0, stderr.toString());
+    assert.equal(stdout.at(-1), 10);
+    const reply = stdout.subarray(0, -1);
+    if (refusal) assert.equal(reply.toString(), "refuse " + refusal);
+    else {
+      assert(!reply.includes(10) && !reply.includes(0));
+      assert.equal(fieldsOf(parse(reply.toString()))["counted"], 2);
+    }
+    return [...reply];
+  };
+  const expectedReplies = [
+    oracle(valid),
+    oracle(wrongTotal, "tally.combine"),
+    oracle(valid.subarray(0, -1), "invalid-wire"),
+  ];
+  const results = await page.evaluate(
+    async (data) => {
+      const bytes = (key: keyof typeof data) =>
+        Uint8Array.from(atob(data[key]), (c) => c.charCodeAt(0));
+      const binary = bytes("wasm");
+      const direct = await SafeVoteFormat2.createFormat2(binary);
+      const worker = await Format2Worker.createFormat2Worker(binary, data.thread, {
+        timeoutMs: 120000,
+      });
+      const pin = bytes("pin"),
+        code = bytes("code");
+      const input = bytes("valid"),
+        wrong = bytes("wrong");
+      const limit = 16 * 1024 * 1024;
+      const large = new Uint8Array(limit + 1);
+      const answers: number[][][] = [];
+      const elapsed: number[] = [];
+      try {
+        for (const client of [direct, worker]) {
+          for (const [d, e, evidence] of [
+            [pin.slice(1), code, input],
+            [pin, new Uint8Array(33), input],
+            [pin, code, large],
+          ] as const) {
+            try {
+              await client.verifyTally("test", d, e, evidence);
+              throw Error("accepted invalid tally input");
+            } catch (error) {
+              if (!(error instanceof RangeError) || error.message !== "invalid-format2-input")
+                throw error;
+            }
+          }
+          for (const [mode, d, e, evidence, reason] of [
+            ["test", pin, code, large.subarray(0, limit), "invalid-wire"],
+            ["test", code, code, input, "row.body-digest"],
+            ["test", pin, pin, input, "lock.code"],
+            ["live", pin, code, input, "definition.invalid"],
+          ] as const) {
+            const reply = await client.verifyTally(mode, d, e, evidence);
+            if (new TextDecoder().decode(reply) !== "refuse " + reason)
+              throw Error("expected tally refusal " + reason);
+          }
+          const replies: Uint8Array[] = [];
+          for (const evidence of [input, wrong, input.subarray(0, -1)]) {
+            const start = performance.now();
+            const request = client.verifyTally("test", pin, code, evidence);
+            if (request instanceof Promise !== (client === worker))
+              throw Error("unexpected tally dispatch");
+            const result = await request;
+            if (evidence === input) elapsed.push(Math.round(performance.now() - start));
+            if (!(result instanceof Uint8Array)) throw Error("expected raw tally reply");
+            replies.push(result);
+          }
+          // Subsequent calls must not overwrite an earlier caller-owned reply.
+          answers.push(replies.map((reply) => Array.from(reply)));
+        }
+        return { answers, elapsed };
+      } finally {
+        worker.close();
+      }
+    },
+    {
+      wasm,
+      thread,
+      pin: Buffer.from(definition, "hex").toString("base64"),
+      code: Buffer.from(election, "hex").toString("base64"),
+      valid: valid.toString("base64"),
+      wrong: wrongTotal.toString("base64"),
+    },
+  );
+  assert.deepEqual(results.answers, [expectedReplies, expectedReplies]);
+  console.log(chosenEngine() + ": two-voter signed tally in ms (direct, worker)", results.elapsed);
 }
 
 const example = "86617801005820" + "11".repeat(32) + "5820" + "22".repeat(32) + "80";
@@ -75,6 +174,8 @@ try {
   await page.addScriptTag({ content: await bundle("format2", "SafeVoteFormat2") });
   await page.addScriptTag({ content: await bundle("format2-worker", "Format2Worker") });
   await testWorkerLifecycle(page, wasm, thread);
+  await testTally(page, wasm, thread);
+  console.log(chosenEngine() + ": direct and worker tally replies match native Lean.");
   await testViews(page, wasm, thread);
   console.log(chosenEngine() + ": verified signed extensions and refused a fork and rollback.");
   await testCheckpoints(page, wasm, thread);

@@ -17,6 +17,12 @@ object SafeVote {
                                   evidence: ByteArray): ByteArray =
         verifyRecordedNative(mode.code, definitionPin, electionCode, evidence)
 
+    /** Verify public SVT1 evidence with independent 32-byte pins. Returns the
+     * original UTF-8 JSON report or "refuse <code>" without a trailing newline. */
+    @JvmStatic fun verifyTally(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                               evidence: ByteArray): ByteArray =
+        verifyTallyNative(mode.code, definitionPin, electionCode, evidence)
+
     /** Replay both recordings. Equal logs are consistent. No freshness claim. */
     @JvmStatic fun verifyExtension(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
                                    earlier: ByteArray, later: ByteArray): ByteArray {
@@ -36,6 +42,9 @@ object SafeVote {
         }
         return reply
     }
+
+    @JvmStatic private external fun verifyTallyNative(mode: Int, definitionPin: ByteArray,
+                                                      electionCode: ByteArray, evidence: ByteArray): ByteArray
 
     @JvmStatic private external fun verifyExtensionNative(mode: Int, definitionPin: ByteArray,
                                                           electionCode: ByteArray, earlier: ByteArray,

@@ -1,6 +1,8 @@
 // Experimental, synchronous public-data checks. Supply authenticated module
 // bytes and run in a dedicated worker for isolation and cancellation.
+import { tallyLimit, tallyResponse, tallyShape } from "../clients/typescript/tally-response.ts";
 import {
+  tallyInput,
   bounded,
   checkOperation,
   proofInputs,
@@ -57,6 +59,13 @@ export type Format2 = {
     evidence: Uint8Array,
     savedTracker: Uint8Array,
   ): MyRecordingResult;
+  /** Verify SVT1 public evidence. Returns the original Lean report or refusal bytes. */
+  verifyTally(
+    mode: "test" | "live",
+    definitionPin: Uint8Array,
+    electionCode: Uint8Array,
+    evidence: Uint8Array,
+  ): Uint8Array;
   verifyRecorded(
     mode: "test" | "live",
     definitionPin: Uint8Array,
@@ -115,6 +124,7 @@ type Reactor = {
     address: number,
     length: number,
   ): number;
+  verify_tally(this: void, mode: number, address: number, length: number): number;
   verify_extension(this: void, mode: number, address: number, length: number): number;
   verify_recorded(this: void, mode: number, address: number, length: number): number;
   verify_receipt(
@@ -156,6 +166,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_receipt",
     "verify_recorded",
     "verify_extension",
+    "verify_tally",
   ];
   return (
     e["memory"] instanceof WebAssembly.Memory &&
@@ -246,6 +257,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_receipt,
     verify_recorded,
     verify_extension,
+    verify_tally,
   } = reactor;
   _initialize();
   if (start() !== 1) throw Error("wasm-init");
@@ -327,6 +339,16 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
       });
     },
     verifyRecorded,
+    verifyTally(mode, definitionPin, electionCode, evidence) {
+      const bytes = tallyInput(mode, definitionPin, electionCode, evidence);
+      return withInput(bytes, (address, length) => {
+        const result = verify_tally(mode === "test" ? 0 : 1, address, length);
+        const view = new Uint8Array(memory.buffer).subarray(result, result + tallyLimit + 1);
+        const end = view.indexOf(0);
+        if (result <= 0 || end < 0) throw Error("wasm-reply");
+        return tallyResponse(view.slice(0, end), tallyShape(bytes.subarray(64)));
+      });
+    },
     verifyExtension(mode, definitionPin, electionCode, earlier, later) {
       const { bytes, first, second } = extensionInput(
         mode,

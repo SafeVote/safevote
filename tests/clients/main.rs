@@ -3,7 +3,22 @@ pub mod safevote;
 use std::io::{self, Read, Write};
 
 fn main() {
-    let response = if let Some(dir) = std::env::var_os("SAFEVOTE_TEST_EXTENSION") {
+    let response = if let Some(dir) = std::env::var_os("SAFEVOTE_TEST_TALLY") {
+        let dir = std::path::PathBuf::from(dir);
+        let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
+        let pin = read("definition.bin").try_into().unwrap();
+        let code = read("election.bin").try_into().unwrap();
+        let evidence = read("evidence.bin");
+        let verify = |mode, packet: &[u8]| safevote::verify_tally(mode, &pin, &code, packet);
+        let result = verify(safevote::Mode::Test, &evidence).unwrap();
+        if result.starts_with(b"{") {
+            let live = verify(safevote::Mode::Live, &evidence).unwrap();
+            assert_eq!(live, b"refuse definition.invalid");
+            let oversized = vec![0; 16 * 1024 * 1024 + 1];
+            assert_eq!(verify(safevote::Mode::Test, &oversized), Err(2));
+        }
+        Ok(result)
+    } else if let Some(dir) = std::env::var_os("SAFEVOTE_TEST_EXTENSION") {
         let dir = std::path::PathBuf::from(dir);
         let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
         let pin = read("definition.bin").try_into().unwrap();

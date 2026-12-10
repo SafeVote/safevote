@@ -89,3 +89,13 @@ const char *verify_extension(uint32_t mode, const uint8_t *raw, size_t length) {
     answer = sv_format2_extension(mode, copy(raw, length));
     return lean_string_cstr(answer);
 }
+
+extern lean_object *sv_format2_tally(uint32_t, lean_object *);
+
+/* Two 32-byte pins followed by the SVT1 public evidence. */
+const char *verify_tally(uint32_t mode, const uint8_t *raw, size_t length) {
+    if (mode > 1 || length > 64 + 16 * 1024 * 1024) return NULL;
+    if (answer) lean_dec(answer);
+    answer = sv_format2_tally(mode, copy(raw, length));
+    return lean_string_cstr(answer);
+}

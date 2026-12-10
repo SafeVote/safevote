@@ -15,6 +15,13 @@ unsafe extern "C" {
         evidence: *const u8, evidence_len: usize,
         output: *mut *mut u8, size: *mut usize,
     ) -> c_int;
+    fn safevote_verify_tally_v1(
+        mode: u32,
+        definition_pin: *const u8, definition_pin_len: usize,
+        election_code: *const u8, election_code_len: usize,
+        evidence: *const u8, evidence_len: usize,
+        output: *mut *mut u8, size: *mut usize,
+    ) -> c_int;
     fn safevote_verify_extension_v1(
         mode: u32,
         definition_pin: *const u8, definition_pin_len: usize,
@@ -60,11 +67,38 @@ pub fn verify_recorded(
     election_code: &[u8; 32],
     evidence: &[u8],
 ) -> Result<Vec<u8>, c_int> {
+    verify_pinned(mode, definition_pin, election_code, evidence, safevote_verify_recorded_v1)
+}
+
+/// Verify public SVT1 evidence with independently authenticated mode and pins.
+/// Returns the exact UTF-8 JSON report or `refuse <code>` without a newline.
+/// Transport failures are Err.
+pub fn verify_tally(
+    mode: Mode,
+    definition_pin: &[u8; 32],
+    election_code: &[u8; 32],
+    evidence: &[u8],
+) -> Result<Vec<u8>, c_int> {
+    verify_pinned(mode, definition_pin, election_code, evidence, safevote_verify_tally_v1)
+}
+
+type PinnedOperation = unsafe extern "C" fn(
+    u32, *const u8, usize, *const u8, usize, *const u8, usize,
+    *mut *mut u8, *mut usize,
+) -> c_int;
+
+fn verify_pinned(
+    mode: Mode,
+    definition_pin: &[u8; 32],
+    election_code: &[u8; 32],
+    evidence: &[u8],
+    operation: PinnedOperation,
+) -> Result<Vec<u8>, c_int> {
     let mut output = ptr::null_mut();
     let mut size = 0;
     // SAFETY: all inputs are borrowed for this call and both output slots are writable.
     let status = unsafe {
-        safevote_verify_recorded_v1(
+        operation(
             mode.code(),
             definition_pin.as_ptr(), definition_pin.len(),
             election_code.as_ptr(), election_code.len(),

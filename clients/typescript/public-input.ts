@@ -12,8 +12,8 @@ export function runPublicVerifier(
   executable: string,
   args: string[],
   input: Uint8Array,
+  maxBuffer = 1024,
 ): SpawnSyncReturns<Buffer> {
-  const maxBuffer = 1024;
   if (process.platform !== "darwin" || input.byteLength <= 1024 * 1024)
     return spawnSync(executable, args, { input, maxBuffer });
   const path = join(tmpdir(), "safevote-public-" + randomUUID());

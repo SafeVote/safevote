@@ -78,6 +78,19 @@ export async function testWorkerLifecycle(page: Page, wasm: string, thread: stri
           "wasm-reply",
         );
         await expect(wrongViews.check("item", limits, input), "wasm-closed");
+        const wrongTally = await open(
+          binary,
+          `onmessage = ({data}) => postMessage({id:data.id,
+        value:data.job.kind === 'init' ? 'ready' : new TextEncoder().encode(JSON.stringify({
+          root:'0'.repeat(64), size:14, canvassRoot:'1'.repeat(64), counted:0, votingUnknown:[],
+          canvassUnknown:[], contests:[{id:'city', unknown:[], groups:[]}]
+        }))})`,
+        );
+        const frame = new Uint8Array(32);
+        new DataView(frame.buffer).setUint32(4, 15);
+        new DataView(frame.buffer).setUint32(28, 1);
+        await expect(wrongTally.verifyTally("test", digest, digest, frame), "wasm-reply");
+        await expect(wrongTally.check("item", limits, input), "wasm-closed");
         const stale = await open(
           binary,
           `onmessage = ({data}) => postMessage({id:1,
@@ -129,7 +142,7 @@ export async function testWorkerLifecycle(page: Page, wasm: string, thread: stri
         next.close();
         next.close();
         await expect(last, "wasm-closed");
-        if (stopped.size !== 9) throw Error("worker not terminated exactly once per session");
+        if (stopped.size !== 10) throw Error("worker not terminated exactly once per session");
       } finally {
         globalThis.Worker = RealWorker;
       }

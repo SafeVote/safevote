@@ -37,6 +37,22 @@ public enum SafeVote {
         }
     }
 
+    /// Verify public SVT1 evidence with independent 32-byte pins. Returns the
+    /// original UTF-8 JSON report or "refuse <code>" without a trailing newline.
+    public static func verifyTally(mode: Mode, definitionPin: Data, electionCode: Data,
+                                   evidence: Data) throws -> Data {
+        try definitionPin.withUnsafeBytes { pin in
+            try electionCode.withUnsafeBytes { code in
+                try call(evidence) { bytes, length, response, count in
+                    safevote_verify_tally_v1(
+                        mode.rawValue, pin.bindMemory(to: UInt8.self).baseAddress, pin.count,
+                        code.bindMemory(to: UInt8.self).baseAddress, code.count,
+                        bytes, length, response, count)
+                }
+            }
+        }
+    }
+
     /// Replay both recordings. Equal logs are consistent. No freshness claim.
     public static func verifyExtension(mode: Mode, definitionPin: Data, electionCode: Data,
                                        earlier: Data, later: Data) throws -> Data {

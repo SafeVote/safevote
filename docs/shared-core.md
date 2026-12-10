@@ -8,7 +8,7 @@ The voter should run the definitions we prove things about. Implement each proto
 | Swift, Kotlin via JNI, Rust, Python | [Native C ABI](clients.md) by default | Manage buffers and threads. Test on each target OS and architecture. Use the same Wasm module where isolation or packaging makes it preferable. |
 | Node TypeScript | Local Lean executable with a streaming reader | Pass the independent election pin and original record. The service can transport evidence but cannot supply the voter's verdict. |
 
-The [experimental binary format 2 client](../wasm/README.md#use-the-experimental-format-2-verifier) accepts raw bytes and invokes Lean for CBOR and log-entry validation, inclusion, consistency, signed checkpoints, recorded-entry receipts a [bounded recorded-ballot replay](../wasm/README.md#recorded-ballot-evidence) and [two-view comparison](../wasm/README.md#compare-two-witnessed-recordings). The native clients and browser call the same Lean prefix check. The separate module contains no vector command parser. Both engines matched native Lean on 483 encoding and entry cases and 206 proof decisions. The caller authenticates the module and checkpoint policy. Use the root returned by a successful checkpoint verification. Keep the client in a disposable worker until memory and cancellation budgets are established.
+The [experimental binary format 2 client](../wasm/README.md#use-the-experimental-format-2-verifier) accepts raw bytes and invokes Lean for CBOR and log-entry validation, inclusion, consistency, signed checkpoints, recorded-entry receipts, a [bounded recorded-ballot replay](../wasm/README.md#recorded-ballot-evidence), [two-view comparison](../wasm/README.md#compare-two-witnessed-recordings) and the [signed integer recount](../wasm/README.md#recount-a-signed-integer-election). The native clients and browser call the same Lean prefix check. The separate module contains no vector command parser. Both engines matched native Lean on 483 encoding and entry cases and 206 proof decisions. The caller authenticates the module and checkpoint policy. Use the root returned by a successful checkpoint verification. Keep the client in a disposable worker until memory and cancellation budgets are established.
 
 The classic web build still uses TypeScript for the running format. Treat those algorithms and the existing TypeScript CBOR and log checks as migration references. Freeze new ports. Keep independent specification vectors, adversarial fixtures and differential tests after migration. Native and Wasm agreement tests compiler and adapter differences. They share protocol bugs. Independent reviewers must be able to implement the public specification without trusting either binary.
 
@@ -47,6 +47,25 @@ We also tried the [matching Lean VIR interpreter](https://github.com/leanprover/
 Run [the pinned build](../wasm/README.md) with `make wasm-test`. The voter bundle embeds the module inside its integrity-checked script and works from disk. A fresh Lean worker checks the actual unsigned ballot before review and again on challenge. On challenge Lean also checks the ciphertexts against the private openings and marks. The platform handles configuration display, tracker authorization and credential operations. The Wasm rehearsal compares two builds of the same algorithm. The classic rehearsal compares different implementations.
 
 The separate [format 2 worker](../wasm/README.md#use-the-experimental-format-2-verifier) accepts public binary records only. It keeps one Lean instance per session and accepts one request at a time. Aborting, timing out or receiving a malformed reply ends the session. In both Chromium and WebKit the direct and worker clients matched native Lean on 483 encoding and log-entry checks and 206 Merkle decisions. The same paths agree on 11 checkpoint cases with real composite signatures and check the signed two-entry and three-entry views of the [native lock fixture](../tests/fixtures/lock.txt). The host supplies trusted worker and module bytes and an independently authenticated origin, intake key, witness list and threshold. The [13 receipt cases](../wasm/test-receipt.ts) exercise the signed entry at index two, substitutions and an authenticated leaf that fails entry decoding. Lean checks the canonical entry, path, position, note and quorum together. This establishes inclusion at that checkpoint. Freshness, consistency, ballot verification and counting remain separate.
+
+### Format 2 integer recount
+
+The native executable, C ABI and both browser adapters call
+[TallyReport.check](../SafeVote/Format2/TallyReport.lean) with the same
+[public packet](spec/tally-wire.md). The test record is 249,333 bytes,
+with three registrations, a credential replacement, two selected ballots,
+two guardians and one sum contest. Each call rechecks the full history.
+
+On 10 December 2026 on an Apple M5 Max, three CLI runs including process
+startup took 456, 452 and 457 ms. After module initialization one direct
+call and one worker call took 5,162 and 5,142 ms in Chromium, 4,390 and
+4,388 ms in WebKit. Both engines ran concurrently with other tests.
+These are local observations. The worker keeps the page responsive.
+The public module was 3,882,060 bytes, 585,683 bytes with gzip -9.
+Run the [browser regression test](../wasm/README.md#check-the-format-2-encoding-in-browsers)
+to repeat. Larger synthetic elections and phone measurements remain open.
+
+### Format 2 recording evidence
 
 The [native ABI](clients.md#format-2-recording-evidence), `verify-recorded` command and Wasm use [one bounded
 reader](../SafeVote/Format2/Recorded.lean). Run `make verify-recorded`

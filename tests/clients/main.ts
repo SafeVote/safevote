@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   evaluate,
+  verifyTally,
   verifyExtension,
   verifyMyRecording,
   verifyRecorded,
@@ -13,7 +14,20 @@ if (executable === undefined)
   throw Error("Pass the SafeVote executable. The request is read from stdin.");
 const directory = process.env["SAFEVOTE_TEST_RECORDING"];
 const extension = process.env["SAFEVOTE_TEST_EXTENSION"];
-if (extension !== undefined) {
+const tally = process.env["SAFEVOTE_TEST_TALLY"];
+if (tally !== undefined) {
+  const read = (name: string): Buffer => readFileSync(join(tally, name));
+  const pin = read("definition.bin");
+  const code = read("election.bin");
+  const evidence = read("evidence.bin");
+  const result = verifyTally(executable, "test", pin, code, evidence);
+  assert.throws(() => verifyTally(executable, "test", pin.subarray(1), code, evidence), RangeError);
+  assert.throws(
+    () => verifyTally(executable, "test", pin, code, new Uint8Array(16 * 1024 * 1024 + 1)),
+    RangeError,
+  );
+  process.stdout.write(result);
+} else if (extension !== undefined) {
   const read = (name: string): Buffer => readFileSync(join(extension, name));
   const pin = read("definition.bin");
   const code = read("election.bin");

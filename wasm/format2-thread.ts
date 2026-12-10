@@ -23,6 +23,13 @@ async function execute(job: Job): Promise<unknown> {
         job.bytes.subarray(cut),
       );
     }
+    case "tally":
+      return verifier.verifyTally(
+        job.mode,
+        job.bytes.subarray(0, 32),
+        job.bytes.subarray(32, 64),
+        job.bytes.subarray(64),
+      );
     case "recorded":
       return verifier.verifyRecorded(
         job.mode,

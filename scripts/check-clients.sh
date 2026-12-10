@@ -15,6 +15,7 @@ client, command = sys.argv[1], sys.argv[2:]
 os.environ.pop("SAFEVOTE_TEST_SEAL_FIXTURE", None)
 os.environ.pop("SAFEVOTE_TEST_RECORDING", None)
 os.environ.pop("SAFEVOTE_TEST_EXTENSION", None)
+os.environ.pop("SAFEVOTE_TEST_TALLY", None)
 
 def check(name, document, expected):
     result = subprocess.run(command, input=document, stdout=subprocess.PIPE, check=True)
@@ -96,6 +97,35 @@ with tempfile.TemporaryDirectory() as directory:
     extension(prefix, later[:-1], b"refuse invalid-wire")
     extension(bytes(4 * 1024 * 1024), bytes(4 * 1024 * 1024), b"refuse log.inclusion")
 
+# Use one public packet writer for all five clients. The CLI tests check
+# the report against independent roots and totals. Require byte parity here.
+with tempfile.TemporaryDirectory() as directory:
+    files = Path(directory)
+    subprocess.run(["node", "--input-type=module", "-e", """
+        import { writeFileSync } from "node:fs";
+        import { tallyFixture } from "./tests/tally-fixture.ts";
+        const {pin,election,valid,empty,wrongTotal} = tallyFixture();
+        for (const [name, value] of Object.entries({
+            definition: Buffer.from(pin, "hex"), election: Buffer.from(election, "hex"),
+            valid, empty, wrongTotal,
+        })) writeFileSync(process.argv[1] + "/" + name + ".bin", value);
+    """, directory], check=True)
+    pin, code = [(files / f"{name}.bin").read_bytes().hex() for name in ("definition", "election")]
+    def tally(data, expected):
+        (files / "evidence.bin").write_bytes(data)
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                env={**os.environ, "SAFEVOTE_TEST_TALLY": directory}, check=True)
+        if result.stdout != expected:
+            raise SystemExit(f"{client} returned a different tally reply")
+    for name in ("valid", "empty"):
+        data = (files / f"{name}.bin").read_bytes()
+        reply = subprocess.check_output([".lake/build/bin/safevote", "verify-tally", "test", pin, code],
+                                        input=data)
+        tally(data, reply.removesuffix(b"\n"))
+    tally((files / "wrongTotal.bin").read_bytes(), b"refuse tally.combine")
+    tally(data[:-1], b"refuse invalid-wire")
+    tally(bytes(16 * 1024 * 1024), b"refuse invalid-wire")
+
 # Test executables only. Supply a known public fixture, never private stdin or
 # real ballot data. The Node CLI remains a public evidence verifier.
 if client != "typescript":
@@ -166,6 +196,12 @@ for client in "$@"; do
 import os,pathlib,sys
 lib = next(pathlib.Path("build").resolve().glob("libsafevote.*"))
 api = SafeVote(lib)
+tally = os.getenv("SAFEVOTE_TEST_TALLY")
+if tally:
+    root = pathlib.Path(tally)
+    sys.stdout.buffer.write(api.verify_tally("test", (root / "definition.bin").read_bytes(),
+        (root / "election.bin").read_bytes(), (root / "evidence.bin").read_bytes()))
+    sys.exit(0)
 extension = os.getenv("SAFEVOTE_TEST_EXTENSION")
 if extension:
     root = pathlib.Path(extension)

@@ -1,4 +1,5 @@
 import SafeVote.Format2.Recorded
+import SafeVote.Format2.TallyReport
 import SafeVote.Log.Policy
 
 /-! Binary inputs for the experimental browser verifier. No diagnostic
@@ -118,5 +119,9 @@ def recorded (mode : UInt32) (input : ByteArray) : String :=
 @[export sv_format2_extension]
 def extension (mode : UInt32) (input : ByteArray) : String :=
   Format2.Recorded.extensionReply mode input
+
+@[export sv_format2_tally]
+def tally (mode : UInt32) (input : ByteArray) : String :=
+  Format2.TallyReport.reply mode input
 
 end SafeVote.BrowserFormat2

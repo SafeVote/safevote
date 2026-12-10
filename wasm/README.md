@@ -169,6 +169,23 @@ This compares two supplied views. It cannot establish which view is most
 recent or whether a recorded ballot counts. Use a worker to keep the page
 responsive during both verifications.
 
+### Recount a signed integer election
+
+Use `await verifier.verifyTally("test", definitionPin, electionCode, packet)`
+on a worker. The synchronous client takes the same arguments. Authenticate
+the mode and two 32-byte pins independently. Pass the [SVT1 evidence](../docs/spec/tally-wire.md)
+as a `Uint8Array` of at most 16 MiB. The reply is an owned byte array
+containing Lean’s UTF-8 JSON report or `refuse <reason>`, without a newline.
+The adapter checks reply shape and framing counts. Lean verifies the signed
+history, reconstructs the selected products and checks the guardian shares
+and totals. Surface unchecked fingerprint names in the result.
+
+The [offline test](test-format2.ts) times one public fixture on each path,
+excluding module initialization. It compares bytes against the native CLI,
+changes the pins, mode, framing and signed total, then checks that later
+calls leave earlier replies intact. The worker terminates on a malformed
+reply. The fixture has three registrations and two counted ballots. Use larger records and physical phones to estimate capacity.
+
 ## Check the format 2 encoding in browsers
 
 With Node 24, the build prerequisites above and `CHROMIUM` set to a Chromium-family executable, run
