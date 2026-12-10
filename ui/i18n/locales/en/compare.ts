@@ -18,6 +18,25 @@ export const en = {
   "election.code": "Election code",
   "election.hint": "64 hexadecimal characters",
   "election.invalid": "Enter exactly 64 characters using 0–9 and a–f.",
+  "window.enable": "Check witness signing times (optional)",
+  "window.help":
+    "Use a clock you trust. Enter all three values in whole seconds. The verifier checks when witnesses signed each final count. It does not read your clock for this check.",
+  "window.now": "Reference time (POSIX seconds since 1 January 1970, 00:00 UTC)",
+  "window.maxAge": "Seconds allowed before the reference time",
+  "window.futureSkew": "Seconds allowed after the reference time",
+  "window.invalid": "Enter a whole number from 0 to 9007199254740991 without leading zeros.",
+  "window.prompt": "Complete the election details, both files and all three time fields.",
+  "window.met": "Both copies meet your time window",
+  "window.missed": "Your time window was not met",
+  "window.success":
+    "Enough witnesses signed each final count within the time you allowed. A newer record may still exist.",
+  "window.failure":
+    "The records match, but at least one copy has too few witness signatures within your time window. Check the reference time and ask for a recently signed copy.",
+  "window.policy":
+    "Reference time {now} POSIX seconds · Allowed seconds before {age} · Allowed seconds after {skew}",
+  "window.enough": "Enough witnesses signed in time",
+  "window.short": "Too few witnesses signed in time",
+  "window.counts": "Required {needed} · In range {signed} · Too early {early} · Too late {late}",
   "source.title": "Public records",
   "source.help": "Choose one file from each source. Each file can be up to 16 MiB.",
   "source.left": "First copy",

@@ -6,6 +6,7 @@ import { amendedTallyFixture } from "../../tests/amended-tally-fixture.ts";
 import { chosenEngine, launchBrowser, type Page } from "../../tests/browser.ts";
 import { definitionLines } from "../../tests/definition-fixture.ts";
 import { districtsFixture } from "../../tests/districts-fixture.ts";
+import { witnessQuorumsFixture } from "../../tests/witness-quorums-fixture.ts";
 import { item } from "../../tests/helpers.ts";
 
 async function checkpoint(page: Page, id: string, bytes: Buffer) {
@@ -108,6 +109,50 @@ async function exercise(page: Page) {
   await checkpoint(page, "left-final", item(original, 58));
   await checkpoint(page, "right-final", item(original, 74));
 
+  // These copies have identical history but different final quorums. At
+  // 1,800,000,022 the right side's second witness is one second ahead.
+  const quorum = witnessQuorumsFixture();
+  const windowCheck = field("window");
+  assert(!(await windowCheck.isChecked()));
+  assert.equal(await field("window-result").count(), 0);
+  await field("pin").fill(quorum.pin);
+  await field("code").fill(quorum.election);
+  await pick("left", quorum.valid);
+  await pick("right", quorum.renewed);
+  await windowCheck.check();
+  assert(await submit.isDisabled());
+  await field("now").fill("1800000022");
+  await field("maxAge").fill("10");
+  await field("futureSkew").fill("9007199254740992");
+  assert(await submit.isDisabled());
+  await field("futureSkew").fill("0");
+  assert(await submit.isEnabled());
+  await compare("agreed");
+  async function windowResult(right: boolean) {
+    assert(await field("window-result").isVisible());
+    assert.equal(await field("window-result").getAttribute("data-satisfied"), String(right));
+    assert.equal(await field("left-window").getAttribute("data-quorum"), "true");
+    assert.equal(await field("right-window").getAttribute("data-quorum"), String(right));
+    for (const side of ["left", "right"]) {
+      assert.equal(
+        await field(side + "-final")
+          .locator("[data-signed-at]")
+          .count(),
+        2,
+      );
+    }
+  }
+  await windowResult(false);
+  // Both lower and upper cutoffs are inclusive. The new clock policy must
+  // clear the earlier verdict and require another check of the records.
+  await field("futureSkew").fill("1");
+  await idle();
+  await compare("agreed");
+  await windowResult(true);
+  await windowCheck.uncheck();
+  await idle();
+  assert(await submit.isEnabled());
+
   const amended = amendedTallyFixture();
   await field("pin").fill(amended.pin);
   await idle();
@@ -118,7 +163,14 @@ async function exercise(page: Page) {
   await compare("conflict", "log.canvass-conflict");
   await pick("right", amended.wrongTotal);
   await idle();
+  await windowCheck.check();
+  for (const name of ["now", "maxAge", "futureSkew"]) {
+    assert.equal(await field(name).inputValue(), "");
+    await field(name).fill("0");
+  }
   await compare("incomplete", "tally.combine");
+  assert.equal(await field("window-result").count(), 0);
+  await windowCheck.uncheck();
   await pick("right", amended.valid);
   await idle();
   await compare("agreed");
@@ -129,7 +181,10 @@ async function exercise(page: Page) {
   }
   await field("mode").selectOption("live");
   await idle();
+  await windowCheck.check();
+  await field("now").fill("1");
   await field("reset").click();
+  assert(!(await windowCheck.isChecked()));
   await idle();
   for (const name of ["mode", "format", "pin", "code", "left", "right"]) {
     assert.equal(await field(name).inputValue(), "", name);

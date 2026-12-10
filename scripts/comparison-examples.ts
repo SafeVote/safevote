@@ -4,6 +4,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { amendedTallyFixture } from "../tests/amended-tally-fixture.ts";
 import { districtsFixture } from "../tests/districts-fixture.ts";
+import { witnessQuorumsFixture } from "../tests/witness-quorums-fixture.ts";
+import { clockPolicy } from "../tests/review-fixture.ts";
 
 mkdirSync("build", { recursive: true });
 const directory = mkdtempSync("build/comparison-");
@@ -14,8 +16,9 @@ function example(
   family: "svt" | "svx",
   fixture: { pin: string; election: string; valid: Buffer },
   alternatives: Record<string, Buffer>,
+  subfolder: string = family,
 ) {
-  const folder = join(directory, family);
+  const folder = join(directory, subfolder);
   mkdirSync(folder);
   const save = (file: string, value: string | Buffer) =>
     writeFileSync(join(folder, file), value, { flag: "wx" });
@@ -39,6 +42,7 @@ function example(
       `.lake/build/bin/safevote ${command} test ${fixture.pin} ${fixture.election} < ${join(folder, pair)}`,
     );
   }
+  return folder;
 }
 
 console.log("Synthetic test data only. Each pair starts with its original packet.");
@@ -51,3 +55,12 @@ example("svx", amended, {
   "different-decision": amended.accepted,
   "wrong-total": amended.wrongTotal,
 });
+
+const quorum = witnessQuorumsFixture();
+const folder = example("svt", quorum, { "two-quorums": quorum.renewed }, "quorum");
+for (const skew of [0, 1]) {
+  const policy = clockPolicy(false, 1800000022, 10, skew);
+  console.log(
+    `.lake/build/bin/safevote verify-review test ${quorum.pin} ${quorum.election} ${policy.toString("hex")} < ${join(folder, "two-quorums.pair")}`,
+  );
+}

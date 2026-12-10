@@ -9,6 +9,7 @@ import {
   tallyLimit,
   tallyShape,
 } from "../../clients/typescript/tally-response.ts";
+import { parseReview, reviewShape, type Review } from "../../clients/typescript/review-response.ts";
 import type { Picked, Session } from "../session.ts";
 
 export type Side = "left" | "right";
@@ -29,7 +30,14 @@ export interface Source {
   readonly problem: "empty" | "oversize" | null;
 }
 
-interface Inputs {
+interface WindowFields {
+  readonly window: boolean;
+  readonly now: string;
+  readonly maxAge: string;
+  readonly futureSkew: string;
+}
+
+interface Inputs extends WindowFields {
   readonly mode: Mode | null;
   readonly format: Format | null;
   readonly pin: string;
@@ -43,15 +51,21 @@ interface Outcome {
   readonly conflict: Conflict | null;
   readonly reason: string | null;
   readonly report: Report | null;
+  readonly review: Review | null;
 }
 
 export interface State extends Inputs, Outcome {
   readonly ready: boolean;
   readonly pinInvalid: boolean;
   readonly codeInvalid: boolean;
+  readonly nowInvalid: boolean;
+  readonly maxAgeInvalid: boolean;
+  readonly futureSkewInvalid: boolean;
 }
 
 export type Intent =
+  | { type: "window"; value: boolean }
+  | { type: "now" | "maxAge" | "futureSkew"; value: string }
   | { type: "mode"; value: Mode }
   | { type: "format"; value: Format }
   | { type: "pin" | "code"; value: string }
@@ -60,6 +74,7 @@ export type Intent =
   | { type: "compare" | "cancel" | "reset" };
 
 export interface Request {
+  readonly policy: Uint8Array | null;
   readonly format: Format;
   readonly mode: Mode;
   readonly pin: Uint8Array;
@@ -73,10 +88,43 @@ export interface Ports {
   compare(request: Request, signal: AbortSignal): Promise<Uint8Array>;
 }
 
-const editing: Outcome = { status: "editing", reason: null, conflict: null, report: null };
+const editing: Outcome = {
+  status: "editing",
+  reason: null,
+  conflict: null,
+  report: null,
+  review: null,
+};
 const blank: Source = { file: null, label: "", selectedAt: null, problem: null };
-const initial: Inputs = { mode: null, format: null, pin: "", code: "", left: blank, right: blank };
+const noWindow: WindowFields = { window: false, now: "", maxAge: "", futureSkew: "" };
+const initial: Inputs = {
+  ...noWindow,
+  mode: null,
+  format: null,
+  pin: "",
+  code: "",
+  left: blank,
+  right: blank,
+};
 const hex = /^[0-9a-fA-F]{64}$/;
+
+function seconds(input: string): boolean {
+  return /^(0|[1-9][0-9]{0,15})$/.test(input) && Number.isSafeInteger(Number(input));
+}
+
+// The reviewer explicitly supplies all three limits. Never read the device
+// clock here. Only Lean applies the window to final witness signatures.
+function clockPolicy(inputs: WindowFields, format: Format): Uint8Array | null {
+  if (!inputs.window) return null;
+  const bytes = new Uint8Array(29);
+  bytes.set(new TextEncoder().encode("SVR1"));
+  bytes[4] = format === "SVX1" ? 1 : 0;
+  const view = new DataView(bytes.buffer);
+  view.setBigUint64(5, BigInt(inputs.now));
+  view.setBigUint64(13, BigInt(inputs.maxAge));
+  view.setBigUint64(21, BigInt(inputs.futureSkew));
+  return bytes;
+}
 
 function state(inputs: Inputs, outcome: Outcome): State {
   const { mode, format, pin, code, left, right } = inputs;
@@ -85,7 +133,12 @@ function state(inputs: Inputs, outcome: Outcome): State {
     ...outcome,
     pinInvalid: pin !== "" && !hex.test(pin),
     codeInvalid: code !== "" && !hex.test(code),
+    nowInvalid: inputs.now !== "" && !seconds(inputs.now),
+    maxAgeInvalid: inputs.maxAge !== "" && !seconds(inputs.maxAge),
+    futureSkewInvalid: inputs.futureSkew !== "" && !seconds(inputs.futureSkew),
     ready:
+      (!inputs.window ||
+        (seconds(inputs.now) && seconds(inputs.maxAge) && seconds(inputs.futureSkew))) &&
       outcome.status !== "checking" &&
       mode !== null &&
       format !== null &&
@@ -107,12 +160,7 @@ function incomplete(reason: string): Outcome {
   return { ...editing, status: "incomplete", reason };
 }
 
-function decodeOutcome(bytes: Uint8Array, leftSize: number, rightSize: number): Outcome {
-  // Use the same transport guard as the worker before trusting the parsed
-  // JSON shape. Do not reinterpret an arbitrary refusal as a signed conflict.
-  const result = parseAgreementReport(bytes, leftSize, rightSize);
-  if (!("refusal" in result)) return { ...editing, status: "agreed", report: result };
-  const reason = result.refusal;
+function refused(reason: string): Outcome {
   const conflicts = new Map<string, Conflict>([
     ["log.definition-conflict", "definition"],
     ["log.voting-conflict", "voting"],
@@ -121,6 +169,28 @@ function decodeOutcome(bytes: Uint8Array, leftSize: number, rightSize: number): 
   ]);
   const conflict = conflicts.get(reason);
   return conflict ? { ...editing, status: "conflict", conflict, reason } : incomplete(reason);
+}
+
+// Bind the reply to the requested shape before handing any buffers to the
+// host. The two APIs cannot fall back to each other on a failed review.
+function decoder(request: Request): (bytes: Uint8Array) => Outcome {
+  const { policy, format, left, right } = request;
+  if (policy) {
+    const expected = reviewShape(policy, left, right);
+    return (bytes) => {
+      const review = parseReview(bytes, expected);
+      if ("refusal" in review) return refused(review.refusal);
+      const report = { left: review.left, right: review.right };
+      return { ...editing, status: "agreed", report, review };
+    };
+  }
+  const shape = format === "SVT1" ? tallyShape : amendedTallyShape;
+  const leftSize = shape(left).size,
+    rightSize = shape(right).size;
+  return (bytes) => {
+    const report = parseAgreementReport(bytes, leftSize, rightSize);
+    return "refusal" in report ? refused(report.refusal) : { ...editing, status: "agreed", report };
+  };
 }
 
 export function createSession(ports: Ports): Session<State, Intent> {
@@ -149,14 +219,13 @@ export function createSession(ports: Ports): Session<State, Intent> {
       const right = await ports.read(b, signal);
       signal.throwIfAborted();
       if (right.byteLength !== b.size) return incomplete(stage);
-      const shape = request.format === "SVT1" ? tallyShape : amendedTallyShape;
-      const { size: leftSize } = shape(left),
-        { size: rightSize } = shape(right);
+      const full = { ...request, left, right };
+      const decode = decoder(full);
       stage = "unavailable";
-      const response = await ports.compare({ ...request, left, right }, signal);
+      const response = await ports.compare(full, signal);
       signal.throwIfAborted();
       stage = "invalid-response";
-      return decodeOutcome(response, leftSize, rightSize);
+      return decode(response);
     } catch (error) {
       return incomplete(
         stage === "unavailable" && error instanceof Error && error.message === "wasm-timeout"
@@ -182,6 +251,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
       case "compare": {
         const { mode, format, pin, code, left, right } = inputs;
         if (!current.ready || !mode || !format || !left.file || !right.file) return current;
+        const policy = clockPolicy(inputs, format);
         const operation = new AbortController();
         active = operation;
         // A blocked file read may outlive cancellation. Resolve send promptly
@@ -193,7 +263,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
         const result = await Promise.race([
           cancelled,
           check(
-            { mode, format, pin: digest(pin), code: digest(code) },
+            { policy, mode, format, pin: digest(pin), code: digest(code) },
             left.file,
             right.file,
             operation.signal,
@@ -203,6 +273,15 @@ export function createSession(ports: Ports): Session<State, Intent> {
         active = null;
         return publish(result);
       }
+      case "window":
+        inputs = intent.value ? { ...inputs, window: true } : { ...inputs, ...noWindow };
+        break;
+      case "now":
+      case "maxAge":
+      case "futureSkew":
+        if (!inputs.window) return current;
+        inputs = { ...inputs, [intent.type]: intent.value };
+        break;
       case "mode":
       case "format":
       case "pin":

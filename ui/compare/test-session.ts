@@ -49,6 +49,7 @@ function bench(overrides: Partial<Ports> = {}, format: Format = "SVT1") {
       return frame(format);
     },
     compare: async (request) => {
+      assert.equal(request.policy, null);
       assert.equal(request.format, format);
       assert.equal(request.mode, "live");
       assert.deepEqual(request.pin, new Uint8Array(32).fill(0xab));
@@ -136,6 +137,76 @@ for (const format of ["SVT1", "SVX1"] as const) {
     assert((await run.send({ type: "file", side, file: { ...left, size: tallyLimit } })).ready);
   }
   assert.deepEqual(run.reads, []);
+}
+
+// A valid history may miss the reviewer's clock policy. A report for a
+// different clock or the ordinary non-review reply cannot answer that request.
+const timely = { threshold: 1, inWindow: [0], stale: [], future: [], quorum: true, source: null };
+const review = {
+  ...report,
+  policy: { now: 101, maxAge: 0, futureSkew: 0, sourcesRequired: false },
+  assessment: {
+    left: timely,
+    right: { ...timely, inWindow: [], future: [0], quorum: false },
+  },
+  satisfied: false,
+};
+for (const format of ["SVT1", "SVX1"] as const) {
+  let response = encode(JSON.stringify(review));
+  const run = bench(
+    {
+      compare: async ({ policy }) => {
+        const expected = new Uint8Array(29);
+        expected.set(encode("SVR1"));
+        expected[4] = format === "SVX1" ? 1 : 0;
+        expected[12] = 101;
+        assert.deepEqual(policy, expected);
+        return response;
+      },
+    },
+    format,
+  );
+  const initial = run.state();
+  assert.equal(initial.window, false);
+  await run.fill();
+  await run.send({ type: "window", value: true });
+  assert(!run.state().ready);
+  for (const type of ["now", "maxAge", "futureSkew"] as const) {
+    await run.send({ type, value: "0" });
+  }
+  for (const [type, flag] of [
+    ["now", "nowInvalid"],
+    ["maxAge", "maxAgeInvalid"],
+    ["futureSkew", "futureSkewInvalid"],
+  ] as const) {
+    for (const value of ["", "01", "-1", "1e3", " 1", "1.5", "9007199254740992"]) {
+      const state = await run.send({ type, value });
+      assert.equal(state[flag], value !== "");
+      assert(!state.ready);
+      assert.equal(await run.send({ type: "compare" }), state);
+    }
+    assert((await run.send({ type, value: "9007199254740991" })).ready);
+    await run.send({ type, value: type === "now" ? "101" : "0" });
+  }
+  assert.deepEqual(run.reads, []);
+  const result = await run.send({ type: "compare" });
+  assert.equal(result.status, "agreed");
+  assert.deepEqual(result.review, review);
+  const edited = await run.send({ type: "maxAge", value: "1" });
+  assert.equal(edited.review, null);
+  assert.equal(edited.report, null);
+  await run.send({ type: "maxAge", value: "0" });
+  for (const wrong of [report, { ...review, policy: { ...review.policy, now: 102 } }]) {
+    response = encode(JSON.stringify(wrong));
+    const state = await run.send({ type: "compare" });
+    assert.equal(state.status, "incomplete");
+    assert.equal(state.reason, "invalid-response");
+    assert.equal(state.review, null);
+  }
+  const off = await run.send({ type: "window", value: false });
+  assert(off.ready);
+  assert.deepEqual([off.now, off.maxAge, off.futureSkew], ["", "", ""]);
+  assert.deepEqual(await run.send({ type: "reset" }), initial);
 }
 
 for (const conflict of ["definition", "voting", "canvass", "tally"] as const) {

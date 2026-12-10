@@ -44,13 +44,17 @@ function binary(): Uint8Array {
   return bytes;
 }
 
-const compare: Ports["compare"] = async ({ format, mode, pin, code, left, right }, signal) => {
+const compare: Ports["compare"] = async (
+  { format, mode, pin, code, policy, left, right },
+  signal,
+) => {
   signal.throwIfAborted();
   const worker = await createFormat2Worker(binary(), FORMAT2_THREAD, {
     signal,
     timeoutMs: 600_000,
   });
   try {
+    if (policy) return await worker.verifyReview(mode, pin, code, policy, left, right);
     const verify =
       format === "SVX1" ? worker.verifyAmendedAgreementReport : worker.verifyAgreementReport;
     return await verify(mode, pin, code, left, right);

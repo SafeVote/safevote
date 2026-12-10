@@ -8,7 +8,7 @@ you if a newer tree exists.
 ## Try the signed examples
 
 Run `make comparison-examples` from the repository root. It creates a new
-folder under `build/` and prints five commands you can run directly.
+folder under `build/` and prints eight commands you can run directly.
 Each subfolder includes individual public packets, the test pins in
 `pins.json` and paired CLI inputs. All keys and records are synthetic.
 
@@ -19,6 +19,12 @@ Each subfolder includes individual public packets, the test pins in
 | `same-record.pair` | Match with identical times |
 | `different-decision.pair` | `refuse log.canvass-conflict` despite identical totals |
 | `wrong-total.pair` | `refuse tally.combine` because one record fails its own recount |
+| `two-quorums.pair` | Different pairs of witnesses signed the same final checkpoint |
+
+For the last pair, the generator also prints two [review commands](review-policy.md).
+The first window ends one second too early for the second quorum and
+returns `satisfied: false`. Extending the window by one second returns
+`satisfied: true`. Both recounts agree in either run.
 
 These pins come from the test fixtures. In a real comparison, authenticate
 the pins separately from the sources of both records.

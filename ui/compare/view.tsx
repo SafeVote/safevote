@@ -17,6 +17,59 @@ const moment = (seconds: number) => {
     : t("report.time", { time });
 };
 
+function TimeWindow(props: Props): JSX.Element {
+  return (
+    <div class="col-span-full grid gap-3">
+      <label>
+        <span class="flex min-h-10 cursor-pointer items-center gap-3 font-semibold">
+          <input
+            type="checkbox"
+            class="size-5 shrink-0 accent-primary"
+            data-testid="window"
+            checked={props.state.window}
+            onChange={(event) => props.send({ type: "window", value: event.currentTarget.checked })}
+          />
+          {t("window.enable")}
+        </span>
+      </label>
+      <Show when={props.state.window}>
+        <Panel class="compare-panel">
+          <p id="window-help" class="text-sm">
+            {t("window.help")}
+          </p>
+          <div class="grid gap-4 md:grid-cols-3">
+            <For each={["now", "maxAge", "futureSkew"] as const}>
+              {(key) => {
+                const invalid = () => props.state[`${key}Invalid` as const];
+                return (
+                  <label class="grid-rows-[1fr_auto]">
+                    <span>{t(`window.${key}` as const)}</span>
+                    <Input
+                      data-testid={key}
+                      value={props.state[key]}
+                      inputmode="numeric"
+                      autocomplete="off"
+                      required
+                      aria-describedby="window-help"
+                      aria-invalid={invalid()}
+                      onInput={(event) =>
+                        props.send({ type: key, value: event.currentTarget.value })
+                      }
+                    />
+                    <Show when={invalid()}>
+                      <span class="comparison-error">{t("window.invalid")}</span>
+                    </Show>
+                  </label>
+                );
+              }}
+            </For>
+          </div>
+        </Panel>
+      </Show>
+    </div>
+  );
+}
+
 function Details(props: Props): JSX.Element {
   return (
     <Panel class="compare-panel">
@@ -210,6 +263,26 @@ function Result(props: Props): JSX.Element {
       <Show when={s().report}>
         {(report) => (
           <>
+            <Show when={s().review}>
+              {(review) => (
+                <section
+                  class="summary-band"
+                  data-testid="window-result"
+                  data-satisfied={String(review().satisfied)}
+                  data-verdict={review().satisfied ? "agreed" : "incomplete"}
+                >
+                  <h2>{t(review().satisfied ? "window.met" : "window.missed")}</h2>
+                  <p>{t(review().satisfied ? "window.success" : "window.failure")}</p>
+                  <p class="text-sm">
+                    {t("window.policy", {
+                      now: String(review().policy.now),
+                      age: review().policy.maxAge,
+                      skew: review().policy.futureSkew,
+                    })}
+                  </p>
+                </section>
+              )}
+            </Show>
             <p>{t("report.note")}</p>
             <div class="compare-grid">
               <For each={sides}>
@@ -227,6 +300,27 @@ function Result(props: Props): JSX.Element {
                         <p>
                           {t("source.local", { time: new Date((source().selectedAt ?? 0) * 1000) })}
                         </p>
+                      </Show>
+                      <Show when={s().review?.assessment[side]}>
+                        {(assessment) => (
+                          <div
+                            class="compare-guide mt-0 data-[quorum=false]:bg-warning-surface data-[quorum=false]:text-warning-ink"
+                            data-testid={`${side}-window`}
+                            data-quorum={String(assessment().quorum)}
+                          >
+                            <strong>
+                              {t(assessment().quorum ? "window.enough" : "window.short")}
+                            </strong>
+                            <p>
+                              {t("window.counts", {
+                                needed: assessment().threshold,
+                                signed: assessment().inWindow.length,
+                                early: assessment().stale.length,
+                                late: assessment().future.length,
+                              })}
+                            </p>
+                          </div>
+                        )}
                       </Show>
                       <Stamp
                         side={side}
@@ -274,6 +368,7 @@ export function View(props: Props): JSX.Element {
           <fieldset class="compare-grid" disabled={busy()}>
             <Details {...props} />
             <Records {...props} />
+            <TimeWindow {...props} />
           </fieldset>
           <div class="compare-actions">
             <Show
@@ -302,7 +397,17 @@ export function View(props: Props): JSX.Element {
             >
               {props.state.status === "editing" && props.state.ready
                 ? t("status.ready")
-                : lookup("status." + props.state.status)}
+                : props.state.status === "editing" && props.state.window
+                  ? t("window.prompt")
+                  : lookup("status." + props.state.status)}
+              <Show when={props.state.review}>
+                {(review) => (
+                  <span class="sr-only">
+                    {" "}
+                    {t(review().satisfied ? "window.met" : "window.missed")}
+                  </span>
+                )}
+              </Show>
             </output>
           </div>
         </form>
