@@ -7,6 +7,13 @@ on:
     paths:
       - .github/workflows/reproduce.yml
       - scripts/reproduce.sh
+      - scripts/release-kit.py
+      - scripts/kit_*.py
+      - tests/test_kit_*.py
+      - node-toolchain.sha256
+      - deploy/package*.json
+      - specs/package*.json
+      - tests/package*.json
       - scripts/manifest.ts
       - scripts/build-native.sh
       - scripts/check-format2-imports.lean
@@ -72,6 +79,7 @@ jobs:
       - name: Build the checked-out commit twice
         run: |
           make doctor PINNED=1
+          make kit-test
           make reproduce
       - name: Keep the manifests for comparison across platforms
         if: ${{ !cancelled() }}
@@ -83,6 +91,48 @@ jobs:
             build/reproduce/first.json
             build/reproduce/second.json
           if-no-files-found: error
+
+  offline-linux:
+    name: Rebuild the Linux manifest from an offline kit
+    needs: reproduce
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Acquire the kit from the checked-out commit
+        id: kit
+        shell: bash
+        run: |
+          df -h "$RUNNER_TEMP"
+          digest=$(python3 -IB scripts/release-kit.py create "$RUNNER_TEMP/kit")
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Verify the kit and build without network access
+        env:
+          DIGEST: ${{ steps.kit.outputs.digest }}
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/offline-home"
+          # Only creating the network namespace needs root. Run the entire
+          # kit verification and build as the runner with an empty home.
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" \
+            --clear-groups --no-new-privs -- env -i \
+            HOME="$RUNNER_TEMP/offline-home" PATH=/usr/bin:/bin LANG=C.UTF-8 \
+            python3 -IB scripts/release-kit.py build "$RUNNER_TEMP/kit" \
+              --digest "$DIGEST" --output "$RUNNER_TEMP/offline"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-manifests
+          path: build/linux
+      - name: Require the same Linux commit, tools and artifact hashes
+        run: |
+          node scripts/manifest.ts compare build/linux/manifest.json \
+            "$RUNNER_TEMP/offline/source/build/manifest.json"
 
   compare-web:
     name: Compare macOS and Linux web files

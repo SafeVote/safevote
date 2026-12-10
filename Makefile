@@ -336,7 +336,10 @@ integrity-browser-test: integrity-test browser-install
 # reproduce-test checks the tool that writes and compares manifests, and that
 # everything a build takes from outside is still pinned. It needs Node only, and
 # ui-test runs it too.
-.PHONY: manifest reproduce reproduce-test
+.PHONY: manifest reproduce reproduce-test kit-test
+kit-test:
+	python3 -IB -m unittest discover -s tests -p 'test_kit_*.py'
+
 manifest: poll-cli web native
 	$(if $(filter Darwin,$(shell uname -s)),./scripts/build-swift-desk.sh)
 	node scripts/manifest.ts write build/manifest.json $(if $(COMMIT),--commit "$(COMMIT)")

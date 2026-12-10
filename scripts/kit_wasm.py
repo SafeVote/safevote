@@ -1,0 +1,189 @@
+"""Collect and replay the Wasm compiler inputs without copying Git configuration."""
+
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import posixpath
+import re
+import shutil
+import subprocess
+import tempfile
+
+
+def _pins(root: Path) -> dict:
+    # Read the same source pins as the build without running the build script.
+    tree = ast.parse((root / "wasm/build.py").read_text())
+    pins = {node.targets[0].id: ast.literal_eval(node.value) for node in tree.body
+            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id in ("LEAN", "VIR", "SDK_DIGESTS")}
+    arch = {"aarch64": "arm64"}.get(platform.machine(), platform.machine())
+    system = {"Darwin": "macos", "Linux": "linux"}.get(platform.system())
+    target = f"{arch}-{system}"
+    digest = pins["SDK_DIGESTS"].get(target)
+    if not digest or not re.fullmatch("[0-9a-f]{64}", digest):
+        raise ValueError(f"No pinned WASI SDK for {target}")
+    archive = f"wasi-sdk-33.0-{target}.tar.gz"
+    sources = {}
+    for name, key in (("lean4", "LEAN"), ("lean-vir", "VIR")):
+        commit = pins[key]
+        if not re.fullmatch("[0-9a-f]{40}", commit):
+            raise ValueError(f"Invalid {name} revision")
+        sources[name] = {"commit": commit, "pack": f"{name}.pack",
+                         "url": f"https://github.com/leanprover/{name}.git"}
+    url = "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/"
+    return {"sources": sources, "sdk": {"archive": archive, "sha256": digest,
+                                        "url": url + archive}}
+
+
+def _inventory(pins: dict) -> bytes:
+    return (json.dumps(pins, sort_keys=True, indent=2) + "\n").encode()
+
+
+def _git(repo, *args, objects=None, network=False, **kwargs):
+    # Ignore inherited alternates, replacement refs, templates, helpers and hooks.
+    env = {"PATH": os.environ["PATH"], "LC_ALL": "C", "GIT_CONFIG_NOSYSTEM": "1",
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_NO_REPLACE_OBJECTS": "1",
+           "GIT_ALLOW_PROTOCOL": "https" if network else "", "GIT_TERMINAL_PROMPT": "0",
+           "GIT_OPTIONAL_LOCKS": "0"}
+    if objects:
+        env["GIT_OBJECT_DIRECTORY"] = str(objects)
+    kwargs.setdefault("stdout", subprocess.PIPE)
+    try:
+        return subprocess.run(["git", "-c", "core.hooksPath=/dev/null",
+                               "-c", "core.fsmonitor=false", *args],
+                              cwd=repo, env=env, check=True, **kwargs).stdout
+    except subprocess.CalledProcessError as error:
+        if args[0] == "grep" and error.returncode == 1:
+            return b""
+        raise ValueError(f"Cannot {args[0]} Wasm source in {repo}") from error
+
+
+def _init(repo):
+    repo.mkdir()
+    _git(repo, "init", "--quiet", "--template=")
+
+
+def _collect(info, variable, pack):
+    commit = info["commit"]
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "repo"
+        _init(repo)
+        objects = None
+        if variable in os.environ:
+            source = Path(os.environ[variable]).resolve()
+            if _git(source, "rev-parse", "--verify", "HEAD").strip().decode() != commit:
+                raise ValueError(f"Wrong revision in {variable}")
+            _git(source, "diff-index", "--cached", "--quiet", commit, "--")
+            common = _git(source, "rev-parse", "--git-common-dir").strip()
+            objects = (source / os.fsdecode(common) / "objects").resolve()
+            # Compare against the pinned tree with a fresh index. Never use
+            # source-local filters, sparse checkout exclusions or assume-unchanged.
+            _git(repo, "read-tree", commit, objects=objects)
+            (repo / ".git/HEAD").write_text(commit + "\n")
+            if _git(repo, f"--work-tree={source}", "status", "--porcelain",
+                    objects=objects):
+                raise ValueError(f"Dirty checkout in {variable}")
+        else:
+            _git(repo, "fetch", "--quiet", "--no-tags", "--depth=1", info["url"],
+                 commit, network=True)
+        # Only this commit and its complete tree. No parent history or thin
+        # deltas whose base objects would be required on the offline host.
+        (repo / ".git/shallow").write_text(commit + "\n")
+        with pack.open("xb") as stream:
+            _git(repo, "pack-objects", "--stdout", "--revs", "--quiet", objects=objects,
+                 input=(commit + "\n").encode(), stdout=stream)
+
+
+def _checkout(base, info, repo):
+    _init(repo)
+    commit = info["commit"]
+    with (base / info["pack"]).open("rb") as stream:
+        result = _git(repo, "index-pack", "--stdin", stdin=stream)
+        if not re.fullmatch(rb"pack\t[0-9a-f]{40}\n", result):
+            raise ValueError("Unexpected trailing Git pack data")
+    (repo / ".git/shallow").write_text(commit + "\n")
+    _git(repo, "checkout", "--quiet", "--detach", commit)
+    if (_git(repo, "rev-parse", "HEAD").strip().decode() != commit or
+            _git(repo, "fsck", "--full", "--strict", "--unreachable", "--no-reflogs") or
+            _git(repo, "status", "--porcelain")):
+        raise ValueError(f"Incomplete or dirty Wasm source: {repo}")
+    entries = _git(repo, "ls-files", "-s", "-z").split(b"\0")[:-1]
+    modes = {os.fsdecode(entry.split(b"\t", 1)[1]): entry[:6] for entry in entries}
+    for name, mode in modes.items():
+        if mode == b"160000":
+            raise ValueError(f"External submodule in Wasm source: {name}")
+        if mode == b"120000":
+            link = os.readlink(repo / name)
+            target = posixpath.normpath(posixpath.join(posixpath.dirname(name), link))
+            if modes.get(target) not in (b"100644", b"100755"):
+                raise ValueError(f"External symlink in Wasm source: {name}")
+    if _git(repo, "grep", "--cached", "-Il", "^version https://git-lfs[.]github[.]com/spec/v1$"):
+        raise ValueError("External Git LFS pointer in Wasm source")
+
+
+def _archive(base, sdk):
+    archive = base / sdk["archive"]
+    digest = hashlib.sha256()
+    with archive.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1048576), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != sdk["sha256"]:
+        raise ValueError("WASI SDK archive failed SHA-256 verification")
+    return archive
+
+
+def acquire(root: Path, kit: Path) -> None:
+    pins = _pins(root)
+    base = kit / "wasm"
+    base.mkdir()
+    for name, variable in (("lean4", "LEAN4_SRC"), ("lean-vir", "LEAN_VIR_SRC")):
+        info = pins["sources"][name]
+        _collect(info, variable, base / info["pack"])
+    sdk = pins["sdk"]
+    archive = base / sdk["archive"]
+    if "WASI_SDK_ARCHIVE" in os.environ:
+        shutil.copyfile(os.environ["WASI_SDK_ARCHIVE"], archive)
+    else:
+        subprocess.run(["curl", "--disable", "--fail", "--location", "--proto", "=https",
+                        "-o", archive, sdk["url"]], check=True)
+    _archive(base, sdk)
+    (base / "inventory.json").write_bytes(_inventory(pins))
+
+
+def _restore(root, kit, work):
+    base = kit / "wasm"
+    pins = _pins(root)
+    names = {"inventory.json", pins["sdk"]["archive"]}
+    names.update(info["pack"] for info in pins["sources"].values())
+    if (base.is_symlink() or {p.name for p in base.iterdir()} != names or
+            any(p.is_symlink() or not p.is_file() for p in base.iterdir()) or
+            (base / "inventory.json").read_bytes() != _inventory(pins)):
+        raise ValueError("Unexpected Wasm inventory")
+    archive = _archive(base, pins["sdk"])
+    for name, info in pins["sources"].items():
+        _checkout(base, info, work / name)
+    return archive
+
+
+def verify(root: Path, kit: Path) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        _restore(root, kit, Path(tmp))
+
+
+def prepare(root: Path, kit: Path, work: Path) -> dict[str, str]:
+    work = work.resolve() / "wasm"
+    work.mkdir()
+    archive = _restore(root, kit, work)
+    # Only extract after matching the host archive's independently pinned digest.
+    subprocess.run(["tar", "-xzf", archive, "-C", work], check=True)
+    sdk = work / archive.name.removesuffix(".tar.gz")
+    version = (sdk / "VERSION").read_text().splitlines()
+    if not version or version[0].split("+")[0] != "33.0" or not {
+        "wasi-libc: 161b3195fc25", "llvm: 4434dabb6991"
+    }.issubset(version):
+        raise ValueError("Unexpected WASI SDK version")
+    return {"LEAN4_SRC": str(work / "lean4"), "LEAN_VIR_SRC": str(work / "lean-vir"),
+            "WASI_SDK_PATH": str(sdk)}

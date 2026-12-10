@@ -1,0 +1,151 @@
+"""Exercise kit acquisition and a real npm ci without contacting a registry."""
+
+import base64
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import kit_npm
+
+
+def tarball(name):
+    data = json.dumps({"name": name, "version": "1.0.0", "license": "MIT"}).encode()
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w:gz") as archive:
+        info = tarfile.TarInfo("package/package.json")
+        info.size = len(data)
+        archive.addfile(info, io.BytesIO(data))
+    return stream.getvalue()
+
+
+def locked(name, data):
+    return {
+        "version": "1.0.0", "license": "MIT",
+        "resolved": f"https://registry.npmjs.org/{name}/-/{name}-1.0.0.tgz",
+        "integrity": "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode(),
+    }
+
+
+class NpmKit(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name)
+        self.root, self.kit, self.work = base / "root", base / "kit", base / "work"
+        cache = base / "original-cache"
+        env = patch.dict(os.environ, npm_config_cache=str(cache))
+        env.start()
+        self.addCleanup(env.stop)
+        first, self.optional = tarball("fixture"), tarball("other")
+        digest = hashlib.sha512(first).hexdigest()
+        local = cache / "_cacache/content-v2/sha512" / digest[:2] / digest[2:4] / digest[4:]
+        local.parent.mkdir(parents=True)
+        local.write_bytes(first)
+        self.blob = self.kit / "npm" / (digest + ".tgz")
+        self.inventory = self.kit / "npm/inventory.json"
+        package = {"name": "demo", "version": "1.0.0", "dependencies": {"fixture": "1.0.0"}}
+        for tree in kit_npm.TREES:
+            directory = self.root / tree
+            directory.mkdir(parents=True, exist_ok=True)
+            packages = {"": package, "node_modules/fixture": locked("fixture", first)}
+            if tree == "ui/storybook":
+                packages["node_modules/other"] = {
+                    **locked("other", self.optional), "optional": True, "os": ["aix"],
+                }
+                packages["node_modules/other/node_modules/inner"] = {
+                    "inBundle": True, "version": "2.0.0", "license": "ISC",
+                }
+            (directory / "package.json").write_text(json.dumps(package))
+            (directory / "package-lock.json").write_text(json.dumps({
+                **package, "lockfileVersion": 3, "requires": True, "packages": packages,
+            }))
+
+    def collect(self):
+        with patch.object(subprocess, "run") as fetch:
+            fetch.return_value.stdout = self.optional
+            kit_npm.acquire(self.root, self.kit)
+            fetch.assert_called_once()
+            cmd = fetch.call_args.args[0]
+            self.assertEqual(cmd[0], "curl")
+            self.assertEqual(cmd[-1], locked("other", self.optional)["resolved"])
+
+    def test_offline_install(self):
+        self.collect()
+        entries = json.loads(self.inventory.read_bytes())["packages"]
+        self.assertEqual({p["tree"] for p in entries}, set(kit_npm.TREES))
+        self.assertEqual(len(list(self.inventory.parent.glob("*.tgz"))), 2)
+        inner = next(p for p in entries if p["name"] == "inner")
+        self.assertEqual(inner["source"], "node_modules/other")
+        self.assertEqual(inner["license"], "ISC")
+        shutil.rmtree(os.environ["npm_config_cache"])
+        with patch.object(subprocess, "run", side_effect=AssertionError("unexpected fetch")):
+            kit_npm.verify(self.root, self.kit)
+            overrides = kit_npm.prepare(self.root, self.kit, self.work)
+        self.assertEqual(overrides["npm_config_offline"], "true")
+        self.assertEqual(Path(overrides["npm_config_cache"]).parent, self.work.resolve())
+        for name in ("package.json", "package-lock.json"):
+            shutil.copy(self.root / name, self.work / name)
+        subprocess.run(["npm", "ci"], cwd=self.work, env={**os.environ, **overrides},
+                       check=True, timeout=30, stdout=subprocess.PIPE)
+        self.assertTrue((self.work / "node_modules/fixture/package.json").is_file())
+
+    def test_corrupt_or_extra_material(self):
+        self.collect()
+        with patch.object(subprocess, "run", side_effect=AssertionError("unexpected fetch")):
+            for path in (self.inventory, self.blob):
+                original = path.read_bytes()
+                path.write_bytes(original + b"!")
+                with self.assertRaises(ValueError):
+                    kit_npm.verify(self.root, self.kit)
+                path.write_bytes(original)
+            extra = self.inventory.parent / ".npmrc"
+            extra.touch()
+            with self.assertRaises(ValueError):
+                kit_npm.verify(self.root, self.kit)
+            extra.unlink()
+            self.blob.unlink()
+            with self.assertRaises(ValueError):
+                kit_npm.prepare(self.root, self.kit, self.work)
+
+    def test_changed_lock_or_linked_blob(self):
+        self.collect()
+        path = self.root / "deploy/package-lock.json"
+        original = path.read_bytes()
+        path.write_bytes(original.replace(b'"MIT"', b'"ISC"'))
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            kit_npm.verify(self.root, self.kit)
+        path.write_bytes(original)
+        outside = self.kit / "outside"
+        self.blob.rename(outside)
+        self.blob.symlink_to(outside)
+        with self.assertRaisesRegex(ValueError, "regular"):
+            kit_npm.verify(self.root, self.kit)
+
+    def test_bad_download(self):
+        with patch.object(subprocess, "run") as fetch:
+            fetch.return_value.stdout = b"wrong package"
+            with self.assertRaisesRegex(ValueError, "SHA-512"):
+                kit_npm.acquire(self.root, self.kit)
+        self.assertFalse(self.inventory.exists())
+
+    def test_reject_unpinned_source_before_download(self):
+        path = self.root / "package-lock.json"
+        path.write_text(path.read_text().replace("https://", "http://"))
+        with patch.object(subprocess, "run", side_effect=AssertionError("unexpected fetch")):
+            with self.assertRaises(ValueError):
+                kit_npm.acquire(self.root, self.kit)
+
+
+if __name__ == "__main__":
+    unittest.main()

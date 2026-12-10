@@ -1,0 +1,121 @@
+"""Consume an approved release kit on a builder with no network access."""
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+
+# Run from the trusted checkout with Python's isolated mode. Never import
+# bootstrap code or choose a verification policy from the unverified kit.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import kit_inventory
+import kit_npm
+import kit_source
+import kit_toolchain
+import kit_wasm
+
+
+def check(kit: Path, digest: str, work: Path):
+    commit = kit_inventory.verify(kit, digest)
+    if kit_source.verify(work, kit) != commit:
+        raise ValueError("source and inventory name different commits")
+    source = kit_source.prepare(work, kit, work)
+    for component in (kit_toolchain, kit_wasm, kit_npm):
+        component.verify(source, kit)
+    return source, commit
+
+
+def verify(kit: Path, digest: str) -> str:
+    with tempfile.TemporaryDirectory() as work:
+        return check(kit, digest, Path(work))[1]
+
+
+def build(kit: Path, digest: str, output: Path, checks: bool, second: bool):
+    output.mkdir(mode=0o700, parents=True)
+    home, tmp = output / "home", output / "tmp"
+    home.mkdir()
+    tmp.mkdir()
+    os.umask(0o077 if second else 0o022)
+    os.environ.update(HOME=str(home), TMPDIR=str(tmp), TZ="Asia/Kolkata" if second else "UTC",
+                      LC_ALL="C" if second else "C.UTF-8", GIT_CONFIG_NOSYSTEM="1",
+                      GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1",
+                      GIT_CONFIG_GLOBAL=os.devnull, PYTHONNOUSERSITE="1",
+                      CFFIXED_USER_HOME=str(home), XDG_CACHE_HOME=str(home / ".cache"),
+                      CLANG_MODULE_CACHE_PATH=str(home / "clang"),
+                      SWIFT_MODULECACHE_PATH=str(home / "swift"),
+                      npm_config_userconfig=str(home / "user-npmrc"),
+                      npm_config_globalconfig=str(home / "global-npmrc"))
+    tempfile.tempdir = str(tmp)
+    source, commit = check(kit, digest, output)
+    for component in (kit_toolchain, kit_npm, kit_wasm):
+        os.environ.update(component.prepare(source, kit, output))
+    print(f"Building {commit} offline in {source}", flush=True)
+    targets = ["manifest", "verify"]
+    if checks:
+        targets.extend(["proofs", "spec"])
+    subprocess.run(["make", *targets, "COMMIT=" + commit], cwd=source, check=True)
+    manifest = source / "build/manifest.json"
+    report = json.loads(manifest.read_bytes())
+    if report["commit"] != commit or not {"web", "native", "verifier"} <= set(report["files"]):
+        raise ValueError("incomplete release manifest")
+    if kit_inventory.verify(kit, digest) != commit:
+        raise ValueError("release kit changed during build")
+    return manifest
+
+
+def isolated_command():
+    if platform.system() == "Darwin":
+        return ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"]
+    if platform.system() == "Linux":
+        # A CI runner can drop privileges inside a fresh network namespace
+        # before invoking us. Otherwise require an unprivileged namespace.
+        return [] if isolated_linux() else ["unshare", "--user", "--map-root-user", "--net", "--"]
+    raise ValueError("offline builds support Linux and macOS")
+
+
+def isolated_linux():
+    interfaces = Path("/proc/net/dev").read_text().splitlines()[2:]
+    return {line.split(":", 1)[0].strip() for line in interfaces} == {"lo"}
+
+
+def run(kit: Path, digest: str, output: Path, checks: bool, twice: bool):
+    if output.is_relative_to(kit):
+        raise ValueError("choose a fresh output directory outside the kit")
+    zstd = shutil.which("zstd")
+    if not zstd:
+        raise ValueError("install zstd on the bootstrap host")
+    # No inherited npm, compiler, credential, user or Git settings. Expose
+    # only the host utilities and the selected zstd decoder during bootstrap.
+    with tempfile.TemporaryDirectory() as tools:
+        (Path(tools) / "zstd").symlink_to(Path(zstd).resolve())
+        env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin:" + tools}
+        command = isolated_command() + [sys.executable, "-IB", str(Path(__file__).resolve()),
+                                        str(kit), digest, str(output), str(int(checks)), str(int(twice))]
+        subprocess.run(command, cwd="/", env=env, check=True)
+
+
+def main():
+    kit, digest, output, checks, twice = sys.argv[1:]
+    if platform.system() == "Linux" and not isolated_linux():
+        raise ValueError("expected an isolated network namespace with loopback only")
+    bootstrap_path = os.environ["PATH"]
+    folder = Path(output)
+    if twice == "0":
+        build(Path(kit), digest, folder, checks == "1", False)
+        return
+    folder.mkdir(mode=0o700, parents=True)
+    first = build(Path(kit), digest, folder / "first", checks == "1", False)
+    # Each build gets a fresh toolchain, Git object stores and npm cache.
+    os.environ.clear()
+    os.environ["PATH"] = bootstrap_path
+    second = build(Path(kit), digest, folder / "second/deeper", False, True)
+    subprocess.run(["node", "scripts/manifest.ts", "compare", first, second],
+                   cwd=second.parent.parent, check=True)
+    shutil.copyfile(first, folder / "manifest.json")
+
+
+if __name__ == "__main__":
+    main()

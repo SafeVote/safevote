@@ -1,0 +1,131 @@
+"""Collect the seven locked npm trees and seed a clean, offline npm cache."""
+
+import base64
+import hashlib
+import json
+import os
+import re
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Optional
+
+TREES = (".", "deploy", "remote/federation", "remote/organizer", "specs", "tests", "ui/storybook")
+TARBALL = re.compile(r"https://registry\.npmjs\.org/(?:@[\w.-]+/)?[\w.-]+/-/[\w.+-]+\.tgz", re.ASCII)
+
+
+def _inventory(root: Path) -> tuple[bytes, dict[str, str]]:
+    locks = {}
+    entries = []
+    blobs = {}
+    for tree in TREES:
+        lock = (root / tree / "package-lock.json").read_bytes()
+        data = json.loads(lock)
+        if data["lockfileVersion"] != 3:
+            raise ValueError(f"Expected npm lockfile v3 in {tree}")
+        locks[tree] = hashlib.sha256(lock).hexdigest()
+        packages = data["packages"]
+        for path, package in sorted(packages.items()):
+            if not path:
+                continue
+            # Bundled dependencies have their own licenses, but ship inside
+            # the nearest enclosing non-bundled package's authenticated bytes.
+            source = path
+            while packages[source].get("inBundle"):
+                source, sep, _ = source.rpartition("/node_modules/")
+                if not sep or source not in packages:
+                    raise ValueError(f"Missing bundle parent for {tree}/{path}")
+            owner = packages[source]
+            url = owner.get("resolved", "")
+            integrity = owner.get("integrity", "")
+            if not TARBALL.fullmatch(url) or not integrity.startswith("sha512-"):
+                raise ValueError(f"Expected pinned npm registry tarball for {tree}/{source}")
+            raw = base64.b64decode(integrity[7:], validate=True)
+            if len(raw) != 64 or base64.b64encode(raw).decode() != integrity[7:]:
+                raise ValueError(f"Invalid SHA-512 integrity for {tree}/{source}")
+            digest = raw.hex()
+            blobs[digest] = url
+            entries.append({
+                "tree": tree, "path": path,
+                "name": package.get("name", path.split("node_modules/")[-1]),
+                "version": package["version"], "license": package["license"],
+                "source": source, "resolved": url, "integrity": integrity,
+                "blob": digest + ".tgz",
+            })
+    inventory = {"lockSha256": locks, "packages": entries}
+    return (json.dumps(inventory, sort_keys=True, indent=2) + "\n").encode(), blobs
+
+
+def _content(cache: Path, digest: str) -> Path:
+    # npm's pacote reads locked tarballs directly by integrity from cacache.
+    # No mutable index, registry metadata or user configuration is needed.
+    return cache / "_cacache/content-v2/sha512" / digest[:2] / digest[2:4] / digest[4:]
+
+
+def _check(data: bytes, digest: str, source: str) -> None:
+    if hashlib.sha512(data).hexdigest() != digest:
+        raise ValueError(f"npm SHA-512 mismatch for {source}")
+
+
+def acquire(root: Path, kit: Path) -> None:
+    inventory, blobs = _inventory(root)
+    target = kit / "npm"
+    target.mkdir(parents=True)
+    cache = Path(os.environ.get("npm_config_cache") or os.environ.get("NPM_CONFIG_CACHE")
+                 or Path.home() / ".npm")
+
+    def collect(digest: str) -> None:
+        url = blobs[digest]
+        local = _content(cache, digest)
+        if local.is_file():
+            data = local.read_bytes()
+        else:
+            data = subprocess.run([
+                "curl", "--disable", "--fail", "--silent", "--show-error", "--proto", "=https",
+                "--connect-timeout", "15", "--max-time", "180", "--retry", "2", url,
+            ], check=True, stdout=subprocess.PIPE).stdout
+        _check(data, digest, url)
+        (target / (digest + ".tgz")).write_bytes(data)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(collect, blobs))
+    (target / "inventory.json").write_bytes(inventory)
+
+
+def _read(root: Path, kit: Path, cache: Optional[Path] = None) -> None:
+    inventory, blobs = _inventory(root)
+    source = kit / "npm"
+    expected = {digest + ".tgz" for digest in blobs} | {"inventory.json"}
+    if source.is_symlink() or {p.name for p in source.iterdir()} != expected:
+        raise ValueError("Unexpected npm kit contents")
+    for path in source.iterdir():
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Expected regular npm kit file at {path}")
+    if (source / "inventory.json").read_bytes() != inventory:
+        raise ValueError("npm inventory differs from lockfiles")
+    for digest, url in blobs.items():
+        data = (source / (digest + ".tgz")).read_bytes()
+        _check(data, digest, url)
+        if cache is not None:
+            path = _content(cache, digest)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+
+
+def verify(root: Path, kit: Path) -> None:
+    _read(root, kit)
+
+
+def prepare(root: Path, kit: Path, work: Path) -> dict[str, str]:
+    cache = work.resolve() / "npm-cache"
+    cache.mkdir(parents=True)
+    _read(root, kit, cache)
+    return {
+        "npm_config_cache": str(cache),
+        "npm_config_offline": "true",
+        "npm_config_prefer_online": "false",
+        "npm_config_audit": "false",
+        "npm_config_fund": "false",
+        "npm_config_ignore_scripts": "true",
+        "npm_config_update_notifier": "false",
+    }
