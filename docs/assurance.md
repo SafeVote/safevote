@@ -366,7 +366,14 @@ The caller supplies the verified group key, ballot context and contest shape.
   accept those bytes with their own digest under the same shape, budget,
   ballot digest and key. `verify_sealed_digest` also proves the precise
   `ballot.part` refusal for a different digest. The integer sealer rejects
-  text slots. These proofs do not imply that sealing always succeeds.
+  text slots.
+- [`sealPart_exists`](../SafeVote/Format2/ContestProof.lean) proves the
+  construction step. Given a supported integer shape within the budget
+  of 16,384 derivations, a nonidentity member key, valid marks and
+  [`SafeDraws`](../SafeVote/Format2/ContestRandomness.lean), the prover
+  produces an encoded part within 16 MiB. The proof bounds the actual
+  ciphertext and response arrays, including their CBOR framing. It does
+  not assume a successful call to the prover or the size check.
 - `verify_bound` connects a successful part verification to canonical bytes,
   the committed digest, shape checks and the proof checker.
 
@@ -403,6 +410,28 @@ refusal code under that workload cap. The executable still runs the
 self-check. `prepared_attachment` shows that attaching 3,405 bytes to a
 prepared draft preserves the exact signing input and passes the contest
 checks. Only signature verification can authenticate those bytes.
+
+[ChoiceComplete](../SafeVote/Format2/ChoiceComplete.lean) joins these
+results for resolved names in an authorized test election.
+
+- `Mapped.prepare_iff` gives the exact remaining conditions for a reviewed
+  ballot. The snapshot must pass `DraftBallot.allowed`, including its
+  style-wide resource caps, and each contest must satisfy `SafeDraws`.
+  The checked definition supplies the shape and the verified ceremony
+  supplies the key. No successful contest seal is assumed.
+- The nonzero checks cover every encryption nonce and proof witness, the
+  sum of the encryption nonces modulo the group order even without a
+  limit proof, and the limit witness when a limit proof is needed.
+  `prepare_safe` proves these checks are necessary.
+- `Mapped.same_availability` proves two valid selections for the same
+  account and seed either both prepare or both fail. This comparison
+  says nothing about timing, error details or resistance to side channels.
+  Always draw a fresh seed for a new review.
+- `Mapped.review_exists` fixes a single draft before the signature is
+  supplied. It connects session allocation to that draft and uses
+  `replay_iff` when the runtime returns it on the same verified report.
+  No theorem here guarantees that a platform displayed the right names,
+  generated a private seed, or returned the latest history.
 
 The attachment test uses a dummy signature. The separate signed-ballot test
 below uses a real signature over synthetic data. The private

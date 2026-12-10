@@ -41,22 +41,41 @@ theorem uniqueIds_nodup {ids : List Token} {seen : Ids}
   obtain ⟨_, loop, _⟩ := Box.bind_ok.mp ok
   exact (loop_unique loop).1
 
-theorem contest_canonical {caps : Caps} {units candidates : Ids} {v : Value} {c : Contest}
+structure IntegerShape (s : ContestShape) : Prop where
+  text : s.textCiphertexts = 0
+  columns : 0 < s.columns
+  binary : s.bound = 1
+  positive : 0 < s.votesAllowed
+  votesFit : s.votesAllowed < 2^64
+  unranked : s.ranked = false
+
+theorem contest_shape {caps : Caps} {units candidates : Ids} {v : Value} {c : Contest}
     (ok : contest caps units candidates v = .ok c) :
-    c.canonical.Nodup ∧ c.shape.bound = 1 := by
+    c.canonical.Nodup ∧ IntegerShape c.shape := by
   unfold contest at ok
   split at ok
-  · iterate 10 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  · iterate 4 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+    obtain ⟨_, dimensions, ok⟩ := Box.bind_ok.mp ok
+    iterate 5 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
     obtain ⟨_, unique, ok⟩ := Box.bind_ok.mp ok
     cases Box.pure_ok.mp ok
-    exact ⟨uniqueIds_nodup unique, rfl⟩
+    have dims := Box.require_ok.mp dimensions
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at dims
+    refine ⟨uniqueIds_nodup unique, rfl, List.length_pos_iff.mpr (by simpa using dims.1.2),
+      rfl, ?_, UInt64.toNat_lt _, rfl⟩
+    exact UInt64.le_iff_toNat_le.mp dims.2
   · cases ok
 
-theorem style_binary {caps : Caps} {units : Ids} {cs : List Contest}
+theorem contest_canonical {caps : Caps} {units candidates : Ids} {v : Value} {c : Contest}
+    (ok : contest caps units candidates v = .ok c) :
+    c.canonical.Nodup ∧ c.shape.bound = 1 :=
+  ⟨(contest_shape ok).1, (contest_shape ok).2.binary⟩
+
+private theorem style_forall {P : ContestShape → Prop} {caps : Caps} {units : Ids} {cs : List Contest}
     {lookup : Std.TreeMap String Contest} {v : Value} {s : Style}
     (ok : style caps units cs lookup v = .ok s)
-    (binary : ∀ c ∈ cs, c.shape.bound = 1) :
-    ∀ shape ∈ s.ballot.contests, shape.bound = 1 := by
+    (holds : ∀ c ∈ cs, P c.shape) :
+    ∀ shape ∈ s.ballot.contests, P shape := by
   unfold style at ok
   split at ok
   · iterate 8 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
@@ -64,9 +83,16 @@ theorem style_binary {caps : Caps} {units : Ids} {cs : List Contest}
     · cases Box.pure_ok.mp ok
       intro shape h
       obtain ⟨c, hc, rfl⟩ := List.mem_map.mp h
-      exact binary c (List.mem_filter.mp hc).1
+      exact holds c (List.mem_filter.mp hc).1
     · cases ok
   · cases ok
+
+theorem style_binary {caps : Caps} {units : Ids} {cs : List Contest}
+    {lookup : Std.TreeMap String Contest} {v : Value} {s : Style}
+    (ok : style caps units cs lookup v = .ok s)
+    (binary : ∀ c ∈ cs, c.shape.bound = 1) :
+    ∀ shape ∈ s.ballot.contests, shape.bound = 1 :=
+  style_forall (P := fun s => s.bound = 1) ok binary
 
 private theorem parsed_member {α β : Type} {xs : List α} {ys : List β} {f : α → Check β}
     (ok : xs.mapM f = .ok ys) {y : β} (mem : y ∈ ys) : ∃ x, f x = .ok y := by
@@ -78,10 +104,10 @@ private theorem parsed_member {α β : Type} {xs : List α} {ys : List β} {f : 
   cases Option.some.inj (same.symm.trans atY)
   exact ⟨_, done⟩
 
-theorem parse_marks {caps : Caps} {mode : Mode} {value : Value} {e : Election}
+theorem parse_shapes {caps : Caps} {mode : Mode} {value : Value} {e : Election}
     (ok : parse caps mode value = .ok e) :
     (∀ c ∈ e.contests, c.canonical.Nodup) ∧
-      ∀ s ∈ e.styles, ∀ shape ∈ s.ballot.contests, shape.bound = 1 := by
+      ∀ s ∈ e.styles, ∀ shape ∈ s.ballot.contests, IntegerShape shape := by
   unfold parse at ok
   obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
   conv at ok => lhs; whnf
@@ -96,15 +122,21 @@ theorem parse_marks {caps : Caps} {mode : Mode} {value : Value} {e : Election}
     obtain ⟨ss, styles, ok⟩ := Box.bind_ok.mp ok
     iterate 3 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
     cases Box.pure_ok.mp ok
-    have valid : ∀ c ∈ cs, c.canonical.Nodup ∧ c.shape.bound = 1 := by
+    have valid : ∀ c ∈ cs, c.canonical.Nodup ∧ IntegerShape c.shape := by
       intro c hc
       obtain ⟨_, found⟩ := parsed_member contests hc
-      exact contest_canonical found
+      exact contest_shape found
     refine ⟨fun c hc => (valid c hc).1, ?_⟩
     intro s hs
     obtain ⟨_, found⟩ := parsed_member styles hs
-    exact style_binary found fun c hc => (valid c hc).2
+    exact style_forall (P := IntegerShape) found fun c hc => (valid c hc).2
   · cases ok
+
+theorem parse_marks {caps : Caps} {mode : Mode} {value : Value} {e : Election}
+    (ok : parse caps mode value = .ok e) :
+    (∀ c ∈ e.contests, c.canonical.Nodup) ∧
+      ∀ s ∈ e.styles, ∀ shape ∈ s.ballot.contests, shape.bound = 1 :=
+  ⟨(parse_shapes ok).1, fun s hs shape h => ((parse_shapes ok).2 s hs shape h).binary⟩
 
 end SafeVote.Format2.Definition
 
@@ -216,3 +248,40 @@ theorem Mapped.guards (m : Mapped a raw) :
     | false => exact decide_eq_true (limit ranked)
 
 end SafeVote.Format2.DraftChoices
+
+namespace SafeVote.Format2.AuthenticatedDraft
+open Profile
+
+private theorem mem_le_total {xs : List Nat} {n : Nat} (h : n ∈ xs) : n ≤ xs.sum := by
+  induction xs with
+  | nil => cases h
+  | cons x xs ih =>
+    rw [List.sum_cons]
+    rcases List.mem_cons.mp h with rfl | rest
+    · exact Nat.le_add_right _ _
+    · exact Nat.le_trans (ih rest) (Nat.le_add_left _ _)
+
+/-- The checked current definition supplies the contest dimensions. The
+    style-wide budget covers each of its members, including an undervote. -/
+theorem Authorized.contestFits {pin code : Digest} {x : AdmissionWire.Input}
+    {v : AdmissionReport.Checked .test pin code x false}
+    {handle : Digest} {credentialBody : Bytes}
+    (a : Authorized v handle credentialBody)
+    (allowed : DraftBallot.allowed a.snapshot Audit.work = .ok ())
+    {shape : ContestShape} (mem : shape ∈ a.snapshot.style.contests) :
+    ContestRandomness.Fits shape Audit.work := by
+  have shapeOK := (Definition.parse_shapes v.timeline.view.current.checked.parsed).2
+    a.style a.listed shape mem
+  unfold DraftBallot.allowed at allowed
+  split at allowed
+  · iterate 5 obtain ⟨_, _, allowed⟩ := Box.bind_ok.mp allowed
+    simp [require] at allowed
+    exact ⟨shapeOK.text, shapeOK.columns, by rw [shapeOK.binary]; decide, shapeOK.positive,
+      by simp [shapeOK.unranked],
+      Nat.le_trans (mem_le_total (List.mem_map_of_mem (f := ContestShape.columns) mem)) allowed.2.1,
+      shapeOK.votesFit,
+      Nat.le_trans (mem_le_total (List.mem_map_of_mem (f := ContestRandomness.cost) mem)) allowed.2.2,
+      by decide⟩
+  · cases allowed
+
+end SafeVote.Format2.AuthenticatedDraft

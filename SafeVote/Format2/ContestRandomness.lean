@@ -312,4 +312,181 @@ theorem prepare_product {s : Suite} {ctx : Context} {shape : ContestShape} {budg
   unfold Profile.Suite.lifted
   rw [← laws.power_order laws.member_g, ← laws.power_order member]
 
+/-! ## When integer derivation succeeds -/
+
+structure Fits (s : ContestShape) (b : Budget) : Prop where
+  text : s.textCiphertexts = 0
+  cols : 0 < s.columns
+  bound : 0 < s.bound
+  votes : 0 < s.votesAllowed
+  rank : (!s.ranked || (s.votesAllowed == 1 && s.bound ≤ s.columns)) = true
+  within : s.columns ≤ b.maxColumns.toNat
+  votesFit : s.votesAllowed < 2^64
+  work : cost s ≤ b.maxDerivations.toNat
+  cap : b.maxDerivations.toNat ≤ 16384
+
+/-- Exact exceptional draws refused by the local preparation policy. -/
+structure SafeDraws (ctx : Context) (shape : ContestShape) : Prop where
+  nonce : ∀ i < shape.columns, 0 < (derive .int4096 ctx (.enc i.toUInt64)).val
+  witness : ∀ i < shape.columns, 0 < (derive .int4096 ctx (.selU i.toUInt64)).val
+  sum : 0 < ((List.range shape.columns).map fun i =>
+    (derive .int4096 ctx (.enc i.toUInt64)).val).sum % Suite.int4096.order
+  limit : needsLimit shape = true → 0 < (derive .int4096 ctx .limU).val
+
+variable {s : ContestShape} {b : Budget}
+
+theorem Fits.bounded (f : Fits s b) : s.bound < 2^64 ∧
+    s.columns ≤ 8192 ∧ payloadFloor .int4096 s ≤ BallotPart.maxBytes := by
+  have cap := Nat.le_trans f.work f.cap
+  have small := Nat.le_mul_of_pos_left (2 + 2 * s.bound) f.cols
+  unfold cost at cap
+  change _ ∧ _ ∧ s.columns * (2 * 512 + 2 * (s.bound + 1) * 32) +
+    (if needsLimit s then 2 * (s.votesAllowed + 1) * 32 else 0) ≤ 16 * 1024 * 1024
+  simp only [Nat.mul_add, Nat.add_mul, Nat.mul_assoc, Nat.mul_left_comm s.columns 2, Nat.mul_comm s.bound 32, Nat.mul_left_comm s.columns 32] at cap small ⊢
+  split <;> split at cap <;> first | contradiction | omega
+
+private theorem make_draw {ctx : Context} {p : Purpose} {bound mark : Nat}
+    {nonce : Scalar .int4096} (fits : bound < 2^64) (valid : mark ≤ bound)
+    (positive : 0 < nonce.val) (blind : 0 < (derive .int4096 ctx p.blinder).val) :
+    ∃ d, draw .int4096 ctx p bound mark nonce = some d ∧ d.nonce = nonce := by
+  have order : 2^64 ≤ Suite.int4096.order := by rw [Suite.order, Profile.q_value]; decide
+  have nonzero : prepare? .int4096 ctx p.blinder = some (derive .int4096 ctx p.blinder) :=
+    prepare_iff.mpr ⟨rfl, fun _ => blind⟩
+  unfold draw
+  rw [dite_eq_left (And.intro (Nat.lt_of_lt_of_le fits order) ⟨valid, positive⟩)]
+  split
+  · rename_i miss
+    exact nomatch nonzero.symm.trans miss
+  · exact ⟨_, rfl, rfl⟩
+
+private theorem map_nonces {α β γ : Type} {xs : List α} {f : α → Option β}
+    (project : β → γ) (expected : α → γ)
+    (ok : ∀ x ∈ xs, ∃ y, f x = some y ∧ project y = expected x) :
+    ∃ ys, xs.mapM f = some ys ∧ ys.map project = xs.map expected := by
+  induction xs with
+  | nil => exact ⟨[], rfl, rfl⟩
+  | cons x xs ih =>
+    obtain ⟨y, one, eq⟩ := ok x (by simp)
+    obtain ⟨ys, rest, same⟩ := ih (fun a ha => ok a (by simp [ha]))
+    exact ⟨y :: ys, by simp [List.mapM_cons, one, rest], by simp [eq, same]⟩
+
+theorem prepare_exists {ctx : Context} {marks : List Nat} (f : Fits s b)
+    (same : ctx.contest = s.id) (safe : SafeDraws ctx s)
+    (length : marks.length = s.columns) (valid : ∀ m ∈ marks, m ≤ s.bound)
+    (total : s.ranked = false → marks.sum ≤ s.votesAllowed) :
+    ∃ c, prepare .int4096 ctx s b marks = some c := by
+  let step : Nat × Nat → Option (Draw .int4096 s.bound) := fun (m, j) => do
+    let nonce ← prepare? .int4096 ctx (.enc j.toUInt64)
+    draw .int4096 ctx (.selection j.toUInt64) s.bound m nonce
+  let n := fun j : Nat => (derive .int4096 ctx (.enc j.toUInt64)).val
+  have ready : ∀ u ∈ marks.zipIdx, ∃ d, step u = some d ∧ d.nonce.val = n u.2 := by
+    rintro ⟨m, j⟩ hu
+    have hj : j < s.columns := by simpa [length] using List.snd_lt_of_mem_zipIdx hu
+    have enc : prepare? .int4096 ctx (.enc j.toUInt64) =
+        some (derive .int4096 ctx (.enc j.toUInt64)) :=
+      prepare_iff.mpr ⟨rfl, fun _ => safe.nonce j hj⟩
+    obtain ⟨d, drawn, eq⟩ := make_draw (ctx := ctx) (p := .selection j.toUInt64)
+      f.bounded.1 (valid m (List.fst_mem_of_mem_zipIdx hu)) (safe.nonce j hj) (safe.witness j hj)
+    exact ⟨d, by simp only [step, enc, Option.bind_eq_bind, Option.bind_some, drawn],
+      congrArg Subtype.val eq⟩
+  obtain ⟨cols, made, nonces⟩ := map_nonces (fun d : Draw .int4096 s.bound => d.nonce.val)
+    (fun u : Nat × Nat => n u.2) ready
+  have size := congrArg List.length nonces
+  simp only [List.length_map, List.length_zipIdx, length] at size
+  have pos : 0 < ((cols.map (·.nonce)).map Subtype.val).sum % Suite.int4096.order := by
+    rw [List.map_map]
+    change 0 < (cols.map (fun d => d.nonce.val)).sum % _
+    rw [nonces]
+    change 0 < (marks.zipIdx.map (n ∘ Prod.snd)).sum % _
+    rw [← List.map_map, List.zipIdx_map_snd, length, ← List.range_eq_range']
+    exact safe.sum
+  have sum : ∃ z, aggregate? .int4096 (cols.map (·.nonce)) = some z := by
+    unfold aggregate?
+    simp only [Nat.ne_of_gt pos, beq_iff_eq, ite_false]
+    exact ⟨_, rfl⟩
+  obtain ⟨z, agg⟩ := sum
+  have all : marks.all (· ≤ s.bound) = true := List.all_eq_true.mpr fun m hm => decide_eq_true (valid m hm)
+  have sumOK : (s.ranked || decide (marks.sum ≤ s.votesAllowed)) = true := by
+    cases r : s.ranked <;> simp [total, r]
+  simp only [prepare, guard, same, f.text, f.cols, f.within, f.bound, f.votes, f.votesFit,
+    f.work, f.bounded.2.2, f.rank, length, all, sumOK, beq_self_eq_true, decide_true,
+    Bool.true_and, ite_true, Option.bind_eq_bind, Option.pure_def, Option.bind_some]
+  simp only [step, Option.bind_eq_bind] at made
+  rw [made]
+  simp only [Option.bind_some, agg, dite_eq_left size]
+  split
+  · rename_i hl
+    have rank : s.ranked = false := by simp [needsLimit] at hl; exact hl.1
+    obtain ⟨d, ok, _⟩ := make_draw (p := .limit) (ctx := ctx) f.votesFit
+      (total rank) (aggregate_ok agg).2 (safe.limit hl)
+    rw [ok]
+    exact ⟨_, rfl⟩
+  · exact ⟨_, rfl⟩
+
+/-! ## Necessary nonzero draws -/
+
+private theorem draw_blinder {ctx : Context} {p : Purpose} {bound mark : Nat}
+    {nonce : Scalar .int4096} {d : Draw .int4096 bound}
+    (ok : draw .int4096 ctx p bound mark nonce = some d) :
+    0 < (derive .int4096 ctx p.blinder).val := by
+  unfold draw at ok
+  split at ok
+  · split at ok
+    · cases ok
+    · rename_i witness prepared
+      rw [(prepare_iff.mp prepared).1]
+      exact (prepare_iff.mp prepared).2 (by cases p <;> rfl)
+  · cases ok
+
+/-- The exact nonzero conditions hold on every successful preparation.
+    The aggregate check is mandatory even when no limit proof is needed. -/
+theorem prepare_safe {ctx : Context} {s : ContestShape} {b : Budget}
+    {marks : List Nat} {c : Contest .int4096 s}
+    (ok : prepare .int4096 ctx s b marks = some c) : SafeDraws ctx s := by
+  have length : marks.length = s.columns := by
+    rw [← (prepare_fields ok).1, List.length_map, c.count]
+  simp only [prepare, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def] at ok
+  repeat' obtain ⟨(_ : Unit), _, ok⟩ := ok
+  obtain ⟨cols, hcols, z, agg, ok⟩ := ok
+  have atCol : ∀ i < s.columns, ∃ d, cols[i]? = some d ∧
+      d.nonce = derive .int4096 ctx (.enc i.toUInt64) ∧
+      0 < (derive .int4096 ctx (.selU i.toUInt64)).val := by
+    intro i hi
+    have inside : i < marks.length := length.symm ▸ hi
+    have pair : marks.zipIdx[i]? = some (marks[i], i) := by
+      simp [List.getElem?_eq_getElem inside]
+    obtain ⟨d, found, hd⟩ := draw_at hcols pair
+    obtain ⟨nonce, prepared, drawn⟩ := Option.bind_eq_some_iff.mp hd
+    have positive := draw_blinder (p := .selection i.toUInt64) (ctx := ctx) drawn
+    simp only [Purpose.blinder] at positive
+    exact ⟨d, found, (draw_fields drawn).1.trans (prepare_iff.mp prepared).1.symm, positive⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro i hi
+    obtain ⟨d, _, nonce, _⟩ := atCol i hi
+    rw [← nonce]
+    exact d.nonce_pos
+  · intro i hi
+    obtain ⟨_, _, _, positive⟩ := atCol i hi
+    exact positive
+  · split at ok
+    · rename_i count
+      have same : (cols.map (·.nonce)).map Subtype.val = (List.range s.columns).map
+          (fun i => (derive .int4096 ctx (.enc i.toUInt64)).val) := by
+        apply List.ext_getElem
+        · simp [count]
+        · intro i hi _
+          have inside : i < s.columns := by simpa [count] using hi
+          obtain ⟨d, here, nonce, _⟩ := atCol i inside
+          obtain ⟨_, eq⟩ := List.getElem?_eq_some_iff.mp here
+          simp only [List.getElem_map, List.getElem_range, eq, nonce]
+      rw [← same, ← (aggregate_ok agg).1]
+      exact (aggregate_ok agg).2
+    · cases ok
+  · intro needed
+    split at ok
+    · obtain ⟨_, drawn, _⟩ := Option.bind_eq_some_iff.mp ok
+      have positive := draw_blinder (p := .limit) (ctx := ctx) drawn
+      simpa only [Purpose.blinder] using positive
+    · cases ok
+
 end SafeVote.Format2.ContestRandomness

@@ -1,3 +1,4 @@
+import SafeVote.Cbor.SizeBounds
 import SafeVote.Profile.FixedDecode
 import SafeVote.Format2.ContestRandomness
 import SafeVote.Format2.CombLimit
@@ -675,5 +676,137 @@ theorem sealPart_bounds {shape : ContestShape} {budget : Budget} {ballot : Diges
     simp [require] at size
     exact ⟨size, dims.1, dims.2.1, dims.2.2.1, text⟩
   · cases ok
+
+/-! ## Construction within the encoded size limit -/
+open ContestRandomness (Fits SafeDraws)
+
+private theorem pair_size (x y : Bytes) :
+    (encode (pair x y)).size ≤ 27 + x.size + y.size := by
+  simp only [pair, encode_array, List.length_cons, List.length_nil, Nat.reduceAdd,
+    encodeAll_cons, encodeAll_nil, encode_bytes, ByteArray.size_append, ByteArray.size_empty]
+  have := head_bound 4 2
+  have := head_bound 2 x.size
+  have := head_bound 2 y.size
+  omega
+
+private theorem list_bytes {α : Type} (xs : List α) (f : α → Value) (n : Nat)
+    (one : ∀ x, (encode (f x)).size ≤ n) :
+    (encodeAll (xs.map f)).size ≤ n * xs.length := by
+  induction xs with
+  | nil => simp [encodeAll_nil]
+  | cons x xs ih =>
+    rw [List.map_cons, encodeAll_cons, ByteArray.size_append, List.length_cons, Nat.mul_succ]
+    have := one x
+    omega
+
+private theorem response_bytes (rs : List Response) :
+    (encode (responses rs)).size ≤ 9 + 91 * rs.length := by
+  rw [responses, encode_array, ByteArray.size_append]
+  apply Nat.add_le_add (head_bound _ _)
+  apply list_bytes
+  intro x
+  simpa only [scalar, fixed_size] using pair_size (scalar x.c) (scalar x.v)
+
+private theorem emit_one {bound : Nat} (d : ContestRandomness.Draw .int4096 bound)
+    (scope : Scope) {key : Nat} (hk : member key = true) :
+    ∃ rs, prove scope key d = .ok rs ∧
+      (encode (responses rs)).size ≤ 9 + 91 * (bound + 1) := by
+  obtain ⟨rs, ok⟩ := d.prover_readyWith int4096 rfl scope.challenge key
+  have made : prove scope key d = .ok rs := ok
+  have size := (Suite.limitOKWith_iff.mp (prove_accepted hk made)).2.1
+  exact ⟨rs, made, size ▸ response_bytes rs⟩
+
+private theorem selection_bytes {bound : Nat} (xs : List (ContestRandomness.Draw .int4096 bound × Nat))
+    (ballot : Digest) (id : Token) {key : Nat} (hk : member key = true) :
+    ∃ ps, (xs.mapM fun (d, j) => do
+        return responses (← prove ⟨ballot, id, .selection j.toUInt64⟩ key d)) = .ok ps ∧
+      (encodeAll ps).size ≤ (9 + 91 * (bound + 1)) * xs.length := by
+  induction xs with
+  | nil => exact ⟨[], rfl, by simp [encodeAll_nil]⟩
+  | cons x xs ih =>
+    obtain ⟨ps, made, size⟩ := ih
+    obtain ⟨rs, ok, small⟩ := emit_one x.1 ⟨ballot, id, .selection x.2.toUInt64⟩ hk
+    refine ⟨responses rs :: ps, ?_, ?_⟩
+    · rw [List.mapM_cons, made]
+      simp only [ok, Bind.bind, Except.bind, pure, Except.pure]
+    · rw [encodeAll_cons, ByteArray.size_append, List.length_cons, Nat.mul_succ]
+      omega
+
+private theorem built_bytes {s : ContestShape} {b : Budget} (f : Fits s b)
+    (ballot : Digest) {key : Nat} (hk : member key = true)
+    (draws : ContestRandomness.Contest .int4096 s) :
+    ∃ value, buildPart s ballot key draws = .ok value ∧
+      (encode value).size ≤ BallotPart.maxBytes := by
+  obtain ⟨proofs, made, small⟩ := selection_bytes draws.columns.zipIdx ballot s.id hk
+  have limits : ∃ ls, (match draws.limit with
+      | none => (pure ([] : List Value) : Check (List Value))
+      | some d => do pure [responses (← prove ⟨ballot, s.id, .limit⟩ key d)]) = .ok ls ∧
+      (encodeAll ls).size ≤ (if ContestRandomness.needsLimit s then
+          9 + 91 * (s.votesAllowed + 1) else 0) := by
+    rw [← draws.presence]
+    cases draws.limit with
+    | none => exact ⟨[], rfl, by simp [encodeAll_nil]⟩
+    | some d =>
+      obtain ⟨rs, ok, size⟩ := emit_one d ⟨ballot, s.id, .limit⟩ hk
+      refine ⟨[responses rs], ?_, ?_⟩
+      · simp only [ok, Bind.bind, Except.bind, pure, Except.pure]
+      · simpa [encodeAll_cons, encodeAll_nil] using size
+  obtain ⟨ls, ready, length⟩ := limits
+  let col := fun (d : ContestRandomness.Draw .int4096 s.bound) =>
+    ciphertext (int4096.lifted key d.nonce.val d.mark)
+  have cs := list_bytes draws.columns col 1051 (by
+    intro d
+    unfold col ciphertext
+    exact Nat.le_trans (pair_size _ _) (by rw [point_size, point_size]; decide))
+  refine ⟨.array [.text s.id.val, .array (draws.columns.map col), .array proofs, .array ls, .array []],
+    ?_, ?_⟩
+  · unfold buildPart
+    rw [made]
+    cases h : draws.limit with
+    | none =>
+      rw [h] at ready
+      cases ready
+      rfl
+    | some d =>
+      rw [h] at ready
+      obtain ⟨rs, ok, eq⟩ := step_ok ready
+      cases eq
+      simp only [ok, Bind.bind, Except.bind, pure, Except.pure, col]
+  · simp only [encode_array, encodeAll_cons, encodeAll_nil, ByteArray.size_append,
+      ByteArray.size_empty, List.length_cons, List.length_nil, Nat.reduceAdd]
+    have := token_bound s.id
+    have := head_bound 4 5
+    have := head_bound 4 (draws.columns.map col).length
+    have := head_bound 4 proofs.length
+    have := head_bound 4 ls.length
+    have := head_bound 4 0
+    have cap := Nat.le_trans f.work f.cap
+    rw [List.length_zipIdx, draws.count] at small
+    rw [draws.count] at cs
+    unfold ContestRandomness.cost at cap
+    unfold BallotPart.maxBytes
+    simp only [Nat.mul_add, Nat.add_mul, Nat.mul_assoc, Nat.mul_left_comm s.columns 2,
+      Nat.mul_comm s.bound s.columns] at small cap
+    split at length <;> split at cap <;> first | contradiction | omega
+
+/-- Successful construction for all legal inputs within the arithmetic
+    budget, except for the explicit zero draws rejected by local policy.
+    No prover, encoder, preflight or verifier success is assumed. -/
+theorem sealPart_exists {s : ContestShape} {b : Budget} {ballot : Digest}
+    {key : Nat} {seed : Nonce.Seed} {marks : List Nat}
+    (f : Fits s b) (hk : member key = true) (key_ne : key ≠ 1)
+    (safe : SafeDraws ⟨seed, ballot, s.id⟩ s)
+    (length : marks.length = s.columns) (valid : ∀ m ∈ marks, m ≤ s.bound)
+    (total : s.ranked = false → marks.sum ≤ s.votesAllowed) :
+    ∃ raw, sealPart s b ballot key seed marks = .ok raw := by
+  have pre : preflight s b key = .ok () := by
+    simp only [preflight, require, f.text, f.cols, f.bound, f.votes, f.rank, f.within, f.bounded.1,
+      f.votesFit, f.work, f.bounded.2.2, Box.PublicProof.publicMember, hk, bne_iff_ne.mpr key_ne,
+      beq_self_eq_true, decide_true, Bool.true_and, ite_true, Bind.bind, Except.bind]
+  obtain ⟨draws, prepared⟩ := ContestRandomness.prepare_exists f rfl safe length valid total
+  obtain ⟨value, built, small⟩ := built_bytes f ballot hk draws
+  refine ⟨encode value, ?_⟩
+  simp only [sealPart, pre, prepared, built, require, small, decide_true, ite_true,
+    Bind.bind, Except.bind, pure, Except.pure]
 
 end SafeVote.Format2.ContestProof
