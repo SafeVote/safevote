@@ -60,3 +60,23 @@ lean_object *profile_fixed_mul(lean_object *a, lean_object *b) {
     return r;
 }
 #endif
+
+/* The generated Lean Bool result is an unboxed byte. Pass the opaque
+   arguments through unchanged, including the per-ballot election table. */
+extern uint8_t __real_lp_safevote_SafeVote_Box_PublicProof_Comb_checkWith(
+    lean_object *, lean_object *, lean_object *, lean_object *);
+uint8_t __wrap_lp_safevote_SafeVote_Box_PublicProof_Comb_checkWith(
+    lean_object *pin, lean_object *key, lean_object *table, lean_object *ballot) {
+    profile_event(15);
+    uint8_t r = __real_lp_safevote_SafeVote_Box_PublicProof_Comb_checkWith(pin, key, table, ballot);
+    profile_event(16);
+    return r;
+}
+
+extern lean_object *__real_lp_safevote_SafeVote_Box_PublicProof_Comb_keyTable(lean_object *);
+lean_object *__wrap_lp_safevote_SafeVote_Box_PublicProof_Comb_keyTable(lean_object *key) {
+    profile_event(17);
+    lean_object *r = __real_lp_safevote_SafeVote_Box_PublicProof_Comb_keyTable(key);
+    profile_event(18);
+    return r;
+}

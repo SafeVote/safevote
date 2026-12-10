@@ -76,6 +76,10 @@ async function profile(job: Job) {
     jointStart = 0,
     jointMs = 0,
     jointCalls = 0,
+    combCalls = 0,
+    combMs = 0,
+    keyTableCalls = 0,
+    keyTableMs = 0,
     fixedStart = 0,
     fixedMulMs = 0,
     fixedMulCalls = 0,
@@ -85,6 +89,12 @@ async function profile(job: Job) {
     configMs = 0,
     configStart = 0,
     configPowMs = 0;
+  // A comb check covers a whole selection, including its challenge hash.
+  // Charge any inner power probes to their own counters exactly once.
+  const innerMs = () => powMs + jointMs + subgroupMs + fixedMulMs;
+  let outer = 0,
+    outerStart = 0,
+    innerStart = 0;
   let inConfig = false;
   let limbStart = 0,
     active = 0,
@@ -155,6 +165,27 @@ async function profile(job: Job) {
         fixedMulCalls++;
         fixedMulMs += t - fixedStart;
         break;
+      case 15:
+      case 17:
+        if (outer) throw Error("nested comb probe");
+        outer = id;
+        outerStart = t;
+        innerStart = innerMs();
+        break;
+      case 16:
+      case 18: {
+        if (outer !== id - 1) throw Error("unmatched comb probe");
+        const elapsed = t - outerStart - (innerMs() - innerStart);
+        if (id === 16) {
+          combCalls++;
+          combMs += elapsed;
+        } else {
+          keyTableCalls++;
+          keyTableMs += elapsed;
+        }
+        outer = 0;
+        break;
+      }
       default:
         throw Error("unknown probe");
     }
@@ -172,6 +203,8 @@ async function profile(job: Job) {
   const initialized = performance.now();
   haclCalls = calls = powMs = jointCalls = jointMs = configMs = configPowMs = 0;
   subgroupCalls = subgroupMs = fixedMulCalls = fixedMulMs = 0;
+  combCalls = combMs = keyTableCalls = keyTableMs = 0;
+  assert.equal(outer, 0);
   assert.equal(active, 0);
   mulCalls = divCalls = mulMs = divMs = 0;
   let coreMs = 0;
@@ -202,12 +235,15 @@ async function profile(job: Job) {
   assert(calls > 0 && powMs > 0 && !inConfig, "missing arithmetic probes");
   if (job.op !== "recount") assert(configMs > 0, "missing configuration probe");
   assert.equal(active, 0);
+  assert.equal(outer, 0);
   assert.equal(mulCalls > 0, divCalls > 0);
   assert(mulMs + divMs <= coreMs);
   // The reciprocal path trades divisions for products. A missing compiler
   // substitution can preserve every verdict while restoring long division.
   if (job.op === "recount" && jointCalls > 0)
     assert(2 * divCalls < mulCalls, "portable recount lost reciprocal reduction");
+  const arithmeticMs = innerMs() + combMs + keyTableMs;
+  assert(arithmeticMs <= coreMs, "overlapping arithmetic probes");
   return {
     limbs: mulCalls ? { mulCalls, divCalls, mulMs, divMs } : null,
     op: job.op,
@@ -223,8 +259,12 @@ async function profile(job: Job) {
     subgroupMs,
     fixedMulCalls,
     fixedMulMs,
-    arithmeticMs: powMs + jointMs + subgroupMs + fixedMulMs,
-    otherCoreMs: coreMs - powMs - jointMs - subgroupMs - fixedMulMs,
+    combCalls,
+    combMs,
+    keyTableCalls,
+    keyTableMs,
+    arithmeticMs,
+    otherCoreMs: coreMs - arithmeticMs,
     trustMs: job.op === "recount" ? null : configMs,
     trustPowMs: job.op === "recount" ? null : configPowMs,
     linearBytesAtExit: api.memory.buffer.byteLength,
@@ -314,6 +354,14 @@ if (!isMainThread) {
     });
     assert("jointCalls" in stats && typeof stats.jointCalls === "number");
     assert("subgroupCalls" in stats && typeof stats.subgroupCalls === "number");
+    // Each of three admissions contains seven selections across two contests.
+    // Each comb check replaces four joint products and two subgroup checks.
+    const ballots = { seal: 0, check_body: 1, challenge: 1, recount: 3 };
+    const tables = joint ? ballots[job.op] : 0;
+    const selections = 7 * tables;
+    assert("keyTableCalls" in stats && "combCalls" in stats);
+    assert.equal(stats.keyTableCalls, tables, "expected one public key table per ballot");
+    assert.equal(stats.combCalls, selections, "unexpected comb selection count");
     // Count only standalone powers modulo the fixed group prime. RSA and
     // interpolation during recount still take the Lean runtime path.
     const groupPowers = { seal: 64, check_body: 5, challenge: 19, recount: 40 };
@@ -321,7 +369,7 @@ if (!isMainThread) {
     const checks = { seal: 6, check_body: 20, challenge: 20, recount: 62 };
     assert.equal(
       stats.subgroupCalls,
-      joint ? checks[job.op] : 0,
+      joint ? checks[job.op] - 2 * selections : 0,
       "unexpected public subgroup check count",
     );
     assert(
@@ -333,13 +381,17 @@ if (!isMainThread) {
     const publicProducts = { seal: 6, check_body: 38, challenge: 38, recount: 130 };
     assert.equal(
       stats.jointCalls,
-      joint ? publicProducts[job.op] : 0,
+      joint ? publicProducts[job.op] - 4 * selections : 0,
       "unexpected public product count",
     );
     const additional: number =
       backend === "hacl-public" ? 2 * publicProducts[job.op] + checks[job.op] : 0;
+    // The comb inverse table initializes before the job, replacing the
+    // first selection's lazy g^(q−1). The other paths still compute it in-job.
     const ordinary: number =
-      backend === "hacl" || backend === "hacl-public" ? groupPowers[job.op] : 0;
+      backend === "hacl" || backend === "hacl-public"
+        ? groupPowers[job.op] - (selections ? 1 : 0)
+        : 0;
     // Two tables of 128 rows with three products per row. Seven powers
     // per selection and two per contest each consume exactly 128 rows.
     const fixedSeal = job.op === "seal" && backend === "fixed";

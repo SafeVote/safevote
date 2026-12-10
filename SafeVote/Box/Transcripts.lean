@@ -170,7 +170,8 @@ structure ContestChecked (key : Nat) (votes : List Cipher) : Prop where
     accepted every one of them under the election key, and the contest proof
     passed for their product. -/
 theorem checkContest_ok {e : Election} {scope : Bytes} {width : Nat} {j : Json}
-    {votes : List Cipher} (h : checkContest e scope width j = .ok votes) :
+    {checker : PublicProof.Verifier e.key} {votes : List Cipher}
+    (h : checkContest e checker scope width j = .ok votes) :
     votes.length = width ∧ ContestChecked e.key votes := by
   revert h
   unfold_private SafeVote.Box.Protocol SafeVote.Box.checkContest
@@ -199,7 +200,8 @@ theorem checkContest_ok {e : Election} {scope : Bytes} {width : Nat} {j : Json}
       intro hall
       refine hrest (fun b' hb' => ?_)
       rcases List.mem_cons.mp hb' with rfl | hmem
-      · exact ⟨_, hbit⟩
+      · rw [checker.agrees] at hbit
+        exact ⟨_, hbit⟩
       · exact hall b' hmem
     · intro rg hinv
       exact hinv.2.2 (fun b hb => absurd hb List.not_mem_nil)

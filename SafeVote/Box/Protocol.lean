@@ -1,5 +1,5 @@
 import SafeVote.Profile.Wire
-import SafeVote.Box.PublicProof
+import SafeVote.Box.Verifier
 
 /-! Pure checks for the public-revision protocol. All clocks and secret operations
     live in the host. Hashes of JSON cover compact arrays of canonical ASCII strings. -/
@@ -98,12 +98,13 @@ def fromTrust : Json → Check Election
 
 def product (xs : List Cipher) := xs.foldl Cipher.times ⟨1,1⟩
 
-private def checkContest (e : Election) (scope : Bytes) (width : Nat) : Json → Check (List Cipher)
+private def checkContest (e : Election) (checker : PublicProof.Verifier e.key)
+    (scope : Bytes) (width : Nat) : Json → Check (List Cipher)
   | .arr #[encoded,proof] => do
     let bits ← items encoded width ballot
     require (bits.length == width) "wrong-contest-size"
     for b in bits, i in [:width] do
-      require (PublicProof.bitOK (hash "selection" (scope ++ word i)) e.key b) "invalid-selection-proof"
+      require (checker.verify (hash "selection" (scope ++ word i)) b) "invalid-selection-proof"
     let votes := bits.map Ballot.ct
     let ct := product votes
     let s ← response proof
@@ -126,10 +127,11 @@ structure Envelope where
 def checkContests (e : Election) (key : Bytes) (version : Nat) (cs : Array Json) :
     Check (List Cipher) := do
   require (version > 0 && cs.size == e.widths.length) "invalid-ballot-shape"
+  let checker := PublicProof.verifier e.key
   let scope := e.pin ++ key ++ word version
   let mut votes := #[]
   for c in cs, width in e.widths, i in [:cs.size] do
-    votes := votes ++ (← checkContest e (scope ++ word i) width c).toArray
+    votes := votes ++ (← checkContest e checker (scope ++ word i) width c).toArray
   return votes.toList
 
 def envelope (e : Election) (j : Json) : Check Envelope := do
@@ -357,7 +359,8 @@ theorem ticket_ok {e : Election} {j : Json} {r : Ticket} (h : ticket e j = .ok r
   exact ⟨pin, slot, time, tracker, signature, sg, hj, hp, ht, htr, h1 ▸ hpn, h2, h3, hsg, h4⟩
 
 private theorem checkContest_length {e : Election} {scope : Bytes} {width : Nat} {j : Json}
-    {votes : List Cipher} (h : checkContest e scope width j = .ok votes) :
+    {checker : PublicProof.Verifier e.key} {votes : List Cipher}
+    (h : checkContest e checker scope width j = .ok votes) :
     votes.length = width := by
   revert h
   unfold checkContest

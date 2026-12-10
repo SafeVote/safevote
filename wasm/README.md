@@ -186,7 +186,16 @@ The temporary module exposes just the two test readers and their runtime support
 
 Run `make wasm-profile` with Node 24 and the [build prerequisites](#build). This creates a temporary instrumented module, checks the fixed public example against native Lean in fresh Node WASI workers and deletes the module. It never writes the voter artifact. Only this build links [the probes](profile.c). The browser test rejects their import and the voter worker cannot satisfy it. There is no runtime switch, telemetry or voter input.
 
-[The harness](profile.ts) prints one JSON row each for sealing, checking, challenging and recounting. Times are milliseconds. Read `arithmeticMs / coreMs` for the share inside modular exponentiation. The total combines standalone powers (`powMs`), joint public proof products (`jointMs`) and fixed subgroup powers (`subgroupMs`). Each joint product replaces two standalone powers. Each subgroup check replaces one. For sealing, checking, challenging and recounting, the portable backend must perform 6, 38, 38 and 130 joint products and 6, 20, 20 and 62 subgroup powers respectively. Both counts must be zero on GMP. These probes see calls across object files. Recheck the instrumentation if moving or inlining those functions. `trustMs` measures election validation in the first three operations. Its `trustPowMs` is already counted in both totals. The stream takes another path, so its trust fields are null. `launchMs` ends at worker startup, `compileMs` includes WASI setup and `initMs` includes instantiation and Lean initialization. `wallMs` also includes worker script loading, copies and result checks. Linear memory at exit excludes host memory. Probe overhead and scheduling affect every timing.
+[The harness](profile.ts) prints one JSON row each for sealing, checking, challenging and recounting. Times are milliseconds. The portable build counts standalone modular powers, joint products, subgroup checks, four-way selection checks and election-key tables separately.
+
+| Fixture | Powers | Joint products | Subgroup checks outside the comb | Comb checks | Key tables |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Seal | 64 | 6 | 6 | 0 | 0 |
+| Check body | 4 | 10 | 6 | 7 | 1 |
+| Challenge | 18 | 10 | 6 | 7 | 1 |
+| Recount | 50 | 46 | 20 | 21 | 3 |
+
+One comb check replaces four joint products and two subgroup checks. The table count detects accidental recomputation per contest or selection. GMP and the all-power HACL* comparison use standalone powers throughout. The regular HACL* experiment uses the portable public checks. `arithmeticMs` includes `combMs` and `keyTableMs`. The former includes the full selection decision, including its hash, with separately timed nested powers subtracted to avoid double counting. These probes see calls across object files. Recheck the instrumentation if moving or inlining those functions. `trustMs` measures election validation in the first three operations. Its `trustPowMs` is already counted in both totals. The stream takes another path, so its trust fields are null. `launchMs` ends at worker startup, `compileMs` includes WASI setup and `initMs` includes instantiation and Lean initialization. `wallMs` also includes worker script loading, copies and result checks. Linear memory at exit excludes host memory. Probe overhead and scheduling affect every timing.
 
 For the portable backend, `limbs` times the Lean runtime’s multi-precision multiplication and division calls from `mpz.cpp` across the whole operation. Inner products used by long division count only as division. For the fixed portable recount, the harness requires more than twice as many products as divisions to catch a lost reciprocal reduction. These times overlap the power and trust timings. **Do not add them together.** The probes pass only start and stop codes, and never operands, widths or addresses. The experimental GMP build bypasses those routines and reports `null`. The probes add two host calls per measured operation, so use uninstrumented modules for speed comparisons.
 
@@ -210,14 +219,7 @@ The fixed profile adds `fixedMulMs` to `arithmeticMs`. It times the modular prod
 
 ### Compare the public check
 
-Add `--comb` to the uninstrumented fixed-base experiment to test the [four-way public response scan](../SafeVote/Box/Comb.lean). The first command runs browser parity. The second repeats the same timed workloads. Compare against a run without `--comb` on the same device.
-
-```sh
-python3 wasm/build.py --fetch --benchmark-fixed --comb
-python3 wasm/build.py --fetch --benchmark-fixed --comb --benchmark-contests 16 --benchmark-contests 2 --benchmark-trials 2
-```
-
-Only the generated protocol module redirects its call to `PublicProof.bitOK`. The build checks for that call and the pinned compiler's function signatures and argument ownership before substitution. Lean proves the two functions equal. This local wiring is outside the theorem. Review it on compiler upgrades. The experiment rejects `--profile` because the regular joint-product counters cannot see the substituted scan. The selection tables use public proof responses as indices. Never reuse them with secret scalars.
+The portable Wasm build now selects the [four-way public response scan](../SafeVote/Box/Comb.lean) through [Lean's compiler equality](../SafeVote/Box/Verifier.lean). The old experimental `--comb` flag and generated C redirection are gone. Run `make wasm-profile` to check operation counts and `make wasm-test wasm-recount-test` for browser parity and the voter journey. Use the [alternating recount comparison](compare-recount.md) with two trusted modules to measure changes. Public table indices depend on proof responses. Never use this path with secret scalars.
 
 ## Test the HACL* power operation
 

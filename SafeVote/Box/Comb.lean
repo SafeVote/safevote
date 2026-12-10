@@ -2,7 +2,7 @@ import SafeVote.Box.PublicProof
 import SafeVote.Profile.Group
 
 /-! Four-way comb for public 256-bit responses. Never use a secret
-    exponent as an index. Separate from the voter build pending measurement. -/
+    exponent as an index. The portable verifier shares the key table across a ballot. -/
 namespace SafeVote.Box.PublicProof.Comb
 open SafeVote.Profile
 
@@ -125,8 +125,8 @@ private theorem cached_eq {x value : Nat} (h : value = power x q) :
   unfold cached member
   split <;> simp_all
 
-private def generator := prepare g (quarters g) rfl
-private def inverse := quarters (power g (q-1))
+private def generator := prepare g (shifts g) (shifts_eq g)
+private def inverse := shifts (power g (q-1))
 
 private theorem valid_eq {a b u v : Nat} (ha : u = power a q) (hb : v = power b q) :
     (fun ct : Cipher => ct.a != 1 && cached u ha ct.a && cached v hb ct.b) = Cipher.valid := by
@@ -135,12 +135,12 @@ private theorem valid_eq {a b u v : Nat} (ha : u = power a q) (hb : v = power b 
 
 private def adjust {b : Nat} (qs : Quarters) (eq : qs = quarters b) :
     Prepared (mul b (power g (q-1))) :=
-  prepare _ (shifted qs inverse) (by rw [eq]; exact shifted_eq b (power g (q-1)))
+  prepare _ (shifted qs inverse) (by rw [eq, inverse, shifts_eq]; exact shifted_eq b (power g (q-1)))
 
-private def keyTable (key : Nat) : Prepared key :=
-  prepare key (splitPower key).2 (congrArg Prod.snd (splitPower_eq key))
+@[noinline] def keyTable (key : Nat) : Prepared key :=
+  prepare key (shifts key) (shifts_eq key)
 
-private def useTables (pin : Bytes) (key : Nat) (ballot : Ballot)
+private def useTables (pin : Bytes) (key : Nat) (k : Prepared key) (ballot : Ballot)
     (a b : Nat) (l r : Nat × Quarters) (hl : l = (power a q, quarters a))
     (hr : r = (power b q, quarters b)) : Bool :=
     let isValid := fun ct : Cipher => ct.a != 1 &&
@@ -148,24 +148,29 @@ private def useTables (pin : Bytes) (key : Nat) (ballot : Ballot)
     let alpha := prepare a l.2 (congrArg Prod.snd hl)
     let beta := prepare b r.2 (congrArg Prod.snd hr)
     let other := adjust (b := b) r.2 (congrArg Prod.snd hr)
-    let k := keyTable key
     bitOKUsing isValid (valid_eq (a := a) (b := b) (congrArg Prod.fst hl) (congrArg Prod.fst hr))
       (reconstruct generator k alpha beta other) (reconstruct_eq generator k alpha beta other) pin key ballot
 
-def check (pin : Bytes) (key : Nat) (ballot : Ballot) : Bool :=
+@[noinline] def checkWith (pin : Bytes) (key : Nat) (k : Prepared key) (ballot : Ballot) : Bool :=
   let a := ballot.ct.a
   let b := ballot.ct.b
   if a = 1 ∨ a = 0 ∨ a ≥ p ∨ b = 0 ∨ b ≥ p then PublicProof.bitOK pin key ballot
-  else useTables pin key ballot a b (splitPower a) (splitPower b)
+  else useTables pin key k ballot a b (splitPower a) (splitPower b)
     (splitPower_eq a) (splitPower_eq b)
 
-theorem check_eq : check = PublicProof.bitOK := by
-  funext pin key ballot
-  unfold check
+theorem checkWith_eq (pin : Bytes) (key : Nat) (k : Prepared key) (ballot : Ballot) :
+    checkWith pin key k ballot = PublicProof.bitOK pin key ballot := by
+  unfold checkWith
   dsimp only
   split
   · rfl
   · simp only [useTables, cached_eq, reconstruct_eq]
     rfl
+
+def check (pin : Bytes) (key : Nat) := checkWith pin key (keyTable key)
+
+theorem check_eq : check = PublicProof.bitOK := by
+  funext pin key ballot
+  exact checkWith_eq _ _ _ _
 
 end SafeVote.Box.PublicProof.Comb

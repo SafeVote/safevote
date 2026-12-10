@@ -124,6 +124,20 @@ structure Quarters where
 def quarters (a : Nat) : Quarters :=
   ⟨a % p, power a (2^64), power a (2^128), power a (2^192)⟩
 
+/-- A fixed public base needs the three shifts without a membership check. -/
+def shifts (a : Nat) : Quarters :=
+  let r := a % p
+  let b := squares r 64
+  let c := squares b 64
+  ⟨r, b, c, squares c 64⟩
+
+theorem shifts_eq (a : Nat) : shifts a = quarters a := by
+  have h : a % p = a^1 % p := by rw [Nat.pow_one]
+  have step (u : Nat) : squares (power a u) 64 = power a (u * 2^64) := by
+    rw [power, Nat.powMod_def, squares_eq, power, Nat.powMod_def]
+  have base : a % p = power a 1 := by rw [power, Nat.powMod_def, ← h]
+  simp only [shifts, quarters, base, step]
+
 /-- Reuse the subgroup check to obtain the quarter bases. Each rN is the
     base raised to 2^N - 1, so one more factor gives the shift by N bits.
     In total this takes 255 squarings and 16 other products. -/

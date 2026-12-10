@@ -1,6 +1,5 @@
 import SafeVote.Box.Seal
 import SafeVote.Box.FixedBase
-import SafeVote.Box.Comb
 
 /- Disposable synthetic benchmark only. Keep the production adapter independent
    of the experiment, including the public tables and their initialization. -/
