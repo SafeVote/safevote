@@ -11,6 +11,10 @@ on:
       - "SafeVote/Box/**"
       - "SafeVote/Cbor.lean"
       - "SafeVote/Cbor/**"
+      - "SafeVote/Log.lean"
+      - "SafeVote/Log/**"
+      - "SafeVote/Sig/**"
+      - "tests/log/vectors.json"
       - "examples/sv2/encoding/**"
       - "SafeVote/Profile/**"
       - "lean-toolchain"
@@ -44,5 +48,5 @@ jobs:
         run: make browser-engines ENGINES="chromium webkit" ENGINE_FLAGS=--with-deps
       - name: Compare native and Wasm results and exercise both clients
         run: make wasm-test
-      - name: Check the format 2 encoding corpus in both offline engines
+      - name: Check the format 2 encoding and log corpora in both offline engines
         run: python3 wasm/build.py --test-cbor

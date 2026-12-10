@@ -37,9 +37,12 @@ make browser-install browser-engines
 python3 wasm/build.py --test-cbor
 ```
 
-Add `--fetch` on the first build if the pinned inputs are missing. This optional test links [a separate adapter](BrowserCbor.lean) to the same Lean function as `safevote cbor lines`. [The harness](test-cbor.ts) runs every [encoding vector](../examples/sv2/encoding/vectors.txt) on native Lean and in offline Chromium and WebKit pages. Each must give the recorded answer exactly, including the consumed byte count or refusal code. Any page request fails the test.
+Add `--fetch` on the first build if the pinned inputs are missing. The [disposable adapter](BrowserCbor.lean) calls the same Lean functions as `safevote cbor lines` and `safevote log`. The [harness](test-cbor.ts) sends only requests to offline Chromium and WebKit pages. Any page request fails the test.
 
-The temporary module exposes the line reader in place of the voter operations. It is deleted after the test and never replaces `build/wasm/safevote.wasm`. This checks the draft encoding only. The voter still uses `sv-box-1`.
+- For the [encoding vectors](../examples/sv2/encoding/vectors.txt), both browsers and native Lean must give the recorded answer exactly, including consumed lengths and refusal codes.
+- For the [witnessed-log vectors](../tests/log/vectors.json), native Lean must give the recorded JSON value for every request, including invalid inputs. Each browser must then match the native reply byte for byte. This covers tree proofs, signed checkpoints, witness policies, receipts, tiles and bundles.
+
+The temporary module exposes just the two test readers and their runtime support. It is deleted after the test and never replaces `build/wasm/safevote.wasm`. The voter still uses `sv-box-1`.
 
 ## Profile the core locally
 

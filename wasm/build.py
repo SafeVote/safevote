@@ -112,7 +112,7 @@ def dependencies(stdlib, adapters):
 
 def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cbor=False):
     if cbor:
-        run("lake", "build", "SafeVote.Cbor.Tool", "safevote")
+        run("lake", "build", "SafeVote.Cbor.Tool", "SafeVote.Log.Command", "safevote")
     else:
         run("lake", "build", "SafeVote.Box.Stream", "SafeVote.Box.Seal")
     if profile:
@@ -182,14 +182,14 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
                         "-Wl,--wrap=lp_safevote_SafeVote_Box_PublicProof_joint",
                         "-Wl,--wrap=lp_safevote_SafeVote_Box_fromTrust"])
     target = work / ("cbor.wasm" if cbor else "safevote.wasm")
-    exports = ["cbor_line"] if cbor else [
+    exports = ["cbor_line", "log_line"] if cbor else [
         "stream_start", "stream_feed", "stream_finish", "seal", "check_body", "challenge"]
     run(sdk / "bin/clang++", "--target=wasm32-wasip1", "-mexec-model=reactor", *objects,
         "-Wl,--export=start", *(f"-Wl,--export={name}" for name in exports),
         "-Wl,--export=malloc,--export=free,--max-memory=268435456",
         "-Wl,--gc-sections,--strip-all,-z,stack-size=8388608", "-o", target)
     if cbor:
-        print("Disposable CBOR module", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
+        print("Disposable CBOR and log module", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
         for engine in ("chromium", "webkit"):
             subprocess.run(["node", "wasm/test-cbor.ts", target], cwd=ROOT, check=True,
                            env={**os.environ, "SV_ENGINE": engine})
@@ -232,7 +232,7 @@ def main():
     parser.add_argument("--benchmark-contests", type=int, choices=range(1, 17), metavar="N",
                         help="time an N-contest ballot with --benchmark-gmp in each browser")
     parser.add_argument("--test-cbor", action="store_true",
-                        help="test the format 2 encoding vectors offline in both browsers, then discard the module")
+                        help="test the format 2 encoding and log vectors offline in both browsers, then discard the module")
     args = parser.parse_args()
     if args.test_cbor and (args.profile or args.benchmark_gmp or args.benchmark_contests):
         parser.error("--test-cbor builds a separate reactor and cannot be combined with benchmarks")

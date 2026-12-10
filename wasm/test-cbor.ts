@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
+import { fieldsOf, item, itemsOf, parse, textOf } from "../tests/helpers.ts";
 
 const path = process.argv[2];
 assert(path, "expected a disposable CBOR module");
@@ -28,6 +29,29 @@ const native = execFileSync(".lake/build/bin/safevote", ["cbor", "lines"], {
 assert(native.endsWith("\n"));
 compare("native", native.slice(0, -1).split("\n"));
 
+// Log requests include their terminating LF, just as the native line reader
+// passes them to Log.Command.reply. One negative vector is deliberately an
+// object instead of a command array. Do not normalize malformed requests.
+const corpus = fieldsOf(parse(readFileSync("tests/log/vectors.json", "utf8")));
+const vectors = itemsOf(corpus["vectors"]).map(fieldsOf);
+assert(vectors.length >= 433, "incomplete witnessed-log corpus");
+const logRequests = vectors.map((vector) => {
+  assert(Object.hasOwn(vector, "request"));
+  return JSON.stringify(vector["request"]) + "\n";
+});
+const nativeLog = execFileSync(".lake/build/bin/safevote", ["log"], {
+  input: logRequests.join(""),
+  encoding: "utf8",
+});
+assert(nativeLog.endsWith("\n"));
+const logExpected = nativeLog.slice(0, -1).split("\n");
+assert.equal(logExpected.length, vectors.length);
+for (const [i, vector] of vectors.entries()) {
+  // The corpus fixes JSON values. Require the browser to match the native
+  // spelling too, including every byte of each refusal.
+  assert.deepEqual(parse(item(logExpected, i)), vector["reply"], textOf(vector["name"]));
+}
+
 type Reactor = {
   memory: WebAssembly.Memory;
   _initialize(this: void): void;
@@ -35,6 +59,7 @@ type Reactor = {
   malloc(this: void, length: number): number;
   free(this: void, address: number): void;
   cbor_line(this: void, address: number, length: number): number;
+  log_line(this: void, address: number, length: number): number;
 };
 
 const browser = await launchBrowser(process.env["CHROMIUM"]);
@@ -44,7 +69,7 @@ try {
   context.on("request", (request) => traffic.push(request.url()));
   const page = await context.newPage();
   const answers = await page.evaluate(
-    async ({ wasm: encoded, requests: inputs }) => {
+    async ({ wasm: encoded, requests: inputs, logRequests: logInputs }) => {
       const binary = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
       const module = await WebAssembly.compile(binary);
       const ebadf = 8;
@@ -74,7 +99,7 @@ try {
         },
       };
       const instance = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: wasi });
-      const names = ["_initialize", "start", "malloc", "free", "cbor_line"];
+      const names = ["_initialize", "start", "malloc", "free", "cbor_line", "log_line"];
       function isTestModule(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
         return (
           e["memory"] instanceof WebAssembly.Memory &&
@@ -83,18 +108,18 @@ try {
         );
       }
       if (!isTestModule(instance.exports)) throw Error("unexpected CBOR test exports");
-      const { memory, _initialize, start, malloc, free, cbor_line } = instance.exports;
+      const { memory, _initialize, start, malloc, free, cbor_line, log_line } = instance.exports;
       _initialize();
       if (start() !== 1) throw Error("Lean initialization failed");
       const encoder = new TextEncoder();
       const decoder = new TextDecoder("utf-8", { fatal: true });
-      return inputs.map((line) => {
+      const run = (reply: Reactor["cbor_line"], line: string): string => {
         const bytes = encoder.encode(line);
         const address = malloc(bytes.length);
         if (!address) throw Error("allocation failed");
         try {
           new Uint8Array(memory.buffer, address, bytes.length).set(bytes);
-          const result = cbor_line(address, bytes.length);
+          const result = reply(address, bytes.length);
           const view = new Uint8Array(memory.buffer);
           const end = view.indexOf(0, result);
           if (!result || end === -1) throw Error("invalid result");
@@ -102,14 +127,26 @@ try {
         } finally {
           free(address);
         }
-      });
+      };
+      return {
+        encoding: inputs.map((line) => run(cbor_line, line)),
+        log: logInputs.map((line) => run(log_line, line)),
+      };
     },
-    { wasm, requests },
+    { wasm, requests, logRequests },
   );
-  compare(chosenEngine(), answers);
+  compare(chosenEngine(), answers.encoding);
+  assert.equal(answers.log.length, vectors.length);
+  for (const [i, answer] of answers.log.entries()) {
+    assert.equal(
+      answer,
+      item(logExpected, i),
+      chosenEngine() + " log: " + textOf(item(vectors, i)["name"]),
+    );
+  }
   assert.deepEqual(traffic, []);
   console.log(
-    `${chosenEngine()}: ${answers.length} offline CBOR vectors agree with native Lean and recorded answers`,
+    `${chosenEngine()}: ${answers.encoding.length} CBOR and ${answers.log.length} witnessed-log vectors offline agree with native Lean and recorded answers`,
   );
 } finally {
   await browser.close();
