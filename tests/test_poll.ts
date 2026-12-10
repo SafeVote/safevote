@@ -1,11 +1,11 @@
 // Exercise the terminal, both organizer accounts and the voter using only
 // their public interfaces. Private rehearsal files stay in a disposable cwd.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
-  cpSync,
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
+import { copyPollFiles } from "../scripts/package-poll.ts";
 import { launchChromium, type Page } from "./browser.ts";
 import { checkReceipts } from "./format2-browser-voter.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
@@ -32,54 +33,41 @@ if (postgres) {
   assert(lstatSync(socket).isDirectory());
   assert.equal(process.env["SV_POLL_OWNER"], undefined);
 }
-const browser = await launchChromium(process.env["CHROMIUM"]);
 const cwd = mkdtempSync(join(postgres ? socket : tmpdir(), "sv-poll-"));
-// Exercise the actual host without the old protocol, control service,
-// verifier, fixtures or test oracles in its source tree. The native CLI
-// still includes both command families. Reuse it and installed dependencies.
+// Exercise the same PostgreSQL package as the standalone poll. Only
+// the SQLite control run may link to the checkout's build and dependencies.
 const root = join(cwd, "app");
-for (const name of [
-  "package.json",
-  "remote/fields.ts",
-  "remote/sqlite.ts",
-  "remote/format2",
-  ...(postgres
-    ? [
-        "deploy/postgres/poll-config.ts",
-        "deploy/postgres/poll-store.ts",
-        "deploy/postgres/format2.ts",
-      ]
-    : []),
-  ...[
-    "server",
-    "identity",
-    "format2",
-    "assignments",
-    "review",
-    "review-port",
-    "lifecycle",
-    "approval-store",
-    "proposal",
-  ].map((x) => "remote/organizer/" + x + ".ts"),
-  "scripts/web-notices.ts",
-  ...["organizer-review", "assignment", "file-signer", "poll", "voter-assets"].map(
-    (x) => "scripts/dev/" + x + ".ts",
-  ),
-  "build/organizer-review",
-  "build/format2-voter",
-])
-  cpSync(name, join(root, name), {
-    recursive: true,
-    // The identity service still uses SQLite. The ballot store cannot fall back to it.
-    filter: (source) => !postgres || resolve(source) !== resolve("remote/format2/store.ts"),
-  });
 if (postgres) {
-  assert(!existsSync(join(root, "remote/format2/store.ts")));
-  symlinkSync(resolve("deploy/node_modules"), join(root, "deploy/node_modules"));
+  execFileSync(process.execPath, ["scripts/package-poll.ts", root], { stdio: "inherit" });
+  for (const path of [
+    "remote/format2/store.ts",
+    "remote/control",
+    "deploy/postgres/provision-poll.ts",
+    "deploy/node_modules/@aws-sdk",
+    "deploy/node_modules/@smithy",
+    "deploy/package-lock.json",
+    "tests",
+  ])
+    assert(!existsSync(join(root, path)), "unexpected poll file: " + path);
+  // The shipped executable must reject removed commands without waiting for EOF.
+  for (const args of [[], ["recount", "00".repeat(32)], ["private-box"], ["tabulate"], ["log"]]) {
+    const cli = spawn(join(root, ".lake/build/bin/safevote"), args, { cwd, timeout: 10000 });
+    let reply = "";
+    cli.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      reply += chunk;
+    });
+    await once(cli, "close");
+    assert.equal(cli.exitCode, 1);
+    assert.equal(reply, "refuse invalid-arguments\n");
+  }
+} else {
+  copyPollFiles(root);
+  copyFileSync("remote/format2/store.ts", join(root, "remote/format2/store.ts"));
+  mkdirSync(join(root, ".lake/build/bin"), { recursive: true });
+  for (const name of [".lake/build/bin/safevote", "remote/organizer/node_modules"])
+    symlinkSync(resolve(name), join(root, name));
 }
-mkdirSync(join(root, ".lake/build/bin"), { recursive: true });
-for (const name of [".lake/build/bin/safevote", "remote/organizer/node_modules"])
-  symlinkSync(resolve(name), join(root, name));
+const browser = await launchChromium(process.env["CHROMIUM"]);
 const child = spawn(
   process.execPath,
   [

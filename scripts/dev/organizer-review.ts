@@ -95,7 +95,9 @@ function save({ definition, roll, code }: ReviewScope, history: Buffer) {
   );
   console.log("Public test history and pins saved in " + folder);
   console.log("Check the witnessed history with");
-  console.log(`.lake/build/bin/safevote verify-admissions test ${definition} ${code} < ${packet}`);
+  const cli = join(import.meta.dirname, "../../.lake/build/bin/safevote");
+  const quoted = "'" + cli.replaceAll("'", "'\\''") + "'";
+  console.log(`${quoted} verify-admissions test ${definition} ${code} < ${packet}`);
 }
 
 async function run(createStore: CreateStore) {

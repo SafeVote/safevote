@@ -1,6 +1,6 @@
 import Lean
 
-/-! Check just the dependencies of the native and browser Format 2 entry
+/-! Check just the dependencies of the native, poll and browser Format 2 entry
     points and the private selection relation. Importing the umbrella
     SafeVote library would bring the reference CLI into the check. -/
 
@@ -27,9 +27,9 @@ private def nativeRoots : IO (List Name) := do
   if roots.isEmpty then throw <| IO.userError "No native Format 2 initializers found"
   return roots.eraseDups
 
-/-- Wasm adapters are compiled outside Lake. Read their actual imports using
-    Lean's header parser, without needing to build either reactor. -/
-private def browserRoots (path : String) : IO (List Name) := do
+/-- Read the actual entry imports with Lean's header parser. This needs
+    neither the standalone executable nor the browser reactors to be built. -/
+private def headerRoots (path : String) : IO (List Name) := do
   let (imports, _, messages) ← Elab.parseImports (← IO.FS.readFile path) (some path)
   let roots := imports.toList.map (·.module)
   if messages.hasErrors || !roots.any (fun m => (`SafeVote.Format2).isPrefixOf m) then
@@ -38,9 +38,10 @@ private def browserRoots (path : String) : IO (List Name) := do
 
 def main : IO Unit := do
   let native ← nativeRoots
-  let publicRoots ← browserRoots "wasm/BrowserFormat2.lean"
-  let draftRoots ← browserRoots "wasm/BrowserDraft.lean"
-  let roots := (`SafeVote.Reconcile.Selection :: (native ++ publicRoots ++ draftRoots)).eraseDups
+  let poll ← headerRoots "PollMain.lean"
+  let publicRoots ← headerRoots "wasm/BrowserFormat2.lean"
+  let draftRoots ← headerRoots "wasm/BrowserDraft.lean"
+  let roots := (`SafeVote.Reconcile.Selection :: (native ++ poll ++ publicRoots ++ draftRoots)).eraseDups
   let env ← importModules (roots.toArray.map fun m => { module := m }) {}
   let modules := env.header.moduleNames
   let disallowed := modules.filter forbidden

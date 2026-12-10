@@ -17,6 +17,10 @@ name = "safevote"
 root = "Main"
 
 [[lean_exe]]
+name = "safevote-poll"
+root = "PollMain"
+
+[[lean_exe]]
 name = "safevote-sig"
 srcDir = "tests/sig"
 root = "SigDriver"

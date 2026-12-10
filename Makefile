@@ -352,6 +352,7 @@ help:
 	  'make verify-canvass  Check signed closes, selection and encrypted products' \
 	  'make benchmark  Time a signed Format 2 browser recount against native Lean' \
 	  'make run-election  Run a local Format 2 election with two passkeys and test devices' \
+	  'make package-poll           Package the local PostgreSQL poll with its Format 2 CLI' \
 	  'make run-postgres-election  Run the two-site test poll with a provisioned PostgreSQL writer' \
 	  'make postgres-poll-test  Rehearse the poll on a disposable PostgreSQL cluster' \
 	  'make review-election  Create and approve a Format 2 test election with a passkey' \
@@ -500,6 +501,14 @@ verify-tally: build
 verify-recorded: build
 	node tests/test_recorded.ts
 
+.PHONY: poll-cli package-poll
+poll-cli:
+	"$(LAKE)" build safevote-poll
+
+POLL_PACKAGE ?= $(CURDIR)/build/postgres-poll
+package-poll: poll-cli review-web voter-web
+	node scripts/package-poll.ts "$(POLL_PACKAGE)"
+
 verify: build
 	node scripts/verify-example.ts
 
@@ -512,7 +521,7 @@ provision-postgres-poll: deploy/node_modules/.safevote-stamp
 run-postgres-election: poll-assets deploy/node_modules/.safevote-stamp
 	node scripts/dev/organizer-review.ts --vote --postgres
 
-postgres-poll-test: poll-assets deploy/node_modules/.safevote-stamp browser-install
+postgres-poll-test: poll-assets poll-cli deploy/node_modules/.safevote-stamp browser-install
 	./deploy/test-postgres.sh deploy/postgres/test-poll.ts
 
 run-election: poll-assets

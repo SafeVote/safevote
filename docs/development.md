@@ -20,7 +20,7 @@ Run [`make run-election`](organizer.md#run-a-complete-format-2-test-election) to
 
 ### Check the PostgreSQL path
 
-Use [the PostgreSQL poll](organizer.md#run-the-poll-with-postgresql) to run both sites against a dedicated local writer. `make postgres-poll-test` provisions a temporary database and exercises the same terminal and browser flow through tally replay. The usual `make run-election` still works without any PostgreSQL installation.
+Use [the PostgreSQL poll](organizer.md#run-the-poll-with-postgresql) to run both sites against a dedicated local writer. [`make package-poll`](organizer.md#package-the-postgresql-poll) builds the local runtime with the Format 2-only Lean CLI. `make postgres-poll-test` runs that package, provisions a temporary database and exercises the same terminal and browser flow through tally replay. The usual `make run-election` still works without any PostgreSQL installation.
 
 Use `make hosted-format2-test` for the service and HTTP role checks. Set `PG_BINDIR` to a local PostgreSQL server bin directory containing `initdb` and `pg_ctl` if `pg_config` cannot find them. The harness starts a disposable cluster with no TCP listener. Run as an ordinary user.
 

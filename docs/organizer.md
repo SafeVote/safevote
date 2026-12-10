@@ -52,6 +52,18 @@ Run the [setup command](../deploy/postgres/provision-poll.ts) once. It installs 
 
 Follow the [same two-account steps](#run-a-complete-format-2-test-election). PostgreSQL stores the election history, reservations, frozen head and close journal. The organizer still uses private local SQLite for accounts and approvals. The test assignment and signature files stay on the host. Each invocation starts a new election. The database can replay a completed result, but restarting the poll does not recover devices or role assignments. Both web servers stay on loopback and the test guardians use public coefficients. Use fictional data only.
 
+### Package the PostgreSQL poll
+
+Run `make package-poll` to create `build/postgres-poll`. To choose another location, set `POLL_PACKAGE` to a new absolute path under an existing directory. The builder refuses to overwrite a directory. It includes both sites, their runtime dependencies and a Format 2-only Lean executable. Provision the database separately as above.
+
+Use the same operating system and architecture as the build host and Node 24.12 or later. Set the three writer variables above. From a private writable working directory outside the package, run
+
+```sh
+node /absolute/path/to/package/scripts/dev/organizer-review.ts --vote --postgres
+```
+
+Use synthetic data only. Keep the process running through receipt export and close. The working directory contains private organizer and assignment data. The package contains no database owner tools or credentials. It is a local test package outside the release manifest.
+
 ## Test the hosted election flow
 
 The older workspace below still creates format 1 elections. For the format 2 integration run `make hosted-format2-browser-test` with [these prerequisites](development.md#check-the-postgresql-path). It uses the same passkey registration screen for two distinct accounts. A test host assigns the registrar and operator separately. The registrar reviews the assigned public handle and key change. The operator separately reviews the exact record before freezing and counting. If another ballot arrives, the operator must refresh and confirm the new record. The [management requests](hosting.md#format-2-service-roles) return the signed files for independent checks.
