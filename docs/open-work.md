@@ -31,6 +31,7 @@ guide experiments. Only measurements on representative phones can settle the dev
 | --- | --- | --- |
 | Public recount | `make wasm-recount-dev` and `make wasm-recount-test` | Run the [offline recount](../wasm/benchmark-recount.md#test-on-a-device) on phones. Record startup, peak memory at realistic turnout, cancellation during stalled reads and CPU release. Set byte and time budgets by record size. |
 | Signed format 2 recount and agreement | `make wasm-tally-device-test` | Run the [offline test](../wasm/README.md#test-a-signed-tally-on-a-phone) on physical phones at 4, 16 and 64 ballots. Record process memory and both deadlines, cancel mid-replay and retry. |
+| Private Format 2 session | `make wasm-draft-device-test` | Run the [offline signed reissue](../wasm/README.md#time-a-private-test-ballot-on-a-phone) on physical phones. Record preparation, completion, cancellation and memory. The fixed signature excludes platform signing. |
 | Private sealing and self-check | `make wasm-dev` and `make wasm-test` | Compare [ordinary](../wasm/benchmark-seal.md#run-on-a-device) and [fixed-base](../wasm/benchmark-seal.md#try-the-experimental-fixed-base-build-on-a-device) preparation on the same phones. Measure 2 and 16 contests separately against 4 and 10 seconds. Require reviewed constant-time secret arithmetic. |
 | Challenge | `make wasm-test` | Retain draft retirement before inspecting openings, interrupted challenge, fresh preparation and exact signed retry tests during migration. |
 

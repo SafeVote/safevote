@@ -51,6 +51,28 @@ timeouts, malformed worker replies and edits to the original input buffers.
 Copies in the worker are cleared where practical. The runtime makes no
 secure erasure or constant-time guarantee. This module is for tests only.
 
+### Time a private test ballot on a phone
+
+Run `make wasm-draft-device` and copy only `build/device/draft.html`
+to the test device. Open it in a browser that supports workers from
+local files. The page contains a public synthetic election, choices,
+a deterministic test seed and an existing signature. It has no inputs,
+network calls, account, real signing key or storage. Do not substitute
+real election data.
+
+Select **Run test** with the page in the foreground. **Prepare** includes
+worker startup, account verification, sealing and self-check. **Finish**
+includes the new replay, signature verification and ballot completion.
+It excludes time spent reviewing choices or signing with device hardware.
+Each run uses a new worker. Cancel during each phase and retry. Open
+**Test details** for the module hash, measured times and whether the full
+candidate matched. Record phone model, OS and browser versions separately.
+
+`make wasm-draft-device-test` runs [offline tests](test-draft-device.ts)
+at 320 CSS pixels in both desktop engines. They check cancellation,
+retry, result clearing after a worker failure and the absence of calls
+to storage or camera APIs. This cannot establish phone performance.
+
 ## Build
 
 From the repository root, use Python 3.9 or later, Git, and the [pinned Lean toolchain](../lean-toolchain) with `lean` and `lake` on PATH. A first download also uses curl and tar. Run

@@ -323,6 +323,7 @@ help:
 	  'make wasm-profile  Attribute core time on a fixed public example' \
 	  'make wasm-seal-benchmark  Time browser ballot preparation and proof checking' \
 	  'make wasm-fixed-device  Test experimental sealing on two offline synthetic ballots' \
+	  'make wasm-draft-device  Build the offline Format 2 private session test' \
 	  'make wasm-seal-device  Build the offline ballot preparation test' \
 	  'make wasm-compare  Build a standalone offline Format 2 record comparison page' \
 	  'make wasm-compare-benchmark  Measure worker cancellation, retry and Wasm memory' \
@@ -359,6 +360,14 @@ wasm-draft: node_modules/.safevote-stamp
 wasm-draft-test: wasm-draft browser-install
 	SV_ENGINE=chromium node wasm/test-draft.ts
 	SV_ENGINE=webkit node wasm/test-draft.ts
+
+.PHONY: wasm-draft-device wasm-draft-device-test
+wasm-draft-device: wasm-draft
+	node wasm/draft-device.ts
+
+wasm-draft-device-test: wasm-draft-device browser-install
+	SV_ENGINE=chromium node wasm/test-draft-device.ts
+	SV_ENGINE=webkit node wasm/test-draft-device.ts
 
 .PHONY: draft-native-test
 draft-native-test: native node_modules/.safevote-stamp
