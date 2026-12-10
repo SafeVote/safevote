@@ -9,6 +9,10 @@ registry has at least one negative vector; the table below names it. Vectors
 live under `examples/sv2/` when the format is built; this chapter is the plan
 the builders fill.
 
+The [nonce vectors](../../tests/Format2Nonce.lean) already check exact
+preimages and reduced scalars for both suites using synthetic seeds. Run
+`lake env lean --run tests/Format2Nonce.lean` after `make build`.
+
 | chapter | positive vectors | negative vectors (→ code) |
 | --- | --- | --- |
 | 1 suite | the suite object of `sv2-int4096-sha256` and of `sv2-p384-sha512`; for each, `h2s` of fixed fields; `h2g` of a fixed digest on the integer suite, and on the curve suite once its tag is fixed; on the curve suite a point with even y, one with odd y and the identity, each encoded and decoded | unknown suite id (`suite.unknown`); one altered parameter (`suite.params`); a value outside the subgroup, and a scalar equal to the order; on the curve suite an x that is not below p, an x on which no point lies, a first byte of `0x04` and an element of 48 bytes (each `suite.element`) |

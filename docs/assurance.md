@@ -170,6 +170,17 @@ The [differential fuzzer](../tests/fuzz_recount.ts) gives the Lean recount and t
 
 The [offline dispute checker](disputes.md) streams a private receipt to Lean via `recount-with-receipt`, outside the public file digest and process arguments. [Evidence tests](../tests/test_evidence.ts) distinguish a bad signature, an omitted receipt, a conflicting slot and two valid but conflicting closes. Different decryption proofs for the same close can produce different file digests. A conflict requires independent review.
 
+## Format 2 nonce derivation
+
+[Nonce.input_injective](../SafeVote/Format2/Nonce.lean) proves that equal
+pre-hash bytes fix the seed, ballot digest, contest, purpose and indices
+under the CBOR size bound. The suite is an external parameter. The proof
+does not establish hash collision resistance or uniqueness after reduction.
+`Nonce.prepare_iff` characterizes exactly which derived scalars the local
+preparer accepts. [Vectors](../tests/Format2Nonce.lean) test both suites.
+Seed generation, authentication of the context and side channels remain
+outside these results. This draft code has no voter-facing entry point.
+
 ## Format 2 encoding
 
 Format 2 is a [draft](spec/README.md) and the running record is still `sv-box-1`. Its [encoding](spec/02-encoding.md) is deterministic CBOR in four major types: unsigned integers, byte strings, text strings and arrays. [The codec](../SafeVote/Cbor.lean) is an encoder and a decoder over bytes, and the decoder takes its limits on nesting depth and size as arguments. [Typed codecs](../SafeVote/Cbor/Codec.lean) read the decoded data against a schema. Nothing that counts a vote uses either yet. The [theorems](../SafeVote/Cbor/Theorems.lean) are these.

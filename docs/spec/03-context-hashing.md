@@ -191,6 +191,12 @@ nonce(contestId, column, use) = h2s("nonce", seed, H_B, contestId, column, use)
 | `lim-u`, `lim-c:<t>`, `lim-v:<t>` | the same for the contest's limit proof, with `column` = 0 |
 | `text:<t>` | the encryption nonce of chunk t of the write-in text of the slot whose column this is ([§6.7](06-ballot.md)) |
 
+Number columns in canonical order from zero. Branch indices are the values
+asserted, including zero. When skipping the true branch, retain the original
+indices of the simulated branches. Number chunks from zero within each slot.
+Write `<t>` as the shortest unsigned ASCII decimal in the use token, with
+no sign or padding. The separate column field is a CBOR unsigned integer.
+
 `H_B` is in the input so that a seed used again under another revision gives
 unrelated nonces. The seed itself is never published for a counted ballot; it
 is revealed only for a challenged draft, which is discarded.

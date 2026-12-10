@@ -57,6 +57,13 @@ blinding nonces use their own `use` labels. This makes the ballot reproducible
 from `(seed, marks, H_B)` for the draft check
 ([chapter 11](11-cast-as-intended.md)) and makes test vectors deterministic.
 
+The [Lean reference preparer](../../SafeVote/Format2/Nonce.lean) abandons the
+whole draft if an encryption nonce or a true-branch blinder is zero. A zero
+encryption nonce exposes the message and a zero blinder can reveal the
+witness. Start again with a fresh independent seed. Never change a derived
+scalar or retry just one position. Simulated challenges and responses may
+be zero. This local preparation policy leaves the public verifier unchanged.
+
 ## 6.3 Ciphertexts
 
 A ciphertext is a list of byte strings, `[+ bstr]`: its **parts**. How many

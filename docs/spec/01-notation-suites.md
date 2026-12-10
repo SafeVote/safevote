@@ -15,10 +15,10 @@ marks are as in the [README](README.md): no mark, *(estimate)*, *(measured)*,
 - A group element and a scalar occupy a fixed number of bytes **set by the
   suite** (§1.4), not by the format. A scalar in a proof MUST be less than the
   group order; the verifier rejects one that is not.
-- An index or a count is a CBOR unsigned integer wherever it appears, also
-  inside a hash input. There is no fixed-width integer, hex string or decimal
-  string convention. `sv-box-1` used lowercase hex and canonical decimal
-  strings; `sv2` does not.
+- Encode each index or count field as a CBOR unsigned integer, including
+  inside a hash input. In [§3.5](03-context-hashing.md#35-nonce-derivation)
+  the suffix of a use token is part of its text. The separate column field
+  remains an unsigned integer.
 
 ## 1.3 What a suite is
 
