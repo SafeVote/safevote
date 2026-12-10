@@ -196,7 +196,7 @@ async function profile(job: Job) {
   assert(mulMs + divMs <= coreMs);
   // The reciprocal path trades divisions for products. A missing compiler
   // substitution can preserve every verdict while restoring long division.
-  if (job.op === "recount" && mulCalls > 0)
+  if (job.op === "recount" && jointCalls > 0)
     assert(2 * divCalls < mulCalls, "portable recount lost reciprocal reduction");
   return {
     limbs: mulCalls ? { mulCalls, divCalls, mulMs, divMs } : null,
@@ -226,7 +226,10 @@ if (!isMainThread) {
 } else {
   const module = new Uint8Array(readFileSync(item(process.argv, 2)));
   const backend = item(process.argv, 3);
-  assert(backend === "portable" || backend === "gmp" || backend === "hacl");
+  assert(
+    backend === "portable" || backend === "gmp" || backend === "hacl" || backend === "hacl-public",
+  );
+  const joint = backend === "portable" || backend === "hacl";
   const pin = readFileSync("examples/box-1/fingerprint.txt", "utf8").trim();
   const input = readFileSync("examples/box-1/record.ndjson", "utf8");
   const rows = recordRowsOf(input);
@@ -304,13 +307,11 @@ if (!isMainThread) {
     // Count only standalone powers modulo the fixed group prime. RSA and
     // interpolation during recount still take the Lean runtime path.
     const groupPowers = { seal: 64, check_body: 5, challenge: 19, recount: 40 };
-    assert("haclCalls" in stats);
-    assert.equal(stats.haclCalls, backend === "hacl" ? groupPowers[job.op] : 0);
     // Six coefficients, two components per selection, two shares per column.
     const checks = { seal: 6, check_body: 20, challenge: 20, recount: 62 };
     assert.equal(
       stats.subgroupCalls,
-      backend !== "gmp" ? checks[job.op] : 0,
+      joint ? checks[job.op] : 0,
       "unexpected public subgroup check count",
     );
     assert(
@@ -322,9 +323,15 @@ if (!isMainThread) {
     const publicProducts = { seal: 6, check_body: 38, challenge: 38, recount: 130 };
     assert.equal(
       stats.jointCalls,
-      backend !== "gmp" ? publicProducts[job.op] : 0,
+      joint ? publicProducts[job.op] : 0,
       "unexpected public product count",
     );
+    const additional: number =
+      backend === "hacl-public" ? 2 * publicProducts[job.op] + checks[job.op] : 0;
+    const ordinary: number =
+      backend === "hacl" || backend === "hacl-public" ? groupPowers[job.op] : 0;
+    assert("haclCalls" in stats);
+    assert.equal(stats.haclCalls, ordinary + additional);
     console.log(
       JSON.stringify({ backend, ...stats, launchMs, wallMs: performance.now() - started }),
     );

@@ -136,7 +136,10 @@ def hacl_dist(work, path):
     return work / prefix
 
 
-def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cbor=False, hacl=None):
+def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cbor=False,
+          hacl=None, hacl_public=False):
+    if hacl_public and not hacl:
+        raise SystemExit("Public power comparison needs HACL*")
     if hacl and (gmp or cbor):
         raise SystemExit("HACL* is restricted to disposable portable benchmarks")
     dist = hacl_dist(work, hacl) if hacl else None
@@ -158,9 +161,10 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
     shutil.copyfile(prefix / "include/lean/version.h", inc / "lean/version.h")
     # The host version header describes the compiler. Give only the portable
     # reactor the WASI target recognized by PublicProof.selected. The optional
-    # GMP baseline retains the host setting and its own optimized powers.
+    # GMP and all-power HACL* benchmarks keep the host selection to measure
+    # two standalone powers per product and one per subgroup check.
     config = "#pragma once\n#include <lean/version.h>\n#define LEAN_IS_STAGE0 0\n"
-    if not gmp:
+    if not gmp and not hacl_public:
         config += '#undef LEAN_PLATFORM_TARGET\n#define LEAN_PLATFORM_TARGET "wasm32-wasip1"\n'
     (inc / "lean/config.h").write_text(config)
     (inc / "githash.h").write_text(f'#define LEAN_GITHASH "{LEAN}"\n')
@@ -248,12 +252,15 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
     if profile:
         # Use a fresh, non-shippable reactor and only the fixed synthetic fixtures.
         print("Disposable profile module", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
-        run("node", "wasm/profile.ts", target, "hacl" if dist else "gmp" if gmp else "portable")
+        backend = "gmp" if gmp else "portable"
+        if dist:
+            backend = "hacl-public" if hacl_public else "hacl"
+        run("node", "wasm/profile.ts", target, backend)
         return
     if gmp or dist:
         # Local measurements only. Never replace the voter artifact or feed
         # the optional backend to the web bundler.
-        label = "HACL*" if dist else "GMP"
+        label = "HACL* all powers" if hacl_public else "HACL*" if dist else "GMP"
         print(f"Local {label} benchmark", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
         for count in contests or [None]:
             for engine in ("chromium", "webkit"):
@@ -283,6 +290,8 @@ def main():
                         help="test a local WASI GMP build in both browsers, then discard the module")
     backend.add_argument("--benchmark-hacl", type=Path, metavar="ARCHIVE",
                         help="test the pinned HACL* tar.gz locally and discard the module")
+    parser.add_argument("--hacl-public", action="store_true",
+                        help="also route public products and subgroup checks through HACL*")
     parser.add_argument("--profile", action="store_true",
                         help="profile synthetic cases locally and discard the instrumented reactor")
     parser.add_argument("--benchmark-contests", type=int, choices=range(1, 17), metavar="N", action="append",
@@ -290,6 +299,8 @@ def main():
     parser.add_argument("--test-cbor", action="store_true",
                         help="test the format 2 encoding and log vectors offline in both browsers, then discard the module")
     args = parser.parse_args()
+    if args.hacl_public and not args.benchmark_hacl:
+        parser.error("--hacl-public requires --benchmark-hacl")
     benchmark = args.benchmark_gmp or args.benchmark_hacl
     if args.test_cbor and (args.profile or benchmark or args.benchmark_contests):
         parser.error("--test-cbor builds a separate reactor and cannot be combined with benchmarks")
@@ -310,7 +321,7 @@ def main():
     BUILD.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         build(Path(tmp), lean, vir, sdk, jobs, gmp, args.profile,
-              args.benchmark_contests, args.test_cbor, args.benchmark_hacl)
+              args.benchmark_contests, args.test_cbor, args.benchmark_hacl, args.hacl_public)
 
 
 if __name__ == "__main__":

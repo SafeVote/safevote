@@ -76,6 +76,11 @@ python3 wasm/build.py --benchmark-hacl "$HACL" --profile
 python3 wasm/build.py --benchmark-hacl "$HACL" --benchmark-contests 16 --benchmark-contests 5
 ```
 
+Add `--hacl-public` to any of those commands to measure the alternative
+that also sends public subgroup checks and both factors of each public
+product through the adapter. The profiler verifies the exact dispatch
+counts for both alternatives.
+
 The first compares eight arithmetic boundary cases with Lean, checks that an oversized base or exponent traps, then runs the two offline browser suites. The second counts
 calls on fixed synthetic inputs. The third times sealing and proof checking
 without instrumentation. See [measurements and limitations](../docs/shared-core.md#fixed-width-powers).

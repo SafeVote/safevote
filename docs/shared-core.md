@@ -150,6 +150,14 @@ run all 64 standalone sealing powers used the adapter. Joint products took
 66% of the local check and the subgroup chain another 25%. The experimental
 module was 2,894,022 bytes (SHA-256 prefix `04be4ad9`).
 
+With `--hacl-public`, the profiler counted 82 adapter calls for sealing,
+101 for checking, 115 for challenge and 362 for recount. Eleven non-group
+powers remained on Lean in the recount. The uninstrumented 16-contest
+times were 13.405 seconds in Chromium and 7.284 in WebKit. Five contests
+took 2.938 and 4.749 seconds respectively. Concurrent builds also slowed
+the controls. Repeat in alternating order on an idle device before choosing
+between the two experiments.
+
 The upstream constant-time scope covers the exponent in that primitive.
 It does not cover conversion from Lean integers, proof construction, the
 compiler, the browser or the complete secret path. There is no Lean proof
