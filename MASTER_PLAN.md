@@ -56,7 +56,9 @@ only when the record can be created, checked and recounted end to end.
 
 **Acceptance tests.** Run `make signed-ballot-test drivers=AuthenticatedDraft` for the signed fixture, `make draft-native-test draft-clients` for [C and the four native clients](docs/clients.md#private-format-2-test-sessions), and `make wasm-draft-test wasm-practice-test wasm-draft-device-test` for the [private browser worker](wasm/README.md#private-format-2-review), practice page and phone test harness.
 
-**Next work.** Bind the interactive display and the client response to the proved review. Measure physical devices and test platform key custody. Keep seeds out of the public verifier. Review secret arithmetic, private share transport and the remaining lifecycle rows. Complete the text-slot mapping.
+**Client boundary.** [Interactive review](SafeVote/Format2/PrivateDraft.lean) now proves the exact response bytes and token for a successfully parsed, authorized, resolved and eligible request with admissible draws. A malformed envelope within the input cap and with a correctly sized seed returns its exact parser error and no token. Client rendering and device behavior remain outside the proof.
+
+**Next work.** Verify continuity through witness-envelope changes and test the display against the signed rules on each device. Measure physical devices and test platform key custody. Keep seeds out of the public verifier. Review secret arithmetic, private share transport and the remaining lifecycle rows. Complete the text-slot mapping.
 
 **Following milestone.** Bind private reconciliation to the complete inventory and verified encrypted aggregate while protecting replacement history. Continue to reject altered, omitted and conflicting evidence under the existing public format. Keep experiments versioned separately. [Design and rejection tests](docs/private-replacement.md) · [Next agent task](#next-agent-task)
 

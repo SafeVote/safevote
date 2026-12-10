@@ -104,4 +104,69 @@ theorem Mapped.review_exists (m : Mapped a raw) (seed : Nonce.Seed)
   intro t w definition election evidence signature taken pinned coded packet verified
   exact DraftSession.replay_iff authorized prepared taken pinned coded packet verified
 
+variable {m : Mapped a raw}
+
+/-- Successful choice resolution delegates the entire action, including
+    its runtime state transition, to the authorized review of those marks. -/
+theorem beginReview_resolved (seed : Nonce.Seed) (resolved : resolve a raw = .ok m) :
+    beginReview a seed raw = DraftSession.beginAuthorized a seed m.marks := by
+  unfold beginReview
+  rw [resolved]
+
+/-- Refusal before preparation returns the same error in the original world. -/
+theorem beginReview_refused (seed : Nonce.Seed) {e : String}
+    (refused : resolve a raw = .error e) (w : Void IO.RealWorld) :
+    beginReview a seed raw w = ⟨.error e, w⟩ := by
+  unfold beginReview
+  rw [refused]
+  rfl
+
+/-- A refusal at either stage leaves the input world unchanged. -/
+theorem beginReview_error (seed : Nonce.Seed) (w : Void IO.RealWorld) {e : String}
+    (failed : (beginReview a seed raw w).val = .error e) :
+    beginReview a seed raw w = ⟨.error e, w⟩ := by
+  cases resolved : resolve a raw with
+  | error err =>
+    rewrite [beginReview_refused seed resolved] at failed ⊢
+    cases failed
+    rfl
+  | ok mapped =>
+    rewrite [beginReview_resolved seed resolved] at failed ⊢
+    cases prepared : AuthenticatedDraft.prepare a seed mapped.marks with
+    | error err =>
+      rewrite [DraftSession.begin_refused prepared] at failed ⊢
+      cases failed
+      rfl
+    | ok d =>
+      obtain ⟨r, ok, _⟩ := DraftSession.begin_stores prepared w
+      exact nomatch ok.symm.trans failed
+
+/-- The actual named-choice review succeeds exactly on resolved inputs
+    that pass the public snapshot guards and nonzero draw policy. -/
+theorem beginReview_iff (a : AuthenticatedDraft.Authorized v handle credential)
+    (seed : Nonce.Seed) (raw : Bytes) (w : Void IO.RealWorld) :
+    (∃ r, (beginReview a seed raw w).val = .ok r) ↔
+    (∃ m, resolve a raw = .ok m) ∧ DraftBallot.allowed a.snapshot Audit.work = .ok () ∧
+      ∀ shape ∈ a.snapshot.style.contests,
+        SafeDraws ⟨seed, a.snapshot.binding.digest, shape.id⟩ shape := by
+  constructor
+  · rintro ⟨r, ok⟩
+    cases resolved : resolve a raw with
+    | error err =>
+      rewrite [beginReview_refused seed resolved] at ok
+      cases ok
+    | ok mapped =>
+      rewrite [beginReview_resolved seed resolved] at ok
+      refine ⟨⟨mapped, rfl⟩, (mapped.prepare_iff seed).mp ?_⟩
+      cases prepared : AuthenticatedDraft.prepare a seed mapped.marks with
+      | error err =>
+        rewrite [DraftSession.begin_refused prepared] at ok
+        cases ok
+      | ok d => exact ⟨d, rfl⟩
+  · rintro ⟨⟨mapped, resolved⟩, ready, safe⟩
+    obtain ⟨d, prepared⟩ := mapped.prepare_exists seed ready safe
+    obtain ⟨r, ok, _⟩ := DraftSession.begin_stores prepared w
+    rewrite [beginReview_resolved seed resolved]
+    exact ⟨r, ok⟩
+
 end SafeVote.Format2.DraftChoices

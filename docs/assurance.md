@@ -504,6 +504,19 @@ candidate if and only if the composite signature verifier accepts the
 original signing input under the authorized key. Equal roots alone are
 insufficient for this statement. It assumes the same checked report.
 
+[PrivateDraft](../SafeVote/Format2/PrivateDraft.lean) extends the proof to
+the Lean entry point used by the native and Wasm adapters. For a request
+within the size limit and a 32-byte seed, `select_malformed` preserves the
+parser error, returns no token and leaves the world unchanged. After
+authorization and packet construction, `select_review_refused` establishes
+the same behavior for refusals from the named review. `beginReview_iff`
+characterizes that review’s success in terms of name resolution, snapshot
+preflight and nonzero draws. With those conditions met, `select_stores`
+identifies the exact `SVP1` prefix, tracker, signing bytes and token in the
+result. `finish_response` maps the completion result to submission bytes
+or the corresponding refusal. These results end at Lean’s return value.
+They do not verify C pointer handling, worker transport or screen output.
+
 The proof does not model the heap. Lean exposes allocation and swap as
 opaque runtime primitives. Atomicity, the value seen by the next caller
 and the behavior of concurrent aliases still depend on that implementation.
