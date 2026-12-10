@@ -1,4 +1,5 @@
 import SafeVote.Format2.PrivateDraft
+import SafeVote.Format2.Submission
 
 /-! Reproduce a signed public fixture from the witnessed prefix immediately
     before its last ballot. The seed and marks are synthetic and public. -/
@@ -247,7 +248,18 @@ def main : IO Unit := do
   let fromNames ← unwrap (← DraftChoices.beginReview a seed yes)
   unless fromNames.tracker == entry.id && fromNames.signingInput == DraftBallot.signingInput draft do
     throw (IO.userError "named choice changed the reviewed bytes")
-  exact (← unwrap (← DraftSession.finish fromNames.token v sig))
+  let completed ← unwrap (← DraftSession.finish fromNames.token v sig)
+  exact completed
+  -- Feed the actual bytes emitted by the private export into public intake.
+  let wire := PrivateDraft.submission completed
+  let received ← unwrap (SubmissionWire.read wire)
+  let checked ← unwrap (Submission.validate v received)
+  unless received.decoded.id == entry.id && checked.header.revision == 2 &&
+      checked.retained == header.parts.val do
+    throw (IO.userError "candidate validation changed the reviewed ballot")
+  refused (Submission.validate after received) "ballot.revision"
+  refused (SubmissionWire.read (wire.push 0)) "invalid-wire"
+  refused (SubmissionWire.read (wire.extract 0 (wire.size - 1))) "invalid-wire"
   let first ← review
   let cancelled ← review
   unwrap (← DraftSession.cancel cancelled.token)

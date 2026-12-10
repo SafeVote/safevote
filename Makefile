@@ -26,6 +26,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	python3 tests/test_core.py
 	python3 tests/test_native_draft.py
 	node tests/test_recorded.ts
+	node tests/test_submission.ts
 	node tests/test_tally.ts
 	node tests/test_definition.ts
 	node tests/test_amended.ts
@@ -309,6 +310,7 @@ help:
 	  'make verify-amended-agreement  Compare two complete amended election histories' \
 	  'make verify-amended-tally    Recount signed totals after definition changes' \
 	  'make verify-amended-canvass  Check both closes and final ballot selection after amendments' \
+	  'make check-submission  Check a signed format 2 candidate against a witnessed history' \
 	  'make verify-admissions  Replay every ballot through rule and credential changes' \
 	  'make verify-definition  Check witnessed rule changes and a recorded ballot' \
 	  'make verify-tally  Recount witnessed format 2 integer elections' \
@@ -399,6 +401,10 @@ verify-amended-tally: build
 .PHONY: verify-amended-canvass
 verify-amended-canvass: build
 	node tests/test_amended_close.ts
+
+.PHONY: check-submission
+check-submission: build
+	node tests/test_submission.ts
 
 .PHONY: verify-admissions
 verify-admissions: build
