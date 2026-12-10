@@ -70,6 +70,12 @@ The [paired harness](../wasm/compare-recount.md) now measures thread CPU separat
 
 Without a receipt, `make wasm-profile` observes 113 single powers and 130 joint products in place of 373 single powers. During sealing, only the six public coefficient checks use the table. Opening a draft adds 14 single powers over checking it, with no extra joint lookups.
 
+### Reducing public products
+
+The [public product implementation](../SafeVote/Box/Joint.lean) estimates a quotient by multiplying the high bits of the product by a fixed reciprocal. It checks the multiple before subtracting and uses an ordinary remainder when the estimate is outside its fast path. Lean proves the correction gives the exact remainder for **every** estimate. Only the portable verifier’s joint products use this shortcut. Its branches depend on public values.
+
+On the developer recount without a receipt, the runtime probes counted 70,256 long divisions after this change, down from 121,316. Multiplications rose from 134,984 to 237,884. Two alternating uninstrumented Node 24.24.0 pairs with the superseded receipt used 6.37 and 7.67 thread CPU seconds before and 5.46 and 5.45 after on the M5 Max. Baseline load varied. Both modules refused the changed tally and matched native Lean on the original record. These samples do not predict phone latency.
+
 ### Sealing through the local check
 
 [Paired browser measurements](../wasm/benchmark-seal.md) on an Apple M5 Max used the experimental widening GMP build, two named choices and a blank per contest. Each row is one sample in seconds. Native Lean produced identical ballot bytes. Totals are rounded separately.

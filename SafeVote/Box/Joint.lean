@@ -9,19 +9,60 @@ The prover continues to call `Profile.commitments` directly. -/
 namespace SafeVote.Box.PublicProof
 open SafeVote.Profile
 
+/- Estimate the quotient using leading digits and a precomputed reciprocal.
+   The estimate only affects speed. Check both bounds and fall back to %
+   outside them, including for inputs wider than a product of residues. -/
+private def correct (x modulus estimate : Nat) : Nat :=
+  let multiple := estimate * modulus
+  if multiple ≤ x then
+    let r := x - multiple
+    if r < modulus then r
+    else if r - modulus < modulus then r - modulus
+    else r % modulus
+  else x % modulus
+
+private theorem correct_eq (x m k : Nat) : correct x m k = x % m := by
+  unfold correct
+  dsimp only
+  split
+  · rename_i h
+    have eq : x % m = (x - k*m) % m := by
+      simpa only [Nat.sub_add_cancel h] using Nat.add_mul_mod_self_right (x - k*m) k m
+    rw [eq]
+    split
+    · exact (Nat.mod_eq_of_lt ‹_›).symm
+    · rename_i h₁
+      split
+      · rename_i h₂
+        rw [Nat.mod_eq_sub_mod (Nat.le_of_not_gt h₁), Nat.mod_eq_of_lt h₂]
+      · rfl
+  · rfl
+
+private def reciprocal : Nat := (1 <<< 8192) / p
+
+private def fastMul (a b : Nat) : Nat :=
+  let x := a * b
+  correct x p (((x >>> 4064) * reciprocal) >>> 4128)
+
+private def publicMul := mul
+
+@[csimp] private theorem publicMul_eq : publicMul = fastMul := by
+  funext a b
+  exact (correct_eq _ _ _).symm
+
 private def powers (a : Nat) : Array Nat :=
-  let x := mul a a
-  #[1, a, x, mul x a]
+  let x := publicMul a a
+  #[1, a, x, publicMul x a]
 
 /-- Entry 4*i + j holds a^i * b^j modulo p, for digits from zero to three. -/
 private def table (a b : Nat) : Array Nat :=
   let xs := powers a
   let ys := powers b
-  (Array.range 16).map fun i => mul xs[i / 4]! ys[i % 4]!
+  (Array.range 16).map fun i => publicMul xs[i / 4]! ys[i % 4]!
 
 private def fourth (x : Nat) : Nat :=
-  let sq := mul x x
-  mul sq sq
+  let sq := publicMul x x
+  publicMul sq sq
 
 /-- Scan base-four digits from the most significant pair. Two shared
     squarings and at most one table product per pair. The protocol checks
@@ -31,7 +72,7 @@ private def scan (t : Array Nat) (u v : Nat) : Nat :=
   else
     let r := fourth (scan t (u / 4) (v / 4))
     let i := u % 4 * 4 + v % 4
-    if i = 0 then r else mul r t[i]!
+    if i = 0 then r else publicMul r t[i]!
 termination_by u + v
 decreasing_by omega
 
@@ -40,20 +81,20 @@ private theorem powers_eq (a i : Nat) (hi : i < 4) :
   have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
   rcases this with rfl|rfl|rfl|rfl
   · rfl
-  · simp [powers]
-  · simp [powers, mul, Nat.pow_two]
-  · simp [powers, mul, Nat.pow_succ a 2, Nat.pow_two, Nat.mod_mul_mod]
+  · simp [powers, publicMul]
+  · simp [powers, publicMul, mul, Nat.pow_two]
+  · simp [powers, publicMul, mul, Nat.pow_succ a 2, Nat.pow_two, Nat.mod_mul_mod]
 
 private theorem table_eq (a b u v : Nat) (hu : u < 4) (hv : v < 4) :
     (table a b)[u*4+v]! = a^u * b^v % p := by
   rw [getElem!_pos _ _ (by simp [table]; omega)]
   simp only [table, Array.getElem_map, Array.getElem_range, show (u*4+v)/4 = u by omega,
-    show (u*4+v)%4 = v by omega, mul]
+    show (u*4+v)%4 = v by omega, publicMul, mul]
   rw [Nat.mul_mod, powers_eq a u hu, powers_eq b v hv, Nat.mod_mul_mod, Nat.mul_mod_mod]
 
 private theorem fourth_eq (x : Nat) : fourth (x % p) = x^4 % p := by
   rw [show 4 = 2 * 2 from rfl, Nat.pow_mul]
-  simp only [fourth, mul, Nat.mod_mul_mod, Nat.mul_mod_mod, Nat.pow_two]
+  simp only [fourth, publicMul, mul, Nat.mod_mul_mod, Nat.mul_mod_mod, Nat.pow_two]
 
 private theorem scan_eq (a b u v : Nat) :
     scan (table a b) u v = a^u * b^v % p := by
@@ -71,7 +112,7 @@ private theorem scan_eq (a b u v : Nat) :
     split
     · rw [show u%4 = 0 by omega, show v%4 = 0 by omega, Nat.pow_zero, Nat.pow_zero,
         Nat.mul_one, Nat.mul_one]
-    · rw [mul, Nat.mod_mul_mod, Nat.mul_mod_mod, Nat.mul_mul_mul_comm]
+    · rw [publicMul, mul, Nat.mod_mul_mod, Nat.mul_mod_mod, Nat.mul_mul_mul_comm]
 termination_by u + v
 decreasing_by omega
 

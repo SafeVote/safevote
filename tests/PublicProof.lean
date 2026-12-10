@@ -32,6 +32,12 @@ def main : IO Unit := do
     for c in [0, 1, q - 1] do
       comparePair g key v c
       comparePair 0 (p + 1) v c
+  -- Products at the modulus, near the 8192-bit boundary, and beyond
+  -- the reciprocal estimate's intended range must all agree with %.
+  comparePair p (p - 1) 1 1
+  comparePair (p - 1) (p - 2) 3 2
+  comparePair (2^4096 - 1) (2^4096 + 1) 2 3
+  comparePair (2^12288 + 17) (2^8192 + 23) 3 3
   let pin := "test/public-proof".toUTF8
   for yes in [false, true] do
     let .ok b := prepare pin key yes 17 23 ⟨q - 1, q - 2⟩
