@@ -37,6 +37,17 @@ count therefore rests on SHA-256 behaving as a random oracle (an unformalised
 step) and on the verifier's arithmetic, and on nothing about factoring or
 discrete logarithms.
 
+SHA-256 is the structural hash of the format
+([§3.1](03-context-hashing.md#31-the-hash-function)): the tracker, the
+election code, the roll and the log rest on it. A challenge is derived by the
+suite's hash from the statement itself, never from a digest of it, and is a
+scalar of the group
+([§1.5](01-notation-suites.md#15-the-suite-hash-and-hash-to-scalar)); on the
+reference suite that hash is SHA-256 as well. The closes and the count rows
+carry a second fingerprint of the record under SHAKE256
+([§8.1](08-lifecycle.md)), so that replacing bytes of a closed record without
+changing its signed close would need both functions to fail.
+
 ## 13.3 Where the assumptions sit
 
 Hardness assumptions sit in three places, all outside the count-correctness
@@ -68,7 +79,7 @@ argument above:
 | record is immutable and agreed | witness quorum | hybrid witness cosignatures; SHA-256 collision resistance | a single signature family |
 | ballot secrecy (during the election) | fewer than k guardians collude; the voter's device | encryption group hardness; threshold; shuffle privacy | — (fails under (b) without §13.3 measures) |
 | ballot secrecy (long term, vs (b)) | as above, for the retained public data | everlasting-privacy ciphertext type; shuffle-then-prune | the group alone |
-| identity kept off the ballot | the office holding the eligibility file | commitment hiding | — |
+| identity kept off the ballot | the office holding the eligibility file | the hiding of salted SHA-256 commitments ([§3.6](03-context-hashing.md#36-derived-identifiers-and-commitments)), which is computational | — |
 
 "Fewer than k guardians collude" is the standard threshold assumption; the
 affiliation rule (§9.1) blocks one affiliation from reaching k.
@@ -99,9 +110,11 @@ What bounds the exposure — assessed, not assumed:
   and detection by a non-participating voter depends on that voter checking.
 - **Recovery by the replacement rule.** Where `replacement` is `last-counts` or
   `reissue`, the genuine voter supersedes a forged ballot by casting again or
-  through a signed amendment; where it is `none` or `first-counts`, a forged
-  first ballot can block the genuine voter, so the policy affects
-  recoverability.
+  through a signed amendment, and a canvass decision that rejects the forged
+  ballot lets the voter's own earlier ballot count again
+  ([§8.3](08-lifecycle.md)). Where it is `none`, a forged ballot takes the
+  handle's one remote ballot: the canvass can reject it, and the voter's
+  remedy is another channel. The policy therefore affects recoverability.
 
 Because insertion is only bounded by detection and recovery, not prevented, the
 **default** voter credential (`voter-hybrid-prf`) does not rest on the platform's
