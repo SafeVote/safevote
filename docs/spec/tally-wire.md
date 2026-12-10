@@ -158,3 +158,20 @@ These native commands are for synthetic elections. Supply `test PIN CODE` after 
 3. Lean recomputes the products, checks the opening proofs and searches the allowed public totals. The producer limits each group to 524,288 candidate comparisons across all columns. The response contains base64 CBOR `statements` in definition order, each with contest ID, sum path, groups and empty optional fingerprints. Each statement still needs the prescribed record signatures, inclusion in a witnessed suffix and independent `verify-tally` replay.
 
 `rehearse-sum` accepts the same close as `prepare-sum`. It uses the two **public synthetic** guardian shares only for the matching fixture keys. These examples have no ballot secrecy. The separate `finish-sum` command never generates missing answers. Run `make verify-tally` for signed vectors, zero turnout, multiple contests, a bad proof, misplaced responses and inconsistent history.
+
+## From witnessed admissions to a final packet
+
+The [native operator](../../SafeVote/Format2/CloseCommand.lean) and its [host adapter](../../remote/format2/close.ts) use the same test mode and two pins as the sum commands. Each input field below is prefixed with its four-byte big-endian length, including the first and last. A signed row is two fields in order, the entry and its signed body. Each reply has a single JSON field containing standard base64.
+
+| Command | Fields in order | Reply |
+| --- | --- | --- |
+| `prepare-voting-close` | SVA1 history | `statement` |
+| `prepare-canvass-close` | Same history, signed voting row | `statement` |
+| `propose-close` | Same history, both signed close rows in order | `checkpoint` |
+| `check-close` | Same history, both signed rows, signed note | `closed` |
+| `propose-count` | Closed SVT1, one or more signed count rows | `checkpoint` |
+| `check-count` | Closed SVT1, signed final note, one or more signed count rows | `tally` |
+
+The two close statements are canonical CBOR. Sign each using its prescribed close-row domain and authorities. This producer supports automatic acceptance, no intervening decisions, no definition changes or older drafts and no optional fingerprints on the two closes. Credential reissues are supported. The checkpoint is the exact text to witness. Feed `closed` into the sum commands above. The final count commands accept up to 256 pairs through EOF, with a combined limit of 16 MiB including framing. An entry is at most 65,535 bytes. Notes and close bodies are at most 1 MiB each. Each SVA1 and SVT1 is independently limited to 16 MiB.
+
+The operator checks the signatures, products and contest coverage before proposing a count checkpoint. Confirmation also checks the signed note against the exact proposed text and the pinned witness policy. [TallyEncode.encode_ok](../../SafeVote/Format2/TallyEncode.lean) proves that decoding a successful output returns the exact definition, lifecycle and suffix supplied to the encoder. The [independent fixture test](../../tests/test_close_operator.ts) compares both proposals and the entire final packet with previously signed evidence.

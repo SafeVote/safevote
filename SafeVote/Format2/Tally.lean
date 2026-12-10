@@ -125,12 +125,24 @@ structure Checked (v : Lifecycle.Checked d code base) (x : TallyLog.Input) where
   checked : Rows v (TallyLog.start v) x.rows results
   covered : TallyLog.Coverage (declared d) (results.map Result.contest)
 
+/-- Authenticate every row and its openings before asking witnesses to
+    sign the new root. A candidate has no witness authorization. -/
+structure Candidate (v : Lifecycle.Checked d code base) (rows : List TallyLog.Row) where
+  results : List Result
+  checked : Rows v (TallyLog.start v) rows results
+  covered : TallyLog.Coverage (declared d) (results.map Result.contest)
+
+def candidate (v : Lifecycle.Checked d code base) (rows : List TallyLog.Row) :
+    Check (Candidate v rows) := do
+  require (rows.length == d.election.contests.length) "tally.rows"
+  let outputs ← walk v (TallyLog.start v) rows
+  let complete ← TallyLog.coverage (declared d) (outputs.val.map Result.contest)
+  return ⟨outputs.val,outputs.property,complete.down⟩
+
 def verify (v : Lifecycle.Checked d code base) (x : TallyLog.Input) : Check (Checked v x) := do
   let anchored ← TallyLog.anchor v x
-  require (x.rows.length == d.election.contests.length) "tally.rows"
-  let outputs ← walk v (TallyLog.start v) x.rows
-  let complete ← TallyLog.coverage (declared d) (outputs.val.map Result.contest)
-  return ⟨anchored,outputs.val,outputs.property,complete.down⟩
+  let rows ← candidate v x.rows
+  return ⟨anchored,rows.results,rows.checked,rows.covered⟩
 
 variable {v : Lifecycle.Checked d code base} {x : TallyLog.Input}
 

@@ -79,12 +79,13 @@ export function freshCheckpoints(
 }
 
 /** Repackage this rehearsal's exact saved bytes. Lean checks the signed
- * prefix first. This fixture has one fixed shape, no general SVA1 parser. */
+ * prefix first. Only the empty and three-ballot rehearsal shapes are supported. */
 export async function freshHistory(pins: Pins, history: Buffer): Promise<AdmissionsView> {
   assert(history.length <= 16 * 1024 * 1024);
   const saved = Buffer.from(history);
   const head = await verifyHead(pins, saved);
-  assert.equal(head.size, 11);
+  const empty = head.size === 7;
+  assert(empty || head.size === 11);
   let offset = 0;
   function word() {
     const value = saved.readUInt32BE(offset);
@@ -98,18 +99,18 @@ export async function freshHistory(pins: Pins, history: Buffer): Promise<Admissi
     assert(offset <= saved.length);
     return saved.subarray(start, offset);
   }
-  // Fixed counts: three roll leaves, one reissue, three single-part ballots.
-  assert.deepEqual([word(), word(), word(), word()], [0x53564131, 3, 1, 3]);
+  // Three roll leaves, optionally one reissue and three single-part ballots.
+  assert.deepEqual([word(), word(), word(), word()], [0x53564131, 3, empty ? 0 : 1, empty ? 0 : 3]);
   const length = word();
   const end = offset + length;
-  assert.deepEqual([word(), word(), word(), word(), word()], [0x53564431, 0, 11, 6, 0]);
+  assert.deepEqual([word(), word(), word(), word(), word()], [0x53564431, 0, head.size, 6, 0]);
   const rules = {
     locked: frame(),
     head: frame(),
     lock: frame(),
     note: frame(),
     prior: [],
-    entries: Array.from({ length: 11 }, frame),
+    entries: Array.from({ length: head.size }, frame),
     ceremony: Array.from({ length: 6 }, frame),
     changes: [],
   };
@@ -117,8 +118,8 @@ export async function freshHistory(pins: Pins, history: Buffer): Promise<Admissi
   const view: AdmissionsView = {
     rules,
     leaves: Array.from({ length: 3 }, () => [frame(), frame()]),
-    replacements: [[word(), frame(), frame()]],
-    ballots: Array.from({ length: 3 }, () => {
+    replacements: empty ? [] : [[word(), frame(), frame()]],
+    ballots: Array.from({ length: empty ? 0 : 3 }, () => {
       const header = frame(),
         key = frame();
       assert.equal(word(), 1);
@@ -172,15 +173,17 @@ export function prepareCount(
   const contest = fieldsOf(item(contests, 0));
   assert.equal(contest["id"], "city");
   const groups = itemsOf(contest["groups"]);
-  assert.equal(groups.length, 1);
-  const group = fieldsOf(item(groups, 0));
-  assert.equal(group["ballots"], counted);
-  const columns = itemsOf(group["columns"]);
-  assert.equal(columns.length, 2);
-  for (const pair of columns) {
-    const points = itemsOf(pair);
-    assert.equal(points.length, 2);
-    for (const point of points) assert.match(textOf(point), /^[a-f0-9]{1024}$/);
+  assert.equal(groups.length, counted === 0 ? 0 : 1);
+  for (const raw of groups) {
+    const group = fieldsOf(raw);
+    assert.equal(group["ballots"], counted);
+    const columns = itemsOf(group["columns"]);
+    assert.equal(columns.length, 2);
+    for (const pair of columns) {
+      const points = itemsOf(pair);
+      assert.equal(points.length, 2);
+      for (const point of points) assert.match(textOf(point), /^[a-f0-9]{1024}$/);
+    }
   }
   return {
     statement,
@@ -195,4 +198,11 @@ export function prepareCount(
       );
     },
   };
+}
+
+export function checkEmptyTally(pins: Pins, packet: Buffer): void {
+  const report = sumCommand("verify-tally", pins, packet);
+  assert.equal(report["size"], 10);
+  assert.equal(report["counted"], 0);
+  assert.deepEqual(report["contests"], [{ id: "city", unknown: [], groups: [] }]);
 }

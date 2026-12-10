@@ -10,6 +10,7 @@
 // node tests/generate-views.ts --definition-amend > build/definition-amend.txt
 // node tests/generate-views.ts --practice-reissue > build/practice-reissue.txt
 // node tests/generate-views.ts --fresh-recording  # in-memory rehearsal, no fixture written
+// node tests/generate-views.ts --fresh-empty      # separately keyed zero-turnout election
 // node tests/generate-views.ts --amended-audit > build/amended-audit.txt
 // node tests/generate-views.ts --amended-close > build/amended-close.txt  # through both closes
 // node tests/generate-views.ts --amended-tally > build/amended-close.txt  # include count cases
@@ -26,9 +27,23 @@ import { join } from "node:path";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { decode, encode, type Value } from "../engine/cbor.ts";
 import { printCheckpoint, printNote, readNote, sha256, treeHash } from "../engine/log.ts";
+import {
+  prepareVotingClose,
+  prepareCanvassClose,
+  proposeClose,
+  checkClose,
+  proposeCount,
+  checkCount,
+} from "../remote/format2/close.ts";
 import { W } from "../remote/shared.ts";
 import { frameAdmissions } from "./amended-fixture.ts";
-import { freshCheckpoints, freshHistory, freshVoter, prepareCount } from "./fresh-recording.ts";
+import {
+  checkEmptyTally,
+  freshCheckpoints,
+  freshHistory,
+  freshVoter,
+  prepareCount,
+} from "./fresh-recording.ts";
 import { item } from "./helpers.ts";
 import { makeComposite } from "./log/checkpoint.ts";
 import { fixtureKey } from "./sig/composite.ts";
@@ -41,7 +56,8 @@ const mixed = restored || (options.length === 1 && options[0] === "--mixed-amend
 const amendedTally = options.length === 1 && options[0] === "--amended-tally";
 const amendedClose = amendedTally || (options.length === 1 && options[0] === "--amended-close");
 const practiceReissue = options.length === 1 && options[0] === "--practice-reissue";
-const freshRecording = options.length === 1 && options[0] === "--fresh-recording";
+const freshEmpty = options.length === 1 && options[0] === "--fresh-empty";
+const freshRecording = freshEmpty || (options.length === 1 && options[0] === "--fresh-recording");
 const amendedAudit =
   freshRecording ||
   practiceReissue ||
@@ -69,7 +85,7 @@ const closed = districts || tally || (options.length === 1 && options[0] === "--
 const multi = mixed || amendedAudit || closed || (options.length === 1 && options[0] === "--multi");
 assert(
   options.length === 0 || multi || amendments || scale > 0,
-  "expected --multi, --closed, --tally, --districts, --definition-amend, --practice-reissue, --fresh-recording, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  "expected --multi, --closed, --tally, --districts, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -533,28 +549,145 @@ if (practiceReissue || freshLog) {
     });
   };
   if (freshLog) {
+    const pins = { definition: W.hex(pin), election: W.hex(hk) };
+    const evidence = await packet();
+    const decodeStatement = (statement: Buffer) => {
+      const result = decode(limits, statement);
+      assert(result.ok && isArray(result.value));
+      assert(statement.equals(bytes(result.value)));
+      return [...result.value];
+    };
+    const signClose = (kind: "voting" | "canvass", statement: Buffer) => {
+      const fields = decodeStatement(statement);
+      assert.equal(fields[0], kind);
+      return row(
+        "close-row",
+        fields,
+        fields.slice(0, 3),
+        kind === "voting" ? witness.record : authority.record,
+        hk,
+      );
+    };
+    const signCount = (fields: Value[]) =>
+      row("count-row", fields, fields.slice(0, 2), authority.record, hk);
+    const finish = async (history: Buffer) => {
+      const voting = signClose("voting", await prepareVotingClose(pins, history));
+      const canvass = signClose("canvass", await prepareCanvassClose(pins, history, voting));
+      const closeText = await proposeClose(pins, history, voting, canvass);
+      const closeNote = await freshLog.witness(closeText);
+      const closedPacket = await checkClose(pins, history, voting, canvass, closeNote);
+      const { statement, counted, canvassRoot, checkShares } = prepareCount(pins, closedPacket);
+      const fields = decodeStatement(statement);
+      assert.deepEqual(fields.slice(0, 2), ["city", "sum"]);
+      const groups = arrayAt(fields, 2);
+      // Send just the guardian responses back through the public path.
+      checkShares(bytes([[item(fields, 0), groups.map((g) => arrayAt(g, 3))]]));
+      const count = signCount(fields);
+      const countText = await proposeCount(pins, closedPacket, [count]);
+      const countNote = await freshLog.witness(countText);
+      const finalPacket = await checkCount(pins, closedPacket, countNote, [count]);
+
+      if (freshEmpty) {
+        // Both notes have correct keys, but each belongs to a different log.
+        await assert.rejects(
+          checkClose(pins, history, voting, canvass, countNote),
+          /log\.checkpoint/,
+        );
+        await assert.rejects(checkCount(pins, closedPacket, closeNote, [count]), /log\.checkpoint/);
+        await assert.rejects(
+          prepareVotingClose({ ...pins, definition: "" }, history),
+          /invalid-pin/,
+        );
+        const limit = /limits\.exceeded/;
+        const oversized = Buffer.alloc(16 * 1024 * 1024 + 1);
+        await assert.rejects(prepareVotingClose(pins, oversized), limit);
+        await assert.rejects(
+          prepareCanvassClose(pins, history, { ...voting, entry: oversized.subarray(0, 65536) }),
+          limit,
+        );
+        await assert.rejects(
+          proposeClose(pins, history, voting, { ...canvass, body: oversized.subarray(0, 1048577) }),
+          limit,
+        );
+        await assert.rejects(
+          checkCount(pins, closedPacket, oversized.subarray(0, 1048577), [count]),
+          limit,
+        );
+        await assert.rejects(proposeCount(pins, closedPacket, []), limit);
+        await assert.rejects(
+          proposeCount(
+            pins,
+            closedPacket,
+            Array.from({ length: 257 }, () => count),
+          ),
+          limit,
+        );
+        // The entry and body fit separately. Their frames together exceed
+        // the aggregate allowance by exactly one byte.
+        const body = oversized.subarray(0, 16 * 1024 * 1024 - count.entry.length - 7);
+        await assert.rejects(
+          proposeCount(pins, closedPacket, [{ entry: count.entry, body }]),
+          limit,
+        );
+      }
+
+      // Independent fixture framing is an oracle only. Both returned packets
+      // above are the actual byte arrays returned by the Lean commands.
+      const {
+        rules,
+        leaves: roll,
+        replacements: changes,
+        ballots,
+      } = await freshHistory(pins, history);
+      const entries = [...rules.entries, voting.entry, canvass.entry];
+      assert(closeText.equals(checkpoint(entries)));
+      assert(countText.equals(checkpoint([...entries, count.entry])));
+      const base = {
+        definition: rules.locked,
+        head: rules.head,
+        lock: rules.lock,
+        canvass: closeNote,
+        checkpoint: closeNote,
+        entries,
+        ceremony: rules.ceremony,
+        roll,
+        changes,
+        ballots,
+        bodies: [voting.body, canvass.body],
+        counts: [],
+      };
+      const valid = {
+        ...base,
+        checkpoint: countNote,
+        counts: [[count.entry, count.body] as [Uint8Array, Uint8Array]],
+      };
+      assert(closedPacket.equals(frameTally(base)));
+      assert(finalPacket.equals(frameTally(valid)));
+      return { closedPacket, finalPacket, base, valid, counted, canvassRoot, fields, groups };
+    };
+    if (freshEmpty) {
+      const { finalPacket } = await finish(evidence);
+      checkEmptyTally(pins, finalPacket);
+      console.log(
+        "Fresh zero-turnout election: Lean verified both signed closes and the witnessed empty count.",
+      );
+      process.exit(0);
+    }
     const { runFreshRecording } = await import("./record-fresh.ts");
-    const witnessed = (rows: Uint8Array[]) => freshLog.witness(Buffer.from(checkpoint(rows)));
     const change = reissue();
     await runFreshRecording({
       pin: Buffer.from(pin),
       code: Buffer.from(hk),
-      evidence: await packet(),
+      evidence,
       primary: freshVoter(handle, oldKey, voter),
       second: freshVoter(active.handle, active.credential, active.owner),
       reissue: Buffer.from(change.body),
       replacement: freshVoter(handle, newKey, replacement),
       witness: freshLog.witness,
       async tally(history) {
-        const pins = { definition: W.hex(pin), election: W.hex(hk) };
-        const {
-          rules,
-          leaves: roll,
-          replacements: changes,
-          ballots,
-        } = await freshHistory(pins, history);
-        // Preserve this exact recording, including the retired credential's
-        // original ballot. Which contributions count is decided inside Lean.
+        const { closedPacket, finalPacket, base, valid, counted, canvassRoot, fields, groups } =
+          await finish(history);
+        const { entries, changes, ballots } = base;
         const [position, body, credential] = item(changes, 0);
         assert.equal(position, 9);
         assert(body.equals(change.body) && credential.equals(newKey));
@@ -564,62 +697,29 @@ if (practiceReissue || freshLog) {
             eastVote[1].equals(active.credential) &&
             last[1].equals(newKey),
         );
-        const voting = close("voting", rules.entries, []);
-        const prior = [...rules.entries, voting.entry];
-        const canvass = close("canvass", prior, []);
-        const entries = [...prior, canvass.entry];
-        const noteAtClose = await witnessed(entries);
-        const base = {
-          definition: rules.locked,
-          head: rules.head,
-          lock: rules.lock,
-          canvass: noteAtClose,
-          checkpoint: noteAtClose,
-          entries,
-          ceremony: rules.ceremony,
-          roll,
-          changes,
-          ballots,
-          bodies: [voting.body, canvass.body],
-          counts: [],
-        };
-        const closedPacket = frameTally(base);
-        const { statement, counted, canvassRoot, checkShares } = prepareCount(pins, closedPacket);
-        const decodedStatement = decode(limits, statement);
-        assert(decodedStatement.ok && isArray(decodedStatement.value));
-        const fields = [...decodedStatement.value];
-        assert.deepEqual(fields.slice(0, 2), ["city", "sum"]);
-        assert(statement.equals(bytes(fields)));
-        // Replay only the guardian responses on the public path, without
-        // supplying any of the derived totals, products or ballot counts.
-        const groups = arrayAt(fields, 2);
-        checkShares(bytes([[item(fields, 0), groups.map((g) => arrayAt(g, 3))]]));
-        const signed = async (values: Value[]) => {
-          const count = row("count-row", values, values.slice(0, 2), authority.record, hk);
-          return {
-            ...base,
-            checkpoint: await witnessed([...entries, count.entry]),
-            counts: [[count.entry, count.body] as [Uint8Array, Uint8Array]],
-          };
-        };
-        const valid = await signed(fields);
 
-        // Negative fixtures only: re-sign a different in-range answer with the
-        // original shares, and reorder two signed headers under the old notes.
+        // Only malformed evidence bypasses the operator's refusal. Give a
+        // wrong in-range total real signatures and its own witnessed root.
         const group = arrayAt(groups, 0);
         const totals = arrayAt(group, 2);
-        const wrong = fields.with(2, groups.with(0, group.with(2, totals.toReversed())));
+        const wrong = signCount(fields.with(2, groups.with(0, group.with(2, totals.toReversed()))));
+        await assert.rejects(proposeCount(pins, closedPacket, [wrong]), /tally\.combine/);
+        const wrongNote = await freshLog.witness(
+          Buffer.from(checkpoint([...entries, wrong.entry])),
+        );
         const swapped = entries.with(7, item(entries, 8)).with(8, item(entries, 7));
         return {
           closed: closedPacket,
           counted,
           canvassRoot,
-          packet: frameTally(valid),
-          wrongTotal: frameTally(await signed(wrong)),
+          packet: finalPacket,
+          wrongTotal: frameTally({
+            ...base,
+            checkpoint: wrongNote,
+            counts: [[wrong.entry, wrong.body]],
+          }),
           substituted: frameTally({ ...valid, entries: swapped }),
           substitutedClosed: frameTally({ ...base, entries: swapped }),
-          // Isolate both requirements of the closed input. A normal finished
-          // tally differs from the required empty suffix in both respects.
           withCounts: frameTally({ ...base, counts: valid.counts }),
           changedNote: frameTally({ ...base, checkpoint: valid.checkpoint }),
         };

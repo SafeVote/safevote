@@ -36,8 +36,9 @@ function bytes(value: unknown, max: number): Buffer {
   if (data.length > max || data.toString("base64") !== value) throw Error("verifier-failure");
   return data;
 }
-function frame(data: Buffer): Buffer {
-  if (!data.length || data.length > limit) throw Error("limits.exceeded");
+export function frame(data: Uint8Array, maximum: number = limit): Buffer {
+  if (!(data instanceof Uint8Array) || !data.length || data.length > maximum || data.length > limit)
+    throw Error("limits.exceeded");
   const n = Buffer.alloc(4);
   n.writeUInt32BE(data.length);
   return Buffer.concat([n, data]);
@@ -70,6 +71,25 @@ async function run(pins: Pins, operation: string, input: Buffer): Promise<Fields
     proc.stdin.on("error", failed);
     proc.stdin.end(input);
   });
+}
+/** Private to the test-mode operator adapters. Keep this command set closed:
+ * none of the routes accepts a mode or executable from a caller. */
+export async function operatorField(
+  pins: Pins,
+  operation:
+    | "prepare-voting-close"
+    | "prepare-canvass-close"
+    | "propose-close"
+    | "check-close"
+    | "propose-count"
+    | "check-count",
+  input: Buffer,
+  field: "statement" | "checkpoint" | "closed" | "tally",
+  maximum: number,
+): Promise<Buffer> {
+  const result = await run(pins, operation, input);
+  if (Object.keys(result).length !== 1) throw Error("verifier-failure");
+  return bytes(result[field], maximum);
 }
 function slot(r: Fields, check: string): Slot {
   const { position, revision, tracker, root } = r;

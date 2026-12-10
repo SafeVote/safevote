@@ -33,6 +33,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	node tests/test_recording_store.ts
 	node tests/test_tally.ts
 	node tests/test_sum_producer.ts
+	node tests/test_close_operator.ts
 	node tests/test_definition.ts
 	node tests/test_amended.ts
 	node tests/test_amended_close.ts
@@ -67,7 +68,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 # The signed fixtures do substantial 4096-bit arithmetic. Compile their
 # drivers against the same archives as the native clients.
 .PHONY: signed-ballot-test verify-canvass
-signed-ballot-test: drivers := SignedBallot ChoiceWire AuthenticatedDraft CheckpointTimes Recency RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyShare CeremonyFinal Ceremony Audit AccountScan MultiAudit RecordedViews Decision Close Lifecycle CountRow SumShares TestGuardian Tally
+signed-ballot-test: drivers := SignedBallot ChoiceWire AuthenticatedDraft CheckpointTimes Recency RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyShare CeremonyFinal Ceremony Audit AccountScan MultiAudit RecordedViews Decision Close CloseProducer Lifecycle CountRow SumShares TestGuardian Tally
 verify-canvass: drivers := Lifecycle
 signed-ballot-test verify-canvass: native
 	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
@@ -377,6 +378,7 @@ format2-recording-test: build wasm-draft browser-install
 	$(MAKE) format2-recording-run
 
 format2-recording-run:
+	node tests/generate-views.ts --fresh-empty
 	SV_ENGINE=chromium node tests/generate-views.ts --fresh-recording
 	SV_ENGINE=webkit node tests/generate-views.ts --fresh-recording
 
@@ -440,6 +442,7 @@ verify-definition: build
 verify-tally: build
 	node tests/test_tally.ts
 	node tests/test_sum_producer.ts
+	node tests/test_close_operator.ts
 
 .PHONY: verify-recorded
 verify-recorded: build
