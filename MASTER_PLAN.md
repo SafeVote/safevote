@@ -8,7 +8,7 @@ Work in this order when goals compete.
 
 1. **Auditable and secure technology.** Public evidence, independent verifiers, machine-checked rules and honest limits come first.
 2. **Understandable and easy to use.** Give a clear explanation on the way in, a carefully designed interface and accessible clients.
-3. **Multiple languages and platforms.**
+3. **Multiple languages and platforms.** [One Lean core](docs/shared-core.md) seals and verifies. Compile it to WebAssembly for browsers and native code for host libraries. Keep platform adapters thin.
 4. **Easy local development and deployment.**
 5. **Later integrations.** Logins and identity providers, election management systems, and public publication of verification data, including optional public ledgers or blockchains.
 
@@ -22,7 +22,9 @@ Work in this order when goals compete.
 
 **Release target: a developer preview.** The first release is for developers to run, read and build on. It is not for production and not for binding elections. It needs `main` to pass every gate, the rehearsal to run from a clean checkout, the draft of the next record format to be published and the remaining work to be written down. [Open work](docs/open-work.md) is that list.
 
-**Next milestone.** Bind private reconciliation to the complete inventory and verified encrypted aggregate while protecting replacement history. Continue to reject altered, omitted and conflicting evidence under the existing public format. Keep experiments versioned separately. [Design and rejection tests](docs/private-replacement.md) · [Next agent task](#next-agent-task)
+**First engineering priority.** Run both the Lean recount and Lean ballot sealer in Chromium and WebKit. Measure latency, memory and download size, compare exact native results and exercise the offline voter journey. Freeze new TypeScript implementations of protocol rules. [Decision and rollout gates](docs/shared-core.md) · [Open work](docs/open-work.md#first-priority--one-lean-core)
+
+**Following milestone.** Bind private reconciliation to the complete inventory and verified encrypted aggregate while protecting replacement history. Continue to reject altered, omitted and conflicting evidence under the existing public format. Keep experiments versioned separately. [Design and rejection tests](docs/private-replacement.md) · [Next agent task](#next-agent-task)
 
 | Rehearsal capability | Evidence and acceptance test | Boundary still open |
 | --- | --- | --- |
@@ -67,7 +69,7 @@ SafeVote targets US and EU public elections where the jurisdiction authorizes th
 | One-phone client | Keep signing keys, openings and marks local. Check inclusion and the entire result in a browser or through the native verifier. | [SolidJS voter](remote/client.tsx) · [Local verification](remote/recount.ts) · [Browser acceptance test](tests/test_remote_browser.ts) |
 | Private reconciliation | Rank authorized cross-channel returns and verify private dispositions against a frozen policy. | [Lean model](SafeVote/Reconcile.lean) · [Tests](tests/test_reconcile.py) |
 | Earlier remote voting rules | Verify the bounded binary profile and its signed intake and witness evidence. Compute exactly one maximum authorization per participating roll handle. | [Verifier](SafeVote/Profile/Audit.lean) · [Worked files](examples/remote-v1/) |
-| Encoding and clients | Bound and decode input once. Keep validation and counting in Lean. Swift, Kotlin/JNI, Rust and Python call the C ABI. Node TypeScript calls the local executable. | [Wire contract](docs/wire.md) · [C header](native/safevote.h) · [Host clients](docs/clients.md) |
+| Encoding and clients | Bound and decode input once. Keep validation, sealing and counting in Lean. Target browser WebAssembly from the same definitions. Swift, Kotlin/JNI, Rust and Python call the C ABI. Node TypeScript calls the local executable. | [Wire contract](docs/wire.md) · [C header](native/safevote.h) · [Host clients](docs/clients.md) |
 
 The kernel consumes local data. Keep intake, network transport, publication and any ledger outside the Lean kernel. A transport decision cannot establish who was entitled to vote, which ballots reached the record, or whether a voter’s device captured their intent.
 
@@ -115,7 +117,7 @@ The working software supports several encrypted vote-for-one contests with expli
 
 Everything that remains open, in every area, is listed in [open work](docs/open-work.md). The steps below are the order for the current milestone.
 
-1. Run `make check verify test ui-test`. Preserve the counterexample in [test_box.ts](tests/test_box.ts) where both checkers reject a valid decryption of the wrong effective set. Use `make dev` to check the user-visible distinction between acceptance and counting.
+1. Advance the [shared Lean browser core](docs/shared-core.md) first. Close the [rollout gates](docs/shared-core.md#conditions-for-switching-the-default) for recount and sealing separately. Run `make check verify test ui-test`. Preserve the counterexample in [test_box.ts](tests/test_box.ts) where both checkers reject a valid decryption of the wrong effective set. Use `make dev` to check the user-visible distinction between acceptance and counting.
 2. Start the [private selection experiment](docs/private-replacement.md). Define the binding between authenticated admission IDs, one person across rotated keys, each encrypted vector and the final aggregate. Build the independent enumerator and negative fixtures first. Stop if a later return can be detected using only an earlier receipt and public data under the proposed privacy goal.
 3. Exercise an authenticated roster correction and key compromise after lock. Require independent evidence of the exact mapping and a disposition for every return without publishing the mapping. Model enrolled nonparticipants, missing invitations and issuer corrections. Never use login alone as eligibility.
 4. Extend [recovery tests](deploy/postgres/test-recovery.ts) to a separately controlled archive, authority and primary. Test loss of the original writer, an unavailable authority, an outstanding unretained reservation and a deadline partition. Record what an observer can independently prove about every acknowledged return.

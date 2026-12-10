@@ -8,6 +8,10 @@ make native
 
 This produces `build/libsafevote.dylib` on macOS or `build/libsafevote.so` on Linux. The host library links to the pinned toolchain's Lean shared runtime. On macOS the build puts a copy of that runtime beside the library, and the library looks for it in the folder it was loaded from, so keep the two files together. On Linux keep that runtime installed at the configured run path. A distributable mobile build will need a runtime built for its target CPU, operating system and SDK. The host binary, code signatures and run paths are platform-specific.
 
+## Browser and device policy
+
+Use the [shared Lean core](shared-core.md) for both sealing and verification. Browser WebAssembly is the migration target. The existing native ABI currently exposes verification. Device sealing needs a separate bounded operation and platform randomness. A host may use Wasm where measured packaging or isolation benefits justify it.
+
 ## Remote recount
 
 Each host can send `["safevote-1","box-recount",pin,[ticket,rows]]` using its existing byte adapter. Obtain the pin independently, parse the public rows in order and supply an empty array instead of a ticket for a result-only check. Inspect both the verified count and the receipt disposition. [All five host tests](../scripts/check-clients.sh) replay the [sample](../examples/box-1/) and require rejection after changing the claimed total. The 1 MiB request cap still applies. Use the [incremental CLI](box-wire.md#interfaces-and-claims) for larger archives. The new voting flow runs in a browser. The native mobile shells still package the separate practice election.
