@@ -54,6 +54,12 @@ function same(a: Checkpoint, b: Checkpoint): boolean {
   return a.origin === b.origin && a.size === b.size && a.root === b.root;
 }
 
+export function matchedViews(left: unknown, right: unknown, leftSize: number, rightSize: number): Report | null {
+  return view(left, leftSize) && view(right, rightSize) &&
+    same(left.throughCanvass, right.throughCanvass) && same(left.final, right.final)
+    ? {left, right} : null;
+}
+
 function checked(
   value: unknown, leftSize: number, rightSize: number, status?: number | null,
 ): { bytes: Uint8Array; result: Result } {
@@ -63,10 +69,10 @@ function checked(
       return { bytes: value, result: { refusal: text.slice(7) } };
     if ((status === undefined || status === 0) && !/[\r\n]/.test(text)) {
       const result: unknown = JSON.parse(text);
-      if (fields(result, 2) && view(result["left"], leftSize) && view(result["right"], rightSize) &&
-          same(result["left"].throughCanvass, result["right"].throughCanvass) &&
-          same(result["left"].final, result["right"].final))
-        return { bytes: value, result: { left: result["left"], right: result["right"] } };
+      if (fields(result, 2)) {
+        const pair = matchedViews(result["left"], result["right"], leftSize, rightSize);
+        if (pair) return { bytes: value, result: pair };
+      }
     }
   }
   throw Error("invalid-agreement-report-response");

@@ -898,6 +898,18 @@ two views only after the same comparison as the short reply. The
 [report contract](spec/checkpoint-times.md) distinguishes signing times,
 source information and freshness.
 
+[Recency](../SafeVote/Log/Recency.lean) proves the three time classes
+partition the verified witness indices without duplicates and that a
+quorum is reached exactly when enough distinct verified indices fall in
+the inclusive interval. [Source.Delivery](../SafeVote/Format2/Source.lean)
+carries proofs tying the extracted packet and bounded issue time to the
+signature check. Separate predicates check request and official key
+components. The [review operation](spec/review-policy.md) selects the
+final notes, combines the decisions and renders JSON. Those integration
+steps are tested. The proofs assume the executable checks and establish
+neither clock accuracy, cross-session challenge uniqueness nor source
+independence.
+
 ### Admission across rule changes
 
 [AdmissionReport.verify](../SafeVote/Format2/AdmissionReport.lean) binds

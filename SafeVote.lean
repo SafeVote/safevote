@@ -73,6 +73,7 @@ import SafeVote.Format2.Tally
 import SafeVote.Format2.AmendedSource
 import SafeVote.Format2.AmendedAgreement
 import SafeVote.Format2.AgreementReport
+import SafeVote.Format2.Review
 import SafeVote.Format2.AmendedTally
 import SafeVote.Format2.AmendedTallySound
 import SafeVote.Format2.AmendedCanvass

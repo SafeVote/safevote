@@ -22,11 +22,11 @@ private def checkpoint {trust : Log.CheckpointTrust} {note : Bytes} {v : Log.Ver
     ("root", hex v.checkpoint.root), ("intakeSignedAt", toJson times.intakeSignedAt),
     ("witnesses", toJson (times.witnesses.map witness))]
 
-private def ordinary {m p c} (v : TallyReport.View m p c) : Json :=
+def ordinary {m p c} (v : TallyReport.View m p c) : Json :=
   Json.mkObj [("throughCanvass", checkpoint v.closed.admitted.view.witnessed.signed),
     ("final", checkpoint v.tally.anchored.signed)]
 
-private def amended {m p c} (v : AmendedTally.View m p c) : Json :=
+def amended {m p c} (v : AmendedTally.View m p c) : Json :=
   let pins := DefinitionTimeline.verifyRows_pins v.closed.audit.replayed
   Json.mkObj [("throughCanvass", checkpoint pins.signed),
     ("final", checkpoint v.tally.anchored.signed)]

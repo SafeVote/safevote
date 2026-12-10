@@ -77,7 +77,7 @@ time. An accurate display keeps these distinctions visible.
   timeout or cancellation. Clear any previous result when either input
   or either pin changes.
 
-A policy for accepting a particular age requires a trusted clock and
-a defined rule for witness times. Source independence requires separate
+This report applies no clock check. The separate [review operation](review-policy.md)
+accepts a trusted window and optionally requires signed deliveries. Source independence requires separate
 evidence about the operators and delivery paths. Neither is inferred by
 this verifier.

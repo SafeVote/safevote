@@ -5,6 +5,7 @@ import SafeVote.Format2.HeaderCommand
 import SafeVote.Format2.Recorded
 import SafeVote.Format2.AmendedAgreement
 import SafeVote.Format2.AgreementReport
+import SafeVote.Format2.Review
 import SafeVote.Format2.AmendedTally
 import SafeVote.Format2.AmendedCanvass
 import SafeVote.Format2.AdmissionReport
@@ -30,6 +31,7 @@ private def digest (hex : String) : Option ByteArray := do
 
 private inductive Evidence where
   | recording | extension | tally | agreement | definition | amendedBallot | admissions | amendedCanvass | amendedTally
+  | review (policy : ByteArray)
   | amendedAgreement | agreementReport | amendedAgreementReport
 
 open SafeVote.Format2 in
@@ -43,6 +45,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     return (mode, ← digest d, ← digest e) : Option (UInt32 × ByteArray × ByteArray))
     | IO.println "refuse invalid-arguments"; return 1
   let limit := match kind with
+    | .review _ => Review.maxPair
     | .recording => Recorded.maxBytes
     | .extension => 4 + 2 * Recorded.maxBytes
     | .definition | .amendedBallot | .admissions | .amendedCanvass | .amendedTally => DefinitionWire.maxBytes
@@ -51,6 +54,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .agreement | .agreementReport => 4 + 2 * TallyWire.maxBytes
   let evidence ← readRequest input limit
   let result := match kind with
+    | .review policy => Review.check mode definitionPin electionCode policy evidence
     | .recording => Recorded.check mode (definitionPin ++ electionCode ++ evidence)
     | .extension => Recorded.extension mode definitionPin electionCode evidence
     | .agreementReport => AgreementReport.check mode definitionPin electionCode evidence
@@ -69,6 +73,13 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
 
 def main (args : List String) : IO UInt32 := do
   let input ← IO.getStdin
+  if let "verify-review" :: rest := args then
+    if let [mode,pin,code,hex] := rest then
+      if hex.utf8ByteSize == 58 || hex.utf8ByteSize == 2 * SafeVote.Format2.Review.maxPolicy then
+        if let some policy := Hash.Sha256.Hex.decode? hex then
+          return ← verify input [mode,pin,code] (.review policy)
+    IO.println "refuse invalid-arguments"
+    return 1
   if let "verify-recorded" :: rest := args then return ← verify input rest .recording
   if let "verify-extension" :: rest := args then return ← verify input rest .extension
   if let "verify-agreement-report" :: rest := args then return ← verify input rest .agreementReport

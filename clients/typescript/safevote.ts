@@ -1,3 +1,4 @@
+import { MAX_REVIEW_BYTES, reviewResponse, reviewShape, sourceOverhead } from "./review-response.ts";
 import { agreementReportResponse, MAX_AGREEMENT_REPORT_BYTES } from "./agreement-report-response.ts";
 import { agreementResponse } from "./agreement-response.ts";
 import { canvassResponse, canvassShape } from "./canvass-response.ts";
@@ -114,6 +115,36 @@ export function verifyAmendedAgreementReport(
   electionCode: Uint8Array, left: Uint8Array, right: Uint8Array,
 ): Uint8Array {
   return compareTallies("verify-amended-agreement-report", executable, mode, definitionPin, electionCode, left, right);
+}
+
+/** Apply an independently chosen SVR1 policy to two public records. */
+export function verifyReview(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, policy: Uint8Array, left: Uint8Array, right: Uint8Array,
+): Uint8Array {
+  if ((mode !== "test" && mode !== "live") ||
+      !(definitionPin instanceof Uint8Array) || definitionPin.byteLength !== 32 ||
+      !(electionCode instanceof Uint8Array) || electionCode.byteLength !== 32 ||
+      !(policy instanceof Uint8Array) || (policy.byteLength !== 29 && policy.byteLength !== 4191))
+    throw RangeError("invalid review policy or pins");
+  const max = tallyLimit + (policy.byteLength === 4191 ? sourceOverhead : 0);
+  for (const packet of [left, right]) {
+    if (!(packet instanceof Uint8Array) || !packet.byteLength || packet.byteLength > max)
+      throw RangeError("invalid review input");
+  }
+  const trusted = Buffer.from(policy);
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(left.byteLength);
+  const input = Buffer.concat([length, left, right]);
+  const split = 4 + length.readUInt32BE();
+  const shape = reviewShape(trusted, input.subarray(4, split), input.subarray(split));
+  const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
+  const result = runPublicVerifier(executable,
+    ["verify-review", mode, hex(definitionPin), hex(electionCode), hex(trusted)],
+    input, MAX_REVIEW_BYTES + 1);
+  if (result.error) throw result.error;
+  if (result.stdout.at(-1) !== 10) throw Error("incomplete review response");
+  return reviewResponse(result.stdout.subarray(0, -1), shape, result.status);
 }
 
 type Comparison = "verify-agreement" | "verify-amended-agreement"

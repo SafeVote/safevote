@@ -4,6 +4,7 @@
 // node tests/generate-views.ts --closed > build/closed.txt
 // node tests/generate-views.ts --tally > build/tally.txt
 // node tests/generate-views.ts --districts > build/districts.txt
+// node tests/generate-views.ts --witness-quorums > build/witness-quorums.txt
 // node tests/generate-views.ts --scale 16  # optional last argument is a new output directory
 // node tests/generate-views.ts --scale-v2 2  # same workload, lock the second version
 // node tests/generate-views.ts --definition-amend > build/definition-amend.txt
@@ -39,7 +40,8 @@ const amendedAudit = amendedClose || (options.length === 1 && options[0] === "--
 const amendments =
   mixed || amendedAudit || (options.length === 1 && options[0] === "--definition-amend");
 const scaledRun = options[0] === "--scale" || laterLock;
-const scale = scaledRun ? Number(options[1]) : 0;
+const quorums = options.length === 1 && options[0] === "--witness-quorums";
+const scale = quorums ? 1 : scaledRun ? Number(options[1]) : 0;
 if (
   scaledRun &&
   !(
@@ -57,7 +59,7 @@ const closed = districts || tally || (options.length === 1 && options[0] === "--
 const multi = mixed || amendedAudit || closed || (options.length === 1 && options[0] === "--multi");
 assert(
   options.length === 0 || multi || amendments || scale > 0,
-  "expected --multi, --closed, --tally, --districts, --definition-amend, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  "expected --multi, --closed, --tally, --districts, --definition-amend, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -87,6 +89,16 @@ const named = (k: typeof intake) => [k.kind, k.pk];
 const keys = (x: typeof issuer) => [named(x.row), named(x.record)];
 const origin = "log.example/lock",
   witnessName = "witness.example/review";
+
+const panel = [
+  { name: witnessName, ...witness },
+  ...(quorums
+    ? [
+        { name: "witness.example/south", ...pair() },
+        { name: "witness.example/west", ...pair() },
+      ]
+    : []),
+];
 
 // Keep revision.txt's public contest and replace every authority. The
 // multi-account election adds a reversed display order and a three-leaf roll.
@@ -152,7 +164,7 @@ definition[10] = [
   keys(issuer),
   keys(reviewer),
   [origin, named(intake)],
-  [[[witnessName, ...keys(witness)]], 1n],
+  [panel.map((member) => [member.name, ...keys(member)]), quorums ? 2n : 1n],
   [[keys(authority)], 1n],
   [
     2n,
@@ -222,11 +234,16 @@ function row(
 ) {
   const msg = preimage("id", [scope, kind, 1n, statement]);
   const sign = (k: typeof intake) => k.sign(msg, Buffer.from("sv2/" + k.kind + "/" + kind)).sig;
-  // Our witness and canvass each have one member, at zero-based index 0.
+  // The quorum election also needs two record signatures on its voting close.
   const signatures = Array.isArray(signer)
     ? signer.map(sign)
     : kind === "close-row" || kind === "count-row"
-      ? [[0n, sign(signer)]]
+      ? quorums && kind === "close-row" && statement[0] === "voting"
+        ? [
+            [0n, sign(signer)],
+            [1n, sign(item(panel, 1).record)],
+          ]
+        : [[0n, sign(signer)]]
       : kind === "decision"
         ? [0n, sign(signer)]
         : sign(signer);
@@ -327,7 +344,9 @@ function note(entries: Uint8Array[]) {
     text,
     lines: [
       makeComposite(text, time, origin, intake.sign).line,
-      makeComposite(text, time + 1, witnessName, witness.row.sign).line,
+      ...panel
+        .slice(0, 2)
+        .map((w, i) => makeComposite(text, time + i + 1, w.name, w.row.sign).line),
     ],
   });
 }
@@ -1017,6 +1036,54 @@ if (scale) {
   const output = child.stdout.toString();
   assert.match(output, /^[^\r\n]+\n$/);
   assert.deepEqual(JSON.parse(output), expected);
+  if (quorums) {
+    // Keep the common signed rows once. The additional signatures cover
+    // exactly the same checkpoint texts and are not used as proof of time.
+    const renewal = (rows: Uint8Array[]) => {
+      const { text } = readNote(note(rows));
+      return printNote({
+        text,
+        lines: panel
+          .slice(1)
+          .map(
+            (w, i) =>
+              makeComposite(text, 1800000000 + rows.length + 11 + i, w.name, w.row.sign).line,
+          ),
+      });
+    };
+    const { text } = readNote(note(final));
+    const fields = [
+      pin,
+      hk,
+      raw,
+      lock.body,
+      head,
+      ...entries,
+      ...ceremony.map((r) => r.body), // 0–20
+      item(scaled, 0).leaf,
+      item(scaled, 0).credential,
+      item(votes, 0).signed.body,
+      item(parts, 0), // 21–24
+      voting.body,
+      canvass.body,
+      count.entry,
+      count.body, // 25–28
+      note(entries),
+      note(final),
+      renewal(entries),
+      renewal(final), // 29–32
+      ...[1799990012, 1800010012].map((time) =>
+        printNote({ text, lines: [makeComposite(text, time, witnessName, witness.row.sign).line] }),
+      ),
+      printNote({
+        text,
+        lines: [makeComposite(text, 1800000012, "witness.example/unknown", key().sign).line],
+      }),
+    ];
+    assert.equal(fields.length, 36);
+    for (const field of fields) console.log(Buffer.from(field).toString("base64"));
+    process.exit(0);
+  }
   const directory = options[2] ?? mkdtempSync(join(tmpdir(), "safevote-scale-"));
   if (options[2] !== undefined) mkdirSync(directory, { mode: 0o700 });
   if (laterLock) {
