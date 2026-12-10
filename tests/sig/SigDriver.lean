@@ -6,6 +6,9 @@ string. It exists for the tests in `tests/test_sig.ts` and is not part of the ve
 
     hash <name> <message> [<output bytes>[,<output bytes>]*]
     monte <sha2|sha3> <name> <seed>
+    verify <type> <public key> <message> <signature> <context> [<second context>]
+    verify internal:<parameter set> <public key> <message> <signature>
+    time <count> <type> <the arguments of verify>
 -/
 
 open SafeVote.Sig
@@ -86,6 +89,26 @@ def monteSha2 (Hash : ByteArray → ByteArray) (seed : ByteArray) : Array ByteAr
     checkpoints := checkpoints.push c
   return checkpoints
 
+def mlDsa? (name : String) : Option MlDsa.Params :=
+  [MlDsa.mlDsa44, MlDsa.mlDsa65, MlDsa.mlDsa87].find? (·.name == name)
+
+/-- The signature type that a request names. -/
+def sigType? (kind : List String) (second : List ByteArray) : Option SigType :=
+  match kind, second with
+  | [name], [] => (mlDsa? name).map .mlDsa
+  | _, _ => none
+
+/-- The verdict of one verification request, or `none` for a request that is not understood.
+    Every type goes through `SafeVote.Sig.verify`; `internal:` reaches `ML-DSA.Verify_internal`
+    for the published vectors that are stated on it. -/
+def verdict (kind : String) (arguments : List ByteArray) : Option Bool :=
+  match kind.splitOn ":", arguments with
+  | ["internal", name], [pk, M', signature] =>
+    (mlDsa? name).map (MlDsa.Verify_internal · pk M' signature)
+  | kind, pk :: M :: signature :: ctx :: second =>
+    (sigType? kind second).map (verify · pk M signature ctx)
+  | _, _ => none
+
 def answer (words : List String) : IO String := do
   match words with
   | ["hash", name, message] =>
@@ -103,6 +126,23 @@ def answer (words : List String) : IO String := do
     | some seed, some _, "sha2" =>
       return ",".intercalate ((monteSha2 (fun M => (hash name M []).getD M) seed).map hex).toList
     | _, _, _ => return "error bad-argument"
+  | "verify" :: kind :: arguments =>
+    match arguments.mapM unhex with
+    | some arguments =>
+      match verdict kind arguments with
+      | some ok => return if ok then "1" else "0"
+      | none => return "error unknown-request"
+    | none => return "error bad-hex"
+  | "time" :: count :: kind :: arguments =>
+    match arguments.mapM unhex, count.toNat? with
+    | some arguments, some count =>
+      let start ← IO.monoNanosNow
+      let mut accepted := 0
+      for _ in [0:count] do
+        if verdict kind arguments == some true then accepted := accepted + 1
+      let stop ← IO.monoNanosNow
+      return s!"{(stop - start) / count} {accepted}"
+    | _, _ => return "error bad-argument"
   | _ => return "error unknown-request"
 
 partial def serve (input output : IO.FS.Stream) : IO Unit := do

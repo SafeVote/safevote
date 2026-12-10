@@ -20,8 +20,9 @@ import { parseArgs } from "node:util";
 import { rngFor } from "./fuzz/prng.ts";
 import { ask, vectorFile, type Case, type Suite, type Target } from "./sig/harness.ts";
 import { hashes } from "./sig/hashes.ts";
+import { mlDsa } from "./sig/ml_dsa.ts";
 
-const suites: readonly Suite[] = [hashes];
+const suites: readonly Suite[] = [hashes, mlDsa];
 
 const { values } = parseArgs({
   options: {
