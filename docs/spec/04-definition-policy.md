@@ -38,8 +38,8 @@ A `contest` carries its `kind`, `name`, `districtId` (a unit), `variation`
 `ranksAllowed`, `optionRange` = R, its `options`, an optional `writeIns`
 descriptor, its `ciphertextType` ([§6.3](06-ballot.md)), its `tally` path
 (`"sum"` or `"open"`, [chapter 10](10-tally.md)), for an open-path contest its
-`mixGroup`, a `countingRule` (id + parameters), optional `controls` (rules that
-span contests), and external ids.
+`mixGroup` and its `shuffle` type, a `countingRule` (id + parameters), optional
+`controls` (rules that span contests), and external ids.
 
 **One ciphertext type per contest.** `ciphertextType` is a required field with
 no default. The type is named once, in the contest, and never on a ballot, a
@@ -70,7 +70,9 @@ the selection limit, write-in modes and ranked contests are specified in
 `mixGroup` is a token. Open-path contests that share a mix group are shuffled
 together as one row per ballot ([§10.2](10-tally.md)); a contest with a mix
 group of its own is shuffled alone. A sum-path contest with `counter` write-ins
-has a mix group of its own for the write-in text.
+has a mix group of its own for the write-in text. A contest that has a mix
+group names, in `shuffle`, the type of the proof of shuffle of its stages
+([§10.2](10-tally.md)); the contests of one group name the same type.
 
 ## 4.3 Styles
 
@@ -110,7 +112,8 @@ on the roll, so a verifier never takes a key from the row it is checking.
 
 One typed place for every rule that differs between jurisdictions. It is part
 of the definition and so of what is signed at lock; an unknown enumeration
-value is a refusal. Fields (`policy` in the schema):
+value is a refusal. Every field is declared and none has a default (§4.12).
+Fields (`policy` in the schema):
 
 | field | meaning |
 | --- | --- |
@@ -155,10 +158,10 @@ verifier refuses an invalid definition with a stated code
    appears only in a contest whose mode is `registered`;
 5. each `style` has at least one contest, and for every text it shows there is
    a string for each of its `languages`;
-6. a contest has a `mixGroup` exactly when its `tally` is `"open"` or its
-   write-in mode is `counter`; in the second case no other contest names the
-   same group; contests that name the same group name the same
-   `ciphertextType`;
+6. a contest has a `mixGroup`, and with it a `shuffle`, exactly when its
+   `tally` is `"open"` or its write-in mode is `counter`; in the second case
+   no other contest names the same group; contests that name the same group
+   name the same `ciphertextType` and the same `shuffle`;
 7. `authorities.guardians` satisfies `2 ≤ k ≤ n`; the indices are 1 to n in
    ascending order; no affiliation holds k or more entries
    ([chapter 9](09-guardians.md)); each quorum's `threshold` satisfies
@@ -168,8 +171,11 @@ verifier refuses an invalid definition with a stated code
    character;
 8. `policy` enumeration values are known; `retention` satisfies
    `election.closes ≤ publicUntil ≤ archiveUntil`;
-9. every contest's `ciphertextType` is in the ciphertext registry
-   ([§6.3](06-ballot.md)); every row key is of a registered type of class
+9. every contest's `ciphertextType` is registered in the ciphertext registry
+   ([§6.3](06-ballot.md)) and every `shuffle` in the shuffle registry
+   ([§10.2](10-tally.md)); a definition on a suite that has no text embedding
+   yet ([§1.4](01-notation-suites.md)) has no contest with the write-in mode
+   `counter` or `open`; every row key is of a registered type of class
    `row` and every record key of class `record`
    ([§5.2](05-roll-credentials.md)), each has the exact length of its type,
    and its curve part is a point of the curve;
@@ -319,8 +325,9 @@ version's contest order, and no other entry (`amend.contests`):
 - `void`: parts of the contest made under an earlier state do not count. It is
   required where the contest is dropped and where its **tally shape** changes:
   its option ids or their order, its write-in descriptor, its ciphertext type,
-  `votesAllowed`, `ranksAllowed`, `optionRange`, `variation`, `tally` or
-  `mixGroup`. Parts of different shapes cannot be added or shuffled together.
+  `votesAllowed`, `ranksAllowed`, `optionRange`, `variation`, `tally`,
+  `mixGroup` or `shuffle`. Parts of different shapes cannot be added or
+  shuffled together.
 - `count`: earlier parts count together with later ones. It is allowed only
   where the tally shape is unchanged, as for a corrected name or title.
 
@@ -397,3 +404,159 @@ reviewer then reads one digest and the open fields instead of every rule, and
 a reader of the record sees that an election follows its state's published
 rules or where it does not. A definition without `preset` states every rule
 itself.
+
+## 4.12 Declared choices
+
+Where this specification registers alternatives that trade one property for
+another, the choice among them is a field of the definition. The format
+decides the rules; the election authority decides which registered values its
+election uses. Three rules hold for every such field:
+
+1. **Declared.** The field is required. No value is assumed where a field is
+   absent, no implementation supplies one, and a preset (§4.11) is a published
+   bundle that a definition names, not a value that applies by itself.
+2. **Enforced.** The value is in the definition, the definition is in the
+   election code, and so the rules of an election are fixed before the first
+   ballot and are the same for everyone who holds the code. Where the record
+   can show a departure, a verifier refuses the record.
+3. **Stated.** Each registered value has an identifier, a paragraph that
+   states its rule, and its row in [§13.7](13-trust.md), which says what each
+   property rests on under it, so that two values can be compared from the
+   text.
+
+| choice | field | registered values | rule | a departure is |
+| --- | --- | --- | --- | --- |
+| the group and its hash | `suiteId` | `sv2-int4096-sha256`, `sv2-p384-sha512` | [§1.4](01-notation-suites.md) | refused: every proof is made in the suite |
+| the ballot type | contest `ciphertextType` | `dl` | [§6.3](06-ballot.md) | refused (`ballot.shape`) |
+| the tally path | contest `tally` | `sum`, `open` | [chapter 10](10-tally.md) | refused (`tally.rows`) |
+| the proof of shuffle | contest `shuffle` | `tw-rows` | [§10.2](10-tally.md) | refused (`proof.shuffle`) |
+| what is shuffled together | contest `mixGroup` | a token | [§10.2](10-tally.md) | refused (`tally.unit`) |
+| write-ins | contest `writeIns`, `policy.writeInModes` | `registered`, `counter`, `open` | [§6.7](06-ballot.md) | refused (`ballot.shape`) |
+| how many votes, seats and ranks | contest `variation`, `votesAllowed`, `numberElected`, `ranksAllowed`, `optionRange`, `countingRule` | §4.2, §4.6 | [chapter 6](06-ballot.md) | refused (`proof.selection`, `proof.limit`, `tally.range`) |
+| replacement | `policy.replacement` | `last-counts`, `reissue`, `none` | [§8.4](08-lifecycle.md) | refused (`ballot.replacement`, `amend.effect`) |
+| acceptance | `policy.acceptance` | `auto`, `reviewed` | [§8.3](08-lifecycle.md) | refused: every tally row is checked against the derived counted set (`tally.group`, `tally.input`) |
+| credential types | `policy.credentialTypes` | `voter-hybrid-prf`, `voter-hybrid`, `webauthn-es256` | [§5.3](05-roll-credentials.md) | refused (`credential.type`) |
+| the smallest group | `policy.minimumGroupSize` | a number | [§10.5](10-tally.md) | refused (`tally.group`) |
+| who holds which key | `authorities` | keys, thresholds, k of n | §4.4 | refused (the signature codes) |
+| limits | `policy.limits` | numbers | [§2.6](02-encoding.md) | refused (`limits.exceeded`) |
+| precedence between channels | `policy.precedence` | an ordered list of channel tokens | [§8.4](08-lifecycle.md) | visible: the record shows each `not-counted` decision and its reason, not the other channel |
+| cast-as-intended | `policy.castAsIntended`, `policy.check`, `policy.mismatchThreshold` | `draft-check`, `second-device` | [chapter 11](11-cast-as-intended.md) | visible to the voter: a method that is not served is a fault the voter can report |
+| cure | `policy.cureDeadline` | a time, or none | [§8.2](08-lifecycle.md) | declared only |
+| retention | `policy.retention` | two times | [§7.7](07-log.md) | visible: a record that is not served is unverifiable |
+
+The last four rows are choices a verifier cannot fully check from the record,
+and the table says so rather than claim more.
+
+## 4.13 The rules of an election
+
+Anyone can read the rules of an election. A fixed function gives, from a
+definition alone, its **rule list**: the choices the definition makes, as
+identifiers and parameters, in a fixed order.
+
+```
+rules(definition) = [
+  ["suite", suiteId],
+  ["mode", mode],
+  ["voting", opens, closes],
+  ["guardians", k, n],
+  ["witnesses", threshold, m],
+  ["canvass", threshold, m],
+  ["credential-types", credentialTypes],
+  ["replacement", replacement],
+  ["precedence", precedence],
+  ["acceptance", acceptance],
+  ["cure-deadline", cureDeadline],
+  ["cast-as-intended", castAsIntended],
+  ["check", check],
+  ["mismatch-threshold", mismatchThreshold],
+  ["write-in-modes", writeInModes],
+  ["minimum-group-size", minimumGroupSize],
+  ["retention", retention],
+  ["limits", limits],
+  ["preset", preset],
+  ["contest", id, variation, votesAllowed, numberElected, ranksAllowed,
+              optionRange, ciphertextType, tally, mixGroup, shuffle,
+              writeIns, countingRule, controls]        one per contest, in order
+]
+```
+
+- Each name on the right is the value of that field of the definition,
+  encoded as the definition encodes it; an optional field is its list of zero
+  or one element. n is the number of guardians and m the number of members of
+  the quorum. The list is a value in the encoding of
+  [chapter 2](02-encoding.md), so two implementations can compare their lists
+  byte for byte.
+- The same definition always gives the same list, and nothing chosen is left
+  out: every field of §4.12 has its place in it. A field that a later version
+  of this specification adds to §4.12 is added to the list in the same change.
+- Every interface through which a person votes in, runs or observes an
+  election shows the list: every entry, in this order, in plain words. The
+  sentences belong to the interface's catalogue. An interface that has no
+  sentence for an identifier or a value shows the identifier and says that it
+  does not know the rule; it never leaves an entry out.
+- Every verifier prints the list in its result, as identifiers and
+  parameters, for the version of the definition it verified. For a record
+  with amendments (§4.9) it prints the list of the last version and marks
+  the entries that differ from the locked one.
+
+The specification fixes the list, the identifiers and the rule that nothing
+chosen is left out. It does not fix the sentences.
+
+## 4.14 What may be registered
+
+A registry of §4.12 takes a new value only when all four of these hold:
+
+1. **Every step stays checkable by anyone.** Under the value, every
+   verification step can still be run by anyone from the public record alone.
+   A value under which some body is given only to chosen verifiers, or under
+   which a signed statement replaces a check, is not registered.
+2. **A stated claim for each property.** The value has its row in
+   [§13.7](13-trust.md): what each property of
+   [§13.6](13-trust.md) rests on under it, and what it does not rest on.
+3. **Verification.** The value has its rule, the content of its verification
+   steps, its refusal codes and its test vectors, positive and negative.
+4. **Distinguishable in the record.** A record made under the value cannot
+   pass as a record made under another: a verifier can tell from the bytes
+   which value was run, so that an election cannot run one value while
+   declaring another.
+
+A **reserved** identifier names a value that is intended and does not yet meet
+these conditions. A definition cannot use it.
+
+In this draft some registered values still have a pending clause: the text of
+the shuffle type `tw-rows`, and the tag of the curve suite's hash-to-group.
+Such a value meets the third condition only when its clause is closed, and
+the format is not stable before then.
+
+## 4.15 What no definition can switch off
+
+These hold in every `sv2` election. No field, preset or amendment changes
+them:
+
+1. Every body a verifier needs is served to anyone, and no verifier is given
+   more than the public ([§7.7](07-log.md)).
+2. A verifier runs every step of [chapter 12](12-verification.md) on the
+   record. No field disables a step, a proof or the check of a signature.
+3. Only a ballot signed under the current credential of a handle on the roll
+   counts, and at most one for each handle ([§8.3](08-lifecycle.md)).
+4. The lock and every amendment, of the definition or of the roll, need the
+   issuer and the reviewer, both (§4.9, [§5.4](05-roll-credentials.md)).
+5. Every signature of an official role is a hybrid, and the rows that fix a
+   record carry the three-part type ([§5.2](05-roll-credentials.md)).
+6. Opening a total or a ballot needs at least two guardians, and no one
+   affiliation holds enough of them ([§9.1](09-guardians.md)).
+7. A record has a close of voting signed by its witnesses and a close of
+   canvass signed by its canvass. No ballot after the first counts, and
+   nothing is opened before the second: every share proof is bound to its
+   root ([§8.1](08-lifecycle.md)).
+8. A submission is answered with a signed `received` or with a signed
+   `refusal` that names its code, and one that gets no answer goes to a
+   witness ([§11.5](11-cast-as-intended.md)).
+9. A test election cannot pass as a live one: `mode` is in the election code
+   (§4.1).
+10. No cast-as-intended method shows the selections of a cast ballot: a
+    challenged draft is discarded, and the check of a cast ballot shows its
+    inclusion only ([§11.3](11-cast-as-intended.md)).
+11. The record holds no name, no address and no identity evidence
+    ([§7.7](07-log.md)).
+12. The rule list of §4.13 is derived from the definition and shown.

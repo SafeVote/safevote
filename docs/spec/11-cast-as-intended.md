@@ -1,9 +1,11 @@
 # 11. Cast-as-intended and disputes
 
-`policy.castAsIntended` lists the methods an election offers. The default is the
-committed draft check; others are specified or reserved.
+`policy.castAsIntended` lists the methods an election offers. The list is
+declared and the format sets no default
+([§4.12](04-definition-policy.md)). Two methods are registered, `draft-check`
+and `second-device`; others are reserved (§11.3).
 
-## 11.1 Draft check (default)
+## 11.1 Draft check
 
 Before casting, the device builds a sealed draft and the voter may challenge it:
 the device reveals the draft's seed and marks, and the voter's own device (or a

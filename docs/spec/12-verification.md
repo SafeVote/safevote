@@ -34,7 +34,7 @@ of the table.
 | `suite.params` | the suite object differs from the registry entry of its id |
 | `suite.element` | a value is not a group element, or a scalar is not below the order |
 | `definition.invalid` | a validity rule of [§4.6](04-definition-policy.md) other than rule 9 fails |
-| `definition.registry` | the definition names a ciphertext type, shuffle type, signature type, credential type, fingerprint hash or export kind that is not registered or is only reserved, or a key that is not of the class or the form its type requires (rule 9) |
+| `definition.registry` | the definition names a ciphertext type, shuffle type, signature type or credential type that is not registered or is only reserved, or a key that is not of the class or the form its type requires, or uses a write-in mode its suite cannot yet embed (rule 9) |
 | `definition.history` | an earlier version of the definition that is served does not carry the number before its successor's ([§4.8](04-definition-policy.md)) |
 | `definition.preset` | a policy field that its preset does not leave open differs from the preset, or the preset is malformed ([§4.11](04-definition-policy.md)) |
 | `limits.exceeded` | a declared limit exceeds this verifier's configured bound, or the record exceeds a declared limit |
@@ -123,7 +123,8 @@ refusal codes.
 
 A verifier runs these in order and stops at the first refusal. Each step uses
 only what earlier steps have established. The verification report lists each
-step, its claim, its counts, and pass or the code.
+step, its claim, its counts, and pass or the code, and it prints the rule
+list of the election ([§4.13](04-definition-policy.md)).
 
 | step | codes |
 | --- | --- |
@@ -209,10 +210,12 @@ step, its claim, its counts, and pass or the code.
     ballots, each proof of shuffle verifies, k guardians open the last stage
     with valid share proofs, and the opened ballots and the count match the
     decryption ([§10.2](10-tally.md)) — the opened ballots are the counted
-    ballots, permuted and decrypted.
+    ballots, permuted and decrypted, as far as the declared type of the proof
+    of shuffle holds ([§13.5](13-trust.md#135-what-a-proof-of-shuffle-rests-on)).
 14. **Cross-check.** For each open-path contest, the opened marks sum to the
-    homomorphic totals ([§10.3](10-tally.md)) — the grouping into ballots
-    changed no option's total.
+    homomorphic totals ([§10.3](10-tally.md)) — no option's total differs
+    from the sum-path total, which rests on the hash alone. The check does
+    not show that marks stayed on their own ballots.
 15. **Exports.** Each export is announced by a row of the canvass quorum and
     equals the file the record gives ([§10.4](10-tally.md)) — what officials
     publish is what the record proves.
@@ -222,7 +225,7 @@ step, its claim, its counts, and pass or the code.
 A class is a scope, not a subset of steps: every class runs all fifteen steps
 on the records in its scope.
 
-- **Core (first use).** Contests with `variation` in {plurality, n-of-m} and a
+- **Core.** Contests with `variation` in {plurality, n-of-m} and a
   column bound of 1, measures and retention contests; write-in modes
   `registered` and `open`; the sum path, and the open path with its
   cross-check; `voter-hybrid` and `voter-hybrid-prf` credentials; the suite

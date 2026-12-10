@@ -13,7 +13,8 @@ interpolation lemma; `sound_total` holds for any k distinct indices.
 
 **Validity** (rule 7 of [§4.6](04-definition-policy.md)). `2 ≤ k ≤ n`; the
 indices are 1 to n; no one affiliation holds k or more entries, so no single
-affiliation can decrypt alone. First-use default: n = 5, k = 3. The Swiss
+affiliation can decrypt alone. k and n are declared by each election and the
+format sets no default ([§4.12](04-definition-policy.md)). The Swiss
 ordinance's trust model — "one of four control components per group, leaving
 open which one it is" may be considered trustworthy (OEV, Annex, 2.9.1.2) — is
 the case n = k = 4.

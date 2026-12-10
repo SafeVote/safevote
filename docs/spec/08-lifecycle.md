@@ -19,8 +19,11 @@ the close of voting first. A ballot entry after the close of voting never
 counts; after the close of canvass the log takes only tally rows, exports
 and reports.
 
-`conflicting_closes` and `quorum_intersect` already prove that two quorums
-cannot sign different closes at the same size.
+Two quorums of t out of m members share at least 2t − m of them, so two
+differing closes of one kind need that many members to have signed both;
+`conflicting_closes` and `quorum_intersect` prove this today for three of
+four. A threshold at or below half the members gives no such bound
+([§13.7](13-trust.md)).
 
 **Fingerprints.** `fingerprints` is a list of `[hash, value]` pairs, in
 bytewise order of the hash token, no token twice; it may be empty. Each is a

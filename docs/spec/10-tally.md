@@ -128,9 +128,10 @@ unit's ballots in order; the tracker of a ballot fixes its row. `input` of a
 later stage is the id of the stage before it. `chunks` lists the body digests
 of the stage's `mix-chunk` bodies; the output is their rows in order, as many
 rows as the input and as many ciphertexts in each row. `proof` is the proof
-of shuffle. A unit MUST have at least k stages, and no guardian mixes two
-stages of one unit (`tally.mixers`): with fewer than k guardians colluding, at
-least one stage's permutation stays unknown to them.
+of shuffle, of the type the unit's contests declare (`shuffle`, below). A unit
+MUST have at least k stages, and no guardian mixes two stages of one unit
+(`tally.mixers`): with fewer than k guardians colluding, at least one stage's
+permutation stays unknown to them.
 
 **Opening.** Exactly k guardians each sign one row per unit (`tally.quorum`):
 
@@ -189,17 +190,40 @@ before it and its `proof` verifies against its input and output
 last stage, the opened ballots match the decryption, and the count matches the
 opened ballots.
 
-PENDING(shuffle-algorithm): the content of `proof` in a `mix-row` (a byte
-string in the schema today), its statement and the `mix` hash input of
-[§3.3](03-context-hashing.md#33-per-proof-hash-inputs) are fixed by the
-prototype comparing Terelius–Wikström and Bayer–Groth. Nothing else in this
-section depends on the choice; commitment generators come from `h2g`
-([§1.6](01-notation-suites.md)).
+**Shuffle types.** A contest with a mix group declares the type of its proof
+of shuffle in `shuffle` ([§4.2](04-definition-policy.md)); the contests of one
+group declare the same type.
+
+| `shuffle` | status | an accepted proof rests on |
+| --- | --- | --- |
+| `tw-rows` | registered | the binding of commitments in the suite group, on generators that every verifier derives with `h2g`: discrete logarithms at the time of mixing; and the suite hash as a random oracle |
+| `hash-only` | reserved | the suite hash alone; not specified |
+
+`tw-rows` is the proof of shuffle of Terelius and Wikström ("Proofs of
+Restricted Shuffles", AFRICACRYPT 2010), widened from single ciphertexts to
+rows of ciphertexts under one permutation. A stage re-encrypts and permutes
+the rows of its input. The mixer commits to the permutation with Pedersen
+commitments on generators from `h2g` ([§1.6](01-notation-suites.md)), between
+which nobody knows a discrete logarithm, and proves without revealing the
+permutation that its output is its input under the committed permutation. A
+verifier derives the generators itself and never takes them from a mixer. A
+mixer that can find such a logarithm while it mixes can prove a shuffle it
+did not perform; what follows from that is in
+[§13.5](13-trust.md#135-what-a-proof-of-shuffle-rests-on). `hash-only` is
+reserved for a proof whose soundness needs no such assumption.
+
+PENDING(shuffle-algorithm): the type is chosen; its text is not yet in this
+chapter. Open are the bytes of `proof` in a `mix-row` (a byte string in the
+schema today), the `mix` hash input of
+[§3.3](03-context-hashing.md#33-per-proof-hash-inputs), and the points listed
+in the [README](README.md#shuffle-algorithm). Nothing else in this section
+depends on them. Until the text is in, a verifier checks the rest of this
+section and reports the proofs of shuffle as not checked; such a result is
+not a verification of the open path.
 
 **Cost** *(estimate)*: verifying one stage of N rows of w ciphertexts takes
-about (5 + 4w)·N exponentiations with a proof of the Terelius–Wikström kind,
-by our count of its verification equations; the prototype measures it. The
-work splits by stage and chunk, so it streams.
+about (4w + 5)·N exponentiations under `tw-rows`, by count of its
+verification equations. The work splits by stage and chunk, so it streams.
 
 **Lean target**: `open_sound` in the style of `recount_sound` — if the shuffle
 and share proof statements hold, the multiset of opened ballots equals the
@@ -215,12 +239,22 @@ the groups' totals equals the `totals` entry of the open-path count
 marking an option equals its homomorphic total; for a ranked contest, the same
 for the sum of ranks per candidate.
 
-The homomorphic total rests on `recount_sound`, which is machine-checked
-today, so such a contest's totals do not depend on the shuffle verifier; only
-the grouping of marks into whole ballots does. The open path may therefore be
-used before its own soundness proof is complete. The sum-path row also gives
-the open-path contest its subtotals by unit and category, which opened ballots
-cannot give: they carry no unit.
+**What the cross-check catches, and what it does not.** The homomorphic total
+rests on `recount_sound`, which is machine-checked today and needs no
+number-theoretic assumption. A shuffle that changes the total of any column
+therefore fails the cross-check, whatever its proof says. A shuffle that
+moves marks between ballots and keeps every column's total passes it: two
+ballots that exchange their marks in one contest give the same totals. That
+the opened ballots are the counted ballots, each with its own marks together,
+rests on the proof of shuffle and so on what its type rests on — for
+`tw-rows`, discrete logarithms in the suite group at the time of mixing
+([§13.5](13-trust.md#135-what-a-proof-of-shuffle-rests-on)). The outcome of a
+ranked contest, the text of a write-in, the remade paper and the cast vote
+record of a ballot depend on that grouping. The per-option totals of a
+contest that is counted by adding marks do not.
+
+The sum-path row also gives the open-path contest its subtotals by unit and
+category, which opened ballots cannot give: they carry no unit.
 
 ## 10.4 Cast vote records and paper remake
 

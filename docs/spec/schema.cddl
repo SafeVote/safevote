@@ -170,6 +170,7 @@ contest = [
   ciphertextType: token,         ; one type for every ciphertext of the contest
   tally: ("sum" / "open"),
   mixGroup: opt<token>,          ; present for "open", and for "counter" write-ins
+  shuffle: opt<token>,           ; present with mixGroup: the proof-of-shuffle type
   countingRule: [id: token, params: [* [token, tstr]]],
   controls: opt<[contestIds: [* token], rule: token]>,
   externalIds: extids
@@ -212,8 +213,9 @@ policy = [
   precedence: [* token],
   acceptance: ("auto" / "reviewed"),
   cureDeadline: opt<uint>,
-  castAsIntended: [* ("draft-check" / "second-device"
-                      / "second-device-deniable" / "mailed-codes")],
+  castAsIntended: [* ("draft-check" / "second-device")],
+                                 ; reserved: "second-device-deniable",
+                                 ; "mailed-codes" (11-cast-as-intended.md)
   check: [window: uint, fetches: uint],
   mismatchThreshold: uint,
   writeInModes: [* ("registered" / "counter" / "open")],
@@ -383,8 +385,9 @@ opened-ballot = [auditId: digest,
                  marks: [+ [* uint]],        ; per contest of the unit, per column
                  writeIns: [* [contest: uint, slot: uint, text: opt<tstr>]]]
 
-; PENDING(shuffle-algorithm): the shuffle-proof structure is fixed by the
-; prototype comparing Terelius–Wikström and Bayer–Groth.
+; The proof of shuffle of the type the unit's contests declare. Registered:
+; "tw-rows" (10-tally.md, 10.2); reserved: "hash-only".
+; PENDING(shuffle-algorithm): the bytes of a "tw-rows" proof.
 shuffle-proof = bstr
 
 ; PENDING(export-profile): the byte-exact rendering of each export kind is

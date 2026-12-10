@@ -118,8 +118,11 @@ size".
   checkpoint that is inconsistent with one it signed before, and none that is
   smaller. A witness counts toward `authorities.witnesses.threshold` when its
   line verifies, and a checkpoint is **cosigned** when the threshold is
-  reached (`log.cosignature`). `quorum_intersect` and `conflicting_closes`
-  prove the agreement this gives.
+  reached (`log.cosignature`). For a threshold t of m witnesses, two cosigned
+  checkpoints that disagree need at least 2t − m witnesses to have signed
+  both; with t at or below half of m they need none, so a threshold above
+  half is what makes the cosignatures an agreement. `quorum_intersect` and
+  `conflicting_closes` prove this today for three of four.
 
 **Lines of the assigned types.** A checkpoint MAY also carry lines of the
 types the C2SP documents assign — an Ed25519 signature of the log (`0x01`),

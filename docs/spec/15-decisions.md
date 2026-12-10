@@ -1,9 +1,10 @@
 # 15. Decision record
 
 Each decision: the options, the evidence with source marks (README §How to
-read), and the choice. Short and factual. Decisions the owner must make, or that
-only evidence not yet in hand can settle, are in §Left to the owner and in the
-pending clauses.
+read), and the choice. Short and factual. What only evidence not yet in hand
+can settle is in the pending clauses and the open review points of the
+[README](README.md); what lies outside this specification is listed at the
+end.
 
 ## D1. No fixed group sizes; curve size open {#d1-no-fixed-sizes}
 
@@ -225,9 +226,9 @@ deprecate all quantum-vulnerable digital signature algorithms after 2030 and
 disallow their use under NIST standards and guidelines after 2035" (IR 8547).
 The threat model names RSA-2048 as first to fall.
 
-**Choice.** No RSA signature or transport type in `sv2`. Every role we control
-defaults to a hybrid; RSA-PSS-2048 (all roles today) and RSA-OAEP (share
-transport today) are both dropped.
+**Choice.** No RSA signature or transport type in `sv2`. Every role this
+specification controls signs with a hybrid; RSA-PSS-2048 (all roles today)
+and RSA-OAEP (share transport today) are both dropped.
 
 ## D8. Signature registry {#d8-signatures}
 
@@ -266,7 +267,7 @@ so that it does not rest on the collision resistance of SHA-256: the
 composite hashes the statement with SHA-512, whose collision search NIST
 places in category 5 against category 2 for SHA-256 (IR 8547, table 8).
 
-## D9. Ciphertext type
+## D9. Ciphertext type {#d9-ciphertext-type}
 
 One ciphertext type per contest, named once in the contest and never on a
 ballot, a part or a column ([§4.2](04-definition-policy.md),
@@ -277,13 +278,18 @@ one mix group share it; a name on each column admits records that must then be
 refused; a name for the whole election would move every contest to a new type
 at once, where a type with larger ballots or another basis is first wanted for
 one contest; and the type decides what secrecy and soundness rest on, which
-belongs in what the issuer and the reviewer sign. Concrete further types
-PENDING(ciphertext-registry). Evidence: data that needs long-term
-confidentiality is "at risk because of the "harvest now, decrypt later"
-threat" (NIST IR 8547); commitment-consistent encryption gives "universally
-verifiable voting schemes with a perfectly private audit trail (PPAT) and
-practical complexity" (Cuvelier, Pereira and Peters, ePrint 2013/216,
-abstract).
+belongs in what the issuer and the reviewer sign. A ciphertext is a list of
+byte strings that the type's rule checks, so that a type whose parts are not
+group elements needs no change of the format, and the byte limit of a body
+that holds ciphertexts is a value of the type's registry entry
+([§2.6](02-encoding.md)). One type is registered, `dl`. Two identifiers are
+reserved without a rule, `commit` and `dl-lattice`, for a type that keeps the
+vote secret after a break of the group: PENDING(forward-secret-ballot).
+Evidence: data that needs long-term confidentiality is "at risk because of
+the "harvest now, decrypt later" threat" (NIST IR 8547); commitment-consistent
+encryption gives "universally verifiable voting schemes with a perfectly
+private audit trail (PPAT) and practical complexity" (Cuvelier, Pereira and
+Peters, ePrint 2013/216, abstract).
 
 ## D10. Witness format and signature types {#d10-witness-lines}
 
@@ -314,9 +320,9 @@ that counts.
 
 ## D11. Guardian thresholds
 
-`2 ≤ k ≤ n`, per election. First-use default n = 5, k = 3. An affiliation rule:
-no one affiliation holds k or more shares. Evidence: the French data-protection
-authority's objective for remote voting — "Générer a minima trois clés et
+`2 ≤ k ≤ n`, declared per election; the format sets no default. An
+affiliation rule: no one affiliation holds k or more shares. Evidence: the
+French data-protection authority's objective for remote voting — "Générer a minima trois clés et
 exiger que deux de ces clés a minima soient indispensables afin de permettre
 le dépouillement" (CNIL, délibération n° 2019-053, objectif de sécurité
 n° 1-08); the Swiss ordinance, under which "one of four control components per
@@ -325,9 +331,11 @@ which the electronic ballot box of the canton of Basel-Stadt "nicht
 entschlüsselt werden konnte" (Federal Chancellery, media release), which
 argues for a threshold below n; ElectionGuard's parameters.
 
-## D12. Default US integration
+## D12. Paper records in the United States: the open path {#d12-paper}
 
-Open path with a verifiable shuffle, paper remake by the county's duplication
+The tally path is declared per contest and the format sets no default. For a
+jurisdiction that needs a paper record of each ballot the arrangement is the
+open path with a verifiable shuffle, paper remake by the county's duplication
 board, signed cast vote records, and the sum cross-check for every open-path
 contest. Evidence: "The voting system shall produce a permanent paper record
 with a manual audit capacity for such system" (52 U.S.C. 21081(a)(2)(B)(i));
@@ -335,7 +343,7 @@ the joint federal guidance ("printed or remade as a paper record"); Colorado
 Rule 16.2.6 duplication; draft VVSG 2.1's paper record in E2E verification;
 NIST 2026 expert interviews; VoteSecure's print-to-ballot-blank plan.
 
-## D13. Replacement for a first use
+## D13. Replacement rules {#d13-replacement}
 
 Support both office-mediated `reissue` (void and reissue, as with a mail ballot)
 and self-service `last-counts`, chosen per jurisdiction, and `none`;
@@ -349,7 +357,7 @@ protects only if replacement is hidden); the
 Swiss rule "Only one vote can be cast with the authentication credentials
 assigned to a voter" (OEV, Annex, 2.12.1), which is `none`.
 
-## D14. Contest scope of a first use
+## D14. Scope of the core conformance class {#d14-core-class}
 
 Core conformance class: plurality and n-of-m candidate contests, measures and
 retention; write-in modes `registered` and `open`; sum path and open path with
@@ -408,12 +416,13 @@ long-term secrecy: under the type `dl` the decryption key follows from the
 public joint key. It ensures that the transport is never the weakest point.
 PENDING(share-transport) until the draft is an RFC and a vector agrees.
 
-## D17. Cast-as-intended default
+## D17. Cast-as-intended methods {#d17-cast-as-intended}
 
-Default is the committed draft check; the second-device inclusion check uses the
-witnessed log. A post-cast check of the cast ballot with its seed is **not**
-offered (it would let a voter prove selections; VVSG 9.1.6-E item 2, CoE
-standard 23) until hidden replacement exists. `mailed-codes` and
+Two methods are registered: the committed draft check, and the second-device
+check, which uses the witnessed log. Which of them an election offers is
+declared in `policy.castAsIntended`. A post-cast check of the cast ballot
+with its seed is **not** offered (it would let a voter prove selections;
+VVSG 9.1.6-E item 2, CoE standard 23) until hidden replacement exists. `mailed-codes` and
 `second-device-deniable` reserved as ids. Evidence: VVSG 9.1.6-C/-D; Estonia
 lets a voter check an i-vote on a separate smart device, a limited number of
 times within a limited time after casting (valimised.ee, "Checking of an
@@ -563,20 +572,68 @@ election follows the state's rules" from a claim into a check. A preset is a
 published bundle an authority may adopt. It is never a default: a definition
 that names none states every rule itself.
 
-## Left to the owner {#left-to-the-owner}
+## D26. The format registers; the authority chooses {#d26-declared-choices}
 
-- **The glossary line "A passkey is never the voting key."** Using the
-  `webauthn-*` credential type (shape b) makes a passkey the voting key, which
-  contradicts that public term. The default (shape a) keeps the line true:
-  the voting key is derived from a secret the passkey guards and is not the
-  passkey's own key. Changing a public term is a copy decision; left to the
-  owner.
-- **Outside examination and the licensing statement.** Commissioning an
-  independent examination and verifier, and preparing the EAC intellectual-
-  property statement, involve money and outside parties.
-- **Publishing / piloting.** Which jurisdiction, and declaring the format stable,
-  are the owner's and need a pilot.
+**Options.** Fix one value for every rule; let implementations choose and
+document what they chose; or register the reasonable alternatives and have
+each election declare the one it uses.
 
-The pending clauses (README) are not owner decisions. Each is settled by the
-evidence of the work it waits for: the benchmark, the shuffle prototype, the
-choice of post-quantum algorithms, and the export work.
+**Evidence.** The rules differ between jurisdictions in law: whether a voter
+may replace a ballot (the Swiss ordinance allows one vote per credential,
+OEV, Annex, 2.12.1), whether a paper record of each ballot is required
+(52 U.S.C. 21081(a)(2)(B)(i)), how long records are kept
+(52 U.S.C. 20701). A rule that an implementation picks without saying so
+cannot be compared, contested or checked.
+
+**Choice.** A real trade-off is a declared field with registered values. There
+is no default in the format or in an implementation, a verifier refuses a
+record that departs from what was declared wherever the record can show it,
+and each value states its rule and what every property rests on under it
+([§4.12](04-definition-policy.md), [§13.7](13-trust.md)). The rules of an
+election are a fixed list derived from its definition, shown by every
+interface and printed by every verifier ([§4.13](04-definition-policy.md)). A
+value is registered only if every step stays checkable by anyone, it has a
+stated claim for each property, it has steps, codes and vectors, and it is
+distinguishable in the record ([§4.14](04-definition-policy.md)); what no
+definition can switch off is listed ([§4.15](04-definition-policy.md)).
+
+## D27. The first shuffle type {#d27-shuffle-type}
+
+**Options.** The proof of shuffle of Terelius and Wikström; the argument of
+Bayer and Groth; or a proof whose soundness needs only the hash.
+
+**Evidence.** Both compact proofs are arguments whose soundness rests on the
+binding of commitments under the discrete-log assumption, in their authors'
+words ([§13.5](13-trust.md#135-what-a-proof-of-shuffle-rests-on)). The proof
+of Terelius and Wikström has been written down as pseudo-code for
+implementers, by authors who "focus on the shuffle proof proposed by
+Wikström and Terelius" (Haenni, Locher, Koenig and Dubuis, "Pseudo-Code
+Algorithms for Verifiable Re-Encryption Mix-Nets"), and the repository's
+shuffle (`engine/shuffle.ts`) follows that form, with tests that forge an
+accepted proof where the logarithms are known. A
+proof that needs only the hash is larger and slower by a large multiple
+*(estimate)* and has no agreed text. The cross-check of [§10.3](10-tally.md) keeps per-option
+totals on the hash alone under any shuffle type, and does not show that marks
+stayed on their own ballots.
+
+**Choice.** The shuffle type is declared per contest
+([§4.2](04-definition-policy.md)). The first registered type is `tw-rows`,
+the proof of Terelius and Wikström widened to rows of ciphertexts under one
+permutation; `hash-only` is reserved and not specified
+([§10.2](10-tally.md)). The text of `tw-rows` is PENDING(shuffle-algorithm).
+
+## Outside this specification {#outside-this-specification}
+
+- **The glossary line "A passkey is never the voting key."** A `webauthn-*`
+  credential type makes a passkey the voting key, which contradicts that
+  public term; with the two hybrid types the line holds, because the voting
+  key is derived from a secret the passkey guards and is not the passkey's
+  own key. Changing a public term is a matter of the project's public copy.
+- **Outside examination and licensing.** Commissioning an independent
+  examination and a second verifier, and the statements on intellectual
+  property that a certification asks for, involve money and outside parties.
+- **Publishing and piloting.** Which jurisdiction uses the format first, and
+  when the format is declared stable, need a pilot.
+
+The pending clauses and the open review points are listed in the
+[README](README.md), each with what would settle it.

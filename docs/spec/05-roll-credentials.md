@@ -440,8 +440,10 @@ erasable under data-protection law.
 - A voter gets a Merkle inclusion proof for their own roll leaf.
 - Anyone compares the per-unit counts of the roll head with published
   registration statistics (§5.1).
-- At the canvass close, a signed list of handles with a counted return is
-  published, so a person who did not vote remotely can confirm nothing
-  counted for them, and participation can be exported to the voter-history
-  system to catch a second vote in another channel. Because every ballot carries
-  a signature under a listed credential, the intake alone cannot add ballots.
+- Anyone can list, from the record, the handles with a counted return, and
+  the canvass may publish that list as a signed export (`participation`,
+  [§10.4](10-tally.md)). A person who did not vote remotely can so confirm
+  that nothing counted for them, and participation can be passed to the
+  voter-history system to catch a second vote in another channel. Because
+  every ballot carries a signature under a listed credential, the intake
+  alone cannot add ballots.

@@ -75,8 +75,10 @@ and the joint key K, the parts are `[α, β] = [g^r, K^r · g^m]`, each of
 `eltBytes` bytes. Both MUST be group elements (the suite's membership test),
 and α MUST NOT be the identity. The rest of this chapter, and chapters 9 and
 10, are written for this type. A `dl` ciphertext fixes its mark for anyone who
-can compute discrete logarithms in the suite group. What follows from that for
-the count and for the secrecy of the vote, now and later, is stated in
+can compute discrete logarithms in the suite group. In plain words: a sealed
+ballot stays on the public record beside its voter's roll entry, and a later
+break of the group opens it to anyone who kept a copy. What follows from that
+for the count and for the secrecy of the vote is stated in
 [§13.4](13-trust.md#134-what-a-published-ballot-discloses).
 
 **Reserved.** Two identifiers are reserved and have no rule: `commit`, for a
@@ -167,8 +169,8 @@ certificate a small checker verifies. A long ranking can act as a signature
 (the "Italian attack"), so the measures are a cap on `ranksAllowed`,
 per-contest independent shuffles where no whole-ballot paper is needed, and a
 reserved tally-path id for round-by-round encrypted counting. Ranked contests
-are specified here but are outside the first-use conformance class
-([chapter 12](12-verification.md)).
+are specified here and form a conformance class of their own
+([§12.3](12-verification.md)).
 
 ## 6.7 Write-ins (three modes)
 

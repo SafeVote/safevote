@@ -28,15 +28,18 @@ logarithms. `recount_sound` carries this through to the tally: from an accepted
 record, each total is the number of counted ballots that encrypt one. So the
 correctness of the count on the sum path — that the totals match the counted
 ciphertexts — does not rest on the hardness of any number-theoretic problem,
-and in particular does not fail under adversary (b).
+and in particular does not fail under adversary (b). This is a statement
+about the sum path only. On the open path, that the opened ballots are the
+counted ballots rests on the proof of shuffle, which does rest on such a
+problem (§13.5).
 
 Said exactly and without overclaiming: the one step that is not formalised is
 the probabilistic argument that an adversary cannot make the hash take the
 forced value — the random-oracle argument, which the
 [assurance notes](../assurance.md) list as unproven, with the hash modelled as
-a random oracle. Soundness of the count therefore rests on the suite's hash
-behaving as a random oracle (an unformalised step) and on the verifier's
-arithmetic, and on nothing about factoring or discrete logarithms.
+a random oracle. Soundness of the sum-path count therefore rests on the
+suite's hash behaving as a random oracle (an unformalised step) and on the
+verifier's arithmetic, and on nothing about factoring or discrete logarithms.
 
 **Against a quantum attacker** the same holds with a weaker bound. Each of
 these proofs is a Σ-protocol in which a false statement has, for any first
@@ -59,9 +62,9 @@ suite's hash from the statement itself, never from a digest of it, and is a
 scalar of the group
 ([§1.5](01-notation-suites.md#15-the-suite-hash-and-hash-to-scalar)); on the
 reference suite that hash is SHA-256 as well. The closes and the count rows
-carry the fingerprints the definition declares, the first registered being
-SHAKE256 ([§8.1](08-lifecycle.md)), so that replacing bytes of a closed record
-without changing its signed close would need both functions to fail.
+carry further fingerprints of the record, the first registered being SHAKE256
+([§8.1](08-lifecycle.md)), so that replacing bytes of a closed record without
+changing its signed close would need both functions to fail.
 
 ## 13.3 Where the assumptions sit
 
@@ -107,8 +110,9 @@ Naming the voter behind a handle needs the office's private eligibility file
 credential.
 
 **What does not change.** A later break opens votes; it does not alter them.
-The count of a closed record stays checkable on the hash alone (§13.2), and
-its signatures are hybrid.
+A closed record is fixed by its closes, whose signatures are hybrid. Its
+sum-path totals stay checkable on the hash alone (§13.2), and its shuffles
+were proven before the break (§13.5).
 
 **The basic trade.** A record that lets anyone check the count without any
 hardness assumption must contain data that fixes each vote, so the secrecy of
@@ -134,37 +138,44 @@ this exposure with it, and the list of the election's rules
 ## 13.5 What a proof of shuffle rests on
 
 The sum path needs no shuffle. The open path adds one proof of shuffle per
-stage ([§10.2](10-tally.md)), and the compact proofs of shuffle are
-*arguments*: their soundness is computational. In the argument of Bayer and
-Groth the prover commits to the permutation with generalised Pedersen
-commitments. "The commitment is computationally binding under the discrete
-logarithm assumption", it is "perfectly hiding", and the protocol is secure
-"as long as the commitment scheme is computationally binding" (Bayer and
-Groth, "Efficient Zero-Knowledge Argument for Correctness of a Shuffle",
-EUROCRYPT 2012, full version, §2.3 and §2.4). A mixing guardian that can
-compute discrete logarithms in the commitment group while it mixes can open a
-commitment in two ways and so prove a shuffle it did not perform.
+stage ([§10.2](10-tally.md)), and a compact proof of shuffle is an *argument*:
+its soundness is computational. Under the registered type `tw-rows` the mixer
+commits to its permutation with Pedersen commitments in the suite group. Its
+authors say of that scheme that "The binding property is known to hold under
+the discrete logarithm assumption", and of their proofs: "We construct
+protocols that are sound under the assumption that the binding property of
+the above protocol is not violated" (Terelius and Wikström, "Proofs of
+Restricted Shuffles", AFRICACRYPT 2010, section 2). The other compact
+argument that was weighed rests on the same thing: "The commitment is
+computationally binding under the discrete logarithm assumption", and the
+protocol is secure "as long as the commitment scheme is computationally
+binding" (Bayer and Groth, "Efficient Zero-Knowledge Argument for Correctness
+of a Shuffle", EUROCRYPT 2012, full version, §2.3 and §2.4). A mixing
+guardian that can compute discrete logarithms between the generators of the
+commitments while it mixes can open a commitment in two ways and so prove a
+shuffle it did not perform.
 
 - **When.** The break has to be in hand during the canvass, and the one who
   uses it has to be a mixing guardian. A break that comes after the canvass
-  alters no finished stage, and commitments that hide perfectly disclose
-  nothing about a permutation later.
+  alters no finished stage.
 - **What stays on the hash alone.** For a contest that is counted by adding
   marks per option — vote for one, vote for N, approval, cumulative — the
   cross-check of [§10.3](10-tally.md) requires each option's total over the
   opened ballots to equal its homomorphic total, which `recount_sound` covers.
   A false shuffle cannot change such a total and pass.
-- **What does not.** Which marks stand together on one ballot, and so
-  everything that is computed from whole ballots: the outcome of a ranked
-  contest, where the cross-check fixes each candidate's sum of ranks and not
-  the rankings; the text of a write-in; the remade paper and the cast vote
-  record of one ballot; and rules that span contests.
+- **What does not.** Which marks stand together on one ballot. A false
+  shuffle that regroups marks into other ballots and keeps every total passes
+  the cross-check. Everything that is computed from whole ballots therefore
+  rests on the proof of shuffle: the outcome of a ranked contest, where the
+  cross-check fixes each candidate's sum of ranks and not the rankings; the
+  text of a write-in; the remade paper and the cast vote record of one
+  ballot; and rules that span contests.
 
-The registry of shuffle types is open ([§10.2](10-tally.md)). A proof of
-shuffle whose soundness needs only the hash, by cut-and-choose over many
-repetitions, would remove this dependence at a multiple of the size; its cost
-is part of PENDING(shuffle-algorithm), as is the statement of what the other
-candidate under comparison rests on.
+The identifier `hash-only` is reserved for a proof of shuffle whose soundness
+needs only the hash, for example one in which the mixer publishes further
+shuffled copies and the hash decides which way each is opened, at many times
+the size and the time *(estimate)*. It is not specified
+([§10.2](10-tally.md)).
 
 ## 13.6 Per-property summary
 
@@ -175,7 +186,7 @@ candidate under comparison rests on.
 | grouping of marks into ballots, ranked outcomes, write-in text (open path) | no mixing guardian breaks the commitment group during the canvass | the binding of the shuffle's commitments (§13.5) | a break after the canvass |
 | only eligible voters' ballots count | issuer and reviewer (the roll); the voter's device | the voter's credential signature; the issuer's and reviewer's signatures | — |
 | only authorised amendments, decisions, closes and counts | the issuer and the reviewer together; the respective quorum | hybrid signatures, three-part on the rows of [§5.2](05-roll-credentials.md) | a single family |
-| the record is fixed and agreed | of any two quorums, the members they share ([§4.6](04-definition-policy.md), rule 7) | the witnesses' lines; SHA-256, and the declared fingerprints for a closed record | a single signature family |
+| the record is fixed and agreed | of two quorums, the members they share (§13.7) | the witnesses' lines; SHA-256, and for a closed record its further fingerprints | a single signature family |
 | ballot secrecy while the group holds | fewer than k guardians collude; the voter's device; on the open path one mixing guardian | the ciphertext type: for `dl`, discrete log in the suite group | — |
 | ballot secrecy after a break of the group | — | nothing under `dl` (§13.4) | — |
 | identity kept off the ballot | the office holding the eligibility file | the hiding of salted SHA-256 commitments ([§3.6](03-context-hashing.md#36-derived-identifiers-and-commitments)), which is computational | — |
@@ -195,10 +206,10 @@ can be compared from the text.
 | --- | --- | --- | --- |
 | `suiteId` | `sv2-int4096-sha256` | [§1.4](01-notation-suites.md) | Discrete log in a 4096-bit prime field. Answers (a); does not answer (b). Every Lean theorem of today is proved for it. Outside the bounds on a voter's phone except for a short ballot ([§6.9](06-ballot.md)). |
 | | `sv2-p384-sha512` | | Discrete log in P-384. Answers (a); does not answer (b). A quarter of the bytes and about a tenth of the browser's time; about 1.5 times the Lean verifier's time. Membership of a point rests on the curve's point count (§13.10). |
-| contest `ciphertextType` | `dl` | [§6.3](06-ballot.md) | Count: the hash alone. Secrecy while the group holds: fewer than k guardians. Secrecy after a break of the group: none (§13.4). |
+| contest `ciphertextType` | `dl` | [§6.3](06-ballot.md) | Count on the sum path: the hash alone; on the open path: see `tally` and `shuffle` below. Secrecy while the group holds: fewer than k guardians. Secrecy after a break of the group: none (§13.4). |
 | contest `tally` | `sum` | [§10.1](10-tally.md) | Publishes totals per tally group and nothing about a single ballot. Soundness: the hash alone. |
 | | `open` | [§10.2](10-tally.md) | Publishes the marks of every ballot for the contests of its mix unit, in shuffled order. Per-option totals: the hash alone. Grouping into ballots: the shuffle type (§13.5). Unlinking from the voter: one mixing guardian keeps its permutation secret, and the group holds. A rare combination of marks, a long ranking or a write-in text can single a ballot out for someone who knows what to look for. |
-| contest `shuffle` | none registered | [§10.2](10-tally.md) | PENDING(shuffle-algorithm). |
+| contest `shuffle` | `tw-rows` | [§10.2](10-tally.md) | That the opened ballots are the counted ballots, each with its own marks: discrete logarithms in the suite group at the time of mixing, and the suite hash (§13.5). Per-option totals do not depend on it. |
 | contest write-in mode | `registered` | [§6.7](06-ballot.md) | No free text enters the record. |
 | | `counter` | | The number of write-in votes is a sum-path total. The text is shuffled on its own and opened only where the write-in total could change the outcome. |
 | | `open` | | The text is opened with its ballot. Free text can mark a ballot. |
@@ -213,12 +224,17 @@ can be compared from the text.
 | | `webauthn-es256` | | Authenticity of a ballot: ECDSA on P-256 alone, neither adversary (§13.8). The key stays in the authenticator. |
 | `policy.castAsIntended` | `draft-check` | [§11.1](11-cast-as-intended.md) | A device that encrypts other marks than the voter's is caught when the draft it built is challenged. Detection rests on voters who challenge, and on the device not knowing in advance which draft will be cast. |
 | | `second-device` | [§11.2](11-cast-as-intended.md) | The recomputation and the inclusion check run on a device the first one does not control. |
-| `policy.exports` | with `participation` | [§10.4](10-tally.md) | A signed list of the handles with a counted return. |
-| | without | | No such list. Under the public voter tag the log shows which handles returned a ballot in either case; naming a voter needs the office's file. |
 | `policy.minimumGroupSize` | a number m | [§10.5](10-tally.md) | No published subtotal and no shuffled unit covers fewer than m ballots, except where no larger set exists. A small m shows how small groups voted. |
-| `policy.fingerprints` | `shake256-48` | [§8.1](08-lifecycle.md) | A closed record fixes its content while SHA-256 or SHAKE256 holds. With an empty list: while SHA-256 holds. |
 | `authorities.guardians` | k of n | [§9.1](09-guardians.md) | Secrecy: fewer than k collude. The count needs k: the absence of n − k + 1 guardians stops it. |
-| `authorities.witnesses`, `authorities.canvass` | a threshold t of m members | [§7.4](07-log.md), [§8.1](08-lifecycle.md) | Two differing closes of one kind need at least 2t − m members to have signed both. |
+| `authorities.witnesses`, `authorities.canvass` | a threshold t of m members | [§7.4](07-log.md), [§8.1](08-lifecycle.md) | Two differing closes of one kind need at least 2t − m members to have signed both; with t at or below half of m, none. |
+
+Two things bear on the same properties and are not declared choices today.
+Under the public voter tag the log shows which handles returned a ballot, and
+the canvass may add a signed list of the handles with a counted return
+([§5.6](05-roll-credentials.md)); naming a voter needs the office's file in
+either case. And a close carries the fingerprints its signers wrote
+([§8.1](08-lifecycle.md)): with `shake256-48` a closed record fixes its
+content while SHA-256 or SHAKE256 holds, without it while SHA-256 holds.
 
 ## 13.8 Platform algorithms on the voter's side
 
