@@ -499,7 +499,12 @@ canonical encoding and the aggregate bound on accepted packets.
 exact contest sequence and distinct, known selected names within each
 limit. `Aligned.atContest` identifies the corresponding input and output
 row at any authorized contest index. `column_at` gives one exactly when
-the corresponding canonical option was selected. The signed fixture
+the corresponding canonical option was selected. [ChoiceBounds](../SafeVote/Format2/ChoiceBounds.lean) proves the definition
+parser enforces distinct canonical option names and a per-column bound
+of one. For each mapped row, `Mapped.row` proves the number of ones
+equals the number of selected names and meets the vote limit.
+`Mapped.guards` establishes the row count, each width and mark bound,
+and the aggregate guard before any nonce is drawn. The signed fixture
 checks the resulting ciphertext and proof bytes. These checks cannot
 establish the correctness of a client's displayed labels.
 

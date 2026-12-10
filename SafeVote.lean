@@ -88,6 +88,7 @@ import SafeVote.Format2.DraftSession
 import SafeVote.Format2.DraftChoices
 import SafeVote.Format2.PrivateDraft
 import SafeVote.Format2.PresentedMarks
+import SafeVote.Format2.ChoiceBounds
 import SafeVote.Format2.PreparedStatement
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.DefinitionSelection
