@@ -302,6 +302,7 @@ help:
 	  'make wasm-seal-benchmark  Time browser ballot preparation and proof checking' \
 	  'make wasm-fixed-device  Test experimental sealing on two offline synthetic ballots' \
 	  'make wasm-seal-device  Build the offline ballot preparation test' \
+	  'make wasm-tally-device  Build an offline signed format 2 test for a phone' \
 	  'make wasm-device  Build a portable, offline recount test for a phone' \
 	  'make wasm-recount-benchmark  Measure streaming, memory and cancellation' \
 	  'make web        Build all offline browser assets' \
@@ -432,6 +433,17 @@ wasm-device: wasm build node_modules/.safevote-stamp browser-install
 wasm-device-test: wasm-device
 	node wasm/test-device.ts $(RECOUNT_FIXTURE)
 	SV_ENGINE=webkit node wasm/test-device.ts $(RECOUNT_FIXTURE)
+
+# Signed, synthetic SVT1 evidence. This page is never installed in build/web.
+TALLY_BALLOTS ?= 4
+.PHONY: wasm-tally-device wasm-tally-device-test
+wasm-tally-device: build node_modules/.safevote-stamp browser-install
+	python3 wasm/build.py --fetch --format2
+	node wasm/tally-device.ts "$(TALLY_BALLOTS)"
+
+wasm-tally-device-test: wasm-tally-device
+	SV_ENGINE=chromium node wasm/test-tally-device.ts "$(TALLY_BALLOTS)"
+	SV_ENGINE=webkit node wasm/test-tally-device.ts "$(TALLY_BALLOTS)"
 
 # Developer-only, fixed public inputs. Never installs the instrumented reactor.
 .PHONY: wasm-profile

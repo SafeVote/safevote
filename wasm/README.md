@@ -204,6 +204,29 @@ does not bound total process memory. Two large recounts can exceed the
 normal 30-second worker timeout. Treat cancellation and timeouts as
 incomplete checks. Never display them as a conflict or a successful count.
 
+### Test a signed tally on a phone
+
+Run `make wasm-tally-device` to build `build/device/tally-4.html`.
+Set `TALLY_BALLOTS=16` or any whole number from 1 to 64 to change the
+file name and election size. Copy just that file to a test device and
+open it in a browser that runs local HTML with workers. Use **Run test**
+with the page in the foreground. The optional second check compares two
+copies of the same synthetic record. It measures the cost of replaying
+both records and makes no claim about independent sources.
+
+The [page generator](tally-device.ts) embeds the public module, a signed
+test packet and the native outputs. It accepts no personal data. Each
+trial creates a fresh worker. Record the module hash, browser, device
+model, OS, ballot count and several timing samples. The page flags steps
+over the usual 30 seconds and allows ten minutes per step. Cancel during
+each operation and confirm a retry works. Collect peak process memory
+separately with device tools. The page does not upload or persist results.
+
+Run `make wasm-tally-device-test` for [offline checks](test-tally-device.ts)
+in Chromium and WebKit at a 320-pixel viewport. They exercise cancellation,
+retry, timeouts and unavailable workers. Physical measurements are still
+needed.
+
 ### Profile the signed recount locally
 
 Run `python3 wasm/build.py --fetch --profile-tally` with the pinned Node
@@ -230,7 +253,7 @@ python3 wasm/build.py --fetch --profile-tally --tally-ballots 4 --tally-ballots 
 
 The [benchmark](benchmark-tally.ts) runs offline with a fresh worker per size.
 It checks byte equality with native Lean, records initialization separately,
-and flags times above 30 seconds. Only this benchmark allows ten minutes.
+and flags times above 30 seconds. The benchmark allows ten minutes per step.
 To compare two trusted local builds with the same exports, save the old
 module outside the build directory, rebuild and run
 `SV_ENGINE=webkit node wasm/benchmark-tally.ts --compare /tmp/baseline.wasm 4 16`.

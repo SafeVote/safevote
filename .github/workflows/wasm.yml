@@ -91,5 +91,10 @@ jobs:
           python3 wasm/build.py --format2
           SV_ENGINE=chromium node wasm/test-format2.ts
           SV_ENGINE=webkit node wasm/test-format2.ts
+      - name: Exercise the signed tally device page offline
+        run: |
+          node wasm/tally-device.ts 4
+          SV_ENGINE=chromium node wasm/test-tally-device.ts 4
+          SV_ENGINE=webkit node wasm/test-tally-device.ts 4
       - name: Check public arithmetic paths on synthetic inputs
         run: make wasm-profile
