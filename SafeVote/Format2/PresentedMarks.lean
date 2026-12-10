@@ -1,4 +1,4 @@
-import SafeVote.Format2.DraftPresentation
+import SafeVote.Format2.DraftSelection
 
 /-! # From a named selection packet to a displayed option's mark
 
@@ -80,5 +80,53 @@ theorem Position.atPreparation {raw : Bytes} (p : Position c id)
     refine ⟨selected, marks, named, ?_, by simpa [found] using cell⟩
     change (a.style.ballot.contests.zip m.marks)[i]? = _
     simp [List.getElem?_zip_eq_some, row, found]
+
+/-- Every accepted interactive packet refers to a rendered view under
+    this authorization and decodes back into the reordered input. -/
+theorem packet_checked {request : DraftSelection.Request} {raw : Bytes}
+    (ok : DraftSelection.packet a request = .ok raw) :
+    ∃ view input, render a = .ok view ∧
+      request.view = Hash.Sha256.Hex.encode (sha view) ∧
+      request.rows.map ChoiceWire.Contest.contestId = a.style.order ∧
+      ChoiceWire.read raw = .ok input ∧
+      DraftSelection.reorder request.rows a.style.ballot.contests = .ok input.contests.val ∧
+      input.styleId = a.style.ballot.id ∧ input.amendment = a.snapshot.binding.amendment := by
+  unfold DraftSelection.packet at ok
+  obtain ⟨view, rendered, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, same, ok⟩ := Box.bind_ok.mp ok
+  unfold DraftSelection.encode at ok
+  obtain ⟨_, order, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨rows, reordered, ok⟩ := Box.bind_ok.mp ok
+  split at ok
+  · rename_i bound
+    let input : ChoiceWire.Input := ⟨a.snapshot.binding.amendment, a.style.ballot.id, ⟨rows, bound⟩⟩
+    obtain ⟨_, limit, ok⟩ := Box.bind_ok.mp ok
+    have count : input.count ≤ 2048 := of_decide_eq_true (Box.require_ok.mp limit)
+    have encoded : ChoiceWire.codec.encode input = raw := Box.pure_ok.mp ok
+    rw [← encoded]
+    exact ⟨view, input, rendered, eq_of_beq (Box.require_ok.mp same),
+      eq_of_beq (Box.require_ok.mp order), ChoiceWire.read_encode input count, reordered, rfl, rfl⟩
+  · cases ok
+
+/-- A cell supplied to the sealing loop records membership in the original
+    display-order request, even after conversion to the canonical packet. -/
+theorem Position.interactive {request : DraftSelection.Request} {raw : Bytes}
+    (p : Position c id) (accepted : DraftSelection.packet a request = .ok raw)
+    {m : DraftChoices.Mapped a raw} (resolved : DraftChoices.resolve a raw = .ok m)
+    (row : a.style.ballot.contests[i]? = some shape)
+    (active : (AuthenticatedDraft.current v).contests.find?
+      (fun t => t.shape.id == shape.id) = some c)
+    (seed : Nonce.Seed) :
+    DraftChoices.beginReview a seed raw = DraftSession.beginAuthorized a seed m.marks ∧
+    ∃ r marks, request.rows.find? (fun t => t.contestId == shape.id) = some r ∧
+      (a.snapshot.style.contests.zip m.marks)[i]? = some (shape, marks) ∧
+      marks[p.index]? = some (if id ∈ r.selected.val then 1 else 0) := by
+  obtain ⟨_, input, _, _, _, decoded, reordered, _, _⟩ := packet_checked accepted
+  have eq := Except.ok.inj (decoded.symm.trans m.decoded)
+  subst input
+  obtain ⟨r, placed, found, named⟩ := DraftSelection.reorder_at reordered row
+  obtain ⟨action, selected, marks, atRow, paired, bit⟩ := p.atPreparation resolved row active seed
+  simp [ChoiceWire.Input.choices, placed, named] at atRow
+  exact ⟨action, r, marks, found, paired, by simpa only [atRow] using bit⟩
 
 end SafeVote.Format2.DraftPresentation

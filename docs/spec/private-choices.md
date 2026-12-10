@@ -74,7 +74,11 @@ digest yields `ballot.state`. Missing, repeated or reordered contest rows
 yield `ballot.style`. Lean moves the whole named rows into definition
 order and supplies the authenticated style and state for the canonical
 packet below. Both paths use the same option checks, sealing and
-single-use review. The host must discard stale selections on any change
+single-use review. The [checked mapping](../assurance.md#preparing-against-a-witnessed-prefix)
+links the parsed display-order request to the mark supplied to preparation.
+The [signing request proof](../../SafeVote/Format2/PreparedStatement.lean)
+also identifies the resulting part digest in the unsigned header.
+The host must discard stale selections on any change
 of account or presentation. This hash does not prove what the user saw.
 
 ## Input

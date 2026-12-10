@@ -438,17 +438,37 @@ option in one resolved selection and omitting it from another for the
 same authorization gives different matrices. `Position.atPreparation`
 shows that review passes this matrix to the authorized preparer and
 pairs the bit's row with the same contest in the sealing loop.
-These results end at the input to part construction. They do not
-prove that changing a mark must change a ciphertext or signing input.
 
 [DraftSelection](../SafeVote/Format2/DraftSelection.lean) re-renders the
 ballot under a newly checked authorization. It checks the hash of the
 presentation and the exact sequence of contest IDs before reordering.
 `reorder_at` proves that each resulting row is the original row found
-by contest ID, including all its selected names. The identity of the
-two presentations relies on SHA-256 collision resistance and an honest
+by contest ID, including all its selected names. In
+[PresentedMarks](../SafeVote/Format2/PresentedMarks.lean), `packet_checked`
+shows that a successful interactive conversion checked the presentation
+digest and display order and produced a packet that decodes to the
+reordered rows, authorized style and amendment digest.
+`Position.interactive` follows an option from this display-order request
+through successful resolution to its bit in the preparation loop.
+It assumes the checked option position and authorized contest lookup.
+The proofs begin with the parsed request. They do not cover parsing,
+the browser event, the display, or the host's collection of choices.
+The identity of the two presentations relies on SHA-256 collision resistance and an honest
 host hashing the bytes it displayed. The digest identifies a view, not
 a voter. The caller must keep the same pins, account and credential.
+
+[PreparedStatement](../SafeVote/Format2/PreparedStatement.lean) connects
+the same call to the sealer with the signing request. For any successful
+preparation, `prepared_at` locates the exact output of `sealPart` at its
+contest index and its SHA-256 digest at that index in the header.
+`signing_bytes` expands the bytes offered to the signer, including this
+array of contest IDs and digests. `Position.committed` combines these
+facts about the parts with the selected bit in the original parsed
+request, assuming successful conversion, resolution and preparation
+under one authorization. This is a proof of which inputs and outputs
+are connected. Correct encryption inside `sealPart`, collision resistance
+and platform signing remain separate obligations. In particular, these
+theorems do not prove that different marks must give different hashes.
 
 ### One-shot review session
 
