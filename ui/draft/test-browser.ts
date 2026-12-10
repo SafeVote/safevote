@@ -119,7 +119,7 @@ try {
   await control("confirm").click();
   await phase("done");
   await checkPage(page, "practice completed");
-  assert.deepEqual(await counts(), { started: 4, stopped: 4, draws: 2, forbidden: 0 });
+  assert.deepEqual(await counts(), { started: 5, stopped: 5, draws: 2, forbidden: 0 });
 
   await control("start").click();
   await phase("choosing");
@@ -131,7 +131,35 @@ try {
   await phase("opening");
   await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
   await phase("opening");
-  assert.deepEqual(await counts(), { started: 6, stopped: 6, draws: 3, forbidden: 0 });
+  assert.deepEqual(await counts(), { started: 7, stopped: 7, draws: 3, forbidden: 0 });
+
+  // The same account is eligible on both sides of a title and column amendment.
+  await control("start-update").click();
+  await phase("choosing");
+  const title = page.locator("legend bdi");
+  assert.equal(await title.textContent(), "Measure");
+  assert.equal(await control("updated").count(), 0);
+  await yes.check();
+  await control("prepare").click();
+  await phase("review");
+  assert.equal(await answer.locator("strong").textContent(), "yes");
+  await control("confirm").click();
+  await phase("refreshing");
+  assert.deepEqual(await counts(), { started: 10, stopped: 9, draws: 4, forbidden: 0 });
+  await phase("choosing");
+  assert(await control("updated").isVisible());
+  assert.equal(await title.textContent(), "Corrected measure");
+  assert.equal(await page.locator("input:checked").count(), 0);
+  assert(await control("prepare").isDisabled());
+  await checkPage(page, "practice updated");
+  await control("toggle/city/no").check();
+  await control("prepare").click();
+  await phase("review");
+  assert(await control("updated").isVisible());
+  assert.equal(await answer.locator("strong").textContent(), "no");
+  await control("confirm").click();
+  await phase("done");
+  assert.deepEqual(await counts(), { started: 12, stopped: 12, draws: 5, forbidden: 0 });
 
   // A missing entropy source must not create a worker or offer review.
   await control("start").click();
@@ -145,11 +173,11 @@ try {
   await control("prepare").click();
   await phase("error");
   await checkPage(page, "practice failed");
-  assert.deepEqual(await counts(), { started: 7, stopped: 7, draws: 3, forbidden: 0 });
+  assert.deepEqual(await counts(), { started: 13, stopped: 13, draws: 5, forbidden: 0 });
   assert.equal(unexpected, 0);
   console.log(
     chosenEngine(),
-    "offline practice verified selection, edit, skip, retirement, foreground loss and entropy failure",
+    "offline practice verified selection, edit, skip, amendment, renewed review, retirement, foreground loss and entropy failure",
   );
 } finally {
   await browser.close();

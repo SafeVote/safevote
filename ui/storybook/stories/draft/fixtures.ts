@@ -40,6 +40,7 @@ const blank: State = {
   ballot: null,
   selections: [],
   ready: false,
+  updated: false,
   reason: null,
 };
 const choosing: State = { ...blank, status: "choosing", ballot: example };
@@ -67,6 +68,10 @@ export const samples: Record<
   | "review"
   | "reviewSkipped"
   | "reviewMultiple"
+  | "refreshing"
+  | "corrected"
+  | "correctedReview"
+  | "refreshError"
   | "retiring"
   | "done"
   | "presentationError"
@@ -85,6 +90,10 @@ export const samples: Record<
   review: { ...marked, status: "review", ready: false },
   reviewSkipped: { ...skipped, status: "review", ready: false },
   reviewMultiple: { ...multiple, status: "review", ready: false },
+  refreshing: { ...blank, status: "refreshing" },
+  corrected: { ...choosing, updated: true },
+  correctedReview: { ...marked, status: "review", ready: false, updated: true },
+  refreshError: { ...blank, status: "error", reason: "refresh" },
   retiring: { ...blank, status: "retiring" },
   done: { ...blank, status: "done" },
   presentationError: { ...blank, status: "error", reason: "presentation" },

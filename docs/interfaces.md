@@ -14,6 +14,10 @@ The [Format 2 practice page](../ui/draft/README.md) uses the same session,
 view and host split. It renders the authenticated presentation directly
 from a local worker. The practice session keeps selections in memory,
 retires the worker before editing and has no signing or submission port.
+At finish, the host supplies a second bundled history to a new Lean worker.
+The session compares the returned bytes with its original presentation.
+Any change clears every answer and requires a new review. A failed refresh
+stops practice. The view never supplies the account or either history.
 
 ## The seam
 

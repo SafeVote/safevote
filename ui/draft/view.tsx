@@ -187,7 +187,14 @@ function BallotPage(props: Props): JSX.Element {
             <span />
             <span />
           </div>
-          <h1 tabindex="-1">{review() ? t("review") : t("choose")}</h1>
+          <h1 tabindex="-1" aria-describedby={props.state.updated ? "draft-update" : undefined}>
+            {review() ? t("review") : t("choose")}
+          </h1>
+          <Show when={props.state.updated}>
+            <p class="draft-update" id="draft-update" data-testid="updated">
+              {review() ? t("updatedReview") : t("updated")}
+            </p>
+          </Show>
           <Index each={ballot().contests}>
             {(contest, index) => (
               <Show
@@ -238,6 +245,15 @@ function BallotPage(props: Props): JSX.Element {
 
 export function DraftView(props: Props): JSX.Element {
   const status = createMemo(() => props.state.status);
+  const busy = () => {
+    const phase = status();
+    return phase === "loading" ||
+      phase === "preparing" ||
+      phase === "retiring" ||
+      phase === "refreshing"
+      ? t(phase)
+      : "";
+  };
   let page: HTMLDivElement | undefined;
   // Only a phase change moves focus. Changing a radio keeps the user's place.
   createEffect(
@@ -264,19 +280,11 @@ export function DraftView(props: Props): JSX.Element {
           <Match when={status() === "choosing" || status() === "review"}>
             <BallotPage {...props} />
           </Match>
-          <Match
-            when={status() === "loading" || status() === "preparing" || status() === "retiring"}
-          >
+          <Match when={busy()}>
             <div class="draft-message">
               <span class="draft-spinner motion-safe:animate-spin" aria-hidden="true" />
               <h1 tabindex="-1" aria-live="polite">
-                {t(
-                  props.state.status === "loading"
-                    ? "loading"
-                    : props.state.status === "preparing"
-                      ? "preparing"
-                      : "retiring",
-                )}
+                {busy()}
               </h1>
               <p>{t("wait")}</p>
               <Cancel {...props} action="cancel" />
@@ -287,9 +295,20 @@ export function DraftView(props: Props): JSX.Element {
               <BallotArt />
               <h1 tabindex="-1">{t("welcome")}</h1>
               <p>{t("explanation")}</p>
-              <Button size="lg" data-testid="start" onClick={() => props.send({ type: "start" })}>
-                {t("start")} <Arrow />
-              </Button>
+              <div class="draft-exercises">
+                <Button size="lg" data-testid="start" onClick={() => props.send({ type: "start" })}>
+                  {t("start")} <Arrow />
+                </Button>
+                <Button
+                  variant="outline"
+                  data-testid="start-update"
+                  aria-describedby="correction-help"
+                  onClick={() => props.send({ type: "startUpdate" })}
+                >
+                  {t("startUpdate")}
+                </Button>
+                <p id="correction-help">{t("correction")}</p>
+              </div>
               <p class="draft-privacy">{t("privacy")}</p>
             </div>
           </Match>
@@ -310,6 +329,13 @@ export function DraftView(props: Props): JSX.Element {
               <p>{status() === "done" ? t("cleared") : t(props.state.reason ?? "preparation")}</p>
               <Button size="lg" data-testid="start" onClick={() => props.send({ type: "start" })}>
                 {status() === "done" ? t("again") : t("retry")}
+              </Button>
+              <Button
+                variant="ghost"
+                data-testid="reset"
+                onClick={() => props.send({ type: "reset" })}
+              >
+                {t("back")}
               </Button>
             </div>
           </Match>

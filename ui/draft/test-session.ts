@@ -17,6 +17,7 @@ function bench(overrides: Partial<Ports> = {}) {
   const states: State[] = [];
   const session = createSession({
     present: async () => original,
+    refresh: async (bytes) => bytes,
     prepare: async (bytes, selections, signal) => {
       const i = calls.push({ bytes: bytes.slice(), selections, signal });
       bytes.fill(0); // A transfer or mutation must not corrupt the next draft.
@@ -99,6 +100,7 @@ function bench(overrides: Partial<Ports> = {}) {
       "preparing",
       "review",
       "retiring",
+      "refreshing",
       "done",
       "loading",
       "choosing",
@@ -292,6 +294,136 @@ for (const action of ["edit", "confirm"] as const) {
   const fresh = await b.send({ type: "start" });
   if (action === "edit") late.resolve();
   else late.reject(Error("stale"));
+  await setImmediate();
+  assert.equal(b.state(), fresh);
+}
+
+// The retiring review may not overlap a refresh. The new choices must
+// reference the new presentation even if all option IDs still exist.
+{
+  const changed = encode(text.replace("Corrected measure", "New measure"));
+  const scenarios: string[] = [];
+  const checked: Uint8Array[] = [];
+  const b = bench({
+    present: async (_, scenario) => {
+      scenarios.push(scenario);
+      return original;
+    },
+    refresh: async (shown, signal) => {
+      assert(!signal.aborted);
+      assert(b.calls.at(-1)?.signal.aborted);
+      assert.equal(b.retired.length, b.calls.length);
+      checked.push(shown.slice());
+      shown.fill(0);
+      return changed;
+    },
+  });
+  await b.send({ type: "startUpdate" });
+  await b.send(yes);
+  await b.send({ type: "prepare" });
+  const revised = await b.send({ type: "confirm" });
+  assert.equal(revised.status, "choosing");
+  assert.equal(revised.updated, true);
+  assert.equal(revised.ballot?.contests[0]?.title, "New measure");
+  assert.deepEqual(revised.selections, []);
+  assert(!revised.ready);
+  assert.equal(await b.send({ type: "prepare" }), revised);
+  assert.equal(await b.send({ type: "confirm" }), revised);
+  assert.equal(await b.send({ type: "startUpdate" }), revised);
+  await b.send(skip);
+  const review = await b.send({ type: "prepare" });
+  assert.equal(review.status, "review");
+  assert(review.updated);
+  assert.deepEqual(review.selections, [["city", []]]);
+  assert.deepEqual(b.calls[1]?.bytes, changed);
+  assert.deepEqual(await b.send({ type: "confirm" }), { ...b.initial, status: "done" });
+  assert.deepEqual(checked, [original, changed]);
+  await b.send({ type: "start" });
+  assert.deepEqual(scenarios, ["amendment", "standard"]);
+  assert(!b.state().updated);
+}
+
+// A same-length metadata-only change still discards an explicit skip.
+// A port that mutates the bytes it receives cannot mutate the comparison baseline.
+{
+  const b = bench({
+    refresh: async (bytes) => {
+      bytes.set(encode(text.replace('"size":12', '"size":13')));
+      return bytes;
+    },
+  });
+  const loaded = await b.send({ type: "start" });
+  await b.send(skip);
+  await b.send({ type: "prepare" });
+  assert.deepEqual(await b.send({ type: "confirm" }), { ...loaded, updated: true });
+}
+
+for (const refresh of [
+  async () => {
+    throw Error("private refresh details");
+  },
+  async () => encode(text.replace('"test"', '"live"')),
+  async () => Uint8Array.of(255),
+  async () => new Uint8Array(16 * 1024 * 1024 + 1),
+]) {
+  const b = bench({ refresh });
+  await b.choose();
+  await b.send({ type: "prepare" });
+  const failed = await b.send({ type: "confirm" });
+  assert.deepEqual(failed, { ...b.initial, status: "error", reason: "refresh" });
+  assert.deepEqual(b.retired, [1]);
+  assert.equal(await b.send({ type: "edit" }), failed);
+  assert.equal(await b.send({ type: "confirm" }), failed);
+  assert.equal((await b.send({ type: "startUpdate" })).status, "choosing");
+}
+
+{
+  let checks = 0;
+  const b = bench({
+    prepare: async () => ({
+      cancel: async () => {
+        throw Error("retirement failed");
+      },
+    }),
+    refresh: async () => {
+      checks++;
+      return original;
+    },
+  });
+  await b.choose();
+  await b.send({ type: "prepare" });
+  assert.equal((await b.send({ type: "confirm" })).reason, "retirement");
+  assert.equal(checks, 0);
+}
+
+for (const type of ["cancel", "reset", "background"] as const) {
+  const late = Promise.withResolvers<Uint8Array>();
+  const started = Promise.withResolvers<AbortSignal>();
+  let checks = 0;
+  const b = bench({
+    refresh: async (_, signal) => {
+      ++checks;
+      started.resolve(signal);
+      return late.promise;
+    },
+  });
+  await b.choose();
+  await b.send({ type: "prepare" });
+  const pending = b.send({ type: "confirm" });
+  const signal = await started.promise;
+  assert.deepEqual(b.state(), { ...b.initial, status: "refreshing" });
+  await b.send({ type: "confirm" });
+  await b.send({ type: "startUpdate" });
+  assert.equal(checks, 1);
+  assert.deepEqual(b.retired, [1]);
+  await b.send({ type });
+  assert(signal.aborted);
+  assert.equal(await pending, b.initial);
+  await b.choose();
+  const fresh = b.state();
+  if (type === "cancel") late.resolve(original);
+  else if (type === "reset") late.resolve(encode(text.replace("Example", "Other")));
+  else late.reject(Error("stale refresh"));
   await setImmediate();
   assert.equal(b.state(), fresh);
 }

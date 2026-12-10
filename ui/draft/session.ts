@@ -28,22 +28,35 @@ export interface State {
     | "preparing"
     | "review"
     | "retiring"
+    | "refreshing"
     | "done"
     | "error";
   readonly ballot: Ballot | null;
   readonly selections: readonly Selection[];
   readonly ready: boolean;
-  readonly reason: "presentation" | "preparation" | "retirement" | null;
+  readonly updated: boolean;
+  readonly reason: "presentation" | "preparation" | "retirement" | "refresh" | null;
 }
 export type Intent =
-  | { type: "start" | "prepare" | "edit" | "confirm" | "cancel" | "reset" | "background" }
+  | {
+      type:
+        | "start"
+        | "startUpdate"
+        | "prepare"
+        | "edit"
+        | "confirm"
+        | "cancel"
+        | "reset"
+        | "background";
+    }
   | { type: "toggle"; contest: string; option: string }
   | { type: "skip"; contest: string };
 interface Draft {
   cancel(): Promise<void>;
 }
 export interface Ports {
-  present(signal: AbortSignal): Promise<Uint8Array>;
+  present(signal: AbortSignal, scenario: "standard" | "amendment"): Promise<Uint8Array>;
+  refresh(presentation: Uint8Array, signal: AbortSignal): Promise<Uint8Array>;
   prepare(
     presentation: Uint8Array,
     selections: readonly Selection[],
@@ -102,6 +115,10 @@ function ordered<T extends Option>(
     }),
   );
 }
+function snapshot(bytes: Uint8Array): Uint8Array {
+  check(bytes instanceof Uint8Array && bytes.length > 0 && bytes.length <= 16 * 1024 * 1024);
+  return new Uint8Array(bytes);
+}
 function readBallot(bytes: Uint8Array): Ballot {
   const x: unknown = JSON.parse(
     new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
@@ -154,6 +171,7 @@ const blank: State = Object.freeze({
   ballot: null,
   selections: Object.freeze([]),
   ready: false,
+  updated: false,
   reason: null,
 });
 
@@ -229,7 +247,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
   // The operation identity prevents a late response replacing a later run.
   async function run(
     op: AbortController,
-    status: "loading" | "preparing" | "retiring",
+    status: "loading" | "preparing" | "retiring" | "refreshing",
     reason: NonNullable<State["reason"]>,
     work: () => Promise<void>,
   ): Promise<State> {
@@ -259,16 +277,17 @@ export function createSession(ports: Ports): Session<State, Intent> {
         return clear();
       case "cancel":
         return active ? clear() : current;
-      case "start": {
+      case "start":
+      case "startUpdate": {
         if (!["opening", "error", "done"].includes(current.status)) return current;
         const op = new AbortController();
         return run(op, "loading", "presentation", async () => {
-          const bytes = await ports.present(op.signal);
-          if (active !== op) return;
-          check(
-            bytes instanceof Uint8Array && bytes.length > 0 && bytes.length <= 16 * 1024 * 1024,
+          const bytes = await ports.present(
+            op.signal,
+            intent.type === "startUpdate" ? "amendment" : "standard",
           );
-          presentation = new Uint8Array(bytes);
+          if (active !== op) return;
+          presentation = snapshot(bytes);
           const ballot = readBallot(presentation);
           active = null;
           publish({ ...blank, status: "choosing", ballot });
@@ -292,19 +311,36 @@ export function createSession(ports: Ports): Session<State, Intent> {
       }
       case "edit":
       case "confirm": {
-        if (current.status !== "review" || !active || !draft) return current;
+        if (current.status !== "review" || !active || !draft || !presentation) return current;
         const op = active,
-          old = draft;
+          old = draft,
+          shown = presentation;
         draft = null;
         const resume =
           intent.type === "edit" ? { ...current, status: "choosing" as const, ready: true } : null;
         if (!resume) presentation = null;
-        return run(op, "retiring", "retirement", async () => {
-          await old.cancel();
-          if (active !== op) return;
+        await run(op, "retiring", "retirement", async () => old.cancel());
+        if (active !== op) return current;
+        active = null;
+        op.abort();
+        if (resume) return publish(resume);
+
+        // The host verifies continuity. Even a change outside the displayed
+        // labels invalidates the entire review, including explicit skips.
+        const refresh = new AbortController();
+        return run(refresh, "refreshing", "refresh", async () => {
+          const bytes = await ports.refresh(shown.slice(), refresh.signal);
+          if (active !== refresh) return;
+          const next = snapshot(bytes);
+          if (shown.length === next.length && shown.every((byte, i) => byte === next[i])) {
+            active = null;
+            publish({ ...blank, status: "done" });
+            return;
+          }
+          const ballot = readBallot(next);
+          presentation = next;
           active = null;
-          op.abort();
-          publish(resume ?? { ...blank, status: "done" });
+          publish({ ...blank, status: "choosing", updated: true, ballot });
         });
       }
       default:

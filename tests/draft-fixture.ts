@@ -132,3 +132,25 @@ export function draftFixture(): {
     ),
   };
 }
+
+// An unused credential remains authorized on both sides of the signed
+// title and column-order amendments. No private key is required.
+export function amendmentPractice(): {
+  handle: Buffer;
+  credential: Buffer;
+  evidence: Buffer;
+  next: Buffer;
+} {
+  const fields = definitionLines("tests/fixtures/amended-audit.txt");
+  const leaf = decode(limits, item(fields, 33));
+  assert(leaf.ok && isArray(leaf.value));
+  const handle = item(leaf.value, 0);
+  assert(handle instanceof Uint8Array);
+  const { prefixes } = amendedFixture(fields);
+  return {
+    handle: Buffer.from(handle),
+    credential: item(fields, 34),
+    evidence: item(prefixes, 0),
+    next: item(prefixes, 3),
+  };
+}
