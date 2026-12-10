@@ -345,6 +345,44 @@ authenticated current credential id, policy, complete authority list and
 revision at this log position. This code does not check roll membership,
 passkey derivation, WebAuthn assertions or inclusion in a trusted log.
 
+### Locked roll and credential succession
+
+[Roll.readHead](../SafeVote/Format2/Roll.lean) checks the supplied head digest
+and canonical bytes. Its layout proof fixes the order of reporting units,
+including empty ones. Counts add up to the nonzero size without wrapping.
+The readers bound CBOR expansion before building arrays.
+
+[Roll.audit and Roll.checkPath](../SafeVote/Format2/RollEvidence.lean) answer
+different questions. The full scan checks each leaf’s unit, strictly increasing
+handles within a unit, uniqueness across the roll, count and tree root. The
+personal check proves inclusion at one index in the declared unit range.
+For the same head bytes, `Member.at_index` says a successful personal check
+and a successful scan agree on the exact bytes there, or exhibit a SHA-256
+collision. The scan uses memory proportional to the roll. Ordering and global
+uniqueness are executable checks. The theorem uses the count and root.
+
+[Roll.verify](../SafeVote/Format2/RollHistory.lean) takes an independently
+authenticated election context, effective style, revision, ballot position
+and complete list of authorized changes for the handle. It checks positions
+strictly increase before the ballot, each old id matches, each new credential
+passes policy, and a void is permitted. It preserves the latest void cutoff.
+`Checked.succession` connects that chain to the credential in the signed header.
+`Checked.identity` connects the signed handle and style to the included leaf,
+the ordered contests to the supplied style, and the revision and definition
+state to the request. Roll changes do not increment the definition state.
+
+[Independent fixtures](../tests/RollEvidence.lean) cover two three-voter
+trees, a skipped empty unit, a real hybrid signature on synthetic data and
+a change that restores the same key under a different roll. The old signed
+ballot fails under the changed election code. [Reader tests](../tests/Roll.lean)
+include overflow, duplicate units and excessive allocation attempts.
+
+A personal proof cannot establish that later changes were disclosed. The
+caller must still authenticate the lock, both amendment signatures and the
+complete log prefix. A full election audit must also check every credential,
+eligibility, revision history and counted-set decisions. The fixture uses
+opaque credential digests for the two voters outside the signed example.
+
 ## Witnessed log of the format 2 draft
 
 The [format 2 draft](spec/07-log.md) keeps a record in a Merkle log whose checkpoints witnesses cosign. `SafeVote/Log` holds the verification of such a log: the tree of RFC 6962, the signed notes, checkpoints, cosignatures and tiles of the C2SP documents, and a quorum rule. The running record is still `sv-box-1` and nothing in it uses this yet. `Collide x y` says that x and y are different inputs to SHA-256 with the same digest. `CollideIn xs ys` says that such a pair exists with x in the first list and y in the second. `mthInputs`, `inclusionInputs` and `consistencyInputs` list every input hashed for a tree and when a proof is checked. A policy names a log, its witnesses and a threshold. A signer has one name and any number of keys, and has signed only if every one of its keys has. [Tree](../SafeVote/Log/Merkle.lean) · [Proofs](../SafeVote/Log/Sound.lean) · [Signature types](../SafeVote/Log/Signature.lean) · [Policy](../SafeVote/Log/Policy.lean) · [Accepted checkpoints](../SafeVote/Log/Quorum.lean) · [Tiles](../SafeVote/Log/Tiles.lean)

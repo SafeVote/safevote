@@ -33,6 +33,8 @@ test: proofs native archive remote-test engine-test sig-test
 	"$(LAKE)" env lean --run tests/ElectionContext.lean
 	"$(LAKE)" env lean --run tests/Credential.lean
 	"$(LAKE)" env lean --run tests/SignedBallot.lean
+	"$(LAKE)" env lean --run tests/Roll.lean
+	"$(LAKE)" env lean --run tests/RollEvidence.lean
 
 sig-test: build
 	node tests/test_sig.ts $(SIG)

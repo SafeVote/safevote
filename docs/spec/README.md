@@ -9,6 +9,7 @@ the current record unchanged. Format 2 is developed directly in Lean.
 | --- | --- |
 | [Integer ballots](../assurance.md#offline-integer-ballot) | Offline preparation and public verification for contests without encrypted write-in text. |
 | [Hybrid signatures](../assurance.md#signed-hybrid-ballots) | Checks a supplied current credential and both signature components. Eligibility and the authorized roll history must be established separately. |
+| [Voter roll](../assurance.md#locked-roll-and-credential-succession) | Structural audit, personal membership and signed ballot verification using a supplied change history. Lock authentication and extracting the complete history from the log remain open. |
 | [Browser checks](../../wasm/README.md#use-the-experimental-format-2-verifier) | A separate Wasm module checks binary encodings and log proofs against supplied roots. |
 
 There is no complete format 2 election runner or recount yet. This draft is

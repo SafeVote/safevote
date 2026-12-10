@@ -1,3 +1,4 @@
+import SafeVote.Cbor.Nodes
 import SafeVote.Format2.BallotHeader
 
 /-! # Format 2 ballot part binding
@@ -108,27 +109,6 @@ def nodeBudget (s : ContestShape) : Nat :=
   6 + s.columns * (3 + proof s.bound) +
     (if !s.ranked && s.votesAllowed < s.columns * s.bound then proof s.votesAllowed else 0) +
     (if s.textCiphertexts == 0 then 0 else 1 + 3 * s.textCiphertexts) + 32
-
-/-- Allocation guard only. Count pending children of definite arrays
-    without constructing any Values. Skip strings by byte length. On a
-    malformed head defer to the canonical decoder, which stops there or
-    earlier. Every successful preflight still requires full decoding. -/
-private def withinNodes (raw : ByteArray) : (fuel pending pos : Nat) → Bool
-  | _, 0, _ => true
-  | 0, _ + 1, _ => false
-  | fuel + 1, pending + 1, pos =>
-    if pos ≥ raw.size then true
-    else
-      let first := (Cbor.byte raw pos).toNat
-      let major := first / 32
-      let info := first % 32
-      if major = 1 ∨ 5 ≤ major ∨ 28 ≤ info then true
-      else match Cbor.argument raw raw.size .truncated info (pos + 1) with
-        | .error _ => true
-        | .ok (n, next) =>
-          let left := if major = 4 then pending + n else pending
-          let after := if major = 2 ∨ major = 3 then next + n else next
-          if left > fuel then false else withinNodes raw fuel left after
 
 /-- Verify one fetched body before releasing its value for proof checking. -/
 def bind (s : ContestShape) (expected : Digest) (raw : ByteArray) : Except String Value :=

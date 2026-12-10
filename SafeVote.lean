@@ -43,3 +43,6 @@ import SafeVote.Format2.ElectionContext
 import SafeVote.Format2.BallotContext
 import SafeVote.Format2.Credential
 import SafeVote.Format2.SignedBallot
+import SafeVote.Format2.Roll
+import SafeVote.Format2.RollEvidence
+import SafeVote.Format2.RollHistory
