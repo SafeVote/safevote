@@ -51,6 +51,15 @@ the same [SVB1 candidate](../docs/clients.md#private-format-2-test-sessions)
 as native Lean. Terminate with the abort signal during an in-flight call.
 An aborted review must start again with new randomness.
 
+The [guard](draft-lifecycle.ts) refuses hidden starts and terminates
+workers when the page becomes hidden, exits or freezes. Pending calls
+reject with `AbortError`. A later finish or cancel on a retired review
+fails with `session.consumed`. A worker that silently exits during
+completion causes a timeout. Returning to the foreground never resumes a
+review. Clear any host-side copy of the ballot and disregard a late
+platform signature. Real platform prompts that hide the browser would
+require a new review under this test policy.
+
 The [test](test-draft.ts) compares the tracker, signing bytes and full
 candidate with the independently signed fixture. It exercises changed
 and malformed prefixes, a bad signature, concurrent calls, cancellation,
@@ -81,7 +90,7 @@ candidate matched. Record phone model, OS and browser versions separately.
 
 `make wasm-draft-device-test` runs [offline tests](test-draft-device.ts)
 at 320 CSS pixels in both desktop engines. They check cancellation,
-retry, result clearing after a worker failure and the absence of calls
+retry, clearing on page exit, freeze and worker failure, and the absence of calls
 to storage or camera APIs. This cannot establish phone performance.
 
 ## Build

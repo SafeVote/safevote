@@ -1,5 +1,6 @@
 // Browser-only controller for the fixed offline test. No host files or network.
 import type { draftFixture } from "../tests/draft-fixture.ts";
+import { onBackground } from "./draft-lifecycle.ts";
 import { beginDraft, presentDraft } from "./draft-worker.ts";
 
 export type Sample = Record<
@@ -159,7 +160,13 @@ export function install(data: Sample): void {
   }
   run.addEventListener("click", () => void trial());
   cancel.addEventListener("click", () => active?.abort());
-  window.addEventListener("pagehide", () => active?.abort());
+  onBackground(() => {
+    // Clear synchronously, including on a page preserved in the back/forward cache.
+    active?.abort();
+    clearDisplay();
+    result.textContent = "";
+    show("ready", "Test cleared. Run again for a fresh test.");
+  });
   show("ready", "Ready to test this device.");
   run.disabled = false;
 }

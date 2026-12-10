@@ -450,6 +450,14 @@ confines each token to one worker on the single-threaded runtime shim. The sessi
 snapshots or new sessions. A delivery retry must reuse the saved signed
 submission, never a consumed token.
 
+The [browser lifecycle guard](../wasm/draft-lifecycle.ts) closes workers on
+a hidden document, page exit or freeze. The [tests](../wasm/test-draft.ts)
+dispatch those events and interrupt real worker operations. A separate
+worker simulates a silent exit while finishing. Its deadline expires
+and subsequent attempts fail. These are browser integration tests.
+They establish no secure erasure, hardware signing or guarantee that a
+particular operating system delivers an event before killing the process.
+
 ### Signed hybrid ballots
 
 [Credential.read](../SafeVote/Format2/Credential.lean) pins the canonical

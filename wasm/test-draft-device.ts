@@ -111,6 +111,15 @@ try {
     assert.equal(probe.started, probe.stopped);
   }
 
+  // Simulate foreground loss after rendering. A cache restore must not
+  // recover a previous ballot, worker or report.
+  await run.click();
+  await state("preparing");
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  await state("cancelled");
+  await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+  await state("cancelled");
+
   await run.click();
   for (const phase of phases) await state(phase);
   await state("passed");
@@ -134,8 +143,12 @@ try {
     assert(typeof ms === "number" && Number.isFinite(ms) && ms > 0);
   }
 
-  // Fail closed if a new worker cannot start. The preceding success must
-  // disappear, even when initialization fails before a task gets posted.
+  await page.evaluate(() => document.dispatchEvent(new Event("freeze")));
+  await state("ready");
+
+  // A second success must also disappear if a subsequent worker cannot start.
+  await run.click();
+  await state("passed");
   await page.evaluate(() => {
     globalThis.Worker = new Proxy(Worker, {
       construct() {
@@ -146,8 +159,8 @@ try {
   await run.click();
   await state("failed");
   assert.deepEqual(await page.evaluate(() => window.draftProbe), {
-    started: 7,
-    stopped: 7,
+    started: 11,
+    stopped: 11,
     forbidden: 0,
   });
   assert.equal(unexpected, 0);

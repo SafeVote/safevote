@@ -126,8 +126,59 @@ try {
       });
       stop.abort();
       await rejects(pending, "AbortError");
+      // Browser automation cannot suspend a real tab portably. Override only
+      // the visibility flag, dispatch on the actual event targets, and use
+      // independent real workers for each stage. No sleeps or worker races.
+      const original = Object.getOwnPropertyDescriptor(document, "hidden");
+      let hidden = false;
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+      try {
+        hidden = true;
+        await rejects(present(presentationInput()), "AbortError");
+        await rejects(begin(fresh()), "AbortError");
+        hidden = false;
+        for (const event of ["visibilitychange", "pagehide", "freeze"]) {
+          const [idle, signing] = await Promise.all([review(), review()]);
+          const interrupted = Promise.all([
+            rejects(present(presentationInput()), "AbortError"),
+            rejects(begin(fresh()), "AbortError"),
+            rejects(signing.finish(refresh()), "AbortError"),
+          ]);
+          hidden = event === "visibilitychange";
+          const target = event === "pagehide" ? window : document;
+          target.dispatchEvent(new Event(event));
+          await interrupted;
+          hidden = false;
+          document.dispatchEvent(new Event("visibilitychange"));
+          for (const expired of [idle, signing]) {
+            await rejects(expired.finish(refresh()), "session.consumed");
+            await rejects(expired.cancel(), "session.consumed");
+          }
+        }
+      } finally {
+        if (original) Object.defineProperty(document, "hidden", original);
+        else Reflect.deleteProperty(document, "hidden");
+      }
+      // A worker can disappear mid-finish without sending an error event.
+      // Simulate a completed review followed by silent termination. There
+      // must be a deadline and no retry against the same session.
+      const dropped = await PrivateDraft.beginDraft(
+        binary,
+        `onmessage=({data})=>{
+          if (data.kind !== 'begin') return self.close();
+          const reply=Uint8Array.from(atob('${data.review}'),c=>c.charCodeAt(0));
+          postMessage({kind:'begin',reply});
+        }`,
+        fresh(),
+        { timeoutMs: 1500 },
+      );
+      if (!dropped.ok) throw Error("missing synthetic review");
+      await rejects(dropped.finish(refresh()), "wasm-timeout");
+      await rejects(dropped.finish(refresh()), "session.consumed");
+      // A fresh visible session still completes after all interruptions.
       const start = performance.now();
       const first = await review();
+      document.dispatchEvent(new Event("visibilitychange"));
       const prepared = performance.now();
       const next = refresh();
       const done = first.finish(next);
@@ -208,7 +259,7 @@ try {
   assert(!unexpected, "unexpected browser activity");
   console.log(
     chosenEngine(),
-    "private test presentation, review, signature, refresh, cancellation and one-shot checks passed",
+    "private test presentation, review, signature, refresh, lifecycle and one-shot checks passed",
     result,
   );
 } finally {

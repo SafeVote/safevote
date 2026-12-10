@@ -1,5 +1,7 @@
 // Private host bridge for synthetic Format 2 ballots. One worker per review.
 // All election, choice, proof and signature checks run in Lean.
+import { onBackground } from "./draft-lifecycle.ts";
+
 type Bytes = Uint8Array<ArrayBuffer>;
 export type Job =
   | { kind: "present"; binary: Bytes; fields: [Bytes, Bytes, Bytes, Bytes, Bytes] }
@@ -100,6 +102,7 @@ function channel(source: string, signal: AbortSignal | undefined, timeoutMs: num
   function stop(error: Error = Error("session.consumed")) {
     if (closed) return;
     closed = true;
+    unsubscribe();
     worker.terminate();
     signal?.removeEventListener("abort", abort);
     if (pending) {
@@ -111,6 +114,7 @@ function channel(source: string, signal: AbortSignal | undefined, timeoutMs: num
   function abort() {
     stop(new DOMException("Cancelled", "AbortError"));
   }
+  const unsubscribe = onBackground(abort);
   signal?.addEventListener("abort", abort, { once: true });
   worker.addEventListener("error", (event) => {
     event.preventDefault();
@@ -118,6 +122,10 @@ function channel(source: string, signal: AbortSignal | undefined, timeoutMs: num
   });
   worker.addEventListener("messageerror", () => stop(Error("wasm-worker")));
   worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+    if (document.hidden) {
+      abort();
+      return;
+    }
     if (
       !pending ||
       !data ||
@@ -157,6 +165,7 @@ function channel(source: string, signal: AbortSignal | undefined, timeoutMs: num
   }
   let used = false;
   function take() {
+    if (document.hidden) abort();
     if (used || closed) throw Error("session.consumed");
     used = true;
   }
@@ -196,7 +205,7 @@ function channel(source: string, signal: AbortSignal | undefined, timeoutMs: num
 type Options = { signal?: AbortSignal; timeoutMs?: number };
 
 function checkWorker(source: string, signal: AbortSignal | undefined, timeoutMs: number) {
-  if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
+  if (signal?.aborted || document.hidden) throw new DOMException("Cancelled", "AbortError");
   if (
     typeof source !== "string" ||
     !source.length ||
