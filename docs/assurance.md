@@ -193,6 +193,23 @@ to the lower-level functions does not establish that relationship.
 refuse a prepared ballot after changing the definition, key, share order
 or amendment order.
 
+### Guardian coefficient proofs
+
+[GuardianProof](../SafeVote/Format2/GuardianProof.lean) checks the integer
+[§9.2 transcript](spec/09-guardians.md#92-the-ceremony-record). It takes the definition
+context, guardian count, threshold and index as inputs. All k responses share
+one challenge. Lean proves that equality of the bounded hash inputs fixes
+the public fields and that two accepted replies with distinct challenges
+and identical reconstructed commitments exhibit a discrete logarithm for
+each coefficient. This two-transcript result alone gives no extraction
+guarantee from one recorded proof.
+
+The [independent vector](../tests/GuardianProof.lean) includes an identity
+coefficient and a two-byte CBOR index. It tests substitutions of the
+context, commitments, transport bytes and responses. The transport key
+is opaque here. Authentication of the rows and replay of the ceremony
+are separate checks.
+
 ## Format 2 ballot context
 
 [BallotHeader.Binding.input_injective](../SafeVote/Format2/BallotHeader.lean)

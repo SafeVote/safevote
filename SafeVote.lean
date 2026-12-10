@@ -51,3 +51,4 @@ import SafeVote.Format2.RollPrefix
 import SafeVote.Format2.Admission
 import SafeVote.Format2.ElectionLock
 import SafeVote.Format2.LockedLog
+import SafeVote.Format2.GuardianProof
