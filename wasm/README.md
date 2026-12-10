@@ -114,13 +114,28 @@ Then supply each of the following byte strings preceded by its length.
 3. Roll proof hashes in path order, then the ballot parts in canonical
    contest order.
 
-No trailing bytes are allowed. The local cap is 4 MiB, 4,096 entries,
+A bundle with prior ballots or roll amendments appends one history
+section. Omit it when both counts are zero. Start with the four ASCII
+bytes `SVH1`, then the number of roll amendments in the whole view and
+the number of earlier ballot headers before the selected index. Use the
+same four-byte integers and length-prefixed byte strings as above.
+
+1. For each amendment supply its zero-based entry index, signed body and
+   replacement credential body, in strictly increasing position order.
+2. For each earlier ballot in log order supply its header body, credential
+   body, part count and parts in canonical order. For another handle the
+   credential is empty and the part count is zero. For the selected handle
+   supply all the evidence, even if the ballot was later voided.
+
+The section allows up to 256 parts per earlier ballot and 4,096 earlier
+parts in total. The [revision fixture](../tests/recorded-fixture.ts) gives
+both recordings against the same checkpoint. No trailing bytes are allowed.
+The local cap is 4 MiB, 4,096 entries,
 256 ceremony rows and commitment cells, 64 siblings and 256 parts.
 The [definition profile](../docs/assurance.md#pinned-definition-and-rules)
 is further capped at 256 contests, 1,024 options per contest, 2,048 columns,
-2³²−1 roll rows, zero write-in bytes and 16,384 derivations. This adapter
-provides no roll-amendment payloads or prior ballot bodies. It refuses
-records requiring those inputs. This framing is independent of the public
+2³²−1 roll rows, zero write-in bytes and 16,384 derivations. Definition amendments
+are still unsupported. This framing is independent of the public
 record format.
 
 ## Check the format 2 encoding in browsers

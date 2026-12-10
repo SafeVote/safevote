@@ -53,3 +53,71 @@ export function recordedFixture(): {
     expectedRecording,
   };
 }
+
+// A ten-entry checkpoint. The old ballot at 7 is voided by the signed
+// reissue at 8. The new credential signs revision two at 9.
+export function revisionFixture(): {
+  pin: string;
+  election: string;
+  tracker: string;
+  earlierTracker: string;
+  root: string;
+  current: Buffer;
+  earlier: Buffer;
+  refusals: [string, Buffer, string][];
+} {
+  const lines = readFileSync("tests/fixtures/revision.txt", "utf8").trim().split(/\r?\n/);
+  assert.equal(lines.length, 30);
+  const raw = (i: number) => Buffer.from(item(lines, i), "base64");
+  const frame = (i: number) => Buffer.concat([u32(raw(i).length), raw(i)]);
+  const base = (old: boolean) =>
+    Buffer.concat([
+      ...[old ? 7 : 9, 10, 6, 0, 0, 1].map(u32),
+      ...[0, 3, 4, old ? 28 : 5, 6, 7, old ? 27 : 8].map(frame),
+      ...Array.from({ length: 16 }, (_, i) => frame(i + 9)),
+      frame(old ? 29 : 25),
+    ]);
+  const suffix = (changes: number, prior: number) =>
+    Buffer.concat([Buffer.from("SVH1"), u32(changes), u32(prior)]);
+  const amendment = (index = 8, key = 5) => Buffer.concat([u32(index), frame(26), frame(key)]);
+  const previous = (key = 28, part = 29) =>
+    Buffer.concat([frame(27), frame(key), u32(1), frame(part)]);
+  const body = base(false);
+  const wire = (...extra: Buffer[]) => Buffer.concat([body, ...extra]);
+  const history = suffix(1, 1);
+  const current = wire(history, amendment(), previous());
+  return {
+    pin: raw(1).toString("hex"),
+    election: raw(2).toString("hex"),
+    tracker: "d062a2b8a0976c8ae3dcebcf4a947d9105327f06d6a507798bb2263e3d462a87",
+    earlierTracker: "2ad7dcb228f14cafb7538b0ee4e48693d322b6cc45afb58071f47c2c969e0a4e",
+    root: "ac9da87692aac0986e3e079d55b26aaae290534928f2a61771cce1f84c9fa3d1",
+    current,
+    earlier: Buffer.concat([base(true), suffix(1, 0), amendment()]),
+    refusals: [
+      ["omitted history", body, "row.missing"],
+      ["omitted amendment", wire(suffix(0, 1), previous()), "row.missing"],
+      ["omitted earlier ballot", wire(suffix(1, 0), amendment()), "row.missing"],
+      ["wrong position", wire(history, amendment(7), previous()), "encoding.shape"],
+      [
+        "duplicate position",
+        wire(suffix(2, 1), amendment(), amendment(), previous()),
+        "encoding.shape",
+      ],
+      ["out of range", wire(history, amendment(10), previous()), "encoding.shape"],
+      ["stale replacement key", wire(history, amendment(8, 28), previous()), "amend.credential"],
+      ["future key on earlier ballot", wire(history, amendment(), previous(5)), "row.body-digest"],
+      ["substituted earlier part", wire(history, amendment(), previous(28, 25)), "ballot.part"],
+      [
+        "extra earlier ballot",
+        wire(suffix(1, 2), amendment(), previous(), previous()),
+        "encoding.shape",
+      ],
+      ["empty extension", wire(suffix(0, 0)), "invalid-wire"],
+      ["huge count", wire(suffix(0xffffffff, 1)), "limits.exceeded"],
+      ["part count", wire(history, amendment(), frame(27), frame(28), u32(257)), "limits.exceeded"],
+      ["short field", current.subarray(0, -1), "invalid-wire"],
+      ["trailing data", Buffer.concat([current, u32(0)]), "invalid-wire"],
+    ],
+  };
+}

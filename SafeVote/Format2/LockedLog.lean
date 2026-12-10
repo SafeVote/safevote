@@ -132,6 +132,9 @@ def events (config : Config) (leaf : Roll.Leaf) (budget : ContestRandomness.Budg
         let _ ← SignedBallot.verify request.snapshot config.policy budget
           ⟨item.credential, entry, item.header, item.parts⟩
         result := Admission.Event.ballot h.revision :: result
+      else
+        -- Only the entry-bound header is consumed for a different handle.
+        require (item.credential.size == 0 && item.parts.isEmpty) "encoding.shape"
     else if entry.rowType.val == "roll-amend" then
       if let change :: tail := pending then
         if change.position.toNat == i then

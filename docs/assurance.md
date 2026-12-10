@@ -581,6 +581,33 @@ processing. They cannot show whether each guardian actually received,
 decrypted or erased a share. Private HPKE transport, eligibility, a full
 audit of all handles, closing and counting remain separate work.
 
+### Recorded ballot history
+
+The [local evidence reader](../SafeVote/Format2/HistoryWire.lean) accepts
+a bounded extension after the selected ballot’s parts. It supplies a body
+and replacement credential for each roll amendment, and every earlier
+ballot header in order. Only earlier ballots with the selected handle carry
+credentials and parts. A foreign header is bound to its entry, without a
+claim about that voter’s signature or proofs.
+
+[Attachments.attach_ok](../SafeVote/Format2/Attachments.lean) proves
+that a successful merge preserves the exact raw entry list and recovers
+the indexed payloads in order. The [tests](../tests/Attachments.lean)
+exercise duplicate, out-of-order and out-of-range positions and 32,768-row
+sparse and dense lists. The reader still checks each attachment against
+the signed log. The merge theorem alone says nothing about signatures.
+
+The [ten-entry test election](../tests/fixtures/revision.txt) uses the
+reissue policy. An initial ballot at position 7 is followed by a signed
+credential change at 8 that voids the first ballot and a second ballot
+at 9 under the replacement key. Independent Python framing, integer proofs
+and hashes and Node/OpenSSL signatures give two trackers and a shared
+checkpoint root. The [CLI tests](../tests/test_recorded.ts) verify either
+position against that checkpoint and reject skipped history, swapped
+credentials, wrong positions and substituted parts. The first ballot
+remains recorded even though the signed amendment voided it. Verifying
+a position does not establish which ballot is counted at close.
+
 ## Witnessed log of the format 2 draft
 
 The [format 2 draft](spec/07-log.md) keeps a record in a Merkle log whose checkpoints witnesses cosign. `SafeVote/Log` holds the verification of such a log: the tree of RFC 6962, the signed notes, checkpoints, cosignatures and tiles of the C2SP documents, and a quorum rule. The running record is still `sv-box-1` and nothing in it uses this yet. `Collide x y` says that x and y are different inputs to SHA-256 with the same digest. `CollideIn xs ys` says that such a pair exists with x in the first list and y in the second. `mthInputs`, `inclusionInputs` and `consistencyInputs` list every input hashed for a tree and when a proof is checked. A policy names a log, its witnesses and a threshold. A signer has one name and any number of keys, and has signed only if every one of its keys has. [Tree](../SafeVote/Log/Merkle.lean) · [Proofs](../SafeVote/Log/Sound.lean) · [Signature types](../SafeVote/Log/Signature.lean) · [Policy](../SafeVote/Log/Policy.lean) · [Accepted checkpoints](../SafeVote/Log/Quorum.lean) · [Tiles](../SafeVote/Log/Tiles.lean)

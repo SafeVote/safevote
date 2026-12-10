@@ -37,9 +37,9 @@ for the command-line regression test. The [recorded-ballot test](../wasm/test-re
 browser API. Lean derives the roster, keys and policy from the pinned
 definition and the signed ceremony. The test compares the tracker, root
 and position with independently computed values. It rejects changes to the
-mode, pins, framing, ceremony order and encrypted part. This first bundle
-supports one selected ballot without earlier revisions or roll changes.
-It has no bearing on whether that ballot ultimately counted.
+mode, pins, framing, ceremony order and encrypted part. The [history extension](assurance.md#recorded-ballot-history)
+also carries earlier headers and credential changes. An earlier ballot
+can still be verified as recorded after a later change voids it.
 
 The checkpoint vectors exposed a wasm32 compiler configuration error. The
 pinned Lean header writes an eight-byte scalar literal into one pointer
