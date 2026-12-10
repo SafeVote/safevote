@@ -504,6 +504,21 @@ candidate if and only if the composite signature verifier accepts the
 original signing input under the authorized key. Equal roots alone are
 insufficient for this statement. It assumes the same checked report.
 
+[ReviewRenewal](../SafeVote/Format2/ReviewRenewal.lean) removes the
+identical-report assumption for a replacement witness note. In
+`DraftSession.replay_renewed_iff`, both reports verify in test mode under
+the same definition and election pins. Only the note may differ. Replaying
+the unchanged rows preserves the ceremony, checkpoint origin, size and
+root, and the account at each lookup. Thus the original credential is
+still authorized and yields the same ballot snapshot. Given the original
+successful preparation and the runtime returning exactly that review,
+completion again succeeds exactly when the original signature check
+accepts. The signatures on the note may appear in a different order or
+come from a different accepted quorum. This proves neither freshness nor
+witness independence. For more general changes, `replay_reauthorized_iff`
+requires separate evidence of reauthorization and snapshot equality,
+and completion also requires the same checkpoint identity.
+
 [PrivateDraft](../SafeVote/Format2/PrivateDraft.lean) extends the proof to
 the Lean entry point used by the native and Wasm adapters. For a request
 within the size limit and a 32-byte seed, `select_malformed` preserves the

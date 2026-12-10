@@ -383,3 +383,66 @@ theorem replay_iff {t : Token} {w : Void IO.RealWorld}
   exact complete_iff (a := a) (d := d) (signature := signature) authorized prepared
 
 end SafeVote.Format2.DraftSession
+
+namespace SafeVote.Format2.DraftSession
+open Profile
+
+private theorem prepare_same {s s' : DraftBallot.Snapshot} {seed : Nonce.Seed}
+    {marks : List (List Nat)} {d : DraftBallot.Reviewed s Audit.work}
+    (same : s = s') (prepared : DraftBallot.prepare s Audit.work seed marks = .ok d) :
+    ∃ d', DraftBallot.prepare s' Audit.work seed marks = .ok d' ∧
+      d.val = d'.val ∧ DraftBallot.signingInput d = DraftBallot.signingInput d' := by
+  subst s'
+  exact ⟨d, prepared, rfl, rfl⟩
+
+variable {pin code pin' code' handle : Digest} {x y : AdmissionWire.Input}
+    {before : AdmissionReport.Checked .test pin code x false}
+    {after : AdmissionReport.Checked .test pin' code' y false}
+    {credential : Bytes}
+    {a : AuthenticatedDraft.Authorized before handle credential}
+    {b : AuthenticatedDraft.Authorized after handle credential}
+
+/-- The same credential body produced both authorizations. The public
+    key agrees without any assumption about collisions or policy equality. -/
+private theorem credential_same (a : AuthenticatedDraft.Authorized before handle credential)
+    (b : AuthenticatedDraft.Authorized after handle credential) : a.credential = b.credential := by
+  have id : a.old.current.id = b.old.current.id :=
+    Subtype.ext ((Credential.read_ok a.read).1.symm.trans (Credential.read_ok b.read).1)
+  have read := a.read
+  rewrite [id] at read
+  exact (Credential.read_unique read b.read).resolve_right fun h => h.1 rfl
+
+/-- A second verified packet may carry a different witness envelope.
+    Reauthorization for the same handle and credential and an unchanged
+    derived snapshot suffice to reuse the initial preparation proof. The
+    checkpoint identity is still required by the actual token check. -/
+theorem replay_reauthorized_iff {t : Token} {w : Void IO.RealWorld}
+    {definition election evidence signature : Bytes}
+    {d : DraftBallot.Reviewed a.snapshot Audit.work}
+    {seed : Nonce.Seed} {marks : List (List Nat)}
+    (prepared : AuthenticatedDraft.prepare a seed marks = .ok d)
+    (taken : TookReview (a := a) t w d)
+    (pinned : DefinitionReport.digest definition = .ok pin')
+    (coded : DefinitionReport.digest election = .ok code')
+    (packet : AdmissionWire.read evidence = .ok y)
+    (verified : AdmissionReport.verify .test pin' code' y = .ok after)
+    (authorized : AuthenticatedDraft.authorize after handle credential = .ok b)
+    (snapshot : a.snapshot = b.snapshot) :
+    (∃ c, (finishFrom t definition election evidence signature w).val = .ok c) ↔
+    SameCheckpoint before after ∧
+      Sig.verify (.composite SignedBallot.algorithm) a.credential.pub.val
+        (DraftBallot.signingInput d) signature SignedBallot.context = true := by
+  by_cases same : SameCheckpoint before after
+  · obtain ⟨d', made, body, input⟩ := prepare_same snapshot prepared
+    have taken' : TookReview (a := b) t w d' := by
+      unfold TookReview at taken ⊢
+      rewrite [identityOf_eq_iff.mpr same, body, input] at taken
+      exact taken
+    rewrite [and_iff_right same, credential_same a b, input]
+    exact replay_iff (a := b) (d := d') authorized made taken' pinned coded packet verified
+  · refine iff_of_false ?_ (fun h => same h.1)
+    rintro ⟨c, done⟩
+    rewrite [replay_checked taken pinned coded packet verified] at done
+    exact same (complete_ok (before := before) (after := after) rfl done)
+
+end SafeVote.Format2.DraftSession
