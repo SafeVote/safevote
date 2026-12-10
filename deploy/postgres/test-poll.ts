@@ -9,6 +9,8 @@ import { openPostgresRecordingStore } from "./format2.ts";
 import { replayPoll } from "./replay.ts";
 
 const socket = process.argv[2] ?? "";
+const flags = process.argv.slice(3);
+assert.deepEqual(flags, flags.length ? ["--container"] : []);
 assert.match(socket, /^\/tmp\/safevote-pg-[a-zA-Z0-9]+$/);
 assert(lstatSync(socket).isDirectory());
 const login = "sv_poll";
@@ -51,7 +53,7 @@ const provision = spawnSync(process.execPath, ["deploy/postgres/provision-poll.t
 if (provision.error) throw provision.error;
 assert.equal(provision.status, 0, "PostgreSQL provisioning failed");
 
-const poll = spawnSync(process.execPath, ["tests/test_poll.ts", "--postgres"], {
+const poll = spawnSync(process.execPath, ["tests/test_poll.ts", "--postgres", ...flags], {
   stdio: "inherit",
   env,
 });

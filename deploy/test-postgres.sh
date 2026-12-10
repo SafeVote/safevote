@@ -21,4 +21,6 @@ trap 'exit 1' INT TERM
 "$PG_BINDIR/initdb" -D "$d/data" -U sv_owner -E UTF8 --no-locale \
   --auth-local=trust --auth-host=reject >/dev/null
 "$PG_BINDIR/pg_ctl" -D "$d/data" -l "$d/server.log" -o "-c listen_addresses='' -p 5432 -k $d" -w start >/dev/null
-node "${1:-deploy/postgres/test.ts}" "$d"
+script=${1:-deploy/postgres/test.ts}
+if [ "$#" -gt 0 ]; then shift; fi
+node "$script" "$d" "$@"

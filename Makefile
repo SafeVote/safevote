@@ -358,6 +358,8 @@ help:
 	  'make postgres-poll-test  Rehearse the poll on a disposable PostgreSQL cluster' \
 	  'make review-election  Create and approve a Format 2 test election with a passkey' \
 	  'make organizer  Start the older Format 1 practice workspace' \
+	  'make poll-image       Build the standalone Format 2 PostgreSQL image' \
+	  'make poll-image-test  Run the packaged election end to end in Docker on Linux' \
 	  'make stack      Start the Format 1 container rehearsal' \
 	  'make wasm-dev   Run the rehearsal with Lean WebAssembly in the browser' \
 	  'make wasm-test  Check browser Lean in Chromium and WebKit' \
@@ -546,6 +548,15 @@ organizer: doctor legacy-web remote/organizer/node_modules/.safevote-stamp
 .PHONY: publish-test stack stack-down
 publish-test:
 	node publication/test.ts
+
+# Linux host networking keeps both sites bound to the local loopback interface.
+# The test runner independently checks the results with its own native and Wasm builds.
+.PHONY: poll-image poll-image-test
+poll-image:
+	docker build --target poll -f deploy/container/Dockerfile -t safevote-poll:local .
+
+poll-image-test: poll-image poll-cli receipt browser-install deploy/node_modules/.safevote-stamp
+	./deploy/test-postgres.sh deploy/postgres/test-poll.ts --container
 
 # Container rehearsal. CI runs the default services. See deploy/container/README.md.
 stack:

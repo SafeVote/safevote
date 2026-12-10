@@ -1,10 +1,25 @@
 # Local container stack
 
-**This stack still runs Format 1.** For the Format 2 voter and organizer, use [the local poll](../../docs/organizer.md#run-a-complete-format-2-test-election) or `make hosted-format2-browser-test` with a disposable PostgreSQL cluster. The [cutover checklist](../../docs/open-work.md#replace-format-1) tracks what the container still needs.
+**The Compose stack still runs Format 1.** The [standalone poll image](#format-2-poll-image) uses Format 2. For the Format 2 voter and organizer, use [the local poll](../../docs/organizer.md#run-a-complete-format-2-test-election) or `make hosted-format2-browser-test` with a disposable PostgreSQL cluster. The [cutover checklist](../../docs/open-work.md#replace-format-1) tracks what the container still needs.
 
-**The default services and the hosted profile are rehearsed in CI on Linux x86-64. The development container has never been run.** The [container workflow](../../.github/workflows/container.yml) builds the image and runs two jobs whenever these files change. The first starts the election, organizer and voter services. It checks that both sites answer and report healthy and that each service runs as a non-root user and cannot write its own files. It then casts one practice ballot from the command line, verifies the signed receipt, closes a two-minute election and has the verifier in the image find that receipt counted in the served record. The second does the same through the hosted profile: the ingress serves the provisioned election over TLS, reserves a signed ballot and refuses an unsigned one, the stand-in archive retains the ballot and signs its receipt, and after the close the verifier finds that receipt counted in the record the ingress serves. Nothing here has run on another architecture or with a ballot cast through a browser in a container.
+**The default services and the hosted profile are rehearsed in CI on Linux x86-64. The development container has never been run.** The [container workflow](../../.github/workflows/container.yml) includes the original two Compose rehearsals and a separate Format 2 image job. The first starts the election, organizer and voter services. It checks that both sites answer and report healthy and that each service runs as a non-root user and cannot write its own files. It then casts one practice ballot from the command line, verifies the signed receipt, closes a two-minute election and has the verifier in the image find that receipt counted in the served record. The second does the same through the hosted profile: the ingress serves the provisioned election over TLS, reserves a signed ballot and refuses an unsigned one, the stand-in archive retains the ballot and signs its receipt, and after the close the verifier finds that receipt counted in the record the ingress serves. Nothing here has run on another architecture or with a ballot cast through a browser in a container.
 
 **Synthetic data only.** This is a research prototype. The stack co-locates every role's keys on one machine and generates throwaway secrets. Never enter a real name, roll, credential or ballot.
+
+## Format 2 poll image
+
+On a Linux machine with a local Docker Engine, run `make poll-image` to build `safevote-poll:local`. The `poll` target packages the two loopback sites, the Format 2 verifier and the PostgreSQL poll host. Provision the database outside the image. The [poll guide](../../docs/organizer.md#run-the-poll-with-postgresql) covers the two roles, login configuration and synthetic election steps.
+
+For a disposable browser rehearsal, install the [developer tools](../../docs/development.md), PostgreSQL server binaries and Chromium. Run as an ordinary user with local Docker access.
+
+```sh
+make browser-engines ENGINES=chromium
+make poll-image-test
+```
+
+The test creates a temporary cluster, provisions the writer and launches the poll under the invoking user's numeric ID. The browser runs on the Linux host. Host networking lets it reach the two loopback addresses. The test shares a working directory for assignment and signature files. The database uses a local Unix socket. Its temporary trust authentication belongs only in this disposable test.
+
+The test exercises two passkey accounts, a replacement vote, supervised restarts, closing, offline receipt verification and recovery after shutdown. The workflow also builds an independent verifier and receipt checker on the host. Docker Desktop networking and remote Docker daemons are outside the tested configuration.
 
 ## One command
 
@@ -150,4 +165,4 @@ Also untested. Known risks:
 - The hosted profile beyond one ballot and a close: the AWS adapters, writer handoff, recovery from the archive and witness checkpoints.
 - The development container.
 - The image on any architecture other than Linux x86-64.
-- A ballot cast, a receipt checked or an organizer account created in a browser against the containers. The workflow casts its ballot from the command line.
+- The first Linux run of the Format 2 image and browser test is pending. The Compose rehearsals cast from the command line.

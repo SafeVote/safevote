@@ -24,10 +24,15 @@ import { copyPollFiles } from "../scripts/package-poll.ts";
 import { launchChromium, type Page } from "./browser.ts";
 import { checkReceipts } from "./format2-browser-voter.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
+import { pollContainer } from "./poll-container.ts";
 import { virtualPasskey } from "./virtual-passkey.ts";
 
 const postgres = process.argv[2] === "--postgres";
-assert.deepEqual(process.argv.slice(2), postgres ? ["--postgres"] : []);
+const container = process.argv[3] === "--container";
+assert.deepEqual(
+  process.argv.slice(2),
+  container ? ["--postgres", "--container"] : postgres ? ["--postgres"] : [],
+);
 const socket = process.env["SV_POLL_SOCKET"] ?? "";
 if (postgres) {
   assert.match(socket, /^\/tmp\/safevote-pg-[a-zA-Z0-9]+$/);
@@ -37,9 +42,12 @@ if (postgres) {
 const cwd = mkdtempSync(join(postgres ? socket : tmpdir(), "sv-poll-"));
 // Exercise the same PostgreSQL package as the standalone poll. Only
 // the SQLite control run may link to the checkout's build and dependencies.
-const root = join(cwd, "app");
+const image = container ? pollContainer(socket, cwd) : undefined;
+const root = image?.root ?? join(cwd, "app");
+const runner = image ? "docker" : process.execPath;
 if (postgres) {
-  execFileSync(process.execPath, ["scripts/package-poll.ts", root], { stdio: "inherit" });
+  if (!image)
+    execFileSync(process.execPath, ["scripts/package-poll.ts", root], { stdio: "inherit" });
   for (const path of [
     "remote/format2/store.ts",
     "remote/control",
@@ -85,9 +93,9 @@ for (const args of [
 }
 const browser = await launchChromium(process.env["CHROMIUM"]);
 const child = spawn(
-  process.execPath,
+  runner,
   [
-    join(root, "scripts/dev/organizer-review.ts"),
+    ...(image?.host ?? [join(root, "scripts/dev/organizer-review.ts")]),
     "--ephemeral",
     "--vote",
     ...(postgres ? ["--postgres"] : []),
@@ -286,14 +294,14 @@ try {
   if (postgres) {
     assert(ballotDatabase && !existsSync(ballotDatabase));
     // Reopen from the packaged entry point after the host and signers exit.
-    const replay = join(root, "deploy/postgres/replay-poll.ts");
-    const recovered = execFileSync(process.execPath, [replay, definition, election], {
+    const replay = image?.replay ?? [join(root, "deploy/postgres/replay-poll.ts")];
+    const recovered = execFileSync(runner, [...replay, definition, election], {
       cwd,
       maxBuffer: 16 * 1024 * 1024,
     });
     assert(recovered.equals(tally));
     for (const args of [[definition], [definition, "00".repeat(32)], [election, definition]]) {
-      const invalid = spawnSync(process.execPath, [replay, ...args], { cwd });
+      const invalid = spawnSync(runner, [...replay, ...args], { cwd });
       assert.equal(invalid.status, 1);
       assert.equal(invalid.stdout.length, 0);
     }
@@ -320,6 +328,7 @@ try {
   );
 } finally {
   if (child.exitCode === null) child.kill("SIGKILL");
+  if (child.exitCode !== 0) image?.cleanup();
   await exit;
   await browser.close();
   rmSync(cwd, { recursive: true, force: true });

@@ -8,6 +8,7 @@
 # in this directory.
 #
 # Build from the repository root:
+#   docker build --target poll -f deploy/container/Dockerfile -t safevote-poll:local .
 #   docker build --target runtime -f deploy/container/Dockerfile -t safevote-rehearsal:local .
 #
 # The browser and verifier use the same pinned Lean sources. Compiler
@@ -34,12 +35,10 @@ RUN ./scripts/install-lean.sh
 
 # --- Verifier executable ----------------------------------------------------
 FROM elan AS lean
-COPY lakefile.toml lake-manifest.json Main.lean ReferenceMain.lean ReconcileMain.lean SafeVote.lean ./
+COPY lakefile.toml lake-manifest.json Main.lean ./
 COPY SafeVote ./SafeVote
 COPY third_party/lean4-hash ./third_party/lean4-hash
-# Build the current verifier and the older service executable separately.
-# The signature test driver is not part of this image.
-RUN lake build SafeVote safevote safevote-reference
+RUN lake build safevote
 COPY examples/sv2/rehearsal/ ./examples/sv2/rehearsal/
 # Replay a signed election before compiling the browser modules.
 RUN example=examples/sv2/rehearsal \
@@ -47,27 +46,77 @@ RUN example=examples/sv2/rehearsal \
       "$(cat "$example/definition.txt")" "$(cat "$example/election.txt")" \
       < "$example/record.svt" > /dev/null
 
-# --- Compile and probe the browser reactor with the pinned Node executable ---
-FROM ${NODE_IMAGE} AS nodebase
-FROM lean AS browser
+# --- Portable Format 2 reactors, sharing one pinned WASI SDK ------------------
+FROM lean AS reactors
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 \
  && rm -rf /var/lib/apt/lists/*
-COPY --from=nodebase /usr/local/bin/node /usr/local/bin/node
-COPY LICENSE package.json ./
+COPY LICENSE ./
 COPY wasm ./wasm
-COPY tests/helpers.ts ./tests/helpers.ts
-RUN python3 wasm/build.py --fetch --hacl-web \
- && python3 wasm/build.py --draft \
- && python3 wasm/build.py --format2
+RUN python3 wasm/build.py --fetch --format2 \
+ && python3 wasm/build.py --draft
 
-# --- Browser assets and service packages: `make legacy-web hosted-install` ----------
-FROM nodebase AS web
+# --- Locked browser build tools ---------------------------------------------
+FROM ${NODE_IMAGE} AS nodebase
+FROM nodebase AS webtools
 # The same version rule as scripts/doctor.sh.
 RUN node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>24||(a===24&&b>=12)?0:1)'
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
+
+# --- Local PostgreSQL poll: the same files as `make package-poll` -------------
+FROM webtools AS pollpackage
+COPY LICENSE tsconfig.json ./
+COPY scripts ./scripts
+COPY clients/typescript ./clients/typescript
+COPY wasm ./wasm
+COPY ui ./ui
+COPY remote/fields.ts remote/sqlite.ts ./remote/
+COPY remote/control/blank.ts ./remote/control/
+COPY remote/format2 ./remote/format2
+COPY remote/organizer ./remote/organizer
+COPY deploy/package.json deploy/package-lock.json ./deploy/
+COPY deploy/postgres ./deploy/postgres
+COPY --from=lean /src/.lake/build/bin/safevote ./.lake/build/bin/safevote
+# The packager creates a private directory. Make its installed files readable
+# by the service user while keeping them writable only by root.
+RUN --mount=type=bind,from=reactors,source=/src/build/wasm,target=/app/build/wasm \
+    node scripts/build-organizer-review.ts \
+ && node scripts/build-voter.ts \
+ && node scripts/package-poll.ts /poll \
+ && chmod -R a+rX,go-w /poll
+
+FROM nodebase AS poll
+LABEL org.opencontainers.image.title="SafeVote local Format 2 PostgreSQL poll" \
+      org.opencontainers.image.description="Research prototype. Synthetic data only. Not for a real election." \
+      org.safevote.data="synthetic-only"
+COPY --from=pollpackage /poll/ /app/
+RUN install -d -m 0700 -o node -g node /data
+WORKDIR /data
+USER node
+# Exercise the packaged CLI as the service user without shipping test records.
+RUN --mount=type=bind,from=lean,source=/src/examples/sv2/rehearsal,target=/example \
+    test -w /data && test ! -w /app \
+ && test -r /app/scripts/dev/organizer-review.ts \
+ && test -r /app/build/organizer-review/index.html \
+ && test -r /app/build/format2-voter/index.html \
+ && /app/.lake/build/bin/safevote verify-disposition test \
+      "$(cat /example/definition.txt)" "$(cat /example/election.txt)" \
+      < /example/record.svt > /dev/null
+CMD ["node", "/app/scripts/dev/organizer-review.ts", "--vote", "--postgres"]
+
+# --- Only the older Compose runtime needs the reference CLI and HACL* --------
+FROM reactors AS browser
+COPY ReferenceMain.lean ReconcileMain.lean SafeVote.lean ./
+RUN lake build SafeVote safevote-reference
+COPY --from=nodebase /usr/local/bin/node /usr/local/bin/node
+COPY package.json ./
+COPY tests/helpers.ts ./tests/helpers.ts
+RUN python3 wasm/build.py --fetch --hacl-web
+
+# --- Browser assets and service packages: `make legacy-web hosted-install` ----------
+FROM webtools AS web
 COPY remote/organizer/package.json remote/organizer/package-lock.json remote/organizer/
 RUN npm ci --prefix remote/organizer --ignore-scripts --no-audit --no-fund
 COPY remote/federation/package.json remote/federation/package-lock.json remote/federation/
@@ -98,7 +147,7 @@ WORKDIR /app
 COPY --from=web /app /app
 COPY --from=lean /src/.lake/build/bin/safevote /app/.lake/build/bin/safevote
 # Only the old Compose routes still need this separate executable.
-COPY --from=lean /src/.lake/build/bin/safevote-reference /app/.lake/build/bin/safevote-reference
+COPY --from=browser /src/.lake/build/bin/safevote-reference /app/.lake/build/bin/safevote-reference
 # Exercise the runtime executable and Node client against both receipts.
 RUN node scripts/verify-example.ts \
  && mkdir -p /data /public /archive && chown node:node /data /public /archive

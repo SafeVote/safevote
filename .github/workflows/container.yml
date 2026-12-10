@@ -7,6 +7,7 @@ name: Container rehearsal
 # profile must come up on its two PostgreSQL servers, reserve a signed ballot,
 # retain it with the stand-in signer and archive, return a verified receipt,
 # close, and serve a record in which the same verifier finds it counted.
+# The separate Format 2 poll runs against a disposable PostgreSQL cluster.
 on:
   workflow_dispatch:
   push:
@@ -16,10 +17,19 @@ on:
       - lean-toolchain.sha256
       - lean-toolchain
       - LICENSE
+      - Makefile
+      - .node-version
       - deploy/container/**
+      - deploy/package*.json
+      - deploy/postgres/**
+      - deploy/test-postgres.sh
       - .devcontainer/**
       - .dockerignore
       - .github/workflows/container.yml
+      - scripts/package-poll.ts
+      - scripts/build-organizer-review.ts
+      - scripts/build-voter.ts
+      - scripts/browser-support.ts
       - scripts/build-web.ts
       - scripts/build-dev.ts
       - scripts/web-notices.ts
@@ -33,6 +43,13 @@ on:
       - SafeVote/**
       - third_party/lean4-hash/**
       - wasm/**
+      - tests/package*.json
+      - tests/test_poll*.ts
+      - tests/poll-container.ts
+      - tests/format2-browser-voter.ts
+      - tests/virtual-passkey.ts
+      - tests/browser.ts
+      - tests/accessibility.ts
       - tests/helpers.ts
       - scripts/dev/**
       - ui/**
@@ -52,6 +69,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  poll:
+    name: Run the Format 2 poll image with PostgreSQL and Chromium
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Install the pinned Lean release
+        run: |
+          ./scripts/install-lean.sh
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Locate PostgreSQL server binaries
+        run: |
+          postgres_server_bin() {
+            for bin in /usr/lib/postgresql/*/bin; do
+              if [ -x "$bin/initdb" ] && [ -x "$bin/pg_ctl" ]; then
+                printf '%s\n' "$bin"
+              fi
+            done | sort -V | tail -n 1
+          }
+          dir=$(postgres_server_bin)
+          if [ -z "$dir" ]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends postgresql
+            dir=$(postgres_server_bin)
+          fi
+          test -n "$dir"
+          echo "PG_BINDIR=$dir" >> "$GITHUB_ENV"
+      - name: Install Chromium and its system dependencies
+        run: make browser-engines ENGINES=chromium ENGINE_FLAGS=--with-deps
+      - name: Build safevote-poll:local and verify the poll and receipts
+        run: make poll-image-test
+
   rehearsal:
     name: Build the image, cast a ballot and close the election
     runs-on: ubuntu-26.04
