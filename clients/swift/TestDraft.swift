@@ -1,0 +1,103 @@
+import CSafeVote
+import CSafeVoteDraft
+import Foundation
+
+extension SafeVote {
+    /// Synthetic, offline Format 2 elections only. Never log a seed, choice,
+    /// review, or signature. This interface makes no memory erasure guarantee.
+    /// Copies of the Swift reference share one native session. The C API allows
+    /// concurrent finish/cancel calls and consumes the session exactly once.
+    public final class TestDraft: @unchecked Sendable {
+        public enum Start: Sendable {
+            case ready(TestDraft)
+            case refused(Data)
+        }
+
+        public enum Failure: Error {
+            case invalidReply
+        }
+
+        private let handle: OpaquePointer
+        public let review: Data
+        public var tracker: Data { review.subdata(in: 4..<36) }
+        public var signingInput: Data { review.subdata(in: 36..<review.count) }
+
+        private init(_ handle: OpaquePointer, review: Data) {
+            self.handle = handle
+            self.review = review
+        }
+
+        deinit { safevote_draft_free_v1(handle) }
+
+        /// Supply authenticated pins, fresh private entropy, named CBOR choices
+        /// and the current SVA1 prefix. Sign only signingInput after review.
+        public static func begin(definitionPin: Data, electionCode: Data, handle: Data,
+                                 credential: Data, seed: Data, choices: Data,
+                                 evidence: Data) throws -> Start {
+            var token: OpaquePointer?
+            defer { if let token { safevote_draft_free_v1(token) } }
+            let fields = [definitionPin, electionCode, handle, credential, seed, choices, evidence]
+            let reply = try call(fields) { b, output, count in
+                safevote_draft_begin_v1(
+                    b[0].baseAddress, b[0].count, b[1].baseAddress, b[1].count,
+                    b[2].baseAddress, b[2].count, b[3].baseAddress, b[3].count,
+                    b[4].baseAddress, b[4].count, b[5].baseAddress, b[5].count,
+                    b[6].baseAddress, b[6].count, &token, output, count)
+            }
+            if token == nil && reply.starts(with: "refuse ".utf8) { return .refused(reply) }
+            guard let owned = token, reply.count > 36, reply.starts(with: "SVP1".utf8) else {
+                throw Failure.invalidReply
+            }
+            token = nil
+            return .ready(TestDraft(owned, review: reply))
+        }
+
+        /// Supply freshly authenticated pins and evidence. Even an invalid
+        /// attempt consumes the review. The result is an SVB1 candidate or a
+        /// refusal. It does not establish that any ballot has been accepted.
+        public func finish(definitionPin: Data, electionCode: Data, evidence: Data,
+                           signature: Data) throws -> Data {
+            try withExtendedLifetime(self) {
+                try Self.call([definitionPin, electionCode, evidence, signature]) { b, output, count in
+                    safevote_draft_finish_v1(handle,
+                        b[0].baseAddress, b[0].count, b[1].baseAddress, b[1].count,
+                        b[2].baseAddress, b[2].count, b[3].baseAddress, b[3].count,
+                        output, count)
+                }
+            }
+        }
+
+        /// Return the native "cancelled" reply or a refusal if already consumed.
+        public func cancel() throws -> Data {
+            try withExtendedLifetime(self) {
+                try Self.call([]) { _, output, count in
+                    safevote_draft_cancel_v1(handle, output, count)
+                }
+            }
+        }
+
+        // Keep every Data range borrowed until the synchronous C call returns.
+        // Do not concatenate the private fields into another request buffer.
+        private static func call(_ fields: [Data], _ operation: (
+            [UnsafeBufferPointer<UInt8>], UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>,
+            UnsafeMutablePointer<Int>
+        ) -> Int32) throws -> Data {
+            var buffers: [UnsafeBufferPointer<UInt8>] = []
+            var output: UnsafeMutablePointer<UInt8>?
+            var count = 0
+            func borrow(_ index: Int) -> Int32 {
+                if index == fields.count { return operation(buffers, &output, &count) }
+                return fields[index].withUnsafeBytes { bytes in
+                    buffers.append(bytes.bindMemory(to: UInt8.self))
+                    defer { buffers.removeLast() }
+                    return borrow(index + 1)
+                }
+            }
+            let status = borrow(0)
+            defer { if let output { safevote_free_v1(output) } }
+            guard status == 0 else { throw SafeVoteError.transport(status) }
+            guard let output, count > 0 else { throw Failure.invalidReply }
+            return Data(bytes: output, count: count)
+        }
+    }
+}

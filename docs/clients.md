@@ -282,3 +282,24 @@ NUL or newline. A candidate carries no delivery, inclusion or counting
 guarantee. No constant-time execution or secure erasure guarantee is
 provided. `make draft-native-test` exercises the signed reissue fixture,
 bad inputs, memory ownership and concurrent consumption.
+
+## Private session bindings
+
+Run `make draft-clients` to build the native library and run the same
+signed test through every private binding. For a subset, run `make native`
+then `./scripts/check-draft-clients.sh swift kotlin`, for example. These
+tests run on the host OS. They do not exercise iOS or Android hardware.
+
+| Host | Start | Lifetime |
+| --- | --- | --- |
+| [Swift](../clients/swift/TestDraft.swift) | `SafeVote.TestDraft.begin` | A ready object owns the review. Copies share one handle. ARC releases it. |
+| [Kotlin](../clients/kotlin/SyntheticDraft.kt) | `SyntheticDraft.withReview` | Complete or cancel inside the callback. Returning or throwing releases the handle, even if a reference escaped. |
+| [Python](../clients/python/safevote_draft.py) | `SyntheticDrafts(library).begin` | Use the returned draft as a context manager. Refusals are bytes. Close an abandoned draft. |
+| [Rust](../clients/rust/safevote_draft.rs) | `safevote::draft::begin` | Ship both Rust files. Finish and cancel consume ownership. Dropping an unused draft releases it. |
+| [Browser](../wasm/README.md#private-format-2-review) | `beginDraft` | One dedicated worker per review. Abort the worker if the user leaves. |
+
+The [fixture](../tests/draft-fixture.ts) contains only synthetic data.
+Each host must reproduce the expected signing input, tracker and complete
+candidate and refuse an intervening change to the witnessed prefix.
+The platform supplies its own fresh seed for each new draft. The fixture's
+fixed seed and signature are for known-answer tests only.

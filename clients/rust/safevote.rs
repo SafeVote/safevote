@@ -396,3 +396,7 @@ unsafe fn response(status: c_int, output: *mut u8, size: usize) -> Result<Vec<u8
     unsafe { safevote_free_v1(output) };
     Ok(bytes)
 }
+
+/// Opt-in local synthesis of test ballots. Never use with real voter inputs.
+#[path = "safevote_draft.rs"]
+pub mod draft;

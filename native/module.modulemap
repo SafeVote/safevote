@@ -2,3 +2,8 @@ module CSafeVote {
     header "safevote.h"
     export *
 }
+
+module CSafeVoteDraft {
+    header "safevote_draft.h"
+    export *
+}

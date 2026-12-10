@@ -1,0 +1,47 @@
+// Signed synthetic fixture only. Keep inputs in memory and out of diagnostics.
+#[path = "../../clients/rust/safevote.rs"]
+pub mod safevote;
+use safevote::draft::{self, Begin};
+use std::io::{self, Read};
+
+fn main() {
+    let mut input = io::stdin().lock();
+    let mut frame = || {
+        let mut word = [0; 4];
+        input.read_exact(&mut word).unwrap();
+        let len = u32::from_be_bytes(word) as usize;
+        assert!((1..=16 * 1024 * 1024).contains(&len));
+        let mut data = vec![0; len];
+        input.read_exact(&mut data).unwrap();
+        data
+    };
+    let [pin, code, handle, credential, seed, choices, evidence,
+         signature, review, submission, changed] = std::array::from_fn(|_| frame());
+    assert!(input.read(&mut [0]).unwrap() == 0);
+    let array = |data: Vec<u8>| -> [u8; 32] {
+        data.try_into().unwrap_or_else(|_| panic!("wrong fixture width"))
+    };
+    let (pin, code, handle, seed) = (array(pin), array(code), array(handle), array(seed));
+    let run = |choices: &[u8]| draft::begin(&pin, &code, &handle, &credential, &seed, choices, &evidence);
+    assert!(matches!(run(&[]), Ok(Begin::Refused(r)) if r.starts_with(b"refuse ")));
+    assert!(matches!(run(&vec![0; 163841]), Err(2)));
+    let begin = || {
+        let Begin::Ready(d) = run(&choices).unwrap() else { panic!("review refused") };
+        assert!(review.starts_with(b"SVP1"));
+        assert!(d.tracker() == &review[4..36]);
+        assert!(d.signing_input() == &review[36..]);
+        d
+    };
+    // Move ownership across a real thread boundary. The consuming methods
+    // make a second finish or cancel on the same token a compile-time error.
+    let d = begin();
+    let candidate = std::thread::scope(|scope| {
+        scope.spawn(|| d.finish(&pin, &code, &evidence, &signature)).join().unwrap().unwrap()
+    });
+    assert!(candidate == submission);
+    assert!(begin().cancel().unwrap() == b"cancelled");
+    assert!(begin().finish(&pin, &code, &changed, &signature).unwrap() == b"refuse session.changed");
+    assert!(begin().finish(&pin, &code, &evidence, &[0; 3405]).unwrap() == b"refuse ballot.signature");
+    assert!(matches!(begin().finish(&pin, &code, &evidence, &[0; 3406]), Err(2)));
+    drop(begin());
+}

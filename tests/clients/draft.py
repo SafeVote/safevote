@@ -1,0 +1,81 @@
+"""Signed synthetic fixture only. Read framed inputs in memory, never print their contents."""
+from concurrent.futures import ThreadPoolExecutor
+import copy
+import sys
+from threading import Barrier
+
+from safevote_draft import Draft, SyntheticDrafts
+
+
+def frame():
+    size = sys.stdin.buffer.read(4)
+    assert len(size) == 4
+    n = int.from_bytes(size, "big")
+    assert 0 < n <= 16 * 1024 * 1024
+    data = sys.stdin.buffer.read(n)
+    assert len(data) == n
+    return data
+
+
+pin, code, handle, credential, seed, choices, evidence, signature, review, submission, changed = (
+    frame() for _ in range(11)
+)
+assert not sys.stdin.buffer.read(1)
+api = SyntheticDrafts(sys.argv[1])
+spent = b"refuse session.consumed"
+
+
+def begin():
+    d = api.begin(pin, code, handle, credential, seed, choices, evidence)
+    assert isinstance(d, Draft)
+    assert b"SVP1" + d.tracker + d.signing_input == review
+    return d
+
+
+def finish(d):
+    return d.finish(pin, code, evidence, signature)
+
+
+assert api.begin(pin, code, handle, credential, seed, b"", evidence).startswith(b"refuse ")
+with begin() as draft:
+    assert finish(draft) == submission
+    assert finish(draft) == spent
+    assert draft.cancel() == spent
+with begin() as draft:
+    assert draft.cancel() == b"cancelled"
+    assert finish(draft) == spent
+with begin() as draft:
+    assert draft.finish(pin, code, changed, signature) == b"refuse session.changed"
+    assert finish(draft) == spent
+with begin() as draft:
+    assert draft.finish(pin, code, evidence, bytes(len(signature))) == b"refuse ballot.signature"
+    assert finish(draft) == spent
+with begin() as draft:
+    try:
+        copy.copy(draft)
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("copyable review")
+draft.close()
+assert finish(draft) == spent
+for bad, expected in [(bytearray(1), TypeError), (bytes(3406), ValueError)]:
+    with begin() as draft:
+        try:
+            draft.finish(pin, code, evidence, bad)
+        except expected:
+            pass
+        else:
+            raise AssertionError("expected input error")
+        assert finish(draft) == spent
+
+
+def raced(d, gate):
+    gate.wait()
+    return finish(d)
+
+
+with begin() as draft, ThreadPoolExecutor(max_workers=2) as pool:
+    gate = Barrier(2)
+    tasks = [pool.submit(raced, draft, gate) for _ in range(2)]
+    assert sorted(t.result() for t in tasks) == sorted([submission, spent])

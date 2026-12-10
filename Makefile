@@ -78,6 +78,11 @@ sig-test: build
 
 clients: build native
 	./scripts/check-clients.sh
+	./scripts/check-draft-clients.sh
+
+.PHONY: draft-clients
+draft-clients: native node_modules/.safevote-stamp
+	./scripts/check-draft-clients.sh
 
 ui-test: build web
 	python3 scripts/bundle-ui-fixture.py --check

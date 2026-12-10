@@ -1,0 +1,116 @@
+"""Opt-in, in-memory Format 2 drafts for synthetic elections only.
+
+Never log or transmit the private choices and seed. The caller supplies
+fresh randomness. There is no constant-time or memory erasure guarantee.
+"""
+import ctypes as c
+import threading
+from typing import Union
+import weakref
+
+from safevote import SafeVote
+
+
+def _fields(*values):
+    if not all(type(value) is bytes for value in values):
+        raise TypeError("draft fields must be bytes")
+    return [arg for value in values for arg in (value, len(value))]
+
+
+class Draft:
+    """A single review. Use as a context manager or close when abandoned."""
+
+    def __init__(self, client):
+        self._client = client
+        self._review = b""
+        self._handle = c.c_void_p()
+        self._lock = threading.Lock()
+        self._release = weakref.finalize(self, client._lib.safevote_draft_free_v1, self._handle)
+        # Never release a token out from under a running daemon thread at exit.
+        self._release.atexit = False
+
+    def __copy__(self):
+        raise TypeError("a draft cannot be copied")
+
+    def __reduce__(self):
+        raise TypeError("a draft cannot be serialized")
+
+    @property
+    def tracker(self) -> bytes:
+        return self._review[4:36]
+
+    @property
+    def signing_input(self) -> bytes:
+        """The exact bytes to authorize after reviewing this test ballot."""
+        return self._review[36:]
+
+    def _consume(self, operation, *fields) -> bytes:
+        # ctypes releases the GIL. Keep exclusive ownership through native
+        # return and disposal, even if local type validation fails first.
+        with self._lock:
+            if not self._release.alive:
+                return b"refuse session.consumed"
+            try:
+                return self._client._call(operation, self._handle, *_fields(*fields))
+            finally:
+                self._release()
+
+    def finish(self, definition_pin: bytes, election_code: bytes,
+               evidence: bytes, signature: bytes) -> bytes:
+        """Recheck the current SVA1 packet. Return SVB1 bytes or a refusal.
+
+        A candidate is not a receipt. Any attempted finish spends this review.
+        """
+        return self._consume(self._client._lib.safevote_draft_finish_v1,
+                             definition_pin, election_code, evidence, signature)
+
+    def cancel(self) -> bytes:
+        return self._consume(self._client._lib.safevote_draft_cancel_v1)
+
+    def close(self) -> None:
+        """Discard without completing. Repeated close is harmless."""
+        with self._lock:
+            self._release()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+
+class SyntheticDrafts:
+    """Local-only draft API. The native verifier only accepts test elections."""
+
+    def __init__(self, library):
+        self._client = SafeVote(library)
+        lib = self._client._lib
+        field = [c.c_char_p, c.c_size_t]
+        outputs = [c.POINTER(c.c_void_p), c.POINTER(c.c_size_t)]
+        lib.safevote_draft_begin_v1.argtypes = field * 7 + [c.POINTER(c.c_void_p)] + outputs
+        lib.safevote_draft_finish_v1.argtypes = [c.c_void_p] + field * 4 + outputs
+        lib.safevote_draft_cancel_v1.argtypes = [c.c_void_p] + outputs
+        for fn in (lib.safevote_draft_begin_v1, lib.safevote_draft_finish_v1,
+                   lib.safevote_draft_cancel_v1):
+            fn.restype = c.c_int
+        lib.safevote_draft_free_v1.argtypes = [c.c_void_p]
+        lib.safevote_draft_free_v1.restype = None
+
+    def begin(self, definition_pin: bytes, election_code: bytes, handle: bytes,
+              credential: bytes, seed: bytes, choices: bytes, evidence: bytes) -> Union[Draft, bytes]:
+        """Return a Draft or raw 'refuse <code>' bytes. ABI errors raise ValueError."""
+        args = _fields(definition_pin, election_code, handle, credential, seed, choices, evidence)
+        draft = Draft(self._client)
+        try:
+            reply = self._client._call(self._client._lib.safevote_draft_begin_v1,
+                                       *args, c.byref(draft._handle))
+            if not draft._handle.value and reply.startswith(b"refuse "):
+                draft.close()
+                return reply
+            if not draft._handle.value or len(reply) <= 36 or not reply.startswith(b"SVP1"):
+                raise RuntimeError("malformed draft review response")
+            draft._review = reply
+            return draft
+        except BaseException:
+            draft.close()
+            raise

@@ -1,0 +1,105 @@
+// Eleven synthetic test fields arrive on stdin. No signing keys, file output
+// or diagnostics containing packet bytes. Exit nonzero on any mismatch.
+import Foundation
+
+@main
+struct SwiftDraftTest {
+    typealias Draft = SafeVote.TestDraft
+    enum Failure: Error { case mismatch(UInt) }
+
+    static func require(_ condition: Bool, line: UInt = #line) throws {
+        guard condition else { throw Failure.mismatch(line) }
+    }
+
+    static func transport(_ status: Int32, line: UInt = #line, _ body: () throws -> Void) throws {
+        do {
+            try body()
+            throw Failure.mismatch(line)
+        } catch SafeVoteError.transport(let code) {
+            try require(code == status, line: line)
+        }
+    }
+
+    static func run() throws {
+        let input = FileHandle.standardInput.readDataToEndOfFile()
+        var pos = 0
+        func next() throws -> Data {
+            try require(input.count - pos >= 4)
+            let size = input[pos..<(pos + 4)].reduce(0) { $0 * 256 + Int($1) }
+            pos += 4
+            try require(size <= input.count - pos)
+            defer { pos += size }
+            return input.subdata(in: pos..<(pos + size))
+        }
+        let pin = try next(), code = try next(), handle = try next(), credential = try next()
+        let seed = try next(), choices = try next(), evidence = try next(), signature = try next()
+        let review = try next(), submission = try next(), changed = try next()
+        try require(pos == input.count)
+        let consumed = Data("refuse session.consumed".utf8)
+
+        func begin(draw: Data = seed, selection: Data = choices, history: Data = evidence) throws -> Draft.Start {
+            try Draft.begin(definitionPin: pin, electionCode: code, handle: handle,
+                            credential: credential, seed: draw, choices: selection, evidence: history)
+        }
+        func start() throws -> Draft {
+            guard case .ready(let draft) = try begin() else { throw Failure.mismatch(#line) }
+            try require(draft.review == review)
+            try require(draft.tracker == review[4..<36])
+            try require(draft.signingInput == review.dropFirst(36))
+            return draft
+        }
+        func finish(_ draft: Draft, definition: Data = pin, history: Data = evidence,
+                    sig: Data = signature) throws -> Data {
+            try draft.finish(definitionPin: definition, electionCode: code,
+                             evidence: history, signature: sig)
+        }
+        try transport(1) { _ = try begin(draw: Data(count: 31)) }
+        try transport(2) { _ = try begin(selection: Data(count: 160 * 1024 + 1)) }
+        guard case .refused(let malformed) = try begin(selection: choices + Data([0])),
+              case .refused(let occupied) = try begin(history: changed) else {
+            throw Failure.mismatch(#line)
+        }
+        try require(malformed == Data("refuse invalid-wire".utf8))
+        try require(occupied == Data("refuse ballot.replacement".utf8))
+
+        let first = try start(), cancelled = try start()
+        try require(try cancelled.cancel() == Data("cancelled".utf8))
+        try require(try cancelled.cancel() == consumed)
+        try require(try finish(cancelled) == consumed)
+        try require(try finish(first) == submission)
+        try require(try finish(first) == consumed)
+        try require(try first.cancel() == consumed)
+
+        let bad = try start()
+        try require(try finish(bad, sig: Data(count: 3405)) == Data("refuse ballot.signature".utf8))
+        try require(try finish(bad) == consumed)
+        let stale = try start()
+        try require(try finish(stale, history: changed) == Data("refuse session.changed".utf8))
+        try require(try finish(stale) == consumed)
+        let invalid = try start()
+        try transport(1) { _ = try finish(invalid, definition: Data(count: 31)) }
+        try require(try finish(invalid) == consumed)
+        let oversize = try start()
+        try transport(2) { _ = try finish(oversize, sig: Data(count: 3406)) }
+        try require(try finish(oversize) == consumed)
+
+        weak var dropped: Draft?
+        do {
+            let active = try start()
+            dropped = active
+            try require(dropped != nil)
+        }
+        try require(dropped == nil)
+    }
+
+    static func main() {
+        do {
+            try run()
+        } catch Failure.mismatch(let line) {
+            FileHandle.standardError.write(Data("Swift draft check failed at line \(line)\n".utf8))
+            exit(1)
+        } catch {
+            exit(1)
+        }
+    }
+}

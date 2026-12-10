@@ -1,0 +1,98 @@
+import java.io.DataInputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import org.safevote.SyntheticDraft
+
+private fun DataInputStream.frame(max: Int): ByteArray {
+    val n = readInt()
+    require(n in 0..max)
+    return ByteArray(n).also { readFully(it) }
+}
+
+private inline fun <reified T : Throwable> expectFailure(call: () -> Unit) {
+    val error = runCatching(call).exceptionOrNull()
+    check(error is T)
+}
+
+fun main() {
+    val input = DataInputStream(System.`in`.buffered())
+    val packet = 16 shl 20
+    val pin = input.frame(32)
+    val code = input.frame(32)
+    val handle = input.frame(32)
+    val credential = input.frame(1 shl 20)
+    val seed = input.frame(32)
+    val choices = input.frame(160 shl 10)
+    val evidence = input.frame(packet)
+    val signature = input.frame(3405)
+    val review = input.frame(packet)
+    val submission = input.frame(packet)
+    val changedEvidence = input.frame(packet)
+    check(input.read() == -1)
+
+    fun begin(action: (SyntheticDraft) -> ByteArray) =
+        SyntheticDraft.withReview(pin, code, handle, credential, seed, choices, evidence) { raw, session ->
+            check(raw.contentEquals(review))
+            action(session)
+        }
+    fun SyntheticDraft.submit() = finish(pin, code, evidence, signature)
+    fun SyntheticDraft.closed() {
+        expectFailure<IllegalStateException> { submit() }
+        expectFailure<IllegalStateException> { cancel() }
+    }
+
+    check(begin { draft -> draft.submit().also { draft.closed() } }.contentEquals(submission))
+    check(begin { draft -> draft.cancel().also { draft.closed() } }.decodeToString() == "cancelled")
+    check(begin { draft ->
+        draft.finish(pin, code, changedEvidence, signature).also { draft.closed() }
+    }.decodeToString() == "refuse session.changed")
+    check(begin { draft ->
+        draft.finish(pin, code, evidence, byteArrayOf()).also { draft.closed() }
+    }.decodeToString() == "refuse ballot.signature")
+
+    begin { draft ->
+        expectFailure<IllegalArgumentException> { draft.finish(pin, code, evidence, ByteArray(3406)) }
+        draft.closed()
+        byteArrayOf()
+    }
+    expectFailure<IllegalArgumentException> {
+        SyntheticDraft.withReview(pin, code, handle, credential, seed.copyOf(31), choices, evidence) {
+            _, _ -> error("unexpected review")
+        }
+    }
+    val refused = SyntheticDraft.withReview(pin, code, handle, credential, seed, choices, byteArrayOf()) {
+        _, _ -> error("unexpected review")
+    }
+    check(refused.decodeToString().startsWith("refuse "))
+
+    lateinit var escaped: SyntheticDraft
+    class InterruptedReview : Exception()
+    expectFailure<InterruptedReview> {
+        begin { draft -> escaped = draft; throw InterruptedReview() }
+    }
+    escaped.closed()
+
+    // Do not predict which operation wins. Both workers must return and only
+    // the winner may enter the native client with a live session.
+    begin { draft ->
+        val start = CountDownLatch(1)
+        fun race(action: () -> ByteArray) = FutureTask {
+            start.await()
+            runCatching(action)
+        }.also { Thread(it).start() }
+        val finish = race { draft.submit() }
+        val cancel = race { draft.cancel() }
+        start.countDown()
+        val f = finish.get()
+        val c = cancel.get()
+        if (f.isSuccess) {
+            check(f.getOrThrow().contentEquals(submission))
+            check(c.exceptionOrNull() is IllegalStateException)
+        } else {
+            check(f.exceptionOrNull() is IllegalStateException)
+            check(c.getOrThrow().decodeToString() == "cancelled")
+        }
+        draft.closed()
+        byteArrayOf()
+    }
+}
