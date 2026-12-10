@@ -218,7 +218,10 @@ def main : IO Unit := do
   altered cols (.array ps.reverse :: rest) [lim] "proof.selection"
   for bad in [scalar q, zeros 31, zeros 33] do
     altered cols (.array (pair bad (scalar 0) :: ps.drop 1) :: rest) [lim] "suite.element"
-  for bad in [point p, point 0, zeros 511, zeros 513] do
+  altered cols proofs [.array (pair (scalar 0) (scalar q) :: ls.drop 1)] "suite.element"
+  refused (verify city caps hb (p - 1) (digest raw) raw) "suite.element"
+  altered (pair (point g) (point (p - 1)) :: cols.drop 1) proofs [lim] "suite.element"
+  for bad in [point p, point (p - 1), point 0, zeros 511, zeros 513] do
     altered (pair bad (point g) :: cols.drop 1) proofs [lim] "suite.element"
   altered (pair (point 1) (point g) :: cols.drop 1) proofs [lim] "ballot.shape"
   for shape in [{city with ranked := true, votesAllowed := 1}, {city with votesAllowed := 6}] do

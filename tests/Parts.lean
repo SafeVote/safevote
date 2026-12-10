@@ -88,4 +88,10 @@ def main : IO Unit := do
     expect (header a bad) [a,bad] "ballot.shape"
   let huge := ByteArray.mk (Array.replicate (BallotPart.maxBytes + 1) 0)
   expect h [huge,b] "row.oversize"
+  -- A small canonical array expands into 65,536 Values if the guard is lost.
+  let dense := Cbor.writeHead .empty 4 65536 ++ Profile.zeros 65536
+  expect h [dense,b] "ballot.part"
+  expect (header dense b) [dense,b] "limits.exceeded"
+  let nested := Cbor.writeHead .empty 4 1 ++ dense
+  expect (header nested b) [nested,b] "limits.exceeded"
   IO.println "Format 2 part binding passed ordered, ranked, limit and write-in cases."
