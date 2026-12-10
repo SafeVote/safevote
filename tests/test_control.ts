@@ -21,7 +21,7 @@ import {
   validateBundle,
 } from "./reference/control/index.ts";
 import type { Control, ControlOptions, Invitation, Principal } from "./reference/control/index.ts";
-import { announcementOf, configure, createOperator } from "../remote/ceremony.ts";
+import { announcementOf, configure, createOperator } from "./reference/box/ceremony.ts";
 import { B, W, read, privateKey, publicKey, signature, verify } from "../remote/shared.ts";
 import { statement } from "../remote/sqlite.ts";
 

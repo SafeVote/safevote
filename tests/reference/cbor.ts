@@ -60,22 +60,20 @@ export type Refusal =
   | "encoding.size";
 
 /** The answer when there is no value to give. */
-export interface Refused {
+interface Refused {
   readonly ok: false;
   readonly code: Refusal;
 }
 /** What `decode` answers. */
-export type Decoded = { readonly ok: true; readonly value: Value } | Refused;
+type Decoded = { readonly ok: true; readonly value: Value } | Refused;
 /** What `decodeFrom` answers: the item and the position after it. */
-export type DecodedFrom =
-  | { readonly ok: true; readonly value: Value; readonly next: number }
-  | Refused;
+type DecodedFrom = { readonly ok: true; readonly value: Value; readonly next: number } | Refused;
 /** What `decodePrefix` answers: the item and the bytes after it, as a view of the input. */
-export type DecodedPrefix =
+type DecodedPrefix =
   | { readonly ok: true; readonly value: Value; readonly rest: Uint8Array }
   | Refused;
 /** What `encode` answers. */
-export type Encoded = { readonly ok: true; readonly bytes: Uint8Array<ArrayBuffer> } | Refused;
+type Encoded = { readonly ok: true; readonly bytes: Uint8Array<ArrayBuffer> } | Refused;
 
 const refused = (code: Refusal): Refused => ({ ok: false, code });
 const isCount = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;

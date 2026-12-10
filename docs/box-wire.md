@@ -58,12 +58,6 @@ Let (A,B) be the product of all ciphertexts in this contest. Prove equality of d
 
 **Decryption.** For column j and aggregate (A,B), guardian i releases F = A^share and proves equality of logs for (g,Yᵢ) and (A,F). Use challenge `H("share", D, i, j, Yᵢ, A, B, F, g^w, A^w)` and response w − c·share. Verify against g^v Yᵢ^c and A^v F^c. Check exactly two complete, distinct guardian vectors. For indices i and k the weight for i is k/(k−i) modulo q. For each count n require B = g^n Fᵢ^weightᵢ Fₖ^weightₖ and 0 ≤ n ≤ turnout. Each contest's counts must sum to turnout. No individual ballot decryption is needed.
 
-## Private status request
-
-The retired Format 1 listener accepted a private status request outside the public transcript. Its compact JSON body was `[voter,second,nonce,signature]`. The voter signed `H("status", pin, voter, second, nonce)` with the same signature scheme as admission. The digest used the 256-byte voter modulus, a four-byte big-endian Unix timestamp and a fresh 32-byte nonce. The request encoded the time as canonical decimal seconds and the nonce as 64 lowercase hex characters. The verifier rejected a timestamp more than 90 seconds from its clock.
-
-Neither the request nor the reply belongs in a public archive. A confirmed envelope and ticket are independently verifiable. Only a final recount can establish inclusion.
-
 ## Interfaces and claims
 
 The [reference executable](../ReferenceMain.lean) at `.lake/build/bin/safevote-reference` takes a mode and independently obtained pin, reading rows from stdin. `inspect` ends immediately before the close, `aggregate` ends immediately after that close, and `recount` requires a complete result. For a private check, use `recount-with-receipt PIN`. Send a single compact ticket followed by LF, then the unmodified public record, all through stdin. The first line has the same byte bound and strict parser as a row. It stays outside the board hash. The CLI rejects receipts passed as command-line arguments. Keep the ticket out of shell history and process listings by using stdin. A valid count can have a disputed receipt. Check the returned `receipt` field explicitly.

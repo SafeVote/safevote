@@ -21,11 +21,7 @@ The design draws on [Belenios public credentials](https://www.belenios.org/howit
 
 Use synthetic credentials and a fresh election. Cast two different ballots, replace one and leave a third voter absent. Retry across a restart and a frozen deadline. Race conflicting replacements. Verify a saved receipt against the complete record. Reject changed context, off-roll submissions, proof or signature mutations, skipped revisions, reordered or missing records, a conflicting close, insufficient witnesses, duplicate or invalid shares, changed totals, and a valid decryption of the wrong effective set. Repeat with different guardian pairs and empty turnout. Keep the pure checker independent of sockets, clocks, databases and ledger choices.
 
-## Run a complete rehearsal
-
-Run `make run-election` from the repository root and follow the [Format 2 walkthrough](organizer.md#run-a-complete-format-2-test-election) to create, vote in and close a synthetic poll.
-
-### Recount the Format 1 sample
+## Recount the Format 1 sample
 
 The [public sample](../examples/box-1/) contains only synthetic evidence. Build the Lean reference executable, then supply each signed ticket followed by the same public record on standard input. No server or secret material is needed.
 
@@ -40,15 +36,15 @@ cat examples/box-1/counted.json examples/box-1/record.ndjson | \
 
 The sample contains three admissions, two participating credentials and one replacement. The first receipt is superseded and the second is counted. Totals are `[0,1,1,0]` for the representative contest and `[1,0,1]` for the measure. Each last position is a blank. Obtain the fingerprint separately from the archive for an independent check.
 
-### Separate operators
+## Separate operators
 
 The [reference storage test](../tests/test_ceremony.ts) calls the Format 1 libraries directly. It keeps each role’s files in a separate directory on one machine. This exercises file checks and the order of operations without establishing independent custody.
 
-1. The [ceremony library](../remote/ceremony.ts) creates three guardians, four witnesses and one intake operator. `configure` binds their public announcements to the election and roll. The guardians exchange encrypted evaluations through `deliver` and check their shares during `activate`.
+1. The [ceremony library](../tests/reference/box/ceremony.ts) creates three guardians, four witnesses and one intake operator. `configure` binds their public announcements to the election and roll. The guardians exchange encrypted evaluations through `deliver` and check their shares during `activate`.
 2. After the deadline, `freeze` exports the [intake](../remote/intake.ts) board. The test uses a roll of 2,048 synthetic keys and no votes.
 3. The [closing operations](../remote/operations.ts) use `witness` to sign the same terminal digest with three witness keys. `seal` appends the close. Two guardians call `decrypt` to supply checkable shares, and `tally` combines them. `publish` checks the final record against the frozen board before saving a local copy.
 
-### Reference intake
+## Reference intake
 
 The [SQLite intake](../remote/intake.ts) authenticates an envelope and checks for an exact retry before calling Lean. After verification, an immediate transaction checks the revision, frozen state and clock again, assigns the next slot and stores the packet and signed ticket together. An exact retry returns the original ticket. A different packet at an occupied revision fails with `revision-conflict`.
 
@@ -56,7 +52,7 @@ The window includes the start and excludes the stop. A packet still being verifi
 
 ## Reproduce the engineering checks
 
-- `make remote-test` checks the reference intake, public recount, attacks on evidence, guardian-loss cases, separate role directories and a record over 1 MiB. That large record has 2,048 synthetic shape-only keys and no casts. It exercises the input framing. The [current benchmark](benchmark.md) covers only Format 2 recounting. Production capacity remains unmeasured.
+- `make reference-test` checks the reference intake, public recount, attacks on evidence, guardian-loss cases, separate role directories and a record over 1 MiB. That large record has 2,048 synthetic shape-only keys and no casts. It exercises the input framing. The [current benchmark](benchmark.md) covers only Format 2 recounting. Production capacity remains unmeasured.
 - `make test` adds kernel replay, native builds, earlier profiles and archive integrity.
 - [Format 2 browser checks](development.md#edit-and-test) cover the current voter site and offline receipt checker. Physical mobile devices still need testing.
 

@@ -33,35 +33,34 @@ import { statement } from "../../../remote/sqlite.ts";
 import { readsAsBlank } from "./blank.ts";
 
 export { readsAsBlank } from "./blank.ts";
-export type { Contest, ElectionBundle, ElectionSpec, ReviewPacket } from "./roster.ts";
 
 /** An identity the HTTP adapter took from a verified server session, never from a request body. */
 export interface Principal {
   issuer: string;
   subject: string;
 }
-export type SeatStatus = "invited" | "enrolled" | "withdrawn";
-export type SeatCounts = Record<SeatStatus, number>;
-export interface ElectionSummary extends ElectionSpec {
+type SeatStatus = "invited" | "enrolled" | "withdrawn";
+type SeatCounts = Record<SeatStatus, number>;
+interface ElectionSummary extends ElectionSpec {
   id: string;
   revision: number;
   counts: SeatCounts;
   state: "frozen" | "draft";
   digest: string | null;
 }
-export interface SeatView {
+interface SeatView {
   id: string;
   label: string;
   status: SeatStatus;
   expires: number | null;
 }
-export interface RosterStatus {
+interface RosterStatus {
   district: string;
   style: string;
   digest: string | null;
   missing: string[];
 }
-export interface ElectionDetail extends ElectionSummary {
+interface ElectionDetail extends ElectionSummary {
   seats: SeatView[];
   /** Present only in a signed-roster store. */
   roster?: RosterStatus;
@@ -73,24 +72,24 @@ export interface Invitation {
   expires: number;
   bound: boolean;
 }
-export interface InvitePreview {
+interface InvitePreview {
   title: string;
   start: number;
   stop: number;
   expires: number;
 }
-export interface EnrollmentChallenge {
+interface EnrollmentChallenge {
   title: string;
   start: number;
   stop: number;
   challenge: string;
   expires: number;
 }
-export interface Enrollment {
+interface Enrollment {
   title: string;
   status: "enrolled";
 }
-export interface HistoryEntry {
+interface HistoryEntry {
   revision: number;
   at: number;
   action: string;
@@ -103,7 +102,7 @@ export interface HistoryEntry {
  * Growth caps. Elections, seats and history cannot be deleted, so an account
  * that may create them without bound can fill the private store.
  */
-export interface ControlLimits {
+interface ControlLimits {
   /** Elections one owner may create. Further `create` calls fail with `election-limit-reached`. */
   elections: number;
   /**
@@ -114,7 +113,7 @@ export interface ControlLimits {
   invitations: number;
 }
 /** Eight invitations for every entry of the largest signed roster. */
-export const defaultLimits: Readonly<ControlLimits> = Object.freeze({
+const defaultLimits: Readonly<ControlLimits> = Object.freeze({
   elections: 256,
   invitations: 16384,
 });

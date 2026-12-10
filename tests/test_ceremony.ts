@@ -14,7 +14,7 @@ import {
   deliveryOf,
   type Announcement,
   type ElectionSpec,
-} from "../remote/ceremony.ts";
+} from "./reference/box/ceremony.ts";
 import { auditRecord } from "../remote/evidence.ts";
 import { openIntake } from "../remote/intake.ts";
 import { decrypt, publish, seal, tally, witness } from "../remote/operations.ts";

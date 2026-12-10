@@ -13,16 +13,16 @@ import {
   type Election,
   type KnowledgeWire,
   type Need,
-} from "./shared.ts";
+} from "../../../remote/shared.ts";
 import {
   contribute,
   distribute,
   receive,
   type GuardianAnnouncement,
   type GuardianLocal,
-} from "./guardians.ts";
-import { assemble, type Manifest } from "./operations.ts";
-import { openIntake } from "./intake.ts";
+} from "../../../remote/guardians.ts";
+import { assemble, type Manifest } from "../../../remote/operations.ts";
+import { openIntake } from "../../../remote/intake.ts";
 const need: Need = B.need;
 
 export type ElectionSpec = Manifest & { epoch: string; start: number; stop: number };

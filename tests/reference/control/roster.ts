@@ -21,7 +21,7 @@ export interface ElectionBundle {
   digest: string;
 }
 /** Trust policy pinned in a signed-roster store. Both keys are unpadded base64url Ed25519. */
-export type RosterPolicy = Readonly<{
+type RosterPolicy = Readonly<{
   district: string;
   style: string;
   issuerKey: string;
@@ -44,17 +44,13 @@ export interface RosterRecord {
   district: string;
   style: string;
 }
-export interface RosterPayload {
+interface RosterPayload {
   version: "sv-roster-1";
   request: RosterRequest;
   records: RosterRecord[];
 }
-export interface SignedRoster {
-  roster: RosterPayload;
-  signature: string;
-}
 /** A roster whose scope, records and issuer signature have all been checked. */
-export interface VerifiedRoster {
+interface VerifiedRoster {
   digest: string;
   roster: RosterPayload;
 }
@@ -67,25 +63,18 @@ export interface ReviewPacket {
   rosterDigest: string;
   bundle: ElectionBundle;
 }
-export interface Approval {
+interface Approval {
   version: "sv-approval-1";
   reviewDigest: string;
   signature: string;
 }
-/** The row an issuer writes for each person before account codes are committed. */
-export interface RosterSource {
-  id: string;
-  accountCode: string;
-  district: string;
-  style: string;
-}
-export interface InspectedReview {
+interface InspectedReview {
   reviewDigest: string;
   review: ReviewPacket;
   roster: RosterPayload;
 }
-export type DigestDomain = "policy" | "store" | "account" | "roster" | "review";
-export type BundleValidator = (bundle: unknown, expectedDigest?: string) => ElectionBundle;
+type DigestDomain = "policy" | "store" | "account" | "roster" | "review";
+type BundleValidator = (bundle: unknown, expectedDigest?: string) => ElectionBundle;
 
 function check(ok: unknown, code: string): asserts ok {
   if (!ok) throw Object.assign(Error(code), { code });

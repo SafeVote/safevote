@@ -22,7 +22,7 @@ export type Bytes = Uint8Array<ArrayBuffer>;
  * it does not have yet, `log.checkpoint`, `log.origin` and `log.tile`. `argument`
  * is not about a record: a function was called with arguments it is not defined for.
  */
-export type LogCode =
+type LogCode =
   /** The policy a verifier was given is not well formed. */
   | "definition.invalid"
   /** A log entry is longer than `maxEntryBytes`. */
@@ -67,7 +67,7 @@ export const maxEntryBytes: number = 65535;
 /** The largest note a reader accepts, in bytes. */
 export const maxNoteBytes: number = 1048576;
 /** The most signature lines a reader accepts. */
-export const maxSignatures: number = 100;
+const maxSignatures: number = 100;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -253,7 +253,7 @@ export function leafHash(entry: Uint8Array): Bytes {
 }
 
 /** The hash of an interior node: SHA-256 of a one byte and the two children. */
-export function nodeHash(left: Uint8Array, right: Uint8Array): Bytes {
+function nodeHash(left: Uint8Array, right: Uint8Array): Bytes {
   return sha256(nodePrefix, left, right);
 }
 
@@ -399,7 +399,7 @@ export function verifyConsistency(
  * at `position` of `level` is the tree hash of the `256 ** level` entries from
  * `position * 256 ** level`. Undefined for a hash the source does not hold.
  */
-export type HashSource = (level: number, position: number) => Uint8Array | undefined;
+type HashSource = (level: number, position: number) => Uint8Array | undefined;
 
 /** The place of a tile: its level, its index in the level and its width in hashes. */
 export interface TileCoordinate {
@@ -417,7 +417,7 @@ export interface Tile {
 }
 
 /** An entry bundle: its index, its number of entries, and its bytes. */
-export interface Bundle {
+interface Bundle {
   readonly index: number;
   readonly width: number;
   readonly data: Bytes;
@@ -847,7 +847,7 @@ export interface NoteLine {
 }
 
 /** A signed note: its text, which ends in a newline, and its signature lines. */
-export interface Note {
+interface Note {
   readonly text: Bytes;
   readonly lines: readonly NoteLine[];
 }
@@ -1006,7 +1006,7 @@ export interface VerifierKey {
 }
 
 /** A verifier key with the name it signs under. */
-export interface NamedKey {
+interface NamedKey {
   readonly name: string;
   readonly key: VerifierKey;
 }
@@ -1420,7 +1420,7 @@ export function verifyAppend(
 // Writing signatures. The private keys stay with the caller.
 
 /** Signs a message with part `part` of a key and gives the signature of that part's scheme. */
-export type Sign = (part: number, message: Bytes) => Promise<Uint8Array>;
+type Sign = (part: number, message: Bytes) => Promise<Uint8Array>;
 
 /**
  * The signature line of a key of the signer `name` over the checkpoint whose text
