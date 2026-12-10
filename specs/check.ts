@@ -123,19 +123,33 @@ const restored = [
   "servingKeepsReleased",
 ];
 
+const recording = [
+  "pendingIsCurrent",
+  "durableReservation",
+  "reservedBeforeWitness",
+  "noRivalSigned",
+  "verifiedBeforeRelease",
+  "stableRetry",
+  "witnessedPrefix",
+];
 const relations: Relation[] = [
+  {
+    file: "reissue",
+    step: "stepReissue",
+    holds: [
+      ...recording,
+      "allowedHistory",
+      "allowedReservations",
+      "exactAfterChange",
+      "retiredCannotPropose",
+    ],
+    simulate: ["reissue", 1000, 50],
+    enumerate: ["reissue"],
+  },
   {
     file: "recording",
     step: "step",
-    holds: [
-      "pendingIsCurrent",
-      "durableReservation",
-      "reservedBeforeWitness",
-      "noRivalSigned",
-      "verifiedBeforeRelease",
-      "stableRetry",
-      "witnessedPrefix",
-    ],
+    holds: recording,
     simulate: ["recording", 1000, 40],
     enumerate: ["recording"],
   },
@@ -347,13 +361,23 @@ const relations: Relation[] = [
 ];
 const tests = [
   ["recording", "recording"],
+  ["reissue", "reissue"],
   ["intake", "intake"],
   ["hosted", "hosted"],
   ["witness", "witness"],
   ["witness", "witnessTwoFaulty"],
   ["handoff", "handoff"],
 ] as const;
-const files = ["verifier", "admission", "intake", "hosted", "witness", "handoff", "recording"];
+const files = [
+  "verifier",
+  "admission",
+  "intake",
+  "hosted",
+  "witness",
+  "handoff",
+  "recording",
+  "reissue",
+];
 /** Proved for every value of the constants of `witnessGeneral`, by proofs/witness.lean. */
 const proved = ["oneCertifiedClose", "certifiedPrefixesOrdered", "closeExtendsCertifiedPrefixes"];
 
@@ -393,7 +417,18 @@ for (const [file, main] of relation === undefined ? tests : [])
   check(
     file,
     "test " + main,
-    ["test", file + ".qnt", "--backend", "typescript", "--main", main],
+    [
+      "test",
+      file + ".qnt",
+      "--backend",
+      "typescript",
+      "--main",
+      main,
+      // The reissue module imports the existing recording scenarios.
+      ...(file === "reissue"
+        ? ["--match", "^(voteAgain|amendmentWins|ballotWins)Test$", "--seed", "0x5afe"]
+        : []),
+    ],
     /\d+ passing/,
   );
 for (const { file, step, holds, reaches = [], simulate, enumerate } of relations) {
