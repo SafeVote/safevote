@@ -9,10 +9,21 @@ if command -v "${LAKE:-lake}" >/dev/null 2>&1; then
 else
   missing "Elan / Lake. Install from https://lean-lang.org/install/"
 fi
+# .node-version names the one Node that CI and the container image build with.
+# A newer Node works for development. `make doctor PINNED=1` accepts that one only.
+pinned=$(cat .node-version)
 if command -v node >/dev/null 2>&1 && node -e 'const [a,b] = process.versions.node.split(".").map(Number);process.exit(a>24 || (a===24 && b>=12) ? 0 : 1)'; then
-  printf 'Found    Node %s\n' "$(node --version)"
+  found=$(node --version)
+  if [ "$found" = "v$pinned" ]; then
+    printf 'Found    Node %s, the version in .node-version\n' "$found"
+  elif [ "${PINNED:-}" = 1 ]; then
+    printf 'Wrong    Node %s. This build needs %s, the version in .node-version\n' "$found" "$pinned"
+    failed=1
+  else
+    printf 'Found    Node %s. CI builds with %s, the version in .node-version\n' "$found" "$pinned"
+  fi
 else
-  missing "Node 24.12 or newer. Install from https://nodejs.org/"
+  missing "Node 24.12 or newer. CI builds with $pinned. Install from https://nodejs.org/"
 fi
 if command -v npm >/dev/null 2>&1; then printf 'Found    npm %s\n' "$(npm --version)"
 else missing "npm (included with Node)"
