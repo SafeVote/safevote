@@ -378,10 +378,52 @@ ballot fails under the changed election code. [Reader tests](../tests/Roll.lean)
 include overflow, duplicate units and excessive allocation attempts.
 
 A personal proof cannot establish that later changes were disclosed. The
-caller must still authenticate the lock, both amendment signatures and the
-complete log prefix. A full election audit must also check every credential,
+lower-level verifier needs the lock and the complete, authorized change
+history from its caller. The witnessed path below checks the latter for
+one checkpoint. A full election audit must also check every credential,
 eligibility, revision history and counted-set decisions. The fixture uses
 opaque credential digests for the two voters outside the signed example.
+
+### Witnessed credential replacements
+
+[RollAmendment.verify](../SafeVote/Format2/RollAmendment.lean) checks the
+canonical body, public fields, id and digest of a critical replacement row.
+It checks issuer and reviewer signatures in that order with the `roll-amend`
+context and pins the replacement credential bytes. `Checked.distinct` excludes
+reuse of either key component between the two roles. `Checked.signatures`
+connects both checks to the same statement. `Authenticated.positions` proves
+that batch verification preserves the sequence of positions.
+
+[RollPrefix.authenticate](../SafeVote/Format2/RollPrefix.lean) takes trusted
+row keys, checkpoint policy and the expected position. It verifies a signed
+checkpoint, requires all entry bytes up to that exact size and checks the
+Merkle root. The scan rejects duplicate row ids and takes positions from the
+list. It selects every `roll-amend` by row type before inspecting the handle.
+Omitting a replacement body or its credential fails. The issuer, reviewer,
+intake and witness keys must be excluded from voter credentials.
+`Prefix.verify` uses the included leaf to choose a handle and applies the
+checked changes before verifying the proposed ballot.
+
+`Prefix.same_entries` proves that two successful scans for the same signed
+note and policy have identical entry bytes or exhibit a hash collision.
+It makes no claim about two different notes. Extracting all relevant rows
+is an executable check whose general proof remains open. The scan is
+in-memory and requires a checkpoint exactly before the proposed ballot.
+It does not prove that the ballot was later logged, authenticate the lock
+or validate the other rows. An election verifier must still derive policy,
+revision, definition state and authority keys from authenticated evidence,
+validate all handles and check for inconsistent views across witnesses.
+
+The [one-row fixture](../tests/RollAmendment.lean) isolates a replacement
+in a synthetic log. Its checkpoint has one witness. It exercises independent
+signature generation, bad role assignments, wrong signature context, missing
+bodies, wrong credential bytes, a different root and the wrong prefix length.
+The personal proof names the original credential. Lean then uses the
+witnessed change to verify a one-contest ballot signed by the new key.
+The signing bytes, part and header digests and tracker match an independent
+calculation. A header referring to the old credential is rejected even
+after recomputing its outer id and digest. This fixture is deliberately
+incomplete as an election history.
 
 ## Witnessed log of the format 2 draft
 

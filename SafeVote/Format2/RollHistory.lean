@@ -91,13 +91,17 @@ structure Resolved (ctx : Context) (path : Path) (changes : List Change) where
   current : Current
   chain : Chain ctx member.leaf.handle (initial member.leaf) changes current
 
-def resolve (ctx : Context) (path : Path) (changes : List Change) :
+def resolveMember (ctx : Context) {path : Path}
+    (m : Member ctx.units ctx.history.rollHeadDigest path) (changes : List Change) :
     Check (Resolved ctx path changes) := do
-  let m ← checkPath ctx.units ctx.history.rollHeadDigest path
   if styled : m.leaf.styleId = ctx.style.id then
     let current ← replay ctx m.leaf.handle (initial m.leaf) changes
     return ⟨m, styled, current.val, current.property⟩
   else throw "ballot.style"
+
+def resolve (ctx : Context) (path : Path) (changes : List Change) :
+    Check (Resolved ctx path changes) := do
+  resolveMember ctx (← checkPath ctx.units ctx.history.rollHeadDigest path) changes
 
 variable {ctx : Context} {path : Path} {changes : List Change}
 

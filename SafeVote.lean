@@ -46,3 +46,5 @@ import SafeVote.Format2.SignedBallot
 import SafeVote.Format2.Roll
 import SafeVote.Format2.RollEvidence
 import SafeVote.Format2.RollHistory
+import SafeVote.Format2.RollAmendment
+import SafeVote.Format2.RollPrefix
