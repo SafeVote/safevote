@@ -316,10 +316,34 @@ attaching a nonempty signature within the encoded header cap preserves the
 signing input. The [two-contest test](../tests/DraftBallot.lean) checks the
 exact signing bytes and tracker and rejects changed, missing or extra parts.
 
-The signature helper only attaches bytes. The tests use a dummy signature.
-A record verifier must authenticate the credential, version and election
-snapshot, check the signature and enforce the revision sequence. The private
+The attachment test uses a dummy signature. The separate signed-ballot test
+below uses a real signature over synthetic data. The private
 preparer remains variable-time and is absent from the voter application.
+
+### Signed hybrid ballots
+
+[Credential.read](../SafeVote/Format2/Credential.lean) pins the canonical
+credential body to its expected digest, requires a listed hybrid type and
+checks the P-384 point. It compares both component keys with the supplied
+row and record authority keys. `read_unique` gives equality or an explicit
+digest collision for two credentials accepted under one id.
+
+[SignedBallot.verify](../SafeVote/Format2/SignedBallot.lean) binds the entry,
+header, credential and ordered encrypted parts. `Checked.pinned` ties the
+authorized key to the header. `Checked.tracker` ties the tracker to the full
+signing input and fixes the signature size. `Checked.both` requires ML-DSA-65
+and P-384 verification over the same message representative in the ballot
+context. These are composition theorems. They assume the primitive checks
+implemented in [the signature library](../SafeVote/Sig.lean).
+
+[Public test vectors](../tests/SignedBallot.lean) exercise a two-contest
+ballot with a signature generated independently of Lean. They corrupt each
+half, substitute a valid checkpoint-context signature, change the signed
+revision and reorder the parts. [Credential tests](../tests/Credential.lean)
+cover both hybrid types and component reuse. The caller must supply the
+authenticated current credential id, policy, complete authority list and
+revision at this log position. This code does not check roll membership,
+passkey derivation, WebAuthn assertions or inclusion in a trusted log.
 
 ## Witnessed log of the format 2 draft
 

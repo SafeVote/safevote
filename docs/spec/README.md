@@ -1,11 +1,18 @@
 # SafeVote format 2 (`sv2`) — normative specification
 
-**Status: draft. Not yet implemented.** The code in this repository implements
-`sv-box-1` (see [box-wire.md](../box-wire.md)). This document specifies a
-different, not-yet-built format, `sv2`. It is the contract the implementers
-build against. Where this draft and the running code disagree, the code is
-`sv-box-1` and this draft is `sv2`; nothing in `sv2` is required to stay
-compatible with `sv-box-1`.
+**Status — partially implemented draft.** The running voter, service and
+recount use [`sv-box-1`](../box-wire.md). The [master plan](../../MASTER_PLAN.md#active-engineering-milestone)
+tracks two parallel changes. Moving browser operations to Lean/Wasm keeps
+the current record unchanged. Format 2 is developed directly in Lean.
+
+| Draft capability | Current boundary |
+| --- | --- |
+| [Integer ballots](../assurance.md#offline-integer-ballot) | Offline preparation and public verification for contests without encrypted write-in text. |
+| [Hybrid signatures](../assurance.md#signed-hybrid-ballots) | Checks a supplied current credential and both signature components. Eligibility and the authorized roll history must be established separately. |
+| [Browser checks](../../wasm/README.md#use-the-experimental-format-2-verifier) | A separate Wasm module checks binary encodings and log proofs against supplied roots. |
+
+There is no complete format 2 election runner or recount yet. This draft is
+the implementation contract and need not remain compatible with `sv-box-1`.
 
 `sv2` gathers every breaking change into one format. The encoding is
 deterministic CBOR ([chapter 2](02-encoding.md)). The record is a tiled Merkle

@@ -11,7 +11,7 @@ the builders fill.
 
 The [nonce vectors](../../tests/Format2Nonce.lean) already check exact
 preimages and reduced scalars for both suites using synthetic seeds. Run
-`lake env lean --run tests/Format2Nonce.lean` after `make build`. The [integer contest vectors](../../tests/ContestProof.lean) cover exact part bytes, branch responses, all four challenge preimages by digest and tampered proofs. A [two-contest fixture](../../tests/DraftBallot.lean) starts from a seed and public-tag context and fixes the expected signing bytes and tracker.
+`lake env lean --run tests/Format2Nonce.lean` after `make build`. The [integer contest vectors](../../tests/ContestProof.lean) cover exact part bytes, branch responses, all four challenge preimages by digest and tampered proofs. A [two-contest fixture](../../tests/DraftBallot.lean) starts from a seed and public-tag context and fixes the expected signing bytes and tracker. The [signed fixture](../../tests/SignedBallot.lean) adds a hybrid credential, a valid signature and a signature under the wrong context.
 
 | chapter | positive vectors | negative vectors (→ code) |
 | --- | --- | --- |

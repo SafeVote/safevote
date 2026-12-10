@@ -41,3 +41,5 @@ import SafeVote.Format2.ContestProof
 import SafeVote.Format2.DraftBallot
 import SafeVote.Format2.ElectionContext
 import SafeVote.Format2.BallotContext
+import SafeVote.Format2.Credential
+import SafeVote.Format2.SignedBallot
