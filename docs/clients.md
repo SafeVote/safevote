@@ -133,6 +133,21 @@ executable with a valid result, an empty contest, an incorrect signed
 total, truncation and the 16 MiB input boundary. These host tests run
 on the developer machine. Mobile packaging and measurements remain open.
 
+## Check final ballot status
+
+For an SVT1 **test** record, use the same arguments as the recount above.
+Call `verifyDisposition` in Swift, Kotlin, Node and the browser or
+`verify_disposition` in Python and Rust. The C entry point is
+`safevote_verify_disposition_v1`. Live mode is refused. The [report](spec/tally-wire.md#check-which-ballots-counted)
+adds every ballot’s log position, revision, tracker and counted flag.
+Compare the saved tracker and revision with a unique row. A missing tracker
+means the record cannot confirm that ballot. A false counted flag alone
+does not tell you why a recorded ballot was excluded.
+
+The [offline example](../scripts/verify-example.ts) uses the Node binding.
+`make clients` compares each binding’s response bytes with native Lean on
+valid and empty results, a wrong signed total, truncation and boundary inputs.
+
 ## Recount after amendments
 
 For [SVX1 evidence](spec/amended-tally-wire.md), use the same arguments

@@ -16,6 +16,7 @@ os.environ.pop("SAFEVOTE_TEST_SEAL_FIXTURE", None)
 os.environ.pop("SAFEVOTE_TEST_RECORDING", None)
 os.environ.pop("SAFEVOTE_TEST_EXTENSION", None)
 os.environ.pop("SAFEVOTE_TEST_TALLY", None)
+os.environ.pop("SAFEVOTE_TEST_DISPOSITION", None)
 os.environ.pop("SAFEVOTE_TEST_DEFINITION", None)
 os.environ.pop("SAFEVOTE_TEST_ADMISSIONS", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_TALLY", None)
@@ -286,20 +287,22 @@ with tempfile.TemporaryDirectory() as directory:
         })) writeFileSync(process.argv[1] + "/" + name + ".bin", value);
     """, directory], check=True)
     pin, code = [(files / f"{name}.bin").read_bytes().hex() for name in ("definition", "election")]
-    def tally(data, expected):
+    def check_sum(operation, data, expected):
         (files / "evidence.bin").write_bytes(data)
+        flag = "SAFEVOTE_TEST_" + operation.upper()
         result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                env={**os.environ, "SAFEVOTE_TEST_TALLY": directory}, check=True)
+                                env={**os.environ, flag: directory}, check=True)
         if result.stdout != expected:
-            raise SystemExit(f"{client} returned a different tally reply")
-    for name in ("valid", "empty"):
-        data = (files / f"{name}.bin").read_bytes()
-        reply = subprocess.check_output([".lake/build/bin/safevote", "verify-tally", "test", pin, code],
-                                        input=data)
-        tally(data, reply.removesuffix(b"\n"))
-    tally((files / "wrongTotal.bin").read_bytes(), b"refuse tally.combine")
-    tally(data[:-1], b"refuse invalid-wire")
-    tally(bytes(16 * 1024 * 1024), b"refuse invalid-wire")
+            raise SystemExit(f"{client} returned a different {operation} reply")
+    for operation in ("tally", "disposition"):
+        for name in ("valid", "empty"):
+            data = (files / f"{name}.bin").read_bytes()
+            reply = subprocess.check_output([".lake/build/bin/safevote", "verify-" + operation,
+                                             "test", pin, code], input=data)
+            check_sum(operation, data, reply.removesuffix(b"\n"))
+        check_sum(operation, (files / "wrongTotal.bin").read_bytes(), b"refuse tally.combine")
+        check_sum(operation, data[:-1], b"refuse invalid-wire")
+        check_sum(operation, bytes(16 * 1024 * 1024), b"refuse invalid-wire")
 
     check_agreement(directory, (pin, code), "verify-tally", "SAFEVOTE_TEST_AGREEMENT")
 
@@ -390,7 +393,8 @@ if agreement:
         (root / "election.bin").read_bytes(), (root / "left.bin").read_bytes(),
         (root / "right.bin").read_bytes()))
     sys.exit(0)
-for op in ("definition", "amended_ballot", "admissions", "amended_canvass", "amended_tally"):
+for op in ("definition", "amended_ballot", "admissions", "amended_canvass", "amended_tally",
+           "tally", "disposition"):
     folder = os.getenv("SAFEVOTE_TEST_" + op.upper())
     if folder:
         root = pathlib.Path(folder)
@@ -398,12 +402,6 @@ for op in ("definition", "amended_ballot", "admissions", "amended_canvass", "ame
             (root / "definition.bin").read_bytes(), (root / "election.bin").read_bytes(),
             (root / "evidence.bin").read_bytes()))
         sys.exit(0)
-tally = os.getenv("SAFEVOTE_TEST_TALLY")
-if tally:
-    root = pathlib.Path(tally)
-    sys.stdout.buffer.write(api.verify_tally("test", (root / "definition.bin").read_bytes(),
-        (root / "election.bin").read_bytes(), (root / "evidence.bin").read_bytes()))
-    sys.exit(0)
 extension = os.getenv("SAFEVOTE_TEST_EXTENSION")
 if extension:
     root = pathlib.Path(extension)

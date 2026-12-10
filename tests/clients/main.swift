@@ -9,6 +9,7 @@ let operations: [(String, Verify)] = [
     ("SAFEVOTE_TEST_ADMISSIONS", SafeVote.verifyAdmissions),
     ("SAFEVOTE_TEST_AMENDED_CANVASS", SafeVote.verifyAmendedCanvass),
     ("SAFEVOTE_TEST_AMENDED_TALLY", SafeVote.verifyAmendedTally),
+    ("SAFEVOTE_TEST_DISPOSITION", SafeVote.verifyDisposition),
     ("SAFEVOTE_TEST_TALLY", SafeVote.verifyTally),
 ]
 let amendedAgreement = environment["SAFEVOTE_TEST_AMENDED_AGREEMENT"]
@@ -69,7 +70,9 @@ if let directory = environment["SAFEVOTE_TEST_REVIEW"] {
             } catch SafeVoteError.transport(1) {}
         }
         let live = try verify(.live, pin, code, evidence)
-        precondition(live == Data("refuse definition.invalid".utf8))
+        let expected = variable == "SAFEVOTE_TEST_DISPOSITION"
+            ? "refuse invalid-arguments" : "refuse definition.invalid"
+        precondition(live == Data(expected.utf8))
         let limit = 16 * 1024 * 1024
         let malformed = try verify(.test, pin, code, Data(count: limit))
         precondition(malformed == Data("refuse invalid-wire".utf8))

@@ -35,6 +35,13 @@ public enum SafeVote {
         try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_tally_v1)
     }
 
+    /// Test mode only. Verify an SVT1 tally and the counted status of each
+    /// admitted ballot. Returns the original UTF-8 JSON or "refuse <code>".
+    public static func verifyDisposition(mode: Mode, definitionPin: Data, electionCode: Data,
+                                         evidence: Data) throws -> Data {
+        try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_disposition_v1)
+    }
+
     /// Verify the witnessed pre-close definition history with independent pins.
     public static func verifyDefinition(mode: Mode, definitionPin: Data, electionCode: Data,
                                         evidence: Data) throws -> Data {

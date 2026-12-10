@@ -60,6 +60,15 @@ int safevote_verify_tally_v1(uint32_t mode,
                              const uint8_t *evidence, size_t evidence_len,
                              uint8_t **response, size_t *response_len);
 
+/* Test elections only. Same SVT1 input, limits, status and ownership as
+   safevote_verify_tally_v1. Adds one disposition per ballot in log order
+   (position, revision, tracker, counted). Mode 1 returns a Lean refusal. */
+int safevote_verify_disposition_v1(uint32_t mode,
+                                   const uint8_t *definition_pin, size_t definition_pin_len,
+                                   const uint8_t *election_code, size_t election_code_len,
+                                   const uint8_t *evidence, size_t evidence_len,
+                                   uint8_t **response, size_t *response_len);
+
 /* Verify a witnessed pre-close definition timeline, or a ballot at the
    corresponding amended state. Both take one packet of at most 16 MiB,
    excluding the independently authenticated pins. Same mode, status, reply

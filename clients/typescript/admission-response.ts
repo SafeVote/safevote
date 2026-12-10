@@ -16,7 +16,7 @@ export function admissionShape(bytes: Uint8Array): { registrations: number; repl
 export function object(x: unknown): x is Record<string, unknown> {
   return x !== null && typeof x === "object" && !Array.isArray(x);
 }
-export function digest(x: unknown): boolean {
+export function digest(x: unknown): x is string {
   return typeof x === "string" && /^[0-9a-f]{64}$/.test(x);
 }
 export function within(x: unknown, limit: number): x is number {

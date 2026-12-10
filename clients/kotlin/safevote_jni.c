@@ -73,7 +73,7 @@ enum verification {
     VERIFY_RECORDED, VERIFY_EXTENSION, VERIFY_TALLY, VERIFY_AGREEMENT, VERIFY_AMENDED_AGREEMENT,
     VERIFY_AGREEMENT_REPORT, VERIFY_AMENDED_AGREEMENT_REPORT,
     VERIFY_DEFINITION, VERIFY_AMENDED_BALLOT, VERIFY_ADMISSIONS, VERIFY_AMENDED_CANVASS,
-    VERIFY_AMENDED_TALLY
+    VERIFY_AMENDED_TALLY, VERIFY_DISPOSITION
 };
 
 static jbyteArray verify(JNIEnv *env, enum verification operation, jint mode,
@@ -96,7 +96,8 @@ static jbyteArray verify(JNIEnv *env, enum verification operation, jint mode,
     const jsize limit = operation == VERIFY_DEFINITION || operation == VERIFY_AMENDED_BALLOT ||
         operation == VERIFY_ADMISSIONS || operation == VERIFY_AMENDED_CANVASS
         ? SAFEVOTE_MAX_DEFINITION_BYTES_V1
-        : agreement || operation == VERIFY_TALLY || operation == VERIFY_AMENDED_TALLY
+        : agreement || operation == VERIFY_TALLY || operation == VERIFY_AMENDED_TALLY ||
+          operation == VERIFY_DISPOSITION
         ? SAFEVOTE_MAX_TALLY_BYTES_V1 : SAFEVOTE_MAX_RECORDED_BYTES_V1;
     if (!copy_input(env, evidence, limit, &input, &input_len)) return NULL;
     int status;
@@ -123,6 +124,7 @@ static jbyteArray verify(JNIEnv *env, enum verification operation, jint mode,
             operation == VERIFY_ADMISSIONS ? safevote_verify_admissions_v1 :
             operation == VERIFY_DEFINITION ? safevote_verify_definition_v1 :
             operation == VERIFY_AMENDED_BALLOT ? safevote_verify_amended_ballot_v1 :
+            operation == VERIFY_DISPOSITION ? safevote_verify_disposition_v1 :
             operation == VERIFY_TALLY ? safevote_verify_tally_v1 : safevote_verify_recorded_v1;
         status = single((uint32_t)mode, pin, sizeof pin, code, sizeof code,
                         input, input_len, &output, &output_len);
@@ -185,6 +187,13 @@ JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyTallyNative(
         jbyteArray evidence) {
     (void)cls;
     return verify(env, VERIFY_TALLY, mode, definition, election, evidence, NULL);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyDispositionNative(
+        JNIEnv *env, jclass cls, jint mode, jbyteArray definition, jbyteArray election,
+        jbyteArray evidence) {
+    (void)cls;
+    return verify(env, VERIFY_DISPOSITION, mode, definition, election, evidence, NULL);
 }
 
 JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyDefinitionNative(

@@ -22,6 +22,13 @@ unsafe extern "C" {
         evidence: *const u8, evidence_len: usize,
         output: *mut *mut u8, size: *mut usize,
     ) -> c_int;
+    fn safevote_verify_disposition_v1(
+        mode: u32,
+        definition_pin: *const u8, definition_pin_len: usize,
+        election_code: *const u8, election_code_len: usize,
+        evidence: *const u8, evidence_len: usize,
+        output: *mut *mut u8, size: *mut usize,
+    ) -> c_int;
     fn safevote_verify_definition_v1(
         mode: u32,
         definition_pin: *const u8, definition_pin_len: usize,
@@ -156,6 +163,17 @@ pub fn verify_tally(
     evidence: &[u8],
 ) -> Result<Vec<u8>, c_int> {
     verify_pinned(mode, definition_pin, election_code, evidence, safevote_verify_tally_v1)
+}
+
+/// Verify one test SVT1 packet and report each ballot in log order.
+/// Returns exact JSON or `refuse <code>`. Live mode is refused.
+pub fn verify_disposition(
+    mode: Mode,
+    definition_pin: &[u8; 32],
+    election_code: &[u8; 32],
+    evidence: &[u8],
+) -> Result<Vec<u8>, c_int> {
+    verify_pinned(mode, definition_pin, election_code, evidence, safevote_verify_disposition_v1)
 }
 
 /// Verify the witnessed pre-close definition history with independent pins.

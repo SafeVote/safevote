@@ -2,6 +2,7 @@ import { MAX_REVIEW_BYTES, reviewResponse, reviewShape, sourceOverhead } from ".
 import { agreementReportResponse, MAX_AGREEMENT_REPORT_BYTES } from "./agreement-report-response.ts";
 import { agreementResponse } from "./agreement-response.ts";
 import { canvassResponse, canvassShape } from "./canvass-response.ts";
+import { dispositionResponse, dispositionShape } from "./disposition-response.ts";
 import { admissionResponse, admissionShape } from "./admission-response.ts";
 import { definitionResponse, definitionShape } from "./definition-response.ts";
 import { amendedTallyShape, tallyLimit, tallyResponse, tallyShape } from "./tally-response.ts";
@@ -70,6 +71,20 @@ export function verifyTally(
   if (!(evidence instanceof Uint8Array) || evidence.byteLength > tallyLimit)
     throw RangeError("invalid tally input");
   return checkViews(executable, mode, definitionPin, electionCode, "verify-tally", evidence);
+}
+
+/** Replay test SVT1 evidence and report each ballot in log order.
+ * Returns exact JSON bytes or `refuse <code>`. Live mode is refused. */
+export function verifyDisposition(
+  executable: string,
+  mode: "test" | "live",
+  definitionPin: Uint8Array,
+  electionCode: Uint8Array,
+  evidence: Uint8Array,
+): Uint8Array {
+  if (!(evidence instanceof Uint8Array) || evidence.byteLength > tallyLimit)
+    throw RangeError("invalid disposition input");
+  return checkViews(executable, mode, definitionPin, electionCode, "verify-disposition", evidence);
 }
 
 /** Replay one public SVX1 packet. The caller authenticates both pins. */
@@ -208,7 +223,7 @@ function checkViews(
   mode: "test" | "live",
   definitionPin: Uint8Array,
   electionCode: Uint8Array,
-  command: "verify-recorded" | "verify-extension" | "verify-tally" | "verify-amended-tally" | Comparison | "verify-definition" | "verify-amended-ballot" | "verify-admissions" | "verify-amended-canvass",
+  command: "verify-recorded" | "verify-extension" | "verify-tally" | "verify-disposition" | "verify-amended-tally" | Comparison | "verify-definition" | "verify-amended-ballot" | "verify-admissions" | "verify-amended-canvass",
   input: Uint8Array,
 ): Uint8Array {
   if (
@@ -222,11 +237,15 @@ function checkViews(
   const pin = Buffer.from(definitionPin).toString("hex");
   const code = Buffer.from(electionCode).toString("hex");
   const detailed = command === "verify-agreement-report" || command === "verify-amended-agreement-report";
-  const large = command === "verify-tally" || command === "verify-amended-tally" ||
+  const large = command === "verify-disposition" || command === "verify-tally" || command === "verify-amended-tally" ||
     command === "verify-definition" || command === "verify-admissions" || command === "verify-amended-canvass";
   const cap = detailed ? MAX_AGREEMENT_REPORT_BYTES + 1 : large ? tallyLimit + 1 : 1024;
   const result = runPublicVerifier(executable, [command, mode, pin, code], input, cap);
   if (result.error) throw result.error;
+  if (command === "verify-disposition") {
+    if (result.stdout.at(-1) !== 10) throw Error("incomplete disposition response");
+    return dispositionResponse(result.stdout.subarray(0, -1), dispositionShape(input), result.status);
+  }
   if (command === "verify-amended-canvass") {
     if (result.stdout.at(-1) !== 10) throw Error("incomplete canvass response");
     return canvassResponse(result.stdout.subarray(0, -1), canvassShape(input), result.status);

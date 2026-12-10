@@ -309,8 +309,34 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
         self.assertEqual(compare("test", pin, code, data, data[:-1]), b"refuse invalid-wire")
         self.assertEqual(compare("live", pin, code, data, data), b"refuse definition.invalid")
 
+    def test_disposition_public_evidence(self):
+        # The two receipts were saved separately by the synthetic browser.
+        directory = ROOT / "examples/sv2/rehearsal"
+        pin, code = (bytes.fromhex((directory / name).read_text())
+                     for name in ("definition.txt", "election.txt"))
+        record = (directory / "record.svt").read_bytes()
+        verify = self.api.verify_disposition
+        reply = verify("test", pin, code, record)
+        self.assertEqual(subprocess.check_output(
+            [CLI, "verify-disposition", "test", pin.hex(), code.hex()], input=record),
+            reply + b"\n")
+        report = json.loads(reply)
+        self.assertEqual(report["counted"], 1)
+        self.assertEqual(report["contests"][0]["groups"][0]["totals"], [0, 1])
+        self.assertEqual(report["ballots"], [
+            {"position": pos, "revision": rev, "counted": rev == 2,
+             "tracker": json.loads((directory / f"receipt-{rev}.json").read_bytes())["tracker"]}
+            for rev, pos in ((1, 7), (2, 9))])
+        self.assertEqual(verify("live", pin, code, record), b"refuse invalid-arguments")
+        self.assertEqual(verify("test", code, code, record), b"refuse row.body-digest")
+        self.assertEqual(verify("test", pin, pin, record), b"refuse lock.code")
+        self.assertEqual(verify("test", pin, code, record[:-1]), b"refuse invalid-wire")
+        with self.assertRaises(TypeError):
+            verify("test", pin.hex(), code, record)
+
     def test_public_packet_arguments_and_ownership(self):
-        for call in (self.tally_operation(), self.api._lib.safevote_verify_definition_v1,
+        for call in (self.tally_operation(), self.api._lib.safevote_verify_disposition_v1,
+                     self.api._lib.safevote_verify_definition_v1,
                      self.api._lib.safevote_verify_amended_ballot_v1,
                      self.api._lib.safevote_verify_admissions_v1,
                      self.api._lib.safevote_verify_amended_canvass_v1,

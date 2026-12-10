@@ -10,7 +10,8 @@ fun main() {
     val admissions = System.getenv("SAFEVOTE_TEST_ADMISSIONS")
     val canvass = System.getenv("SAFEVOTE_TEST_AMENDED_CANVASS")
     val amendedTally = System.getenv("SAFEVOTE_TEST_AMENDED_TALLY")
-    val packet = definition ?: amended ?: admissions ?: canvass ?: amendedTally ?:
+    val disposition = System.getenv("SAFEVOTE_TEST_DISPOSITION")
+    val packet = definition ?: amended ?: admissions ?: canvass ?: amendedTally ?: disposition ?:
         System.getenv("SAFEVOTE_TEST_TALLY")
     val extension = System.getenv("SAFEVOTE_TEST_EXTENSION")
     val directory = System.getenv("SAFEVOTE_TEST_RECORDING")
@@ -63,6 +64,7 @@ fun main() {
                 admissions != null -> SafeVote::verifyAdmissions
                 canvass != null -> SafeVote::verifyAmendedCanvass
                 amendedTally != null -> SafeVote::verifyAmendedTally
+                disposition != null -> SafeVote::verifyDisposition
                 else -> SafeVote::verifyTally
             }
             val pin = File(packet, "definition.bin").readBytes()
@@ -76,7 +78,8 @@ fun main() {
                     } catch (_: IllegalArgumentException) {}
                 }
                 val live = verify(SafeVote.Mode.LIVE, pin, code, evidence)
-                check(live.decodeToString() == "refuse definition.invalid")
+                val expected = if (disposition != null) "refuse invalid-arguments" else "refuse definition.invalid"
+                check(live.decodeToString() == expected)
                 val limit = 16 * 1024 * 1024
                 val malformed = verify(SafeVote.Mode.TEST, pin, code, ByteArray(limit))
                 check(malformed.decodeToString() == "refuse invalid-wire")

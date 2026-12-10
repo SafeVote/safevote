@@ -4,11 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { digest, object } from "../clients/typescript/admission-response.ts";
-import {
-  dispositionResponse,
-  dispositionShape,
-} from "../clients/typescript/disposition-response.ts";
-import { runPublicVerifier } from "../clients/typescript/public-input.ts";
+import { verifyDisposition } from "../clients/typescript/safevote.ts";
 
 const example = new URL("../examples/sv2/rehearsal/", import.meta.url);
 function checkExample() {
@@ -17,13 +13,15 @@ function checkExample() {
   assert(digest(pin) && digest(code), "Invalid election pins");
   const record = readFileSync(new URL("record.svt", example));
   const cli = fileURLToPath(new URL("../.lake/build/bin/safevote", import.meta.url));
-  const run = runPublicVerifier(cli, ["verify-disposition", "test", pin, code], record, 32768);
-  if (run.error) throw run.error;
-  const output = run.stdout;
-  assert(output.at(-1) === 10, "Missing verifier reply");
-  const checked = dispositionResponse(output.subarray(0, -1), dispositionShape(record), run.status);
-  const text = new TextDecoder().decode(checked);
-  if (run.status !== 0) throw Error(text);
+  const reply = verifyDisposition(
+    cli,
+    "test",
+    Buffer.from(pin, "hex"),
+    Buffer.from(code, "hex"),
+    record,
+  );
+  const text = new TextDecoder().decode(reply);
+  if (text.startsWith("refuse ")) throw Error(text);
   const report: unknown = JSON.parse(text);
   assert(object(report));
   const receipts = [1, 2].map((revision) => {

@@ -8,6 +8,7 @@ fn main() {
     let admissions = std::env::var_os("SAFEVOTE_TEST_ADMISSIONS");
     let canvass = std::env::var_os("SAFEVOTE_TEST_AMENDED_CANVASS");
     let amended_tally = std::env::var_os("SAFEVOTE_TEST_AMENDED_TALLY");
+    let disposition = std::env::var_os("SAFEVOTE_TEST_DISPOSITION");
     let tally = std::env::var_os("SAFEVOTE_TEST_TALLY");
     let pair = std::env::var_os("SAFEVOTE_TEST_AMENDED_AGREEMENT");
     let response = if let Some(dir) = std::env::var_os("SAFEVOTE_TEST_REVIEW") {
@@ -44,7 +45,8 @@ fn main() {
         }
         Ok(result)
     } else if let Some(dir) = definition.as_ref().or(amended.as_ref())
-        .or(admissions.as_ref()).or(canvass.as_ref()).or(amended_tally.as_ref()).or(tally.as_ref()) {
+        .or(admissions.as_ref()).or(canvass.as_ref()).or(amended_tally.as_ref())
+        .or(disposition.as_ref()).or(tally.as_ref()) {
         let operation = if definition.is_some() {
             safevote::verify_definition
         } else if amended.is_some() {
@@ -55,6 +57,8 @@ fn main() {
             safevote::verify_amended_canvass
         } else if amended_tally.is_some() {
             safevote::verify_amended_tally
+        } else if disposition.is_some() {
+            safevote::verify_disposition
         } else {
             safevote::verify_tally
         };
@@ -67,7 +71,11 @@ fn main() {
         let result = verify(safevote::Mode::Test, &evidence).unwrap();
         if !result.starts_with(b"refuse ") {
             let live = verify(safevote::Mode::Live, &evidence).unwrap();
-            assert_eq!(live, b"refuse definition.invalid");
+            if disposition.is_some() {
+                assert_eq!(live, b"refuse invalid-arguments");
+            } else {
+                assert_eq!(live, b"refuse definition.invalid");
+            }
             let oversized = vec![0; 16 * 1024 * 1024 + 1];
             assert_eq!(verify(safevote::Mode::Test, &oversized), Err(2));
         }

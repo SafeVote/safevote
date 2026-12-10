@@ -9,6 +9,7 @@ import {
   verifyDefinition,
   verifyAmendedBallot,
   verifyTally,
+  verifyDisposition,
   verifyReview,
   verifyAgreement,
   verifyAgreementReport,
@@ -24,7 +25,8 @@ if (executable === undefined)
   throw Error("Pass the SafeVote executable. The request is read from stdin.");
 const directory = process.env["SAFEVOTE_TEST_RECORDING"];
 const extension = process.env["SAFEVOTE_TEST_EXTENSION"];
-const tally = process.env["SAFEVOTE_TEST_TALLY"];
+const disposition = process.env["SAFEVOTE_TEST_DISPOSITION"];
+const tally = disposition ?? process.env["SAFEVOTE_TEST_TALLY"];
 const amendedAgreement = process.env["SAFEVOTE_TEST_AMENDED_AGREEMENT"];
 const agreement = amendedAgreement ?? process.env["SAFEVOTE_TEST_AGREEMENT"];
 const rules = process.env["SAFEVOTE_TEST_DEFINITION"];
@@ -91,12 +93,18 @@ if (review !== undefined) {
   const pin = read("definition.bin");
   const code = read("election.bin");
   const evidence = read("evidence.bin");
-  const result = verifyTally(executable, "test", pin, code, evidence);
-  assert.throws(() => verifyTally(executable, "test", pin.subarray(1), code, evidence), RangeError);
+  const verify = disposition === undefined ? verifyTally : verifyDisposition;
+  const result = verify(executable, "test", pin, code, evidence);
+  assert.throws(() => verify(executable, "test", pin.subarray(1), code, evidence), RangeError);
   assert.throws(
-    () => verifyTally(executable, "test", pin, code, new Uint8Array(16 * 1024 * 1024 + 1)),
+    () => verify(executable, "test", pin, code, new Uint8Array(16 * 1024 * 1024 + 1)),
     RangeError,
   );
+  if (disposition !== undefined && result[0] === "{".charCodeAt(0))
+    assert.equal(
+      Buffer.from(verify(executable, "live", pin, code, evidence)).toString(),
+      "refuse invalid-arguments",
+    );
   process.stdout.write(result);
 } else if (extension !== undefined) {
   const read = (name: string): Buffer => readFileSync(join(extension, name));
