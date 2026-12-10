@@ -1,27 +1,28 @@
 # 14. Test-vector plan
 
-Vectors are deterministic (all randomness from a fixed seed, §3.5) and
-synthetic. Each chapter ships positive vectors (a conformant input a verifier
-MUST accept) and negative vectors (one fault each, with the exact refusal code
-from [chapter 12](12-verification.md) the verifier MUST return). Negative
-vectors are drawn from the differential fuzzer, one per code. Vectors live under
-`examples/sv2/` when the format is built; this chapter is the plan the builders
-fill.
+Vectors are deterministic (all randomness from a fixed seed,
+[§3.5](03-context-hashing.md#35-nonce-derivation)) and synthetic. Each chapter
+ships positive vectors (a conformant input a verifier MUST accept) and negative
+vectors (one fault each, with the exact refusal code from
+[chapter 12](12-verification.md) the verifier MUST return). Every code of the
+registry has at least one negative vector; the table below names it. Vectors
+live under `examples/sv2/` when the format is built; this chapter is the plan
+the builders fill.
 
 | chapter | positive vectors | negative vectors (→ code) |
 | --- | --- | --- |
-| 2 encoding | each of the four types; nested arrays; an optional present and absent | non-shortest int (`encoding.not-shortest`); indefinite length (`encoding.indefinite`); a map (`encoding.major-type`); bad UTF-8 (`encoding.bad-utf8`); over-long token (`encoding.token`) |
-| 1 suite | `sv2-int4096-sha256` object | unknown suite id (`suite.unknown`); a non-element (`suite.element`) |
-| 3 hashing | each proof's hash over a known statement, with the exact bytes | a flipped field reproduces a different challenge (→ the proof's code) |
-| 4 definition | a minimal valid definition; a long general-election definition | dangling option reference, duplicate id, bad limit (each `definition.invalid`); limit over bound (`limits.exceeded`) |
-| 5 roll/credentials | roll with per-unit subtrees; `voter-hybrid-prf`, `voter-hybrid`, `webauthn-es256` credentials; an amendment | out-of-order handles (`roll.order`); wrong root (`roll.root`); disallowed type (`credential.type`); bad WebAuthn assertion (`credential.webauthn`) |
-| 6 ballot | vote-for-one; vote-for-N with a limit proof; approval; a `registered` and an `open` write-in; a ranked part | wrong column count (`ballot.column-count`); forged tracker signature (`ballot.signature`); altered part (`ballot.tracker`); false 0/1 (`proof.selection`); sum over L (`proof.limit`) |
-| 7 log | tiles and a checkpoint with log signature and two cosignatures; a receipt with an inclusion proof | broken inclusion (`log.inclusion`); broken consistency (`log.consistency`); over-size entry (`row.oversize`) |
-| 8 lifecycle | two closes; decisions; last-counts, reissue and none each resolving the counted set | missing quorum (`close.quorum`); conflicting closes (`close.conflict`); tally not over the counted set (`tally.input`) |
-| 9 guardians | a 3-of-5 ceremony; a readiness proof and zero report | ceremony that fails to reconstruct K (`ceremony.incomplete`); bad share proof (`proof.share`) |
-| 10 tally | a sum-path count; an open-path count with the cross-check | count out of range (`tally.range`); cross-check mismatch (`tally.cross-check`); bad shuffle (`proof.shuffle`) |
-| 11 cast-as-intended | a draft-check recomputation that matches; an inclusion check | a mismatch report; a post-cast seed check refused |
-| 12 verification | a full record passing steps 1–15 | one record per refusal code |
+| 1 suite | the `sv2-int4096` suite object; `h2s` of fixed fields and `h2g` of a fixed digest | unknown suite id (`suite.unknown`); one altered parameter (`suite.params`); a value outside the subgroup, and a scalar equal to the order (`suite.element`) |
+| 2 encoding and rows | each of the four types; nested arrays; an optional present and absent; the id and the body digest of a signed and of an unsigned body; a log entry | non-shortest integer (`encoding.not-shortest`); indefinite length (`encoding.indefinite`); a map (`encoding.major-type`); a trailing byte (`encoding.trailing`); bad UTF-8 (`encoding.bad-utf8`); a control character (`encoding.control-char`); over-long token (`encoding.token`); a body with one element too many (`encoding.shape`); an unknown critical type (`row.unknown-critical`); an over-size entry (`row.oversize`); an absent body (`row.missing`); an altered body (`row.body-digest`); an entry carrying another row's id (`row.id`); an entry whose `public` differs from its body (`row.public`); one statement logged twice with different signature bytes (`row.duplicate`) |
+| 3 hashing | every label's hash over a known statement, with the exact bytes; the context chain; the nonce derivation; every derivation of §3.6 | a flipped field gives a different challenge (→ the proof's code) |
+| 4 definition | a minimal valid definition; a long general-election definition; limited voting (two votes, three seats); cumulative voting | a dangling option reference, a duplicate id, `votesAllowed` of 0, an affiliation holding k guardians (each `definition.invalid`); an unknown ciphertext type (`definition.registry`); a limit over this verifier's bound (`limits.exceeded`); a ranked contest given to a core-class verifier (`class.unsupported`) |
+| 5 roll and credentials | a roll of three units, one of them empty; the proof of one unit's range; the `voter-hybrid-prf` key derived from a fixed `prf` output; `voter-hybrid` and `webauthn-es256` credentials; an amendment | handles out of order (`roll.order`); a wrong root (`roll.root`); a leaf in another unit's range (`roll.range`); a disallowed credential type (`credential.type`); a bad WebAuthn assertion (`credential.webauthn`); an amendment signed by the issuer alone (`amend.signature`); an amendment naming a credential that is no longer current (`amend.credential`); `void-earlier` under `replacement: none` (`amend.effect`) |
+| 6 ballot | vote-for-one; vote-for-N with a limit proof; approval, without one; cumulative voting with a column bound of 3; a `registered` and an `open` write-in; a ranked part | an unknown handle (`ballot.handle`); a replaced credential (`ballot.credential`); a forged tracker signature (`ballot.signature`); another style's contests (`ballot.style`); an altered part (`ballot.part`); a wrong column count (`ballot.column-count`); a limit proof where none is allowed (`ballot.shape`); a column encrypting 2 under a bound of 1 (`proof.selection`); a sum over L (`proof.limit`) |
+| 7 log | tiles and a checkpoint with the log signature and cosignatures; a receipt with an inclusion proof; a `received`; a resubmission answered with the first receipt | an altered tile (`log.root`); a broken inclusion proof (`log.inclusion`); a broken consistency proof (`log.consistency`); a bad log signature (`log.signature`); cosignatures below the quorum (`log.cosignature`); a ballot before the `lock` row (`lock.order`); a `lock` row signed by the issuer alone (`lock.signature`); a `lock` row naming another code (`lock.code`); a `check-report` not signed by the intake (`row.signature`) |
+| 8 lifecycle | two closes, each with a `shake256-48` fingerprint; decisions under `auto` and under `reviewed`; a rejected later ballot that restores an earlier one; `last-counts`, `reissue` and `none` each resolving the counted set | no close of voting (`close.order`); a close with a wrong root (`close.root`); a close below its quorum (`close.quorum`); a second, different close held by the verifier (`close.conflict`); a close whose fingerprint is of another record (`log.fingerprint`); a decision by an undeclared key (`decision.signature`); a decision naming another handle's tracker (`decision.target`); revision 3 after revision 1 (`ballot.revision`); a second ballot under `none` (`ballot.replacement`) |
+| 9 guardians | a 3-of-5 ceremony; readiness rows; a zero report | a commit row signed with another guardian's key (`ceremony.signature`); a missing final row (`ceremony.incomplete`); a knowledge proof with one response too few (`proof.guardian`); a readiness factor that is not the guardian's (`proof.ready`); a zero report that covers a ballot (`report.zero`) |
+| 10 tally | a sum-path count in two groups; an open-path count with two units, one of them merged, and its cross-check; each export | a missing count row (`tally.rows`); a cell in two groups (`tally.group`); k − 1 guardians (`tally.quorum`); a bad share proof (`proof.share`); a total off by one (`tally.combine`); a total above what its ballots can hold (`tally.range`); a unit with a wrong contest list (`tally.unit`); a first stage over other ballots (`tally.input`); one guardian mixing two stages (`tally.mixers`); a bad shuffle (`proof.shuffle`); an opened mark that differs (`tally.opened`); a wrong audit id (`tally.audit-id`); an open count that differs from the opened ballots (`tally.totals`); a cross-check mismatch (`tally.cross-check`); an export row below its quorum (`export.signature`); an altered export file (`export.mismatch`) |
+| 11 cast-as-intended | a draft-check recomputation that matches; an inclusion check; a `check-report`; a `refusal` | for the intake: a submission before the lock (`intake.not-open`), and one after the close of voting (`intake.closed`); a request for a post-cast seed check, which no method serves |
+| 12 verification | a full record passing steps 1 to 15 | one record per refusal code |
 
 The positive full-record vector is the Kanawha County design case
 ([MASTER_PLAN.md](../../MASTER_PLAN.md)): a US House contest with one selection

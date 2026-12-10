@@ -6,105 +6,223 @@ means the same thing everywhere. `sv-box-1` fixed no codes; `sv2` does.
 
 ## 12.1 Refusal-code registry
 
-Codes are tokens `area.reason`. A verifier that refuses reports exactly one code
-and the row or field at fault. Decision and reason codes on `decision` rows draw
-from the public reason set (`reason.*`), whose detail stays private.
+Codes are tokens `area.reason`. A verifier that refuses reports exactly one
+code — the first that applies, in the order of the steps — and the row or field
+at fault. The intake refuses a submission with the same codes
+([§11.5](11-cast-as-intended.md)), and with the two codes of its own at the end
+of the table.
 
 | code | raised when |
 | --- | --- |
-| `encoding.major-type` | a value uses a CBOR major type outside {0,2,3,4} |
+| `encoding.major-type` | a value uses a CBOR major type outside {0, 2, 3, 4} |
 | `encoding.not-shortest` | an item is not in preferred (shortest) serialization |
 | `encoding.indefinite` | an indefinite-length item appears |
+| `encoding.trailing` | bytes follow the end of an encoded body |
 | `encoding.bad-utf8` | a text string is not well-formed UTF-8 |
 | `encoding.control-char` | a disallowed control character appears in text |
 | `encoding.token` | a token is empty, too long, or has a disallowed byte |
+| `encoding.shape` | a body does not have the shape of its type in the schema: a wrong number of elements, a wrong type, an unknown enumeration value |
 | `row.unknown-critical` | an unrecognised critical row type or version |
-| `row.body-digest` | a body does not hash to the entry's `body-digest` |
-| `row.oversize` | a log entry exceeds 65,535 bytes |
+| `row.oversize` | a log entry exceeds 65,535 bytes, or a body exceeds `limits.maxRowBytes` |
+| `row.missing` | a body the step needs is not available |
+| `row.body-digest` | a body does not hash to the digest that names it |
+| `row.id` | an entry's `id` is not the id of its body |
+| `row.public` | an entry's `public` fields differ from its body |
+| `row.duplicate` | two entries have the same id |
+| `row.signature` | a signed row of a type without a signature code of its own is not signed by the key its type requires ([§2.5](02-encoding.md)) |
 | `suite.unknown` | the definition names an unknown suite id |
-| `suite.element` | a value is not a group element, or a scalar is ≥ the order |
-| `definition.invalid` | a definition validity rule (§4.5) fails |
-| `limits.exceeded` | a declared limit exceeds this verifier's configured bound |
-| `roll.order` | roll handles are not strictly ascending, or the roll is empty |
-| `roll.root` | the roll root or size does not match `H_R` |
-| `credential.type` | a credential type is not in `policy.credentialTypes` |
-| `credential.webauthn` | a `webauthn-*` assertion fails to verify |
-| `ballot.style` | a ballot's contests are not those of the voter's style |
-| `ballot.column-count` | a part's column count differs from the style |
-| `ballot.signature` | the voting-key signature over the tracker fails |
-| `ballot.tracker` | a part does not hash to the header's `partDigest` |
-| `proof.selection` | a 0/1 selection proof fails |
-| `proof.limit` | an L+1 limit proof fails |
-| `proof.rank` | a rank range proof fails |
-| `proof.share` | a partial-decryption proof fails |
+| `suite.params` | the suite object differs from the registry entry of its id |
+| `suite.element` | a value is not a group element, or a scalar is not below the order |
+| `definition.invalid` | a validity rule 1 to 8 of [§4.6](04-definition-policy.md) fails |
+| `definition.registry` | the definition names a ciphertext type, signature type or credential type that is not registered (rule 9) |
+| `limits.exceeded` | a declared limit exceeds this verifier's configured bound, or the record exceeds a declared limit |
+| `class.unsupported` | the record requires a conformance class (§12.3) this verifier does not implement |
+| `roll.order` | a unit's handles are not strictly ascending, a handle appears twice, or the roll is empty |
+| `roll.root` | the leaves do not hash to the head's root, or their number is not its size |
+| `roll.range` | the head's ranges do not match the units of the definition or of the leaves |
+| `credential.type` | a credential's type is not in `policy.credentialTypes`, or its key is an authority's |
+| `ceremony.signature` | a ceremony row is not signed by the declared key of its guardian |
+| `ceremony.incomplete` | ceremony rows are missing, repeated or out of order; a final row names another record, share key or joint key; or the joint key is the identity |
 | `proof.guardian` | a guardian knowledge proof fails |
-| `proof.shuffle` | a proof of shuffle fails |
-| `log.inclusion` | an inclusion proof does not reach the checkpoint root |
-| `log.consistency` | a consistency proof between checkpoints fails |
-| `log.signature` | the log signature on a checkpoint fails |
+| `proof.ready` | a readiness proof fails |
+| `lock.order` | the log has no `lock` row or more than one, or a row that must follow it precedes it |
+| `lock.signature` | the `lock` row is not signed by the issuer and the reviewer |
+| `lock.code` | the recomputed election code differs from the `lock` row's, or from the code the verifier was given |
+| `log.root` | the tiles do not hash to the checkpoint's root |
+| `log.inclusion` | an inclusion proof does not reach the checkpoint's root |
+| `log.consistency` | a consistency proof between two checkpoints fails |
+| `log.signature` | the log's signature on a checkpoint fails |
+| `log.cosignature` | a checkpoint lacks valid cosignatures of the witness quorum |
+| `log.fingerprint` | a fingerprint of a close or a count row that the verifier can recompute differs from the stated value ([§8.1](08-lifecycle.md)) |
+| `report.zero` | a zero report covers a ballot, or names a root that is not the log's at its size |
+| `close.order` | a close is missing or repeated, the canvass close precedes the voting close, or an entry of a type not allowed after a close follows it |
+| `close.root` | a close is not the entry at index `size`, or its root is not that of the first `size` entries |
 | `close.quorum` | a close lacks its quorum of valid signatures |
-| `close.cosignature` | a required witness cosignature is missing or invalid |
-| `close.conflict` | two closes sign different roots at one size |
-| `ceremony.incomplete` | the ceremony record does not reconstruct K or a share key |
-| `tally.input` | the tally input is not the counted set |
-| `tally.range` | a decrypted count is outside `0..turnout` |
-| `tally.cross-check` | opened ballots do not match the homomorphic totals |
-| `reason.ineligible` · `reason.late` · `reason.duplicate` · `reason.affidavit` · `reason.superseded` · `reason.withdrawn` | public decision reasons |
+| `close.conflict` | the verifier holds a validly signed close of the same kind that differs from the record's |
+| `amend.signature` | a `roll-amend` is not signed by the issuer and the reviewer |
+| `amend.credential` | a `roll-amend` names an unknown handle, an old credential that is not the current one, or a new credential that is missing or not allowed |
+| `amend.effect` | a `roll-amend` has the effect `void-earlier` under `replacement: none` |
+| `decision.signature` | a decision is not signed by a canvass key |
+| `decision.target` | a decision names an unknown handle, a tracker that is not a ballot of the handle, or a status its target does not take |
+| `ballot.handle` | a ballot's handle is not on the roll |
+| `ballot.credential` | a ballot's `credentialId` is not the current credential of its handle |
+| `credential.webauthn` | a `webauthn-*` assertion fails to verify |
+| `ballot.signature` | the voting-key signature over the tracker fails |
+| `ballot.style` | `styleId` is not the style of the handle's roll leaf, or the ballot's contests are not those of the style |
+| `ballot.part` | a part does not hash to the header's `partDigest`, or names another contest |
+| `ballot.column-count` | a part's column count differs from the style's |
+| `ballot.shape` | a ciphertext has the wrong number of parts or an identity first part; a selection proof is missing or has the wrong number of branches; a limit proof or a write-in field is present or absent against the rules |
+| `proof.selection` | a selection proof fails |
+| `proof.limit` | a limit proof fails |
+| `ballot.revision` | a handle's revisions are not 1, 2, 3, … in log order |
+| `ballot.replacement` | the log holds a ballot that `policy.replacement` did not allow the intake to admit |
+| `tally.rows` | a contest lacks a `count-row` it needs, or has one it must not have |
+| `tally.group` | the tally groups do not cover each cell of the contest once, a `ballots` count is wrong, or a group is below the minimum size |
+| `tally.quorum` | a tally group or a unit is not opened by exactly k distinct guardians, or a factor is missing |
+| `proof.share` | a partial-decryption proof fails |
+| `tally.combine` | a stated total does not satisfy the combination equation |
+| `tally.range` | a total is above what its ballots can hold |
+| `tally.unit` | a tally row names a mix unit the counted set does not give |
+| `tally.input` | the first stage of a unit does not name the unit's ballots, or a later stage does not name the stage before it |
+| `tally.mixers` | a unit has fewer than k stages, or one guardian mixed two of them |
+| `proof.shuffle` | a proof of shuffle fails |
+| `tally.opened` | an opened ballot's marks or text do not match the decryption |
+| `tally.audit-id` | an opened ballot's `auditId` is not the digest of its row |
+| `tally.totals` | an open-path count does not match the opened ballots |
+| `tally.cross-check` | the opened ballots do not match the homomorphic totals |
+| `export.signature` | an `export-row` is not signed by the canvass quorum |
+| `export.mismatch` | an export file differs from the one the record gives |
+| `intake.not-open` | (intake only) the election has not been locked or is not yet open |
+| `intake.closed` | (intake only) the submission arrived after the close it had to precede |
+
+### Reasons on decisions
+
+The `reason` of a `decision` ([§8.2](08-lifecycle.md)) is one of the public
+tokens below; the detail stays in the private eligibility file. They are not
+refusal codes.
+
+| reason | meaning |
+| --- | --- |
+| `reason.eligible` | eligibility confirmed |
+| `reason.ineligible` | the voter was not eligible |
+| `reason.affidavit` | the oath or its evidence was missing or deficient (on a `cured` decision: that defect was cured) |
+| `reason.credential` | the ballot was cast with a credential reported lost or stolen |
+| `reason.late` | received after a deadline that applies to it |
+| `reason.duplicate` | the voter has another return in the same channel |
+| `reason.other-channel` | a return in a channel of higher precedence counts ([§8.4](08-lifecycle.md)) |
+| `reason.superseded` | replaced under the office's reissue procedure |
+| `reason.withdrawn` | withdrawn by the voter where the law allows |
 
 ## 12.2 Verification steps and the claim each establishes
 
-A verifier runs these in order and stops at the first refusal. Each line states,
-in one sentence, what passing the step establishes. The verification report lists each step, its claim, counts, and pass or code.
+A verifier runs these in order and stops at the first refusal. Each step uses
+only what earlier steps have established. The verification report lists each
+step, its claim, its counts, and pass or the code.
 
-1. **Decode.** Every row decodes under the four-type deterministic subset — the
-   bytes are a well-formed `sv2` record.
-2. **Suite.** The suite id is known and its parameters check — the group and
-   widths every later step uses are fixed.
-3. **Context.** `H_S, H_D, H_R, H_K` recompute from the definition, roll and
-   keys — this is the election named by the election code the voter holds.
-4. **Definition.** The definition is valid (§4.5) — contests, options, styles
+| step | codes |
+| --- | --- |
+| 1 Decode | `encoding.*`, `row.unknown-critical`, `row.oversize`, `row.missing`, `row.body-digest`, `row.id`, `row.public`, `row.duplicate` |
+| 2 Suite | `suite.unknown`, `suite.params` |
+| 3 Definition | `definition.invalid`, `definition.registry`, `limits.exceeded`, `class.unsupported` |
+| 4 Roll | `roll.order`, `roll.root`, `roll.range`, `credential.type` |
+| 5 Ceremony | `ceremony.signature`, `ceremony.incomplete`, `proof.guardian` |
+| 6 Lock | `lock.order`, `lock.signature`, `lock.code` |
+| 7 Log | `log.root`, `log.inclusion`, `log.consistency`, `log.signature`, `log.cosignature`, `row.signature`, `proof.ready`, `report.zero` |
+| 8 Closes | `close.order`, `close.root`, `close.quorum`, `close.conflict`, `log.fingerprint` |
+| 9 Amendments and decisions | `amend.signature`, `amend.credential`, `amend.effect`, `decision.signature`, `decision.target` |
+| 10 Ballots | `ballot.handle`, `ballot.credential`, `credential.webauthn`, `ballot.signature`, `ballot.style`, `ballot.part`, `ballot.column-count`, `ballot.shape`, `proof.selection`, `proof.limit` |
+| 11 Counted set | `ballot.revision`, `ballot.replacement` |
+| 12 Sum tally | `tally.rows`, `tally.group`, `tally.quorum`, `proof.share`, `tally.combine`, `tally.range` |
+| 13 Open tally | `tally.rows`, `tally.unit`, `tally.input`, `tally.mixers`, `proof.shuffle`, `tally.quorum`, `proof.share`, `tally.opened`, `tally.audit-id`, `tally.totals` |
+| 14 Cross-check | `tally.cross-check` |
+| 15 Exports | `export.signature`, `export.mismatch` |
+
+`suite.element` is raised in whichever step reads the value, and
+`log.fingerprint` for a count row in the step that reads the row.
+
+1. **Decode.** Every body decodes under the four-type deterministic subset and
+   has the shape of its type; every entry's id, public fields and body digest
+   match its body, and no id occurs twice — the bytes are a well-formed `sv2`
+   record, and each row is what its entry says.
+2. **Suite.** The suite id is known and its parameters are those of the
+   registry — the group and widths every later step uses are fixed.
+3. **Definition.** The definition is valid ([§4.6](04-definition-policy.md))
+   and within this verifier's limits — contests, options, styles, authorities
    and policy are internally consistent.
-5. **Roll.** The roll root and size match `H_R` and handles ascend — the voter
-   list is exactly the one bound into the election code.
-6. **Ceremony.** The ceremony record reconstructs K and every share key — the
-   decryption key is shared k of n as declared.
-7. **Ballots.** For each counted ballot: the credential type is allowed, the
-   signature over the tracker verifies, each part hashes to its `partDigest`,
-   the style and columns match, and every selection, limit and rank proof holds
-   — each counted ballot is a well-formed encrypted ballot of an eligible
-   credential, encrypting marks within the contest's rules, and is bound to this
-   voter and revision.
-8. **Amendments and decisions.** Amendments and decisions are correctly signed
-   — credential replacements and eligibility outcomes are authorised.
-9. **Counted set.** The counted set is derived by the declared replacement,
-   precedence and decision rules — the ballots that count are exactly those the
-   rules allow.
-10. **Log.** Checkpoints carry the log signature and the witness quorum's
-    cosignatures, and consistency holds across them — the record is the one the
-    witnesses fixed, at an agreed content, with independent time evidence.
-11. **Close.** Both closes carry their quorums and no conflict — the voting set
-    and the canvass set are fixed.
-12. **Sum tally.** For each sum-path contest, the aggregate, share proofs and
-    range hold — each total is the number of counted ballots encrypting one in
-    that column.
-13. **Open tally.** For each open-path contest, the shuffle proofs verify, the
-    input is the counted set, and the final ciphertexts decrypt with valid share
-    proofs — the opened ballots are a re-encryption-equivalent permutation of the
-    counted ballots, decrypted.
-14. **Cross-check.** For a vote-for-N contest on the open path, opened marks
-    equal the homomorphic totals — the grouping into ballots did not change any
-    option's total.
-15. **Exports.** Signed exports (results, CVR, events) match the rows they
-    summarise — what officials publish equals what the record proves.
+4. **Roll.** The leaves hash to the head's root, the ranges match, handles
+   ascend and every credential is of an allowed type
+   ([§5.1](05-roll-credentials.md)) — the voter list and its per-unit counts
+   are exactly what the head states.
+5. **Ceremony.** The ceremony rows are complete, signed and proven, and give K
+   and every share key ([§9.2](09-guardians.md)) — the decryption key is
+   shared k of n among the declared guardians.
+6. **Lock.** `H_S`, `H_D`, `H_R` and `H_K` recompute from the suite, the
+   definition, the roll head and the ceremony; `H_K` is the election code of
+   the one `lock` row, which the issuer and the reviewer signed, and of the
+   code the verifier was given ([§7.1](07-log.md)) — this is the election
+   named by the election code the voter holds.
+7. **Log.** The entries hash to the root of the latest checkpoint, which
+   carries the log's signature and the witness quorum's cosignatures, and
+   consistency holds from every earlier checkpoint the verifier holds; each
+   remaining signed row is signed by the key its type requires, and readiness
+   proofs and zero reports, where present, hold
+   ([§9.5](09-guardians.md)) — the record is the one the witnesses fixed, at an
+   agreed content, with independent time evidence.
+8. **Closes.** There is one close of voting and, after it, one close of
+   canvass; each is the entry at its `size`, states the root of the entries
+   before it and carries its quorum, and each fingerprint the verifier can
+   recompute matches ([§8.1](08-lifecycle.md)) — the voting set and the canvass
+   set are fixed.
+9. **Amendments and decisions.** Every amendment is signed by the issuer and
+   the reviewer and replaces the credential that was current; every decision
+   is signed by a canvass key and names a real target — credential
+   replacements and eligibility outcomes are authorised.
+10. **Ballots.** For each ballot entry: the handle is on the roll, the
+    credential is its current one, the signature over the tracker verifies,
+    the style and the parts match, and every selection and limit proof holds
+    ([chapter 6](06-ballot.md)) — each ballot is a well-formed encrypted ballot
+    of a listed voter, encrypting marks within the contest's rules, and is
+    bound to that voter and revision.
+11. **Counted set.** Each handle's revisions run in order, the intake admitted
+    only what `policy.replacement` allows, and the counted set is derived
+    ([§8.3](08-lifecycle.md)) — the ballots that count are exactly those the
+    rules allow.
+12. **Sum tally.** For each contest, the tally groups cover its ballots, the
+    share proofs hold, and every total satisfies the combination equation and
+    its range ([§10.1](10-tally.md)) — each total is the sum of the values the
+    group's ballots encrypt in that column.
+13. **Open tally.** For each mix unit, the stages start from the unit's
+    ballots, each proof of shuffle verifies, k guardians open the last stage
+    with valid share proofs, and the opened ballots and the count match the
+    decryption ([§10.2](10-tally.md)) — the opened ballots are the counted
+    ballots, permuted and decrypted.
+14. **Cross-check.** For each open-path contest, the opened marks sum to the
+    homomorphic totals ([§10.3](10-tally.md)) — the grouping into ballots
+    changed no option's total.
+15. **Exports.** Each export is announced by a row of the canvass quorum and
+    equals the file the record gives ([§10.4](10-tally.md)) — what officials
+    publish is what the record proves.
 
 ## 12.3 Conformance classes
 
-- **Core (first use).** Steps 1–12 and 15; `variation` in {plurality, n-of-m};
-  write-in modes `registered` and `open`; measures and retention contests; sum
-  path, and open path with the cross-check (14) for vote-for-N; `voter-hybrid`
-  and `voter-hybrid-prf` credentials; the integer suite.
-- **Ranked.** Adds step 13 for ranked contests and their counting certificates.
+A class is a scope, not a subset of steps: every class runs all fifteen steps
+on the records in its scope.
+
+- **Core (first use).** Contests with `variation` in {plurality, n-of-m} and a
+  column bound of 1, measures and retention contests; write-in modes
+  `registered` and `open`; the sum path, and the open path with its
+  cross-check; `voter-hybrid` and `voter-hybrid-prf` credentials; the suite
+  `sv2-int4096`. Step 13 is complete when PENDING(shuffle-algorithm) is
+  settled, and the comparison of step 15 when PENDING(export-profile) is.
+- **Ranked.** Adds ranked contests: their range proofs in step 10 and their
+  counting certificates in step 13.
+- **Cumulative.** Adds a column bound above 1 (`optionRange` > 1) and the
+  write-in mode `counter`.
+- **Platform credential.** Adds `webauthn-*` credentials and the assertion
+  check (`credential.webauthn`).
 - **Hidden replacement.** Adds the encrypted voter tag and its mix.
 
-A verifier states which classes it implements; a record states which class it
-requires (derivable from the definition).
+A verifier states which classes it implements; the classes a record requires
+follow from its definition. A verifier given a record outside its classes
+refuses with `class.unsupported`; like `limits.exceeded`, that says nothing
+against the record.
