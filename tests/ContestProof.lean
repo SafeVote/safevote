@@ -183,6 +183,12 @@ private def checkTranscript (j : Nat) (ct : Cipher) (v : Value) : IO Unit := do
   expect (Hash.Sha256.Hex.encode (sha raw) == preimageDigests[j]!) "commitment layout"
   expect (scope.challenge key ct bound commits == challenges[j]!) "challenge"
   expect (rs.map (fun r => (r.c, r.v)) == branches[j]!) "branch order or response"
+  -- Exercise the portable branch builder on native CI as well as in Wasm.
+  let check := SafeVote.Format2.PublicLimit.portable scope.challenge key ct bound
+  expect (check rs) "portable range proof"
+  expect (!check rs.reverse) "portable branch order"
+  expect (!check (rs.drop 1)) "portable missing response"
+  expect (!check (⟨q, 0⟩ :: rs.drop 1)) "portable invalid scalar"
 
 def main : IO Unit := do
   let raw ← unwrap (sealPart city caps hb key seed [0,1,2])

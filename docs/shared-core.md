@@ -70,8 +70,23 @@ on the same fixture at `d90908b` found modular exponentiation on 81.6%
 of 3,350 sampled stacks, multi-precision division on 67.9%, ballot contest
 proofs on 48.9%, and the final tally verifier on 23.9%. These are
 overlapping samples. Admission and ceremony work happens before the
-tally. Target public proof arithmetic first. The snapshot says nothing
-about private sealing.
+tally. The snapshot says nothing about private sealing.
+
+The [portable range check](../SafeVote/Format2/PublicLimit.lean) now
+reconstructs published proof responses using joint powers. Lean proves
+`portable_eq` for arbitrary challenges and responses, including malformed
+ones. It keeps the scalar and length guards ahead of reconstruction.
+Ceremony and tally verification reuse the same joint products and the
+[public subgroup check](#fixed-public-subgroup-checks). Native builds keep
+the platform power routine. Secret scalars and simulated proofs stay on
+the original path.
+
+The updated public Wasm measured 3,892,349 bytes, 588,541 with gzip -9.
+The two-voter worker check took 2,178 ms in Chromium and 2,168 ms in WebKit.
+Each direct and worker output matched native Lean. The V8 profile after
+the change took 2,309 ms with 1,535 samples. Large-integer multiplication
+appeared on 56.0% of stacks, signature verification on 33.7% and public
+range verification on 26.3%. These categories also overlap.
 
 ### Format 2 recording evidence
 

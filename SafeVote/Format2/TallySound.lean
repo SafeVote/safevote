@@ -1,3 +1,4 @@
+import SafeVote.Format2.SumCollect
 import SafeVote.Format2.Tally
 
 /-! # From an indexed sum result to its signed group and encrypted inputs
@@ -174,5 +175,17 @@ theorem GroupEvidence.honest_total (e : GroupEvidence t ri gi out reported)
   rw [Option.some.inj (aggregate.symm.trans lifted)] at honest
   exact ⟨length.trans e.size,
     e.opened.honest_total lifted claimed small degree members factors honest⟩
+
+/-- The total number of ballots across the published groups is exactly
+    the number of selected voters whose registered style contains this
+    contest. This covers an empty contest without requiring any opening. -/
+theorem Checked.turnout (t : Checked v x) (out : Result) (mem : out ∈ t.results) :
+    (out.groups.map (fun g => g.1.ballots)).sum =
+      (v.counted.filter (SumInput.participates v out.contest)).length := by
+  obtain ⟨_, _, _, ok, rfl⟩ := t.checked.authenticated mem
+  have total := ok.grouped.total
+  have ordered := congrArg List.length ok.grouped.ordered
+  simp only [List.length_map] at ordered
+  simpa only [result, List.map_map, Function.comp_def] using total.trans ordered
 
 end SafeVote.Format2.Tally

@@ -721,7 +721,22 @@ of those ciphertexts and each guardian's proof. `honest_total` proves the
 number equals the sum of their plaintexts, with one opening per reported
 ballot, given valid openings under the ceremony key, no wraparound and
 honest factors from a common sharing polynomial of degree below threshold.
-It does not prove the collector itself implements ballot selection.
+
+The [collector proof](../SafeVote/Format2/SumCollect.lean) starts from a
+checked lifecycle. `Checked.ordered` identifies the exact ordered subsequence
+of selected ballots whose registered styles include the contest.
+`participates_iff` ties that style to the original roster even after a
+credential change. `Checked.ballot_iff` identifies the last eligible ballot
+per participating handle. `Checked.no_duplicates` excludes duplicate
+handles while allowing identical encrypted bytes from different voters.
+`Checked.source` identifies the paired evidence at the same ballot index,
+registered cell and unique contest slot. This assumes the checked schedule
+and its aligned evidence. It does not independently prove schedule decoding.
+
+`Tally.Checked.turnout` connects that subsequence to the final public result.
+Adding the group sizes of any returned contest gives exactly its number
+of participating selected ballots, including zero. This theorem needs no
+assumptions about plaintext openings or honest guardian factors.
 
 [Compiled tests](../tests/Tally.lean) replay a synthetic signed election
 and an empty contest. Validly witnessed variants include a false total,

@@ -1,5 +1,6 @@
 import SafeVote.Format2.BallotHeader
 import SafeVote.Profile.Int4096
+import SafeVote.Box.PublicProof
 
 /-! # Integer guardian proof (§§3.3, 9.2)
 
@@ -32,8 +33,13 @@ theorem input_fixes {hd hd' : Digest} {i j : UInt64} {cs ds us vs : List Bytes} 
     Value.uint.injEq, List.map_inj_right (fun _ _ h => Value.bytes.inj h), and_true] at eq
   exact ⟨Subtype.ext eq.1, eq.2⟩
 
+/-- Only the public response and challenge enter the joint power selector. -/
 def reconstruct (c : Nat) (commitment response : Bytes) : Bytes :=
-  point (mul (power g (num response)) (power (num commitment) c))
+  point (Box.PublicProof.product g (num commitment) ⟨c, num response⟩)
+
+theorem reconstruct_eq (c : Nat) (commitment response : Bytes) :
+    reconstruct c commitment response =
+      point (mul (power g (num response)) (power (num commitment) c)) := rfl
 
 def rebuild (cs : List Bytes) (c : Bytes) (vs : List Bytes) : List Bytes :=
   cs.zipWith (reconstruct (num c)) vs
@@ -60,9 +66,10 @@ def verify (hd : Digest) (n k index : UInt64) (cs : List Bytes) (transport c : B
       if width : transport.size = 1665 then
         if count : cs.length = k.toNat ∧ vs.length = k.toNat then
           if scalars : validScalar c && vs.all validScalar then
-            if elements : cs.all (fun x => x.size == 512 && member (num x)) then
+            if elements : cs.all (fun x =>
+                x.size == 512 && Box.PublicProof.publicMember (num x)) then
               if eq : num c = int4096.challenge (input hd index cs transport (rebuild cs c vs)) then
-                return ⟨threshold, guardian, width, count, by simpa using elements,
+                return ⟨threshold, guardian, width, count, by simpa [Box.PublicProof.publicMember] using elements,
                   by simpa [validScalar] using (Bool.and_eq_true _ _).mp scalars |>.1,
                   by simpa [validScalar] using (Bool.and_eq_true _ _).mp scalars |>.2, eq⟩
               else throw "proof.guardian"

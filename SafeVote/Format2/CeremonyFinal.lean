@@ -1,3 +1,4 @@
+import SafeVote.Box.PublicProof
 import SafeVote.Format2.Authorities
 
 /-! # Signed guardian final rows (§§2.4–2.6, 3.2, 5.2 and 9.2)
@@ -131,7 +132,7 @@ structure Checked (version : UInt64) (definitionDigest : Digest) (authorities : 
   signed : signatureOK guardian.recordKey.pub
     (signingInput version (ElectionContext.definition definitionDigest) body) body.signature.val = true
 
-private def element (key : Bytes) : Bool := key.size == 512 && member (num key)
+private def element (key : Bytes) : Bool := key.size == 512 && Box.PublicProof.publicMember (num key)
 
 /-- Reuse validation of the same authority block across the ordered final rows.
     An exact match inherits membership and nontriviality from the supplied keys.

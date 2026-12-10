@@ -1,3 +1,4 @@
+import SafeVote.Box.PublicProof
 import SafeVote.Format2.ElectionContext
 import SafeVote.Profile.Int4096
 
@@ -138,7 +139,7 @@ def derive (n k maxCells : UInt64) (matrix : Matrix) :
     if budget : n.toNat * k.toNat ≤ maxCells.toNat then
       if height : exactly n.toNat matrix then
         if width : matrix.all (exactly k.toNat) then
-          if valid : matrix.all (fun row => row.all (fun b => b.size == 512 && member (num b))) then
+          if valid : matrix.all (fun row => row.all (fun b => b.size == 512 && Box.PublicProof.publicMember (num b))) then
             match ok : ElectionContext.Keys.read n (point (joint matrix))
                 (shares n.toNat k.toNat matrix) with
             | .error reason => throw reason
@@ -146,7 +147,7 @@ def derive (n k maxCells : UInt64) (matrix : Matrix) :
               have bound := read_ok ok
               return ⟨keys, threshold, budget, exactly_ok.mp height,
                 by simpa only [List.all_eq_true, exactly_ok] using width,
-                by simpa using valid, bound.1, bound.2.1, bound.2.2⟩
+                by simpa [Box.PublicProof.publicMember] using valid, bound.1, bound.2.1, bound.2.2⟩
           else throw "suite.element"
         else throw "ceremony.incomplete"
       else throw "ceremony.incomplete"

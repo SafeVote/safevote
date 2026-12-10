@@ -1,5 +1,6 @@
 import SafeVote.Format2.ContestProof
 import SafeVote.Format2.ElectionContext
+import SafeVote.Box.PublicProof
 
 /-! # Integer sum-group openings (§§3.3 and 10.1)
 
@@ -23,7 +24,7 @@ def response (f : Factor) : Response := ⟨num f.2.1, num f.2.2⟩
 
 def valid (f : Factor) : Bool :=
   f.1.size == 512 && f.2.1.size == 32 && f.2.2.size == 32 &&
-    (response f).valid && member (num f.1)
+    (response f).valid && Box.PublicProof.publicMember (num f.1)
 
 /-- Both position indices start at zero. Guardian indices start at one. -/
 structure Scope where
@@ -68,8 +69,14 @@ theorem Scope.input_fixes {s t : Scope} {key key' f f' u u' : Bytes} {ct ct' : C
   · rw [← rebuild u, left, right, rebuild]
 
 def Scope.challenge (s : Scope) (key : Bytes) (ct : Cipher) (f : Factor) : Nat :=
-  let commits := int4096.commitments g ct.a (num key) (num f.1) (response f)
+  let commits := Box.PublicProof.commitments g ct.a (num key) (num f.1) (response f)
   int4096.challenge (s.input key ct f.1 commits)
+
+/-- Public joint powers reconstruct the same two points in the same order
+    as the suite operation used by the forced-challenge theorem. -/
+theorem Scope.challenge_eq (s : Scope) (key : Bytes) (ct : Cipher) (f : Factor) :
+    s.challenge key ct f = int4096.challenge (s.input key ct f.1
+      (int4096.commitments g ct.a (num key) (num f.1) (response f))) := rfl
 
 def proofs (code root : Digest) (contest : Token) (group : UInt64) (keys : ElectionContext.Keys)
     (columns : List Cipher) (share : Share) : Bool :=
@@ -118,7 +125,9 @@ def verify (code canvassRoot : Digest) (shape : ContestShape) (groupIndex : Nat)
   let bounded ← ensure (∀ n ∈ totals, n < 2^64 ∧ n ≤ ballots * shape.bound) "tally.range"
   let limit ← ensure (ContestRandomness.needsLimit shape = true →
     totals.sum ≤ ballots * shape.votesAllowed) "tally.range"
-  let members ← ensure (∀ ct ∈ columns, member ct.a = true ∧ member ct.b = true) "suite.element"
+  let members ← ensure (∀ ct ∈ columns,
+    Box.PublicProof.publicMember ct.a = true ∧ Box.PublicProof.publicMember ct.b = true)
+    "suite.element"
   let elements ← ensure (∀ s ∈ shares, ∀ f ∈ s.2, valid f = true) "suite.element"
   let checked ← ensure (∀ s ∈ shares,
     proofs code canvassRoot shape.id groupIndex.toUInt64 keys columns s = true) "proof.share"

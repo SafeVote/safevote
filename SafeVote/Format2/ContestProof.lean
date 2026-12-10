@@ -1,5 +1,5 @@
 import SafeVote.Format2.ContestRandomness
-import SafeVote.Profile.Int4096
+import SafeVote.Format2.PublicLimit
 
 /-! # Draft integer-suite contest proofs (§§3.3, 6.3–6.6)
 
@@ -123,7 +123,7 @@ def readColumn : Value → Check Cipher
   | .array [.bytes a, .bytes b] => do
     require (a.size == 512 && b.size == 512) "suite.element"
     let ct : Cipher := ⟨num a, num b⟩
-    require (member ct.a && member ct.b) "suite.element"
+    require (Box.PublicProof.publicMember ct.a && Box.PublicProof.publicMember ct.b) "suite.element"
     require (ct.a != 1) "ballot.shape"
     return ct
   | _ => .error "ballot.shape"
@@ -149,7 +149,7 @@ private def preflight (shape : ContestShape) (budget : Budget) (key : Nat) : Che
   require (shape.columns ≤ budget.maxColumns.toNat && shape.bound < 2^64 &&
     shape.votesAllowed < 2^64 && ContestRandomness.cost shape ≤ budget.maxDerivations.toNat &&
     ContestRandomness.payloadFloor .int4096 shape ≤ BallotPart.maxBytes) "limits.exceeded"
-  require (key != 1 && member key) "suite.element"
+  require (key != 1 && Box.PublicProof.publicMember key) "suite.element"
 
 
 private def checkValue (shape : ContestShape) (ballot : Digest) (key : Nat) :
@@ -161,10 +161,10 @@ private def checkValue (shape : ContestShape) (ballot : Digest) (key : Nat) :
     -- The structural check in bind fixes every list dimension before zipping.
     for ((ct, proof), j) in (cs.zip rs).zipIdx do
       let scope : Scope := ⟨ballot, shape.id, .selection j.toUInt64⟩
-      require (int4096.limitOKWith scope.challenge key ct shape.bound proof) "proof.selection"
+      require (PublicLimit.check scope.challenge key ct shape.bound proof) "proof.selection"
     for proof in sums do
       let scope : Scope := ⟨ballot, shape.id, .limit⟩
-      require (int4096.limitOKWith scope.challenge key (int4096.product cs)
+      require (PublicLimit.check scope.challenge key (int4096.product cs)
         shape.votesAllowed proof) "proof.limit"
   | _ => .error "ballot.shape"
 
