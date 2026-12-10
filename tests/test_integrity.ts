@@ -2,7 +2,7 @@
 // Needs no browser. tests/test_integrity_browser.ts shows a browser enforcing them.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { integrityOf, withIntegrity } from "../scripts/integrity.ts";
 
@@ -99,10 +99,17 @@ for (const file of pages) {
     checked++;
   }
 }
-// The copy for disk is the source page, byte for byte.
-assert.deepEqual(
-  readFileSync(join(built, "remote/offline.html")),
-  readFileSync(join(root, "remote/index.html")),
+// Only the Wasm build needs two extra permissions for the local worker.
+const source = readFileSync(join(root, "remote/index.html"), "utf8");
+const wasm = existsSync(join(built, "remote/wasm.enabled"));
+assert.equal(
+  readFileSync(join(built, "remote/offline.html"), "utf8"),
+  wasm
+    ? source.replace(
+        "script-src 'self' file:;",
+        "script-src 'self' file: 'wasm-unsafe-eval'; worker-src blob:;",
+      )
+    : source,
 );
 // No source page carries a value: the build writes them.
 for (const file of ["ui/web", "remote", "remote/organizer", "scripts/dev"])

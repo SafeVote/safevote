@@ -1,3 +1,4 @@
+import { lines } from "./record-lines.ts";
 /* Independent web recount. Can run on a downloaded transcript without a network. */
 import type {
   Bytes,
@@ -328,22 +329,12 @@ const implementation: Recounter = (() => {
       totals,
     };
   }
-  async function* lines(
-    chunks: AsyncIterable<string> | Iterable<string>,
-  ): AsyncGenerator<string, void, void> {
-    let pending = "";
-    for await (const chunk of chunks) {
-      const parts = (pending + chunk).split("\n");
-      pending = parts.pop() ?? "";
-      need(pending.length <= 1048576, "request-limit");
-      yield* parts;
-    }
-    need(pending === "", "truncated-record");
-  }
   return { recount, tabulate, lines };
 })();
 
 declare global {
-  var SafeVoteCount: Recounter;
+  var SafeVoteCount: Pick<Recounter, "lines" | "recount">;
 }
 globalThis.SafeVoteCount = implementation;
+// Combining trustee shares is an operator function, outside the voter API.
+export const tabulate: Recounter["tabulate"] = implementation.tabulate;

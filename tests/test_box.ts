@@ -34,6 +34,7 @@ import {
   tallyRow,
   textOf,
 } from "./helpers.ts";
+import { tabulate } from "../remote/recount.ts";
 const C = SafeVoteCount;
 const tmp = mkdtempSync(join(tmpdir(), "sv-box-"));
 const file = (name: string): string => join(tmp, name);
@@ -479,7 +480,7 @@ async function exercise(): Promise<void> {
   const malicious = await Promise.all(
     guardians.slice(0, 2).map((k) => release(e, substituted, guardianKey(k))),
   );
-  const wrongCounts = await C.tabulate(e, substituted, malicious);
+  const wrongCounts = await tabulate(e, substituted, malicious);
   assert.deepEqual(wrongCounts, ["1", "1", "0", "0", "0", "1", "1"]);
   await bad((xs) => {
     xs[xs.length - 1] = ["tally", malicious, wrongCounts];

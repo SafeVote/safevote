@@ -1,0 +1,56 @@
+# SafeVote in WebAssembly
+
+The browser runs the Lean `sv-box-1` recount and ballot preparation code in a single-threaded WebAssembly reactor. Lake emits C for the two adapters and their imports. The WASI SDK compiles that C, the Lean runtime and two single-threaded runtime shims. This build uses the native Lean algorithms, including modular exponentiation.
+
+## Try it
+
+Run `make wasm-dev` for a temporary synthetic election, or `make wasm-web` to build the website and open `build/web/remote/offline.html`. Both the voter and rehearsal use the same Lean worker. Return to the classic build with `make web`. Restart any running local service after switching builds.
+
+For the full check set `CHROMIUM` to a Chromium-family executable, run `make browser-engines` once for WebKit and run `make wasm-test`. It checks offline native parity, cancellation and refusal cases, then exercises the voter and developer journeys in both engines. The browser accepts only the expected WASI imports. Each operation owns one worker with at most one chunk in flight. The module lives inside the served script’s integrity boundary. Local files need separate authentication.
+
+[Measurements and remaining work](../docs/shared-core.md) explain why this build is opt-in.
+
+## Build
+
+From the repository root, use Python 3.9 or later, Git, and the [pinned Lean toolchain](../lean-toolchain) with `lean` and `lake` on PATH. A first download also uses curl and tar. Run
+
+```sh
+python3 wasm/build.py --fetch
+```
+
+The script fetches two Git revisions and checks the SHA-256 of the SDK archive before unpacking it. Supported download hosts are arm64 and x86_64 on macOS and Linux. It keeps the dependencies in `build/wasm-deps/`. Subsequent builds can use the local inputs directly.
+
+```sh
+python3 wasm/build.py
+```
+
+For an existing installation, set `LEAN4_SRC` and `LEAN_VIR_SRC` to clean source checkouts at the revisions below and `WASI_SDK_PATH` to the unpacked SDK directory. The local SDK is trusted. The build checks its version file. The archive digest check runs only on downloads. `WASM_JOBS` controls parallel compilation, defaulting to the smaller of ten or the host CPU count.
+
+The result is `build/wasm/safevote.wasm` with license files beside it. The script prints the SHA-256 of the result. To compare builds, run the build twice from clean checkouts at the same SafeVote commit with the same toolchain and compare the reported digests. Files are compiled into a fresh temporary directory each time. A failed compile or link leaves the previous binary in place.
+
+## Calling the module
+
+Use a worker with its own instance. Provide the WASI Preview 1 imports required by the pinned runtime, including a cryptographic `random_get`. Fail closed on an unsupported operation and retire a worker that traps. The host owns the worker lifetime and deadline. The runtime stubs have no heartbeat or native stack monitor.
+
+1. Call `_initialize()` once, then require `start() == 1`.
+2. Allocate inputs using `malloc`. Copy each byte buffer into linear memory. Refresh the JavaScript memory view after any call that could grow memory.
+3. Follow the sequence below. For each nonzero result pointer, copy the borrowed NUL-terminated UTF-8 JSON response before calling another operation. Parse its `ok` field and handle refusals.
+4. Free the input buffers once with `free`. The module manages the output pointer. Clear sensitive host buffers and discard the sealing worker after use. Lean can make internal copies, so clearing the input alone cannot establish memory erasure.
+
+| Export | Input and result |
+| --- | --- |
+| `stream_start(pin, ticket)` | Start a recount, discarding any unfinished one. Pass the independently obtained, NUL-terminated lowercase hexadecimal election pin. Set `ticket` to 1 for a receipt check or 0 otherwise. Return zero on success or a refusal pointer. |
+| `stream_feed(raw, length)` | Supply up to 65,536 bytes per call. An empty chunk is allowed. If checking a receipt, send its canonical private line with one LF first. Then send the exact public NDJSON, including its final LF. Lines may span chunks. Return zero on success or a refusal pointer. |
+| `stream_finish()` | Signal EOF and return the [recount response](../docs/box-wire.md) or refusal pointer. |
+| `seal(raw, length)` | Supply a private canonical JSON request as specified by [the sealer](../SafeVote/Box/Seal.lean). The host provides independent fresh randomness. Return the unsigned public ballot or an error. Keep the request on the local device. |
+
+A refusal or finish ends the stream. Calling feed or finish without an active stream traps. Only a successful finish verifies the record. The [adapter](BrowserRecount.lean) keeps the [CLI reader](../SafeVote/Box/Stream.lean) between calls. It retains the current partial line (up to 1 MiB) and verification state. The host can reuse a single input buffer and read the record incrementally. The module has a 256 MiB linear memory ceiling including its 8 MiB stack. Exhaustion can trap, so the host must treat an interrupted check as inconclusive.
+
+The [sealing adapter](BrowserSeal.lean) executes deterministic Lean code with variable-time integer operations. This is research software for synthetic elections.
+
+## Pinned inputs and attribution
+
+- [Lean 4.36.0](https://github.com/leanprover/lean4/tree/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9) at `611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9` supplies the compiler, stage0 standard library C and runtime sources. Apache-2.0. The build copies its [license](https://github.com/leanprover/lean4/blob/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9/LICENSE) and bundled notices.
+- [Lean VIR](https://github.com/leanprover/lean-vir/tree/64497b98aaa39378bc581f2f1e87c4412e2d4154/wasm/upstream_shim/runtime) at `64497b98aaa39378bc581f2f1e87c4412e2d4154` supplies only `once.cpp` and `io_stubs.cpp`. Copyright 2026 Lean FRO LLC, Apache-2.0. The build retains its license and [NOTICE](https://github.com/leanprover/lean-vir/blob/64497b98aaa39378bc581f2f1e87c4412e2d4154/NOTICE). Compiler defines redirect the native once functions and a duplicate stderr symbol.
+- [WASI SDK 33.0](https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-33) at `c10c0507deb3e5aad506f1f9f32084e49a21834b` provides Clang and the WASI sysroot. [SDK license](https://github.com/WebAssembly/wasi-sdk/blob/c10c0507deb3e5aad506f1f9f32084e49a21834b/LICENSE) and [LLVM 22.1.0 license](https://github.com/llvm/llvm-project/blob/4434dabb69916856b824f68a64b029c67175e532/llvm/LICENSE.TXT) are Apache-2.0 with LLVM exceptions. [wasi-libc](https://github.com/WebAssembly/wasi-libc/blob/161b3195fc2558d2b1ba3eb9ffae3b2b47407623/LICENSE) lists Apache-2.0 with LLVM exceptions, Apache-2.0, MIT and component-specific notices. Review and retain the applicable libc notices alongside the copied licenses for distribution.
+- [lean4-hash](../third_party/README.md#sha-256-used-by-the-executable) at `ab7eda433f0390fde7aa240189761540c9744c79` is vendored under MIT. The build copies its license and [SafeVote's MIT license](../LICENSE).

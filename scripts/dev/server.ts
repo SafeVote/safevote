@@ -1,7 +1,7 @@
 // One local operator controls every role and a simulated clock. Keep this
 // separate from deployed servers. No route accepts a path, command or key file.
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -185,6 +185,9 @@ export async function startDev({ port = 0 }: { port?: number } = {}): Promise<De
     return run.result;
   }
 
+  const voterScript = existsSync(new URL("../../build/web/remote/wasm.enabled", import.meta.url))
+    ? "script-src 'self' 'wasm-unsafe-eval'; worker-src blob:"
+    : "script-src 'self'";
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Referrer-Policy", "no-referrer");
@@ -192,7 +195,7 @@ export async function startDev({ port = 0 }: { port?: number } = {}): Promise<De
     res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
     res.setHeader(
       "Content-Security-Policy",
-      "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      `default-src 'none'; ${voterScript}; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     );
     function send(status: number, value: unknown): void {
       res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });

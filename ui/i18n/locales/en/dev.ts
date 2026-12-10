@@ -146,7 +146,7 @@ export const en = {
     "Close the election now. A simulated clock advances to the deadline so you don’t have to wait.",
   "close.action": "Close and verify",
   "close.proves.agree":
-    "Lean and the TypeScript verifier in this page each recount the same record. They must agree on every number: two accepted ballots and one counted vote.",
+    "The local service and your browser each recount the same record. They must agree on every number: two accepted ballots and one counted vote.",
   "close.proves.receipts":
     "The first receipt is found superseded and the second counted. The totals match your second selection.",
   "close.proves.control":

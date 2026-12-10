@@ -150,6 +150,9 @@ export async function serve(
   // Browsers ignore HSTS over plain HTTP and for an address. A rehearsal on
   // https://localhost with a trusted certificate would pin every localhost
   // port to HTTPS for a year, the plain HTTP rehearsals included.
+  const voterScript = existsSync(new URL("../build/web/remote/wasm.enabled", import.meta.url))
+    ? "script-src 'self' 'wasm-unsafe-eval'; worker-src blob:"
+    : "script-src 'self'";
   const strict = tls !== undefined && pinnable(new URL(tls.origin).hostname);
   const seen = new Map<string, number>();
   async function status(data: unknown): Promise<unknown> {
@@ -222,7 +225,7 @@ export async function serve(
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
       "Content-Security-Policy",
-      "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+      `default-src 'none'; ${voterScript}; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
     );
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");

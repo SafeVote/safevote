@@ -84,9 +84,14 @@ try {
   const context = await browser.newContext({ viewport: phone, acceptDownloads: true });
   const page = await context.newPage();
   const failures: string[] = [];
+  const wasm = process.env["SV_WASM_TEST"] === "1";
+  let workers = 0;
+  page.on("worker", () => {
+    workers++;
+  });
   const watch = (target: Page): void => {
     target.on("pageerror", (e) => failures.push(e.message));
-    target.setDefaultTimeout(10000);
+    target.setDefaultTimeout(wasm ? 90000 : 10000);
   };
   watch(page);
   // A phone and a desktop picture of the screen, and a check that it still fits a 320px window.
@@ -500,6 +505,7 @@ try {
   await checkPage(page, "review and challenge");
   await click("Check and discard draft");
   await text("The draft matched");
+  if (wasm) assert(workers > 0, "sealing must run in a local Lean worker");
   await heading("Step 3 of 5 Mark your ballot");
   await click("Review ballot");
   // A draft that does not open to the voter’s choices stops the ballot. Nothing is sent, and there is a way to start again.
@@ -764,8 +770,10 @@ try {
   await page.fill("#pin", pin);
   await page.setInputFiles("#receipt", tmp + "/ticket.json");
   await page.setInputFiles("#record", tmp + "/result");
+  const beforeOfflineCheck = workers;
   await click("Check result");
   await heading("A later ballot replaced this one");
+  if (wasm) assert(workers > beforeOfflineCheck, "offline recount must start a new worker");
   await checkPage(page, "superseded receipt");
   assert(await fits(page));
   await shot("superseded");

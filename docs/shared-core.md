@@ -12,8 +12,8 @@ The classic web build still uses TypeScript for the running format. Treat those 
 
 ## What crosses the boundary
 
-- **Recount.** Take the independently obtained pin, an optional private receipt and the ordered, LF-terminated public bytes. Feed the same Lean `Box.Reader` used by the CLI. Require the verified result, close, counts and receipt disposition or a refusal. A trap, malformed answer, exhausted budget or unavailable module is a failed check. Never retry through another algorithm or accept a server total. Bound memory before copying and eventually feed chunks directly from the file stream.
-- **Seal.** The host gets cryptographic randomness from the platform. For `sv-box-1` it supplies fresh random scalars for encryption and proofs. The [format 2 draft](spec/README.md) instead specifies one fresh 32-byte seed per preparation with context-bound derivation in Lean. Keep the two formats distinct. Lean validates the context, choice ranges and randomness shape, builds the ciphertexts and proofs and returns the unsigned body. The device retains the openings for a possible challenge. Destroy a challenged draft and use fresh randomness before casting. Never transmit marks, seed, openings or signing keys, or put them in logs or persistent UI state.
+- **Recount.** Take the independently obtained pin, an optional private receipt and the ordered, LF-terminated public bytes. Feed the same Lean `Box.Reader` used by the CLI. Require the verified result, close, counts and receipt disposition or a refusal. A trap, malformed answer, exhausted budget or unavailable module is a failed check. Never retry through another algorithm or accept a server total. Bound memory before copying and feed chunks directly from the file stream.
+- **Seal.** The host gets cryptographic randomness from the platform. For `sv-box-1` it supplies fresh random scalars for encryption and proofs. The [format 2 draft](spec/03-context-hashing.md) instead specifies one fresh 32-byte seed per preparation with context-bound derivation in Lean. Keep the two formats distinct. Lean validates the context, choice ranges and randomness shape, builds the ciphertexts and proofs and returns the unsigned body. The device retains the openings for a possible challenge. Destroy a challenged draft and use fresh randomness before casting. Never transmit marks, seed, openings or signing keys, or put them in logs or persistent UI state.
 - **Authorize.** Keep passkeys, voting credentials, signing, storage, user interaction and delivery in the platform. Sign only the tracker of the reviewed body. A retry after uncertain delivery must reuse the saved signed envelope. Intake, publication, witnesses and any ledger remain outside this core.
 
 ## Why compile ahead of time
@@ -21,6 +21,21 @@ The classic web build still uses TypeScript for the running format. Treat those 
 The [Lean FFI](https://lean-lang.org/doc/reference/latest/Run-Time-Code/Foreign-Function-Interface/) exposes generated C functions with explicit ownership. Pin the compiler, matching runtime, standard library and target SDK together. The [upstream Emscripten configuration](https://github.com/leanprover/lean4/blob/v4.36.0/src/CMakeLists.txt) uses threads. [Emscripten's browser requirements](https://emscripten.org/docs/porting/pthreads.html) include cross-origin isolation for shared memory. SafeVote must also work from a local file. A single-threaded WASI reactor in a worker avoids shared memory and a server requirement. Restrict imports and expose only the operations the page needs.
 
 We also tried the [matching Lean VIR interpreter](https://github.com/leanprover/lean-vir/releases/tag/v4.36.0). It needed a proved substitution for modular exponentiation and extra source preparation. On an Apple M5 Max, three runs per engine on the [sample election](../examples/box-1/) took 11.3–11.8 seconds in WebKit 27.2 and 13.5–14.2 seconds in Chromium 158. The existing TypeScript path took 0.93–0.94 and 1.42–1.43 seconds respectively. Native Lean took about 0.35 seconds including startup. Cases were counted, superseded and one altered total. These local measurements exclude browser download time. They justify testing direct compilation before committing to an interpreter.
+
+## Measured browser prototype
+
+Run [the pinned build](../wasm/README.md) with `make wasm-test`. The voter bundle embeds the module inside its integrity-checked script and works from disk. The platform still handles configuration display, challenge openings, local proof cross-checks, tracker authorization and credential operations. The Wasm rehearsal compares two builds of the same algorithm. The classic rehearsal compares different implementations.
+
+For the streaming module, the 86,276-byte sample with three admissions gave these wall times. Each case ran once per engine with a new worker. This is a development baseline on the same Mac. Browser timings include worker startup and exclude download.
+
+| Operation | Chromium 158 | WebKit 27.2 |
+| --- | ---: | ---: |
+| Counted receipt | 10.43 s | 8.55 s |
+| Superseded receipt | 10.39 s | 8.54 s |
+| Reject a changed total | 9.99 s | 8.16 s |
+| Seal two contests | 2.93 s | 2.39 s |
+
+The module was 2,844,007 bytes, about 400 kB gzip compressed before embedding. Two local worktrees produced the same SHA-256. A direct ABI run ended at 9,306,112 bytes of linear memory for the superseded receipt. This excludes browser memory and is not peak usage. Lean's portable integer runtime repeatedly divides large integers during modular exponentiation. In a separate local Node experiment, linking the same code with a portable GMP 6.3.0 build reduced one superseded recount from 10.31 to 3.26 seconds. That build is outside the repository. It establishes a performance lead only. Benchmark candidate arithmetic backends on the target devices and review their timing behavior, licensing and reproducibility before adoption.
 
 ## Conditions for switching the default
 

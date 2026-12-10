@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Build the browser reactor from the pinned Lean compiler's C output."""
+
+import argparse
+import hashlib
+import os
+import platform
+import re
+import shutil
+import subprocess
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "wasm"
+BUILD = ROOT / "build" / "wasm"
+DEPS = ROOT / "build" / "wasm-deps"
+IR = ROOT / ".lake" / "build" / "ir"
+LEAN = "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9"
+VIR = "64497b98aaa39378bc581f2f1e87c4412e2d4154"
+SDK_DIGESTS = {
+    "arm64-linux": "4f98ee738c7abb45c81a94d1461fc53cc569d1cd01498951c8184d841a027844",
+    "arm64-macos": "85c997a2665ead91673b5bb88b7d0df3fc8900df3bfa244f720d478187bbdc78",
+    "x86_64-linux": "0ba8b5bfaeb2adf3f29bab5841d76cf5318ab8e1642ea195f88baba1abd47bce",
+    "x86_64-macos": "18f3f201ba9734e6a4455b0b6410690395a55e9ffa9f6f5066f66083a94b93b3",
+}
+RUNTIME = "alloc apply exception hash mpn mpz object object_ref platform utf8".split()
+
+
+def run(*args):
+    subprocess.run(args, cwd=ROOT, check=True)
+
+
+def output(*args):
+    return subprocess.check_output(args, cwd=ROOT, text=True).strip()
+
+
+def checkout(name, revision, variable, fetch):
+    path = Path(os.environ.get(variable, DEPS / name)).resolve()
+    if fetch and variable not in os.environ and not path.exists():
+        with tempfile.TemporaryDirectory(dir=DEPS) as tmp:
+            repo = Path(tmp) / name
+            run("git", "init", "-q", repo)
+            run("git", "-C", repo, "fetch", "--depth=1",
+                f"https://github.com/leanprover/{name}.git", revision)
+            run("git", "-C", repo, "checkout", "--detach", "-q", revision)
+            repo.rename(path)
+    if not path.is_dir():
+        raise SystemExit(f"Set {variable} or use --fetch to obtain {name}")
+    if output("git", "-C", path, "rev-parse", "HEAD") != revision or output(
+        "git", "-C", path, "status", "--porcelain"
+    ):
+        raise SystemExit(f"Expected clean {name} checkout at {revision}: {path}")
+    return path
+
+
+def sdk_path(fetch):
+    path = Path(os.environ.get("WASI_SDK_PATH", DEPS / "wasi-sdk")).resolve()
+    if fetch and "WASI_SDK_PATH" not in os.environ and not path.exists():
+        arch = {"aarch64": "arm64"}.get(platform.machine(), platform.machine())
+        system = {"Darwin": "macos", "Linux": "linux"}.get(platform.system())
+        target = f"{arch}-{system}"
+        if target not in SDK_DIGESTS:
+            raise SystemExit(f"Unsupported SDK host {target}")
+        name = f"wasi-sdk-33.0-{target}"
+        url = f"https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/{name}.tar.gz"
+        with tempfile.TemporaryDirectory(dir=DEPS) as tmp:
+            archive = Path(tmp) / "wasi.tar.gz"
+            run("curl", "--fail", "--location", "--proto", "=https", "-o", archive, url)
+            digest = hashlib.sha256()
+            with archive.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1048576), b""):
+                    digest.update(chunk)
+            if digest.hexdigest() != SDK_DIGESTS[target]:
+                raise SystemExit("WASI SDK archive failed SHA-256 verification")
+            run("tar", "-xzf", archive, "-C", tmp)
+            (Path(tmp) / name).rename(path)
+    if not (path / "VERSION").is_file():
+        raise SystemExit("Set WASI_SDK_PATH or use --fetch to obtain WASI SDK 33")
+    version = (path / "VERSION").read_text().splitlines()
+    if version[0].split("+")[0] != "33.0" or not {
+        "wasi-libc: 161b3195fc25", "llvm: 4434dabb6991"
+    }.issubset(version):
+        raise SystemExit(f"Expected WASI SDK 33.0: {path}")
+    return path
+
+
+def dependencies(stdlib, adapters):
+    # Follow generated initialization calls. Only the reachable C modules enter
+    # the link. Project symbols carry the package prefix emitted by Lake.
+    files = {}
+    for base, prefix in [(stdlib, ""), (IR, "safevote_")]:
+        for path in base.rglob("*.c"):
+            key = "_".join(path.relative_to(base).with_suffix("").parts)
+            files[prefix + key] = path
+    pending = list(adapters)
+    seen = set()
+    while pending:
+        path = pending.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        for name in re.findall(r"res = initialize_(\w+)\(", path.read_text()):
+            if name not in files:
+                raise SystemExit(f"Missing generated dependency {name} in {path}")
+            pending.append(files[name])
+    # Preserve link order independently of the directories chosen by the host.
+    return sorted(seen, key=lambda p: (0, p.relative_to(IR)) if p.is_relative_to(IR)
+                  else (1, p.relative_to(stdlib)) if p.is_relative_to(stdlib) else (2, p.name))
+
+
+def build(work, lean, vir, sdk, jobs):
+    run("lake", "build", "SafeVote.Box.Stream", "SafeVote.Box.Seal")
+    adapters = []
+    for module in ["BrowserRecount", "BrowserSeal"]:
+        target = work / (module + ".c")
+        run("lake", "env", "lean", "-R", "wasm", "-c", target, f"wasm/{module}.lean")
+        adapters.append(target)
+
+    inc = work / "include"
+    (inc / "lean").mkdir(parents=True)
+    prefix = Path(output("lake", "env", "lean", "--print-prefix"))
+    shutil.copyfile(prefix / "include/lean/version.h", inc / "lean/version.h")
+    (inc / "lean/config.h").write_text(
+        "#pragma once\n#include <lean/version.h>\n#define LEAN_IS_STAGE0 0\n"
+    )
+    (inc / "githash.h").write_text(f'#define LEAN_GITHASH "{LEAN}"\n')
+    runtime = lean / "src/runtime"
+    shim = vir / "wasm/upstream_shim/runtime"
+    sources = [runtime / (name + ".cpp") for name in RUNTIME]
+    sources += [shim / "once.cpp", SRC / "driver.c", SRC / "host.cpp", shim / "io_stubs.cpp"]
+    sources += dependencies(lean / "stage0/stdlib", adapters)
+    print(f"Compiling {len(sources)} files with {jobs} workers", flush=True)
+    flags = [
+        "--target=wasm32-wasip1", "-DNDEBUG", "-DLEAN_BUILD_TYPE=Release",
+        "-DLEAN_DEFAULT_INTERPRETER_PREFER_NATIVE=false",
+        f"-I{inc}", f"-I{lean}/src/include", f"-I{lean}/src",
+        "-ffunction-sections", "-fdata-sections", "-O2",
+        f"-ffile-prefix-map={ROOT}=.", f"-ffile-prefix-map={work}=generated",
+        f"-ffile-prefix-map={lean}=lean4", f"-ffile-prefix-map={vir}=lean-vir",
+        f"-ffile-prefix-map={sdk}=wasi-sdk",
+    ]
+
+    def compile_one(item):
+        index, source = item
+        obj = work / f"{index}.o"
+        cpp = source.suffix == ".cpp"
+        compiler = sdk / "bin" / ("clang++" if cpp else "clang")
+        extra = ["-std=c++20" if cpp else "-std=c11"]
+        if source.name == "object.cpp":
+            # Use VIR's single-threaded once cells instead of native atomic wait.
+            extra.extend(f"-Dlean_{k}_once_cold=upstream_{k}_once_cold"
+                         for k in "obj uint8 uint16 uint32 uint64 usize float32 float".split())
+        if source.name == "io_stubs.cpp":
+            # Init.System.IO already defines this function on Lean 4.36.
+            extra.append("-Dlean_io_eprintln=vir_unused_eprintln")
+        if source.parent != SRC:
+            extra.append("-w")
+        run(compiler, *flags, *extra, "-c", source, "-o", obj)
+        return obj
+
+    with ThreadPoolExecutor(jobs) as pool:
+        objects = list(pool.map(compile_one, enumerate(sources)))
+    target = work / "safevote.wasm"
+    run(sdk / "bin/clang++", "--target=wasm32-wasip1", "-mexec-model=reactor", *objects,
+        "-Wl,--export=start,--export=stream_start,--export=stream_feed,--export=stream_finish",
+        "-Wl,--export=seal,--export=malloc,--export=free,--max-memory=268435456",
+        "-Wl,--gc-sections,--strip-all,-z,stack-size=8388608", "-o", target)
+    for source, name in [
+        (ROOT / "LICENSE", "SafeVote-LICENSE"),
+        (ROOT / "third_party/lean4-hash/LICENSE", "lean4-hash-LICENSE"),
+        (lean / "LICENSE", "Lean-LICENSE"), (lean / "LICENSES", "Lean-LICENSES"),
+        (vir / "LICENSE", "VIR-LICENSE"), (vir / "NOTICE", "VIR-NOTICE"),
+    ]:
+        shutil.copyfile(source, BUILD / name)
+    target.replace(BUILD / target.name)
+    artifact = BUILD / target.name
+    print(artifact, hashlib.sha256(artifact.read_bytes()).hexdigest())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fetch", action="store_true", help="download missing pinned inputs")
+    args = parser.parse_args()
+    if LEAN not in output("lake", "env", "lean", "--version"):
+        raise SystemExit(f"Use Lean at {LEAN}, as pinned in lean-toolchain")
+    jobs = int(os.environ.get("WASM_JOBS", min(10, os.cpu_count() or 1)))
+    if jobs < 1:
+        raise SystemExit("WASM_JOBS must be positive")
+    DEPS.mkdir(parents=True, exist_ok=True)
+    lean = checkout("lean4", LEAN, "LEAN4_SRC", args.fetch)
+    vir = checkout("lean-vir", VIR, "LEAN_VIR_SRC", args.fetch)
+    sdk = sdk_path(args.fetch)
+    BUILD.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
+        build(Path(tmp), lean, vir, sdk, jobs)
+
+
+if __name__ == "__main__":
+    main()

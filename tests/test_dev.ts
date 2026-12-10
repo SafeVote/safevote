@@ -282,7 +282,7 @@ try {
       errors.push("private-data");
     sent.push({ path: url.pathname, data: parse(body ?? "null") });
   });
-  page.setDefaultTimeout(20000);
+  page.setDefaultTimeout(process.env["SV_WASM_TEST"] === "1" ? 90000 : 20000);
   const save = async (name: string, filename: string): Promise<void> => {
     const [file] = await Promise.all([page.waitForEvent("download"), button(page, name).click()]);
     await file.saveAs(join(files, filename));

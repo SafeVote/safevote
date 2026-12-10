@@ -248,6 +248,8 @@ help:
 	  'make benchmark  Measure encrypted admission and independent recounts' \
 	  'make organizer  Start a persistent practice workspace on localhost' \
 	  'make stack      Start the container rehearsal' \
+	  'make wasm-dev   Run the rehearsal with Lean WebAssembly in the browser' \
+	  'make wasm-test  Check browser Lean in Chromium and WebKit' \
 	  'make web        Build all offline browser assets' \
 	  'make check      Check formatting, lint rules and strict types' \
 	  'make format     Rewrite TypeScript and CSS in the project style' \
@@ -297,3 +299,23 @@ benchmark: build
 
 dev-test: build web browser-install
 	node tests/test_dev.ts
+
+# Opt-in, synthetic elections only. Keep the SDK out of normal web builds.
+.PHONY: wasm wasm-web wasm-test wasm-dev
+wasm:
+	python3 wasm/build.py --fetch
+
+wasm-web: wasm node_modules/.safevote-stamp
+	node scripts/build-web.ts --wasm
+
+wasm-dev: doctor build wasm-web
+	node scripts/dev/server.ts
+
+wasm-test: wasm-web build browser-install
+	node tests/test_integrity.ts
+	node wasm/test-browser.ts
+	SV_ENGINE=webkit node wasm/test-browser.ts
+	SV_WASM_TEST=1 node tests/test_remote_browser.ts
+	SV_WASM_TEST=1 SV_ENGINE=webkit node tests/test_remote_browser.ts
+	SV_WASM_TEST=1 node tests/test_dev.ts
+	SV_WASM_TEST=1 SV_ENGINE=webkit node tests/test_dev.ts

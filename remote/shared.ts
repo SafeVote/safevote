@@ -8,9 +8,21 @@ import { fileURLToPath } from "node:url";
 import { readFileSync, writeFileSync, openSync, closeSync } from "node:fs";
 import type { PathLike } from "node:fs";
 import { generateKeyPairSync, createPublicKey, constants, sign } from "node:crypto";
-import type { CipherWire, GroupWire, WebVerifier } from "../ui/web/verifier.ts";
+import type { GroupWire, WebVerifier } from "../ui/web/verifier.ts";
 import type { BoxProtocol } from "./protocol.ts";
-import type { Aggregate, BoardSummary, ProposedClose, RecountSummary } from "./recount.ts";
+import type { Aggregate, ProposedClose, RecountSummary } from "./recount.ts";
+
+import {
+  type Guard,
+  isBoard,
+  isChecked,
+  isCipher,
+  isCount,
+  isFields,
+  isGroup,
+  isRecount,
+  isText,
+} from "./results.ts";
 
 export type * from "../ui/web/verifier.ts";
 export type * from "./protocol.ts";
@@ -65,37 +77,6 @@ export const signature = (secret: string, bytes: Uint8Array): string =>
     saltLength: 32,
   }).toString("hex");
 
-type Guard<T> = (value: unknown) => value is T;
-type Fields = Record<string, unknown>;
-const isFields = (x: unknown): x is Fields =>
-  typeof x === "object" && x !== null && !Array.isArray(x);
-const isText = (x: unknown): x is string => typeof x === "string";
-const isCount = (x: unknown): x is number => Number.isSafeInteger(x);
-const isGroup = (x: unknown): x is GroupWire =>
-  Array.isArray(x) && x.length === 2 && x.every(isText);
-const isCipher = (x: unknown): x is CipherWire =>
-  Array.isArray(x) && x.length === 2 && x.every(isGroup);
-const isBoard = (r: unknown): r is Fields & BoardSummary =>
-  isFields(r) &&
-  isText(r["electionPin"]) &&
-  isText(r["close"]) &&
-  isCount(r["admissions"]) &&
-  isCount(r["turnout"]);
-const isChecked = <Op extends string>(r: unknown, op: Op): r is Fields & { check: Op } =>
-  isFields(r) && r["check"] === op && isText(r["electionPin"]);
-const outcomes: readonly unknown[] = [
-  "not-requested",
-  "outside-close",
-  "slot-conflict",
-  "counted",
-  "superseded",
-] satisfies RecountSummary["receipt"][];
-const isRecount: Guard<RecountSummary> = (r): r is RecountSummary =>
-  isBoard(r) &&
-  r["check"] === "verified-recount" &&
-  outcomes.includes(r["receipt"]) &&
-  Array.isArray(r["totals"]) &&
-  r["totals"].every(isCount);
 const checks: { [Op in VerifierOperation]: Guard<VerifierChecks[Op]> } = {
   "box-config": (r): r is VerifierChecks["box-config"] =>
     isChecked(r, "box-config") && isGroup(r["key"]) && isGroup(r["slope"]),

@@ -44,8 +44,7 @@ import {
 } from "./guardians.ts";
 import { openIntake, checkFrozen } from "./intake.ts";
 import { withWitness, withTerminalBoard, requirePrefix } from "./witness-state.ts";
-// oxlint-disable-next-line import/no-unassigned-import -- this classic script registers the SafeVoteCount global
-import "./recount.ts";
+import { tabulate } from "./recount.ts";
 const need: Need = B.need;
 const now = (): number => Math.floor(Date.now() / 1000);
 const mkdir = (dir: string): void => mkdirSync(dir, { mode: 0o700 });
@@ -296,7 +295,7 @@ export async function tally(
 ): Promise<RecountSummary> {
   const agg = audit("aggregate", pin, sealed);
   const e = await B.election(pin, header(sealed));
-  const counts = await SafeVoteCount.tabulate(e, agg, shares);
+  const counts = await tabulate(e, agg, shares);
   return appendVerified(pin, sealed, out, ["tally", shares, counts], "recount");
 }
 export function publish(root: string, file: string): RecountSummary {

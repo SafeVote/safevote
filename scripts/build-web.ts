@@ -17,6 +17,7 @@ import { withIntegrity } from "./integrity.ts";
 // Only emit the named public assets. No server code, secrets or source maps.
 const root = resolve(import.meta.dirname, "..");
 process.chdir(root);
+const useWasm = process.argv.includes("--wasm");
 const out = join(root, "build/web");
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
@@ -65,7 +66,12 @@ const entries = [
   ...screens.map(([path, page]) => path + "/" + page),
 ];
 await build({
-  entryPoints: entries.map(source),
+  // Both voter journeys load this entry before their UI code. Select one
+  // implementation at build time. The Wasm bundle has no fallback recount.
+  entryPoints: entries.map((name) => ({
+    out: name,
+    in: useWasm && name === "remote/recount" ? "wasm/voter.ts" : source(name),
+  })),
   outdir: out,
   outbase: root,
   bundle: true,
@@ -73,7 +79,16 @@ await build({
   platform: "browser",
   format: "iife",
   plugins: [solidPlugin()],
-  define: { "process.env.NODE_ENV": '"production"' },
+  define: {
+    "process.env.NODE_ENV": '"production"',
+    ...(useWasm
+      ? {
+          SAFE_VOTE_WASM: JSON.stringify(
+            readFileSync("build/wasm/safevote.wasm").toString("base64"),
+          ),
+        }
+      : {}),
+  },
   legalComments: "inline",
   minify: true,
   logLevel: "warning",
@@ -102,12 +117,20 @@ cpSync("ui/components/LICENSE.md", join(out, "ui/web/shadcn-solid-LICENSE.md"));
 // Pages come last: an integrity value is the hash of a file that is already written.
 for (const [path, , , reach] of screens) {
   const page = join(path, "index.html");
+  let html = readFileSync(page, "utf8");
+  if (useWasm && path === "remote") {
+    html = html.replace(
+      "script-src 'self' file:;",
+      "script-src 'self' file: 'wasm-unsafe-eval'; worker-src blob:;",
+    );
+    writeFileSync(join(out, path, "wasm.enabled"), "1");
+  }
   if (reach === "disk") cpSync(page, join(out, page));
   else
     writeFileSync(
       join(out, page),
-      withIntegrity(readFileSync(page, "utf8"), (address) => builtFile(path, address)),
+      withIntegrity(html, (address) => builtFile(path, address)),
     );
-  if (reach === "both") cpSync(page, join(out, path, "offline.html"));
+  if (reach === "both") writeFileSync(join(out, path, "offline.html"), html);
 }
 console.log("Built local interfaces in build/web");
