@@ -202,33 +202,48 @@ The C interface gains `open`, `feed` and `finish` entry points beside
 `safevote_eval_v1`, so all five bindings verify county-size records
 incrementally.
 
-## 7.7 Public rows, private file, retention and pruning
+## 7.7 Everything a verifier needs is public
 
-The **public log** holds handles, credential keys, ciphertexts, proofs,
-checkpoints and cosignatures, coarse decision codes, tally and ceremony rows.
-Names, addresses, signature images and identity evidence stay in the **private
-eligibility file** held by the office, with only salted commitments
-(`regCommit`, `affidavit-commit.commitment`) in the log.
+**Served to anyone.** Every tile, every entry bundle, every checkpoint and
+every body under `blob/` that a step of [chapter 12](12-verification.md) reads
+is served to anyone who asks, without registration, admission or a stated
+purpose, from the moment its entry is in a cosigned checkpoint until at least
+`policy.retention.publicUntil`. The format has no row, field or policy value
+that limits who may fetch a body; no class of verifier is given more than the
+public; and no signed statement stands in for a check that a member of the
+public can run. A verifier's result rests on bytes it fetched and checked
+itself. Where a host withholds a body the record is unverifiable, and a
+verifier says so (`row.missing`); it does not accept the record on another's
+word. No definition can switch this off ([§4.15](04-definition-policy.md)).
 
-`policy.retention = [publicUntil, archiveUntil, pruneBodiesAfter]` sets absolute
-dates. What `sv2` prunes is **bodies** under `blob/`, never tiles or entry
-bundles: an entry holds only an id, a body digest and a few public fields, so
-the log stays whole and every inclusion and consistency proof stays valid, and
-the entry's `bodyDigest` still fixes what a pruned body was. What is pruned
-from public serving stays in the officials' offline archive until
-`archiveUntil`; witnesses record, in an `attestation` row, that they verified a
-body before it was pruned. The prefix pruning that the C2SP tile log defines
-is not used; that specification leaves the question of when to its users
-("This document defines *how* to prune a log, but not policies around *when* or
-*if* a log may be pruned"), and `sv2` states its own policy through
-`retention`.
+**What is not in the record.** The record holds handles, credential keys,
+ciphertexts, proofs, checkpoints, coarse decision codes, tally rows and
+ceremony rows. Names, addresses, signature images and identity evidence stay
+in the **private eligibility file** held by the office, with only salted
+commitments (`regCommit`, `affidavit-commit.commitment`) in the log.
 
-Differing legal durations are expressed per election by these three dates.
-United States law: "Every officer of election shall retain and preserve, for a
-period of twenty-two months" from a federal election "all records and papers
-which come into his possession relating to any application, registration,
-payment of poll tax, or other act requisite to voting" (52 U.S.C. 20701). The
-Swiss ordinance: "Following validation and in accordance with a predetermined
-and documented process, all data created as part of the electronic ballot that
-relate to the individual votes received and that are classified as
-confidential must be destroyed." (OEV, Annex, 12.8).
+**No secrecy comes from removal.** Whatever is served once can be copied, and
+a copy is kept. Taking a body out of serving later protects nothing that was
+in it, and this specification claims no secrecy from a retention date or from
+a deletion. What a copy of the record discloses, during the election and
+after a later break of the encryption, is stated in
+[§13.4](13-trust.md#134-what-a-published-ballot-discloses).
+
+**Retention.** `policy.retention = [publicUntil, archiveUntil]`, two absolute
+times with `publicUntil ≤ archiveUntil`. Until `publicUntil` the whole record
+is served as above. Until `archiveUntil` the office keeps the whole record and
+the private file. After `publicUntil` a host may stop serving the record; that
+is a matter of storage and of the law on records, not a protection. The prefix
+pruning that the C2SP tile log defines is not used.
+
+The two dates express differing legal durations. United States law: "Every
+officer of election shall retain and preserve, for a period of twenty-two
+months" from a federal election "all records and papers which come into his
+possession relating to any application, registration, payment of poll tax, or
+other act requisite to voting" (52 U.S.C. 20701). The Swiss ordinance:
+"Following validation and in accordance with a predetermined and documented
+process, all data created as part of the electronic ballot that relate to the
+individual votes received and that are classified as confidential must be
+destroyed." (OEV, Annex, 12.8). What an office can destroy under such a rule
+is what was never published: the private file and the guardians' shares
+([§9.5](09-guardians.md)). A published ciphertext cannot be recalled.

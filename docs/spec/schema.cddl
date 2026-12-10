@@ -101,7 +101,7 @@ body-blob = definition / policy-preset / roll-head / roll-leaf / credential
           / roll-amend / definition-amend / decision / close-row
           / mix-row / mix-chunk / open-row / open-chunk / ballots-row
           / count-row / export-row
-          / check-report / attestation / received / refusal
+          / check-report / received / refusal
 
 ; ---------------------------------------------------------------------------
 ; Suite (01-notation-suites.md)
@@ -218,7 +218,7 @@ policy = [
   writeInModes: [* ("registered" / "counter" / "open")],
   credentialTypes: [+ token],
   minimumGroupSize: uint,
-  retention: [publicUntil: uint, archiveUntil: uint, pruneBodiesAfter: uint],
+  retention: [publicUntil: uint, archiveUntil: uint],
   limits: verifier-limits,
   preset: opt<digest>            ; the policy-preset this block follows
 ]
@@ -405,7 +405,3 @@ refusal  = [subject: digest, code: token, where: token, detail: opt<tstr>,
 check-report = [subject: digest, checkpoint: opt<digest>,
                 outcome: ("draft-mismatch" / "not-included" / "not-mine"),
                 time: uint, signature: sig]
-
-; witness is the index of the witness's key in authorities.witnesses, from 0.
-attestation = [witness: uint, size: uint, root: digest, steps: [+ uint],
-               signature: sig]

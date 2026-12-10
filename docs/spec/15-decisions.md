@@ -326,20 +326,34 @@ outside the core class; list systems reserved. Evidence: the master plan's
 design cases (Kanawha County WV; Spain lists and Ireland STV as research cases);
 VVSG 1.1.8.
 
-## D15. What is published, for how long
+## D15. What is published, and to whom {#d15-public-record}
 
-Three classes ([chapter 7](07-log.md)): long-term public (definition, roll root
-and counts, checkpoints and cosignatures, ceremony record, tally rows,
-post-shuffle ciphertexts, opened ballots, count certificates, exports); public
-during the canvass then pruned from public serving (pre-shuffle ballot bodies
-with voter tags, roll leaves, decisions, amendments, mix inputs), retained
-offline until the archive date; never public (the eligibility file). Dates are
-absolute times in `policy.retention`; a US preset archive is 22 months
-(52 U.S.C. 20701). What is pruned is bodies, never log entries, so every proof
-stays valid. Evidence: VVSG 10.1-A; the storage-limitation principle, the
-right to erasure and data protection by design of the GDPR (Art. 5(1)(e), 17
-and 25); OEV, Annex, 12.8; C2SP `tlog-tiles`, which defines pruning of a log
-prefix and leaves the retention policy to its users.
+**Options.** Serve ballot bodies only to verifiers an authority admits, with
+their signed statements in the public log; serve them to anyone during the
+canvass and withdraw them afterwards; or serve every body a verifier needs to
+anyone.
+
+**Evidence.** A check that only admitted parties can run is not a check by
+the public: the public then holds a statement, not a proof. A body that is
+served once can be copied, so withdrawing it later protects nothing that was
+in it. The retention rules of the law concern what an office keeps: twenty-two
+months for the records of a federal election in the United States
+(52 U.S.C. 20701), and the destruction of confidential data after validation
+in Switzerland (OEV, Annex, 12.8).
+
+**Choice.** Every step is checkable by anyone from the public record. Every
+tile, entry and body a verification step reads is served to anyone until
+`publicUntil` at least, and no definition can restrict it
+([§7.7](07-log.md)). The format has no verifiers-only class of data and no
+attestation row. It claims no secrecy from removal: `retention` is two dates
+for serving and for the office's archive, and the bodies of a record are not
+pruned from under its log. The price is stated and not hidden: under the
+ciphertext type `dl` a published ballot can be opened by whoever kept a copy,
+after a later break of the group
+([§13.4](13-trust.md#134-what-a-published-ballot-discloses)). Closing that is
+the work of a ballot type that is publicly verifiable and keeps its secret,
+PENDING(forward-secret-ballot), and not of withholding the record. Never
+public is the eligibility file, which holds the names.
 
 ## D16. Share transport {#d16-share-transport}
 

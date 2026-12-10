@@ -177,7 +177,6 @@ which a row that has an entry (or the election code) names.
 | `count-row` | the canvass quorum | yes | yes | `[contestId, path]` | |
 | `export-row` | the canvass quorum | yes | no | `[kind, fileDigest]` | |
 | `check-report` | the intake | yes | no | `[subject, outcome]` | |
-| `attestation` | a witness | yes | no | `[witness, size]` | |
 | `received` | the intake | no | — | — | given to the submitter |
 | `refusal` | the intake | no | — | — | given to the submitter |
 

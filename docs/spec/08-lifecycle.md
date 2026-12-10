@@ -16,8 +16,8 @@
 `root` is the Merkle root of the first `size` entries of the log, and the close
 is itself the entry at index `size`. A log has exactly one close of each kind,
 the close of voting first. A ballot entry after the close of voting never
-counts; after the close of canvass the log takes only tally rows, exports,
-reports and attestations.
+counts; after the close of canvass the log takes only tally rows, exports
+and reports.
 
 `conflicting_closes` and `quorum_intersect` already prove that two quorums
 cannot sign different closes at the same size.
@@ -51,12 +51,10 @@ at each such row.
 The first registered token is `shake256-48`: SHAKE256 (FIPS 202) with 48 bytes
 of output. A producer SHOULD write it in both closes and in every count row,
 and the reference implementation does. A verifier that implements the function
-and holds every item of the stream MUST recompute the value and refuses a
-difference (`log.fingerprint`). A verifier that does not implement the
-function, or does not hold the whole stream because a body was pruned or was
-not served to it ([§7.7](07-log.md)), says in its result that the fingerprint
-was not checked. No other check of this specification depends on a
-fingerprint.
+MUST recompute the value and refuses a difference (`log.fingerprint`). A
+verifier that does not implement the function says in its result that the
+fingerprint was not checked. No other check of this specification depends on
+a fingerprint.
 
 ## 8.2 Decisions
 

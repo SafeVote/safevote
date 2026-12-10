@@ -1,9 +1,10 @@
 # 13. Trust assumptions
 
 This chapter states, per property, who must be honest and which hardness
-assumptions the property rests on — and, as important, which it does **not** rest
-on. It does not argue for or against remote voting; it records what the format
-relies on.
+assumptions the property rests on — and, as important, which it does **not**
+rest on. It does the same for every value an election authority can choose. It
+does not argue for or against remote voting; it records what the format relies
+on.
 
 ## 13.1 Two adversaries
 
@@ -25,17 +26,31 @@ The Lean theorems reduce a false selection, contest or share proof to a hash
 equalling one forced value, without any assumption about factoring or discrete
 logarithms. `recount_sound` carries this through to the tally: from an accepted
 record, each total is the number of counted ballots that encrypt one. So the
-correctness of the count — that the totals match the counted ciphertexts — does
-not rest on the hardness of any number-theoretic problem, and in particular does
-not fail under adversary (b).
+correctness of the count on the sum path — that the totals match the counted
+ciphertexts — does not rest on the hardness of any number-theoretic problem,
+and in particular does not fail under adversary (b).
 
 Said exactly and without overclaiming: the one step that is not formalised is
 the probabilistic argument that an adversary cannot make the hash take the
-forced value — the random-oracle argument, which the [assurance notes](../assurance.md)
-list as unproven, with SHA-256 modelled as a random oracle. Soundness of the
-count therefore rests on SHA-256 behaving as a random oracle (an unformalised
-step) and on the verifier's arithmetic, and on nothing about factoring or
-discrete logarithms.
+forced value — the random-oracle argument, which the
+[assurance notes](../assurance.md) list as unproven, with the hash modelled as
+a random oracle. Soundness of the count therefore rests on the suite's hash
+behaving as a random oracle (an unformalised step) and on the verifier's
+arithmetic, and on nothing about factoring or discrete logarithms.
+
+**Against a quantum attacker** the same holds with a weaker bound. Each of
+these proofs is a Σ-protocol in which a false statement has, for any first
+message, at most one challenge it can answer, and the challenge space is the
+whole scalar field. For such protocols the Fiat–Shamir transform stays sound
+when the attacker may query the hash in superposition: "If Σ is
+computationally/statistically sound against a static adversary then FS[Σ] is
+computationally/statistically sound against an adaptive adversary" (Don, Fehr,
+Majenz and Schaffner, CRYPTO 2019, Corollary 13), at a loss that grows with
+the square of the number of queries (Theorem 8). On the reference suite, with
+256-bit challenges, forging a proof by search then takes on the order of
+2^128 quantum queries to the hash *(estimate)*. A quantum attacker gains no
+other way to prove a false total: nothing in these proofs rests on the group
+problem it can solve.
 
 SHA-256 is the structural hash of the format
 ([§3.1](03-context-hashing.md#31-the-hash-function)): the tracker, the
@@ -44,101 +59,257 @@ suite's hash from the statement itself, never from a digest of it, and is a
 scalar of the group
 ([§1.5](01-notation-suites.md#15-the-suite-hash-and-hash-to-scalar)); on the
 reference suite that hash is SHA-256 as well. The closes and the count rows
-carry a second fingerprint of the record under SHAKE256
-([§8.1](08-lifecycle.md)), so that replacing bytes of a closed record without
-changing its signed close would need both functions to fail.
+carry the fingerprints the definition declares, the first registered being
+SHAKE256 ([§8.1](08-lifecycle.md)), so that replacing bytes of a closed record
+without changing its signed close would need both functions to fail.
 
 ## 13.3 Where the assumptions sit
 
-Hardness assumptions sit in three places, all outside the count-correctness
-argument above:
+Hardness assumptions sit in four places, all outside the argument of §13.2:
 
-- **Ballot secrecy** rests on the hardness of the encryption group's problem (so
-  it is a discrete-log assumption — answers (a) with a large enough or
-  non-curve group, but **not** (b)), together with an honest threshold of
-  guardians and, on the open path, the privacy of the shuffle. Long-term secrecy
-  against (b) is not provided by the group; it needs an everlasting-privacy
-  ciphertext type (PENDING(ciphertext-registry)), shuffling before long-term
-  publication, and pruning of the pre-shuffle rows that link ballots to handles
-  ([chapter 7](07-log.md)).
+- **Ballot secrecy** rests on the ciphertext type. Under `dl` it rests on the
+  discrete-log problem of the suite group, on fewer than k guardians
+  colluding and, on the open path, on the secrecy of at least one mixing
+  guardian's permutation. A large enough group, or one that is not a 256-bit
+  curve, answers (a). Nothing in `dl` answers (b): §13.4.
 - **Signatures** (only eligible voters' ballots count; only authorised
-  decisions, amendments, closes and exports) rest on the security of the
-  signature types. For every role we control these are hybrids (§5.2), so they
-  hold if either family holds — they answer both (a) and (b). The exception is a
-  voter's platform credential (§13.5).
-- **Share transport** (a share stays secret in transit) rests on the transport
-  KEM, a hybrid for the reasons above (PENDING(share-transport)).
+  decisions, amendments, closes and exports) rest on the signature types. For
+  every role this specification controls these are hybrids
+  ([§5.2](05-roll-credentials.md)), so they hold if either family holds, and
+  the rows a record is read from for as long as it is kept carry a third,
+  hash-based part. The exception is a voter's platform credential (§13.8).
+- **The proof of shuffle** on the open path rests on the binding of
+  discrete-log commitments while the canvass runs: §13.5.
+- **Share transport** rests on a hybrid KEM
+  ([§9.3](09-guardians.md)). It keeps a share from anyone who records the
+  ceremony. It does not give the votes long-term secrecy, because under `dl`
+  the decryption key follows from the public joint key without any share; it
+  ensures that the transport is never the weakest point.
 
-## 13.4 Per-property summary
+## 13.4 What a published ballot discloses
+
+Every ballot body is public ([§7.7](07-log.md)). Under the type `dl` a ballot
+part is a list of ElGamal ciphertexts in the suite group. Two things open such
+a ciphertext: the shares of k guardians, or the discrete logarithm of the joint
+key K, which is itself public.
+
+**The exposure.** Anyone who kept a copy of the record can open every ballot in
+it after a break of the suite group, whenever that break comes and however
+long after the election: by adversary (b) at any group size, and by adversary
+(a) where the suite is a curve that erosion reaches. Destroying the guardians'
+shares, ending the serving of the record and deleting the office's own copy do
+not change this, because the copy is already made.
+
+**What such a person learns** is how each credential voted. The header beside
+the ciphertexts names the handle and the credential, and neither is a name.
+Naming the voter behind a handle needs the office's private eligibility file
+([§5.5](05-roll-credentials.md)), or other knowledge that ties a person to a
+credential.
+
+**What does not change.** A later break opens votes; it does not alter them.
+The count of a closed record stays checkable on the hash alone (§13.2), and
+its signatures are hybrid.
+
+**The basic trade.** A record that lets anyone check the count without any
+hardness assumption must contain data that fixes each vote, so the secrecy of
+that data is computational. A record that hides each vote whatever is later
+computed cannot fix it unconditionally, so the soundness of its count is
+computational. `dl` takes the first side. A commitment type takes the second:
+such schemes give "universally verifiable voting schemes with a perfectly
+private audit trail (PPAT) and practical complexity" (Cuvelier, Pereira and
+Peters, ePrint 2013/216, abstract), and their count is sound while the
+commitments bind.
+
+PENDING(forward-secret-ballot): the exposure is to be closed by a ballot type
+that anyone can verify from the public record and that keeps the vote secret
+after a break of the group. Two identifiers are reserved for it
+([§6.3](06-ballot.md)): `commit`, a commitment in the public record with the
+opening carried to the guardians under a transport that answers (b); and
+`dl-lattice`, a ciphertext split between a discrete-log part and a lattice
+part. Whichever is registered states, in this chapter, what the count and the
+secrecy rest on under it. Until then an authority that declares `dl` declares
+this exposure with it, and the list of the election's rules
+([§4.13](04-definition-policy.md)) shows the type.
+
+## 13.5 What a proof of shuffle rests on
+
+The sum path needs no shuffle. The open path adds one proof of shuffle per
+stage ([§10.2](10-tally.md)), and the compact proofs of shuffle are
+*arguments*: their soundness is computational. In the argument of Bayer and
+Groth the prover commits to the permutation with generalised Pedersen
+commitments. "The commitment is computationally binding under the discrete
+logarithm assumption", it is "perfectly hiding", and the protocol is secure
+"as long as the commitment scheme is computationally binding" (Bayer and
+Groth, "Efficient Zero-Knowledge Argument for Correctness of a Shuffle",
+EUROCRYPT 2012, full version, §2.3 and §2.4). A mixing guardian that can
+compute discrete logarithms in the commitment group while it mixes can open a
+commitment in two ways and so prove a shuffle it did not perform.
+
+- **When.** The break has to be in hand during the canvass, and the one who
+  uses it has to be a mixing guardian. A break that comes after the canvass
+  alters no finished stage, and commitments that hide perfectly disclose
+  nothing about a permutation later.
+- **What stays on the hash alone.** For a contest that is counted by adding
+  marks per option — vote for one, vote for N, approval, cumulative — the
+  cross-check of [§10.3](10-tally.md) requires each option's total over the
+  opened ballots to equal its homomorphic total, which `recount_sound` covers.
+  A false shuffle cannot change such a total and pass.
+- **What does not.** Which marks stand together on one ballot, and so
+  everything that is computed from whole ballots: the outcome of a ranked
+  contest, where the cross-check fixes each candidate's sum of ranks and not
+  the rankings; the text of a write-in; the remade paper and the cast vote
+  record of one ballot; and rules that span contests.
+
+The registry of shuffle types is open ([§10.2](10-tally.md)). A proof of
+shuffle whose soundness needs only the hash, by cut-and-choose over many
+repetitions, would remove this dependence at a multiple of the size; its cost
+is part of PENDING(shuffle-algorithm), as is the statement of what the other
+candidate under comparison rests on.
+
+## 13.6 Per-property summary
 
 | property | who must be honest | rests on | does not rest on |
 | --- | --- | --- | --- |
-| count matches counted ciphertexts | no one (anyone checks the record) | SHA-256 as a random oracle (unformalised); verifier arithmetic | factoring; discrete log |
-| only eligible voters' ballots count | issuer and reviewer (the roll); the voter's device | voter credential signature; issuer/reviewer signatures | — |
-| only authorised decisions/closes | the respective quorum | hybrid signatures / cosignatures | a single family (hybrid) |
-| record is immutable and agreed | witness quorum | hybrid witness cosignatures; SHA-256 collision resistance | a single signature family |
-| ballot secrecy (during the election) | fewer than k guardians collude; the voter's device | encryption group hardness; threshold; shuffle privacy | — (fails under (b) without §13.3 measures) |
-| ballot secrecy (long term, vs (b)) | as above, for the retained public data | everlasting-privacy ciphertext type; shuffle-then-prune | the group alone |
+| a sum-path total matches the counted ciphertexts | no one (anyone checks the record) | the suite hash as a random oracle (unformalised); verifier arithmetic | factoring; discrete log |
+| a per-option total of an open-path contest | no one | the same, through the cross-check | the proof of shuffle |
+| grouping of marks into ballots, ranked outcomes, write-in text (open path) | no mixing guardian breaks the commitment group during the canvass | the binding of the shuffle's commitments (§13.5) | a break after the canvass |
+| only eligible voters' ballots count | issuer and reviewer (the roll); the voter's device | the voter's credential signature; the issuer's and reviewer's signatures | — |
+| only authorised amendments, decisions, closes and counts | the issuer and the reviewer together; the respective quorum | hybrid signatures, three-part on the rows of [§5.2](05-roll-credentials.md) | a single family |
+| the record is fixed and agreed | of any two quorums, the members they share ([§4.6](04-definition-policy.md), rule 7) | the witnesses' lines; SHA-256, and the declared fingerprints for a closed record | a single signature family |
+| ballot secrecy while the group holds | fewer than k guardians collude; the voter's device; on the open path one mixing guardian | the ciphertext type: for `dl`, discrete log in the suite group | — |
+| ballot secrecy after a break of the group | — | nothing under `dl` (§13.4) | — |
 | identity kept off the ballot | the office holding the eligibility file | the hiding of salted SHA-256 commitments ([§3.6](03-context-hashing.md#36-derived-identifiers-and-commitments)), which is computational | — |
 
 "Fewer than k guardians collude" is the standard threshold assumption; the
-affiliation rule (§9.1) blocks one affiliation from reaching k.
+affiliation rule ([§9.1](09-guardians.md)) blocks one affiliation from
+reaching k.
 
-## 13.5 The platform-credential exception, assessed
+## 13.7 What each declared choice rests on
 
-When a voter signs with a platform credential (`webauthn-*`, §5.3), the
-authenticity of "this ballot came from this voter" rests on the platform's
-algorithm, which today (ES256) is a 256-bit curve. This is the one place a voter
-role may rest on a single primitive, and only because it is a platform credential
-taken as the platform gives it; `sv2` adds no second key or co-signature of its
-own beside it.
+An authority chooses among registered values
+([§4.12](04-definition-policy.md)). This table gives, for each value, where
+its rule is and what the properties above rest on under it, so that two values
+can be compared from the text.
 
-What bounds the exposure — assessed, not assumed:
+| field | value | rule | under this value |
+| --- | --- | --- | --- |
+| `suiteId` | `sv2-int4096` | [§1.4](01-notation-suites.md) | Discrete log in a 4096-bit prime field. Answers (a); does not answer (b). |
+| contest `ciphertextType` | `dl` | [§6.3](06-ballot.md) | Count: the hash alone. Secrecy while the group holds: fewer than k guardians. Secrecy after a break of the group: none (§13.4). |
+| contest `tally` | `sum` | [§10.1](10-tally.md) | Publishes totals per tally group and nothing about a single ballot. Soundness: the hash alone. |
+| | `open` | [§10.2](10-tally.md) | Publishes the marks of every ballot for the contests of its mix unit, in shuffled order. Per-option totals: the hash alone. Grouping into ballots: the shuffle type (§13.5). Unlinking from the voter: one mixing guardian keeps its permutation secret, and the group holds. A rare combination of marks, a long ranking or a write-in text can single a ballot out for someone who knows what to look for. |
+| contest `shuffle` | none registered | [§10.2](10-tally.md) | PENDING(shuffle-algorithm). |
+| contest write-in mode | `registered` | [§6.7](06-ballot.md) | No free text enters the record. |
+| | `counter` | | The number of write-in votes is a sum-path total. The text is shuffled on its own and opened only where the write-in total could change the outcome. |
+| | `open` | | The text is opened with its ballot. Free text can mark a ballot. |
+| `policy.replacement` | `last-counts` | [§8.4](08-lifecycle.md) | A voter overrides any earlier ballot of the handle until the close of voting, including one cast under pressure or with a stolen key. The record shows how often each handle voted. |
+| | `reissue` | | A further ballot needs a roll amendment signed by the issuer and the reviewer. Recovery from a stolen key rests on the office. |
+| | `none` | | One ballot per handle. A ballot cast with a stolen or forged key stands unless the canvass rejects it, and the voter's remedy is then another channel. |
+| `policy.precedence` | an ordered list of channels | [§8.4](08-lifecycle.md) | Which return counts where a voter returns in two channels. The record shows the `not-counted` decision; that the other return exists rests on the canvass. |
+| `policy.acceptance` | `auto` | [§8.3](08-lifecycle.md) | An admitted ballot counts unless a canvass key rejects it. |
+| | `reviewed` | | A ballot counts only once a canvass key accepts it. A ballot the canvass never decides does not count; the record shows which those are. |
+| `policy.credentialTypes` | `voter-hybrid-prf` | [§5.3](05-roll-credentials.md) | Authenticity of a ballot: the hybrid signature, both adversaries. The key exists wherever the passkey does and is as well kept as the passkey account. |
+| | `voter-hybrid` | | The same signature. The key is as well kept as the device's key store, or as the file and its passphrase. |
+| | `webauthn-es256` | | Authenticity of a ballot: ECDSA on P-256 alone, neither adversary (§13.8). The key stays in the authenticator. |
+| `policy.castAsIntended` | `draft-check` | [§11.1](11-cast-as-intended.md) | A device that encrypts other marks than the voter's is caught when the draft it built is challenged. Detection rests on voters who challenge, and on the device not knowing in advance which draft will be cast. |
+| | `second-device` | [§11.2](11-cast-as-intended.md) | The recomputation and the inclusion check run on a device the first one does not control. |
+| `policy.exports` | with `participation` | [§10.4](10-tally.md) | A signed list of the handles with a counted return. |
+| | without | | No such list. Under the public voter tag the log shows which handles returned a ballot in either case; naming a voter needs the office's file. |
+| `policy.minimumGroupSize` | a number m | [§10.5](10-tally.md) | No published subtotal and no shuffled unit covers fewer than m ballots, except where no larger set exists. A small m shows how small groups voted. |
+| `policy.fingerprints` | `shake256-48` | [§8.1](08-lifecycle.md) | A closed record fixes its content while SHA-256 or SHAKE256 holds. With an empty list: while SHA-256 holds. |
+| `authorities.guardians` | k of n | [§9.1](09-guardians.md) | Secrecy: fewer than k collude. The count needs k: the absence of n − k + 1 guardians stops it. |
+| `authorities.witnesses`, `authorities.canvass` | a threshold t of m members | [§7.4](07-log.md), [§8.1](08-lifecycle.md) | Two differing closes of one kind need at least 2t − m members to have signed both. |
 
-- **Anchoring bounds rewriting, not insertion.** Once a ballot's entry is in a
-  checkpoint cosigned by the witnesses, whose keys are ours and hybrid, the log
-  is fixed: a forger cannot later remove, reorder or equivocate about it. But
-  anchoring does **not** stop a forged signature from inserting a ballot in the
-  first place; it protects the record's integrity, not the authenticity of a
-  single insertion.
-- **Detection by the receipt and the participation list.** A voter who
-  participates gets a receipt and checks inclusion and status
-  ([chapter 11](11-cast-as-intended.md)); a ballot forged in their name shows up
-  as a conflicting or unexpected status. A voter who does not participate can
-  see from the published participation list (§5.6) that a ballot counted for
-  them. So a forgery is detectable, though it is detected rather than prevented,
-  and detection by a non-participating voter depends on that voter checking.
-- **Recovery by the replacement rule.** Where `replacement` is `last-counts` or
-  `reissue`, the genuine voter supersedes a forged ballot by casting again or
-  through a signed amendment, and a canvass decision that rejects the forged
-  ballot lets the voter's own earlier ballot count again
-  ([§8.3](08-lifecycle.md)). Where it is `none`, a forged ballot takes the
+## 13.8 Platform algorithms on the voter's side
+
+**What rests on platform algorithms.** With the credential types
+`voter-hybrid-prf` and `voter-hybrid`, nothing a verifier checks: the ballot's
+signature is of this specification's hybrid type. With `voter-hybrid-prf` the
+passkey supplies a secret through the `prf` extension (WebAuthn Level 3,
+§10.1.4) and its own signature is never verified, so the passkey may use any
+algorithm its platform gives it. With a `webauthn-*` type the ballot's
+signature is the platform's, today ECDSA on P-256. This is the one place a
+voter's role may rest on a single primitive, and only because the credential
+is taken as the platform gives it: `sv2` adds no second key or co-signature of
+its own beside it ([§5.3](05-roll-credentials.md)). With every type, the page
+the voter runs is authenticated by the web's certificates, which are the
+platform's as well.
+
+**What bounds the exposure of a `webauthn-*` type.** A forged signature reads
+no vote and alters no other voter's ballot. It lets the forger submit a ballot
+under one credential per forgery, through the intake, while voting is open.
+
+- *Anchoring bounds rewriting, not insertion.* Once an entry is in a
+  checkpoint the witnesses cosigned, with keys that are hybrid, it cannot be
+  removed, reordered or shown differently to different people. That does not
+  stop a forged signature from adding a ballot in the first place. After the
+  close of voting nothing can be added at all, and the closes carry three-part
+  signatures.
+- *Detection.* A forged ballot is an entry of the log with the voter's handle.
+  A voter who votes sees it in the status of their own ballot
+  ([chapter 11](11-cast-as-intended.md)); a voter who does not can find their
+  handle among those that returned a ballot
+  ([§5.6](05-roll-credentials.md)). Detection depends on the voter looking.
+- *Recovery follows the replacement rule.* Under `last-counts` the voter casts
+  again; under `reissue` a signed amendment voids the forged ballot; and a
+  canvass decision that rejects it lets the voter's own earlier ballot count
+  again ([§8.3](08-lifecycle.md)). Under `none` a forged ballot takes the
   handle's one remote ballot: the canvass can reject it, and the voter's
-  remedy is another channel. The policy therefore affects recoverability.
+  remedy is another channel.
 
-Because insertion is only bounded by detection and recovery, not prevented, the
-**default** voter credential (`voter-hybrid-prf`) does not rest on the platform's
-algorithm for vote authenticity at all: its signature is our hybrid. The
-platform-signature type is offered for its comfort and hardware binding, with
-this exposure recorded, not hidden.
+Insertion is therefore detected and recovered from, not prevented. An
+authority that lists a `webauthn-*` type declares this with it.
 
-## 13.6 Taking up a platform upgrade
+**What the platforms' designers have published.** The IANA registry of COSE
+algorithms (as updated on 13 November 2026) lists ML-DSA-44, ML-DSA-65 and
+ML-DSA-87 as −48, −49 and −50, each recommended, with RFC 9964 as the
+reference; it assigns no identifier to a composite of two signature algorithms
+or to SLH-DSA. It marks the name ES256 (−7) as deprecated in favour of the
+fully specified ESP256 (−9), while WebAuthn Level 3 (W3C Recommendation, 25
+August 2026) asks relying parties to keep requesting −7 and states that within
+WebAuthn the two "represent the same thing". The FIDO Alliance's server
+requirements for WebAuthn Level 3 and CTAP 2.3 (review draft, 26 February
+2026) list ES256 among the required algorithms and ML-DSA-44, -65 and -87
+among the recommended ones. Apple's developer reference for passkey algorithms
+names one, ES256. Among credential managers and security keys, 1Password
+announced that "Starting on version 8.12.44, 1Password will support using the
+post-quantum safe algorithm, ML-DSA, for passkeys", though "creating an ML-DSA
+passkey isn't supported on iOS or through the native macOS autofill
+extension", and Yubico opened a public beta on 3 November 2026 for "Passkey
+generation and authentication based on the Post-Quantum ML-DSA algorithm",
+described as "early access for testing and evaluation, not production use".
 
-Passkey standards are expected to be upgraded by their designers against the same
-worries. `sv2` consumes those upgrades: a stronger passkey algorithm enters as a
-new `webauthn-<cose-alg>` registry entry and a jurisdiction adds it to
-`policy.credentialTypes`; nothing in the format changes, and no second standard
-of ours is created. PENDING(voter-credential): the post-quantum and hybrid study
-is collecting what FIDO, W3C, the COSE registry and the platform vendors have
-published; cite it for the admitted COSE set when it reports.
+**How an upgrade is taken up.** `sv2` consumes the passkey standards as their
+designers upgrade them and defines no second standard beside them. A stronger
+platform algorithm enters as a new `webauthn-<name>` entry of the credential
+registry under the admission rule of [§5.3](05-roll-credentials.md), and an
+authority adds it to `policy.credentialTypes`. Nothing else in the format
+changes. A first platform upgrade to ML-DSA alone would rest on lattices
+alone, bounded as above.
 
-## 13.7 Which suites answer which adversary
+## 13.9 Connections
 
-The suite registry (§1.4) marks, per suite, whether it answers (a), (b) or both.
-Both the integer reference suite and any elliptic-curve suite rest on discrete
-log, so they answer (a) — with a large enough or non-256-bit group — and not
-(b). No suite in this draft answers (b) for vote secrecy by itself; (b) is
-answered for authenticity by the hybrid signature and transport types, and for
-long-term secrecy only by the §13.3 measures. A reader can therefore see, from
-the suite's `security basis` row and this chapter, exactly what a given
-configuration does and does not withstand.
+The record is public, so a connection to the intake protects no vote: what a
+voter's device submits is what the log publishes. A connection protects the
+link between a network address and a submission, and it carries the page the
+voter runs. Every endpoint of a deployment offers and prefers a hybrid key
+exchange: X25519MLKEM768, which RFC 10024 (August 2026) registers as
+recommended, or SecP384r1MLKEM1024, which the same RFC registers. Between a
+deployment's own services — the intake, the witnesses, the hosts of the
+record, the tools of the office — a hybrid key exchange is REQUIRED. At the
+voter's edge it cannot be required while supported browsers lack it; there a
+connection may fall back to a classical exchange, and what a recording of it
+can later yield is that link and nothing about the vote that the record does
+not publish.
+
+## 13.10 Which suites answer which adversary
+
+The suite registry ([§1.4](01-notation-suites.md)) marks, per suite, whether it
+answers (a), (b) or both. The integer reference suite and any elliptic-curve
+suite rest on discrete log, so they answer (a) — with a large enough group, or
+one that is not a 256-bit curve — and not (b). No suite of this draft answers
+(b) for the secrecy of the vote. (b) is answered for authenticity by the
+hybrid signature types and for the ceremony's traffic by the hybrid
+transport; for the secrecy of a published ballot it is answered by nothing
+until PENDING(forward-secret-ballot) is settled (§13.4). A reader can see from
+the suite's `security basis`, the ciphertext type and §13.7 what a given
+definition does and does not withstand.

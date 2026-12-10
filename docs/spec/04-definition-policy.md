@@ -124,7 +124,7 @@ value is a refusal. Fields (`policy` in the schema):
 | `writeInModes` | which write-in modes are allowed |
 | `credentialTypes` | the voter credential types allowed, in order of preference ([chapter 5](05-roll-credentials.md)) |
 | `minimumGroupSize` | smallest number of ballots a published subtotal or a shuffled group may cover ([chapter 10](10-tally.md)) |
-| `retention` | `publicUntil`, `archiveUntil`, `pruneBodiesAfter` ([chapter 7](07-log.md)) |
+| `retention` | `publicUntil`, `archiveUntil`: until when the whole record is served to anyone, and until when the office keeps it ([§7.7](07-log.md)) |
 | `limits` | the verifier limits of [§2.6](02-encoding.md) |
 | `preset` | optional: the digest of the policy preset this block follows (§4.11) |
 
@@ -167,7 +167,7 @@ verifier refuses an invalid definition with a stated code
    non-empty, at most 255 bytes, and hold no space, plus sign or control
    character;
 8. `policy` enumeration values are known; `retention` satisfies
-   `publicUntil ≤ archiveUntil` and `pruneBodiesAfter ≤ archiveUntil`;
+   `election.closes ≤ publicUntil ≤ archiveUntil`;
 9. every contest's `ciphertextType` is in the ciphertext registry
    ([§6.3](06-ballot.md)); every row key is of a registered type of class
    `row` and every record key of class `record`
