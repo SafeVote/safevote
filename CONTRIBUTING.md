@@ -25,7 +25,7 @@ Implement protocol decisions, ballot construction and verification in [the share
 Run the checks for the kind of change you made. The table in the [developer guide](docs/development.md#edit-and-test) lists them by area. At a minimum run `make test` for core, wire or Lean changes and `make ui-test` for TypeScript that touches verification.
 
 - Add a test with every behavior change. For a verification rule, add a negative case that must be rejected.
-- For the running format, keep Lean and the transitional TypeScript reference in agreement. Run `make wasm-test wasm-recount-test` for both modes of the [browser core](wasm/README.md). Implement new format rules in Lean only. `make test` gives both recounts the same edited records and fails if one accepts what the other refuses. Run `make fuzz` after changing either.
+- Implement voting rules once in Lean. Keep TypeScript focused on host integration. Run `make wasm-test` for the [browser core](wasm/README.md). `make test` compares native and portable Wasm on edited records. Run `make fuzz` for longer campaigns and retain independent known answers.
 - The [protocol models](specs/README.md) transcribe the checks of intake, retention, witnessing and writer handoff. Change the model in the same commit as the check. `make spec` must pass, and `make spec-test` after a change to the local intake.
 - Keep the counterexample in [tests/test_box.ts](tests/test_box.ts) in which both verifiers reject a valid decryption of the wrong set of ballots.
 

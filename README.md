@@ -48,7 +48,7 @@ The first run builds the pinned Lean toolchain’s executable and installs the l
 | **What leaves my phone?** | Your device encrypts the choices and proves that each contest has one valid selection, including the blank option. Open and discard a draft to check it. Casting uses a fresh preparation after a challenge. [Voter client](remote/client.tsx) |
 | **What happens if the connection drops?** | The device saves the signed encrypted return before sending it. A retry requests the same receipt. Hosted intake waits for independent archive confirmation before releasing a receipt. [Interruption and recovery tests](docs/recovery.md) |
 | **Which ballot counts?** | The verifier checks the voter signature, registration and consecutive revisions. For each key, the last accepted revision contributes to the total. [Lean recount and proofs](SafeVote/Box/Recount.lean) |
-| **Could someone change a total?** | Three of four witnesses sign the closing record. Two of three guardians provide verifiable shares for the encrypted aggregate. Both checkers recompute that aggregate and reject a changed total, even a valid decryption of the wrong set of ballots. [Adversarial tests](tests/test_box.ts) |
+| **Could someone change a total?** | Three of four witnesses sign the closing record. Two of three guardians provide verifiable shares for the encrypted aggregate. The native and browser builds of Lean recompute that aggregate and reject a changed total, even a valid decryption of the wrong set of ballots. [Adversarial tests](tests/test_box.ts) |
 
 ### From marking a ballot to checking the result
 
@@ -77,7 +77,7 @@ A voter needs an authentic election code and a trustworthy device. An issuer can
 | Work on the web interfaces | [SolidJS, Tailwind and shadcn-solid](ui/components/README.md) · [Voter](remote/client.tsx) · [Organizer](remote/organizer/organizer.tsx) · [Practice desk](ui/web/desk.tsx) |
 | Integrate a client | [Swift, Kotlin/JNI, Rust, TypeScript and Python](docs/clients.md) · [Swift and Android hosts](ui/README.md) |
 | Check changes | `make check` runs the format check, type-aware lint and strict types. `make test` replays Lean proofs and adversarial tests. `make ui-test` compares verifier results. See [contributor setup](docs/development.md) for prerequisites and browser tests, and [CONTRIBUTING](CONTRIBUTING.md) for the standard a change must meet. |
-| Run Lean in the browser | Try `make wasm-recount-dev` for the public count or `make wasm-dev` for [both counting and ballot preparation](wasm/README.md). `make wasm-profile` shows where it spends time on a public example. [Proof coverage and measurements](docs/shared-core.md) |
+| Run Lean in the browser | `make dev` uses [Lean WebAssembly](wasm/README.md) for ballot preparation and recounting. `make wasm-test` checks the voter in Chromium and WebKit. |
 | Measure a real encrypted workload | `make benchmark` runs four synthetic voters and two replacements. [Measured phases and limits](docs/benchmark.md) |
 | Work on the explainer film | `make video-preview` plays it and redraws as you edit. `make video` renders it. [Storyboard, shots and sound](video/README.md) |
 | Evaluate hosting | [AWS and PostgreSQL design](docs/hosting.md) · [Controlled writer handoff](docs/recovery.md) · [Login.gov sandbox boundary](docs/login-gov.md) |

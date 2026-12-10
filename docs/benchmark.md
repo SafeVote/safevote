@@ -18,6 +18,8 @@ The selection schedule is deterministic. In contest j, zero-based voter i choose
 
 ## One measured run
 
+Historical sample from before the TypeScript recount was removed. Current runs compare file and streaming adapters to native Lean. The old timing below is not a measurement of browser Wasm.
+
 On 9 December 2026, the [default workload](benchmark-sample.json) ran on an Apple M5 Max with 128 GiB of memory, Darwin 27.2.0 arm64, 18 available logical CPUs, Node v26.12.1, SQLite 3.54.0 and Lean 4.36.0. The executable SHA-256 was `c4428efc87d441c230ccb2c1aa63aa33678b5146d7b5054f01ca8dcc55bcfcd4`.
 
 | Per-return phase, six observations | Minimum ms | p50 ms | Maximum ms | Sum ms |

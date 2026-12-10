@@ -195,7 +195,7 @@ try {
   const [finished, finishMs] = await measure(() => finish(dir, () => stop));
   const record = join(dir, "public", "result.ndjson");
   const [{ result: lean }, leanMs] = await measure(() => auditRecord(pin, record, batch.first));
-  const [typescript, tsMs] = await measure(async () => {
+  const [streamed, streamMs] = await measure(async () => {
     const input = createReadStream(record, { encoding: "utf8" });
     try {
       return await SafeVoteCount.recount(pin, SafeVoteCount.lines(input), batch.first);
@@ -203,7 +203,7 @@ try {
       input.destroy();
     }
   });
-  assert.deepEqual(lean, typescript, "Lean and TypeScript disagree");
+  assert.deepEqual(lean, streamed, "file and stream recounts disagree");
   assert.deepEqual(finished, { ...lean, receipt: "not-requested" }, "finish and replay disagree");
   assert.equal(lean.check, "verified-recount");
   assert.equal(lean.electionPin, pin);
@@ -230,7 +230,7 @@ try {
           ...batch.timings,
           finish: finishMs,
           leanRecount: leanMs,
-          typescriptRecount: tsMs,
+          nativeStreamRecount: streamMs,
         },
         batchAdmissionsPerSecond: batch.batchAdmissionsPerSecond,
         bytes: { signedPackets: batch.packetBytes, publicRecord: statSync(record).size },

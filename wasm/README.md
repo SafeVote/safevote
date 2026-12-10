@@ -1,14 +1,12 @@
 # SafeVote in WebAssembly
 
-The browser runs the Lean `sv-box-1` recount and ballot preparation code in a single-threaded WebAssembly reactor. Lake emits C for the two adapters and their imports. The WASI SDK compiles that C, the Lean runtime and two single-threaded runtime shims. This build uses the native Lean algorithms, including modular exponentiation.
+The browser runs the same Lean `sv-box-1` ballot and recount definitions as the native clients. Lake emits C and the WASI SDK compiles it with the Lean runtime and single-threaded shims. The developer preview uses [pinned HACL*](#test-the-hacl-power-operation) for bounded 4096-bit group powers alongside the Lean public proof optimizations.
 
 ## Try it
 
-Run `make wasm-dev` for a temporary synthetic election, or `make wasm-web` to build the website and open `build/web/remote/offline.html`. Both the voter and rehearsal use the same Lean worker. Return to the classic build with `make web`. Restart any running local service after switching builds.
+Run `make dev` for a temporary synthetic election or `make web` to open `build/web/remote/offline.html` from disk. The first build downloads pinned dependencies. Both pages embed the module and run it in a fresh worker for each operation. If a worker cannot start, the operation fails.
 
-To try the public recount by itself, use `make wasm-recount-dev` for the local rehearsal or `make wasm-recount-web` for the offline voter. Both builds route public records to Lean. The classic voter still prepares and checks private drafts in TypeScript in this mode. If a worker cannot start, the recount fails. The application never substitutes a TypeScript result. The two experiments embed the same module. Only the operations dispatched to it differ.
-
-Build one variant at a time. Each replaces `build/web`. To exercise both on one compilation, run `make wasm-test wasm-recount-test` without parallel make. The second target checks the recount-only bundle in Chromium and WebKit. Use `make web` afterwards to restore the classic site.
+`make wasm-web` builds the same Lean protocol with portable arithmetic for comparison. Both targets replace `build/web`. Run one at a time, restart any local service after a change and use `make web` to restore the preview. Notices ship in `build/web/licenses/`.
 
 For the full check set `CHROMIUM` to a Chromium-family executable, run `make browser-engines` once for WebKit and run `make wasm-test`. It checks offline native parity, cancellation and refusal cases, then exercises the voter and developer journeys in both engines. The browser accepts only the expected WASI imports. Each operation owns one worker with at most one chunk in flight. The module lives inside the served script’s integrity boundary. Local files need separate authentication.
 
@@ -16,9 +14,9 @@ Run `make wasm-device` for an [offline recount test](benchmark-recount.md#test-o
 
 The [whole-election tests](test-limits.ts) stream a synthetic roll of 2,048 keys, three admissions and one replacement through the offline worker. The record exceeds 1 MiB even before the last key. Each browser must match native Lean on the totals, short and overfull rolls, a changed last key, a premature cast and a row after the tally. Separately pinned headers test zero, the maximum unsigned 32-bit roll size and one above it. The maximum declaration alone must end with an incomplete roll. [Lean checks the admission guard](../tests/RecountLimits.lean) at the last available slot and after it fills, without constructing billions of ballots.
 
-The 1 MiB cap applies to each line. The voter page sets no whole-stream byte or time budget by default. The roll and latest ballots consume memory as the election grows. Memory exhaustion can trap at or below the module’s 256 MiB linear memory ceiling. Before switching the default, [measure](benchmark-recount.md) realistic roll sizes, turnout, replacements and contest widths on the target phones, set per-device budgets and check cancellation and failure without a partial verdict.
+The 1 MiB cap applies to each line. The voter page sets no whole-stream byte or time budget by default. The roll and latest ballots consume memory as the election grows. Memory exhaustion can trap at or below the module’s 256 MiB linear memory ceiling. Before real use, [measure](benchmark-recount.md) realistic roll sizes, turnout, replacements and contest widths on the target phones, set per-device budgets and check cancellation and failure without a partial verdict.
 
-[Measurements and remaining work](../docs/shared-core.md) explain why this build is opt-in.
+See the [backend decision and remaining review](../docs/shared-core.md).
 
 ## Private Format 2 review
 
@@ -507,21 +505,19 @@ The first command runs browser parity tests. The second profiles public syntheti
 
 For an [offline phone comparison](benchmark-seal.md#try-the-experimental-fixed-base-build-on-a-device) run `make wasm-fixed-device`. It retains two standalone HTML tests under `build/device/` and discards the loose Wasm file. No experimental pages enter the voter site.
 
-Use `--benchmark-trials N` with `--benchmark-contests` on any disposable arithmetic backend (fixed base, GMP or HACL*). Each ballot size in each browser gets its own series of 1 to 20 pairs, defaulting to one. The selected Wasm module goes first in odd pairs and classic TypeScript goes first in even pairs. Choose an even number for equal turns going first. The example runs four pairs per size per browser. Each sample uses a fresh offline page and the same synthetic inputs. The JSON lists the samples in run order, with separate times for sealing and checking. Run `--profile` separately.
+Use `--benchmark-trials N` with `--benchmark-contests` for 1 to 20 trials per size and engine. Add `--compare-portable` to alternate the selected and portable Wasm builds on fresh pages with identical synthetic inputs. Run `--profile` separately.
 
 The fixed profile adds `fixedMulMs` to `arithmeticMs`. It times the modular products during table construction and use. Digit selection and allocation outside the products remain in `otherCoreMs`. On the two-contest fixture, `fixedMulCalls` must be 7,552. Building two tables takes 768 products. Seven selections use seven powers each and two contests use two more each, all at 128 products per power. A different count can indicate a table rebuilt inside a loop or a missing compiler substitution. The other operations and backends must report zero.
 
 ### Compare the public check
 
-The portable Wasm build now selects the [four-way public response scan](../SafeVote/Box/Comb.lean) through [Lean's compiler equality](../SafeVote/Box/Verifier.lean). The old experimental `--comb` flag and generated C redirection are gone. Run `make wasm-profile` to check operation counts and `make wasm-test wasm-recount-test` for browser parity and the voter journey. Use the [alternating recount comparison](compare-recount.md) with two trusted modules to measure changes. Public table indices depend on proof responses. Never use this path with secret scalars.
+The portable Wasm build now selects the [four-way public response scan](../SafeVote/Box/Comb.lean) through [Lean's compiler equality](../SafeVote/Box/Verifier.lean). The old experimental `--comb` flag and generated C redirection are gone. Run `make wasm-profile` to check operation counts and `make wasm-test` for browser parity and the voter journey. Use the [alternating recount comparison](compare-recount.md) with two trusted modules to measure changes. Public table indices depend on proof responses. Never use this path with secret scalars.
 
 ## Test the HACL* power operation
 
-This local experiment replaces one integer operation under the existing
-Lean protocol. Use only synthetic records. The temporary reactor is discarded.
-The regular build never downloads or links this library.
+The preview builder fetches and checks the archive automatically for `make web`. It probes conversion, bounds and allocation failures before emitting `build/wasm-hacl/safevote.wasm`. The additional commands here build temporary modules for profiling and comparison only. Use synthetic records.
 
-Run `make wasm-test native` first, then point `HACL` at an external copy of
+Run `make wasm-test wasm native` first, then point `HACL` at an external copy of
 [the pinned source archive](https://codeload.github.com/hacl-star/hacl-star/tar.gz/f557259007db9933442dde10aa995c1b00bd3446).
 The builder checks SHA-256
 `194ea0fe7e79b2a3f385712f9e47258a4a138a3633358a689ce0a52937efd4f4`
@@ -559,8 +555,7 @@ python3 -B wasm/test-native-hacl.py "$HACL" --bits 32 --trials 4
 python3 -B wasm/test-native-hacl.py "$HACL" --bits 64 --trials 4
 ```
 
-`--compare-portable` replaces the TypeScript control in a desktop
-sealing benchmark with the standard Wasm module from `make wasm`.
+`--compare-portable` adds the portable control from `make wasm` to a desktop sealing benchmark.
 Each pair alternates which backend goes first. Check the two module
 digests and the ballot digest when comparing runs. Each run seals a
 fresh synthetic ballot and verifies it against native bytes.

@@ -1,17 +1,17 @@
 # Reuse proofs before writing primitives
 
-Keep the normal Lean build small. Before implementing a primitive, identify the exact statement we need, look for an existing proof, then decide whether the dependency belongs in a proof package, executable code or an independent test. This survey concerns the [format 2 draft](spec/README.md). It adds no library to the build.
+Keep the normal Lean build small. Before implementing a primitive, identify the exact statement we need, look for an existing proof, then decide whether the dependency belongs in a proof package, executable code or an independent test. This survey concerns the [format 2 draft](spec/README.md). The browser preview additionally links the pinned arithmetic library below.
 
 ## 4096-bit modular powers
 
-Use the **HACL* integer API directly** for the accelerated browser experiment.
+Use the **HACL* integer API directly** for the browser preview.
 Keep the reference operation and voting rules in Lean. Choose the backend
 per platform and per operation. Require identical bytes and refusals for
 the same input. Treat secret arithmetic separately from public verification.
 
 | Project | What it supplies | SafeVote decision |
 | --- | --- | --- |
-| [HACL*](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/dist/portable-gcc-compatible/Hacl_Bignum4096_32.h) | The exact precomputed 4096-bit modular power with a fixed exponent bound | Test its portable 32-bit interface in Wasm. Compare 32- and 64-bit words on native hosts. |
+| [HACL*](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/dist/portable-gcc-compatible/Hacl_Bignum4096_32.h) | The exact precomputed 4096-bit modular power with a fixed exponent bound | Use its portable 32-bit interface in Wasm. Compare 32- and 64-bit words on native hosts. |
 | [EverCrypt](https://github.com/hacl-star/hacl-star/tree/f557259007db9933442dde10aa995c1b00bd3446/dist/gcc-compatible) | A provider that selects among implementations for supported algorithms | The pinned public headers expose no equivalent general 4096-bit modular power. Evaluate the provider separately if a supported hash or signature becomes a measured bottleneck. |
 | [ValeCrypt](https://hacl-star.github.io/HaclValeEverCrypt.html) | Optimized assembly underneath the provider | Keep CPU selection behind a supported API. Assembly cannot serve as the shared browser code. |
 

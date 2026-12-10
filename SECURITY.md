@@ -20,7 +20,7 @@ Use synthetic data only. Never send a real voting key, passphrase, receipt or vo
 ## In scope
 
 - A verifier accepting a record it should reject: a changed total, an omitted or substituted ballot, a wrong final set, a forged signature or proof, or a conflicting close.
-- The Lean and TypeScript verifiers disagreeing about the same record or receipt.
+- Native and browser builds of Lean disagreeing about the same record or receipt.
 - A flaw in the protocol or [wire format](docs/box-wire.md) that breaks ballot secrecy, eligibility or one counted ballot per voting key under the stated trust assumptions.
 - The voter client leaking choices, keys or ballot openings, or showing a status the evidence does not support.
 - Intake releasing a signed receipt outside the documented order, or accepting an off-list, late, replayed or out-of-sequence ballot.

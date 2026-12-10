@@ -2,6 +2,8 @@
 
 Use a macOS or Linux shell with Make, a C compiler, [Elan](https://lean-lang.org/install/) and Node 24.12 or later with npm. CI builds with exactly the Node in [.node-version](../.node-version), the container image is the one for that version, and `make doctor PINNED=1` accepts only that one. The root [toolchain file](../lean-toolchain) pins Lean. Run `make doctor` to check what is installed. Elan downloads the toolchain on first use if necessary. [scripts/install-lean.sh](../scripts/install-lean.sh) installs both from release files that it checks against a pinned SHA-256. The main and Wasm workflows and the rehearsal image use that installer. The Lean build uses the checked-in SHA-256 sources.
 
+The first `make dev` or `make web` needs Python 3, Git, curl and tar. It fetches pinned Lean runtime sources, the WASI SDK and HACL* and builds the browser module. Keep `build/wasm-deps/` for reuse. Browser-only edits reuse the compiled module. `make test` also builds a portable Wasm control for the recount fuzzer.
+
 ## Pick a starting point
 
 | Command | What it does | What it stores |

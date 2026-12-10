@@ -33,7 +33,7 @@ Plain definitions of the words used across SafeVote. For the story they fit into
 | --- | --- |
 | **Close** | The moment the record is finished, and the signed statement that fixes it: at least three witness signatures over one digest of every accepted ballot in order. |
 | **Public record** | One file containing the election definition, the roll, every accepted encrypted ballot with its receipt data, the close and the guardians' decryption proofs and totals. [Format](box-wire.md) · [Sample](../examples/box-1/record.ndjson) |
-| **Recount** | Running a verifier over the public record to check every signature and proof, work out which ballots were last and confirm the totals. SafeVote has two verifiers, in Lean 4 and TypeScript. |
+| **Recount** | Running a verifier over the public record to check every signature and proof, work out which ballots were last and confirm the totals. One Lean implementation runs natively and in the browser. |
 | **Counted**, **superseded**, **outside-close**, **slot-conflict** | The four answers when a receipt is checked against a closed record: the ballot is in the totals; a later ballot from the same key counted; the receipt's position is beyond the closed record; a different ballot occupies the receipt's position. The last two are disputes. [Disputes](disputes.md) |
 
 ## Two protocol profiles

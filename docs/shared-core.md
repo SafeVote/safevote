@@ -19,7 +19,7 @@ must never rebuild the signed statement from display fields. Retire the
 draft if the authenticated prefix changes. After completion persist only
 the exact submission needed for a retry under the existing privacy rules.
 
-The classic web build still uses TypeScript for the running format. Treat those algorithms and the existing TypeScript CBOR and log checks as migration references. Freeze new ports. Keep independent specification vectors, adversarial fixtures and differential tests after migration. Native and Wasm agreement tests compiler and adapter differences. They share protocol bugs. Independent reviewers must be able to implement the public specification without trusting either binary.
+The running format has one Lean ballot and recount implementation. No host can select an alternative ballot or recount algorithm. Keep independent specification vectors and expected results. Native and Wasm parity tests cover adapters, compilation and arithmetic differences. A shared protocol error can pass both.
 
 ## One protocol, different arithmetic backends
 
@@ -33,8 +33,8 @@ message chooses that library.
 | Operation | Current Lean build | Direction and evidence required |
 | --- | --- | --- |
 | Native public verification | Lean uses GMP on the tested Mac. | Keep it where available. Check the actual linked library and repeat the tests on each mobile target. |
-| Browser public verification | Portable Wasm with proven Lean optimizations for public data. | Keep this baseline. Measure a replacement on signed records at realistic sizes, including cancellation and peak memory. |
-| Browser sealing | The opt-in Wasm voter uses portable Lean arithmetic. | Prioritize the direct HACL* 4096-bit operation. Require byte agreement, reviewed secret handling and phone measurements before switching. |
+| Browser public verification | Lean public proof optimizations plus HACL* for eligible group powers. | Measure signed records at realistic sizes, cancellation and peak memory. |
+| Browser sealing | Lean with pinned HACL* for bounded 4096-bit powers. | Compare against native ballot bytes. Review the complete secret path and measure on phones before real use. |
 | Native sealing | Ordinary Lean arithmetic in synthetic tests. | Compare vetted constant-time paths independently. Public verification speed does not qualify GMP for private exponents. |
 
 ### Why speed changes by platform
@@ -62,38 +62,21 @@ tables for values that are already public.
 
 [Paired measurements](#paired-backend-measurements) guide the choice.
 The [adapter review](#hacl-context-and-buffer-review) separates F*
-assumptions, Lean proofs and checks on the compiled code. The default
-developer site still uses TypeScript during the migration below.
+assumptions, Lean proofs and checks on the compiled code. The developer preview uses the faster measured browser backend for synthetic elections.
 
 ## Browser rollout
 
-| Local rehearsal | Recount | Ballot preparation and challenge checks |
-| --- | --- | --- |
-| `make dev` | TypeScript | TypeScript |
-| `make wasm-recount-dev` | Lean/Wasm | TypeScript |
-| `make wasm-dev` | Lean/Wasm | Lean/Wasm |
+`make dev` starts the rehearsal. `make web` builds the same site for offline use. Both run the same Lean ballot and recount code as the native adapter. `make wasm-web` builds that protocol with portable arithmetic for diagnosis. It replaces the same output directory. Run `make web` to restore the preview.
 
-All three use `sv-box-1`. The [recount-only build](../wasm/README.md#try-it) lets us test the public verifier independently of secret arithmetic. It preserves the same ballot preparation path as the classic site. Both Wasm builds fail a recount if the worker cannot run. The server still uses the TypeScript tally implementation for its own work. The experimental format 2 verifier has a separate entry point.
+The [platform](../remote/platform.ts) supplies credentials, configuration, entropy, signing and receipts. The [shared ballot adapter](../remote/lean-ballot.ts) routes private requests to a [fresh browser worker](../wasm/voter.ts) or [native stdin](../remote/native-box.ts). The [builder](../scripts/build-web.ts) checks the import graph. The [offline test](../wasm/test-voter.ts) checks that a missing adapter or worker cannot yield a ballot or a verdict. No operation retries in TypeScript.
 
-In the full Wasm build, the [host script](../remote/platform.ts) supplies
-credentials, election configuration, signing and receipts. Only the
-[Wasm adapter](../wasm/voter.ts) installs the ballot API. If that script
-fails to load, the host alone cannot prepare, check or challenge a ballot.
-The [build](../scripts/build-web.ts) checks the entire browser import graph
-for the [classic ballot engine](../remote/protocol.ts) and the classic
-recount. The [offline test](../wasm/test-voter.ts) loads the host without
-the adapter and also exercises worker failure after installation.
-The separate `remote-1` practice verifier and shared TypeScript primitives
-still ship. Removing the box-1 engines from this build does not delete
-the reference implementations or switch the default.
-
-For one local build of the portable reactor (`7dee0165a57b9fa577c8338f02c48f79b95be289101a7839aed6caf6f817b650`), the embedded recount script measured 579,339 bytes compressed for recount alone and 580,027 bytes for both operations, compared with 2,025 bytes for the classic script. Measure after each build with `gzip -n -9 -c build/web/remote/recount.js | wc -c`. This measures a single asset. Both experiments still carry the full module. The public-only build separates how it is used and allows independent device testing.
+The operator uses [Lean tabulation](../SafeVote/Box/Tabulate.lean) to recover bounded counts from two verified shares. The operator must replay the complete signed record before accepting them. The browser never runs the operator search. The older `remote-1` practice verifier, some host checks and the format 2 TypeScript codecs still exist. See [open work](open-work.md#first-priority--one-lean-core).
 
 ### Stopping a recount
 
 **Stop checking** cancels the current receipt check. The voter can retry immediately. Stopping a check leaves the ballot and saved receipt unchanged and gives no verdict. The [session](../remote/client/logic/session.ts) and [browser host](../remote/client.tsx) propagate an abort signal through record retrieval and verification and discard results from a stopped attempt. A late answer must never replace a newer result.
 
-The Lean client terminates the Wasm worker on abort. The classic verifier checks for cancellation between rows. A blocked host call may outlive the attempt. The [session tests](../tests/voter/count.ts) exercise stale completions and the [browser tests](../tests/test_remote_browser.ts) interrupt a fetch and a file read before a successful retry. Device measurements are still needed to establish when CPU and memory are released.
+The Lean client terminates the Wasm worker on abort. The Node adapter stops the native process on cancellation. A blocked host call may outlive the attempt. The [session tests](../tests/voter/count.ts) exercise stale completions and the [browser tests](../tests/test_remote_browser.ts) interrupt a fetch and a file read before a successful retry. Device measurements are still needed to establish when CPU and memory are released.
 
 ## What crosses the boundary
 
@@ -109,7 +92,7 @@ We also tried the [matching Lean VIR interpreter](https://github.com/leanprover/
 
 ## Measured browser prototype
 
-Run [the pinned build](../wasm/README.md) with `make wasm-test`. The voter bundle embeds the module inside its integrity-checked script and works from disk. A fresh Lean worker checks the actual unsigned ballot before review and again on challenge. On challenge Lean also checks the ciphertexts against the private openings and marks. The platform handles configuration display, tracker authorization and credential operations. The Wasm rehearsal compares two builds of the same algorithm. The classic rehearsal compares different implementations.
+Run [the pinned build](../wasm/README.md) with `make wasm-test`. The voter bundle embeds the module inside its integrity-checked script and works from disk. A fresh Lean worker checks the actual unsigned ballot before review and again on challenge. On challenge Lean also checks the ciphertexts against the private openings and marks. The platform handles configuration display, tracker authorization and credential operations. The rehearsal compares native and Wasm builds of the same Lean algorithm.
 
 The separate [format 2 worker](../wasm/README.md#use-the-experimental-format-2-verifier) accepts public binary records only. It keeps one Lean instance per session and accepts one request at a time. Aborting, timing out or receiving a malformed reply ends the session. In both Chromium and WebKit the direct and worker clients matched native Lean on 483 encoding and log-entry checks and 206 Merkle decisions. The same paths agree on 11 checkpoint cases with real composite signatures and check the signed two-entry and three-entry views of the [native lock fixture](../tests/fixtures/lock.txt). The host supplies trusted worker and module bytes and an independently authenticated origin, intake key, witness list and threshold. The [13 receipt cases](../wasm/test-receipt.ts) exercise the signed entry at index two, substitutions and an authenticated leaf that fails entry decoding. Lean checks the canonical entry, path, position, note and quorum together. This establishes inclusion at that checkpoint. Freshness, consistency, ballot verification and counting remain separate.
 
@@ -515,8 +498,7 @@ The upstream constant-time scope covers the exponent in that primitive.
 It does not cover conversion from Lean integers, proof construction, the
 compiler, the browser or the complete secret path. The C implementation still needs
 to be linked to the mathematical model above. Review those boundaries and
-repeat on phones before considering deployment. No experimental backend is
-included in the voter bundle.
+repeat on phones before considering deployment. The preview includes the HACL* adapter for synthetic elections.
 
 ### Paired backend measurements
 
@@ -607,13 +589,13 @@ and assess timing across the entire secret path. The [upstream timing claim](htt
 covers the exponent within the primitive. It leaves the wrapper, compiler and
 browser outside that claim.
 
-## Conditions for switching the default
+## Conditions for real use
 
-Exact TypeScript speed parity is not a release requirement. Decide separately for public recounting and private sealing. For sealing, measure through the self-check against the [draft device budgets](spec/06-ballot.md#69-bounds-on-the-voters-device) of 4 seconds for the typical reference ballot and 10 seconds for the longest. Two contests on a laptop cannot establish either target. For recounting, set and test budgets per record size, including time to first progress, cancellation and peak memory, before switching.
+Developer preview measurements cover synthetic elections. Evaluate public recounting and private sealing separately. For sealing, measure through the self-check against the [draft device budgets](spec/06-ballot.md#69-bounds-on-the-voters-device) of 4 seconds for the typical reference ballot and 10 seconds for the longest. Two contests on a laptop cannot establish either target. For recounting, set and test budgets per record size, including time to first progress, cancellation and peak memory.
 
 1. Compare exact outputs against native Lean for valid records, every receipt outcome, malformed framing, size boundaries, wrong pins, substituted ballots and altered totals. Compare deterministic unsigned bytes and challenge openings, then check the resulting signed envelope through admission and recount. Exercise failure, cancellation, repeated calls and parallel requests in Chromium and WebKit, offline and served.
 2. Measure compressed download, initialization, peak memory, progress, sealing and recount latency on physical phones and larger elections. Demonstrate a bounded streaming path. Record the target, workload and regression budget before making a performance exception.
 3. Audit the runtime, integer backend, worker imports, entropy and key boundary. Require a reviewed constant-time backend for secret operations on each target. Equivalence and speed tests cannot establish timing safety. Worker termination limits lifetime and cannot guarantee erasure of all copies.
-4. Pin and reproduce the released artifact, verify its integrity and exercise the supported browser security policies. Switch one operation at a time, then remove the corresponding production TypeScript implementation. Keep independent conformance data. Any exception must document measured evidence, scope, owner and a condition for retirement.
+4. Pin and reproduce the released artifact, verify its integrity and exercise the supported browser security policies. Keep independent conformance data. Any exception must document measured evidence, scope, owner and a condition for retirement.
 
 The Lean kernel checks specific statements about definitions under their stated assumptions. It does not verify the compiler, Wasm runtime, host, entropy source or device. See [assurance](assurance.md) and [remaining work](open-work.md#first-priority--one-lean-core).

@@ -34,7 +34,7 @@ sequenceDiagram
     Intake->>Guardians: Sealed record
     Guardians-->>Intake: Shares that open only the totals
     Intake->>Anyone: Public record
-    Anyone->>Anyone: Recount with Lean and with TypeScript
+    Anyone->>Anyone: Recount with Lean locally or in a browser
     Voter->>Anyone: Check the receipt against the record
 ```
 
@@ -148,15 +148,15 @@ The counted encrypted ballots are combined, still sealed, into one encrypted tot
 
 **On screen:** Envelopes merge into one glowing block. Two of three keyholders turn their keys. Numbers rise from the block. The envelopes never open.
 
-### 10. Anyone can recount with two independent verifiers
+### 10. Anyone can recount the election offline
 
 **Claim.** With the election code and the **public record**, anyone can repeat the count on their own machine.
 
-The record is one file. It holds the election definition, the voter list of public keys, every accepted encrypted ballot with its receipt data, the witnesses' close and the guardians' proofs. A verifier checks every signature and proof, works out which ballots were last, recombines them and confirms the published totals. SafeVote has two verifiers written in different languages, one in Lean 4 and one in TypeScript. The standard rehearsal (`make dev`) reports success only when they agree. In the experimental `make wasm-dev` rehearsal, the browser and service run the same Lean rules. Agreement there checks the two builds, which could share a mistake in those rules.
+The record is one file. It holds the election definition, the voter list of public keys, every accepted encrypted ballot with its receipt data, the witnesses' close and the guardians' proofs. A verifier checks every signature and proof, works out which ballots were last, recombines them and confirms the published totals. The browser runs the same Lean rules as the command-line verifier. The rehearsal requires both builds to agree. They can share a mistake in those rules.
 
 **What you can check yourself.** Run `make verify` to **recount** the [sample record](../examples/box-1/record.ndjson) with Lean. Run `make web`, open `build/web/remote/offline.html` and choose **Check a receipt** to recount in the browser with no network. In `make dev`, the last screen also shows both verifiers rejecting a copy of the result with a changed total.
 
-**What it relies on.** You need the authentic election code and a verifier you obtained independently. The TypeScript verifier shares low-level code with the voter client, and both verifiers come from this project. An independent implementation and a security review are still outstanding. A correct recount shows the totals follow from the record. It does not show the voter list was right or that each device recorded what its voter intended.
+**What it relies on.** You need the authentic election code and a verifier you obtained independently. The two builds share the same source. An independent review is still outstanding. A correct recount shows the totals follow from the record. It does not show the voter list was right or that each device recorded what its voter intended.
 
 **On screen:** The sealed scroll is copied to two different machines. Both run and print the same totals. A third copy with one number changed turns red on both.
 
@@ -195,7 +195,7 @@ Mail-in voting is the technical baseline this design is measured against. Practi
 | **Signature-match rejection.** A handwriting comparison can reject a genuine ballot, sometimes after the voter can no longer fix it. | Eligibility is settled at enrollment, before voting. Each ballot carries a cryptographic signature from the enrolled voting key that anyone can verify (scenes 2 and 10). A rejected submission fails at once, while the voter can still act. | The issuer can misidentify a person. A voter who loses the key and its backup after the list is locked cannot vote through this channel. |
 | **Interception and third-party handling.** The envelope passes through other hands before and after it is marked. | The ballot is encrypted and signed on the voter's device (scene 3). The receiving service cannot read it. Altering it breaks the signature. A substituted ballot contradicts the voter's receipt. | Anyone with the voter's key file and passphrase can vote or replace. A compromised device sees the choices. Pressure from someone in the room is not prevented. |
 | **No way to correct after sending.** | The voter can replace the ballot until the close, and the last one counts (scene 7). | Replacements are publicly linkable to the same key. Nothing can be changed after the close. |
-| **Limited public auditability of the count.** Observers depend on access to the physical process. | The complete record is one file. Anyone with the election code can recount it with two verifiers (scene 10). | The record exposes when each pseudonymous key voted and revoted. A recount cannot show that the voter list was right. |
+| **Limited public auditability of the count.** Observers depend on access to the physical process. | The complete record is one file. Anyone with the election code can recount it locally or in a browser (scene 10). | The record exposes when each pseudonymous key voted and revoted. A recount cannot show that the voter list was right. |
 
 ### What this design does not solve
 
