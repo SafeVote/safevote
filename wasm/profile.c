@@ -32,3 +32,12 @@ lean_object *__wrap_lp_safevote_SafeVote_Box_PublicProof_joint(
 }
 
 void emit_mpn_event(int id) { profile_event(id); }
+
+/* Public membership uses the fixed exponent directly on the portable path. */
+extern lean_object *__real_lp_safevote_SafeVote_Box_PublicProof_subgroupPower(lean_object *);
+lean_object *__wrap_lp_safevote_SafeVote_Box_PublicProof_subgroupPower(lean_object *a) {
+    profile_event(10);
+    lean_object *r = __real_lp_safevote_SafeVote_Box_PublicProof_subgroupPower(a);
+    profile_event(11);
+    return r;
+}

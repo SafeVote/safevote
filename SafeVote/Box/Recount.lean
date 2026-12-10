@@ -88,7 +88,7 @@ private def partialProof (e : Election) (close : Bytes) (i j : Nat) (ct : Cipher
   | .arr #[value,proof] => do
     let d ← groupPoint value
     let s ← response proof
-    require (member d && s.valid) "invalid-share"
+    require (PublicProof.publicMember d && s.valid) "invalid-share"
     let key := e.shareKey i
     let t := PublicProof.commitments g ct.a key d s
     let data := close ++ word i ++ word j ++ point key ++ ct.bytes ++ point d ++ t

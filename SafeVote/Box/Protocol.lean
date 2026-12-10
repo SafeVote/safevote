@@ -48,7 +48,7 @@ private def coefficient (epoch : Bytes) (i j : Nat) : Json → Check Nat
   | .arr #[value,proof] => do
     let x ← groupPoint value
     let s ← response proof
-    require (x != 1 && member x && s.valid) "invalid-coefficient"
+    require (x != 1 && PublicProof.publicMember x && s.valid) "invalid-coefficient"
     let r := PublicProof.product g x s
     require (s.c == num (hash "knowledge" (epoch ++ word i ++ word j ++ point x ++ point r)) % q)
       "invalid-knowledge-proof"

@@ -24,6 +24,13 @@ private theorem jointCommitments_eq : jointCommitments = commitments := by
 
 def main : IO Unit := do
   let key := power g 7
+  for a in [0, 1, 2, g, key, p - 1, p, p + 1, 2^8192 + 17] do
+    expect "fixed subgroup power" (PublicProof.subgroupPower a == power a q)
+    expect "membership" (PublicProof.chainMember a == member a)
+  for a in [0, p - 1, p, p + 1] do
+    expect "outside subgroup" (!PublicProof.chainMember a)
+  for a in [1, g, key] do
+    expect "in subgroup" (PublicProof.chainMember a)
   for v in [0:4] do
     for c in [0:4] do
       comparePair g key v c

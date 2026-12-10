@@ -25,6 +25,10 @@ def g := num ElectionGuard.standardGroup.g
    stack. The attribute stops the elaborator from doing that while it compares
    terms. `Profile/Parameters.lean` proves the facts about the three numbers. -/
 attribute [irreducible] p q g
+
+/-- The value of `q`, computed by the kernel from its bytes. -/
+theorem q_value : q = 2 ^ 256 - 189 := by decide +kernel
+
 def power (a x : Nat) := Nat.powMod a x p
 def mul (a b : Nat) := a * b % p
 def member (a : Nat) := 0 < a && a < p && power a q == 1
@@ -86,14 +90,17 @@ def commitments (left right publicLeft publicRight : Nat) (s : Response) : Bytes
 
 /-- The verifier can use an equivalent reconstruction for public responses.
     Keep the challenge, validity checks and their order in one definition. -/
-@[inline] def bitOKWith (reconstruct : Nat → Nat → Nat → Nat → Response → Bytes)
+@[inline] def bitOKUsing (valid : Cipher → Bool) (_ : valid = Cipher.valid)
+    (reconstruct : Nat → Nat → Nat → Nat → Response → Bytes)
     (_ : reconstruct = commitments)
     (pin : Bytes) (key : Nat) (b : Ballot) : Bool := Id.run do
-  unless b.ct.valid && b.zero.valid && b.one.valid do return false
+  unless valid b.ct && b.zero.valid && b.one.valid do return false
   let zero := reconstruct g key b.ct.a b.ct.b b.zero
   let one := reconstruct g key b.ct.a (mul b.ct.b (power g (q - 1))) b.one
   let e := num (domain "bit" (pin ++ point key ++ b.ct.bytes ++ zero ++ one)) % q
   return (b.zero.c + b.one.c) % q == e
+
+@[inline] def bitOKWith := bitOKUsing Cipher.valid rfl
 
 def bitOK := bitOKWith commitments rfl
 

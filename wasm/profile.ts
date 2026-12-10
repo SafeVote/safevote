@@ -75,6 +75,9 @@ async function profile(job: Job) {
     jointStart = 0,
     jointMs = 0,
     jointCalls = 0,
+    subgroupStart = 0,
+    subgroupMs = 0,
+    subgroupCalls = 0,
     configMs = 0,
     configStart = 0,
     configPowMs = 0;
@@ -130,6 +133,14 @@ async function profile(job: Job) {
         divCalls++;
         divMs += t - limbStart;
         break;
+      case 10:
+        subgroupStart = t;
+        break;
+      case 11:
+        subgroupCalls++;
+        subgroupMs += t - subgroupStart;
+        if (inConfig) configPowMs += t - subgroupStart;
+        break;
       default:
         throw Error("unknown probe");
     }
@@ -146,6 +157,7 @@ async function profile(job: Job) {
   assert.equal(api.start(), 1);
   const initialized = performance.now();
   calls = powMs = jointCalls = jointMs = configMs = configPowMs = 0;
+  subgroupCalls = subgroupMs = 0;
   assert.equal(active, 0);
   mulCalls = divCalls = mulMs = divMs = 0;
   let coreMs = 0;
@@ -178,6 +190,10 @@ async function profile(job: Job) {
   assert.equal(active, 0);
   assert.equal(mulCalls > 0, divCalls > 0);
   assert(mulMs + divMs <= coreMs);
+  // The reciprocal path trades divisions for products. A missing compiler
+  // substitution can preserve every verdict while restoring long division.
+  if (job.op === "recount" && mulCalls > 0)
+    assert(2 * divCalls < mulCalls, "portable recount lost reciprocal reduction");
   return {
     limbs: mulCalls ? { mulCalls, divCalls, mulMs, divMs } : null,
     op: job.op,
@@ -188,8 +204,10 @@ async function profile(job: Job) {
     powMs,
     jointCalls,
     jointMs,
-    arithmeticMs: powMs + jointMs,
-    otherCoreMs: coreMs - powMs - jointMs,
+    subgroupCalls,
+    subgroupMs,
+    arithmeticMs: powMs + jointMs + subgroupMs,
+    otherCoreMs: coreMs - powMs - jointMs - subgroupMs,
     trustMs: job.op === "recount" ? null : configMs,
     trustPowMs: job.op === "recount" ? null : configPowMs,
     linearBytesAtExit: api.memory.buffer.byteLength,
@@ -277,6 +295,14 @@ if (!isMainThread) {
       worker.once("exit", () => reject(Error("worker stopped before reporting")));
     });
     assert("jointCalls" in stats && typeof stats.jointCalls === "number");
+    assert("subgroupCalls" in stats && typeof stats.subgroupCalls === "number");
+    // Six coefficients, two components per selection, two shares per column.
+    const checks = { seal: 6, check_body: 20, challenge: 20, recount: 62 };
+    assert.equal(
+      stats.subgroupCalls,
+      backend === "portable" ? checks[job.op] : 0,
+      "unexpected public subgroup check count",
+    );
     assert(
       "limbs" in stats && (stats.limbs !== null) === (backend === "portable"),
       "unexpected runtime probes",

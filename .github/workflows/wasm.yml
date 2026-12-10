@@ -50,3 +50,5 @@ jobs:
         run: make wasm-test
       - name: Check the format 2 encoding and log corpora in both offline engines
         run: python3 wasm/build.py --test-cbor
+      - name: Check public arithmetic paths on synthetic inputs
+        run: make wasm-profile

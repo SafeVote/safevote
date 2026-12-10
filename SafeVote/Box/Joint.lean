@@ -50,6 +50,68 @@ private def publicMul := mul
   funext a b
   exact (correct_eq _ _ _).symm
 
+/- Append n bits to an exponent by squaring n times and multiplying by
+   the already computed power for the low bits. -/
+private def squares (x : Nat) : Nat → Nat
+  | 0 => x
+  | n + 1 =>
+    let y := squares x n
+    publicMul y y
+
+private def appendBits (hi : Nat) (n : Nat) (lo : Nat) : Nat :=
+  publicMul (squares hi n) lo
+
+private theorem squares_eq (a u n : Nat) :
+    squares (a^u % p) n = a^(u * 2^n) % p := by
+  induction n with
+  | zero => simp [squares]
+  | succ n ih =>
+    rw [squares, ih, Nat.pow_succ 2 n, ← Nat.mul_assoc, Nat.pow_mul a (u * 2^n) 2, Nat.pow_two]
+    simp only [publicMul, mul, Nat.mod_mul_mod, Nat.mul_mod_mod]
+
+private theorem append_eq {x y a u v : Nat} (n : Nat)
+    (hx : x = a^u % p) (hy : y = a^v % p) :
+    appendBits x n y = a^(u * 2^n + v) % p := by
+  rw [appendBits, hx, hy, squares_eq, Nat.pow_add]
+  simp only [publicMul, mul, Nat.mod_mul_mod, Nat.mul_mod_mod]
+
+/-- Fixed exponent for public subgroup checks only. Each rN has exponent
+    2^N - 1. The last byte of q is 0x43, appended as 01 then 000011.
+    Total cost is 255 squarings and 12 products. -/
+def subgroupPower (a : Nat) : Nat :=
+  let r1 := a % p
+  let r2 := appendBits r1 1 r1
+  let r3 := appendBits r2 1 r1
+  let r6 := appendBits r3 3 r3
+  let r12 := appendBits r6 6 r6
+  let r15 := appendBits r12 3 r3
+  let r30 := appendBits r15 15 r15
+  let r31 := appendBits r30 1 r1
+  let r62 := appendBits r31 31 r31
+  let r124 := appendBits r62 62 r62
+  let r248 := appendBits r124 124 r124
+  appendBits (appendBits r248 2 r1) 6 r2
+
+private theorem finishChain {a r e : Nat} (h : r = a^e % p) (he : e = 2^256 - 189) :
+    r = power a q := by
+  rw [power, Nat.powMod_def, q_value, ← he]
+  exact h
+
+theorem subgroupPower_eq (a : Nat) : subgroupPower a = power a q := by
+  have h1 : a % p = a^1 % p := by rw [Nat.pow_one]
+  have h2 := append_eq 1 h1 h1
+  have h3 := append_eq 1 h2 h1
+  have h6 := append_eq 3 h3 h3
+  have h12 := append_eq 6 h6 h6
+  have h15 := append_eq 3 h12 h3
+  have h30 := append_eq 15 h15 h15
+  have h31 := append_eq 1 h30 h1
+  have h62 := append_eq 31 h31 h31
+  have h124 := append_eq 62 h62 h62
+  have h248 := append_eq 124 h124 h124
+  have result := append_eq 6 (append_eq 2 h248 h1) h2
+  exact finishChain result rfl
+
 private def powers (a : Nat) : Array Nat :=
   let x := publicMul a a
   #[1, a, x, publicMul x a]

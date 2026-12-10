@@ -94,9 +94,6 @@ def qCertificate : List Pratt.Line := [
 /-- The kernel runs the checker on every line of the certificate. -/
 theorem qCertificate_ok : Pratt.check qCertificate = true := by decide +kernel
 
-/-- The value of `q`, computed by the kernel from its bytes. -/
-theorem q_value : q = 2 ^ 256 - 189 := by decide +kernel
-
 /-- Two passes Lucas's test for `q`. This is the first line of the certificate. -/
 theorem q_lucas : Lucas q 2 := by
   have h := Pratt.check_sound qCertificate_ok _ (List.mem_cons_self ..)

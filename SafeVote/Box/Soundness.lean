@@ -219,7 +219,7 @@ def bitChallenge (pin : Bytes) (key : Nat) (b : Ballot) : Nat :=
 theorem bitOK_iff {pin : Bytes} {key : Nat} {b : Ballot} :
     bitOK pin key b = true ↔ b.ct.valid = true ∧ b.zero.valid = true ∧ b.one.valid = true ∧
       (b.zero.c + b.one.c) % q = bitChallenge pin key b := by
-  unfold bitOK bitOKWith
+  unfold bitOK bitOKWith bitOKUsing
   by_cases h : (b.ct.valid && b.zero.valid && b.one.valid) = true
   · rw [ite_eq_left h]
     simp only [Bool.and_eq_true] at h

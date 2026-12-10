@@ -184,6 +184,7 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
     if profile:
         objects.extend(["-Wl,--wrap=lean_nat_powmod",
                         "-Wl,--wrap=lp_safevote_SafeVote_Box_PublicProof_joint",
+                        "-Wl,--wrap=lp_safevote_SafeVote_Box_PublicProof_subgroupPower",
                         "-Wl,--wrap=lp_safevote_SafeVote_Box_fromTrust"])
     target = work / ("cbor.wasm" if cbor else "safevote.wasm")
     exports = ["cbor_line", "log_line"] if cbor else [
