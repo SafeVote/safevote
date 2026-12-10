@@ -872,7 +872,8 @@ out a duplicated handle within the group. `honest_total` derives the
 plaintext total assuming matching ciphertext openings, a sum below the
 group order and honest factors from a degree-bounded sharing polynomial
 with group-member commitments. The [two-contest test](../tests/test_mixed_amended_tally.ts)
-keeps both library votes when a change voids one city vote.
+keeps both library votes when a change voids one city vote. Removing and
+restoring the original city contest also preserves the void.
 
 [AmendedAgreement](../SafeVote/Format2/AmendedAgreement.lean) compares
 two successful replays. `agrees_iff` characterizes a match and

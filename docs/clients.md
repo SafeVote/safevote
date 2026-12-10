@@ -54,7 +54,7 @@ A valid extension can still contain a replacement that voids the original
 ballot. See [the proof and limits](assurance.md#comparing-recorded-views).
 Run `make verify-recorded` for signed examples.
 
-All five clients accept two separate buffers and return the same UTF-8 reply without a trailing newline. Node supplies the framing to the CLI. On macOS, public evidence over 1 MiB goes through a temporary file descriptor to avoid a stalled synchronous socket transfer. The adapter exclusively creates a private empty file and unlinks it before writing. It closes the descriptor on both success and failure. This path is for public verification only. It never receives private ballot preparation data or the independently saved tracker.
+All five clients accept two separate buffers and return the same UTF-8 reply without a trailing newline. Node supplies the framing to the CLI. On macOS, public evidence over 256 KiB goes through a temporary file descriptor to avoid a stalled synchronous socket transfer. The adapter exclusively creates a private empty file and unlinks it before writing. It closes the descriptor on both success and failure. This path is for public verification only. It never receives private ballot preparation data or the independently saved tracker.
 
 | Host | Compare two views in test mode |
 | --- | --- |

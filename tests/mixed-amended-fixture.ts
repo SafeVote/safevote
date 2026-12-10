@@ -1,12 +1,12 @@
-// Public SVX1 envelopes from the independently signed --mixed-amended-tally
-// fixture. Every alternate includes a checkpoint over those exact two rows.
+// Public SVX1 envelopes for option reordering and contest restoration.
+// Every alternate includes a checkpoint over those exact two count rows.
 import assert from "node:assert/strict";
 import { frameAmendedTally } from "./amended-tally-fixture.ts";
 import { frameAmendedCanvass } from "./closed-amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
 
-export function mixedAmendedFixture(): {
+export function mixedAmendedFixture(restored = false): {
   pin: string;
   election: string;
   canvass: Buffer;
@@ -16,10 +16,19 @@ export function mixedAmendedFixture(): {
   reversedEntries: Buffer[];
   refusals: [string, Buffer, string][];
 } {
-  const fields = definitionLines("tests/fixtures/mixed-amended-tally.txt");
-  assert.equal(fields.length, 63);
+  const fields = definitionLines(
+    restored
+      ? "tests/fixtures/restored-amended-tally.txt"
+      : "tests/fixtures/mixed-amended-tally.txt",
+  );
+  assert.equal(fields.length, restored ? 66 : 63);
   const raw = (i: number) => item(fields, i);
   const entries = fields.slice(10, 22);
+  const changes: [Buffer, Buffer][] = [[raw(32), raw(33)]];
+  if (restored) {
+    entries.splice(9, 0, raw(63));
+    changes.push([raw(64), raw(65)]);
+  }
   const canvass = frameAmendedCanvass(
     {
       rules: {
@@ -30,7 +39,7 @@ export function mixedAmendedFixture(): {
         entries,
         prior: [],
         ceremony: fields.slice(22, 28),
-        changes: [[raw(32), raw(33)]],
+        changes,
       },
       leaves: [
         [raw(4), raw(5)],

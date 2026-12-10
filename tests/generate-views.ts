@@ -11,6 +11,7 @@
 // node tests/generate-views.ts --amended-close > build/amended-close.txt  # through both closes
 // node tests/generate-views.ts --amended-tally > build/amended-close.txt  # include count cases
 // node tests/generate-views.ts --mixed-amended-tally > build/mixed-amended-tally.txt
+// node tests/generate-views.ts --restored-amended-tally > build/restored-amended-tally.txt
 // Review the generated evidence with the matching compiled Lean tests before replacing a fixture.
 // Every run creates a new test election. No signing key is serialized.
 import assert from "node:assert/strict";
@@ -30,7 +31,8 @@ import { frameTally } from "./tally-fixture.ts";
 
 const options = process.argv.slice(2);
 const laterLock = options[0] === "--scale-v2";
-const mixed = options.length === 1 && options[0] === "--mixed-amended-tally";
+const restored = options.length === 1 && options[0] === "--restored-amended-tally";
+const mixed = restored || (options.length === 1 && options[0] === "--mixed-amended-tally");
 const amendedTally = options.length === 1 && options[0] === "--amended-tally";
 const amendedClose = amendedTally || (options.length === 1 && options[0] === "--amended-close");
 const amendedAudit = amendedClose || (options.length === 1 && options[0] === "--amended-audit");
@@ -55,7 +57,7 @@ const closed = districts || tally || (options.length === 1 && options[0] === "--
 const multi = mixed || amendedAudit || closed || (options.length === 1 && options[0] === "--multi");
 assert(
   options.length === 0 || multi || amendments || scale > 0,
-  "expected --multi, --closed, --tally, --districts, --definition-amend, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  "expected --multi, --closed, --tally, --districts, --definition-amend, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -473,14 +475,14 @@ if (amendments) {
     number: bigint,
     previous: Uint8Array,
     next: Uint8Array,
-    effect: "count" | "void",
+    effect: "count" | "void" | null,
     evidence: Value[],
     signers = [issuer.record, reviewer.record],
   ) => {
     const nextDigest = sha256(next);
     return row(
       "definition-amend",
-      [number, previous, nextDigest, [["city", effect]], evidence],
+      [number, previous, nextDigest, effect === null ? [] : [["city", effect]], evidence],
       [number, nextDigest],
       signers,
       hk,
@@ -489,16 +491,28 @@ if (amendments) {
   if (mixed) {
     assert(extra);
     const { quiet, active } = extra;
-    // The library contest itself is byte-identical. Move it from slot 1
-    // to slot 0 and reverse city's option ids, voiding only older city parts.
+    // Library survives in slot zero. Either reorder city options or remove city
+    // and later add back its exact original body. Neither may revive old parts.
     const city = arrayAt(definition, 8, 0);
+    const library = arrayAt(definition, 8, 1);
+    const secondVersion = definition.with(3, [2n, [pin]]);
     const next = bytes(
-      definition
-        .with(3, [2n, [pin]])
-        .with(8, [arrayAt(definition, 8, 1), city.with(9, arrayAt(city, 9).toReversed())]),
+      restored
+        ? secondVersion.with(8, [library]).with(
+            9,
+            arrayAt(definition, 9).map((style) => arrayAt(style).with(4, [arrayAt(style, 4, 0)])),
+          )
+        : secondVersion.with(8, [library, city.with(9, arrayAt(city, 9).toReversed())]),
     );
     const update = amend(1n, pin, next, "void", []);
-    const state = digest("state", hk, update.id);
+    let state = digest("state", hk, update.id);
+    const restoration: Uint8Array[] = [];
+    if (restored) {
+      const original = bytes(definition.with(3, [3n, [sha256(next)]]).with(8, [library, city]));
+      const add = amend(2n, sha256(next), original, null, []);
+      state = digest("state", state, add.id);
+      restoration.push(...pairBytes(add), original);
+    }
     const sealed = sealParts([
       "--districts",
       ballotHash(primary, oldId, 1n),
@@ -528,9 +542,10 @@ if (amendments) {
       ],
       active.owner,
       active,
-      1n,
+      restored ? 2n : 1n,
     );
-    const submitted = [...ceremony, lock, prior, update, current].map((r) => r.entry);
+    const submitted: Uint8Array[] = [...ceremony, lock, prior, update, current].map((r) => r.entry);
+    if (restored) submitted.splice(9, 0, item(restoration, 0));
     const roll = [leaf, oldKey, quiet.leaf, quiet.credential, active.leaf, active.credential];
     const stream = [
       ...ceremony.flatMap(pairBytes),
@@ -543,6 +558,7 @@ if (amendments) {
       oldLibrary,
       ...pairBytes(update),
       next,
+      ...restoration,
       ...pairBytes(current),
       newLibrary,
       newCity,
@@ -595,7 +611,7 @@ if (amendments) {
       hk,
       head,
       ...roll, // 0–9
-      ...entries,
+      ...entries.filter((_, i) => !restored || i !== 9),
       ...ceremony.map((r) => r.body), // 10–21 entries, 22–27 ceremony bodies
       lock.body,
       prior.body,
@@ -624,8 +640,9 @@ if (amendments) {
         count("library", group("library", 600n, [2n, 0n], oldC, newL), cityFirst),
       ), // 59–61
       note([...entries, libraryFirst.entry, cityFirst.entry]), // 62 city fingerprint missing preceding row
+      ...restoration, // 63–65 optional second amendment entry, body and definition
     ];
-    assert.equal(fields.length, 63);
+    assert.equal(fields.length, restored ? 66 : 63);
     await emitFields(fields);
     process.exit(0);
   }
