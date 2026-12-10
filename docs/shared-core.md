@@ -197,6 +197,17 @@ Each public response has two 256-bit exponents. The [comb experiment](../SafeVot
 
 The [benchmark](../wasm/README.md#compare-the-public-check) changes just the public selection check relative to the fixed-base experiment. The [equivalence proofs](assurance.md#ballot-preparation) cover the Lean calculation. Keep the public table lookup out of all private preparation. Before enabling this path, move selection into a proof-backed Lean compiler substitution, add separate operation counters, measure reuse of the public election key within one ballot and recheck both valid and invalid workloads on devices.
 
+Two alternating trials per size on an Apple M5 Max. Each cell gives the first and second samples in seconds. The fixed-base module used the original public check. The combined module used the four-way check. Both were measured against the classic path in separate runs. Classic times below come from the combined run. Each unsigned ballot matched native Lean.
+
+| Browser | Contests | Fixed-base total | Combined seal | Combined check | Combined total | Classic total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chromium 158 | 2 | 1.65 / 1.64 | 0.81 / 0.80 | 0.86 / 0.86 | 1.67 / 1.67 | 0.50 / 0.50 |
+| Chromium 158 | 16 | 8.04 / 8.05 | 2.82 / 2.82 | 4.36 / 4.36 | 7.18 / 7.17 | 3.96 / 3.96 |
+| WebKit 27.2 | 2 | 1.48 / 1.47 | 0.66 / 0.66 | 0.81 / 0.81 | 1.47 / 1.46 | 0.32 / 0.32 |
+| WebKit 27.2 | 16 | 7.85 / 7.81 | 2.65 / 2.68 | 4.26 / 4.26 | 6.91 / 6.94 | 2.58 / 2.58 |
+
+The combined samples above ran after other builds and browser checks finished. During concurrent builds and tests the same combined module (`d73eb6c4`) took 7.21 / 7.18 seconds in Chromium and 9.82 / 13.86 in WebKit for 16 contests. Classic WebKit took 4.58 / 4.92 seconds under that load. The slower run missed the 10-second target. These desktop trials establish neither a device budget nor a constant-time guarantee.
+
 ### Fixed-width powers
 
 A [disposable experiment](../wasm/README.md#test-the-hacl-power-operation)
