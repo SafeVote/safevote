@@ -144,7 +144,7 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
         raise SystemExit("HACL* is restricted to disposable portable benchmarks")
     dist = hacl_dist(work, hacl) if hacl else None
     if format2:
-        run("lake", "build", "SafeVote.Format2.Ceremony")
+        run("lake", "build", "SafeVote.Format2.Recorded", "safevote")
         modules, driver = ["BrowserFormat2"], "format2.c"
         target, exports = work / "format2.wasm", ["check_cbor", "verify_proof", "verify_checkpoint", "verify_receipt", "verify_recorded"]
     elif cbor:

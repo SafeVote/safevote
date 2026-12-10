@@ -22,6 +22,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	python3 tests/test_core.py
+	node tests/test_recorded.ts
 	python3 tests/test_remote_profile.py
 	python3 tests/test_reconcile.py
 	"$(LAKE)" env lean --run tests/CborRows.lean
@@ -274,6 +275,7 @@ help:
 	@printf '%s\n' 'make doctor     Check local prerequisites' \
 	  'make dev        Start a temporary election on this computer' \
 	  'make verify     Check two sample receipts in Lean, offline' \
+	  'make verify-recorded  Replay the signed format 2 ballot fixture' \
 	  'make benchmark  Measure encrypted admission and independent recounts' \
 	  'make organizer  Start a persistent practice workspace on localhost' \
 	  'make stack      Start the container rehearsal' \
@@ -300,6 +302,10 @@ doctor:
 
 dev: doctor build web
 	node scripts/dev/server.ts
+
+.PHONY: verify-recorded
+verify-recorded: build
+	node tests/test_recorded.ts
 
 verify: build
 	@for ticket in superseded counted; do \

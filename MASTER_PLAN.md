@@ -28,7 +28,7 @@ only when the record can be created, checked and recounted end to end.
 | Path | What runs today | What changes next |
 | --- | --- | --- |
 | Current voter and rehearsal | Default browser uses TypeScript for `sv-box-1`. `make wasm-dev` runs Lean sealing, self-check, challenge and recount. | Switch each operation after its security and device gates, then retire the corresponding production TypeScript code. |
-| Draft format 2 | Offline Lean prepares integer ballots and checks a selected recorded ballot from a pinned definition, signed guardian ceremony and witnessed log. The [browser worker](wasm/README.md#recorded-ballot-evidence) runs the same Lean replay on a bounded public evidence bundle. | Implement remaining ballot and lifecycle rules, complete tally verification and expose the shared operations to clients. |
+| Draft format 2 | Offline Lean prepares integer ballots and checks a selected recorded ballot from a pinned definition, signed guardian ceremony and witnessed log. The [browser worker and CLI](wasm/README.md#recorded-ballot-evidence) share the evidence reader. Run `make verify-recorded` for a local replay. | Implement remaining ballot and lifecycle rules, complete tally verification and expose the shared operations to clients. |
 
 **Release target: a developer preview.** The first release is for developers to run, read and build on. It is not for production and not for binding elections. It needs `main` to pass every gate, the rehearsal to run from a clean checkout, the draft of the next record format to be published and the remaining work to be written down. [Open work](docs/open-work.md) is that list.
 

@@ -87,7 +87,19 @@ freshness and consistency separately. A successful replay says nothing
 about later replacement or the final count. On refusal the result contains
 `ok: false` and an error code.
 
-The [test](test-recorded.ts) shows the local transport. Each integer below
+Run `make verify-recorded` from the repository root for the native
+[positive and negative cases](../tests/test_recorded.ts). For your own
+bundle use the same [Lean reader](../SafeVote/Format2/Recorded.lean)
+from the command line. Supply both pins as 64 hex digits each.
+
+```sh
+.lake/build/bin/safevote verify-recorded test "$DEFINITION_PIN" "$ELECTION_CODE" < evidence.bin
+```
+
+Success prints `recorded <tracker> <root> <index>` and exits zero.
+A refusal prints `refuse <code>` and exits one. Pass only the binary
+evidence on stdin. The [shared fixture](../tests/recorded-fixture.ts)
+shows the local transport. Each integer below
 is unsigned, four bytes, big-endian. The mode and pins are separate API
 arguments. Evidence starts with six integers in this order.
 

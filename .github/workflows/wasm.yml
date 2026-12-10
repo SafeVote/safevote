@@ -39,6 +39,8 @@ on:
       - tests/fuzz/**
       - tests/log/**
       - tests/fixtures/lock.txt
+      - tests/fixtures/ceremony.txt
+      - tests/recorded-fixture.ts
       - tests/sig/**
       - engine/log.ts
       - tests/cbor/lines.ts

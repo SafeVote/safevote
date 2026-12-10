@@ -2,20 +2,42 @@ import SafeVote.Box.Stream
 import SafeVote.Cbor.Tool
 import SafeVote.Log.Command
 import SafeVote.Format2.HeaderCommand
+import SafeVote.Format2.Recorded
 
 open SafeVote.Wire
 
 /-- Read through EOF, or stop as soon as the request exceeds the byte budget. -/
-private def readRequest (s : IO.FS.Stream) : IO ByteArray := do
+private def readRequest (s : IO.FS.Stream) (limit := maxBytes) : IO ByteArray := do
   let mut bytes := ByteArray.empty
   repeat
-    let chunk ← s.read (min 65536 (maxBytes + 1 - bytes.size)).toUSize
+    let chunk ← s.read (min 65536 (limit + 1 - bytes.size)).toUSize
     bytes := bytes ++ chunk
-    if chunk.isEmpty || bytes.size > maxBytes then return bytes
+    if chunk.isEmpty || bytes.size > limit then return bytes
   return bytes
+
+private def digest (hex : String) : Option ByteArray := do
+  guard (hex.utf8ByteSize == 64)
+  let b ← Hash.Sha256.Hex.decode? hex
+  guard (b.size == 32)
+  return b
+
+private def recorded (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
+  let some (mode, definitionPin, electionCode) := (do
+    let [name,d,e] := args | none
+    let mode ← match name with
+      | "test" => some (0 : UInt32)
+      | "live" => some 1
+      | _ => none
+    return (mode, ← digest d, ← digest e) : Option (UInt32 × ByteArray × ByteArray))
+    | IO.println "refuse invalid-arguments"; return 1
+  let evidence ← readRequest input SafeVote.Format2.Recorded.maxBytes
+  match SafeVote.Format2.Recorded.check mode (definitionPin ++ electionCode ++ evidence) with
+  | .ok message => IO.println message; return 0
+  | .error reason => IO.println ("refuse " ++ reason); return 1
 
 def main (args : List String) : IO UInt32 := do
   let input ← IO.getStdin
+  if let "verify-recorded" :: rest := args then return ← recorded input rest
   if let "cbor" :: rest := args then return ← SafeVote.Cbor.command input rest
   if args == ["ballot-header"] then
     return ← SafeVote.Format2.HeaderCommand.serve input (← IO.getStdout)

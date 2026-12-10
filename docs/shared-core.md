@@ -30,7 +30,9 @@ Run [the pinned build](../wasm/README.md) with `make wasm-test`. The voter bundl
 
 The separate [format 2 worker](../wasm/README.md#use-the-experimental-format-2-verifier) accepts public binary records only. It keeps one Lean instance per session and accepts one request at a time. Aborting, timing out or receiving a malformed reply ends the session. In both Chromium and WebKit the direct and worker clients matched native Lean on 483 encoding and log-entry checks and 206 Merkle decisions. The same paths agree on 11 checkpoint cases with real composite signatures and check the signed two-entry and three-entry views of the [native lock fixture](../tests/fixtures/lock.txt). The host supplies trusted worker and module bytes and an independently authenticated origin, intake key, witness list and threshold. The [13 receipt cases](../wasm/test-receipt.ts) exercise the signed entry at index two, substitutions and an authenticated leaf that fails entry decoding. Lean checks the canonical entry, path, position, note and quorum together. This establishes inclusion at that checkpoint. Freshness, consistency, ballot verification and counting remain separate.
 
-The [recorded-ballot test](../wasm/test-recorded.ts) runs the public
+The native `verify-recorded` command and Wasm use [one bounded
+reader](../SafeVote/Format2/Recorded.lean). Run `make verify-recorded`
+for the command-line regression test. The [recorded-ballot test](../wasm/test-recorded.ts) runs the public
 [two-guardian fixture](assurance.md#signed-ceremony-replay) through each
 browser API. Lean derives the roster, keys and policy from the pinned
 definition and the signed ceremony. The test compares the tracker, root

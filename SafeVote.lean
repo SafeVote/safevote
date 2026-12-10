@@ -55,4 +55,4 @@ import SafeVote.Format2.GuardianProof
 import SafeVote.Format2.Definition
 import SafeVote.Format2.CeremonyKeys
 import SafeVote.Format2.CeremonyCommit
-import SafeVote.Format2.Ceremony
+import SafeVote.Format2.Recorded
