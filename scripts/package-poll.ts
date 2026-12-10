@@ -59,6 +59,7 @@ export function copyPollFiles(destination: string): void {
       "identity",
       "format2",
       "assignments",
+      "management",
       "review",
       "review-port",
       "lifecycle",

@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parentPort, Worker } from "node:worker_threads";
-import { openApprovalStore, type ApprovalStore } from "../remote/organizer/approval-store.ts";
+import {
+  openApprovalStore,
+  type ApprovalStore,
+  type PollBinding,
+  type PollDirectory,
+} from "../remote/organizer/approval-store.ts";
 import type { EnrollmentScope } from "../remote/format2/enrollment-proof.ts";
 
 const scope = { definition: "ab".repeat(32), roll: "cd".repeat(32), code: "ef".repeat(32) };
@@ -91,55 +96,277 @@ function malformed(path: string) {
   }
 }
 
+const third = Buffer.alloc(32, 2).toString("base64url");
+const poll: PollBinding = {
+  id,
+  scope,
+  issuer: "http://localhost:8080",
+  registrar: first,
+  operator: second,
+  body: Buffer.of(1, 0, 2),
+  credential: Buffer.of(3, 0, 4),
+};
+const roles = ["registrar", "operator"] as const;
+
+function refused(db: PollDirectory, binding: PollBinding, error = /approval-mismatch/) {
+  assert.throws(() => db.bindPoll(binding), error);
+  for (const role of roles) {
+    assert.throws(() => db.active(binding, role), error);
+    assert.throws(() => db.revoke(binding, role), error);
+  }
+}
+
+function pollRestart(path: string) {
+  assert.throws(() => openApprovalStore(path, false), /ENOENT/);
+  const db = openApprovalStore(path);
+  const other = openApprovalStore(path, false);
+  try {
+    refused(db, poll);
+    db.stage(id, first, scope);
+    refused(other, poll);
+    db.approve(id, first, scope);
+    for (const role of roles) {
+      assert.throws(() => other.active(poll, role), /approval-mismatch/);
+      assert.throws(() => other.revoke(poll, role), /approval-mismatch/);
+    }
+
+    // Validate before the first insert. None of these attempts may occupy the slot.
+    for (const field of roles)
+      for (const bad of ["", first + "=", first.slice(0, -1) + "B", "+".repeat(43)])
+        refused(db, { ...poll, [field]: bad }, /invalid-approval/);
+    refused(db, { ...poll, operator: first }, /invalid-approval/);
+    for (const issuer of [
+      "",
+      "http://example.org",
+      "https://user@example.org",
+      "https://example.org/",
+      "https://EXAMPLE.org",
+      "http://localhost:8080/path",
+    ])
+      refused(db, { ...poll, issuer }, /invalid-approval/);
+    for (const field of ["body", "credential"] as const)
+      for (const bytes of [Buffer.alloc(0), Buffer.alloc((1 << 20) + 1), "not-bytes"])
+        refused(db, { ...poll, [field]: bytes }, /invalid-approval/);
+    refused(db, { ...poll, id: "x/y" }, /invalid-approval/);
+    refused(db, { ...poll, scope: { ...scope, roll: "bad" } }, /invalid-approval/);
+
+    const copy = structuredClone(poll);
+    db.bindPoll(copy);
+    copy.body.fill(0);
+    copy.credential.fill(0);
+    other.bindPoll(poll);
+    for (const difference of [
+      { id: "missing" },
+      { issuer: "https://example.org" },
+      { registrar: third },
+      { operator: third },
+      { body: Buffer.of(1, 0, 3) },
+      { credential: Buffer.of(3, 0, 5) },
+    ])
+      refused(other, { ...poll, ...difference });
+    for (const field of ["definition", "roll", "code"] as const)
+      refused(other, { ...poll, scope: { ...scope, [field]: "00".repeat(32) } });
+    for (const operation of ["active", "revoke"] as const) {
+      // @ts-expect-error A JavaScript caller may pass an unknown role.
+      assert.throws(() => db[operation](poll, "reviewer"), /invalid-approval/);
+    }
+    for (const role of roles) assert.equal(db.active(poll, role), true);
+
+    const separate = {
+      ...poll,
+      id: "separate",
+      issuer: "https://example.org",
+      body: Buffer.alloc(1 << 20),
+      credential: Buffer.alloc(1 << 20),
+    };
+    db.stage(separate.id, first, scope);
+    db.approve(separate.id, first, scope);
+    db.bindPoll(separate);
+    other.revoke(poll, "registrar");
+    db.revoke(poll, "registrar");
+    db.bindPoll(poll);
+    assert.equal(other.active(poll, "registrar"), false);
+    assert.equal(other.active(poll, "operator"), true);
+    other.revoke(separate, "operator");
+    assert.equal(db.active(separate, "registrar"), true);
+    assert.equal(db.active(separate, "operator"), false);
+  } finally {
+    other.close();
+    db.close();
+  }
+  const reopened = openApprovalStore(path, false);
+  try {
+    reopened.approve(id, first, scope);
+    reopened.bindPoll(poll);
+    assert.equal(reopened.active(poll, "registrar"), false);
+    assert.equal(reopened.active(poll, "operator"), true);
+    reopened.revoke(poll, "operator");
+  } finally {
+    reopened.close();
+  }
+  const final = openApprovalStore(path);
+  try {
+    final.bindPoll(poll);
+    for (const role of roles) assert.equal(final.active(poll, role), false);
+  } finally {
+    final.close();
+  }
+}
+
+function upgrade(path: string) {
+  // An approval-only journal predates poll assignments. Reopening a running
+  // poll must never create its missing directory as a side effect.
+  const old = new DatabaseSync(path);
+  try {
+    old.exec(`
+      PRAGMA application_id=0x53564150;
+      PRAGMA user_version=1;
+      CREATE TABLE approvals (
+        id TEXT PRIMARY KEY, reference TEXT NOT NULL, definition TEXT NOT NULL,
+        roll TEXT NOT NULL, code TEXT NOT NULL,
+        approved INTEGER NOT NULL DEFAULT 0 CHECK(approved IN (0,1))
+      ) STRICT;
+    `);
+    const insert = old.prepare("INSERT INTO approvals VALUES(?,?,?,?,?,?)");
+    insert.run(id, first, scope.definition, scope.roll, scope.code, 1);
+    insert.run("pending", first, scope.definition, scope.roll, scope.code, 0);
+  } finally {
+    old.close();
+  }
+  assert.throws(() => openApprovalStore(path, false), /wrong-approval-store/);
+  const db = openApprovalStore(path);
+  try {
+    assert.equal(db.approved(id, first, scope), true);
+    assert.equal(db.approved("pending", first, scope), false);
+    refused(db, { ...poll, id: "pending" });
+    db.bindPoll(poll);
+    assert.equal(db.active(poll, "registrar"), true);
+  } finally {
+    db.close();
+  }
+}
+
+function damagedPoll(path: string) {
+  const db = openApprovalStore(path);
+  const raw = new DatabaseSync(path);
+  try {
+    db.stage(id, first, scope);
+    db.approve(id, first, scope);
+    db.bindPoll(poll);
+    db.revoke(poll, "registrar");
+    raw.exec("PRAGMA ignore_check_constraints=ON");
+    for (const [field, bad, original] of [
+      ["approvals SET approved", "0", "1"],
+      ["approvals SET poll_bound", "0", "1"],
+      ["poll_bindings SET registrar_revoked", "2", "1"],
+      ["poll_bindings SET operator_revoked", "-1", "0"],
+      ["poll_bindings SET body", "x'010003'", "x'010002'"],
+    ] as const) {
+      raw.exec(`UPDATE ${field}=${bad}`);
+      refused(db, poll);
+      raw.exec(`UPDATE ${field}=${original}`);
+      assert.equal(db.active(poll, "registrar"), false);
+      assert.equal(db.active(poll, "operator"), true);
+    }
+    // Losing a bound row must never turn an exact retry into a new grant.
+    raw.exec("DELETE FROM poll_bindings");
+    refused(db, poll);
+    raw.exec("DROP TABLE poll_bindings");
+  } finally {
+    raw.close();
+    db.close();
+  }
+  assert.throws(() => openApprovalStore(path), /wrong-approval-store/);
+}
+
 // Both workers open independent connections before either starts writing.
-async function race(path: string) {
-  const workers = [first, second].map(
-    (reference) => new Worker(new URL(import.meta.url), { argv: [path, reference] }),
+async function compete(path: string, jobs: [string, string][]) {
+  const workers = jobs.map(
+    ([action, reference]) =>
+      new Worker(new URL(import.meta.url), { argv: [path, action, reference] }),
   );
   try {
     let ready = 0;
-    const replies = await Promise.all(
+    return await Promise.all(
       workers.map(
         (worker) =>
           new Promise<string>((resolve, reject) => {
             worker.once("error", reject);
-            worker.once("exit", () => reject(Error("worker exited before staging")));
+            worker.once("exit", () => reject(Error("worker exited before replying")));
             worker.on("message", (reply: unknown) => {
               if (reply === "ready") {
                 if (++ready === workers.length)
-                  for (const peer of workers) peer.postMessage("stage", []);
+                  for (const peer of workers) peer.postMessage("start", []);
               } else if (typeof reply === "string") resolve(reply);
               else reject(Error("invalid reply"));
             });
           }),
       ),
     );
-    assert.deepEqual(replies.toSorted(), ["approval-mismatch", "staged"]);
-    const [winner, loser] =
-      replies[0] === "staged" ? ([first, second] as const) : ([second, first] as const);
-    const db = openApprovalStore(path);
-    try {
-      mismatch(db, id, loser, scope);
-      assert.equal(db.approved(id, winner, scope), false);
-      db.approve(id, winner, scope);
-      assert.equal(db.approved(id, winner, scope), true);
-    } finally {
-      db.close();
-    }
   } finally {
     await Promise.all(workers.map((w) => w.terminate()));
   }
 }
 
+async function race(path: string) {
+  const replies = await compete(path, [
+    ["stage", first],
+    ["stage", second],
+  ]);
+  assert.deepEqual(replies.toSorted(), ["approval-mismatch", "ok"]);
+  const [winner, loser] =
+    replies[0] === "ok" ? ([first, second] as const) : ([second, first] as const);
+  const db = openApprovalStore(path);
+  try {
+    mismatch(db, id, loser, scope);
+    assert.equal(db.approved(id, winner, scope), false);
+    db.approve(id, winner, scope);
+    assert.equal(db.approved(id, winner, scope), true);
+  } finally {
+    db.close();
+  }
+}
+
+async function pollRace(path: string) {
+  const db = openApprovalStore(path);
+  try {
+    db.stage(id, first, scope);
+    db.approve(id, first, scope);
+    const replies = await compete(path, [
+      ["bind", second],
+      ["bind", third],
+    ]);
+    assert.deepEqual(replies.toSorted(), ["approval-mismatch", "ok"]);
+    const operator = replies[0] === "ok" ? second : third;
+    const winner = { ...poll, operator };
+    refused(db, { ...poll, operator: operator === second ? third : second });
+    assert.equal(db.active(winner, "operator"), true);
+    assert.deepEqual(
+      await compete(path, [
+        ["bind", operator],
+        ["revoke", operator],
+      ]),
+      ["ok", "ok"],
+    );
+    assert.equal(db.active(winner, "operator"), false);
+    assert.equal(db.active(winner, "registrar"), true);
+  } finally {
+    db.close();
+  }
+}
+
 const channel = parentPort;
 if (channel) {
-  const [, , path, reference] = process.argv;
+  const [, , path, action, reference] = process.argv;
   assert(path && reference);
   const db = openApprovalStore(path);
   channel.once("message", () => {
-    let reply = "staged";
+    let reply = "ok";
     try {
-      db.stage(id, reference, scope);
+      if (action === "stage") db.stage(id, reference, scope);
+      else if (action === "bind") db.bindPoll({ ...poll, operator: reference });
+      else if (action === "revoke") db.revoke({ ...poll, operator: reference }, "operator");
+      else assert.fail("unexpected worker action");
     } catch (error) {
       assert(error instanceof Error && error.message === "approval-mismatch");
       reply = error.message;
@@ -157,13 +384,17 @@ if (channel) {
     if (process.platform !== "win32") assert.equal(statSync(path).mode & 0o077, 0);
     restart(path);
     await race(join(dir, "race.sqlite"));
+    pollRestart(join(dir, "poll.sqlite"));
+    await pollRace(join(dir, "poll-race.sqlite"));
+    upgrade(join(dir, "upgrade.sqlite"));
+    damagedPoll(join(dir, "damaged.sqlite"));
     const foreignPath = join(dir, "foreign.sqlite");
     const foreign = new DatabaseSync(foreignPath);
     foreign.exec("CREATE TABLE other (id INTEGER PRIMARY KEY)");
     foreign.close();
     assert.throws(() => openApprovalStore(foreignPath), /wrong-approval-store/);
     console.log(
-      "Organizer approvals survived restart, rejected changed bindings and selected one concurrent proposal.",
+      "Organizer approvals and poll assignments survived restart, races and independent role revocation.",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

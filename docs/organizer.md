@@ -34,9 +34,17 @@ Run `make run-election` on a Mac or Linux desktop. This uses SQLite, two loopbac
 
 Private assignments, signature files and the local database are in `build/reviews/<id>/private/`. Keep that directory private. Share only the intended public files. Restarting the command creates a different election. The pending return can survive a page reload, but private signing keys do not survive host shutdown.
 
+### Withdraw organizer access
+
+In the running poll terminal, enter `revoke registrar` to stop key replacements or `revoke operator` to stop closing and tally downloads. Repeat the command when prompted to confirm, or type `cancel` to keep access. **Revocation is permanent for this rehearsal.** Withdrawing the only closing operator before the count means the poll cannot finish. There is no reassignment command.
+
+The withdrawn account stays signed in. Reloading the dashboard clears its operation. An already open page cannot start new work with the old grant. An operation that started before withdrawal can finish, and files already downloaded remain on that device. Withdrawing a role leaves the other account and voter credentials unchanged.
+
+Keep `organizer-data/approvals.sqlite` private. It records the issuer, both account references, the approved election digests, the exact signed replacement request and replacement credential, and each role’s revocation status. The organizer uses this journal even when the ballot store is PostgreSQL. It contains no private signing keys and cannot bring back an exited signer.
+
 ### Restart the voter site during a poll
 
-Enter `restart` at the running poll prompt. Wait for **Poll reopened** and the original voter address. Use the same browser profile and assignment file. The organizer stays signed in. If voting has already closed, the closing account can retrieve the same tally again.
+Enter `restart` at the running poll prompt. Wait for **Poll reopened** and the original voter address. Use the same browser profile and assignment file. The organizer stays signed in. If voting has already closed, the closing account can retrieve the same tally again while its role remains active. The poll reopens the private journal, requires the original approval and both exact assignments, and refuses to restore a role the running supervisor saw revoked.
 
 This works with SQLite and PostgreSQL. The terminal drains active requests, retains the latest checkpoint and closes the voter listener and recording store. Before reopening, it checks the exact opening packet, [verifies the signed history](spec/admission-wire.md#compare-two-admission-histories), completes a pending reservation and restores the original replacement and freeze state. A mismatch stops the rehearsal. Keep the terminal running throughout. Quitting it retires the devices.
 

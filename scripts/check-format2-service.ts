@@ -10,6 +10,7 @@ const entries = [
   "remote/format2/voter-server.ts",
   "remote/organizer/format2.ts",
   "remote/organizer/assignments.ts",
+  "remote/organizer/management.ts",
   "remote/organizer/lifecycle.ts",
   "remote/organizer/review.ts",
   "remote/organizer/proposal.ts",
@@ -49,6 +50,7 @@ const allowed = new Map<string, readonly string[]>([
   ["remote/format2/voter-server.ts", ["node:http", "remote/format2/routes.ts"]],
   ["remote/organizer/format2.ts", ["remote/format2/routes.ts"]],
   ["remote/organizer/assignments.ts", []],
+  ["remote/organizer/management.ts", []],
   [
     "remote/organizer/lifecycle.ts",
     [recording, "remote/organizer/assignments.ts", "remote/organizer/review-port.ts"],

@@ -148,7 +148,8 @@ async function run(
     }
     const authorities = createTestAuthorities();
     slot = createProposalSlot(admin.origin, reference, authorities);
-    const store = openApprovalStore(join(directory, "approvals.sqlite"));
+    const journal = join(directory, "approvals.sqlite");
+    const store = openApprovalStore(journal);
     try {
       binding = bindProposal(slot, store, id, admin.origin, reference);
       console.log(
@@ -189,6 +190,8 @@ async function run(
             const { title, question } = pending.proposal;
             try {
               await runPoll({
+                openDirectory: () => openApprovalStore(journal, false),
+                approved,
                 createStore,
                 reopen,
                 issuer: admin.origin,

@@ -132,6 +132,25 @@ function send(command: string) {
   child.stdin.write(command + "\n");
 }
 
+async function revoke(role: "registrar" | "operator", confirm: boolean) {
+  const command = "revoke " + role;
+  send(command);
+  await expectLine(new RegExp("^Type " + command + " to confirm"));
+  send(confirm ? command : "cancel");
+  await expectLine(confirm ? new RegExp("^Revoked " + role) : /^Role unchanged/);
+}
+
+async function expectNoOperation(page: Page) {
+  const reply = await page.evaluate(async () => {
+    const response = await fetch("/manage/operation", { cache: "no-store" });
+    return { status: response.status, body: await response.text() };
+  });
+  assert.equal(reply.status, 200);
+  const result = fieldsOf(parse(reply.body));
+  assert.deepEqual(Object.keys(result), ["operation"]);
+  assert(result["operation"] === null);
+}
+
 async function register(origin: string) {
   const page = await browser.newPage();
   await virtualPasskey(page);
@@ -199,6 +218,7 @@ try {
     if (role === "replacement") {
       const issued = readFileSync(assignment);
       await restart();
+      await expectNoOperation(admin);
       send("primary /unavailable");
       await expectLine(/^That device is not active/);
       send("replacement");
@@ -269,8 +289,11 @@ try {
   const history = verify("verify-admissions", await operate(admin, 8, handle));
   assert.equal(history["size"], 9);
   assert.equal(history["replacements"], 1);
+  await revoke("registrar", true);
+  await expectNoOperation(admin);
   const replacement = await vote("replacement");
   const second = await vote("second");
+  await revoke("operator", false);
   const tally = await operate(operator.page, 11);
   const report = verify("verify-disposition", tally);
   assert.equal(report["counted"], 2);
@@ -289,6 +312,8 @@ try {
   send("second /unavailable");
   await expectLine(/^Voting has closed/);
   assert((await operate(operator.page, 11)).equals(tally));
+  await revoke("operator", true);
+  await expectNoOperation(operator.page);
   send("quit");
   assert.equal((await exit)[0], 0);
   if (postgres) {
@@ -324,7 +349,7 @@ try {
     ["excluded", "counted", "counted"],
   );
   console.log(
-    "Poll CLI: two passkey accounts, three file signatures, replacement, verified count, clean shutdown and offline receipts passed.",
+    "Poll CLI: two passkey accounts, three file signatures, replacement, role revocation, verified count, clean shutdown and offline receipts passed.",
   );
 } finally {
   if (child.exitCode === null) child.kill("SIGKILL");
