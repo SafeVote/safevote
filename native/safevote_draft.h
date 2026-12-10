@@ -1,0 +1,61 @@
+#ifndef SAFEVOTE_DRAFT_H
+#define SAFEVOTE_DRAFT_H
+#include "safevote.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Synthetic, offline Format 2 elections only. Never log the seed or choices.
+   The caller supplies fresh randomness and is responsible for its own buffers.
+   No guarantee of constant-time execution or memory erasure. */
+typedef struct safevote_draft_v1 safevote_draft_v1;
+
+#define SAFEVOTE_DRAFT_SEED_BYTES_V1 32
+#define SAFEVOTE_DRAFT_MAX_CREDENTIAL_BYTES_V1 1048576
+#define SAFEVOTE_DRAFT_MAX_CHOICES_BYTES_V1 163840
+#define SAFEVOTE_DRAFT_MAX_SIGNATURE_BYTES_V1 3405
+
+/* All inputs are borrowed for the call. Use two independently authenticated
+   32-byte pins, a 32-byte voter handle and one pre-close SVA1 packet (16 MiB
+   maximum). On SAFEVOTE_RESPONSE inspect the binary reply, including logical
+   refusals, then release it with safevote_free_v1. No NUL terminator.
+   A successful review also sets *draft to an owned opaque handle. All other
+   begin outcomes leave *draft NULL. Supply distinct output slots.
+   Review replies are "SVP1" + 32 tracker bytes + the exact signing input.
+   Logical refusals for all three calls are UTF-8 "refuse <code>". */
+int safevote_draft_begin_v1(const uint8_t *definition_pin, size_t definition_pin_len,
+                            const uint8_t *election_code, size_t election_code_len,
+                            const uint8_t *handle, size_t handle_len,
+                            const uint8_t *credential, size_t credential_len,
+                            const uint8_t *seed, size_t seed_len,
+                            const uint8_t *choices, size_t choices_len,
+                            const uint8_t *evidence, size_t evidence_len,
+                            safevote_draft_v1 **draft,
+                            uint8_t **response, size_t *response_len);
+
+/* Finish and cancel may race on a shared handle. Only one can consume it.
+   Even a failed signature, changed prefix or malformed finish consumes the
+   review. Supply the current authenticated pins and SVA1 evidence again.
+   Success yields a candidate for submission, never an admission receipt.
+   An "SVB1" reply contains length-prefixed entry, header and credential,
+   then a part count and that many length-prefixed parts (all numbers u32
+   big-endian). A successful cancellation returns UTF-8 "cancelled". */
+int safevote_draft_finish_v1(safevote_draft_v1 *draft,
+                             const uint8_t *definition_pin, size_t definition_pin_len,
+                             const uint8_t *election_code, size_t election_code_len,
+                             const uint8_t *evidence, size_t evidence_len,
+                             const uint8_t *signature, size_t signature_len,
+                             uint8_t **response, size_t *response_len);
+
+int safevote_draft_cancel_v1(safevote_draft_v1 *draft,
+                             uint8_t **response, size_t *response_len);
+
+/* Release exactly once, including after completion or cancellation, and
+   only after all calls using this handle have returned. NULL is harmless. */
+void safevote_draft_free_v1(safevote_draft_v1 *draft);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

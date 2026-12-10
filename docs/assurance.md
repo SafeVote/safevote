@@ -398,7 +398,7 @@ another seed cannot reuse the original signature.
 
 The prefix can become outdated. Successful completion neither reserves
 a slot nor demonstrates publication, inclusion or counting. These
-functions remain in Lean only. The public verifier takes no secret inputs.
+functions are available through a separate [private test API](clients.md#private-format-2-test-sessions). The public verifier takes no secret inputs.
 A private client still needs a secure signer, fresh entropy, draft
 retirement, memory handling and audited secret arithmetic.
 

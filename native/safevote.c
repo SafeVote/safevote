@@ -1,4 +1,5 @@
 #include "safevote.h"
+#include "safevote_draft.h"
 #include <lean/lean.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -14,6 +15,12 @@ extern lean_obj_res initialize_safevote_SafeVote_Format2_AdmissionReport(uint8_t
 extern lean_obj_res initialize_safevote_SafeVote_Format2_AmendedCanvass(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_AmendedTally(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_Review(uint8_t builtin);
+extern lean_obj_res initialize_safevote_SafeVote_Format2_PrivateDraft(uint8_t builtin);
+extern lean_obj_res safevote_lean_draft_begin_v1(lean_obj_arg, lean_obj_arg, lean_obj_arg, lean_obj_arg,
+                                                lean_obj_arg, lean_obj_arg, lean_obj_arg);
+extern lean_obj_res safevote_lean_draft_finish_v1(lean_obj_arg, lean_obj_arg, lean_obj_arg,
+                                                 lean_obj_arg, lean_obj_arg);
+extern lean_obj_res safevote_lean_draft_cancel_v1(lean_obj_arg);
 extern lean_obj_res safevote_lean_review_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_amended_tally_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_amended_canvass_v1(uint32_t mode, lean_obj_arg bytes);
@@ -75,6 +82,10 @@ static void initialize(void) {
     lean_dec_ref(res);
     if (!ready) return;
     res = initialize_safevote_SafeVote_Format2_Review(1);
+    ready = lean_io_result_is_ok(res);
+    lean_dec_ref(res);
+    if (!ready) return;
+    res = initialize_safevote_SafeVote_Format2_PrivateDraft(1);
     ready = lean_io_result_is_ok(res);
     lean_dec_ref(res);
     if (ready) lean_io_mark_end_initialization();
@@ -361,6 +372,141 @@ int safevote_verify_extension_v1(uint32_t mode,
     return verify_pinned(mode, VERIFY_EXTENSION, definition_pin, definition_pin_len,
                          election_code, election_code_len, earlier, earlier_len,
                          later, later_len, response, response_len);
+}
+
+/* Private synthetic draft sessions. The handle owns one shared Lean token.
+   Each BaseIO call consumes one additional reference and returns its value
+   directly, without an IO.Result wrapper or an explicit world argument. */
+struct safevote_draft_v1 {
+    lean_object *token;
+};
+
+static lean_obj_res draft_bytes(const uint8_t *data, size_t len) {
+    lean_object *bytes = lean_alloc_sarray(1, len, len);
+    if (len) memcpy(lean_sarray_cptr(bytes), data, len);
+    return bytes;
+}
+
+static int draft_outputs(uint8_t **response, size_t *response_len) {
+    if (response) *response = NULL;
+    if (response_len) *response_len = 0;
+    return response && response_len;
+}
+
+static int draft_reply(b_lean_obj_arg bytes, uint8_t **response, size_t *response_len) {
+    size_t len = lean_sarray_size(bytes);
+    uint8_t *copy = malloc(len);
+    if (!copy) return SAFEVOTE_ALLOCATION;
+    memcpy(copy, lean_sarray_cptr(bytes), len);
+    *response = copy;
+    *response_len = len;
+    return SAFEVOTE_RESPONSE;
+}
+
+int safevote_draft_begin_v1(const uint8_t *definition_pin, size_t definition_pin_len,
+                            const uint8_t *election_code, size_t election_code_len,
+                            const uint8_t *handle, size_t handle_len,
+                            const uint8_t *credential, size_t credential_len,
+                            const uint8_t *seed, size_t seed_len,
+                            const uint8_t *choices, size_t choices_len,
+                            const uint8_t *evidence, size_t evidence_len,
+                            safevote_draft_v1 **draft,
+                            uint8_t **response, size_t *response_len) {
+    if (draft) *draft = NULL;
+    if (!draft_outputs(response, response_len) || !draft ||
+        !definition_pin || definition_pin_len != SAFEVOTE_PIN_BYTES_V1 ||
+        !election_code || election_code_len != SAFEVOTE_PIN_BYTES_V1 ||
+        !handle || handle_len != SAFEVOTE_PIN_BYTES_V1 ||
+        !seed || seed_len != SAFEVOTE_DRAFT_SEED_BYTES_V1 ||
+        (!credential && credential_len) || (!choices && choices_len) ||
+        (!evidence && evidence_len)) return SAFEVOTE_ARGUMENT;
+    if (credential_len > SAFEVOTE_DRAFT_MAX_CREDENTIAL_BYTES_V1 ||
+        choices_len > SAFEVOTE_DRAFT_MAX_CHOICES_BYTES_V1 ||
+        evidence_len > SAFEVOTE_MAX_DEFINITION_BYTES_V1) return SAFEVOTE_TOO_LARGE;
+    int status = attach();
+    if (status != SAFEVOTE_RESPONSE) return status;
+    lean_object *pair = safevote_lean_draft_begin_v1(
+        draft_bytes(definition_pin, definition_pin_len), draft_bytes(election_code, election_code_len),
+        draft_bytes(handle, handle_len), draft_bytes(credential, credential_len),
+        draft_bytes(seed, seed_len), draft_bytes(choices, choices_len), draft_bytes(evidence, evidence_len));
+    lean_object *option = lean_ctor_get(pair, 1);
+    safevote_draft_v1 *owned = NULL;
+    if (!lean_is_scalar(option)) {
+        owned = malloc(sizeof *owned);
+        if (!owned) {
+            lean_dec_ref(pair);
+            return SAFEVOTE_ALLOCATION;
+        }
+    }
+    status = draft_reply(lean_ctor_get(pair, 0), response, response_len);
+    if (owned && status == SAFEVOTE_RESPONSE) {
+        owned->token = lean_ctor_get(option, 0);
+        lean_inc(owned->token);
+        lean_mark_mt(owned->token);
+        *draft = owned;
+    } else {
+        free(owned);
+    }
+    lean_dec_ref(pair);
+    return status;
+}
+
+/* A valid handle implies process initialization succeeded. Even if this
+   thread cannot register its TLS destructor, retire the token before
+   returning an error by attaching temporarily and finalizing explicitly. */
+static int draft_cancel(safevote_draft_v1 *draft, int status,
+                        uint8_t **response, size_t *response_len) {
+    int temporary = attach() != SAFEVOTE_RESPONSE;
+    if (temporary) lean_initialize_thread();
+    lean_inc(draft->token);
+    lean_object *reply = safevote_lean_draft_cancel_v1(draft->token);
+    if (status == SAFEVOTE_RESPONSE) status = draft_reply(reply, response, response_len);
+    lean_dec_ref(reply);
+    if (temporary) lean_finalize_thread();
+    return status;
+}
+
+int safevote_draft_cancel_v1(safevote_draft_v1 *draft,
+                             uint8_t **response, size_t *response_len) {
+    int valid = draft_outputs(response, response_len);
+    if (!draft) return SAFEVOTE_ARGUMENT;
+    return draft_cancel(draft, valid ? SAFEVOTE_RESPONSE : SAFEVOTE_ARGUMENT, response, response_len);
+}
+
+int safevote_draft_finish_v1(safevote_draft_v1 *draft,
+                             const uint8_t *definition_pin, size_t definition_pin_len,
+                             const uint8_t *election_code, size_t election_code_len,
+                             const uint8_t *evidence, size_t evidence_len,
+                             const uint8_t *signature, size_t signature_len,
+                             uint8_t **response, size_t *response_len) {
+    int valid = draft_outputs(response, response_len);
+    if (!draft) return SAFEVOTE_ARGUMENT;
+    if (!valid || !definition_pin || definition_pin_len != SAFEVOTE_PIN_BYTES_V1 ||
+        !election_code || election_code_len != SAFEVOTE_PIN_BYTES_V1 ||
+        (!evidence && evidence_len) || (!signature && signature_len))
+        return draft_cancel(draft, SAFEVOTE_ARGUMENT, response, response_len);
+    if (evidence_len > SAFEVOTE_MAX_DEFINITION_BYTES_V1 ||
+        signature_len > SAFEVOTE_DRAFT_MAX_SIGNATURE_BYTES_V1)
+        return draft_cancel(draft, SAFEVOTE_TOO_LARGE, response, response_len);
+    int status = attach();
+    if (status != SAFEVOTE_RESPONSE) return draft_cancel(draft, status, response, response_len);
+
+    lean_inc(draft->token);
+    lean_object *reply = safevote_lean_draft_finish_v1(draft->token,
+        draft_bytes(definition_pin, definition_pin_len), draft_bytes(election_code, election_code_len),
+        draft_bytes(evidence, evidence_len), draft_bytes(signature, signature_len));
+    status = draft_reply(reply, response, response_len);
+    lean_dec_ref(reply);
+    return status;
+}
+
+void safevote_draft_free_v1(safevote_draft_v1 *draft) {
+    if (!draft) return;
+    int temporary = attach() != SAFEVOTE_RESPONSE;
+    if (temporary) lean_initialize_thread();
+    lean_dec(draft->token);
+    if (temporary) lean_finalize_thread();
+    free(draft);
 }
 
 void safevote_free_v1(uint8_t *response) {

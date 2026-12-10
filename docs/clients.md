@@ -243,3 +243,42 @@ The checks use Python 3, Swift with Foundation, Rust with edition 2024 support, 
 For iOS, compile the Lean-generated C and matching runtime for each supported device and simulator ABI, link them behind the C header, then exercise the vectors from Swift on-device. For Android, package matching native libraries per NDK ABI and load the JNI bridge from the Kotlin wrapper. Target builds must also check runtime size, threading, allocation failure behavior, and handling of sensitive memory. The plaintext reference path offers no memory-erasure guarantee.
 
 The practice desk ships a SwiftUI host, a Kotlin Android host and a standalone browser interface. The macOS build links the Lean C ABI. The supplied iOS Simulator build and Android APK run the independent Web Crypto verifier locally. Both mobile hosts can select a linked native runtime once one has been built for that target. The [WebAssembly build](../wasm/README.md) already runs the voter and rehearsal clients. Porting the separate practice desk requires its own vectors and WebView tests. [Build and run the practice desk](../ui/README.md)
+
+## Private Format 2 test sessions
+
+Use the [private test header](../native/safevote_draft.h) and the
+[shared Lean adapter](../SafeVote/Format2/PrivateDraft.lean) for synthetic
+elections only. This interface has no live mode. It is never exposed
+through the public verification CLI. The ordinary voter service still
+uses `sv-box-1`.
+
+1. Call `safevote_draft_begin_v1` with the definition pin, election code,
+   public handle, canonical current credential, fresh 32-byte seed,
+   [named choices](spec/private-choices.md) and witnessed pre-close SVA1
+   evidence. Use the three distinct output slots for handle, bytes and
+   length. Treat input buffers as private, including on refusal.
+2. Review the exact signing bytes returned alongside the tracker. Only a
+   successful review grants a handle. The platform holds the signing key.
+   Sign the full input under `sv2/mldsa65-p384/ballot-header`.
+3. Cancel if review is abandoned or a current prefix cannot be obtained.
+   Otherwise call `safevote_draft_finish_v1` with the handle, independent
+   pins, refreshed SVA1 evidence and signature. Any attempt consumes the
+   token, including malformed inputs. The first of concurrent attempts
+   wins. Later calls cannot produce a second ballot.
+4. Inspect the transport status first. On status zero inspect the exact
+   response bytes and free them with `safevote_free_v1`. Release each
+   owned draft once with `safevote_draft_free_v1`, after every user of
+   that handle has returned. Releasing an unfinished draft discards it.
+
+| Response | Bytes |
+| --- | --- |
+| Review | ASCII `SVP1`, tracker (32), signing input through EOF |
+| Candidate | ASCII `SVB1`, framed log entry, framed signed header, framed credential, part count, each framed encrypted part |
+| Cancel | ASCII `cancelled` |
+| Logical refusal | ASCII `refuse ` followed by the error code |
+
+Frame lengths and the count are unsigned 32-bit big-endian. No trailing
+NUL or newline. A candidate carries no delivery, inclusion or counting
+guarantee. No constant-time execution or secure erasure guarantee is
+provided. `make draft-native-test` exercises the signed reissue fixture,
+bad inputs, memory ownership and concurrent consumption.

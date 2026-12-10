@@ -1,0 +1,56 @@
+import SafeVote.Format2.DraftChoices
+
+/-! # Private test-only adapter shared by native and browser clients
+
+No command line, files, signing keys or live election mode. The host
+passes independent pins, supplies entropy and signs only after review.
+The public evidence verifier does not import this adapter. -/
+namespace SafeVote.Format2.PrivateDraft
+open Profile
+
+private def refusal (e : String) := ("refuse " ++ e).toUTF8
+
+private def framed (b : Bytes) := fixed 4 b.size ++ b
+
+def submission (d : DraftSession.Completed) : Bytes :=
+  let fields := "SVB1".toUTF8 ++ framed (LogEntry.codec.encode d.entry) ++
+    framed d.body.header ++ framed d.body.credential ++ fixed 4 d.body.parts.length
+  d.body.parts.foldl (fun out part => out ++ framed part) fields
+
+private def start (definition election voter credential seed choices evidence : Bytes) :
+    Check (BaseIO (Check DraftSession.Review)) := do
+  let pin ← DefinitionReport.digest definition
+  let code ← DefinitionReport.digest election
+  let handle ← DefinitionReport.digest voter
+  require (credential.size ≤ headerLimit && choices.size ≤ ChoiceWire.maxBytes) "limits.exceeded"
+  if hs : seed.size = 32 then
+    let packet ← AdmissionWire.read evidence
+    let verified ← AdmissionReport.verify .test pin code packet
+    let auth ← AuthenticatedDraft.authorize verified handle credential
+    return DraftChoices.beginReview auth ⟨seed, hs⟩ choices
+  else throw "invalid-arguments"
+
+@[export safevote_lean_draft_begin_v1]
+def beginReview (definition election voter credential seed choices evidence : Bytes) :
+    BaseIO (Bytes × Option DraftSession.Token) := do
+  match start definition election voter credential seed choices evidence with
+  | .error e => return (refusal e, none)
+  | .ok action =>
+    match ← action with
+    | .error e => return (refusal e, none)
+    | .ok r => return ("SVP1".toUTF8 ++ r.tracker.val ++ r.signingInput, some r.token)
+
+@[export safevote_lean_draft_finish_v1]
+def finish (token : DraftSession.Token) (definition election evidence signature : Bytes) :
+    BaseIO Bytes := do
+  match ← DraftSession.finishFrom token definition election evidence signature with
+  | .error e => return refusal e
+  | .ok d => return submission d
+
+@[export safevote_lean_draft_cancel_v1]
+def cancel (token : DraftSession.Token) : BaseIO Bytes := do
+  match ← DraftSession.cancel token with
+  | .error e => return refusal e
+  | .ok () => return "cancelled".toUTF8
+
+end SafeVote.Format2.PrivateDraft

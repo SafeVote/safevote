@@ -1,0 +1,181 @@
+"""Synthetic, in-memory tests of the private, test-election-only C interface."""
+import base64
+import ctypes as c
+import json
+import subprocess
+import sys
+import threading
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+LIB = ROOT / "build" / ("libsafevote.dylib" if sys.platform == "darwin" else "libsafevote.so")
+P, N = c.c_void_p, c.c_size_t
+OUTPUTS = [c.POINTER(P), c.POINTER(N)]
+BEGIN = ("pin", "code", "handle", "credential", "seed", "choices", "evidence")
+FINISH = ("pin", "code", "evidence", "signature")
+ARGUMENT, TOO_LARGE = 1, 2
+CONSUMED = b"refuse session.consumed"
+
+
+def fixture():
+    # No fixture data in process arguments, environment variables or files.
+    source = b"""
+import {draftFixture} from "./tests/draft-fixture.ts";
+const fields = Object.entries(draftFixture()).map(([k, b]) => [k, b.toString("base64")]);
+process.stdout.write(JSON.stringify(Object.fromEntries(fields)));
+"""
+    raw = subprocess.check_output(["node", "--input-type=module"], cwd=ROOT, input=source)
+    return {name: base64.b64decode(value, validate=True) for name, value in json.loads(raw).items()}
+
+
+class NativeDraft(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.f = fixture()
+        cls.lib = c.CDLL(str(LIB))
+        for name, args in [
+            ("begin", [P, N] * len(BEGIN) + [c.POINTER(P)]),
+            ("finish", [P] + [P, N] * len(FINISH)),
+            ("cancel", [P]),
+        ]:
+            fn = getattr(cls.lib, "safevote_draft_" + name + "_v1")
+            fn.argtypes, fn.restype = args + OUTPUTS, c.c_int
+        for fn in [cls.lib.safevote_draft_free_v1, cls.lib.safevote_free_v1]:
+            fn.argtypes, fn.restype = [P], None
+
+    def arguments(self, names, **changes):
+        args = []
+        for name in names:
+            data = changes.get(name, self.f[name])
+            args.extend((data, len(data)) if data is not None else (None, 1))
+        return args
+
+    def reply(self, fn, *args, status=0):
+        data, size = P(1), N(1)
+        rc = fn(*args, c.byref(data), c.byref(size))
+        self.assertEqual(rc, status)
+        if status:
+            self.assertIsNone(data.value)
+            self.assertEqual(size.value, 0)
+            return None
+        self.assertTrue(data.value and size.value)
+        try:
+            return c.string_at(data, size.value)
+        finally:
+            self.lib.safevote_free_v1(data)
+
+    def begin(self, expected=None, status=0, **changes):
+        token = P(1)
+        reply = self.reply(self.lib.safevote_draft_begin_v1,
+                           *self.arguments(BEGIN, **changes), c.byref(token), status=status)
+        if expected is not None or status:
+            self.assertIsNone(token.value)
+            self.assertEqual(reply, expected)
+            return None
+        self.assertTrue(token.value and token.value != 1)
+        self.addCleanup(self.lib.safevote_draft_free_v1, token)
+        self.assertEqual(reply, self.f["review"])
+        return token
+
+    def finish(self, token, status=0, **changes):
+        return self.reply(self.lib.safevote_draft_finish_v1, token,
+                          *self.arguments(FINISH, **changes), status=status)
+
+    def cancel(self, token, status=0):
+        return self.reply(self.lib.safevote_draft_cancel_v1, token, status=status)
+
+    def test_independent_buffers(self):
+        # Destroy the borrowed inputs. The review bytes remain caller-owned
+        # even after the completed token is released.
+        inputs = {k: c.create_string_buffer(self.f[k], len(self.f[k])) for k in BEGIN}
+        token, data, size = P(), P(), N()
+        rc = self.lib.safevote_draft_begin_v1(
+            *self.arguments(BEGIN, **inputs), c.byref(token), c.byref(data), c.byref(size))
+        self.assertEqual(rc, 0)
+        self.assertTrue(token.value and data.value)
+        try:
+            try:
+                for buf in inputs.values():
+                    c.memset(buf, 0, len(buf))
+                self.assertEqual(self.finish(token), self.f["submission"])
+                self.assertEqual(self.finish(token), CONSUMED)
+                self.assertEqual(self.cancel(token), CONSUMED)
+            finally:
+                self.lib.safevote_draft_free_v1(token)
+            self.assertEqual(c.string_at(data, size.value), self.f["review"])
+        finally:
+            self.lib.safevote_free_v1(data)
+
+    def test_cancel_and_drop(self):
+        self.lib.safevote_draft_free_v1(None)
+        self.cancel(None, ARGUMENT)
+        self.finish(None, ARGUMENT)
+        first, second = self.begin(), self.begin()
+        self.assertEqual(self.cancel(first), b"cancelled")
+        self.assertEqual(self.cancel(first), CONSUMED)
+        self.assertEqual(self.finish(first), CONSUMED)
+        self.assertEqual(self.finish(second), self.f["submission"])
+        self.begin()  # Cleanup must also release a pending token.
+
+    def test_begin_refusals(self):
+        for name in ("pin", "code", "handle", "seed"):
+            self.begin(status=ARGUMENT, **{name: bytes(31)})
+        for name, cap in [("credential", 1 << 20), ("choices", 160 << 10), ("evidence", 16 << 20)]:
+            self.begin(status=TOO_LARGE, **{name: bytes(cap + 1)})
+            self.begin(status=ARGUMENT, **{name: None})
+        self.begin(b"refuse invalid-wire", choices=self.f["choices"] + b"\0")
+        self.begin(b"refuse row.body-digest", credential=b"")
+        self.begin(b"refuse ballot.handle", handle=bytes(32))
+        self.begin(b"refuse ballot.replacement", evidence=self.f["changedEvidence"])
+        self.reply(self.lib.safevote_draft_begin_v1, *self.arguments(BEGIN), None, status=ARGUMENT)
+
+    def test_failed_finish_consumes(self):
+        for field, bad, status, expected in [
+            ("pin", bytes(31), ARGUMENT, None),
+            ("pin", bytes(32), 0, b"refuse row.body-digest"),
+            ("code", bytes(32), 0, b"refuse lock.code"),
+            ("signature", bytes(3406), TOO_LARGE, None),
+            ("evidence", None, ARGUMENT, None),
+            ("evidence", b"", 0, b"refuse invalid-wire"),
+            ("evidence", self.f["changedEvidence"], 0, b"refuse session.changed"),
+            ("signature", bytes(3405), 0, b"refuse ballot.signature"),
+        ]:
+            with self.subTest(field=field, expected=expected, status=status):
+                token = self.begin()
+                self.assertEqual(self.finish(token, status, **{field: bad}), expected)
+                self.assertEqual(self.finish(token), CONSUMED)
+        token = self.begin()
+        rc = self.lib.safevote_draft_finish_v1(token, *self.arguments(FINISH), None, None)
+        self.assertEqual(rc, ARGUMENT)
+        self.assertEqual(self.finish(token), CONSUMED)
+
+        cancelled = self.begin()
+        self.assertEqual(self.lib.safevote_draft_cancel_v1(cancelled, None, None), ARGUMENT)
+        self.assertEqual(self.finish(cancelled), CONSUMED)
+
+    def test_concurrent_use(self):
+        # CDLL releases the GIL. Join both calls before freeing the handle.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for other in [self.finish, self.cancel]:
+                token = self.begin()
+                gate = threading.Barrier(2, timeout=30)
+
+                def call(fn):
+                    gate.wait()
+                    return fn(token)
+
+                a, b = pool.submit(call, self.finish), pool.submit(call, other)
+                outcomes = [a.result(), b.result()]
+                self.assertEqual(outcomes.count(CONSUMED), 1)
+                outcomes.remove(CONSUMED)
+                valid = [self.f["submission"]]
+                if other == self.cancel:
+                    valid.append(b"cancelled")
+                self.assertIn(outcomes[0], valid)
+                self.assertEqual(self.cancel(token), CONSUMED)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -109,4 +109,17 @@ def finish (token : Token) (v : AdmissionReport.Checked .test pin code x false)
   | none => return .error "session.consumed"
   | some p => return complete p v signature
 
+/-- Take the token before parsing replacement evidence. Even a failed
+    refresh retires the draft, and a losing concurrent caller does no replay. -/
+def finishFrom (token : Token) (definition election evidence signature : Bytes) :
+    BaseIO (Check Completed) := do
+  match ← token.take with
+  | none => return .error "session.consumed"
+  | some p => return do
+    let expected ← DefinitionReport.digest definition
+    let electionCode ← DefinitionReport.digest election
+    let packet ← AdmissionWire.read evidence
+    let verified ← AdmissionReport.verify .test expected electionCode packet
+    complete p verified signature
+
 end SafeVote.Format2.DraftSession

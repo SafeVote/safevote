@@ -24,6 +24,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
 	python3 tests/test_core.py
+	python3 tests/test_native_draft.py
 	node tests/test_recorded.ts
 	node tests/test_tally.ts
 	node tests/test_definition.ts
@@ -345,6 +346,10 @@ dev: doctor build web
 .PHONY: comparison-examples
 comparison-examples: build
 	node scripts/comparison-examples.ts
+
+.PHONY: draft-native-test
+draft-native-test: native node_modules/.safevote-stamp
+	python3 tests/test_native_draft.py
 
 .PHONY: verify-agreement-report
 verify-agreement-report: build

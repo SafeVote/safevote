@@ -11,7 +11,7 @@ The voter should run the definitions we prove things about. Implement each proto
 The [experimental binary format 2 client](../wasm/README.md#use-the-experimental-format-2-verifier) accepts raw bytes and invokes Lean for CBOR and log-entry validation, inclusion, consistency, signed checkpoints, recorded-entry receipts, a [bounded recorded-ballot replay](../wasm/README.md#recorded-ballot-evidence), [two-view comparison](../wasm/README.md#compare-two-witnessed-recordings), the [signed integer recount](../wasm/README.md#recount-a-signed-integer-election) and [agreement between completed records](../wasm/README.md#compare-two-completed-elections). The native clients and browser call the same Lean checks. The separate module contains no vector command parser. Both engines matched native Lean on 483 encoding and entry cases and 206 proof decisions. The caller authenticates the module and checkpoint policy. Use the root returned by a successful checkpoint verification. Keep the client in a disposable worker until memory and cancellation budgets are established.
 
 The [Format 2 private draft](assurance.md#preparing-against-a-witnessed-prefix)
-runs in Lean tests only. Keep the public evidence module free of seeds,
+runs in Lean and the [native test adapter](clients.md#private-format-2-test-sessions). Keep the public evidence module free of seeds,
 marks and signing keys. The [one-shot session](assurance.md#one-shot-review-session) holds the
 draft across review. Completion takes the token, a freshly checked
 public prefix and the platform signature. The host

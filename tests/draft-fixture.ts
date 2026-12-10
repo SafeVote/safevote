@@ -1,0 +1,87 @@
+// Public, deterministic synthetic choices only. Reuse the signed amended
+// election and its two checkpoints without generating or saving a signing key.
+import assert from "node:assert/strict";
+import { decode, encode, type Value } from "../engine/cbor.ts";
+import { sha256 } from "../engine/log.ts";
+import { amendedFixture } from "./amended-fixture.ts";
+import { definitionLines } from "./definition-fixture.ts";
+import { item } from "./helpers.ts";
+
+const isArray = (x: Value): x is readonly Value[] => Array.isArray(x);
+const limits = { depth: 16, size: 1 << 20 };
+function pack(x: Value) {
+  const encoded = encode(limits, x);
+  assert(encoded.ok);
+  return Buffer.from(encoded.bytes);
+}
+
+function word(n: number) {
+  const bytes = Buffer.alloc(4);
+  bytes.writeUInt32BE(n);
+  return bytes;
+}
+
+const frame = (b: Buffer) => Buffer.concat([word(b.length), b]);
+
+export function draftFixture(): {
+  pin: Buffer;
+  code: Buffer;
+  handle: Buffer;
+  credential: Buffer;
+  seed: Buffer;
+  choices: Buffer;
+  evidence: Buffer;
+  signature: Buffer;
+  review: Buffer;
+  submission: Buffer;
+  changedEvidence: Buffer;
+} {
+  const fields = definitionLines("tests/fixtures/amended-audit.txt");
+  const raw = (i: number) => item(fields, i);
+  const field = (i: number): readonly Value[] => {
+    const decoded = decode(limits, raw(i));
+    assert(decoded.ok && isArray(decoded.value));
+    return decoded.value;
+  };
+  const bytes = (i: number, j: number) => {
+    const value = item(field(i), j);
+    assert(value instanceof Uint8Array);
+    return Buffer.from(value);
+  };
+  const { prefixes, valid } = amendedFixture(fields);
+  const code = raw(2);
+  // The title and option-order amendments precede West's credential change.
+  let state: Uint8Array = code;
+  for (const index of [17, 19]) {
+    state = sha256(Buffer.concat([Buffer.from("sv2/state\0"), pack([state, bytes(index, 3)])]));
+  }
+  // Keep the statement from the actual signed header. The tracker comes
+  // independently from its log entry, not from hashing our expected reply.
+  const statement = field(8).slice(0, 6);
+  const signingInput = Buffer.concat([
+    Buffer.from("sv2/id\0"),
+    pack([code, "ballot-header", 1n, statement]),
+  ]);
+  const tracker = bytes(21, 3);
+  assert.deepEqual(Buffer.from(sha256(signingInput)), tracker);
+  return {
+    pin: raw(1),
+    code,
+    handle: bytes(4, 0),
+    credential: raw(5),
+    seed: Buffer.alloc(32, 2),
+    choices: pack(["sv2/private-choices/1", state, "west", [["city", ["yes"]]]]),
+    evidence: item(prefixes, 4),
+    signature: bytes(8, 6),
+    review: Buffer.concat([Buffer.from("SVP1"), tracker, signingInput]),
+    submission: Buffer.concat([
+      Buffer.from("SVB1"),
+      frame(raw(21)),
+      frame(raw(8)),
+      frame(raw(5)),
+      word(1),
+      frame(raw(28)),
+    ]),
+    changedEvidence: valid,
+  };
+}
