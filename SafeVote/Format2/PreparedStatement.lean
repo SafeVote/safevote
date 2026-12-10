@@ -28,8 +28,8 @@ theorem prepared_at (ok : prepare s budget seed marks = .ok d)
       d.val.parts[i]? = some part ∧
       (references d.val.header)[i]? = some (.array [.text shape.id.val, .bytes (sha part)]) := by
   unfold prepare at ok
-  iterate 2 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨parts, sealed, ok⟩ := Box.bind_ok.mp ok
+  iterate 2 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨parts, sealed, ok⟩ := Profile.Checked.bind_ok.mp ok
   obtain ⟨part, present, produced⟩ := (ContestProof.traversal sealed).2 atRow
   have contest := (List.getElem?_zip_eq_some.mp atRow).1
   have zipped : (s.style.contests.zip parts)[i]? = some (shape, part) :=

@@ -1,4 +1,5 @@
-import SafeVote.ElectionGuard.Context
+import Hash.Sha256.Api
+import SafeVote.ElectionGuard.Parameters
 import Std
 
 namespace SafeVote.Profile

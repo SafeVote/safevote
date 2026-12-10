@@ -92,20 +92,20 @@ theorem packet_checked {request : DraftSelection.Request} {raw : Bytes}
       DraftSelection.reorder request.rows a.style.ballot.contests = .ok input.contests.val ∧
       input.styleId = a.style.ballot.id ∧ input.amendment = a.snapshot.binding.amendment := by
   unfold DraftSelection.packet at ok
-  obtain ⟨view, rendered, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, same, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨view, rendered, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, same, ok⟩ := Profile.Checked.bind_ok.mp ok
   unfold DraftSelection.encode at ok
-  obtain ⟨_, order, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨rows, reordered, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, order, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨rows, reordered, ok⟩ := Profile.Checked.bind_ok.mp ok
   split at ok
   · rename_i bound
     let input : ChoiceWire.Input := ⟨a.snapshot.binding.amendment, a.style.ballot.id, ⟨rows, bound⟩⟩
-    obtain ⟨_, limit, ok⟩ := Box.bind_ok.mp ok
-    have count : input.count ≤ 2048 := of_decide_eq_true (Box.require_ok.mp limit)
-    have encoded : ChoiceWire.codec.encode input = raw := Box.pure_ok.mp ok
+    obtain ⟨_, limit, ok⟩ := Profile.Checked.bind_ok.mp ok
+    have count : input.count ≤ 2048 := of_decide_eq_true (Profile.Checked.require_ok.mp limit)
+    have encoded : ChoiceWire.codec.encode input = raw := Profile.Checked.pure_ok.mp ok
     rw [← encoded]
-    exact ⟨view, input, rendered, eq_of_beq (Box.require_ok.mp same),
-      eq_of_beq (Box.require_ok.mp order), ChoiceWire.read_encode input count, reordered, rfl, rfl⟩
+    exact ⟨view, input, rendered, eq_of_beq (Profile.Checked.require_ok.mp same),
+      eq_of_beq (Profile.Checked.require_ok.mp order), ChoiceWire.read_encode input count, reordered, rfl, rfl⟩
   · cases ok
 
 /-- A cell supplied to the sealing loop records membership in the original

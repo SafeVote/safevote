@@ -94,12 +94,12 @@ theorem Verified.slot {c : LockedLog.Config} {styles : List Definition.Style}
   have ok := v.checked.verified
   rw [v.same] at ok
   unfold DraftBallot.checkParts at ok
-  iterate 6 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨u, style, ok⟩ := Box.bind_ok.mp ok
+  iterate 6 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨u, style, ok⟩ := Profile.Checked.bind_ok.mp ok
   cases u
-  obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, length, _⟩ := Box.bind_ok.mp ok
-  have size : item.parts.length = v.style.ballot.contests.length := eq_of_beq (Box.require_ok.mp length)
+  obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, length, _⟩ := Profile.Checked.bind_ok.mp ok
+  have size : item.parts.length = v.style.ballot.contests.length := eq_of_beq (Profile.Checked.require_ok.mp length)
   obtain ⟨_, idsEq, unique⟩ := BallotPart.checkStyle_ok style
   obtain ⟨j, atRef⟩ := List.mem_iff_getElem?.mp member
   have key : (h.parts.val.map Prod.fst)[j]? = some id := by rw [List.getElem?_map, atRef]; rfl

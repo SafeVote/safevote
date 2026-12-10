@@ -1,5 +1,5 @@
 import SafeVote.Format2.ContestProof
-import SafeVote.Box.Aggregate
+import SafeVote.Profile.Columns
 
 /-! # Encrypted column products for one tally group (§10.1)
 
@@ -28,7 +28,7 @@ def read (shape : ContestShape) (raw : Bytes) : Check (List Cipher) := do
 def aggregate (shape : ContestShape) (parts : List Bytes) : Check (List Cipher) := do
   require (!parts.isEmpty) "tally.group"
   let rows ← parts.mapM (read shape)
-  return Box.combine shape.columns rows
+  return Profile.Columns.combine shape.columns rows
 
 private theorem bind_ok {α β : Type} {a : Check α} {f : α → Check β} {y : β}
     (h : (a >>= f) = .ok y) : ∃ x, a = .ok x ∧ f x = .ok y := by
@@ -92,12 +92,12 @@ theorem aggregate_ok {parts : List Bytes} (ok : aggregate shape parts = .ok out)
     intro row h
     obtain ⟨_, _, readRow⟩ := mem row h
     exact (read_ok readRow).1
-  refine ⟨?_, Box.combine_length width, rows, mapped, length, ?_⟩
+  refine ⟨?_, Profile.Columns.combine_length width, rows, mapped, length, ?_⟩
   · intro empty
     subst parts
     contradiction
   · intro j hj
-    refine ⟨?_, Box.combine_column hj width⟩
+    refine ⟨?_, Profile.Columns.combine_column hj width⟩
     rw [← length, List.filterMap_length_eq_length]
     intro row h
     simp [width row h, hj]

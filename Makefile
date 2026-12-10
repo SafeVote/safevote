@@ -9,6 +9,7 @@ native: build
 	./scripts/build-native.sh
 
 proofs: build
+	"$(LAKE)" env lean --run scripts/check-format2-imports.lean
 	"$(LAKE)" env leanchecker --fresh SafeVote
 	"$(LAKE)" env lean scripts/check-axioms.lean
 	"$(LAKE)" env lean -R wasm/experiments wasm/experiments/BrowserSeal.lean

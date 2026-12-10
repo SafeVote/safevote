@@ -449,7 +449,7 @@ Remove that directory when finished.
 With Node 24, the build prerequisites above and `CHROMIUM` set to a Chromium-family executable, run
 
 ```sh
-make node_modules/.safevote-stamp browser-engines
+make build node_modules/.safevote-stamp browser-engines
 python3 wasm/build.py --test-cbor
 python3 wasm/build.py --format2
 SV_ENGINE=chromium node wasm/test-format2.ts

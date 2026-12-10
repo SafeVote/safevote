@@ -85,17 +85,17 @@ theorem Checked.positions (c : Checked current history member revision budget e)
     c.ballot.header.revision = revision := by
   have ok := c.ballot.verified
   unfold DraftBallot.checkParts at ok
-  iterate 2 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, handle, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, state, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, rev, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨u, style, _⟩ := Box.bind_ok.mp ok
+  iterate 2 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, handle, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, state, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, rev, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨u, style, _⟩ := Profile.Checked.bind_ok.mp ok
   cases u
-  rw [beq_iff_eq.mp (Box.require_ok.mp state)]
-  exact ⟨c.derived.request.state_eq, beq_iff_eq.mp (Box.require_ok.mp handle),
+  rw [beq_iff_eq.mp (Profile.Checked.require_ok.mp state)]
+  exact ⟨c.derived.request.state_eq, beq_iff_eq.mp (Profile.Checked.require_ok.mp handle),
     c.ballot.current, (BallotPart.checkStyle_ok style).1.trans c.derived.styled,
-    beq_iff_eq.mp (Box.require_ok.mp rev)⟩
+    beq_iff_eq.mp (Profile.Checked.require_ok.mp rev)⟩
 
 /-- Even a prefix of the correct length must supply the ordered IDs used by
     the proof transcript. This claim is about verification, not collision resistance. -/

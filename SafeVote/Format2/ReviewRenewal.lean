@@ -33,21 +33,21 @@ private theorem replay_facts (ok : verifyRows mode pin code x rows closed = .ok 
     scan r.start code (r.ceremony.entries.length + 1)
       (x.entries.drop r.ceremony.entries.length).tail x.changes true closed = .ok r.view := by
   unfold verifyRows at ok
-  iterate 3 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, eq, ok⟩ := Box.bind_ok.mp ok
-  rw [← Box.pure_ok.mp eq] at ok
-  obtain ⟨⟨start, raw, pinned⟩, first, ok⟩ := Box.bind_ok.mp ok
+  iterate 3 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, eq, ok⟩ := Profile.Checked.bind_ok.mp ok
+  rw [← Profile.Checked.pure_ok.mp eq] at ok
+  obtain ⟨⟨start, raw, pinned⟩, first, ok⟩ := Profile.Checked.bind_ok.mp ok
   dsimp only at ok
-  obtain ⟨_, drafts, ok⟩ := Box.bind_ok.mp ok
-  iterate 3 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, ceremony, ok⟩ := Box.bind_ok.mp ok
-  iterate 3 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, drafts, ok⟩ := Profile.Checked.bind_ok.mp ok
+  iterate 3 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, ceremony, ok⟩ := Profile.Checked.bind_ok.mp ok
+  iterate 3 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
   split at ok
   next bytes rest position =>
-    iterate 3 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨_, scanned, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-    rw [← Box.pure_ok.mp ok]
+    iterate 3 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, scanned, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    rw [← Profile.Checked.pure_ok.mp ok]
     refine ⟨⟨_, first, rfl⟩, ⟨_, drafts, rfl⟩, ceremony, ?_⟩
     dsimp only
     rw [position]
@@ -198,18 +198,18 @@ private theorem checked_inputs {mode pin code x closed} {v : Checked mode pin co
     (RollAmendment.verifyAll 1 code v.timeline.start.checked.election.authorities.rowKeys
       v.timeline.projected).map Subtype.val = .ok v.changes := by
   unfold verify at ok
-  obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
   split at ok
   · cases ok
-  obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
   split at ok
   · rename_i styles
-    obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+    obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
     split at ok
     · cases ok
-    obtain ⟨_, verified, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-    cases Box.pure_ok.mp ok
+    obtain ⟨_, verified, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    cases Profile.Checked.pure_ok.mp ok
     dsimp only at *
     rw [styles, verified]
     exact ⟨rfl, rfl⟩

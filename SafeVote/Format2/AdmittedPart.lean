@@ -1,5 +1,5 @@
 import SafeVote.Format2.SumAggregate
-import SafeVote.Box.Protocol
+import SafeVote.Profile.Checked
 
 /-! # Reusing public column checks from ballot admission
 
@@ -16,9 +16,9 @@ variable {shape : ContestShape} {budget : ContestRandomness.Budget} {ballot expe
 theorem read_of_verified (ok : ContestProof.verify shape budget ballot key expected raw = .ok ()) :
     ∃ cs, read shape raw = .ok cs := by
   unfold ContestProof.verify at ok
-  obtain ⟨_, preflight, rest⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, noText, _⟩ := Box.bind_ok.mp preflight
-  obtain ⟨part, bound, verified⟩ := Box.bind_ok.mp rest
+  obtain ⟨_, preflight, rest⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, noText, _⟩ := Profile.Checked.bind_ok.mp preflight
+  obtain ⟨part, bound, verified⟩ := Profile.Checked.bind_ok.mp rest
   obtain ⟨small, _, _, inspect⟩ := BallotPart.bind_ok bound
   obtain ⟨cols, proofs, limit, text, rfl, _, _⟩ := BallotPart.inspect_ok inspect
   have columns : ∃ cs, cols.mapM ContestProof.readColumn = .ok cs := by
@@ -28,7 +28,7 @@ theorem read_of_verified (ok : ContestProof.verify shape budget ballot key expec
       | array tail =>
         cases tail with
         | nil =>
-          obtain ⟨cs, parsed, _⟩ := Box.bind_ok.mp verified
+          obtain ⟨cs, parsed, _⟩ := Profile.Checked.bind_ok.mp verified
           exact ⟨cs, parsed⟩
         | cons => cases (show (Except.error "ballot.shape" : Check Unit) = .ok () from verified)
       | _ => cases (show (Except.error "ballot.shape" : Check Unit) = .ok () from verified)
@@ -50,10 +50,10 @@ theorem read_of_verified (ok : ContestProof.verify shape budget ballot key expec
       · cases bound
       cases bound
       unfold read
-      refine Box.bind_ok.mpr ⟨_, noText, Box.bind_ok.mpr ⟨(), Box.require_ok.mpr (decide_eq_true small),
-        Box.bind_ok.mpr ⟨(), Box.require_ok.mpr (by simpa using fits), ?_⟩⟩⟩
+      refine Profile.Checked.bind_ok.mpr ⟨_, noText, Profile.Checked.bind_ok.mpr ⟨(), Profile.Checked.require_ok.mpr (decide_eq_true small),
+        Profile.Checked.bind_ok.mpr ⟨(), Profile.Checked.require_ok.mpr (by simpa using fits), ?_⟩⟩⟩
       rw [decoded]
-      exact Box.bind_ok.mpr ⟨(), inspect, parsed⟩
+      exact Profile.Checked.bind_ok.mpr ⟨(), inspect, parsed⟩
 
 /-- The witness concerns the actual part bytes. No digest equality or
     assumption about collision resistance can stand in for a successful check. -/
@@ -72,9 +72,9 @@ private theorem column_eq {v : Value} {ct : Cipher}
     (ok : ContestProof.readColumn v = .ok ct) : column v = .ok ct := by
   unfold ContestProof.readColumn at ok
   split at ok
-  · obtain ⟨_, size, rest⟩ := Box.bind_ok.mp ok
-    obtain ⟨_, _, rest⟩ := Box.bind_ok.mp rest
-    exact Box.bind_ok.mpr ⟨_, size, rest⟩
+  · obtain ⟨_, size, rest⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, _, rest⟩ := Profile.Checked.bind_ok.mp rest
+    exact Profile.Checked.bind_ok.mpr ⟨_, size, rest⟩
   · cases ok
 
 private theorem columns_eq {vs : List Value} {cs : List Cipher}
@@ -83,9 +83,9 @@ private theorem columns_eq {vs : List Value} {cs : List Cipher}
   | nil => exact ok
   | cons v vs ih =>
     rw [List.mapM_cons] at ok ⊢
-    obtain ⟨ct, head, rest⟩ := Box.bind_ok.mp ok
-    obtain ⟨tail, parsed, done⟩ := Box.bind_ok.mp rest
-    exact Box.bind_ok.mpr ⟨ct, column_eq head, Box.bind_ok.mpr ⟨tail, ih parsed, done⟩⟩
+    obtain ⟨ct, head, rest⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨tail, parsed, done⟩ := Profile.Checked.bind_ok.mp rest
+    exact Profile.Checked.bind_ok.mpr ⟨ct, column_eq head, Profile.Checked.bind_ok.mpr ⟨tail, ih parsed, done⟩⟩
 
 private def lightweight (shape : ContestShape) (raw : Bytes) : Check (List Cipher) := do
   require (shape.textCiphertexts == 0) "class.unsupported"
@@ -109,11 +109,11 @@ theorem reread_eq (target : ContestShape) (raw : Bytes) (h : Admitted raw) :
   obtain ⟨_, _, _, _, _, verified⟩ := h
   obtain ⟨cs, ok⟩ := read_of_verified verified
   unfold read at ok
-  iterate 3 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  iterate 3 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
   split at ok
   · cases ok
   next part decoded =>
-    obtain ⟨u, inspect, rest⟩ := Box.bind_ok.mp ok
+    obtain ⟨u, inspect, rest⟩ := Profile.Checked.bind_ok.mp ok
     cases u
     obtain ⟨cols, proofs, limit, text, rfl, _, _⟩ := BallotPart.inspect_ok inspect
     have full : cols.mapM ContestProof.readColumn = .ok cs := rest
@@ -124,7 +124,7 @@ def aggregateAdmitted (shape : ContestShape) (parts : List Bytes)
     (_ : ∀ raw ∈ parts, Admitted raw) : Check (List Cipher) := do
   require (!parts.isEmpty) "tally.group"
   let rows ← parts.mapM (lightweight shape)
-  return Box.combine shape.columns rows
+  return Profile.Columns.combine shape.columns rows
 
 theorem aggregateAdmitted_eq (shape : ContestShape) (parts : List Bytes)
     (h : ∀ raw ∈ parts, Admitted raw) :

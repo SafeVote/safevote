@@ -104,7 +104,7 @@ private theorem start_malformed {reason : String}
     start true definition election voter credential seed choices evidence = .error reason := by
   unfold start
   have fits : require (decide (choices.size ≤ ChoiceWire.maxBytes)) "limits.exceeded" = .ok () :=
-    Box.require_ok.mpr (decide_eq_true small)
+    Profile.Checked.require_ok.mpr (decide_eq_true small)
   rewrite [fits, dite_eq_left hs, ite_eq_left (Eq.refl true), bad]
   rfl
 
@@ -128,18 +128,18 @@ private theorem start_selected {pin code handle : Digest} {x : AdmissionWire.Inp
     start true definition election voter credential seed choices evidence =
       .ok (DraftChoices.beginReview auth ⟨seed, hs⟩ wire) := by
   unfold start
-  refine Box.bind_ok.mpr ⟨(), Box.require_ok.mpr (decide_eq_true small), ?_⟩
+  refine Profile.Checked.bind_ok.mpr ⟨(), Profile.Checked.require_ok.mpr (decide_eq_true small), ?_⟩
   rewrite [dite_eq_left hs, ite_eq_left (Eq.refl true), parsed]
-  refine Box.bind_ok.mpr ⟨some request, rfl, ?_⟩
+  refine Profile.Checked.bind_ok.mpr ⟨some request, rfl, ?_⟩
   unfold withAuthorization
-  refine Box.bind_ok.mpr ⟨pin, pinned, ?_⟩
-  refine Box.bind_ok.mpr ⟨code, coded, ?_⟩
-  refine Box.bind_ok.mpr ⟨handle, named, ?_⟩
-  refine Box.bind_ok.mpr ⟨(), Box.require_ok.mpr (decide_eq_true bounded), ?_⟩
-  refine Box.bind_ok.mpr ⟨x, decoded, ?_⟩
-  refine Box.bind_ok.mpr ⟨v, verified, ?_⟩
-  refine Box.bind_ok.mpr ⟨auth, authorized, ?_⟩
-  exact Box.bind_ok.mpr ⟨wire, packed, rfl⟩
+  refine Profile.Checked.bind_ok.mpr ⟨pin, pinned, ?_⟩
+  refine Profile.Checked.bind_ok.mpr ⟨code, coded, ?_⟩
+  refine Profile.Checked.bind_ok.mpr ⟨handle, named, ?_⟩
+  refine Profile.Checked.bind_ok.mpr ⟨(), Profile.Checked.require_ok.mpr (decide_eq_true bounded), ?_⟩
+  refine Profile.Checked.bind_ok.mpr ⟨x, decoded, ?_⟩
+  refine Profile.Checked.bind_ok.mpr ⟨v, verified, ?_⟩
+  refine Profile.Checked.bind_ok.mpr ⟨auth, authorized, ?_⟩
+  exact Profile.Checked.bind_ok.mpr ⟨wire, packed, rfl⟩
 
 end
 
@@ -332,7 +332,7 @@ theorem select_order (definition election voter credential seed choices evidence
     rfl
   rename_i small
   have fits : require (decide (choices.size ≤ ChoiceWire.maxBytes)) "limits.exceeded" = .ok () :=
-    Box.require_ok.mpr (decide_eq_true small)
+    Profile.Checked.require_ok.mpr (decide_eq_true small)
   split
   case isFalse bad =>
     apply select_refused
@@ -374,7 +374,7 @@ theorem select_order (definition election voter credential seed choices evidence
       Bool.false_eq_true, ite_false, Bind.bind, Except.bind]
   rename_i bounded
   have cred : require (decide (credential.size ≤ headerLimit)) "limits.exceeded" = .ok () :=
-    Box.require_ok.mpr (decide_eq_true bounded)
+    Profile.Checked.require_ok.mpr (decide_eq_true bounded)
   refine checked_step ?_ ?_
   · intro e bad
     apply stop
@@ -405,7 +405,7 @@ theorem select_order (definition election voter credential seed choices evidence
       Bind.bind, Except.bind]
   rename_i fresh
   have view : require (request.view == Hash.Sha256.Hex.encode (sha current)) "ballot.state" = .ok () :=
-    Box.require_ok.mpr (beq_iff_eq.mpr fresh)
+    Profile.Checked.require_ok.mpr (beq_iff_eq.mpr fresh)
   refine checked_step ?_ ?_
   · intro e bad
     apply stop
@@ -414,7 +414,7 @@ theorem select_order (definition election voter credential seed choices evidence
   intro wire encoded
   have packed : DraftSelection.packet auth request = .ok wire := by
     unfold DraftSelection.packet
-    exact Box.bind_ok.mpr ⟨current, rendered, Box.bind_ok.mpr ⟨(), view, encoded⟩⟩
+    exact Profile.Checked.bind_ok.mpr ⟨current, rendered, Profile.Checked.bind_ok.mpr ⟨(), view, encoded⟩⟩
   have action := start_selected small hs parsed pinned coded named bounded decoded verified authorized packed
   refine checked_step ?_ ?_
   · intro e bad

@@ -96,15 +96,15 @@ theorem select_ok {mode : Definition.Mode} {view : View mode} {leaf : Roll.Leaf}
         part.1 ∈ s.ballot.contests.map ContestShape.id ∧
         part.1 ∉ voided header.state.toNat view.changes := by
   unfold select at ok
-  obtain ⟨_, state, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, handle, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, style, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, state, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, handle, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, style, ok⟩ := Profile.Checked.bind_ok.mp ok
   dsimp only at ok
   split at ok
   · rename_i s found
-    rw [← Box.pure_ok.mp ok]
-    exact ⟨ordered, of_decide_eq_true (Box.require_ok.mp state),
-      eq_of_beq (Box.require_ok.mp handle), eq_of_beq (Box.require_ok.mp style),
+    rw [← Profile.Checked.pure_ok.mp ok]
+    exact ⟨ordered, of_decide_eq_true (Profile.Checked.require_ok.mp state),
+      eq_of_beq (Profile.Checked.require_ok.mp handle), eq_of_beq (Profile.Checked.require_ok.mp style),
       s, List.mem_of_find?_eq_some found,
       eq_of_beq (List.find?_some (p := fun x : Definition.Style => x.ballot.id == leaf.styleId) found),
       fun _ => mem_retain⟩

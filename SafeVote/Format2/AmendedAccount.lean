@@ -105,8 +105,8 @@ theorem Ballot.styled (ok : Ballot current ids entry item h old next) :
   obtain ⟨v⟩ := ok.2.2.2.1
   have verified := v.checked.verified
   unfold DraftBallot.checkParts at verified
-  iterate 6 obtain ⟨_, _, verified⟩ := Box.bind_ok.mp verified
-  obtain ⟨u, style, _⟩ := Box.bind_ok.mp verified
+  iterate 6 obtain ⟨_, _, verified⟩ := Profile.Checked.bind_ok.mp verified
+  obtain ⟨u, style, _⟩ := Profile.Checked.bind_ok.mp verified
   cases u
   exact (congrArg BallotHeader.styleId v.same.symm).trans
     ((BallotPart.checkStyle_ok style).1.trans v.styled)

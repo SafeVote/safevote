@@ -1,4 +1,4 @@
-import SafeVote.Box.Protocol
+import SafeVote.Profile.Checked
 import SafeVote.Format2.Lifecycle
 
 /-! # Ballot indices in the signed schedule
@@ -102,8 +102,8 @@ private theorem schedule_aligned {a : Authorities.Block} {valid : Authorities.va
     record.ballots.Pairwise (fun a b => a.position < b.position) ∧
     ∀ b ∈ record.ballots, b.position < record.voting.position := by
   unfold schedule at read
-  obtain ⟨s, loop, finish⟩ := Box.bind_ok.mp read
-  have aligned := Box.forIn_ok (inv := Inv x.snapshot.rows)
+  obtain ⟨s, loop, finish⟩ := Profile.Checked.bind_ok.mp read
+  have aligned := Profile.Checked.forIn_ok (inv := Inv x.snapshot.rows)
     (post := fun out => Aligned x.snapshot.rows x.snapshot.rows out.2.2.2.2.2.1.reverse ∧ out.timed)
     ?_ ?_ x.snapshot.rows _ s ?_ loop
   · dsimp only at finish
@@ -111,8 +111,8 @@ private theorem schedule_aligned {a : Authorities.Block} {valid : Authorities.va
     next v voted =>
       split at finish
       next =>
-        obtain ⟨_, _, finish⟩ := Box.bind_ok.mp finish
-        rw [← Box.pure_ok.mp finish]
+        obtain ⟨_, _, finish⟩ := Profile.Checked.bind_ok.mp finish
+        rw [← Profile.Checked.pure_ok.mp finish]
         have timed := aligned.2
         unfold State.timed at timed
         rw [voted] at timed
@@ -128,8 +128,8 @@ private theorem schedule_aligned {a : Authorities.Block} {valid : Authorities.va
       ite_eq_left (by rw [stop, all, List.length_append, List.length_cons, pos]; omega)
     rw [next] at step
     dsimp only at step
-    obtain ⟨_, _, step⟩ := Box.bind_ok.mp step
-    obtain ⟨entry, decoded, step⟩ := Box.bind_ok.mp step
+    obtain ⟨_, _, step⟩ := Profile.Checked.bind_ok.mp step
+    obtain ⟨entry, decoded, step⟩ := Profile.Checked.bind_ok.mp step
     have advance : x.snapshot.rows = (prior ++ [row]) ++ rest := by simpa using all
     have shifted : (prior ++ [row]).length = rg.start + rg.step := by simp [pos, stride]
     have later : Timed seen.reverse voting (rg.start + rg.step) := by
@@ -147,30 +147,30 @@ private theorem schedule_aligned {a : Authorities.Block} {valid : Authorities.va
         next =>
           split at step
           next openNow =>
-            rw [← Box.pure_ok.mp step]
+            rw [← Profile.Checked.pure_ok.mp step]
             refine ⟨stop, stride, prior ++ [row], advance, shifted, keep, ?_⟩
             simp only [State.timed, stride]
             exact timed.close openNow _ _ _
           next =>
-            rw [← Box.pure_ok.mp step]
+            rw [← Profile.Checked.pure_ok.mp step]
             refine ⟨stop, stride, prior ++ [row], advance, shifted, keep, ?_⟩
             exact later
         next =>
-          obtain ⟨_, _, step⟩ := Box.bind_ok.mp step
-          obtain ⟨_, _, step⟩ := Box.bind_ok.mp step
-          rw [← Box.pure_ok.mp step]
+          obtain ⟨_, _, step⟩ := Profile.Checked.bind_ok.mp step
+          obtain ⟨_, _, step⟩ := Profile.Checked.bind_ok.mp step
+          rw [← Profile.Checked.pure_ok.mp step]
           exact ⟨stop, stride, prior ++ [row], advance, shifted, keep, later⟩
       next => contradiction
     next =>
       split at step
       next header =>
-        obtain ⟨_, openNow, step⟩ := Box.bind_ok.mp step
+        obtain ⟨_, openNow, step⟩ := Profile.Checked.bind_ok.mp step
         split at step
         next =>
-          rw [← Box.pure_ok.mp step]
+          rw [← Profile.Checked.pure_ok.mp step]
           refine ⟨stop, stride, prior ++ [row], advance, shifted, ?_, ?_⟩
           · simpa only [List.reverse_cons, pos] using before.push all decoded (eq_of_beq header)
-          · have openAt := Option.isNone_iff_eq_none.mp (Box.require_ok.mp openNow)
+          · have openAt := Option.isNone_iff_eq_none.mp (Profile.Checked.require_ok.mp openNow)
             rw [openAt] at timed
             simp only [State.timed, List.reverse_cons, openAt, stride]
             exact timed.push _ _
@@ -181,7 +181,7 @@ private theorem schedule_aligned {a : Authorities.Block} {valid : Authorities.va
         next =>
           split at step
           next =>
-            rw [← Box.pure_ok.mp step]
+            rw [← Profile.Checked.pure_ok.mp step]
             exact ⟨stop, stride, prior ++ [row], advance, shifted, keep, later⟩
           next => contradiction
         next =>
@@ -189,21 +189,21 @@ private theorem schedule_aligned {a : Authorities.Block} {valid : Authorities.va
           next =>
             split at step
             next =>
-              rw [← Box.pure_ok.mp step]
+              rw [← Profile.Checked.pure_ok.mp step]
               exact ⟨stop, stride, prior ++ [row], advance, shifted, keep, later⟩
             next => contradiction
           next =>
             split at step
             next =>
-              obtain ⟨_, _, step⟩ := Box.bind_ok.mp step
-              rw [← Box.pure_ok.mp step]
+              obtain ⟨_, _, step⟩ := Profile.Checked.bind_ok.mp step
+              rw [← Profile.Checked.pure_ok.mp step]
               exact ⟨stop, stride, prior ++ [row], advance, shifted, keep, later⟩
             next =>
               split at step
               next =>
                 split at step
                 next =>
-                  rw [← Box.pure_ok.mp step]
+                  rw [← Profile.Checked.pure_ok.mp step]
                   exact ⟨stop, stride, prior ++ [row], advance, shifted, keep, later⟩
                 next => contradiction
               next => contradiction

@@ -18,13 +18,13 @@ private theorem loop_unique {ids : List Token} {seen final : Ids}
   | nil => simp
   | cons a rest ih =>
     rw [List.forIn_cons] at ok
-    obtain ⟨step, first, tail⟩ := Box.bind_ok.mp ok
-    obtain ⟨_, fresh, made⟩ := Box.bind_ok.mp first
-    cases Box.pure_ok.mp made
+    obtain ⟨step, first, tail⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, fresh, made⟩ := Profile.Checked.bind_ok.mp first
+    cases Profile.Checked.pure_ok.mp made
     obtain ⟨distinct, absent⟩ := ih tail
     have free : a.val ∉ seen := by
       intro h
-      have no := Box.require_ok.mp fresh
+      have no := Profile.Checked.require_ok.mp fresh
       rw [Std.TreeSet.contains_iff_mem.mpr h] at no
       cases no
     refine ⟨List.nodup_cons.mpr ⟨?_, distinct⟩, ?_⟩
@@ -38,7 +38,7 @@ private theorem loop_unique {ids : List Token} {seen final : Ids}
 theorem uniqueIds_nodup {ids : List Token} {seen : Ids}
     (ok : uniqueIds ids = .ok seen) : ids.Nodup := by
   unfold uniqueIds at ok
-  obtain ⟨_, loop, _⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, loop, _⟩ := Profile.Checked.bind_ok.mp ok
   exact (loop_unique loop).1
 
 structure IntegerShape (s : ContestShape) : Prop where
@@ -54,12 +54,12 @@ theorem contest_shape {caps : Caps} {units candidates : Ids} {v : Value} {c : Co
     c.canonical.Nodup ∧ IntegerShape c.shape := by
   unfold contest at ok
   split at ok
-  · iterate 4 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨_, dimensions, ok⟩ := Box.bind_ok.mp ok
-    iterate 5 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨_, unique, ok⟩ := Box.bind_ok.mp ok
-    cases Box.pure_ok.mp ok
-    have dims := Box.require_ok.mp dimensions
+  · iterate 4 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, dimensions, ok⟩ := Profile.Checked.bind_ok.mp ok
+    iterate 5 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, unique, ok⟩ := Profile.Checked.bind_ok.mp ok
+    cases Profile.Checked.pure_ok.mp ok
+    have dims := Profile.Checked.require_ok.mp dimensions
     simp only [Bool.and_eq_true, decide_eq_true_eq] at dims
     refine ⟨uniqueIds_nodup unique, rfl, List.length_pos_iff.mpr (by simpa using dims.1.2),
       rfl, ?_, UInt64.toNat_lt _, rfl⟩
@@ -78,9 +78,9 @@ private theorem style_forall {P : ContestShape → Prop} {caps : Caps} {units : 
     ∀ shape ∈ s.ballot.contests, P shape := by
   unfold style at ok
   split at ok
-  · iterate 8 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  · iterate 8 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
     split at ok
-    · cases Box.pure_ok.mp ok
+    · cases Profile.Checked.pure_ok.mp ok
       intro shape h
       obtain ⟨c, hc, rfl⟩ := List.mem_map.mp h
       exact holds c (List.mem_filter.mp hc).1
@@ -109,19 +109,19 @@ theorem parse_shapes {caps : Caps} {mode : Mode} {value : Value} {e : Election}
     (∀ c ∈ e.contests, c.canonical.Nodup) ∧
       ∀ s ∈ e.styles, ∀ shape ∈ s.ballot.contests, IntegerShape shape := by
   unfold parse at ok
-  obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
   conv at ok => lhs; whnf
   split at ok
-  · iterate 6 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨⟨_, _, _⟩, _, ok⟩ := Box.bind_ok.mp ok
-    iterate 3 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨⟨_, _⟩, _, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨⟨_, _⟩, _, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨cs, contests, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨ss, styles, ok⟩ := Box.bind_ok.mp ok
-    iterate 3 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-    cases Box.pure_ok.mp ok
+  · iterate 6 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨⟨_, _, _⟩, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    iterate 3 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨⟨_, _⟩, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨⟨_, _⟩, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨cs, contests, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨ss, styles, ok⟩ := Profile.Checked.bind_ok.mp ok
+    iterate 3 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    cases Profile.Checked.pure_ok.mp ok
     have valid : ∀ c ∈ cs, c.canonical.Nodup ∧ IntegerShape c.shape := by
       intro c hc
       obtain ⟨_, found⟩ := parsed_member contests hc
@@ -274,7 +274,7 @@ theorem Authorized.contestFits {pin code : Digest} {x : AdmissionWire.Input}
     a.style a.listed shape mem
   unfold DraftBallot.allowed at allowed
   split at allowed
-  · iterate 5 obtain ⟨_, _, allowed⟩ := Box.bind_ok.mp allowed
+  · iterate 5 obtain ⟨_, _, allowed⟩ := Profile.Checked.bind_ok.mp allowed
     simp [require] at allowed
     exact ⟨shapeOK.text, shapeOK.columns, by rw [shapeOK.binary]; decide, shapeOK.positive,
       by simp [shapeOK.unranked],

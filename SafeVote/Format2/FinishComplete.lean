@@ -166,11 +166,11 @@ private theorem verified_header {s : Snapshot} {policy : SignedBallot.Policy}
     if SignedBallot.signatureOK s cred h then .ok h else .error "ballot.signature" := by
   have parts := valid
   unfold checkParts at parts
-  iterate 2 obtain ⟨_, _, parts⟩ := Box.bind_ok.mp parts
-  obtain ⟨_, tag, parts⟩ := Box.bind_ok.mp parts
-  obtain ⟨_, state, parts⟩ := Box.bind_ok.mp parts
-  obtain ⟨_, credential, _⟩ := Box.bind_ok.mp parts
-  have same := beq_iff_eq.mp (Box.require_ok.mp credential)
+  iterate 2 obtain ⟨_, _, parts⟩ := Profile.Checked.bind_ok.mp parts
+  obtain ⟨_, tag, parts⟩ := Profile.Checked.bind_ok.mp parts
+  obtain ⟨_, state, parts⟩ := Profile.Checked.bind_ok.mp parts
+  obtain ⟨_, credential, _⟩ := Profile.Checked.bind_ok.mp parts
+  have same := beq_iff_eq.mp (Profile.Checked.require_ok.mp credential)
   rw [← SignedBallot.verifyBound_eq_verify bound]
   simp only [SignedBallot.verifyBound, tag, state, Bind.bind, Except.bind, dite_eq_left same]
   split
@@ -230,16 +230,16 @@ theorem finish_iff {seed : Nonce.Seed} {marks : List (List Nat)}
   obtain ⟨checked, verified⟩ := has_result result
   have account := parts
   unfold checkParts at account
-  iterate 2 obtain ⟨_, _, account⟩ := Box.bind_ok.mp account
-  obtain ⟨_, tag, account⟩ := Box.bind_ok.mp account
-  obtain ⟨_, atState, account⟩ := Box.bind_ok.mp account
-  obtain ⟨_, _, account⟩ := Box.bind_ok.mp account
-  obtain ⟨_, atRevision, _⟩ := Box.bind_ok.mp account
-  have named : header.handle = handle := beq_iff_eq.mp (Box.require_ok.mp tag)
+  iterate 2 obtain ⟨_, _, account⟩ := Profile.Checked.bind_ok.mp account
+  obtain ⟨_, tag, account⟩ := Profile.Checked.bind_ok.mp account
+  obtain ⟨_, atState, account⟩ := Profile.Checked.bind_ok.mp account
+  obtain ⟨_, _, account⟩ := Profile.Checked.bind_ok.mp account
+  obtain ⟨_, atRevision, _⟩ := Profile.Checked.bind_ok.mp account
+  have named : header.handle = handle := beq_iff_eq.mp (Profile.Checked.require_ok.mp tag)
   have state : header.state.toNat = v.timeline.view.ids.length := by
-    rw [beq_iff_eq.mp (Box.require_ok.mp atState)]
+    rw [beq_iff_eq.mp (Profile.Checked.require_ok.mp atState)]
     exact a.request.state_eq
-  have rev : header.revision = a.revision := beq_iff_eq.mp (Box.require_ok.mp atRevision)
+  have rev : header.revision = a.revision := beq_iff_eq.mp (Profile.Checked.require_ok.mp atRevision)
   have found : v.final[header.handle.val]? = some a.old := by rw [named]; exact a.found
   have admitted : Admission.step (AuthenticatedDraft.current v).policy.replacement
       a.old.admission (.ballot header.revision) = .ok a.next := by rw [rev]; exact a.admitted

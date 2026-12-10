@@ -1,6 +1,6 @@
 import SafeVote.Log.Policy
 import SafeVote.Log.Sound
-import SafeVote.Profile.Quorum
+import SafeVote.Profile.SharedIndices
 
 /-! # What an accepted checkpoint establishes
 

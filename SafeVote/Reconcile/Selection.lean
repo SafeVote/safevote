@@ -1,5 +1,5 @@
 import SafeVote.Reconcile
-import SafeVote.Box.Aggregate
+import SafeVote.Profile.Columns
 
 /-! Private synthetic relation for one style and district. The independent
     snapshot must already authenticate the policy, submissions, ciphertexts
@@ -52,7 +52,7 @@ structure Verified (s : Snapshot) (c : Claim) where
   rows : batch.rows = s.submissions.map Submission.row
   reviews : batch.reviews = s.reviews
   selected : c.ids = (winners s batch).map (fun v => v.row.id)
-  combined : c.aggregate = Box.combine s.width ((winners s batch).map Submission.vector)
+  combined : c.aggregate = Profile.Columns.combine s.width ((winners s batch).map Submission.vector)
 
 def verify (s : Snapshot) (c : Claim) : Check (Verified s c) := do
   if frozen : c.inventory = s then
@@ -69,7 +69,7 @@ def verify (s : Snapshot) (c : Claim) : Check (Verified s c) := do
           have inputs := check_inputs checked
           let picked := winners s b
           if ids : c.ids = picked.map (fun v => v.row.id) then
-            if product : c.aggregate = Box.combine s.width (picked.map Submission.vector) then
+            if product : c.aggregate = Profile.Columns.combine s.width (picked.map Submission.vector) then
               return ⟨frozen, width, shape, b, checked, inputs.1, inputs.2.1, inputs.2.2, ids, product⟩
             else throw "wrong-aggregate"
           else throw "wrong-selection"
@@ -119,11 +119,11 @@ theorem Verified.widths (h : Verified s c) :
 
 theorem Verified.length (h : Verified s c) : c.aggregate.length = s.width := by
   rw [h.combined]
-  exact Box.combine_length h.widths
+  exact Profile.Columns.combine_length h.widths
 
 theorem Verified.column (h : Verified s c) {j : Nat} (hj : j < s.width) :
-    c.aggregate[j]? = some (Box.product ((winners s h.batch).map Submission.vector |>.filterMap (·[j]?))) := by
+    c.aggregate[j]? = some (Profile.Columns.product ((winners s h.batch).map Submission.vector |>.filterMap (·[j]?))) := by
   rw [h.combined]
-  exact Box.combine_column hj h.widths
+  exact Profile.Columns.combine_column hj h.widths
 
 end SafeVote.Reconcile.Selection

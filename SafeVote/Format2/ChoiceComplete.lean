@@ -57,7 +57,7 @@ theorem Mapped.prepare_iff (m : Mapped a raw) (seed : Nonce.Seed) :
   rintro ⟨d, ok⟩
   have steps := ok
   unfold AuthenticatedDraft.prepare DraftBallot.prepare at steps
-  obtain ⟨u, ready, _⟩ := Box.bind_ok.mp steps
+  obtain ⟨u, ready, _⟩ := Profile.Checked.bind_ok.mp steps
   cases u
   refine ⟨ready, ?_⟩
   intro shape mem

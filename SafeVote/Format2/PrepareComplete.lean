@@ -1,7 +1,7 @@
 import SafeVote.Format2.DraftBallot
 import SafeVote.Format2.HeaderSize
 import SafeVote.Format2.SealComplete
-import SafeVote.Box.Protocol
+import SafeVote.Profile.Checked
 
 /-! # Completeness of the ordered draft self-check
 
@@ -22,8 +22,8 @@ private theorem style_bounds (ok : allowed s budget = .ok ()) :
     (s.style.contests.map (·.columns)).sum ≤ budget.maxColumns.toNat := by
   unfold allowed at ok
   split at ok
-  · iterate 4 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨_, style, cap⟩ := Box.bind_ok.mp ok
+  · iterate 4 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, style, cap⟩ := Profile.Checked.bind_ok.mp ok
     simp [require] at style cap
     exact ⟨Subtype.ext style.1, List.length_pos_iff.mpr style.2, cap.1, cap.2.1⟩
   · cases ok
@@ -53,18 +53,18 @@ private theorem ordered {shapes : List ContestShape} {hb : Digest} {key : Nat}
     | nil => simp at length
     | cons m ms =>
       rw [List.zip_cons_cons, List.mapM_cons] at made
-      obtain ⟨part, sealed, next⟩ := Box.bind_ok.mp made
-      obtain ⟨ps, remain, done⟩ := Box.bind_ok.mp next
+      obtain ⟨part, sealed, next⟩ := Profile.Checked.bind_ok.mp made
+      obtain ⟨ps, remain, done⟩ := Profile.Checked.bind_ok.mp next
       cases done
       obtain ⟨len, ids, tail⟩ := ih (marks := ms) (by simpa using length) remain
       refine ⟨by simp [len], ?_, ?_⟩
       · exact congrArg (List.cons shape.id) ids
       · have yes := sealPart_accepted sealed
         simp only [verifyAll, refs, List.zip_cons_cons, List.map_cons, List.forIn_cons] at tail ⊢
-        obtain ⟨state, ran, _⟩ := Box.bind_ok.mp tail
-        refine Box.bind_ok.mpr ⟨state, ?_, rfl⟩
-        refine Box.bind_ok.mpr ⟨.yield (refs rest ps, ps), ?_, ran⟩
-        exact Box.bind_ok.mpr ⟨(), yes, rfl⟩
+        obtain ⟨state, ran, _⟩ := Profile.Checked.bind_ok.mp tail
+        refine Profile.Checked.bind_ok.mpr ⟨state, ?_, rfl⟩
+        refine Profile.Checked.bind_ok.mpr ⟨.yield (refs rest ps, ps), ?_, ran⟩
+        exact Profile.Checked.bind_ok.mpr ⟨(), yes, rfl⟩
 
 private theorem contest_count_le_columns (shapes : List ContestShape)
     (positive : ∀ c ∈ shapes, 0 < c.columns) :
@@ -179,9 +179,9 @@ theorem attach_preserves_checks (d : Reviewed s budget)
   refine ⟨header, attached, rfl, rfl, ?_⟩
   have old := d.property
   unfold checkParts at old ⊢
-  obtain ⟨u, allowed, rest⟩ := Box.bind_ok.mp old
-  obtain ⟨v, _, checks⟩ := Box.bind_ok.mp rest
-  exact Box.bind_ok.mpr ⟨u, allowed, Box.bind_ok.mpr ⟨(), by simp [require, fits], checks⟩⟩
+  obtain ⟨u, allowed, rest⟩ := Profile.Checked.bind_ok.mp old
+  obtain ⟨v, _, checks⟩ := Profile.Checked.bind_ok.mp rest
+  exact Profile.Checked.bind_ok.mpr ⟨u, allowed, Profile.Checked.bind_ok.mpr ⟨(), by simp [require, fits], checks⟩⟩
 
 /-- A caller holding a prepared draft does not need a second hypothesis
     on header length to attach a fixed-width composite signature. -/
@@ -195,8 +195,8 @@ theorem prepared_attachment {d : Reviewed s budget} (cap : budget.maxColumns.toN
   have pipeline := prepare_result s budget seed marks cap
   rw [prepared] at pipeline
   have ok := pipeline.symm
-  obtain ⟨u, ready, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, arity, made⟩ := Box.bind_ok.mp ok
+  obtain ⟨u, ready, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, arity, made⟩ := Profile.Checked.bind_ok.mp ok
   cases u
   simp [require] at arity
   obtain ⟨d', same, _, _, count⟩ := prepare_from_seals cap ready arity made

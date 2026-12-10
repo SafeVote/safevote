@@ -169,8 +169,8 @@ private theorem mapM_source {α β : Type} {f : α → Check β} {xs : List α} 
   | nil => cases ok; simp at hit
   | cons a xs ih =>
     rw [List.mapM_cons] at ok
-    obtain ⟨y, first, rest⟩ := Box.bind_ok.mp ok
-    obtain ⟨tail, later, final⟩ := Box.bind_ok.mp rest
+    obtain ⟨y, first, rest⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨tail, later, final⟩ := Profile.Checked.bind_ok.mp rest
     cases final
     cases i with
     | zero => cases Option.some.inj hit; exact ⟨a, rfl, first⟩

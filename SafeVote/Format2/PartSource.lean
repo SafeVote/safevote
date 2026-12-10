@@ -1,5 +1,5 @@
 import SafeVote.Format2.SignedBallot
-import SafeVote.Box.Protocol
+import SafeVote.Profile.Checked
 
 /-! # A checked ballot part at a registered contest position
 
@@ -23,14 +23,14 @@ private theorem loop_cons {budget : ContestRandomness.Budget} {hb : Digest} {key
     ContestProof.verify s budget hb key r.2 p = .ok () ∧
     loop budget hb key ss rs ps = .ok () := by
   simp only [loop] at ok
-  rw [List.forIn_cons, Box.bind_ok] at ok
+  rw [List.forIn_cons, Profile.Checked.bind_ok] at ok
   obtain ⟨_, run, _⟩ := ok
-  obtain ⟨_, first, rest⟩ := Box.bind_ok.mp run
+  obtain ⟨_, first, rest⟩ := Profile.Checked.bind_ok.mp run
   change (do ContestProof.verify s budget hb key r.2 p
              pure (ForInStep.yield (rs,ps)) : Check _) = _ at first
-  obtain ⟨_, verified, eq⟩ := Box.bind_ok.mp first
-  rw [← Box.pure_ok.mp eq] at rest
-  exact ⟨verified, Box.bind_ok.mpr ⟨_, rest, rfl⟩⟩
+  obtain ⟨_, verified, eq⟩ := Profile.Checked.bind_ok.mp first
+  rw [← Profile.Checked.pure_ok.mp eq] at rest
+  exact ⟨verified, Profile.Checked.bind_ok.mpr ⟨_, rest, rfl⟩⟩
 
 private theorem loop_at {budget : ContestRandomness.Budget} {hb : Digest} {key : Nat}
     {shapes : List ContestShape} {refs : List (Token × Digest)} {parts : List Bytes}
@@ -58,10 +58,10 @@ theorem checkParts_at {s : Snapshot} {budget : ContestRandomness.Budget}
       sha part = digest.val ∧ ContestProof.verify shape budget
         (BallotHeader.binding s.binding.amendment header).digest s.key digest part = .ok () := by
   unfold checkParts at ok
-  iterate 6 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨u, style, ok⟩ := Box.bind_ok.mp ok
+  iterate 6 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨u, style, ok⟩ := Profile.Checked.bind_ok.mp ok
   cases u
-  iterate 2 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  iterate 2 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
   have ids := congrArg (fun l => l[i]?) (BallotPart.checkStyle_ok style).2.1
   simp only [List.getElem?_map, atShape, Option.map_some] at ids
   obtain ⟨⟨_, digest⟩, found, rfl⟩ := Option.map_eq_some_iff.mp ids

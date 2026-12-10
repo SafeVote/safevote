@@ -4,7 +4,7 @@ import SafeVote.Format2.DefinitionHistory
 import SafeVote.Format2.DefinitionWire
 import SafeVote.Format2.LogRow
 import SafeVote.Format2.Ceremony
-import SafeVote.Box.Protocol
+import SafeVote.Profile.Checked
 
 /-! # A witnessed timeline of election rules
 
@@ -207,14 +207,14 @@ theorem scan_trace (ok : scan start code first entries changes withRoll throughC
     Trace start.checked.election.authorities code first start [] entries changes
       view.current view.ids view.changes view.headers view.successors := by
   unfold scan at ok
-  obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
   dsimp only at ok
   split at ok
   · cases ok
-  obtain ⟨out, loop, finish⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, empty, done⟩ := Box.bind_ok.mp finish
-  rw [← Box.pure_ok.mp done]
-  have last := Box.forIn_ok (inv := fun rows (s : LoopState mode) =>
+  obtain ⟨out, loop, finish⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, empty, done⟩ := Profile.Checked.bind_ok.mp finish
+  rw [← Profile.Checked.pure_ok.mp done]
+  have last := Profile.Checked.forIn_ok (inv := fun rows (s : LoopState mode) =>
     let rg := s.2.2.2.2.2.2
     rg.stop - rg.start = rows.length ∧ rg.step = 1 ∧
     ∀ final ids report headers successors,
@@ -227,7 +227,7 @@ theorem scan_trace (ok : scan start code first entries changes withRoll throughC
       Trace start.checked.election.authorities code first start [] entries changes
         s.1 s.2.1 s.2.2.2.1.reverse s.2.2.2.2.1.reverse s.2.2.2.2.2.1.reverse)
     ?_ ?_ entries _ out ?_ loop
-  · exact last (Box.require_ok.mp empty)
+  · exact last (Profile.Checked.require_ok.mp empty)
   · intro raw rows s result inv step
     obtain ⟨current, ids, remaining, report, headers, successors, rg⟩ := s
     obtain ⟨length, stride, ih⟩ := inv
@@ -236,15 +236,15 @@ theorem scan_trace (ok : scan start code first entries changes withRoll throughC
       ite_eq_left (by omega)
     rw [next] at step
     dsimp only at step
-    obtain ⟨entry, row, step⟩ := Box.bind_ok.mp step
+    obtain ⟨entry, row, step⟩ := Profile.Checked.bind_ok.mp step
     have decoded := (LogEntry.decodeRow_ok row).1
     have len : rg.stop - (rg.start + rg.step) = rows.length := by omega
     split at step
     next amend =>
       split at step
       next body definition rest =>
-        obtain ⟨link, _, step⟩ := Box.bind_ok.mp step
-        rw [← Box.pure_ok.mp step]
+        obtain ⟨link, _, step⟩ := Profile.Checked.bind_ok.mp step
+        rw [← Profile.Checked.pure_ok.mp step]
         refine ⟨len, stride, ?_⟩
         intro final out cs hs es tail
         dsimp only at tail
@@ -255,21 +255,21 @@ theorem scan_trace (ok : scan start code first entries changes withRoll throughC
     next other =>
       split at step
       next header =>
-        obtain ⟨_, critical, step⟩ := Box.bind_ok.mp step
-        obtain ⟨_, version, step⟩ := Box.bind_ok.mp step
-        obtain ⟨u, checked, step⟩ := Box.bind_ok.mp step
+        obtain ⟨_, critical, step⟩ := Profile.Checked.bind_ok.mp step
+        obtain ⟨_, version, step⟩ := Profile.Checked.bind_ok.mp step
+        obtain ⟨u, checked, step⟩ := Profile.Checked.bind_ok.mp step
         cases u
-        rw [← Box.pure_ok.mp step]
+        rw [← Profile.Checked.pure_ok.mp step]
         refine ⟨len, stride, ?_⟩
         intro final out cs hs es tail
         dsimp only at tail
         rw [stride] at tail
         simpa only [List.reverse_cons, List.append_assoc, List.singleton_append] using
-          ih _ _ _ _ _ (.header decoded (eq_of_beq header) (Box.require_ok.mp critical)
-            (eq_of_beq (Box.require_ok.mp version)) checked tail)
+          ih _ _ _ _ _ (.header decoded (eq_of_beq header) (Profile.Checked.require_ok.mp critical)
+            (eq_of_beq (Profile.Checked.require_ok.mp version)) checked tail)
       next notHeader =>
-        obtain ⟨_, _, step⟩ := Box.bind_ok.mp step
-        rw [← Box.pure_ok.mp step]
+        obtain ⟨_, _, step⟩ := Profile.Checked.bind_ok.mp step
+        rw [← Profile.Checked.pure_ok.mp step]
         refine ⟨len, stride, ?_⟩
         intro final out cs hs es tail
         dsimp only at tail
@@ -449,28 +449,28 @@ theorem verifyRows_pins {pin : Digest} {x : DefinitionWire.Input} {rows : List R
     {r : Result mode} (ok : verifyRows mode pin code x rows throughCanvass = .ok r) :
     Pins pin code x rows r := by
   unfold verifyRows verifyCore at ok
-  iterate 2 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, same, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, eq, ok⟩ := Box.bind_ok.mp ok
-  rw [← Box.pure_ok.mp eq] at ok
-  obtain ⟨⟨start, raw, pinned⟩, _, ok⟩ := Box.bind_ok.mp ok
+  iterate 2 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, same, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, eq, ok⟩ := Profile.Checked.bind_ok.mp ok
+  rw [← Profile.Checked.pure_ok.mp eq] at ok
+  obtain ⟨⟨start, raw, pinned⟩, _, ok⟩ := Profile.Checked.bind_ok.mp ok
   dsimp only at ok
-  obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨log, signed, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, checkpoint, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨projected, projectedOk, ok⟩ := Box.bind_ok.mp ok
-  iterate 4 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨log, signed, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, checkpoint, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨projected, projectedOk, ok⟩ := Profile.Checked.bind_ok.mp ok
+  iterate 4 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
   split at ok
   next bytes rest position =>
-    obtain ⟨entry, decoded, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨verified, lock, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨_, scanned, ok⟩ := Box.bind_ok.mp ok
-    obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-    rw [← Box.pure_ok.mp ok]
+    obtain ⟨entry, decoded, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨verified, lock, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, scanned, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    rw [← Profile.Checked.pure_ok.mp ok]
     have aligned := (scan_trace scanned).successors_ok
-    have entries := eq_of_beq (Box.require_ok.mp same)
-    have note := Box.require_ok.mp checkpoint
+    have entries := eq_of_beq (Profile.Checked.require_ok.mp same)
+    have note := Profile.Checked.require_ok.mp checkpoint
     simp only [Bool.and_eq_true, beq_iff_eq] at note
     refine ⟨entries, projectedOk, raw, pinned, signed, ?_, ?_, ?_, ?_, aligned.1, aligned.2.1⟩
     · rw [← List.length_map (f := RollPrefix.Row.raw), entries]

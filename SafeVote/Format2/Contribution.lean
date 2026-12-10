@@ -1,4 +1,4 @@
-import SafeVote.Box.Protocol
+import SafeVote.Profile.Checked
 import SafeVote.Format2.Lifecycle
 import SafeVote.Format2.SumGroups
 
@@ -124,11 +124,11 @@ theorem collect_ok (ok : collect v id = .ok inputs) :
     inputs.map Contribution.ballot = v.counted.filter (participates v id) ∧
     ∀ c ∈ inputs, Source v id c := by
   unfold collect at ok
-  obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨acc, loop, done⟩ := Box.bind_ok.mp ok
-  have output : acc.reverse = inputs := Box.pure_ok.mp done
+  obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨acc, loop, done⟩ := Profile.Checked.bind_ok.mp ok
+  have output : acc.reverse = inputs := Profile.Checked.pure_ok.mp done
   subst inputs
-  refine Box.forIn_ok (inv := fun rest (a : List Contribution) =>
+  refine Profile.Checked.forIn_ok (inv := fun rest (a : List Contribution) =>
     ∀ tail, Corresponds v id rest tail → Corresponds v id v.counted (a.reverse ++ tail))
     (post := fun a => Corresponds v id v.counted a.reverse) ?_ ?_ _ _ _ (by simp) loop
   · intro b rest a r ih step
@@ -140,8 +140,8 @@ theorem collect_ok (ok : collect v id = .ok inputs) :
       subst parent
       split at step
       next account found =>
-        obtain ⟨_, width, step⟩ := Box.bind_ok.mp step
-        have len := eq_of_beq (Box.require_ok.mp width)
+        obtain ⟨_, width, step⟩ := Profile.Checked.bind_ok.mp step
+        have len := eq_of_beq (Profile.Checked.require_ok.mp width)
         split at step
         next shape part picked =>
           have matchId : shape.id = id := eq_of_beq (List.find?_some
@@ -161,7 +161,7 @@ theorem collect_ok (ok : collect v id = .ok inputs) :
             ⟨i, item, account, j, itemFound, atBallot, atEvidence, found, listed, handle, rfl,
               by simpa using len, slot, atPart,
               fun _ hk => unique_slot account.registration.style.ballot.unique hk slot⟩
-          rw [← Box.pure_ok.mp step]
+          rw [← Profile.Checked.pure_ok.mp step]
           intro tail ht
           have together : Corresponds v id (b :: rest) (c :: tail) := by
             simpa [Corresponds, List.filter_cons, yes, c] using And.intro ht.1 (And.intro src ht.2)
@@ -176,7 +176,7 @@ theorem collect_ok (ok : collect v id = .ok inputs) :
           have no : participates v id b = false := by
             simp only [participates, found, Option.any_some, Bool.eq_false_iff]
             exact fun h => absent len none (List.contains_iff_mem.mp h)
-          rw [← Box.pure_ok.mp step]
+          rw [← Profile.Checked.pure_ok.mp step]
           intro tail ht
           apply ih tail
           simpa [Corresponds, List.filter_cons, no] using ht

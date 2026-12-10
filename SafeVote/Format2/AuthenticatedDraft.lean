@@ -135,15 +135,15 @@ theorem Authorized.positions (a : Authorized v handle credentialBody)
       (.ballot d.val.header.revision) = .ok a.next := by
   have ok := d.property
   unfold DraftBallot.checkParts at ok
-  iterate 2 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, tag, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, state, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, credential, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨_, revision, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨u, style, _⟩ := Box.bind_ok.mp ok
+  iterate 2 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, tag, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, state, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, credential, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, revision, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨u, style, _⟩ := Profile.Checked.bind_ok.mp ok
   cases u
-  rw [beq_iff_eq.mp (Box.require_ok.mp state), beq_iff_eq.mp (Box.require_ok.mp revision)]
-  exact ⟨beq_iff_eq.mp (Box.require_ok.mp tag), beq_iff_eq.mp (Box.require_ok.mp credential),
+  rw [beq_iff_eq.mp (Profile.Checked.require_ok.mp state), beq_iff_eq.mp (Profile.Checked.require_ok.mp revision)]
+  exact ⟨beq_iff_eq.mp (Profile.Checked.require_ok.mp tag), beq_iff_eq.mp (Profile.Checked.require_ok.mp credential),
     (BallotPart.checkStyle_ok style).1.trans a.styled, a.request.state_eq, a.consecutive, a.admitted⟩
 
 end SafeVote.Format2.AuthenticatedDraft
