@@ -402,6 +402,29 @@ functions remain in Lean only. The public verifier takes no secret inputs.
 A private client still needs a secure signer, fresh entropy, draft
 retirement, memory handling and audited secret arithmetic.
 
+### One-shot review session
+
+[DraftSession](../SafeVote/Format2/DraftSession.lean) retains the unsigned
+public draft, credential body, signing bytes and prefix identity. Neither
+the marks nor the seed is stored in the token. This is a lifetime rule,
+not a guarantee of erasure. The caller supplies a fresh seed per draft.
+
+A cancellation or completion atomically takes the pending value before
+any signature check. Other aliases get `session.consumed`, even after an
+invalid signature. A different definition pin, election code, origin,
+size or root yields `session.changed`. Reordering valid signatures on the
+same tree preserves the identity. Equality of commitments assumes hash
+collision resistance. The host must obtain an up-to-date verified prefix
+and cancel on a failed refresh. No network check happens inside Lean.
+
+The [compiled test](../tests/AuthenticatedDraft.lean) starts two native
+threads together and checks that only one returns a candidate. This
+depends on the native runtime's atomic reference swap. The browser
+runtime shim is single-threaded. Confine any future browser token to
+one worker. The session does not coordinate multiple processes, restored
+snapshots or new sessions. A delivery retry must reuse the saved signed
+submission, never a consumed token.
+
 ### Signed hybrid ballots
 
 [Credential.read](../SafeVote/Format2/Credential.lean) pins the canonical

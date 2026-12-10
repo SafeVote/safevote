@@ -1,4 +1,4 @@
-import SafeVote.Format2.CompleteDraft
+import SafeVote.Format2.DraftSession
 
 /-! Reproduce a signed public fixture from the witnessed prefix immediately
     before its last ballot. The seed and marks are synthetic and public. -/
@@ -19,26 +19,30 @@ private def digest (b : Bytes) : IO Digest := do
 
 private def seed : Nonce.Seed := ⟨⟨Array.replicate 32 2⟩, by simp [ByteArray.size]⟩
 
-def main : IO Unit := do
-  let lines ← IO.FS.lines "tests/fixtures/amended-audit.txt"
+private def fixture (path : String) : IO (Nat → Bytes) := do
+  let lines ← IO.FS.lines path
   let fields ← lines.mapM fun s => do
     let some bytes := Log.readBase64 s.toUTF8 | throw (IO.userError "bad fixture encoding")
     pure bytes
-  unless fields.size == 64 do throw (IO.userError "missing amended audit evidence")
-  let f := fun i : Nat => fields[i]!
+  unless fields.size ≥ 64 do throw (IO.userError "missing amended audit evidence")
+  return fun i : Nat => fields[i]!
+
+def main : IO Unit := do
+  let f ← fixture "tests/fixtures/amended-audit.txt"
   let pin ← digest (f 1)
   let code ← digest (f 2)
   let handle := (← unwrap (Roll.readLeaf (f 4))).handle
   let credentialBody := f 5
-  let roll := [(f 4, f 31), (f 33, f 34), (f 35, f 36)]
-  let ballots : List LockedLog.Earlier :=
-    [⟨f 30, f 31, [f 32]⟩, ⟨f 37, f 36, [f 38]⟩, ⟨f 8, credentialBody, [f 28]⟩]
-  let input := fun (count note : Nat) =>
+  let makeInput := fun (f : Nat → Bytes) (count note : Nat) =>
+    let roll := [(f 4, f 31), (f 33, f 34), (f 35, f 36)]
+    let ballots : List LockedLog.Earlier :=
+      [⟨f 30, f 31, [f 32]⟩, ⟨f 37, f 36, [f 38]⟩, ⟨f 8, f 5, [f 28]⟩]
     let rows := (List.range count).map fun i =>
-      RollPrefix.Row.mk (f (9+i)) (if i == 11 then some (f 29, credentialBody) else none)
+      RollPrefix.Row.mk (f (9+i)) (if i == 11 then some (f 29, f 5) else none)
     let rules : DefinitionWire.Input := ⟨f 0, f 3, f 7, f note, [], rows.map RollPrefix.Row.raw,
       [22,23,24,25,26,27].map f, [(f 39, f 40), (f 41, f 42)]⟩
     AdmissionWire.Input.mk rules rows roll (ballots.take (if count == 13 then 3 else 2))
+  let input := makeInput f
   -- West has already voted. A definition change alone cannot reopen the slot.
   let prior ← unwrap (AdmissionReport.verify .test pin code (input 11 46))
   refused (AuthenticatedDraft.authorize prior handle (f 31)) "ballot.replacement"
@@ -74,4 +78,74 @@ def main : IO Unit := do
   -- Once the new ballot is in the checkpoint, its slot is occupied again.
   let after ← unwrap (AdmissionReport.verify .test pin code (input 13 6))
   refused (AuthenticatedDraft.authorize after handle credentialBody) "ballot.replacement"
-  IO.println "Authenticated replacement draft matched the signed amended ballot."
+
+  -- Each synthetic review below gets a distinct token, even when the
+  -- deterministic fixture reproduces the same signing bytes.
+  let review : IO DraftSession.Review := do
+    let r ← unwrap (← DraftSession.beginReview v handle credentialBody seed [[0,1]])
+    unless r.signingInput == DraftBallot.signingInput draft && r.tracker == entry.id do
+      throw (IO.userError "session offered different signing bytes or tracker")
+    return r
+  let exact := fun (completed : DraftSession.Completed) => do
+    unless LogEntry.codec.encode completed.entry == f 21 &&
+        BallotHeader.codec.encode completed.header == f 8 && completed.body.header == f 8 &&
+        completed.body.credential == credentialBody &&
+        completed.body.parts == [f 28] do
+      throw (IO.userError "completed session changed the signed ballot")
+  let first ← review
+  let cancelled ← review
+  unwrap (← DraftSession.cancel cancelled.token)
+  refused (← DraftSession.cancel cancelled.token) "session.consumed"
+  refused (← DraftSession.finish cancelled.token v sig) "session.consumed"
+  -- The prefix is identified by its authenticated log, not by the order of
+  -- signatures in the envelope. Reverify it with the witness line first.
+  let some note := Log.readNote (f 47) | throw (IO.userError "invalid note")
+  let some reordered := Log.printNote ⟨note.text, note.lines.reverse⟩
+    | throw (IO.userError "invalid reordered note")
+  unless reordered != f 47 do throw (IO.userError "unchanged note")
+  let x := input 12 47
+  let same ← unwrap (AdmissionReport.verify .test pin code
+    { x with rules := { x.rules with note := reordered } })
+  exact (← unwrap (← DraftSession.finish first.token same sig))
+  refused (← DraftSession.finish first.token v sig) "session.consumed"
+  refused (← DraftSession.cancel first.token) "session.consumed"
+
+  -- Neither a newer verified history nor a bad signature allows a retry
+  -- with the original prefix and the correct signature on the same token.
+  let stale ← review
+  refused (← DraftSession.finish stale.token after sig) "session.changed"
+  refused (← DraftSession.finish stale.token v sig) "session.consumed"
+  let rollback ← review
+  refused (← DraftSession.finish rollback.token prior sig) "session.changed"
+  -- The same position in a different signed election is not this draft's prefix.
+  let g ← fixture "tests/fixtures/amended-close.txt"
+  let other ← unwrap (AdmissionReport.verify .test (← digest (g 1)) (← digest (g 2))
+    (makeInput g 12 47))
+  let switched ← review
+  refused (← DraftSession.finish switched.token other sig) "session.changed"
+  let invalid ← review
+  refused (← DraftSession.finish invalid.token v (sig.set! 0 (sig[0]! ^^^ 1))) "ballot.signature"
+  refused (← DraftSession.finish invalid.token v sig) "session.consumed"
+  refused (← DraftSession.beginReview v handle (f 31) seed [[0,1]]) "row.body-digest"
+  refused (← DraftSession.beginReview after handle credentialBody seed [[0,1]]) "ballot.replacement"
+
+  -- Release two dedicated threads together. Either may win, but only one
+  -- can return the signed candidate. No sleeps or scheduler assumptions.
+  let raced ← review
+  let gate ← IO.Promise.new (α := Unit)
+  let start := fun (ready : IO.Promise Unit) => BaseIO.asTask (prio := .dedicated) do
+    ready.resolve ()
+    let _ ← IO.wait gate.result!
+    DraftSession.finish raced.token v sig
+  let readyA ← IO.Promise.new (α := Unit)
+  let readyB ← IO.Promise.new (α := Unit)
+  let taskA ← start readyA
+  let taskB ← start readyB
+  let _ ← IO.wait readyA.result!
+  let _ ← IO.wait readyB.result!
+  gate.resolve ()
+  match ← IO.wait taskA, ← IO.wait taskB with
+  | .ok winner, .error "session.consumed"
+  | .error "session.consumed", .ok winner => exact winner
+  | _, _ => throw (IO.userError "concurrent completion did not have exactly one winner")
+  IO.println "Authenticated replacement and one-shot completion matched the signed ballot."

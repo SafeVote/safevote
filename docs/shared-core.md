@@ -12,8 +12,9 @@ The [experimental binary format 2 client](../wasm/README.md#use-the-experimental
 
 The [Format 2 private draft](assurance.md#preparing-against-a-witnessed-prefix)
 runs in Lean tests only. Keep the public evidence module free of seeds,
-marks and signing keys. A future private adapter must hold the authorized
-draft across review and accept only a signature at completion. The host
+marks and signing keys. The [one-shot session](assurance.md#one-shot-review-session) holds the
+draft across review. Completion takes the token, a freshly checked
+public prefix and the platform signature. The host
 must never rebuild the signed statement from display fields. Retire the
 draft if the authenticated prefix changes. After completion persist only
 the exact submission needed for a retry under the existing privacy rules.
