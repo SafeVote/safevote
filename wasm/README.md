@@ -186,6 +186,18 @@ changes the pins, mode, framing and signed total, then checks that later
 calls leave earlier replies intact. The worker terminates on a malformed
 reply. The fixture has three registrations and two counted ballots. Use larger records and physical phones to estimate capacity.
 
+### Profile the signed recount locally
+
+Run `python3 wasm/build.py --fetch --profile-tally` with the pinned Node
+version. The build preserves function names in a temporary Wasm module,
+runs [one public fixture](profile-tally.ts) twice in local V8 and discards
+the module. Both replies must match the native CLI byte for byte.
+Only the second call is sampled. The report counts a function at most
+once per sampled stack, including time in its callees. Percentages
+overlap. No remote debugging listener, saved trace, voter input or
+production counter is involved. Compare the result with actual browser
+timings before choosing an optimization.
+
 ## Check the format 2 encoding in browsers
 
 With Node 24, the build prerequisites above and `CHROMIUM` set to a Chromium-family executable, run

@@ -137,7 +137,7 @@ def hacl_dist(work, path):
 
 
 def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cbor=False,
-          hacl=None, hacl_public=False, format2=False, fixed=False, trials=1, device=False):
+          hacl=None, hacl_public=False, format2=False, fixed=False, trials=1, device=False, profile_tally=False):
     if hacl_public and not hacl:
         raise SystemExit("Public power comparison needs HACL*")
     if hacl and (gmp or cbor or format2):
@@ -259,7 +259,12 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
     run(sdk / "bin/clang++", "--target=wasm32-wasip1", "-mexec-model=reactor", *objects,
         "-Wl,--export=start", *(f"-Wl,--export={name}" for name in exports),
         "-Wl,--export=malloc,--export=free,--max-memory=268435456",
-        "-Wl,--gc-sections,--strip-all,-z,stack-size=8388608", "-o", target)
+        "-Wl,--gc-sections,-z,stack-size=8388608",
+        "-Wl,--strip-debug" if profile_tally else "-Wl,--strip-all", "-o", target)
+    if profile_tally:
+        # Function names are for local sampling only. Never install this module.
+        run("node", "wasm/profile-tally.ts", target)
+        return
     if dist and not profile and not contests:
         # Keep the parity module byte-identical to the one used for timings.
         probe = work / "edges.wasm"
@@ -341,11 +346,15 @@ def main():
     parser.add_argument("--benchmark-trials", type=int, choices=range(1, 21), metavar="N",
                         help="run 1 to 20 alternating pairs per --benchmark-contests and browser (default: 1)")
     reactor = parser.add_mutually_exclusive_group()
+    reactor.add_argument("--profile-tally", action="store_true",
+                         help="sample the signed synthetic SVT1 recount in local V8 and discard the module")
     reactor.add_argument("--format2", action="store_true",
                          help="build the separate experimental binary format 2 verifier")
     reactor.add_argument("--test-cbor", action="store_true",
                         help="test the format 2 encoding and log vectors offline in both browsers, then discard the module")
     args = parser.parse_args()
+    if args.profile_tally:
+        args.format2 = True
     if args.device and (not args.benchmark_fixed or args.profile or args.benchmark_contests):
         parser.error("--device requires --benchmark-fixed without --profile or --benchmark-contests")
     if args.hacl_public and not args.benchmark_hacl:
@@ -373,7 +382,8 @@ def main():
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         build(Path(tmp), lean, vir, sdk, jobs, gmp, args.profile,
               args.benchmark_contests, args.test_cbor, args.benchmark_hacl, args.hacl_public, args.format2,
-              args.benchmark_fixed, trials=args.benchmark_trials or 1, device=args.device)
+              args.benchmark_fixed, trials=args.benchmark_trials or 1, device=args.device,
+              profile_tally=args.profile_tally)
 
 
 if __name__ == "__main__":

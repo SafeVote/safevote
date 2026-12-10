@@ -65,6 +65,14 @@ The public module was 3,882,060 bytes, 585,683 bytes with gzip -9.
 Run the [browser regression test](../wasm/README.md#check-the-format-2-encoding-in-browsers)
 to repeat. Larger synthetic elections and phone measurements remain open.
 
+A [local V8 profile](../wasm/README.md#profile-the-signed-recount-locally)
+on the same fixture at `d90908b` found modular exponentiation on 81.6%
+of 3,350 sampled stacks, multi-precision division on 67.9%, ballot contest
+proofs on 48.9%, and the final tally verifier on 23.9%. These are
+overlapping samples. Admission and ceremony work happens before the
+tally. Target public proof arithmetic first. The snapshot says nothing
+about private sealing.
+
 ### Format 2 recording evidence
 
 The [native ABI](clients.md#format-2-recording-evidence), `verify-recorded` command and Wasm use [one bounded
