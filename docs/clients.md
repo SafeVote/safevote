@@ -257,7 +257,7 @@ The checks use Python 3, Swift with Foundation, Rust with edition 2024 support, 
 
 For iOS, compile the Lean-generated C and matching runtime for each supported device and simulator ABI, link them behind the C header, then exercise the vectors from Swift on-device. For Android, package matching native libraries per NDK ABI and load the JNI bridge from the Kotlin wrapper. Target builds must also check runtime size, threading, allocation failure behavior, and handling of sensitive memory. The plaintext reference path offers no memory-erasure guarantee.
 
-The practice desk ships a SwiftUI host, a Kotlin Android host and a standalone browser interface. The macOS build links the Lean C ABI. The supplied iOS Simulator build and Android APK run the independent Web Crypto verifier locally. Both mobile hosts can select a linked native runtime once one has been built for that target. The [WebAssembly build](../wasm/README.md) already runs the voter and rehearsal clients. Porting the separate practice desk requires its own vectors and WebView tests. [Build and run the practice desk](../ui/README.md)
+The [offline practice ballot](../ui/README.md) runs the same `build/wasm/draft.html` page in a browser, a SwiftUI WebView on macOS and iOS, or a Kotlin WebView on Android. All three use the [Lean WebAssembly build](../wasm/README.md) without a native bridge. The native client bindings described here are separate from the exercise.
 
 ## Private Format 2 test sessions
 

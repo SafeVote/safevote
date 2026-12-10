@@ -92,7 +92,6 @@ draft-clients: native node_modules/.safevote-stamp
 
 ui-test: build legacy-web
 	python3 scripts/bundle-ui-fixture.py --check
-	node tests/test_web.ts
 	node tests/test_i18n.ts
 	node tests/test_video.ts
 	node --expose-gc tests/test_voter.ts
@@ -201,7 +200,7 @@ browser-engines: browser-install
 # The journeys that need no virtual authenticator, in WebKit. Every browser on an iPhone runs on it.
 engines-test: build legacy-web browser-install
 	for engine in $(ENGINES); do \
-	  for journey in desk-browser test_remote_browser test_dev; do \
+	  for journey in test_remote_browser test_dev; do \
 	    SV_ENGINE=$$engine node tests/$$journey.ts || exit 1; \
 	  done; \
 	done
@@ -267,7 +266,7 @@ node_modules/.safevote-stamp: package.json package-lock.json
 web: node_modules/.safevote-stamp dev-cores
 	node scripts/build-current-web.ts
 
-# Only the remaining Format 1 consumers need the old reactor and desk.
+# Only the remaining Format 1 consumers need the old reactor.
 legacy-web: node_modules/.safevote-stamp wasm-hacl dev-cores
 	node scripts/build-web.ts --wasm-hacl build/wasm-hacl/safevote.wasm --sha256 "$$(cat build/wasm-hacl/safevote.wasm.sha256)"
 
@@ -329,7 +328,7 @@ lint: node_modules/.safevote-stamp hosted-install browser-install screens-instal
 check: format-check lint typecheck
 	node scripts/check-format2-service.ts
 
-.PHONY: help doctor dev verify organizer desk-browser-test
+.PHONY: help doctor dev verify organizer
 help:
 	@printf '%s\n' 'make doctor     Check local prerequisites' \
 	  'make dev        Start a temporary election on this computer' \
@@ -371,7 +370,7 @@ help:
 	  'make test       Replay Lean proofs and core adversarial tests' \
 	  'make spec       Check the protocol models: types, scenarios and simulation' \
 	  'make fuzz       Compare the Lean and browser recounts on edited records' \
-	  'make ui-test    Compare the web verifier with Lean' \
+	  'make ui-test    Check the legacy voter and browser assets' \
 	  'make reproduce  Build this commit twice from nothing and compare every shipped file' \
 	  'make screens    Browse every component and screen as a story' \
 	  'make screens-test  Check every story and take its pictures' \
@@ -426,7 +425,7 @@ format2-recording-run:
 	SV_ENGINE=webkit node tests/generate-views.ts --fresh-recording
 
 .PHONY: wasm-practice wasm-practice-test
-wasm-practice: wasm-draft
+wasm-practice: node_modules/.safevote-stamp build/wasm/draft.wasm
 	node ui/draft/build.ts
 
 wasm-practice-test: wasm-practice browser-install
@@ -512,9 +511,6 @@ review-election: build review-web remote/organizer/node_modules/.safevote-stamp
 
 organizer: doctor legacy-web remote/organizer/node_modules/.safevote-stamp
 	node remote/organizer/start.ts
-
-desk-browser-test: legacy-web browser-install
-	BROWSER_BIN="$${BROWSER_BIN:-$$CHROMIUM}" node tests/desk-browser.ts
 
 .PHONY: publish-test stack stack-down
 publish-test:

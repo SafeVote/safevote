@@ -73,13 +73,11 @@ export async function buildOffline({
     ...Object.keys(thread.metafile.inputs),
     ...Object.keys(host.metafile.inputs),
   ]) {
-    assert(!path.startsWith("tests/reference/"), path);
-    if (page === "receipt")
-      assert(
-        !/^(engine|remote|examples|tests|ui\/web)\//.test(path) &&
-          !/^wasm\/(draft|seal|voter|recount)/.test(path),
-        path,
-      );
+    // Fixtures supply data at build time. No test or legacy implementation
+    // belongs in a packaged page or its worker.
+    assert(!/^(engine|remote|examples|tests|ui\/web)\//.test(path), path);
+    assert(!/^wasm\/(seal|voter|recount)/.test(path), path);
+    if (page !== "draft") assert(!path.startsWith("wasm/draft"), path);
   }
   const script = host.outputFiles[0]?.text;
   assert(script && host.outputFiles.length === 1 && !/<\/script/i.test(script));

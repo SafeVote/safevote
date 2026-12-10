@@ -24,7 +24,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** What a build ships, in the order of the build. The desk app holds files of the other three. */
+/** What a build ships, in the order of the build. The macOS app embeds the standalone Format 2 practice page. */
 export const parts = ["web", "verifier", "native", "desk"] as const;
 export type Part = (typeof parts)[number];
 export type Manifest = {

@@ -8,14 +8,14 @@ A build is reproducible when anyone can build the published source and get the s
 
 | Part | Files |
 | --- | --- |
-| `web` | Every file under `build/web/` from `make legacy-web`, including the older voter, organizer and practice desk, the Format 2 rehearsal and the standalone receipt checker. |
+| `web` | Every file under `build/web/` from `make legacy-web`, including the older voter and organizer, the Format 2 rehearsal and the standalone receipt checker. |
 | `verifier` | The Lean verifier `.lake/build/bin/safevote` and the two static libraries that the host library is linked from. |
 | `native` | The [host library](clients.md) `build/libsafevote.dylib` or `build/libsafevote.so`. Both platforms include the Lean runtime library beside it. |
-| `desk` | Every file in `build/SafeVote Desk.app`. macOS only. |
+| `desk` | Every file in `build/SafeVote Desk.app`, including its bundled copy of `build/wasm/draft.html`. macOS only. |
 
 The default `make web` builds [four Format 2 interfaces](development.md#pick-a-starting-point). Its standalone voter and organizer outputs, `build/format2-voter/` and `build/organizer-review/`, fall outside the web manifest. A matching manifest gives no assurance about those two directories.
 
-An earlier macOS 27 run on Apple silicon matched all 45 files across four parts. The web files also matched under Node 24.24.0 and Node 26.12.1. On macOS the host library and the desk app name no folder of the machine that built them. The library looks for the Lean runtime in the folder it was loaded from, and the app carries both.
+An earlier macOS 27 run on Apple silicon matched all 45 files across four parts. The web files also matched under Node 24.24.0 and Node 26.12.1. Those measurements predate the current practice app. The native host library looks for its Lean runtime beside it. The practice app runs Lean WebAssembly inside the bundled page.
 
 At commit `b101b80`, [two clean Linux builds](https://github.com/SafeVote/safevote/actions/runs/48491095799) matched. Comparing the Linux and macOS manifests for that commit with the `web` argument below found the same bytes in all 24 web files. After packaging the runtime beside the Linux host library, [two Linux builds at `2a78966`](https://github.com/SafeVote/safevote/actions/runs/48491853177) matched again, including both shared objects.
 
@@ -93,7 +93,7 @@ Both `make web` and `make legacy-web` write the SHA-256 of each external script 
 Limits:
 
 - The browser does not check the page itself. Whoever can change the page can change the values in it. The web manifest covers only pages under `build/web/`.
-- The standalone format 2 receipt checker at `build/web/remote/offline.html` embeds its script, worker, public verifier, stylesheet and fonts. The browser checks the inline script and style against hashes in the page policy. Authenticate the complete file against a trusted manifest before opening it. The separate practice desk reads files from disk without integrity attributes.
+- The standalone format 2 receipt checker at `build/web/remote/offline.html` embeds its script, worker, public verifier, stylesheet and fonts. The browser checks the inline script and style against hashes in the page policy. Authenticate the complete file against a trusted manifest before opening it. The [offline practice ballot](../ui/README.md) is built separately by `make wasm-practice`. Its standalone page is outside the `web` manifest. The `desk` manifest covers the copy inside the macOS app.
 - The browser does not check separate font files. The manifest covers those under `build/web/`.
 
 ## What is pinned
@@ -121,7 +121,7 @@ On Linux the default compiler and linker come from the pinned Lean release and u
 | --- | --- |
 | Other platforms | A pass covers only the runner and commit identified by the manifest. |
 | The static libraries between two Macs | Lake compiles each Lean module for the macOS version of the build machine, and the two static libraries keep that version. The verifier and the host library linked from them do not: built from modules compiled for another version, both came out the same bytes. |
-| The desk app between two Macs | The Swift compiler and the macOS SDK come with Xcode and are not pinned. The manifest names both versions. A release signed with a developer identity will differ in its signature. |
+| The macOS practice app across machines | The Swift compiler and the macOS SDK come with Xcode and are not pinned. The manifest names both versions. A release signed with a developer identity will differ in its signature. |
 | The container image | Its Debian packages are not pinned and its layers carry build times. It has never been built twice and compared. |
 | The iOS and Android apps | They are not part of the check. |
 | A choice of compiler made in the environment | Both builds run in the environment of the shell that started them. `LEAN_CC` or `CC` changes both alike, so the check cannot see it. |

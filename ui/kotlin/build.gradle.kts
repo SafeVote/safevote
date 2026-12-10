@@ -17,14 +17,19 @@ android {
         versionCode = 1
         versionName = "0.1"
     }
-    sourceSets["main"].assets.srcDir("../../build/web/ui/web")
-    sourceSets["main"].java.srcDir("../../clients/kotlin")
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("practice-assets"))
 }
 
 kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
 
 val buildSafeVoteWeb by tasks.registering(Exec::class) {
     workingDir("../..")
-    commandLine("make", "legacy-web")
+    commandLine("make", "wasm-practice")
 }
-tasks.named("preBuild") { dependsOn(buildSafeVoteWeb) }
+val stagePractice by tasks.registering(Sync::class) {
+    dependsOn(buildSafeVoteWeb)
+    from("../../build/wasm/draft.html")
+    rename("draft[.]html", "index.html")
+    into(layout.buildDirectory.dir("practice-assets"))
+}
+tasks.named("preBuild") { dependsOn(stagePractice) }

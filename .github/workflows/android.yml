@@ -10,13 +10,8 @@ on:
       - Makefile
       - package.json
       - package-lock.json
-      - scripts/build-web.ts
-      - scripts/build-dev.ts
-      - scripts/integrity.ts
       - tests/check_android.py
-      - clients/kotlin/**
       - ui/**
-      - scripts/web-notices.ts
       - scripts/install-lean.sh
       - lean-toolchain
       - LICENSE
@@ -28,8 +23,12 @@ on:
       - third_party/lean4-hash/**
       - wasm/**
       - tests/helpers.ts
-      - scripts/dev/**
-      - remote/**
+      - tests/draft-fixture.ts
+      - tests/definition-fixture.ts
+      - tests/amended-fixture.ts
+      - tests/fixtures/amended-audit.txt
+      - tests/fixtures/practice-reissue.txt
+      - tests/reference/**
 
 permissions:
   contents: read
@@ -70,7 +69,7 @@ jobs:
             https://services.gradle.org/distributions/gradle-8.10.2-bin.zip -o gradle.zip
           echo '31c55713e40233a8303827ceb42ca48a47267a0ad4bab9177123121e71524c26  gradle.zip' | sha256sum --check
           unzip -q gradle.zip
-      - name: Build the practice desk and check its packaged contents
+      - name: Build the offline Format 2 practice ballot and check the APK
         run: |
           java -version
           "$RUNNER_TEMP/gradle-8.10.2/bin/gradle" -p ui/kotlin --no-daemon \

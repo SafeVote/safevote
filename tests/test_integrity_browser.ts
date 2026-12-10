@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, extname, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { dirname, extname, join, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import type { Browser } from "playwright-core";
 import { chosenEngine, launchBrowser } from "./browser.ts";
 
@@ -52,20 +52,14 @@ function filesOf(page: string): string[] {
 type Outcome = { loaded: string[]; refused: string[]; ranChanged: boolean; ranExample: boolean };
 
 /** Opens a page of the site and reports which of its files the browser took and which it refused. */
-async function open(browser: Browser, page: string, from: "service" | "disk"): Promise<Outcome> {
+async function open(browser: Browser, page: string): Promise<Outcome> {
   const tab = await browser.newPage();
   const seen = new Map<string, string[]>([
     ["load", []],
     ["error", []],
   ]);
   await tab.exposeFunction("svTag", (outcome: string, address: string) => {
-    seen
-      .get(outcome)
-      ?.push(
-        from === "disk"
-          ? relative(site, fileURLToPath(address))
-          : new URL(address).pathname.slice(1),
-      );
+    seen.get(outcome)?.push(new URL(address).pathname.slice(1));
   });
   // A script or stylesheet tag fires `load` when the browser accepts its file and `error` when it does not.
   await tab.addInitScript(() => {
@@ -79,7 +73,7 @@ async function open(browser: Browser, page: string, from: "service" | "disk"): P
         true,
       );
   });
-  const address = addressOf(page, from);
+  const address = addressOf(page, "service");
   await tab.goto(address, { waitUntil: "load" });
   // Reports arrive in order, so this one is the last.
   await tab.evaluate(() => svTag("settled", ""));
@@ -153,7 +147,7 @@ async function main(): Promise<void> {
         page + " names a stylesheet and scripts",
       );
 
-      const whole = await open(browser, page, "service");
+      const whole = await open(browser, page);
       assert.deepEqual(whole.refused, [], page + " loads every file it names");
       assert.deepEqual(whole.loaded, files.toSorted());
       assert(whole.ranExample, page + " ran its scripts");
@@ -161,28 +155,24 @@ async function main(): Promise<void> {
       // One byte of a script or of the stylesheet changed: that file is refused, the others load.
       for (const file of [last, sheet])
         await withChanged(file, oneByte, async () => {
-          const result = await open(browser, page, "service");
+          const result = await open(browser, page);
           assert.deepEqual(result.refused, [file], `${page} with one byte of ${file} changed`);
           assert.deepEqual(result.loaded, files.filter((other) => other !== file).toSorted());
         });
 
       // A script with a statement added in front is refused before any of it runs.
       await withChanged(first, marked, async () => {
-        const result = await open(browser, page, "service");
+        const result = await open(browser, page);
         assert.deepEqual(result.refused, [first], `${page} with ${first} changed`);
         assert.equal(result.ranChanged, false, "the changed script did not run");
       });
       console.log(`${page}: loads from a service, and a changed file is refused`);
     }
 
-    // The pages that run from disk carry no integrity value and load as before.
-    for (const page of ["ui/web/index.html"]) {
-      const result = await open(browser, page, "disk");
-      assert.deepEqual(result.refused, [], page + " loads every file it names from disk");
-      assert.deepEqual(result.loaded, filesOf(page).toSorted());
-      assert(result.ranExample, page + " ran its scripts from disk");
-      console.log(`${page}: loads from disk`);
-    }
+    const offline = await browser.newPage();
+    await offline.goto(addressOf("remote/offline.html", "disk"));
+    await offline.locator("#app h1").waitFor();
+    await offline.close();
     // A changed inline script no longer matches the trusted page policy.
     await withChanged(
       "remote/offline.html",
@@ -196,16 +186,6 @@ async function main(): Promise<void> {
         await tab.close();
       },
     );
-    // The control for the mark, and the limit of a copy on disk: with no value
-    // on the page, the browser runs the changed script.
-    const unchecked = filesOf("ui/web/index.html").find((file) => file.endsWith(".js"));
-    assert(unchecked);
-    await withChanged(unchecked, marked, async () => {
-      const result = await open(browser, "ui/web/index.html", "disk");
-      assert.deepEqual(result.refused, []);
-      assert(result.ranChanged, "a page without integrity values runs a changed script");
-    });
-    console.log("ui/web/index.html: runs a changed script, because a copy on disk is not checked");
     console.log(`Integrity is enforced in ${chosenEngine()} ${browser.version()}.`);
   } finally {
     await browser.close();

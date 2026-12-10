@@ -11,6 +11,13 @@ import { at, isDecimal, isHex, isList, listAt, plain, textAt, type Node } from "
 
 const { P, Q, G, pow, point, word, scalar, chunks, raw, hex, num } = W;
 
+// The box-1 disjunction uses the original bit-proof hash domain. Keep
+// synthetic proof construction here, apart from the verifier under test.
+const bitDomain = new TextEncoder().encode("SafeVote/remote-1/bit\0");
+const bitTag = (...args: Uint8Array[]) => W.sha(W.cat(bitDomain, ...args));
+const commit = (l: bigint, r: bigint, x: bigint, y: bigint, c: bigint, v: bigint) =>
+  W.cat(point((pow(l, v) * pow(x, c)) % P), point((pow(r, v) * pow(y, c)) % P));
+
 /** One guardian's secret degree-one polynomial, as two 32-byte hex scalars. */
 export interface Polynomial {
   constant: string;
@@ -148,13 +155,12 @@ async function encryptBit(
     data = (pow(key, nonce) * (yes ? G : 1n)) % P,
     a = outside === "pad" ? P - member : member,
     b = outside === "data" ? P - data : data;
-  const fake = W.commit(G, key, a, yes ? b : (b * inverseG) % P, c, v);
+  const fake = commit(G, key, a, yes ? b : (b * inverseG) % P, c, v);
   for (let w = witness; ; w = redraw()) {
     const actual = W.cat(point(pow(G, w)), point(pow(key, w)));
     const total =
       num(
-        await W.tag(
-          "bit",
+        await bitTag(
           context,
           point(key),
           point(a),

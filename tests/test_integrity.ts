@@ -1,4 +1,4 @@
-// The integrity values that `make web` writes into the pages a service sends.
+// The integrity values that `make legacy-web` writes into the pages a service sends.
 // Needs no browser. tests/test_integrity_browser.ts shows a browser enforcing them.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -53,7 +53,7 @@ const refused: [tag: string, why: RegExp][] = [
 ];
 for (const [tag, why] of refused) assert.throws(() => withIntegrity(tag, fileOf), why, tag);
 
-// The pages `make web` wrote. Each is found by walking build/web, so a new page is checked too.
+// The pages `make legacy-web` wrote. Each is found by walking build/web, so a new page is checked too.
 const pages = readdirSync(built, { recursive: true, encoding: "utf8" })
   .filter((file) => file.endsWith(".html"))
   .toSorted();
@@ -63,12 +63,10 @@ for (const file of readdirSync(built, { recursive: true, encoding: "utf8" })) {
   const known = hashes.get(basename(file)) ?? new Set<string>();
   hashes.set(basename(file), known.add("sha256-" + digest(readFileSync(join(built, file)))));
 }
-// Opened from disk, a browser refuses every file that has an integrity value.
-const fromDisk = new Set(["remote/offline.html", "ui/web/index.html"]);
 assert.deepEqual(
   pages,
   [
-    ...fromDisk,
+    "remote/offline.html",
     "remote/index.html",
     "remote/organizer/index.html",
     "scripts/dev/index.html",
@@ -97,10 +95,6 @@ for (const file of pages) {
   assert(loads.length > 1, file + " loads a stylesheet and at least one script");
   for (const tag of loads) {
     const value = /\sintegrity="([^"]*)"/.exec(tag)?.[1];
-    if (fromDisk.has(file)) {
-      assert.equal(value, undefined, file + " runs from disk and must carry no integrity value");
-      continue;
-    }
     const address = /\s(?:src|href)="([^"]*)"/.exec(tag)?.[1];
     assert(address, file + " has a tag without an address: " + tag);
     assert(value, file + " has a tag without an integrity value: " + tag);
@@ -126,9 +120,9 @@ assert.equal(
     : source,
 );
 // No source page carries a value: the build writes them.
-for (const file of ["ui/web", "remote", "remote/organizer", "scripts/dev"])
+for (const file of ["remote", "remote/organizer", "scripts/dev"])
   assert.doesNotMatch(readFileSync(join(root, file, "index.html"), "utf8"), /\sintegrity\s*=/i);
 
 console.log(
-  `Integrity values checked: ${checked} script and stylesheet tags on ${pages.length - fromDisk.size} served pages, none on the ${fromDisk.size} pages that run from disk.`,
+  `Integrity values checked: ${checked} script and stylesheet tags on ${pages.length - 1} served pages and inline hashes on the offline receipt checker.`,
 );

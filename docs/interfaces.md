@@ -1,6 +1,6 @@
 # How the interfaces are built
 
-SafeVote has four interfaces: the voter site, the organizer site, the practice desk and the developer rehearsal. Each one is made of three parts with a hard line between them. The line lets the same logic sit behind more than one interface: the SolidJS pages today, and later an [Exact](https://github.com/expo/exact) app, SwiftUI and Jetpack Compose. It also lets every screen be drawn, checked and photographed without a server, a key or a browser journey.
+Keep views, session logic and platform operations separate. A screen should be possible to draw from plain data and a session should be possible to test without a browser. A host connects them to the device. The same Lean core supplies election rules and checks through WebAssembly or native bindings.
 
 | Part | What it is | What it never does |
 | --- | --- | --- |
@@ -99,12 +99,12 @@ An interface that follows this structure looks like the voter site will:
 | `remote/client.tsx` | The browser host. |
 | `ui/storybook/stories/` | One story per shared component and per sample state. |
 
-The voter site has all of these but the host. Its page is still the client that was written before them, and `remote/client.tsx` holds that client until the page is moved onto the session.
+These folders describe the older Format 1 client. Its running page still uses `remote/client.tsx`. Retire it with the old service. Use the [Format 2 voter](../ui/format2-voter/README.md) for new work.
 
 The linter holds the line, so `make check` fails when it is crossed.
 
-- A file under a `logic/` folder may not import SolidJS, a `.tsx` file, a component, the catalogue or a view. It may not name `document`, `window`, `fetch`, site storage, `crypto`, `Date` or a timer.
-- A file under a `view/` folder may import types from `logic/` and nothing else from it. It may not name `fetch`, site storage, `crypto`, `location`, `history` or `navigator`.
+- A file under a `logic/` folder or a standalone `ui/*/session.ts` may not import SolidJS, a `.tsx` file, a component, the catalogue or a view. It may not name `document`, `window`, `fetch`, site storage, `crypto`, `Date` or a timer.
+- A file under a `view/` folder, a standalone `ui/*/view.tsx` or the organizer operation panel can import session types. Runtime imports of the session, worker, host and transport are forbidden. It may not name `fetch`, site storage, `crypto`, `location`, `history` or `navigator`.
 
 ## Tests
 

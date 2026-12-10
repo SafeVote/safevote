@@ -105,7 +105,7 @@ try {
       if (route === "/ui/web/example.js")
         return res.writeHead(302, { Location: "/untrusted" }).end();
       if (route === "/remote/index.html") return res.end("different");
-      if (route === "/ui/web/desk.js") return res.writeHead(200).flushHeaders();
+      if (route === "/ui/web/verifier.js") return res.writeHead(200).flushHeaders();
       if (route === "/remote/client.js") return res.end(Buffer.alloc(16 * 1024 * 1024 + 1));
       if (route === "/remote/vault.js") return res.writeHead(404).end();
     }
@@ -127,7 +127,7 @@ try {
     assert.match(failures, /index\.html expected [\da-f]{64}, received [\da-f]{64}/);
     assert.match(failures, /vault\.js .*HTTP 404/);
     assert.match(failures, /client\.js .*exceeds 16 MiB/);
-    assert.match(failures, /desk\.js .*timeout/);
+    assert.match(failures, /verifier\.js .*timeout/);
     assert(!seen.includes("/untrusted"));
     seen.length = 0;
     for (const invalid of [

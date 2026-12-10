@@ -11,7 +11,6 @@ import {
   type Params,
   type Tags,
 } from "../ui/i18n/index.ts";
-import { en as deskMessages } from "../ui/i18n/locales/en/desk.ts";
 import { en as devMessages } from "../ui/i18n/locales/en/dev.ts";
 import { en as organizerMessages } from "../ui/i18n/locales/en/organizer.ts";
 import { en as voterMessages } from "../ui/i18n/locales/en/voter.ts";
@@ -147,7 +146,6 @@ const unpaired = (text: string): boolean =>
 const shipped: Readonly<Record<string, Catalogue>> = {
   voter: voterMessages,
   organizer: organizerMessages,
-  desk: deskMessages,
   dev: devMessages,
 };
 for (const [surface, catalogue] of Object.entries(shipped)) {

@@ -1,4 +1,4 @@
-"""Inspect a built practice APK against the desk generated in this checkout."""
+"""Check that the APK contains only the offline Format 2 ballot and no native bridge."""
 from pathlib import Path
 from subprocess import check_output
 import sys
@@ -6,7 +6,7 @@ import zipfile
 
 
 def check(apk, aapt):
-    desk = Path(__file__).resolve().parents[1] / "build/web/ui/web"
+    ballot = Path(__file__).resolve().parents[1] / "build/wasm/draft.html"
     badging = check_output([aapt, "dump", "badging", apk], text=True)
     for field in ("package: name='org.safevote.practice'", "targetSdkVersion:'35'",
                   "launchable-activity: name='org.safevote.desk.VotingDesk'"):
@@ -18,19 +18,20 @@ def check(apk, aapt):
     with zipfile.ZipFile(apk) as package:
         dex = [package.read(path) for path in package.namelist()
                if path.startswith("classes") and path.endswith(".dex")]
-        for name in ("org/safevote/desk/VotingDesk", "org/safevote/desk/VotingDesk$Bridge",
-                     "org/safevote/SafeVote"):
-            if not any(f"L{name};".encode() in data for data in dex):
-                raise SystemExit(f"Missing Android class descriptor: {name}")
-        expected = {"assets/" + path.relative_to(desk).as_posix(): path
-                    for path in desk.rglob("*") if path.is_file()}
-        actual = sorted(path for path in package.namelist() if path.startswith("assets/"))
-        if "assets/index.html" not in expected or actual != sorted(expected):
-            raise SystemExit("The APK assets differ from the built desk file list")
-        for name, path in expected.items():
-            if package.read(name) != path.read_bytes():
-                raise SystemExit(f"Changed Android asset: {name}")
-    print(f"Verified the offline practice desk, Kotlin bridge and {len(expected)} assets in {apk}")
+        if not any(b"Lorg/safevote/desk/VotingDesk;" in data for data in dex):
+            raise SystemExit("Missing the practice activity")
+        for symbol in (b"Lorg/safevote/desk/VotingDesk$Bridge;", b"Lorg/safevote/SafeVote;",
+                       b"addJavascriptInterface", b"SafeVoteAndroid", b"safeVoteReply"):
+            if any(symbol in data for data in dex):
+                raise SystemExit("The practice activity contains a native bridge")
+        if any(path.startswith("lib/") for path in package.namelist()):
+            raise SystemExit("Unexpected native library in the practice APK")
+        assets = [path for path in package.namelist() if path.startswith("assets/")]
+        if assets != ["assets/index.html"]:
+            raise SystemExit("Expected exactly one offline HTML asset")
+        if package.read("assets/index.html") != ballot.read_bytes():
+            raise SystemExit("Packaged page differs from the Format 2 practice ballot")
+    print(f"Verified the offline Format 2 practice ballot in {apk}")
 
 
 if __name__ == "__main__":

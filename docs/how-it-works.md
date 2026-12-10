@@ -82,7 +82,7 @@ The phone encrypts every option on the ballot as a hidden yes or no. It attaches
 
 On the review screen, choose **Check and discard draft**. The app opens that draft on your device, compares it with your marks and throws it away. To cast you review again and the device prepares a fresh encryption. This is a **draft check**. It works like a spot inspection: a draft that has been opened is never sent, and the device does not know in advance which draft you will inspect.
 
-**What you can check yourself.** Use the **Test that this device recorded my choices** section on the review screen of the voter site. [Run a complete rehearsal](remote-box.md#run-a-complete-rehearsal) starts one on your computer. The [practice desk](../ui/README.md) offers the same check under **How can I check the encryption?** A draft that fails the check stops the flow with a warning. The idea comes from [Benaloh's voter-initiated auditing](../references/protocols/casting-assurance-2007.pdf).
+**What you can check yourself.** Use the **Test that this device recorded my choices** section on the review screen of the voter site. [Run a complete rehearsal](remote-box.md#run-a-complete-rehearsal) starts one on your computer. A draft that fails the check stops the flow with a warning. The idea comes from [Benaloh's voter-initiated auditing](../references/protocols/casting-assurance-2007.pdf).
 
 **What it relies on.** The check runs in the same app on the same phone. It can catch a fault. It cannot catch software that lies about the result. The [design notes](remote-design.md#first-at-home-prototype-to-study) discuss independent checking as an option.
 

@@ -43,14 +43,10 @@ const rehearsal: Routes = [
     ...shared.filter((name) => name.endsWith(".woff2")),
   ]),
 ];
-// A separate static mirror can also publish the disk-only desk, licenses and offline page.
+// A separate static mirror can also publish licenses and offline page.
 const mirror = new Set([
   ...[...voter, ...organizer, ...rehearsal].map(([, file]) => file),
   "remote/offline.html",
-  "ui/web/index.html",
-  "ui/web/desk.css",
-  "ui/web/desk.js",
-  "ui/web/practice.js",
   "ui/web/fonts/source-sans-3-LICENSE.txt",
   "ui/web/fonts/stix-two-text-LICENSE.txt",
   "ui/web/shadcn-solid-LICENSE.md",

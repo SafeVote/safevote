@@ -19,7 +19,6 @@ import { buildDev } from "./build-dev.ts";
 import { withIntegrity } from "./integrity.ts";
 import { coreNotices, haclNotices } from "./web-notices.ts";
 
-// The bundled scripts also load from file:// and the two packaged WebViews.
 // Only emit the named public assets. No server code, secrets or source maps.
 const root = resolve(import.meta.dirname, "..");
 const { values, tokens } = parseArgs({
@@ -74,17 +73,12 @@ const out = join(root, "build/web");
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, "licenses"), { recursive: true });
 for (const { name, bytes } of notices) writeFileSync(join(out, "licenses", name), bytes);
-// How each page reaches a browser. A page that a service sends carries an
-// integrity value on every script and stylesheet tag. Chromium and WebKit
-// refuse every file that has one when the page was opened from disk, so a page
-// that runs from disk is written without them. The format 2 receipt page
-// embeds its own script and stylesheet under a hash-based policy.
-type Reach = "disk" | "service";
-const screens: [path: string, page: string, css: string, reach: Reach][] = [
-  ["ui/web", "desk", "desk", "disk"],
-  ["remote", "client", "style", "service"],
-  ["remote/organizer", "organizer", "organizer", "service"],
-];
+// Every served screen names hashed assets. The offline receipt checker
+// embeds its script and stylesheet under a hash-based policy.
+const screens = [
+  ["remote", "client", "style"],
+  ["remote/organizer", "organizer", "organizer"],
+] as const;
 // The organizer service sends these files from the top of its origin, so its
 // page names them without their folders: remote/organizer/server.ts.
 const organizerFiles = new Map([
@@ -111,7 +105,6 @@ function source(path: string): string {
 const entries = [
   "ui/web/example",
   "ui/web/verifier",
-  "ui/web/practice",
   "remote/protocol",
   "remote/vault",
   "remote/recount",
@@ -166,7 +159,7 @@ for (const [path, , css] of screens)
 cpSync("ui/web/fonts", join(out, "ui/web/fonts"), { recursive: true });
 cpSync("ui/components/LICENSE.md", join(out, "ui/web/shadcn-solid-LICENSE.md"));
 // Pages come last: an integrity value is the hash of a file that is already written.
-for (const [path, , , reach] of screens) {
+for (const [path] of screens) {
   const page = join(path, "index.html");
   let html = readFileSync(page, "utf8");
   if (path === "remote") {
@@ -176,12 +169,10 @@ for (const [path, , , reach] of screens) {
     );
     writeFileSync(join(out, path, "wasm.enabled"), "1");
   }
-  if (reach === "disk") cpSync(page, join(out, page));
-  else
-    writeFileSync(
-      join(out, page),
-      withIntegrity(html, (address) => builtFile(path, address)),
-    );
+  writeFileSync(
+    join(out, page),
+    withIntegrity(html, (address) => builtFile(path, address)),
+  );
 }
 await buildReceipt();
 console.log("Built local interfaces in build/web");

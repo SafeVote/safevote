@@ -1,12 +1,12 @@
 # Messages and locales
 
-Every string a person can read in the browser surfaces lives in a catalogue under [locales](locales/). English is the source and the only shipped locale. The [message layer](index.ts) has no dependencies, is bundled into each classic script and works from `file://`.
+Browser messages live in [locales](locales/) or directly in the registry files listed below. English is the source and the only shipped locale. The [message layer](index.ts) has no dependencies, is bundled into each classic script and works from `file://`.
 
 | Surface | Source catalogue | Registry | Used by |
 | --- | --- | --- | --- |
 | Voter site | [locales/en/voter.ts](locales/en/voter.ts) | [voter.ts](voter.ts) | [remote/client.tsx](../../remote/client.tsx) |
 | Organizer workspace | [locales/en/organizer.ts](locales/en/organizer.ts) | [organizer.ts](organizer.ts) | [remote/organizer/organizer.tsx](../../remote/organizer/organizer.tsx) |
-| Practice desk | [locales/en/desk.ts](locales/en/desk.ts) | [desk.ts](desk.ts) | [ui/web/desk.tsx](../web/desk.tsx) |
+| Offline practice ballot | [draft.ts](draft.ts) | [draft.ts](draft.ts) | [draft/view.tsx](../draft/view.tsx) |
 | Offline receipt | [locales/en/receipt.ts](locales/en/receipt.ts) | [receipt.ts](receipt.ts) | [receipt/view.tsx](../receipt/view.tsx) |
 | Offline comparison | [locales/en/compare.ts](locales/en/compare.ts) | [compare.ts](compare.ts) | [compare/view.tsx](../compare/view.tsx) |
 | Developer rehearsal | [locales/en/dev.ts](locales/en/dev.ts) | [dev.ts](dev.ts) | [scripts/dev/app.tsx](../../scripts/dev/app.tsx) |
@@ -53,7 +53,7 @@ TypeScript rejects an unknown key, a missing or misspelled parameter, a paramete
 2. Register it beside English in the surface registry: `createI18n({ en, fr })`.
 3. Keep every placeholder and tag of the English message. Add plural categories the language needs, such as `few` and `many`. A plain English string may become a plural object when the target language inflects it.
 4. Add both translations of `ballot.blank` to [the shared blank-choice names](../../remote/control/blank.ts). Run `node tests/test_control.ts` to check the registrar.
-5. Run `make check web` for Format 2. For the practice desk and older voter and organizer clients, also run `make legacy-web`. Run the browser tests, then review each surface in the new locale and in `en-XA`.
+5. Run `make check web` for Format 2. Run `make wasm-practice-test` for the offline ballot and `make legacy-web` for the older voter and organizer clients. Run the browser tests, then review each surface in the new locale and in `en-XA`.
 
 ## How a locale is chosen
 

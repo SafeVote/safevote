@@ -93,7 +93,8 @@
   "overrides": [
     {
       "files": [
-        "**/logic/**"
+        "**/logic/**",
+        "ui/*/session.ts"
       ],
       "rules": {
         "no-restricted-imports": [
@@ -224,7 +225,9 @@
     },
     {
       "files": [
-        "**/view/**"
+        "**/view/**",
+        "ui/*/view.tsx",
+        "remote/organizer/operation.tsx"
       ],
       "rules": {
         "no-restricted-imports": [
@@ -234,10 +237,16 @@
               {
                 "group": [
                   "**/logic/*",
-                  "**/logic/**"
+                  "**/logic/**",
+                  "**/session.ts",
+                  "**/operation-port.ts"
                 ],
                 "allowTypeImports": true,
                 "message": "A view is given its state. It may import the types of the logic and nothing else from it. See docs/interfaces.md."
+              },
+              {
+                "group": ["**/host.tsx", "**/app.tsx", "**/wasm/**", "**/transport.ts", "**/retry.ts", "**/local-files.ts", "**/operation-host.tsx"],
+                "message": "A view sends intents. Its host supplies the platform and Lean adapters. See docs/interfaces.md."
               }
             ]
           }
