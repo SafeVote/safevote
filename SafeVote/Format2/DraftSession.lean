@@ -122,4 +122,155 @@ def finishFrom (token : Token) (definition election evidence signature : Bytes) 
     let verified ← AdmissionReport.verify .test expected electionCode packet
     complete p verified signature
 
+/-! ## What follows from the result of the runtime swap -/
+
+section
+variable {pin' code' : Digest} {y : AdmissionWire.Input}
+  {before : AdmissionReport.Checked .test pin code x false}
+  {after : AdmissionReport.Checked .test pin' code' y false}
+  {p : Pending} {signature : Bytes} {out : Completed}
+
+/-- The five values fixed at review. The two reports may come from
+    independently supplied packets, pins and checkpoint signatures. -/
+def SameCheckpoint (left : AdmissionReport.Checked .test pin code x false)
+    (right : AdmissionReport.Checked .test pin' code' y false) : Prop :=
+  let a := left.timeline.checkpoint.checkpoint
+  let b := right.timeline.checkpoint.checkpoint
+  pin.val = pin'.val ∧ code.val = code'.val ∧ a.origin = b.origin ∧
+    a.size = b.size ∧ a.root = b.root
+
+private theorem identityOf_eq_iff :
+    identityOf before = identityOf after ↔ SameCheckpoint before after := by
+  simp only [identityOf, SameCheckpoint, Prefix.mk.injEq, Subtype.ext_iff]
+
+/-- A difference in any field stops the actual completion function
+    before authorization, proof replay or signature verification. -/
+private theorem complete_changed (stored : p.atReview = identityOf before)
+    (changed : ¬ SameCheckpoint before after) :
+    complete p after signature = .error "session.changed" := by
+  have mismatch : p.atReview ≠ identityOf after := by
+    rw [stored]
+    exact mt identityOf_eq_iff.mp changed
+  unfold complete
+  rw [ite_eq_left mismatch]
+  rfl
+
+private theorem complete_ok (stored : p.atReview = identityOf before)
+    (ok : complete p after signature = .ok out) : SameCheckpoint before after := by
+  apply Classical.byContradiction
+  intro changed
+  rw [complete_changed stored changed] at ok
+  cases ok
+
+end
+
+/- BaseIO is a state transformer. These statements reason pointwise about
+   the world passed to the actual operation and its returned world. They
+   do not assign a semantics to the runtime's opaque atomic swap. -/
+private theorem store_take (p : Pending) (w : Void IO.RealWorld) :
+    ∃ cell : IO.Ref (Option Pending),
+      (IO.mkRef (some p) : BaseIO _) w = ⟨cell, (store p w).state⟩ ∧
+      (store p w).val.take = cell.swap none := by
+  exact ⟨((IO.mkRef (some p) : BaseIO _) w).val, rfl, rfl⟩
+
+private theorem run_bind {α β : Type} (x : BaseIO α) (f : α → BaseIO β) (w : Void IO.RealWorld) :
+    (x >>= f) w = f (x w).val (x w).state := rfl
+
+private theorem cancel_step (t : Token) (w : Void IO.RealWorld) :
+    cancel t w = ⟨(match (t.take w).val with
+      | none => .error "session.consumed"
+      | some _ => .ok ()), (t.take w).state⟩ := by
+  unfold cancel
+  rw [run_bind]
+  cases (t.take w).val <;> rfl
+
+private theorem finish_step (t : Token) (w : Void IO.RealWorld)
+    (v : AdmissionReport.Checked .test pin code x false) (signature : Bytes) :
+    finish t v signature w = ⟨(match (t.take w).val with
+      | none => .error "session.consumed"
+      | some p => complete p v signature), (t.take w).state⟩ := by
+  unfold finish
+  rw [run_bind]
+  cases (t.take w).val <;> rfl
+
+private theorem finishFrom_step (t : Token) (w : Void IO.RealWorld)
+    (definition election evidence signature : Bytes) :
+    finishFrom t definition election evidence signature w = ⟨(match (t.take w).val with
+      | none => .error "session.consumed"
+      | some p => do
+        let expected ← DefinitionReport.digest definition
+        let electionCode ← DefinitionReport.digest election
+        let packet ← AdmissionWire.read evidence
+        let verified ← AdmissionReport.verify .test expected electionCode packet
+        complete p verified signature), (t.take w).state⟩ := by
+  unfold finishFrom
+  rw [run_bind]
+  cases (t.take w).val <;> rfl
+
+/-- No evidence parsing, signature checking or later state transition
+    occurs on any path after a take which returns none. -/
+private theorem taken_none {t : Token} {w : Void IO.RealWorld} (empty : (t.take w).val = none) :
+    cancel t w = ⟨.error "session.consumed", (t.take w).state⟩ ∧
+    (∀ {pin code : Digest} {x : AdmissionWire.Input}
+      (v : AdmissionReport.Checked .test pin code x false) (signature : Bytes),
+      finish t v signature w = ⟨.error "session.consumed", (t.take w).state⟩) ∧
+    (∀ definition election evidence signature,
+      finishFrom t definition election evidence signature w =
+        ⟨.error "session.consumed", (t.take w).state⟩) := by
+  simp only [cancel_step, finish_step, finishFrom_step, empty, and_self, implies_true]
+
+private theorem cancel_taken {t : Token} {w : Void IO.RealWorld} {p : Pending}
+    (taken : (t.take w).val = some p) :
+    cancel t w = ⟨.ok (), (t.take w).state⟩ := by
+  rw [cancel_step, taken]
+
+section
+variable {t : Token} {w : Void IO.RealWorld} {p : Pending}
+  {definition election evidence signature : Bytes}
+  {v : AdmissionReport.Checked .test pin code x false}
+
+/-- Decode the supplied evidence after taking the pending review. A
+    checked packet reaches exactly the same decision as direct finish. -/
+private theorem replay_checked (taken : (t.take w).val = some p)
+    (pinned : DefinitionReport.digest definition = .ok pin)
+    (coded : DefinitionReport.digest election = .ok code)
+    (packet : AdmissionWire.read evidence = .ok x)
+    (verified : AdmissionReport.verify .test pin code x = .ok v) :
+    finishFrom t definition election evidence signature w =
+      ⟨complete p v signature, (t.take w).state⟩ := by
+  rw [finishFrom_step, taken]
+  simp only [pinned, coded, packet, verified, Bind.bind, Except.bind]
+
+end
+
+/-- The runtime supplied the exact review to this call. This predicate
+    observes a take in the model. It cannot read or reset the live token. -/
+def TookReview {v : AdmissionReport.Checked .test pin code x false}
+    {handle : Digest} {credentialBody : Bytes}
+    {a : AuthenticatedDraft.Authorized v handle credentialBody}
+    (t : Token) (w : Void IO.RealWorld) (d : DraftBallot.Reviewed a.snapshot Audit.work) : Prop :=
+  (t.take w).val = some ⟨identityOf v, credentialBody, d.val, DraftBallot.signingInput d⟩
+
+section
+variable {t : Token} {w : Void IO.RealWorld} {v : AdmissionReport.Checked .test pin code x false}
+    {handle : Digest} {credentialBody : Bytes}
+    {a : AuthenticatedDraft.Authorized v handle credentialBody}
+    {d : DraftBallot.Reviewed a.snapshot Audit.work}
+    {definition election evidence signature : Bytes}
+
+theorem replay_changed {pin' code' : Digest} {y : AdmissionWire.Input}
+    {after : AdmissionReport.Checked .test pin' code' y false}
+    (taken : TookReview (a := a) t w d)
+    (pinned : DefinitionReport.digest definition = .ok pin')
+    (coded : DefinitionReport.digest election = .ok code')
+    (packet : AdmissionWire.read evidence = .ok y)
+    (verified : AdmissionReport.verify .test pin' code' y = .ok after)
+    (changed : ¬ SameCheckpoint v after) :
+    (finishFrom t definition election evidence signature w).val = .error "session.changed" := by
+  rw [replay_checked taken pinned coded packet verified]
+  exact complete_changed (p := ⟨identityOf v, credentialBody, d.val, DraftBallot.signingInput d⟩)
+    (signature := signature) rfl changed
+
+end
+
 end SafeVote.Format2.DraftSession

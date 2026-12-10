@@ -446,6 +446,26 @@ original revision. This is conditional on the signature verifier’s answer.
 It does not establish the cryptographic soundness of that verifier or
 model the session token, device, clock or changes to the log.
 
+[DraftSession](../SafeVote/Format2/DraftSession.lean) models the next
+step at the boundary with the runtime. `store_take` identifies the cell
+initialization and swap with an empty value. The three operation proofs
+track the returned state of that swap. Given an empty result, cancellation,
+direct completion and completion from bytes all return `session.consumed`.
+Given a pending review, cancellation succeeds. Neither completion path
+writes the draft back, even on a parse error or a refused signature.
+
+`replay_changed` covers the actual `finishFrom` call given a take of the
+reviewed draft, decoded pins and successfully checked evidence. A different
+definition pin, election code, log origin, size or root yields
+`session.changed` for every signature. New signatures on an unchanged
+checkpoint need not change those fields. Equality of the commitments
+does not establish freshness or rule out hash collisions.
+
+The proof does not model the heap. Lean exposes allocation and swap as
+opaque runtime primitives. Atomicity, the value seen by the next caller
+and the behavior of concurrent aliases still depend on that implementation.
+The native concurrency tests exercise this boundary.
+
 Run `make signed-ballot-test drivers=AuthenticatedDraft`. The
 [reissue test](../tests/AuthenticatedDraft.lean) uses three witnessed
 prefixes. An occupied slot refuses preparation. A signed reissue permits
