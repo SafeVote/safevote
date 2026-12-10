@@ -152,7 +152,16 @@ The [assurance notes](assurance.md) separate what is proven, what is tested and 
 
 ## Builds and releases
 
-- **Reproducible builds.** Measured on one machine in December 2026: the web bundles and the Lean verifier come out byte for byte identical across build directories, time zones, locales and two Node versions. The native library and the desk application carry build paths, and the container image and CI are not pinned. A first stage is **in progress**: a check that builds twice and compares, a manifest of hashes per release, pinned tools, and integrity attributes on the pages. After that: rebuilding and comparing in CI with signed provenance, a reproducible signed image, and a command that checks a deployment against a release. Not yet tried: a second machine, Linux, the container image, the Android application.
+- **Reproducible builds.** `make reproduce` builds a commit twice from nothing and compares the SHA-256 of every file that ships. The two builds differ in folder, time zone, locale and file mode mask. Measured on one Mac in December 2026: the web bundles, the Lean verifier, the host library and the desk application come out byte for byte the same, 45 files in all, and the web bundles also under two Node versions. A build writes a manifest of its hashes. Node, the CI actions and the container base images are pinned, the CI runner image is named by its release, and a served page names the hash of each script and stylesheet. [Reproducible builds](reproducible-builds.md) says how to check this and what a pass proves. Its [list of open work](reproducible-builds.md#open-work) says for each item below what is known and where to start. Open, each small unless noted:
+  - Run the check on Linux, then in CI. Nothing has been built twice on Linux, and no workflow runs the check.
+  - Compare the web bundles of a Linux build and a macOS build.
+  - Install Lean in CI and in the image from files with a checked hash. `scripts/install-lean.sh` does this and has run on macOS only. CI and the image still run the elan install script.
+  - A Linux host library that names no folder of the build machine. The macOS library names none.
+  - The browser's refusal of a changed file, `make integrity-browser-test`, as a step in CI.
+  - One macOS version in every compiled Lean module, so that the static libraries are the same between two Macs.
+  - A published, signed manifest for each release, with provenance from a rebuild in CI, and a command that checks a running service against it.
+  - A reproducible, signed container image. Medium. Its base images are pinned by digest. Its packages are not, and it has not been built twice and compared.
+  - Not yet tried: a second machine, Linux, the container image, the Android and iOS applications.
 
 ## Readiness for a real election
 
