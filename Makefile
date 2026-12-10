@@ -28,6 +28,8 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	node tests/test_recorded.ts
 	node tests/test_submission.ts
 	node tests/test_recording.ts
+	node tests/test_checkpoint_signing.ts
+	node tests/test_recording_store.ts
 	node tests/test_tally.ts
 	node tests/test_definition.ts
 	node tests/test_amended.ts
@@ -133,6 +135,7 @@ spec: specs/node_modules/.safevote-stamp
 	node specs/check.ts
 
 spec-test: build specs/node_modules/.safevote-stamp
+	node specs/mbt/recording.ts
 	node specs/mbt/intake.ts
 
 spec-verify: specs/node_modules/.safevote-stamp
@@ -407,6 +410,8 @@ verify-amended-canvass: build
 check-submission: build
 	node tests/test_submission.ts
 	node tests/test_recording.ts
+	node tests/test_checkpoint_signing.ts
+	node tests/test_recording_store.ts
 
 .PHONY: verify-admissions
 verify-admissions: build

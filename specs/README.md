@@ -1,6 +1,6 @@
 # Protocol models
 
-The Lean proofs in this repository are about what a verifier computes from a finished record. These models are about how the record is made while requests arrive twice or at once, replies are lost, processes stop, the clock passes the deadline, a second writer appears or a witness loses its files.
+Lean implements ballot preparation, admission and the public verifier. Its proofs cover specific computations, including how a signed append preserves the prior log. Quint models how the service coordinates those operations while requests arrive twice or at once, replies are lost, processes stop, the clock passes the deadline, a second writer appears or a witness loses its files.
 
 Each model is a [Quint](https://quint-lang.org) module that transcribes the checks the code makes, in the order the code makes them. A model checker then visits the states those checks allow. Three kinds of result appear below and they are not the same thing.
 
@@ -16,6 +16,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 
 | Model | Code it describes | Left out |
 | --- | --- | --- |
+| [recording.qnt](recording.qnt) | [Format 2 local recording](../remote/format2/store.ts), including reservation before signing, optimistic head checks, recovery and exact retries | Authentication and byte checks are Lean verdicts. Storage rollback, witness equivocation, clock policy and liveness are outside the model. |
 | [verifier.qnt](verifier.qnt) | `nextRevision`, `replace`, `Board.admit` and `Board.status` in [Recount.lean](../SafeVote/Box/Recount.lean), `ticket` in [Protocol.lean](../SafeVote/Box/Protocol.lean) | Cryptography. A signature or proof is valid or it is not. |
 | [admission.qnt](admission.qnt) | The checks of `accept` in [remote/intake.ts](../remote/intake.ts), as pure functions in the code's order | |
 | [intake.qnt](intake.qnt) | `openIntake` in remote/intake.ts: `accept` in its two parts around the Lean check, `lookup`, `freeze`, restart | HTTP framing and limits, the status nonce, the bytes of the exported board |
@@ -27,6 +28,7 @@ Each file opens with the code it follows and the abstraction it makes. The failu
 
 | Model | Failure actions |
 | --- | --- |
+| recording | Two workers competing for the same head, identical and rival submissions, stale requests, lost or malformed witness replies, restart and a lost answer after commit. |
 | intake | A request that arrives twice or while another is at the verifier, a lost reply followed by a retry, a restart that drops the requests in flight, an export that stops after the frozen flag commits, the clock passing the deadline, a clock that steps back. Outside the assumptions: a database file restored to an earlier state. |
 | hosted | Two workers on one slot with different signatures, a worker that stops between any two calls, an archive write whose reply is lost, a retry at any point, a clock that steps back. Outside the assumptions: a primary restored without rows, an archive that loses objects, both together. |
 | witness | A faulty witness whose signature exists on every board, an intake that shows any board to any witness. Outside the assumptions: two faulty witnesses, an honest witness that loses its files. |
@@ -35,6 +37,19 @@ Each file opens with the code it follows and the abstraction it makes. The failu
 ## Properties
 
 The first column is the name of the invariant in the model. The last column names the existing test that exercises the same behaviour in the code, by the refusal or state it asserts.
+
+### Format 2 recording
+
+The [Lean transition](../SafeVote/Format2/Recording.lean) establishes the contents of one valid append. The [Quint model](recording.qnt) assumes valid verdicts and atomic durable transactions, then asks what can happen if different workers stop between steps. Two distinct valid packets and one invalid packet are available to two workers. Signatures identify distinct valid ways to witness the same text.
+
+| Invariant | What must hold |
+| --- | --- |
+| `pendingIsCurrent`, `durableReservation` | A single current reservation persists until the matching commit. |
+| `reservedBeforeWitness`, `noRivalSigned` | Every request to sign has a reservation. The service never asks for two different children of one head. |
+| `verifiedBeforeRelease`, `witnessedPrefix` | Every delivered result is checked and committed. The saved results correspond to the ordered prefix, one per packet. |
+| `stableRetry` | An exact retry gets the originally committed result, even with an old expected head. |
+
+Run `node specs/check.ts verify recording step` after installing Veil. Run `make check-submission` to exercise [the SQLite implementation](../tests/test_recording_store.ts) with actual signed evidence. There is no timeout that silently abandons a reservation. A missing witness can stall recording. Safety and progress are separate questions.
 
 ### Local intake
 
@@ -97,7 +112,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The counts are from one run of each.
 
-All six files typecheck. The 62 scenario tests pass, 15 for intake, 16 for hosted, 6 for witness and 25 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All seven files typecheck. The 66 scenario tests cover 4 for recording, 15 for intake, 16 for hosted, 6 for witness and 25 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -105,6 +120,7 @@ Random walks from a fixed seed. None violated an invariant.
 
 | Instance | Relation | Walks | Steps | Invariants |
 | --- | --- | --- | --- | --- |
+| `recording` | `step` | 1000 | 40 | 7 |
 | `intake` | `step` | 5000 | 30 | 13 |
 | `intake` | `stepSkew` | 3000 | 30 | 13 |
 | `hosted` | `step` | 2000 | 40 | 17 |
@@ -113,12 +129,13 @@ Random walks from a fixed seed. None violated an invariant.
 | `handoff` | `step` | 200 | 40 | 16 |
 | `handoff` | Seven fault relations | 40 each | 40 | Those that hold under each |
 
-These instances are larger than the enumerated ones. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
+Recording uses the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
 
 ### Every state at a bound
 
 | Instance | Relation | States | Invariants that hold |
 | --- | --- | --- | --- |
+| `recording` | `step` | 5,243 | All 7 |
 | `intakeSmall` | `step` | 557,792 | All 13 |
 | `intakeSmall` | `stepSkew` | 1,763,232 | All 13 |
 | `hostedSmall` | `step` | 113,180 | All 17 |
@@ -205,7 +222,7 @@ node specs/check.ts verify handoff stepClone   # one step relation of one model
 PG_BINDIR=... ./deploy/test-postgres.sh specs/mbt/handoff.ts
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` makes 57 model checker runs, compiles a checker for each, and then checks the proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` makes 58 model checker runs, compiles a checker for each, and then checks the proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
 
 One check by hand, from `specs/`:
 
@@ -218,6 +235,8 @@ PATH="$HOME/.elan/bin:$PATH" npx quint verify witness.qnt --backend veil --main 
 Put the model file before `--invariants`. Pass `--backend typescript` to `run` and `test`: the default backend downloads a separate evaluator.
 
 ## How the models are tied to the code
+
+[mbt/recording.ts](mbt/recording.ts) asks Quint for the eleven states of `concurrentRetryTest`. Two connections to the real SQLite store pause at the signing callback. A third connection inspects the pending and committed bytes. Lean checks two valid line orders of the same signed note. Releasing the workers in model commit order must give the first committed history to both and to a stale-head retry. The test observes transaction boundaries and checks both signatures separately, without instrumenting the verifier. This is one concrete trace, not all 5,243 model states.
 
 [mbt/intake.ts](mbt/intake.ts) asks the simulator for 300 runs of intake.qnt, 20 steps each, from two fixed seeds: 240 walks of `explore` from the opening of the window and 60 walks of `stepSkew`. It replays each run against `openIntake` on a temporary SQLite file with real encrypted returns, real receipts and the real Lean check. The verifier process is held open so that a second request, the deadline or a restart can arrive between the two parts of `accept`, as in the model. After every step it compares the reply, the refusal code, the receipt fields and signature, and what SQLite holds: the rows, the frozen flag, the close and the deadline's latch, read through a second connection. A difference prints the trace and keeps the database.
 

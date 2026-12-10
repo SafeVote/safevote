@@ -32,3 +32,14 @@ The [reader](../../SafeVote/Format2/SubmissionWire.lean) requires exact EOF and 
 `check-recording test PIN CODE` takes a framed SVA1 history, a framed SVB1 return, then the raw signed note through EOF (at most 1 MiB). Lean reconstructs the entire next SVA1, checks its witness quorum and root, and compares the signed text with the proposal. It preserves prior attachments. The two pins must be obtained independently as before.
 
 On success the JSON includes `check` set to `recorded`, the position, revision and tracker, the new root and the new SVA1 bytes as base64 `history`. [Recorded.exactBytes and Recorded.appended](../../SafeVote/Format2/Recording.lean) relate those bytes to the submitted candidate and the new checkpoint. The [tests](../../tests/test_recording.ts) exercise two different positions and compare the entire packet against an independent encoding. This evidence establishes recording in that witnessed view. It cannot establish freshness, durable storage or final counting.
+
+## Local test storage
+
+[openRecordingStore](../../remote/format2/store.ts) creates a database exclusively when given an initial verified SVA1. Reopening requires the same definition pin and election code. The host snapshots the submitted bytes before doing asynchronous work.
+
+1. Look for an exact recorded return. Recheck its original signed extension and return the same witnessed bytes on retry, even after the current head changes.
+2. Otherwise check the expected size and root and ask Lean for a proposal. In a write transaction, recheck the head and reserve that one candidate. A different pending candidate blocks a competing writer.
+3. Give the proposed text to the signing callback outside the transaction. After any interruption, `resume` rechecks the reserved ballot against the prior history and requests the same checkpoint. A refusal or missing witness leaves the reservation in place.
+4. Lean checks the signed extension. One transaction stores the new SVA1 and the note for that slot. Concurrent identical requests return the first committed history even if another signature set was also valid.
+
+This small synthetic store keeps every complete history. It assumes a single durable database, without rollback or cloning. No voter receipt UI, external archive, election clock or independent witness service is implied. [The Quint model](../../specs/README.md#format-2-recording) states the safety assumptions.

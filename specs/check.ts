@@ -125,6 +125,21 @@ const restored = [
 
 const relations: Relation[] = [
   {
+    file: "recording",
+    step: "step",
+    holds: [
+      "pendingIsCurrent",
+      "durableReservation",
+      "reservedBeforeWitness",
+      "noRivalSigned",
+      "verifiedBeforeRelease",
+      "stableRetry",
+      "witnessedPrefix",
+    ],
+    simulate: ["recording", 1000, 40],
+    enumerate: ["recording"],
+  },
+  {
     file: "intake",
     step: "step",
     holds: intake,
@@ -331,13 +346,14 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["recording", "recording"],
   ["intake", "intake"],
   ["hosted", "hosted"],
   ["witness", "witness"],
   ["witness", "witnessTwoFaulty"],
   ["handoff", "handoff"],
 ] as const;
-const files = ["verifier", "admission", "intake", "hosted", "witness", "handoff"];
+const files = ["verifier", "admission", "intake", "hosted", "witness", "handoff", "recording"];
 /** Proved for every value of the constants of `witnessGeneral`, by proofs/witness.lean. */
 const proved = ["oneCertifiedClose", "certifiedPrefixesOrdered", "closeExtendsCertifiedPrefixes"];
 

@@ -6,6 +6,10 @@ The original plaintext tally starts with an externally supplied manifest and a b
 
 The [candidate reader](../SafeVote/Format2/SubmissionWire.lean) carries a proof that the log entry has its canonical bytes. Given a checked test-election history, [Candidate.transition](../SafeVote/Format2/Submission.lean) links the proposed change to the next revision, active credential and registered style, and preserves every other account. It reuses the account update checked by the public replay. The [session test](../tests/AuthenticatedDraft.lean) feeds completed ballot bytes into this check. [CLI tests](../tests/test_submission.ts) cover tampering and replay. These statements do not prove a row was durably appended or witnessed. See the [wire contract](spec/submission-wire.md).
 
+## Format 2 recording across a restart
+
+[Recorded.prefix](../SafeVote/Format2/Recording.lean) identifies the old root and exact appended entry in the returned history. `Recorded.appended` proves the new size and root. Both statements rely on accepted input and replay. They do not prove SQLite durability. The [Quint model](../specs/README.md#format-2-recording) explores worker interleavings under a durable transaction assumption. [SQLite tests](../tests/test_recording_store.ts) interrupt the process before and after commit, abort a transaction between writes and race two valid signatures. The [signing test](../tests/test_checkpoint_signing.ts) uses fresh ephemeral keys and checks their signatures in Lean. The recording tests use pre-signed histories.
+
 ## What Lean checks
 
 | Property | Checked declaration |

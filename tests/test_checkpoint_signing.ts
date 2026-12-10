@@ -1,0 +1,116 @@
+// Every private key is ephemeral. Only public requests enter the Lean driver.
+import assert from "node:assert/strict";
+import { createPublicKey, generateKeyPairSync } from "node:crypto";
+import { printNote, readNote, treeHash } from "../engine/log.ts";
+import {
+  generateTestKey,
+  signCheckpoint,
+  testPublicKey,
+  type TestCheckpoint,
+} from "../remote/format2/checkpoint.ts";
+import { hex, unhex } from "./log/answer.ts";
+import { leanReplies } from "./log/lean.ts";
+
+const origin = "log.example/lock";
+const nameHex = (name: string) => hex(Buffer.from(name));
+const entries = ["first", "next", "last"].map((value) => Buffer.from(value));
+const root = treeHash(entries);
+const checkpoint = {
+  origin: nameHex(origin),
+  size: String(entries.length),
+  root: hex(root),
+  extensions: [],
+};
+const [printed] = await leanReplies([
+  ["checkpoint-print", checkpoint.origin, checkpoint.size, checkpoint.root, []],
+]);
+assert(printed?.ok && typeof printed.result === "string");
+const text = unhex(printed.result);
+const intake = { key: generateTestKey(), signedAt: 1800000001 };
+const east = { key: generateTestKey(), name: "witness.example/east", signedAt: 1800000002 };
+const west = { key: generateTestKey(), name: "witness.example/west", signedAt: 1800000003 };
+const request: TestCheckpoint = { mode: "test", origin, text, intake, witnesses: [east, west] };
+const trust = [
+  checkpoint.origin,
+  hex(testPublicKey(intake.key)),
+  [east, west].map(({ key, name }) => [nameHex(name), hex(testPublicKey(key))]),
+  "2",
+];
+const note = await signCheckpoint(request);
+const parsed = readNote(note);
+assert.deepEqual(parsed.text, text);
+assert.deepEqual(
+  parsed.lines.map((l) => l.name),
+  [origin, east.name, west.name],
+);
+const verify = (bytes: Uint8Array) => ["checkpoint-sv2", trust, hex(bytes)];
+const tamper = (index: number, at: number) => {
+  const changed = readNote(note);
+  const signature = changed.lines[index]?.signature;
+  assert(signature && at < signature.length);
+  signature[at] = (signature[at] ?? 0) ^ 1;
+  return verify(printNote(changed));
+};
+const badSignature = { ok: false, error: "log.signature" };
+assert.deepEqual(
+  await leanReplies([
+    verify(note),
+    verify(await signCheckpoint({ ...request, witnesses: [east] })),
+    tamper(0, 7),
+    tamper(1, 8),
+    tamper(2, 3412),
+    verify(
+      printNote({
+        ...parsed,
+        text: Buffer.from(Buffer.from(text).toString().replace("\n3\n", "\n4\n")),
+      }),
+    ),
+  ]),
+  [
+    {
+      ok: true,
+      result: {
+        checkpoint,
+        log: ["1800000001"],
+        cosigners: ["0", "1"],
+        times: [["1800000002"], ["1800000003"]],
+      },
+    },
+    { ok: false, error: "log.cosignature" },
+    badSignature,
+    badSignature,
+    badSignature,
+    badSignature,
+  ],
+);
+
+for (const change of [
+  { origin: "log.example/other" },
+  { text: text.slice(0, -1) },
+  { text: Buffer.concat([text, Buffer.from("unsigned extension\n")]) },
+  { witnesses: [] },
+  { witnesses: [east, east] },
+  { witnesses: [{ ...east, name: origin }] },
+  { witnesses: [{ ...east, name: "bad name" }] },
+  { witnesses: [{ ...east, signedAt: -1 }] },
+  { witnesses: [{ ...east, signedAt: Number.MAX_SAFE_INTEGER + 1 }] },
+  { witnesses: [{ ...east, key: { ...east.key, p384: intake.key.p384 } }] },
+  { witnesses: [{ ...east, key: { ...east.key, mlDsa: intake.key.mlDsa } }] },
+  { intake: { ...intake, key: { ...intake.key, mlDsa: createPublicKey(intake.key.mlDsa) } } },
+  {
+    intake: {
+      ...intake,
+      key: {
+        ...intake.key,
+        p384: generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey,
+      },
+    },
+  },
+])
+  await assert.rejects(signCheckpoint({ ...request, ...change }));
+// A JavaScript caller cannot opt into live signing by bypassing the TS type.
+// @ts-expect-error Only synthetic elections are supported.
+await assert.rejects(signCheckpoint({ ...request, mode: "live" }));
+console.log(
+  "Synthetic checkpoints: Lean accepted fresh intake and witness signatures and rejected changed metadata, key components and missing quorum.",
+);

@@ -10,7 +10,7 @@
 // A composite has two types here, as ECDSA has: `composite:` takes the curve part as
 // fixed-width r ‖ s, which is what a record carries, and `composite-der:` takes it as DER,
 // which is what the RFC carries.
-import { createHash } from "node:crypto";
+import { representative, signComposite } from "../../remote/format2/composite.ts";
 import type { Rng } from "../fuzz/prng.ts";
 import {
   curves,
@@ -122,14 +122,7 @@ const algorithms: readonly Algorithm[] = [
 /** The two types of the record format: this composite, and it with this third part. */
 const recordAlgorithm = need(algorithms[2]);
 const recordThird = need(slhDsaSets[1]);
-const prefix = ascii("CompositeAlgorithmSignatures2025");
 const empty = new Uint8Array(0);
-
-/** RFC 10073, Section 3.3, step 3: the message representative M'. */
-function representative(algorithm: Algorithm, M: Uint8Array, ctx: Uint8Array): Uint8Array {
-  const digest = createHash(algorithm.ph).update(M).digest();
-  return concat(prefix, ascii(algorithm.label), Uint8Array.of(ctx.length & 0xff), ctx, digest);
-}
 
 const isDer = (signed: Signed): boolean => signed.type.startsWith("composite-der:");
 /** Where the curve part of a signature ends: at the end in the DER form, after r and s else. */
@@ -196,13 +189,11 @@ function signedBy(
   M: Uint8Array,
   ctx: Uint8Array,
 ): Signed {
-  const Mr = representative(algorithm, M, ctx);
-  const lattice = mlDsaSign(keys.mlDsa, Mr, ascii(algorithm.label));
   const signed = {
     type: `${der ? "composite-der" : "composite"}:${algorithm.name}`,
     pk: concat(keys.mlDsa.pk, keys.ecdsa.pk),
     M,
-    sig: concat(lattice, ecdsaSign(keys.ecdsa, algorithm.curve.hash, Mr, der)),
+    sig: signComposite(algorithm, keys.mlDsa.privateKey, keys.ecdsa.privateKey, M, ctx, der),
     ctx,
   };
   keysOf.set(signed, keys);
