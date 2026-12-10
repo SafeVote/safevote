@@ -12,7 +12,8 @@ The codecs follow the conventions of chapter 2 of the format 2 specification. A
 boolean is the integer 0 or 1. An optional value is an array of no item or one.
 An enumeration is one of a list of texts. A token is 1 to 64 bytes of ASCII
 letters, digits and `-`, `.`, `_`, `:`. Other text has no C0 or C1 control
-character. A record is an array with one item for each field in order. A row is
+character. A record is an array with one item for each field in order. A choice
+uses a token in that array to select the fields that follow it. A row is
 `[type, version, body]` and its codec is chosen by the first two. A structure
 of one's own gets its codec from a tuple with `iso`, whose two obligations are
 closed by `rfl`. -/
@@ -458,50 +459,50 @@ def Codec.record {α : Type} (fields : Fields α) : Codec α where
       simp only [fields.enc_dec vs a h]
     | _ => cases h
 
-/-! ## Rows -/
+/-! ## Disjoint alternatives -/
 
-/-- The kinds of row a reader knows. Each kind has a type, a version and a
-    codec for its body. -/
-structure Rows (α : Type) where
-  /-- The pairs of type and version that are known. -/
-  keys : List (Token × UInt64)
-  /-- The type and version a value is written under. -/
-  key : α → Token × UInt64
-  /-- The body that stands for a value. -/
-  body : α → Value
-  /-- The value that a body stands for under a type and version. -/
-  dec : Token × UInt64 → Value → Except Refusal α
-  /-- Every value is written under a known type and version. -/
+/-- A table dispatches on a key before reading the corresponding payload.
+    Rows use a type and version. Inside a record a token selects the remaining
+    fields. Both use the same proof that their alternatives are disjoint. -/
+structure Alternatives (Key Body α : Type) where
+  /-- The keys the reader knows. -/
+  keys : List Key
+  /-- The key a value is written under. -/
+  key : α → Key
+  /-- The payload that stands for a value under its key. -/
+  body : α → Body
+  /-- The value a payload stands for under a key. -/
+  dec : Key → Body → Except Refusal α
+  /-- Every value is written under a known key. -/
   key_mem : ∀ a, key a ∈ keys
   /-- Reading what was written returns the value. -/
   dec_enc : ∀ a, dec (key a) (body a) = .ok a
-  /-- A body that reads as a value is what writing that value gives. -/
+  /-- Accepted keys and payloads are exactly what writing the value gives. -/
   enc_dec : ∀ k v a, dec k v = .ok a → key a = k ∧ body a = v
 
-namespace Rows
+namespace Alternatives
 
-variable {α β : Type}
+variable {Key Body α β : Type} [DecidableEq Key]
 
-/-- One kind of row. -/
-def one (type : String) (version : UInt64) (c : Codec α)
-    (htype : isToken type = true := by decide) : Rows α where
-  keys := [(⟨type, htype⟩, version)]
-  key _ := (⟨type, htype⟩, version)
-  body := c.enc
-  dec k v := if k = (⟨type, htype⟩, version) then c.dec v else .error .unknownRow
+/-- A single alternative with its payload codec's two inverse laws. -/
+def one (tag : Key) (unknown : Refusal) (write : α → Body) (read : Body → Except Refusal α)
+    (roundTrip : ∀ a, read (write a) = .ok a)
+    (canonical : ∀ v a, read v = .ok a → write a = v) : Alternatives Key Body α where
+  keys := [tag]
+  key _ := tag
+  body := write
+  dec k v := if k = tag then read v else .error unknown
   key_mem _ := List.mem_singleton.mpr rfl
-  dec_enc a := by
-    simp only [↓reduceIte, c.dec_enc]
+  dec_enc a := by simp only [↓reduceIte, roundTrip]
   enc_dec k v a h := by
     split at h
     · rename_i hk
-      exact ⟨hk.symm, c.enc_dec v a h⟩
+      exact ⟨hk.symm, canonical v a h⟩
     · cases h
 
-/-- The kinds of one table and then those of another. No type and version may
-    be in both. -/
-def or (first : Rows α) (second : Rows β)
-    (hdisjoint : ∀ k ∈ second.keys, k ∉ first.keys := by decide) : Rows (α ⊕ β) where
+/-- Dispatch by key only. A failing payload is never retried as another case. -/
+def or (first : Alternatives Key Body α) (second : Alternatives Key Body β)
+    (hdisjoint : ∀ k ∈ second.keys, k ∉ first.keys) : Alternatives Key Body (α ⊕ β) where
   keys := first.keys ++ second.keys
   key
     | .inl a => first.key a
@@ -538,6 +539,76 @@ def or (first : Rows α) (second : Rows β)
       · rename_i b hb
         cases h
         exact second.enc_dec k v b hb
+
+end Alternatives
+
+/-! ## Choices inside a record -/
+
+/-- A token selects a run of fields in the same array. -/
+abbrev Choices (α : Type) := Alternatives Token (List Value) α
+
+namespace Choices
+
+variable {α β : Type}
+
+/-- One tag followed by exactly the fields of that alternative. -/
+def one (tag : String) (fields : Fields α) (htag : isToken tag = true := by decide) :
+    Choices α :=
+  Alternatives.one ⟨tag, htag⟩ .unknownValue fields.enc fields.dec fields.dec_enc fields.enc_dec
+
+/-- Join alternatives only when no token names two cases. -/
+def or (first : Choices α) (second : Choices β)
+    (hdisjoint : ∀ k ∈ second.keys, k ∉ first.keys := by decide) : Choices (α ⊕ β) :=
+  Alternatives.or first second hdisjoint
+
+end Choices
+
+/-- A tagged choice at the current field. Common fields can precede it with
+    `Fields.field`. Each alternative describes the rest of the record, with no
+    extra array around the payload. -/
+def Fields.choice {α : Type} (table : Choices α) : Fields α where
+  enc a := .text (table.key a).val :: table.body a
+  dec
+    | [] => .error .wrongLength
+    | .text tag :: vs =>
+      if htag : isToken tag = true then
+        if ⟨tag, htag⟩ ∈ table.keys then table.dec ⟨tag, htag⟩ vs
+        else .error .unknownValue
+      else .error .token
+    | _ :: _ => .error .wrongType
+  dec_enc a := by
+    simp only [(table.key a).property, ↓reduceDIte, Subtype.eta,
+      table.key_mem a, ↓reduceIte, table.dec_enc]
+  enc_dec vs a h := by
+    split at h
+    · cases h
+    · split at h
+      · split at h
+        · obtain ⟨hkey, hbody⟩ := table.enc_dec _ _ _ h
+          simp only [hkey, hbody]
+        · cases h
+      · cases h
+    · cases h
+
+/-! ## Rows -/
+
+/-- Row types and versions paired with their body codecs. -/
+abbrev Rows (α : Type) := Alternatives (Token × UInt64) Value α
+
+namespace Rows
+
+variable {α β : Type}
+
+/-- One kind of row. -/
+def one (type : String) (version : UInt64) (c : Codec α)
+    (htype : isToken type = true := by decide) : Rows α :=
+  Alternatives.one (⟨type, htype⟩, version) .unknownRow c.enc c.dec c.dec_enc c.enc_dec
+
+/-- The kinds of one table and then those of another. No type and version may
+    be in both. -/
+def or (first : Rows α) (second : Rows β)
+    (hdisjoint : ∀ k ∈ second.keys, k ∉ first.keys := by decide) : Rows (α ⊕ β) :=
+  Alternatives.or first second hdisjoint
 
 end Rows
 

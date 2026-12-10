@@ -1,4 +1,5 @@
 import SafeVote.Cbor.Rows
+import SafeVote.Cbor.Codec
 
 /-! Raw bytes chosen independently of the encoder. -/
 
@@ -10,7 +11,51 @@ private def reject (limits : Limits) (bytes : ByteArray) (expected : Refusal) : 
   | .error e => unless e == expected do
     throw (IO.userError s!"expected {expected.code}, got {e.code}")
 
+-- Synthetic alternatives in a flat record. The first field is common.
+-- The tag decides which fields follow, including a branch with no payload.
+private abbrev Selected := UInt64 × ((Bool × Unit) ⊕ (UInt64 × Unit) ⊕ Unit)
+
+private def selected : Codec Selected :=
+  Codec.record (.field .uint64 (.choice
+    (.or (.one "a" (.field .bool .nil))
+      (.or (.one "b" (.field .uint64 .nil)) (.one "c" .nil)))))
+
+-- A tag can also occupy the first field. The selected fields stay flat.
+example : (Codec.record (.choice (.or (.one "a" (.field .bool .nil)) (.one "c" .nil)))).enc
+    (.inl (true, ())) = .array [.text "a", .uint 1] := rfl
+
+-- Reusing a tag cannot meet the disjointness condition of Choices.or.
+example : ¬ (∀ k ∈ (Choices.one "a" .nil).keys,
+    k ∉ (Choices.one "a" (.field .bool .nil)).keys) := by decide
+
+private def checkChoices : IO Unit := do
+  let limits : Limits := ⟨2, 8⟩
+  let accept := fun (raw : Array UInt8) (value : Selected) => do
+    unless selected.encode value == ⟨raw⟩ do throw (IO.userError "choice encoding")
+    let .ok found := selected.decode limits ⟨raw⟩
+      | throw (IO.userError "choice refused")
+    unless found == value do throw (IO.userError "wrong choice")
+  let refuse := fun (raw : Array UInt8) (expected : Refusal) => do
+    match selected.decode limits ⟨raw⟩ with
+    | .ok _ => throw (IO.userError s!"expected {expected.code}, accepted a choice")
+    | .error e => unless e == expected do
+      throw (IO.userError s!"expected {expected.code}, got {e.code}")
+  accept #[0x83, 7, 0x61, 0x61, 1] (7, .inl (true, ()))
+  accept #[0x83, 7, 0x61, 0x62, 2] (7, .inr (.inl (2, ())))
+  accept #[0x82, 7, 0x61, 0x63] (7, .inr (.inr ()))
+  refuse #[0x81, 7] .wrongLength
+  refuse #[0x82, 7, 0] .wrongType
+  refuse #[0x82, 7, 0x61, 0x20] .token
+  refuse #[0x82, 7, 0x61, 0x64] .unknownValue
+  refuse #[0x82, 7, 0x61, 0x61] .wrongLength
+  refuse #[0x83, 7, 0x61, 0x63, 0] .wrongLength
+  -- The payload 2 would be valid for b. A failed a must never fall back to b.
+  refuse #[0x83, 7, 0x61, 0x61, 2] .outOfRange
+  refuse #[0x83, 7, 0x61, 0x61, 0x81, 1] .wrongType
+  refuse #[0x83, 7, 0x61, 0x62, 0x18, 2] .notShortest
+
 def main : IO Unit := do
+  checkChoices
   let .ok #[] := decodeRows ⟨0, 0⟩ .empty
     | throw (IO.userError "empty sequence")
   -- Four rows, each at most three bytes. An LF inside a byte string is data.
