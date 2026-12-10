@@ -1,29 +1,19 @@
-// One local operator controls every role and a simulated clock. Keep this
-// separate from deployed servers. No route accepts a path, command or key file.
+// Loopback only. The bearer lets one local user exercise every synthetic
+// role. Routes never accept a key, executable or filesystem path.
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { openIntake } from "../../remote/intake.ts";
-import { finish, setup, type Manifest } from "../../remote/operations.ts";
-import { auditRecord, type Recount } from "../../remote/evidence.ts";
-import { audit, read, type Receipt } from "../../remote/shared.ts";
+import { isFields, type Fields } from "../../remote/results.ts";
+import { openRehearsal, type PublicAccount, type Rehearsal, type View } from "./election.ts";
 
-const manifest: Manifest = {
-  title: "Cedar County library vote",
-  contests: [["Should the library open on Sundays?", ["Yes", "No"]]],
-};
 const assets = new Map([
   ["/", "scripts/dev/index.html"],
   ...[
     "scripts/dev/style.css",
     "scripts/dev/app.js",
-    "remote/protocol.js",
-    "remote/recount.js",
-    "ui/web/example.js",
-    "ui/web/verifier.js",
     "ui/web/fonts/source-sans-3.woff2",
     "ui/web/fonts/stix-two-text.woff2",
   ].map((name): [string, string] => ["/" + name, name]),
@@ -34,8 +24,9 @@ const types = new Map([
   ["js", "text/javascript; charset=utf-8"],
   ["woff2", "font/woff2"],
 ]);
-const openTime = 1_700_000_000;
-const isList = (value: unknown): value is unknown[] => Array.isArray(value);
+const routes = new Set(["/api/start", "/api/sign", "/api/cast", "/api/replace", "/api/finish"]);
+const mib = 1024 * 1024;
+const encodedLimit = (bytes: number) => Math.ceil(bytes / 3) * 4;
 
 class RequestError extends Error {
   status: number;
@@ -44,119 +35,138 @@ class RequestError extends Error {
     this.status = status;
   }
 }
+function invalid(): never {
+  throw new RequestError(400, "invalid-request");
+}
+function shape(x: Fields, ...keys: string[]) {
+  if (Object.keys(x).length !== keys.length || !keys.every((key) => Object.hasOwn(x, key)))
+    invalid();
+}
+function hex(value: unknown): string {
+  if (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)) invalid();
+  return value;
+}
+function head(value: unknown) {
+  if (!isFields(value)) invalid();
+  const { size, root } = value;
+  shape(value, "size", "root");
+  if (typeof size !== "number" || !Number.isInteger(size) || size < 1 || size > 256) invalid();
+  return { size, root: hex(root) };
+}
+function binary(value: unknown, max: number) {
+  if (typeof value !== "string" || !value.length) invalid();
+  if (value.length > encodedLimit(max)) throw new RequestError(413, "request-too-large");
+  const data = Buffer.from(value, "base64");
+  if (data.length > max) throw new RequestError(413, "request-too-large");
+  if (data.toString("base64") !== value) invalid();
+  return data;
+}
+function voter({ handle, credential }: PublicAccount) {
+  return { handle: handle.toString("base64"), credential: credential.toString("base64") };
+}
+function view({ size, root, history }: View) {
+  return { size, root, history: history.toString("base64") };
+}
 
-// The shared intake and verifier report refusals as plain Errors. Keep the
-// recognized names explicit. A new error, a runtime exception or a database
-// fault is never evidence against a ballot. Never log an exception, URL,
-// header, path, packet or verifier output.
-const ballotChecks = new Set([
-  "unknown-key",
-  "invalid-envelope",
-  "invalid-voter-signature",
-  "revision-conflict",
-  "outside-window",
-  "invalid-ballot-shape",
-  "invalid-contest",
-  "wrong-contest-size",
-  "invalid-selection-proof",
-  "invalid-contest-proof",
+// A runtime or database fault must not be reported as a rejected ballot.
+// Do not echo exceptions, paths, headers, credentials, or submitted bytes.
+const conflict = new Set([
+  "recording-frozen",
+  "recording-pending",
+  "stale-head",
+  "unexpected-revision",
+]);
+const refused = new Set([
   "invalid-wire",
-  "invalid-hex",
-  "invalid-group-width",
-  "invalid-chunk",
-  "collection-limit",
-  "invalid-rsa-width",
+  "limits.exceeded",
+  "encoding.shape",
+  "encoding.truncated",
+  "encoding.trailing",
+  "encoding.not-shortest",
+  "encoding.indefinite",
+  "encoding.reserved",
+  "encoding.bad-utf8",
+  "encoding.major-type",
+  "encoding.depth",
+  "encoding.size",
+  "encoding.control-char",
+  "encoding.token",
+  "row.unknown-critical",
+  "row.id",
+  "row.public",
+  "row.body-digest",
+  "ballot.handle",
+  "ballot.state",
+  "ballot.replacement",
+  "ballot.revision",
+  "ballot.credential",
+  "ballot.signature",
+  "ballot.style",
+  "ballot.part",
+  "ballot.shape",
+  "ballot.column-count",
+  "row.oversize",
+  "row.missing",
+  "suite.element",
+  "proof.selection",
+  "proof.limit",
 ]);
-class BallotRefusal extends Error {}
-
-// During close the same ballot rules apply to rows read back from the board.
-const evidenceChecks = new Set([
-  ...ballotChecks,
-  "invalid-header",
-  "invalid-roll",
-  "incomplete-roll",
-  "invalid-admission",
-  "invalid-order",
-  "invalid-share",
-  "invalid-share-proof",
-  "invalid-share-set",
-  "duplicate-guardian",
-  "need-two-guardians",
-  "wrong-total-size",
-  "contest-total-mismatch",
-  "noncanonical-record",
-  "truncated-record",
-  "unexpected-row",
-  "wrong-record-stage",
-  "unexpected-recount",
-  "unexpected-tally",
-  "tampering-not-detected",
-  "election-pin-mismatch",
-  "roll-mismatch",
-  "wrong-intake-key",
-  "verifier-disagreement",
-  "invalid-quorum",
-  "invalid-receipt",
-  "wrong-total",
-  "frozen-board-changed",
-  "conflicting-close",
-]);
-const systemCodes = new Set(["ENOENT", "EACCES", "ENOSPC", "ERR_SQLITE_ERROR", "ETIMEDOUT"]);
-function ruleName(error: unknown): string {
-  return error instanceof Error && error.name === "Error" && !("code" in error)
-    ? error.message
-    : "";
+function failure(step: string, error: unknown): RequestError {
+  if (error instanceof RequestError) return error;
+  const name =
+    error instanceof Error && error.name === "Error" && !("code" in error) ? error.message : "";
+  if (conflict.has(name)) return new RequestError(409, name);
+  if (name === "Invalid test signing input") return new RequestError(400, "invalid-request");
+  if (name === "verifier-failure" || name === "verifier-timeout" || name === "verifier-unavailable")
+    return new RequestError(503, "verifier-unavailable");
+  if (refused.has(name))
+    return new RequestError(422, step === "/api/cast" ? "cast-rejected" : "check-failed");
+  return new RequestError(500, "rehearsal-failed");
 }
-
-function failure(step: string, error: unknown): { status: number; code: string } {
-  const name = ruleName(error);
-  const system =
-    error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "";
-  const report = (status: number, code: string, detail: string) => {
-    console.error(`SafeVote rehearsal: ${step} ${status} ${code} (${detail})`);
-    return { status, code };
-  };
-  if (error instanceof BallotRefusal) return report(422, "cast-rejected", error.message);
-  if (evidenceChecks.has(name)) return report(422, "check-failed", name);
-  if (name === "verifier-timeout" || name === "verifier-failure" || name === "verifier-unavailable")
-    return report(503, "verifier-unavailable", name);
-  return report(500, "rehearsal-failed", systemCodes.has(system) ? system : "unexpected-fault");
-}
-
-async function body(req: IncomingMessage): Promise<unknown> {
+async function body(req: IncomingMessage, path: string): Promise<Fields> {
   if (req.headers["content-type"] !== "application/json")
     throw new RequestError(415, "content-type");
+  const max =
+    path === "/api/cast"
+      ? encodedLimit(16 * mib) + 512
+      : path === "/api/sign"
+        ? encodedLimit(mib) + 256
+        : 512;
+  if (Number(req.headers["content-length"]) > max) throw new RequestError(413, "request-too-large");
+  let size = 0;
   const chunks: Buffer[] = [];
-  let n = 0;
   for await (const chunk of req) {
     const part: unknown = chunk;
-    if (!Buffer.isBuffer(part)) throw new RequestError(400, "invalid-request");
-    n += part.length;
-    if (n > 65536) throw new RequestError(413, "request-too-large");
+    if (!Buffer.isBuffer(part)) invalid();
+    size += part.length;
+    if (size > max) throw new RequestError(413, "request-too-large");
     chunks.push(part);
   }
-  const text = Buffer.concat(chunks).toString("utf8");
-  // This demo only accepts canonical arrays and strings in the ballot protocol.
-  if (/[^a-zA-Z0-9".,_[\]-]/.test(text)) throw new RequestError(400, "invalid-request");
   try {
-    const value: unknown = JSON.parse(text);
-    if (JSON.stringify(value) !== text) throw Error("not-canonical");
-    return value;
+    const text = Buffer.concat(chunks).toString("utf8");
+    const x: unknown = JSON.parse(text);
+    // Reject duplicate fields, alternate numeric spellings, and escapes.
+    if (!isFields(x) || JSON.stringify(x) !== text) invalid();
+    return x;
   } catch {
-    throw new RequestError(400, "invalid-request");
+    return invalid();
   }
 }
 
-export type Evidence = { record: string; changed: string; proofs: Recount[]; rejection: string };
 type Run = {
   dir: string;
-  pin: string;
-  stop: number;
-  voter: string;
-  receipts: Receipt[];
-  closed: boolean;
-  result?: Evidence;
+  election: Rehearsal;
+  second: boolean;
+  signature?: { revision: number; message: Buffer; signature: string };
 };
+function dispose(run: Run | undefined) {
+  if (!run) return;
+  try {
+    run.election.close();
+  } finally {
+    rmSync(run.dir, { recursive: true, force: true });
+  }
+}
 export type DevServer = {
   origin: string;
   url: string;
@@ -165,109 +175,69 @@ export type DevServer = {
   directory: string;
 };
 
-async function evidence(run: Run): Promise<Evidence> {
-  const original = join(run.dir, "public", "result.ndjson");
-  const record = readFileSync(original, "utf8");
-  const proofs = await Promise.all(
-    run.receipts.map(async (ticket) => (await auditRecord(run.pin, original, ticket)).result),
-  );
-  const [first, second] = proofs;
-  if (
-    first?.receipt !== "superseded" ||
-    second?.receipt !== "counted" ||
-    second.turnout !== 1 ||
-    second.admissions !== 2
-  )
-    throw Error("unexpected-recount");
-
-  // Preserve the sum, syntax, proofs and receipts. Only the claimed winner changes.
-  const lines = record.trimEnd().split("\n");
-  const tally: unknown = JSON.parse(lines.pop() ?? "");
-  const totals = isList(tally) ? tally[2] : undefined;
-  if (!isList(tally) || tally[0] !== "tally" || !isList(totals) || totals.length !== 3)
-    throw Error("unexpected-tally");
-  const winner = totals.indexOf("1");
-  if (winner < 0) throw Error("unexpected-tally");
-  totals[winner] = "0";
-  totals[(winner + 1) % totals.length] = "1";
-  const changed = [...lines, JSON.stringify(tally), ""].join("\n");
-  const copy = join(run.dir, "changed.ndjson");
-  writeFileSync(copy, changed, { flag: "wx", mode: 0o600 });
-  try {
-    audit("recount", run.pin, copy);
-  } catch (error) {
-    if (error instanceof Error && error.message === "wrong-total")
-      return { record, changed, proofs, rejection: error.message };
-    throw error;
-  }
-  throw Error("tampering-not-detected");
-}
-
 export async function startDev({ port = 0 }: { port?: number } = {}): Promise<DevServer> {
   const root = mkdtempSync(join(tmpdir(), "safevote-dev-"));
   const token = randomBytes(32).toString("base64url");
-  const expected = Buffer.from("Bearer " + token);
+  const authorization = Buffer.from("Bearer " + token);
   let active: Run | undefined,
     origin = "",
     host = "";
   let running: Promise<unknown> | undefined, closing: Promise<void> | undefined;
 
-  async function operate(path: string, input: unknown): Promise<unknown> {
+  async function operate(path: string, input: Fields): Promise<unknown> {
     if (path === "/api/start") {
-      if (typeof input !== "string" || !/^[89a-f][0-9a-f]{510}[13579bdf]$/.test(input))
-        throw new RequestError(400, "invalid-voter-key");
-      const dir = join(root, randomBytes(12).toString("hex"));
+      shape(input);
+      const dir = mkdtempSync(join(root, "election-"));
+      let election: Rehearsal;
       try {
-        const { pin, stop } = await setup(dir, {
-          manifest,
-          registered: [input],
-          start: openTime,
-          seconds: 60,
-        });
-        const trust: unknown = read(join(dir, "public", "election.json"));
-        if (active) rmSync(active.dir, { recursive: true, force: true });
-        active = { dir, pin, stop, voter: input, receipts: [], closed: false };
-        return trust;
+        election = await openRehearsal(join(dir, "recording.sqlite"));
       } catch (error) {
         rmSync(dir, { recursive: true, force: true });
         throw error;
       }
+      const prior = active;
+      active = { dir, election, second: false };
+      dispose(prior);
+      return { pins: election.pins, view: view(election.initial), voter: voter(election.voter) };
     }
     const run = active;
     if (!run) throw new RequestError(409, "start-first");
-    if (path === "/api/cast") {
-      if (run.closed) throw new RequestError(409, "already-closed");
-      const ballot = isList(input) ? input[0] : undefined;
-      if (!isList(ballot) || ballot[0] !== run.voter || !(ballot[1] === "1" || ballot[1] === "2"))
-        throw new RequestError(400, "invalid-packet");
-      const box = await openIntake(
-        join(run.dir, "intake"),
-        () => openTime + run.receipts.length + 1,
-      );
-      try {
-        const receipt = await box.accept(input);
-        run.receipts[Number(receipt[1])] = receipt;
-        return receipt;
-      } catch (error) {
-        const name = ruleName(error);
-        if (ballotChecks.has(name)) throw new BallotRefusal(name);
-        throw error;
-      } finally {
-        box.close();
-      }
+    const { election } = run;
+    if (hex(input["definition"]) !== election.pins.definition)
+      throw new RequestError(409, "stale-election");
+    if (path === "/api/sign") {
+      shape(input, "definition", "revision", "message");
+      const revision = input["revision"];
+      if (revision !== 1 && revision !== 2) invalid();
+      if (run.second) throw new RequestError(409, "unexpected-revision");
+      const message = binary(input["message"], mib);
+      // A lost signing response must not randomize the same pending return.
+      // Retire the cached response as soon as its revision is admitted.
+      const prior = run.signature;
+      if (prior && prior.revision === revision && prior.message.equals(message))
+        return { signature: prior.signature };
+      const signature = election.sign(revision, message).toString("base64");
+      run.signature = { revision, message, signature };
+      return { signature };
     }
-    if (input !== run.pin || run.receipts.length !== 2)
-      throw new RequestError(409, "two-returns-required");
-    if (run.result) return run.result;
-    run.closed = true;
-    await finish(run.dir, () => run.stop);
-    run.result = await evidence(run);
-    return run.result;
+    const expected = head(input["head"]);
+    if (path === "/api/cast") {
+      shape(input, "definition", "head", "submission");
+      const receipt = await election.cast(expected, binary(input["submission"], 16 * mib));
+      if (receipt.revision === 2) run.second = true;
+      if (run.signature?.revision === receipt.revision) delete run.signature;
+      return { history: receipt.history.toString("base64") };
+    }
+    shape(input, "definition", "head");
+    if (path === "/api/replace") {
+      const result = await election.replace(expected);
+      return { view: view(result.view), voter: voter(result.voter) };
+    }
+    if (!run.second) throw new RequestError(409, "two-returns-required");
+    const { tally } = await election.finish(expected);
+    return { tally: tally.toString("base64") };
   }
 
-  const voterScript = existsSync(new URL("../../build/web/remote/wasm.enabled", import.meta.url))
-    ? "script-src 'self' 'wasm-unsafe-eval'; worker-src blob:"
-    : "script-src 'self'";
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Referrer-Policy", "no-referrer");
@@ -275,7 +245,7 @@ export async function startDev({ port = 0 }: { port?: number } = {}): Promise<De
     res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
     res.setHeader(
       "Content-Security-Policy",
-      `default-src 'none'; ${voterScript}; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     );
     function send(status: number, value: unknown): void {
       res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
@@ -294,16 +264,15 @@ export async function startDev({ port = 0 }: { port?: number } = {}): Promise<De
         res.end(bytes);
         return;
       }
-      if (req.method !== "POST" || !["/api/start", "/api/cast", "/api/finish"].includes(path))
-        throw new RequestError(404, "not-found");
+      if (req.method !== "POST" || !routes.has(path)) throw new RequestError(404, "not-found");
       const credential = Buffer.from(req.headers.authorization ?? "");
       if (
         req.headers.origin !== origin ||
-        credential.length !== expected.length ||
-        !timingSafeEqual(credential, expected)
+        credential.length !== authorization.length ||
+        !timingSafeEqual(credential, authorization)
       )
         throw new RequestError(403, "unauthorized");
-      const input = await body(req);
+      const input = await body(req, path);
       if (running || closing) throw new RequestError(409, "busy");
       // The route allowlist above excludes arbitrary paths and query strings.
       step = path;
@@ -314,11 +283,8 @@ export async function startDev({ port = 0 }: { port?: number } = {}): Promise<De
         running = undefined;
       }
     } catch (error) {
-      if (error instanceof RequestError) send(error.status, { error: error.message });
-      else {
-        const { status, code } = failure(step, error);
-        send(status, { error: code });
-      }
+      const problem = failure(step, error);
+      send(problem.status, { error: problem.message });
     }
   }
   const server = createServer(
@@ -343,7 +309,12 @@ export async function startDev({ port = 0 }: { port?: number } = {}): Promise<De
       const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
       server.closeAllConnections();
       await Promise.allSettled([stopped, running]);
-      rmSync(root, { recursive: true, force: true });
+      try {
+        dispose(active);
+        active = undefined;
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
     })());
   }
   return { origin, url: origin + "/#session=" + token, server, close, directory: root };

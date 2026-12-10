@@ -84,7 +84,13 @@ async function open(browser: Browser, page: string, from: "service" | "disk"): P
   // Reports arrive in order, so this one is the last.
   await tab.evaluate(() => svTag("settled", ""));
   const ranChanged = await tab.evaluate(() => "svChanged" in globalThis);
-  const ranExample = await tab.evaluate(() => "SafeVoteExample" in globalThis);
+  const ranExample = await tab.evaluate(
+    (dev) =>
+      dev
+        ? !!document.querySelector("#app h1") && !("SafeVoteExample" in globalThis)
+        : "SafeVoteExample" in globalThis,
+    page === "scripts/dev/index.html",
+  );
   await tab.close();
   return {
     loaded: (seen.get("load") ?? []).toSorted(),
@@ -139,7 +145,13 @@ async function main(): Promise<void> {
       const [first] = scripts;
       const last = scripts.at(-1);
       const sheet = files.find((file) => file.endsWith(".css"));
-      assert(first && last && sheet && first !== last, page + " names a stylesheet and scripts");
+      assert(
+        first &&
+          last &&
+          sheet &&
+          (page === "scripts/dev/index.html" ? scripts.length === 1 : first !== last),
+        page + " names a stylesheet and scripts",
+      );
 
       const whole = await open(browser, page, "service");
       assert.deepEqual(whole.refused, [], page + " loads every file it names");

@@ -21,6 +21,7 @@ on:
       - .dockerignore
       - .github/workflows/container.yml
       - scripts/build-web.ts
+      - scripts/build-dev.ts
       - scripts/web-notices.ts
       - scripts/integrity.ts
       - lakefile.toml

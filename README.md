@@ -32,13 +32,13 @@ Install [Elan for Lean](https://lean-lang.org/install/) and [Node.js](https://no
 make dev
 ```
 
-Open the full private link printed by the terminal. Choose **Start rehearsal**, cast a ballot, replace it and select **Close and verify**. Try voting Yes and then No. You should see two receipts, one counted vote and a rejected copy of the result in which the total changed.
+Open the full private link printed by the terminal. Choose **Start rehearsal**, cast a ballot, replace it and select **Close and verify**. Try voting Yes and then No. You should see two receipts, one counted vote and a rejected copy of the result with one byte changed.
 
-The first run builds the pinned Lean toolchain’s executable and installs the locked web dependencies. No account, cloud credentials, database server or real voter data are needed. All roles run on this computer with a simulated clock. **Ctrl-C** stops the service and removes the temporary election. Download the examples you want to keep first.
+The first run builds the native Lean verifier and two format 2 WebAssembly modules, then bundles the browser app. See the [developer guide](docs/development.md) for build prerequisites. No account, cloud credentials, database server or real voter data are needed. One process simulates all signers. The test guardian secrets are public, so use fictional choices only. **Ctrl-C** stops the service and removes the temporary election. Download the examples you want to keep first.
 
 [![The running developer rehearsal shows a superseded receipt, a counted replacement and the rejected change.](docs/screenshots/dev-result.png)](docs/screenshots/dev-result.png)
 
-**Prefer the command line?** Run `make verify` with the Lean toolchain installed. It checks [the same public record](examples/box-1/record.ndjson) twice with two different sample receipts. Expect `superseded` then `counted`, with three accepted returns and two voters in both reports. This runs offline once Lean is installed. To investigate a missing return or compare two archives, [check a disputed receipt offline](docs/disputes.md).
+**Prefer the command line?** Run `make verify` with Lean and Node installed. Native Lean replays a [signed format 2 example](examples/sv2/rehearsal/) offline. The first receipt matches a superseded ballot. The replacement counts, giving the library measure zero Yes votes and one No vote. For your own run, download the original record and use the command shown on the results screen.
 
 ## What can you check?
 

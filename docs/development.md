@@ -2,14 +2,22 @@
 
 Use a macOS or Linux shell with Make, a C compiler, [Elan](https://lean-lang.org/install/) and Node 24.12 or later with npm. CI builds with exactly the Node in [.node-version](../.node-version), the container image is the one for that version, and `make doctor PINNED=1` accepts only that one. The root [toolchain file](../lean-toolchain) pins Lean. Run `make doctor` to check what is installed. Elan downloads the toolchain on first use if necessary. [scripts/install-lean.sh](../scripts/install-lean.sh) installs both from release files that it checks against a pinned SHA-256. The main and Wasm workflows and the rehearsal image use that installer. The Lean build uses the checked-in SHA-256 sources.
 
-The first `make dev` or `make web` needs Python 3, Git, curl and tar. It fetches pinned Lean runtime sources, the WASI SDK and HACL* and builds the browser module. Keep `build/wasm-deps/` for reuse. Browser-only edits reuse the compiled module. `make test` also builds a portable Wasm control for the recount fuzzer.
+The first `make dev` or `make web` needs Python 3, Git, curl and tar. Both fetch pinned Lean runtime sources and the WASI SDK. The developer page embeds separate format 2 modules for ballot preparation and public replay. The full web build also downloads HACL* for the older voter. Keep `build/wasm-deps/` for reuse. Browser-only edits reuse the compiled module. `make test` also builds a portable Wasm control for the recount fuzzer.
+
+## Follow a replacement ballot
+
+Run `make dev`. Cast Yes, then No, then close. The browser checks the signed reissue before preparing the second ballot. The first tracker remains recorded. Only the second contributes to the count. An interrupted submission can be retried in the same tab with identical signed bytes. Reloading loses that state.
+
+Save both receipts and the original and changed records. Expand **Run the Lean verifier** to get the native command with this election’s pins. The original reports both trackers and their counted status. The one-byte change fails with `row.body-digest`. These pins came from the same local service, so this exercise assumes a trusted setup. One process simulates all signers. The public guardian secrets give this election no secrecy.
+
+Run `make dev-test` for service and browser checks. Use `SV_ENGINE=webkit make dev-test` for the other browser engine. `make dev-web` only rebuilds the developer page and its dependencies.
 
 ## Pick a starting point
 
 | Command | What it does | What it stores |
 | --- | --- | --- |
-| `make dev` | Build the verifier and start the [guided rehearsal](../scripts/dev/) on a random loopback port. Use the complete URL printed in the terminal. | Fresh roles and SQLite files under the OS temporary directory. Stop with Ctrl-C to clean up. |
-| `make verify` | Replay the portable [sample record](../examples/box-1/) with two receipts. No service or npm packages needed. | Lean artifacts under `.lake/`. |
+| `make dev` | Build native Lean and the format 2 browser workers, then start the [guided rehearsal](../scripts/dev/) on a random loopback port. Use the complete URL printed in the terminal. | Fresh roles and SQLite files under the OS temporary directory. Stop with Ctrl-C to clean up. |
+| `make verify` | Run native Lean on the [format 2 example](../examples/sv2/rehearsal/) and match both saved receipts. Requires Node, with no service or npm packages. | Lean artifacts under `.lake/`. |
 | `make web` | Compile the three user interfaces and the guided rehearsal. Repeat after editing TypeScript, HTML or CSS. | Browser output under `build/web/`. No external scripts or fonts at runtime. |
 | `make organizer` | Open a persistent practice workspace at [localhost](http://localhost:9090). Follow the [organizer guide](organizer.md) to launch a separate voting origin. | A private SQLite store and session secret in `organizer-data/`. |
 | `make verify-recorded` | Replay a [signed format 2 ballot](assurance.md#signed-ceremony-replay) through the native Lean CLI and check refusals. | Uses the same public bytes as the browser test. No server required. |

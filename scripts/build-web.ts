@@ -13,6 +13,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
 import { solidPlugin } from "esbuild-plugin-solid";
+import { buildDev } from "./build-dev.ts";
 import { withIntegrity } from "./integrity.ts";
 import { coreNotices, haclNotices } from "./web-notices.ts";
 
@@ -79,7 +80,6 @@ const screens: [path: string, page: string, css: string, reach: Reach][] = [
   ["ui/web", "desk", "desk", "disk"],
   ["remote", "client", "style", "both"],
   ["remote/organizer", "organizer", "organizer", "service"],
-  ["scripts/dev", "app", "style", "service"],
 ];
 // The organizer service sends these files from the top of its origin, so its
 // page names them without their folders: remote/organizer/server.ts.
@@ -144,6 +144,10 @@ const { metafile } = await build({
 // The metadata stays in memory and is never served.
 if ("remote/protocol.ts" in metafile.inputs || "remote/recount.ts" in metafile.inputs)
   throw Error("The browser bundle includes a Node-only ballot or recount adapter");
+const theme = execFileSync("node_modules/.bin/tailwindcss", ["-i", "ui/styles.css", "--minify"], {
+  encoding: "utf8",
+});
+await buildDev(theme);
 // The clients support Chrome 111 and Safari 16.4 or later. esbuild lowers syntax
 // to its target but supplies no missing library function, so refuse a bundle
 // that names one those browsers lack.
@@ -155,9 +159,6 @@ for (const file of readdirSync(out, { recursive: true, encoding: "utf8" })) {
   if (found.size > 0)
     throw Error(`${file} needs a newer browser than the clients support: ${[...found].join(", ")}`);
 }
-const theme = execFileSync("node_modules/.bin/tailwindcss", ["-i", "ui/styles.css", "--minify"], {
-  encoding: "utf8",
-});
 for (const [path, , css] of screens)
   writeFileSync(
     join(out, path, css + ".css"),

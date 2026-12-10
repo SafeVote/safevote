@@ -81,7 +81,7 @@ try {
   }
   const dev = await startDev();
   try {
-    assert.match(await run("rehearsal", dev.origin), /Matched 9 public rehearsal routes/);
+    assert.match(await run("rehearsal", dev.origin), /Matched 5 public rehearsal routes/);
   } finally {
     await dev.close();
   }

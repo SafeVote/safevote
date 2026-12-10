@@ -54,7 +54,9 @@ COPY --from=nodebase /usr/local/bin/node /usr/local/bin/node
 COPY LICENSE package.json ./
 COPY wasm ./wasm
 COPY tests/helpers.ts ./tests/helpers.ts
-RUN python3 wasm/build.py --fetch --hacl-web
+RUN python3 wasm/build.py --fetch --hacl-web \
+ && python3 wasm/build.py --draft \
+ && python3 wasm/build.py --format2
 
 # --- Browser assets and service packages: `make web hosted-install` ----------
 FROM nodebase AS web
@@ -73,6 +75,7 @@ COPY . .
 # Mount only this build's checked reactor and notices. No SDK or compiler
 # checkout is copied into the web stage or shipped in the runtime image.
 RUN --mount=type=bind,from=browser,source=/src/build/wasm-hacl,target=/reactor \
+    --mount=type=bind,from=browser,source=/src/build/wasm,target=/app/build/wasm \
     node scripts/build-web.ts --wasm-hacl /reactor/safevote.wasm \
       --sha256 "$(cat /reactor/safevote.wasm.sha256)" \
  && node tests/test_integrity.ts

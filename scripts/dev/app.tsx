@@ -1,5 +1,5 @@
-// Keys and ballot openings stay in this page. The server sees the public
-// modulus, two encrypted signed packets and the election pin at close.
+// Synthetic Format 2 rehearsal. The journey owns the evidence and verification.
+// This host supplies local requests, progress, focus and explicit downloads.
 import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { Button } from "../../ui/components/button.tsx";
@@ -9,16 +9,16 @@ import { Masthead } from "../../ui/components/masthead.tsx";
 import { Progress } from "../../ui/components/progress.tsx";
 import { i18n } from "../../ui/i18n/dev.ts";
 import { painted } from "../../ui/paint.ts";
-import type { Credential, Election, Envelope, Receipt } from "../../remote/protocol.ts";
-import type { RecountSummary } from "../../remote/recount.ts";
+import {
+  createJourney,
+  type Election,
+  type Receipt,
+  type Evidence,
+  CheckFailed,
+} from "./journey.ts";
 
-const B = SafeVoteBox,
-  C = SafeVoteCount,
-  W = SafeVoteWeb;
 const { t, rich, lookup } = i18n;
-type Evidence = { record: string; changed: string; proofs: RecountSummary[]; rejection: string };
 type Step = 0 | 1 | 2 | 3 | 4;
-type Attempt = { packet: Envelope; tracker: string; mark: number };
 const steps = ["flow.setUp", "flow.cast", "flow.replace", "flow.verify"] as const;
 /** The make target that starts the local service. Never translated. */
 const command = "make dev";
@@ -30,15 +30,11 @@ window.addEventListener("hashchange", () => {
 });
 document.title = t("title.page");
 
-// A step can stop in three ways, and the page must not mix them up. A check
+// Keep interruptions distinct from failures. A check
 // that did not hold is a verification result. A service that refused, failed
 // or stayed silent gave the browser nothing to verify. Anything else is a
 // defect in this page.
 
-/** A check in this page did not hold. The message is the code of that check. */
-class CheckFailed extends Error {
-  override name = "CheckFailed";
-}
 /** The local service did not complete a request. The message is its own code. */
 class ServiceFailed extends Error {
   override name = "ServiceFailed";
@@ -49,9 +45,10 @@ class ServiceFailed extends Error {
     this.status = status;
   }
 }
-type Kind = "check" | "silent" | "refused" | "crashed" | "bug";
+type Kind = "cancelled" | "check" | "silent" | "refused" | "crashed" | "bug";
 type Failure = { kind: Kind; code: string | undefined; detail: string };
 const titles = {
+  cancelled: "failure.cancelled.title",
   check: "failure.check.title",
   silent: "failure.silent.title",
   refused: "failure.refused.title",
@@ -59,6 +56,7 @@ const titles = {
   bug: "failure.bug.title",
 } as const;
 const summaries = {
+  cancelled: "failure.cancelled.body",
   check: "failure.check.body",
   silent: "failure.service.body",
   refused: "failure.service.body",
@@ -66,6 +64,8 @@ const summaries = {
   bug: "failure.bug.body",
 } as const;
 function explain(reason: unknown): Failure {
+  if (reason instanceof DOMException && reason.name === "AbortError")
+    return { kind: "cancelled", code: undefined, detail: t("failure.cancelled.detail") };
   if (reason instanceof CheckFailed) {
     const code = reason.message;
     return { kind: "check", code, detail: lookup("check." + code) ?? t("check.other") };
@@ -82,66 +82,20 @@ function explain(reason: unknown): Failure {
     const fallback = status === 409 ? "service.conflict" : "service.other";
     return { kind: "refused", code: shown, detail: lookup("service." + code) ?? t(fallback) };
   }
-  const thrown = reason instanceof Error ? reason : undefined;
-  const code = t("failure.code.bug", {
-    name: thrown?.name ?? typeof reason,
-    message: thrown?.message ?? String(reason),
-  });
-  return { kind: "bug", code, detail: t("failure.bug.advice") };
+  return {
+    kind: "bug",
+    code: reason instanceof Error ? reason.name : undefined,
+    detail: t("failure.bug.advice"),
+  };
 }
 
-function check(ok: unknown, code: string): asserts ok {
-  if (!ok) throw new CheckFailed(code);
-}
-/**
- * Runs one check of the browser’s verifier. The verifier reports a rule that
- * did not hold as a plain Error whose message is the code of the rule.
- * Anything else it throws, such as a TypeError, is a defect and passes through.
- */
-async function verified<T>(run: () => Promise<T>): Promise<T> {
-  try {
-    return await run();
-  } catch (reason) {
-    if (reason instanceof Error && reason.name === "Error")
-      throw new CheckFailed(reason.message, { cause: reason });
-    throw reason;
-  }
-}
 /** State this page set itself. Its absence is a defect, not a failed check. */
 function present<T>(value: T | undefined): T {
   if (value === undefined) throw new TypeError("missing-state");
   return value;
 }
 
-// Replies from the local service are untrusted until these shapes hold.
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null;
-const isList = (x: unknown): x is unknown[] => Array.isArray(x);
-const isStrings = (x: unknown): x is string[] =>
-  Array.isArray(x) && x.every((item) => typeof item === "string");
-const isReceipt = (x: unknown): x is Receipt => isStrings(x) && x.length === 5;
-function isSummary(x: unknown): x is RecountSummary {
-  return (
-    isRecord(x) &&
-    x["check"] === "verified-recount" &&
-    typeof x["electionPin"] === "string" &&
-    typeof x["close"] === "string" &&
-    typeof x["admissions"] === "number" &&
-    typeof x["turnout"] === "number" &&
-    typeof x["receipt"] === "string" &&
-    Array.isArray(x["totals"]) &&
-    x["totals"].every((n) => typeof n === "number")
-  );
-}
-function isEvidence(x: unknown): x is Evidence {
-  return (
-    isRecord(x) &&
-    typeof x["record"] === "string" &&
-    typeof x["changed"] === "string" &&
-    typeof x["rejection"] === "string" &&
-    Array.isArray(x["proofs"]) &&
-    x["proofs"].every(isSummary)
-  );
-}
 
 async function request(name: string, body: unknown): Promise<unknown> {
   let response: Response, text: string;
@@ -166,79 +120,21 @@ async function request(name: string, body: unknown): Promise<unknown> {
     // disagree on what Response.json() throws for one, so the page parses the text.
   }
   if (response.ok) return reply;
-  const code = isRecord(reply) && typeof reply["error"] === "string" ? reply["error"] : "";
+  const code =
+    isRecord(reply) &&
+    typeof reply["error"] === "string" &&
+    /^[a-z][a-z0-9.-]{0,127}$/.test(reply["error"])
+      ? reply["error"]
+      : "";
   throw new ServiceFailed(code, response.status);
 }
-function download(name: string, data: string) {
+function download(name: string, data: string | Uint8Array<ArrayBuffer>) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" }));
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
 }
-// The final tally row: its kind, the decryption shares and the claimed totals.
-function tallyRow(line: string | undefined): [unknown, unknown[]] {
-  let row: unknown;
-  try {
-    row = JSON.parse(line ?? "");
-  } catch (reason) {
-    // A copy that does not parse is not the control this step needs.
-    if (!(reason instanceof SyntaxError)) throw reason;
-  }
-  check(Array.isArray(row) && row[0] === "tally" && Array.isArray(row[2]), "control-mismatch");
-  return [row[1], row[2]];
-}
-async function checkResults(e: Election, evidence: Evidence, tickets: Receipt[], choice: number) {
-  const { record, changed, proofs, rejection } = evidence;
-  check(proofs.length === 2 && rejection === "wrong-total" && record !== changed, "lean-report");
-  // Both receipts must trace through the same record. Either failure fails the step.
-  await Promise.all(
-    tickets.map(async (ticket, i) => {
-      const web = await verified(() => C.recount(e.pin, C.lines([record]), ticket));
-      const lean = proofs[i];
-      check(
-        lean &&
-          web.check === "verified-recount" &&
-          web.electionPin === e.pin &&
-          web.admissions === 2 &&
-          web.turnout === 1 &&
-          web.receipt === (i === 0 ? "superseded" : "counted") &&
-          web.check === lean.check &&
-          web.electionPin === lean.electionPin &&
-          web.close === lean.close &&
-          web.admissions === lean.admissions &&
-          web.turnout === lean.turnout &&
-          web.receipt === lean.receipt &&
-          web.totals.length === 3 &&
-          web.totals.every((n, j) => n === Number(j === choice)) &&
-          JSON.stringify(web.totals) === JSON.stringify(lean.totals),
-        "recount-mismatch",
-      );
-    }),
-  );
-  // Verify that the control differs only in the claimed result, and that its
-  // plausible-looking total still adds up. A parse error is not a passing test.
-  const lines = record.trimEnd().split("\n"),
-    copy = changed.trimEnd().split("\n");
-  const [shares] = tallyRow(lines.pop()),
-    [editedShares, editedTotals] = tallyRow(copy.pop());
-  check(
-    JSON.stringify(lines) === JSON.stringify(copy) &&
-      JSON.stringify(shares) === JSON.stringify(editedShares) &&
-      editedTotals.length === 3 &&
-      editedTotals.every((n, j) => n === String(Number(j === (choice + 1) % 3))),
-    "control-mismatch",
-  );
-  try {
-    await verified(() => C.recount(e.pin, C.lines([changed])));
-  } catch (reason) {
-    // Only this rejection passes. Any other code is a failed check of its own.
-    if (reason instanceof CheckFailed && reason.message === "wrong-total") return;
-    throw reason;
-  }
-  throw new CheckFailed("control-accepted");
-}
-
 function CheckMark() {
   return (
     <svg aria-hidden="true" width="21" height="21" viewBox="0 0 22 22" fill="none">
@@ -319,12 +215,19 @@ function Demo() {
   const [selection, setSelection] = createSignal<number>();
   const [receipts, setReceipts] = createSignal<Receipt[]>([]);
   const [result, setResult] = createSignal<Evidence>();
-  const [pending, setPending] = createSignal<Attempt>();
-  let key: Credential | undefined;
-  let finalChoice = 0;
+  const [pending, setPending] = createSignal<number>();
+  const journey = createJourney(request);
   const contest = () => election()?.contests[0];
+  const options = () => [...(contest()?.[1] ?? []), t("ballot.blank")];
+  function saveReceipt(receipt: Receipt) {
+    const { pin, code } = present(election());
+    download(
+      "receipt-" + receipt.revision + ".json",
+      JSON.stringify({ pin, code, tracker: receipt.tracker, revision: receipt.revision }),
+    );
+  }
   const underWay = () => step() > 0 && step() < 4;
-  // The voting key and the receipts live only in this page until the close.
+  // Reloading loses the browser’s current session and exact retry state.
   window.addEventListener("beforeunload", (event) => {
     if (!underWay()) return;
     event.preventDefault();
@@ -344,8 +247,6 @@ function Demo() {
       await run();
       focusOn("stage");
     } catch (reason) {
-      // The console keeps the stack. The page says which kind of failure it was.
-      console.error(reason);
       setFailure(explain(reason));
       focusOn("failure-title");
     } finally {
@@ -353,24 +254,8 @@ function Demo() {
     }
   }
   async function begin() {
-    await say(t("progress.key"));
-    const secret = W.hex(B.random(32));
-    const file = await B.register(secret);
-    const credential = await B.unlock(file, secret);
     await say(t("progress.election"));
-    const started = await request("start", file[1]);
-    check(isList(started) && started.length === 2, "reply-shape");
-    const [pin, definition] = started;
-    check(typeof pin === "string", "reply-shape");
-    const e = await verified(() => B.election(pin, definition));
-    check(
-      e.eligible === 1 &&
-        e.contests.length === 1 &&
-        JSON.stringify(e.contests[0]?.choices) === JSON.stringify(["Yes", "No", "Leave blank"]) &&
-        W.hex(await B.addKey(await B.empty(), credential.voter)) === e.roll,
-      "election-mismatch",
-    );
-    key = credential;
+    const e = await journey.start();
     setReceipts([]);
     setResult(undefined);
     setPending(undefined);
@@ -379,37 +264,30 @@ function Demo() {
     setStep(1);
   }
   async function cast() {
-    const e = present(election()),
-      revision = receipts().length + 1;
-    let attempt = pending();
-    if (!attempt) {
-      const credential = present(key),
-        mark = present(selection());
-      await say(t("progress.encrypt"));
-      const draft = await B.prepare(e, credential.voter, revision, [mark]);
-      const packet = await B.authorize(e, credential, draft.body);
-      attempt = { packet, tracker: W.hex(await B.tracker(e, draft.body)), mark };
-      setPending(attempt);
+    const mark = present(pending() ?? selection());
+    await say(
+      t(
+        pending() !== undefined
+          ? "progress.retry"
+          : step() === 1
+            ? "progress.cast"
+            : "progress.replace",
+      ),
+    );
+    try {
+      const ticket = await journey.cast(mark);
+      setReceipts((previous) => [...previous, ticket]);
+      setSelection(undefined);
+      setStep(ticket.revision === 1 ? 2 : 3);
+    } finally {
+      // Index 0 is a real mark. Keep it locked across an uncertain delivery.
+      setPending(journey.pending());
     }
-    const { packet, tracker, mark } = attempt;
-    await say(t("progress.receipt"));
-    const ticket = await request("cast", packet);
-    check(isReceipt(ticket), "reply-shape");
-    await verified(() => B.receipt(e, ticket, tracker));
-    check(ticket[1] === String(revision - 1), "receipt-position");
-    setReceipts((previous) => [...previous, ticket]);
-    setPending(undefined);
-    setSelection(undefined);
-    if (revision === 2) {
-      finalChoice = mark;
-      key = undefined;
-    }
-    setStep(revision === 1 ? 2 : 3);
   }
   /** Casts the marked ballot. An unanswered question is reported beside it, before any work. */
   function send() {
     if (working()) return;
-    if (selection() === undefined && !pending()) {
+    if (selection() === undefined && pending() === undefined) {
       setFailure(undefined);
       setUnmarked(true);
       queueMicrotask(() => document.querySelector<HTMLInputElement>("#choice input")?.focus());
@@ -418,13 +296,8 @@ function Demo() {
     void act(cast);
   }
   async function close() {
-    const e = present(election());
     await say(t("progress.close"));
-    const evidence = await request("finish", e.pin);
-    check(isEvidence(evidence), "reply-shape");
-    await say(t("progress.recount"));
-    await checkResults(e, evidence, receipts(), finalChoice);
-    setResult(evidence);
+    setResult(await journey.finish());
     setStep(4);
   }
   /** Why the step stopped, beside the control that started it. */
@@ -519,7 +392,7 @@ function Demo() {
               </Match>
               <Match when={step() === 1 || step() === 2}>
                 <Stage label={t(step() === 1 ? "ballot.first" : "ballot.replacement")}>
-                  {contest()?.name}
+                  {contest()?.[0]}
                 </Stage>
                 <p>{t(step() === 1 ? "ballot.first.body" : "ballot.replacement.body")}</p>
                 <fieldset
@@ -529,10 +402,10 @@ function Demo() {
                   aria-required="true"
                   aria-invalid={unmarked()}
                   aria-describedby={unmarked() ? "choice-error" : undefined}
-                  disabled={!!working() || !!pending()}
+                  disabled={!!working() || pending() !== undefined}
                 >
                   <legend id="choice-legend">{t("ballot.legend")}</legend>
-                  <For each={contest()?.choices}>
+                  <For each={options()}>
                     {(name, i) => (
                       <Choice
                         name="mark"
@@ -554,12 +427,12 @@ function Demo() {
                   </p>
                 </Show>
                 <Stopped />
-                <Show when={pending() && !working()}>
+                <Show when={pending() !== undefined && !working()}>
                   <p class="small">{t("ballot.locked")}</p>
                 </Show>
                 <Button class="main-action" disabled={!!working()} onClick={send}>
                   {t(
-                    pending() && !working()
+                    pending() !== undefined && !working()
                       ? "ballot.retry"
                       : step() === 1
                         ? "ballot.cast"
@@ -605,7 +478,7 @@ function Demo() {
                   <>
                     <Stage label={t("result.eyebrow")}>{t("result.title")}</Stage>
                     <table class="totals">
-                      <caption>{contest()?.name}</caption>
+                      <caption>{contest()?.[0]}</caption>
                       <thead class="sr-only">
                         <tr>
                           <th scope="col">{t("result.option")}</th>
@@ -613,11 +486,11 @@ function Demo() {
                         </tr>
                       </thead>
                       <tbody>
-                        <For each={contest()?.choices}>
+                        <For each={options()}>
                           {(name, i) => (
-                            <tr classList={{ selected: proof.proofs[1]?.totals[i()] === 1 }}>
+                            <tr classList={{ selected: proof.totals[i()] === 1 }}>
                               <th scope="row">{name}</th>
-                              <td>{proof.proofs[1]?.totals[i()]}</td>
+                              <td>{proof.totals[i()]}</td>
                             </tr>
                           )}
                         </For>
@@ -640,7 +513,6 @@ function Demo() {
                               "result.changed.body",
                               { strong: (text) => <strong>{text}</strong> },
                               {
-                                choice: contest()?.choices[(finalChoice + 1) % 3] ?? "",
                                 code: proof.rejection,
                               },
                             )}
@@ -694,15 +566,14 @@ function Demo() {
                           class="save justify-start text-start"
                           variant="link"
                           size="sm"
-                          onClick={() =>
-                            download("receipt-" + (i() + 1) + ".json", JSON.stringify(receipt))
-                          }
+                          onClick={() => saveReceipt(receipt)}
                         >
                           {t("receipts.save", { number: i() + 1 })}
                         </Button>
                       </div>
                       <p class="tracker">
-                        <span>{t("receipts.tracker")}</span> <code dir="ltr">{receipt[3]}</code>
+                        <span>{t("receipts.tracker")}</span>{" "}
+                        <code dir="ltr">{receipt.tracker}</code>
                       </p>
                     </div>
                   )}
@@ -710,6 +581,8 @@ function Demo() {
               </Show>
               <details>
                 <summary>{t("fingerprint.summary")}</summary>
+                <code dir="ltr">{election()?.code}</code>
+                <p class="small">{t("fingerprint.pin")}</p>
                 <code dir="ltr">{election()?.pin}</code>
                 <p class="small">{t("fingerprint.body")}</p>
               </details>
@@ -723,7 +596,7 @@ function Demo() {
                         class="justify-start"
                         variant="link"
                         size="sm"
-                        onClick={() => download("original.ndjson", proof.record)}
+                        onClick={() => download("original.svt", proof.record)}
                       >
                         {t("files.original")}
                       </Button>
@@ -731,7 +604,7 @@ function Demo() {
                         class="justify-start"
                         variant="link"
                         size="sm"
-                        onClick={() => download("changed.ndjson", proof.changed)}
+                        onClick={() => download("changed.svt", proof.changed)}
                       >
                         {t("files.changed")}
                       </Button>
@@ -740,9 +613,11 @@ function Demo() {
                       <summary>{t("files.lean.summary")}</summary>
                       <p class="small">{t("files.lean.body")}</p>
                       <code dir="ltr">
-                        {".lake/build/bin/safevote recount " +
+                        {".lake/build/bin/safevote verify-disposition test " +
                           (election()?.pin ?? "") +
-                          " < original.ndjson"}
+                          " " +
+                          (election()?.code ?? "") +
+                          " < original.svt"}
                       </code>
                       <p class="small">{t("files.lean.expect", { code: proof.rejection })}</p>
                     </details>

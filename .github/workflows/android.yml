@@ -11,6 +11,7 @@ on:
       - package.json
       - package-lock.json
       - scripts/build-web.ts
+      - scripts/build-dev.ts
       - scripts/integrity.ts
       - tests/check_android.py
       - clients/kotlin/**

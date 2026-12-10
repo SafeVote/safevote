@@ -10,6 +10,7 @@ on:
       - scripts/manifest.ts
       - scripts/build-native.sh
       - scripts/build-web.ts
+      - scripts/build-dev.ts
       - scripts/integrity.ts
       - .node-version
       - package.json

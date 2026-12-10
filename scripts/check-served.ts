@@ -40,9 +40,7 @@ const rehearsal: Routes = [
   ...direct([
     "scripts/dev/style.css",
     "scripts/dev/app.js",
-    "remote/protocol.js",
-    "remote/recount.js",
-    ...shared,
+    ...shared.filter((name) => name.endsWith(".woff2")),
   ]),
 ];
 // A separate static mirror can also publish the disk-only desk, licenses and offline page.

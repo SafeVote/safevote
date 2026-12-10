@@ -8,7 +8,7 @@ The voter should run the definitions we prove things about. Implement each proto
 | Swift, Kotlin via JNI, Rust, Python | [Native C ABI](clients.md) by default | Manage buffers and threads. Test on each target OS and architecture. Use the same Wasm module where isolation or packaging makes it preferable. |
 | Node TypeScript | Local Lean executable with a streaming reader | Pass the independent election pin and original record. The service can transport evidence but cannot supply the voter's verdict. |
 
-The [experimental binary format 2 client](../wasm/README.md#use-the-experimental-format-2-verifier) accepts raw bytes and invokes Lean for CBOR and log-entry validation, inclusion, consistency, signed checkpoints, recorded-entry receipts, a [bounded recorded-ballot replay](../wasm/README.md#recorded-ballot-evidence), [two-view comparison](../wasm/README.md#compare-two-witnessed-recordings), the [signed integer recount](../wasm/README.md#recount-a-signed-integer-election) and [agreement between completed records](../wasm/README.md#compare-two-completed-elections). The native clients and browser call the same Lean checks. The separate module contains no vector command parser. Both engines matched native Lean on 483 encoding and entry cases and 206 proof decisions. The caller authenticates the module and checkpoint policy. Use the root returned by a successful checkpoint verification. Keep the client in a disposable worker until memory and cancellation budgets are established.
+The [binary format 2 client](../wasm/README.md#use-the-experimental-format-2-verifier) accepts raw bytes and invokes Lean for CBOR and log-entry validation, inclusion, consistency, signed checkpoints, recorded-entry receipts, a [bounded recorded-ballot replay](../wasm/README.md#recorded-ballot-evidence), [two-view comparison](../wasm/README.md#compare-two-witnessed-recordings), the [signed integer recount](../wasm/README.md#recount-a-signed-integer-election) and [agreement between completed records](../wasm/README.md#compare-two-completed-elections). The native clients and browser call the same Lean checks. The separate module contains no vector command parser. Both engines matched native Lean on 483 encoding and entry cases and 206 proof decisions. The caller authenticates the module and checkpoint policy. Use the root returned by a successful checkpoint verification. Keep the client in a disposable worker until memory and cancellation budgets are established.
 
 The [Format 2 private draft](assurance.md#preparing-against-a-witnessed-prefix)
 runs in the [native test adapter](clients.md#private-format-2-test-sessions) and [isolated browser worker](../wasm/README.md#private-format-2-review). Keep the public evidence module free of seeds,
@@ -62,11 +62,13 @@ tables for values that are already public.
 
 [Paired measurements](#paired-backend-measurements) guide the choice.
 The [adapter review](#hacl-context-and-buffer-review) separates F*
-assumptions, Lean proofs and checks on the compiled code. The developer preview uses the faster measured browser backend for synthetic elections.
+assumptions, Lean proofs and checks on the compiled code. The legacy browser voter uses HACL*. The format 2 developer rehearsal currently uses the portable private and public reactors. Promote the accelerated builds after measuring those same operations and checking their outputs.
 
 ## Browser rollout
 
-`make dev` starts the rehearsal. `make web` builds the same site for offline use. Both run the same Lean ballot and recount code as the native adapter. `make wasm-web` builds that protocol with portable arithmetic for diagnosis. It replaces the same output directory. Run `make web` to restore the preview.
+`make dev` builds the format 2 rehearsal independently. The [builder](../scripts/build-dev.ts) checks the dependency graphs for the service, page and workers. The browser receives the private and public Lean modules inside one integrity-checked script. The [journey](../scripts/dev/journey.ts) saves the initial pins, retries the exact signed return and matches both trackers against [Lean’s final report](spec/tally-wire.md#check-which-ballots-counted). A local process simulates every signer. Test guardian secrets are public.
+
+`make web` builds this rehearsal alongside the remaining format 1 interfaces. `make wasm-web` changes the arithmetic backend of the older voter for diagnosis. The next two paragraphs describe that voter.
 
 The [platform](../remote/platform.ts) supplies credentials, configuration, entropy, signing and receipts. The [shared ballot adapter](../remote/lean-ballot.ts) routes private requests to a [fresh browser worker](../wasm/voter.ts) or [native stdin](../remote/native-box.ts). The [builder](../scripts/build-web.ts) checks the import graph. The [offline test](../wasm/test-voter.ts) checks that a missing adapter or worker cannot yield a ballot or a verdict. No operation retries in TypeScript.
 

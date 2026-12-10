@@ -5,7 +5,7 @@ SafeVote lets you vote from your own phone and then check for yourself that your
 > [!IMPORTANT]
 > **Research software for synthetic elections.** Everything below describes a design and a working rehearsal with fictional voters. Nothing here is approved for a binding election. The [assurance notes](assurance.md) separate what is machine-checked, what is tested and what is assumed. The [readiness review](technical-readiness.md) lists the open risks.
 
-Terms in **bold** are defined in the [glossary](glossary.md). To see the steps run on your own computer, use `make dev` from the [README](../README.md#try-it-locally).
+Terms in **bold** are defined in the [glossary](glossary.md). The [local format 2 rehearsal](../README.md#try-it-locally) demonstrates casting, replacing and checking a ballot. One process simulates the signers and the test guardian secrets are public. The separate hosted voter described below still uses the earlier record format.
 
 ## The journey at a glance
 
@@ -118,7 +118,7 @@ The **receipt** names the election, a numbered position in the record, the accep
 
 A replacement is a new encrypted ballot signed by the same voting key with the next **revision** number. The service accepts only the immediate next revision. Every verifier later works out for itself which revision was last for each key. You get a new receipt each time. Earlier receipts still prove acceptance and will read as superseded.
 
-**What you can check yourself.** In `make dev`, vote Yes, then No, then close. You should see two receipts and one counted vote. The rule is proved for the executable definition in Lean as `Box.replaced` in [Recount.lean](../SafeVote/Box/Recount.lean) for one step and as `Box.effective_is_last` in [Record.lean](../SafeVote/Box/Record.lean) for a whole record.
+**What you can check yourself.** In `make dev`, vote Yes, then No, then close. You should see two receipts and one counted vote. Lean links each [tracker’s final status](spec/tally-wire.md#check-which-ballots-counted) to the signed ballot and to its contribution to each applicable contest.
 
 **What it relies on.** Anyone holding a usable copy of your voting key can replace your ballot, so protect the backup file and passphrase. Replacements are visible in the public record. Someone who saw an earlier tracker can tell that the same key voted again. Hiding that link is [open design work](private-replacement.md).
 
@@ -154,7 +154,7 @@ The counted encrypted ballots are combined, still sealed, into one encrypted tot
 
 The record is one file. It holds the election definition, the voter list of public keys, every accepted encrypted ballot with its receipt data, the witnesses' close and the guardians' proofs. A verifier checks every signature and proof, works out which ballots were last, recombines them and confirms the published totals. The browser runs the same Lean rules as the command-line verifier. The rehearsal requires both builds to agree. They can share a mistake in those rules.
 
-**What you can check yourself.** Run `make verify` to **recount** the [sample record](../examples/box-1/record.ndjson) with Lean. Run `make web`, open `build/web/remote/offline.html` and choose **Check a receipt** to recount in the browser with no network. In `make dev`, the last screen also shows both verifiers rejecting a copy of the result with a changed total.
+**What you can check yourself.** Run `make verify` to **recount** the [signed format 2 example](../examples/sv2/rehearsal/) with Lean. In `make dev`, the browser rejects a copy with one byte changed. Download both files and repeat the checks using the command shown on the last screen.
 
 **What it relies on.** You need the authentic election code and a verifier you obtained independently. The two builds share the same source. An independent review is still outstanding. A correct recount shows the totals follow from the record. It does not show the voter list was right or that each device recorded what its voter intended.
 
@@ -166,7 +166,7 @@ The record is one file. It holds the election definition, the voter list of publ
 
 Give a verifier your receipt along with the record. It answers one of four ways. **Counted** means your ballot is in the totals. **Superseded** means a later ballot from the same key counted instead. The other two answers mean the record contradicts your signed receipt: your position is missing from the closed record, or a different ballot sits in your position.
 
-**What you can check yourself.** `make verify` checks two sample receipts and prints `superseded` then `counted`. On the voter site choose **Check a receipt**. The four answers are defined in the [wire format](box-wire.md#interfaces-and-claims).
+**What you can check yourself.** `make verify` matches two sample receipts and reports which ballot counted. On the earlier voter site choose **Check a receipt**. The four answers are defined in the [wire format](box-wire.md#interfaces-and-claims).
 
 **What it relies on.** The check is only as good as the election code and the device or verifier that runs it. A **superseded** answer shows the key was used again. It does not show who used it. If you did not replace your ballot, report it.
 

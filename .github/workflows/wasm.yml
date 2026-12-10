@@ -22,6 +22,7 @@ on:
       - wasm/**
       # Inputs to the served and offline bundles and the developer rehearsal.
       - scripts/build-web.ts
+      - scripts/build-dev.ts
       - scripts/integrity.ts
       - scripts/dev/**
       - remote/**
@@ -56,6 +57,7 @@ on:
       - tests/RecountLimits.lean
       - tests/test_integrity.ts
       - tests/test_dev.ts
+      - tests/test_dev_server.ts
       - tests/test_remote_browser.ts
       - tests/test_hosted_browser.ts
       - tests/test_voter.ts

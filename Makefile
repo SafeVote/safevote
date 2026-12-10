@@ -19,7 +19,7 @@ proofs: build
 archive:
 	python3 scripts/verify-archive.py
 
-test: proofs native archive remote-test engine-test sig-test signed-ballot-test format2-operator-test
+test: proofs native archive verify remote-test engine-test sig-test signed-ballot-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -247,7 +247,7 @@ node_modules/.safevote-stamp: package.json package-lock.json
 	npm ci --ignore-scripts --no-audit --no-fund
 	@touch $@
 
-web: node_modules/.safevote-stamp wasm-hacl
+web: node_modules/.safevote-stamp wasm-hacl dev-cores
 	node scripts/build-web.ts --wasm-hacl build/wasm-hacl/safevote.wasm --sha256 "$$(cat build/wasm-hacl/safevote.wasm.sha256)"
 
 typecheck: node_modules/.safevote-stamp hosted-install browser-install screens-install
@@ -311,7 +311,7 @@ check: format-check lint typecheck
 help:
 	@printf '%s\n' 'make doctor     Check local prerequisites' \
 	  'make dev        Start a temporary election on this computer' \
-	  'make verify     Check two sample receipts in Lean, offline' \
+	  'make verify     Check both Format 2 receipts and the tally in Lean, offline' \
 	  'make verify-recorded  Replay the signed format 2 ballot fixture' \
 	  'make comparison-examples  Write synthetic public records and paired files for offline checks' \
 	  'make verify-agreement-report   Inspect both sources’ signed checkpoint times' \
@@ -356,7 +356,7 @@ help:
 doctor:
 	@LAKE="$(LAKE)" ./scripts/doctor.sh
 
-dev: doctor build web
+dev: doctor build dev-web
 	node scripts/dev/server.ts
 
 .PHONY: comparison-examples
@@ -459,11 +459,7 @@ verify-recorded: build
 	node tests/test_recorded.ts
 
 verify: build
-	@for ticket in superseded counted; do \
-	  printf '%s\n' "Checking $$ticket.json"; \
-	  cat examples/box-1/$$ticket.json examples/box-1/record.ndjson | \
-	    .lake/build/bin/safevote recount-with-receipt "$$(cat examples/box-1/fingerprint.txt)" || exit 1; \
-	done
+	node scripts/verify-example.ts
 
 organizer: doctor web remote/organizer/node_modules/.safevote-stamp
 	node remote/organizer/start.ts
@@ -486,7 +482,8 @@ stack-down:
 benchmark: build
 	node scripts/benchmark.ts
 
-dev-test: build web browser-install
+dev-test: build dev-web browser-install
+	node tests/test_dev_server.ts
 	node tests/test_dev.ts
 
 # Same Lean protocol in both builds. The browser preview uses HACL* for
@@ -495,6 +492,17 @@ dev-test: build web browser-install
 WASM_INPUTS := $(shell find SafeVote third_party/lean4-hash -name '*.lean') \
 	$(wildcard wasm/*.lean wasm/*.c wasm/*.cpp wasm/*.h) wasm/build.py \
 	wasm/test-hacl.ts wasm/test-hacl-alloc.ts tests/helpers.ts lean-toolchain lakefile.toml lake-manifest.json LICENSE third_party/lean4-hash/LICENSE
+
+.PHONY: dev-web dev-cores
+dev-web: node_modules/.safevote-stamp dev-cores
+	node scripts/build-dev.ts
+
+# The two reactors share a compiler cache. Keep their builds sequential.
+dev-cores: build/wasm/format2.wasm
+build/wasm/format2.wasm: $(WASM_INPUTS) | build/wasm/draft.wasm
+	python3 wasm/build.py --fetch --format2
+build/wasm/draft.wasm: $(WASM_INPUTS)
+	python3 wasm/build.py --fetch --draft
 
 wasm: build/wasm/safevote.wasm
 build/wasm/safevote.wasm: $(WASM_INPUTS)
@@ -510,7 +518,7 @@ wasm-hacl: build/wasm-hacl/safevote.wasm.sha256
 build/wasm-hacl/safevote.wasm.sha256: $(WASM_INPUTS)
 	python3 wasm/build.py --fetch --hacl-web
 
-wasm-web: wasm node_modules/.safevote-stamp
+wasm-web: wasm node_modules/.safevote-stamp dev-cores
 	node scripts/build-web.ts --wasm
 
 wasm-dev: dev
@@ -524,6 +532,7 @@ wasm-hacl-compare: wasm wasm-hacl native browser-install node_modules/.safevote-
 	done
 
 wasm-test: web build browser-install
+	node tests/test_dev_server.ts
 	"$(LAKE)" env lean tests/RecountLimits.lean
 	node tests/test_integrity.ts
 	node wasm/test-browser.ts build/wasm-hacl/safevote.wasm
