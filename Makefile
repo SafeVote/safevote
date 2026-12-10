@@ -33,6 +33,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	"$(LAKE)" env lean --run tests/ElectionContext.lean
 	"$(LAKE)" env lean --run tests/Credential.lean
 	"$(LAKE)" env lean --run tests/Roll.lean
+	"$(LAKE)" env lean --run tests/Admission.lean
 
 # The signed fixtures do substantial 4096-bit arithmetic. Compile their
 # drivers against the same archives as the native clients.

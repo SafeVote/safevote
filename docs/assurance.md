@@ -384,6 +384,17 @@ one checkpoint. A full election audit must also check every credential,
 eligibility, revision history and counted-set decisions. The fixture uses
 opaque credential digests for the two voters outside the signed example.
 
+### Revision and replacement
+
+[Admission.sequence](../SafeVote/Format2/Admission.lean) proves that every
+accepted trace for one handle has the exact consecutive sequence of ballot
+revisions starting after the initial count. The final count includes every
+ballot, even if a later replacement voids it. Arithmetic uses natural numbers
+until comparison with a wire revision, so exhaustion cannot wrap to zero.
+`reissue_requires_void` proves that changing a key with `keep-earlier` leaves
+the slot occupied, while `void-earlier` frees it. Decisions about whether a
+ballot counts are separate from whether the intake could admit it.
+
 ### Witnessed credential replacements
 
 [RollAmendment.verify](../SafeVote/Format2/RollAmendment.lean) checks the
