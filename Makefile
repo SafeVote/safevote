@@ -379,6 +379,8 @@ wasm-draft-test: wasm-draft browser-install
 format2-operator-test: build
 	node tests/test_signing.ts
 	node tests/test_election_operator.ts
+	node tests/test_finalize.ts
+	node tests/test_finalization_store.ts
 	node tests/test_setup.ts
 
 .PHONY: format2-recording-test format2-recording-run

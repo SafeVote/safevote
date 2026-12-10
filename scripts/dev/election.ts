@@ -3,7 +3,7 @@
 import { setupTestElection, type TestAccount } from "../../remote/format2/setup.ts";
 import { openRecordingStore } from "../../remote/format2/store.ts";
 import type { Head, Pins, Recording } from "../../remote/format2/recording.ts";
-import { rehearse, type Outcome } from "../../remote/format2/operator.ts";
+import type { Outcome } from "../../remote/format2/operator.ts";
 
 export interface PublicAccount {
   readonly handle: Buffer;
@@ -39,7 +39,7 @@ export async function openRehearsal(path: string): Promise<Rehearsal> {
   const witness = async (text: Buffer) => operators.witness(text);
   let first: Head | undefined;
   let replacement: Head | undefined;
-  let closing: { head: Head; result: Promise<Outcome> } | undefined;
+  let closing = false;
   let initial: View;
   try {
     initial = await store.head();
@@ -78,13 +78,9 @@ export async function openRehearsal(path: string): Promise<Rehearsal> {
     },
     async finish(expected) {
       const target = { size: expected.size, root: expected.root };
-      const frozen = await store.freeze(target);
-      // Repeated requests must not sign a different randomized suffix.
-      // Retain failures too. Restarting this demo creates a new election.
-      if (!closing) closing = { head: target, result: rehearse(pins, frozen.history, operators) };
-      if (!same(closing.head, target)) throw Error("stale-head");
-      const result = await closing.result;
-      return { closed: Buffer.from(result.closed), tally: Buffer.from(result.tally) };
+      await store.freeze(target);
+      closing = true;
+      return store.finalize(target, operators, "rehearsal");
     },
     close() {
       store.close();

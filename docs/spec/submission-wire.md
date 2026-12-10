@@ -58,7 +58,7 @@ Call `store.freeze(expected)` with the size and root the operator intends to clo
 
 After a successful freeze, a new ballot or credential change fails with `recording-frozen`. An exact committed retry can still retrieve its original evidence. Freezing the same head again returns the same verified history, even after reopening SQLite. Send those bytes to the [close commands](tally-wire.md#from-witnessed-admissions-to-a-final-packet).
 
-The [Quint model](../../specs/freeze.qnt) treats SQLite write transactions as atomic. The [store tests](../../tests/test_recording_store.ts) check a pending signature, a stale head, a competing signature after freeze, reopening and a valid new ballot after a zero-turnout freeze. This local stop does not enforce election time, protect against restoring an older database or persist the subsequent signatures.
+The [Quint model](../../specs/freeze.qnt) treats SQLite write transactions as atomic. The [store tests](../../tests/test_recording_store.ts) check a pending signature, a stale head, a competing signature after freeze, reopening and a valid new ballot after a zero-turnout freeze. The freeze does not enforce election time or detect a restored database. Use the [finalization journal](tally-wire.md#resume-a-frozen-election) to retain the subsequent signatures.
 
 ## Sign a test checkpoint
 

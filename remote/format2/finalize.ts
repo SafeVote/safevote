@@ -1,0 +1,235 @@
+// Synthetic elections only. Every call starts from the caller's exact frozen
+// SVA1, reconstructs each request in Lean and rechecks even committed replies.
+import {
+  checkClose,
+  checkCount,
+  prepareVotingClose,
+  prepareCanvassClose,
+  proposeClose,
+  proposeCount,
+  type SignedRow,
+} from "./close.ts";
+import type { Guardians, Operators, Outcome } from "./operator.ts";
+import { frame, matchSignedRow, verifyHead, type Head, type Pins } from "./recording.ts";
+import { finishSum, prepareSum, rehearseSum, type SumResult } from "./sum.ts";
+
+/** One journal per frozen election. Both operations reject a different
+ * request at the same stage. save atomically inserts if absent and returns
+ * the durable winner, which may differ from this caller's randomized reply.
+ * Never hold a database transaction across a signer or verifier call. */
+export interface Journal {
+  read(stage: string, request: Buffer): Promise<Uint8Array | undefined>;
+  save(stage: string, request: Buffer, response: Buffer): Promise<Uint8Array>;
+}
+
+const packet = 16 * 1024 * 1024;
+const header = 1024 * 1024;
+type Stage =
+  | "freeze"
+  | "voting"
+  | "canvass"
+  | "close-witness"
+  | "guardians"
+  | "counts"
+  | "count-witness";
+
+function copy(data: Uint8Array, max = packet): Buffer {
+  if (!(data instanceof Uint8Array) || !data.length || data.length > max)
+    throw Error("limits.exceeded");
+  const result = Buffer.alloc(data.length);
+  result.set(data);
+  return result;
+}
+
+function steps(journal: Journal, context: Buffer) {
+  return async function step<T>(
+    stage: Stage,
+    raw: Buffer,
+    issue: () => Promise<Uint8Array> | Uint8Array,
+    validate: (bytes: Buffer) => Promise<T> | T,
+  ): Promise<T> {
+    const request = Buffer.concat([context, frame(Buffer.from(stage)), frame(raw)]);
+    const stored = await journal.read(stage, copy(request, packet + 1024));
+    if (stored !== undefined) return validate(copy(stored));
+    const candidate = copy(await issue());
+    // A signer failure must not poison a write-once stage. Never use a
+    // candidate as a predecessor until it has won the durable write.
+    const checked = await validate(candidate);
+    const winner = copy(await journal.save(stage, request, copy(candidate)));
+    return winner.equals(candidate) ? checked : validate(winner);
+  };
+}
+
+function statements(sum: SumResult): Buffer {
+  const fields = sum.statements.map((s) => frame(s));
+  if (fields.reduce((n, f) => n + f.length, 0) > packet) throw Error("limits.exceeded");
+  return Buffer.concat(fields);
+}
+
+// Count authorization is checked by Lean for the entire batch. If interrupted
+// before that batch commits, its signers can be called again. No witness is
+// requested until the complete validated batch has committed.
+async function signRows(
+  sign: Operators["count"],
+  messages: readonly Buffer[],
+  max: number,
+): Promise<Buffer> {
+  let remaining = packet;
+  const fields: Buffer[] = [];
+  for (const message of messages) {
+    const row = await sign(copy(message));
+    const entry = frame(row.entry, Math.min(65535, remaining - 8));
+    const body = frame(row.body, Math.min(max, remaining - entry.length - 4));
+    fields.push(entry, body);
+    remaining -= entry.length + body.length;
+  }
+  return Buffer.concat(fields);
+}
+
+async function rows(
+  pins: Pins,
+  bytes: Buffer,
+  messages: readonly Buffer[],
+  max: number,
+): Promise<SignedRow[]> {
+  let offset = 0;
+  function field(limit: number) {
+    if (offset + 4 > bytes.length) throw Error("journal-corrupt");
+    const n = bytes.readUInt32BE(offset);
+    offset += 4;
+    if (!n || n > limit || offset + n > bytes.length) throw Error("journal-corrupt");
+    const start = offset;
+    offset += n;
+    return bytes.subarray(start, offset);
+  }
+  const result: SignedRow[] = [];
+  for (const message of messages) {
+    const entry = field(65535);
+    const body = field(max);
+    await matchSignedRow(pins, message, entry, body);
+    result.push({ entry, body });
+  }
+  if (offset !== bytes.length) throw Error("journal-corrupt");
+  return result;
+}
+
+/** Resume from the first missing response. The literal rehearsal option
+ * uses only the public test exponents, never as fallback for an external
+ * guardian failure. An already complete journal requires no signing keys. */
+export async function finalize(
+  pins: Pins,
+  frozen: Head & { history: Uint8Array },
+  ops: Operators,
+  journal: Journal,
+  guardians: Guardians | "rehearsal",
+): Promise<Outcome> {
+  const trusted = { definition: pins.definition, election: pins.election };
+  const { size, root } = frozen;
+  const history = copy(frozen.history);
+  const { voting, canvass, count, witness } = ops;
+  if (guardians !== "rehearsal" && typeof guardians !== "function")
+    throw Error("invalid-guardians");
+  const head = await verifyHead(trusted, history);
+  if (head.size !== size || head.root !== root) throw Error("stale-head");
+  const context = frame(
+    Buffer.from(
+      JSON.stringify([
+        "finalize-1",
+        trusted.definition,
+        trusted.election,
+        size,
+        root,
+        guardians === "rehearsal" ? "rehearsal" : "external",
+      ]),
+    ),
+  );
+  const step = steps(journal, context);
+  await step(
+    "freeze",
+    history,
+    () => Buffer.of(1),
+    (bytes) => {
+      if (!bytes.equals(Buffer.of(1))) throw Error("journal-corrupt");
+    },
+  );
+
+  const first = await prepareVotingClose(trusted, history);
+  const { vote, second } = await step(
+    "voting",
+    first,
+    () => signRows(voting, [first], header),
+    async (bytes) => {
+      const [row] = await rows(trusted, bytes, [first], header);
+      if (!row) throw Error("journal-corrupt");
+      return { vote: row, second: await prepareCanvassClose(trusted, history, row) };
+    },
+  );
+  const { end, closeText } = await step(
+    "canvass",
+    second,
+    () => signRows(canvass, [second], header),
+    async (bytes) => {
+      const [row] = await rows(trusted, bytes, [second], header);
+      if (!row) throw Error("journal-corrupt");
+      return { end: row, closeText: await proposeClose(trusted, history, vote, row) };
+    },
+  );
+  const closed = await step(
+    "close-witness",
+    closeText,
+    () => witness(copy(closeText)),
+    (note) => checkClose(trusted, history, vote, end, note),
+  );
+
+  // The guardian request is derived from exactly this verified SVT1, including
+  // the chosen checkpoint note. The rehearsal has deterministic public proofs.
+  let sum: SumResult;
+  if (guardians === "rehearsal") {
+    const generated = await rehearseSum(trusted, closed);
+    const expected = statements(generated);
+    sum = await step(
+      "guardians",
+      closed,
+      () => expected,
+      (stored) => {
+        if (!stored.equals(expected)) throw Error("journal-corrupt");
+        return generated;
+      },
+    );
+  } else {
+    const request = await prepareSum(trusted, closed);
+    const { canvassRoot, counted } = request;
+    const contests = request.contests.length;
+    sum = await step(
+      "guardians",
+      closed,
+      () => guardians(request),
+      async (stored) => {
+        const result = await finishSum(trusted, closed, stored);
+        if (
+          result.canvassRoot !== canvassRoot ||
+          result.counted !== counted ||
+          result.statements.length !== contests
+        )
+          throw Error("verifier-failure");
+        return result;
+      },
+    );
+  }
+  const { counts, countText } = await step(
+    "counts",
+    statements(sum),
+    () => signRows(count, sum.statements, packet),
+    async (bytes) => {
+      const batch = await rows(trusted, bytes, sum.statements, packet);
+      return { counts: batch, countText: await proposeCount(trusted, closed, batch) };
+    },
+  );
+  const tally = await step(
+    "count-witness",
+    countText,
+    () => witness(copy(countText)),
+    (note) => checkCount(trusted, closed, note, counts),
+  );
+  return { closed, tally };
+}

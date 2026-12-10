@@ -188,3 +188,25 @@ The [native operator](../../SafeVote/Format2/CloseCommand.lean) and its [host ad
 The two close statements are canonical CBOR. Sign each using its prescribed close-row domain and authorities. This producer supports automatic acceptance, no intervening decisions, no definition changes or older drafts and no optional fingerprints on the two closes. Credential reissues are supported. The checkpoint is the exact text to witness. Feed `closed` into the sum commands above. The final count commands accept up to 256 pairs through EOF, with a combined limit of 16 MiB including framing. An entry is at most 65,535 bytes. Notes and close bodies are at most 1 MiB each. Each SVA1 and SVT1 is independently limited to 16 MiB.
 
 The operator checks the signatures, products and contest coverage before proposing a count checkpoint. Confirmation also checks the signed note against the exact proposed text and the pinned witness policy. [TallyEncode.encode_ok](../../SafeVote/Format2/TallyEncode.lean) proves that decoding a successful output returns the exact definition, lifecycle and suffix supplied to the encoder. The [independent fixture test](../../tests/test_close_operator.ts) compares both proposals and the entire final packet with previously signed evidence.
+
+## Resume a frozen election
+
+Call `store.finalize(expected, operators, guardians)` with the intended size and
+root. The [coordinator](../../remote/format2/coordinator.ts) freezes that exact
+head and refuses an outstanding reservation. The [journal](../../remote/format2/finalize.ts)
+binds the pinned election, head, guardian mode and exact request to each reply.
+It records the frozen history, voting close, canvass close, close checkpoint,
+guardian response, count rows and final checkpoint in order. The explicit
+`"rehearsal"` mode uses public synthetic coefficients and stores the expected
+statements. Switching modes on replay fails with `journal-conflict`.
+
+On restart, supply the same pins and head. Lean rechecks the saved evidence
+before the next stage. Concurrent callers use the first committed reply.
+Signing happens outside the transaction. A crash before commit can repeat a
+request, including an entire partially signed batch of count rows. Signers
+must retain their own decisions and keys for unfinished work. No signing key
+is stored in this journal. The local demo starts a fresh election on launch.
+
+Run `make format2-operator-test` for interrupted stages, SQLite reopen, competing
+writers, replay with disabled signers and rejection of changed evidence.
+Database recovery alone cannot detect rollback to an earlier valid snapshot.
