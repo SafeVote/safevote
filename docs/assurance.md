@@ -246,11 +246,11 @@ A signer quorum can endorse an incomplete board. Check each saved receipt indepe
 
 [checkedCounts_sound](../SafeVote/Box/Tabulate.lean) proves that candidate counts returned by the final operator check satisfy the recount column equations and sum to turnout times the number of contests. This theorem does not prove the search always succeeds or authenticate a proposed aggregate. Replaying the signed record derives the aggregate from the effective ballots and checks the proposed tally against it.
 
-The [Format 1 corpus](../tests/fuzz_recount.ts) exercises the native reference reader with changed signed rows, framing errors, malformed bytes, receipts and edits to counts. The [record format](box-wire.md) requires refusal of invalid records without prescribing a code.
+The [streamed-roll test](../tests/test_reference_limits.ts) checks the historical reader with 2,048 registrations and three admissions, including a replacement. It checks the totals and eight boundary refusals.
 
 The [Format 1 dispute checker](disputes.md#historical-format-1-tickets) streams a private receipt to Lean via `recount-with-receipt`, outside the public file digest and process arguments. [Evidence tests](../tests/test_evidence.ts) distinguish a bad signature, an omitted receipt, a conflicting slot and two valid but conflicting closes. Different decryption proofs for the same close can produce different file digests. A conflict requires independent review.
 
-For Format 2, `make wasm-test` runs 300 [signed tally cases](../tests/fuzz_format2.ts) in Node. Native Lean and Wasm must return byte-identical ballot reports or refusal codes. The [corpus](../tests/fuzz-format2/corpus.ts) includes signed controls with independently specified ballot dispositions and counted totals. These checks matter because both builds share the protocol logic. Run `make fuzz` for a longer comparison and the native Format 1 corpus.
+For Format 2, `make wasm-test` runs 300 [signed tally cases](../tests/fuzz_format2.ts) in Node. Native Lean and Wasm must return byte-identical ballot reports or refusal codes. The [corpus](../tests/fuzz-format2/corpus.ts) supplies signed controls. The test checks each accepted report against expected ballot dispositions, contest totals, group membership and roots computed from the original entries. [Receipt tests](../tests/format2-receipt-cases.ts) derive trackers separately from signed headers and exercise the offline session with native Lean. [Fresh elections](../tests/fuzz/README.md#fresh-elections) compare the count with known plaintext choices. These independent expectations matter because both builds share the protocol logic.
 
 ## Format 2 election context
 

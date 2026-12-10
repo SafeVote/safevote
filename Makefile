@@ -32,6 +32,7 @@ test: proofs native archive verify research-test publication-test reference-test
 	node tests/test_recording_store.ts
 	node tests/test_tally.ts
 	node tests/test_disposition.ts
+	node tests/format2-receipt-cases.ts
 	node tests/test_operation_report.ts
 	node tests/test_sum_producer.ts
 	node tests/test_close_operator.ts
@@ -124,7 +125,6 @@ reference-test: build reference-cli node_modules/.safevote-stamp
 	node tests/test_ceremony.ts
 	node tests/test_evidence.ts
 	node tests/test_control.ts
-	node tests/fuzz_recount.ts --cases 300
 
 # The engine's own tests. The shuffle's is a plain Node script. The codecs and the log of format 2
 # need the build: the Lean executable and the TypeScript get the same input and must reply alike.
@@ -139,16 +139,15 @@ engine-test: build node_modules/.safevote-stamp
 	node tests/test_log.ts
 	node tests/fuzz_log.ts --cases 300
 
-# Compare signed Format 2 outcomes on native Lean and browser Wasm. The
-# old reader also checks known answers on its native-only corpus.
+# Compare signed Format 2 outcomes on native Lean and browser Wasm.
 # A longer campaign: make fuzz FUZZ="--seeds 1,2,3 --cases 5000"
 # Compare the Lean codec with the test oracle: make fuzz FUZZ_CBOR="--seeds 1,2,3,4 --cases 500000"
 .PHONY: fuzz
 FUZZ ?= --seeds 1 --cases 2000
 FUZZ_CBOR ?= --seeds 1 --cases 500000
-fuzz: build reference-cli build/wasm/format2.wasm node_modules/.safevote-stamp
+fuzz: build build/wasm/format2.wasm node_modules/.safevote-stamp
 	node tests/fuzz_format2.ts $(FUZZ)
-	node tests/fuzz_recount.ts $(FUZZ)
+	node tests/format2-receipt-cases.ts
 	node tests/fuzz_cbor.ts $(FUZZ_CBOR)
 	node tests/fuzz_log.ts $(FUZZ)
 
@@ -477,8 +476,22 @@ format2-recording-run:
 	SV_ENGINE=chromium node tests/test_rehearsal.ts
 	SV_ENGINE=webkit node tests/test_rehearsal.ts
 	node tests/generate-views.ts --fresh-empty
-	SV_ENGINE=chromium node tests/generate-views.ts --fresh-recording
-	SV_ENGINE=webkit node tests/generate-views.ts --fresh-recording
+	SV_ENGINE=chromium SV_MARKS=ynn node tests/generate-views.ts --fresh-recording
+	SV_ENGINE=webkit SV_MARKS=nyb node tests/generate-views.ts --fresh-recording
+	SV_ENGINE=chromium SV_MARKS=byn node tests/generate-views.ts --fresh-recording
+	SV_ENGINE=webkit SV_MARKS=ybb node tests/generate-views.ts --fresh-recording
+
+# Hold the last two ballots fixed while varying the superseded ballot.
+MARK_PAIRS := yy yn yb ny nn nb by bn bb
+RECORDING_GROUPS := $(addprefix recording-,$(MARK_PAIRS))
+.PHONY: recording-matrix $(RECORDING_GROUPS)
+recording-matrix: $(RECORDING_GROUPS)
+$(RECORDING_GROUPS): build wasm browser-install
+	@set -e; for first in y n b; do \
+	  marks=$${first}$(patsubst recording-%,%,$@); \
+	  echo "Checking $$marks"; \
+	  SV_MARKS=$$marks node tests/generate-views.ts --fresh-recording; \
+	done
 
 .PHONY: wasm-practice wasm-practice-test
 wasm-practice: node_modules/.safevote-stamp build/wasm/draft.wasm

@@ -13,15 +13,8 @@ import { decrypt, finish, setup, tally } from "../remote/operations.ts";
 import { B, read } from "../remote/shared.ts";
 import type { CastRow, RecordRow } from "../remote/shared.ts";
 import { checkEvidence } from "../scripts/check-evidence.ts";
-import {
-  credentialFileOf,
-  fieldsOf,
-  item,
-  itemsOf,
-  parse,
-  recordRowsOf,
-  tallyRow,
-} from "./helpers.ts";
+import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
+import { credentialFileOf, recordRowsOf, tallyRow } from "./reference/box/read.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "sv-disputes-"));
 const file = (name: string) => join(dir, name);

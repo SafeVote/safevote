@@ -26,13 +26,26 @@ async function bundle(name: string, globalName: string) {
   });
   return item(files.outputFiles, 0).text;
 }
-// Use separate elections, keys and witnessed histories. Expected totals
-// belong only to this assertion harness, never to the statement producer.
-// The replacement skips the single contest in the WebKit run.
-const scenario =
-  chosenEngine() === "webkit"
-    ? { choices: [["no"], ["yes"], []], totals: [1, 0] }
-    : { choices: [["yes"], ["no"], ["no"]], totals: [0, 2] };
+// The first ballot is superseded. Only the two later marks contribute.
+// Keep the nine expected results independent of the statement producer.
+const historyCode = process.env["SV_MARKS"] ?? (chosenEngine() === "webkit" ? "nyb" : "ynn");
+assert(/^[ynb]{3}$/.test(historyCode), "SV_MARKS needs three marks (y, n or b for blank)");
+const totals = new Map([
+  ["yy", [2, 0]],
+  ["yn", [1, 1]],
+  ["yb", [1, 0]],
+  ["ny", [1, 1]],
+  ["nn", [0, 2]],
+  ["nb", [0, 1]],
+  ["by", [1, 0]],
+  ["bn", [0, 1]],
+  ["bb", [0, 0]],
+]);
+const scenario = {
+  choices: historyCode.split("").map((mark) => (mark === "b" ? [] : [mark === "y" ? "yes" : "no"])),
+  totals: totals.get(historyCode.slice(1)),
+};
+assert(scenario.totals);
 const encoded = (b: Uint8Array) => Buffer.from(b).toString("base64");
 async function registerSigners(page: Page, f: FreshRecording) {
   const voters = [f.primary, f.second, f.replacement];
@@ -350,6 +363,7 @@ export async function runFreshRecording(f: FreshRecording): Promise<void> {
     }
     console.log(
       chosenEngine(),
+      historyCode,
       "verified three trackers and counted two ballots after a witnessed credential reissue. Native Lean and Wasm agreed on totals and refusals.",
     );
   } finally {

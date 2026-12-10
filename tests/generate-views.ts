@@ -704,7 +704,11 @@ if (practiceReissue || freshLog) {
         // wrong in-range total real signatures and its own witnessed root.
         const group = arrayAt(groups, 0);
         const totals = arrayAt(group, 2);
-        const wrong = signCount(fields.with(2, groups.with(0, group.with(2, totals.toReversed()))));
+        // Swapping tied totals leaves the signed assertion unchanged. Use
+        // another feasible pair even if both counted ballots were blank.
+        const altered =
+          totals[0] === totals[1] ? [totals[0] === 0n ? 1n : 2n, 0n] : totals.toReversed();
+        const wrong = signCount(fields.with(2, groups.with(0, group.with(2, altered))));
         await assert.rejects(proposeCount(pins, closedPacket, [wrong]), /tally\.combine/);
         const wrongNote = await freshLog.witness(
           Buffer.from(checkpoint([...entries, wrong.entry])),

@@ -13,8 +13,6 @@ export const textOf = (value: unknown): string =>
   typeof value === "string" ? value : unreadable("text");
 export const integerOf = (value: unknown): number =>
   typeof value === "number" && Number.isSafeInteger(value) ? value : unreadable("integer");
-export const flagOf = (value: unknown): boolean =>
-  typeof value === "boolean" ? value : unreadable("flag");
 export const listOf = <Item>(value: unknown, item: (entry: unknown) => Item): Item[] =>
   Array.isArray(value) ? value.map((entry: unknown) => item(entry)) : unreadable("list");
 /** JSON text as an unknown value, so that a reader has to look at it. */

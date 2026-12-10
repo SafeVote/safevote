@@ -9,8 +9,9 @@ import { parseArgs } from "node:util";
 import { parentPort, Worker, workerData } from "node:worker_threads";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { createFormat2, type Format2 } from "../wasm/format2.ts";
-import { trial, type Trial } from "./fuzz-format2/corpus.ts";
-import { fieldsOf, parse } from "./helpers.ts";
+import { signedEntries, trial, type Trial } from "./fuzz-format2/corpus.ts";
+import { parse } from "./helpers.ts";
+import { treeHash } from "./reference/log.ts";
 
 const { values } = parseArgs({
   options: {
@@ -33,6 +34,54 @@ const seeds = (values.seeds ?? values.seed ?? "1").split(",").map(number);
 const first = number(values.case ?? "0");
 const count = values.case === undefined ? number(values.cases ?? "300") : 1;
 assert(count > 0, "--cases must be positive");
+
+// Known plaintext results and log boundaries from the library rehearsal and
+// test_tally.ts. Hash the unedited signed entries, never the packet under test.
+const group = (unit: string, ballots: number, totals: number[]) => ({
+  cells: [{ unit, category: "voter" }],
+  ballots,
+  totals,
+});
+const contest = (id: string, ...groups: ReturnType<typeof group>[]) => ({
+  id,
+  unknown: [],
+  groups,
+});
+const city = contest("city", group("ward", 1, [0, 1]), group("annex", 1, [1, 0]));
+const library = contest("library", group("ward", 1, [1, 0]));
+
+function expectedTally(
+  scenario: string,
+  canvassSize: number,
+  size: number,
+  counted: number,
+  ...contests: ReturnType<typeof contest>[]
+) {
+  const entries = signedEntries(scenario);
+  assert.equal(entries.length, size);
+  return [
+    scenario,
+    {
+      root: Buffer.from(treeHash(entries)).toString("hex"),
+      size,
+      canvassRoot: Buffer.from(treeHash(entries.slice(0, canvassSize))).toString("hex"),
+      counted,
+      votingUnknown: [],
+      canvassUnknown: [],
+      contests,
+    },
+  ] as const;
+}
+
+const tallies = new Map([
+  expectedTally("library", 11, 13, 1, contest("city", group("ward", 1, [0, 1]))),
+  expectedTally("tally", 12, 14, 2, contest("city", group("ward", 2, [1, 1]))),
+  expectedTally("zero counted", 14, 16, 0, contest("city")),
+  expectedTally("districts valid", 12, 15, 2, city, library),
+  expectedTally("districts reordered", 12, 15, 2, library, city),
+  expectedTally("districts alternateVoting", 12, 15, 2, city, library),
+  expectedTally("districts freshWitness", 12, 15, 2, city, library),
+]);
 
 function check(verifier: Format2, t: Trial) {
   const result = runPublicVerifier(
@@ -63,9 +112,11 @@ function check(verifier: Format2, t: Trial) {
     return line;
   }
   assert.equal(result.status, 0, line);
-  const report = fieldsOf(parse(line));
-  assert.deepEqual(report["ballots"], t.expected);
-  assert.equal(report["counted"], t.expected.filter((b) => b.counted).length);
+  assert(t.scenario);
+  const tally = tallies.get(t.scenario);
+  assert(tally, "missing expected tally for " + t.scenario);
+  assert.equal(tally.counted, t.expected.filter((b) => b.counted).length);
+  assert.deepEqual(parse(line), { ...tally, ballots: t.expected });
   return "accepted";
 }
 

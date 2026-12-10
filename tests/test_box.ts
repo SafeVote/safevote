@@ -19,16 +19,8 @@ import { setup, witness, seal, decrypt, tally, publish } from "../remote/operati
 import { contribute, distribute, receive, release } from "../remote/guardians.ts";
 import type { GuardianKey } from "../remote/guardians.ts";
 import { openIntake, checkFrozen, type Intake } from "../remote/intake.ts";
-import {
-  boxTrustOf,
-  credentialFileOf,
-  fieldsOf,
-  item,
-  parse,
-  recordRowsOf,
-  tallyRow,
-  textOf,
-} from "./helpers.ts";
+import { fieldsOf, item, parse, textOf } from "./helpers.ts";
+import { boxTrustOf, credentialFileOf, recordRowsOf, tallyRow } from "./reference/box/read.ts";
 import { tabulate } from "../remote/recount.ts";
 const C = SafeVoteCount;
 const tmp = mkdtempSync(join(tmpdir(), "sv-box-"));

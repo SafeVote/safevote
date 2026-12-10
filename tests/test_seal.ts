@@ -5,7 +5,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { mock } from "node:test";
 import { B, W } from "../remote/shared.ts";
-import { item, recordRowsOf } from "./helpers.ts";
+import { item } from "./helpers.ts";
+import { recordRowsOf } from "./reference/box/read.ts";
 
 const record = recordRowsOf(readFileSync("examples/box-1/record.ndjson", "utf8"));
 const header = item(record, 0);

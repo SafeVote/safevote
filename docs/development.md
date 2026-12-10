@@ -2,7 +2,7 @@
 
 Use a macOS or Linux shell with Make, a C compiler, [Elan](https://lean-lang.org/install/) and Node 24.12 or later with npm. CI builds with exactly the Node in [.node-version](../.node-version), the container image is the one for that version, and `make doctor PINNED=1` accepts only that one. The root [toolchain file](../lean-toolchain) pins Lean. Run `make doctor` to check what is installed. Elan downloads the toolchain on first use if necessary. [scripts/install-lean.sh](../scripts/install-lean.sh) installs both from release files that it checks against a pinned SHA-256. The main and Wasm workflows and the rehearsal image use that installer. The Lean build uses the checked-in SHA-256 sources.
 
-The first `make dev` or `make web` needs Python 3, Git, curl and tar. Both fetch pinned Lean runtime sources and the WASI SDK. The developer page embeds separate format 2 modules for ballot preparation and public replay. Keep `build/wasm-deps/` for reuse. Browser-only edits reuse the compiled module. `make test` also builds a portable Wasm control for the recount fuzzer.
+The first `make dev` or `make web` needs Python 3, Git, curl and tar. Both fetch pinned Lean runtime sources and the WASI SDK. The developer page embeds separate format 2 modules for ballot preparation and public replay. Keep `build/wasm-deps/` for reuse. Browser-only edits reuse the compiled module. `make fuzz` builds the public Wasm module for signed tally comparisons.
 
 ## Follow a replacement ballot
 
@@ -42,7 +42,7 @@ The three executables built by `make build` are `safevote`, the test-only batch 
 
 Run `make research-test` for the [plaintext tally](../tests/TallyModel.lean) and the [Helios, ElectionGuard and ballot replacement models](../tests/ResearchModels.lean). These tests call Lean directly.
 
-For [Format 1 records](wire.md), `make reference-cli` builds `.lake/build/bin/safevote-reference`. Both `make reference-test` and `make fuzz` build that checker automatically.
+For [Format 1 records](wire.md), `make reference-cli` builds `.lake/build/bin/safevote-reference`. `make reference-test` builds that checker automatically.
 
 ## Pick a starting point
 
@@ -85,7 +85,8 @@ All project-owned Node scripts use erasable TypeScript run directly by Node. Inc
 | Any TypeScript, TSX or CSS | `make check` must pass. It checks formatting with oxfmt, runs type-aware oxlint and checks strict types, including `isolatedDeclarations`. Run `make format` to fix formatting. |
 | Core or wire | `make test` requires Python 3 and OpenSSL 3 in addition to the build tools. It includes the compiler, Lean kernel replay, archive hashes, host ABI, eligibility, private reconciliation and ballot-box tests. |
 | [Lean WebAssembly](../wasm/README.md) | Set `CHROMIUM` and install WebKit with `make browser-engines`. Run `make wasm-test` to check private ballot preparation, public verification, the offline receipt checker and the guided rehearsal. It also runs 300 Format 2 recount cases in Node. The first build downloads pinned dependencies. |
-| Edited election records | Run `make fuzz` for 2,000 [native and Wasm comparisons](../tests/fuzz_format2.ts) on signed Format 2 tallies (SVT1) and mutations. The [historical Format 1 corpus](../tests/fuzz_recount.ts) runs separately against the native reference reader. Use `make fuzz FUZZ="--seeds 1,2,3 --cases 5000"` to extend both campaigns. Replay one Format 2 case with `node tests/fuzz_format2.ts --seed 3 --case 117`. |
+| Edited election records | Run `make fuzz` for 2,000 [native and Wasm comparisons](../tests/fuzz_format2.ts) on signed Format 2 tallies (SVT1) and mutations. Use `make fuzz FUZZ="--seeds 1,2,3 --cases 5000"` to extend the campaign. Replay one case with `node tests/fuzz_format2.ts --seed 3 --case 117`. |
+| Fresh ballots and replacements | `make format2-recording-test` exercises Chromium and WebKit. Run `make -j3 recording-matrix` for [all 27 mark combinations](../tests/fuzz/README.md#fresh-elections) in Chromium. |
 | The format 2 encoding | `make engine-test` puts the [vectors](../examples/sv2/encoding/README.md) and 20,000 fuzzed inputs to the Lean codec and the TypeScript codec and fails unless both give the same answer to each. `make fuzz` runs 500,000. Pass `FUZZ_CBOR="--seeds 1,2,3,4 --cases 500000"` for a longer campaign. A failure prints the command that replays its case. |
 | Signed format 2 ballots | `make signed-ballot-test` compiles the signature, ceremony, roll, replacement, admission, receipt and lifecycle tests against the full Lean test archives. It runs as part of `make test`. Use `lake env lean --run tests/RollAmendment.lean` after `make build` for an interpreter comparison. |
 | The witnessed log of format 2 | `make engine-test` gives every [vector](../tests/log/vectors.json) and 300 seeded cases to the Lean `log` mode and to `tests/reference/log.ts`, and fails if two replies differ. `make test` includes it and `make fuzz` runs 2,000 cases. `node tests/fuzz_log.ts --seed N --case K` runs one case again. If a change alters a reply on purpose, write the vectors again with `node tests/log/make_vectors.ts <a checkout of transparency-dev/merkle>` at the [recorded revision](../third_party/README.md#test-data-for-the-merkle-log). |
