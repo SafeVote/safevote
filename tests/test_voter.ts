@@ -10,6 +10,7 @@ import { key } from "./voter/key.ts";
 import { real } from "./voter/real.ts";
 import { receipt } from "./voter/receipt.ts";
 import { sound } from "./voter/sound.ts";
+import { walks } from "./voter/walk.ts";
 
 await runCases("voter logic", [
   ...finding,
@@ -20,5 +21,6 @@ await runCases("voter logic", [
   ...enroll,
   ...history,
   ...sound,
+  ...walks,
   ...real,
 ]);
