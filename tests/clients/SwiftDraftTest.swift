@@ -35,7 +35,16 @@ struct SwiftDraftTest {
         let seed = try next(), choices = try next(), evidence = try next(), signature = try next()
         let review = try next(), submission = try next(), changed = try next()
         let presentation = try next(), selection = try next(), staleSelection = try next()
+        let quiet = try next(), key = try next(), before = try next(), after = try next()
         try require(pos == input.count)
+        let amended = try Draft.present(definitionPin: pin, electionCode: code, handle: quiet,
+                                        credential: key, evidence: after)
+        try require(amended.first == 0x7b)
+        try require(try Draft.refresh(definitionPin: pin, electionCode: code, handle: quiet,
+                                      credential: key, evidence: before, nextEvidence: after) == amended)
+        try require(try Draft.refresh(definitionPin: pin, electionCode: code, handle: quiet,
+                                      credential: key, evidence: after, nextEvidence: before)
+                    == Data("refuse log.consistency".utf8))
         let consumed = Data("refuse session.consumed".utf8)
 
         func present(voter: Data = handle, history: Data = evidence) throws -> Data {
@@ -47,6 +56,15 @@ struct SwiftDraftTest {
         try require(try present(history: Data()) == Data("refuse invalid-wire".utf8))
         try transport(1) { _ = try present(voter: Data(count: 31)) }
         try transport(2) { _ = try present(history: Data(count: (16 << 20) + 1)) }
+
+        func refresh(_ next: Data) throws -> Data {
+            try Draft.refresh(definitionPin: pin, electionCode: code, handle: handle,
+                              credential: credential, evidence: evidence, nextEvidence: next)
+        }
+        try require(try refresh(evidence) == presentation)
+        try require(try refresh(changed) == Data("refuse ballot.replacement".utf8))
+        try require(try refresh(Data()) == Data("refuse invalid-wire".utf8))
+        try transport(2) { _ = try refresh(Data(count: (16 << 20) + 1)) }
 
         func begin(draw: Data = seed, selection: Data = choices, history: Data = evidence) throws -> Draft.Start {
             try Draft.begin(definitionPin: pin, electionCode: code, handle: handle,

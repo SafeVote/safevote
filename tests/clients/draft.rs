@@ -17,7 +17,7 @@ fn main() {
     };
     let [pin, code, handle, credential, seed, choices, evidence,
          signature, review, submission, changed, presentation,
-         selection, stale_selection] = std::array::from_fn(|_| frame());
+         selection, stale_selection, quiet, key, before, after] = std::array::from_fn(|_| frame());
     assert!(input.read(&mut [0]).unwrap() == 0);
     let array = |data: Vec<u8>| -> [u8; 32] {
         data.try_into().unwrap_or_else(|_| panic!("wrong fixture width"))
@@ -28,6 +28,14 @@ fn main() {
     assert!(present(&credential, &changed).unwrap() == b"refuse ballot.replacement");
     assert!(present(&[], &evidence).unwrap() == b"refuse row.body-digest");
     assert!(matches!(present(&vec![0; 1048577], &evidence), Err(2)));
+    let quiet = array(quiet);
+    let amended = draft::present(&pin, &code, &quiet, &key, &after).unwrap();
+    assert!(amended.starts_with(b"{"));
+    assert!(draft::refresh(&pin, &code, &quiet, &key, &before, &after).unwrap() == amended);
+    assert!(draft::refresh(&pin, &code, &quiet, &key, &after, &before).unwrap() == b"refuse log.consistency");
+    let refresh = |next: &[u8]| draft::refresh(&pin, &code, &handle, &credential, &evidence, next);
+    assert!(refresh(&evidence).unwrap() == presentation);
+    assert!(refresh(&changed).unwrap() == b"refuse ballot.replacement");
     let select = |bytes: &[u8]| draft::select(&pin, &code, &handle, &credential, &seed, bytes, &evidence);
     assert!(matches!(select(&stale_selection), Ok(Begin::Refused(r)) if r == b"refuse ballot.state"));
     assert!(matches!(select(&vec![0; 163841]), Err(2)));

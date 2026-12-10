@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
-import { draftFixture } from "../tests/draft-fixture.ts";
+import { amendmentPractice, draftFixture } from "../tests/draft-fixture.ts";
 import { item } from "../tests/helpers.ts";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
 import type * as Client from "./draft-worker.ts";
@@ -51,6 +51,7 @@ try {
   await page.goto(file);
   await page.addScriptTag({ content: await bundle("worker") });
   const f = draftFixture();
+  const amendment = amendmentPractice();
   const result = await page.evaluate(
     async (data) => {
       // These helpers run inside a separate browser realm. Playwright
@@ -125,6 +126,19 @@ try {
         const refusal = await replay(request);
         if (refusal.ok || refusal.error !== reason) throw Error("wrong refresh refusal");
       }
+      const earlierAccount = {
+        ...presentationInput(),
+        handle: decode(data.quietHandle),
+        credential: decode(data.quietCredential),
+        evidence: decode(data.before),
+      };
+      const later = { ...earlierAccount, evidence: decode(data.after) };
+      const forward = await replay({ ...earlierAccount, nextEvidence: later.evidence });
+      const amendedView = await present(later);
+      if (!forward.ok || !amendedView.ok || !same(forward.presentation, amendedView.presentation))
+        throw Error("amended ballot mismatch");
+      const rollback = await replay({ ...later, nextEvidence: earlierAccount.evidence });
+      if (rollback.ok || rollback.error !== "log.consistency") throw Error("rollback not refused");
       const oversize = new Uint8Array(16777217);
       await rejects(replay(update(oversize)), "invalid-draft-input");
       await rejects(
@@ -355,6 +369,10 @@ try {
       review: b64(f.review),
       submission: b64(f.submission),
       changedEvidence: b64(f.changedEvidence),
+      quietHandle: b64(amendment.handle),
+      quietCredential: b64(amendment.credential),
+      before: b64(amendment.evidence),
+      after: b64(amendment.next),
     },
   );
   assert(!unexpected, "unexpected browser activity");

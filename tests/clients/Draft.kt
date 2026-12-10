@@ -31,7 +31,15 @@ fun main() {
     val presentation = input.frame(packet)
     val selection = input.frame(160 shl 10)
     val staleSelection = input.frame(160 shl 10)
+    val quiet = input.frame(32)
+    val key = input.frame(1 shl 20)
+    val before = input.frame(packet)
+    val after = input.frame(packet)
     check(input.read() == -1)
+    val amended = SyntheticDraft.present(pin, code, quiet, key, after)
+    check(amended.first() == '{'.code.toByte())
+    check(SyntheticDraft.refresh(pin, code, quiet, key, before, after).contentEquals(amended))
+    check(SyntheticDraft.refresh(pin, code, quiet, key, after, before).decodeToString() == "refuse log.consistency")
 
     fun present(voter: ByteArray = handle, history: ByteArray = evidence) =
         SyntheticDraft.present(pin, code, voter, credential, history)
@@ -40,6 +48,13 @@ fun main() {
     check(present(history = byteArrayOf()).decodeToString() == "refuse invalid-wire")
     expectFailure<IllegalArgumentException> { present(voter = ByteArray(31)) }
     expectFailure<IllegalArgumentException> { present(history = ByteArray(packet + 1)) }
+
+    fun refresh(next: ByteArray) =
+        SyntheticDraft.refresh(pin, code, handle, credential, evidence, next)
+    check(refresh(evidence).contentEquals(presentation))
+    check(refresh(changedEvidence).decodeToString() == "refuse ballot.replacement")
+    check(refresh(byteArrayOf()).decodeToString() == "refuse invalid-wire")
+    expectFailure<IllegalArgumentException> { refresh(ByteArray(packet + 1)) }
 
     fun begin(action: (SyntheticDraft) -> ByteArray) =
         SyntheticDraft.withReview(pin, code, handle, credential, seed, choices, evidence) { raw, session ->

@@ -31,6 +31,18 @@ int safevote_draft_present_v1(const uint8_t *definition_pin, size_t definition_p
                               const uint8_t *evidence, size_t evidence_len,
                               uint8_t **response, size_t *response_len);
 
+/* Replay both SVA1 packets (up to 16 MiB each) under the same pins and
+   credential. Return the next presentation only for a consistent extension
+   or an unchanged history. This does not establish freshness. Same output
+   ownership as present. No session is created. */
+int safevote_draft_refresh_v1(const uint8_t *definition_pin, size_t definition_pin_len,
+                              const uint8_t *election_code, size_t election_code_len,
+                              const uint8_t *handle, size_t handle_len,
+                              const uint8_t *credential, size_t credential_len,
+                              const uint8_t *evidence, size_t evidence_len,
+                              const uint8_t *next_evidence, size_t next_evidence_len,
+                              uint8_t **response, size_t *response_len);
+
 /* A successful review also sets *draft to an owned opaque handle. All other
    begin or select outcomes leave *draft NULL. Supply distinct output slots.
    Review replies are "SVP1" + 32 tracker bytes + the exact signing input. */

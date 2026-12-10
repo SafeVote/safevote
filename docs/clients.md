@@ -260,6 +260,14 @@ defines the returned UTF-8 JSON. Check for a logical refusal first.
 Free the native output with `safevote_free_v1`. Presentation creates no
 draft handle.
 
+Call `safevote_draft_refresh_v1` or `refresh` in any of the four bindings
+with the same five fields followed by the next SVA1 packet. Each history
+has its own 16 MiB cap. The result has the same ownership as `present`.
+[Lean checks both histories](spec/private-choices.md#checking-a-later-history)
+and requires the old entries to be an exact prefix. The call neither
+consumes nor updates a live draft. Cancel an obsolete draft and clear
+the selections on failure or change. Check freshness independently.
+
 Native callers can use `safevote_draft_select_v1` to prepare from the
 [interactive selection envelope](spec/private-choices.md#interactive-selection).
 It has the argument order and ownership rules of `safevote_draft_begin_v1`
@@ -322,7 +330,8 @@ tests run on the host OS. They do not exercise iOS or Android hardware.
 The [fixture](../tests/draft-fixture.ts) contains only synthetic data.
 Each host must reproduce the expected signing input, tracker and complete
 candidate through both entry points. The interactive path must also
-refuse a stale presentation digest. Completion checks for an intervening
+refuse a stale presentation digest. Refresh tests cover equal histories,
+a signed amendment, rollback and a ballot slot that became occupied. Completion checks for an intervening
 change to the witnessed prefix.
 The platform supplies its own fresh seed for each new draft. The fixture's
 fixed seed and signature are for known-answer tests only.

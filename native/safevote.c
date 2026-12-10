@@ -18,6 +18,8 @@ extern lean_obj_res initialize_safevote_SafeVote_Format2_Review(uint8_t builtin)
 extern lean_obj_res initialize_safevote_SafeVote_Format2_PrivateDraft(uint8_t builtin);
 extern lean_obj_res safevote_lean_draft_present_v1(lean_obj_arg, lean_obj_arg, lean_obj_arg,
                                                   lean_obj_arg, lean_obj_arg);
+extern lean_obj_res safevote_lean_draft_refresh_v1(lean_obj_arg, lean_obj_arg, lean_obj_arg,
+                                                  lean_obj_arg, lean_obj_arg, lean_obj_arg);
 typedef lean_obj_res draft_prepare_fn(lean_obj_arg, lean_obj_arg, lean_obj_arg, lean_obj_arg,
                                       lean_obj_arg, lean_obj_arg, lean_obj_arg);
 extern draft_prepare_fn safevote_lean_draft_begin_v1;
@@ -437,6 +439,30 @@ int safevote_draft_present_v1(const uint8_t *definition_pin, size_t definition_p
         draft_bytes(definition_pin, definition_pin_len), draft_bytes(election_code, election_code_len),
         draft_bytes(handle, handle_len), draft_bytes(credential, credential_len),
         draft_bytes(evidence, evidence_len));
+    status = draft_reply(reply, response, response_len);
+    lean_dec_ref(reply);
+    return status;
+}
+
+int safevote_draft_refresh_v1(const uint8_t *definition_pin, size_t definition_pin_len,
+                              const uint8_t *election_code, size_t election_code_len,
+                              const uint8_t *handle, size_t handle_len,
+                              const uint8_t *credential, size_t credential_len,
+                              const uint8_t *evidence, size_t evidence_len,
+                              const uint8_t *next_evidence, size_t next_evidence_len,
+                              uint8_t **response, size_t *response_len) {
+    if (!draft_outputs(response, response_len) || (!next_evidence && next_evidence_len))
+        return SAFEVOTE_ARGUMENT;
+    int status = draft_public_fields(definition_pin, definition_pin_len, election_code, election_code_len,
+                                     handle, handle_len, credential, credential_len, evidence, evidence_len);
+    if (status != SAFEVOTE_RESPONSE) return status;
+    if (next_evidence_len > SAFEVOTE_MAX_DEFINITION_BYTES_V1) return SAFEVOTE_TOO_LARGE;
+    status = attach();
+    if (status != SAFEVOTE_RESPONSE) return status;
+    lean_object *reply = safevote_lean_draft_refresh_v1(
+        draft_bytes(definition_pin, definition_pin_len), draft_bytes(election_code, election_code_len),
+        draft_bytes(handle, handle_len), draft_bytes(credential, credential_len),
+        draft_bytes(evidence, evidence_len), draft_bytes(next_evidence, next_evidence_len));
     status = draft_reply(reply, response, response_len);
     lean_dec_ref(reply);
     return status;

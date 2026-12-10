@@ -16,6 +16,7 @@ OUTPUTS = [c.POINTER(P), c.POINTER(N)]
 BEGIN = ("pin", "code", "handle", "credential", "seed", "choices", "evidence")
 SELECT = ("pin", "code", "handle", "credential", "seed", "selection", "evidence")
 PRESENT = ("pin", "code", "handle", "credential", "evidence")
+REFRESH = PRESENT + ("nextEvidence",)
 FINISH = ("pin", "code", "evidence", "signature")
 ARGUMENT, TOO_LARGE = 1, 2
 CONSUMED = b"refuse session.consumed"
@@ -24,8 +25,11 @@ CONSUMED = b"refuse session.consumed"
 def fixture():
     # No fixture data in process arguments, environment variables or files.
     source = b"""
-import {draftFixture} from "./tests/draft-fixture.ts";
-const fields = Object.entries(draftFixture()).map(([k, b]) => [k, b.toString("base64")]);
+import {amendmentPractice, draftFixture} from "./tests/draft-fixture.ts";
+const changed = amendmentPractice();
+const frames = {...draftFixture(), quietHandle: changed.handle, quietCredential: changed.credential,
+                before: changed.evidence, after: changed.next};
+const fields = Object.entries(frames).map(([k, b]) => [k, b.toString("base64")]);
 process.stdout.write(JSON.stringify(Object.fromEntries(fields)));
 """
     raw = subprocess.check_output(["node", "--input-type=module"], cwd=ROOT, input=source)
@@ -36,9 +40,11 @@ class NativeDraft(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.f = fixture()
+        cls.f["nextEvidence"] = cls.f["evidence"]
         cls.lib = c.CDLL(str(LIB))
         for name, args in [
             ("present", [P, N] * len(PRESENT)),
+            ("refresh", [P, N] * len(REFRESH)),
             ("begin", [P, N] * len(BEGIN) + [c.POINTER(P)]),
             ("select", [P, N] * len(SELECT) + [c.POINTER(P)]),
             ("finish", [P] + [P, N] * len(FINISH)),
@@ -108,6 +114,48 @@ class NativeDraft(unittest.TestCase):
             with self.subTest(field=field, expected=expected):
                 args = self.arguments(PRESENT, **{field: bad})
                 self.assertEqual(self.reply(present, *args, status=status), expected)
+
+    def test_refresh(self):
+        refresh = self.lib.safevote_draft_refresh_v1
+        same = self.reply(refresh, *self.arguments(REFRESH))
+        self.assertTrue(same == self.f["presentation"], "unchanged prefix changed presentation")
+        for field, bad, status, expected in [
+            ("pin", bytes(31), ARGUMENT, None),
+            ("code", bytes(32), 0, b"refuse lock.code"),
+            ("handle", bytes(32), 0, b"refuse ballot.handle"),
+            ("credential", b"", 0, b"refuse row.body-digest"),
+            ("credential", bytes(1048577), TOO_LARGE, None),
+            ("nextEvidence", self.f["changedEvidence"], 0, b"refuse ballot.replacement"),
+        ]:
+            with self.subTest(field=field, status=status):
+                args = self.arguments(REFRESH, **{field: bad})
+                self.assertTrue(self.reply(refresh, *args, status=status) == expected)
+        for field in ("evidence", "nextEvidence"):
+            for bad, status in [(None, ARGUMENT), (bytes((16 << 20) + 1), TOO_LARGE), (b"", 0)]:
+                with self.subTest(field=field, status=status):
+                    args = self.arguments(REFRESH, **{field: bad})
+                    expected = None if status else b"refuse invalid-wire"
+                    self.assertTrue(self.reply(refresh, *args, status=status) == expected)
+        # At both exact limits the ABI still hands the malformed packets to Lean.
+        cap = bytes(16 << 20)
+        args = self.arguments(REFRESH, evidence=cap, nextEvidence=cap)
+        self.assertTrue(self.reply(refresh, *args) == b"refuse invalid-wire")
+        self.assertEqual(refresh(*self.arguments(REFRESH), None, None), ARGUMENT)
+
+    def test_refresh_amendment(self):
+        # Both positions are independently signed. The account remains eligible
+        # while the title and the option-to-column mapping change.
+        account = dict(handle=self.f["quietHandle"], credential=self.f["quietCredential"])
+        before, after = self.f["before"], self.f["after"]
+        present = self.lib.safevote_draft_present_v1
+        refresh = self.lib.safevote_draft_refresh_v1
+        old = self.reply(present, *self.arguments(PRESENT, **account, evidence=before))
+        new = self.reply(present, *self.arguments(PRESENT, **account, evidence=after))
+        self.assertTrue(old.startswith(b"{") and new.startswith(b"{") and old != new)
+        forward = self.arguments(REFRESH, **account, evidence=before, nextEvidence=after)
+        self.assertTrue(self.reply(refresh, *forward) == new, "wrong amended presentation")
+        rollback = self.arguments(REFRESH, **account, evidence=after, nextEvidence=before)
+        self.assertTrue(self.reply(refresh, *rollback) == b"refuse log.consistency")
 
     def test_selection(self):
         # Both private input formats must produce exactly the signed candidate.

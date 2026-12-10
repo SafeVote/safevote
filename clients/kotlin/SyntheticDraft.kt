@@ -23,6 +23,19 @@ class SyntheticDraft private constructor() {
                                            credential: ByteArray, evidence: ByteArray): ByteArray
 
         /**
+         * Recheck the account and both SVA1 packets. Return the presentation
+         * for a consistent extension (including no change), or a refusal.
+         * Clear earlier choices on change or refusal. This does not prove freshness.
+         */
+        fun refresh(definitionPin: ByteArray, electionCode: ByteArray, handle: ByteArray,
+                    credential: ByteArray, evidence: ByteArray, nextEvidence: ByteArray): ByteArray =
+            refreshNative(definitionPin, electionCode, handle, credential, evidence, nextEvidence)
+
+        @JvmStatic
+        private external fun refreshNative(pin: ByteArray, code: ByteArray, handle: ByteArray,
+            credential: ByteArray, evidence: ByteArray, nextEvidence: ByteArray): ByteArray
+
+        /**
          * On refusal return the original UTF-8 "refuse <code>" without invoking review.
          * Otherwise inspect the SVP1 bytes and sign only after review. The callback
          * owns the session for its duration, including any work on another thread.

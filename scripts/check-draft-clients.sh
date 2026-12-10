@@ -9,11 +9,12 @@ trap 'rm -rf "$out"' EXIT
 
 exercise() {
     node --input-type=module <<'JS' | "$@"
-import { draftFixture } from "./tests/draft-fixture.ts";
+import { amendmentPractice, draftFixture } from "./tests/draft-fixture.ts";
 const f = draftFixture();
+const a = amendmentPractice();
 for (const field of [f.pin, f.code, f.handle, f.credential, f.seed, f.choices,
                      f.evidence, f.signature, f.review, f.submission, f.changedEvidence, f.presentation,
-                     f.selection, f.staleSelection]) {
+                     f.selection, f.staleSelection, a.handle, a.credential, a.evidence, a.next]) {
     const length = Buffer.alloc(4);
     length.writeUInt32BE(field.length);
     process.stdout.write(length);

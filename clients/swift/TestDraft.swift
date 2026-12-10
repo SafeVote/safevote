@@ -42,6 +42,20 @@ extension SafeVote {
             }
         }
 
+        /// Recheck the same account against both SVA1 packets. On a consistent
+        /// extension (including an unchanged prefix), return the next presentation.
+        /// Clear earlier choices on change or refusal. This does not prove freshness.
+        public static func refresh(definitionPin: Data, electionCode: Data, handle: Data,
+                                   credential: Data, evidence: Data, nextEvidence: Data) throws -> Data {
+            let fields = [definitionPin, electionCode, handle, credential, evidence, nextEvidence]
+            return try call(fields) { b, output, count in
+                safevote_draft_refresh_v1(
+                    b[0].baseAddress, b[0].count, b[1].baseAddress, b[1].count,
+                    b[2].baseAddress, b[2].count, b[3].baseAddress, b[3].count,
+                    b[4].baseAddress, b[4].count, b[5].baseAddress, b[5].count, output, count)
+            }
+        }
+
         /// Supply authenticated pins, fresh private entropy, named CBOR choices
         /// and the current SVA1 prefix. Sign only signingInput after review.
         public static func begin(definitionPin: Data, electionCode: Data, handle: Data,
