@@ -37,7 +37,22 @@ For the streaming module, the 86,276-byte sample with three admissions gave thes
 
 The module was 2,844,007 bytes, about 400 kB gzip compressed before embedding. Two local worktrees produced the same SHA-256. A direct ABI run ended at 9,306,112 bytes of linear memory for the superseded receipt. This excludes browser memory and is not peak usage. Lean's portable integer runtime repeatedly divides large integers during modular exponentiation. In a separate local Node experiment, linking the same code with a portable GMP 6.3.0 build reduced one superseded recount from 10.31 to 3.26 seconds. That build is outside the repository. It establishes a performance lead only. Benchmark candidate arithmetic backends on the target devices and review their timing behavior, licensing and reproducibility before adoption.
 
+### What limits speed
+
+We repeated the comparison in the browser, keeping Lean, the streaming reader, worker and test cases fixed. For this local experiment only, the runtime C++ files used `LEAN_USE_GMP` and linked a portable [GMP 6.3.0](https://gmplib.org/) static build for wasm32-wasi with assembly disabled. No GMP source or artifact was added. Both builds matched native answers including the changed-total refusal.
+
+| Same operation with GMP | Chromium 158 | WebKit 27.2 |
+| --- | ---: | ---: |
+| Counted receipt | 3.33 s | 3.27 s |
+| Superseded receipt | 3.34 s | 3.28 s |
+| Reject a changed total | 3.21 s | 3.18 s |
+| Seal two contests | 0.85 s | 0.79 s |
+
+Changing the arithmetic backend alone removed most of the delay. This experiment cannot separate the remaining costs of Wasm, the Lean runtime, compilation, the integer algorithms and the browser. Portable GMP still uses variable-time operations here. The numbers describe one run on a development machine. The classic TypeScript sealer took 0.35–0.36 s in Chromium and 0.27–0.33 s in WebKit over three trials. That path already had a checked configuration. The Lean operation rechecks the pin and configuration. Neither sealing measurement includes the separate local self-check.
+
 ## Conditions for switching the default
+
+Exact TypeScript speed parity is not a release requirement. Decide separately for public recounting and private sealing. For sealing, measure through the self-check against the [draft device budgets](spec/06-ballot.md#69-bounds-on-the-voters-device) of 4 seconds for the typical reference ballot and 10 seconds for the longest. Two contests on a laptop cannot establish either target. For recounting, set and test budgets per record size, including time to first progress, cancellation and peak memory, before switching.
 
 1. Compare exact outputs against native Lean for valid records, every receipt outcome, malformed framing, size boundaries, wrong pins, substituted ballots and altered totals. Compare deterministic unsigned bytes and challenge openings, then check the resulting signed envelope through admission and recount. Exercise failure, cancellation, repeated calls and parallel requests in Chromium and WebKit, offline and served.
 2. Measure compressed download, initialization, peak memory, progress, sealing and recount latency on physical phones and larger elections. Demonstrate a bounded streaming path. Record the target, workload and regression budget before making a performance exception.
