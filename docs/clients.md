@@ -26,6 +26,8 @@ Supply the expected mode (test or live), an independently authenticated 32-byte 
 
 The [C API](../native/safevote.h) accepts mode 0 for test and 1 for live. Status zero means the caller owns a reply to free with `safevote_free_v1`. Node uses the CLI. All five return UTF-8 bytes without a trailing newline. Handle `refuse <code>` separately from transport errors. On `recorded <tracker> <root> <index>`, compare the hexadecimal tracker with the voter’s saved value before displaying a match. The zero-based index identifies an entry at that checkpoint. A later replacement can void an earlier recorded ballot. Freshness and counting require separate evidence.
 
+The 4 MiB allowance covers evidence alone. The C function returns status 1 for a bad mode or pin length and 2 for oversized evidence. Swift throws `SafeVoteError.transport(status)`, Rust returns `Err(status)` and Python raises `ValueError` for a nonzero status. Kotlin rejects bad lengths with `IllegalArgumentException` before entering Lean and raises `IllegalStateException` for a failed native call. Node throws `RangeError` for invalid arguments. A valid request can still produce a `refuse` reply from Lean.
+
 Run `make clients` on a development host. These tests exercise Swift and the Kotlin JVM binding on the host. Mobile packaging and device tests remain open.
 
 ## Remote recount

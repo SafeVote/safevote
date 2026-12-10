@@ -43,11 +43,17 @@ with tempfile.TemporaryDirectory() as directory:
         result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 env={**os.environ, "SAFEVOTE_TEST_RECORDING": directory},
                                 check=True)
-        if result.stdout.removesuffix(b"\n") != expected:
+        if result.stdout != expected:
             raise SystemExit(f"{client} returned a different recording verdict: {result.stdout!r}")
     recorded(recording, b"recorded d062a2b8a0976c8ae3dcebcf4a947d9105327f06d6a507798bb2263e3d462a87 "
                         b"ac9da87692aac0986e3e079d55b26aaae290534928f2a61771cce1f84c9fa3d1 9")
     recorded(recording[:-1], b"refuse invalid-wire")
+    # Evidence has its own 4 MiB allowance, separate from the two pins.
+    # Zero entry count reaches Lean and is distinct from a transport error.
+    recorded(bytes(4 * 1024 * 1024), b"refuse log.inclusion")
+    (files / "election.bin").write_bytes(values[1])
+    recorded(recording, b"refuse lock.code")
+    (files / "election.bin").write_bytes(values[2])
     (files / "definition.bin").write_bytes(values[2])
     recorded(recording, b"refuse row.body-digest")
 
