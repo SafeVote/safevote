@@ -67,11 +67,15 @@ a deterministic test seed and an existing signature. It has no inputs,
 network calls, account, real signing key or storage. Do not substitute
 real election data.
 
-Select **Run test** with the page in the foreground. **Prepare** includes
+Select **Run test** with the page in the foreground. **Display** starts a
+worker, checks the prefix and compares the entire presentation with an
+independent expected result before showing the test ballot. Its timing
+ends at the DOM update, before the browser paints. The sample uses the
+amended title and lists “no” before “yes”. **Prepare** includes
 worker startup, account verification, sealing and self-check. **Finish**
 includes the new replay, signature verification and ballot completion.
 It excludes time spent reviewing choices or signing with device hardware.
-Each run uses a new worker. Cancel during each phase and retry. Open
+Preparation and completion share a second worker. Cancel during each phase and retry. Open
 **Test details** for the module hash, measured times and whether the full
 candidate matched. Record phone model, OS and browser versions separately.
 

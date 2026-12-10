@@ -62,20 +62,34 @@ try {
   const run = page.locator("#run");
   const cancel = page.locator("#cancel");
   const report = page.locator("pre");
+  const ballot = page.locator("#ballot");
+  const phases = ["presenting", "preparing", "finishing"];
+  const timers = ["#present-time", "#begin-time", "#finish-time"];
   async function state(value: string) {
     const output = page.locator(`output[data-state="${value}"], output[data-state="failed"]`);
     // Each real worker operation has its own ten-minute deadline.
-    const timeout = value === "passed" ? 1_210_000 : value === "finishing" ? 610_000 : 10_000;
+    const completed = value === "passed" ? phases.length : Math.max(0, phases.indexOf(value));
+    const timeout = 10_000 + completed * 600_000;
     await output.waitFor({ timeout });
     assert.equal(await output.getAttribute("data-state"), value);
-    const busy = value === "preparing" || value === "finishing";
+    const busy = phases.includes(value);
     assert.equal(await run.isDisabled(), busy);
     assert.equal(await cancel.isEnabled(), busy);
     if (value !== "passed") assert((await report.textContent()) === "", "unexpected draft output");
-    if (!busy && value !== "passed") {
-      for (const id of ["#begin-time", "#finish-time"]) {
-        assert.equal(await page.locator(id).textContent(), "—");
-      }
+    for (const [i, id] of timers.entries()) {
+      const elapsed = await page.locator(id).textContent();
+      if (i < completed) assert(elapsed && elapsed !== "—", "missing phase timing");
+      else assert.equal(elapsed, "—");
+    }
+    if (completed === 0) {
+      assert(await ballot.isHidden());
+      assert(await ballot.evaluate((element) => !element.hasChildNodes()), "stale ballot");
+    } else {
+      assert(await ballot.isVisible());
+      assert.equal(await ballot.locator("h2").innerText(), "Example");
+      assert.equal(await ballot.locator("h3").innerText(), "Corrected measure");
+      assert(await ballot.getByText("Choose up to 1", { exact: true }).isVisible());
+      assert.deepEqual(await ballot.locator("li").allInnerTexts(), ["no", "yes"]);
     }
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
@@ -84,17 +98,21 @@ try {
     await page.locator("input, form, textarea, select, a, [contenteditable]").count(),
     0,
   );
-  for (const phase of ["preparing", "finishing"]) {
+  // Presentation has a dedicated worker. Preparation and finish share
+  // the second worker so the private draft stays inside its session.
+  for (const [i, phase] of phases.entries()) {
     await run.click();
     await state(phase);
     await page.waitForFunction(() => window.draftProbe.started > window.draftProbe.stopped);
     await cancel.click();
     await state("cancelled");
     const probe = await page.evaluate(() => window.draftProbe);
+    assert.equal(probe.started, 1 + 2 * i);
     assert.equal(probe.started, probe.stopped);
   }
 
   await run.click();
+  for (const phase of phases) await state(phase);
   await state("passed");
   await page.locator("summary").click();
   assert(await report.isVisible());
@@ -105,12 +123,13 @@ try {
     "finishMs",
     "fixture",
     "matched",
+    "presentMs",
     "wasmSha256",
   ]);
   assert.equal(result["fixture"], "synthetic-draft");
   assert.equal(result["wasmSha256"], digest);
   assert.equal(result["matched"], true);
-  for (const key of ["beginMs", "finishMs"]) {
+  for (const key of ["presentMs", "beginMs", "finishMs"]) {
     const ms = result[key];
     assert(typeof ms === "number" && Number.isFinite(ms) && ms > 0);
   }
@@ -127,8 +146,8 @@ try {
   await run.click();
   await state("failed");
   assert.deepEqual(await page.evaluate(() => window.draftProbe), {
-    started: 3,
-    stopped: 3,
+    started: 7,
+    stopped: 7,
     forbidden: 0,
   });
   assert.equal(unexpected, 0);
