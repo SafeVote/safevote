@@ -49,9 +49,15 @@ async function snapshot(pool: Pool, pins: Pins) {
   }
 }
 
-export async function replayPoll(pool: Pool, pins: Pins): Promise<Buffer> {
+export async function replayPoll(pool: Pool, pins: Pins, retained: Buffer): Promise<Buffer> {
+  if (!Buffer.isBuffer(retained) || !retained.length || retained.length > 16 * 1024 * 1024)
+    throw Error("invalid-retained-history");
+  const history = Buffer.from(retained);
   const trusted = { definition: pins.definition, election: pins.election };
   const { frozen, rows } = await snapshot(pool, trusted);
+  // A valid earlier prefix alone cannot identify the intended final record.
+  // Require exactly the witnessed bytes retained before the supervised freeze.
+  if (!history.equals(frozen.history)) throw Error("retained-history-mismatch");
   const entries = new Map(rows.map((row) => [row.stage, row]));
   if (entries.size !== rows.length || entries.size > 7) throw Error("journal-corrupt");
   if (entries.size < 7) throw Error("journal-incomplete");

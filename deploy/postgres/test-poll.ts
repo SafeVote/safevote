@@ -94,9 +94,11 @@ try {
     [7, 8, 9, 10].map((position) => ({ position, reissue: position === 8, witnessed: true })),
   );
   const store = await openPostgresRecordingStore(writer, pins);
+  let retained: Buffer;
   try {
     const head = await store.head();
     assert.equal(head.size, 11);
+    retained = head.history;
     const frozen = await writer.query("SELECT size,root FROM sv_format2.frozen");
     assert.deepEqual(frozen.rows, [{ size: head.size, root: head.root }]);
     const replay = await store.finalize(
@@ -119,16 +121,16 @@ try {
       "UPDATE sv_format2.journal SET response=decode('00','hex') WHERE stage='freeze'",
     );
     assert.equal(damaged.rowCount, 1);
-    await assert.rejects(replayPoll(writer, pins), /journal-corrupt/);
+    await assert.rejects(replayPoll(writer, pins, retained), /journal-corrupt/);
     await fixture.query("UPDATE sv_format2.journal SET request=response WHERE stage='freeze'");
-    await assert.rejects(replayPoll(writer, pins), /journal-conflict/);
+    await assert.rejects(replayPoll(writer, pins, retained), /journal-conflict/);
     await fixture.query("DELETE FROM sv_format2.journal WHERE stage='freeze'");
-    await assert.rejects(replayPoll(writer, pins), /journal-incomplete/);
+    await assert.rejects(replayPoll(writer, pins, retained), /journal-incomplete/);
     // A valid earlier checkpoint is still the wrong frozen head.
     await fixture.query(
       "UPDATE sv_format2.frozen SET size=10,root=(SELECT root FROM sv_format2.history WHERE size=10)",
     );
-    await assert.rejects(replayPoll(writer, pins), /not-frozen/);
+    await assert.rejects(replayPoll(writer, pins, retained), /not-frozen/);
   } finally {
     await fixture.end();
   }

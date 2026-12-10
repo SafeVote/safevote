@@ -40,7 +40,7 @@ async function checkWriter(client: ClientBase, user: string, database: string): 
 export async function connectPollStore(): Promise<{
   open: (pins: Pins, history: Buffer) => Promise<RecordingStore>;
   reopen: (pins: Pins) => Promise<RecordingStore>;
-  replay: (pins: Pins) => Promise<Buffer>;
+  replay: (pins: Pins, retained: Buffer) => Promise<Buffer>;
   close: () => Promise<void>;
 }> {
   const config = pollConfig();
@@ -71,9 +71,9 @@ export async function connectPollStore(): Promise<{
       if (closing) throw Error("store-closed");
       return openPostgresRecordingStore(pool, pins);
     },
-    async replay(pins) {
+    async replay(pins, retained) {
       if (closing) throw Error("store-closed");
-      return replayPoll(pool, pins);
+      return replayPoll(pool, pins, retained);
     },
     close,
   };

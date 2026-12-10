@@ -150,6 +150,7 @@ spec-test: build reference-cli specs/node_modules/.safevote-stamp
 	node specs/mbt/management.ts
 	node specs/mbt/assignment-recovery.ts
 	node specs/mbt/recording.ts
+	node specs/mbt/retention.ts
 	node specs/mbt/intake.ts
 
 spec-verify: specs/node_modules/.safevote-stamp
@@ -162,8 +163,13 @@ hosted-install: remote/organizer/node_modules/.safevote-stamp remote/federation/
 	npm ci --prefix $* --ignore-scripts --no-audit --no-fund
 	@touch $@
 
-.PHONY: hosted-format2-test
-hosted-format2-test: poll-cli hosted-install
+.PHONY: retention-test hosted-format2-test
+retention-test: poll-cli
+	node tests/test_device_gate.ts
+	node tests/test_prefix.ts
+	node tests/test_retained_store.ts
+
+hosted-format2-test: poll-cli hosted-install retention-test
 	node tests/test_poll_options.ts
 	./deploy/test-postgres.sh deploy/postgres/test-bootstrap.ts
 	./deploy/test-postgres.sh deploy/postgres/test-provision-poll.ts

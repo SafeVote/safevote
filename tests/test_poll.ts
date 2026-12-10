@@ -1,10 +1,11 @@
-// Exercise the terminal, organizer accounts and the voter using only
-// their public interfaces. Private rehearsal files stay in a disposable cwd.
+// Exercise the public poll interfaces and compare signed replies with the
+// separate private store. Rehearsal files stay in a disposable cwd.
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   lstatSync,
@@ -21,6 +22,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { backup, DatabaseSync } from "node:sqlite";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
+import { openPrefix, type PrefixStore } from "../remote/format2/prefix.ts";
 import { openAccessCheckpoint } from "../remote/organizer/access-checkpoint.ts";
 import { openApprovalStore } from "../remote/organizer/approval-store.ts";
 import { pollAccess } from "../remote/organizer/management.ts";
@@ -72,6 +74,8 @@ if (postgres) {
   for (const name of [".lake/build/bin/safevote", "remote/organizer/node_modules"])
     symlinkSync(resolve(name), join(root, name));
 }
+for (const name of ["prefix.ts", "retained-store.ts"])
+  assert(lstatSync(join(root, "remote/format2", name)).isFile());
 const executable = join(root, ".lake/build/bin/safevote");
 assert.deepEqual(
   readdirSync(dirname(executable)),
@@ -209,6 +213,7 @@ async function download(page: Page, id: string) {
   return pending;
 }
 
+let prefix: PrefixStore | undefined;
 try {
   const opening = await expectLine(/http:\/\/localhost:\d+\/register/);
   const origin = /http:\/\/localhost:\d+/.exec(opening)?.[0] ?? "";
@@ -256,6 +261,29 @@ try {
     assert.equal(crossOrigin.status(), 403);
     assert.deepEqual(parse(await crossOrigin.text()), { error });
   }
+  const primaryAssignment = await valueAfter("Primary assignment");
+  assert(isAbsolute(primaryAssignment));
+  const folder = dirname(primaryAssignment);
+  const ballotDatabase = join(folder, "test.sqlite");
+  const prefixPath = join(folder, "prefix.sqlite");
+  const prefixFile = lstatSync(prefixPath);
+  assert(prefixFile.isFile() && prefixFile.size > 0);
+  if (process.platform !== "win32") assert.equal(prefixFile.mode & 0o077, 0);
+  const pins = { definition, election };
+  prefix = await openPrefix(prefixPath, pins);
+  let retained = await prefix.read();
+  assert.equal(retained.size, 7);
+  assert(retained.history.equals(readFileSync(join(folder, "..", "admissions.sva"))));
+
+  // Compare with the actual signed bytes returned to each browser before
+  // another operation or restart has a chance to catch up the private copy.
+  async function expectRetained(size: number, history: string) {
+    assert(prefix);
+    retained = await prefix.read();
+    assert.equal(retained.size, size);
+    assert(retained.history.toString("base64") === history);
+  }
+
   async function expectReopened(registrarRevoked: boolean) {
     if (registrarRevoked)
       assert.equal(
@@ -263,21 +291,28 @@ try {
         "Access remains revoked for registrar.",
       );
     assert.equal(await valueAfter("Poll reopened"), site);
+    assert(prefix);
+    assert.deepEqual(await prefix.read(), retained);
+    const response = await voter.request.post(site + "/api/head", {
+      headers: { origin: site },
+      data: pins,
+    });
+    assert.equal(response.status(), 200);
+    const head = fieldsOf(parse(await response.text()));
+    assert.equal(head["size"], retained.size);
+    assert.equal(head["root"], retained.root);
+    assert(head["history"] === retained.history.toString("base64"));
   }
   async function restart(registrarRevoked = false) {
     send("restart");
     await expectReopened(registrarRevoked);
   }
-  let ballotDatabase: string | undefined;
   async function vote(role: "primary" | "replacement" | "second") {
     if (role !== "primary") send(role);
-    const assignment = await valueAfter(
+    const assignment =
       role === "primary"
-        ? "Primary assignment"
-        : role === "second"
-          ? "Second assignment"
-          : "Replacement assignment",
-    );
+        ? primaryAssignment
+        : await valueAfter(role === "second" ? "Second assignment" : "Replacement assignment");
     assert(isAbsolute(assignment));
     if (role === "replacement") {
       const issued = readFileSync(assignment);
@@ -289,8 +324,7 @@ try {
       assert.equal(await valueAfter("Replacement assignment"), assignment);
       assert(readFileSync(assignment).equals(issued));
     }
-    if (role === "primary") ballotDatabase = join(dirname(assignment), "test.sqlite");
-    assert(ballotDatabase);
+    assert.equal(dirname(assignment), folder);
     assert.equal(existsSync(ballotDatabase), !postgres);
     await voter.bringToFront();
     await voter.goto(site);
@@ -309,7 +343,14 @@ try {
     send("sign");
     const signature = await valueAfter("Signature file");
     assert(isAbsolute(signature));
-    await voter.getByTestId("signature").setInputFiles(signature);
+    const [response] = await Promise.all([
+      voter.waitForResponse(site + "/api/cast"),
+      voter.getByTestId("signature").setInputFiles(signature),
+    ]);
+    assert.equal(response.status(), 200);
+    const signed = fieldsOf(parse(await response.text()))["history"];
+    assert(typeof signed === "string");
+    await expectRetained(role === "primary" ? 8 : role === "replacement" ? 10 : 11, signed);
     const tracker = await voter.getByTestId("tracker").textContent();
     assert(tracker && /^[a-f0-9]{64}$/.test(tracker));
     const receipt = readFileSync(await (await download(voter, "receipt")).path());
@@ -350,11 +391,12 @@ try {
   }
   const primary = await vote("primary");
   await restart();
-  const history = verify("verify-admissions", await operate(admin, 8, handle));
+  const replacementHistory = await operate(admin, 8, handle);
+  await expectRetained(9, replacementHistory.toString("base64"));
+  const history = verify("verify-admissions", replacementHistory);
   assert.equal(history["size"], 9);
   assert.equal(history["replacements"], 1);
-  assert(ballotDatabase);
-  const checkpointPath = join(dirname(ballotDatabase), "access.sqlite");
+  const checkpointPath = join(folder, "access.sqlite");
   const snapshot = join(cwd, "before-revocation.sqlite");
   const saved = postgres ? undefined : await snapshotApproval(snapshot);
   await revoke("registrar", true);
@@ -406,19 +448,45 @@ try {
   assert((await operate(successor.page, 11)).equals(tally));
   send("quit");
   assert.equal((await exit)[0], 0);
+  // Revalidate the entire retained chain from disk with no host or signers.
+  prefix.close();
+  prefix = undefined;
+  prefix = await openPrefix(prefixPath, pins);
+  assert.deepEqual(await prefix.read(), retained);
   if (postgres) {
-    assert(ballotDatabase && !existsSync(ballotDatabase));
+    assert(!existsSync(ballotDatabase));
     // Reopen from the packaged entry point after the host and signers exit.
     const replay = image?.replay ?? [join(root, "deploy/postgres/replay-poll.ts")];
-    const recovered = execFileSync(runner, [...replay, definition, election], {
+    // Post-close recovery must work with a read-only retained copy.
+    if (process.platform !== "win32") chmodSync(prefixPath, 0o400);
+    const recovered = execFileSync(runner, [...replay, definition, election, prefixPath], {
       cwd,
       maxBuffer: 16 * 1024 * 1024,
     });
     assert(recovered.equals(tally));
-    for (const args of [[definition], [definition, "00".repeat(32)], [election, definition]]) {
-      const invalid = spawnSync(runner, [...replay, ...args], { cwd });
-      assert.equal(invalid.status, 1);
-      assert.equal(invalid.stdout.length, 0);
+    // A genuine signed history of this election still falls short of the
+    // frozen head. Offline replay must refuse it without advancing the copy.
+    const earlierPath = join(folder, "earlier-prefix.sqlite");
+    const missingPath = join(folder, "missing-prefix.sqlite");
+    const earlier = await openPrefix(earlierPath, pins, replacementHistory);
+    try {
+      assert.equal((await earlier.read()).size, 9);
+      for (const args of [
+        [definition],
+        [definition, election],
+        [definition, election, missingPath],
+        [definition, "00".repeat(32), prefixPath],
+        [election, definition, prefixPath],
+        [definition, election, earlierPath],
+      ]) {
+        const invalid = spawnSync(runner, [...replay, ...args], { cwd });
+        assert.equal(invalid.status, 1);
+        assert.equal(invalid.stdout.length, 0);
+      }
+      assert(!existsSync(missingPath));
+      assert((await earlier.read()).history.equals(replacementHistory));
+    } finally {
+      earlier.close();
     }
     // Hand only the verified public dashboard record and its independently
     // approved pins to the post-shutdown replay.
@@ -463,12 +531,13 @@ try {
     }
   }
   console.log(
-    "Poll CLI: three passkey accounts, three file signatures, replacement, revocation, operator handover, verified count, clean shutdown and offline receipts passed.",
+    "Poll CLI: three passkey accounts, three file signatures, replacement, signed history retention, revocation, operator handover, verified count, clean shutdown and offline receipts passed.",
   );
 } finally {
   if (child.exitCode === null) child.kill("SIGKILL");
   if (child.exitCode !== 0) image?.cleanup();
   await exit;
+  prefix?.close();
   await browser.close();
   rmSync(cwd, { recursive: true, force: true });
 }

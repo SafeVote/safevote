@@ -6,14 +6,12 @@ import {
   copyFileSync,
   lstatSync,
   mkdirSync,
-  readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { isFields } from "../remote/fields.ts";
 import { coreNotices } from "./web-notices.ts";
 
 const source = resolve(import.meta.dirname, "..");
@@ -32,7 +30,7 @@ export function copyPollFiles(destination: string): void {
   for (const path of [
     "LICENSE",
     "remote/fields.ts",
-    "remote/sqlite.ts", // Organizer accounts and approvals only.
+    "remote/sqlite.ts", // Organizer data and the local ballot history checkpoint.
     ...[
       "authorities",
       "checkpoint-ports",
@@ -45,8 +43,10 @@ export function copyPollFiles(destination: string): void {
       "enrollment-proof",
       "enrollment",
       "finalize",
+      "prefix",
       "proposal",
       "recording",
+      "retained-store",
       "routes",
       "service",
       "setup",
@@ -75,6 +75,7 @@ export function copyPollFiles(destination: string): void {
     ...[
       "organizer-review",
       "assignment",
+      "device-gate",
       "file-signer",
       "poll",
       "role-terminal",
@@ -114,35 +115,13 @@ export function copyPollFiles(destination: string): void {
 function install(destination: string, directory: "deploy" | "remote/organizer"): void {
   const cwd = join(destination, directory);
   copy(destination, directory + "/package-lock.json");
-  if (directory === "deploy") {
-    // Keep the exact pg pin and transitive resolutions from deploy. npm ci
-    // only installs the dependencies requested by this smaller manifest.
-    const manifest: unknown = JSON.parse(readFileSync(join(source, "deploy/package.json"), "utf8"));
-    if (
-      !isFields(manifest) ||
-      !isFields(manifest["dependencies"]) ||
-      typeof manifest["dependencies"]["pg"] !== "string"
-    )
-      throw Error("Missing PostgreSQL dependency");
-    writeFileSync(
-      join(cwd, "package.json"),
-      JSON.stringify(
-        {
-          ...manifest,
-          dependencies: { pg: manifest["dependencies"]["pg"] },
-        },
-        null,
-        2,
-      ) + "\n",
-      { flag: "wx" },
-    );
-  } else copy(destination, directory + "/package.json");
+  copy(destination, directory + "/package.json");
   execFileSync(
     "npm",
     ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline"],
     { cwd, stdio: "inherit" },
   );
-  // The build lock also describes cloud packages omitted from the runtime.
+  // Keep the installation lock out of the deployed database adapter.
   if (directory === "deploy") rmSync(join(cwd, "package-lock.json"));
   const root = realpathSync(cwd) + sep;
   for (const entry of readdirSync(join(cwd, "node_modules"), {
@@ -177,11 +156,15 @@ From a private writable working directory, run
 Follow the terminal prompts. Save the approved definition pin and election
 code independently. Type restart at the poll prompt to reopen the voter
 site and store while retaining the same devices. Keep the terminal process
-running through closing and receipt
-export. To recover the final record after shutdown with the same writer,
-use the saved pins and redirect to a new file.
+running through closing and receipt export.
 
-  node /absolute/path/to/package/deploy/postgres/replay-poll.ts "$PIN" "$CODE" > recovered.svt
+To recover the final record after shutdown, use the same database writer.
+Set PIN and CODE to the saved definition pin and election code. Set PREFIX
+to the path of build/reviews/<id>/private/prefix.sqlite for this poll.
+The poll retains this verified ballot history separately from PostgreSQL.
+Keep the file intact and redirect the result to a new file.
+
+  node /absolute/path/to/package/deploy/postgres/replay-poll.ts "$PIN" "$CODE" "$PREFIX" > recovered.svt
 
 Check the exit status before using the file. Only a completed poll with a
 verified journal can be replayed. The current directory holds local

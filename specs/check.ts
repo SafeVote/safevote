@@ -135,6 +135,19 @@ const recording = [
 ];
 const relations: Relation[] = [
   {
+    file: "retention",
+    step: "step",
+    holds: [
+      "retainedMonotone",
+      "acknowledgedPrefix",
+      "exactReply",
+      "checkedBeforeRelease",
+      "currentBeforeWrite",
+    ],
+    simulate: ["retention", 1000, 40],
+    enumerate: ["retention"],
+  },
+  {
     // Local traces exercise the stores. The independent authority remains a design.
     file: "assignment-recovery",
     step: "step",
@@ -404,6 +417,7 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["retention", "retention"],
   ["assignment-recovery", "assignmentRecovery"],
   ["management", "management"],
   ["recording", "recording"],
@@ -416,6 +430,7 @@ const tests = [
   ["handoff", "handoff"],
 ] as const;
 const files = [
+  "retention",
   "assignment-recovery",
   "management",
   "verifier",

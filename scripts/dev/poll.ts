@@ -8,6 +8,8 @@ import type { Head, Pins } from "../../remote/format2/recording.ts";
 import type { TestRoll } from "../../remote/format2/enrollment.ts";
 import type { PublicElection } from "../../remote/format2/setup.ts";
 import type { CreateStore } from "./election.ts";
+import { openPrefix } from "../../remote/format2/prefix.ts";
+import { withRetention } from "../../remote/format2/retained-store.ts";
 import { electionService } from "../../remote/format2/service.ts";
 import { startVoterServer } from "../../remote/format2/voter-server.ts";
 import { openAccessCheckpoint } from "../../remote/organizer/access-checkpoint.ts";
@@ -19,6 +21,7 @@ import type { PollDirectory, PollBinding } from "../../remote/organizer/approval
 import { bindLifecycle } from "../../remote/organizer/lifecycle.ts";
 import type { ManageFormat2 } from "../../remote/organizer/format2.ts";
 import { privateAssignment } from "./assignment.ts";
+import { deviceGate } from "./device-gate.ts";
 import { signFile } from "./file-signer.ts";
 import { voterAssets } from "./voter-assets.ts";
 
@@ -38,6 +41,12 @@ interface Options {
   recent: (reference: string) => boolean;
   prompt: (text: string) => Promise<string>;
   install: (grant: ManageFormat2 | undefined) => void;
+}
+
+// Let both origins release their in-flight requests before closing storage.
+async function drainAll(tasks: Promise<unknown>[]): Promise<void> {
+  const results = await Promise.allSettled(tasks);
+  if (results.some((result) => result.status === "rejected")) throw Error("poll-drain");
 }
 
 export async function runPoll(options: Options): Promise<void> {
@@ -79,6 +88,31 @@ export async function runPoll(options: Options): Promise<void> {
     checkpoint.close();
   }
 
+  // A restart may only reopen the original copy. In particular, never seed
+  // a missing retained history from the database that it is meant to check.
+  async function openRecording(restart: boolean) {
+    const path = join(folder, "prefix.sqlite");
+    const prefix = await openPrefix(path, pins, restart ? undefined : history);
+    try {
+      const primaryStore = restart
+        ? await options.reopen(pins)
+        : await options.createStore(pins, history);
+      return {
+        store: withRetention(primaryStore, pins, prefix),
+        close: () => {
+          try {
+            primaryStore.close();
+          } finally {
+            prefix.close();
+          }
+        },
+      };
+    } catch (error) {
+      prefix.close();
+      throw error;
+    }
+  }
+
   async function supervise(access: ReturnType<typeof pollAccess>) {
     let port = 0;
     let retained: (Head & { frozen: boolean }) | undefined;
@@ -90,16 +124,14 @@ export async function runPoll(options: Options): Promise<void> {
         const change = handover(access, directory, roles, options.recent, roleTerminal(prompt));
         for (const role of ["registrar", "operator"] as const)
           if (!bound.active(role)) console.log("Access remains revoked for " + role + ".");
-        const store = port ? await options.reopen(pins) : await options.createStore(pins, history);
+        const { store, close } = await openRecording(!!port);
         try {
           const witness = async (note: Buffer) => operators.witness(note);
           const recovered = port
             ? await store.recoverPoll(history, roles.body, roles.credential, witness, retained)
             : undefined;
           const service = electionService(store, witness);
-          let changed = recovered?.replacement?.result.history;
-          let closed = recovered?.frozen ?? false;
-          let freezing = 0;
+          const devices = deviceGate(recovered);
           const grant = await bindLifecycle({
             issuer,
             pins,
@@ -111,24 +143,15 @@ export async function runPoll(options: Options): Promise<void> {
               ...(recovered?.replacement && { completed: recovered.replacement }),
               body: roles.body,
               credential: roles.credential,
-              async replace(head, body, credential) {
-                const result = await service.registrar.replace(head, body, credential);
-                changed = Buffer.from(result.history);
-                return result;
-              },
+              replace: (head, body, credential) =>
+                devices.replace(() => service.registrar.replace(head, body, credential)),
             },
             operator: {
               reference: bound.operator,
               async finish(head) {
                 // A failed finalization can still leave a durable freeze. Stop
                 // signing before it commits, even if the closing journal needs a retry.
-                freezing++;
-                try {
-                  await store.freeze(head);
-                  closed = true;
-                } finally {
-                  freezing--;
-                }
+                await devices.freeze(() => store.freeze(head));
                 return service.operator.finish(head, operators, "rehearsal");
               },
             },
@@ -173,7 +196,13 @@ export async function runPoll(options: Options): Promise<void> {
                 if (result === "assigned") break;
                 continue;
               }
-              if (closed) {
+              if (devices.uncertain()) {
+                console.log(
+                  "Signing paused. Enter restart to check the saved election before signing again.",
+                );
+                continue;
+              }
+              if (devices.closed()) {
                 console.log("Voting has closed. Save the record on the closing dashboard.");
                 continue;
               }
@@ -184,7 +213,7 @@ export async function runPoll(options: Options): Promise<void> {
                 continue;
               }
               if (command === "replacement") {
-                const evidence = changed;
+                const evidence = devices.replacement();
                 if (!evidence) {
                   console.log("Waiting for the registrar to replace the primary key.");
                   continue;
@@ -205,13 +234,7 @@ export async function runPoll(options: Options): Promise<void> {
                 continue;
               }
 
-              function allowed() {
-                return (
-                  !closed &&
-                  freezing === 0 &&
-                  (name === "second" || (name === "primary" ? !changed : !!changed))
-                );
-              }
+              const allowed = () => devices.allowed(name);
               if (!allowed()) {
                 console.log("That device is not active.");
                 continue;
@@ -240,13 +263,13 @@ export async function runPoll(options: Options): Promise<void> {
             }
           } finally {
             install(undefined);
-            await Promise.all([binding.drain(), site.close()]);
+            await drainAll([binding.drain(), site.close()]);
           }
           // Pin the last drained checkpoint across the storage handoff.
           const { size, root } = await store.head();
-          retained = { size, root, frozen: closed };
+          retained = { size, root, frozen: devices.closed() };
         } finally {
-          store.close();
+          close();
         }
       } finally {
         directory.close();

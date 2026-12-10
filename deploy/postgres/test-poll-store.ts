@@ -113,11 +113,12 @@ try {
       await assert.rejects(writer.open(pins, stale));
       const store = await writer.open(pins, valid);
       try {
-        await assert.rejects(writer.replay(pins), /not-frozen/);
+        await assert.rejects(writer.replay(pins, valid), /not-frozen/);
         const head = await store.head();
         assert(head.history.equals(valid));
         await store.freeze(head);
-        await assert.rejects(writer.replay(pins), /journal-incomplete/);
+        await assert.rejects(writer.replay(pins, stale), /retained-history-mismatch/);
+        await assert.rejects(writer.replay(pins, valid), /journal-incomplete/);
         await assert.rejects(writer.open(pins, valid), /election-exists/);
       } finally {
         store.close();
@@ -127,7 +128,7 @@ try {
     }
     await writer.close();
     await assert.rejects(writer.open(pins, valid), /store-closed/);
-    await assert.rejects(writer.replay(pins), /store-closed/);
+    await assert.rejects(writer.replay(pins, valid), /store-closed/);
   }
   const tenants = await owner.query<{ tenant: string }>(
     "SELECT tenant FROM sv_format2.history ORDER BY tenant",

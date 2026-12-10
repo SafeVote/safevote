@@ -3,9 +3,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
-import { frame, proposeReissue } from "../../remote/format2/recording.ts";
+import { frame, proposeReissue, type Head } from "../../remote/format2/recording.ts";
+import { openPrefix, type PrefixStore } from "../../remote/format2/prefix.ts";
+import { withRetention } from "../../remote/format2/retained-store.ts";
 import type { Witness, RecordingStore } from "../../remote/format2/coordinator.ts";
 import { setupTestElection } from "../../tests/setup-election.ts";
 import { runPublicVerifier } from "../../clients/typescript/public-input.ts";
@@ -35,7 +39,7 @@ const connect = (user: string) =>
 const fields = definitionLines("tests/fixtures/amended-audit.txt");
 const { pin, election, view, prefixes } = amendedFixture(fields);
 const pins = { definition: pin, election };
-const { submission, evidence, changedEvidence, review } = draftFixture();
+const { submission, evidence, changedEvidence, review, seed, choices } = draftFixture();
 const [position, body, key] = item(view.replacements, 0);
 const reissueNote = item(fields, 47);
 const before = item(prefixes, 3);
@@ -72,6 +76,53 @@ function interrupt(when: "reserve" | "commit", expected: number) {
     timeout: 60000,
   });
   assert.equal(child.status, expected, child.stderr.toString());
+}
+
+// The retained file lives outside PostgreSQL's data directory. Each use
+// reopens it with independently supplied pins, even after a process exit.
+const prefixPath = join(socket, "retained.sqlite");
+async function retained<T>(
+  primary: RecordingStore,
+  run: (guarded: RecordingStore, prefix: PrefixStore) => Promise<T>,
+): Promise<T> {
+  const prefix = await openPrefix(prefixPath, pins);
+  try {
+    return await run(withRetention(primary, pins, prefix), prefix);
+  } finally {
+    prefix.close();
+  }
+}
+
+function checkPublicRows(heads: (Head & { history: Buffer })[]) {
+  const db = new DatabaseSync(prefixPath, { readOnly: true });
+  try {
+    const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all();
+    assert.deepEqual(
+      tables.map((row) => row["name"]),
+      ["prefix"],
+    );
+    const rows = db.prepare("SELECT * FROM prefix ORDER BY size").all();
+    assert.equal(rows.length, heads.length);
+    let previous = 0;
+    for (const [i, head] of heads.entries()) {
+      assert.deepEqual(
+        { ...item(rows, i) },
+        {
+          size: head.size,
+          root: head.root,
+          history: new Uint8Array(head.history),
+          previous,
+          definition: pin,
+          code: election,
+        },
+      );
+      previous = head.size;
+    }
+  } finally {
+    db.close();
+  }
+  const bytes = readFileSync(prefixPath);
+  for (const privateInput of [seed, choices, review]) assert(!bytes.includes(privateInput));
 }
 
 function disabled(): never {
@@ -214,8 +265,13 @@ try {
   initial.close();
   await assert.rejects(initial.head(), /store-closed/);
 
+  (await openPrefix(prefixPath, pins, before)).close();
   interrupt("reserve", 41);
   const pending = await open(writer, pins);
+  await retained(pending, async (guarded, prefix) => {
+    assert.deepEqual(await guarded.head(), prior);
+    assert.deepEqual(await prefix.read(), prior);
+  });
   assert.deepEqual(await pending.head(), prior);
   await assert.rejects(
     pending.recoverPoll(before, body, item(view.leaves, 0)[1], unexpected),
@@ -249,12 +305,31 @@ try {
   pending.close();
   interrupt("commit", 42);
   const recovered = await open(writer, pins);
+  // The child committed the witnessed change, then exited before retaining
+  // it. Even an exact retry must wait for the independent copy to catch up.
+  const retried = await retained(recovered, async (guarded, prefix) => {
+    assert.deepEqual(await prefix.read(), prior);
+    assert((await recovered.head()).history.equals(evidence));
+    const offline = withRetention(recovered, pins, {
+      ...prefix,
+      async retain(history) {
+        assert(history.equals(evidence));
+        throw Error("retention-offline");
+      },
+    });
+    await assert.rejects(offline.reissue(prior, body, key, unexpected), /retention-offline/);
+    assert.deepEqual(await prefix.read(), prior);
+    const receipt = await guarded.reissue(prior, body, key, unexpected);
+    assert.deepEqual((await prefix.read()).history, evidence);
+    return receipt;
+  });
   await assert.rejects(
     recovered.recoverPoll(before, item(fields, 61), key, unexpected),
     /unexpected-replacement/,
   );
   const restarted = await recovered.recoverPoll(before, body, key, unexpected);
   const change = await recovered.reissue(prior, body, key, unexpected);
+  assert.deepEqual(change, retried);
   assert.equal(change.position, position);
   assert.equal(change.effect, "void-earlier");
   assert(change.history.equals(evidence));
@@ -276,13 +351,16 @@ try {
     recovered.record(renewed, submission.subarray(1), unexpected),
     /invalid-wire/,
   );
-  const saved = await recovered.record(renewed, submission, signed(view.rules.note));
+  const saved = await retained(recovered, (guarded) =>
+    guarded.record(renewed, submission, signed(view.rules.note)),
+  );
   assert.equal(saved.tracker, review.subarray(4, 36).toString("hex"));
   assert.equal(saved.revision, 2);
   assert(saved.history.equals(changedEvidence));
   const final = await recovered.head();
   assert.equal(final.root, saved.root);
   assert.equal(final.size, saved.position + 1);
+  checkPublicRows([prior, renewed, final]);
   assert.deepEqual(await recovered.freeze(final), final);
   recovered.close();
   const closed = await open(writer, pins);
@@ -313,6 +391,16 @@ try {
   // An earlier replacement in the opening history belongs to the fixture.
   // Only a replacement recorded after provisioning belongs to this poll.
   const imported = await open(seeded, pins, evidence);
+  // This complete earlier primary is valid under the same pins. It cannot
+  // acquire a slot or call a signer while the retained history is ahead.
+  assert.deepEqual(await imported.head(), renewed);
+  await retained(imported, async (guarded, prefix) => {
+    assert.deepEqual(await prefix.read(), final);
+    await assert.rejects(guarded.recoverPoll(evidence, body, key, unexpected), /stale-prefix/);
+    await assert.rejects(guarded.record(renewed, submission, unexpected), /stale-prefix/);
+    assert.equal((await seeded.query("SELECT 1 FROM sv_format2.slots")).rowCount, 0);
+    assert.deepEqual(await prefix.read(), final);
+  });
   assert.deepEqual(await imported.record(renewed, submission, signed(view.rules.note)), saved);
   imported.close();
   const reopened = await open(seeded, pins);
