@@ -17,6 +17,7 @@ os.environ.pop("SAFEVOTE_TEST_RECORDING", None)
 os.environ.pop("SAFEVOTE_TEST_EXTENSION", None)
 os.environ.pop("SAFEVOTE_TEST_TALLY", None)
 os.environ.pop("SAFEVOTE_TEST_DEFINITION", None)
+os.environ.pop("SAFEVOTE_TEST_ADMISSIONS", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_BALLOT", None)
 os.environ.pop("SAFEVOTE_TEST_AGREEMENT", None)
 
@@ -99,6 +100,30 @@ with tempfile.TemporaryDirectory() as directory:
     extension(later, fork, b"refuse log.consistency")
     extension(prefix, later[:-1], b"refuse invalid-wire")
     extension(bytes(4 * 1024 * 1024), bytes(4 * 1024 * 1024), b"refuse log.inclusion")
+
+# Require the exact ordered receipt list, including voided earlier parts.
+with tempfile.TemporaryDirectory() as directory:
+    files = Path(directory)
+    subprocess.run(["node", "--input-type=module", "-e", """
+        import { writeFileSync } from "node:fs";
+        import { amendedFixture } from "./tests/amended-fixture.ts";
+        const {pin,election,valid,stale,retired,skipped} = amendedFixture();
+        for (const [name, value] of Object.entries({
+            definition: Buffer.from(pin, "hex"), election: Buffer.from(election, "hex"),
+            valid, stale, retired, skipped,
+        })) writeFileSync(process.argv[1] + "/" + name + ".bin", value);
+    """, directory], check=True)
+    pins = [(files / f"{name}.bin").read_bytes().hex() for name in ("definition", "election")]
+    for name, refusal in (("valid", None), ("stale", "ballot.state"),
+                          ("retired", "ballot.credential"), ("skipped", "ballot.revision")):
+        data = (files / f"{name}.bin").read_bytes()
+        (files / "evidence.bin").write_bytes(data)
+        expected = (("refuse " + refusal).encode() if refusal else subprocess.check_output(
+            [".lake/build/bin/safevote", "verify-admissions", "test", *pins], input=data).removesuffix(b"\n"))
+        actual = subprocess.check_output(command, stdin=subprocess.DEVNULL,
+                                         env={**os.environ, "SAFEVOTE_TEST_ADMISSIONS": directory})
+        if actual != expected:
+            raise SystemExit(f"{client} returned a different admissions reply for {name}")
 
 # Match the witnessed definition report and amended recording byte for byte.
 with tempfile.TemporaryDirectory() as directory:
@@ -248,7 +273,7 @@ if agreement:
         (root / "election.bin").read_bytes(), (root / "left.bin").read_bytes(),
         (root / "right.bin").read_bytes()))
     sys.exit(0)
-for op in ("definition", "amended_ballot"):
+for op in ("definition", "amended_ballot", "admissions"):
     folder = os.getenv("SAFEVOTE_TEST_" + op.upper())
     if folder:
         root = pathlib.Path(folder)

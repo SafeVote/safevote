@@ -5,7 +5,8 @@ fun main() {
     val agreement = System.getenv("SAFEVOTE_TEST_AGREEMENT")
     val definition = System.getenv("SAFEVOTE_TEST_DEFINITION")
     val amended = System.getenv("SAFEVOTE_TEST_AMENDED_BALLOT")
-    val packet = definition ?: amended ?: System.getenv("SAFEVOTE_TEST_TALLY")
+    val admissions = System.getenv("SAFEVOTE_TEST_ADMISSIONS")
+    val packet = definition ?: amended ?: admissions ?: System.getenv("SAFEVOTE_TEST_TALLY")
     val extension = System.getenv("SAFEVOTE_TEST_EXTENSION")
     val directory = System.getenv("SAFEVOTE_TEST_RECORDING")
     val fixture = System.getenv("SAFEVOTE_TEST_SEAL_FIXTURE")
@@ -42,6 +43,7 @@ fun main() {
             val verify = when {
                 definition != null -> SafeVote::verifyDefinition
                 amended != null -> SafeVote::verifyAmendedBallot
+                admissions != null -> SafeVote::verifyAdmissions
                 else -> SafeVote::verifyTally
             }
             val pin = File(packet, "definition.bin").readBytes()

@@ -87,6 +87,13 @@ export async function testWorkerLifecycle(page: Page, wasm: string, thread: stri
           "wasm-reply",
         );
         await expect(invalidReport.check("item", limits, input), "wasm-closed");
+        const badAdmissions = await open(
+          binary,
+          `onmessage = ({data}) => postMessage({id:data.id,
+        value:data.job.kind === 'init' ? 'ready' : new TextEncoder().encode('{"ballots":[]}')})`,
+        );
+        await expect(badAdmissions.verifyAdmissions("test", digest, digest, input), "wasm-reply");
+        await expect(badAdmissions.check("item", limits, input), "wasm-closed");
         // A well-shaped reply for a different pair of views must also close the session.
         const wrongViews = await open(
           binary,
@@ -181,7 +188,7 @@ export async function testWorkerLifecycle(page: Page, wasm: string, thread: stri
         next.close();
         next.close();
         await expect(last, "wasm-closed");
-        if (stopped.size !== 13) throw Error("worker not terminated exactly once per session");
+        if (stopped.size !== 14) throw Error("worker not terminated exactly once per session");
       } finally {
         globalThis.Worker = RealWorker;
       }

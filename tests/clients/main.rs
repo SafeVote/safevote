@@ -5,6 +5,7 @@ use std::io::{self, Read, Write};
 fn main() {
     let definition = std::env::var_os("SAFEVOTE_TEST_DEFINITION");
     let amended = std::env::var_os("SAFEVOTE_TEST_AMENDED_BALLOT");
+    let admissions = std::env::var_os("SAFEVOTE_TEST_ADMISSIONS");
     let tally = std::env::var_os("SAFEVOTE_TEST_TALLY");
     let response = if let Some(dir) = std::env::var_os("SAFEVOTE_TEST_AGREEMENT") {
         let dir = std::path::PathBuf::from(dir);
@@ -24,11 +25,14 @@ fn main() {
             }
         }
         Ok(result)
-    } else if let Some(dir) = definition.as_ref().or(amended.as_ref()).or(tally.as_ref()) {
+    } else if let Some(dir) = definition.as_ref().or(amended.as_ref())
+        .or(admissions.as_ref()).or(tally.as_ref()) {
         let operation = if definition.is_some() {
             safevote::verify_definition
         } else if amended.is_some() {
             safevote::verify_amended_ballot
+        } else if admissions.is_some() {
+            safevote::verify_admissions
         } else {
             safevote::verify_tally
         };

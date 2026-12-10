@@ -178,6 +178,15 @@ and the [browser checks](../wasm/README.md#check-the-format-2-encoding-in-browse
 The [test fixture](../tests/definition-fixture.ts) includes a properly
 witnessed log with a stale ballot, which all paths must reject.
 
+### Format 2 whole-roll admission
+
+The [SVA1 clients](clients.md#audit-every-admission) feed one byte packet
+to [AdmissionReport](../SafeVote/Format2/AdmissionReport.lean). The worker
+compares the reply length and dimensions to the framing counts. Only Lean
+checks the authenticated state at each ballot and decides which contest
+references survive the intervening amendments. The shared signed fixture
+exercises the same records across native bindings and both browser APIs.
+
 ### Format 2 recording evidence
 
 The [native ABI](clients.md#format-2-recording-evidence), `verify-recorded` command and Wasm use [one bounded

@@ -37,9 +37,11 @@ if let directory = environment["SAFEVOTE_TEST_AGREEMENT"] {
         }
     }
 } else if let directory = environment["SAFEVOTE_TEST_DEFINITION"] ??
-          environment["SAFEVOTE_TEST_AMENDED_BALLOT"] ?? environment["SAFEVOTE_TEST_TALLY"] {
+          environment["SAFEVOTE_TEST_AMENDED_BALLOT"] ??
+          environment["SAFEVOTE_TEST_ADMISSIONS"] ?? environment["SAFEVOTE_TEST_TALLY"] {
     let verify = environment["SAFEVOTE_TEST_DEFINITION"] != nil ? SafeVote.verifyDefinition :
         environment["SAFEVOTE_TEST_AMENDED_BALLOT"] != nil ? SafeVote.verifyAmendedBallot :
+        environment["SAFEVOTE_TEST_ADMISSIONS"] != nil ? SafeVote.verifyAdmissions :
         SafeVote.verifyTally
     let base = URL(fileURLWithPath: directory, isDirectory: true)
     let pin = try Data(contentsOf: base.appendingPathComponent("definition.bin"))

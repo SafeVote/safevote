@@ -1,4 +1,5 @@
 import { agreementResponse } from "./agreement-response.ts";
+import { admissionResponse, admissionShape } from "./admission-response.ts";
 import { definitionResponse, definitionShape } from "./definition-response.ts";
 import { tallyLimit, tallyResponse, tallyShape } from "./tally-response.ts";
 import { spawnSync } from "node:child_process";
@@ -83,6 +84,15 @@ export function verifyAgreement(
     Buffer.concat([length,left,right]));
 }
 
+export function verifyAdmissions(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, evidence: Uint8Array,
+): Uint8Array {
+  if (!(evidence instanceof Uint8Array) || evidence.byteLength > tallyLimit)
+    throw RangeError("invalid admissions input");
+  return checkViews(executable, mode, definitionPin, electionCode, "verify-admissions", evidence);
+}
+
 export function verifyDefinition(
   executable: string, mode: "test" | "live", definitionPin: Uint8Array,
   electionCode: Uint8Array, evidence: Uint8Array,
@@ -108,7 +118,7 @@ function checkViews(
   mode: "test" | "live",
   definitionPin: Uint8Array,
   electionCode: Uint8Array,
-  command: "verify-recorded" | "verify-extension" | "verify-tally" | "verify-agreement" | "verify-definition" | "verify-amended-ballot",
+  command: "verify-recorded" | "verify-extension" | "verify-tally" | "verify-agreement" | "verify-definition" | "verify-amended-ballot" | "verify-admissions",
   input: Uint8Array,
 ): Uint8Array {
   if (
@@ -121,8 +131,12 @@ function checkViews(
     throw RangeError("invalid recorded-ballot input");
   const pin = Buffer.from(definitionPin).toString("hex");
   const code = Buffer.from(electionCode).toString("hex");
-  const result = runPublicVerifier(executable, [command, mode, pin, code], input, command === "verify-tally" || command === "verify-definition" ? tallyLimit + 1 : 1024);
+  const result = runPublicVerifier(executable, [command, mode, pin, code], input, command === "verify-tally" || command === "verify-definition" || command === "verify-admissions" ? tallyLimit + 1 : 1024);
   if (result.error) throw result.error;
+  if (command === "verify-admissions") {
+    if (result.stdout.at(-1) !== 10) throw Error("incomplete admissions response");
+    return admissionResponse(result.stdout.subarray(0, -1), admissionShape(input), result.status);
+  }
   if (command === "verify-definition") {
     if (result.stdout.at(-1) !== 10) throw Error("incomplete definition response");
     const { entryCount, amendmentCount } = definitionShape(input);

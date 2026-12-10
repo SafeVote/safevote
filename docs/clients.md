@@ -87,6 +87,20 @@ one saved at voting. The witness checkpoint ends at the selected header.
 A subsequent amendment can still void a contest. This profile covers
 only the original roll and the first revision for that handle.
 
+## Audit every admission
+
+Use the same pins and calling conventions as the [rules checks](#check-changes-to-election-rules)
+with a full [SVA1 packet](spec/admission-wire.md). The C function is
+`safevote_verify_admissions_v1`. Swift, Kotlin, Node and browser clients
+expose `verifyAdmissions`. Python and Rust expose `verify_admissions`.
+The 16 MiB input bound covers the whole packet. A successful response is
+the original UTF-8 JSON report. Handle `refuse <code>` before parsing JSON.
+
+The report includes one record per admission, even for a superseded
+revision. Its parts column only reflects changes in the definition. Do
+not sum these rows as votes. Run `make verify-admissions clients` for the
+shared synthetic history and signed alternate records.
+
 ## Format 2 integer recount
 
 Pass a bounded [SVT1 packet](spec/tally-wire.md) with independent 32-byte

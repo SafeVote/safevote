@@ -11,6 +11,7 @@ import { askLean, unhex } from "../tests/cbor/lines.ts";
 import { fieldsOf, item, itemsOf, parse, textOf } from "../tests/helpers.ts";
 import type * as Client from "./format2.ts";
 import type * as WorkerClient from "./format2-worker.ts";
+import { testAdmissions } from "./test-admissions.ts";
 import { testDefinition } from "./test-definition.ts";
 import { testCheckpoints } from "./test-checkpoint.ts";
 import { testRecorded, testRevision, testViews } from "./test-recorded.ts";
@@ -241,6 +242,8 @@ try {
   await page.addScriptTag({ content: await bundle("format2", "SafeVoteFormat2") });
   await page.addScriptTag({ content: await bundle("format2-worker", "Format2Worker") });
   await testWorkerLifecycle(page, wasm, thread);
+  await testAdmissions(page, wasm, thread);
+  console.log(chosenEngine() + ": verified amended multi-voter admission reports and refusals.");
   await testDefinition(page, wasm, thread);
   console.log(chosenEngine() + ": verified signed definition changes and the amended ballot.");
   await testTally(page, wasm, thread);

@@ -847,7 +847,11 @@ definition amendment IDs in the log. `Trace.registration_eq` preserves
 each registration. [AmendedAccount](../SafeVote/Format2/AmendedAccount.lean)
 checks current policy, unit, style, credential and revision. `Verified.part`
 links each encrypted part to its signed digest and the active proof context.
-The [six-checkpoint regression](../tests/test_amended.ts) verifies earlier
+The [source proof](../SafeVote/Format2/AmendedSource.lean) locates each
+receipt at its exact canonical entry, with the amendment prefix before
+that position. `Trace.accountAt` derives the credential from earlier
+changes to the same handle and its revision from that handle’s earlier
+admissions. The [six-checkpoint regression](../tests/test_amended.ts) verifies earlier
 parts even when a later amendment voids them. [SVA1](spec/admission-wire.md)
 reports only the effects of definition changes on parts. It does not certify
 which ballots will count.

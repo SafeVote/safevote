@@ -185,6 +185,17 @@ On success, compare `tracker` with the independently saved bytes. The
 evidence. Each request allows 16 MiB of evidence. Both the direct and
 worker adapters run the [same tests](test-definition.ts) against native Lean.
 
+### Audit every admission
+
+Call `await verifier.verifyAdmissions("test", pin, code, bytes)` with
+the original locked pins and the [SVA1 packet](../docs/spec/admission-wire.md)
+for a pre-close checkpoint. The result contains owned UTF-8 bytes with
+either a JSON report or `refuse <code>`. The [offline test](test-admissions.ts)
+compares the direct and worker APIs against native Lean. It includes
+signed ballot histories with a retired credential and an incorrect state.
+Each reported ballot was admitted at its own position. Later eligibility
+and revision selection require a separate canvass.
+
 ### Recount a signed integer election
 
 Use `await verifier.verifyTally("test", definitionPin, electionCode, packet)`

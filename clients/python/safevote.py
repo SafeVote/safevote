@@ -16,6 +16,7 @@ class SafeVote:
         for operation in (
             self._lib.safevote_verify_recorded_v1, self._lib.safevote_verify_tally_v1,
             self._lib.safevote_verify_definition_v1, self._lib.safevote_verify_amended_ballot_v1,
+            self._lib.safevote_verify_admissions_v1,
         ):
             operation.argtypes = [*pins, *signature]
             operation.restype = c.c_int
@@ -55,6 +56,12 @@ class SafeVote:
                           evidence: bytes) -> bytes:
         """Verify the witnessed pre-close definition history with independent pins."""
         return self._verify(self._lib.safevote_verify_definition_v1, mode,
+                            definition_pin, election_code, evidence)
+
+    def verify_admissions(self, mode: str, definition_pin: bytes, election_code: bytes,
+                          evidence: bytes) -> bytes:
+        """Verify every pre-close admission. Retained parts do not establish counting."""
+        return self._verify(self._lib.safevote_verify_admissions_v1, mode,
                             definition_pin, election_code, evidence)
 
     def verify_amended_ballot(self, mode: str, definition_pin: bytes, election_code: bytes,
