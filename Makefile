@@ -31,6 +31,7 @@ ui-test: build web
 	node tests/test_web.ts
 	node tests/test_i18n.ts
 	node tests/test_video.ts
+	node tests/test_voter.ts
 
 .PHONY: remote-test
 remote-test: build
