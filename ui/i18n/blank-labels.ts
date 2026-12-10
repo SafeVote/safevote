@@ -1,2 +1,2 @@
-// Shared by both catalogues and the registrar without loading either page's messages.
+// The registrar reserves this label without loading a page catalogue.
 export const englishBlank = "Leave blank";

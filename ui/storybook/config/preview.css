@@ -2,7 +2,3 @@
 @import "../../styles.css";
 @source "../stories";
 @source "../../draft/*.tsx";
-/* The older voter stories still use these templates. */
-@source "../../web/*.tsx";
-@source "../../../remote/*.tsx";
-@source "../../../remote/client/view/*.tsx";

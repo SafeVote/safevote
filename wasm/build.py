@@ -121,7 +121,7 @@ HACL_SHA256 = "194ea0fe7e79b2a3f385712f9e47258a4a138a3633358a689ce0a52937efd4f4"
 
 
 def hacl_archive(fetch):
-    """Fetch the pinned source for the browser preview, or use a local archive."""
+    """Fetch the pinned source for browser parity tests, or use a local archive."""
     if os.environ.get("HACL"):
         return Path(os.environ["HACL"]).resolve()
     path = DEPS / f"hacl-{HACL}.tar.gz"
@@ -382,8 +382,8 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
         run("node", "wasm/profile.ts", target, backend)
         return
     if gmp or (dist and not hacl_web) or fixed:
-        # Local measurements only. Never replace the voter artifact or feed
-        # the optional backend to the web bundler.
+        # Local measurements only. Keep experimental modules separate from the
+        # portable and HACL* parity builds.
         if fixed:
             label = "Lean fixed bases"
         elif dist:
@@ -439,7 +439,7 @@ def main():
     backend.add_argument("--benchmark-gmp", type=Path, metavar="BUILD_DIR",
                         help="test a local WASI GMP build in both browsers, then discard the module")
     backend.add_argument("--hacl-web", action="store_true",
-                         help="build the default developer preview with HACL*")
+                         help="build the sv-box-1 HACL* reactor for browser parity tests")
     backend.add_argument("--benchmark-hacl", type=Path, metavar="ARCHIVE",
                         help="test the pinned HACL* tar.gz locally and discard the module")
     for name in ("draft", "format2"):
@@ -469,7 +469,7 @@ def main():
     reactor.add_argument("--test-cbor", action="store_true",
                         help="test the format 2 encoding and log vectors offline in both browsers, then discard the module")
     parser.add_argument("--compare-portable", action="store_true",
-                        help="alternate synthetic sealing trials against the standard Wasm voter")
+                        help="alternate synthetic sealing trials against the portable Wasm reactor")
     args = parser.parse_args()
     if args.hacl_web and any((args.test_cbor, args.format2, args.draft, args.profile,
                               args.profile_tally, args.tally_ballots, args.device, args.hacl_public,

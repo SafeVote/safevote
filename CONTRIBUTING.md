@@ -57,9 +57,9 @@ Run the checks for the kind of change you made. The table in the [developer guid
 ## Browsers
 
 - Browser code must run on Chrome 111 and Safari 16.4. A voter may hold an older phone, so prefer the plainer API.
-- `make web` and `make legacy-web` check bundles against the same [list of unsupported library functions](scripts/browser-support.ts). Extend it when you learn of another.
+- `make web` checks bundles against the [list of unsupported library functions](scripts/browser-support.ts). Extend it when you learn of another.
 - Treat site storage, passkeys and each host bridge as possibly absent, and say so to the voter in words they can act on.
-- `make engines-test` runs the older voter and developer rehearsal in WebKit. Run `make wasm-practice-test` for the [offline practice ballot](ui/README.md) in Chromium and WebKit.
+- `make engines-test` runs voter retry storage and the developer rehearsal in WebKit. Run `make wasm-practice-test` for the [offline practice ballot](ui/README.md) in Chromium and WebKit.
 
 ## Accessibility
 

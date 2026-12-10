@@ -121,8 +121,7 @@ try {
   }
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert(await page.evaluate((saved) => crypto.getRandomValues === saved, original));
-  // A blocked worker must never produce a timing or leave synthetic randomness
-  // installed after the failed preparation.
+  // A blocked worker must produce no timing and leave browser randomness unchanged.
   await page.reload();
   const savedRandom = await page.evaluateHandle(() => {
     globalThis.Worker = new Proxy(Worker, {

@@ -13,7 +13,7 @@ A build is reproducible when anyone can build the published source and get the s
 | `native` | The [host library](clients.md) `build/libsafevote.dylib` or `build/libsafevote.so`. Both platforms include the Lean runtime library beside it. |
 | `desk` | Every file in `build/SafeVote Desk.app`, including its bundled copy of `build/wasm/draft.html`. macOS only. |
 
-`make manifest` runs `make web` to build the [four Format 2 interfaces](development.md#pick-a-starting-point). The rehearsal and standalone receipt checker share `build/web/`. The voter and organizer review sites each have their own directory. The separate legacy browser build and the portable `make wasm-web` comparison build are outside this manifest.
+`make manifest` runs `make web` to build the [four Format 2 interfaces](development.md#pick-a-starting-point). The rehearsal and standalone receipt checker share `build/web/`. The voter and organizer review sites each have their own directory.
 
 The [Format 2 Compose rehearsal](../deploy/container/README.md) uses the poll image and an isolated PostgreSQL 17 database. `make stack-test` exercises the two sites in Chromium. The manifest excludes container images and the temporary election files.
 
@@ -98,7 +98,7 @@ node scripts/check-served.ts build/manifest.json rehearsal http://127.0.0.1:8080
 node scripts/check-served.ts build/manifest.json mirror https://mirror.example
 ```
 
-The `voter`, `organizer` and `rehearsal` profiles check the public routes of the Format 2 voter site, organizer review site and developer rehearsal respectively. The organizer check includes the `/register` alias. The older voter and organizer services have different assets.
+The `voter`, `organizer` and `rehearsal` profiles check the public routes of the Format 2 voter site, organizer review site and developer rehearsal respectively. The organizer check includes the `/register` alias.
 
 For `mirror`, publish only the three web output directories, preserving their paths relative to `build/`. For example, `build/format2-voter/app.js` must be served at `/format2-voter/app.js`. The checker also requests files under `/organizer-review/` and `/web/`, including the standalone checker and license files. Keep other build outputs private.
 

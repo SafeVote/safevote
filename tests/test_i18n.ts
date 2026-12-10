@@ -1,4 +1,4 @@
-// The message layer shared by the four browser surfaces. Runs under Node with no build.
+// The shared browser message layer. Runs under Node with no build.
 import assert from "node:assert/strict";
 import {
   createI18n,
@@ -13,7 +13,8 @@ import {
 } from "../ui/i18n/index.ts";
 import { en as devMessages } from "../ui/i18n/locales/en/dev.ts";
 import { en as organizerMessages } from "../ui/i18n/locales/en/organizer.ts";
-import { en as voterMessages } from "../ui/i18n/locales/en/voter.ts";
+import { en as compareMessages } from "../ui/i18n/locales/en/compare.ts";
+import { en as receiptMessages } from "../ui/i18n/locales/en/receipt.ts";
 
 const en = {
   greeting: "Hello {name}.",
@@ -137,14 +138,15 @@ const mirrored = createI18n({ en }, { locale: pseudoBidiLocale });
 assert.equal(mirrored.direction, "rtl");
 assert.equal(mirrored.t("voters", { count: 1 }), accented.t("voters", { count: 1 }));
 
-// Every shipped catalogue: well-formed tags, a plural fallback, and a pseudo
+// Each standalone English catalogue: well-formed tags, a plural fallback, and a pseudo
 // translation that preserves each placeholder and tag.
 const marks = (text: string): string[] =>
   (text.match(/\{[^}]*\}|<\/?[A-Za-z][\w-]*>/g) ?? []).toSorted();
 const unpaired = (text: string): boolean =>
   /<\/?[A-Za-z][\w-]*>/.test(text.replace(/<([A-Za-z][\w-]*)>(.*?)<\/\1>/gs, "$2"));
 const shipped: Readonly<Record<string, Catalogue>> = {
-  voter: voterMessages,
+  compare: compareMessages,
+  receipt: receiptMessages,
   organizer: organizerMessages,
   dev: devMessages,
 };

@@ -91,12 +91,15 @@ clients: build native
 draft-clients: native node_modules/.safevote-stamp
 	./scripts/check-draft-clients.sh
 
-ui-test: build legacy-web
-	node tests/test_integrity.ts --legacy
+ui-test: integrity-test voter-session-test
 	python3 scripts/bundle-ui-fixture.py --check
 	node tests/test_i18n.ts
 	node tests/test_video.ts
-	node --expose-gc tests/test_voter.ts
+
+.PHONY: voter-session-test
+voter-session-test: node_modules/.safevote-stamp
+	node tests/test_voter_transport.ts
+	node tests/test_hosted_voter_session.ts
 
 .PHONY: remote-test
 remote-test: build wasm node_modules/.safevote-stamp
@@ -145,10 +148,6 @@ spec-test: build specs/node_modules/.safevote-stamp
 spec-verify: specs/node_modules/.safevote-stamp
 	node specs/check.ts verify
 
-.PHONY: remote-browser-test
-remote-browser-test: build legacy-web browser-install
-	node tests/test_remote_browser.ts
-
 .PHONY: hosted-install hosted-test hosted-browser-test
 hosted-install: remote/organizer/node_modules/.safevote-stamp remote/federation/node_modules/.safevote-stamp deploy/node_modules/.safevote-stamp
 
@@ -169,10 +168,8 @@ hosted-format2-test: poll-cli hosted-install
 	./deploy/test-postgres.sh deploy/postgres/test-format2-routes.ts
 
 .PHONY: hosted-format2-browser-test
-hosted-format2-browser-test: poll-cli review-web voter-web receipt dev-web hosted-install browser-install
+hosted-format2-browser-test: voter-session-test poll-cli review-web voter-web receipt dev-web hosted-install browser-install
 	node tests/test_operation_session.ts
-	node tests/test_voter_transport.ts
-	node tests/test_hosted_voter_session.ts
 	node tests/test_voter_retry.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-origins.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-browser.ts
@@ -207,18 +204,17 @@ browser-engines: browser-install
 	cd tests && npx --no-install playwright-core install $(ENGINE_FLAGS) $(ENGINES)
 
 # The journeys that need no virtual authenticator, in WebKit. Every browser on an iPhone runs on it.
-engines-test: build legacy-web browser-install
+engines-test: poll-cli web browser-install
 	for engine in $(ENGINES); do \
-	  for journey in test_remote_browser test_dev; do \
+	  for journey in test_voter_retry test_dev; do \
 	    SV_ENGINE=$$engine node tests/$$journey.ts || exit 1; \
 	  done; \
 	done
 
-accessibility-test: build legacy-web review-web voter-web hosted-install browser-install
+accessibility-test: poll-cli web hosted-install browser-install
 	SV_A11Y=1 node ui/receipt/test-browser.ts
 	SV_A11Y=1 node tests/test_organizer_account.ts
 	SV_A11Y=1 node tests/format2-origins.ts
-	SV_A11Y=1 node tests/test_remote_browser.ts
 	SV_A11Y=1 node tests/test_dev.ts
 
 # Every component and screen as a story. `make screens` serves them while you edit.
@@ -268,17 +264,13 @@ video-web:
 	ffmpeg -hide_banner -loglevel error -y -i build/video/safevote.mp4 -c:v libx264 -preset slow \
 	  -crf 23 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart build/video/safevote-web.mp4
 
-.PHONY: web legacy-web typecheck
+.PHONY: web typecheck
 node_modules/.safevote-stamp: package.json package-lock.json
 	npm ci --ignore-scripts --no-audit --no-fund
 	@touch $@
 
 web: node_modules/.safevote-stamp dev-cores
 	node scripts/build-current-web.ts
-
-# Only the remaining Format 1 consumers need the old reactor.
-legacy-web: node_modules/.safevote-stamp wasm-hacl dev-cores
-	node scripts/build-web.ts --wasm-hacl build/wasm-hacl/safevote.wasm --sha256 "$$(cat build/wasm-hacl/safevote.wasm.sha256)"
 
 typecheck: node_modules/.safevote-stamp hosted-install browser-install screens-install
 	node scripts/check-source.ts
@@ -384,7 +376,7 @@ help:
 	  'make test       Replay Lean proofs and core adversarial tests' \
 	  'make spec       Check the protocol models: types, scenarios and simulation' \
 	  'make fuzz       Compare the Lean and browser recounts on edited records' \
-	  'make ui-test    Check the legacy voter and browser assets' \
+	  'make ui-test    Check Format 2 voter sessions and browser assets' \
 	  'make reproduce  Build this commit twice from nothing and compare every shipped file' \
 	  'make screens    Browse every component and screen as a story' \
 	  'make screens-test  Check every story and take its pictures' \
@@ -580,7 +572,7 @@ dev-test: poll-cli dev-web browser-install
 
 # Same Lean protocol in both builds. The browser preview uses HACL* for
 # modular powers. The portable build is a diagnostic and parity control.
-.PHONY: wasm wasm-hacl wasm-web wasm-test wasm-dev wasm-hacl-compare
+.PHONY: wasm wasm-hacl wasm-test wasm-dev wasm-hacl-compare
 WASM_INPUTS := $(shell find SafeVote third_party/lean4-hash -name '*.lean') \
 	$(wildcard wasm/*.lean wasm/*.c wasm/*.cpp wasm/*.h) wasm/build.py \
 	wasm/test-hacl.ts wasm/test-hacl-alloc.ts tests/helpers.ts lean-toolchain lakefile.toml lake-manifest.json LICENSE third_party/lean4-hash/LICENSE
@@ -622,9 +614,6 @@ wasm-hacl: build/wasm-hacl/safevote.wasm.sha256
 build/wasm-hacl/safevote.wasm.sha256: $(WASM_INPUTS)
 	python3 wasm/build.py --fetch --hacl-web
 
-wasm-web: wasm node_modules/.safevote-stamp dev-cores
-	node scripts/build-web.ts --wasm
-
 wasm-dev: dev
 
 wasm-hacl-compare: wasm wasm-hacl build browser-install node_modules/.safevote-stamp
@@ -635,19 +624,16 @@ wasm-hacl-compare: wasm wasm-hacl build browser-install node_modules/.safevote-s
 	  done; \
 	done
 
-wasm-test: legacy-web build browser-install
+wasm-test: wasm wasm-hacl build integrity-test browser-install
 	node ui/receipt/test-session.ts
 	SV_ENGINE=chromium node ui/receipt/test-browser.ts
 	SV_ENGINE=webkit node ui/receipt/test-browser.ts
 	node tests/test_dev_server.ts
 	"$(LAKE)" env lean tests/RecountLimits.lean
-	node tests/test_integrity.ts --legacy
+	node wasm/test-browser.ts
+	SV_ENGINE=webkit node wasm/test-browser.ts
 	node wasm/test-browser.ts build/wasm-hacl/safevote.wasm
 	SV_ENGINE=webkit node wasm/test-browser.ts build/wasm-hacl/safevote.wasm
-	node wasm/test-voter.ts
-	SV_ENGINE=webkit node wasm/test-voter.ts
-	node tests/test_remote_browser.ts
-	SV_ENGINE=webkit node tests/test_remote_browser.ts
 	node tests/test_dev.ts
 	SV_ENGINE=webkit node tests/test_dev.ts
 

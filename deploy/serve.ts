@@ -1,5 +1,5 @@
-// Run with the restricted intake login. This container needs no AWS signing
-// privileges, administrator database, trustee keys, or voter identity.
+// Format 1 reference API. Run with the restricted intake login. This process
+// needs no AWS signing privileges, administrator database, trustee keys or voter identity.
 import type { Pool } from "pg";
 import { read } from "../remote/shared.ts";
 import { serve, tlsOptions } from "../remote/server.ts";
@@ -32,7 +32,6 @@ guarded(async () => {
     const { server, origin: ready } = await serve(dir, {
       tls,
       port: Number(process.env["PORT"] || 8443),
-      organizerUrl: process.env["SAFEVOTE_ORGANIZER_URL"] || null,
       hostedBox,
       log: (line) => console.error(line),
     });

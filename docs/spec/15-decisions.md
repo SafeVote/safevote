@@ -95,8 +95,8 @@ them an election admits, and in which order, is declared in
 `policy.credentialTypes`; the format sets no default.
 
 **Where the key lives.** (1) Generate the key, wrap it under a key derived
-from the `prf` output and keep the wrapped copy in the browser's storage, as
-[`remote/vault.ts`](../../remote/vault.ts) does today; (2) derive the key
+from the `prf` output and keep the wrapped copy in the browser's storage,
+as in the retired Format 1 browser vault. (2) Derive the key
 itself from the `prf` output, so that nothing is stored.
 
 *Is the `prf` output the same wherever the passkey is?*

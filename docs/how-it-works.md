@@ -1,11 +1,11 @@
 # How SafeVote works, step by step
 
-SafeVote lets you vote from your own phone and then check for yourself that your ballot was counted. This page follows one ballot from a voter's phone to the public count. Each step says what happens, what you can check yourself and what you still have to trust.
+SafeVote explores how you could vote from home and check for yourself that your ballot counted. Each step follows one ballot and explains what you can check and what you still have to trust.
 
 > [!IMPORTANT]
 > **Research software for synthetic elections.** Everything below describes a design and a working rehearsal with fictional voters. Nothing here is approved for a binding election. The [assurance notes](assurance.md) separate what is machine-checked, what is tested and what is assumed. The [readiness review](technical-readiness.md) lists the open risks.
 
-Terms in **bold** are defined in the [glossary](glossary.md). The [local format 2 rehearsal](../README.md#try-it-locally) demonstrates casting, replacing and checking a ballot. One computer simulates all the roles. The test guardian secrets are public. The separate hosted voter described below still uses the earlier record format.
+The diagram and twelve scenes describe the earlier **Format 1** design. Its browser has been retired. You can still [check its sample files](remote-box.md#run-a-complete-rehearsal). To try the current **Format 2** browser, [run a test election](organizer.md#run-a-complete-format-2-test-election). It uses private assignment files, temporary signing devices and an offline receipt checker. One computer simulates all the roles and the guardian secrets are public. The [glossary](glossary.md) distinguishes the two formats.
 
 ## The journey at a glance
 
@@ -46,7 +46,7 @@ sequenceDiagram
 
 The **election code** is a 64-character value computed from the ballot text, the voting dates, the list of voting keys and the public keys of the people who run the election. Your phone recomputes it from what the voting site sends and refuses to continue if the two differ. It works like checking the serial number on an official form against the number printed in a notice you already trust. Change one candidate name or one operator and the code changes.
 
-**What you can check yourself.** Follow a link ending in `#pin=…` from the notice, or open the voter site, choose **I have a code instead of a link** and paste the code. A mismatch blocks key entry. The sample code is in [examples/box-1/fingerprint.txt](../examples/box-1/fingerprint.txt). The calculation is in the [wire format](box-wire.md#hash-and-proof-statements).
+**What you can check yourself.** Compare the [sample fingerprint](../examples/box-1/fingerprint.txt) with the calculation in the [wire format](box-wire.md#hash-and-proof-statements). The [Format 2 voter](../ui/format2-voter/README.md) requires both a definition pin and an election code in the assignment.
 
 **What it relies on.** You must get the code through a channel you trust, separately from the site and from any results file. Someone who gives you both a false notice and a false election can mislead you. The code proves which election you opened. It does not prove who should be on the voter list.
 
@@ -56,11 +56,11 @@ The **election code** is a 64-character value computed from the ballot text, the
 
 **Claim.** Only you hold the key that signs your ballot, and signing in to an account is not enough to vote.
 
-During enrollment your browser creates a fresh **voting key** for this one election. The public half goes on the **voter list**. The private half stays with you in a backup file encrypted with your passphrase. On a personal device you can also keep a copy in the browser **vault**, unlocked with a **passkey**. Think of a personal seal made at home. The election office records what its imprint looks like and never holds the seal.
+In the original design a device creates a fresh **voting key** for one election. The public half goes on the **voter list**. The retired browser could save the private half in an encrypted backup and keep a local copy in a **vault** unlocked with a **passkey**.
 
 **What you can check yourself.** Run [the Format 2 poll](organizer.md#run-a-complete-format-2-test-election) to see the assignment and signature steps. The rehearsal uses [temporary signing devices](organizer.md#key-storage-and-loss) on the same computer. It does not yet give the voter independent custody or a portable backup.
 
-**What it relies on.** The people who issue invitations must identify each eligible person once. No mathematical check can confirm that. In the signed workflow a separate reviewer signs the exact list before it is locked. A lost key can be restored only from your backup. After the list is locked there is no replacement for a lost or stolen key yet.
+**What it relies on.** The people who enroll voters must identify each eligible person once. No mathematical check can confirm that. The current rehearsal uses [fictional registrations](organizer.md#voter-lists-and-invitations).
 
 **On screen:** A key forms inside the phone. Its outline travels to a list of outlines. The key itself stays behind and drops into a small locked box.
 
@@ -70,7 +70,7 @@ During enrollment your browser creates a fresh **voting key** for this one elect
 
 The phone encrypts every option on the ballot as a hidden yes or no. It attaches a proof that each contest holds exactly one selection, where **Leave blank** is its own option. The proof shows the ballot is valid without showing what it says. It is like a sealed envelope that an official can confirm holds one properly completed ballot without opening it. The service that receives the ballot has no key that could open it.
 
-**What you can check yourself.** Read the client in [remote/client.tsx](../remote/client.tsx) and the proof statements in the [wire format](box-wire.md#hash-and-proof-statements). The [adversarial tests](../tests/test_box.ts) send ballots with altered proofs and expect rejection.
+**What you can check yourself.** Read the proof statements in the [Format 1 wire format](box-wire.md#hash-and-proof-statements). The [adversarial tests](../tests/test_box.ts) send ballots with altered proofs and expect rejection.
 
 **What it relies on.** The device and the voting software see your choices as you mark them. A compromised phone or a tampered copy of the software could show one thing and encrypt another. The security of the proof system itself has not been independently reviewed.
 
@@ -80,9 +80,9 @@ The phone encrypts every option on the ballot as a hidden yes or no. It attaches
 
 **Claim.** Before casting you can ask your device to open a sealed draft and show that it matches your choices.
 
-On the review screen, choose **Check and discard draft**. The app opens that draft on your device, compares it with your marks and throws it away. To cast you review again and the device prepares a fresh encryption. This is a **draft check**. It works like a spot inspection: a draft that has been opened is never sent, and the device does not know in advance which draft you will inspect.
+A **draft check** opens a sealed draft on the device, compares it with the voter’s marks and throws it away. Casting requires fresh encryption. The idea is that the device cannot know in advance which draft the voter will inspect.
 
-**What you can check yourself.** Use the **Test that this device recorded my choices** section on the review screen of the voter site. [Run a complete rehearsal](remote-box.md#run-a-complete-rehearsal) starts one on your computer. A draft that fails the check stops the flow with a warning. The idea comes from [Benaloh's voter-initiated auditing](../references/protocols/casting-assurance-2007.pdf).
+**What you can check yourself.** Read [Benaloh's voter-initiated auditing proposal](../references/protocols/casting-assurance-2007.pdf). The current hosted test ballot lets you review and edit your answer before sealing it. It does not offer this draft check.
 
 **What it relies on.** The check runs in the same app on the same phone. It can catch a fault. It cannot catch software that lies about the result. The [design notes](remote-design.md#first-at-home-prototype-to-study) discuss independent checking as an option.
 
@@ -106,7 +106,7 @@ Your phone saves the signed, encrypted ballot before sending it. The **intake** 
 
 The **receipt** names the election, a numbered position in the record, the acceptance time and a **tracker**, which is a fingerprint of your encrypted ballot. The intake service signs it. It contains no choices and nothing that could open the ballot. It is closer to a signed proof of posting than to a copy of the ballot.
 
-**What you can check yourself.** Choose **Save receipt** after casting and open **Receipt details**. Compare with the sample [counted receipt](../examples/box-1/counted.json). The fields are listed as `ticket` in the [wire format](box-wire.md#framing).
+**What you can check yourself.** Compare the [Format 1 counted receipt](../examples/box-1/counted.json) with `ticket` in the [wire format](box-wire.md#framing). A [Format 2 receipt](../examples/sv2/rehearsal/receipt-2.json) is a reference used to find a ballot in a signed record. It cannot prove acceptance on its own.
 
 **What it relies on.** A receipt proves acceptance, not counting. Whether that ballot counted is settled only by the final record in scene 11. The receipt shows that a voting key was used. Someone who can connect that key to you learns that you took part.
 
@@ -120,7 +120,7 @@ A replacement is a new encrypted ballot signed by the same voting key with the n
 
 **What you can check yourself.** In `make dev`, vote Yes, then No, then close. You should see two receipts and one counted vote. Lean links each [tracker’s final status](spec/tally-wire.md#check-which-ballots-counted) to the signed ballot and to its contribution to each applicable contest.
 
-**What it relies on.** Anyone holding a usable copy of your voting key can replace your ballot, so protect the backup file and passphrase. Replacements are visible in the public record. Someone who saw an earlier tracker can tell that the same key voted again. Hiding that link is [open design work](private-replacement.md).
+**What it relies on.** Anyone holding a usable copy of your voting key can replace your ballot, so protect the key. Replacements are visible in the public record. Someone who saw an earlier tracker can tell that the same key voted again. Hiding that link is [open design work](private-replacement.md).
 
 **On screen:** A second envelope from the same phone lands on top of the first. The first turns grey and stays in the stack. A counter still reads one voter.
 
@@ -166,7 +166,7 @@ The record is one file. It holds the election definition, the voter list of publ
 
 Give a verifier your receipt along with the record. It answers one of four ways. **Counted** means your ballot is in the totals. **Superseded** means a later ballot from the same key counted instead. The other two answers mean the record contradicts your signed receipt: your position is missing from the closed record, or a different ballot sits in your position.
 
-**What you can check yourself.** `make verify` matches two sample receipts and reports which ballot counted. On the earlier voter site choose **Check a receipt**. The four answers are defined in the [wire format](box-wire.md#interfaces-and-claims).
+**What you can check yourself.** The [Format 1 wire format](box-wire.md#interfaces-and-claims) defines the four answers. For Format 2, run `make verify` or [check both sample receipts offline](../ui/receipt/README.md). The checker distinguishes a missing tracker from a ballot that was recorded but did not count.
 
 **What it relies on.** The check is only as good as the election code and the device or verifier that runs it. A **superseded** answer shows the key was used again. It does not show who used it. If you did not replace your ballot, report it.
 

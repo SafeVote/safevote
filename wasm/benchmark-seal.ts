@@ -11,10 +11,15 @@ import { build } from "esbuild";
 import { runBox } from "../remote/native-box.ts";
 import { B, W } from "../remote/shared.ts";
 import { coreNotices, haclNotices } from "../scripts/web-notices.ts";
+import type * as Client from "./client.ts";
 import { observe, withSealMemory } from "./observe-memory.ts";
 import { sealPairPage } from "./seal-pair-page.ts";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
 import { fieldsOf, item, parse, recordRowsOf } from "../tests/helpers.ts";
+
+declare global {
+  var SafeVoteLean: typeof Client;
+}
 
 const { values } = parseArgs({
   options: {
@@ -101,8 +106,7 @@ config[2] = Array.from({ length: contests }, (_, i) => [label("Question " + (i +
 const pin = await B.pinFor(config);
 const voter = enrolled[1];
 const marks = config[2].map((_, i) => (i === contests - 1 && contests > 1 ? choices : i % choices));
-// Reproducible, full-width synthetic randomness. Both browser paths still
-// call the existing rejection sampler. No private request is accepted as input.
+// Both backends receive the same fixed public draws directly in the request.
 const draws = Array.from({ length: 4 * columns + contests }, (_, i) =>
   hash("sv-benchmark-draw-" + i),
 );
@@ -112,97 +116,69 @@ const fixture = B.json([
   [pin, config],
   [voter, "1", marks.map(String), draws],
 ]);
-const native = fieldsOf(parse(await runBox("private-box", fixture)));
+const sealed = (await runBox("private-box", fixture)).trimEnd();
+const native = fieldsOf(parse(sealed));
 assert.equal(native["ok"], true, "native Lean refused the synthetic fixture");
 const result = fieldsOf(native["result"]);
 assert.equal(result["check"], "box-seal");
 assert.equal(result["electionPin"], pin);
 const expected = JSON.stringify(result["body"]);
 
-const bundle = async (entry: string, binary = wasm) =>
-  item(
-    (
-      await build({
-        entryPoints: [entry],
-        bundle: true,
-        format: "iife",
-        target: "es2022",
-        minify: true,
-        write: false,
-        define: { SAFE_VOTE_WASM: JSON.stringify(binary.toString("base64")) },
-      })
-    ).outputFiles,
-    0,
-  ).text;
-const scripts = await Promise.all(
-  ["ui/web/example.ts", "ui/web/verifier.ts", "remote/platform.ts"].map((entry) => bundle(entry)),
-);
-const voterScript = await bundle("wasm/voter.ts");
-const control = portable ? await bundle("wasm/voter.ts", portable) : undefined;
-// Both the portable page and the desktop comparison exercise the actual
-// voter adapter. The synthetic draws exist only inside an isolated test page.
-async function measure(input: {
-  box?: typeof SafeVoteBox;
-  pin: string;
-  config: typeof config;
-  voter: typeof voter;
-  marks: number[];
-  draws: string[];
-}) {
-  const box = input.box ?? SafeVoteBox;
-  const election = await box.election(input.pin, input.config);
-  const random = input.draws.map((hex) => SafeVoteWeb.raw(hex, 32));
-  let index = 0;
-  // Confined to this empty, offline test page, discarded after each run.
-  const descriptor = Object.getOwnPropertyDescriptor(crypto, "getRandomValues");
-  Object.defineProperty(crypto, "getRandomValues", {
-    configurable: true,
-    value: (target: Uint8Array) => {
-      const next = random[index++];
-      if (!next || target.length !== next.length) throw Error("unexpected-randomness");
-      target.set(next);
-      return target;
-    },
-  });
-  try {
-    const start = performance.now();
-    const draft = await box.prepare(election, input.voter, 1, input.marks);
-    const sealed = performance.now();
-    const ciphertexts = await box.checkBody(election, draft.body);
-    const checked = performance.now();
-    if (index !== input.draws.length || ciphertexts.length !== election.width)
-      throw Error("incomplete-ballot");
-    return {
-      body: JSON.stringify(draft.body),
-      sealMs: Math.round(sealed - start),
-      checkMs: Math.round(checked - sealed),
-      totalMs: Math.round(checked - start),
-    };
-  } finally {
-    if (descriptor) Object.defineProperty(crypto, "getRandomValues", descriptor);
-    else Reflect.deleteProperty(crypto, "getRandomValues");
-  }
+// Check the exact same body in a second worker. Compare both complete replies
+// with native Lean, including every ciphertext, before publishing any timing.
+const proof = B.json(["safevote-1", "box-check-body", [pin, config], result["body"]]);
+const checked = (await runBox("private-box", proof)).trimEnd();
+const verification = fieldsOf(parse(checked));
+assert.equal(verification["ok"], true);
+const report = fieldsOf(verification["result"]);
+assert.equal(report["check"], "box-check-body");
+assert.equal(report["electionPin"], pin);
+const ciphertexts = report["ciphertexts"];
+assert(Array.isArray(ciphertexts) && ciphertexts.length === columns);
+
+const bundle = await build({
+  entryPoints: [join(import.meta.dirname, "client.ts")],
+  bundle: true,
+  format: "iife",
+  globalName: "SafeVoteLean",
+  target: "es2022",
+  minify: true,
+  write: false,
+});
+const script = item(bundle.outputFiles, 0).text;
+const data = {
+  sealRequest: new TextDecoder().decode(fixture),
+  checkRequest: new TextDecoder().decode(proof),
+  sealed,
+  checked,
+};
+// Serialized into both offline device pages and the desktop test.
+async function measure(input: typeof data & { source: string }) {
+  const api = globalThis.SafeVoteLean;
+  const bytes = Uint8Array.from(atob(input.source), (c) => c.charCodeAt(0));
+  const encoder = new TextEncoder();
+  const sealRequest = encoder.encode(input.sealRequest);
+  const checkRequest = encoder.encode(input.checkRequest);
+  const start = performance.now();
+  const draft = await api.seal(bytes, sealRequest);
+  const prepared = performance.now();
+  if (draft !== input.sealed) throw Error("native seal mismatch");
+  const verified = await api.checkBody(bytes, checkRequest);
+  const end = performance.now();
+  if (verified !== input.checked) throw Error("native proof mismatch");
+  return {
+    sealMs: Math.round(prepared - start),
+    checkMs: Math.round(end - prepared),
+    totalMs: Math.round(end - start),
+  };
 }
 
-const data = { pin, config, voter, marks, draws, expected };
 if (hacl) {
-  assert(portable && control);
-  // Capture each adapter immediately. Its closures keep the matching embedded
-  // reactor even when the next bundle replaces the voter globals.
-  const script = [
-    ...scripts,
-    control,
-    "const portableBox = globalThis.SafeVoteBox;",
-    voterScript,
-    "const haclBox = globalThis.SafeVoteBox;",
-  ].join("\n;\n");
+  assert(portable);
   const runner = `(backend) => (${withSealMemory.toString()})(async () => {
     const data = ${JSON.stringify(data).replaceAll("<", "\\u003c")};
-    const box = backend === "portable" ? portableBox : haclBox;
-    if (!box || portableBox === haclBox) throw Error("missing adapter");
-    const {body, ...timing} = await (${measure.toString()})({...data, box});
-    if (body !== data.expected) throw Error("native mismatch");
-    return timing;
+    const source = backend === "portable" ? "${portable.toString("base64")}" : "${wasm.toString("base64")}";
+    return (${measure.toString()})({...data, source});
   }, ${JSON.stringify(observe.toString())})`;
   const notices = [...coreNotices, ...haclNotices]
     .map((name) => name + "\n" + readFileSync(join("build/wasm-hacl", name), "utf8"))
@@ -230,19 +206,19 @@ if (hacl) {
 if (values.device) {
   assert(trials === 1, "reload the device page between trials");
   const { writeDevicePage } = await import("./device-page.ts");
-  const script = [...scripts, voterScript].join("\n;\n");
-  const probe = `async (data) => {
-    const {body, ...timing} = await (${measure.toString()})(data);
-    if (body !== data.expected) throw Error("native mismatch");
-    return {...timing, nativeMatch: true};
-  }`;
-  const page = writeDevicePage(script, probe, data, {
-    ...(fixed ? { fixture: "seal-fixed", backend: "fixed-base" } : { fixture: "seal" }),
-    wasmSha256,
-    contests,
-    choices,
-    columns,
-  });
+  const probe = `async (data) => ({...await (${measure.toString()})(data), nativeMatch: true})`;
+  const page = writeDevicePage(
+    script,
+    probe,
+    { ...data, source: wasm.toString("base64") },
+    {
+      ...(fixed ? { fixture: "seal-fixed", backend: "fixed-base" } : { fixture: "seal" }),
+      wasmSha256,
+      contests,
+      choices,
+      columns,
+    },
+  );
   mkdirSync("build/device", { recursive: true });
   const file = fixed ? `build/device/seal-fixed-${contests}.html` : "build/device/seal.html";
   writeFileSync(file, page);
@@ -258,26 +234,17 @@ try {
   const samples = [];
   for (let run = 1; run <= trials; run++) {
     // Alternate first position. No page, worker or ballot is reused across trials.
-    const order = control ? (run % 2 ? [true, false] : [false, true]) : [true];
+    const order = portable ? (run % 2 ? [true, false] : [false, true]) : [true];
     for (const candidate of order) {
       const page = await browser.newPage();
       await page.context().setOffline(true);
       await page.goto(pathToFileURL(file).href);
-      for (const content of scripts) await page.addScriptTag({ content });
+      await page.addScriptTag({ content: script });
       let workers = 0;
       page.on("worker", () => workers++);
-      const adapter = candidate ? voterScript : control;
-      assert(adapter);
-      await page.addScriptTag({ content: adapter });
-      const sample = await page.evaluate(measure, {
-        pin,
-        config,
-        voter,
-        marks,
-        draws,
-      });
-      const { body, ...timing } = sample;
-      assert(body === expected, "unsigned ballot differs from native Lean");
+      const module = candidate ? wasm : portable;
+      assert(module);
+      const timing = await page.evaluate(measure, { ...data, source: module.toString("base64") });
       assert.equal(workers, 2, "expected independent seal and check workers");
       samples.push({
         run,

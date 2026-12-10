@@ -25,7 +25,8 @@ import {
 import { B, W, read, save } from "./shared.ts";
 import { auditRecord, readReceipt } from "./evidence.ts";
 process.umask(0o077);
-const usage = "See docs/remote-box.md for commands and file formats.";
+const usage =
+  "Format 1 reference CLI. The serve command exposes only the intake and public record APIs. See docs/remote-box.md for commands and file formats.";
 function required(value: string | undefined): string {
   if (value === undefined) throw Error(usage);
   return value;
@@ -75,7 +76,6 @@ async function run([cmd = "", a, b, c, ...rest]: string[]): Promise<unknown> {
     case "serve": {
       const options: ServeOptions = {
         port: b === undefined ? 8080 : Number(b),
-        organizerUrl: process.env["SAFEVOTE_ORGANIZER_URL"] || null,
         log: (line) => console.error(line),
       };
       if (c) options.tls = tlsOptions(read(c));

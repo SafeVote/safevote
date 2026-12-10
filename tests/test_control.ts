@@ -635,20 +635,19 @@ async function testBlankChoice(): Promise<void> {
   }
   // The name of the blank choice in every catalogue of every locale is one the registrar refuses.
   const locales = new URL("../ui/i18n/locales/", import.meta.url);
-  const names: string[] = [];
+  let rehearsalChecked = false;
   for (const locale of readdirSync(locales))
     for (const surface of readdirSync(new URL(locale + "/", locales))) {
       const module: unknown = await import(new URL(locale + "/" + surface, locales).href);
       for (const catalogue of isRecord(module) ? Object.values(module) : []) {
         const name = isRecord(catalogue) ? catalogue["ballot.blank"] : undefined;
-        if (typeof name === "string") names.push(name);
+        if (typeof name !== "string") continue;
+        assert.match(name, /[\p{L}\p{N}]/u, "a name for the blank choice needs a letter");
+        assert(readsAsBlank(name), "the registrar does not reserve “" + name + "”");
+        if (locale === "en" && surface === "dev.ts") rehearsalChecked = true;
       }
     }
-  assert(names.length >= 2, "the voter and rehearsal catalogues name the blank choice");
-  for (const name of names) {
-    assert.match(name, /[\p{L}\p{N}]/u, "a name for the blank choice needs a letter");
-    assert(readsAsBlank(name), "the registrar does not reserve “" + name + "”");
-  }
+  assert(rehearsalChecked, "the English rehearsal catalogue names the blank choice");
   console.log("Choices that read as the blank choice were refused, in every catalogue’s words.");
 }
 

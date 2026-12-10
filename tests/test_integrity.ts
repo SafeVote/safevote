@@ -1,15 +1,14 @@
-// Check `make web` by default. Pass --legacy only after `make legacy-web`.
+// Check the four interfaces produced by `make web`.
 // Needs no browser. tests/test_integrity_browser.ts shows a browser enforcing them.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { integrityOf, withIntegrity } from "../scripts/integrity.ts";
+import { coreNotices } from "../scripts/web-notices.ts";
 
 const root = resolve(import.meta.dirname, "..");
-const args = process.argv.slice(2);
-const legacy = args.length === 1 && args[0] === "--legacy";
-assert(legacy || args.length === 0, "Usage: node tests/test_integrity.ts [--legacy]");
+assert.equal(process.argv.length, 2, "Usage: node tests/test_integrity.ts");
 const built = join(root, "build");
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 const digest = (data: Uint8Array): string => createHash("sha256").update(data).digest("base64");
@@ -59,35 +58,42 @@ for (const [tag, why] of refused) assert.throws(() => withIntegrity(tag, fileOf)
 // Each origin has its own routes. In particular, the rehearsal and voter
 // both load app.js and style.css, with different bytes for each page.
 type Assets = readonly (readonly [address: string, file: string])[];
-assert(!existsSync(join(built, "web/remote/organizer")), "Unexpected legacy organizer assets");
-const served = new Map<string, Assets>();
-served.set("web/scripts/dev/index.html", [
-  ["/scripts/dev/style.css", "web/scripts/dev/style.css"],
-  ["/scripts/dev/app.js", "web/scripts/dev/app.js"],
+const served = new Map<string, { source: string; assets: Assets }>([
+  [
+    "web/scripts/dev/index.html",
+    {
+      source: "scripts/dev/index.html",
+      assets: [
+        ["/scripts/dev/style.css", "web/scripts/dev/style.css"],
+        ["/scripts/dev/app.js", "web/scripts/dev/app.js"],
+      ],
+    },
+  ],
+  [
+    "format2-voter/index.html",
+    {
+      source: "ui/format2-voter/index.html",
+      assets: [
+        ["/style.css", "format2-voter/style.css"],
+        ["/app.js", "format2-voter/app.js"],
+      ],
+    },
+  ],
+  [
+    "organizer-review/index.html",
+    {
+      source: "remote/organizer/index.html",
+      assets: [
+        ["/organizer.css", "organizer-review/organizer.css"],
+        ["/organizer.js", "organizer-review/organizer.js"],
+      ],
+    },
+  ],
 ]);
-if (legacy) {
-  served.set("web/remote/index.html", [
-    ["style.css", "web/remote/style.css"],
-    ["../ui/web/example.js", "web/ui/web/example.js"],
-    ["../ui/web/verifier.js", "web/ui/web/verifier.js"],
-    ["protocol.js", "web/remote/protocol.js"],
-    ["vault.js", "web/remote/vault.js"],
-    ["recount.js", "web/remote/recount.js"],
-    ["client.js", "web/remote/client.js"],
-  ]);
-} else {
-  served.set("format2-voter/index.html", [
-    ["/style.css", "format2-voter/style.css"],
-    ["/app.js", "format2-voter/app.js"],
-  ]);
-  served.set("organizer-review/index.html", [
-    ["/organizer.css", "organizer-review/organizer.css"],
-    ["/organizer.js", "organizer-review/organizer.js"],
-  ]);
-}
 
 const offline = "web/remote/offline.html";
-const folders = legacy ? ["web"] : ["web", "format2-voter", "organizer-review"];
+assert.deepEqual(readdirSync(join(built, "web/remote")), ["offline.html"]);
+const folders = ["web", "format2-voter", "organizer-review"];
 const pages = folders.flatMap((folder) =>
   readdirSync(join(built, folder), { recursive: true, encoding: "utf8" })
     .filter((file) => file.endsWith(".html"))
@@ -114,10 +120,13 @@ for (const file of pages) {
     assert(text.includes("default-src 'none'") && !text.includes("connect-src"));
     continue;
   }
-  const expected = served.get(file);
-  assert(expected);
-  assert.equal(loads.length, expected.length, file);
-  for (const [i, [address, path]] of expected.entries()) {
+  const site = served.get(file);
+  assert(site);
+  const source = readFileSync(join(root, site.source), "utf8");
+  assert.doesNotMatch(source, /\sintegrity\s*=/i);
+  assert.equal(text.replace(/ integrity="sha256-[^"]+"/g, ""), source, file);
+  assert.equal(loads.length, site.assets.length, file);
+  for (const [i, [address, path]] of site.assets.entries()) {
     const tag = loads[i];
     assert(tag);
     const script = address.endsWith(".js");
@@ -130,25 +139,32 @@ for (const file of pages) {
   }
 }
 
-if (legacy) {
-  const source = readFileSync(join(root, "remote/index.html"), "utf8");
-  const wasm = existsSync(join(built, "web/remote/wasm.enabled"));
-  assert.equal(
-    readFileSync(join(built, "web/remote/index.html"), "utf8").replace(
-      / integrity="sha256-[^"]+"/g,
-      "",
-    ),
-    wasm
-      ? source.replace(
-          "script-src 'self' file:;",
-          "script-src 'self' file: 'wasm-unsafe-eval'; worker-src blob:;",
-        )
-      : source,
+// Check the copies against their sources as well as verifying the hashes
+// written into each page. The receipt checker embeds its own notices.
+function copied(source: string, destination: string) {
+  assert.deepEqual(
+    readFileSync(join(built, destination)),
+    readFileSync(join(root, source)),
+    destination,
   );
 }
-// No source page carries a value. The build writes each hash.
-for (const file of [legacy ? "remote" : "ui/format2-voter", "remote/organizer", "scripts/dev"])
-  assert.doesNotMatch(readFileSync(join(root, file, "index.html"), "utf8"), /\sintegrity\s*=/i);
+assert.deepEqual(readdirSync(join(built, "web/licenses")).toSorted(), coreNotices.toSorted());
+for (const name of coreNotices) {
+  copied("build/wasm/" + name, "web/licenses/" + name);
+  copied("build/wasm/" + name, "format2-voter/" + name);
+}
+for (const folder of ["web/ui/web", "format2-voter", "organizer-review"])
+  copied("ui/components/LICENSE.md", folder + "/shadcn-solid-LICENSE.md");
+for (const [family, alias] of [
+  ["source-sans-3", "sans"],
+  ["stix-two-text", "serif"],
+] as const) {
+  const face = family + ".woff2";
+  const license = family + "-LICENSE.txt";
+  for (const name of [face, license]) copied("ui/web/fonts/" + name, "web/ui/web/fonts/" + name);
+  copied("ui/web/fonts/" + face, "organizer-review/" + alias + ".woff2");
+  copied("ui/web/fonts/" + license, "organizer-review/" + license);
+}
 
 console.log(
   `Integrity values checked: ${checked} script and stylesheet tags on ${served.size} served pages and inline hashes on the offline receipt checker.`,

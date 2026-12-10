@@ -1,4 +1,4 @@
-"""Embed the public group parameters used by the legacy box-1 harness."""
+"""Embed the public group parameters for the shuffle and reference harnesses."""
 import json
 import sys
 from pathlib import Path
@@ -14,7 +14,7 @@ output = "// Generated from examples/eg-context.json by scripts/bundle-ui-fixtur
 dest = root / "ui/web/example.ts"
 if "--check" in sys.argv:
     if dest.read_text() != output:
-        raise SystemExit("Stale public UI fixture")
+        raise SystemExit("Stale public group parameters")
 else:
     dest.parent.mkdir(exist_ok=True, parents=True)
     dest.write_text(output)

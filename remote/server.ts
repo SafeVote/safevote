@@ -12,19 +12,6 @@ import { B } from "./shared.ts";
 import { intakeTimeHeader } from "./intake-time.ts";
 import { openIntake, maximum, type Intake } from "./intake.ts";
 
-const assets = new Map(
-  ["index.html", "style.css", "client.js", "vault.js", "protocol.js", "recount.js"].map((name) => [
-    name === "index.html" ? "/" : "/" + name,
-    new URL("../build/web/remote/" + name, import.meta.url),
-  ]),
-);
-for (const name of ["verifier.js", "example.js"])
-  assets.set("/ui/web/" + name, new URL("../build/web/ui/web/" + name, import.meta.url));
-for (const name of ["source-sans-3.woff2", "stix-two-text.woff2"])
-  assets.set(
-    "/ui/web/fonts/" + name,
-    new URL("../build/web/ui/web/fonts/" + name, import.meta.url),
-  );
 const codes = new Map([
   ["unknown-key", 403],
   ["invalid-status-proof", 403],
@@ -38,7 +25,7 @@ const codes = new Map([
   ["invalid-contest-proof", 400],
   ["invalid-selection-proof", 400],
 ]);
-// The service's own condition, not a fault in the request. The voter is told to try again.
+// Temporary service failures return HTTP 503 so the caller can retry.
 // A verifier ran out of time, or the writer gate found that this database does not serve the
 // authority's prefix. The gate waits out the moment in which the archive worker records a
 // ballot. This is what remains: a worker that stopped between its two commits, or a database
@@ -87,12 +74,10 @@ export type ServeOptions = {
   port?: number;
   tls?: TlsOptions;
   clock?: () => number;
-  organizerUrl?: string | null;
   hostedBox?: BallotService;
   /**
-   * Receives one line for a request the service could not serve, when the voter was not told
-   * the reason. The line names the reason by its code and nothing about the voter or the
-   * request. At most one line a second is written for each reason.
+   * Log the reason code for a generic API refusal without voter or request data.
+   * At most one line a second is written for each reason.
    */
   log?: (line: string) => void;
 };
@@ -124,37 +109,16 @@ function pinnable(hostname: string): boolean {
   return isIP(host) === 0 && host !== "localhost" && !host.endsWith(".localhost");
 }
 
+/** Format 1 reference API for election data, intake, status and the public record. */
 export async function serve(
   root: string,
-  {
-    port: requestedPort = 8080,
-    tls,
-    clock,
-    organizerUrl = null,
-    hostedBox,
-    log,
-  }: ServeOptions = {},
+  { port: requestedPort = 8080, tls, clock, hostedBox, log }: ServeOptions = {},
 ): Promise<Served> {
-  if (organizerUrl) {
-    const u = new URL(organizerUrl);
-    if (
-      (u.protocol !== "https:" && !(u.protocol === "http:" && u.hostname === "localhost")) ||
-      u.username ||
-      u.password ||
-      u.hash ||
-      u.search
-    )
-      throw Error("invalid-organizer-url");
-    organizerUrl = u.href;
-  }
   const box: BallotService = hostedBox ?? (await openIntake(root, clock));
   const result = join(root, "result.ndjson");
   // Browsers ignore HSTS over plain HTTP and for an address. A rehearsal on
   // https://localhost with a trusted certificate would pin every localhost
   // port to HTTPS for a year, the plain HTTP rehearsals included.
-  const voterScript = existsSync(new URL("../build/web/remote/wasm.enabled", import.meta.url))
-    ? "script-src 'self' 'wasm-unsafe-eval'; worker-src blob:"
-    : "script-src 'self'";
   const strict = tls !== undefined && pinnable(new URL(tls.origin).hostname);
   const seen = new Map<string, number>();
   async function status(data: unknown): Promise<unknown> {
@@ -228,7 +192,7 @@ export async function serve(
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
       "Content-Security-Policy",
-      `default-src 'none'; ${voterScript}; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
+      "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
     );
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
@@ -236,12 +200,6 @@ export async function serve(
     const reply = (code: number, value: unknown): void => {
       res.writeHead(code, { "Content-Type": "application/json" });
       res.end(JSON.stringify(value));
-    };
-    const send = (file: string | URL, type: string): void => {
-      res.setHeader("Content-Type", type);
-      createReadStream(file)
-        .on("error", () => res.destroy())
-        .pipe(res);
     };
     const path = req.url ?? "";
     try {
@@ -253,19 +211,6 @@ export async function serve(
       )
         throw Error("wrong-origin");
       if (req.method === "GET") {
-        const asset = assets.get(path);
-        if (asset)
-          return send(
-            asset,
-            path === "/"
-              ? "text/html; charset=utf-8"
-              : path.endsWith(".css")
-                ? "text/css"
-                : path.endsWith(".woff2")
-                  ? "font/woff2"
-                  : "text/javascript",
-          );
-        if (path === "/directory") return reply(200, { organizerUrl });
         if (path === "/election") {
           // Keep public clock reads bounded separately from ballot verification.
           if (readingTime >= limits.verifying) throw Error("busy");
@@ -281,7 +226,13 @@ export async function serve(
             readingTime--;
           }
         }
-        if (path === "/record" && existsSync(result)) return send(result, "application/x-ndjson");
+        if (path === "/record" && existsSync(result)) {
+          res.setHeader("Content-Type", "application/x-ndjson");
+          createReadStream(result)
+            .on("error", () => res.destroy())
+            .pipe(res);
+          return;
+        }
       }
       if (req.method === "POST" && (path === "/status" || path === "/cast")) {
         const data = await upload(req);
@@ -308,7 +259,7 @@ export async function serve(
       const raised = err instanceof Error ? err.message : "";
       const message = conditions.has(raised) ? "busy" : raised;
       const code = codes.get(message);
-      // The voter sees busy or request-failed. Only the operator sees why.
+      // Only the operator log gets the reason behind a generic API refusal.
       if (message !== raised || code === undefined) report(path, raised);
       reply(code ?? 400, { error: code === undefined ? "request-failed" : message });
     }

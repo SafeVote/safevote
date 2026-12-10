@@ -22,6 +22,7 @@ import type { GuardianKey } from "../remote/guardians.ts";
 import { serve } from "../remote/server.ts";
 import type { Served } from "../remote/server.ts";
 import { openIntake, checkFrozen } from "../remote/intake.ts";
+import { checkUnpublishedIntake } from "./intake-routes.ts";
 import {
   boxTrustOf,
   credentialFileOf,
@@ -253,7 +254,9 @@ async function reportServiceConditions(): Promise<void> {
 async function exercise(): Promise<void> {
   const { pin, stop: deadline } = await setup(d, { start: time, seconds: 200 });
   await launch();
+  await checkUnpublishedIntake(live().origin);
   const electionReply = await fetch(live().origin + "/election");
+  assert.equal(electionReply.status, 200);
   assert.equal(electionReply.headers.get("SafeVote-Intake-Time"), String(time));
   const trust = boxTrustOf(await electionReply.json()),
     e = await B.election(pin, trust[1]);
@@ -580,7 +583,10 @@ async function exercise(): Promise<void> {
     /wrong-frozen-board/,
   );
   assert.equal(publish(intake, final).close, first.close);
-  assert.equal(await (await fetch(live().origin + "/record")).text(), record);
+  const published = await fetch(live().origin + "/record");
+  assert.equal(published.status, 200);
+  assert.equal(published.headers.get("content-type"), "application/x-ndjson");
+  assert.equal(await published.text(), record);
   assert.equal((await fetch(live().origin + "/key.json")).status, 404);
   assert(
     !record.includes("PRIVATE KEY") &&

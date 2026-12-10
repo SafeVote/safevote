@@ -1,4 +1,4 @@
-// Preserve empty lines and require the last LF on both browser paths.
+// Preserve empty lines and require a final LF across arbitrary record chunks.
 export async function* lines(
   chunks: AsyncIterable<string> | Iterable<string>,
 ): AsyncGenerator<string, void, void> {

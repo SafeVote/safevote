@@ -142,11 +142,9 @@ jobs:
       - name: Kernel replay and core tests
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: make test
-      - name: Legacy voter checks and Format 2 browser build
+      - name: Format 2 voter sessions, browser assets and served files
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
-        run: |
-          make ui-test
-          make served-test
+        run: make ui-test served-test
       - name: Intake model replayed against the service
         if: ${{ !cancelled() && matrix.suite == 'service' && steps.build.outcome == 'success' }}
         run: make spec-test
@@ -184,9 +182,9 @@ jobs:
       - name: Hosted Format 2 journey in Chromium on disposable PostgreSQL
         if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.postgres.outcome == 'success' && steps.chromium.outcome == 'success' }}
         run: SV_ENGINE=chromium make hosted-format2-browser-test postgres-poll-test
-      - name: Voter, organizer and rehearsal journeys
+      - name: Format 2 poll, organizer and rehearsal journeys
         if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
-        run: make dev-test remote-browser-test hosted-browser-test
+        run: make dev-test hosted-browser-test
       - name: Subresource integrity in Chromium
         if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
         run: make integrity-browser-test
@@ -221,7 +219,7 @@ jobs:
       - name: Hosted Format 2 journey in WebKit on disposable PostgreSQL
         if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.postgres.outcome == 'success' && steps.webkit.outcome == 'success' }}
         run: SV_ENGINE=webkit make hosted-format2-browser-test
-      - name: Voter and rehearsal journeys in WebKit
+      - name: Rehearsal journey in WebKit
         if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
         run: make engines-test
       - name: Subresource integrity in WebKit

@@ -182,8 +182,8 @@ function leanOnce(input: Input, timeoutMs: number): Promise<Outcome> {
   });
 }
 
-// The browser decodes the record with a fatal, BOM-preserving UTF-8 stream
-// (textChunks in remote/client.tsx). This is that decoder without the stream.
+// Preserve the original byte-stream contract across arbitrary chunk boundaries.
+// Reject invalid UTF-8 and leave any BOM visible to the record parser.
 class NotUtf8 extends Error {}
 async function* decoded(bytes: Uint8Array, chunk: number): AsyncGenerator<string, void, void> {
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });

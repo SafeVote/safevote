@@ -30,3 +30,14 @@ export const isRecount: Guard<RecountSummary> = (r): r is RecountSummary =>
   outcomes.includes(r["receipt"]) &&
   Array.isArray(r["totals"]) &&
   r["totals"].every(isCount);
+
+/** Read the pinned Lean reply for a native ballot or tabulation request. */
+export function answer(text: string, pin: string): Record<string, unknown> {
+  const reply: unknown = JSON.parse(text);
+  if (!isFields(reply) || reply["version"] !== 1) throw Error("verifier-failure");
+  if (reply["ok"] === false && typeof reply["error"] === "string") throw Error(reply["error"]);
+  const result = reply["result"];
+  if (reply["ok"] !== true || !isFields(result) || result["electionPin"] !== pin)
+    throw Error("verifier-failure");
+  return result;
+}

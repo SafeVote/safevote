@@ -1,4 +1,4 @@
-// Compile the local rehearsal independently of the legacy voter bundles.
+// Compile the local rehearsal and share its ballot bundler with the voter site.
 // Workers and both Lean modules are covered by the app script's integrity tag.
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -70,7 +70,8 @@ export async function ballotBundle(entry: string): Promise<string> {
     SV_PUBLIC_THREAD: JSON.stringify(await bundle("wasm/format2-thread.ts")),
   });
 }
-export async function buildDev(theme: string): Promise<void> {
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  process.chdir(join(import.meta.dirname, ".."));
   // Inspect the real service graph without emitting or serving a Node bundle.
   // Neither the server nor a worker may import the independent test oracles.
   const server = await build({
@@ -84,6 +85,9 @@ export async function buildDev(theme: string): Promise<void> {
       throw Error("Unexpected rehearsal server dependency: " + path);
   const folder = "build/web/scripts/dev";
   mkdirSync(folder, { recursive: true });
+  const theme = execFileSync("node_modules/.bin/tailwindcss", ["-i", "ui/styles.css", "--minify"], {
+    encoding: "utf8",
+  });
   const app = await ballotBundle("scripts/dev/app.tsx");
   writeFileSync(join(folder, "app.js"), app);
   writeFileSync(
@@ -96,13 +100,6 @@ export async function buildDev(theme: string): Promise<void> {
     return readFileSync(join("build/web", address));
   });
   writeFileSync(join(folder, "index.html"), html);
-}
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  process.chdir(join(import.meta.dirname, ".."));
-  const theme = execFileSync("node_modules/.bin/tailwindcss", ["-i", "ui/styles.css", "--minify"], {
-    encoding: "utf8",
-  });
-  await buildDev(theme);
   cpSync("ui/web/fonts", "build/web/ui/web/fonts", { recursive: true });
   mkdirSync("build/web/licenses", { recursive: true });
   for (const name of coreNotices)

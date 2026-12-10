@@ -1,6 +1,6 @@
 /* The one design-token source for every SafeVote browser surface.
 
-   ui/styles.css imports this file, and scripts/build-web.ts prepends the
+   ui/styles.css imports this file, and each web builder prepends the
    compiled result to each surface stylesheet. Shared components read the
    tokens through Tailwind utilities such as bg-primary. Surface stylesheets
    read the same custom properties with var(). Do not write a raw colour, font

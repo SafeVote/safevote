@@ -33,7 +33,7 @@ never supplies the account or either history.
 
 ## The seam
 
-[ui/session.ts](../ui/session.ts) defines the seam between logic and view. The logic of an interface is a session with three functions.
+[ui/session.ts](../ui/session.ts) defines a general contract for separating logic and view. It describes a session with three functions. The [hosted voter](../ui/format2-voter/session.ts) exposes typed actions and a state callback. Its `phase` field determines which actions are available.
 
 - `state()` returns the state now.
 - `send(intent)` takes what the person asked for. Its promise resolves with the state once everything the intent set off has finished, or once the logic has put a question to the person, whose answer is an intent of its own. It never rejects, because a failure is a state the person has to be shown. An intent that the screen in view does not offer, or that arrives while another is being carried out, changes nothing.
@@ -47,7 +47,7 @@ never supplies the account or either history.
 4. A question put to the person, progress, a problem at a field, where attention should go and whether leaving would lose something are all state. Every interface has to be able to show them, so none of them may live in one interface's code.
 5. It is one closed union tagged by screen. A view that forgets a screen does not compile. What one screen alone has is a named record of its own, so the same state can be written in a language that has no unions.
 
-Every state of an interface has the same few fields beside the screen's own.
+A session using the general contract can track these fields alongside the screen's own data.
 
 - `visit` counts the screens shown. A view starts a screen afresh when it changes and forgets what it kept for itself.
 - `busy` says that the controls are locked because an intent is being carried out. An intent that puts a question stays in hand until the answer arrives, so a state can be busy and hold a question. Once `send` has resolved, a state is busy only while such a question waits.
@@ -64,44 +64,42 @@ Every state of an interface has the same few fields beside the screen's own.
 
 ## Ports
 
-Whatever the logic needs from the platform is passed in when the session is created: the network, storage, the clock, the cryptographic library, the passkey vault, picked files, saving a file, the history of where the person has been and a log for defects. The library draws its own randomness, so the logic handles none. Each port is a small typed interface. It asks for nothing that a host can decide by itself: the port that saves a file is told what the file is and returns the name it saved it under, and the vault names its own passkey. The browser host implements the ports with `fetch`, site storage and the rest. A test implements them with fakes that record every call in order. Another platform implements them natively. [The ports of the voter site](../remote/client/logic/ports.ts) are the example.
+Pass platform operations into the session through small typed interfaces. The [voter session](../ui/format2-voter/session.ts) asks its host to read the assignment and signature, retrieve witnessed history, run ballot operations, hash a request, save files and submit a signed ballot. The [browser host](../ui/format2-voter/app.tsx) connects these requests to workers, file readers and the network. Tests can supply fakes and inspect the order of calls.
 
-History may test whether the current credential, marks or draft are still the same objects using [weak identity checks](../remote/client/logic/lifetime.ts). A history entry must never keep those objects alive. The passkey offer and the pending receipt without a local copy use a non-returnable entry. Only the active screen keeps the action for retry. After Back, Forward cannot reuse its credential or passphrase. The [session test](../tests/voter/history.ts) exercises both paths and, under `make ui-test`, requests garbage collection to check that the parsed key file and opened credential are no longer reachable in the tested session. Install a draft only after its proof check succeeds. A challenge takes it out of circulation before awaiting the check. On discard, clear the mutable opening rows even when a check fails. JavaScript cannot guarantee erasure of earlier copies. Returning to review requires fresh preparation. Retrying delivery of an already signed ballot uses its exact saved bytes.
+Keep sensitive data out of the rendered state. Hiding the voter page clears the current screen. A signed ballot awaiting confirmation must survive a page reset. The [retry store](../ui/format2-voter/retry.ts) encrypts the signed submission and saves it before the network request. Delete that entry only after a verified recording. Retry the exact bytes.
 
 ## Views
 
-A view takes the state and `send`. Text that is still being typed, an open disclosure and hover belong to the view. Anything that decides what happens next, or that must survive leaving the screen, belongs to the state.
+A view takes the state and the actions it can request. Text that is still being typed, an open disclosure and hover belong to the view. Anything that decides what happens next, or that must survive leaving the screen, belongs to the state.
 
-A view of a platform that hands a picked file to the view itself also takes `pick`. A browser does: a file input gives its file to the page and to nothing else. `pick` hands the file to the host and returns the `Picked` reference that an intent can carry.
+When a browser file input supplies a `File`, the voter view passes it to `open` or `sign`. Only the host reads the contents. An interface using `Picked` can instead pass a reference through an intent.
 
 The logic can fill a field too, as when a code is read from a file. The state then holds the logic's text. The view takes it when the screen starts afresh and when the logic changes it, and otherwise keeps what the person typed.
 
-Every control a test presses carries a `data-testid`. A control that sends an intent is named after the intent, followed by whatever the control fixes of it: `ballot.cast`, `ballot.mark/0/2`. A control that sends nothing is named for what it does in the view: `field.` for a field, `fold.` for a disclosure, `goto.` for a jump to a place on the screen, `pick.` for a file chooser, `link.` for a link that leaves the page and `reveal.` for a toggle that shows what a field hides. Tests find controls by that name or by role, never by wording.
+Use stable test identifiers or accessible roles to find controls. Keep the test independent of copy and colour.
 
 ## Sample states and stories
 
-Each interface keeps named sample states in a `fixtures.ts`: plain data, synthetic, one for every screen and for every condition of a screen worth looking at. A story draws one sample state. A condition the view keeps for itself, such as an open disclosure or text in a field, has a story that acts on the page after it is drawn. Other interfaces draw the same samples in their own previews, which is how two interfaces are compared.
+Keep sample states synthetic and cover the screens and conditions worth inspecting. A story draws one sample state. A condition the view keeps for itself, such as an open disclosure or text in a field, can have a story that acts on the page after it is drawn.
 
 The stories live in [ui/storybook](../ui/storybook/), a [Storybook](https://storybook.js.org) with its own locked packages that the shipped pages do not use. Stories whose title starts with `Components/` show one shared component. Every other story shows a whole screen.
 
-Two habits of Storybook shape every story. [The voter stories](../ui/storybook/stories/voter/stage.tsx) show both.
+The [voter stories](../ui/storybook/stories/voter/ballot.stories.tsx) render the same view as the hosted poll.
 
-- Storybook keeps the arguments of a story in a store of its own and writes to them. A story gives Storybook a copy of its sample, so that the sample in `fixtures.ts` is never written to, and hands the view a plain copy of the arguments, which is what a session would hand it.
+- Supply synthetic state and log only action names. The story never reads a file or records a choice.
 - A decorator that returns markup or sets something up on the page is made with `createJSXDecorator` from `storybook-solidjs-vite`. The renderer runs such a decorator once for each time the story is put on the page. It runs any other decorator again on every update, and what that one set up is then set up twice.
 
 ## Where things live
 
-An interface that follows this structure looks like the voter site will:
+The [Format 2 voter](../ui/format2-voter/README.md) separates the following responsibilities.
 
 | Path | Holds |
 | --- | --- |
-| `remote/client/logic/` | The state, the intents, the ports, the session and the table of what each screen may hold. `.ts` files only. |
-| `remote/client/view/` | One view per screen. |
-| `remote/client/fixtures.ts` | The sample states. |
-| `remote/client.tsx` | The browser host. |
-| `ui/storybook/stories/` | One story per shared component and per sample state. |
-
-These folders describe the older Format 1 client. Its running page still uses `remote/client.tsx`. Retire it with the old service. Use the [Format 2 voter](../ui/format2-voter/README.md) for new work.
+| `ui/format2-voter/session.ts` | Display state, actions, ports and the rules for moving between screens. |
+| `ui/format2-voter/view.tsx` | The controls for each phase. |
+| `ui/format2-voter/assignment.ts`, `transport.ts` and `retry.ts` | Private file validation, network requests and encrypted retry storage. |
+| `ui/format2-voter/app.tsx` | The browser host. |
+| `ui/storybook/stories/voter/ballot.stories.tsx` | Sample states and their stories. |
 
 The import and global access rules below apply to the rehearsal’s `session.ts` and `view.tsx` as well. Run `make check` to enforce them.
 
@@ -118,12 +116,12 @@ The import and global access rules below apply to the rehearsal’s `session.ts`
 
 A test of an interface asserts behaviour, security or accessibility. It does not assert wording, layout or colour, so the design can keep changing without tests being rewritten. Wording is reviewed in the catalogue and in the pictures.
 
-[The tests of the voter logic](../tests/voter/) show what the Node tests of an interface hold to.
+The [voter session tests](../tests/test_hosted_voter_session.ts) check state and the order of calls through fake ports.
 
-- A table in `logic/` says, as data, what each screen may hold, and one function returns what is wrong with a state by that table. Every state a session emits in any test is checked with it and must survive JSON unchanged.
-- The fakes plant a recognisable value for every secret. No state and no line of the log may contain one.
-- An intent that a screen does not offer changes nothing, and `send` resolves whatever fails. A seeded walk of random intents and failures checks both after every step.
-- One test runs the main journey with the real library against the real service in the same process.
+- A failure while opening or preparing a ballot must leave no saved submission.
+- An uncertain response must preserve the pending bytes and withhold the receipt. A verified retry clears the pending entry.
+- [Transport checks](../tests/test_voter_transport.ts) exercise the request boundary. [Browser storage checks](../tests/test_voter_retry.ts) exercise encrypted retry across tabs.
+- The [browser journey](../tests/format2-browser-voter.ts) transfers a request and signature between the real voter page and the test signer.
 
 ## Pictures
 
@@ -136,4 +134,4 @@ The pictures are for people to look at. Nothing compares a picture with an expec
 
 ## Which interfaces follow this
 
-The shared components have stories. The four interfaces move to this structure one at a time, the voter site first. The [master plan](../MASTER_PLAN.md) records where each one stands.
+The [master plan](../MASTER_PLAN.md) records the status of each interface. Check the session and host for the exact actions a view can request.

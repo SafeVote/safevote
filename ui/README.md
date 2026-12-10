@@ -25,7 +25,7 @@ xcrun simctl launch booted org.safevote.practice
 
 ## Check a change
 
-`make wasm-practice-test` runs the session tests and offline browser journeys in Chromium and WebKit. `make ui-test` covers the older voter and integrity checks separately. Run `make screens-test` for the component stories.
+`make wasm-practice-test` runs the session tests and offline browser journeys in Chromium and WebKit. `make ui-test` covers hosted voter sessions, transport and asset integrity. Run `make screens-test` for the shared components, practice screens and [hosted voter screens](storybook/stories/voter/ballot.stories.tsx).
 
 On each native device, also try editing, a correction, a key replacement and switching away during review. Check that backgrounding clears the practice session. Check keyboard and screen reader navigation, visible focus, status announcements and reflow at 320 pixels. Convey each state with text as well as color.
 

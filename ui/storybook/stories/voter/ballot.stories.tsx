@@ -1,0 +1,79 @@
+import { onCleanup, type JSX } from "solid-js";
+import { createJSXDecorator, type Meta, type StoryObj } from "storybook-solidjs-vite";
+import { action } from "storybook/actions";
+import type { Actions, State } from "../../../format2-voter/session.ts";
+import { Voter } from "../../../format2-voter/view.tsx";
+import style from "../../../format2-voter/style.css?inline";
+
+// Only the action name enters the story log. Never read a file or record a choice.
+function Sample(props: { state: State }): JSX.Element {
+  const send = action("send");
+  const intent = (name: keyof Actions) => () => void send(name);
+  const actions: Actions = {
+    open: intent("open"),
+    select: intent("select"),
+    review: intent("review"),
+    edit: intent("edit"),
+    prepare: intent("prepare"),
+    request: intent("request"),
+    sign: intent("sign"),
+    receipt: intent("receipt"),
+    retry: intent("retry"),
+    reset: intent("reset"),
+  };
+  return <Voter state={props.state} actions={actions} />;
+}
+
+const meta: Meta<typeof Sample> = {
+  title: "Voter/Hosted ballot",
+  component: Sample,
+  parameters: { layout: "fullscreen" },
+  decorators: [
+    createJSXDecorator((Story) => {
+      const sheet = document.createElement("style");
+      sheet.textContent = style;
+      document.head.append(sheet);
+      onCleanup(() => sheet.remove());
+      return <Story />;
+    }),
+  ],
+};
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const initial: State = {
+  phase: "start",
+  title: "",
+  question: "",
+  options: [],
+  choice: "unset",
+  tracker: "",
+  requestDigest: "",
+};
+const ballot: State = {
+  ...initial,
+  phase: "choose",
+  title: "Sample library election",
+  question: "Should the library open on Sundays?",
+  options: [
+    { id: "yes", label: "Yes" },
+    { id: "no", label: "No" },
+  ],
+};
+const sample = (state: State): { state: State } => ({ state: structuredClone(state) });
+
+export const Assignment: Story = { args: sample(initial) };
+export const Working: Story = { args: sample({ ...initial, phase: "busy" }) };
+export const Unanswered: Story = { args: sample(ballot) };
+export const Selected: Story = { args: sample({ ...ballot, choice: "yes" }) };
+export const Blank: Story = { args: sample({ ...ballot, choice: null }) };
+export const Review: Story = { args: sample({ ...ballot, phase: "review", choice: "no" }) };
+export const ReviewBlank: Story = { args: sample({ ...ballot, phase: "review", choice: null }) };
+export const Sign: Story = {
+  args: sample({ ...initial, phase: "sign", requestDigest: "0123456789abcdef".repeat(4) }),
+};
+export const Unconfirmed: Story = { args: sample({ ...initial, phase: "retry" }) };
+export const Recorded: Story = {
+  args: sample({ ...initial, phase: "recorded", tracker: "7dfac42b".repeat(8) }),
+};
+export const Error: Story = { args: sample({ ...initial, phase: "error" }) };

@@ -62,23 +62,23 @@ tables for values that are already public.
 
 [Paired measurements](#paired-backend-measurements) guide the choice.
 The [adapter review](#hacl-context-and-buffer-review) separates F*
-assumptions, Lean proofs and checks on the compiled code. The legacy browser voter uses HACL*. The format 2 developer rehearsal currently uses the portable private and public reactors. Promote the accelerated builds after measuring those same operations and checking their outputs.
+assumptions, Lean proofs and checks on the compiled code. The format 2 developer rehearsal currently uses the portable private and public reactors. Promote the accelerated builds after measuring those same operations and checking their outputs.
 
 ## Browser rollout
 
 `make dev` builds the format 2 rehearsal independently. The [builder](../scripts/build-dev.ts) checks the dependency graphs for the service, page and workers. The browser receives the private and public Lean modules inside one integrity-checked script. The [journey](../scripts/dev/journey.ts) saves the initial pins, retries the exact signed return and matches both trackers against [Lean’s final report](spec/tally-wire.md#check-which-ballots-counted). Each [test voter signer](../remote/format2/device-child.ts) generates its key in a separate local process. The host still controls the exercise. Test guardian secrets are public.
 
-`make web` builds only the Format 2 rehearsal, receipt checker, voter site and organizer dashboard. The [developer guide](development.md#pick-a-starting-point) lists each output directory. `make legacy-web` rebuilds the shared `build/web/` tree for the remaining older service and tests. The [release manifest](reproducible-builds.md) uses `make web`. `make wasm-web` switches the older voter to portable arithmetic for diagnosis. The next two paragraphs describe that voter.
+`make web` builds only the Format 2 rehearsal, receipt checker, voter site and organizer dashboard. The [developer guide](development.md#pick-a-starting-point) lists each output directory. The [release manifest](reproducible-builds.md) uses `make web`.
 
-The [platform](../remote/platform.ts) supplies credentials, configuration, entropy, signing and receipts. The [shared ballot adapter](../remote/lean-ballot.ts) routes private requests to a [fresh browser worker](../wasm/voter.ts) or [native stdin](../remote/native-box.ts). The [builder](../scripts/build-web.ts) checks the import graph. The [offline test](../wasm/test-voter.ts) checks that a missing adapter or worker cannot yield a ballot or a verdict. No operation retries in TypeScript.
+The [voter session](../ui/format2-voter/session.ts) checks the assignment and witnessed history before showing the ballot. The [browser host](../ui/format2-voter/app.tsx) hands the voter a request for a separate signing device. Once the signature has been checked, the session saves an [encrypted copy](../ui/format2-voter/retry.ts) of the exact signed submission before sending it. A retry reuses those bytes.
 
 The operator uses [Lean tabulation](../SafeVote/Box/Tabulate.lean) to recover bounded counts from two verified shares. The operator must replay the complete signed record before accepting them. The browser never runs the operator search. Format 2 uses the Lean codec and log in the running service. Their [independent TypeScript counterparts](../tests/reference/README.md) run only in tests and vector generation. See [open work](open-work.md#first-priority--one-lean-core).
 
-### Stopping a recount
+### Checking a saved receipt
 
-**Stop checking** cancels the current receipt check. The voter can retry immediately. Stopping a check leaves the ballot and saved receipt unchanged and gives no verdict. The [session](../remote/client/logic/session.ts) and [browser host](../remote/client.tsx) propagate an abort signal through record retrieval and verification and discard results from a stopped attempt. A late answer must never replace a newer result.
+The [offline checker](../ui/receipt/README.md) replays a signed Format 2 record in a disposable worker. Supply the definition pin and election code independently. The [session](../ui/receipt/session.ts) matches the tracker and revision only after verification. A missing tracker and a recorded ballot that did not count are separate outcomes.
 
-The Lean client terminates the Wasm worker on abort. The Node adapter stops the native process on cancellation. A blocked host call may outlive the attempt. The [session tests](../tests/voter/count.ts) exercise stale completions and the [browser tests](../tests/test_remote_browser.ts) interrupt a fetch and a file read before a successful retry. Device measurements are still needed to establish when CPU and memory are released.
+Run `make receipt-test` for [session checks](../ui/receipt/test-session.ts) and [browser checks](../ui/receipt/test-browser.ts) in Chromium and WebKit.
 
 ## What crosses the boundary
 

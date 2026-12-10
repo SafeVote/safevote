@@ -1,13 +1,7 @@
-// Shared platform adapter. Only Lean constructs and checks box-1 ballots.
-import type { BoxPlatform, BoxProtocol, CastBody, Election } from "./platform.ts";
-import { answer } from "../wasm/voter-core.ts";
-
-type Operation = (input: Uint8Array<ArrayBuffer>) => Promise<string>;
-interface BallotPort {
-  seal: Operation;
-  checkBody: Operation;
-  challenge: Operation;
-}
+// The reference service uses the native Lean verifier for all box-1 ballot operations.
+import type { BoxPlatform, BoxProtocol, CastBody, Election } from "./protocol.ts";
+import { runBox } from "./native-box.ts";
+import { answer } from "./results.ts";
 
 // The caller also checks all selection and contest proofs before offering a draft.
 function isBody(value: unknown, voter: string, rev: number): value is CastBody {
@@ -22,7 +16,7 @@ function isBody(value: unknown, voter: string, rev: number): value is CastBody {
 
 /** Keep one snapshot per checked election. The host supplies randomness and
  * retains the opening nonces locally for a possible challenge. */
-export function leanBallot(platform: BoxPlatform, port: BallotPort): BoxProtocol {
+export function leanBallot(platform: BoxPlatform): BoxProtocol {
   const web = SafeVoteWeb;
   const configs = new WeakMap<Election, { pin: string; cfg: unknown }>();
   function context(e: Election): [string, unknown] {
@@ -33,7 +27,7 @@ export function leanBallot(platform: BoxPlatform, port: BallotPort): BoxProtocol
   const verifyBody: BoxProtocol["checkBody"] = async (e, body) => {
     const input = platform.json(["safevote-1", "box-check-body", context(e), body]);
     try {
-      const result = answer(await port.checkBody(input), e.pin);
+      const result = answer(await runBox("private-box", input), e.pin);
       const ciphertexts: unknown = result["ciphertexts"];
       if (
         result["check"] !== "box-check-body" ||
@@ -66,7 +60,7 @@ export function leanBallot(platform: BoxPlatform, port: BallotPort): BoxProtocol
         [draft.body, marks.map(String), draft.openings.map((row) => row.map(web.scalar))],
       ]);
       try {
-        const result = answer(await port.challenge(input), trust[0]);
+        const result = answer(await runBox("private-box", input), trust[0]);
         if (e.pin !== trust[0] || result["check"] !== "box-challenge")
           throw Error("verifier-failure");
       } finally {
@@ -101,7 +95,7 @@ export function leanBallot(platform: BoxPlatform, port: BallotPort): BoxProtocol
           trust,
           [voter, String(revision), marks.map(String), draws],
         ]);
-        const result = answer(await port.seal(input), e.pin);
+        const result = answer(await runBox("private-box", input), e.pin);
         const body = result["body"];
         if (result["check"] !== "box-seal" || !isBody(body, voter, revision))
           throw Error("verifier-failure");

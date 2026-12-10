@@ -1,6 +1,6 @@
 # Glossary
 
-Plain definitions of the words used across SafeVote. The first three sections describe the older hosted workflow in [How SafeVote works, step by step](how-it-works.md). The [Format 2 terms](#format-2-draft-terms) cover the current rehearsal and verifier.
+Plain definitions of the words used across SafeVote. The first three sections describe the historical Format 1 design in [How SafeVote works, step by step](how-it-works.md). The [Format 2 terms](#format-2-draft-terms) cover the current rehearsal and verifier.
 
 ## What a voter sees
 
@@ -8,8 +8,8 @@ Plain definitions of the words used across SafeVote. The first three sections de
 | --- | --- |
 | **Election code** | A 64-character value that identifies one exact election: its ballot text, voting dates, voter list and operator keys. Voters get it from a trusted notice. Verifiers refuse a record that does not match it. Only in Format 1 do **fingerprint** and **pin** refer to this same value. Format 2 uses a separate definition pin. [How it is computed](box-wire.md#hash-and-proof-statements) |
 | **Voting key** | A signing key made on the voter's device for one election. The public half goes on the voter list. The private half signs each encrypted ballot and never leaves the voter's control. It is separate from any account sign-in. [Format 2 test devices](organizer.md#key-storage-and-loss) |
-| **Passkey** | A sign-in credential kept by a phone, computer or password manager and unlocked with the device's usual screen lock. SafeVote uses passkeys in two places: to sign in to an organizer or registration account, and optionally to unlock a saved voting key. A passkey is never the voting key. |
-| **Vault** | An optional encrypted copy of the voting key kept in the browser on a personal device and unlocked with a passkey. The original key file and passphrase remain the backup. [Implementation](../remote/vault.ts) |
+| **Passkey** | A sign-in credential kept by a phone, computer or password manager and unlocked with the device's usual screen lock. In the current poll, organizers use passkeys to sign in. A voting key is separate. |
+| **Vault** | The retired Format 1 browser could keep an encrypted copy of a voting key and unlock it with a passkey. [Format 2 test devices](organizer.md#key-storage-and-loss) hold temporary signing keys outside the browser. |
 | **Draft check** | An optional test before casting. The device opens a sealed draft, compares it with the voter's choices and discards it. Casting then uses a fresh encryption. The research literature and some older documents call this a **challenge**. |
 | **Receipt** | A small file signed by the intake service. It names the election, a position in the record, the acceptance time and a tracker. It proves the service accepted that encrypted ballot. It contains no choices. Some technical documents call it a **ticket**. |
 | **Tracker** | A fingerprint (hash) of one signed encrypted ballot. It appears on the receipt and in the public record so the two can be matched. It reveals nothing about the choices. |

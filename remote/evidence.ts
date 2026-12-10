@@ -9,7 +9,7 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import type { ReceiptOutcome, RecountSummary } from "./recount.ts";
 
-/** Lean's summary of a whole record, in the shape shared by the native and Wasm adapters. */
+/** Lean's summary of a complete Format 1 record from the reference verifier. */
 export type Recount = RecountSummary;
 const outcomes: readonly ReceiptOutcome[] = [
   "not-requested",

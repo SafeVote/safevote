@@ -21,7 +21,7 @@ Use synthetic credentials and a fresh election. Cast two different ballots, repl
 
 ## Run a complete rehearsal
 
-Use the pinned Lean toolchain and Node with built-in SQLite and Web Crypto. The tested host used Node 26.12.1. The SQLite service runs on Node. Run `make legacy-web` once to install locked web dependencies and compile the local assets. The optional [organizer workspace](organizer.md) and [hosted PostgreSQL path](hosting.md) have separate locked dependencies. Work from the repository root. Keep every generated election directory outside version control. The default `rehearsal/` directory is ignored.
+This page documents the Format 1 reference API and command-line tools. The browser rehearsal now uses [Format 2](organizer.md#run-a-complete-format-2-test-election). For the reference checks, use the pinned Lean toolchain and Node with built-in SQLite and Web Crypto. Work from the repository root and keep generated election directories outside version control.
 
 **Check an existing count immediately.** The [public sample](../examples/box-1/) contains only synthetic evidence. No server or secret material is needed.
 
@@ -33,22 +33,17 @@ cat examples/box-1/superseded.json examples/box-1/record.ndjson | \
 node remote/cli.ts verify "$PIN" examples/box-1/record.ndjson examples/box-1/counted.json
 ```
 
-The sample contains three admissions, two participating credentials and one replacement. The first receipt is superseded and the second command reports a counted receipt. Totals are `[0,1,1,0]` for the representative contest and `[1,0,1]` for the measure. Each last position is a blank. For these format 1 files open **Check a receipt** in the hosted voter, paste the fingerprint, expand **Use a saved election record**, select either receipt and the record and choose **Check result**. The standalone checker uses format 2. A real observer would obtain the fingerprint separately from the archive.
+The sample contains three admissions, two participating credentials and one replacement. The first receipt is superseded and the second command reports a counted receipt. Totals are `[0,1,1,0]` for the representative contest and `[1,0,1]` for the measure. Each last position is a blank. Obtain the fingerprint separately from the archive for an independent check.
 
-**Run the voter service.** The convenience command creates three fictional participants, four witnesses and three guardians on one machine. It is for testing. Choose the duration in seconds when creating a fresh directory.
+**Start the reference API.** The following commands create a synthetic election with a 600-second window and start a loopback listener. It serves only the four API routes listed below.
 
 ```sh
-make build legacy-web
+make build
 node remote/cli.ts init rehearsal 600
 node remote/cli.ts serve rehearsal/intake 8080
 ```
 
-1. Open the printed localhost address. Choose **I have a code instead of a link** and paste the fingerprint from `rehearsal/public/fingerprint.txt`. Use `rehearsal/voters/1.json` and the passphrase inside `rehearsal/voters/1.pass`. The generated examples put keys beside their passphrases for convenience. Treat the whole directory as confidential.
-2. Mark one choice or an explicit blank per contest, review, optionally check and discard a draft, then cast. Download the signed receipt. Reload and use the same key to replace that vote, then vote with a different test key. Reopening with the same credential permits saving the previous receipt. An interrupted return is stored as a signed encrypted packet on that device until it is confirmed or the voter clears the local retry.
-3. After the deadline, leave the server running. From a second terminal run `node remote/cli.ts finish rehearsal`. It freezes intake, signs a close with witnesses 1, 2 and 3, uses guardians 1 and 3, recounts and makes the verified file available from the service.
-4. Check the result from the phone or save `rehearsal/public/result.ndjson` to an independent machine. Check each receipt there. A voter can verify a file with no connection to intake. A missing or contradictory receipt requires preserving both signed artifacts. No automatic remedy is implemented.
-
-A custom rehearsal uses `init DIRECTORY SECONDS MANIFEST_JSON ROLL_JSON`. The manifest object has a `title` and `contests` in the form `[["Representative",["River Chen","Alex Taylor"]]]`. Supply a JSON array of fresh public moduli in the roll file. Each voter can generate one locally through **Set up a key** in the offline browser client. The public export is one JSON string. The private export wraps the PKCS#8 key using AES-256-GCM, a 96-bit IV, the public modulus as associated data and a PBKDF2-HMAC-SHA256 key derived with a 128-bit random salt and 600,000 iterations. Use strong, unique passphrases. The saved file and passphrase support recovery on another device. Compromised or completely lost keys still require a separately designed revocation and recovery process.
+For a custom rehearsal, use `init DIRECTORY SECONDS MANIFEST_JSON ROLL_JSON`. The manifest contains a `title` and `contests` such as `[["Representative",["River Chen","Alex Taylor"]]]`. Supply a JSON array of fresh public moduli in the roll file.
 
 ### Separate operators
 
@@ -69,17 +64,14 @@ The following file exchange avoids handing all secrets to a coordinator. The [op
 | Combine | `tally PIN SEALED FINAL SHARE_A SHARE_B` | Any two distinct valid shares suffice. Verify additional shares in separate pairs. Check the complete record before distributing it. |
 | Return evidence | `publish SERVICE FINAL`, then `verify PIN FINAL [RECEIPT]` | Intake only serves a record matching its frozen digest. Run the verifier independently on another copy. |
 
-The default listener binds to 127.0.0.1. For a controlled multi-device test, the TLS JSON supplies `bind`, `origin` including the public HTTPS port, and paths `cert` and `key` for a certificate chain and private key trusted by those clients. Keep private files off the HTTP asset allowlist. The host and origin must match. The site has the following application routes. Use compact JSON for request bodies.
+The default listener binds to 127.0.0.1. For a controlled multi-device test, the TLS JSON supplies `bind`, `origin` including the public HTTPS port, and paths `cert` and `key` for a certificate chain and private key trusted by those clients. The host and origin must match. The API accepts these requests. Use compact JSON for request bodies.
 
 | Route | What to expect |
 | --- | --- |
-| `GET /directory` | Optional public organizer link. No voter identity, session or per-person query. |
-| `GET /election` | Election configuration and fingerprint. The `SafeVote-Intake-Time` response header carries the effective voting clock in whole Unix seconds. Check the configuration against a separately trusted election code. The notice fragment `#pin=...` fills it automatically. |
+| `GET /election` | Election configuration and fingerprint. The `SafeVote-Intake-Time` response header carries the effective voting clock in whole Unix seconds. Check the configuration against a separately trusted election code. |
 | `POST /status` | A [fresh signed request](box-wire.md#private-status-request) from the voting key returns null, a pending state or the latest signed envelope and ticket. A bare public modulus is rejected. A status reply can be stale. Compare the receipt with the final close. |
 | `POST /cast` | Send a signed envelope. A hosted reservation awaiting archive confirmation returns HTTP 202 and `{"state":"pending"}`. Keep the exact packet and retry. Only HTTP 200 with a valid signed receipt confirms acceptance. |
 | `GET /record` | The verified final record once released. A voter can also check a separately saved record offline. |
-
-On HTTPS or localhost, a compatible browser can protect a local copy with a passkey after the first successful file unlock. Keep the original encrypted file and passphrase separately. The [Format 2 rehearsal](organizer.md#key-storage-and-loss) uses temporary signing devices and cannot import this backup.
 
 The voting window follows the local intake clock or the PostgreSQL primary’s clock. Once a reservation or freeze has latched the deadline, the displayed time is at least the cutoff, even after a clock rollback. Fetching the election is read-only. It neither sets the latch nor grants permission to vote. Older servers without the dedicated header use HTTP Date as a display estimate. The header is outside the pinned election bytes.
 
@@ -89,7 +81,7 @@ Intake validates a submitted signature, then runs Lean out of process. One SQLit
 
 - `make remote-test` runs the service, public recount, attacks on evidence, guardian-loss cases, separate CLI roles, TLS loopback and a record over 1 MiB. That large record has 2,048 synthetic shape-only keys and no casts. It exercises the input framing. The [current benchmark](benchmark.md) covers only Format 2 recounting. Production capacity remains unmeasured.
 - `make test` adds kernel replay, native builds, earlier profiles and archive integrity. `make clients` sends the public record and a changed tally through each host binding.
-- Run `make browser-install` for pinned browser test tools. `make remote-browser-test` uses Playwright Core and an installed Chromium browser. Set `PLAYWRIGHT_CORE` to the absolute module entry point if necessary and `CHROMIUM` to the browser executable. The phone-sized browser test drops the response after admission, reloads, retries, replaces, counts and verifies the older receipt from local files. Physical mobile devices still need testing.
+- [Format 2 browser checks](development.md#edit-and-test) cover the current voter site and offline receipt checker. Physical mobile devices still need testing.
 
 ## Engineering boundaries
 

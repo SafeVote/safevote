@@ -11,6 +11,7 @@ import { connectionOptions, configuration } from "./runtime.ts";
 import { setup } from "../remote/operations.ts";
 import { read, B, signature } from "../remote/shared.ts";
 import { serve } from "../remote/server.ts";
+import { checkUnpublishedIntake } from "../tests/intake-routes.ts";
 import { strings } from "./postgres/wire.ts";
 import type { Archive, Stored, WriterGate } from "./postgres/wire.ts";
 const socket = process.argv[2] ?? "";
@@ -79,6 +80,7 @@ try {
     },
   });
   host = front;
+  await checkUnpublishedIntake(front.origin);
   const electionReply = await fetch(front.origin + "/election");
   assert.equal(electionReply.status, 200);
   assert.deepEqual(await electionReply.json(), trust);

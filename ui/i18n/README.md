@@ -5,7 +5,6 @@ Browser messages live in [locales](locales/) or directly in the registry files l
 | Surface | Source catalogue | Registry | Used by |
 | --- | --- | --- | --- |
 | Format 2 voter site | [view.tsx](../format2-voter/view.tsx) | In the view | [Voter site](../format2-voter/README.md) |
-| Older voter site | [locales/en/voter.ts](locales/en/voter.ts) | [voter.ts](voter.ts) | [remote/client.tsx](../../remote/client.tsx) |
 | Organizer dashboard and account sign-up | [locales/en/organizer.ts](locales/en/organizer.ts) | [organizer.ts](organizer.ts) | [remote/organizer/organizer.tsx](../../remote/organizer/organizer.tsx) |
 | Organizer actions | [operation.tsx](../../remote/organizer/operation.tsx) | In the view | [Action panel](../../remote/organizer/operation-host.tsx) |
 | Offline practice ballot | [draft.ts](draft.ts) | [draft.ts](draft.ts) | [draft/view.tsx](../draft/view.tsx) |
@@ -48,14 +47,14 @@ TypeScript rejects an unknown key, a missing or misspelled parameter, a paramete
 
    ```ts
    import type { Translation } from "../../index.ts";
-   import type { en } from "../en/voter.ts";
+   import type { en } from "../en/organizer.ts";
    export const fr: Translation<typeof en> = { … };
    ```
 
 2. Register it beside English in the surface registry: `createI18n({ en, fr })`.
 3. Keep every placeholder and tag of the English message. Add plural categories the language needs, such as `few` and `many`. A plain English string may become a plural object when the target language inflects it.
-4. For the older voter site, put the translations of `ballot.blank` in [the shared labels](blank-labels.ts), use them in the catalogues and reserve each spelling in [the registrar](../../remote/control/blank.ts). Keep page catalogues out of the registrar. Run `node tests/test_control.ts` to check the registrar.
-5. Run `make check web` for Format 2. Run `make wasm-practice-test` for the offline ballot and `make legacy-web` for the older voter site. Check organizer messages with `node tests/test_i18n.ts` and `node tests/test_organizer.ts`. Keep the dynamic `review.*` states and the service’s `error.*` responses covered. Run the browser tests, then review each surface in the new locale and in `en-XA`.
+4. If you translate the rehearsal’s `ballot.blank`, reserve its spelling in [the registrar](../../remote/control/blank.ts) without importing page catalogues. Run `node tests/test_control.ts` to check the reserved labels.
+5. Run `make check web` for Format 2. Run `make wasm-practice-test` for the offline ballot and `make poll-test` for the voter and organizer sites. Check organizer messages with `node tests/test_i18n.ts` and `node tests/test_organizer.ts`. Keep the dynamic `review.*` states and the service’s `error.*` responses covered. Run the browser tests, then review each surface in the new locale and in `en-XA`.
 
 ## How a locale is chosen
 
@@ -69,4 +68,4 @@ Two pseudo-locales are derived from English at run time. `en-XA` accents every l
 
 ## Not yet covered
 
-Three things are still English only. Each `index.html` holds its page title, the sentence shown when JavaScript is off and, on the organizer page, the words of the frame until its script replaces them. [remote/platform.ts](../../remote/platform.ts) writes the choice label “Leave blank” into every ballot, though the older voter page uses its own catalogue for that label. Server-side validation messages are not translated.
+Page titles and fallback text in each `index.html` are in English until a script replaces them. The Format 2 voter, organizer action panel and standalone tools select English explicitly. Server-side validation messages are not translated.

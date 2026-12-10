@@ -1,11 +1,9 @@
-// Native stream adapter and operator-only tally construction. The browser
-// imports the shared types only and runs the Lean reader in its own worker.
+// Native stream adapter and operator-only tally construction for sv-box-1.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { lines } from "./record-lines.ts";
-import { isFields, isRecount } from "./results.ts";
+import { answer as boxAnswer, isFields, isRecount } from "./results.ts";
 import { runBox } from "./native-box.ts";
-import { answer as boxAnswer } from "../wasm/voter-core.ts";
 import { validatePin } from "./evidence.ts";
 import type { CipherWire, GroupWire, ProofWire, QuorumSignature } from "../ui/web/verifier.ts";
 import type { ConfigWire, Envelope, Receipt } from "./protocol.ts";

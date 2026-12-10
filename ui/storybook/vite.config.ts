@@ -1,5 +1,5 @@
 // Storybook builds the stories with this configuration. The shipped clients
-// are built by scripts/build-web.ts and never see it.
+// are built by scripts/build-current-web.ts and never see it.
 import { fileURLToPath } from "node:url";
 import tailwind from "@tailwindcss/vite";
 import { defineConfig, type UserConfig } from "vite";
