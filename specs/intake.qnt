@@ -11,9 +11,13 @@
 /// and the deadline can arrive between the two parts, so the model has one
 /// action for each part.
 ///
-/// Durable state is what SQLite holds: `log`, `frozen` and `terminal`. Volatile
-/// state is the set of requests that are waiting for the verifier. A restart
-/// keeps the first and drops the second.
+/// The deadline is a latch. A transaction of `accept` or a `freeze` that reads
+/// the clock at the deadline or later stores `ended`, and that commits with the
+/// refusal. From then on nothing is admitted, whatever the clock reads.
+///
+/// Durable state is what SQLite holds: `log`, `frozen`, `terminal` and `ended`.
+/// Volatile state is the set of requests that are waiting for the verifier. A
+/// restart keeps the first and drops the second.
 ///
 /// Not modelled: HTTP framing and limits, the status nonce, the bytes of the
 /// exported board, and damage to the database file.
@@ -56,6 +60,8 @@ module intakeProtocol {
   var frozen: bool
   /// `election.terminal`: the close of the board that the first export wrote.
   var terminal: Option[List[Cast]]
+  /// `election.ended`: the deadline's latch.
+  var ended: bool
   /// The clock the intake reads.
   var now: int
   /// Requests whose Lean check is running.
@@ -64,7 +70,9 @@ module intakeProtocol {
   var reply: Outcome
   /// History: every receipt returned by `accept`, including to a retry.
   var issued: Set[Cast]
-  /// History: the clock has read STOP or later.
+  /// History: this intake has read the clock at STOP or later, in a
+  /// transaction of `accept` or in `freeze`. Storage that loses `ended` does
+  /// not lose this.
   var deadlineSeen: bool
   /// History: a row was admitted after `deadlineSeen`.
   var admittedLate: bool
@@ -99,6 +107,7 @@ module intakeProtocol {
     log' = [],
     frozen' = false,
     terminal' = None,
+    ended' = false,
     now' = 0,
     inflight' = Set(),
     reply' = Quiet,
@@ -118,15 +127,18 @@ module intakeProtocol {
       log' = log,
       frozen' = frozen,
       terminal' = terminal,
+      ended' = ended,
       now' = now,
       deadlineSeen' = deadlineSeen,
       admittedLate' = admittedLate,
     }
   }
 
-  /// The verifier answers and the transaction runs.
+  /// The verifier answers and the transaction runs. A transaction that reads
+  /// the clock at the deadline or later stores the latch and then refuses.
   action commit(job: Job): bool = {
-    val verdict = transact(RULES, log, frozen, now, job.packet)
+    val verdict = transact(RULES, log, frozen, ended, now, job.packet)
+    val late = readsClock(log, job.packet) and now >= STOP
     all {
       inflight.contains(job),
       inflight' = inflight.exclude(Set(job)),
@@ -134,10 +146,11 @@ module intakeProtocol {
       reply' = replyOf(verdict),
       issued' = issued.union(receipts(replyOf(verdict))),
       admittedLate' = (admittedLate or (deadlineSeen and rowsAfter(log, verdict) != log)),
+      ended' = (ended or late),
+      deadlineSeen' = (deadlineSeen or late),
       frozen' = frozen,
       terminal' = terminal,
       now' = now,
-      deadlineSeen' = deadlineSeen,
     }
   }
 
@@ -152,6 +165,7 @@ module intakeProtocol {
       log' = log,
       frozen' = frozen,
       terminal' = terminal,
+      ended' = ended,
       now' = now,
       inflight' = inflight,
       issued' = issued,
@@ -160,26 +174,31 @@ module intakeProtocol {
     }
   }
 
-  /// The clock moves forward.
+  /// The clock moves forward. The intake does not read it here.
   action tick = all {
     now < HORIZON,
     now' = now + 1,
-    deadlineSeen' = (deadlineSeen or now + 1 >= STOP),
     reply' = Quiet,
     log' = log,
     frozen' = frozen,
     terminal' = terminal,
+    ended' = ended,
     inflight' = inflight,
     issued' = issued,
+    deadlineSeen' = deadlineSeen,
     admittedLate' = admittedLate,
   }
 
-  /// `freeze`: refuse before the deadline, else set the flag and export the board.
-  /// The second transaction refuses a board whose close differs from the stored one.
+  /// `freeze`: refuse before the deadline, else set the flag and the latch and
+  /// export the board. The second transaction refuses a board whose close
+  /// differs from the stored one. It goes by the clock it reads now: after the
+  /// latch a clock that has stepped back still gets `still-open`.
   action freeze = {
     val changed = terminal != None and terminal != Some(log)
     all {
       frozen' = (frozen or now >= STOP),
+      ended' = (ended or now >= STOP),
+      deadlineSeen' = (deadlineSeen or now >= STOP),
       terminal' = if (now >= STOP and not(changed)) Some(log) else terminal,
       reply' =
         if (now < STOP) Refused("still-open")
@@ -189,23 +208,23 @@ module intakeProtocol {
       now' = now,
       inflight' = inflight,
       issued' = issued,
-      deadlineSeen' = deadlineSeen,
       admittedLate' = admittedLate,
     }
   }
 
-  /// `freeze` stops after its first transaction: the flag is set and no board was
-  /// written. The caller sees a file error, not a protocol code.
+  /// `freeze` stops after its first transaction: the flag and the latch are set
+  /// and no board was written. The caller sees a file error, not a protocol code.
   action freezeInterrupted = all {
     now >= STOP,
     frozen' = true,
+    ended' = true,
+    deadlineSeen' = true,
     reply' = Quiet,
     terminal' = terminal,
     log' = log,
     now' = now,
     inflight' = inflight,
     issued' = issued,
-    deadlineSeen' = deadlineSeen,
     admittedLate' = admittedLate,
   }
 
@@ -217,6 +236,7 @@ module intakeProtocol {
     log' = log,
     frozen' = frozen,
     terminal' = terminal,
+    ended' = ended,
     now' = now,
     issued' = issued,
     deadlineSeen' = deadlineSeen,
@@ -231,6 +251,7 @@ module intakeProtocol {
     log' = log,
     frozen' = frozen,
     terminal' = terminal,
+    ended' = ended,
     inflight' = inflight,
     issued' = issued,
     deadlineSeen' = deadlineSeen,
@@ -238,12 +259,14 @@ module intakeProtocol {
   }
 
   /// Fault: the database file is replaced by an earlier copy of itself, taken
-  /// when it held `keep` rows and was not frozen.
+  /// when it held `keep` rows and was not frozen. The latch was not set then:
+  /// rows were admitted after the copy was taken.
   action storageRollback(keep: int): bool = all {
     keep < log.length(),
     log' = log.slice(0, keep),
     frozen' = false,
     terminal' = None,
+    ended' = false,
     inflight' = Set(),
     reply' = Quiet,
     now' = now,
@@ -293,6 +316,7 @@ module intakeProtocol {
     log' = [],
     frozen' = false,
     terminal' = None,
+    ended' = false,
     now' = START,
     inflight' = Set(),
     reply' = Quiet,
@@ -301,7 +325,7 @@ module intakeProtocol {
     admittedLate' = false,
   }
 
-  /// The assumed environment: intact storage and a clock that does not go back.
+  /// Intact storage and a clock that does not go back.
   action step = any {
     receiveAny,
     commitAny,
@@ -312,7 +336,7 @@ module intakeProtocol {
     restart,
   }
 
-  /// The same with a clock that can step back.
+  /// The same with a clock that can step back. Every invariant holds here too.
   action stepSkew = any {
     step,
     clockBack,
@@ -373,7 +397,7 @@ module intakeProtocol {
   /// part of `accept`, at any time and after freeze, and adds no row.
   invariant retryReturnsTheReceipt = log.indices().forall(i => and {
     precheck(RULES, log, packetOf(log[i])) == Again(log[i]),
-    transact(RULES, log, frozen, now, packetOf(log[i])) == Again(log[i]),
+    transact(RULES, log, frozen, ended, now, packetOf(log[i])) == Again(log[i]),
   })
 
   /// A different envelope at an admitted revision is refused by either part and
@@ -386,7 +410,7 @@ module intakeProtocol {
       p.flaw != Unsigned,
     }).forall(p => and {
       precheck(RULES, log, p) == Refuse("revision-conflict"),
-      p.flaw == BadProof or transact(RULES, log, frozen, now, p) == Refuse("revision-conflict"),
+      p.flaw == BadProof or transact(RULES, log, frozen, ended, now, p) == Refuse("revision-conflict"),
     })
   )
 
@@ -425,13 +449,9 @@ module intakeProtocol {
     | _ => true
   }
 
-  /// With a clock that does not go back, nothing is admitted once the clock has
-  /// read the deadline. Holds under `step`. Fails under `stepSkew`.
+  /// Once this intake has read the clock at the deadline it admits nothing,
+  /// whatever the clock reads later and after any restart.
   invariant nothingAfterTheDeadline = not(admittedLate)
-
-  /// Reached under `stepSkew`: a return admitted after the clock had already
-  /// read the deadline, because the clock stepped back before freeze.
-  observation lateAdmission = admittedLate
 
   /// Reached under `stepRollback`: a receipt whose slot is beyond the record, or
   /// whose slot now holds a different return.
@@ -563,16 +583,33 @@ module intake {
     .then(receive(1, b1)).then(commit(job(1, b1)))
     .expect(reply == Refused("invalid-clock-or-size"))
 
-  /// Expected violation. The clock reads the deadline, steps back into the
-  /// window before freeze, and a return is admitted. The only guard on the clock
-  /// compares it with the last admission.
-  run lateAdmissionAfterStepBackTest = init.then(tick)
+  /// The deadline is a latch. A request reads the clock at the deadline. The
+  /// clock then steps back into the window and nothing is admitted, before a
+  /// restart or after one. An admitted return still gets its receipt, and
+  /// `freeze` goes by the clock it reads.
+  run deadlineLatchTest = init.then(tick)
     .then(receive(1, a1)).then(commit(job(1, a1)))
-    .then(tick).then(tick).expect(now == STOP and deadlineSeen)
+    .then(receive(1, b1))
+    .then(tick).then(tick).expect(now == STOP and not(ended))
+    .then(commit(job(1, b1))).expect(reply == Refused("outside-window") and ended)
+    .then(clockBack).expect(now < STOP)
+    .then(receive(1, b1)).then(commit(job(1, b1))).expect(reply == Refused("outside-window"))
+    .then(restart).expect(ended)
+    .then(receive(1, b1)).then(commit(job(1, b1))).expect(reply == Refused("outside-window"))
+    .then(receive(1, a1)).expect(reply == Receipt(row(0, 1, "alice", 1, "x")))
+    .then(freeze).expect(reply == Refused("still-open"))
+    .expect(log.length() == 1 and nothingAfterTheDeadline)
+
+  /// The latch is set by a read. The clock passes the deadline and steps back
+  /// before any request or `freeze` reads it. The intake has seen nothing of
+  /// the deadline, and it admits.
+  run unreadDeadlineTest = init.then(tick)
+    .then(receive(1, a1)).then(commit(job(1, a1)))
+    .then(tick).then(tick).expect(now == STOP)
     .then(clockBack)
     .then(receive(1, b1)).then(commit(job(1, b1)))
     .expect(reply == Receipt(row(1, 2, "bob", 1, "y")))
-    .expect(not(nothingAfterTheDeadline))
+    .expect(not(ended) and nothingAfterTheDeadline)
 
   /// Expected violation. Storage loses its newest row. The receipt first names a
   /// slot beyond the record and then a slot that holds another return.

@@ -6,7 +6,16 @@ import { createHash } from "node:crypto";
 import { open, link, unlink } from "node:fs/promises";
 import { B, W, checkEnvelope, verify, audit } from "../../remote/shared.ts";
 import type { BoxTrust as Trust, Election, Receipt as Ticket } from "../../remote/shared.ts";
-import type { Archive, Evidence, FrozenBoard, Packet, Roles, Sign, WriterGate } from "./wire.ts";
+import type {
+  Archive,
+  Evidence,
+  FrozenBoard,
+  Packet,
+  Roles,
+  Row,
+  Sign,
+  WriterGate,
+} from "./wire.ts";
 import {
   evidenceOf,
   isPacket,
@@ -97,6 +106,15 @@ const authorized = <T>(
   fn: (writer: string) => Promise<T>,
 ): Promise<T> => (gate ? gate.run(pool, fn) : fn(""));
 const entered = async (): Promise<void> => {};
+// sv_box.reserve and sv_box.freeze return a refusal that follows a read of the
+// clock at the deadline, and do not raise it, so that the latch they stored
+// commits. It is thrown here, after the statement.
+function unrefused(row: Row | undefined): Row {
+  need(row, "invalid-database-row");
+  const refusal = row["refusal"];
+  if (typeof refusal === "string") throw Error(refusal);
+  return row;
+}
 // One long-lived configuration per process. Parse it once, not once per return.
 const elections = new WeakMap<Trust, Promise<Election>>();
 function electionFor(trust: Trust): Promise<Election> {
@@ -184,7 +202,7 @@ export async function submit(
   await requireEnrolled(intake, pin, voter, gate);
   const checked = await checkEnvelope(trust, [body, signature]);
   need(checked.electionPin === pin, "pin-mismatch");
-  const [row] = await authorized(gate, intake, (writer) =>
+  const [reserved] = await authorized(gate, intake, (writer) =>
     rows(intake, "SELECT * FROM sv_box.reserve($1,$2,$3,$4)", [
       pin,
       JSON.stringify(body),
@@ -192,7 +210,8 @@ export async function submit(
       writer,
     ]),
   );
-  need(row && row["tracker"] === checked.tracker, "tracker-mismatch");
+  const row = unrefused(reserved);
+  need(row["tracker"] === checked.tracker, "tracker-mismatch");
   if (!row["receipt"]) return { state: "pending" };
   const ticket: unknown = JSON.parse(text(row, "receipt"));
   verify("box-receipt", trust, ticket);
@@ -503,10 +522,11 @@ export async function freeze(
   output: string,
   gate?: WriterGate,
 ): Promise<FrozenBoard> {
-  const [row] = await authorized(gate, closer, (writer) =>
-    rows(closer, "SELECT sv_box.freeze($1,$2) AS slots", [trust[0], writer]),
+  const [frozen] = await authorized(gate, closer, (writer) =>
+    rows(closer, "SELECT * FROM sv_box.freeze($1,$2)", [trust[0], writer]),
   );
-  return reconstruct(trust, roll, Number(row?.["slots"]), archive, output, async (offset) =>
+  const slots = Number(unrefused(frozen)["slots"]);
+  return reconstruct(trust, roll, slots, archive, output, async (offset) =>
     (await rows(closer, "SELECT * FROM sv_box.frozen_page($1,$2)", [trust[0], offset])).map(
       evidenceOf,
     ),

@@ -20,7 +20,7 @@ import {
   recoverBoard,
 } from "./intake.ts";
 import { finalCommitment } from "../commitment.ts";
-import { checkedTrust, retainedTicket, rows, strings } from "./wire.ts";
+import { checkedTrust, retainedTicket, rows, strings, text } from "./wire.ts";
 import type { Archive, Stored } from "./wire.ts";
 
 // SAFEVOTE_TEST_PG may name another node-postgres build with the same Pool.
@@ -50,6 +50,50 @@ const archive: Archive = {
     if (!files.has(key)) files.set(key, { version: "v" + files.size, bytes });
   },
 };
+// A freeze that must wait for the archive has still read the clock at the
+// deadline. The latch is stored with that refusal, and when the clock is back
+// inside the window nothing more is reserved. This poll is open for an hour by
+// the real clock, so only the freeze sees the deadline.
+async function freezeLatches(
+  clockAt: (second: number, during: () => Promise<void>) => Promise<void>,
+  latch: (pin: string) => Promise<unknown>,
+): Promise<void> {
+  const { pin, stop } = await setup(path("draining"), {
+    start: Math.floor(Date.now() / 1000) - 10,
+    seconds: 3600,
+    participants: 2,
+    manifest: { title: "Draining rehearsal", contests: [["Measure", ["Yes", "No"]]] },
+  });
+  const dir = path("draining", "intake");
+  const trust = checkedTrust(read(join(dir, "election.json"))),
+    roll = strings(read(join(dir, "roll.json")), "invalid-roll");
+  const e = await B.election(trust[0], trust[1]);
+  await provision(owner, trust, roll, roles);
+  const cast = async (seat: number): Promise<Envelope> => {
+    const voter = await B.unlock(
+      read(path("draining", "voters", seat + ".json")),
+      readFileSync(path("draining", "voters", seat + ".pass"), "utf8").trim(),
+    );
+    return B.authorize(e, voter, (await B.prepare(e, voter.voter, 1, [0])).body);
+  };
+  const reserved = await cast(1),
+    refused = await cast(2);
+  assert.deepEqual(await submit(intake, trust, reserved), { state: "pending" });
+  assert.deepEqual(await latch(pin), { ended: false, frozen: false });
+  await clockAt(stop, () =>
+    assert.rejects(freeze(close, trust, roll, archive, path("draining-board")), /archive-pending/),
+  );
+  assert.deepEqual(await latch(pin), { ended: true, frozen: false });
+  await assert.rejects(submit(intake, trust, refused), /outside-window/);
+  assert.deepEqual(await submit(intake, trust, reserved), { state: "pending" });
+  assert.deepEqual(
+    await rows(owner, "SELECT slots,retained FROM sv_box.poll WHERE pin=$1", [pin]),
+    [{ slots: "1", retained: "0" }],
+  );
+  // The checks that follow have the database to themselves.
+  for (const table of ["admission", "roll", "poll"])
+    await owner.query(`DELETE FROM sv_box.${table} WHERE pin=$1`, [pin]);
+}
 try {
   await owner.query(readFileSync(new URL("001_intake.sql", import.meta.url), "utf8"));
   await owner.query(`
@@ -61,6 +105,29 @@ try {
   await assert.rejects(intake.query("SELECT * FROM sv_box.roll"), /permission denied/);
   await assert.rejects(worker.query("SELECT sv_box.freeze('x')"), /permission denied/);
   await assert.rejects(intake.query("UPDATE sv_box.poll SET frozen=false"), /permission denied/);
+  await assert.rejects(intake.query("UPDATE sv_box.poll SET ended=false"), /permission denied/);
+  await assert.rejects(intake.query("SELECT sv_box.clock()"), /permission denied/);
+  // sv_box.clock is the one clock the schema reads, and only its owner can
+  // replace it. While `during` runs it reads `second`. The real clock then returns.
+  async function clockAt(second: number, during: () => Promise<void>): Promise<void> {
+    assert(Number.isSafeInteger(second));
+    const [real] = await rows(
+      owner,
+      "SELECT pg_get_functiondef('sv_box.clock()'::regprocedure) AS definition",
+    );
+    assert(real);
+    await owner.query(
+      `CREATE OR REPLACE FUNCTION sv_box.clock() RETURNS bigint LANGUAGE sql AS 'SELECT ${second}::bigint'`,
+    );
+    try {
+      await during();
+    } finally {
+      await owner.query(text(real, "definition"));
+    }
+  }
+  const latch = async (of: string): Promise<unknown> =>
+    (await rows(owner, "SELECT ended,frozen FROM sv_box.poll WHERE pin=$1", [of]))[0];
+  await freezeLatches(clockAt, latch);
   const start = Math.floor(Date.now() / 1000) - 10;
   const { pin, stop } = await setup(path("poll"), {
     start,
@@ -235,6 +302,24 @@ try {
     await blocker.query("ROLLBACK");
     blocker.release();
   }
+  // The deadline is a latch. That refusal read the clock at the deadline and
+  // stored the latch, so a clock that steps back into the window reserves nothing
+  // more, for this pool or for a new one. A return reserved before the deadline
+  // is still answered.
+  assert.deepEqual(await latch(pin), { ended: true, frozen: false });
+  await clockAt(stop - 1, async () => {
+    await assert.rejects(submit(intake, trust, late), /outside-window/);
+    const restarted = pool("sv_in");
+    try {
+      const again = await openHostedBox({ trust, intake: restarted });
+      await assert.rejects(again.accept(late), /outside-window/);
+      assert.deepEqual(await again.accept(winner), { state: "pending" });
+    } finally {
+      await restarted.end();
+    }
+    await assert.rejects(freeze(close, trust, roll, archive, path("stepped")), /still-open/);
+  });
+  assert.equal(await box.lookup(bob.voter), null);
   await assert.rejects(freeze(close, trust, roll, archive, path("pending")), /archive-pending/);
   await Promise.all([
     retainNext(worker, trust, sign, archive),
@@ -329,7 +414,7 @@ try {
   writeFileSync(path("truncated"), readFileSync(final).subarray(0, -1));
   await assert.rejects(finalCommitment(pin, path("truncated"), checked.close));
   console.log(
-    "PostgreSQL privileges, retries, lock deadline, archive loss, frozen export, database-free recovery and final digest passed.",
+    "PostgreSQL privileges, retries, lock deadline, deadline latch, archive loss, frozen export, database-free recovery and final digest passed.",
   );
 } finally {
   await Promise.all([owner, intake, worker, close].filter((p) => !p.ending).map((p) => p.end()));

@@ -43,7 +43,8 @@ export type Intake = {
   freeze(file: string): ProposedClose;
   close(): void;
 };
-type ElectionRow = { pin: string; frozen: number; terminal: string | null };
+/** `ended` is the deadline's latch: this box has read its clock at the deadline or later. */
+type ElectionRow = { pin: string; frozen: number; terminal: string | null; ended: number };
 type AdmissionRow = { packet: string; receipt: string; revision: number };
 
 const isList = (value: unknown): value is unknown[] => Array.isArray(value);
@@ -112,10 +113,11 @@ export async function openIntake(
   db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;`);
   if (initialize)
     transaction(db, () => {
-      db.exec(`CREATE TABLE election (id INTEGER PRIMARY KEY CHECK(id=1), pin TEXT NOT NULL, frozen INTEGER NOT NULL, terminal TEXT);
+      db.exec(`CREATE TABLE election (id INTEGER PRIMARY KEY CHECK(id=1), pin TEXT NOT NULL, frozen INTEGER NOT NULL, terminal TEXT,
+      ended INTEGER NOT NULL);
     CREATE TABLE admissions (slot INTEGER PRIMARY KEY, voter TEXT NOT NULL, revision INTEGER NOT NULL,
       received INTEGER NOT NULL, packet TEXT NOT NULL, receipt TEXT NOT NULL, UNIQUE(voter,revision));`);
-      db.prepare("INSERT INTO election VALUES (1,?,0,NULL)").run(pin);
+      db.prepare("INSERT INTO election VALUES (1,?,0,NULL,0)").run(pin);
     });
   const election = statement<ElectionRow>(db, "SELECT * FROM election WHERE id=1");
   const state = (): ElectionRow => {
@@ -182,13 +184,21 @@ export async function openIntake(
     const checked = await checkEnvelope(trust, packet);
     need(checked.tracker === id && checked.electionPin === pin, "verifier-disagreement");
     // The receipt digest is computed synchronously inside the transaction.
-    return transaction(db, () => {
+    const admitted = transaction(db, (): Receipt | null => {
       const prior = retry();
       if (prior) return prior;
       const time = clock(),
         last = head.get(),
-        slot = last ? last.slot + 1 : 0;
-      need(!state().frozen && time >= e.start && time < e.stop, "outside-window");
+        slot = last ? last.slot + 1 : 0,
+        { frozen, ended } = state();
+      // The deadline is a latch. Once this box has read its clock at the deadline
+      // it admits nothing more, whatever the clock reads later and after any
+      // restart. The refusal follows the commit: thrown here, it would undo the latch.
+      if (time >= e.stop) {
+        if (!ended) db.exec("UPDATE election SET ended=1 WHERE id=1");
+        return null;
+      }
+      need(!frozen && !ended && time >= e.start, "outside-window");
       need(slot < 0xffffffff && (!last || time >= last.received), "invalid-clock-or-size");
       need(revision === (latest.get(voter)?.revision || 0) + 1, "revision-conflict");
       const msg = createHash("sha256")
@@ -202,11 +212,13 @@ export async function openIntake(
       insert.run(slot, voter, revision, time, bytes, JSON.stringify(ticket));
       return ticket;
     });
+    need(admitted, "outside-window");
+    return admitted;
   }
   function freeze(file: string): ProposedClose {
     transaction(db, () => {
       need(clock() >= e.stop, "still-open");
-      db.exec("UPDATE election SET frozen=1 WHERE id=1");
+      db.exec("UPDATE election SET frozen=1, ended=1 WHERE id=1");
     });
     // A second export from the frozen database is safe after an interrupted write.
     const tmp = file + "." + W.hex(B.random(12)) + ".tmp";

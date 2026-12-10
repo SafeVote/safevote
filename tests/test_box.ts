@@ -275,7 +275,20 @@ async function exercise(): Promise<void> {
   const expected = which === 0 ? [0, 1, 1, 0, 1, 0, 1] : [0, 1, 0, 1, 0, 1, 1];
   assert.equal(r3[1], "2");
   time = deadline;
-  assert.equal((await post(await packet(b, 2, [1, 0])))[0], 410);
+  const late = await packet(b, 2, [1, 0]);
+  assert.equal((await post(late))[0], 410);
+  // The deadline is a latch. This intake has read its clock at the deadline, so
+  // a clock that steps back into the window admits nothing more, before a
+  // restart or after one. A return it admitted still gets its receipt.
+  time = deadline - 1;
+  const ended = [410, { error: "outside-window" }];
+  assert.deepEqual(await post(late), ended);
+  await stop();
+  await launch();
+  assert.deepEqual(await post(late), ended);
+  assert.deepEqual(await post(old), [200, r1]);
+  assert.throws(() => localBox(live()).freeze(file("stepped-back")), /still-open/);
+  time = deadline;
   const board = file("board"),
     sealed = file("sealed"),
     final = file("final");

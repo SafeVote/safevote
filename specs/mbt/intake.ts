@@ -269,10 +269,15 @@ const sound = (f: Fixture, row: Row): Promise<Prepared> =>
   envelope(f, { voter: row.voter, revision: row.revision, ballot: row.ballot, flaw: "Sound" });
 
 /** What the database file holds, read through a second connection. Rows are in column order. */
-function persisted(directory: string): { rows: unknown[][]; frozen: unknown; terminal: unknown } {
+function persisted(directory: string): {
+  rows: unknown[][];
+  frozen: unknown;
+  terminal: unknown;
+  ended: unknown;
+} {
   const db = new DatabaseSync(join(directory, "box.sqlite"), { readOnly: true });
   try {
-    const state = db.prepare("SELECT frozen,terminal FROM election WHERE id=1").get();
+    const state = db.prepare("SELECT frozen,terminal,ended FROM election WHERE id=1").get();
     return {
       rows: db
         .prepare("SELECT slot,voter,revision,received,packet,receipt FROM admissions ORDER BY slot")
@@ -280,6 +285,7 @@ function persisted(directory: string): { rows: unknown[][]; frozen: unknown; ter
         .map((row) => Object.values(row)),
       frozen: state?.["frozen"],
       terminal: state?.["terminal"],
+      ended: state?.["ended"],
     };
   } finally {
     db.close();
@@ -439,6 +445,7 @@ async function replay(f: Fixture, file: string, tally: Tally): Promise<void> {
     );
     assert.deepEqual(stored.rows, rows);
     assert.equal(stored.frozen, variable(state, "frozen") === true ? 1 : 0);
+    assert.equal(stored.ended, variable(state, "ended") === true ? 1 : 0);
     assert.equal(
       stored.terminal,
       variant(variable(state, "terminal")).tag === "Some" ? closed : null,

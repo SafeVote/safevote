@@ -48,14 +48,21 @@ module admission {
     else Verify
   }
 
+  /// Whether the transaction of `accept` reads the clock for this envelope. Lean
+  /// refuses a bad proof before any transaction, and the retry check answers a
+  /// stored revision before the clock is read.
+  pure def readsClock(rows: List[Cast], p: Packet): bool =
+    p.flaw != BadProof and stored(rows, p.voter, p.revision).length() == 0
+
   /// The second part of `accept`: Lean's verdict, then the transaction with the
-  /// clock reading `time`.
-  pure def transact(rules: Rules, rows: List[Cast], isFrozen: bool, time: int, p: Packet): Verdict = {
+  /// clock reading `time`. `isEnded` is the deadline's latch as stored: an
+  /// earlier read of the clock at the deadline or later.
+  pure def transact(rules: Rules, rows: List[Cast], isFrozen: bool, isEnded: bool, time: int, p: Packet): Verdict = {
     pure val old = stored(rows, p.voter, p.revision)
     pure val n = rows.length()
     if (p.flaw == BadProof) Refuse("invalid-contest-proof")
     else if (old.length() > 0) retried(old[0], p)
-    else if (isFrozen or time < rules.start or time >= rules.stop) Refuse("outside-window")
+    else if (isFrozen or isEnded or time < rules.start or time >= rules.stop) Refuse("outside-window")
     else if (n > 0 and time < rows[n - 1].time) Refuse("invalid-clock-or-size")
     else if (p.revision != latestRevision(rows, p.voter) + 1) Refuse("revision-conflict")
     else Admit({ slot: n, time: time, voter: p.voter, revision: p.revision, ballot: p.ballot })

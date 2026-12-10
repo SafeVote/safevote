@@ -14,12 +14,15 @@ CREATE TABLE sv_box.poll (
   retained bigint NOT NULL DEFAULT 0 CHECK (retained BETWEEN 0 AND slots),
   last_second bigint NOT NULL DEFAULT 0,
   frozen boolean NOT NULL DEFAULT false,
+  -- The deadline's latch: this database has read its clock at stops or later.
+  ended boolean NOT NULL DEFAULT false,
   writer_hash text COLLATE "C" NOT NULL DEFAULT '' CHECK (writer_hash='' OR writer_hash ~ '^[a-f0-9]{64}$'),
   retired boolean NOT NULL DEFAULT false,
   instance text COLLATE "C" NOT NULL DEFAULT '' CHECK(instance='' OR (writer_hash<>'' AND instance ~ '^[a-f0-9]{64}$')),
   archive_root bytea NOT NULL CHECK (octet_length(archive_root)=32),
   CHECK (intake_role <> archive_role AND intake_role <> close_role AND archive_role <> close_role),
-  CHECK (NOT frozen OR slots = retained)
+  CHECK (NOT frozen OR slots = retained),
+  CHECK (NOT frozen OR ended)
 );
 CREATE TABLE sv_box.roll (
   pin text COLLATE "C" NOT NULL REFERENCES sv_box.poll,
@@ -49,6 +52,13 @@ CREATE TABLE sv_box.evidence (
   PRIMARY KEY (pin,slot),
   FOREIGN KEY (pin,slot) REFERENCES sv_box.admission
 );
+
+-- The one clock this schema reads, in whole seconds. Only the schema owner can
+-- replace it. The tests do, to step it back.
+CREATE FUNCTION sv_box.clock() RETURNS bigint
+LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT floor(extract(epoch FROM clock_timestamp()))::bigint
+$$;
 
 -- Recheck the deployed key set against the authenticated pin on process start.
 -- The sorted fold matches H("roll") and H("key",previous,modulus) in Lean.
@@ -90,7 +100,7 @@ CREATE INDEX used_nonce_expiry ON sv_box.used_nonce(pin, expires);
 CREATE FUNCTION sv_box.consume_status(p_pin text,p_nonce bytea,p_second bigint,p_writer text DEFAULT '')
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
-  v_now bigint := floor(extract(epoch FROM clock_timestamp()))::bigint;
+  v_now bigint := sv_box.clock();
 BEGIN
   PERFORM 1 FROM sv_box.poll p WHERE p.pin=p_pin AND p.intake_role=session_user AND NOT p.retired
     AND p.writer_hash=p_writer FOR SHARE;
@@ -118,8 +128,13 @@ END $$;
 
 -- The caller is the verifier service after Lean checks the signed envelope.
 -- Canonical bytes and proof validity are checked again by the archive worker.
+--
+-- The deadline is a latch. Once this database has read its clock at the
+-- deadline it reserves nothing more, whatever the clock reads later. The
+-- outside-window refusal is returned in the last column and not raised: an
+-- exception would undo the latch with the rest of the statement.
 CREATE FUNCTION sv_box.reserve(p_pin text, p_body text, p_signature text,p_writer text DEFAULT '')
-RETURNS TABLE (slot bigint, received bigint, tracker text, receipt text)
+RETURNS TABLE (slot bigint, received bigint, tracker text, receipt text, refusal text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   p sv_box.poll%ROWTYPE;
@@ -150,19 +165,26 @@ BEGIN
   IF FOUND THEN
     IF old.packet IS DISTINCT FROM v_packet THEN RAISE EXCEPTION 'revision-conflict'; END IF;
     RETURN QUERY SELECT old.slot, old.received, old.tracker,
-      (SELECT t.receipt FROM sv_box.evidence t WHERE t.pin=p_pin AND t.slot=old.slot);
+      (SELECT t.receipt FROM sv_box.evidence t WHERE t.pin=p_pin AND t.slot=old.slot), NULL::text;
     RETURN;
   END IF;
   -- Never use transaction start time here. The lock wait can cross the deadline.
-  v_second := floor(extract(epoch FROM clock_timestamp()))::bigint;
-  IF p.frozen OR v_second < p.opens OR v_second >= p.stops THEN RAISE EXCEPTION 'outside-window'; END IF;
+  v_second := sv_box.clock();
+  IF v_second >= p.stops AND NOT p.ended THEN
+    UPDATE sv_box.poll SET ended = true WHERE pin = p_pin;
+    p.ended := true;
+  END IF;
+  IF p.ended OR p.frozen OR v_second < p.opens THEN
+    RETURN QUERY SELECT NULL::bigint, NULL::bigint, NULL::text, NULL::text, 'outside-window'::text;
+    RETURN;
+  END IF;
   IF v_second < p.last_second OR p.slots >= 4294967295 THEN RAISE EXCEPTION 'clock-or-size'; END IF;
   IF v_rev IS NULL OR v_rev <> 1 + coalesce((SELECT max(a.revision) FROM sv_box.admission a
       WHERE a.pin=p_pin AND a.voter=v_key),0)
     THEN RAISE EXCEPTION 'revision-conflict'; END IF;
   INSERT INTO sv_box.admission VALUES (p_pin,p.slots,v_key,v_rev,v_second,v_packet,v_hash);
   UPDATE sv_box.poll SET slots = slots + 1, last_second = v_second WHERE pin = p_pin;
-  RETURN QUERY SELECT p.slots, v_second, v_hash, NULL::text;
+  RETURN QUERY SELECT p.slots, v_second, v_hash, NULL::text, NULL::text;
 END $$;
 
 CREATE FUNCTION sv_box.next_packet(p_pin text,p_writer text DEFAULT '')
@@ -202,16 +224,24 @@ BEGIN
     WHERE pin = p_pin;
 END $$;
 
-CREATE FUNCTION sv_box.freeze(p_pin text,p_writer text DEFAULT '') RETURNS bigint
+-- A freeze that reads the clock at the deadline stores the latch, also when it
+-- must wait for the archive. That refusal is returned and not raised, as above.
+CREATE FUNCTION sv_box.freeze(p_pin text,p_writer text DEFAULT '')
+RETURNS TABLE (slots bigint, refusal text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE p sv_box.poll%ROWTYPE;
 BEGIN
-  SELECT * INTO p FROM sv_box.poll WHERE pin=p_pin AND close_role=session_user AND NOT retired AND writer_hash=p_writer FOR UPDATE;
+  SELECT * INTO p FROM sv_box.poll q
+    WHERE q.pin=p_pin AND q.close_role=session_user AND NOT q.retired AND q.writer_hash=p_writer FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'unknown-election'; END IF;
-  IF floor(extract(epoch FROM clock_timestamp())) < p.stops THEN RAISE EXCEPTION 'still-open'; END IF;
-  IF p.retained <> p.slots THEN RAISE EXCEPTION 'archive-pending'; END IF;
-  UPDATE sv_box.poll SET frozen=true WHERE pin=p_pin;
-  RETURN p.slots;
+  IF sv_box.clock() < p.stops THEN RAISE EXCEPTION 'still-open'; END IF;
+  IF p.retained <> p.slots THEN
+    UPDATE sv_box.poll SET ended = true WHERE pin = p_pin;
+    RETURN QUERY SELECT p.slots, 'archive-pending'::text;
+    RETURN;
+  END IF;
+  UPDATE sv_box.poll SET ended = true, frozen = true WHERE pin = p_pin;
+  RETURN QUERY SELECT p.slots, NULL::text;
 END $$;
 
 CREATE FUNCTION sv_box.frozen_page(p_pin text, p_from bigint)

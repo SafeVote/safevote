@@ -53,6 +53,7 @@ const hosted = [
   "insideTheWindow",
   "verifierAccepts",
   "reservesWhatLocalAdmits",
+  "nothingAfterTheDeadline",
   "evidenceIsArchived",
   "archiveHoldsReservedRows",
   "releasedIsRetained",
@@ -64,13 +65,16 @@ const hosted = [
   "recoveryNeverInvents",
   "exportKeepsReleased",
 ];
-/** What still holds of the hosted intake when the primary or the archive loses state. */
+/** What still holds of the hosted intake when the primary or the archive loses state. A restored
+    primary loses the latch with its rows: `nothingAfterTheDeadline` holds here because the clock
+    of these relations does not go back. */
 const reserving = [
   "slotsContiguous",
   "revisionsInOrder",
   "insideTheWindow",
   "verifierAccepts",
   "reservesWhatLocalAdmits",
+  "nothingAfterTheDeadline",
   "oneReceiptPerSlot",
   "pendingIsNotAccepted",
   "recoveryNeverInvents",
@@ -126,11 +130,10 @@ const relations: Relation[] = [
     enumerate: ["intakeSmall"],
   },
   {
-    // The clock may step back: an admission after the deadline has been seen.
+    // The clock may step back. The deadline is a latch, so nothing is admitted after it was read.
     file: "intake",
     step: "stepSkew",
-    holds: without(intake, "nothingAfterTheDeadline"),
-    reaches: ["lateAdmission"],
+    holds: intake,
     simulate: ["intake", 3000, 30],
     enumerate: ["intakeSmall"],
   },

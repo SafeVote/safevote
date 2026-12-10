@@ -495,9 +495,10 @@ try {
   ];
   assert.equal(seal(pin, complete, path("sealed.ndjson"), terminalVotes).admissions, 4);
 
-  // Model a committed freeze without waiting for the database wall clock. A
-  // slower destination must never get an unfrozen copy after this boundary.
-  await target.query("UPDATE sv_box.poll SET frozen=true WHERE pin=$1", [pin]);
+  // Model a committed freeze without waiting for the database wall clock: it
+  // stores the deadline's latch and the frozen flag. A slower destination must
+  // never get an unfrozen copy after this boundary.
+  await target.query("UPDATE sv_box.poll SET ended=true, frozen=true WHERE pin=$1", [pin]);
   await assert.rejects(halt(owner, target, pin, successor, bindingFor(secret())), /already-frozen/);
   const [source] = await rows(target, "SELECT frozen,retired FROM sv_box.poll WHERE pin=$1", [pin]);
   assert.deepEqual(source, { frozen: true, retired: false });
