@@ -1,7 +1,7 @@
 LAKE ?= $(or $(wildcard $(HOME)/.elan/bin/lake),lake)
 export PATH := $(HOME)/.elan/bin:$(PATH)
 
-.PHONY: build native demo test proofs archive clients ui-test
+.PHONY: build native demo test proofs archive clients ui-test sig-test
 build:
 	"$(LAKE)" build
 
@@ -18,10 +18,13 @@ proofs: build
 archive:
 	python3 scripts/verify-archive.py
 
-test: proofs native archive remote-test engine-test
+test: proofs native archive remote-test engine-test sig-test
 	python3 tests/test_core.py
 	python3 tests/test_remote_profile.py
 	python3 tests/test_reconcile.py
+
+sig-test: build
+	node tests/test_sig.ts $(SIG)
 
 clients: build native
 	./scripts/check-clients.sh

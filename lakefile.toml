@@ -1,7 +1,7 @@
 name = "safevote"
 version = "0.1.0"
 leanOptions = { warningAsError = true }
-defaultTargets = ["SafeVote", "safevote"]
+defaultTargets = ["SafeVote", "safevote", "safevote-sig"]
 
 [[lean_lib]]
 name = "SafeVote"
@@ -15,3 +15,8 @@ leanOptions = { linter.deprecated = false }
 [[lean_exe]]
 name = "safevote"
 root = "Main"
+
+[[lean_exe]]
+name = "safevote-sig"
+srcDir = "tests/sig"
+root = "SigDriver"
