@@ -35,12 +35,14 @@ WORKDIR /src
 COPY lean-toolchain ./
 RUN elan toolchain install "$(cat lean-toolchain)"
 
-# --- Verifier executable: the equivalent of `make build` ---------------------
+# --- Verifier executable ----------------------------------------------------
 FROM elan AS lean
 COPY lakefile.toml lake-manifest.json Main.lean ReconcileMain.lean SafeVote.lean ./
 COPY SafeVote ./SafeVote
 COPY third_party/lean4-hash ./third_party/lean4-hash
-RUN lake build
+# The default targets also include a signature test driver under tests/sig.
+# Only the library and verifier sources are present in this stage.
+RUN lake build SafeVote safevote
 COPY examples/tally.json ./examples/tally.json
 # The equivalent of `make demo`. Stops the build if the executable cannot run.
 RUN .lake/build/bin/safevote < examples/tally.json > /dev/null
