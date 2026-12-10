@@ -81,11 +81,10 @@ JNIEXPORT jbyteArray JNICALL Java_org_safevote_SyntheticDraft_presentNative(
     return reply(env, status, out, len);
 }
 
-JNIEXPORT jbyteArray JNICALL Java_org_safevote_SyntheticDraft_beginNative(
-        JNIEnv *env, jobject self, jbyteArray pin, jbyteArray code, jbyteArray handle,
+static jbyteArray start(JNIEnv *env, int selection,
+        jbyteArray pin, jbyteArray code, jbyteArray handle,
         jbyteArray credential, jbyteArray seed, jbyteArray choices, jbyteArray evidence,
         jlongArray slot) {
-    (void)self;
     field fields[] = {
         {pin, SAFEVOTE_PIN_BYTES_V1, NULL, 0}, {code, SAFEVOTE_PIN_BYTES_V1, NULL, 0},
         {handle, SAFEVOTE_PIN_BYTES_V1, NULL, 0},
@@ -101,7 +100,8 @@ JNIEXPORT jbyteArray JNICALL Java_org_safevote_SyntheticDraft_beginNative(
     safevote_draft_v1 *draft = NULL;
     uint8_t *out = NULL;
     size_t len = 0;
-    int status = safevote_draft_begin_v1(INPUT(0), INPUT(1), INPUT(2), INPUT(3),
+    int status = (selection ? safevote_draft_select_v1 : safevote_draft_begin_v1)(
+        INPUT(0), INPUT(1), INPUT(2), INPUT(3),
         INPUT(4), INPUT(5), INPUT(6), &draft, &out, &len);
     clear(fields, 7);
     jbyteArray result = reply(env, status, out, len);
@@ -113,6 +113,22 @@ JNIEXPORT jbyteArray JNICALL Java_org_safevote_SyntheticDraft_beginNative(
         if (!result || (*env)->ExceptionCheck(env)) safevote_draft_free_v1(draft);
     }
     return result;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_org_safevote_SyntheticDraft_beginNative(
+        JNIEnv *env, jobject self, jbyteArray pin, jbyteArray code, jbyteArray handle,
+        jbyteArray credential, jbyteArray seed, jbyteArray choices, jbyteArray evidence,
+        jlongArray slot) {
+    (void)self;
+    return start(env, 0, pin, code, handle, credential, seed, choices, evidence, slot);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_org_safevote_SyntheticDraft_selectNative(
+        JNIEnv *env, jobject self, jbyteArray pin, jbyteArray code, jbyteArray handle,
+        jbyteArray credential, jbyteArray seed, jbyteArray selection, jbyteArray evidence,
+        jlongArray slot) {
+    (void)self;
+    return start(env, 1, pin, code, handle, credential, seed, selection, evidence, slot);
 }
 
 JNIEXPORT jbyteArray JNICALL Java_org_safevote_SyntheticDraft_finishNative(

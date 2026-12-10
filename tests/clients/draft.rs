@@ -16,7 +16,8 @@ fn main() {
         data
     };
     let [pin, code, handle, credential, seed, choices, evidence,
-         signature, review, submission, changed, presentation] = std::array::from_fn(|_| frame());
+         signature, review, submission, changed, presentation,
+         selection, stale_selection] = std::array::from_fn(|_| frame());
     assert!(input.read(&mut [0]).unwrap() == 0);
     let array = |data: Vec<u8>| -> [u8; 32] {
         data.try_into().unwrap_or_else(|_| panic!("wrong fixture width"))
@@ -27,6 +28,18 @@ fn main() {
     assert!(present(&credential, &changed).unwrap() == b"refuse ballot.replacement");
     assert!(present(&[], &evidence).unwrap() == b"refuse row.body-digest");
     assert!(matches!(present(&vec![0; 1048577], &evidence), Err(2)));
+    let select = |bytes: &[u8]| draft::select(&pin, &code, &handle, &credential, &seed, bytes, &evidence);
+    assert!(matches!(select(&stale_selection), Ok(Begin::Refused(r)) if r == b"refuse ballot.state"));
+    assert!(matches!(select(&vec![0; 163841]), Err(2)));
+    let selected = || {
+        let Begin::Ready(d) = select(&selection).unwrap() else { panic!("selection refused") };
+        assert!(review.starts_with(b"SVP1"));
+        assert!(d.tracker() == &review[4..36]);
+        assert!(d.signing_input() == &review[36..]);
+        d
+    };
+    assert!(selected().finish(&pin, &code, &evidence, &signature).unwrap() == submission);
+    assert!(selected().cancel().unwrap() == b"cancelled");
     let run = |choices: &[u8]| draft::begin(&pin, &code, &handle, &credential, &seed, choices, &evidence);
     assert!(matches!(run(&[]), Ok(Begin::Refused(r)) if r.starts_with(b"refuse ")));
     assert!(matches!(run(&vec![0; 163841]), Err(2)));

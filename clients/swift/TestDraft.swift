@@ -47,11 +47,25 @@ extension SafeVote {
         public static func begin(definitionPin: Data, electionCode: Data, handle: Data,
                                  credential: Data, seed: Data, choices: Data,
                                  evidence: Data) throws -> Start {
+            try start([definitionPin, electionCode, handle, credential, seed, choices, evidence],
+                      selection: false)
+        }
+
+        /// Review a compact UTF-8 sv2/select/1 envelope bound to the displayed
+        /// presentation. Keep these bytes private and supply a fresh seed.
+        public static func select(definitionPin: Data, electionCode: Data, handle: Data,
+                                  credential: Data, seed: Data, selection: Data,
+                                  evidence: Data) throws -> Start {
+            try start([definitionPin, electionCode, handle, credential, seed, selection, evidence],
+                      selection: true)
+        }
+
+        private static func start(_ fields: [Data], selection: Bool) throws -> Start {
             var token: OpaquePointer?
             defer { if let token { safevote_draft_free_v1(token) } }
-            let fields = [definitionPin, electionCode, handle, credential, seed, choices, evidence]
+            let operation = selection ? safevote_draft_select_v1 : safevote_draft_begin_v1
             let reply = try call(fields) { b, output, count in
-                safevote_draft_begin_v1(
+                operation(
                     b[0].baseAddress, b[0].count, b[1].baseAddress, b[1].count,
                     b[2].baseAddress, b[2].count, b[3].baseAddress, b[3].count,
                     b[4].baseAddress, b[4].count, b[5].baseAddress, b[5].count,

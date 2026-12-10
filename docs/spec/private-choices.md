@@ -55,7 +55,10 @@ selected option IDs for each contest **in display order**. Explicitly
 skipping a contest sends its ID with an empty list. Keep every input
 in memory only.
 
-The worker snapshots the inputs and uses WebCrypto to hash the presentation.
+The [native bindings](../clients.md#private-session-bindings) accept the
+same envelope as bytes. The host hashes the original presentation and
+writes the JSON in memory. In the browser, the worker receives a snapshot
+of the inputs and uses WebCrypto to hash the presentation.
 The private `draft_select` entry takes the same fields as `draft_begin`,
 with a compact UTF-8 JSON array in place of the choice packet.
 

@@ -14,6 +14,7 @@ LIB = ROOT / "build" / ("libsafevote.dylib" if sys.platform == "darwin" else "li
 P, N = c.c_void_p, c.c_size_t
 OUTPUTS = [c.POINTER(P), c.POINTER(N)]
 BEGIN = ("pin", "code", "handle", "credential", "seed", "choices", "evidence")
+SELECT = ("pin", "code", "handle", "credential", "seed", "selection", "evidence")
 PRESENT = ("pin", "code", "handle", "credential", "evidence")
 FINISH = ("pin", "code", "evidence", "signature")
 ARGUMENT, TOO_LARGE = 1, 2
@@ -39,6 +40,7 @@ class NativeDraft(unittest.TestCase):
         for name, args in [
             ("present", [P, N] * len(PRESENT)),
             ("begin", [P, N] * len(BEGIN) + [c.POINTER(P)]),
+            ("select", [P, N] * len(SELECT) + [c.POINTER(P)]),
             ("finish", [P] + [P, N] * len(FINISH)),
             ("cancel", [P]),
         ]:
@@ -68,17 +70,18 @@ class NativeDraft(unittest.TestCase):
         finally:
             self.lib.safevote_free_v1(data)
 
-    def begin(self, expected=None, status=0, **changes):
+    def begin(self, expected=None, status=0, *, interactive=False, **changes):
         token = P(1)
-        reply = self.reply(self.lib.safevote_draft_begin_v1,
-                           *self.arguments(BEGIN, **changes), c.byref(token), status=status)
+        fn = self.lib.safevote_draft_select_v1 if interactive else self.lib.safevote_draft_begin_v1
+        args = self.arguments(SELECT if interactive else BEGIN, **changes)
+        reply = self.reply(fn, *args, c.byref(token), status=status)
         if expected is not None or status:
             self.assertIsNone(token.value)
-            self.assertEqual(reply, expected)
+            self.assertTrue(reply == expected, "unexpected review refusal")
             return None
         self.assertTrue(token.value and token.value != 1)
         self.addCleanup(self.lib.safevote_draft_free_v1, token)
-        self.assertEqual(reply, self.f["review"])
+        self.assertTrue(reply == self.f["review"], "review mismatch")
         return token
 
     def finish(self, token, status=0, **changes):
@@ -105,6 +108,33 @@ class NativeDraft(unittest.TestCase):
             with self.subTest(field=field, expected=expected):
                 args = self.arguments(PRESENT, **{field: bad})
                 self.assertEqual(self.reply(present, *args, status=status), expected)
+
+    def test_selection(self):
+        # Both private input formats must produce exactly the signed candidate.
+        token = self.begin(interactive=True)
+        self.assertTrue(self.finish(token) == self.f["submission"], "candidate mismatch")
+        self.assertEqual(self.cancel(token), CONSUMED)
+        pending = self.begin(interactive=True)
+        self.assertEqual(self.cancel(pending), b"cancelled")
+        self.assertEqual(self.finish(pending), CONSUMED)
+
+    def test_selection_refusals(self):
+        for name in ("pin", "code", "handle", "seed"):
+            self.begin(interactive=True, status=ARGUMENT, **{name: bytes(31)})
+        for name, cap in [("credential", 1 << 20), ("selection", 160 << 10), ("evidence", 16 << 20)]:
+            self.begin(interactive=True, status=TOO_LARGE, **{name: bytes(cap + 1)})
+            self.begin(interactive=True, status=ARGUMENT, **{name: None})
+        self.reply(self.lib.safevote_draft_select_v1, *self.arguments(SELECT), None, status=ARGUMENT)
+        self.begin(b"refuse ballot.state", interactive=True, selection=self.f["staleSelection"])
+        self.begin(b"refuse ballot.replacement", interactive=True, evidence=self.f["changedEvidence"])
+        raw = self.f["selection"]
+        for bad in (b"", bytes(160 << 10), self.f["choices"], raw + b" ", raw + b"\xff"):
+            self.begin(b"refuse invalid-wire", interactive=True, selection=bad)
+        self.begin(b"refuse ballot.overvote", interactive=True,
+                   selection=raw.replace(b'["yes"]', b'["yes","no"]'))
+        self.begin(b"refuse ballot.option", interactive=True,
+                   selection=raw.replace(b'["yes"]', b'["unknown"]'))
+        self.begin(b"refuse invalid-wire", choices=raw)
 
     def test_independent_buffers(self):
         # Destroy the borrowed inputs. The review bytes remain caller-owned

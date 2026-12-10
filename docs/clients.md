@@ -258,7 +258,20 @@ Python and Rust expose `present` alongside the session entry points below.
 The [presentation schema](spec/private-choices.md#ballot-presentation)
 defines the returned UTF-8 JSON. Check for a logical refusal first.
 Free the native output with `safevote_free_v1`. Presentation creates no
-draft handle. To prepare and sign a synthetic ballot, proceed as follows.
+draft handle.
+
+Native callers can use `safevote_draft_select_v1` to prepare from the
+[interactive selection envelope](spec/private-choices.md#interactive-selection).
+It has the argument order and ownership rules of `safevote_draft_begin_v1`
+below. Its sixth field is compact UTF-8 JSON instead of canonical CBOR.
+Hash the original presentation bytes before rendering, keep that digest
+with the choices and supply the rows in screen order. Do not parse and
+re-serialize the presentation for hashing. Use a JSON writer with no
+whitespace and no slash escaping. The native bindings take the envelope
+as bytes. The browser helper hashes and frames its input in the bridge.
+In both cases Lean verifies the binding and orders the contests.
+
+To prepare from canonical CBOR and sign a synthetic ballot, proceed as follows.
 
 1. Call `safevote_draft_begin_v1` with the definition pin, election code,
    public handle, canonical current credential, fresh 32-byte seed,
@@ -298,16 +311,18 @@ signed test through every private binding. For a subset, run `make native`
 then `./scripts/check-draft-clients.sh swift kotlin`, for example. These
 tests run on the host OS. They do not exercise iOS or Android hardware.
 
-| Host | Start | Lifetime |
+| Host | Start from CBOR or display order | Lifetime |
 | --- | --- | --- |
-| [Swift](../clients/swift/TestDraft.swift) | `SafeVote.TestDraft.begin` | A ready object owns the review. Copies share one handle. ARC releases it. |
-| [Kotlin](../clients/kotlin/SyntheticDraft.kt) | `SyntheticDraft.withReview` | Complete or cancel inside the callback. Returning or throwing releases the handle, even if a reference escaped. |
-| [Python](../clients/python/safevote_draft.py) | `SyntheticDrafts(library).begin` | Use the returned draft as a context manager. Refusals are bytes. Close an abandoned draft. |
-| [Rust](../clients/rust/safevote_draft.rs) | `safevote::draft::begin` | Ship both Rust files. Finish and cancel consume ownership. Dropping an unused draft releases it. |
-| [Browser](../wasm/README.md#private-format-2-review) | `beginDraft` | One dedicated worker per review. Abort the worker if the user leaves. |
+| [Swift](../clients/swift/TestDraft.swift) | `SafeVote.TestDraft.begin` or `SafeVote.TestDraft.select` | A ready object owns the review. Copies share one handle. ARC releases it. |
+| [Kotlin](../clients/kotlin/SyntheticDraft.kt) | `SyntheticDraft.withReview` or `SyntheticDraft.withSelection` | Complete or cancel inside the callback. Returning or throwing releases the handle, even if a reference escaped. |
+| [Python](../clients/python/safevote_draft.py) | `SyntheticDrafts(library).begin` or `SyntheticDrafts(library).select` | Use the returned draft as a context manager. Refusals are bytes. Close an abandoned draft. |
+| [Rust](../clients/rust/safevote_draft.rs) | `safevote::draft::begin` or `safevote::draft::select` | Ship both Rust files. Finish and cancel consume ownership. Dropping an unused draft releases it. |
+| [Browser](../wasm/README.md#private-format-2-review) | `beginDraft` or `beginSelection` | One dedicated worker per review. Abort the worker if the user leaves. |
 
 The [fixture](../tests/draft-fixture.ts) contains only synthetic data.
 Each host must reproduce the expected signing input, tracker and complete
-candidate and refuse an intervening change to the witnessed prefix.
+candidate through both entry points. The interactive path must also
+refuse a stale presentation digest. Completion checks for an intervening
+change to the witnessed prefix.
 The platform supplies its own fresh seed for each new draft. The fixture's
 fixed seed and signature are for known-answer tests only.

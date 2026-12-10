@@ -18,8 +18,10 @@ extern lean_obj_res initialize_safevote_SafeVote_Format2_Review(uint8_t builtin)
 extern lean_obj_res initialize_safevote_SafeVote_Format2_PrivateDraft(uint8_t builtin);
 extern lean_obj_res safevote_lean_draft_present_v1(lean_obj_arg, lean_obj_arg, lean_obj_arg,
                                                   lean_obj_arg, lean_obj_arg);
-extern lean_obj_res safevote_lean_draft_begin_v1(lean_obj_arg, lean_obj_arg, lean_obj_arg, lean_obj_arg,
-                                                lean_obj_arg, lean_obj_arg, lean_obj_arg);
+typedef lean_obj_res draft_prepare_fn(lean_obj_arg, lean_obj_arg, lean_obj_arg, lean_obj_arg,
+                                      lean_obj_arg, lean_obj_arg, lean_obj_arg);
+extern draft_prepare_fn safevote_lean_draft_begin_v1;
+extern draft_prepare_fn safevote_lean_draft_select_v1;
 extern lean_obj_res safevote_lean_draft_finish_v1(lean_obj_arg, lean_obj_arg, lean_obj_arg,
                                                  lean_obj_arg, lean_obj_arg);
 extern lean_obj_res safevote_lean_draft_cancel_v1(lean_obj_arg);
@@ -440,7 +442,8 @@ int safevote_draft_present_v1(const uint8_t *definition_pin, size_t definition_p
     return status;
 }
 
-int safevote_draft_begin_v1(const uint8_t *definition_pin, size_t definition_pin_len,
+static int draft_prepare(draft_prepare_fn *prepare,
+                            const uint8_t *definition_pin, size_t definition_pin_len,
                             const uint8_t *election_code, size_t election_code_len,
                             const uint8_t *handle, size_t handle_len,
                             const uint8_t *credential, size_t credential_len,
@@ -459,7 +462,7 @@ int safevote_draft_begin_v1(const uint8_t *definition_pin, size_t definition_pin
     if (choices_len > SAFEVOTE_DRAFT_MAX_CHOICES_BYTES_V1) return SAFEVOTE_TOO_LARGE;
     status = attach();
     if (status != SAFEVOTE_RESPONSE) return status;
-    lean_object *pair = safevote_lean_draft_begin_v1(
+    lean_object *pair = prepare(
         draft_bytes(definition_pin, definition_pin_len), draft_bytes(election_code, election_code_len),
         draft_bytes(handle, handle_len), draft_bytes(credential, credential_len),
         draft_bytes(seed, seed_len), draft_bytes(choices, choices_len), draft_bytes(evidence, evidence_len));
@@ -483,6 +486,36 @@ int safevote_draft_begin_v1(const uint8_t *definition_pin, size_t definition_pin
     }
     lean_dec_ref(pair);
     return status;
+}
+
+int safevote_draft_begin_v1(const uint8_t *definition_pin, size_t definition_pin_len,
+                            const uint8_t *election_code, size_t election_code_len,
+                            const uint8_t *handle, size_t handle_len,
+                            const uint8_t *credential, size_t credential_len,
+                            const uint8_t *seed, size_t seed_len,
+                            const uint8_t *choices, size_t choices_len,
+                            const uint8_t *evidence, size_t evidence_len,
+                            safevote_draft_v1 **draft,
+                            uint8_t **response, size_t *response_len) {
+    return draft_prepare(safevote_lean_draft_begin_v1, definition_pin, definition_pin_len,
+                         election_code, election_code_len, handle, handle_len, credential, credential_len,
+                         seed, seed_len, choices, choices_len, evidence, evidence_len, draft,
+                         response, response_len);
+}
+
+int safevote_draft_select_v1(const uint8_t *definition_pin, size_t definition_pin_len,
+                            const uint8_t *election_code, size_t election_code_len,
+                            const uint8_t *handle, size_t handle_len,
+                            const uint8_t *credential, size_t credential_len,
+                            const uint8_t *seed, size_t seed_len,
+                            const uint8_t *selection, size_t selection_len,
+                            const uint8_t *evidence, size_t evidence_len,
+                            safevote_draft_v1 **draft,
+                            uint8_t **response, size_t *response_len) {
+    return draft_prepare(safevote_lean_draft_select_v1, definition_pin, definition_pin_len,
+                         election_code, election_code_len, handle, handle_len, credential, credential_len,
+                         seed, seed_len, selection, selection_len, evidence, evidence_len, draft,
+                         response, response_len);
 }
 
 /* A valid handle implies process initialization succeeded. Even if this

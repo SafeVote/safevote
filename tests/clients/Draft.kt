@@ -29,6 +29,8 @@ fun main() {
     val submission = input.frame(packet)
     val changedEvidence = input.frame(packet)
     val presentation = input.frame(packet)
+    val selection = input.frame(160 shl 10)
+    val staleSelection = input.frame(160 shl 10)
     check(input.read() == -1)
 
     fun present(voter: ByteArray = handle, history: ByteArray = evidence) =
@@ -49,6 +51,18 @@ fun main() {
         expectFailure<IllegalStateException> { submit() }
         expectFailure<IllegalStateException> { cancel() }
     }
+
+    fun select(bytes: ByteArray) =
+        SyntheticDraft.withSelection(pin, code, handle, credential, seed, bytes, evidence) { raw, draft ->
+            check(raw.contentEquals(review))
+            draft.submit().also { draft.closed() }
+        }
+    check(select(selection).contentEquals(submission))
+    val stale = SyntheticDraft.withSelection(pin, code, handle, credential, seed, staleSelection, evidence) {
+        _, _ -> error("unexpected review")
+    }
+    check(stale.decodeToString() == "refuse ballot.state")
+    expectFailure<IllegalArgumentException> { select(ByteArray((160 shl 10) + 1)) }
 
     check(begin { draft -> draft.submit().also { draft.closed() } }.contentEquals(submission))
     check(begin { draft -> draft.cancel().also { draft.closed() } }.decodeToString() == "cancelled")

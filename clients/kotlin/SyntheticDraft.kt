@@ -32,11 +32,32 @@ class SyntheticDraft private constructor() {
             definitionPin: ByteArray, electionCode: ByteArray, handle: ByteArray,
             credential: ByteArray, seed: ByteArray, choices: ByteArray, evidence: ByteArray,
             review: (ByteArray, SyntheticDraft) -> ByteArray
+        ): ByteArray = withDraft(review) { draft ->
+            draft.beginNative(definitionPin, electionCode, handle,
+                credential, seed, choices, evidence, draft.slot)
+        }
+
+        /**
+         * Supply a private compact UTF-8 sv2/select/1 envelope bound to the
+         * displayed presentation and a fresh seed. As with withReview, the
+         * callback runs only on success and owns the session until it returns.
+         */
+        fun withSelection(
+            definitionPin: ByteArray, electionCode: ByteArray, handle: ByteArray,
+            credential: ByteArray, seed: ByteArray, selection: ByteArray, evidence: ByteArray,
+            review: (ByteArray, SyntheticDraft) -> ByteArray
+        ): ByteArray = withDraft(review) { draft ->
+            draft.selectNative(definitionPin, electionCode, handle,
+                credential, seed, selection, evidence, draft.slot)
+        }
+
+        private inline fun withDraft(
+            review: (ByteArray, SyntheticDraft) -> ByteArray,
+            start: (SyntheticDraft) -> ByteArray
         ): ByteArray {
             val draft = SyntheticDraft()
             try {
-                val reply = draft.beginNative(definitionPin, electionCode, handle,
-                    credential, seed, choices, evidence, draft.slot)
+                val reply = start(draft)
                 return if (draft.slot[0] == 0L) reply else review(reply, draft)
             } finally {
                 draft.release()
@@ -76,6 +97,9 @@ class SyntheticDraft private constructor() {
 
     private external fun beginNative(pin: ByteArray, code: ByteArray, handle: ByteArray,
         credential: ByteArray, seed: ByteArray, choices: ByteArray, evidence: ByteArray,
+        slot: LongArray): ByteArray
+    private external fun selectNative(pin: ByteArray, code: ByteArray, handle: ByteArray,
+        credential: ByteArray, seed: ByteArray, selection: ByteArray, evidence: ByteArray,
         slot: LongArray): ByteArray
     private external fun finishNative(ptr: Long, pin: ByteArray, code: ByteArray,
         evidence: ByteArray, signature: ByteArray): ByteArray

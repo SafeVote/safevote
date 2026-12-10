@@ -37,6 +37,8 @@ export function draftFixture(): {
   submission: Buffer;
   changedEvidence: Buffer;
   presentation: Buffer;
+  selection: Buffer;
+  staleSelection: Buffer;
 } {
   const fields = definitionLines("tests/fixtures/amended-audit.txt");
   const raw = (i: number) => item(fields, i);
@@ -122,5 +124,11 @@ export function draftFixture(): {
     ]),
     changedEvidence: valid,
     presentation,
+    selection: Buffer.from(
+      JSON.stringify(["sv2/select/1", hex(sha256(presentation)), [["city", ["yes"]]]]),
+    ),
+    staleSelection: Buffer.from(
+      JSON.stringify(["sv2/select/1", "0".repeat(64), [["city", ["yes"]]]]),
+    ),
   };
 }

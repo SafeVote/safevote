@@ -1,4 +1,4 @@
-// Twelve synthetic test fields arrive on stdin. No signing keys, file output
+// Fourteen synthetic test fields arrive on stdin. No signing keys, file output
 // or diagnostics containing packet bytes. Exit nonzero on any mismatch.
 import Foundation
 
@@ -34,7 +34,7 @@ struct SwiftDraftTest {
         let pin = try next(), code = try next(), handle = try next(), credential = try next()
         let seed = try next(), choices = try next(), evidence = try next(), signature = try next()
         let review = try next(), submission = try next(), changed = try next()
-        let presentation = try next()
+        let presentation = try next(), selection = try next(), staleSelection = try next()
         try require(pos == input.count)
         let consumed = Data("refuse session.consumed".utf8)
 
@@ -64,6 +64,20 @@ struct SwiftDraftTest {
             try draft.finish(definitionPin: definition, electionCode: code,
                              evidence: history, signature: sig)
         }
+        func select(_ bytes: Data) throws -> Draft.Start {
+            try Draft.select(definitionPin: pin, electionCode: code, handle: handle,
+                             credential: credential, seed: seed, selection: bytes, evidence: evidence)
+        }
+        guard case .refused(let mismatch) = try select(staleSelection),
+              case .ready(let selected) = try select(selection) else {
+            throw Failure.mismatch(#line)
+        }
+        try require(mismatch == Data("refuse ballot.state".utf8))
+        try require(selected.review == review)
+        try require(try finish(selected) == submission)
+        try require(try selected.cancel() == consumed)
+        try transport(2) { _ = try select(Data(count: 160 * 1024 + 1)) }
+
         try transport(1) { _ = try begin(draw: Data(count: 31)) }
         try transport(2) { _ = try begin(selection: Data(count: 160 * 1024 + 1)) }
         guard case .refused(let malformed) = try begin(selection: choices + Data([0])),

@@ -23,7 +23,7 @@ typedef struct safevote_draft_v1 safevote_draft_v1;
    Logical refusals for all calls are UTF-8 "refuse <code>".
 
    Present verifies the account and returns the available ballot as UTF-8
-   JSON. No choices, seed or session are needed. Begin checks the inputs again. */
+   JSON. No choices, seed or session are needed. Both review calls recheck inputs. */
 int safevote_draft_present_v1(const uint8_t *definition_pin, size_t definition_pin_len,
                               const uint8_t *election_code, size_t election_code_len,
                               const uint8_t *handle, size_t handle_len,
@@ -32,7 +32,7 @@ int safevote_draft_present_v1(const uint8_t *definition_pin, size_t definition_p
                               uint8_t **response, size_t *response_len);
 
 /* A successful review also sets *draft to an owned opaque handle. All other
-   begin outcomes leave *draft NULL. Supply distinct output slots.
+   begin or select outcomes leave *draft NULL. Supply distinct output slots.
    Review replies are "SVP1" + 32 tracker bytes + the exact signing input. */
 int safevote_draft_begin_v1(const uint8_t *definition_pin, size_t definition_pin_len,
                             const uint8_t *election_code, size_t election_code_len,
@@ -40,6 +40,21 @@ int safevote_draft_begin_v1(const uint8_t *definition_pin, size_t definition_pin
                             const uint8_t *credential, size_t credential_len,
                             const uint8_t *seed, size_t seed_len,
                             const uint8_t *choices, size_t choices_len,
+                            const uint8_t *evidence, size_t evidence_len,
+                            safevote_draft_v1 **draft,
+                            uint8_t **response, size_t *response_len);
+
+/* Same ownership, bounds and review result as begin. Replace the canonical
+   choice packet with the compact UTF-8 JSON array from docs/spec/private-choices.md:
+   ["sv2/select/1","<lowercase SHA-256 hex of exact presentation bytes>",rows].
+   Supply one [contestId, [selectedOptionId,...]] row per displayed contest
+   in display order. Keep these bytes private, even when the call fails. */
+int safevote_draft_select_v1(const uint8_t *definition_pin, size_t definition_pin_len,
+                            const uint8_t *election_code, size_t election_code_len,
+                            const uint8_t *handle, size_t handle_len,
+                            const uint8_t *credential, size_t credential_len,
+                            const uint8_t *seed, size_t seed_len,
+                            const uint8_t *selection, size_t selection_len,
                             const uint8_t *evidence, size_t evidence_len,
                             safevote_draft_v1 **draft,
                             uint8_t **response, size_t *response_len);

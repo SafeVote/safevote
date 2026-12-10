@@ -4,7 +4,10 @@ import { onBackground } from "./draft-lifecycle.ts";
 import { beginDraft, presentDraft } from "./draft-worker.ts";
 
 export type Sample = Record<
-  Exclude<keyof ReturnType<typeof draftFixture>, "changedEvidence">,
+  Exclude<
+    keyof ReturnType<typeof draftFixture>,
+    "changedEvidence" | "selection" | "staleSelection"
+  >,
   string
 > & {
   wasmSha256: string;

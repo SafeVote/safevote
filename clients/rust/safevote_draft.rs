@@ -16,6 +16,13 @@ unsafe extern "C" {
         evidence: *const u8, evidence_len: usize,
         draft: *mut *mut c_void, reply: *mut *mut u8, len: *mut usize,
     ) -> c_int;
+    fn safevote_draft_select_v1(
+        pin: *const u8, pin_len: usize, code: *const u8, code_len: usize,
+        handle: *const u8, handle_len: usize, credential: *const u8, credential_len: usize,
+        seed: *const u8, seed_len: usize, selection: *const u8, selection_len: usize,
+        evidence: *const u8, evidence_len: usize,
+        draft: *mut *mut c_void, reply: *mut *mut u8, len: *mut usize,
+    ) -> c_int;
     fn safevote_draft_finish_v1(
         draft: *mut c_void, pin: *const u8, pin_len: usize, code: *const u8, code_len: usize,
         evidence: *const u8, evidence_len: usize, signature: *const u8, signature_len: usize,
@@ -35,7 +42,7 @@ unsafe impl Send for Token {}
 
 impl Drop for Token {
     fn drop(&mut self) {
-        // SAFETY: begin transferred exactly one handle. No call outlives self.
+        // SAFETY: begin or select transferred exactly one handle. No call outlives self.
         unsafe { safevote_draft_free_v1(self.0.as_ptr()) }
     }
 }
@@ -76,15 +83,41 @@ pub fn begin(
     pin: &[u8; 32], code: &[u8; 32], handle: &[u8; 32], credential: &[u8],
     seed: &[u8; 32], choices: &[u8], evidence: &[u8],
 ) -> Result<Begin, c_int> {
+    start(pin, code, handle, credential, seed, Packet::Choices(choices), evidence)
+}
+
+/// Open the same single-use review with a compact UTF-8 sv2/select/1 envelope.
+/// Lean checks the presentation digest and maps display order to ballot order.
+pub fn select(
+    pin: &[u8; 32], code: &[u8; 32], handle: &[u8; 32], credential: &[u8],
+    seed: &[u8; 32], selection: &[u8], evidence: &[u8],
+) -> Result<Begin, c_int> {
+    start(pin, code, handle, credential, seed, Packet::Selection(selection), evidence)
+}
+
+enum Packet<'a> {
+    Choices(&'a [u8]),
+    Selection(&'a [u8]),
+}
+
+fn start(
+    pin: &[u8; 32], code: &[u8; 32], handle: &[u8; 32], credential: &[u8],
+    seed: &[u8; 32], packet: Packet<'_>, evidence: &[u8],
+) -> Result<Begin, c_int> {
+    let open = match packet {
+        Packet::Choices(_) => safevote_draft_begin_v1,
+        Packet::Selection(_) => safevote_draft_select_v1,
+    };
+    let (Packet::Choices(bytes) | Packet::Selection(bytes)) = packet;
     let mut raw = ptr::null_mut();
     let mut output = ptr::null_mut();
     let mut len = 0;
     // SAFETY: the slices remain valid for the call and all output slots are distinct.
     let status = unsafe {
-        safevote_draft_begin_v1(
+        open(
             pin.as_ptr(), pin.len(), code.as_ptr(), code.len(),
             handle.as_ptr(), handle.len(), credential.as_ptr(), credential.len(),
-            seed.as_ptr(), seed.len(), choices.as_ptr(), choices.len(),
+            seed.as_ptr(), seed.len(), bytes.as_ptr(), bytes.len(),
             evidence.as_ptr(), evidence.len(), &mut raw, &mut output, &mut len,
         )
     };

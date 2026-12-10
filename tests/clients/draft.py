@@ -18,7 +18,7 @@ def frame():
 
 
 (pin, code, handle, credential, seed, choices, evidence, signature, review, submission,
- changed, presentation) = (frame() for _ in range(12))
+ changed, presentation, selection, stale_selection) = (frame() for _ in range(14))
 assert not sys.stdin.buffer.read(1)
 api = SyntheticDrafts(sys.argv[1])
 spent = b"refuse session.consumed"
@@ -29,6 +29,10 @@ def begin():
     assert isinstance(d, Draft)
     assert b"SVP1" + d.tracker + d.signing_input == review
     return d
+
+
+def select(packet):
+    return api.select(pin, code, handle, credential, seed, packet, evidence)
 
 
 def finish(d):
@@ -44,6 +48,22 @@ except ValueError:
     pass
 else:
     raise AssertionError("accepted short handle")
+assert select(stale_selection) == b"refuse ballot.state"
+try:
+    select(bytes(163841))
+except ValueError:
+    pass
+else:
+    raise AssertionError("accepted oversize selection")
+with select(selection) as draft:
+    assert b"SVP1" + draft.tracker + draft.signing_input == review
+    assert finish(draft) == submission
+    assert finish(draft) == spent
+    assert draft.cancel() == spent
+with select(selection) as draft:
+    assert draft.cancel() == b"cancelled"
+    assert finish(draft) == spent
+
 assert api.begin(pin, code, handle, credential, seed, b"", evidence).startswith(b"refuse ")
 with begin() as draft:
     assert finish(draft) == submission
