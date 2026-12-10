@@ -85,6 +85,41 @@ theorem guarded_inputs {m a e : Nat}
   · rw [zero]; exact Nat.pow_pos (by decide)
   · exact (Nat.log2_lt zero).mp exponent
 
+private def GoodModulus (n : Nat) : Prop := 2 ^ 4095 ≤ n ∧ n % 2 = 1
+
+set_option exponentiation.threshold 4096 in
+private theorem modulus_bits : GoodModulus p := by
+  unfold p ElectionGuard.standardGroup
+  dsimp only
+  change GoodModulus (num (limbBytes _))
+  rewrite [num_limbBytes]
+  unfold GoodModulus
+  decide +kernel
+
+set_option exponentiation.threshold 4096 in
+/-- The fixed group modulus passes the two numerical context guards
+    (bit length and low bit) used in the benchmark. -/
+theorem context_guards : p.log2 = 4095 ∧ p.toUInt32 &&& 1 = 1 := by
+  have bits : 2 ^ 4095 ≤ p ∧ p % 2 = 1 := modulus_bits
+  have upper := p_fits
+  rw [show (256 : Nat) = 2 ^ 8 by decide, ← Nat.pow_mul] at upper
+  have pos := Nat.ne_of_gt p_pos
+  refine ⟨Nat.le_antisymm (Nat.le_of_lt_succ ((Nat.log2_lt pos).mpr upper))
+    ((Nat.le_log2 pos).mpr bits.1), ?_⟩
+  apply UInt32.toNat_inj.mp
+  rw [UInt32.toNat_and, UInt32.toNat_one, Nat.and_one_is_mod, Nat.toUInt32_eq,
+    UInt32.toNat_ofNat', Nat.mod_mod_of_dvd _ (by decide : 2 ∣ 2 ^ 32)]
+  exact bits.2
+
+/-- This includes zero, every scalar below q, and q itself in the public
+    subgroup membership check. The base must already be reduced. -/
+theorem power_guards {a e : Nat} (base : a < p) (exponent : e ≤ q) :
+    p.log2 = 4095 ∧ p.toUInt32 &&& 1 = 1 ∧ a < p ∧ e.log2 < 256 := by
+  refine ⟨context_guards.1, context_guards.2, base, ?_⟩
+  by_cases zero : e = 0
+  · rw [zero]; decide
+  · exact (Nat.log2_lt zero).mpr (Nat.lt_of_le_of_lt exponent q_fits)
+
 /-- Numerical part of the precomputed 4096-bit exponentiation contract
     with a 256-bit exponent bound. The modulus represents the value in
     the Montgomery context. Live, separate buffers and a valid context
@@ -109,7 +144,7 @@ theorem power_eq {run : List UInt32 → List UInt32 → List UInt32 → List UIn
   have hm := (roundtrip_iff p 128).mpr fits
   have ha := (roundtrip_iff a 128).mpr (Nat.lt_trans base fits)
   have he := (roundtrip_iff e 8).mpr exponent
-  have odd : p % 2 = 1 := by decide +kernel
+  have odd : p % 2 = 1 := modulus_bits.2
   have h := spec (words p 128) (words a 128) (words e 8)
     (length_words ..) (length_words ..) (length_words ..)
   rw [hm, ha, he] at h
@@ -118,5 +153,19 @@ theorem power_eq {run : List UInt32 → List UInt32 → List UInt32 → List UIn
   rw [eq, len] at out
   rw [power, Nat.powMod_def]
   exact out.symm
+
+set_option exponentiation.threshold 4096 in
+/-- Exact reconstruction under the numerical backend contract. This does
+    not assert that a particular C implementation satisfies that contract. -/
+theorem assemble_power {run : List UInt32 → List UInt32 → List UInt32 → List UInt32}
+    (spec : PowerContract run) {a e : Nat} (base : a < p) (exponent : e ≤ q) :
+    assemble (run (words p 128) (words a 128) (words e 8)) = power a e := by
+  obtain ⟨width, _, _, fits⟩ := power_guards base exponent
+  have modulus := (guarded_inputs width base fits).1
+  have reduced : power a e < p := by
+    rw [power, Nat.powMod_def]
+    exact Nat.mod_lt _ p_pos
+  rw [power_eq spec base (Nat.lt_of_le_of_lt exponent q_fits)]
+  exact (roundtrip_iff _ _).mpr (Nat.lt_trans reduced ((roundtrip_iff _ _).mp modulus))
 
 end SafeVote.Profile.FixedWords
