@@ -3,21 +3,42 @@
 ## 6.1 Header and parts
 
 A ballot is a small signed **header** plus one content-addressed **part** per
-contest. The header (`ballot-header`, [schema](schema.cddl)) carries the
-context `H_K`, the handle, the credential id, the revision, the style, the
-voter tag, the list of `[contestId, partDigest]` pairs, and the voting-key
-signature over the [tracker](03-context-hashing.md#34-the-tracker). The tracker
-is the hash of the header without the signature; it fixes every part.
+contest. The header (`ballot-header`, [schema](schema.cddl)) is
+
+```
+[voterTag, credentialId, revision, styleId, parts, signature]
+```
+
+- `voterTag` is `["public", handle]`: the voter's handle in clear. It is the
+  only place the header carries the handle, and it is inside `H_B` and inside
+  the tracker, so both bind the handle. (A second form is reserved,
+  [§8.5](08-lifecycle.md).)
+- `credentialId` names the credential that signs; `revision` is the ballot's
+  number for this handle ([§8.3](08-lifecycle.md)); `styleId` is the voter's
+  style.
+- `parts` is the list of `[contestId, partDigest]` pairs, in the definition's
+  contest order.
+- `signature` is the voting-key signature over the
+  [tracker](03-context-hashing.md#34-the-tracker). The tracker is the id of
+  the header: the hash of everything above under the election code. It fixes
+  every part.
 
 Parts let a long ballot be streamed and verified in pieces, published per
-contest, and given different tally paths. The verifier checks that the set of
-`contestId`s is exactly the contests of the voter's style, and that each
-`partDigest` is the SHA-256 of the corresponding part body.
+contest, and given different tally paths.
 
-A ballot part (`ballot-part`) holds, for its contest: the `columns` (one
-ciphertext per option in canonical order), a `selection` proof per column, an
-optional `limit` proof, optional `ranks` proofs, and an optional `writeIn`
-field.
+**What the intake and the verifier check of a header.** The handle is on the
+roll; `credentialId` is the current credential of that handle at the ballot's
+position in the log ([§5.4](05-roll-credentials.md)), its type is in
+`policy.credentialTypes`, and the signature verifies under it; `styleId` is the
+style of the handle's roll leaf; `revision` is the next revision of the handle
+([§8.3](08-lifecycle.md)); the set of `contestId`s is exactly the contests of
+the style; and each `partDigest` is the body digest of the corresponding part.
+
+A ballot part (`ballot-part`) is `[contestId, columns, selection, limit,
+writeIn]`: the `columns` (one ciphertext per column, in canonical order), one
+`selection` proof per column (§6.4), the `limit` proof where §6.5 requires
+one, and the `writeIn` field where §6.7 requires one. A part is unsigned; its
+header names it by its body digest.
 
 ## 6.2 Randomness
 
@@ -30,58 +51,80 @@ from `(seed, marks, H_B)` for the draft check
 
 ## 6.3 Ciphertexts
 
-A ciphertext is typed: `[ctype, parts]`. The reference type `dl` is exponential
-ElGamal over the suite group: for a mark m, nonce r, and joint key K,
-`parts = [α, β] = [g^r, K^r · g^m]`. Both components MUST be group elements
-(the suite's membership test); every individual pad MUST be non-identity.
+A ciphertext is a list of byte strings, `[+ bstr]`. What the parts are is fixed
+by the contest's **ciphertext type**, named once in the contest
+([§4.2](04-definition-policy.md)); a ballot, a part and a column do not name
+it.
 
-PENDING(ciphertext-registry): a hybrid ciphertext type (a discrete-log part and
-a lattice part) and a commitment-consistent everlasting-privacy type are **one
-registry entry each**, fixed by the post-quantum and hybrid study. The field is
-typed now so they are additive, not a special case.
+The type `pub-elgamal` is exponential ElGamal over the suite group: for a mark
+m, nonce r, and joint key K, the parts are `[α, β] = [g^r, K^r · g^m]`. Both
+MUST be group elements (the suite's membership test), and `α` MUST NOT be the
+identity. The rest of this chapter is written for this type.
 
-## 6.4 Selection proof (0 or 1)
+PENDING(ciphertext-registry): the further ciphertext types — a
+commitment-consistent type for long-term secrecy and a hybrid type with a
+discrete-log part and a lattice part — are **one registry entry each**, fixed
+by the post-quantum and hybrid study.
 
-Each column carries a two-branch Chaum–Pedersen proof that it encrypts 0 or 1,
-as in the current [binary profile](../remote-profile.md) but under the `sv2`
-hash input. For a ciphertext `(α, β)` the verifier recomputes, for t in {0, 1},
+## 6.4 Selection proof (0 to B) on every column
 
-```
-Rt = g^{vt} · α^{ct}          Tt = K^{vt} · (β / g^t)^{ct}
-```
+Each contest has a **column bound** B: the largest value a column may hold. B
+is `optionRange` for a contest that is not ranked — 1 for an ordinary mark,
+more for cumulative or score voting — and `ranksAllowed` for a ranked contest
+(§6.6).
 
-from the proof's responses `vt` and branch challenges `ct`, and requires
-
-```
-c0 + c1  ≡  H("selection", H_B, contestId, j, α, β, R0, T0, R1, T1)   (mod order)
-```
-
-The prover simulates the false branch and runs the real branch honestly, as in
-`SafeVote/Profile/Crypto.lean`. Lean proves this binds the statement
-(`bit_input_fixes`) and is specially sound (`bitOK`).
-
-## 6.5 Selection limit (0 to L) by an L+1 branch proof
-
-A contest states `votesAllowed` = L. Besides the per-column 0/1 proofs, the part
-carries one **limit proof** over the contest aggregate
-`(A, B) = (∏ α, ∏ β)`, proving the encrypted sum lies in `{0, …, L}`. It is
-an (L+1)-branch disjunctive Chaum–Pedersen proof: branch t asserts that
-`(A, B / g^t)` encrypts zero. The verifier recomputes each branch's commitments
-`Rt, Tt` and requires
+Each column carries one **range proof** that it encrypts a value in
+`{0, …, B}`: a disjunctive Chaum–Pedersen proof with B + 1 branches, where
+branch t asserts that `(α, β / g^t)` encrypts zero. The proof is the list of
+its branches, each a pair `[c_t, v_t]` of a challenge and a response; it MUST
+have exactly B + 1 branches. For a ciphertext `(α, β)` the verifier recomputes,
+for t in 0..B,
 
 ```
-Σ_{t=0}^{L} ct  ≡  H("limit", H_B, contestId, L, A, B, R0, T0, …, RL, TL)   (mod order)
+R_t = g^{v_t} · α^{c_t}          T_t = K^{v_t} · (β / g^t)^{c_t}
 ```
+
+and requires
+
+```
+c_0 + … + c_B  ≡  h2s("selection", H_B, contestId, j, B,
+                       [α, β], [[R_0, T_0], …, [R_B, T_B]])     (mod order)
+```
+
+The prover simulates the false branches and runs the true branch honestly, as
+in `SafeVote/Profile/Crypto.lean`. For B = 1 this is the two-branch proof of
+the current [binary profile](../remote-profile.md) under the `sv2` hash input;
+Lean proves that it binds the statement (`bit_input_fixes`) and is specially
+sound (`bitOK`), and the same argument carries to any B.
+
+## 6.5 Selection limit (0 to L)
+
+A contest states `votesAllowed` = L. With c columns, a ballot can hold at most
+c × B votes in the contest. When `L < c × B` and the contest is not ranked, the
+part MUST carry one **limit proof** over the contest aggregate
+`(Aα, Aβ) = (∏ α, ∏ β)`, proving the encrypted sum lies in `{0, …, L}`; in
+every other case it MUST NOT carry one. The limit proof has the shape of §6.4
+with L + 1 branches, and the verifier requires
+
+```
+c_0 + … + c_L  ≡  h2s("limit", H_B, contestId, L,
+                       [Aα, Aβ], [[R_0, T_0], …, [R_L, T_L]])     (mod order)
+```
+
+with `R_t = g^{v_t} · Aα^{c_t}` and `T_t = K^{v_t} · (Aβ / g^t)^{c_t}`.
 
 This is the ElectionGuard 2.1 range-proof shape (§3.3.5, eq. 62), which the
 2.1 change adopted for "lower computational cost and … smaller election
-records". `checkContest` verifies it; `contest_one` generalises to "at most L
-columns encrypt one", proven as `bitOK` is. Consequences:
+records". `checkContest` verifies it; `contest_one` generalises to "the columns
+sum to at most L", proven as `bitOK` is. Consequences:
 
-- **Approval**: set L = option count; no limit proof is needed.
-- **Cumulative / score**: `optionRange` = R > 1; each column carries a range
-  proof 0..R of the same shape, and the limit proof bounds the total.
-- **Undervotes** are reported as votes not used: the per-unit total is
+- **Vote for one, vote for N, limited voting**: B = 1, and the limit proof
+  bounds the number of marks by L, whatever the number of seats.
+- **Approval**, and any contest with at least as many votes as columns: no
+  limit proof.
+- **Cumulative / score**: B = `optionRange` > 1; each column's proof bounds the
+  votes given to one option and the limit proof bounds the total.
+- **Undervotes** are reported as votes not used: per group, the total is
   `L × (counted ballots of styles with the contest) − votes cast`
   ([chapter 10](10-tally.md)).
 - **Blank / abstain**: an option of kind `blank` is a column like any other;
@@ -89,46 +132,62 @@ columns encrypt one", proven as `bitOK` is. Consequences:
 
 ## 6.6 Ranked contests
 
-For a ranked contest, the part carries one ciphertext per candidate holding its
-rank (0 unranked, 1..`ranksAllowed`), each with a range proof 0..`ranksAllowed`
-(label `rank`, [§3.3](03-context-hashing.md#33-per-proof-hash-inputs)). The
-encrypted ballot proves ranges only; the jurisdiction's rule (transfers, ties,
-skipped or repeated rankings) runs in the clear on the
-[open path](10-tally.md), emitting a round-by-round certificate a small checker
-verifies. A long ranking can act as a signature (the "Italian attack"), so
-the measures are a cap on `ranksAllowed`, per-contest independent shuffles where
-no whole-ballot paper is needed, and a reserved tally-path id for round-by-round
-encrypted counting. Ranked contests are specified here but are outside the
-first-use conformance class ([chapter 12](12-verification.md)).
+For a ranked contest, the part has one column per candidate holding its rank
+(0 unranked, 1..`ranksAllowed`), each with the range proof of §6.4 for B =
+`ranksAllowed`, and no limit proof. The encrypted ballot proves ranges only;
+the jurisdiction's rule (transfers, ties, skipped or repeated rankings) runs in
+the clear on the [open path](10-tally.md), emitting a round-by-round
+certificate a small checker verifies. A long ranking can act as a signature
+(the "Italian attack"), so the measures are a cap on `ranksAllowed`,
+per-contest independent shuffles where no whole-ballot paper is needed, and a
+reserved tally-path id for round-by-round encrypted counting. Ranked contests
+are specified here but are outside the first-use conformance class
+([chapter 12](12-verification.md)).
 
-## 6.7 Write-ins (three modes, B2)
+## 6.7 Write-ins (three modes)
 
 `writeIns = [slots, mode, maxBytes]`. The mode is declared per contest and must
 be in `policy.writeInModes`:
 
-- **`registered`**: write-in candidates who filed are ordinary options flagged
-  `write-in`; no new cryptography. The definition accepts a signed option-list
-  amendment before opening.
-- **`counter`**: one extra 0/1 column per slot counts write-in votes; the text
-  travels encrypted beside it (a `writein-field`) and is opened, after a
-  shuffle, only if the write-in total could matter (ElectionGuard §3.3.9–3.3.10).
-- **`open`**: the contest is on the open path and the text is a field of the
-  ballot; the remade paper carries the name and the county adjudicates it.
+- **`registered`**: write-in candidates who filed are ordinary options of kind
+  `write-in`; no new cryptography. They are in the definition when it is
+  locked. `slots` and `maxBytes` are 0.
+- **`counter`** (sum path): one extra column per slot, after the option
+  columns, counts write-in votes like any other column. The text travels
+  encrypted in the part's `writeIn` field and is opened, after a shuffle of
+  its own ([§10.2](10-tally.md)), only if the write-in total could change the
+  outcome. ElectionGuard 2.1 describes the same pair, an encrypted write-in
+  indicator (§3.3.9) and encrypted contest data holding the text (§3.3.10).
+- **`open`** (open path): one column per slot as well, and the text in the
+  `writeIn` field. Both are in the ballot's row of the shuffle, so the remade
+  paper carries the name and the county adjudicates it.
 
-Write-in text is UTF-8 in NFC, at most `maxBytes`, padded to a fixed length so
-its presence does not show. Its embedding into group elements is a suite
-property (§1.3): small integers in the exponent on the integer suite (decoded by
-table lookup), a packing into points on a curve suite. `maxWriteInBytes` in the
-verifier limits bounds it.
+**The text field.** Write-in text is UTF-8 in NFC, at most `maxBytes` bytes,
+without control characters. The `writeIn` field is present exactly when the
+mode is `counter` or `open`, and holds, for each slot in order, the same fixed
+number of ciphertexts whether or not the slot is used, so that a write-in does
+not show. How bytes become ciphertexts is a suite property
+([§1.3](01-notation-suites.md)). On `sv2-int4096` the text is padded with zero
+bytes to `maxBytes`, rounded up to an even number, and cut into chunks of two
+bytes; chunk t of a slot, read as a big-endian integer x, is encrypted as a
+column is, `[g^r, K^r · g^x]`, with r = `nonce(contestId, j, "text:<t>")` for
+the slot's column j ([§3.5](03-context-hashing.md#35-nonce-derivation)). The
+embedding of a curve suite is part of PENDING(curve-suite).
+
+A text ciphertext carries no proof. After opening, a slot's chunks are decoded
+with the table of `g^x` for x from 0 to 65535 and joined; the text is the bytes
+before the first zero byte. If a chunk has no entry in the table, a non-zero
+byte follows a zero byte, or the bytes are not well-formed text, the slot is
+**undecodable**: its column still counts as a write-in vote, without a name.
 
 ## 6.8 Marks and interpretation
 
-The encrypted ballot records the voter's **marks** (which option is marked, a
-rank, write-in text). The **count** is an interpretation function per contest
-type. Rules that span contests (straight party, recall pairs, party-preference
-contests, fusion lines) are `controls` entries with a rule id; on the open path
-they are Lean functions applied in the clear, on the sum path the client applies
-the rule before encrypting and the controlling contest is tallied on its own.
-Identical marks give identical remade paper, so the county's certified scanner
-rule and the engine's interpretation can be compared one for one
-([chapter 10](10-tally.md)).
+The encrypted ballot records the voter's **marks** (which option is marked, how
+many votes an option is given, a rank, write-in text). The **count** is an
+interpretation function per contest type. Rules that span contests (straight
+party, recall pairs, party-preference contests, fusion lines) are `controls`
+entries with a rule id; on the open path they are Lean functions applied in the
+clear, on the sum path the client applies the rule before encrypting and the
+controlling contest is tallied on its own. Identical marks give identical
+remade paper, so the county's certified scanner rule and the engine's
+interpretation can be compared one for one ([chapter 10](10-tally.md)).

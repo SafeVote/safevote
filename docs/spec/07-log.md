@@ -7,23 +7,44 @@ serve and a receipt verifies offline in logarithmic time.
 
 ## 7.1 Entries and the Merkle tree
 
-The log's leaves are **log entries** (§2.4): `[type, version, critical,
-body-digest, public]`. An entry is the uint16-length-prefixed unit of a C2SP
-entry bundle — "Entry bundles are sequences of big-endian uint16 length-prefixed
-log entries" — so an entry MUST be at most 65,535 bytes. The body itself lives
-content-addressed at `blob/<hex(sha256(body))>`; large objects (ballot parts,
-mix outputs) are bodies, and only their digest and small public fields are in
-the entry.
+The log's leaves are **log entries** ([§2.4](02-encoding.md)): `[type, version,
+critical, id, bodyDigest, public]`. An entry is the uint16-length-prefixed unit
+of a C2SP entry bundle — "Entry bundles are sequences of big-endian uint16
+length-prefixed log entries" — so an entry MUST be at most 65,535 bytes. The
+body itself lives content-addressed at `blob/<hex(bodyDigest)>`; large objects
+(ballot parts, mix chunks) are bodies, and only digests and small public fields
+are in an entry. Which body types have an entry of their own is the table of
+[§2.5](02-encoding.md).
 
 Hashing is RFC 6962: a leaf hash is `SHA-256(0x00 ‖ entry)`, an internal node
 `SHA-256(0x01 ‖ left ‖ right)`. The binary profile's Merkle code (`0x00` leaf,
 `0x01` node) is reused. Consistency-proof checking is added with a theorem in
 the "equal or a named collision" form the framing theorems use.
 
+**The first entries.** The log begins with the key ceremony: the
+`ceremony-commit`, `ceremony-share` and `ceremony-final` rows
+([§9.2](09-guardians.md)), each signed by a guardian identity key that the
+definition declares. The next entry is the `lock` row
+
+```
+lock = [definitionDigest, rollHeadDigest, electionCode, signatures]
+```
+
+signed by the issuer and the reviewer, both. A verifier recomputes `H_D`, `H_R`
+and `H_K` from the definition, the roll head and the ceremony entries
+([§3.2](03-context-hashing.md#32-the-context-chain)) and requires `H_K` to
+equal `electionCode`. The `lock` row is the one place the reviewer's signature
+meets the definition, the roll and the keys: it is on one exact digest of
+each. No ballot, amendment or decision may precede it. A log has exactly one
+`lock` row.
+
+**Closes are entries.** A [close](08-lifecycle.md) that states the root of the
+first `size` entries is itself the entry at index `size`.
+
 ## 7.2 Tiles
 
-The tree is stored as tiles (C2SP `tlog-tiles`, verified against the current
-editor's copy): a full tile is a subtree of height 8 — "Full tiles MUST be
+The tree is stored as tiles (C2SP `tlog-tiles`): a full tile is a subtree of
+height 8 — "Full tiles MUST be
 exactly 256 hashes wide, or 8,192 bytes" — so 256 leaves per level-0 tile. A
 tile is addressed by level L (0..63) and index N; tile n at level l spans
 `[n·256^(l+1), (n+1)·256^(l+1))`. Paths:
@@ -80,13 +101,37 @@ property. The concrete classical part is PENDING(signature-registry).
 
 ## 7.5 Receipts
 
-A **receipt** is an entry index, an inclusion proof to a cosigned checkpoint,
-and that checkpoint. It verifies offline: recompute the leaf hash from the entry,
-follow the inclusion proof to the checkpoint root, check the log signature and
-the witness cosignatures. The cosignature timestamps are independent evidence of the time. A pending submission receives a
-signed `received` row ([chapter 11](11-cast-as-intended.md)); the four
-`sv-box-1` receipt answers become the richer status set of
-[chapter 8](08-lifecycle.md).
+A **receipt** is an entry, its index, an inclusion proof to a cosigned
+checkpoint, and that checkpoint. It verifies offline: recompute the leaf hash
+from the entry, follow the inclusion proof to the checkpoint root, check the
+log signature and the witness cosignatures. The cosignature timestamps are
+independent evidence of the time. The four `sv-box-1` receipt answers become
+the richer status set of [chapter 8](08-lifecycle.md).
+
+**`received`: a promise before the entry.** The intake answers a submission it
+admits with
+
+```
+received = [subject, time, deadline, signature]
+```
+
+`subject` is the id of the submitted row (for a ballot, the tracker), `time`
+the moment the intake took it, and `deadline` the time by which an entry with
+that id will be in a witness-cosigned checkpoint. A `received` is not a log
+row and is not logged: it exists so that the voter holds signed evidence
+during the interval before a cosigned checkpoint covers the entry, and it is
+superseded by the receipt. The intake MUST append every row it has promised
+before it asks for the close of voting; a `received` whose subject is not in
+the closed log, shown together with the submitted body, is evidence against
+the intake ([§11.5](11-cast-as-intended.md)).
+
+**The same row twice.** A row is identified by its id, which does not cover
+signature bytes ([§2.4](02-encoding.md)). When a submission has the id of an
+entry already in the log — a retry after a lost answer, or the same statement
+signed again — the intake appends nothing and returns the receipt of the
+existing entry. Two bodies that differ only in signature bytes are one row;
+the body the log holds is the one admitted first, and the entry's `bodyDigest`
+fixes it.
 
 ## 7.6 Static layout
 
@@ -95,13 +140,15 @@ fetching its partition:
 
 ```
 definition.cbor   definition.json
-roll/checkpoint    roll/tile/…
+roll/head          roll/tile/…
 log/checkpoint     log/tile/<L>/<N>    log/tile/entries/<N>
-blob/<sha256>                               ballot headers, parts, proofs, bodies
-tally/<contest>/sum
-tally/<contest>/mix/<stage>/<chunk>    tally/<contest>/ballots/<chunk>    tally/<contest>/count
+blob/<sha256>                               every body: headers, parts, chunks, rows
 exports/results.json    exports/cvr/…    exports/events.json
 ```
+
+`definition.cbor` is the body whose digest `H_D` binds; it is also at
+`blob/<definitionDigest>`. The roll is served as tiles but is not a log
+([§5.1](05-roll-credentials.md)).
 
 The C interface gains `open`, `feed` and `finish` entry points beside
 `safevote_eval_v1`, so all five bindings verify county-size records
@@ -116,11 +163,24 @@ eligibility file** held by the office, with only salted commitments
 (`regCommit`, `affidavit-commit.commitment`) in the log.
 
 `policy.retention = [publicUntil, archiveUntil, pruneBodiesAfter]` sets absolute
-dates. What is pruned from public serving stays in the officials' offline
-archive until `archiveUntil`; witnesses record, in an `attestation` row, that
-they verified a body before it was pruned. The C2SP tile log defines pruning
-that keeps indices and proofs valid and requires a stated policy ("Without a
-policy for when pruning is permitted, logs MUST NOT be pruned"); `sv2` supplies
-that policy through `retention`. Differing legal durations — 52 U.S.C. 20701's
-22 months of retention, OEV Annex 12.8's destruction of vote-level data after
-validation — are expressed per election by these three dates.
+dates. What `sv2` prunes is **bodies** under `blob/`, never tiles or entry
+bundles: an entry holds only an id, a body digest and a few public fields, so
+the log stays whole and every inclusion and consistency proof stays valid, and
+the entry's `bodyDigest` still fixes what a pruned body was. What is pruned
+from public serving stays in the officials' offline archive until
+`archiveUntil`; witnesses record, in an `attestation` row, that they verified a
+body before it was pruned. The prefix pruning that the C2SP tile log defines
+is not used; that specification leaves the question of when to its users
+("This document defines *how* to prune a log, but not policies around *when* or
+*if* a log may be pruned"), and `sv2` states its own policy through
+`retention`.
+
+Differing legal durations are expressed per election by these three dates.
+United States law: "Every officer of election shall retain and preserve, for a
+period of twenty-two months" from a federal election "all records and papers
+which come into his possession relating to any application, registration,
+payment of poll tax, or other act requisite to voting" (52 U.S.C. 20701). The
+Swiss ordinance: "Following validation and in accordance with a predetermined
+and documented process, all data created as part of the electronic ballot that
+relate to the individual votes received and that are classified as
+confidential must be destroyed." (OEV, Annex, 12.8).
