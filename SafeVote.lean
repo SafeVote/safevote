@@ -83,6 +83,7 @@ import SafeVote.Format2.AmendedCanvass
 import SafeVote.Format2.AdmissionReport
 import SafeVote.Format2.AuthenticatedDraft
 import SafeVote.Format2.CompleteDraft
+import SafeVote.Format2.FinishComplete
 import SafeVote.Format2.DraftSession
 import SafeVote.Format2.DraftChoices
 import SafeVote.Format2.PrivateDraft

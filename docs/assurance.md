@@ -435,6 +435,17 @@ the bounded integer profile and public voter handles.
    credential and style against that table. `signed` ties the executable
    hybrid signature check to the authorized key and exact reviewed bytes.
 
+[`CompleteDraft.finish_iff`](../SafeVote/Format2/FinishComplete.lean) proves
+both directions for the executable test path. Assume authorization and
+preparation succeeded on the same checked history. Then there exists a
+successful completion exactly when the composite verifier accepts the
+signature on the reviewed input under the authorized key. The reverse
+direction uses the signature width guaranteed by that verifier, reconstructs
+the header and tracker, and checks the actual account transition at the
+original revision. This is conditional on the signature verifier’s answer.
+It does not establish the cryptographic soundness of that verifier or
+model the session token, device, clock or changes to the log.
+
 Run `make signed-ballot-test drivers=AuthenticatedDraft`. The
 [reissue test](../tests/AuthenticatedDraft.lean) uses three witnessed
 prefixes. An occupied slot refuses preparation. A signed reissue permits

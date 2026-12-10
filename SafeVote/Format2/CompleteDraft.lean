@@ -122,4 +122,28 @@ theorem signed {pin code handle : Digest} {x : AdmissionWire.Input}
   rw [← p.bound.2.2.2.2]
   exact sig
 
+/-- Successful attachment, header binding and the actual account transition
+    suffice to construct a candidate. This makes no claim about publication. -/
+theorem check_success {h : BallotHeader}
+    (attached : withSignature d signature = .ok h)
+    (bound : BallotHeader.bind c.version c.history.code (row d h)
+      (item d credential h).header = .ok h)
+    (updated : ∃ next, AmendedAccount.ballot table current ids
+      (row d h) (item d credential h) h bound = .ok next) :
+    ∃ p, check table current ids d credential signature = .ok p := by
+  unfold check
+  split
+  · rename_i fail
+    exact nomatch attached.symm.trans fail
+  · rename_i actual linked
+    have eq := Except.ok.inj (linked.symm.trans attached)
+    subst actual
+    dsimp only
+    split
+    · rename_i fail
+      exact nomatch bound.symm.trans fail
+    · obtain ⟨next, ran⟩ := updated
+      rw [ran]
+      exact ⟨_, rfl⟩
+
 end SafeVote.Format2.CompleteDraft
