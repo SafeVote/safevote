@@ -3,11 +3,13 @@
 
 import argparse
 import hashlib
+import io
 import os
 import platform
 import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -110,7 +112,34 @@ def dependencies(stdlib, adapters):
                   else (1, p.relative_to(stdlib)) if p.is_relative_to(stdlib) else (2, p.name))
 
 
-def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cbor=False):
+# https://codeload.github.com/hacl-star/hacl-star/tar.gz/<revision>
+# dist/LICENSE.txt (MIT), dist/karamel headers carry their own notices.
+HACL = "f557259007db9933442dde10aa995c1b00bd3446"
+HACL_SHA256 = "194ea0fe7e79b2a3f385712f9e47258a4a138a3633358a689ce0a52937efd4f4"
+
+
+def hacl_dist(work, path):
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != HACL_SHA256:
+        raise SystemExit("Expected the pinned HACL* source archive at " + HACL)
+    prefix = f"hacl-star-{HACL}/dist/"
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+        for entry in archive:
+            if entry.isfile() and entry.name.startswith((prefix + "portable-gcc-compatible/",
+                                                        prefix + "karamel/")):
+                dest = work / entry.name
+                if ".." in dest.parts:
+                    raise SystemExit("Bad archive path")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with archive.extractfile(entry) as source:
+                    dest.write_bytes(source.read())
+    return work / prefix
+
+
+def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cbor=False, hacl=None):
+    if hacl and (gmp or cbor):
+        raise SystemExit("HACL* is restricted to disposable portable benchmarks")
+    dist = hacl_dist(work, hacl) if hacl else None
     if cbor:
         run("lake", "build", "SafeVote.Cbor.Tool", "SafeVote.Log.Command", "safevote")
     else:
@@ -143,6 +172,10 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
         sources.append(SRC / "profile.c")
         if not gmp:
             sources.append(SRC / "profile-mpn.cpp")
+    if dist:
+        portable = dist / "portable-gcc-compatible"
+        sources += [SRC / "benchmark-hacl.c", portable / "Hacl_Bignum.c",
+                    portable / "Hacl_Bignum4096_32.c"]
     sources += dependencies(lean / "stage0/stdlib", adapters)
     print(f"Compiling {len(sources)} files with {jobs} workers", flush=True)
     flags = [
@@ -161,6 +194,11 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
         cpp = source.suffix == ".cpp"
         compiler = sdk / "bin" / ("clang++" if cpp else "clang")
         extra = ["-std=c++20" if cpp else "-std=c11"]
+        if dist and (source.parent == portable or source.name == "benchmark-hacl.c"):
+            extra.extend(["-D__USE_SYSTEM_ENDIAN_H__", "-D_DEFAULT_SOURCE", f"-I{portable}",
+                          f"-I{dist}/karamel/include", f"-I{dist}/karamel/krmllib/dist/minimal"])
+        if dist and profile and source.name in ("profile.c", "benchmark-hacl.c"):
+            extra.append("-DSAFEVOTE_PROFILE_HACL")
         if cpp and gmp:
             extra.extend(["-DLEAN_USE_GMP", f"-I{gmp}", f"-ffile-prefix-map={gmp}=gmp"])
         if profile and not gmp and source.name == "mpz.cpp":
@@ -181,9 +219,10 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
         objects = list(pool.map(compile_one, enumerate(sources)))
     if gmp:
         objects.extend([gmp / ".libs/libgmp.a", "-lwasi-emulated-signal"])
+    if profile or dist:
+        objects.append("-Wl,--wrap=lean_nat_powmod")
     if profile:
-        objects.extend(["-Wl,--wrap=lean_nat_powmod",
-                        "-Wl,--wrap=lp_safevote_SafeVote_Box_PublicProof_joint",
+        objects.extend(["-Wl,--wrap=lp_safevote_SafeVote_Box_PublicProof_joint",
                         "-Wl,--wrap=lp_safevote_SafeVote_Box_PublicProof_subgroupPower",
                         "-Wl,--wrap=lp_safevote_SafeVote_Box_fromTrust"])
     target = work / ("cbor.wasm" if cbor else "safevote.wasm")
@@ -193,6 +232,13 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
         "-Wl,--export=start", *(f"-Wl,--export={name}" for name in exports),
         "-Wl,--export=malloc,--export=free,--max-memory=268435456",
         "-Wl,--gc-sections,--strip-all,-z,stack-size=8388608", "-o", target)
+    if dist and not profile and not contests:
+        # Keep the parity module byte-identical to the one used for timings.
+        probe = work / "edges.wasm"
+        run(sdk / "bin/clang++", "--target=wasm32-wasip1", "-mexec-model=reactor", *objects,
+            compile_one(("edges", SRC / "test-hacl.c")), "-Wl,--export=start,--export=hacl_edge",
+            "-Wl,--max-memory=268435456,--gc-sections,--strip-all,-z,stack-size=8388608", "-o", probe)
+        run("node", "wasm/test-hacl.ts", probe)
     if cbor:
         print("Disposable CBOR and log module", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
         for engine in ("chromium", "webkit"):
@@ -202,18 +248,20 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
     if profile:
         # Use a fresh, non-shippable reactor and only the fixed synthetic fixtures.
         print("Disposable profile module", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
-        run("node", "wasm/profile.ts", target, "gmp" if gmp else "portable")
+        run("node", "wasm/profile.ts", target, "hacl" if dist else "gmp" if gmp else "portable")
         return
-    if gmp:
+    if gmp or dist:
         # Local measurements only. Never replace the voter artifact or feed
         # the optional backend to the web bundler.
-        print("Local GMP benchmark", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
-        for engine in ("chromium", "webkit"):
-            command = (["node", "wasm/benchmark-seal.ts", "--module", target,
-                        "--contests", str(contests)] if contests else
-                       ["node", "wasm/test-browser.ts", target])
-            subprocess.run(command, cwd=ROOT, check=True,
-                           env={**os.environ, "SV_ENGINE": engine})
+        label = "HACL*" if dist else "GMP"
+        print(f"Local {label} benchmark", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
+        for count in contests or [None]:
+            for engine in ("chromium", "webkit"):
+                command = (["node", "wasm/benchmark-seal.ts", "--module", target,
+                            "--contests", str(count)] if count else
+                           ["node", "wasm/test-browser.ts", target])
+                subprocess.run(command, cwd=ROOT, check=True,
+                               env={**os.environ, "SV_ENGINE": engine})
         return
     for source, name in [
         (ROOT / "LICENSE", "SafeVote-LICENSE"),
@@ -230,19 +278,23 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fetch", action="store_true", help="download missing pinned inputs")
-    parser.add_argument("--benchmark-gmp", type=Path, metavar="BUILD_DIR",
+    backend = parser.add_mutually_exclusive_group()
+    backend.add_argument("--benchmark-gmp", type=Path, metavar="BUILD_DIR",
                         help="test a local WASI GMP build in both browsers, then discard the module")
+    backend.add_argument("--benchmark-hacl", type=Path, metavar="ARCHIVE",
+                        help="test the pinned HACL* tar.gz locally and discard the module")
     parser.add_argument("--profile", action="store_true",
                         help="profile synthetic cases locally and discard the instrumented reactor")
-    parser.add_argument("--benchmark-contests", type=int, choices=range(1, 17), metavar="N",
-                        help="time an N-contest ballot with --benchmark-gmp in each browser")
+    parser.add_argument("--benchmark-contests", type=int, choices=range(1, 17), metavar="N", action="append",
+                        help="time an N-contest ballot on the selected backend in each browser (repeatable)")
     parser.add_argument("--test-cbor", action="store_true",
                         help="test the format 2 encoding and log vectors offline in both browsers, then discard the module")
     args = parser.parse_args()
-    if args.test_cbor and (args.profile or args.benchmark_gmp or args.benchmark_contests):
+    benchmark = args.benchmark_gmp or args.benchmark_hacl
+    if args.test_cbor and (args.profile or benchmark or args.benchmark_contests):
         parser.error("--test-cbor builds a separate reactor and cannot be combined with benchmarks")
-    if args.benchmark_contests and (args.profile or not args.benchmark_gmp):
-        parser.error("--benchmark-contests requires --benchmark-gmp without --profile")
+    if args.benchmark_contests and (args.profile or not benchmark):
+        parser.error("--benchmark-contests requires --benchmark-gmp or --benchmark-hacl without --profile")
     gmp = args.benchmark_gmp.resolve() if args.benchmark_gmp else None
     if gmp and not all((gmp / f).is_file() for f in ["gmp.h", ".libs/libgmp.a"]):
         raise SystemExit("Expected a local WASI GMP build containing gmp.h and .libs/libgmp.a")
@@ -257,7 +309,8 @@ def main():
     sdk = sdk_path(args.fetch)
     BUILD.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
-        build(Path(tmp), lean, vir, sdk, jobs, gmp, args.profile, args.benchmark_contests, args.test_cbor)
+        build(Path(tmp), lean, vir, sdk, jobs, gmp, args.profile,
+              args.benchmark_contests, args.test_cbor, args.benchmark_hacl)
 
 
 if __name__ == "__main__":

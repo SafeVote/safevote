@@ -52,6 +52,20 @@ for (const name of workflows) {
   );
 }
 
+// Keep browser build pins aligned with the developer instructions. HACL*
+// is optional and only accepted as an already downloaded archive.
+const wasm = read("wasm/build.py");
+for (const name of ["LEAN", "VIR", "HACL"])
+  assert.match(wasm, new RegExp("^" + name + ' = "[0-9a-f]{40}"$', "m"));
+for (const arch of ["arm64", "x86_64"])
+  for (const os of ["macos", "linux"])
+    assert.match(wasm, new RegExp('^    "' + arch + "-" + os + '": "[0-9a-f]{64}",$', "m"));
+const instructions = read("wasm/README.md");
+for (const key of ["HACL", "HACL_SHA256"]) {
+  const value = wasm.match(new RegExp("^" + key + ' = "([0-9a-f]+)"$', "m"))?.[1];
+  assert(value && value.length === (key === "HACL" ? 40 : 64) && instructions.includes(value), key);
+}
+
 // The container image: the frontend and every base image by release and digest.
 const dockerfile = read("deploy/container/Dockerfile");
 assert.match(

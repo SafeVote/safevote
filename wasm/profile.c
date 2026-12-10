@@ -4,10 +4,18 @@
 __attribute__((import_module("safevote_profile"), import_name("event")))
 extern void profile_event(int event);
 
+#ifdef SAFEVOTE_PROFILE_HACL
+extern lean_object *profile_hacl_powmod(lean_object *, lean_object *, lean_object *);
+#else
 extern lean_object *__real_lean_nat_powmod(lean_object *, lean_object *, lean_object *);
+#endif
 lean_object *__wrap_lean_nat_powmod(lean_object *a, lean_object *e, lean_object *m) {
     profile_event(0);
+#ifdef SAFEVOTE_PROFILE_HACL
+    lean_object *r = profile_hacl_powmod(a, e, m);
+#else
     lean_object *r = __real_lean_nat_powmod(a, e, m);
+#endif
     profile_event(1);
     return r;
 }

@@ -58,6 +58,28 @@ For the portable backend, `limbs` times the Lean runtime’s multi-precision mul
 
 For a controlled [comparison between two uninstrumented modules](compare-recount.md), measure thread CPU and elapsed time in alternating pairs. For end-to-end browser timings use [the synthetic ballot benchmark](benchmark-seal.md) or [the streamed recount benchmark](benchmark-recount.md). The latter measures startup, chunk acknowledgements, peak linear memory and cancellation on an offline test page. For a local GMP tree prepared below, `python3 wasm/build.py --benchmark-gmp "$GMP" --profile` runs just the Node profile. After `make native browser-install browser-engines`, use `--benchmark-contests 16` in place of `--profile` to run a paired ballot in each browser.
 
+## Test the HACL* power operation
+
+This local experiment replaces one integer operation under the existing
+Lean protocol. Use only synthetic records. The temporary reactor is discarded.
+The regular build never downloads or links this library.
+
+Run `make wasm-test native` first, then point `HACL` at an external copy of
+[the pinned source archive](https://codeload.github.com/hacl-star/hacl-star/tar.gz/f557259007db9933442dde10aa995c1b00bd3446).
+The builder checks SHA-256
+`194ea0fe7e79b2a3f385712f9e47258a4a138a3633358a689ce0a52937efd4f4`
+before extracting any files. Each command builds a fresh module.
+
+```sh
+python3 wasm/build.py --benchmark-hacl "$HACL"
+python3 wasm/build.py --benchmark-hacl "$HACL" --profile
+python3 wasm/build.py --benchmark-hacl "$HACL" --benchmark-contests 16 --benchmark-contests 5
+```
+
+The first compares eight arithmetic boundary cases with Lean, checks that an oversized base or exponent traps, then runs the two offline browser suites. The second counts
+calls on fixed synthetic inputs. The third times sealing and proof checking
+without instrumentation. See [measurements and limitations](../docs/shared-core.md#fixed-width-powers).
+
 ## Repeat the arithmetic experiment
 
 The [comparison](../docs/shared-core.md#what-limits-speed) changed the Lean runtime's integer backend while keeping the protocol and the tests fixed. This experiment is local and optional. It requires the two browsers above, a host C compiler, GNU Make and a separately obtained [GNU MP 6.3.0 source archive](https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz) with SHA-256 `a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898`. Check the archive before extracting. The script trusts the local header and static library. Review upstream terms before distributing anything linked with them.

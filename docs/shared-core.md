@@ -128,6 +128,35 @@ Two more 16-contest trials per engine on a quieter machine alternated which impl
 
 The running format caps contests at 16. These desktop samples leave the draft’s larger phone workloads untested. Prioritize the modular arithmetic backend and measure verification separately from secret operations.
 
+### Fixed-width powers
+
+A [disposable experiment](../wasm/README.md#test-the-hacl-power-operation)
+calls [HACL*'s 4096-bit operation](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/dist/portable-gcc-compatible/Hacl_Bignum4096_32.h)
+for standalone powers modulo the group prime. The [adapter](../wasm/benchmark-hacl.c)
+checks the base and uses a fixed 256-bit exponent bound. The portable Lean
+joint products and subgroup chain still handle public proofs. The two builds
+agreed with native ballot bytes on the same synthetic inputs on an M5 Max.
+Each cell is one uninstrumented run in milliseconds. The builds ran separately.
+
+| Browser | Contests | Portable seal + check | Experimental seal + check | Experimental total |
+| --- | ---: | ---: | ---: | ---: |
+| Chromium 158 | 5 | 4,181 + 1,868 | 1,563 + 2,042 | 3,605 |
+| WebKit 27.2 | 5 | 3,659 + 1,880 | 1,285 + 1,805 | 3,090 |
+| Chromium 158 | 16 | 12,165 + 5,307 | 3,492 + 5,377 | 8,869 |
+| WebKit 27.2 | 16 | 9,984 + 5,229 | 3,230 + 5,426 | 8,656 |
+
+Most of the saving came from sealing. In a separate instrumented two-contest
+run all 64 standalone sealing powers used the adapter. Joint products took
+66% of the local check and the subgroup chain another 25%. The experimental
+module was 2,894,022 bytes (SHA-256 prefix `04be4ad9`).
+
+The upstream constant-time scope covers the exponent in that primitive.
+It does not cover conversion from Lean integers, proof construction, the
+compiler, the browser or the complete secret path. There is no Lean proof
+linking the adapter to modular exponentiation. Review those boundaries and
+repeat on phones before considering deployment. No experimental backend is
+included in the voter bundle.
+
 ## Conditions for switching the default
 
 Exact TypeScript speed parity is not a release requirement. Decide separately for public recounting and private sealing. For sealing, measure through the self-check against the [draft device budgets](spec/06-ballot.md#69-bounds-on-the-voters-device) of 4 seconds for the typical reference ballot and 10 seconds for the longest. Two contests on a laptop cannot establish either target. For recounting, set and test budgets per record size, including time to first progress, cancellation and peak memory, before switching.

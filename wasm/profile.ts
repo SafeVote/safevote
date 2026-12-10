@@ -69,7 +69,8 @@ function isApi(api: WebAssembly.Exports): api is Api {
 async function profile(job: Job) {
   const begin = performance.now();
   const wasi = new WASI({ version: "preview1", args: [], env: {}, preopens: {} });
-  let calls = 0,
+  let haclCalls = 0,
+    calls = 0,
     powMs = 0,
     powStart = 0,
     jointStart = 0,
@@ -141,6 +142,9 @@ async function profile(job: Job) {
         subgroupMs += t - subgroupStart;
         if (inConfig) configPowMs += t - subgroupStart;
         break;
+      case 12:
+        haclCalls++;
+        break;
       default:
         throw Error("unknown probe");
     }
@@ -156,7 +160,7 @@ async function profile(job: Job) {
   assert(isApi(api));
   assert.equal(api.start(), 1);
   const initialized = performance.now();
-  calls = powMs = jointCalls = jointMs = configMs = configPowMs = 0;
+  haclCalls = calls = powMs = jointCalls = jointMs = configMs = configPowMs = 0;
   subgroupCalls = subgroupMs = 0;
   assert.equal(active, 0);
   mulCalls = divCalls = mulMs = divMs = 0;
@@ -200,6 +204,7 @@ async function profile(job: Job) {
     compileMs: compiled - begin,
     initMs: initialized - compiled,
     coreMs,
+    haclCalls,
     powCalls: calls,
     powMs,
     jointCalls,
@@ -221,7 +226,7 @@ if (!isMainThread) {
 } else {
   const module = new Uint8Array(readFileSync(item(process.argv, 2)));
   const backend = item(process.argv, 3);
-  assert(backend === "portable" || backend === "gmp");
+  assert(backend === "portable" || backend === "gmp" || backend === "hacl");
   const pin = readFileSync("examples/box-1/fingerprint.txt", "utf8").trim();
   const input = readFileSync("examples/box-1/record.ndjson", "utf8");
   const rows = recordRowsOf(input);
@@ -296,15 +301,20 @@ if (!isMainThread) {
     });
     assert("jointCalls" in stats && typeof stats.jointCalls === "number");
     assert("subgroupCalls" in stats && typeof stats.subgroupCalls === "number");
+    // Count only standalone powers modulo the fixed group prime. RSA and
+    // interpolation during recount still take the Lean runtime path.
+    const groupPowers = { seal: 64, check_body: 5, challenge: 19, recount: 40 };
+    assert("haclCalls" in stats);
+    assert.equal(stats.haclCalls, backend === "hacl" ? groupPowers[job.op] : 0);
     // Six coefficients, two components per selection, two shares per column.
     const checks = { seal: 6, check_body: 20, challenge: 20, recount: 62 };
     assert.equal(
       stats.subgroupCalls,
-      backend === "portable" ? checks[job.op] : 0,
+      backend !== "gmp" ? checks[job.op] : 0,
       "unexpected public subgroup check count",
     );
     assert(
-      "limbs" in stats && (stats.limbs !== null) === (backend === "portable"),
+      "limbs" in stats && (stats.limbs !== null) === (backend !== "gmp"),
       "unexpected runtime probes",
     );
     // The seal has exactly six public coefficient products. The opening
@@ -312,7 +322,7 @@ if (!isMainThread) {
     const publicProducts = { seal: 6, check_body: 38, challenge: 38, recount: 130 };
     assert.equal(
       stats.jointCalls,
-      backend === "portable" ? publicProducts[job.op] : 0,
+      backend !== "gmp" ? publicProducts[job.op] : 0,
       "unexpected public product count",
     );
     console.log(

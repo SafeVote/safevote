@@ -1,0 +1,36 @@
+// Only the disposable probe exports this interface. No external operands.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { WASI } from "node:wasi";
+import { item } from "../tests/helpers.ts";
+
+type Probe = WebAssembly.Exports & { start(): number; hacl_edge(i: number): number };
+function isProbe(api: WebAssembly.Exports): api is Probe {
+  return typeof api["start"] === "function" && typeof api["hacl_edge"] === "function";
+}
+
+const module = await WebAssembly.compile(new Uint8Array(readFileSync(item(process.argv, 2))));
+const cases = [
+  "0^0",
+  "1^1",
+  "uint32 max",
+  "2^32",
+  "2^255",
+  "q",
+  "2^256 - 1",
+  "other modulus",
+  "base p",
+  "exponent 2^256",
+];
+for (const [i, name] of cases.entries()) {
+  // A trap ends its instance. Never reuse a failed reactor.
+  const wasi = new WASI({ version: "preview1", args: [], env: {}, preopens: {} });
+  const instance = await WebAssembly.instantiate(module, { ...wasi.getImportObject() });
+  wasi.initialize(instance);
+  const api = instance.exports;
+  assert(isProbe(api));
+  assert.equal(api.start(), 1);
+  if (i < 8) assert.equal(api.hacl_edge(i), 1, name);
+  else assert.throws(() => api.hacl_edge(i), WebAssembly.RuntimeError, name);
+}
+console.log("HACL* agrees with Lean on eight edge cases and traps for both out-of-range inputs.");
