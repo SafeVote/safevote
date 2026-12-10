@@ -170,6 +170,29 @@ The [differential fuzzer](../tests/fuzz_recount.ts) gives the Lean recount and t
 
 The [offline dispute checker](disputes.md) streams a private receipt to Lean via `recount-with-receipt`, outside the public file digest and process arguments. [Evidence tests](../tests/test_evidence.ts) distinguish a bad signature, an omitted receipt, a conflicting slot and two valid but conflicting closes. Different decryption proofs for the same close can produce different file digests. A conflict requires independent review.
 
+## Format 2 election context
+
+[ElectionContext](../SafeVote/Format2/ElectionContext.lean) computes the
+integer suite, definition, roll, election code and amendment hashes. The
+key reader checks widths, group membership, a nonidentity joint key and the
+expected number of guardian keys. The caller must still establish the key
+order, verify the ceremony, authenticate the original digests and replay
+the authorized amendments in log order.
+
+Use [BallotContext.Request.snapshot](../SafeVote/Format2/BallotContext.lean)
+to derive the group key and the public-tag ballot binding together.
+`proof_input_fixes_key` relates two such requests at the same amendment
+index. Under the element and CBOR size bounds, equal selection or limit
+preimages imply the same joint key or identify two different inputs with
+equal SHA-256 digests in the ballot, amendment or election code computations.
+It does not assert that collisions are impossible. The theorem applies to
+snapshots derived this way. Supplying arbitrary digests and keys directly
+to the lower-level functions does not establish that relationship.
+
+[Tests](../tests/ElectionContext.lean) pin each intermediate digest and
+refuse a prepared ballot after changing the definition, key, share order
+or amendment order.
+
 ## Format 2 ballot context
 
 [BallotHeader.Binding.input_injective](../SafeVote/Format2/BallotHeader.lean)

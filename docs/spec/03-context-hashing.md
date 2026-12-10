@@ -101,6 +101,10 @@ H_B = H("ballot", H_A(state), voterTag, credentialId, revision, styleId)
 rows and the `lock` row, which exist before the election code does, and `H_K`
 for every later row and for `received` and `refusal`.
 
+The [integer reference chain](../assurance.md#format-2-election-context)
+computes these intermediate digests from supplied evidence. The election
+code and the encryption key must be derived from the same keys.
+
 ## 3.3 Per-proof hash inputs
 
 Each proof's challenge is `h2s(label, fields…)` over its full statement: the
@@ -146,10 +150,10 @@ from the responses and the challenges and feeds them in. Field order is exact.
 - The selection, limit and share proofs are "strong Fiat–Shamir": the statement
   and the context are inside the hash. This is the binding Lean proves today
   for the 0/1 and share proofs (`bit_input_fixes`, `share_input_fixes`); the
-  range and limit proofs are the same shape with more branches, which makes the
-  contest-level binding (`contest_input_fixes`) provable without a JSON
-  digest. The binding to `H_B` ties each proof to one handle, credential,
-  revision and style, so a proof cannot be replayed under another.
+  [integer selection and limit proofs](../assurance.md#integer-contest-proofs)
+  now have their own `Scope.input_fixes` theorem. They bind `H_B`, which
+  commits to the handle, credential, revision and style. The key binding
+  follows the context chain and has an explicit collision alternative.
 
 ## 3.4 The tracker
 
