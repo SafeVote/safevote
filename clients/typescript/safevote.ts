@@ -10,3 +10,39 @@ export function evaluate(executable: string, request: Uint8Array): Uint8Array {
   if (!result.stdout.length) throw new Error("SafeVote returned no response");
   return result.stdout;
 }
+
+/** Verify public recording evidence with independently supplied mode and pins.
+ * Returns UTF-8 `recorded <tracker> <root> <index>` or `refuse <code>` without
+ * a newline. Transport failures throw. Recording does not establish counting. */
+export function verifyRecorded(
+  executable: string,
+  mode: "test" | "live",
+  definitionPin: Uint8Array,
+  electionCode: Uint8Array,
+  evidence: Uint8Array,
+): Uint8Array {
+  if (
+    (mode !== "test" && mode !== "live") ||
+    !(definitionPin instanceof Uint8Array) ||
+    definitionPin.byteLength !== 32 ||
+    !(electionCode instanceof Uint8Array) ||
+    electionCode.byteLength !== 32 ||
+    !(evidence instanceof Uint8Array) ||
+    evidence.byteLength > 4 * 1024 * 1024
+  )
+    throw RangeError("invalid recorded-ballot input");
+  const pin = Buffer.from(definitionPin).toString("hex");
+  const code = Buffer.from(electionCode).toString("hex");
+  const result = spawnSync(executable, ["verify-recorded", mode, pin, code], {
+    input: evidence,
+    maxBuffer: 1024,
+  });
+  if (result.error) throw result.error;
+  const answer = result.stdout.toString("utf8");
+  if (
+    (result.status === 0 && /^recorded [0-9a-f]{64} [0-9a-f]{64} (0|[1-9][0-9]*)\n$/.test(answer)) ||
+    (result.status === 1 && /^refuse [a-z][a-z0-9.-]{0,127}\n$/.test(answer))
+  )
+    return result.stdout.subarray(0, -1);
+  throw Error("Invalid SafeVote recorded-ballot response");
+}

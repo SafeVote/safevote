@@ -15,6 +15,27 @@ public enum SafeVote {
         try call(request, safevote_seal_v1)
     }
 
+    public enum Mode: UInt32 {
+        case test = 0
+        case live = 1
+    }
+
+    /// Supply a trusted mode and two independent 32-byte pins. The response
+    /// is UTF-8 text, either "recorded <tracker> <root> <index>" or "refuse <code>".
+    public static func verifyRecorded(mode: Mode, definitionPin: Data, electionCode: Data,
+                                      evidence: Data) throws -> Data {
+        try definitionPin.withUnsafeBytes { pin in
+            try electionCode.withUnsafeBytes { code in
+                try call(evidence) { bytes, length, response, count in
+                    safevote_verify_recorded_v1(
+                        mode.rawValue, pin.bindMemory(to: UInt8.self).baseAddress, pin.count,
+                        code.bindMemory(to: UInt8.self).baseAddress, code.count,
+                        bytes, length, response, count)
+                }
+            }
+        }
+    }
+
     private static func call(_ request: Data, _ operation: (
         UnsafePointer<UInt8>?, Int, UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?,
         UnsafeMutablePointer<Int>?

@@ -1,7 +1,31 @@
 import Foundation
 
 let response: Data
-if let fixture = ProcessInfo.processInfo.environment["SAFEVOTE_TEST_SEAL_FIXTURE"] {
+let environment = ProcessInfo.processInfo.environment
+if let directory = environment["SAFEVOTE_TEST_RECORDING"] {
+    let base = URL(fileURLWithPath: directory, isDirectory: true)
+    let pin = try Data(contentsOf: base.appendingPathComponent("definition.bin"))
+    let code = try Data(contentsOf: base.appendingPathComponent("election.bin"))
+    let evidence = try Data(contentsOf: base.appendingPathComponent("evidence.bin"))
+    for (a, b) in [(Data(count: 31), code), (pin, Data(count: 33))] {
+        do {
+            _ = try SafeVote.verifyRecorded(mode: .test, definitionPin: a, electionCode: b, evidence: evidence)
+            fatalError("accepted malformed recording pin")
+        } catch SafeVoteError.transport(1) {}
+    }
+    response = try SafeVote.verifyRecorded(mode: .test, definitionPin: pin, electionCode: code,
+                                           evidence: evidence)
+    if response.starts(with: "recorded ".utf8) {
+        let live = try SafeVote.verifyRecorded(mode: .live, definitionPin: pin, electionCode: code,
+                                               evidence: evidence)
+        precondition(live == Data("refuse definition.invalid".utf8))
+        do {
+            _ = try SafeVote.verifyRecorded(mode: .test, definitionPin: pin, electionCode: code,
+                                            evidence: Data(count: 4 * 1024 * 1024 + 1))
+            fatalError("accepted oversized recording")
+        } catch SafeVoteError.transport(2) {}
+    }
+} else if let fixture = environment["SAFEVOTE_TEST_SEAL_FIXTURE"] {
     response = try SafeVote.seal(Data(contentsOf: URL(fileURLWithPath: fixture)))
 } else {
     response = try SafeVote.evaluate(FileHandle.standardInput.readDataToEndOfFile())

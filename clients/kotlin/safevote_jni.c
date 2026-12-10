@@ -8,26 +8,34 @@ static jbyteArray fail(JNIEnv *env, const char *type, const char *message) {
     return NULL;
 }
 
-static jbyteArray call(JNIEnv *env, jbyteArray request,
-                       int (*operation)(const uint8_t *, size_t, uint8_t **, size_t *)) {
-    if (!request) return fail(env, "java/lang/NullPointerException", "request");
+// Copy before entering Lean so the JVM can move or collect its arrays.
+// An empty array is a valid input, distinct from a failed copy.
+static int copy_input(JNIEnv *env, jbyteArray request, jsize limit, uint8_t **bytes, size_t *length) {
+    if (!request) {
+        fail(env, "java/lang/NullPointerException", "request");
+        return 0;
+    }
     jsize size = (*env)->GetArrayLength(env, request);
-    if (size > SAFEVOTE_MAX_REQUEST_BYTES_V1)
-        return fail(env, "java/lang/IllegalArgumentException", "request-limit");
-
-    // Copy before entering Lean so the JVM can move or collect its arrays.
+    if (size > limit) {
+        fail(env, "java/lang/IllegalArgumentException", "request-limit");
+        return 0;
+    }
     uint8_t *input = size ? malloc((size_t)size) : NULL;
-    if (size && !input) return fail(env, "java/lang/OutOfMemoryError", "request buffer");
+    if (size && !input) {
+        fail(env, "java/lang/OutOfMemoryError", "request buffer");
+        return 0;
+    }
     if (size) (*env)->GetByteArrayRegion(env, request, 0, size, (jbyte *)input);
     if ((*env)->ExceptionCheck(env)) {
         free(input);
-        return NULL;
+        return 0;
     }
+    *bytes = input;
+    *length = (size_t)size;
+    return 1;
+}
 
-    uint8_t *output = NULL;
-    size_t output_len = 0;
-    int status = operation(input, (size_t)size, &output, &output_len);
-    free(input);
+static jbyteArray finish(JNIEnv *env, int status, uint8_t *output, size_t output_len) {
     if (status) return fail(env, "java/lang/IllegalStateException", "SafeVote ABI failure");
     if (output_len > INT32_MAX) {
         safevote_free_v1(output);
@@ -37,6 +45,16 @@ static jbyteArray call(JNIEnv *env, jbyteArray request,
     if (result) (*env)->SetByteArrayRegion(env, result, 0, (jsize)output_len, (jbyte *)output);
     safevote_free_v1(output);
     return result;
+}
+
+static jbyteArray call(JNIEnv *env, jbyteArray request,
+                       int (*operation)(const uint8_t *, size_t, uint8_t **, size_t *)) {
+    uint8_t *input, *output = NULL;
+    size_t input_len, output_len = 0;
+    if (!copy_input(env, request, SAFEVOTE_MAX_REQUEST_BYTES_V1, &input, &input_len)) return NULL;
+    int status = operation(input, input_len, &output, &output_len);
+    free(input);
+    return finish(env, status, output, output_len);
 }
 
 JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_evaluate(
@@ -49,4 +67,28 @@ JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_seal(
         JNIEnv *env, jclass cls, jbyteArray request) {
     (void)cls;
     return call(env, request, safevote_seal_v1);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyRecordedNative(
+        JNIEnv *env, jclass cls, jint mode, jbyteArray definition, jbyteArray election,
+        jbyteArray evidence) {
+    (void)cls;
+    if (!definition || !election)
+        return fail(env, "java/lang/NullPointerException", "recording pins");
+    if ((*env)->GetArrayLength(env, definition) != SAFEVOTE_PIN_BYTES_V1 ||
+        (*env)->GetArrayLength(env, election) != SAFEVOTE_PIN_BYTES_V1)
+        return fail(env, "java/lang/IllegalArgumentException", "recording pin length");
+
+    uint8_t pin[SAFEVOTE_PIN_BYTES_V1], code[SAFEVOTE_PIN_BYTES_V1];
+    (*env)->GetByteArrayRegion(env, definition, 0, sizeof pin, (jbyte *)pin);
+    if ((*env)->ExceptionCheck(env)) return NULL;
+    (*env)->GetByteArrayRegion(env, election, 0, sizeof code, (jbyte *)code);
+    if ((*env)->ExceptionCheck(env)) return NULL;
+    uint8_t *input, *output = NULL;
+    size_t input_len, output_len = 0;
+    if (!copy_input(env, evidence, SAFEVOTE_MAX_RECORDED_BYTES_V1, &input, &input_len)) return NULL;
+    int status = safevote_verify_recorded_v1((uint32_t)mode, pin, sizeof pin, code, sizeof code,
+                                             input, input_len, &output, &output_len);
+    free(input);
+    return finish(env, status, output, output_len);
 }

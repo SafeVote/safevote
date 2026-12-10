@@ -8,9 +8,11 @@ extern "C" {
 #endif
 
 #define SAFEVOTE_MAX_REQUEST_BYTES_V1 1048576
+#define SAFEVOTE_MAX_RECORDED_BYTES_V1 4194304
+#define SAFEVOTE_PIN_BYTES_V1 32
 
 enum safevote_status_v1 {
-    SAFEVOTE_RESPONSE = 0,  /* Inspect "ok" in the JSON response. */
+    SAFEVOTE_RESPONSE = 0,  /* Inspect the reply for acceptance or refusal. */
     SAFEVOTE_ARGUMENT = 1,
     SAFEVOTE_TOO_LARGE = 2,
     SAFEVOTE_RUNTIME = 3,
@@ -29,6 +31,18 @@ int safevote_eval_v1(const uint8_t *request, size_t request_len,
    refusal is returned. No constant-time execution or memory erasure guarantee. */
 int safevote_seal_v1(const uint8_t *request, size_t request_len,
                      uint8_t **response, size_t *response_len);
+
+/* Verify public recorded-ballot evidence using independently authenticated
+   mode (0 for test, 1 for live), definition digest and election code.
+   Both pins are exactly 32 bytes. Evidence is at most 4 MiB, excluding pins.
+   Same status and ownership as safevote_eval_v1. A response is UTF-8 text,
+   without a newline or NUL: "recorded <trackerHex> <rootHex> <index>" or
+   "refuse <code>". A response alone does not establish acceptance. */
+int safevote_verify_recorded_v1(uint32_t mode,
+                                const uint8_t *definition_pin, size_t definition_pin_len,
+                                const uint8_t *election_code, size_t election_code_len,
+                                const uint8_t *evidence, size_t evidence_len,
+                                uint8_t **response, size_t *response_len);
 
 void safevote_free_v1(uint8_t *response);
 

@@ -12,22 +12,39 @@ class SafeVote:
         for operation in (self._lib.safevote_eval_v1, self._lib.safevote_seal_v1):
             operation.argtypes = signature
             operation.restype = c.c_int
+        self._lib.safevote_verify_recorded_v1.argtypes = [
+            c.c_uint32, c.c_char_p, c.c_size_t, c.c_char_p, c.c_size_t, *signature
+        ]
+        self._lib.safevote_verify_recorded_v1.restype = c.c_int
         self._lib.safevote_free_v1.argtypes = [c.c_void_p]
         self._lib.safevote_free_v1.restype = None
 
     def evaluate_bytes(self, request: bytes) -> bytes:
-        return self._call(self._lib.safevote_eval_v1, request)
+        return self._call(self._lib.safevote_eval_v1, request, len(request))
 
     def seal_bytes(self, request: bytes) -> bytes:
         """Local synthetic drafts only. Never log or transmit the private packet."""
-        return self._call(self._lib.safevote_seal_v1, request)
+        return self._call(self._lib.safevote_seal_v1, request, len(request))
 
-    def _call(self, operation, request: bytes) -> bytes:
+    def verify_recorded(self, mode: str, definition_pin: bytes, election_code: bytes,
+                        evidence: bytes) -> bytes:
+        """Check public evidence with independently authenticated mode and pins.
+
+        Return the CLI response without its newline. Only 'recorded' denotes
+        success. A 'refuse' response carries the verifier's refusal code.
+        """
+        if mode not in ("test", "live"):
+            raise ValueError("mode must be test or live")
+        if not all(type(value) is bytes for value in (definition_pin, election_code, evidence)):
+            raise TypeError("pins and evidence must be bytes")
+        return self._call(self._lib.safevote_verify_recorded_v1, int(mode == "live"),
+                          definition_pin, len(definition_pin), election_code, len(election_code),
+                          evidence, len(evidence))
+
+    def _call(self, operation, *args) -> bytes:
         output = c.c_void_p()
         size = c.c_size_t()
-        status = operation(
-            request, len(request), c.byref(output), c.byref(size)
-        )
+        status = operation(*args, c.byref(output), c.byref(size))
         if status:
             raise ValueError(f"SafeVote ABI status {status}")
         try:

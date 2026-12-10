@@ -6,18 +6,50 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 compare() {
     python3 - "$client" "$@" <<'PY'
-import hashlib, json, os, subprocess, sys, tempfile
+import base64, hashlib, json, os, struct, subprocess, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, "tests")
 from seal_fixture import BODY_SHA256, compact, synthetic_packet
 
 client, command = sys.argv[1], sys.argv[2:]
 os.environ.pop("SAFEVOTE_TEST_SEAL_FIXTURE", None)
+os.environ.pop("SAFEVOTE_TEST_RECORDING", None)
 
 def check(name, document, expected):
     result = subprocess.run(command, input=document, stdout=subprocess.PIPE, check=True)
     if json.loads(result.stdout) != expected:
         raise SystemExit(f"client response differs for {name}")
+
+# The same public, independently signed reissue under every binding.
+# Frame bytes for the host, leaving the protocol and every verdict to Lean.
+lines = Path("tests/fixtures/revision.txt").read_bytes().splitlines()
+values = [base64.b64decode(line, validate=True) for line in lines]
+if len(values) != 30:
+    raise SystemExit("wrong public recording fixture")
+def word(n):
+    return struct.pack(">I", n)
+def field(i):
+    return word(len(values[i])) + values[i]
+recording = (struct.pack(">6I", 9, 10, 6, 0, 0, 1)
+             + b"".join(map(field, [0, 3, 4, 5, 6, 7, 8, *range(9, 26)]))
+             + b"SVH1" + struct.pack(">3I", 1, 1, 8)
+             + field(26) + field(5) + field(27) + field(28) + word(1) + field(29))
+with tempfile.TemporaryDirectory() as directory:
+    files = Path(directory)
+    (files / "definition.bin").write_bytes(values[1])
+    (files / "election.bin").write_bytes(values[2])
+    def recorded(data, expected):
+        (files / "evidence.bin").write_bytes(data)
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                env={**os.environ, "SAFEVOTE_TEST_RECORDING": directory},
+                                check=True)
+        if result.stdout.removesuffix(b"\n") != expected:
+            raise SystemExit(f"{client} returned a different recording verdict: {result.stdout!r}")
+    recorded(recording, b"recorded d062a2b8a0976c8ae3dcebcf4a947d9105327f06d6a507798bb2263e3d462a87 "
+                        b"ac9da87692aac0986e3e079d55b26aaae290534928f2a61771cce1f84c9fa3d1 9")
+    recorded(recording[:-1], b"refuse invalid-wire")
+    (files / "definition.bin").write_bytes(values[2])
+    recorded(recording, b"refuse row.body-digest")
 
 # Test executables only. Supply a known public fixture, never private stdin or
 # real ballot data. The Node CLI remains a public evidence verifier.
@@ -89,6 +121,12 @@ for client in "$@"; do
 import os,pathlib,sys
 lib = next(pathlib.Path("build").resolve().glob("libsafevote.*"))
 api = SafeVote(lib)
+recording = os.getenv("SAFEVOTE_TEST_RECORDING")
+if recording:
+    root = pathlib.Path(recording)
+    sys.stdout.buffer.write(api.verify_recorded("test", (root / "definition.bin").read_bytes(),
+        (root / "election.bin").read_bytes(), (root / "evidence.bin").read_bytes()))
+    sys.exit(0)
 fixture = os.getenv("SAFEVOTE_TEST_SEAL_FIXTURE")
 sys.stdout.buffer.write(api.seal_bytes(pathlib.Path(fixture).read_bytes()) if fixture
                         else api.evaluate_bytes(sys.stdin.buffer.read()))' ;;

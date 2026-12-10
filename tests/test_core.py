@@ -1,4 +1,5 @@
 """Exercise the production Lean binary and ABI with an independent tally oracle."""
+import base64
 import ctypes as c
 import hashlib
 import hmac
@@ -203,6 +204,53 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
         self.assertEqual(status, 2)
         self.assertIsNone(out.value)
         self.assertEqual(size.value, 0)
+
+    def test_recorded_ballot(self):
+        # Same public fixture as tests/Ceremony.lean. The host protocol frames
+        # each byte field but supplies the mode and both pins independently.
+        lines = (ROOT / "tests/fixtures/ceremony.txt").read_bytes().splitlines()
+        fields = [base64.b64decode(line, validate=True) for line in lines]
+        self.assertEqual(len(fields), 26)
+        pin, code = fields[1:3]
+        counts = (7, 8, 6, 0, 0, 1)
+        data = b"".join(n.to_bytes(4, "big") for n in counts)
+        for i in (0, 5, 6, 7, 9, 24, 25, *range(10, 24), 8):
+            data += len(fields[i]).to_bytes(4, "big") + fields[i]
+        verify = self.api.verify_recorded
+        expected = (b"recorded 41fa532a91e17469967703dfea3ad3f3210488cf0ca1b5a47f35d57f131a3979 "
+                    b"456fb6790c0416722537835c51da24a93acb75e38b21135c3a1f8ba60e27e3b8 7")
+        self.assertEqual(verify("test", pin, code, data), expected)
+        self.assertEqual(verify("live", pin, code, data), b"refuse definition.invalid")
+        self.assertEqual(verify("test", code, code, data), b"refuse row.body-digest")
+        self.assertEqual(verify("test", pin, pin, data), b"refuse lock.code")
+        self.assertEqual(verify("test", pin, code, data[:-1]), b"refuse invalid-wire")
+        self.assertEqual(verify("test", pin, code, b""), b"refuse invalid-wire")
+        with self.assertRaises(ValueError):
+            verify("unknown", pin, code, data)
+        with self.assertRaises(TypeError):
+            verify("test", pin.hex(), code, data)
+
+    def test_recorded_arguments_and_ownership(self):
+        call = self.api._lib.safevote_verify_recorded_v1
+        pin = bytes(32)
+        maximum = 4 * 1024 * 1024
+        # Check the host's separate cap, including the boundary and embedded NULs.
+        self.assertEqual(self.api.verify_recorded("test", pin, pin, bytes(maximum)),
+                         b"refuse log.inclusion")
+        with self.assertRaisesRegex(ValueError, "ABI status 2"):
+            self.api.verify_recorded("test", pin, pin, bytes(maximum + 1))
+        for mode, d, dl, e, el, body, n, expected in (
+                (2, pin, 32, pin, 32, None, 0, 1),
+                (0, None, 32, pin, 32, None, 0, 1),
+                (0, pin, 31, pin, 32, None, 0, 1),
+                (0, pin, 32, None, 32, None, 0, 1),
+                (0, pin, 32, pin, 33, None, 0, 1),
+                (0, pin, 32, pin, 32, None, 1, 1),
+                (0, pin, 32, pin, 32, b"", c.c_size_t(-1).value, 2)):
+            out, size = c.c_void_p(1), c.c_size_t(1)
+            self.assertEqual(call(mode, d, dl, e, el, body, n, c.byref(out), c.byref(size)), expected)
+            self.assertIsNone(out.value)
+            self.assertEqual(size.value, 0)
 
     def test_parallel_calls_and_abi_ownership(self):
         requests = [EXAMPLE, b'invalid'] * 64

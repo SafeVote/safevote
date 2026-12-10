@@ -7,6 +7,8 @@
 /* Generated ABI for the Lean version in lean-toolchain. The public header has
    no dependency on Lean object layout or its reference-counting conventions. */
 extern lean_obj_res initialize_safevote_SafeVote_Box_Seal(uint8_t builtin);
+extern lean_obj_res initialize_safevote_SafeVote_Format2_Recorded(uint8_t builtin);
+extern lean_obj_res safevote_lean_recorded_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_eval_v1(lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_seal_v1(lean_obj_arg bytes);
 extern size_t safevote_lean_limit_v1(uint8_t unused);
@@ -29,7 +31,34 @@ static void initialize(void) {
     lean_object *res = initialize_safevote_SafeVote_Box_Seal(1);
     ready = lean_io_result_is_ok(res);
     lean_dec_ref(res);
+    if (!ready) return;
+    res = initialize_safevote_SafeVote_Format2_Recorded(1);
+    ready = lean_io_result_is_ok(res);
+    lean_dec_ref(res);
     if (ready) lean_io_mark_end_initialization();
+}
+
+static int attach(void) {
+    if (pthread_once(&once, initialize) != 0 || !ready) return SAFEVOTE_RUNTIME;
+    if (!pthread_getspecific(attached)) {
+        if (pthread_setspecific(attached, &thread_marker) != 0) return SAFEVOTE_RUNTIME;
+        lean_initialize_thread();
+    }
+    return SAFEVOTE_RESPONSE;
+}
+
+static int copy_reply(lean_obj_arg text, uint8_t **response, size_t *response_len) {
+    size_t len = lean_string_size(text) - 1;
+    uint8_t *copy = malloc(len);
+    if (!copy) {
+        lean_dec_ref(text);
+        return SAFEVOTE_ALLOCATION;
+    }
+    memcpy(copy, lean_string_cstr(text), len);
+    lean_dec_ref(text);
+    *response = copy;
+    *response_len = len;
+    return SAFEVOTE_RESPONSE;
 }
 
 static int call_lean(lean_obj_res (*run)(lean_obj_arg),
@@ -39,27 +68,13 @@ static int call_lean(lean_obj_res (*run)(lean_obj_arg),
     *response = NULL;
     *response_len = 0;
     if (!request && request_len) return SAFEVOTE_ARGUMENT;
-    if (pthread_once(&once, initialize) != 0 || !ready) return SAFEVOTE_RUNTIME;
-    if (!pthread_getspecific(attached)) {
-        if (pthread_setspecific(attached, &thread_marker) != 0) return SAFEVOTE_RUNTIME;
-        lean_initialize_thread();
-    }
+    int status = attach();
+    if (status != SAFEVOTE_RESPONSE) return status;
     if (request_len > safevote_lean_limit_v1(0)) return SAFEVOTE_TOO_LARGE;
 
     lean_object *bytes = lean_alloc_sarray(1, request_len, request_len);
     if (request_len) memcpy(lean_sarray_cptr(bytes), request, request_len);
-    lean_object *json = run(bytes);  /* consumes bytes */
-    size_t len = lean_string_size(json) - 1;
-    uint8_t *copy = malloc(len);
-    if (!copy) {
-        lean_dec_ref(json);
-        return SAFEVOTE_ALLOCATION;
-    }
-    memcpy(copy, lean_string_cstr(json), len);
-    lean_dec_ref(json);
-    *response = copy;
-    *response_len = len;
-    return SAFEVOTE_RESPONSE;
+    return copy_reply(run(bytes), response, response_len);
 }
 
 int safevote_eval_v1(const uint8_t *request, size_t request_len,
@@ -70,6 +85,30 @@ int safevote_eval_v1(const uint8_t *request, size_t request_len,
 int safevote_seal_v1(const uint8_t *request, size_t request_len,
                      uint8_t **response, size_t *response_len) {
     return call_lean(safevote_lean_seal_v1, request, request_len, response, response_len);
+}
+
+int safevote_verify_recorded_v1(uint32_t mode,
+                                const uint8_t *definition_pin, size_t definition_pin_len,
+                                const uint8_t *election_code, size_t election_code_len,
+                                const uint8_t *evidence, size_t evidence_len,
+                                uint8_t **response, size_t *response_len) {
+    if (!response || !response_len) return SAFEVOTE_ARGUMENT;
+    *response = NULL;
+    *response_len = 0;
+    if (mode > 1 || !definition_pin || definition_pin_len != SAFEVOTE_PIN_BYTES_V1 ||
+        !election_code || election_code_len != SAFEVOTE_PIN_BYTES_V1 ||
+        (!evidence && evidence_len)) return SAFEVOTE_ARGUMENT;
+    if (evidence_len > SAFEVOTE_MAX_RECORDED_BYTES_V1) return SAFEVOTE_TOO_LARGE;
+    int status = attach();
+    if (status != SAFEVOTE_RESPONSE) return status;
+
+    size_t length = definition_pin_len + election_code_len + evidence_len;
+    lean_object *bytes = lean_alloc_sarray(1, length, length);
+    uint8_t *dest = lean_sarray_cptr(bytes);
+    memcpy(dest, definition_pin, definition_pin_len);
+    memcpy(dest + definition_pin_len, election_code, election_code_len);
+    if (evidence_len) memcpy(dest + definition_pin_len + election_code_len, evidence, evidence_len);
+    return copy_reply(safevote_lean_recorded_v1(mode, bytes), response, response_len);
 }
 
 void safevote_free_v1(uint8_t *response) {

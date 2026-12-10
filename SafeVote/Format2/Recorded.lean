@@ -43,6 +43,7 @@ def check (mode : UInt32) (input : ByteArray) : Profile.Check String := do
   let root := Hash.Sha256.Hex.encode verified.checked.view.witnessed.log.checkpoint.root
   return s!"recorded {tracker} {root} {index}"
 
+@[export safevote_lean_recorded_v1]
 def reply (mode : UInt32) (input : ByteArray) : String :=
   match check mode input with
   | .ok result => result

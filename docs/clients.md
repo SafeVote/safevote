@@ -12,6 +12,22 @@ This produces `build/libsafevote.dylib` on macOS or `build/libsafevote.so` on Li
 
 Use the [shared Lean core](shared-core.md) for both sealing and verification. Browser WebAssembly is the migration target. The native ABI exposes verification and a separate in-memory sealing operation. The platform supplies randomness. A host may use Wasm where measured packaging or isolation benefits justify it.
 
+## Format 2 recording evidence
+
+Supply the expected mode (test or live), an independently authenticated 32-byte definition digest and 32-byte election code, and at most 4 MiB of [binary evidence](../wasm/README.md#recorded-ballot-evidence). Keep the saved tracker separate.
+
+| Host | Call for test mode |
+| --- | --- |
+| Swift | `try SafeVote.verifyRecorded(mode: .test, definitionPin: pin, electionCode: code, evidence: data)` |
+| Kotlin | `SafeVote.verifyRecorded(SafeVote.Mode.TEST, pin, code, data)` |
+| Rust | `safevote::verify_recorded(Mode::Test, &pin, &code, &data)` |
+| Python | `api.verify_recorded("test", pin, code, data)` |
+| Node | `verifyRecorded(executable, "test", pin, code, data)` |
+
+The [C API](../native/safevote.h) accepts mode 0 for test and 1 for live. Status zero means the caller owns a reply to free with `safevote_free_v1`. Node uses the CLI. All five return UTF-8 bytes without a trailing newline. Handle `refuse <code>` separately from transport errors. On `recorded <tracker> <root> <index>`, compare the hexadecimal tracker with the voter’s saved value before displaying a match. The zero-based index identifies an entry at that checkpoint. A later replacement can void an earlier recorded ballot. Freshness and counting require separate evidence.
+
+Run `make clients` on a development host. These tests exercise Swift and the Kotlin JVM binding on the host. Mobile packaging and device tests remain open.
+
 ## Remote recount
 
 Each host can send `["safevote-1","box-recount",pin,[ticket,rows]]` using its existing byte adapter. Obtain the pin independently, parse the public rows in order and supply an empty array instead of a ticket for a result-only check. Inspect both the verified count and the receipt disposition. [All five host tests](../scripts/check-clients.sh) replay the [sample](../examples/box-1/) and require rejection after changing the claimed total. The 1 MiB request cap still applies. Use the [incremental CLI](box-wire.md#interfaces-and-claims) for larger archives. The new voting flow runs in a browser. The native mobile shells still package the separate practice election.

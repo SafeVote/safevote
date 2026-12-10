@@ -8,6 +8,13 @@ unsafe extern "C" {
                         output: *mut *mut u8, size: *mut usize) -> c_int;
     fn safevote_seal_v1(input: *const u8, len: usize,
                         output: *mut *mut u8, size: *mut usize) -> c_int;
+    fn safevote_verify_recorded_v1(
+        mode: u32,
+        definition_pin: *const u8, definition_pin_len: usize,
+        election_code: *const u8, election_code_len: usize,
+        evidence: *const u8, evidence_len: usize,
+        output: *mut *mut u8, size: *mut usize,
+    ) -> c_int;
     fn safevote_free_v1(output: *mut u8);
 }
 
@@ -21,6 +28,41 @@ pub fn seal(request: &[u8]) -> Result<Vec<u8>, c_int> {
     call(request, safevote_seal_v1)
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Mode {
+    Test,
+    Live,
+}
+
+/// Check public recording evidence against an independently chosen mode and pins.
+/// Returns UTF-8 `recorded <tracker> <root> <index>` or `refuse <code>` without
+/// a newline. Transport failures are Err. Recording does not establish counting.
+pub fn verify_recorded(
+    mode: Mode,
+    definition_pin: &[u8; 32],
+    election_code: &[u8; 32],
+    evidence: &[u8],
+) -> Result<Vec<u8>, c_int> {
+    let mode = match mode {
+        Mode::Test => 0,
+        Mode::Live => 1,
+    };
+    let mut output = ptr::null_mut();
+    let mut size = 0;
+    // SAFETY: all inputs are borrowed for this call and both output slots are writable.
+    let status = unsafe {
+        safevote_verify_recorded_v1(
+            mode,
+            definition_pin.as_ptr(), definition_pin.len(),
+            election_code.as_ptr(), election_code.len(),
+            evidence.as_ptr(), evidence.len(),
+            &mut output, &mut size,
+        )
+    };
+    // SAFETY: the native call above follows the v1 response ownership contract.
+    unsafe { response(status, output, size) }
+}
+
 type Operation = unsafe extern "C" fn(*const u8, usize, *mut *mut u8, *mut usize) -> c_int;
 
 fn call(request: &[u8], operation: Operation) -> Result<Vec<u8>, c_int> {
@@ -28,6 +70,13 @@ fn call(request: &[u8], operation: Operation) -> Result<Vec<u8>, c_int> {
     let mut size = 0;
     // SAFETY: the input slice outlives the call. Both output slots are writable.
     let status = unsafe { operation(request.as_ptr(), request.len(), &mut output, &mut size) };
+    // SAFETY: both operations follow the v1 response ownership contract.
+    unsafe { response(status, output, size) }
+}
+
+// On success the caller must pass the owned buffer and length returned together
+// by a v1 operation. No buffer ownership transfers on a transport error.
+unsafe fn response(status: c_int, output: *mut u8, size: usize) -> Result<Vec<u8>, c_int> {
     if status != 0 {
         return Err(status);
     }
