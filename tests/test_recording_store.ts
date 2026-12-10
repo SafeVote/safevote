@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { printNote, readNote } from "../engine/log.ts";
+import { printNote, readNote } from "./reference/log.ts";
 import { openRecordingStore, type Witness } from "../remote/format2/store.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";

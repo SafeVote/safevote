@@ -1,7 +1,7 @@
 // Open the shipped file offline. All inputs are public synthetic signed records.
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
-import { readCheckpoint, readNote } from "../../engine/log.ts";
+import { readCheckpoint, readNote } from "../../tests/reference/log.ts";
 import { amendedTallyFixture } from "../../tests/amended-tally-fixture.ts";
 import { chosenEngine, launchBrowser, type Page } from "../../tests/browser.ts";
 import { definitionLines } from "../../tests/definition-fixture.ts";

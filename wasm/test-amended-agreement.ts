@@ -1,7 +1,7 @@
 // Exercise the independent public SVX1 comparison, including malformed
 // evidence on either side. The expected root is over the fixture's raw rows.
 import assert from "node:assert/strict";
-import { treeHash } from "../engine/log.ts";
+import { treeHash } from "../tests/reference/log.ts";
 import { amendedTallyFixture } from "../tests/amended-tally-fixture.ts";
 import type { Page } from "../tests/browser.ts";
 import { tallyLimit } from "../clients/typescript/tally-response.ts";

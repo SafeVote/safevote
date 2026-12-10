@@ -1,7 +1,7 @@
 // Every private key is ephemeral. Only public requests enter the Lean driver.
 import assert from "node:assert/strict";
 import { createPublicKey, generateKeyPairSync } from "node:crypto";
-import { printNote, readNote, signedMessage, treeHash } from "../engine/log.ts";
+import { printNote, readNote, signedMessage, treeHash } from "./reference/log.ts";
 import {
   generateTestKey,
   signCheckpoint,

@@ -1,7 +1,7 @@
 // Public fixture shared with tests/RollAmendment.lean. Compare the browser
 // operation with the native canonical-entry reader followed by receipt-sv2.
 import assert from "node:assert/strict";
-import * as log from "../engine/log.ts";
+import * as log from "../tests/reference/log.ts";
 import { chosenEngine, type Page } from "../tests/browser.ts";
 import { askLean } from "../tests/cbor/lines.ts";
 import { fieldsOf, item, itemsOf, textOf } from "../tests/helpers.ts";

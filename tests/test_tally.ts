@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
-import { treeHash } from "../engine/log.ts";
+import { treeHash } from "./reference/log.ts";
 import { districtsFixture } from "./districts-fixture.ts";
 import { item } from "./helpers.ts";
 import { tallyFixture } from "./tally-fixture.ts";

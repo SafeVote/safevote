@@ -69,11 +69,12 @@ export async function buildOffline({
       FORMAT2_THREAD: JSON.stringify(worker),
     },
   });
-  if (page === "receipt") {
-    for (const path of [
-      ...Object.keys(thread.metafile.inputs),
-      ...Object.keys(host.metafile.inputs),
-    ])
+  for (const path of [
+    ...Object.keys(thread.metafile.inputs),
+    ...Object.keys(host.metafile.inputs),
+  ]) {
+    assert(!path.startsWith("tests/reference/"), path);
+    if (page === "receipt")
       assert(
         !/^(engine|remote|examples|tests|ui\/web)\//.test(path) &&
           !/^wasm\/(draft|seal|voter|recount)/.test(path),

@@ -2,8 +2,8 @@
 // can remove all contest parts without removing the selected header.
 import assert from "node:assert/strict";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
-import { decode } from "../engine/cbor.ts";
-import { treeHash } from "../engine/log.ts";
+import { decode } from "./reference/cbor.ts";
+import { treeHash } from "./reference/log.ts";
 import { closedAmendedFixture, frameAmendedCanvass } from "./closed-amended-fixture.ts";
 import { item, parse } from "./helpers.ts";
 

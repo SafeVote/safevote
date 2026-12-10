@@ -5,14 +5,14 @@
 //
 //   node tests/log/make_vectors.ts <a checkout of transparency-dev/merkle>
 //
-// The replies are those of engine/log.ts. Where a source states the answer, this
+// The replies are those of tests/reference/log.ts. Where a source states the answer, this
 // script checks the reply against it and stops if they differ. tests/test_log.ts
 // then gives every request to the Lean executable as well.
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import * as log from "../../engine/log.ts";
+import * as log from "../reference/log.ts";
 import type { PssTweak } from "../fuzz/rsa.ts";
 import { answer, canonical, hex, isFields, type Reply } from "./answer.ts";
 import {
@@ -1511,7 +1511,7 @@ const document = {
     "the operation is defined for), invalid-wire (the request does not decode), unknown-operation and",
     "request-limit.",
     "SafeVote/Log/Command.lean defines the operations. tests/test_log.ts gives every request to the Lean",
-    "executable and to engine/log.ts and compares both replies with the one recorded here.",
+    "executable and to tests/reference/log.ts and compares both replies with the one recorded here.",
     "Written by tests/log/make_vectors.ts. Every key is synthetic and made from a fixed seed.",
   ],
   operations: {

@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { encode, type Value } from "../engine/cbor.ts";
-import { build, inclusionFrom, leafHash, verifyInclusion } from "../engine/log.ts";
+import { encode, type Value } from "./reference/cbor.ts";
+import { build, inclusionFrom, leafHash, verifyInclusion } from "./reference/log.ts";
 import { executable, hex, unhex } from "./cbor/lines.ts";
 
 function bytes(value: Value): Uint8Array {

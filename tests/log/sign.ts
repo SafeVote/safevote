@@ -1,7 +1,7 @@
 // Synthetic signers for the log tests: seeded RSA keys, the signature types the
 // tests sign with, and the wire form of a policy. Every key is derived from a
 // seed and fit for nothing else.
-import * as log from "../../engine/log.ts";
+import * as log from "../reference/log.ts";
 import { rngFor } from "../fuzz/prng.ts";
 import {
   generateKey,

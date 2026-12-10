@@ -1,5 +1,5 @@
 // A deterministic differential fuzzer for the two implementations of the
-// witnessed Merkle log: SafeVote/Log in the Lean executable and engine/log.ts.
+// witnessed Merkle log: SafeVote/Log in the Lean executable and tests/reference/log.ts.
 // One integer seed fixes every key, every tree and every case. Both are given
 // the same requests. A failure is a request they answer differently, or a reply
 // they agree on that the generator of the case did not expect.

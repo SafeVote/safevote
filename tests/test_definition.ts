@@ -14,7 +14,7 @@ import {
   frameDefinition as frame,
   type DefinitionView as View,
 } from "./definition-fixture.ts";
-import { sha256, treeHash } from "../engine/log.ts";
+import { sha256, treeHash } from "./reference/log.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 
 const {

@@ -1,6 +1,6 @@
 // Only public evidence and test signatures enter the Lean driver.
 import assert from "node:assert/strict";
-import { decode, encode, type Value } from "../engine/cbor.ts";
+import { decode, encode, type Value } from "./reference/cbor.ts";
 import { createTestSigner } from "../remote/format2/signing.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";

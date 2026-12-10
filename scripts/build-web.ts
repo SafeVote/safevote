@@ -143,6 +143,8 @@ const { metafile } = await build({
 });
 // Check the entire application graph, including imports through another entry.
 // The metadata stays in memory and is never served.
+if (Object.keys(metafile.inputs).some((path) => path.startsWith("tests/reference/")))
+  throw Error("The browser bundle includes a test-only reference implementation");
 if ("remote/protocol.ts" in metafile.inputs || "remote/recount.ts" in metafile.inputs)
   throw Error("The browser bundle includes a Node-only ballot or recount adapter");
 const theme = execFileSync("node_modules/.bin/tailwindcss", ["-i", "ui/styles.css", "--minify"], {

@@ -2,7 +2,7 @@
 // keep test keys in this process and sign in one prescribed context each.
 import assert from "node:assert/strict";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
-import { readCheckpoint } from "../engine/log.ts";
+import { readCheckpoint } from "./reference/log.ts";
 import { generateTestKey, signCheckpoint, testPublicKey } from "../remote/format2/checkpoint.ts";
 import { verifyHead, type Pins } from "../remote/format2/recording.ts";
 import { frameAdmissions, type AdmissionsView } from "./amended-fixture.ts";

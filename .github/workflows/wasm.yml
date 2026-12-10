@@ -52,9 +52,9 @@ on:
       - tests/fixtures/**
       - tests/*-fixture.ts
       - tests/sig/**
-      - engine/log.ts
+      - tests/reference/log.ts
       - tests/cbor/lines.ts
-      - engine/cbor.ts
+      - tests/reference/cbor.ts
       - tests/Seal.lean
       - tests/RecountLimits.lean
       - tests/test_integrity.ts

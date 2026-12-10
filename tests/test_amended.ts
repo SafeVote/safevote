@@ -2,8 +2,8 @@
 // changes and one credential reissue. These are admissions, not final votes.
 import assert from "node:assert/strict";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
-import { decode } from "../engine/cbor.ts";
-import { treeHash } from "../engine/log.ts";
+import { decode } from "./reference/cbor.ts";
+import { treeHash } from "./reference/log.ts";
 import { amendedFixture, frameAdmissions } from "./amended-fixture.ts";
 import { item, parse } from "./helpers.ts";
 

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { printNote, readNote } from "../../engine/log.ts";
+import { printNote, readNote } from "../../tests/reference/log.ts";
 import { checkRecording, type Recording } from "../../remote/format2/recording.ts";
 import { openRecordingStore, type RecordingStore } from "../../remote/format2/store.ts";
 import { amendedFixture, frameAdmissions } from "../../tests/amended-fixture.ts";

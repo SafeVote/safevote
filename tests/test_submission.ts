@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
-import { sha256, treeHash } from "../engine/log.ts";
+import { sha256, treeHash } from "./reference/log.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
 import { item, parse } from "./helpers.ts";

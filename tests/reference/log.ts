@@ -1,3 +1,4 @@
+// Independent fixture and differential-test oracle. Never ship this module.
 /* The witnessed Merkle log of the next record format (docs/spec/07-log.md).
  *
  * The Merkle tree of RFC 6962 with its inclusion and consistency proofs, and the

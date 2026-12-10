@@ -1,6 +1,6 @@
 // A single SVT1 history. Change only checkpoint signatures, never the log.
 import assert from "node:assert/strict";
-import { printNote, readNote, type NoteLine } from "../engine/log.ts";
+import { printNote, readNote, type NoteLine } from "./reference/log.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
 import { frameTally } from "./tally-fixture.ts";

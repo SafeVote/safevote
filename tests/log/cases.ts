@@ -3,12 +3,12 @@
 // where it knows one. A seed and a case number give the same case on every machine.
 //
 // What the generator expects is its own reading of RFC 9162 and the C2SP
-// documents, written apart from engine/log.ts where that is practical: text is
+// documents, written apart from tests/reference/log.ts where that is practical: text is
 // judged with Node's UTF-8 check and the engine's Unicode tables, hashes and
 // base64 come from node:crypto and Buffer.
 import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
-import * as log from "../../engine/log.ts";
+import * as log from "../reference/log.ts";
 import { rngFor, type Rng } from "../fuzz/prng.ts";
 import type { PssTweak } from "../fuzz/rsa.ts";
 import { canonical, hex, isFields, type Reply } from "./answer.ts";

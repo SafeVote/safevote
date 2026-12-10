@@ -2,7 +2,7 @@
 
 [vectors.txt](vectors.txt) holds 478 inputs and the answer a reader of format 2 gives to each. The encoding is deterministic CBOR in four major types: unsigned integers, byte strings, text strings and arrays. [Chapter 2 of the draft](../../../docs/spec/02-encoding.md) defines it. Someone who writes another reader needs this directory and nothing else from the repository.
 
-The [Lean codec](../../../SafeVote/Cbor.lean) and the [TypeScript codec](../../../engine/cbor.ts) give every answer in the file. `make engine-test` fails if either does not.
+The [Lean codec](../../../SafeVote/Cbor.lean) and the [TypeScript codec](../../../tests/reference/cbor.ts) give every answer in the file. `make engine-test` fails if either does not.
 
 ## The file
 

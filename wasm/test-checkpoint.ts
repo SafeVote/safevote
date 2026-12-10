@@ -1,7 +1,7 @@
 // Sign only in the Node test harness. The page gets the public inputs alone.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import * as log from "../engine/log.ts";
+import * as log from "../tests/reference/log.ts";
 import { chosenEngine, type Page } from "../tests/browser.ts";
 import { fieldsOf, item, itemsOf, textOf } from "../tests/helpers.ts";
 import { hex, unhex } from "../tests/log/answer.ts";

@@ -12,7 +12,7 @@ import {
   isToken,
   type Limits,
   type Value,
-} from "../../engine/cbor.ts";
+} from "../reference/cbor.ts";
 
 /** Where the built Lean executable is expected. */
 export const executable: string = fileURLToPath(

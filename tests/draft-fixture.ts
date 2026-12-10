@@ -1,8 +1,8 @@
 // Public, deterministic synthetic choices only. Reuse the signed amended
 // election and its two checkpoints without generating or saving a signing key.
 import assert from "node:assert/strict";
-import { decode, encode, type Value } from "../engine/cbor.ts";
-import { readCheckpoint, readNote, sha256 } from "../engine/log.ts";
+import { decode, encode, type Value } from "./reference/cbor.ts";
+import { readCheckpoint, readNote, sha256 } from "./reference/log.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";

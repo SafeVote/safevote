@@ -1,7 +1,7 @@
 // Public SVX1 comparison must replay both packets before comparing their logs.
 import assert from "node:assert/strict";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
-import { treeHash } from "../engine/log.ts";
+import { treeHash } from "./reference/log.ts";
 import { amendedTallyFixture } from "./amended-tally-fixture.ts";
 import { mixedAmendedFixture } from "./mixed-amended-fixture.ts";
 

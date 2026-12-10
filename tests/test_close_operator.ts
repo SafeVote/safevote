@@ -1,7 +1,7 @@
 // Compare the native producer and its transport adapter with an independent,
 // already signed history. Neither checkpoint from Lean may skip a row.
 import assert from "node:assert/strict";
-import { readNote } from "../engine/log.ts";
+import { readNote } from "./reference/log.ts";
 import {
   checkClose,
   checkCount,
@@ -14,7 +14,7 @@ import { frameAdmissions } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
 import { frameElection, tallyFixture } from "./tally-fixture.ts";
-import { decode, encode } from "../engine/cbor.ts";
+import { decode, encode } from "./reference/cbor.ts";
 
 const fields = definitionLines("tests/fixtures/tally.txt");
 const raw = (index: number) => item(fields, index);

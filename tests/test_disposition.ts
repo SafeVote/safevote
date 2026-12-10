@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
-import { decode } from "../engine/cbor.ts";
+import { decode } from "./reference/cbor.ts";
 import { districtsFixture } from "./districts-fixture.ts";
 import { fieldsOf, item, parse } from "./helpers.ts";
 import { tallyFixture } from "./tally-fixture.ts";

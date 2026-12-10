@@ -1,3 +1,4 @@
+// Independent fixture and differential-test oracle. Never ship this module.
 // Deterministic CBOR for format 2: RFC 8949 under the rules of its section 4.2,
 // cut down to the four major types of chapter 2 of the specification
 // (docs/spec/02-encoding.md), which are unsigned integers, byte strings, text
@@ -391,4 +392,4 @@ export function encode(limits: Limits, value: Value): Encoded {
   }
 }
 
-export { isPlain, isToken } from "../clients/typescript/text.ts";
+export { isPlain, isToken } from "../../clients/typescript/text.ts";

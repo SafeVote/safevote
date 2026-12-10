@@ -1,4 +1,4 @@
-// The witnessed Merkle log of the format 2 draft: engine/log.ts and SafeVote/Log.
+// The witnessed Merkle log of the format 2 draft: tests/reference/log.ts and SafeVote/Log.
 // Both give the recorded reply to every vector, agree with a plain reading of
 // RFC 9162 on every tree up to 33 entries, and agree on a log of 70,000 entries
 // served as tiles. The TypeScript also does what a log writer, a witness and a
@@ -9,7 +9,7 @@ import type { KeyObject } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { build as bundle } from "esbuild";
-import * as log from "../engine/log.ts";
+import * as log from "./reference/log.ts";
 import { recordSigner } from "./sig/composite.ts";
 import { makeComposite, checkpointContext } from "./log/checkpoint.ts";
 import { rngFor } from "./fuzz/prng.ts";
@@ -777,7 +777,7 @@ for (const [i, [, wanted]] of checks.entries())
 // The module runs in a browser at the floor: it bundles with no Node module and
 // names no library function that Chrome 111 or Safari 16.4 lacks.
 const output = await bundle({
-  entryPoints: [fileURLToPath(new URL("../engine/log.ts", import.meta.url))],
+  entryPoints: [fileURLToPath(new URL("./reference/log.ts", import.meta.url))],
   bundle: true,
   format: "esm",
   platform: "browser",

@@ -25,8 +25,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
-import { decode, encode, type Value } from "../engine/cbor.ts";
-import { printCheckpoint, printNote, readNote, sha256, treeHash } from "../engine/log.ts";
+import { decode, encode, type Value } from "./reference/cbor.ts";
+import { printCheckpoint, printNote, readNote, sha256, treeHash } from "./reference/log.ts";
 import {
   prepareVotingClose,
   prepareCanvassClose,

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
-import { encode } from "../engine/cbor.ts";
+import { encode } from "./reference/cbor.ts";
 import { prepareVotingClose } from "../remote/format2/close.ts";
 import { operate, rehearse } from "../remote/format2/operator.ts";
 import { checkReissue, proposeReissue, type Pins } from "../remote/format2/recording.ts";

@@ -1,7 +1,7 @@
 // Synthetic composite signing is restricted to the Node test harness.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import * as log from "../../engine/log.ts";
+import * as log from "../reference/log.ts";
 import { recordSigner } from "../sig/composite.ts";
 import { hex } from "./answer.ts";
 

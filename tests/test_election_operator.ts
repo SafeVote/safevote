@@ -1,7 +1,7 @@
 // Independent signed records exercise the host boundary with no signing keys.
 import assert from "node:assert/strict";
-import { readNote } from "../engine/log.ts";
-import { decode, encode, type Value } from "../engine/cbor.ts";
+import { readNote } from "./reference/log.ts";
+import { decode, encode, type Value } from "./reference/cbor.ts";
 import {
   closeElection,
   countElection,

@@ -2,7 +2,7 @@
 // Read the public fixture timestamps directly, without verifying signatures here.
 import assert from "node:assert/strict";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
-import { printNote, readCheckpoint, readNote } from "../engine/log.ts";
+import { printNote, readCheckpoint, readNote } from "./reference/log.ts";
 import { amendedTallyFixture } from "./amended-tally-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { districtsFixture } from "./districts-fixture.ts";

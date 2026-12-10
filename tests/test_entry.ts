@@ -2,7 +2,7 @@
 // including the public projection, without the bundle's two-byte length.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { encode, type Limits, type Value } from "../engine/cbor.ts";
+import { encode, type Limits, type Value } from "./reference/cbor.ts";
 import {
   build,
   inclusionFrom,
@@ -10,7 +10,7 @@ import {
   printBundle,
   readBundle,
   verifyInclusion,
-} from "../engine/log.ts";
+} from "./reference/log.ts";
 import { askLean, hex, render, unhex } from "./cbor/lines.ts";
 
 const limits: Limits = { depth: 16, size: maxEntryBytes + 1 };

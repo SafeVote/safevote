@@ -3,7 +3,7 @@
 // The library is in slot 1 before the change and slot 0 after it.
 import assert from "node:assert/strict";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
-import { treeHash } from "../engine/log.ts";
+import { treeHash } from "./reference/log.ts";
 import { fieldsOf, itemsOf, parse } from "./helpers.ts";
 import { mixedAmendedFixture } from "./mixed-amended-fixture.ts";
 

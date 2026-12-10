@@ -1,10 +1,10 @@
-// The requests of `safevote log`, answered by engine/log.ts.
+// The requests of `safevote log`, answered by tests/reference/log.ts.
 //
 // A request is a JSON array: the name of an operation and its arguments. Bytes
 // are lowercase hexadecimal strings and numbers are decimal strings. A reply is
 // a result or one code. SafeVote/Log/Command.lean is the other implementation,
 // and the two must give the same reply to every request.
-import * as log from "../../engine/log.ts";
+import * as log from "../reference/log.ts";
 
 /** What either implementation says to one request. */
 export type Reply = { ok: true; result: unknown } | { ok: false; error: string };
@@ -321,7 +321,7 @@ async function run(request: unknown): Promise<unknown> {
   }
 }
 
-/** The reply of engine/log.ts to one request. Anything but a refusal is thrown on. */
+/** The reply of tests/reference/log.ts to one request. Anything but a refusal is thrown on. */
 export async function answer(request: unknown): Promise<Reply> {
   try {
     return { ok: true, result: await run(request) };

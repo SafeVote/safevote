@@ -2,8 +2,8 @@
 // decides whether a signed record is acceptable.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { decode } from "../engine/cbor.ts";
-import { treeHash } from "../engine/log.ts";
+import { decode } from "./reference/cbor.ts";
+import { treeHash } from "./reference/log.ts";
 import { item } from "./helpers.ts";
 
 export const definitionLines = (path: string): Buffer[] =>

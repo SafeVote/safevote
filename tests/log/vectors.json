@@ -12,7 +12,7 @@
     "the operation is defined for), invalid-wire (the request does not decode), unknown-operation and",
     "request-limit.",
     "SafeVote/Log/Command.lean defines the operations. tests/test_log.ts gives every request to the Lean",
-    "executable and to engine/log.ts and compares both replies with the one recorded here.",
+    "executable and to tests/reference/log.ts and compares both replies with the one recorded here.",
     "Written by tests/log/make_vectors.ts. Every key is synthetic and made from a fixed seed."
   ],
   "operations": {

@@ -3,7 +3,7 @@
 // (docs/spec/schema.cddl): a definition cut down to five fields, the header of a
 // ballot and a credential. `safevote cbor row` reads exactly these. Every byte
 // and every word comes from the seeded generator.
-import { encode, type Value } from "../../engine/cbor.ts";
+import { encode, type Value } from "../reference/cbor.ts";
 import type { Rng } from "../fuzz/prng.ts";
 
 const languages = ["en", "es", "fr", "de", "vi", "zh-Hans", "ar", "hi", "ko", "en-US"] as const;

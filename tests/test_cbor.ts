@@ -1,4 +1,4 @@
-// The encoding of format 2. engine/cbor.ts is held against the vectors of
+// The encoding of format 2. tests/reference/cbor.ts is held against the vectors of
 // examples/sv2/encoding and against the Lean executable, which answers for the
 // same inputs through `safevote cbor`. The two must say the same thing about
 // every input, down to the value and the refusal code. Run `make build` first.
@@ -15,7 +15,7 @@ import {
   type Limits,
   type Refusal,
   type Value,
-} from "../engine/cbor.ts";
+} from "./reference/cbor.ts";
 import { answer, askLean, executable, hex, isEntry, render, request, unhex } from "./cbor/lines.ts";
 import { ballotHeader, credential, definition } from "./cbor/rows.ts";
 import { rngFor } from "./fuzz/prng.ts";

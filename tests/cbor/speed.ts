@@ -9,7 +9,7 @@
 // TypeScript does, and as typed rows through the example codecs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { decodeFrom, encode, type Limits, type Value } from "../../engine/cbor.ts";
+import { decodeFrom, encode, type Limits, type Value } from "../reference/cbor.ts";
 import { rngFor } from "../fuzz/prng.ts";
 import { executable } from "./lines.ts";
 import { record } from "./rows.ts";

@@ -2,7 +2,7 @@
 // removed every one of their contest parts. Turnout per group is separate.
 import assert from "node:assert/strict";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
-import { treeHash } from "../engine/log.ts";
+import { treeHash } from "./reference/log.ts";
 import { amendedTallyFixture } from "./amended-tally-fixture.ts";
 import { parse } from "./helpers.ts";
 

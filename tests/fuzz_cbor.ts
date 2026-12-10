@@ -1,5 +1,5 @@
 // A deterministic differential fuzzer for the encoding of format 2. The Lean
-// executable and engine/cbor.ts read the same bytes under the same limits and
+// executable and tests/reference/cbor.ts read the same bytes under the same limits and
 // must give the same answer: the same value, or the same refusal code. One
 // integer seed fixes every case. Run `make build` first.
 //
@@ -12,7 +12,14 @@
 // edits of the bytes, and an entry and limits to read them under. Where the
 // fuzzer knows what an unedited value must get, both answers must be that too.
 import { parseArgs } from "node:util";
-import { decodePrefix, encode, isPlain, isToken, type Limits, type Value } from "../engine/cbor.ts";
+import {
+  decodePrefix,
+  encode,
+  isPlain,
+  isToken,
+  type Limits,
+  type Value,
+} from "./reference/cbor.ts";
 import { answer, askLean, hex, render, request, type Entry } from "./cbor/lines.ts";
 import { ballotHeader, credential, definition } from "./cbor/rows.ts";
 import { rngFor, type Rng } from "./fuzz/prng.ts";
