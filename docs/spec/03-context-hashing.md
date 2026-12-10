@@ -70,7 +70,9 @@ H_S = H("suite", suite)
 H_D = H("definition", H_S, definitionDigest)
 H_R = H("roll", H_D, rollHeadDigest)
 H_K = H("keys", H_R, ceremonyHash, K, shareKeys)        ← election code
-H_B = H("ballot", H_K, voterTag, credentialId, revision, styleId)
+H_A(0) = H_K
+H_A(m) = H("state", H_A(m − 1), amendId_m)
+H_B = H("ballot", H_A(state), voterTag, credentialId, revision, styleId)
 ```
 
 - `suite` is the suite object of [§1.4](01-notation-suites.md).
@@ -86,9 +88,14 @@ H_B = H("ballot", H_K, voterTag, credentialId, revision, styleId)
   order. The number of guardians, the threshold and every authority key are in
   the definition and so are already inside `H_D`. The 64-character rendering
   of `H_K` is the election code of the [glossary](../glossary.md).
-- `H_B` is the per-ballot context. `voterTag` is the tag of
-  [chapter 6](06-ballot.md), which in its public form carries the handle; so
-  `H_B` binds the handle, the credential, the revision and the style.
+- `H_A(m)` is the state after the m-th amendment of the definition, and
+  `amendId_m` the id of that `definition-amend` row
+  ([§4.9](04-definition-policy.md)). In a record without amendments the only
+  state is `H_A(0) = H_K`.
+- `H_B` is the per-ballot context. `state` is the state the ballot header
+  names. `voterTag` is the tag of [chapter 6](06-ballot.md), which in its
+  public form carries the handle; so `H_B` binds the version of the
+  definition, the handle, the credential, the revision and the style.
 
 **The context of a row id** ([§2.4](02-encoding.md)) is `H_D` for the ceremony
 rows and the `lock` row, which exist before the election code does, and `H_K`
@@ -151,7 +158,7 @@ The **tracker** is the row id of the ballot header
 
 ```
 tracker = H("id", H_K, "ballot-header", version,
-            [voterTag, credentialId, revision, styleId, parts])
+            [voterTag, credentialId, state, revision, styleId, parts])
 ```
 
 where `parts` is the list of `[contestId, partDigest]` pairs. The voting-key

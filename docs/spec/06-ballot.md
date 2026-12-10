@@ -6,14 +6,16 @@ A ballot is a small signed **header** plus one content-addressed **part** per
 contest. The header (`ballot-header`, [schema](schema.cddl)) is
 
 ```
-[voterTag, credentialId, revision, styleId, parts, signature]
+[voterTag, credentialId, state, revision, styleId, parts, signature]
 ```
 
 - `voterTag` is `["public", handle]`: the voter's handle in clear. It is the
   only place the header carries the handle, and it is inside `H_B` and inside
   the tracker, so both bind the handle. (A second form is reserved,
   [§8.5](08-lifecycle.md).)
-- `credentialId` names the credential that signs; `revision` is the ballot's
+- `credentialId` names the credential that signs; `state` is the number of
+  definition amendments in the log when the ballot is made, 0 in a record
+  without any ([§4.9](04-definition-policy.md)); `revision` is the ballot's
   number for this handle ([§8.3](08-lifecycle.md)); `styleId` is the voter's
   style.
 - `parts` is the list of `[contestId, partDigest]` pairs, in the definition's
@@ -29,10 +31,12 @@ contest, and given different tally paths.
 **What the intake and the verifier check of a header.** The handle is on the
 roll; `credentialId` is the current credential of that handle at the ballot's
 position in the log ([§5.4](05-roll-credentials.md)), its type is in
-`policy.credentialTypes`, and the signature verifies under it; `styleId` is the
-style of the handle's roll leaf; `revision` is the next revision of the handle
+`policy.credentialTypes`, and the signature verifies under it; `state` is the
+number of definition amendments before the ballot; `styleId` is the style of
+the handle's roll leaf; `revision` is the next revision of the handle
 ([§8.3](08-lifecycle.md)); the set of `contestId`s is exactly the contests of
-the style; and each `partDigest` is the body digest of the corresponding part.
+the style in the version of the definition at that state; and each
+`partDigest` is the body digest of the corresponding part.
 
 A ballot part (`ballot-part`) is `[contestId, columns, selection, limit,
 writeIn]`: the `columns` (one ciphertext per column, in canonical order), one

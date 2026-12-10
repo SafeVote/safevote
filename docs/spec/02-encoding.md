@@ -150,8 +150,8 @@ which a row that has an entry (or the election code) names.
 
 | type | signed by | entry | critical | `public` fields of the entry | named by |
 | --- | --- | --- | --- | --- | --- |
-| `definition` | — | no | — | — | `H_D`; the `lock` row |
-| `policy-preset` | — | no | — | — | the definition |
+| `definition` | — | no | — | — | `H_D`; the `lock` row; a `definition-amend`; a later version |
+| `policy-preset` | — | no | — | — | a definition |
 | `roll-head` | — | no | — | — | `H_R`; the `lock` row |
 | `roll-leaf` | — | no | — | — | the roll tree |
 | `credential` | — | no | — | — | a roll leaf or a `roll-amend` |
@@ -161,10 +161,11 @@ which a row that has an entry (or the election code) names.
 | `lock` | issuer and reviewer | yes | yes | `[electionCode]` | |
 | `readiness` | the guardian | yes | no | `[i]` | |
 | `zero-report` | the canvass quorum | yes | no | `[size]` | |
-| `ballot-header` | the voter's credential | yes | yes | `[handle, credentialId, revision]` | |
+| `ballot-header` | the voter's credential | yes | yes | `[handle, credentialId, state, revision]` | |
 | `ballot-part` | — | no | — | — | its ballot header |
 | `affidavit-commit` | the voter's credential | yes | no | `[handle, tracker]` | |
 | `roll-amend` | issuer and reviewer | yes | yes | `[handle, newCredentialId, effect]` | |
+| `definition-amend` | issuer and reviewer | yes | yes | `[number, definitionDigest]` | |
 | `decision` | a canvass key | yes | yes | `[handle, [? tracker], status]` | |
 | `close-row` | its quorum ([§8.1](08-lifecycle.md)) | yes | yes | `[kind, size, root]` | |
 | `mix-row` | the mixing guardian | yes | yes | `[unit, stage, mixer]` | |

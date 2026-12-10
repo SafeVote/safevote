@@ -3,8 +3,10 @@
 Each contest declares `tally: "sum"` or `tally: "open"`. Both read exactly
 the counted set ([chapter 8](08-lifecycle.md)), and every tally row follows the
 close of canvass. In this chapter the **ballots of a contest** are the counted
-ballots whose style contains the contest, and the **cell** of a ballot is the
-pair `[unitId, category]` of its handle's roll leaf.
+ballots whose part for the contest counts
+([§4.9](04-definition-policy.md)) — in a record without definition amendments,
+the counted ballots whose style contains the contest — and the **cell** of a
+ballot is the pair `[unitId, category]` of its handle's roll leaf.
 
 ## 10.1 The sum path (in full)
 
@@ -71,10 +73,11 @@ For `tally: "open"`, the ballots of the contest are shuffled and then each is
 decrypted.
 
 **Mix units.** Every open-path contest names a mix group
-([§4.2](04-definition-policy.md)). For a mix group and a style, take the
-contests of the group that the style contains, in the definition's contest
-order. A **mix unit** is a mix group together with one such non-empty list;
-its ballots are the counted ballots whose style gives that list, in log order.
+([§4.2](04-definition-policy.md)). For a mix group and a counted ballot, take
+the contests of the group for which the ballot's part counts, in the contest
+order of the definition's last version. A **mix unit** is a mix group together
+with one such non-empty list; its ballots are the counted ballots that give
+that list, in log order.
 All ballots of a unit have the same contests and so the same columns. A
 definition that needs whole ballots, for paper (§10.4), puts every contest in
 one mix group; a contest in a mix group of its own is shuffled independently of

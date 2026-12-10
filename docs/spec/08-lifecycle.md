@@ -33,10 +33,11 @@ concatenation, for each entry in order, of
 2. the bytes of its body;
 3. the bytes of the bodies that body names by digest
    ([§2.5](02-encoding.md), "named by"), in the order it names them: for the
-   `lock` row the definition, then the roll head, then the leaves of the roll
-   in order, each followed by its credential; for a ballot header its parts;
-   for a `roll-amend` the new credential; for a mix row or an open row its
-   chunks.
+   `lock` row the definition, the preset it names if any, the roll head, and
+   the leaves of the roll in order, each followed by its credential; for a
+   ballot header its parts; for a `roll-amend` the new credential; for a
+   `definition-amend` the new version and the preset it names if any; for a
+   mix row or an open row its chunks.
 
 A fingerprint is `value = F("sv2/fingerprint" ‖ 0x00 ‖ stream)` for the
 function F its token names. Every item of the stream is one deterministic-CBOR
@@ -121,6 +122,10 @@ tracker, which covers the revision, names one position in a handle's sequence.
 Step 4 takes the last ballot that remains, so setting a ballot aside lets the
 ballot before it count again: a canvass that rejects a ballot cast with a
 stolen key restores the voter's own earlier ballot.
+
+Where the definition was amended after the lock, the policy read here is that
+of its last version, and whether the part of a counted ballot counts for a
+contest is decided by [§4.9](04-definition-policy.md).
 
 `counted_iff_last` and `counted_selected` are restated over handle, amendment
 order and decision ("counted if and only if it is the last countable ballot of

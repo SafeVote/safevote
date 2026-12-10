@@ -93,7 +93,7 @@ body-blob = definition / policy-preset / roll-head / roll-leaf / credential
           / ceremony-commit / ceremony-share / ceremony-final / lock
           / readiness / zero-report
           / ballot-header / ballot-part / affidavit-commit
-          / roll-amend / decision / close-row
+          / roll-amend / definition-amend / decision / close-row
           / mix-row / mix-chunk / open-row / open-chunk / ballots-row
           / count-row / export-row
           / check-report / attestation / received / refusal
@@ -128,6 +128,7 @@ definition = [
   format: "sv2",
   suiteId: token,
   mode: ("live" / "test"),
+  version: [number: uint, previous: opt<digest>],   ; 04, 4.8
   election: election-meta,
   units:      [+ unit],         ; in the unit order of the roll
   parties:    [* party],
@@ -215,7 +216,8 @@ policy = [
   credentialTypes: [+ token],
   minimumGroupSize: uint,
   retention: [publicUntil: uint, archiveUntil: uint, pruneBodiesAfter: uint],
-  limits: verifier-limits
+  limits: verifier-limits,
+  preset: opt<digest>            ; the policy-preset this block follows
 ]
 
 ; Size limits ride in the policy as verifier limits; the format itself
@@ -224,7 +226,18 @@ verifier-limits = [maxContests: uint, maxOptionsPerContest: uint,
                    maxColumns: uint, maxRoll: uint, maxRowBytes: uint,
                    maxBallotBytes: uint, maxWriteInBytes: uint]
 
-policy-preset = [name: token, jurisdiction: tstr, policy: policy]
+; open names the policy fields an election sets for itself; every other field
+; of a policy that names this preset equals the preset's (04, 4.11).
+policy-preset = [name: token, jurisdiction: tstr, policy: policy,
+                 open: [* token]]
+
+; A change of the definition after the lock (04, 4.9). PENDING(amendable-fields).
+definition-amend = [number: uint, previous: digest, definitionDigest: digest,
+                    effects: [* [contestId: token, effect: ("count" / "void")]],
+                    evidence: opt<[kind: ("court-order" / "statute"
+                                          / "official-act" / "correction"),
+                                   reference: tstr, digest: opt<digest>]>,
+                    signatures: pair-sigs]
 
 ; ---------------------------------------------------------------------------
 ; Roll, credentials, eligibility (05-roll-credentials.md)
@@ -273,6 +286,7 @@ roll-amend = [handle: oct32, oldCredentialId: digest, newCredentialId: digest,
 ballot-header = [
   voterTag: voter-tag,
   credentialId: digest,
+  state: uint,                  ; definition amendments before the ballot
   revision: uint,
   styleId: token,
   parts: [+ [contestId: token, partDigest: digest]],

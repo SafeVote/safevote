@@ -35,6 +35,8 @@ of the table.
 | `suite.element` | a value is not a group element, or a scalar is not below the order |
 | `definition.invalid` | a validity rule 1 to 8 of [§4.6](04-definition-policy.md) fails |
 | `definition.registry` | the definition names a ciphertext type, signature type or credential type that is not registered (rule 9) |
+| `definition.history` | an earlier version of the definition that is served does not carry the number before its successor's ([§4.8](04-definition-policy.md)) |
+| `definition.preset` | a policy field that its preset does not leave open differs from the preset, or the preset is malformed ([§4.11](04-definition-policy.md)) |
 | `limits.exceeded` | a declared limit exceeds this verifier's configured bound, or the record exceeds a declared limit |
 | `class.unsupported` | the record requires a conformance class (§12.3) this verifier does not implement |
 | `roll.order` | a unit's handles are not strictly ascending, a handle appears twice, or the roll is empty |
@@ -59,12 +61,16 @@ of the table.
 | `close.root` | a close is not the entry at index `size`, or its root is not that of the first `size` entries |
 | `close.quorum` | a close lacks its quorum of valid signatures |
 | `close.conflict` | the verifier holds a validly signed close of the same kind that differs from the record's |
-| `amend.signature` | a `roll-amend` is not signed by the issuer and the reviewer |
+| `amend.signature` | a `roll-amend` or a `definition-amend` is not signed by the issuer and the reviewer |
 | `amend.credential` | a `roll-amend` names an unknown handle, an old credential that is not the current one, or a new credential that is missing or not allowed |
 | `amend.effect` | a `roll-amend` has the effect `void-earlier` under `replacement: none` |
+| `amend.chain` | a `definition-amend` does not carry the next number, does not name the version in force as `previous`, or names a new version whose `version` field disagrees ([§4.9](04-definition-policy.md)) |
+| `amend.field` | a `definition-amend` changes a field that may not change after the lock ([§4.10](04-definition-policy.md)) |
+| `amend.contests` | the `effects` of a `definition-amend` do not list exactly the changed and dropped contests, or give `count` to a contest that was dropped or whose tally shape changed |
 | `decision.signature` | a decision is not signed by a canvass key |
 | `decision.target` | a decision names an unknown handle, a tracker that is not a ballot of the handle, or a status its target does not take |
 | `ballot.handle` | a ballot's handle is not on the roll |
+| `ballot.state` | a ballot's `state` is not the number of `definition-amend` entries before it |
 | `ballot.credential` | a ballot's `credentialId` is not the current credential of its handle |
 | `credential.webauthn` | a `webauthn-*` assertion fails to verify |
 | `ballot.signature` | the voting-key signature over the tracker fails |
@@ -123,14 +129,14 @@ step, its claim, its counts, and pass or the code.
 | --- | --- |
 | 1 Decode | `encoding.*`, `row.unknown-critical`, `row.oversize`, `row.missing`, `row.body-digest`, `row.id`, `row.public`, `row.duplicate` |
 | 2 Suite | `suite.unknown`, `suite.params` |
-| 3 Definition | `definition.invalid`, `definition.registry`, `limits.exceeded`, `class.unsupported` |
+| 3 Definition | `definition.invalid`, `definition.registry`, `definition.history`, `definition.preset`, `limits.exceeded`, `class.unsupported` |
 | 4 Roll | `roll.order`, `roll.root`, `roll.range`, `credential.type` |
 | 5 Ceremony | `ceremony.signature`, `ceremony.incomplete`, `proof.guardian` |
 | 6 Lock | `lock.order`, `lock.signature`, `lock.code` |
 | 7 Log | `log.root`, `log.inclusion`, `log.consistency`, `log.signature`, `log.cosignature`, `row.signature`, `proof.ready`, `report.zero` |
 | 8 Closes | `close.order`, `close.root`, `close.quorum`, `close.conflict`, `log.fingerprint` |
-| 9 Amendments and decisions | `amend.signature`, `amend.credential`, `amend.effect`, `decision.signature`, `decision.target` |
-| 10 Ballots | `ballot.handle`, `ballot.credential`, `credential.webauthn`, `ballot.signature`, `ballot.style`, `ballot.part`, `ballot.column-count`, `ballot.shape`, `proof.selection`, `proof.limit` |
+| 9 Amendments and decisions | `amend.signature`, `amend.credential`, `amend.effect`, `amend.chain`, `amend.field`, `amend.contests`, `definition.invalid`, `definition.registry`, `definition.preset`, `decision.signature`, `decision.target` |
+| 10 Ballots | `ballot.handle`, `ballot.state`, `ballot.credential`, `credential.webauthn`, `ballot.signature`, `ballot.style`, `ballot.part`, `ballot.column-count`, `ballot.shape`, `proof.selection`, `proof.limit` |
 | 11 Counted set | `ballot.revision`, `ballot.replacement` |
 | 12 Sum tally | `tally.rows`, `tally.group`, `tally.quorum`, `proof.share`, `tally.combine`, `tally.range` |
 | 13 Open tally | `tally.rows`, `tally.unit`, `tally.input`, `tally.mixers`, `proof.shuffle`, `tally.quorum`, `proof.share`, `tally.opened`, `tally.audit-id`, `tally.totals` |
@@ -147,8 +153,11 @@ step, its claim, its counts, and pass or the code.
 2. **Suite.** The suite id is known and its parameters are those of the
    registry — the group and widths every later step uses are fixed.
 3. **Definition.** The definition is valid ([§4.6](04-definition-policy.md))
-   and within this verifier's limits — contests, options, styles, authorities
-   and policy are internally consistent.
+   and within this verifier's limits; where it names a preset, its policy
+   follows the preset; where earlier versions are served, they chain to it
+   ([§4.8](04-definition-policy.md), [§4.11](04-definition-policy.md)) —
+   contests, options, styles, authorities and policy are internally
+   consistent.
 4. **Roll.** The leaves hash to the head's root, the ranges match, handles
    ascend and every credential is of an allowed type
    ([§5.1](05-roll-credentials.md)) — the voter list and its per-unit counts
@@ -173,16 +182,21 @@ step, its claim, its counts, and pass or the code.
    before it and carries its quorum, and each fingerprint the verifier can
    recompute matches ([§8.1](08-lifecycle.md)) — the voting set and the canvass
    set are fixed.
-9. **Amendments and decisions.** Every amendment is signed by the issuer and
-   the reviewer and replaces the credential that was current; every decision
-   is signed by a canvass key and names a real target — credential
-   replacements and eligibility outcomes are authorised.
-10. **Ballots.** For each ballot entry: the handle is on the roll, the
-    credential is its current one, the signature over the tracker verifies,
-    the style and the parts match, and every selection and limit proof holds
+9. **Amendments and decisions.** Every roll amendment is signed by the issuer
+   and the reviewer and replaces the credential that was current; every
+   definition amendment is signed by both, carries the next number, names a
+   valid new version that leaves the fixed fields alone, and states its
+   effects ([§4.9](04-definition-policy.md)); every decision is signed by a
+   canvass key and names a real target — credential replacements, changes of
+   the definition and eligibility outcomes are authorised, and the version of
+   the definition at every position of the log is known.
+10. **Ballots.** For each ballot entry: the handle is on the roll, the state
+    is the one in force, the credential is its current one, the signature
+    over the tracker verifies, the style and the parts match the version of
+    the definition at that state, and every selection and limit proof holds
     ([chapter 6](06-ballot.md)) — each ballot is a well-formed encrypted ballot
     of a listed voter, encrypting marks within the contest's rules, and is
-    bound to that voter and revision.
+    bound to that voter, that version and that revision.
 11. **Counted set.** Each handle's revisions run in order, the intake admitted
     only what `policy.replacement` allows, and the counted set is derived
     ([§8.3](08-lifecycle.md)) — the ballots that count are exactly those the

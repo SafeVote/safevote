@@ -52,6 +52,7 @@ git grep -n 'PENDING(' docs/spec
 | `share-transport` | the concrete hybrid KEM for guardian share transport | the post-quantum and hybrid study |
 | `comfort-thresholds` | the numeric bound for "a wait the voter would notice" that caps client-side work and sizes | the benchmark |
 | `export-profile` | the byte-exact rendering of each exported file | the export work |
+| `amendable-fields` | which field of a definition may change at which stage after the lock | election officials and counsel, by jurisdiction |
 
 ## Open review points
 

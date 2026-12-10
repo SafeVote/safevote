@@ -416,6 +416,51 @@ rows cannot be remade as paper of one style ([§10.2](10-tally.md)). At least k
 guardians mix, so that fewer than k colluding guardians do not know the
 permutation — the same bound as for decryption.
 
+## D24. A definition changes by a new version or a signed amendment {#d24-definition-changes}
+
+**Options.** After the lock: no change at all, so that any correction is a new
+election; a change that gives the record a new election code; or a signed row
+in the log under the code the record already has.
+
+**Evidence.** Changes after ballots are available are provided for in law.
+Where a court extends voting, the ballots cast under the order are "separated
+and held apart from other provisional ballots cast by those not affected by
+the order" (52 U.S.C. 21082(c)), so a record must be able to say which ballots
+followed a change. The election code is what a voter is given to recognise the
+election, and it reaches voters ahead of voting, with the voting papers or the
+invitation; the Swiss ordinance describes the same route for its verification
+reference, "data sent with the voting papers to enable voters to check whether
+their vote has been cast correctly" (OEV, Annex, 1.3). A code that changed
+during voting would have to travel that route again to every voter. The
+ceremony and every ballot proof are bound to the definition's digest through
+the context chain.
+
+**Choice.** Before the lock a definition is replaced by a new version that
+names the digest of the one it replaces, and the lock signs one exact digest;
+the history is kept by the office and is checkable against that chain
+([§4.8](04-definition-policy.md)). After the lock a change is a critical
+`definition-amend` row signed by the issuer and the reviewer. The election
+code stays; the amendment is authenticated by the keys the code fixes and by
+the cosigned log. A ballot names the state it was made under, validity follows
+that state and counting follows the last one, and a contest whose tally shape
+changes has its earlier parts voided, because parts of different shapes cannot
+be added or shuffled together ([§4.9](04-definition-policy.md)). The keys, the
+suite, the units and the style ids never change after the lock. Which other
+field may change at which stage is PENDING(amendable-fields).
+
+## D25. Policy presets are bodies named by digest {#d25-presets}
+
+**Options.** Remove the preset; or let a definition name one by digest and
+have the verifier compare.
+
+**Choice.** Keep it, by digest. Election rules are made by a state and applied
+by its counties, so the same policy is reviewed many times unless it can be
+named. A verifier requires every policy field the preset does not leave open
+to equal the preset's ([§4.11](04-definition-policy.md)), which turns "this
+election follows the state's rules" from a claim into a check. A preset is a
+published bundle an authority may adopt. It is never a default: a definition
+that names none states every rule itself.
+
 ## Left to the owner {#left-to-the-owner}
 
 - **The glossary line "A passkey is never the voting key."** Using the

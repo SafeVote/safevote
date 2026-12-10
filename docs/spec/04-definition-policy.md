@@ -5,7 +5,8 @@ fields of `sv-box-1`. It is content-addressed like every body, its digest
 enters the election code through `H_D`
 ([§3.2](03-context-hashing.md#32-the-context-chain)), and the issuer and the
 reviewer sign that code in the `lock` row ([§7.1](07-log.md)); the verifier
-enforces what the definition says. The grammar is `definition` in
+enforces what the definition says. How a definition changes before the lock
+and after it is in §4.8 to §4.10. The grammar is `definition` in
 [schema.cddl](schema.cddl); this chapter gives each field's meaning, limits and
 validity rules. Names follow the NIST common data formats (SP 1500-100,
 SP 1500-20) so officials' exports load without retyping.
@@ -17,6 +18,7 @@ SP 1500-20) so officials' exports load without retyping.
 | `format` | the constant `"sv2"` |
 | `suiteId` | the suite id ([§1.4](01-notation-suites.md)); the record uses exactly this suite |
 | `mode` | `"live"` or `"test"`; the value is inside `H_D`, so a test record can never be mistaken for a live one |
+| `version` | `[number, previous]`: the number of this version of the definition, from 1, and the digest of the version it replaces (§4.8) |
 | `election` | id, name (`i18n`), type, date, `opens`, `closes` (absolute times), external ids |
 | `units` | reporting units: id, type, name, `parentIds`, external ids. The order of this list is the unit order of the roll ([§5.1](05-roll-credentials.md)) |
 | `parties` | id, name, abbreviation, external ids |
@@ -117,9 +119,7 @@ value is a refusal. Fields (`policy` in the schema):
 | `minimumGroupSize` | smallest number of ballots a published subtotal or a shuffled group may cover ([chapter 10](10-tally.md)) |
 | `retention` | `publicUntil`, `archiveUntil`, `pruneBodiesAfter` ([chapter 7](07-log.md)) |
 | `limits` | the verifier limits of [§2.6](02-encoding.md) |
-
-Named `policy-preset` rows let a state's rules be published and reviewed once
-and referenced by later elections.
+| `preset` | optional: the digest of the policy preset this block follows (§4.11) |
 
 ## 4.6 Validity
 
@@ -159,9 +159,10 @@ verifier refuses an invalid definition with a stated code
 8. `policy` enumeration values are known; `retention` satisfies
    `publicUntil ≤ archiveUntil` and `pruneBodiesAfter ≤ archiveUntil`;
 9. every contest's `ciphertextType` is in the ciphertext registry
-   ([§6.3](06-ballot.md)), and
-   every key in `authorities` has a `sigtype` in the signature registry
-   ([§5.2](05-roll-credentials.md)) of the kind its role requires.
+   ([§6.3](06-ballot.md)), and every key in `authorities` has a `sigtype` in
+   the signature registry ([§5.2](05-roll-credentials.md)) of the kind its
+   role requires;
+10. `version.previous` is absent exactly when `version.number` is 1.
 
 **Why rule 3 sets no upper relation.** Real contests break each one that could
 be written:
@@ -202,3 +203,186 @@ null-vote outcome as distinct; constituencies as units; and multilingual text.
 Closed lists are vote-for-one over lists on the sum path followed by an
 allocation function on verified totals; open lists add a within-list preference
 constraint, proven under encryption, specified when that work is done.
+
+## 4.8 Versions before the lock
+
+Until the lock, a definition changes by being replaced. Each version is a
+complete definition body with its own digest. Its `version` field is
+`[number, previous]`: `number` counts from 1, and `previous` is the body digest
+of the version this one replaces, absent in the first. A version is never
+edited in place; one changed byte gives another digest.
+
+**A signature is on one exact version.** The issuer and the reviewer sign the
+`lock` row, whose statement names `definitionDigest`
+([§7.1](07-log.md)). A review of an earlier version carries nothing over to a
+later one, and nothing in the record means "the latest" or "as corrected".
+
+The key ceremony is bound to `H_D` ([§9.2](09-guardians.md)) and so is run on
+the version that will be locked. A change after the ceremony and before the
+lock needs a new ceremony; otherwise it waits and is made after the lock as an
+amendment (§4.9).
+
+**History.** The earlier versions are kept by the office. The locked version
+commits to all of them through the chain of `previous` digests, so a history
+that is published, or produced on request, can be checked link by link and
+cannot be exchanged for another. Whether it is published is the office's
+choice or the law's; the format does not require it, because a draft may name
+a contest or a person that was never put before voters. A verifier requires
+nothing of the history. Where earlier versions are served at `blob/<digest>`,
+it follows the chain back from the locked version, requires each body to have
+the digest its successor names (`row.body-digest`) and the number one below
+its successor's (`definition.history`), and says in its result how far back the
+history reaches. An earlier version need not be valid; it has only to decode.
+
+## 4.9 Amendments after the lock
+
+After the lock a definition changes only by a `definition-amend` row in the
+log. The row is critical and is signed by the issuer and the reviewer, both —
+the two keys that signed the lock:
+
+```
+definition-amend = [number, previous, definitionDigest, effects, evidence, signatures]
+```
+
+- `number` is 1 for the first amendment of a record and rises by one. It is
+  the **state** the amendment creates; state 0 is the locked definition.
+- `definitionDigest` is the body digest of the new version, a complete and
+  valid definition served at `blob/<definitionDigest>`. `previous` is the
+  digest of the version in force until then, and the new version's own
+  `version` field names the same digest and the next version number
+  (`amend.chain`).
+- `effects` says what becomes of parts that were already cast (below).
+- `evidence` is optional and is `[kind, reference, digest]`: `kind` is
+  `court-order`, `statute`, `official-act` or `correction`; `reference` is a
+  citation a person can follow; `digest`, where present, is the SHA-256 of the
+  document.
+
+A `definition-amend` follows the `lock` row and precedes the close of canvass.
+
+**The election code does not change.** The code is `H_K`, fixed at the lock
+([§3.2](03-context-hashing.md#32-the-context-chain)), and it stays the code of
+the record through any number of amendments. The code reaches voters before
+voting opens, with their voting papers or their invitation; a second code in
+the middle of an election would have to reach every voter by that same route
+to be believed, and a voter told to trust a new code by any other route could
+be told so by anyone. An amendment is authenticated from the code the voter
+already holds: the code fixes the issuer's and the reviewer's keys, both sign
+the amendment, and the amendment is an entry of the log the witnesses cosign.
+A client that holds the code and a cosigned checkpoint learns of every
+amendment and needs nothing from outside the record. What an amendment cannot
+change (§4.10) changes only in a new record, with a new lock and a new code
+that reaches voters the way the first did.
+
+**States.** Each amendment extends a chain of state digests:
+
+```
+H_A(0) = H_K
+H_A(m) = H("state", H_A(m − 1), id of the m-th definition-amend row)
+```
+
+A ballot header names the state it was made under ([§6.1](06-ballot.md)) and
+its context `H_B` is built on `H_A(state)`
+([§3.2](03-context-hashing.md#32-the-context-chain)), so every proof of a
+ballot is bound to one version of the definition. The intake admits a ballot
+only if its `state` is the number of amendments in the log. A ballot built on
+an older state is refused with `ballot.state`; the client then fetches the
+amendment, shows the voter what changed and builds the ballot again. A
+verifier requires of every ballot entry that its `state` equal the number of
+`definition-amend` entries before it.
+
+**Which version applies.** Two rules:
+
+1. *Validity follows the ballot's own state.* A ballot's style, contests,
+   columns and proofs are checked against the version in force at its `state`.
+2. *Counting follows the last state.* The policy that derives the counted set
+   ([§8.3](08-lifecycle.md)) and the contests that are tallied are those of
+   the last version of the record. The part of a counted ballot for a contest
+   **counts** when that last version has the contest, the style of the
+   ballot's roll leaf contains it there, and no amendment after the ballot's
+   state voids it.
+
+**Effects.** `effects` has one entry `[contestId, effect]` for each contest of
+the previous version that the new version changes or drops, in the previous
+version's contest order, and no other entry (`amend.contests`):
+
+- `void`: parts of the contest made under an earlier state do not count. It is
+  required where the contest is dropped and where its **tally shape** changes:
+  its option ids or their order, its write-in descriptor, its ciphertext type,
+  `votesAllowed`, `ranksAllowed`, `optionRange`, `variation`, `tally` or
+  `mixGroup`. Parts of different shapes cannot be added or shuffled together.
+- `count`: earlier parts count together with later ones. It is allowed only
+  where the tally shape is unchanged, as for a corrected name or title.
+
+A contest whose encoded body is the same in both versions has no entry, and its
+parts count. A contest that the new version adds has none either: earlier
+ballots hold no part for it.
+
+A voter whose part was voided, or who cast before a contest was added, votes
+in that contest only with a new ballot: by casting again under `last-counts`,
+or after a roll amendment with effect `void-earlier` under `reissue`
+([§8.4](08-lifecycle.md)). Under `none` there is no second ballot, and an
+office that changes a contest under `none` decides that with the change. The
+status a voter is shown for a ballot ([§7.5](07-log.md)) names the contests
+for which its part does not count.
+
+The `state` in a header also separates the ballots cast after a change from
+those cast before it, which the law can demand. Where a court extends voting,
+United States law has the ballots cast under the order "separated and held
+apart from other provisional ballots cast by those not affected by the order"
+(52 U.S.C. 21082(c)); with an amendment that moves `election.closes`, those
+are the ballots of the new state.
+
+## 4.10 What may change, and when
+
+The mechanism is §4.8 and §4.9. Which field may change at which stage is a
+table, and its cells are not all settled.
+
+**Never after the lock.** `format`, `suiteId`, `mode`, `election.id`, the ids
+and the order of `units`, the set of style ids, and `authorities`. The roll is
+ordered by the units and names the styles; the suite and the guardians' keys
+are what every ballot is encrypted under; and `authorities` holds the keys
+that sign amendments, so an amendment that replaced them would authorise
+itself. A verifier refuses an amendment that changes any of these
+(`amend.field`). After the close of canvass there is no amendment at all
+(`close.order`).
+
+| what changes | before the lock | from the lock to `opens` | while voting is open | from the close of voting to the close of canvass |
+| --- | --- | --- | --- | --- |
+| the fields named above | new version | never | never | never |
+| names, titles and other text, with no id added, dropped or moved | new version | amendment | amendment | never |
+| contests and options added, dropped or changed; style content | new version | amendment | amendment; earlier parts are voided as §4.9 requires | never |
+| `election.opens` | new version | amendment | never | never |
+| `election.closes` | new version | amendment | amendment, to a later time only, with evidence | never |
+| policy: `cureDeadline`, `retention` | new version | amendment | amendment | amendment, to a later time only, with evidence |
+| every other policy field | new version | amendment | never | never |
+
+PENDING(amendable-fields): the cells of this table are fixed with election
+officials and counsel, by jurisdiction where the law differs. Until then a
+verifier enforces the first row, the rule that an amendment precedes the close
+of canvass and the rules on effects, and lists in its result every field an
+amendment changed, with the stage.
+
+## 4.11 Policy presets
+
+A state's rules can be published once, as a `policy-preset` body, and followed
+by the elections of its counties:
+
+```
+policy-preset = [name, jurisdiction, policy, open]
+```
+
+`policy` is a complete policy block whose own `preset` is absent. `open` lists
+the names of the policy fields that an election sets for itself — dates and
+limits, typically. A preset is content-addressed like every body. It carries
+no signature: its publisher makes its digest known, and an election's issuer
+and reviewer answer for having followed it.
+
+A definition follows a preset by naming its digest in `policy.preset`; the
+body is then part of the record, at `blob/<digest>`. The verifier requires
+that every field of the definition's policy, other than `preset` and the
+fields the preset lists as open, be equal to the same field of the preset, and
+that `open` name only fields of the policy block (`definition.preset`). A
+reviewer then reads one digest and the open fields instead of every rule, and
+a reader of the record sees that an election follows its state's published
+rules or where it does not. A definition without `preset` states every rule
+itself.
