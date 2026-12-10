@@ -1,6 +1,7 @@
 """Exercise Git acquisition and offline extraction in disposable directories."""
 import io
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -9,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import kit_inventory
 import kit_source
 
 
@@ -24,12 +26,15 @@ class SourceKitTests(unittest.TestCase):
             path.mkdir()
         self.source = self.kit / "source"
         self.tar = self.source / "source.tar"
-        self.git("init", "-q")
+        self.git("init", "-q", "--object-format=sha1")
         (self.repo / ".gitignore").write_text("build/\n")
         (self.repo / ".gitattributes").write_text("hidden export-ignore\nrun export-subst\n")
         (self.repo / "hidden").write_bytes(b"\x00\xff")
         (self.repo / "run").write_bytes(b"$Format:%H$\n")
         (self.repo / "run").chmod(0o755)
+        # Git orders "dir." before "dir/" and "dir0" after it.
+        (self.repo / "dir.txt").touch()
+        (self.repo / "dir0").touch()
         (self.repo / "dir").mkdir()
         (self.repo / "dir" / "link").symlink_to("../run")
         self.long = "dir/" + "file " * 22 + "end"
@@ -106,12 +111,64 @@ class SourceKitTests(unittest.TestCase):
             kit_source.acquire(self.repo, self.kit)
         self.assertFalse(self.source.exists())
 
-    def refused(self):
-        with self.assertRaises(ValueError):
+    def refused(self, reason="."):
+        with self.assertRaisesRegex(ValueError, reason):
             kit_source.verify(self.repo, self.kit)
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, reason):
             kit_source.prepare(self.repo, self.kit, self.work)
         self.assertFalse((self.work / "source").exists())
+
+    def reissued_inventory(self, reason):
+        (self.kit / "inventory.json").unlink(missing_ok=True)
+        digest = kit_inventory.write(self.kit, self.commit)
+        self.assertEqual(kit_inventory.verify(self.kit, digest), self.commit)
+        with patch("subprocess.Popen", side_effect=AssertionError("unexpected subprocess")):
+            self.refused(reason)
+
+    def check_binding(self):
+        self.assertEqual(kit_source.acquire(self.repo, self.kit), self.commit)
+        body = self.source / "commit.raw"
+        raw = self.git("cat-file", "commit", self.commit)
+        self.assertEqual(body.read_bytes(), raw)
+        body.unlink()
+        self.reissued_inventory("regular source kit files")
+        body.write_bytes(raw + b"extra")
+        self.reissued_inventory("Source commit object mismatch")
+        body.write_bytes(raw)
+
+        original = self.tar.read_bytes()
+        for change in ("bytes", "mode", "path", "symlink", "omit"):
+            with self.subTest(change=change):
+                with tarfile.open(fileobj=io.BytesIO(original), mode="r:") as src, \
+                        tarfile.open(self.tar, "w:", pax_headers={"comment": self.commit}) as out:
+                    for member in src:
+                        data = src.extractfile(member).read() if member.isreg() else b""
+                        if member.name == "hidden":
+                            if change == "bytes":
+                                data = b"\x01\xff"
+                            elif change == "mode":
+                                member.mode = 0o755
+                            elif change == "path":
+                                member.name = "moved"
+                            elif change == "omit":
+                                continue
+                        if member.name == "dir/link" and change == "symlink":
+                            member.linkname = "../hidden"
+                        out.addfile(member, io.BytesIO(data))
+                self.reissued_inventory("Source Git tree mismatch")
+
+    def test_sha1_binding(self):
+        self.assertEqual(len(self.commit), 40)
+        self.check_binding()
+
+    def test_sha256_binding(self):
+        other = self.base / "sha256"
+        shutil.copytree(self.repo, other, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+        self.repo = other
+        self.git("init", "-q", "--object-format=sha256")
+        self.commit = self.save()
+        self.assertEqual(len(self.commit), 64)
+        self.check_binding()
 
     def test_commit_and_archive_must_agree(self):
         kit_source.acquire(self.repo, self.kit)
@@ -126,8 +183,7 @@ class SourceKitTests(unittest.TestCase):
             self.refused()
 
     def test_refuse_unsafe_members_before_writing(self):
-        self.source.mkdir()
-        (self.source / "commit").write_bytes((self.commit + "\n").encode())
+        kit_source.acquire(self.repo, self.kit)
         outside = self.work / "outside"
         for entries in [
             [("../outside",)], [(str(outside),)], [("dir/../../outside",)],
@@ -148,10 +204,12 @@ class SourceKitTests(unittest.TestCase):
                             member.type = entry[1]
                         if len(entry) > 2:
                             member.linkname = entry[2]
+                        if member.issym():
+                            member.mode = 0o777
                         if member.isreg():
                             member.size = 1
                         tar.addfile(member, io.BytesIO(b"x"))
-                self.refused()
+                self.refused("Unsafe source|Duplicate source|file used as a directory|Unexpected source member")
                 self.assertFalse(outside.exists())
 
 

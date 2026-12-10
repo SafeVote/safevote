@@ -1,5 +1,6 @@
 """Export tracked Git blobs once and unpack the inventoried source without Git."""
 from contextlib import contextmanager
+import hashlib
 from pathlib import Path
 import posixpath
 import re
@@ -27,7 +28,7 @@ def _write(root, path, commit):
     # Unlike git archive, read every tracked blob without export-ignore,
     # export-subst, checkout filters, local permissions or timestamps.
     tree = subprocess.check_output(_git(root, "ls-tree", "-rz", "--full-tree", commit))
-    with tarfile.open(path, "x:", format=tarfile.PAX_FORMAT,
+    with tarfile.open(path, "x:", format=tarfile.PAX_FORMAT, encoding="utf-8", errors="strict",
                       pax_headers={"comment": commit}) as archive, subprocess.Popen(
             _git(root, "cat-file", "--batch"), stdin=subprocess.PIPE,
             stdout=subprocess.PIPE) as blobs:
@@ -66,6 +67,8 @@ def acquire(root: Path, kit: Path) -> str:
     source = kit / "source"
     source.mkdir()
     try:
+        raw = subprocess.check_output(_git(root, "cat-file", "commit", commit))
+        (source / "commit.raw").write_bytes(raw)
         _write(root, source / "source.tar", commit)
         (source / "commit").write_bytes((commit + "\n").encode("ascii"))
         if _clean_head(root) != commit:
@@ -97,7 +100,7 @@ def _check_members(archive):
         if (member.type == tarfile.REGTYPE and member.mode in (0o644, 0o755)
                 and member.size >= 0 and not member.issparse()):
             files.add(name)
-        elif member.issym() and member.size == 0:
+        elif member.issym() and member.size == 0 and member.mode == 0o777:
             links.append(member)
         else:
             raise ValueError(f"Unexpected source member: {name!r}")
@@ -117,28 +120,74 @@ def _check_members(archive):
         raise ValueError("Invalid source archive ending")
 
 
+def _object_id(algorithm, kind, data):
+    header = kind + b" %d\0" % len(data)
+    return hashlib.new(algorithm, header + data).digest()
+
+
+def _tree_id(algorithm, archive):
+    """Reconstruct Git trees from verified leaf paths, without a checkout or index."""
+    trees = {b"": []}
+    for member in archive.getmembers():
+        parent, _, name = member.name.encode("utf-8").rpartition(b"/")
+        folder = parent
+        while folder not in trees:
+            trees[folder] = []
+            folder = folder.rpartition(b"/")[0]
+        if member.issym():
+            mode = b"120000"
+            oid = _object_id(algorithm, b"blob", member.linkname.encode("utf-8"))
+        else:
+            mode = b"100755" if member.mode == 0o755 else b"100644"
+            digest = hashlib.new(algorithm, b"blob %d\0" % member.size)
+            with archive.extractfile(member) as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            oid = digest.digest()
+        trees[parent].append((name, mode + b" " + name + b"\0" + oid))
+
+    # Reverse path order visits children first. Git sorts a directory as
+    # though its name ends in '/', but stores only the bare component.
+    for path in sorted(trees, reverse=True):
+        data = b"".join(entry for _, entry in sorted(trees[path]))
+        oid = _object_id(algorithm, b"tree", data)
+        if not path:
+            return oid
+        parent, _, name = path.rpartition(b"/")
+        trees[parent].append((name + b"/", b"40000 " + name + b"\0" + oid))
+
+
 @contextmanager
 def _checked(kit):
     source = kit / "source"
-    marker, path = source / "commit", source / "source.tar"
-    if (source.is_symlink() or any(p.is_symlink() or not p.is_file() for p in (marker, path))):
+    marker, body, path = source / "commit", source / "commit.raw", source / "source.tar"
+    if source.is_symlink() or any(p.is_symlink() or not p.is_file() for p in (marker, body, path)):
         raise ValueError("Expected regular source kit files")
     raw = marker.read_bytes()
     if not re.fullmatch(rb"(?:[0-9a-f]{40}|[0-9a-f]{64})\n", raw):
         raise ValueError("Invalid source commit")
     commit = raw[:-1].decode("ascii")
+    algorithm = "sha1" if len(commit) == 40 else "sha256"
+    contents = body.read_bytes()
+    if _object_id(algorithm, b"commit", contents).hex() != commit:
+        raise ValueError("Source commit object mismatch")
+    tree, newline, _ = contents.partition(b"\n")
+    if not newline or not re.fullmatch(rb"tree [0-9a-f]{%d}" % len(commit), tree):
+        raise ValueError("Invalid source commit tree")
     try:
-        with tarfile.open(path, "r:") as archive:
+        with tarfile.open(path, "r:", encoding="utf-8", errors="strict") as archive:
             _check_members(archive)
             if archive.pax_headers != {"comment": commit}:
                 raise ValueError("Source archive commit mismatch")
+            if _tree_id(algorithm, archive) != bytes.fromhex(tree[5:].decode("ascii")):
+                raise ValueError("Source Git tree mismatch")
             yield commit, archive
     except tarfile.TarError as error:
         raise ValueError("Invalid source archive") from error
 
 
 def verify(root: Path, kit: Path) -> str:
-    """Check the archive shape and commit after independent inventory verification."""
+    """Bind each archived leaf to the named Git commit after inventory verification."""
     with _checked(kit) as (commit, _):
         return commit
 

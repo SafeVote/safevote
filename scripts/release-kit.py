@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -60,9 +61,11 @@ def arguments(argv):
             cmd.add_argument("--output", type=Path, required=True)
             cmd.add_argument("--checks", action="store_true", help="also replay Lean proofs and Quint simulations")
     args = parser.parse_args(argv)
+    if getattr(args, "digest", None) is not None and not re.fullmatch("[0-9a-f]{64}", args.digest):
+        parser.error("--digest must be a lowercase SHA-256 digest")
     if args.command not in ("approve", "create"):
         policy = (args.signature, args.allowed_signers, args.identity)
-        if not all(policy) and (any(policy) or not args.digest):
+        if not all(policy) and (any(item is not None for item in policy) or not args.digest):
             parser.error("provide --digest or all of --signature, --allowed-signers and --identity")
     return args
 
@@ -85,7 +88,8 @@ def main(argv):
         inventory = kit / "inventory.json"
         if inventory.is_symlink() or not inventory.is_file():
             raise ValueError("invalid inventory")
-        digest = digest or hashlib.sha256(inventory.read_bytes()).hexdigest()
+        if digest is None:
+            digest = hashlib.sha256(inventory.read_bytes()).hexdigest()
         kit_approval.verify_approval(kit, args.allowed_signers, args.identity, args.signature,
                                     expected=digest)
     if args.command == "verify":

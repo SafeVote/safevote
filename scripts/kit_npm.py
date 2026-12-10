@@ -14,7 +14,36 @@ TREES = (".", "deploy", "remote/federation", "remote/organizer", "specs", "tests
 TARBALL = re.compile(r"https://registry\.npmjs\.org/(?:@[\w.-]+/)?[\w.-]+/-/[\w.+-]+\.tgz", re.ASCII)
 
 
+def _check_projects(root: Path) -> None:
+    # The kit runs on extracted sources without a Git index. Prune generated
+    # directories when checking a developer tree as well.
+    generated = {".lake", "build", "rehearsal", "organizer-data", ".claude/worktrees",
+                 "specs/_apalache-out", "ui/kotlin/.gradle", "ui/kotlin/.kotlin", "ui/kotlin/build"}
+    names = {"package.json", "package-lock.json"}
+    expected = {Path(tree) / name for tree in TREES for name in names}
+    actual = set()
+
+    def fail(error):
+        raise error
+
+    for directory, dirs, files in os.walk(root, onerror=fail):
+        here = Path(directory).relative_to(root)
+        dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "__pycache__")
+                   and (here / d).as_posix() not in generated]
+        for name in files:
+            # npm gives shrinkwrap precedence over package-lock.json.
+            if name in names or name == "npm-shrinkwrap.json":
+                path = here / name
+                if (root / path).is_symlink() or not (root / path).is_file():
+                    raise ValueError(f"Expected regular npm project file: {path}")
+                actual.add(path)
+    if actual != expected:
+        changed = sorted(str(path) for path in actual ^ expected)
+        raise ValueError(f"Unexpected npm project files or missing pins: {changed}")
+
+
 def _inventory(root: Path) -> tuple[bytes, dict[str, str]]:
+    _check_projects(root)
     locks = {}
     entries = []
     blobs = {}
@@ -30,6 +59,9 @@ def _inventory(root: Path) -> tuple[bytes, dict[str, str]]:
                 continue
             # Bundled dependencies have their own licenses, but ship inside
             # the nearest enclosing non-bundled package's authenticated bytes.
+            license_name = package.get("license")
+            if not isinstance(license_name, str) or not license_name.strip():
+                raise ValueError(f"Missing npm lockfile license for {tree}/{path}")
             source = path
             while packages[source].get("inBundle"):
                 source, sep, _ = source.rpartition("/node_modules/")
@@ -48,7 +80,7 @@ def _inventory(root: Path) -> tuple[bytes, dict[str, str]]:
             entries.append({
                 "tree": tree, "path": path,
                 "name": package.get("name", path.split("node_modules/")[-1]),
-                "version": package["version"], "license": package["license"],
+                "version": package["version"], "license": license_name,
                 "source": source, "resolved": url, "integrity": integrity,
                 "blob": digest + ".tgz",
             })

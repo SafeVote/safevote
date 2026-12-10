@@ -82,7 +82,7 @@ def isolated_linux():
 
 
 def run(kit: Path, digest: str, output: Path, checks: bool, twice: bool):
-    if output.is_relative_to(kit):
+    if output.is_relative_to(kit) or any(p.exists() and p.samefile(kit) for p in output.parents):
         raise ValueError("choose a fresh output directory outside the kit")
     zstd = shutil.which("zstd")
     if not zstd:

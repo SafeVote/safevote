@@ -100,6 +100,55 @@ class NpmKit(unittest.TestCase):
                        check=True, timeout=30, stdout=subprocess.PIPE)
         self.assertTrue((self.work / "node_modules/fixture/package.json").is_file())
 
+    def test_project_coverage(self):
+        self.collect()
+        for generated in ("node_modules/example", "ui/storybook/node_modules/pkg", "build/web",
+                          ".lake/packages/example", "ui/kotlin/build", ".claude/worktrees/old"):
+            directory = self.root / generated
+            directory.mkdir(parents=True)
+            (directory / "package-lock.json").touch()
+        kit_npm.verify(self.root, self.kit)
+        extra = self.root / "ui/new"
+        extra.mkdir()
+        for path in (extra / "package-lock.json", extra / "package.json",
+                     self.root / "deploy/npm-shrinkwrap.json"):
+            with self.subTest(path=path):
+                path.write_text("{}")
+                with self.assertRaisesRegex(ValueError, "npm project"):
+                    kit_npm.verify(self.root, self.kit)
+                path.unlink()
+        (self.root / "tests/package-lock.json").unlink()
+        with self.assertRaisesRegex(ValueError, "npm project"):
+            kit_npm.verify(self.root, self.kit)
+
+    def test_missing_bundled_license(self):
+        path = self.root / "ui/storybook/package-lock.json"
+        lock = json.loads(path.read_bytes())
+        del lock["packages"]["node_modules/other/node_modules/inner"]["license"]
+        path.write_text(json.dumps(lock))
+        with patch.object(subprocess, "run", side_effect=AssertionError("unexpected fetch")):
+            with self.assertRaisesRegex(ValueError, "license.*inner"):
+                kit_npm.acquire(self.root, self.kit)
+
+    def test_incompatible_manifest_fails_offline_install(self):
+        self.collect()
+        overrides = kit_npm.prepare(self.root, self.kit, self.work)
+        shutil.copy(self.root / "package-lock.json", self.work)
+        manifest = json.loads((self.root / "package.json").read_bytes())
+        # Make the incompatible version locally available. npm ci must reject
+        # the lock mismatch itself, even when resolution needs no registry.
+        version = self.work / "v2"
+        version.mkdir()
+        (version / "package.json").write_text(json.dumps({"name": "fixture", "version": "2.0.0"}))
+        manifest["dependencies"]["fixture"] = "file:./v2"
+        (self.work / "package.json").write_text(json.dumps(manifest))
+        result = subprocess.run(["npm", "ci"], cwd=self.work, env={**os.environ, **overrides},
+                                timeout=30, text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("EUSAGE", result.stderr)
+        self.assertIn("fixture@2.0.0", result.stderr)
+        self.assertFalse((self.work / "node_modules/fixture").exists())
+
     def test_corrupt_or_extra_material(self):
         self.collect()
         with patch.object(subprocess, "run", side_effect=AssertionError("unexpected fetch")):
