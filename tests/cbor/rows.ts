@@ -3,7 +3,7 @@
 // (docs/spec/schema.cddl): a definition cut down to five fields, the header of a
 // ballot and a credential. `safevote cbor row` reads exactly these. Every byte
 // and every word comes from the seeded generator.
-import type { Value } from "../../engine/cbor.ts";
+import { encode, type Value } from "../../engine/cbor.ts";
 import type { Rng } from "../fuzz/prng.ts";
 
 const languages = ["en", "es", "fr", "de", "vi", "zh-Hans", "ar", "hi", "ko", "en-US"] as const;
@@ -96,4 +96,35 @@ export function ballotHeader(rng: Rng, context: Uint8Array, signature: number): 
     ["voting-key", rng.bytes(signature)],
   ];
   return ["ballot-header", 1n, body];
+}
+
+/**
+ * A record's worth of rows, each with its encoding: a definition, then
+ * credentials and ballot headers in turn until the encodings come to `bytes`
+ * bytes or more. `heavy` gives keys and signatures the size of a hybrid of a
+ * classical and a lattice scheme, and otherwise they have the size of a
+ * classical one alone.
+ */
+export function record(
+  rng: Rng,
+  bytes: number,
+  heavy: boolean,
+): { row: Value; encoding: Uint8Array<ArrayBuffer> }[] {
+  const context = digest(rng);
+  const rows: { row: Value; encoding: Uint8Array<ArrayBuffer> }[] = [];
+  /** Adds a row and says how many bytes its encoding has. */
+  const add = (row: Value): number => {
+    const encoded = encode({ depth: 16, size: 1 << 20 }, row);
+    if (!encoded.ok) throw Error("unencodable-row: " + encoded.code);
+    rows.push({ row, encoding: encoded.bytes });
+    return encoded.bytes.length;
+  };
+  let size = add(definition(rng, 8));
+  while (size < bytes)
+    size += add(
+      rng.chance(1, 4)
+        ? credential(rng, heavy ? 1344 : 32)
+        : ballotHeader(rng, context, heavy ? 2484 : 64),
+    );
+  return rows;
 }
