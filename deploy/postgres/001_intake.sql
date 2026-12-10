@@ -60,15 +60,6 @@ LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
   SELECT floor(extract(epoch FROM clock_timestamp()))::bigint
 $$;
 
--- Read-only display time. Once latched, a backward clock cannot make the
--- election look open again. Never fold the roll or reserve a slot on this path.
-CREATE FUNCTION sv_box.voting_time(p_pin text,p_writer text) RETURNS bigint
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT CASE WHEN p.ended THEN greatest(p.stops,sv_box.clock()) ELSE sv_box.clock() END
-    FROM sv_box.poll p WHERE p.pin=p_pin AND NOT p.retired
-    AND p.writer_hash=p_writer AND p.intake_role=session_user
-$$;
-
 -- Recheck the deployed key set against the authenticated pin on process start.
 -- The sorted fold matches H("roll") and H("key",previous,modulus) in Lean.
 CREATE FUNCTION sv_box.bound_poll(p_pin text)

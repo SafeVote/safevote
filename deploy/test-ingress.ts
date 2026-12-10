@@ -77,7 +77,7 @@ try {
   const packet = await B.authorize(hostedBox.e, key, body);
   // Separate intake and authority pools model two replicas racing the same
   // nonce. An expired attempt must not consume it before the race.
-  const second = await hostedBox.votingTime();
+  const second = Math.floor(Date.now() / 1000);
   assert(second >= hostedBox.e.start && second < hostedBox.e.stop);
   const nonce = randomBytes(32).toString("hex");
   await assert.rejects(replica.consumeStatus(nonce, second - 91), /status-expired/);
@@ -116,7 +116,7 @@ try {
   };
   await assert.rejects(retainNext(worker, trust, sign, archive, interrupted), /lost-confirm/);
   const lagging = randomBytes(32).toString("hex");
-  const when = await hostedBox.votingTime();
+  const when = Math.floor(Date.now() / 1000);
   const disagreement = /authority-prefix-disagreement/;
   await assert.rejects(hostedBox.accept(packet), disagreement);
   await assert.rejects(replica.lookup(key.voter), disagreement);

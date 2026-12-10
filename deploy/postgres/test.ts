@@ -325,7 +325,6 @@ try {
     const restarted = pool("sv_in");
     try {
       const again = await openHostedBox({ trust, intake: restarted });
-      assert.equal(await again.votingTime(), stop);
       await assert.rejects(again.accept(late), /outside-window/);
       assert.deepEqual(await again.accept(winner), { state: "pending" });
     } finally {
