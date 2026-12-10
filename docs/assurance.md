@@ -730,8 +730,24 @@ credential change. `Checked.ballot_iff` identifies the last eligible ballot
 per participating handle. `Checked.no_duplicates` excludes duplicate
 handles while allowing identical encrypted bytes from different voters.
 `Checked.source` identifies the paired evidence at the same ballot index,
-registered cell and unique contest slot. This assumes the checked schedule
-and its aligned evidence. It does not independently prove schedule decoding.
+registered cell and unique contest slot.
+
+[Schedule alignment](../SafeVote/Format2/ScheduleSource.lean) establishes
+the entry position and the number of preceding ballot headers by induction
+over the schedule reader. Decisions and amendments advance the log position
+without consuming ballot evidence. [Admission at that position](../SafeVote/Format2/AdmissionSource.lean)
+recovers the credential and signature checks under the account at that step.
+The [part proof](../SafeVote/Format2/PartSource.lean) follows the three lists
+of contest shapes, signed references and encrypted parts through the actual
+verification loop. At a given slot they have the same contest identifier,
+the bytes hash to the referenced digest and the contest proof check succeeds.
+
+[GroupEvidence.signed_input](../SafeVote/Format2/CountedSource.lean)
+joins these results by position. Each contribution in a returned group
+comes from a selected ballot at the same position in the final witnessed
+log. [Group partition](../SafeVote/Format2/GroupPartition.lean) proves the
+groups collectively permute the collected contributions without duplicate
+handles. Identical encrypted parts keep their original multiplicity.
 
 `Tally.Checked.turnout` connects that subsequence to the final public result.
 Adding the group sizes of any returned contest gives exactly its number
