@@ -1,6 +1,6 @@
 # What SafeVote can assume about a public election record
 
-**Implemented publication boundary.** The [hosted release utility](hosting.md#future-publication-boundary) runs a full Lean recount, checks an independently held close and commits to the exact final bytes. Future publishers can anchor its single 32-byte commitment. No blockchain, transaction, wallet or remote call participates in casting or counting. The current public `sv-box-1` record exposes timing and revisions. The private filtering and incremental consistency proofs below remain design targets.
+**Implemented publication boundary.** The [Format 1 commitment builder](../deploy/commitment.ts) runs a full Lean recount, checks an independently held close and commits to the exact final bytes. Future publishers can anchor its single 32-byte commitment. No blockchain, transaction, wallet or remote call participates in casting or counting. The current public `sv-box-1` record exposes timing and revisions. The private filtering and incremental consistency proofs below remain design targets.
 
 The [public ballot box](remote-box.md) lets observers replay replacement decisions. This comparison also considers how to hide replacement links while still proving which ballots count. See [private replacement](private-replacement.md) for the open design questions.
 

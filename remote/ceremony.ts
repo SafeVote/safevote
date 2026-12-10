@@ -21,23 +21,23 @@ import {
   type GuardianAnnouncement,
   type GuardianLocal,
 } from "./guardians.ts";
-import { assemble, manifestOf, type Manifest } from "./operations.ts";
+import { assemble, type Manifest } from "./operations.ts";
 import { openIntake } from "./intake.ts";
 const need: Need = B.need;
 
-type ElectionSpec = Manifest & { epoch: string; start: number; stop: number };
-export type Role = "guardian" | "witness" | "intake";
+export type ElectionSpec = Manifest & { epoch: string; start: number; stop: number };
+type Role = "guardian" | "witness" | "intake";
 type KeyRole = Exclude<Role, "guardian">;
 /** local.json: what one operator keeps private. */
-export type GuardianOperator = GuardianLocal & { role: "guardian" };
-export type KeyOperator = { role: KeyRole; epoch: string; i: number; key: string };
-export type Operator = GuardianOperator | KeyOperator;
+type GuardianOperator = GuardianLocal & { role: "guardian" };
+type KeyOperator = { role: KeyRole; epoch: string; i: number; key: string };
+type Operator = GuardianOperator | KeyOperator;
 /** public.json: what one operator announces to the organizer. */
-export type GuardianPublic = GuardianAnnouncement & { role: "guardian" };
-export type KeyPublic = { role: KeyRole; epoch: string; i: number; modulus: string };
+type GuardianPublic = GuardianAnnouncement & { role: "guardian" };
+type KeyPublic = { role: KeyRole; epoch: string; i: number; modulus: string };
 export type Announcement = GuardianPublic | KeyPublic;
 /** delivery.json: one guardian's encrypted contributions, in guardian order. */
-export type Delivery = { pin: string; i: number; values: string[] };
+type Delivery = { pin: string; i: number; values: string[] };
 
 const limit: Record<Role, number> = { guardian: 3, witness: 4, intake: 1 };
 const isRole = (role: unknown): role is Role =>
@@ -52,13 +52,6 @@ const isPair = (value: unknown): value is [string, string] =>
 const isKnowledge = (value: unknown): value is KnowledgeWire =>
   isList(value) && value.length === 2 && value.every(isPair);
 
-export function specOf(value: unknown): ElectionSpec {
-  need(isRecord(value), "invalid-specification");
-  const { epoch, start, stop } = value;
-  need(isText(epoch) && isNumber(start) && isNumber(stop), "invalid-specification");
-  const { title, contests } = manifestOf(value);
-  return { epoch, title, contests, start, stop };
-}
 export function announcementOf(value: unknown): Announcement {
   need(isRecord(value), "invalid-operator-set");
   const { role, epoch, i, commitments, transport, modulus } = value;

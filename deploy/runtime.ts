@@ -3,7 +3,7 @@
 import type { ConnectionOptions } from "node:tls";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Pool, type PoolConfig } from "pg";
+import type { PoolConfig } from "pg";
 import { read, type BoxTrust } from "../remote/shared.ts";
 import { checkedTrust, need } from "./postgres/wire.ts";
 
@@ -51,40 +51,8 @@ export function connectionOptions(env: Env): DatabaseOptions {
     max: 6,
   };
 }
-export function database(env: Env = process.env): Pool {
-  const pool = new Pool(connectionOptions(env));
-  pool.on("error", () => console.error("Database connection lost"));
-  return pool;
-}
 export function configuration(dir: string, pin: string | undefined): BoxTrust {
   const trust: unknown = read(join(dir, "election.json"));
   need(pin && Array.isArray(trust) && trust[0] === pin, "wrong-deployment-pin");
   return checkedTrust(trust);
-}
-export function guarded(fn: () => Promise<void>): void {
-  process.umask(0o077);
-  fn().catch((err: unknown) => {
-    // Avoid echoing database errors, parameters, identities or a credential URL.
-    const message = err instanceof Error ? err.message : "";
-    const reason = /^[a-z]+(?:-[a-z]+)+$/.test(message) ? message : "operation-failed";
-    console.error("SafeVote stopped", reason);
-    process.exitCode = 1;
-  });
-}
-
-// The authority has a separate CA and a separate principal in each task.
-// In particular, a missing authority URL must never fall back to the primary.
-export function authorityDatabase(env: Env = process.env): Pool {
-  return database({
-    SV_DATABASE_URL_FILE: env["SV_AUTHORITY_DATABASE_URL_FILE"],
-    SV_DATABASE_URL: env["SV_AUTHORITY_DATABASE_URL"],
-    SV_CA_FILE: env["SV_AUTHORITY_CA_FILE"],
-  });
-}
-export function writerToken(env: Env = process.env): string {
-  const file = env["SV_WRITER_TOKEN_FILE"];
-  need(file, "missing-writer-token");
-  const token = readFileSync(file, "utf8").trim();
-  need(/^[a-f0-9]{64}$/.test(token), "invalid-writer-token");
-  return token;
 }

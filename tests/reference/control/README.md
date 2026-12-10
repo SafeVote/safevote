@@ -40,4 +40,4 @@ Use `audit(actor,id)` to read and check the private hash chain of creation, invi
 
 The private store holds labels, hashed principals and a temporary key-to-seat mapping. History, application logs, network metadata, SQLite journal files and backups can still identify participants or correlate registrations. Apply separate access controls and retention policies. Encrypted storage, database replication, external verification of the account-to-key matching step, post-freeze key recovery and coordination with alternate return channels remain engineering work. Reconstitute the same transaction and uniqueness guarantees in any production database implementation.
 
-Run `make build` followed by `node tests/test_control.ts` from the repository root for private-store, enrollment, authorization and Lean ceremony coverage.
+Run `make reference-cli` followed by `node tests/test_control.ts` from the repository root for private-store, enrollment, authorization and Lean ceremony coverage.

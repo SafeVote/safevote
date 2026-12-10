@@ -38,7 +38,9 @@ Run `make stack-test` for the end-to-end Chromium check with Compose. To test th
 
 Run `lake build` for the Format 2 verifier, `.lake/build/bin/safevote`. The rehearsal, both local polls and the offline example use that same executable. It refuses legacy and diagnostic commands before reading stdin.
 
-Use `make build` for the full development suite. It adds the signature driver, the [archived JSON examples](wire.md) in `safevote-archive`, the legacy service executable `safevote-reference` and the test-only `safevote-diagnostics`. Run `make diagnostics` for the CBOR, log and ballot-header batch tests without the legacy service. The poll package ships only `safevote`.
+Use `make build` to add the signature driver, the [archived JSON examples](wire.md) in `safevote-archive` and the test-only `safevote-diagnostics`. Run `make diagnostics` for the CBOR, log and ballot-header batch tests. The poll package ships only `safevote`.
+
+For archived Format 1 checks, run `make reference-cli` to build `.lake/build/bin/safevote-reference`. Both `make reference-test` and `make fuzz` build it automatically.
 
 ## Pick a starting point
 
@@ -105,4 +107,4 @@ The formatting commit that introduced oxfmt is listed in [.git-blame-ignore-revs
 
 ## How to read a result
 
-If a return is uncertain, retry the saved signed bytes. A Format 2 receipt identifies a tracker and revision. Verify the [final record](../ui/receipt/README.md) against independent pins to learn whether that ballot counted. For older signed acceptance tickets, use the [offline Format 1 recount](remote-box.md#run-a-complete-rehearsal). See the [master plan](../MASTER_PLAN.md) for open engineering work and [assurance notes](assurance.md) for the scope of each claim.
+If a return is uncertain, retry the saved signed bytes. A Format 2 receipt identifies a tracker and revision. Verify the [final record](../ui/receipt/README.md) against independent pins to learn whether that ballot counted. For older signed acceptance tickets, use the [offline Format 1 recount](remote-box.md#recount-the-format-1-sample). See the [master plan](../MASTER_PLAN.md) for open engineering work and [assurance notes](assurance.md) for the scope of each claim.

@@ -1,6 +1,6 @@
 # Publishing evidence commitments
 
-This directory puts a small public value in places SafeVote does not control, and lets anyone check later that the value is still there. It publishes the digests the verified pipeline already produces. It never sees a ballot, a roll, a receipt or a key.
+This directory puts a small public value in places SafeVote does not control, and lets anyone check later that the value is still there. It accepts public digests from Format 1 research records. It never sees a ballot, a roll, a receipt or a key.
 
 **Status.** A research prototype with two local targets and a command line. Nothing calls it yet. The public-ledger target is a typed sketch with no implementation. Use synthetic data.
 
@@ -22,7 +22,7 @@ One [commitment](commitment.ts) names an election, a stage and one existing 32-b
 | --- | --- | --- |
 | `opened` | The election pin, which binds the configuration and roll digest | [Wire profile](../docs/box-wire.md) |
 | `checkpoint` | The message the witnesses signed for a live statement, with the retained count as `position` | [Witness state](../remote/witness-state.ts) and [live recovery](../docs/recovery.md) |
-| `final` | The `commitment` in the `safevote-final-1` manifest | [Commitment builder](../deploy/commitment.ts) and [release utility](../deploy/release.ts) |
+| `final` | The `commitment` in the `safevote-final-1` manifest | [Commitment builder](../deploy/commitment.ts) |
 
 The canonical encoding is exactly 92 bytes:
 
@@ -66,7 +66,7 @@ node publication/cli.ts verify report.json dir:/path/to/downloaded-mirror
 node publication/cli.ts list log:anchors.ndjson
 ```
 
-`MANIFEST_JSON` is the saved output of `node deploy/release.ts`. `CERTIFICATE_JSON` is a checkpoint certificate or a bare live statement. The command checks its shape only, so verify the witness quorum first with `node deploy/recovery.ts verify`. `publish` prints a report with one result per target and exits with status 1 if any target failed. `verify` exits with status 1 unless every receipt checks.
+`MANIFEST_JSON` contains the JSON result of [`finalCommitment`](../deploy/commitment.ts). `CERTIFICATE_JSON` contains a checkpoint certificate or a bare live statement. The publication command checks its shape only. First verify the full certificate against the trusted election and original request with [`verifyCheckpoint`](../deploy/postgres/recovery.ts). `publish` prints a report with one result per target and exits with status 1 if any target failed. `verify` exits with status 1 unless every receipt checks.
 
 Test with `node publication/test.ts`. It covers round trips on both targets, an edited, removed, reordered and truncated log, the equivalent directory changes, a fan-out with failing targets and rejection of every payload that is not the fixed public shape.
 
@@ -106,9 +106,8 @@ These are proposals. No existing file calls this directory today.
 
 | Moment | Proposed call site | Commitment |
 | --- | --- | --- |
-| Election opened | After `provision` in [deploy/worker.ts](../deploy/worker.ts) for the hosted path, and after `setup` or `configure` returns the pin in [remote/cli.ts](../remote/cli.ts) | `fromElectionPin(pin)` |
-| Live checkpoint | After `verifyCheckpoint` succeeds in the `verify` mode of [deploy/recovery.ts](../deploy/recovery.ts) | `fromLiveStatement(certificate[0])` |
-| Final close, hosted | After `release()` in [deploy/release.ts](../deploy/release.ts) returns the manifest from `finalCommitment` and links `result.ndjson` | `fromFinalManifest(manifest)` |
-| Final close, local | After `publish()` in [remote/operations.ts](../remote/operations.ts) links `result.ndjson`. It returns a recount summary, so call `finalCommitment(pin, file, summary.close)` from [deploy/commitment.ts](../deploy/commitment.ts) first | `fromFinalManifest(manifest)` |
+| Election opened | After checking the election pin against the authenticated configuration and roll | `fromElectionPin(pin)` |
+| Live checkpoint | After [`verifyCheckpoint(trust, request, certificate)`](../deploy/postgres/recovery.ts) checks the witness quorum | `fromLiveStatement(certificate[0])` |
+| Final close | After [`finalCommitment(pin, file, frozenClose)`](../deploy/commitment.ts) verifies the record and returns its manifest | `fromFinalManifest(manifest)` |
 
-Run publication as a separate step or process with its own credentials. The release utility deliberately has no network, database or signing role, and should keep that property: it prints the manifest, and the publisher consumes it. Report a publication failure and retry it. Never let it undo or block a verified release.
+Run publication as a separate step with its own credentials. Keep network, database and signing permissions out of the recount process. Report a publication failure and retry it. Never let it undo or block a verified release.

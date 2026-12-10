@@ -124,7 +124,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   if (args.length === 1 && args[0] === "--help") {
     console.log(
-      "node scripts/check-evidence.ts [--private-receipt-hash] PIN RECEIPT.json RECORD.ndjson [SECOND.ndjson]\nUse an independently authenticated pin. Keep any receipt hash private. See docs/disputes.md.",
+      "node scripts/check-evidence.ts [--private-receipt-hash] PIN RECEIPT.json RECORD.ndjson [SECOND.ndjson]\nBuild the Format 1 verifier with make reference-cli. Use an independently authenticated pin. Keep any receipt hash private. See docs/disputes.md.",
     );
   } else {
     const privateHash = args[0] === "--private-receipt-hash";

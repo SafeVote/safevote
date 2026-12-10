@@ -1,10 +1,10 @@
 // Run exclusively through deploy/test-postgres.sh, which creates a temporary cluster.
 import assert from "node:assert/strict";
 import type { Pool as PgPool } from "pg";
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { chmod, copyFile, link, mkdtemp, open, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { B, W, read, signature } from "../../remote/shared.ts";
@@ -19,7 +19,7 @@ import {
   freeze,
   recoverBoard,
 } from "./intake.ts";
-import { finalCommitment } from "../commitment.ts";
+import { finalCommitment, type FinalCommitment } from "../commitment.ts";
 import { checkedTrust, retainedTicket, rows, strings, text } from "./wire.ts";
 import type { Archive, Stored } from "./wire.ts";
 
@@ -50,6 +50,33 @@ const archive: Archive = {
     if (!files.has(key)) files.set(key, { version: "v" + files.size, bytes });
   },
 };
+// Exercise offline publication after every database connection has closed.
+// Verify the staged bytes and link that same file into place exactly once.
+async function publishVerified(
+  pin: string,
+  frozenClose: string,
+  source: string,
+  directory: string,
+): Promise<FinalCommitment> {
+  const stage = await mkdtemp(join(directory, ".safevote-final-"));
+  const staged = join(stage, "record");
+  try {
+    await copyFile(source, staged);
+    const out = await open(staged, "r");
+    try {
+      await out.sync();
+    } finally {
+      await out.close();
+    }
+    const manifest = await finalCommitment(pin, staged, frozenClose);
+    await chmod(staged, 0o444);
+    await link(staged, join(directory, "result.ndjson"));
+    return manifest;
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+  }
+}
+
 // A freeze that must wait for the archive has still read the clock at the
 // deadline. The latch is stored with that refusal, and when the clock is back
 // inside the window nothing more is reserved. This poll is open for an hour by
@@ -394,15 +421,16 @@ try {
   await tally(pin, sealed, final, shares);
   const evidence = await finalCommitment(pin, final, checked.close);
   const publicDir = path("poll", "public");
-  const release = (digest: string): string =>
-    execFileSync(process.execPath, ["deploy/release.ts", pin, digest, final, publicDir], {
-      encoding: "utf8",
-      stdio: "pipe",
-    });
-  assert.throws(() => release(W.hex(B.random(32))));
-  assert.deepEqual(JSON.parse(release(checked.close)), evidence);
-  assert.deepEqual(readFileSync(path("poll", "public", "result.ndjson")), readFileSync(final));
-  assert.throws(() => release(checked.close));
+  const published = join(publicDir, "result.ndjson");
+  await assert.rejects(
+    publishVerified(pin, W.hex(B.random(32)), final, publicDir),
+    /unverified-publication/,
+  );
+  assert(!existsSync(published));
+  assert.deepEqual(await publishVerified(pin, checked.close, final, publicDir), evidence);
+  assert.deepEqual(readFileSync(published), readFileSync(final));
+  await assert.rejects(publishVerified(pin, checked.close, final, publicDir), { code: "EEXIST" });
+  assert.deepEqual(readFileSync(published), readFileSync(final));
   assert.deepEqual(Object.keys(evidence).toSorted(), [
     "close",
     "commitment",

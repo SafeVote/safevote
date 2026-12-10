@@ -4,6 +4,7 @@
 // same bytes under the same pin, and any difference in what they accept, or in
 // what they report once they accept, is a failure.
 //
+//   make reference-cli wasm
 //   node tests/fuzz_recount.ts                        seed 1
 //   node tests/fuzz_recount.ts --seeds 1,2,3 --cases 5000 --out DIR
 //   node tests/fuzz_recount.ts --seed 3 --case 1741   one case again, record saved
@@ -944,7 +945,7 @@ async function main(): Promise<number> {
     return 2;
   }
   if (!existsSync(leanExecutable)) {
-    console.error(`The Lean verifier is not built: ${leanExecutable} is missing. Run make build.`);
+    console.error(`Missing Format 1 verifier at ${leanExecutable}. Run make reference-cli.`);
     return 2;
   }
   if (planFile !== undefined)

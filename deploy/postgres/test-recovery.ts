@@ -1,7 +1,6 @@
 // Run in the isolated cluster from deploy/test-postgres.sh. No cloud clients.
 import assert from "node:assert/strict";
 import type { Pool as PgPool, PoolClient } from "pg";
-import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -26,7 +25,7 @@ import {
   finishPromotion,
   type LiveRequest,
 } from "./recovery.ts";
-import { at, checkedTrust, isCastRow, isPacket, record, rows, strings } from "./wire.ts";
+import { at, checkedTrust, isCastRow, isPacket, rows, strings } from "./wire.ts";
 import type { Archive, Stored, WriterGate } from "./wire.ts";
 
 // SAFEVOTE_TEST_PG may name another node-postgres build with the same Pool.
@@ -121,18 +120,14 @@ try {
   );
   const make = async (rev: number): Promise<Envelope> =>
     B.authorize(e, voter, (await B.prepare(e, voter.voter, rev, [rev % 2])).body);
-  const cli = (...args: string[]) =>
-    execFileSync(process.execPath, ["deploy/recovery.ts", ...args], {
-      encoding: "utf8",
-      env: { ...process.env, SV_ELECTION_PIN: pin },
-    });
   const token = secret(),
-    generation2File = path("successor.key");
-  const digest = cli("keygen", generation2File).trim();
-  const generation2 = readFileSync(generation2File, "utf8").trim();
-  assert.equal(digest, bindingFor(generation2));
+    generation2 = secret();
   const binding = bindingFor(token),
     successor = bindingFor(generation2);
+  assert.equal(
+    successor,
+    createHash("sha256").update(Buffer.from(generation2, "hex")).digest("hex"),
+  );
   await provision(primary, trust, roll, roles, binding);
   await initializeGate(owner, pin, token);
   const gate = writerGate(gateIn, pin, token),
@@ -168,7 +163,16 @@ try {
   const live = await challenge(observer, pin),
     signatures = await votes(live);
   const liveCert = await certify(trust, live, signatures);
-  assert.equal((await verifyCheckpoint(trust, live, liveCert)).admissions, 1);
+  const summary = await verifyCheckpoint(trust, live, liveCert);
+  assert.deepEqual(summary, {
+    generation: 1,
+    phase: "live",
+    admissions: 1,
+    close: liveCert[0][1],
+    boardHash: liveCert[0][2],
+    turnout: 1,
+  });
+  // Check the independent file handoff against the in-memory certificate.
   const requestFile = path("live.json"),
     certificateFile = path("live-certificate.json");
   save(requestFile, live);
@@ -177,10 +181,10 @@ try {
     save(p, sig);
     return p;
   });
-  cli("certify", path("intake"), requestFile, certificateFile, ...parts);
-  assert.deepEqual(read(certificateFile), liveCert);
-  const verified: unknown = JSON.parse(cli("verify", path("intake"), requestFile, certificateFile));
-  assert.equal(record(verified)?.["admissions"], 1);
+  save(certificateFile, await certify(trust, read(requestFile), parts.map(read)));
+  const stored = read(certificateFile);
+  assert.deepEqual(stored, liveCert);
+  assert.deepEqual(await verifyCheckpoint(trust, read(requestFile), stored), summary);
   await assert.rejects(
     certify(trust, live, [signatures[0], signatures[0], signatures[2]]),
     /checkpoint-quorum/,

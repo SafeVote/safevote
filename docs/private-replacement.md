@@ -17,7 +17,7 @@ This would change what a receipt proves. Preserve the old status meanings for ex
 
 ### What the current public record reveals
 
-Run `make build && node tests/test_evidence.ts`. The [synthetic test](../tests/test_evidence.ts) starts two histories with the same two signed returns. One voter replaces a return in each history. The voter doing so changes between histories. Lean verifies each history separately. Both have two voters, three admissions, the same slots, times and revision numbers, and a 1–1 tally with no blanks. Each observer needs only one history.
+Run `make reference-cli && node tests/test_evidence.ts`. The [synthetic test](../tests/test_evidence.ts) starts two histories with the same two signed returns. One voter replaces a return in each history. The voter doing so changes between histories. Lean verifies each history separately. Both have two voters, three admissions, the same slots, times and revision numbers, and a 1–1 tally with no blanks. Each observer needs only one history.
 
 | Observer | What distinguishes the histories |
 | --- | --- |

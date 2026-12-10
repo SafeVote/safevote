@@ -19,7 +19,7 @@ node_modules/
 .env.*
 session-secret
 
-# Key material and operator state written by remote/cli.ts, deploy/recovery.ts
+# Key material and operator state written by local election rehearsals
 # and local TLS setup, under any directory name. No tracked file matches these.
 # If a public fixture ever needs one of these names, add a narrow "!path" line.
 *.pem

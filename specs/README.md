@@ -275,7 +275,8 @@ npm ci --prefix specs --ignore-scripts --no-audit --no-fund
 node specs/check.ts            # typecheck, scenario tests, simulation: Node only
 node specs/check.ts handoff    # the same for one model
 node specs/mbt/assignment-recovery.ts  # four local assignment traces
-node specs/mbt/intake.ts       # model-based test of the local intake: needs `make build`
+make reference-cli             # for the Format 1 intake and PostgreSQL handoff replays
+node specs/mbt/intake.ts       # model-based test of the local intake
 
 (cd specs && npx quint veil install)        # once: a Lean toolchain and Veil, in your home directory
 node specs/check.ts verify                  # every state at the bounds, expected violations, the proof

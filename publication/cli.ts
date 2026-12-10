@@ -27,7 +27,7 @@ const usage = `Usage:
 
 TARGET is log:FILE for a hash-chained log or dir:DIRECTORY for a static directory.
 STATEMENT_JSON holds a witnessed live statement or a checkpoint certificate.
-MANIFEST_JSON holds the safevote-final-1 output of deploy/release.ts.
+MANIFEST_JSON holds the safevote-final-1 output of finalCommitment in deploy/commitment.ts.
 REPORT_JSON holds the output of publish. Name targets to check copies elsewhere.`;
 
 type AnyTarget = FileLog | StaticDirectory;

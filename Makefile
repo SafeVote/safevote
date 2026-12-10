@@ -3,7 +3,7 @@ export PATH := $(HOME)/.elan/bin:$(PATH)
 
 .PHONY: build native test proofs archive clients ui-test sig-test
 build:
-	"$(LAKE)" build SafeVote safevote safevote-diagnostics safevote-archive safevote-reference safevote-sig
+	"$(LAKE)" build SafeVote safevote safevote-diagnostics safevote-archive safevote-sig
 
 native: build
 	./scripts/build-native.sh
@@ -17,11 +17,11 @@ proofs: build
 archive:
 	python3 scripts/verify-archive.py
 
-test: proofs native archive verify remote-test engine-test sig-test signed-ballot-test format2-operator-test
+test: proofs native archive verify reference-test engine-test sig-test signed-ballot-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
-	python3 tests/test_core.py
+	python3 tests/test_core.py CoreTests
 	python3 tests/test_native_draft.py
 	node tests/test_recorded.ts
 	node tests/test_submission.ts
@@ -101,8 +101,14 @@ voter-session-test: node_modules/.safevote-stamp
 	node tests/test_voter_transport.ts
 	node tests/test_hosted_voter_session.ts
 
-.PHONY: remote-test
-remote-test: build wasm node_modules/.safevote-stamp
+# Only the Format 1 reference checks and comparisons need this executable.
+.PHONY: reference-cli reference-test remote-test
+reference-cli:
+	"$(LAKE)" build safevote-reference
+
+remote-test: reference-test
+reference-test: build reference-cli wasm node_modules/.safevote-stamp
+	python3 tests/test_core.py ReferenceCliTests
 	node tests/test_seal.ts
 	node tests/test_box.ts
 	node tests/test_ceremony.ts
@@ -130,7 +136,7 @@ engine-test: build node_modules/.safevote-stamp
 .PHONY: fuzz
 FUZZ ?= --seeds 1 --cases 2000
 FUZZ_CBOR ?= --seeds 1 --cases 500000
-fuzz: build wasm node_modules/.safevote-stamp
+fuzz: build reference-cli wasm node_modules/.safevote-stamp
 	node tests/fuzz_recount.ts $(FUZZ)
 	node tests/fuzz_cbor.ts $(FUZZ_CBOR)
 	node tests/fuzz_log.ts $(FUZZ)
@@ -140,7 +146,7 @@ fuzz: build wasm node_modules/.safevote-stamp
 spec: specs/node_modules/.safevote-stamp
 	node specs/check.ts
 
-spec-test: build specs/node_modules/.safevote-stamp
+spec-test: build reference-cli specs/node_modules/.safevote-stamp
 	node specs/mbt/management.ts
 	node specs/mbt/assignment-recovery.ts
 	node specs/mbt/recording.ts
@@ -188,7 +194,7 @@ hosted-format2-browser-test: organizer-session-test voter-session-test poll-cli 
 served-test: poll-cli integrity-test remote/organizer/node_modules/.safevote-stamp
 	node tests/test_served.ts
 
-hosted-test: build review-web hosted-install hosted-format2-test
+hosted-test: build reference-cli review-web hosted-install hosted-format2-test
 	node tests/test_control.ts
 	node tests/test_organizer.ts
 	node tests/test_federation.ts
@@ -384,6 +390,8 @@ help:
 	  'make check      Check formatting, lint rules and strict types' \
 	  'make format     Rewrite TypeScript and CSS in the project style' \
 	  'make test       Replay Lean proofs and core adversarial tests' \
+	  'make reference-cli   Build the Format 1 reference checker' \
+	  'make reference-test  Check the Format 1 reference protocol' \
 	  'make spec       Check the protocol models: types, scenarios and simulation' \
 	  'make fuzz       Compare the Lean and browser recounts on edited records' \
 	  'make ui-test    Check Format 2 voter sessions and browser assets' \
@@ -626,7 +634,7 @@ build/wasm-hacl/safevote.wasm.sha256: $(WASM_INPUTS)
 
 wasm-dev: dev
 
-wasm-hacl-compare: wasm wasm-hacl build browser-install node_modules/.safevote-stamp
+wasm-hacl-compare: wasm wasm-hacl build reference-cli browser-install node_modules/.safevote-stamp
 	@set -e; for n in 2 16; do \
 	  node wasm/benchmark-seal.ts --hacl-device --contests "$$n"; \
 	  for engine in chromium webkit; do \
@@ -634,7 +642,7 @@ wasm-hacl-compare: wasm wasm-hacl build browser-install node_modules/.safevote-s
 	  done; \
 	done
 
-wasm-test: wasm wasm-hacl build integrity-test browser-install
+wasm-test: wasm wasm-hacl build reference-cli integrity-test browser-install
 	node ui/receipt/test-session.ts
 	SV_ENGINE=chromium node ui/receipt/test-browser.ts
 	SV_ENGINE=webkit node ui/receipt/test-browser.ts
@@ -649,7 +657,7 @@ wasm-test: wasm wasm-hacl build integrity-test browser-install
 
 # Opt-in benchmark for a single synthetic ballot. No voter site is published.
 .PHONY: wasm-seal-benchmark
-wasm-seal-benchmark: wasm build browser-install node_modules/.safevote-stamp
+wasm-seal-benchmark: wasm build reference-cli browser-install node_modules/.safevote-stamp
 	node wasm/benchmark-seal.ts $(SEAL_BENCH_ARGS)
 
 .PHONY: wasm-fixed-device
@@ -657,7 +665,7 @@ wasm-fixed-device: build browser-install node_modules/.safevote-stamp
 	python3 wasm/build.py --fetch --benchmark-fixed --device
 
 .PHONY: wasm-seal-device wasm-seal-device-test
-wasm-seal-device: wasm build browser-install node_modules/.safevote-stamp
+wasm-seal-device: wasm build reference-cli browser-install node_modules/.safevote-stamp
 	node wasm/benchmark-seal.ts --device $(SEAL_BENCH_ARGS)
 
 wasm-seal-device-test: wasm-seal-device
@@ -665,13 +673,13 @@ wasm-seal-device-test: wasm-seal-device
 	SV_ENGINE=webkit node wasm/test-device.ts seal
 
 .PHONY: wasm-recount-benchmark
-wasm-recount-benchmark: wasm build browser-install node_modules/.safevote-stamp
+wasm-recount-benchmark: wasm build reference-cli browser-install node_modules/.safevote-stamp
 	node wasm/benchmark-recount.ts $(RECOUNT_FIXTURE)
 
 # Separate from build/web. The native verdict and fixed public inputs
 # travel with the page so a phone can measure the same offline check.
 .PHONY: wasm-device wasm-device-test
-wasm-device: wasm build node_modules/.safevote-stamp browser-install
+wasm-device: wasm build reference-cli node_modules/.safevote-stamp browser-install
 	node wasm/benchmark-recount.ts --device $(RECOUNT_FIXTURE)
 
 wasm-device-test: wasm-device

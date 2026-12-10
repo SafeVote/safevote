@@ -6,7 +6,7 @@ SafeVote's goal is the most secure way to vote remotely, measured against a mail
 
 **Current remote return.** The [Format 2 voter](../ui/format2-voter/README.md) checks a private assignment against witnessed public history. The voter reviews the ballot, gets a signature from a separate test process and returns it to the browser. The browser saves the encrypted submission before sending it. A [standalone checker](../ui/receipt/README.md) matches the saved receipt against a verified final record.
 
-**Hosted journey.** Two organizer accounts use passkeys to create and approve a synthetic poll. The host supplies temporary signing devices and assignment files. Independent voter enrollment, trusted delivery and lasting key custody remain open. See the [walkthrough](organizer.md) and [deployment design](hosting.md). The [Format 1 reference tools](remote-box.md) support offline study of signed tickets and publicly linked revisions. The Format 1 browser and HTTP listener have been retired.
+**Hosted journey.** Two organizer accounts use passkeys to create and approve a synthetic poll. The host supplies temporary signing devices and assignment files. Independent voter enrollment, trusted delivery and lasting key custody remain open. See the [walkthrough](organizer.md) and [deployment design](hosting.md). The [Format 1 record](remote-box.md) remains available for studying signed tickets and publicly linked revisions. Its [operator](../tests/test_ceremony.ts) and [storage](../tests/test_box.ts) regressions call the underlying functions directly. The Format 1 browser, HTTP listener and operator CLI have been retired.
 
 The remaining design work includes private filtering, independent availability during voting and a remedy for an accepted ballot that disappears. [Publication assumptions and open questions](publication-evidence.md)
 
@@ -40,7 +40,7 @@ On the review screen, the voter may check and discard a preparation. The app ope
 
 ## From design to a verifier
 
-1. **Check the public evidence.** The [public ballot box](remote-box.md) supports checking a receipt, replaying replacement decisions and verifying the aggregate decryption. The [Format 2 specification](spec/README.md) defines the newer record and election lifecycle.
+1. **Check the public evidence.** The [Format 2 specification](spec/README.md) defines the record and election lifecycle. The [Format 1 regression tests](../tests/test_box.ts) still check receipts, replay replacement decisions and verify aggregate decryption.
 
    Two earlier contracts remain available. `eg-context` checks Verification 1 on supplied parameters and exact manifest bytes. `remote-last-authorized-model` computes the effective set for a private, already-authorized sequence with opaque synthetic handles. It is a reference for future protocol tests. Its input would be sensitive in a real election. [Executable examples](../examples/) · [Proof claims](assurance.md#what-lean-checks) · [Wire contract](wire.md)
 2. **Evaluate the research ceremony with voters.** Compare at least two complete at-home ceremonies for digital enrollment, checking intent, verifying inclusion and recovering access. Write down trust in the issuer, casting and checking devices, ordering authority and trustees. For each property, identify the evidence a voter or independent auditor actually obtains. Run accessible, paperless walkthroughs covering ordinary casting, a lost device, interrupted submission and a missing ballot. Record which failures a single voter can recover from and which need an election-wide remedy.

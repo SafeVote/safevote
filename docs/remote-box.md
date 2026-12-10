@@ -1,6 +1,6 @@
 # Remote ballot box · version 1
 
-**Reference protocol.** The Format 1 browser and HTTP listener have been retired. For a browser rehearsal with voting, use [Format 2](organizer.md#run-a-complete-format-2-test-election). The offline tools below still verify signed tickets, ballot replacements and the final count.
+**Reference protocol.** The Format 1 browser, HTTP listener and Node command-line tool have been retired. The Lean reference executable still checks signed tickets, ballot replacements and the final count.
 
 Format 1 uses several vote-for-one contests on a common ballot. Each contest has an explicit encrypted blank. Intake has no tally secret. A clean machine with the election fingerprint and the exported public file must be able to repeat the count.
 
@@ -23,49 +23,30 @@ Use synthetic credentials and a fresh election. Cast two different ballots, repl
 
 ## Run a complete rehearsal
 
-For the reference checks, use the pinned Lean toolchain and Node with built-in SQLite and Web Crypto. Work from the repository root and keep generated election directories outside version control.
+Run `make run-election` from the repository root and follow the [Format 2 walkthrough](organizer.md#run-a-complete-format-2-test-election) to create, vote in and close a synthetic poll.
 
-**Check an existing count immediately.** The [public sample](../examples/box-1/) contains only synthetic evidence. No server or secret material is needed.
+### Recount the Format 1 sample
+
+The [public sample](../examples/box-1/) contains only synthetic evidence. Build the Lean reference executable, then supply each signed ticket followed by the same public record on standard input. No server or secret material is needed.
 
 ```sh
-make build
+make reference-cli
 PIN=$(cat examples/box-1/fingerprint.txt)
 cat examples/box-1/superseded.json examples/box-1/record.ndjson | \
   .lake/build/bin/safevote-reference recount-with-receipt "$PIN"
-node remote/cli.ts verify "$PIN" examples/box-1/record.ndjson examples/box-1/counted.json
+cat examples/box-1/counted.json examples/box-1/record.ndjson | \
+  .lake/build/bin/safevote-reference recount-with-receipt "$PIN"
 ```
 
-The sample contains three admissions, two participating credentials and one replacement. The first receipt is superseded and the second command reports a counted receipt. Totals are `[0,1,1,0]` for the representative contest and `[1,0,1]` for the measure. Each last position is a blank. Obtain the fingerprint separately from the archive for an independent check.
-
-**Check a fresh election with no votes.** After building, create a private directory for the synthetic credentials and a one-second election. After the deadline, `finish` freezes the empty board, collects witness signatures and decryption shares, and writes the result to `public/result.ndjson` under the election directory.
-
-```sh
-WORK=$(mktemp -d)
-node remote/cli.ts init "$WORK/rehearsal" 1
-sleep 1
-node remote/cli.ts finish "$WORK/rehearsal"
-```
-
-For a custom rehearsal, use `init DIRECTORY SECONDS MANIFEST_JSON ROLL_JSON`. The manifest contains a `title` and `contests` such as `[["Representative",["River Chen","Alex Taylor"]]]`. Supply a JSON array of fresh public moduli in the roll file.
+The sample contains three admissions, two participating credentials and one replacement. The first receipt is superseded and the second is counted. Totals are `[0,1,1,0]` for the representative contest and `[1,0,1]` for the measure. Each last position is a blank. Obtain the fingerprint separately from the archive for an independent check.
 
 ### Separate operators
 
-The following file exchange avoids handing all secrets to a coordinator. The [operator test](../tests/test_ceremony.ts) runs the CLI in separate processes with a past deadline and no votes. Distribute only the named public artifacts. Use authenticated channels and verify the role roster, manifest, roll and times independently. Pinning a malicious starting roster would preserve the wrong election.
+The [reference storage test](../tests/test_ceremony.ts) calls the Format 1 libraries directly. It keeps each role’s files in a separate directory on one machine. This exercises file checks and the order of operations without establishing independent custody.
 
-| Step | Command after `node remote/cli.ts` | Output and check |
-| --- | --- | --- |
-| Establish election | `epoch` | A fresh 32-byte hex epoch. Put it in the manifest with integer `start` and `stop` Unix seconds. |
-| Create each role locally | `operator DIR EPOCH ROLE INDEX` | Choose guardian 1–3, witness 1–4 or intake 1. Each role keeps its own fresh directory. Exchange only `public.json`. |
-| Freeze configuration | `configure PUBLIC SPEC_JSON ROLL_JSON ANNOUNCEMENT...` | Supply exactly eight announcements. Participants compare the printed pin, public configuration, sorted roll and announced keys. Reject disagreement before any evaluations are sent. |
-| Deliver evaluations | `deliver DIR PIN PUBLIC` | Each guardian produces `delivery.json` containing three encrypted evaluations. Exchange all three files. The operator binds its polynomial to this one pin before release. |
-| Confirm shares | `activate DIR PIN PUBLIC DELIVERY1 DELIVERY2 DELIVERY3` | Each guardian checks all three encrypted contributions and its final share, then keeps `guardian.json` private. Stop on any failure. |
-| Confirm other roles | `activate DIR PIN PUBLIC` | Witness operators keep `witness.json` private. Intake creates a separate `service/` directory. Use that path as `SERVICE` below. |
-| Export the board | `freeze SERVICE BOARD` | Freeze after the deadline. Export again to a fresh filename after a failed export. |
-| Witness | `witness WITNESS_JSON BOARD SIGNATURE_OUT` | Compare independent copies and any received disputes before signing. Each honest operator preserves the one-close lock beside its signing key. |
-| Seal | `seal PIN BOARD SEALED SIGNATURE...` | Three or four distinct witnesses must sign the same close. |
-| Decrypt | `share GUARDIAN_JSON SEALED SHARE_OUT` | Each guardian independently runs the Lean aggregate check and locks to that close before releasing its vector. |
-| Combine | `tally PIN SEALED FINAL SHARE_A SHARE_B` | Any two distinct valid shares suffice. Verify additional shares in separate pairs. Check the complete record before distributing it. |
-| Return evidence | `publish SERVICE FINAL`, then `verify PIN FINAL [RECEIPT]` | The local copy must match the frozen digest. Run the verifier independently on another copy. |
+1. The [ceremony library](../remote/ceremony.ts) creates three guardians, four witnesses and one intake operator. `configure` binds their public announcements to the election and roll. The guardians exchange encrypted evaluations through `deliver` and check their shares during `activate`.
+2. After the deadline, `freeze` exports the [intake](../remote/intake.ts) board. The test uses a roll of 2,048 synthetic keys and no votes.
+3. The [closing operations](../remote/operations.ts) use `witness` to sign the same terminal digest with three witness keys. `seal` appends the close. Two guardians call `decrypt` to supply checkable shares, and `tally` combines them. `publish` checks the final record against the frozen board before saving a local copy.
 
 ### Reference intake
 
@@ -75,7 +56,7 @@ The window includes the start and excludes the stop. A packet still being verifi
 
 ## Reproduce the engineering checks
 
-- `make remote-test` checks the reference intake, public recount, attacks on evidence, guardian-loss cases, separate CLI roles and a record over 1 MiB. That large record has 2,048 synthetic shape-only keys and no casts. It exercises the input framing. The [current benchmark](benchmark.md) covers only Format 2 recounting. Production capacity remains unmeasured.
+- `make remote-test` checks the reference intake, public recount, attacks on evidence, guardian-loss cases, separate role directories and a record over 1 MiB. That large record has 2,048 synthetic shape-only keys and no casts. It exercises the input framing. The [current benchmark](benchmark.md) covers only Format 2 recounting. Production capacity remains unmeasured.
 - `make test` adds kernel replay, native builds, earlier profiles and archive integrity.
 - [Format 2 browser checks](development.md#edit-and-test) cover the current voter site and offline receipt checker. Physical mobile devices still need testing.
 

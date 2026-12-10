@@ -56,35 +56,16 @@ const isText = (value: unknown): value is string => typeof value === "string";
 
 /** The readable ballot definition, before its labels are hex-encoded into the configuration. */
 export type Manifest = { title: string; contests: [name: string, choices: string[]][] };
-export type RehearsalOptions = {
+type RehearsalOptions = {
   start?: number;
   seconds?: number;
   manifest?: Manifest;
-  registered?: readonly string[];
   participants?: number;
-  epoch?: string;
 };
-export type Assembled = { e: Election; roll: string[]; trust: BoxTrust };
+type Assembled = { e: Election; roll: string[]; trust: BoxTrust };
 /** A guardian's share file: its key bound to the election pin. */
-export type GuardianFile = GuardianKey & { pin: string };
+type GuardianFile = GuardianKey & { pin: string };
 
-export function manifestOf(value: unknown): Manifest {
-  need(isRecord(value), "invalid-manifest");
-  const { title, contests } = value;
-  need(isText(title) && isList(contests), "invalid-manifest");
-  return {
-    title,
-    contests: contests.map((contest): [string, string[]] => {
-      const [name, choices] = isList(contest) ? contest : [];
-      need(isText(name) && isList(choices) && choices.every(isText), "invalid-manifest");
-      return [name, choices];
-    }),
-  };
-}
-export function rollOf(value: unknown): string[] {
-  need(isList(value) && value.every(isText), "invalid-roll");
-  return value;
-}
 function guardianFile(value: unknown): GuardianFile {
   need(isRecord(value), "wrong-guardian-key");
   const { pin, id, secret } = value;
@@ -145,14 +126,7 @@ export async function assemble(
 // A rehearsal convenience. No operator should possess all of these files in a real ceremony.
 export async function setup(
   dir: string,
-  {
-    start = now(),
-    seconds = 600,
-    manifest = sample,
-    registered,
-    participants = 3,
-    epoch = W.hex(B.random(32)),
-  }: RehearsalOptions = {},
+  { start = now(), seconds = 600, manifest = sample, participants = 3 }: RehearsalOptions = {},
 ): Promise<{ pin: string; stop: number }> {
   need(
     Number.isSafeInteger(seconds) && seconds >= 1 && start + seconds < 2 ** 32,
@@ -161,16 +135,15 @@ export async function setup(
   mkdir(dir);
   for (const d of ["voters", "guardians", "witnesses", "intake", "public"]) mkdir(join(dir, d));
   const root = join(dir, "intake");
+  const epoch = W.hex(B.random(32));
   const credentials: string[] = [];
-  if (!registered) {
-    for (let i = 1; i <= participants; i++) {
-      const pass = W.hex(B.random(12));
-      // One passphrase derivation at a time, in voter order.
-      const file = await B.register(pass);
-      save(join(dir, "voters", i + ".json"), file);
-      writeFileSync(join(dir, "voters", i + ".pass"), pass + "\n", { mode: 0o600, flag: "wx" });
-      credentials.push(file[1]);
-    }
+  for (let i = 1; i <= participants; i++) {
+    const pass = W.hex(B.random(12));
+    // One passphrase derivation at a time, in voter order.
+    const file = await B.register(pass);
+    save(join(dir, "voters", i + ".json"), file);
+    writeFileSync(join(dir, "voters", i + ".pass"), pass + "\n", { mode: 0o600, flag: "wx" });
+    credentials.push(file[1]);
   }
   const actors = await Promise.all([1, 2, 3].map((i) => contribute(epoch, i)));
   const peers = actors.map((a) => a.announcement);
@@ -192,7 +165,7 @@ export async function setup(
     manifest,
     start,
     seconds,
-    registered ?? credentials,
+    credentials,
     peers,
     publicKey(intake),
     witnesses.map(publicKey),

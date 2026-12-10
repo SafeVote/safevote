@@ -9,8 +9,8 @@
 //   opened      the election pin, H("config", J(config)) from docs/box-wire.md
 //   checkpoint  the witness message of a live statement, as signed by
 //               remote/witness-state.ts: SHA-256("SafeVote/live-1\0" || J(statement))
-//   final       the commitment in the safevote-final-1 manifest printed by
-//               deploy/release.ts and built by deploy/commitment.ts
+//   final       the commitment in the safevote-final-1 manifest built by
+//               deploy/commitment.ts
 //
 // The anchor is SHA-256 over the canonical encoding. It is the single value an
 // external log or ledger carries. No network, database or key is used here.
@@ -187,7 +187,7 @@ const decimal = (value: unknown, code: string): number => {
  * `[["sv-live-1", pin, generation, phase, retained, head, nonce, successor], close, boardHash, turnout]`
  * and publishes the same 32-byte message the witnesses signed. This function
  * checks shape only. Verify the witness quorum first with
- * `node deploy/recovery.ts verify`.
+ * `verifyCheckpoint` in deploy/postgres/recovery.ts.
  */
 export function fromLiveStatement(statement: unknown): Commitment {
   const code = "invalid-statement";
@@ -213,7 +213,7 @@ export function fromLiveStatement(statement: unknown): Commitment {
 }
 
 /**
- * The final close. Takes the `safevote-final-1` manifest from deploy/release.ts,
+ * The final close. Takes the `safevote-final-1` manifest from deploy/commitment.ts,
  * recomputes its domain-separated commitment from the pin, close and record
  * hash, and publishes that commitment unchanged.
  */

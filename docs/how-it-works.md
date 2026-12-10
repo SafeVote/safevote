@@ -130,7 +130,7 @@ A replacement is a new encrypted ballot signed by the same voting key with the n
 
 Each **witness** reads every accepted ballot in order and computes a single digest that commits to the full history. Three of the four must sign the same digest. That is the **close**. Any two groups of three share at least two witnesses. If at most one witness is dishonest, two different closes cannot both collect three signatures, provided honest witnesses keep their sign-once state. It resembles several notaries who each read the full ledger and sign its last line.
 
-**What you can check yourself.** Every verifier checks the witness signatures on the close. The [operator sequence](remote-box.md#separate-operators) shows the `witness` and `seal` steps. The [evidence tests](../tests/test_evidence.ts) build two conflicting closes and show that the checker reports them.
+**What you can check yourself.** Every verifier checks the witness signatures on the close. The [operator test](../tests/test_ceremony.ts) calls `witness` and `seal`. The [evidence tests](../tests/test_evidence.ts) build two conflicting closes and show that the checker reports them.
 
 **What it relies on.** Witnesses must be independent and must keep their signing state safe from rollback. Three witnesses can still sign a record with a ballot left out. Your receipt is the evidence against that, which is why you should keep it.
 

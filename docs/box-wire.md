@@ -1,6 +1,6 @@
 # Public remote return and recount format
 
-This is the SafeVote `sv-box-1` profile. The [sample record](../examples/box-1/record.ndjson) and [operator guide](remote-box.md) are executable examples. Implementations include the [Lean protocol](../SafeVote/Box/Protocol.lean), [Lean recount](../SafeVote/Box/Recount.lean) and [reference checker](../remote/recount.ts).
+This is the SafeVote `sv-box-1` profile. Use the [offline recount instructions](remote-box.md#recount-the-format-1-sample) to verify the [sample record](../examples/box-1/record.ndjson). For a new test election, follow the [Format 2 walkthrough](organizer.md#run-a-complete-format-2-test-election). Implementations include the [Lean protocol](../SafeVote/Box/Protocol.lean), [Lean recount](../SafeVote/Box/Recount.lean) and [reference checker](../remote/recount.ts).
 
 ## Framing
 
@@ -76,4 +76,4 @@ The `safevote-reference` executable takes a mode and independently obtained pin,
 
 For individual checks, run [`safevote-reference`](wire.md) without arguments and send `["safevote-1",operation,[pin,config],body]` with `box-config` and an empty array, `box-envelope` and an envelope, or `box-receipt` and a ticket. These validate isolated artifacts. Membership, revision continuity, completeness relative to the signed close and the resulting totals require a recount. The [public host bindings](clients.md) support Format 2 only.
 
-The legacy service also uses a separate local `safevote-reference private-box` command for synthetic `box-seal`, `box-check-body` and `box-challenge` requests. The command reads a bounded, canonical request from stdin. Keep this data out of command arguments, files, logs and network requests. The [test vectors](../tests/Seal.lean) use predictable draws solely for comparison. [CLI tests](../tests/test_seal.ts) cover rejected requests and discarded openings.
+The local `safevote-reference private-box` command supports synthetic `box-seal`, `box-check-body` and `box-challenge` requests. The command reads a bounded, canonical request from stdin. Keep this data out of command arguments, files, logs and network requests. The [test vectors](../tests/Seal.lean) use predictable draws solely for comparison. [CLI tests](../tests/test_seal.ts) cover rejected requests and discarded openings.

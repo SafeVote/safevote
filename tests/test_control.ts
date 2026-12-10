@@ -1,5 +1,5 @@
 // The Format 1 test registrar accepts only principals supplied by its session adapter.
-// Run after "make build" for the final handoff to the Lean ceremony checker.
+// Run after "make reference-cli" for the final handoff to the Lean ceremony checker.
 import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
