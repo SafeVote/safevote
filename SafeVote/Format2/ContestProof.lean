@@ -391,6 +391,102 @@ private theorem step_ok {α β : Type} {x : Check α} {f : α → Check β} {b :
   | error => cases ok
   | ok a => exact ⟨a, rfl, ok⟩
 
+private theorem preflight_member {shape : ContestShape} {budget : Budget} {key : Nat}
+    (ok : preflight shape budget key = .ok ()) : member key = true := by
+  unfold preflight at ok
+  iterate 3 obtain ⟨_, _, ok⟩ := step_ok ok
+  simp [require, Box.PublicProof.publicMember] at ok
+  exact ok.2
+
+/-- Each entry of a successful checked traversal has a corresponding
+    result at the same index, and no extra results were appended. -/
+theorem traversal {α β : Type} {f : α → Check β} {xs : List α} {ys : List β}
+    (ok : xs.mapM f = .ok ys) :
+    ys.length = xs.length ∧ ∀ {i : Nat} {x : α}, xs[i]? = some x →
+      ∃ y, ys[i]? = some y ∧ f x = .ok y := by
+  induction xs generalizing ys with
+  | nil =>
+    cases ok
+    exact ⟨rfl, by simp⟩
+  | cons a rest ih =>
+    rw [List.mapM_cons] at ok
+    obtain ⟨b, first, more⟩ := step_ok ok
+    obtain ⟨tail, next, final⟩ := step_ok more
+    cases final
+    obtain ⟨len, atRest⟩ := ih next
+    refine ⟨by simp [len], ?_⟩
+    intro i x atIndex
+    cases i with
+    | zero =>
+      simp at atIndex
+      subst a
+      exact ⟨b, rfl, first⟩
+    | succ j => exact atRest (i := j) atIndex
+
+/-- The very responses emitted by the sealer satisfy the public equations.
+    This statement is about values before decoding the resulting bytes. -/
+structure Accepted (shape : ContestShape) (ballot : Digest) (key : Nat)
+    (draws : ContestRandomness.Contest .int4096 shape) (proofs limits : List Value) : Prop where
+  length : proofs.length = shape.columns
+  selection : ∀ {i : Nat} {d}, draws.columns[i]? = some d →
+    ∃ rs, proofs[i]? = some (responses rs) ∧
+      PublicLimit.check (Scope.challenge ⟨ballot, shape.id, .selection i.toUInt64⟩)
+        key (int4096.lifted key d.nonce.val d.mark) shape.bound rs = true
+  aggregate : match draws.limit with
+    | none => limits = []
+    | some _ => ∃ rs, limits = [responses rs] ∧
+        PublicLimit.check (Scope.challenge ⟨ballot, shape.id, .limit⟩) key
+          (int4096.product (draws.columns.map fun d => int4096.lifted key d.nonce.val d.mark))
+          shape.votesAllowed rs = true
+
+theorem sealPart_proofs {shape : ContestShape} {budget : Budget} {ballot : Digest}
+    {key : Nat} {seed : Nonce.Seed} {marks : List Nat} {raw : Bytes}
+    (ok : sealPart shape budget ballot key seed marks = .ok raw) :
+    ∃ draws proofs limits,
+      ContestRandomness.prepare .int4096 ⟨seed, ballot, shape.id⟩ shape budget marks = some draws ∧
+      raw = Cbor.encode (.array [.text shape.id.val,
+        .array (draws.columns.map fun d => ciphertext (int4096.lifted key d.nonce.val d.mark)),
+        .array proofs, .array limits, .array []]) ∧
+      Accepted shape ballot key draws proofs limits := by
+  unfold sealPart at ok
+  obtain ⟨u, pre, ok⟩ := step_ok ok
+  cases u
+  have hk := preflight_member pre
+  split at ok
+  · rename_i draws prepared
+    obtain ⟨part, built, ok⟩ := step_ok ok
+    obtain ⟨_, _, ok⟩ := step_ok ok
+    cases ok
+    unfold buildPart at built
+    obtain ⟨proofs, emitted, built⟩ := step_ok built
+    obtain ⟨len, atProof⟩ := traversal emitted
+    rw [List.length_zipIdx, draws.count] at len
+    have selections : ∀ {i : Nat} {d}, draws.columns[i]? = some d →
+        ∃ rs, proofs[i]? = some (responses rs) ∧
+          PublicLimit.check (Scope.challenge ⟨ballot, shape.id, .selection i.toUInt64⟩)
+            key (int4096.lifted key d.nonce.val d.mark) shape.bound rs = true := by
+      intro i d col
+      have indexed : draws.columns.zipIdx[i]? = some (d, i) := by
+        simp [List.getElem?_zipIdx, col]
+      obtain ⟨v, here, produced⟩ := atProof indexed
+      obtain ⟨rs, made, done⟩ := step_ok produced
+      cases done
+      exact ⟨rs, here, prove_accepted hk made⟩
+    dsimp only at built
+    split at built
+    · rename_i absent
+      cases built
+      exact ⟨draws, proofs, [], prepared, rfl, len, selections, by simp [absent]⟩
+    · rename_i d present
+      obtain ⟨rs, made, built⟩ := step_ok built
+      cases built
+      refine ⟨draws, proofs, [responses rs], prepared, rfl, len, selections, ?_⟩
+      rw [present]
+      refine ⟨rs, rfl, ?_⟩
+      rw [ContestRandomness.prepare_product prepared present int4096_laws rfl hk]
+      exact prove_accepted hk made
+  · cases ok
+
 /-- Successful sealing returns the canonical contest bytes with precisely
     the lifted ciphertexts of the prepared draws, in their original order. -/
 theorem sealPart_fields {shape : ContestShape} {budget : Budget} {ballot : Digest}
@@ -401,22 +497,7 @@ theorem sealPart_fields {shape : ContestShape} {budget : Budget} {ballot : Diges
       raw = Cbor.encode (.array [.text shape.id.val,
         .array (draws.columns.map fun d => ciphertext (int4096.lifted key d.nonce.val d.mark)),
         .array proofs, .array limits, .array []]) := by
-  unfold sealPart at ok
-  obtain ⟨_, _, ok⟩ := step_ok ok
-  split at ok
-  · rename_i draws prepared
-    obtain ⟨part, built, ok⟩ := step_ok ok
-    obtain ⟨_, _, ok⟩ := step_ok ok
-    cases ok
-    unfold buildPart at built
-    obtain ⟨proofs, _, built⟩ := step_ok built
-    dsimp only at built
-    split at built
-    · cases built
-      exact ⟨draws, proofs, [], prepared, rfl⟩
-    · obtain ⟨rs, _, built⟩ := step_ok built
-      cases built
-      exact ⟨draws, proofs, [responses rs], prepared, rfl⟩
-  · cases ok
+  obtain ⟨draws, proofs, limits, prepared, raw, _⟩ := sealPart_proofs ok
+  exact ⟨draws, proofs, limits, prepared, raw⟩
 
 end SafeVote.Format2.ContestProof

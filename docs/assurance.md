@@ -336,6 +336,12 @@ The caller supplies the verified group key, ballot context and contest shape.
   challenge. `ContestRandomness.prepare_fields` preserves the supplied mark
   order. `prepare_product` connects the summed randomness to the product of
   the ciphertexts. `limit_accepted` proves acceptance against that product.
+- `sealPart_proofs` identifies the response arrays in the exact encoded
+  output of a successful seal. There is one array per column in order.
+  Each satisfies the public check for its own ciphertext, ballot digest,
+  contest, index and bound. Where required, the single aggregate response
+  satisfies the public check against the product of those ciphertexts.
+  This statement concerns the values supplied to the encoder.
 - `verify_bound` connects a successful part verification to canonical bytes,
   the committed digest, shape checks and the proof checker.
 

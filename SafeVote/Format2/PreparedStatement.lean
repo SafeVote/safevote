@@ -7,23 +7,6 @@ hash is injective nor that a successful sealPart encrypts correctly. -/
 namespace SafeVote.Format2.DraftBallot
 open Profile Cbor
 
-private theorem action_at {α β : Type} {f : α → Check β} {xs : List α} {ys : List β}
-    (ok : xs.mapM f = .ok ys) {i : Nat} {x : α} (atIndex : xs[i]? = some x) :
-    ∃ y, ys[i]? = some y ∧ f x = .ok y := by
-  induction xs generalizing ys i with
-  | nil => simp at atIndex
-  | cons a rest ih =>
-    rw [List.mapM_cons] at ok
-    obtain ⟨b, first, more⟩ := Box.bind_ok.mp ok
-    obtain ⟨tail, next, final⟩ := Box.bind_ok.mp more
-    cases final
-    cases i with
-    | zero =>
-      simp at atIndex
-      subst a
-      exact ⟨b, rfl, first⟩
-    | succ j => exact ih next (i := j) atIndex
-
 variable {s : Snapshot} {budget : ContestRandomness.Budget} {seed : Nonce.Seed}
     {marks : List (List Nat)} {d : Reviewed s budget} {shape : ContestShape} {i : Nat}
 
@@ -47,7 +30,7 @@ theorem prepared_at (ok : prepare s budget seed marks = .ok d)
   unfold prepare at ok
   iterate 2 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
   obtain ⟨parts, sealed, ok⟩ := Box.bind_ok.mp ok
-  obtain ⟨part, present, produced⟩ := action_at sealed atRow
+  obtain ⟨part, present, produced⟩ := (ContestProof.traversal sealed).2 atRow
   have contest := (List.getElem?_zip_eq_some.mp atRow).1
   have zipped : (s.style.contests.zip parts)[i]? = some (shape, part) :=
     List.getElem?_zip_eq_some.mpr ⟨contest, present⟩
