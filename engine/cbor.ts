@@ -5,8 +5,8 @@
 // accepts nothing else.
 //
 // SafeVote/Cbor.lean is the same codec in Lean, and SafeVote/Cbor/Theorems.lean
-// proves those two properties of it. tests/test_cbor.ts holds this file against
-// the Lean executable input by input.
+// proves those two properties of it. tests/test_cbor.ts and tests/fuzz_cbor.ts
+// hold this file against the Lean executable input by input.
 //
 // The only thing this file asks of its host is TextDecoder, so it runs in the
 // browsers the clients support and in Node.

@@ -48,13 +48,17 @@ remote-test: build
 engine-test: build
 	node tests/test_shuffle.ts
 	node tests/test_cbor.ts
+	node tests/fuzz_cbor.ts --cases 20000
 
 # The Lean recount and the browser's recount read the same edited records and must agree.
 # A longer campaign: make fuzz FUZZ="--seeds 1,2,3 --cases 5000"
+# The two codecs of format 2 likewise: make fuzz FUZZ_CBOR="--seeds 1,2,3,4 --cases 500000"
 .PHONY: fuzz
 FUZZ ?= --seeds 1 --cases 2000
+FUZZ_CBOR ?= --seeds 1 --cases 500000
 fuzz: build
 	node tests/fuzz_recount.ts $(FUZZ)
+	node tests/fuzz_cbor.ts $(FUZZ_CBOR)
 
 # Protocol models. spec needs Node only. spec-verify needs `npx quint veil install` in specs/ once.
 .PHONY: spec spec-test spec-verify

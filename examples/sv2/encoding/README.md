@@ -80,7 +80,7 @@ awk '!/^#/ && NF { if (n++ % 2 == 0) print }' examples/sv2/encoding/vectors.txt 
 
 prints the 478 answers in the order of the file. `safevote cbor lines` answers one request for each line of its standard input. `safevote cbor <entry> <depth> <size>` answers for one input, which it reads as raw bytes from its standard input, and exits with status 0 if it accepted.
 
-`make engine-test` runs [the test](../../../tests/test_cbor.ts) that requires each recorded answer of both codecs. It then puts further inputs to both and requires the same answer from each.
+`make engine-test` runs [the test](../../../tests/test_cbor.ts) that requires each recorded answer of both codecs. It then puts further inputs and a seeded [fuzz campaign](../../../tests/fuzz_cbor.ts) to both and requires the same answer from each.
 
 ## What the vectors leave out
 
