@@ -10,8 +10,9 @@ the current record unchanged. Format 2 is developed directly in Lean.
 | [Integer ballots](../assurance.md#offline-integer-ballot) | Offline preparation and public verification for contests without encrypted write-in text. |
 | [Hybrid signatures](../assurance.md#signed-hybrid-ballots) | Checks a supplied current credential and both signature components. Eligibility and the authorized roll history must be established separately. |
 | [Voter roll](../assurance.md#locked-roll-and-credential-succession) | Structural audit, personal membership and signed replacements at a witnessed checkpoint. Full lifecycle replay remains open. |
+| [Definition](../assurance.md#pinned-definition-and-rules) | The first integer profile checks a pinned definition, authority separation, ordered rules and ballot styles. Other profiles and definition history remain open. |
 | [Lock and recording](../assurance.md#signed-lock-and-recording) | Both record signatures, an independent election code, revision history and the exact ballot entry in a later witnessed view. The definition and ceremony are supplied by the caller. |
-| [Browser checks](../../wasm/README.md#use-the-experimental-format-2-verifier) | A separate Lean/Wasm module verifies binary encodings, inclusion and consistency proofs, and signed checkpoints under pinned authority keys. |
+| [Browser checks](../../wasm/README.md#use-the-experimental-format-2-verifier) | A separate Lean/Wasm module verifies binary encodings, inclusion and consistency proofs, signed checkpoints and recorded-entry receipts under pinned authority keys. |
 
 There is no complete format 2 election runner or recount yet. This draft is
 the implementation contract and need not remain compatible with `sv-box-1`.

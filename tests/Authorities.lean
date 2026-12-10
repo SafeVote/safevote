@@ -1,0 +1,217 @@
+import SafeVote.Format2.Definition
+
+open SafeVote SafeVote.Profile SafeVote.Format2 SafeVote.Cbor
+
+-- Synthetic public points [1]G ... [17]G. ML-DSA and SLH-DSA fields are
+-- distinct placeholders, suitable for parsing tests only.
+private def points := Sig.Ecdsa.P384.multiplesAffine 18
+private def sigKey (index : Nat) (record := false) : Value :=
+  let ec := match points[index]? with
+    | some (.affine x y) => (⟨#[4]⟩ : Bytes) ++ fixed 48 x ++ fixed 48 y
+    | _ => ByteArray.empty
+  let pub := fixed 1952 index ++ ec ++ if record then fixed 48 index else .empty
+  .array [.text (if record then "mldsa65-p384-slh192s" else "mldsa65-p384"), .bytes pub]
+
+private def authorityValue : Value :=
+  .array [
+    .array [sigKey 1, sigKey 2 true],
+    .array [sigKey 3, sigKey 4 true],
+    .array [.text "log.example/election", sigKey 5],
+    .array [.array [
+      .array [.text "east.example", sigKey 6, sigKey 7 true],
+      .array [.text "west.example", sigKey 8, sigKey 9 true]], .uint 2],
+    .array [.array [.array [sigKey 10, sigKey 11 true]], .uint 1],
+    .array [.uint 2, .array [
+      .array [.uint 1, sigKey 12, sigKey 13 true, .text "one"],
+      .array [.uint 2, sigKey 14, sigKey 15 true, .text "two"],
+      .array [.uint 3, sigKey 16, sigKey 17 true, .text "three"]]]]
+
+open SafeVote.Format2.Authorities
+
+private def refusal (raw : Bytes) (wanted : String) : IO Unit := do
+  match Authorities.read raw with
+  | .ok _ => throw (IO.userError s!"expected {wanted}, accepted block")
+  | .error reason =>
+    unless reason == wanted do throw (IO.userError s!"expected {wanted}, got {reason}")
+
+private def reject (b : Block) (wanted := "definition.invalid") :=
+  refusal (codec.encode b) wanted
+
+private def accept (b : Block) : IO Unit := do
+  let .ok found := Authorities.read (codec.encode b) | throw (IO.userError "valid block refused")
+  unless found.trust.ok && codec.encode found == codec.encode b do
+    throw (IO.userError "unexpected trust or block encoding")
+
+namespace DefinitionTests
+
+private def caps : Definition.Caps := ⟨4, 8, 12, 500, 0, 64⟩
+private def title (s : String) : Value := .array [.array [.text "en", .text s]]
+private def choice (id : String) : Value :=
+  .array [.text id, .text "choice", .array [], .array [], title id, .array []]
+private def race (id : String) (votes := (1 : UInt64)) : Value :=
+  .array [.text id, .text "measure", title id, .text "ward", .text "n-of-m",
+    .uint votes, .uint 0, .uint 0, .uint 1, .array [choice "yes", choice "no"],
+    .array [], .text "dl", .text "sum", .array [], .array [],
+    .array [.text "plurality", .array []], .array [], .array []]
+
+private def settings : List Value :=
+  [.text "reissue", .array [], .text "auto", .array [], .array [.text "draft-check"],
+   .array [.uint 0, .uint 0], .uint 1, .array [], .array [.text "voter-hybrid"],
+   .uint 5, .array [.uint 30, .uint 40],
+   .array [.uint 4, .uint 8, .uint 12, .uint 500, .uint 0], .array []]
+
+private def style (district := "ward") (first := "no") (second := "yes") : Value :=
+  .array [.text "standard", .array [.text district], .array [], .array [.text "en"],
+    .array [.array [.text "b", .array [.text "yes", .text "no"]],
+      .array [.text "a", .array [.text first, .text second]]], .array []]
+
+private def fields : List Value :=
+  [.text "sv2", .text "sv2-int4096-sha256", .text "test", .array [.uint 1, .array []],
+   .array [.text "city", title "Election", .text "local", .text "2026-01-01",
+     .uint 10, .uint 20, .array []],
+   .array [.array [.text "ward", .text "district", title "Ward", .array [], .array []]],
+   .array [], .array [], .array [race "a", race "b" 3], .array [style], authorityValue,
+   .array settings, .array []]
+
+private def failWith {α} (result : Check α) (wanted : String) : IO Unit := do
+  match result with
+  | .ok _ => throw (IO.userError s!"accepted, expected {wanted}")
+  | .error code => unless code == wanted do throw (IO.userError s!"got {code}, expected {wanted}")
+
+private def changed (atIndex : Nat) (v : Value) (code := "definition.invalid") : IO Unit :=
+  failWith (Definition.parse caps .test (.array (fields.set atIndex v))) code
+
+def run : IO Unit := do
+  let raw := Cbor.encode (.array fields)
+  let pin := ContestProof.digest raw
+  let .ok d := Definition.read caps .test pin raw | throw (IO.userError "refused definition")
+  let [s] := d.election.styles | throw (IO.userError "bad style count")
+  let [a, b] := s.ballot.contests | throw (IO.userError "bad contest count")
+  let .array rules := d.election.rules | throw (IO.userError "bad rules")
+  unless a.id.val == "a" && b.id.val == "b" && a.columns == 2 && b.votesAllowed == 3 &&
+      ContestRandomness.needsLimit a && !ContestRandomness.needsLimit b &&
+      s.units.contains "ward" && !s.units.contains "elsewhere" &&
+      (s.display.getD "a" []).map Subtype.val == ["no","yes"] &&
+      (d.election.contests.flatMap fun c => c.canonical.map Subtype.val) ==
+        ["yes","no","yes","no"] && d.election.policy.replacement == .reissue &&
+      d.election.policy.allowed.map Subtype.val == ["voter-hybrid"] &&
+      d.election.authorities.trust.threshold == 2 do throw (IO.userError "wrong projection")
+  let names := rules.map fun v => match v with | .array (.text n :: _) => n | _ => ""
+  unless names == ["suite","mode","voting","guardians","witnesses","canvass","credential-types",
+      "replacement","precedence","acceptance","cure-deadline","cast-as-intended","check",
+      "mismatch-threshold","write-in-modes","minimum-group-size","retention","limits","preset",
+      "contest","contest"] do throw (IO.userError "rule order")
+  unless Cbor.encode (.array (rules.drop 3 |>.take 3)) == Cbor.encode (.array [
+      .array [.text "guardians", .uint 2, .uint 3], .array [.text "witnesses", .uint 2, .uint 2],
+      .array [.text "canvass", .uint 1, .uint 1]]) do throw (IO.userError "wrong thresholds")
+  let pointG := point g
+  let .ok keys := ElectionContext.Keys.read 3 pointG [pointG,pointG,pointG]
+    | throw (IO.userError "invalid fixture key")
+  let i : Definition.Inputs := ⟨pin, pin, keys, List.replicate 12 .empty, pin⟩
+  let config := d.config i s
+  unless config.separated && config.trust.ok && config.policy.authorities.length == 17 &&
+      config.history.definitionDigest == pin && config.replacement == .reissue &&
+      config.units.map Subtype.val == ["ward"] do throw (IO.userError "bad lock configuration")
+  let e : SignedBallot.Evidence := ⟨.empty, ⟨.of "ballot-header", 1, true, pin, pin, []⟩,
+    .empty, []⟩
+  let leaf : Roll.Leaf := ⟨pin, pin, .of "standard", .of "elsewhere", .of "voter", pin⟩
+  let path : Roll.Path := ⟨.empty, Roll.Leaf.codec.encode leaf, 0, []⟩
+  failWith (d.verify i [] .empty .empty .proposed [] path ⟨12,64⟩ e) "ballot.style"
+  failWith (d.verify {i with ceremony := []} [] .empty .empty .proposed [] path ⟨12,64⟩ e)
+    "ceremony.incomplete"
+  failWith (Definition.read caps .live pin raw) "definition.invalid"
+  failWith (Definition.read caps .test pin (raw.push 0)) "row.body-digest"
+  failWith (Definition.read caps .test (ContestProof.digest (raw.push 0)) (raw.push 0))
+    "encoding.trailing"
+  for small in [{caps with contests := 3}, {caps with options := 7}, {caps with columns := 11},
+      {caps with roll := 499}, {caps with derivations := 10}] do
+    failWith (Definition.parse small .test (.array fields)) "limits.exceeded"
+  changed 1 (.text "unknown") "suite.unknown"
+  changed 1 (.text "sv2-p384-sha512") "class.unsupported"
+  changed 3 (.array [.uint 2, .array []]) "class.unsupported"
+  changed 8 (.array [race "a", race "a"])
+  changed 8 (.array [race "a" 0, race "b"])
+  changed 9 (.array [style "unknown"])
+  changed 9 (.array [style "ward" "yes" "yes"])
+  changed 9 (.array [style "ward" "yes" "maybe"])
+  changed 9 (.array [style, style])
+  changed 10 (.array []) "encoding.shape"
+  changed 11 (.array (settings.set 0 (.text "unknown")))
+  changed 11 (.array (settings.set 8 (.array [.text "unknown"]))) "definition.registry"
+  changed 11 (.array (settings.set 10 (.array [.uint 19, .uint 50])))
+  changed 11 (.array (settings.set 11 (.array [.uint 4, .uint 8, .uint 3, .uint 500, .uint 0])))
+    "limits.exceeded"
+  changed 11 (.array (settings.set 12 (.array [.bytes pin.val]))) "class.unsupported"
+  IO.println "Pinned definition, rule order, style rotation, limits and refusals passed"
+
+end DefinitionTests
+
+def main : IO Unit := do
+  DefinitionTests.run
+  let raw := Cbor.encode authorityValue
+  let .ok b := Authorities.read raw | throw (IO.userError "authority fixture refused")
+  let .ok parsed := Authorities.parse authorityValue | throw (IO.userError "embedded block refused")
+  let [east, west] := b.witnesses | throw (IO.userError "witness layout")
+  let [canvasser] := b.canvass | throw (IO.userError "canvass layout")
+  let [g1, g2, g3] := b.guardians | throw (IO.userError "guardian layout")
+  unless codec.encode b == raw && codec.encode parsed == raw && b.trust.ok &&
+      b.trust.origin == "log.example/election".toUTF8 && b.trust.intake == b.intake.key.pub &&
+      b.trust.threshold == 2 && b.trust.witnesses ==
+        [("east.example".toUTF8, east.key.pub), ("west.example".toUTF8, west.key.pub)] &&
+      b.recordKeys.issuer == b.issuer.recordKey.pub && b.recordKeys.reviewer == b.reviewer.recordKey.pub &&
+      b.rowKeys.issuer == b.issuer.key.pub && b.rowKeys.reviewer == b.reviewer.key.pub &&
+      b.threshold == 2 && b.canvassThreshold == 1 &&
+      b.guardians.map (·.index) == [1, 2, 3] && b.authorities ==
+        [b.issuer.key.pub, b.issuer.recordKey.pub, b.reviewer.key.pub, b.reviewer.recordKey.pub,
+         b.intake.key.pub, east.key.pub, east.recordKey.pub, west.key.pub, west.recordKey.pub,
+         canvasser.key.pub, canvasser.recordKey.pub, g1.key.pub, g1.recordKey.pub,
+         g2.key.pub, g2.recordKey.pub, g3.key.pub, g3.recordKey.pub] do
+    throw (IO.userError "authority projections")
+
+  -- Keep quorum order and count the same affiliation even when nonadjacent.
+  let same := {g3 with affiliation := g1.affiliation}
+  accept {b with threshold := 3, guardians := [g1, g2, same]}
+  reject {b with guardians := [g1, g2, same]}
+  reject {b with guardians := [g1, g3, g2]}
+  reject {b with guardians := [{g1 with index := 0}, g2, g3]}
+  reject {b with guardians := [g1, {g2 with index := 1}, g3]}
+  for k in [0, 1, 4, 0xffffffffffffffff] do reject {b with threshold := k}
+  for k in [0, 3] do reject {b with witnessThreshold := k}
+  for k in [0, 2] do reject {b with canvassThreshold := k}
+  for bad in [{b with witnesses := []}, {b with canvass := []}, {b with guardians := []}] do
+    reject bad "encoding.shape"
+
+  for name in ["", "a+b", "a b", "a\nb", "a\u007fb", "a\u0080b", "a\u00a0b",
+      "a\u2003b", String.ofList (List.replicate 128 'é')] do
+    reject {b with intake := {b.intake with origin := name}}
+    reject {b with witnesses := [{east with name}, west]}
+  accept {b with intake := {b.intake with origin := String.ofList (List.replicate 255 'x')}}
+  reject {b with intake := {b.intake with origin := west.name}}
+  reject {b with witnesses := [east, {west with name := east.name}]}
+
+  -- Reuse complete keys and each individual component across distant roles.
+  reject {b with guardians := [g1, g2, {g3 with key := b.intake.key}]}
+  reject {b with canvass := [b.issuer]}
+  let row := g3.key.pub
+  let recKey := g3.recordKey.pub
+  let other := b.reviewer.recordKey.pub
+  for key in [Credential.mlKey other ++ Credential.ecKey row,
+      Credential.mlKey row ++ Credential.ecKey other] do
+    reject {b with guardians := [g1, g2, {g3 with key := {g3.key with pub := key}}]}
+  let slh := recKey.extract 0 2049 ++ ElectionLock.slhKey east.recordKey.pub
+  reject {b with guardians := [g1, g2, {g3 with recordKey := {g3.recordKey with pub := slh}}]}
+  reject {b with issuer := {b.issuer with key := b.issuer.recordKey}} "definition.registry"
+  reject {b with canvass := [{canvasser with recordKey := canvasser.key}]} "definition.registry"
+  reject {b with intake := {b.intake with key := {b.intake.key with sigtype := .of "unknown"}}}
+    "definition.registry"
+  for pub in [recKey.push 0, recKey.extract 0 2096, recKey.set! 1952 3,
+      recKey.extract 0 1953 ++ zeros 96 ++ ElectionLock.slhKey recKey] do
+    reject {b with witnesses := [east, {west with recordKey := {west.recordKey with pub}}]}
+      "definition.registry"
+
+  refusal (raw.push 0) "encoding.trailing"
+  refusal (⟨#[0x98, 6]⟩ ++ raw.extract 1 raw.size) "encoding.not-shortest"
+  refusal (Cbor.encode (.array [])) "encoding.shape"
+  refusal ⟨#[0x9a, 0x00, 0x10, 0x00, 0x00]⟩ "limits.exceeded"
+  refusal (zeros (Authorities.maxBytes + 1)) "row.oversize"
+  IO.println "Draft authority registry, roles, thresholds and key separation passed"

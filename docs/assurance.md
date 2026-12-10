@@ -490,12 +490,46 @@ key reuse, wrong positions, rollback, a mismatched pin and a second ballot
 without the required reissue. The fixture starts at lock and supplies the
 ceremony result externally.
 
-The caller must authenticate the definition, authority roster, policy,
+The lower-level locked log API takes an externally authenticated definition, authority roster, policy,
 style and guardian evidence. The reader verifies the selected ballot and
 earlier ballots of that handle. It does not verify every other handle’s
 signatures and proofs, establish eligibility, rule out a separate fork, validate
 decisions or prove that a recorded ballot counted. Whole-log verification
 needs to process these events once for all handles.
+
+### Pinned definition and rules
+
+[Definition.read](../SafeVote/Format2/Definition.lean) takes the expected
+mode, digest and resource limits independently of the bytes. It checks
+canonical encoding, the registered integer suite and a version-one
+definition. Lean proves that two successful reads of the same bytes under
+the same settings agree on the entire election, including the ordered
+[rule list](spec/04-definition-policy.md#413-the-rules-of-an-election).
+
+[Authorities](../SafeVote/Format2/Authorities.lean) checks signing classes,
+widths, P-384 points, thresholds, guardian indices and affiliation limits.
+The distinctness proof covers names and each component of each key. It
+does not establish who owns a key. [DefinitionRules](../SafeVote/Format2/DefinitionRules.lean)
+checks references, option permutations, voting limits, retention and
+credential choices. The canonical order for encryption comes from the
+contest list and option lists. The style can rotate display order.
+
+The reader supports English, flat units, unaffiliated candidates and
+measures with ordinary marks, sum tally, plurality counting, draft checks,
+automatic acceptance and hybrid credentials. It refuses unsupported
+profiles, including presets, amendments, other languages, parties, ranked
+contests and write-ins. In addition to the 16 MiB bound, this profile
+allows 262,144 CBOR nodes, 1,024 contests, 65,536 style–contest pairs and a
+witness threshold of at most 99. It checks maxColumns across a style.
+
+`Checked.verify` selects the style by the roll leaf, checks its unit and
+roll size, derives the official keys and policy and calls the locked log
+verifier. `Verified.locked` ties the canonical bytes to the signed digest
+and recomputed code to the independent election pin. The ceremony results
+and entries still come from outside this wrapper. [Tests](../tests/Authorities.lean)
+exercise the reader, rule order, key separation, rotated options and
+early refusals. The earlier signed lock fixture uses a synthetic digest
+and does not exercise this wrapper end to end.
 
 ## Witnessed log of the format 2 draft
 
