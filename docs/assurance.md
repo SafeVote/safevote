@@ -207,8 +207,19 @@ guarantee from one recorded proof.
 The [independent vector](../tests/GuardianProof.lean) includes an identity
 coefficient and a two-byte CBOR index. It tests substitutions of the
 context, commitments, transport bytes and responses. The transport key
-is opaque here. Authentication of the rows and replay of the ceremony
-are separate checks.
+is opaque here.
+
+[CeremonyCommit](../SafeVote/Format2/CeremonyCommit.lean) checks one
+commitment row against the expected guardian in a validated roster. The
+[test](../tests/CeremonyCommit.lean) includes an independently signed false
+proof. [CeremonyKeys](../SafeVote/Format2/CeremonyKeys.lean) checks dimensions
+and group membership within a caller budget. It multiplies coefficients
+column by column and uses Horner evaluation in the exponent for each
+guardian. Lean proves that the resulting encodings equal the product of
+the constant commitments and the ordered products of each guardian’s
+polynomial evaluations. [Tests](../tests/CeremonyKeys.lean) cover two
+matrix sizes, invalid elements and the identity joint key. The algebra
+alone cannot establish who supplied each row or in what order.
 
 ## Format 2 ballot context
 

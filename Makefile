@@ -41,7 +41,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 .PHONY: signed-ballot-test
 signed-ballot-test: native
 	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
-	for test in SignedBallot RollEvidence RollAmendment Authorities; do \
+	for test in SignedBallot RollEvidence RollAmendment Authorities CeremonyCommit CeremonyKeys; do \
 		echo "Checking $$test with compiled Lean"; \
 		"$(LAKE)" env lean -c "$$work/$$test.c" "tests/$$test.lean"; \
 		"$(LAKE)" env leanc -O3 -o "$$work/$$test" "$$work/$$test.c" \
