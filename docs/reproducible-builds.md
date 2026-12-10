@@ -64,10 +64,25 @@ One JSON file, sorted and written the same way every time. Shortened here:
 
 - **It proves that the source builds to these bytes.** At that commit, on that platform and with those tools, the build gives the files in the manifest. Two people with the same manifest hold the same files.
 - **It makes a substitution detectable.** A file that is not in the manifest of its commit was not built from that source, and anyone can find that out. It does not stop the substitution.
-- **It does not prove what a server runs.** A service can send other files than the ones it published. To find out, someone has to fetch the files and compare them with the manifest. There is no command for that yet.
+- **A service can send different files to different visitors.** [Check the files served to you](#check-a-running-service) against a manifest you trust.
 - **It does not prove that the tools are honest.** The compilers, Node and the npm packages are taken as they are, at pinned versions.
 
 The recount does not depend on any of this. Anyone can build a verifier from the source and run it over the [public record](glossary.md).
+
+## Check a running service
+
+Use a manifest from an independent build or a trusted release. With the pinned Node version, run the [checker](../scripts/check-served.ts) once for each origin you operate. For example, with the local voter and organizer running on their default ports, use the following commands.
+
+```sh
+node scripts/check-served.ts build/manifest.json voter http://127.0.0.1:8080
+node scripts/check-served.ts build/manifest.json organizer http://localhost:9090
+```
+
+`voter`, `organizer` and `rehearsal` check each service's public pages, scripts, stylesheets and fonts, including the organizer's `/register` alias. For a static mirror serving the entire `build/web` directory at its root, use `mirror` to check every file, including offline pages and licenses.
+
+Supply a bare HTTPS origin. HTTP is allowed only on loopback. Omit credentials, paths, query strings and the rehearsal's session fragment. The checker sends anonymous GETs to fixed paths, requests uncompressed bytes and refuses redirects. Each response has a 10 second deadline and a 16 MiB limit. Exit 0 means every SHA-256 matched at the time of the check, 1 reports a difference or failed request, and 2 means the command or canonical manifest was invalid. The check says nothing about backend code or which files other voters received.
+
+Run `make web hosted-install` and `node tests/test_served.ts` to exercise the routers and failure cases on loopback.
 
 ## Integrity values in served pages
 
@@ -120,5 +135,4 @@ This is the detail behind the entry for builds in the project's list of [open wo
 | Check the Linux build | The workflow retains the matching manifest or both differing manifests. No private keys or executables are uploaded. | Check the [reproduction runs](https://github.com/SafeVote/safevote/actions/workflows/reproduce.yml). Compare the web part to a macOS build of the exact same commit. | One run |
 | One macOS version in every compiled Lean module | Lake compiles for the macOS version of the build machine. Setting `MACOSX_DEPLOYMENT_TARGET` for the whole build is not the fix: two libraries that come with the Lean toolchain are built for macOS 15, and the linker then reports every object in them. | A compiler option for macOS only in the Lake configuration, which needs the Lean form of the lakefile. | Half a day |
 | Publish a manifest with each release, and sign it | The manifest of `make reproduce` is the file to publish. Nothing signs it or publishes it. | A release job that runs `make reproduce` on the reference platform and attaches `build/reproduce/manifest.json`. | Two days |
-| Check a running service against a manifest | The manifest has the hash of every page, script, stylesheet and font. No command fetches a site and compares. | A script beside `scripts/manifest.ts` that fetches each file under `build/web` from a service and compares. | Two days |
 | A reproducible container image | The base images are pinned by digest. The Debian packages and the times in the layers are not. | A fixed package snapshot, `SOURCE_DATE_EPOCH`, then two builds compared in CI. | Several days |

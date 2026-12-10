@@ -163,7 +163,7 @@ The [paired admission tests](../deploy/postgres/test-admission.ts) now cover bot
   - Check the [Linux reproduction workflow](../.github/workflows/reproduce.yml) on each candidate commit. Compare the retained manifest against another build.
   - Automate the cross-platform comparison. All 24 web files matched between the [Linux run](https://github.com/SafeVote/safevote/actions/runs/48491095799) and the macOS build of `b101b80`.
   - One macOS version in every compiled Lean module, so that the static libraries are the same between two Macs.
-  - A published, signed manifest for each release, with provenance from a rebuild in CI, and a command that checks a running service against it.
+  - Publish a signed manifest with provenance from a CI rebuild for each release. The [served-file checker](reproducible-builds.md#check-a-running-service) already compares a service with a trusted local manifest.
   - A reproducible, signed container image. Medium. Its base images are pinned by digest. Its packages are not, and it has not been built twice and compared.
   - Compare independent builders of the same platform, the container image and the Android and iOS applications.
 - **Faster CI.** The [main workflow](../.github/workflows/ci.yml) runs core, service and browser checks in parallel. The [13-minute run](https://github.com/SafeVote/safevote/actions/runs/48479739624) restored the checked compiler and rebuilt Lake targets. The previous serial job took 26 minutes. Both browser integrity checks passed. Compare a fully warm run and a cold install on the same commit. The separate exhaustive model check previously took 77 minutes. Cache the checker safely and divide work by model. Keep every expected violation and the TLA export check. Small.

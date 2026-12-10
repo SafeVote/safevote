@@ -97,6 +97,7 @@ hosted-install: remote/organizer/node_modules/.safevote-stamp remote/federation/
 	@touch $@
 
 hosted-test: build web hosted-install
+	node tests/test_served.ts
 	node tests/test_control.ts
 	node tests/test_organizer.ts
 	node tests/test_federation.ts
