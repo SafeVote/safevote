@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import kit_approval
 import kit_build
 import kit_inventory
+import kit_mirror
 import kit_npm
 import kit_source
 import kit_toolchain
@@ -45,7 +46,7 @@ def create(target: Path) -> str:
 def arguments(argv):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("create", "verify", "approve", "build", "reproduce"):
+    for name in ("create", "verify", "approve", "mirror", "build", "reproduce"):
         cmd = sub.add_parser(name, allow_abbrev=False)
         cmd.add_argument("kit", type=Path)
         if name == "create":
@@ -57,8 +58,9 @@ def arguments(argv):
             continue
         cmd.add_argument("--allowed-signers", type=Path)
         cmd.add_argument("--identity")
-        if name in ("build", "reproduce"):
+        if name in ("mirror", "build", "reproduce"):
             cmd.add_argument("--output", type=Path, required=True)
+        if name in ("build", "reproduce"):
             cmd.add_argument("--checks", action="store_true", help="also replay Lean proofs and Quint simulations")
     args = parser.parse_args(argv)
     if getattr(args, "digest", None) is not None and not re.fullmatch("[0-9a-f]{64}", args.digest):
@@ -94,6 +96,8 @@ def main(argv):
                                     expected=digest)
     if args.command == "verify":
         print(kit_build.verify(kit, digest))
+    elif args.command == "mirror":
+        print(kit_mirror.copy_verified(args.kit, args.output, digest))
     else:
         if os.path.lexists(args.output):
             raise ValueError("the output directory must not already exist")

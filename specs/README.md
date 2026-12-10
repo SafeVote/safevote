@@ -16,6 +16,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 
 | Model | Code or design it describes | Left out |
 | --- | --- | --- |
+| [release.qnt](release.qnt) | Proposed [release review and emergency repair](../docs/change-management.md) through the first resumption of voting | Authenticating the actors, implementing deployment, simultaneous loss of all retained copies and repeated incidents |
 | [assignment-recovery.qnt](assignment-recovery.qnt) | Proposed recovery of registrar and operator assignments from an independent checkpoint | Authentication, how the authority keeps its checkpoint durable and the implementation of the proposed service |
 | [management.qnt](management.qnt) | [Organizer access](../remote/organizer/management.ts) during role withdrawal and supervised restart | Account authentication, durable storage failures and the contents of a signed operation |
 | [recording.qnt](recording.qnt) | [Format 2 local recording](../remote/format2/store.ts), including reservation before signing, optimistic head checks, recovery and exact retries | Authentication and byte checks are Lean verdicts. Storage rollback, witness equivocation, clock policy and liveness are outside the model. |
@@ -34,6 +35,7 @@ Each file describes its assumptions. The models include the following failures.
 
 | Model | Failure actions |
 | --- | --- |
+| release | An author approves their own change, a different diff, configuration or artifact is installed, a frozen baseline changes, or a stale restore happens after reconciliation. |
 | assignmentRecovery | A local copy can lag behind the authority, disappear or return with stale or conflicting assignments. A caller can try a retained grant after a restart. |
 | management | A lookup can finish after revocation. A request can retain an old grant while the binding drains. Work already started can finish. |
 | recording | Two workers competing for the same head, identical and rival submissions, stale requests, lost or malformed witness replies, restart and a lost answer after commit. |
@@ -49,6 +51,21 @@ Each file describes its assumptions. The models include the following failures.
 ## Properties
 
 The first column names the invariant. Where an implementation test exists, the table or accompanying text identifies it.
+
+### Proposed release controls
+
+The [release model](release.qnt) follows one election through normal approval, freeze and one emergency repair. A proposal includes the exact diff, election baseline and artifact. A reviewer approves the proposal and a separate operator installs it. After voting begins, an emergency requires suspension. The operator must reconcile the restored election with the retained state before resuming. The model ends at resumption.
+
+| Invariant | What the check requires |
+| --- | --- |
+| `approvalCurrent` | An outstanding approval names the current proposal and the authority for this phase. |
+| `independentlyDeployed` | Every installation matches a decision made by the appropriate reviewer and applied by a separate operator. |
+| `frozenBaseline` | The active election stays on its frozen release through suspension. |
+| `emergencyOnly` | Repair requires suspension and emergency approval. |
+| `retainedContinuity` | Retained election evidence stays fixed during recovery. |
+| `reconciledBeforeResume` | The restored state agrees with the suspension evidence and reconciliation covers the installed repair. Another restore invalidates the earlier comparison. |
+
+The model treats identities as authenticated and evidence as exact values. It assumes the retained copy survives independently. Voting history is represented by a small set of markers. These checks apply to the proposed process. The [retention model](#retaining-witnessed-histories) examines the storage protocol separately.
 
 ### Proposed assignment recovery
 
@@ -200,7 +217,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-All thirteen files typecheck. The 96 scenario tests cover 7 for assignment recovery, 4 for management, 4 for recording, 8 for retention, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All fourteen files typecheck. The 98 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 4 for recording, 8 for retention, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -208,6 +225,7 @@ Random walks from a fixed seed. None violated an invariant.
 
 | Instance | Relation | Walks | Steps | Invariants |
 | --- | --- | --- | --- | --- |
+| `release` | `step` | 1000 | 40 | 6 |
 | `assignmentRecovery` | `step` | 1000 | 40 | 7 |
 | `management` | `step` | 1000 | 40 | 5 |
 | `recording` | `step` | 1000 | 40 | 7 |
@@ -229,6 +247,7 @@ Assignment recovery, management, recording, retention, writer transfer, freeze a
 
 | Instance | Relation | States | Invariants that hold |
 | --- | --- | --- | --- |
+| `release` | `step` | 525 | All 6 |
 | `assignmentRecovery` | `step` | 9,064 | All 7 |
 | `management` | `step` | 1,460 | All 5 |
 | `recording` | `step` | 5,243 | All 7 |
@@ -325,6 +344,7 @@ node specs/mbt/intake.ts       # model-based test of the local intake
 
 (cd specs && npx quint veil install)        # once: a Lean toolchain and Veil, in your home directory
 node specs/check.ts verify                  # every state at the bounds, expected violations, the proof
+node specs/check.ts verify release # proposed change controls
 node specs/check.ts verify assignment-recovery # proposed design only
 node specs/check.ts verify witness          # one model
 node specs/check.ts verify handoff stepClone   # one step relation of one model

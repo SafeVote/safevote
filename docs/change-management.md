@@ -1,0 +1,72 @@
+# Review a release and rehearse an emergency change
+
+Suppose a narrow screen cuts off part of a ballot signing request’s digest. A reviewer wants to see what changed, which build contains the fix and whether voters can still check receipts issued before the change. This guide follows that example from a Git diff to a decision about resuming voting.
+
+Use fictional elections only. The project can record a change request and check build evidence today. The approval, deployment and incident procedures below are a **proposed rehearsal** for the [open release requirements](open-work.md#rigorous-change-management). SafeVote has no production promotion service.
+
+## Record the change
+
+To create a request, check out the candidate and make sure the working tree is clean, including untracked files. Obtain the full lowercase Git commit IDs of the approved baseline and the proposed candidate independently. Set `BASE` and `CANDIDATE` to those IDs. Check that the candidate is the commit you intend to review and inspect the request tool itself before running it.
+
+Create a private directory outside the checkout and the release kit. Save the following example as `details.json` there. Keep the file within 64 KiB and include all six fields. These are **illustrative results**. Replace them with your actual observations and references to retained logs, including failures.
+
+```json
+{
+  "rationale": "Let voters compare the entire signing request digest on narrow screens.",
+  "requirements": ["Show all 64 hexadecimal digits before signing.", "Keep the request bytes unchanged."],
+  "risk": "A clipped digest can hide a mismatch. The voter still needs a trusted second display.",
+  "compatibility": "Only layout changes. The request encoding, election rules and stored records are unchanged.",
+  "tests": ["make check passed.", "At 320 CSS pixels all digits matched the terminal. See review images A and B."],
+  "recovery": "Reinstalled the prior bundle on a test copy and verified the same saved receipt. The clipping returned, so keep voting suspended on that version."
+}
+```
+
+From the repository root, set `REVIEW` to that directory. Choose a new output name for each request.
+
+```sh
+git --no-replace-objects diff --stat "$BASE" "$CANDIDATE"
+python3 -IB scripts/kit_change.py create "$BASE" "$CANDIDATE" \
+  "$REVIEW/details.json" "$REVIEW/request.json"
+```
+
+Give a reviewer the two files and retain the printed SHA-256 separately. The reviewer checks the agreed commit IDs, inspects the full diff and reconstructs the request from a trusted checkout containing both Git objects. The check reads the named commits regardless of which one is checked out.
+
+```sh
+git --no-replace-objects diff --no-ext-diff --no-textconv --no-renames "$BASE" "$CANDIDATE"
+python3 -IB scripts/kit_change.py check "$BASE" "$CANDIDATE" \
+  "$REVIEW/details.json" "$REVIEW/request.json"
+```
+
+Compare the printed digest with the retained one. The [request tool](../scripts/kit_change.py) binds the supplied details to both commits and their tracked changes, including paths and file modes. A rename appears as a deletion and an addition. The tool accepts up to 10,000 changed UTF-8 paths and an 8 MiB request. Its path classifications help route review. People still need to assess the changes, reproduce test results and identify inputs outside Git, including ignored files and live configuration. A matching request alone grants no authority to deploy.
+
+## Check the build evidence
+
+- Follow the [contributor checks](../CONTRIBUTING.md) for the affected areas. For the example, retain before and after pictures, keyboard and narrow-screen results, and a comparison of the exact request bytes using a fixed test input. Verify a receipt from before the change against the same signed election record.
+- Match the commit in the [release kit](release-kit.md) to the request. Check the inventory against an independently held digest or a named reviewer’s signature. That signature covers the inventory alone. Retain the reviewed inventory SHA-256 separately even when using a signature. The comparison step requires that digest.
+- [Compare the builders’ signed attestations](release-kit.md#compare-signed-results-from-two-builders) for the same input kit and target. Retain the matching manifest digest separately from the kit digest. Investigate every difference. Keep the evidence of who controls each builder. Two runs on the same machine can detect variation without establishing independent custody.
+- [Check the served files](reproducible-builds.md#check-a-running-service) against a trusted manifest. Save the origin, time, manifest digest and result. A successful check describes the web responses that observer received. Check server binaries, configuration and data migrations separately.
+
+## Proposed approval and release freeze
+
+1. **Assign responsibilities.** Protect the release branch and tags, require signed commits and name the author, independent reviewers and deploying operator. Keep those duties separate. Include specialists for changes to cryptography, proofs or election rules.
+2. **Approve an exact baseline.** Have two independent approvers sign the same decision covering the request digest, release tag and commit, inventory, target artifact hashes, election definition pin and election code. Include a digest of the effective configuration, infrastructure, feature flags and migration versions. Record recovery test results and any exceptions. Keep secrets out of the record.
+3. **Check at installation.** The operator verifies both signatures against separately provisioned policy and compares every approved value with what will run. Stop on a missing approval, changed diff, configuration discrepancy or artifact mismatch. Obtain fresh review whenever the approved inputs change. Retain the deployment receipt and repeat the served-file checks.
+4. **Freeze before opening.** Lock the approved software, configuration and migration versions for the voting window. Defer routine updates until after closing. This release freeze still permits voting. The election’s own frozen head permanently ends ballot intake.
+
+Keep the request, reviews, signed decisions, manifests, test evidence and deployment observations in an append-only record outside the deployment account. Record the actor, time and preceding decision for each event. Restrict access to private operational evidence and exclude voter identities, assignment files and signing keys.
+
+## Proposed emergency procedure
+
+Suppose the clipping appears during voting and prevents voters from comparing the digest. The operator can suspend new work immediately. An emergency fix requires a fresh decision even if it changes only a stylesheet.
+
+1. **Suspend and notify.** Stop new admissions and signing requests. Account for work already in flight, including replies whose delivery is uncertain. Notify the election authority, reviewers and affected users through the agreed incident channels. Record the reason, affected versions, time and next update. Keep the supervisor and temporary signing devices alive during a local exercise.
+2. **Preserve the evidence.** Record both election pins, the latest witnessed size and root, exact signed history, pending and completed reservations, revocations, role assignments and any election freeze and close journal. Preserve the separately retained copies and previous witness observations. Keep the incident record separate from the affected host.
+3. **Authorize a specific repair.** Open a new request against the installed baseline. Reproduce the failure, test the repair and its recovery path, and repeat the build checks. Require the election authority and an independent emergency reviewer to approve the exact change before the operator installs it under suspension. Retain their reasons and notify the original reviewers.
+4. **Reconcile before resuming.** Verify history under the original pins and account for every earlier checkpoint and accepted ballot. Resolve outstanding writes using their original signed bytes. Compare the primary and retained histories byte for byte and check their freeze decisions. Check the [role checkpoint and approval journal](hosting.md#supervised-role-handover) for the same assignments and revocations. Check previously issued trackers against the witnessed history. If the election has closed, verify the completed tally and recheck earlier receipts. Any subsequent restore invalidates the comparison. Repeat it before resuming. A code rollback requires a compatible tested version. Never restore an older election state to make the code work.
+5. **Record a separate decision.** Have the election authority and independent reviewer sign the comparison and decision. Resume intake only if the election is still open, the repair is verified and all state agrees. A closed election stays closed. If evidence is missing or histories conflict, stay suspended and escalate. Notify users of the decision and retain the post-installation observations.
+
+## Test the procedure
+
+Give an independent examiner the evidence for a normal release and an emergency repair. Ask them to reconstruct each decision through deployment, including who authorized resumption and which checkpoints survived. Repeat the exercise with a missing approval, a changed request under an old approval, an edited feature flag and a substituted artifact. Each must stop promotion. Try an older history, a fork and a lost revocation during recovery. Each must prevent resumption.
+
+The [release model](../specs/release.qnt) explores a bounded normal installation and emergency repair with fixed authenticated roles, exact comparisons and a trustworthy retained copy. It represents each review decision as one authorized action. It does not check the proposed two signatures, establish signer identity, prove deployment code correct or detect a coordinated rollback of all copies. The [local hosting exercises](hosting.md#format-2-writer-handoff) also depend on a trusted supervisor. Independent custody, enforced promotion policy and a full operational rehearsal remain open.

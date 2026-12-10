@@ -109,18 +109,29 @@ jobs:
           digest=$(python3 -IB scripts/release-kit.py create "$RUNNER_TEMP/kit")
           [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - name: Verify the kit and build without network access
+      - name: Mirror the kit and rebuild without network access
+        shell: bash
         env:
           DIGEST: ${{ steps.kit.outputs.digest }}
         run: |
+          kit="${RUNNER_TEMP:?}/kit"
+          mirror="$RUNNER_TEMP/mirror"
           mkdir -m 700 "$RUNNER_TEMP/offline-home"
-          # Only creating the network namespace needs root. Run the entire
-          # kit verification and build as the runner with an empty home.
-          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" \
-            --clear-groups --no-new-privs -- env -i \
-            HOME="$RUNNER_TEMP/offline-home" PATH=/usr/bin:/bin LANG=C.UTF-8 \
-            python3 -IB scripts/release-kit.py build "$RUNNER_TEMP/kit" \
-              --digest "$DIGEST" --output "$RUNNER_TEMP/offline"
+          # Only creating the network namespace needs root.
+          run_kit_offline() {
+            sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" \
+              --clear-groups --no-new-privs -- env -i \
+              HOME="$RUNNER_TEMP/offline-home" PATH=/usr/bin:/bin LANG=C.UTF-8 \
+              python3 -IB scripts/release-kit.py "$@"
+          }
+          du -sh "$kit"
+          df -h "$RUNNER_TEMP"
+          run_kit_offline mirror "$kit" --output "$mirror" --digest "$DIGEST"
+          # Discard the acquisition copy before expanding any build inputs.
+          rm -rf -- "$kit"
+          test ! -e "$kit"
+          df -h "$RUNNER_TEMP"
+          run_kit_offline build "$mirror" --digest "$DIGEST" --output "$RUNNER_TEMP/offline"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version

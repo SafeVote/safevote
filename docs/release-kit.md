@@ -10,12 +10,12 @@ Run every command from the root of an **independently trusted checkout** contain
 
 - Both machines need Python 3.9 or later and Git. Collection also uses curl and HTTPS access to the upstream repositories and package registries.
 - The builder needs a shell, Make, Python 3, Git, tar, zstd, standard system utilities and native development headers. On macOS it also needs the selected Apple SDK, Swift compiler and code signing tools. The builder uses the kit's Node, npm, Lean and Lake directly. It needs no installed Elan toolchain.
-- Signature approval requires OpenSSH `ssh-keygen` with `-Y sign` and `-Y verify`. Digest verification alone needs no signing key.
+- Signature approval requires OpenSSH `ssh-keygen` with `-Y sign` and `-Y verify`. Builder attestations also use `-Y check-novalidate` and `-O print-pubkey`. Digest verification alone needs no signing key.
 - Allow space for compressed inputs, unpacked compilers, two Git source snapshots and build outputs. A comparison keeps two complete working trees. Use private, writable storage that permits running the extracted tools.
 
 ## Collect and review the inputs
 
-Start with the reviewed commit checked out and a clean working tree. Staged changes, modified files and untracked files can prevent collection. Choose a new directory outside the checkout.
+Follow the [change review procedure](change-management.md) to identify the intended candidate. Start with that commit checked out and a clean working tree. Staged changes, modified files and untracked files can prevent collection. Choose a new directory outside the checkout.
 
 ```sh
 KIT="$HOME/safevote-kit"
@@ -77,11 +77,33 @@ python3 -IB scripts/release-kit.py verify "$KIT" \
   --identity reviewer@example.org
 ```
 
-Use the same three signature options on `build` or `reproduce` in place of `--digest`. Supply both the digest and all three signature options to require both checks. Verify the printed commit against the intended one even when the signature is valid.
+Use the same three signature options on `mirror`, `build` or `reproduce` in place of `--digest`. Supply both the digest and all three signature options to require both checks. Verify the printed commit against the intended one even when the signature is valid.
+
+## Retain a mirror and rehearse recovery
+
+Have a second custodian retain a complete copy on separately managed storage. Confirm that the intended volume is mounted and writable before copying. Replace `/mnt/release-vault` below with its existing mount point. Choose a new destination outside the original kit. Use direct paths without symbolic links.
+
+```sh
+MIRROR="/mnt/release-vault/$DIGEST"
+python3 -IB scripts/release-kit.py mirror "$KIT" \
+  --output "$MIRROR" --digest "$DIGEST"
+```
+
+`mirror` checks the source inventory against the approved digest, copies the files and directories into a staging area on the destination filesystem, then checks the copy before publishing it. The destination filesystem must support an atomic rename that refuses to replace an existing directory. On success, compare the printed commit with the review record. The directory name is a convenience for lookup. Keep the approved digest or signer policy independently available even if the original machine is lost.
+
+To rehearse recovery, disconnect the original storage. On a matching machine, use the trusted checkout and the custodian's copy alone. Read the approved digest again from the separate record.
+
+```sh
+DIGEST=$(cat "$HOME/approvals/inventory.sha256")
+KIT="/mnt/release-vault/$DIGEST"
+python3 -IB scripts/release-kit.py verify "$KIT" --digest "$DIGEST"
+```
+
+Check the printed commit ID against the review record. The build commands below now use the mirror directly. No access to the original checkout, download cache or collection machine is needed. A successful copy checks the bytes at that point in time. The custodian controls access, retention and future recovery tests.
 
 ## Build and compare offline
 
-Disconnect the builder before handling incoming files. The standalone `verify` and `approve` commands check the inputs without creating a network sandbox. The `build` and `reproduce` commands run the build worker with network restrictions and repeat the input checks. Each output path must be new and outside the kit.
+Disconnect the builder before handling incoming files. The standalone `verify`, `approve` and `mirror` commands run without a network sandbox. The `build` and `reproduce` commands run the build worker with network restrictions and repeat the input checks. Each output path must be new and outside the kit.
 
 ```sh
 python3 -IB scripts/release-kit.py build "$KIT" \
@@ -110,10 +132,45 @@ To compare a separately obtained manifest for the same target with a single buil
   "$HOME/safevote-once/source/build/manifest.json"
 ```
 
+## Compare signed results from two builders
+
+The reviewer's signature approves the input inventory. A builder's attestation identifies the kit and the exact output manifest that builder signed. Arrange for two operators to control separate machines and separate plain Ed25519 keys. The attestation tool accepts no SSH certificates. Give each the same approved digest and a verified copy of the kit for the same target. Each operator needs a trusted copy of the [attestation tool](../scripts/kit_attest.py).
+
+On each builder, set `DIGEST` and `KIT` as in the recovery example. Both evidence commands require the separately retained digest, even if the kit also has a reviewer’s signature. Use `NAME=north` on the first and `NAME=south` on the second. Run a fresh build on each machine and retain the outputs until signing is complete. The example assumes each operator has their own key at the local path `$HOME/.ssh/build-signing`.
+
+```sh
+NAME=north
+OUT="$HOME/build-$NAME"
+python3 -IB scripts/release-kit.py build "$KIT" --digest "$DIGEST" --output "$OUT" &&
+python3 -IB scripts/kit_attest.py attest "$KIT" "$OUT/source/build/manifest.json" \
+  --digest "$DIGEST" --identity "$NAME@example.org" \
+  --key "$HOME/.ssh/build-signing" --output "$HOME/$NAME.json"
+```
+
+Run `attest` only after the build succeeds. It checks the built files against the manifest before signing. Choose a new evidence file outside both the kit and the built source tree. Use the manifest inside the build tree, where the artifacts are available. For a local double build, `first/source/build/manifest.json` is one such path. The top-level copy of `manifest.json` alone is insufficient.
+
+Send only the resulting `north.json` and `south.json` evidence files to the examiner. Keep the signing keys private. On the examiner's machine, provision two OpenSSH allowed-signers files through a trusted channel. For example, put the first line below in `$HOME/approvals/north` and the second in `$HOME/approvals/south`, substituting each authorized public key.
+
+```text
+north@example.org namespaces="safevote-build-attestation-v1" ssh-ed25519 NORTH_PUBLIC_KEY_BASE64
+south@example.org namespaces="safevote-build-attestation-v1" ssh-ed25519 SOUTH_PUBLIC_KEY_BASE64
+```
+
+With the evidence files in `$HOME`, use the examiner's verified mirror and independently retained kit digest.
+
+```sh
+python3 -IB scripts/kit_attest.py compare "$KIT" "$HOME/north.json" "$HOME/south.json" \
+  --digest "$DIGEST" \
+  --first-identity north@example.org --first-allowed-signers "$HOME/approvals/north" \
+  --second-identity south@example.org --second-allowed-signers "$HOME/approvals/south"
+```
+
+The tool verifies both signatures under the examiner’s policies. It requires distinct identities and signing keys, the same approved kit and byte-for-byte identical manifests. Success prints the **manifest SHA-256**. Keep it separate from the inventory digest used as `--digest`. The examiner can compare the two files without either output tree or another compiler run. Two valid signatures on matching manifests cannot establish who controlled the machines, whether they ran separate builds or whether they ran `--checks`. Retain operational records for those claims.
+
 ## Network controls and remaining trust
 
 On Linux the worker checks that `/proc/net/dev` lists only loopback. When necessary it first launches `unshare` with new user and network namespaces. If the host disables unprivileged namespaces, provision a separate network namespace and drop privileges before invoking the tool, as in the [reproduction workflow](../.github/workflows/reproduce.yml). On macOS the worker uses `/usr/bin/sandbox-exec` with a network denial rule. A missing isolation tool or failed setup stops the build.
 
 The worker starts with a restricted environment and uses offline npm installs. Network isolation leaves local files and host services in scope. Use a dedicated builder without unrelated secrets. The trusted checkout, bootstrap utilities, operating system, native SDKs, compiler releases and review policy remain trust assumptions. Check redistribution rights before sharing any collected input.
 
-The workflow runs `make kit-test` alongside the ordinary Linux reproduction job. A second Linux job collects a kit, builds it once in an isolated network namespace and compares the full manifest with the ordinary build. It uses its own acquisition digest and omits `--checks`. The separate macOS job compares only web outputs against Linux. These automated comparisons do not provide independent signer approval.
+The workflow runs `make kit-test` alongside the ordinary Linux reproduction job. A second Linux job collects a kit, mirrors it in an isolated network namespace and discards the acquisition copy. It builds once from the mirror under the same network restrictions and compares the full manifest with the ordinary build. It uses its own acquisition digest and omits `--checks`. The separate macOS job compares only web outputs against Linux. The workflow tests recovery from a copy on the same runner. Independent custody and signer approval remain separate responsibilities.

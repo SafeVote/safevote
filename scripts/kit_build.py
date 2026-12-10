@@ -1,5 +1,4 @@
 """Consume an approved release kit on a builder with no network access."""
-import json
 import os
 from pathlib import Path
 import platform
@@ -12,6 +11,7 @@ import tempfile
 # bootstrap code or choose a verification policy from the unverified kit.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import kit_inventory
+import kit_manifest
 import kit_npm
 import kit_source
 import kit_toolchain
@@ -58,9 +58,7 @@ def build(kit: Path, digest: str, output: Path, checks: bool, second: bool):
         targets.extend(["proofs", "spec"])
     subprocess.run(["make", *targets, "COMMIT=" + commit], cwd=source, check=True)
     manifest = source / "build/manifest.json"
-    report = json.loads(manifest.read_bytes())
-    if report["commit"] != commit or not {"web", "native", "verifier"} <= set(report["files"]):
-        raise ValueError("incomplete release manifest")
+    kit_manifest.verify(source, kit, manifest.read_bytes(), commit, built=source)
     if kit_inventory.verify(kit, digest) != commit:
         raise ValueError("release kit changed during build")
     return manifest

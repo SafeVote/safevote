@@ -179,6 +179,21 @@ const relations: Relation[] = [
     enumerate: ["assignmentRecovery"],
   },
   {
+    // Proposed promotion process. External roles and custody are assumptions.
+    file: "release",
+    step: "step",
+    holds: [
+      "approvalCurrent",
+      "independentlyDeployed",
+      "frozenBaseline",
+      "emergencyOnly",
+      "retainedContinuity",
+      "reconciledBeforeResume",
+    ],
+    simulate: ["release", 1000, 40],
+    enumerate: ["release"],
+  },
+  {
     file: "management",
     step: "step",
     holds: [
@@ -435,6 +450,7 @@ const tests = [
   ["writer-transfer", "writerTransfer"],
   ["retention", "retention"],
   ["assignment-recovery", "assignmentRecovery"],
+  ["release", "release"],
   ["management", "management"],
   ["recording", "recording"],
   ["freeze", "freeze"],
@@ -449,6 +465,7 @@ const files = [
   "writer-transfer",
   "retention",
   "assignment-recovery",
+  "release",
   "management",
   "verifier",
   "admission",

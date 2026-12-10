@@ -42,6 +42,7 @@ class KitCliTests(unittest.TestCase):
 
     def test_missing_or_partial_trust(self):
         for command, args in [
+            ("mirror", ["--output", self.output]), ("mirror", ["--digest", self.pin]),
             ("verify", []), ("build", ["--output", self.output]),
             ("reproduce", ["--output", self.output, "--signature", self.signature]),
             ("verify", ["--digest", self.pin, "--allowed-signers", self.policy]),
@@ -71,6 +72,21 @@ class KitCliTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unapproved"):
                 self.invoke("verify", "--digest", self.pin, *self.approval)
             verify.assert_not_called()
+
+    def test_mirror_uses_approved_digest_without_resolving_destination(self):
+        alias = self.root / "alias"
+        alias.symlink_to(self.output)
+        with patch.object(cli.kit_approval, "verify_approval") as verify, \
+                patch.object(cli.kit_mirror, "copy_verified", return_value=COMMIT) as copy:
+            self.assertEqual(self.invoke("mirror", *self.approval, "--output", alias), COMMIT + "\n")
+            verify.assert_called_once_with(self.kit, self.policy, "reviewer", self.signature,
+                                           expected=self.pin)
+            copy.assert_called_once_with(self.kit, alias, self.pin)
+            copy.reset_mock()
+            verify.side_effect = ValueError("unapproved")
+            with self.assertRaisesRegex(ValueError, "unapproved"):
+                self.invoke("mirror", *self.approval, "--output", self.output)
+            copy.assert_not_called()
 
     def test_wrong_pin_or_source_stops_before_unpacking(self):
         with patch.object(cli.kit_source, "verify", return_value="cd" * 32) as source, \
@@ -152,6 +168,7 @@ class KitCliTests(unittest.TestCase):
         enter(patch.object(sys, "argv", [str(SCRIPT), str(self.kit), self.pin, str(self.output), "1", "1"]))
         enter(patch.object(cli.kit_source, "verify", return_value=COMMIT))
         enter(redirect_stdout(io.StringIO()))
+        validate = enter(patch.object(worker.kit_manifest, "verify"))
         trees = []
 
         def unpack(root, kit, work):
@@ -191,6 +208,10 @@ class KitCliTests(unittest.TestCase):
         worker.main()
         self.assertEqual(run.call_count, 3)
         self.assertEqual(len(set(trees)), 2)
+        self.assertEqual(validate.call_count, 2)
+        for tree, call in zip(trees, validate.call_args_list):
+            self.assertEqual(call.args, (tree, self.kit, (tree / "build/manifest.json").read_bytes(), COMMIT))
+            self.assertEqual(call.kwargs, {"built": tree})
         self.assertEqual((self.output / "manifest.json").read_bytes(),
                          (trees[0] / "build/manifest.json").read_bytes())
 

@@ -1,0 +1,172 @@
+"""Release attestation checks with disposable builders and a miniature release kit."""
+from dataclasses import replace
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tests"))
+import kit_attest as attest
+import kit_inventory
+import kit_source
+from test_kit_manifest import encode, fixture
+
+
+class AttestationTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.kit = self.root / "release kit"
+        self.source = self.root / "inputs"
+        self.built = self.root / "build one/source"
+        self.manifest = self.built / "build/manifest.json"
+        raw = fixture(self.source, self.kit, self.built, "0" * 40, *kit_inventory._host())
+        env = {"PATH": os.environ["PATH"], "GIT_CONFIG_NOSYSTEM": "1",
+               "GIT_CONFIG_GLOBAL": os.devnull}
+        for command in (["init", "-q", "--template="], ["add", "-A"], ["commit", "-qm", "fixture"]):
+            subprocess.run(["git", "-c", "user.name=Builder", "-c", "user.email=test@example.invalid",
+                            "-c", "core.hooksPath=/dev/null", *command],
+                           env=env, cwd=self.source, check=True)
+        commit = kit_source.acquire(self.source, self.kit)
+        (self.kit / "inventory.json").unlink()
+        self.digest = kit_inventory.write(self.kit, commit)
+        self.data = encode(dict(json.loads(raw), commit=commit))
+        self.manifest.write_bytes(self.data)
+        self.first = self.authority("alice")
+        self.second = self.authority("bob")
+
+    def authority(self, name, algorithm="ed25519"):
+        key = self.root / name
+        subprocess.run(["ssh-keygen", "-q", "-t", algorithm, "-N", "", "-C", "fixture", "-f", key],
+                       check=True, stdin=subprocess.DEVNULL, env={"PATH": os.environ["PATH"]})
+        policy = self.root / (name + ".allowed")
+        policy.write_text(f'{name} namespaces="{attest.NAMESPACE}" ' + key.with_suffix(".pub").read_text())
+        return attest.Authority(name, policy, self.root / (name + ".attestation"))
+
+    def sign(self, who, key=None):
+        attest.attest(self.kit, self.manifest, self.digest, who.identity,
+                      key or self.root / who.identity, who.attestation)
+
+    def compare(self):
+        return attest.compare(self.kit, self.digest, self.first, self.second)
+
+    def test_cli_and_evidence_without_artifacts(self):
+        cmd = [sys.executable, "-IB", ROOT / "scripts/kit_attest.py"]
+        for who in (self.first, self.second):
+            subprocess.run([*cmd, "attest", self.kit, self.manifest, "--digest", self.digest,
+                            "--identity", who.identity, "--key", self.root / who.identity,
+                            "--output", who.attestation], check=True)
+        shutil.rmtree(self.built)
+        result = subprocess.check_output(
+            [*cmd, "compare", self.kit, self.first.attestation, self.second.attestation,
+             "--digest", self.digest, "--first-identity", "alice", "--second-identity", "bob",
+             "--first-allowed-signers", self.first.allowed_signers,
+             "--second-allowed-signers", self.second.allowed_signers], text=True)
+        self.assertEqual(result, hashlib.sha256(self.data).hexdigest() + "\n")
+        (self.kit / "extra").write_text("changed after signing")
+        with self.assertRaises(ValueError):
+            self.compare()
+
+    def test_same_key_under_two_names(self):
+        self.sign(self.first)
+        self.second.allowed_signers.write_text("bob " + (self.root / "alice.pub").read_text())
+        self.sign(self.second, self.root / "alice")
+        with self.assertRaisesRegex(ValueError, "same key"):
+            self.compare()
+
+    def test_identity_and_policy(self):
+        self.sign(self.first)
+        self.sign(self.second)
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            attest.compare(self.kit, self.digest, self.first, replace(self.second, identity="alice"))
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            attest.compare(self.kit, self.digest, self.first,
+                           replace(self.second, allowed_signers=self.first.allowed_signers))
+        self.second.allowed_signers.write_text("bob " + (self.root / "alice.pub").read_text())
+        with self.assertRaises(ValueError):
+            self.compare()
+        self.second.allowed_signers.write_text("alias " + (self.root / "bob.pub").read_text())
+        self.second = replace(self.second, identity="alias")
+        record = json.loads(self.second.attestation.read_bytes())
+        self.second.attestation.write_bytes(attest._json(dict(record, identity="alias")))
+        with self.assertRaisesRegex(ValueError, "verify"):
+            self.compare()
+
+    def test_changed_build_and_bad_digest(self):
+        changed = self.built / ".lake/build/bin/safevote"
+        changed.write_bytes(b"rebuilt")
+        with self.assertRaises(ValueError):
+            self.sign(self.first)
+        self.assertFalse(self.first.attestation.exists())
+        modified = json.loads(self.data)
+        modified["files"]["verifier"][".lake/build/bin/safevote"] = hashlib.sha256(b"rebuilt").hexdigest()
+        self.manifest.write_bytes(encode(modified))
+        self.sign(self.second)
+        changed.write_bytes(b".lake/build/bin/safevote")
+        self.manifest.write_bytes(self.data)
+        self.sign(self.first)
+        with self.assertRaisesRegex(ValueError, "manifests differ"):
+            self.compare()
+        with self.assertRaises(ValueError):
+            attest.compare(self.kit, "0" * 64, self.first, self.second)
+
+    def test_exact_evidence_and_namespace(self):
+        self.sign(self.first)
+        self.sign(self.second)
+        original = self.first.attestation.read_bytes()
+        record = json.loads(original)
+        statement = {k: v for k, v in record.items() if k != "signature"}
+        wrong = subprocess.check_output(
+            ["ssh-keygen", "-q", "-Y", "sign", "-n", "safevote-release-kit-v1",
+             "-f", self.root / "alice"], input=attest._json(statement),
+            env={"PATH": os.environ["PATH"]}).decode()
+        for changed in (original + b" ", original[:-5], b"[]",
+                        attest._json(dict(record, signature=wrong)),
+                        attest._json(dict(record, kit="f" * 64)),
+                        attest._json(dict(record, manifest="QQ==")),
+                        attest._json(dict(record, extra=True))):
+            self.first.attestation.write_bytes(changed)
+            with self.assertRaises(ValueError):
+                self.compare()
+        self.first.attestation.write_bytes(original)
+        self.assertEqual(self.compare(), hashlib.sha256(self.data).hexdigest())
+
+    def test_external_inputs_and_new_output(self):
+        self.sign(self.first)
+        with self.assertRaises(ValueError):
+            self.sign(self.first)
+        for path in (self.kit / "unexpected", self.manifest):
+            with self.assertRaises(ValueError):
+                self.sign(replace(self.second, attestation=path))
+        alias = self.root / "build alias"
+        alias.symlink_to(self.built, target_is_directory=True)
+        for folder in (self.built, self.built / "build/web", alias / "build/web"):
+            output = folder / "attestation.json"
+            with self.assertRaisesRegex(ValueError, "outside the built source tree"):
+                self.sign(replace(self.second, attestation=output))
+            self.assertFalse(output.exists())
+        link = self.root / "alias"
+        link.symlink_to(self.first.allowed_signers)
+        with self.assertRaises(ValueError):
+            self.sign(replace(self.second, attestation=link))
+        with self.assertRaises(ValueError):
+            self.sign(replace(self.second, identity="*"), self.root / "bob")
+        self.assertFalse(self.second.attestation.exists())
+
+    def test_only_plain_ed25519(self):
+        other = self.authority("other", "ecdsa")
+        with self.assertRaisesRegex(ValueError, "Ed25519"):
+            self.sign(other)
+        self.assertFalse(other.attestation.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

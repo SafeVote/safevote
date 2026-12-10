@@ -1,0 +1,195 @@
+"""Check the release manifest separately from the Node build that writes it."""
+import hashlib
+import io
+import json
+from pathlib import Path
+import sys
+import tarfile
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import kit_manifest
+
+
+def encode(report):
+    return (json.dumps(report, indent=2) + "\n").encode()
+
+
+def fixture(root: Path, kit: Path, built: Path, commit: str,
+            system: str = "Linux", arch: str = "x86_64") -> bytes:
+    """Small offline fixture also used by the signature tests."""
+    for directory in (root, kit / "toolchain", kit / "wasm", built):
+        directory.mkdir(parents=True, exist_ok=True)
+    (kit / "inventory.json").write_bytes(encode(dict(platform=system, arch=arch, commit=commit)))
+    revision = "1" * 40
+    (kit / "wasm/inventory.json").write_bytes(encode({"sources": {"lean4": {"commit": revision}}}))
+    (root / ".node-version").write_text("24.24.0\n")
+    (root / "lean-toolchain").write_text("leanprover/lean4:v4.36.0\n")
+    packages = {"@tailwindcss/cli": "4.3.5", "esbuild": "0.28.2",
+                "esbuild-plugin-solid": "0.6.0", "solid-js": "1.9.20"}
+    lock = {"packages": {"node_modules/" + k: {"version": v} for k, v in packages.items()}}
+    (root / "package-lock.json").write_bytes(encode(lock))
+    target = system.lower() + "-" + ("x64" if arch == "x86_64" else "arm64")
+    name = "node-v24.24.0-" + target
+    with tarfile.open(kit / "toolchain" / (name + ".tar.gz"), "w:gz") as archive:
+        data = encode({"version": "11.21.3"})
+        info = tarfile.TarInfo(name + "/lib/node_modules/npm/package.json")
+        info.size = len(data)
+        archive.addfile(info, io.BytesIO(data))
+    mac = system == "Darwin"
+    cpu = "aarch64" if not mac and arch == "arm64" else arch
+    triple = cpu + ("-apple-darwin24.6.0" if mac else "-unknown-linux-gnu")
+    tools = {
+        **packages, "node": "v24.24.0", "npm": "11.21.3",
+        "lean": f"Lean (version 4.36.0, {triple}, commit {revision}, Release)",
+        "lake": f"Lake version 5.0.0-src+{revision[:7]} (Lean version 4.36.0)",
+        "lean clang": "clang version 23.1.1",
+    }
+    if mac:
+        tools.update({"macos sdk": "27.0", "swift": "Apple Swift version 6.4"})
+    files = {}
+    for part, names in kit_manifest._files(mac).items():
+        files[part] = {}
+        for path in sorted(names):
+            artifact = built / path
+            artifact.parent.mkdir(parents=True, exist_ok=True)
+            artifact.write_bytes(path.encode())
+            files[part][path] = hashlib.sha256(path.encode()).hexdigest()
+    return encode(dict(format="safevote-build-1", commit=commit, platform=target,
+                       tools=dict(sorted(tools.items())), files=files))
+
+
+class ReleaseManifestTests(unittest.TestCase):
+    def setUp(self):
+        where = tempfile.TemporaryDirectory()
+        self.addCleanup(where.cleanup)
+        base = Path(where.name)
+        self.source, self.kit, self.built = base / "root", base / "kit", base / "source"
+        self.commit = "a" * 64
+        self.raw = fixture(self.source, self.kit, self.built, self.commit)
+
+    def check(self, raw, built=None):
+        kit_manifest.verify(self.source, self.kit, raw, self.commit, built)
+
+    def test_complete_profiles(self):
+        for system in ("Linux", "Darwin"):
+            for arch in ("arm64", "x86_64"):
+                with self.subTest(system=system, arch=arch), tempfile.TemporaryDirectory() as temp:
+                    folder = Path(temp)
+                    root, kit, built = folder / "root", folder / "kit", folder / "source"
+                    sha1 = "c" * 40
+                    raw = fixture(root, kit, built, sha1, system, arch)
+                    kit_manifest.verify(root, kit, raw, sha1)
+                    kit_manifest.verify(root, kit, raw, sha1, built)
+                    files = json.loads(raw)["files"]
+                    self.assertEqual(len(files["web"]), 33)
+                    self.assertIn("build/web/remote/offline.html", files["web"])
+                    self.assertIn("build/organizer-review/index.html", files["web"])
+                    self.assertIn("build/format2-voter/index.html", files["web"])
+                    self.assertIn("build/web/scripts/dev/index.html", files["web"])
+                    self.assertEqual(set(files["verifier"]), {".lake/build/bin/safevote"})
+                    ext = "dylib" if system == "Darwin" else "so"
+                    self.assertEqual(set(files["native"]),
+                                     {"build/libleanshared." + ext, "build/libsafevote." + ext})
+                    self.assertEqual("desk" in files, system == "Darwin")
+                    if system == "Darwin":
+                        binary = "build/SafeVote Desk.app/Contents/MacOS/SafeVoteDesk"
+                        (built / binary).write_bytes(b"changed")
+                        with self.assertRaisesRegex(ValueError, "SHA-256"):
+                            kit_manifest.verify(root, kit, raw, sha1, built)
+                        del files["desk"][binary]
+                        with self.assertRaises(ValueError):
+                            kit_manifest.verify(root, kit, encode({**json.loads(raw), "files": files}), sha1)
+
+    def test_canonical_bytes(self):
+        duplicate = self.raw.replace(b'{\n', b'{\n  "format": "safevote-build-1",\n', 1)
+        report = json.loads(self.raw)
+        for raw in (duplicate, b"", b"[]", b"\xff", self.raw[:-1], self.raw + b" ",
+                    b" " * (kit_manifest.MAX_BYTES + 1), encode(dict(reversed(report.items()))),
+                    encode({**report, "extra": 0}), encode({**report, "format": "safevote-build-2"}),
+                    encode({**report, "platform": "linux-arm64"}),
+                    encode({**report, "commit": "b" * 64})):
+            with self.assertRaises(ValueError):
+                self.check(raw)
+
+    def test_only_expected_tools_and_versions(self):
+        report = json.loads(self.raw)
+        for name in report["tools"]:
+            modified = json.loads(self.raw)
+            modified["tools"][name] = "99.99.99"
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.check(encode(modified))
+            del modified["tools"][name]
+            with self.assertRaises(ValueError):
+                self.check(encode(modified))
+        report["tools"]["cc"] = "unexpected compiler override"
+        with self.assertRaises(ValueError):
+            self.check(encode(report))
+        for original, changed in ((b"commit 111", b"commit 222"), (b"src+111", b"src+222"),
+                                  (b"x86_64-unknown", b"aarch64-unknown"),
+                                  (b"x86_64-unknown", b"x86_64-foo"),
+                                  (b"5.0.0-src+", b"...-src+"),
+                                  (b"5.0.0-src+", b"5.1.0-src+"),
+                                  (b"Lean version 4.36.0", b"Lean version 4.36.1")):
+            self.assertIn(original, self.raw)
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                self.check(self.raw.replace(original, changed))
+
+    def test_reject_partial_or_unsafe_paths_without_artifacts(self):
+        report = json.loads(self.raw)
+        for part in report["files"]:
+            modified = json.loads(self.raw)
+            del modified["files"][part]
+            with self.assertRaises(ValueError):
+                self.check(encode(modified))
+            modified = json.loads(self.raw)
+            modified["files"][part].popitem()
+            with self.assertRaises(ValueError):
+                self.check(encode(modified))
+        for path in ("build/web/../secret", "/outside", "build/web/extra.js", "build/web//a"):
+            changed = json.loads(self.raw)
+            changed["files"]["web"][path] = "d" * 64
+            with self.assertRaises(ValueError):
+                self.check(encode(changed))
+        for digest in ("f" * 63, "F" * 64, 0, None):
+            report["files"]["verifier"][".lake/build/bin/safevote"] = digest
+            with self.assertRaises(ValueError):
+                self.check(encode(report))
+
+    def test_local_bytes_are_independent_of_manifest(self):
+        forged = json.loads(self.raw)
+        forged["files"]["verifier"][".lake/build/bin/safevote"] = "0" * 64
+        self.check(encode(forged))  # Shape alone cannot authenticate a build.
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            self.check(encode(forged), self.built)
+        for name in ("build/web/remote/offline.html", ".lake/build/bin/safevote", "build/libsafevote.so"):
+            path = self.built / name
+            original = path.read_bytes()
+            path.write_bytes(original + b"x")
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                self.check(self.raw, self.built)
+            path.unlink()
+            with self.assertRaises((ValueError, FileNotFoundError)):
+                self.check(self.raw, self.built)
+            path.write_bytes(original)
+        extra = self.built / "build/web/extra"
+        extra.touch()
+        with self.assertRaises(ValueError):
+            self.check(self.raw, self.built)
+
+    def test_reject_links_at_every_level(self):
+        for name in (".lake", ".lake/build/bin", "build", "build/web", "build/web/remote",
+                     "build/web/remote/offline.html", "build/libleanshared.so"):
+            path, moved = self.built / name, self.built / "moved"
+            path.rename(moved)
+            path.symlink_to(moved)
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.check(self.raw, self.built)
+            path.unlink()
+            moved.rename(path)
+
+
+if __name__ == "__main__":
+    unittest.main()
