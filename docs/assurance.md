@@ -489,9 +489,14 @@ For one handle, `Checked.verify` binds all preceding ballot headers to
 their log entries. Before an earlier ballot of the selected handle can
 consume a revision or a replacement slot, Lean checks its credential,
 signature and encrypted contest proofs under the key current at that point.
-It considers only credential changes before the requested position. `Verified.revision` ties the signed
-revision to the number of prior ballots extracted for this handle. A proposed
-ballot can be checked at the end of the view. A recorded ballot must also
+It considers only credential changes before the requested position.
+`events_ok` supplies a trace through every earlier row. `Trace.headers` proves
+that the header body digests match **all** preceding ballot entries in
+order, even for other handles. `Trace.revisions` relates the selected
+history to the public fields in those bytes. `Verified.revision_from_log`
+proves that the handle’s earlier revisions are exactly 1 through n and
+the signed ballot has revision n + 1. A proposed ballot can be checked at
+the end of the view. A recorded ballot must also
 match the exact log entry at the claimed index. `Checked.confirm` compares
 two complete views. `Confirmation.preserves` proves that the earlier entry
 bytes remain an exact prefix and the requested entry is present in the

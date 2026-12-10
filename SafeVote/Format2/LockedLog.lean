@@ -111,39 +111,167 @@ structure Earlier where
   credential : Bytes := .empty
   parts : List Bytes := []
 
+/-- The credential in force changes only at the position of a replacement
+    for this handle. The header provides the revision to be checked by admission. -/
+def earlierSnapshot (c : Config) (leaf : Roll.Leaf) (current : Digest) (revision : UInt64) :=
+  BallotContext.Request.snapshot ⟨c.history, c.version, c.style, leaf.handle, current, revision⟩
+
+/-- One step per raw row, consuming all headers and selected changes in order.
+    Every header is bound. Only ballots for this leaf require signatures and
+    encrypted parts. A replacement changes the credential for later rows. -/
+inductive Trace (c : Config) (leaf : Roll.Leaf) (budget : ContestRandomness.Budget) :
+    Nat → Digest → List RollPrefix.Row → List Earlier → List Roll.Change → List Admission.Event →
+    Prop where
+  | nil {i current} : Trace c leaf budget i current [] [] [] []
+  | ballot {i current row rows item headers changes es entry h}
+      (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ row.raw = .ok entry)
+      (bound : BallotHeader.bind c.version c.history.code entry item.header = .ok h)
+      (state : h.state = 0) (mine : h.handle = leaf.handle)
+      (checked : SignedBallot.Checked (earlierSnapshot c leaf current h.revision) c.policy budget
+        ⟨item.credential, entry, item.header, item.parts⟩)
+      (tail : Trace c leaf budget (i + 1) current rows headers changes es) :
+      Trace c leaf budget i current (row :: rows) (item :: headers) changes
+        (.ballot h.revision :: es)
+  | foreign {i current row rows item headers changes es entry h}
+      (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ row.raw = .ok entry)
+      (bound : BallotHeader.bind c.version c.history.code entry item.header = .ok h)
+      (state : h.state = 0) (other : h.handle ≠ leaf.handle)
+      (empty : item.credential.size = 0 ∧ item.parts = [])
+      (tail : Trace c leaf budget (i + 1) current rows headers changes es) :
+      Trace c leaf budget i current (row :: rows) (item :: headers) changes es
+  | replace {i current row rows headers change changes es entry}
+      (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ row.raw = .ok entry)
+      (kind : entry.rowType.val = "roll-amend") (atIndex : change.position.toNat = i)
+      (tail : Trace c leaf budget (i + 1) change.newId rows headers changes es) :
+      Trace c leaf budget i current (row :: rows) headers (change :: changes)
+        (.replace change.effect :: es)
+  | skip {i current row rows headers changes es entry}
+      (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ row.raw = .ok entry)
+      (other : entry.rowType.val ≠ "ballot-header")
+      (tail : Trace c leaf budget (i + 1) current rows headers changes es) :
+      Trace c leaf budget i current (row :: rows) headers changes es
+
+private def scan (c : Config) (leaf : Roll.Leaf) (budget : ContestRandomness.Budget)
+    (code : Digest) (pin : code = c.history.code) (goal : List Admission.Event → Prop)
+    (i : Nat) (current : Digest) (acc : List Admission.Event) (rows : List RollPrefix.Row)
+    (headers : List Earlier) (changes : List Roll.Change)
+    (extend : ∀ es, Trace c leaf budget i current rows headers changes es →
+      goal (acc.reverse ++ es)) : Check { es // goal es } :=
+  match rows with
+  | [] => match headers, changes with
+    | [], [] => .ok ⟨acc.reverse, by simpa only [List.append_nil] using extend [] .nil⟩
+    | _ :: _, _ => .error "encoding.shape"
+    | [], _ :: _ => .error "amend.credential"
+  | row :: rest =>
+    match decoded : decode row with
+    | .error e => .error e
+    | .ok entry =>
+      if kind : entry.rowType.val = "ballot-header" then
+        match headers with
+        | [] => .error "row.missing"
+        | item :: tail =>
+          match bound : BallotHeader.bind c.version code entry item.header with
+          | .error e => .error e
+          | .ok h =>
+            if state : h.state = 0 then
+              if mine : h.handle = leaf.handle then
+                match SignedBallot.verify (earlierSnapshot c leaf current h.revision) c.policy
+                    budget ⟨item.credential, entry, item.header, item.parts⟩ with
+                | .error e => .error e
+                | .ok checked =>
+                  scan c leaf budget code pin goal (i + 1) current (.ballot h.revision :: acc)
+                    rest tail changes fun es later => by
+                      rw [List.reverse_cons, List.append_assoc, List.singleton_append]
+                      exact extend _ (.ballot decoded (pin ▸ bound) state mine checked later)
+              else if empty : item.credential.size = 0 ∧ item.parts = [] then
+                scan c leaf budget code pin goal (i + 1) current acc rest tail changes fun es later =>
+                  extend es (.foreign decoded (pin ▸ bound) state mine empty later)
+              else .error "encoding.shape"
+            else .error "ballot.state"
+      else match changes with
+        | change :: tail =>
+          if atIndex : entry.rowType.val = "roll-amend" ∧ change.position.toNat = i then
+            scan c leaf budget code pin goal (i + 1) change.newId (.replace change.effect :: acc)
+              rest headers tail fun es later => by
+                rw [List.reverse_cons, List.append_assoc, List.singleton_append]
+                exact extend _ (.replace decoded atIndex.1 atIndex.2 later)
+          else scan c leaf budget code pin goal (i + 1) current acc rest headers (change :: tail)
+            fun es later => extend es (.skip decoded kind later)
+        | [] => scan c leaf budget code pin goal (i + 1) current acc rest headers []
+            fun es later => extend es (.skip decoded kind later)
+
+private def traceEvents (c : Config) (leaf : Roll.Leaf) (budget : ContestRandomness.Budget)
+    (prior : List RollPrefix.Row) (headers : List Earlier) (changes : List Roll.Change) :
+    Check { es // Trace c leaf budget 0 leaf.credentialId prior headers changes es } :=
+  scan c leaf budget c.history.code rfl _ 0 leaf.credentialId [] prior headers changes fun _ h => h
+
 def events (config : Config) (leaf : Roll.Leaf) (budget : ContestRandomness.Budget)
     (prior : List RollPrefix.Row) (headers : List Earlier) (changes : List Roll.Change) :
-    Check (List Admission.Event) := do
-  let mut current := leaf.credentialId
-  let code := config.history.code
-  let mut rest := headers
-  let mut pending := changes
-  let mut result := []
-  for row in prior, i in [:prior.length] do
-    let entry ← decode row
-    if entry.rowType.val == "ballot-header" then
-      let item :: tail := rest | throw "row.missing"
-      rest := tail
-      let h ← BallotHeader.bind config.version code entry item.header
-      require (h.state == 0) "ballot.state"
-      if h.handle == leaf.handle then
-        let request : BallotContext.Request :=
-          ⟨config.history, config.version, config.style, leaf.handle, current, h.revision⟩
-        let _ ← SignedBallot.verify request.snapshot config.policy budget
-          ⟨item.credential, entry, item.header, item.parts⟩
-        result := Admission.Event.ballot h.revision :: result
-      else
-        -- Only the entry-bound header is consumed for a different handle.
-        require (item.credential.size == 0 && item.parts.isEmpty) "encoding.shape"
-    else if entry.rowType.val == "roll-amend" then
-      if let change :: tail := pending then
-        if change.position.toNat == i then
-          current := change.newId
-          result := Admission.Event.replace change.effect :: result
-          pending := tail
-  require rest.isEmpty "encoding.shape"
-  require pending.isEmpty "amend.credential"
-  return result.reverse
+    Check (List Admission.Event) :=
+  (traceEvents config leaf budget prior headers changes).map Subtype.val
+
+theorem events_ok {leaf : Roll.Leaf} {budget : ContestRandomness.Budget} {headers : List Earlier}
+    {changes : List Roll.Change} {es : List Admission.Event}
+    (ok : events c leaf budget rows headers changes = .ok es) :
+    Trace c leaf budget 0 leaf.credentialId rows headers changes es := by
+  unfold events at ok
+  cases h : traceEvents c leaf budget rows headers changes with
+  | error => simp [h, Except.map] at ok
+  | ok result =>
+    simp only [h, Except.map, Except.ok.injEq] at ok
+    exact ok ▸ result.property
+
+/-- Ordered public projection on a fully decoded prefix. This specification
+    is for reasoning about a successful trace, not for accepting log bytes. -/
+def publicHeaders (raw : List Bytes) : List LogEntry :=
+  raw.filterMap fun bytes =>
+    match LogEntry.decode ⟨16, Log.maxEntryBytes⟩ bytes with
+    | .error _ => none
+    | .ok e => if e.rowType.val = "ballot-header" then some e else none
+
+/-- The supplied bodies cover every header, even those for other handles. -/
+theorem Trace.headers {leaf : Roll.Leaf} {budget : ContestRandomness.Budget}
+    {i : Nat} {current : Digest} {headers : List Earlier} {changes : List Roll.Change}
+    {es : List Admission.Event} (t : Trace c leaf budget i current rows headers changes es) :
+    headers.map (fun h => sha h.header) =
+      (publicHeaders (rows.map RollPrefix.Row.raw)).map (fun e => e.bodyDigest.val) := by
+  induction t with
+  | nil => rfl
+  | ballot decoded bound _ _ _ _ ih | foreign decoded bound _ _ _ _ ih =>
+    have ok := BallotHeader.bind_ok bound
+    rw [List.map_cons, ih]
+    simp [publicHeaders, decoded, ok.2.1, ok.2.2.2.2.2.1]
+  | replace decoded kind _ _ ih => rw [ih]; simp [publicHeaders, decoded, kind]
+  | skip decoded other _ ih => rw [ih]; simp [publicHeaders, decoded, other]
+
+def publicRevisions (handle : Digest) (raw : List Bytes) : List Nat :=
+  (publicHeaders raw).filterMap fun e =>
+    match e.publicFields with
+    | [.bytes subject, .bytes _, .uint _, .uint revision] =>
+      if subject = handle.val then some revision.toNat else none
+    | _ => none
+
+theorem Trace.revisions {leaf : Roll.Leaf} {budget : ContestRandomness.Budget}
+    {i : Nat} {current : Digest} {headers : List Earlier} {changes : List Roll.Change}
+    {es : List Admission.Event} (t : Trace c leaf budget i current rows headers changes es) :
+    Admission.revisions es = publicRevisions leaf.handle (rows.map RollPrefix.Row.raw) := by
+  induction t with
+  | nil => rfl
+  | ballot decoded bound _ mine _ _ ih =>
+    have ok := BallotHeader.bind_ok bound
+    rw [Admission.revisions, ih]
+    simp [publicRevisions, publicHeaders, decoded, ok.2.1, ok.2.2.2.2.2.2.2, BallotHeader.publicFields, mine]
+  | foreign decoded bound _ other _ _ ih =>
+    have ok := BallotHeader.bind_ok bound
+    have ne := mt Subtype.ext other
+    rw [ih]
+    simp [publicRevisions, publicHeaders, decoded, ok.2.1, ok.2.2.2.2.2.2.2, BallotHeader.publicFields, ne]
+  | replace decoded kind _ _ ih =>
+    rw [Admission.revisions, ih]
+    simp [publicRevisions, publicHeaders, decoded, kind]
+  | skip decoded other _ ih =>
+    rw [ih]
+    simp [publicRevisions, publicHeaders, decoded, other]
 
 /-- Proposed at the end of the snapshot, or already recorded at a
     particular zero-based index. Only the latter proves recording. -/
@@ -214,6 +342,19 @@ theorem Verified.revision {v : Checked c rows note body} {pos : Position} {heade
   rw [b.ballot.identity.2.2.2.1]
   change (b.previous.ballots + 1).toUInt64.toNat = _
   rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt b.fits, count]
+
+/-- For the selected handle the raw prefix shows the gap-free sequence
+    1 through n, and the verified ballot has revision n + 1. No supplied
+    list of earlier headers or caller-provided revision determines n. -/
+theorem Verified.revision_from_log {v : Checked c rows note body} {pos : Position}
+    {headers : List Earlier} {path : Roll.Path} {budget : ContestRandomness.Budget}
+    {e : SignedBallot.Evidence} (b : Verified v pos headers path budget e) :
+    let rs := publicRevisions b.member.leaf.handle
+      ((rows.take (pos.index rows.length)).map RollPrefix.Row.raw)
+    rs = List.range' 1 rs.length ∧ b.ballot.ballot.header.revision.toNat = rs.length + 1 := by
+  dsimp only
+  rw [← (events_ok b.extracted).revisions]
+  exact ⟨(Admission.sequence b.accepted).1, b.revision⟩
 
 /-- A recorded ballot's exact entry, including the digest of the signed
     body, is at the claimed position of this witnessed snapshot. -/

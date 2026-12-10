@@ -859,6 +859,29 @@ private def checkLock (ctx : Roll.Context) (rowKeys : Keys) (row : RollPrefix.Ro
   let unsigned := BallotHeader.codec.encode {header with signature := ⟨.empty, by decide⟩}
   let untrusted := LogEntry.codec.encode {ballot.entry with bodyDigest := ContestProof.digest unsigned}
   let member ← unwrap (Roll.checkPath ctx.units h.rollHeadDigest path)
+  -- Isolate the event reader. This extra header is bound to a synthetic
+  -- entry but deliberately has no valid signature for the other handle.
+  let other := {header with handle := repeated 0xcc, revision := 9}
+  let otherWire := BallotHeader.codec.encode other
+  let otherEntry := {ballot.entry with
+    bodyDigest := ContestProof.digest otherWire
+    id := ContestProof.digest (BallotHeader.signingInput 1 hk other)
+    publicFields := other.publicFields}
+  let mixed := rows ++ [⟨LogEntry.codec.encode otherEntry, none⟩]
+  let otherItem : LockedLog.Earlier := {header := otherWire}
+  let changes := later.before member.leaf.handle 3
+  let read := fun hs => LockedLog.events config member.leaf budget mixed hs changes
+  let prior ← unwrap (read [earlier, otherItem])
+  let rawRows := mixed.map RollPrefix.Row.raw
+  unless Admission.revisions prior == [1] &&
+      LockedLog.publicRevisions member.leaf.handle rawRows == [1] &&
+      LockedLog.publicRevisions other.handle rawRows == [9] &&
+      (LockedLog.publicHeaders rawRows).map (fun x => x.bodyDigest.val) ==
+        [sha earlier.header, sha otherWire] do throw (IO.userError "wrong admission projection")
+  refused (read [earlier]) "row.missing"
+  refused (read [otherItem, earlier]) "row.body-digest"
+  refused (read [earlier, {otherItem with credential := earlier.credential}]) "encoding.shape"
+  refused (read [earlier, otherItem, otherItem]) "encoding.shape"
   refused (LockedLog.events config member.leaf budget [lock,row,⟨untrusted, none⟩]
     [{earlier with header := unsigned}] (later.before member.leaf.handle 3)) "ballot.signature"
   refused (later.verify .proposed [] path budget ballot) "row.missing"
