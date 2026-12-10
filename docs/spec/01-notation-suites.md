@@ -57,22 +57,30 @@ width is a constant of the format: 32 bytes.
 
 ## 1.4 The suite registry
 
-| suite id | group | security basis |
-| --- | --- | --- |
-| `sv2-int4096` | integer group, 4096-bit p, 256-bit q | discrete log in a 4096-bit prime field; answers (a) for classical erosion at 256-bit *curve* and 2048-bit RSA sizes because it is neither, but it does **not** answer (b) |
-| *curve suite(s)* | a named curve | PENDING |
+| suite id | group | suite hash | security basis |
+| --- | --- | --- | --- |
+| `sv2-int4096-sha256` | integer group, 4096-bit p, 256-bit q | SHA-256 | discrete log in a 4096-bit prime field. Answers (a), because it is neither a 256-bit curve nor RSA-2048; does **not** answer (b) |
+| `sv2-p384-sha512` | NIST P-384: prime order, cofactor 1 | SHA-512 | discrete log in P-384, at a security strength of 192 bits (SP 800-186). Answers (a), because it is not a 256-bit curve; does **not** answer (b) |
+| `sv2-p521-sha512` | NIST P-521 | — | reserved, not offered: it does not meet the bound on the voter's wait ([§6.9](06-ballot.md)) |
+
+There is no suite on a 256-bit curve. A definition names one suite
+(`suiteId`), and a record never mixes suites.
 
 "Answers (a)" means secure against the classical erosion the trust model names
 (see [chapter 13](13-trust.md)): weakening of RSA-2048 and of 256-bit elliptic
 curves. "Answers (b)" means secure against discrete logarithm and factoring
 becoming easy at every size (a quantum computer, or a classical algorithm of
 the same reach). The vote-encryption groups of this specification — integer or
-elliptic — rest on discrete logarithm and so do **not** answer (b); long-term
-secrecy against (b) is addressed by the ciphertext type
-([chapter 6](06-ballot.md), [chapter 13](13-trust.md)) and by shuffling before
-long-term publication, not by the group choice.
+elliptic — rest on discrete logarithm and so do **not** answer (b). What that
+means for a published ballot is stated in
+[§13.4](13-trust.md#134-what-a-published-ballot-discloses); it is a matter of
+the ciphertext type and not of the group.
 
-### `sv2-int4096`
+The suite object that enters `H_S`
+([§3.2](03-context-hashing.md#32-the-context-chain)) is
+`[id, group, orderBits, eltBytes, scalarBytes, hash, h2s, h2g]`.
+
+### `sv2-int4096-sha256`
 
 The reference suite. It reuses the ElectionGuard standard parameters already in
 the repository ([`examples/eg-context.json`](../../examples/eg-context.json)):
@@ -83,21 +91,80 @@ scalar as its 32-byte big-endian value. `hash` is `sha256`. `h2s` is the method
 `reduce` (§1.5): the 256-bit output read as a big-endian integer, mod q; the
 suite uses the exception of §1.5 for an order just below a power of two, since
 (2^256 − q) / 2^256 = 189 / 2^256 is below 2^-248. `h2g` is the method
-`int-cofactor` (§1.6). This suite carries every Lean theorem
+`int-cofactor` (§1.6). A value a is a group element when 0 < a < p and
+a^q mod p = 1; the identity is 1. This suite carries every Lean theorem
 proved today; no theorem assumes anything about p, q or g (see
 [assurance.md](../assurance.md)). Its order is 256-bit: that is a property of
-this suite, never an assumption the format may make.
+this suite, never an assumption the format may make. It is the cheaper suite
+for the Lean verifier and the dearer one for a voter's device
+([§6.9](06-ballot.md)).
 
-### Curve suite(s)
+### `sv2-p384-sha512`
 
-PENDING(curve-suite): the curve group's name and parameters, the
-`orderBits`/`eltBytes`/`scalarBytes` of the curve suite and its `hash`, `h2s`
-and `h2g` are fixed by the benchmark comparing P-256, ristretto255, P-384, P-521
-and a 448-bit group on size and cost. `sv2` assumes no 256-bit curve; the
-benchmark chooses the size as well as the curve, so the second suite may be
-P-384, P-521 or a 448-bit group rather than a 256-bit curve. The registry entry
-and the membership test are written here so the result plugs in without a
-format change. The reference suite above is unaffected by the choice.
+The curve suite. The group is NIST P-384, "a Weierstrass curve Wa,b defined
+over the prime field GF(p) that has order h⋅n, where h = 1, and n is a prime
+number" (SP 800-186, §3.2.1.4): the points of y² = x³ − 3x + b over the field
+of p elements, with the point at infinity as the identity.
+
+```
+p  = 2^384 − 2^128 − 2^96 + 2^32 − 1
+   = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe
+       ffffffff0000000000000000ffffffff
+b  = 0xb3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875a
+       c656398d8a2ed19d2a85c8edd3ec2aef
+n  = 0xffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf
+       581a0db248b0a77aecec196accc52973
+Gx = 0xaa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a38
+       5502f25dbf55296c3a545e3872760ab7
+Gy = 0x3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c0
+       0a60b1ce1d7e819d7a431d7c90ea0e5f
+```
+
+`orderBits` = 384, `eltBytes` = 49, `scalarBytes` = 48. The generator g is the
+point (Gx, Gy).
+
+- **Element.** A point other than the identity is one byte, `0x02` if y is
+  even and `0x03` if y is odd, followed by x as 48 bytes, big-endian (the
+  compressed form of SEC 1; the compression is that of SP 800-186,
+  Appendix D.2.1). A decoder MUST refuse any other length, any other first
+  byte, an x that is not below p, and an x for which w = x³ − 3x + b is not a
+  square mod p. Because p ≡ 3 (mod 4), a root is w^((p + 1)/4), and y is the
+  root with the parity the first byte gives. **The identity** is 49 zero
+  bytes. Every element has exactly one encoding. Whether a value may be the
+  identity is said where the value is used.
+- **Scalar.** 48 bytes, big-endian, below n.
+- **Membership.** A byte string that decodes is a group element. For a point
+  other than the identity this rests on the curve having exactly n points,
+  which the standard states and which is not proven in Lean. A verifier that
+  is to rest on machine-checked facts alone also requires [n]P to be the
+  identity for every decoded point P, which needs only that n is prime
+  ([§13.10](13-trust.md)).
+- **Hash.** `hash` is `sha512`. `h2s` is the method `reduce`: the 64-byte
+  output read as a big-endian integer, mod n. 512 = 384 + 128, so the Width
+  rule of §1.5 holds without its exception.
+- **Hash-to-group.** `h2g` is the method `p384-sswu`: `h2g(d)` is
+  `hash_to_curve` of the suite `P384_XMD:SHA-384_SSWU_RO_` (RFC 9380, §8.3)
+  on the 32-byte digest d as the message. That suite fixes its own inner
+  hash, SHA-384, and the suite hash is not used inside it. A result equal to
+  the identity is refused.
+
+PENDING(curve-suite): two parts of this suite are not fixed. The domain
+separation tag of `h2g`, which RFC 9380 requires ("Tags MUST have nonzero
+length", §3.1), so that until it is fixed the suite has no readiness base and
+no open path; and the embedding of write-in text into points
+([§6.7](06-ballot.md)), so that until it is fixed a definition on this suite
+has no contest with the write-in mode `counter` or `open`
+([§4.6](04-definition-policy.md), rule 9).
+
+### `sv2-p521-sha512`
+
+Reserved and not offered. On the reference low profile a P-521 ballot takes
+4.5 to 5.5 seconds for the typical reference ballot and 16 to 19 seconds for
+the longest, against bounds of 4 and 10 *(measured, as stated in
+[§6.9](06-ballot.md))*. The identifier
+is kept for the case that a published result puts P-384 below the strength
+this specification needs. Its `h2s` would need more than one SHA-512 output,
+since 521 + 128 exceeds 512.
 
 ## 1.5 The suite hash and hash-to-scalar
 
@@ -152,10 +219,10 @@ e    = t^((p − 1) / q)  mod p
 
 with `int` the big-endian integer of the concatenation and m the least number
 of outputs that together are 256 bits longer than p. The result is the first
-`e` that is not 1. On `sv2-int4096`, m = 17: seventeen SHA-256 outputs are 4352
+`e` that is not 1. On `sv2-int4096-sha256`, m = 17: seventeen SHA-256 outputs are 4352
 bits, 256 more than p, so `t` is within 2^-256 of uniform; raising to the
-cofactor lands in the subgroup of order q. The method of a curve suite is part
-of PENDING(curve-suite).
+cofactor lands in the subgroup of order q. On `sv2-p384-sha512` the method is
+`p384-sswu` (§1.4).
 
 ## 1.7 Why sizes are suite parameters, not constants
 

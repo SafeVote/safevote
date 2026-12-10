@@ -226,8 +226,10 @@ on the records in its scope.
   column bound of 1, measures and retention contests; write-in modes
   `registered` and `open`; the sum path, and the open path with its
   cross-check; `voter-hybrid` and `voter-hybrid-prf` credentials; the suite
-  `sv2-int4096`. Step 13 is complete when PENDING(shuffle-algorithm) is
+  `sv2-int4096-sha256`. Step 13 is complete when PENDING(shuffle-algorithm) is
   settled, and the comparison of step 15 when PENDING(export-profile) is.
+- **Curve suite.** Adds the suite `sv2-p384-sha512`: arithmetic on P-384 and
+  SHA-512 as the suite hash.
 - **Ranked.** Adds ranked contests: their range proofs in step 10 and their
   counting certificates in step 13.
 - **Cumulative.** Adds a column bound above 1 (`optionRange` > 1) and the

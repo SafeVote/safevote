@@ -90,9 +90,10 @@ one unit, its short units are joined into one **merged unit**; while that has
 fewer than m ballots and another unit of the group remains, the smallest
 remaining unit joins it (among equals, the one with the lowest `unit` digest).
 The contests of a merged unit are all contests of the group. A ballot's row
-carries, for a contest its style does not contain, the fixed ciphertext
-`[1, 1]` in every place of that contest — the encryption of zero with nonce
-zero, which a shuffle re-encrypts like any other. A group's only unit, and a
+carries, for a contest its style does not contain, the fixed ciphertext whose
+two parts are the identity (`[1, 1]` on the integer suite) in every place of
+that contest — the encryption of zero with nonce zero, which a shuffle
+re-encrypts like any other. A group's only unit, and a
 merged unit that has taken in every unit of its group, is opened even if it is
 short: no larger set exists.
 

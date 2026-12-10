@@ -193,7 +193,8 @@ can be compared from the text.
 
 | field | value | rule | under this value |
 | --- | --- | --- | --- |
-| `suiteId` | `sv2-int4096` | [§1.4](01-notation-suites.md) | Discrete log in a 4096-bit prime field. Answers (a); does not answer (b). |
+| `suiteId` | `sv2-int4096-sha256` | [§1.4](01-notation-suites.md) | Discrete log in a 4096-bit prime field. Answers (a); does not answer (b). Every Lean theorem of today is proved for it. Outside the bounds on a voter's phone except for a short ballot ([§6.9](06-ballot.md)). |
+| | `sv2-p384-sha512` | | Discrete log in P-384. Answers (a); does not answer (b). A quarter of the bytes and about a tenth of the browser's time; about 1.5 times the Lean verifier's time. Membership of a point rests on the curve's point count (§13.10). |
 | contest `ciphertextType` | `dl` | [§6.3](06-ballot.md) | Count: the hash alone. Secrecy while the group holds: fewer than k guardians. Secrecy after a break of the group: none (§13.4). |
 | contest `tally` | `sum` | [§10.1](10-tally.md) | Publishes totals per tally group and nothing about a single ballot. Soundness: the hash alone. |
 | | `open` | [§10.2](10-tally.md) | Publishes the marks of every ballot for the contests of its mix unit, in shuffled order. Per-option totals: the hash alone. Grouping into ballots: the shuffle type (§13.5). Unlinking from the voter: one mixing guardian keeps its permutation secret, and the group holds. A rare combination of marks, a long ranking or a write-in text can single a ballot out for someone who knows what to look for. |
@@ -313,3 +314,14 @@ transport; for the secrecy of a published ballot it is answered by nothing
 until PENDING(forward-secret-ballot) is settled (§13.4). A reader can see from
 the suite's `security basis`, the ciphertext type and §13.7 what a given
 definition does and does not withstand.
+
+**Membership on the curve suite.** On `sv2-p384-sha512` a verifier accepts a
+decoded point as a group element. That rests on the curve having exactly n
+points, so that every point of the curve lies in the group of prime order n.
+The standard states it (SP 800-186, §3.2.1.4); it is not proven in Lean, where
+the primality of n is. A verifier that is to rest only on machine-checked
+facts also requires [n]P to be the identity for each decoded point, at about
+four tenths more verification time *(measured: Lean 4.36, compiled, one core
+of an Apple M5 Max laptop; 20.9 against 15.1 milliseconds per column,
+composed from timed single operations)*. On the integer suite the membership
+test is the power a^q itself and rests only on q being prime.

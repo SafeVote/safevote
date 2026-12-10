@@ -191,7 +191,7 @@ without control characters. The `writeIn` field is present exactly when the
 mode is `counter` or `open`, and holds, for each slot in order, the same fixed
 number of ciphertexts whether or not the slot is used, so that a write-in does
 not show. How bytes become ciphertexts is a suite property
-([§1.3](01-notation-suites.md)). On `sv2-int4096` the text is padded with zero
+([§1.3](01-notation-suites.md)). On `sv2-int4096-sha256` the text is padded with zero
 bytes to `maxBytes`, rounded up to an even number, and cut into chunks of two
 bytes; chunk t of a slot, read as a big-endian integer x, is encrypted as a
 column is, `[g^r, K^r · g^x]`, with r = `nonce(contestId, j, "text:<t>")` for
@@ -215,3 +215,58 @@ clear, on the sum path the client applies the rule before encrypting and the
 controlling contest is tallied on its own. Identical marks give identical
 remade paper, so the county's certified scanner rule and the engine's
 interpretation can be compared one for one ([chapter 10](10-tally.md)).
+
+## 6.9 Bounds on the voter's device
+
+The bar on the voter's side is that nothing require more than a current phone
+and browser can do and that nothing cost the voter comfort
+([§5.3](05-roll-credentials.md)). In numbers:
+
+| bound | value | basis |
+| --- | --- | --- |
+| first visible response to any action; no cryptographic work runs on the interface thread | 0.1 s | the system "initially responds to a voter action in no more than: a. 0.1 seconds for a visual change" (VVSG 2.0, 7.2-N) |
+| a step that lasts longer shows that work is in progress | 1 s | "completes the visual response or display in no more than 1 second or displays an indicator that a response is still being prepared" (VVSG 2.0, 7.2-N) |
+| from the voter's last mark to a sealed ballot that the device has checked itself, for the typical reference ballot | 4 s | chosen here |
+| the same for the longest reference ballot, with the share done shown and the wait interruptible | 10 s | "Even for "large" operations such as initializing the ballot or painting a new screen, touch screen system ideally should not take more than 10 seconds" (VVSG 2.0, 7.2-N, discussion) |
+| each further cryptographic step: a signature, an encapsulation, a table | 0.1 s | as the first |
+| a sealed ballot, at the longest | 100 kB | chosen here *(estimate)* |
+
+The **typical reference ballot** has 28 contests and 75 columns; the **longest
+reference ballot** has 100 contests and 310 columns. The **reference low
+profile** is Chromium with the processor slowed sixfold through the browser's
+developer protocol, on the laptop named below. It is a stand-in for a low-end
+phone and not a phone. A suite or a ciphertext type is registered for use on
+voters' devices only with its times on this profile stated.
+
+| suite, with `dl` | typical reference ballot | longest reference ballot | bytes per column |
+| --- | --- | --- | --- |
+| `sv2-p384-sha512` | 2.5 to 3.9 s | 10 to 15 s | 290 |
+| `sv2-int4096-sha256` | 14 to 40 s | 57 to 162 s | 1,152 |
+
+*(measured: 9 December 2026; Chromium 158 at a sixfold slowdown on an Apple M5
+Max laptop, one thread, arithmetic on the script engine's big integers;
+synthetic ballots in the column layout of `sv-box-1`, which has one column
+more per contest than `sv2`; the two figures for the integer suite are a
+table-based implementation and the code of `sv-box-1`. The bytes per column
+are arithmetic: two elements and four scalars.)*
+
+Two limits follow and are stated, not hidden:
+
+1. **The longest ballot is over the bound.** With `sv2-p384-sha512` the
+   longest reference ballot takes up to half again as long as the 10-second
+   bound on the reference low profile; at a fourfold slowdown it takes 6.8 to
+   8.0 seconds. Devices slower than the low profile are outside the bound
+   altogether. `sv2-int4096-sha256` is outside both bounds on that profile and
+   suits a phone only for a short ballot.
+2. **The device's arithmetic is not constant-time.** A browser client computes
+   on the script engine's big integers, whose running time depends on the
+   values. The nonces of a ballot's encryption and, where the browser has no
+   ML-DSA of its own, the lattice part of the voter's signing key
+   ([§5.3](05-roll-credentials.md)) are computed that way. A program that can
+   time the device's work closely may learn something about them; how much is
+   not measured.
+
+PENDING(comfort-thresholds): the bounds above are fixed; the profile is a
+stand-in. The clause closes when both reference ballots have been sealed and
+checked on named phones, which either confirms the sixfold profile or replaces
+it, and when the same has been measured in the encoding of `sv2`.

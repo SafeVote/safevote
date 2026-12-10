@@ -204,7 +204,7 @@ of its type's registry entry and not one constant of the format:
 
 A body above its limit is refused before it is decoded (`row.oversize`). The
 values are sized for the registered types *(estimate)*: a part of 50 columns
-under `dl` on `sv2-int4096` is about 60 KiB, a row with ten three-part
+under `dl` on `sv2-int4096-sha256` is about 60 KiB, a row with ten three-part
 signatures about 200 KiB, and a sum-path count of 500 groups and 20 columns
 about 17 MiB. A type registered later states its own limit, so that a lattice
 ciphertext is not held to a limit chosen for group elements.

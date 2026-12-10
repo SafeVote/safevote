@@ -31,9 +31,9 @@ in December 2026:
 **Choice.** No group-dependent width is a constant of the format; order size,
 element and scalar widths, the suite hash, hash-to-scalar and hash-to-group all
 belong to the suite ([§1.3](01-notation-suites.md)). The response does not depend on any
-rumour being true. PENDING(curve-suite): the second suite's curve and size come
-from the benchmark (P-256, ristretto255, P-384, P-521, a 448-bit group). The
-width of a structural digest is a different matter and is fixed (D19).
+rumour being true. The second suite is on P-384 and no suite is on a 256-bit
+curve (D6). The width of a structural digest is a different matter and is
+fixed (D19).
 
 ## D2. Arrays, not maps {#d2-arrays-not-maps}
 
@@ -171,17 +171,41 @@ the four-type subset of §2.1. The rejected alternative is a strict JSON subset
 under RFC 8785 (JCS): it keeps text tooling but is larger, limits numbers to
 IEEE-754 doubles, and has a harder uniqueness proof.
 
-## D6. Second suite / group
+## D6. The second suite is P-384 {#d6-curve-suite}
 
-Keep the integer 4096-bit group as the fully proven reference suite
-`sv2-int4096`. Add an elliptic-curve suite for short ballots and phones; its
-curve and size are PENDING(curve-suite) on the benchmark. Evidence for a curve
-at all: ballots about six times smaller and an order of magnitude less work
-*(estimate)*; P-256, P-384 and P-521 are specified by NIST with security
-strengths of 128, 192 and 256 bits (SP 800-186) and are agreed mechanisms of
-the European catalogue (ECCG Agreed Cryptographic Mechanisms 3.0); shared
-arithmetic with platform credentials. By D1 the second suite may be larger
-than a 256-bit curve.
+**Options.** No curve suite; or a suite on P-256, ristretto255, P-384, P-521
+or a 448-bit group.
+
+**Evidence.** The threat model excludes a 256-bit curve (D1). P-256, P-384
+and P-521 are specified by NIST with security strengths of 128, 192 and 256
+bits (SP 800-186) and are agreed mechanisms of the European catalogue (ECCG
+Agreed Cryptographic Mechanisms 3.0). P-384 is the curve this specification's
+signature and transport types already use ([§5.2](05-roll-credentials.md),
+[§9.3](09-guardians.md)), and it is in the cryptography interface of both
+browser engines. Measured on the reference low profile
+([§6.9](06-ballot.md)): P-384 seals and checks the typical reference ballot
+in 2.5 to 3.9 seconds and the longest in 10 to 15; P-521 needs 4.5 to 5.5 and
+16 to 19, and at a fourfold slowdown still 11 to 14 for the longest; a
+448-bit group costs 1.1 to 1.5 times P-384 and is in neither engine's
+interface; the integer suite needs 14 seconds or more for the typical ballot.
+A column under `dl` is 290 bytes on P-384 and 1,152 on the integer suite. A
+curve does not make every verifier faster. In a browser P-384 verifies a
+column in about a tenth of the integer suite's time (4.0 to 4.8 against 30 to
+46 milliseconds); in the Lean verifier it takes about 1.5 times as long (15.1
+against 10.1 milliseconds) *(measured: 9 December 2026, Apple M5 Max laptop;
+Chromium 158, WebKit 27.2 and Lean 4.36, one thread; the Lean figures are
+composed from timed single operations)*.
+
+**Choice.** Keep the integer 4096-bit group as the reference suite
+`sv2-int4096-sha256`: it carries every theorem and is the cheaper one to
+verify in Lean. Add one curve suite, `sv2-p384-sha512`, for voters' devices
+and long ballots ([§1.4](01-notation-suites.md)). Its hash is SHA-512, which
+gives the order size plus 128 bits before reduction, and its hash-to-group is
+the P-384 suite of RFC 9380. P-521 is reserved and not offered, because it
+does not meet the bound on the voter's wait; it is where the format goes if a
+published result puts P-384 below the strength needed. The domain separation
+tag of the hash-to-group and the embedding of write-in text are
+PENDING(curve-suite).
 
 ## D7. No RSA {#d7-no-rsa}
 

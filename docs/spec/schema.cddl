@@ -107,7 +107,7 @@ body-blob = definition / policy-preset / roll-head / roll-leaf / credential
 ; Suite (01-notation-suites.md)
 ; ---------------------------------------------------------------------------
 
-suite = [id: token,                 ; e.g. "sv2-int4096"
+suite = [id: token,                 ; e.g. "sv2-int4096-sha256"
          group: group-params,
          orderBits: uint,           ; bit length of the group order
          eltBytes: uint,            ; width of a group element, bytes
@@ -119,9 +119,10 @@ suite = [id: token,                 ; e.g. "sv2-int4096"
 group-params = int-group / curve-group
 
 int-group  = ["int", p: bstr, q: bstr, g: bstr]
-; PENDING(curve-suite): curve-group parameters, the eltBytes/scalarBytes above
-; and the curve suite's hash, h2s and h2g are fixed by the benchmark comparing P-256,
-; ristretto255, P-384, P-521 and a 448-bit group.
+; The one curve suite is "sv2-p384-sha512": name "P-384", orderBits 384,
+; eltBytes 49, scalarBytes 48, hash "sha512", h2s "reduce", h2g "p384-sswu".
+; PENDING(curve-suite): the domain separation tag of its h2g and its
+; embedding of write-in text.
 curve-group = ["curve", name: token]
 
 ; ---------------------------------------------------------------------------
