@@ -196,12 +196,17 @@ integrity-browser-test: web browser-install
 
 # Reproducible builds: docs/reproducible-builds.md. manifest builds everything
 # this platform ships and writes build/manifest.json: the commit, the tools and
-# the SHA-256 of every shipped file. reproduce-test checks the tool that writes
-# and compares manifests. It needs Node only, and ui-test runs it too.
-.PHONY: manifest reproduce-test
+# the SHA-256 of every shipped file. reproduce builds the commit twice from
+# nothing, in two folders and two environments, and fails if one file differs.
+# reproduce-test checks the tool that writes and compares manifests. It needs
+# Node only, and ui-test runs it too.
+.PHONY: manifest reproduce reproduce-test
 manifest: build web native
 	$(if $(filter Darwin,$(shell uname -s)),./scripts/build-swift-desk.sh)
 	node scripts/manifest.ts write build/manifest.json $(if $(COMMIT),--commit "$(COMMIT)")
+
+reproduce:
+	./scripts/reproduce.sh
 
 reproduce-test:
 	node tests/test_manifest.ts
@@ -236,6 +241,7 @@ help:
 	  'make spec       Check the protocol models: types, scenarios and simulation' \
 	  'make fuzz       Compare the Lean and browser recounts on edited records' \
 	  'make ui-test    Compare the web verifier with Lean' \
+	  'make reproduce  Build this commit twice from nothing and compare every shipped file' \
 	  'make screens    Browse every component and screen as a story' \
 	  'make screens-test  Check every story and take its pictures' \
 	  'make video-preview  Play the explainer film and redraw it as you edit' \
