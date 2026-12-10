@@ -66,10 +66,10 @@ or C1 control character except where a type explicitly allows one, and is
 within the declared byte length. This keeps Unicode normalisation tables out of
 the zero-dependency Lean verifier; because every binding is over bytes, two
 producers that both follow the NFC rule produce the same bytes and the same
-hashes. Write-in text opened on the [open path](10-tally.md) is grouped for
-adjudication by byte equality, and any further merging is recorded as a canvass
-decision, not done silently by the verifier. See the
-[decision record](15-decisions.md#d3-text-normalisation).
+hashes. Write-in text opened on the [open path](10-tally.md) is counted by
+byte equality; any further merging of names is the canvass's adjudication,
+published with the results, and is never done silently by the verifier. See
+the [decision record](15-decisions.md#d3-text-normalisation).
 
 ## 2.4 Rows
 
@@ -79,37 +79,115 @@ Every object in the record is a **row**:
 row = [type, version, body]
 ```
 
-- `type` is a token naming the row's kind (`definition`, `ballot-header`,
-  `decision`, `mix`, …; the registry is the list of `body-blob` alternatives in
-  the schema and the per-chapter definitions).
+- `type` is a token naming the row's kind; it is the name of the body's rule in
+  the [schema](schema.cddl) (`definition`, `ballot-header`, `decision`, …). The
+  registry is the table of §2.5.
 - `version` is a uint. A new byte layout, a new hash input or a changed status
   meaning for a given `type` takes a new `version` (the rule in
   [CONTRIBUTING.md](../../CONTRIBUTING.md)).
 - `body` is the typed body object for that `type` and `version`.
 
-A body is encoded on its own and stored **content-addressed** at
-`blob/<hex(sha256(body-bytes))>` ([chapter 7](07-log.md)). The log carries, per
-row, a compact **log entry** `[type, version, critical, body-digest, public]`,
+**Body digest.** A body is encoded on its own. Its body digest is the SHA-256
+of those bytes, and it is stored **content-addressed** at
+`blob/<hex(body digest)>` ([chapter 7](07-log.md)).
+
+**Statement and signatures.** A body of a signed type is an array whose last
+element holds its signatures; the **statement** is the array of the elements
+before it. A body of an unsigned type is its own statement.
+
+**Row id.** The id of a row is
+
+```
+id = H("id", context, type, version, statement)
+```
+
+with `H` as in [§3.1](03-context-hashing.md#31-the-hash-function) and `context`
+the digest [§3.2](03-context-hashing.md#32-the-context-chain) assigns to the
+row's place in the record. The id does not cover signature bytes. Every
+signature in a row signs the row's id ([§5.2](05-roll-credentials.md)). The id
+of a ballot header is the **tracker**.
+
+**Identity rests on the statement.** Wherever one signed row refers to another,
+it names the other's id, never its body digest. A reference to an unsigned body
+(a ballot part, a chunk) is its body digest, which for an unsigned body covers
+exactly the statement. Two bodies that differ only in their signature bytes
+have the same id and are the same row.
+
+**Log entry.** The log carries, per row, a compact entry
+
+```
+log-entry = [type, version, critical, id, bodyDigest, public]
+```
+
 where `public` holds the few fields the log can be processed from without
-fetching the body (for a ballot: the handle, credential id and revision; for a
-decision: the handle and tracker). The Merkle leaf is computed over the log
-entry (§7).
+fetching the body (§2.5). Each is copied from the body, and a verifier that
+holds the body refuses an entry whose `public` differs (`row.public`) or whose
+`id` is not the id of the body (`row.id`). The Merkle leaf is computed over
+the entry ([chapter 7](07-log.md)). The entry's `bodyDigest` fixes the body the
+log admitted, signature bytes included, so a signature cannot be added or
+exchanged after the entry is in a cosigned checkpoint. A log MUST NOT contain
+two entries with the same id: the intake does not append a row whose id is
+already in the log, and a verifier refuses the second entry
+(`row.duplicate`).
 
 ### Critical and skippable
 
-Each row carries a `critical` flag. A verifier that does not recognise the
+Each entry carries a `critical` flag. A verifier that does not recognise the
 `type` (or its `version`):
 
-- MUST refuse the whole record if the row is **critical** (definition, roll,
-  keys, ballot, close, tally, decision, amendment);
-- MAY skip the row if it is **skippable** (an export pointer, an annotation, a
-  future additive row type), provided skipping it changes no count the verifier
-  reports.
+- MUST refuse the whole record if the entry is **critical**;
+- MAY skip the entry if it is **skippable**, provided skipping it changes no
+  count the verifier reports.
 
-The specification states, per row type, whether it is critical. A producer MUST
-NOT mark a row skippable if ignoring it could change which ballots count.
+§2.5 states, per type, whether it is critical. A producer MUST NOT mark an
+entry skippable if ignoring it could change which ballots count.
 
-## 2.5 Size limits are verifier limits
+## 2.5 Body types
+
+Every body type is in this table. "Entry" says whether a row of the type has a
+log entry of its own. A body without an entry is fetched by its body digest,
+which a row that has an entry (or the election code) names.
+
+| type | signed by | entry | critical | `public` fields of the entry | named by |
+| --- | --- | --- | --- | --- | --- |
+| `definition` | — | no | — | — | `H_D`; the `lock` row |
+| `policy-preset` | — | no | — | — | the definition |
+| `roll-head` | — | no | — | — | `H_R`; the `lock` row |
+| `roll-leaf` | — | no | — | — | the roll tree |
+| `credential` | — | no | — | — | a roll leaf or a `roll-amend` |
+| `ceremony-commit` | the guardian | yes | yes | `[i]` | |
+| `ceremony-share` | the sending guardian | yes | yes | `[from, to]` | |
+| `ceremony-final` | the guardian | yes | yes | `[i]` | |
+| `lock` | issuer and reviewer | yes | yes | `[electionCode]` | |
+| `readiness` | the guardian | yes | no | `[i]` | |
+| `zero-report` | the canvass quorum | yes | no | `[size]` | |
+| `ballot-header` | the voter's credential | yes | yes | `[handle, credentialId, revision]` | |
+| `ballot-part` | — | no | — | — | its ballot header |
+| `affidavit-commit` | the voter's credential | yes | no | `[handle, tracker]` | |
+| `roll-amend` | issuer and reviewer | yes | yes | `[handle, newCredentialId, effect]` | |
+| `decision` | a canvass key | yes | yes | `[handle, [? tracker], status]` | |
+| `close-row` | its quorum ([§8.1](08-lifecycle.md)) | yes | yes | `[kind, size, root]` | |
+| `mix-row` | the mixing guardian | yes | yes | `[unit, stage, mixer]` | |
+| `mix-chunk` | — | no | — | — | a `mix-row` |
+| `open-row` | the opening guardian | yes | yes | `[unit, guardian]` | |
+| `open-chunk` | — | no | — | — | an `open-row` |
+| `ballots-row` | a canvass key | yes | yes | `[unit, chunk]` | |
+| `count-row` | the canvass quorum | yes | yes | `[contestId, path]` | |
+| `export-row` | the canvass quorum | yes | no | `[kind, fileDigest]` | |
+| `check-report` | the intake | yes | no | `[subject, outcome]` | |
+| `attestation` | a witness | yes | no | `[witness, size]` | |
+| `received` | the intake | no | — | — | given to the submitter |
+| `refusal` | the intake | no | — | — | given to the submitter |
+
+The frozen inputs — the definition, the roll and its credentials — are not log
+entries: they exist before the log does and are fixed by the election code. The
+ceremony rows and the `lock` row are the first entries of the log
+([§7.1](07-log.md)). A ballot part is a body named by its header's
+`partDigest`. `received` and `refusal` are signed answers the intake gives a
+submitter ([§7.5](07-log.md), [§11.5](11-cast-as-intended.md)); a `received` is
+a promise made before a log entry exists, and it is not itself logged.
+
+## 2.6 Size limits are verifier limits
 
 The format sets no fixed ceiling on the number of contests, options, columns,
 roll rows or bytes per row. Those limits live in `policy.limits`
@@ -129,7 +207,7 @@ ballot-in-parts structure ([chapter 6](06-ballot.md)) and the tiled log
 so a county-size record (tens of thousands of ballots, a long general-election
 ballot) is handled by streaming, not by raising a single row cap.
 
-## 2.6 Human renderings are never hashed
+## 2.7 Human renderings are never hashed
 
 A JSON rendering MAY be published beside the CBOR for people to read
 (`definition.json` beside `definition.cbor`). It is never an input to any hash,
