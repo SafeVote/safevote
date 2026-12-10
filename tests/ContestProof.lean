@@ -1,5 +1,6 @@
 import SafeVote.Format2.ContestProof
 import SafeVote.Format2.CombLimit
+import SafeVote.Format2.AdmittedPart
 
 /-! Synthetic draft §§3.3, 3.5, 6.4–6.5, sv2-int4096-sha256.
 Seed 00 × 32, H_B 01 × 32, contest “city”, K = g^7, B = 2, L = 3,
@@ -236,12 +237,33 @@ private def checkVerifier
     unwrap (check shape caps hb key (digest part) part)
     refused (check city caps hb key (digest part) part) "ballot.shape"
 
+-- Reuse is justified by successful verification of these exact bytes.
+-- A requested shape is still checked, even when the coordinates are known.
+private def checkReread (raw : Bytes) : IO Unit := do
+  match ok : verify city caps hb key (digest raw) raw with
+  | .error e => throw (IO.userError e)
+  | .ok () =>
+    have admitted : SumAggregate.Admitted raw := ⟨city, caps, hb, key, digest raw, ok⟩
+    let cs ← unwrap (SumAggregate.read city raw)
+    let quick ← unwrap (SumAggregate.reread city raw admitted)
+    expect (cs == quick && cs.length == 3) "reread columns"
+    have all : ∀ b ∈ [raw, raw], SumAggregate.Admitted b := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false, or_self]
+      rintro b rfl
+      exact admitted
+    let full ← unwrap (SumAggregate.aggregate city [raw, raw])
+    let reused ← unwrap (SumAggregate.aggregateAdmitted city [raw, raw] all)
+    expect (full == reused) "aggregate"
+    refused (SumAggregate.reread {city with textCiphertexts := 1} raw admitted) "class.unsupported"
+    refused (SumAggregate.reread {city with columns := 4} raw admitted) "ballot.column-count"
+
 def main : IO Unit := do
   let raw ← unwrap (sealPart city caps hb key seed [0,1,2])
   expect (raw.size == partSize && Hash.Sha256.Hex.encode raw == partHex) "independent ballot bytes"
   expect (Hash.Sha256.Hex.encode (digest raw).val == partDigest) "part digest"
   checkVerifier verify raw
   checkVerifier verifyPortable raw
+  checkReread raw
   let .array [_, .array cols, .array proofs, .array [lim], _] ←
       unwrap (BallotPart.bind city (digest raw) raw) | throw (IO.userError "part layout")
   let mut cs : Array Cipher := #[]

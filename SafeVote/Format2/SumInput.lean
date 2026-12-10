@@ -1,6 +1,5 @@
-import SafeVote.Format2.Lifecycle
-import SafeVote.Format2.SumGroups
-import SafeVote.Format2.SumAggregate
+import SafeVote.Format2.SignedSource
+import SafeVote.Format2.AdmittedPart
 
 /-! # Encrypted inputs to the integer sum tally (§10.1, steps 1–2)
 
@@ -14,31 +13,6 @@ open Profile Cbor SumGroups
 variable {caps : Definition.Caps} {mode : Definition.Mode} {pin code : Digest}
   {raw : Bytes} {d : Definition.Checked caps mode pin raw} {x : Lifecycle.Input}
 
-structure Contribution where
-  ballot : Canvass.Ballot
-  cell : Cell
-  part : Bytes
-
-/-- A style's contest list is in definition order. Its display permutation
-    never enters the tally. An absent contest contributes no part. -/
-def collect (v : Lifecycle.Checked d code x) (contest : Token) : Check (List Contribution) := do
-  let evidence := x.snapshot.ballots
-  require (evidence.length == v.record.ballots.length) "row.missing"
-  let pairs := v.record.ballots.zip evidence
-  let mut result := []
-  for b in v.counted do
-    let some (_,item) := pairs.find? (fun p => p.1 == b) | throw "row.missing"
-    let some account := v.admitted.scan.final[b.handle]? | throw "ballot.handle"
-    let leaf := account.registration.leaf
-    let contests := account.registration.style.ballot.contests
-    require (contests.length == item.parts.length) "ballot.part"
-    if let some (_,part) := (contests.zip item.parts).find? (fun p => p.1.id == contest) then
-      result := Contribution.mk b ⟨leaf.unitId,leaf.category⟩ part :: result
-  return result.reverse
-
-def parts (inputs : List Contribution) (g : Group) : List Bytes :=
-  (inputs.filter (fun i => g.cells.contains i.cell)).map Contribution.part
-
 inductive Products (shape : ContestShape) (inputs : List Contribution) :
     List Group → List (List Cipher) → Prop where
   | nil : Products shape inputs [] []
@@ -48,18 +22,31 @@ inductive Products (shape : ContestShape) (inputs : List Contribution) :
       (tail : Products shape inputs gs rest) :
       Products shape inputs (g :: gs) (output :: rest)
 
-private def multiply (shape : ContestShape) (inputs : List Contribution) (groups : List Group) :
+/-- All group parts are admitted before multiplication begins. This does
+    not use the returned products or their associated proofs. -/
+theorem admitted_parts {v : Lifecycle.Checked d code x} {id : Token} {inputs : List Contribution}
+    (derived : collect v id = .ok inputs) (g : Group) :
+    ∀ raw ∈ parts inputs g, SumAggregate.Admitted raw := by
+  intro raw hit
+  obtain ⟨c, mem, rfl⟩ := List.mem_map.mp hit
+  have signed := ((collect_ok derived).2 c (List.mem_filter.mp mem).1).signed
+  obtain ⟨_, _, _, _, _, _, shape, digest, _, _, _, _, _, _, _, _, _, _, _, verified⟩ := signed
+  exact ⟨shape, _, _, _, digest, verified⟩
+
+private def multiply (shape : ContestShape) (inputs : List Contribution)
+    (admitted : ∀ g, ∀ raw ∈ parts inputs g, SumAggregate.Admitted raw) (groups : List Group) :
     Check { outputs // Products shape inputs groups outputs } :=
   match groups with
   | [] => .ok ⟨[], .nil⟩
   | g :: gs => do
     let selected := parts inputs g
     if size : selected.length = g.ballots then
-      match ok : SumAggregate.aggregate shape selected with
+      match ok : SumAggregate.aggregateAdmitted shape selected (admitted g) with
       | .error e => throw e
       | .ok product =>
-        let rest ← multiply shape inputs gs
-        return ⟨product :: rest.val, .cons size ok rest.property⟩
+        let rest ← multiply shape inputs admitted gs
+        have full := (SumAggregate.aggregateAdmitted_eq shape selected (admitted g)).symm.trans ok
+        return ⟨product :: rest.val, .cons size full rest.property⟩
     else throw "tally.group"
 
 structure Checked (v : Lifecycle.Checked d code x) (id : Token) (groups : List Group) where
@@ -85,7 +72,7 @@ def verify (v : Lifecycle.Checked d code x) (id : Token) (groups : List Group) :
     | .ok inputs =>
       let partition ← SumGroups.verify d.election.units d.election.policy.minimumGroupSize
         (inputs.map Contribution.cell) groups
-      let result ← multiply contest.shape inputs groups
+      let result ← multiply contest.shape inputs (admitted_parts derived) groups
       return ⟨contest,declared,inputs,derived,partition,result.val,result.property⟩
 
 variable {v : Lifecycle.Checked d code x} {id : Token} {groups : List Group}

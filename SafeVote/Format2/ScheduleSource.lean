@@ -1,4 +1,5 @@
-import SafeVote.Format2.SumCollect
+import SafeVote.Box.Protocol
+import SafeVote.Format2.Lifecycle
 
 /-! # Ballot indices in the signed schedule
 

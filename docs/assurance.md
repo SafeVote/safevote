@@ -666,12 +666,29 @@ ballots has no groups. `Checked.occurrences` fixes the multiplicity of each
 cell in the partition. `Checked.total` proves that group counts sum to the
 number of participating inputs.
 
-[SumAggregate](../SafeVote/Format2/SumAggregate.lean) reuses the admission
-column reader. `aggregate_ok` proves that each output column is the product
+The [reference aggregation](../SafeVote/Format2/SumAggregate.lean) runs
+the full admission column reader. `aggregate_ok` proves that each output column is the product
 of one ciphertext per input. `aggregate_lifted` proves that if these are
 encryptions under the same valid key, the product encrypts the sum with the
 summed nonce. No openings are requested. `SumInput.Products.atGroup` ties
 the result at each group index to the derived parts, size and column count.
+
+The running tally uses [aggregateAdmitted](../SafeVote/Format2/AdmittedPart.lean).
+[Collection](../SafeVote/Format2/Contribution.lean) and the [signed source
+proof](../SafeVote/Format2/SignedSource.lean) establish that every selected
+part already passed contest verification. `SumInput.admitted_parts` supplies
+that proof before multiplication. It concerns each original byte string.
+A matching digest alone is insufficient. There is no caller-provided
+validation flag or persistent cache.
+
+`read_of_verified` proves the full column reader succeeds for the admitted
+shape. `reread_eq` and `aggregateAdmitted_eq` preserve the reference result
+or refusal for **any** requested shape. The second pass still enforces
+the byte, node, encoding, shape and coordinate length checks. It omits
+only the already proved subgroup checks. This avoids 256 repeated subgroup
+powers for the 64-ballot, two-column sample. The [regression cases](../tests/ContestProof.lean)
+compare every column and the product of repeated parts, then change the
+column count and text requirement and check the exact errors.
 
 The [signed test](../tests/Lifecycle.lean) compares two endings of the same
 admission history. With withdrawal, only the revised West ballot contributes.
@@ -734,7 +751,7 @@ honest factors from a common sharing polynomial of degree below threshold.
 The [collector proof](../SafeVote/Format2/SumCollect.lean) starts from a
 checked lifecycle. `Checked.ordered` identifies the exact ordered subsequence
 of selected ballots whose registered styles include the contest.
-`participates_iff` ties that style to the original roster even after a
+[`participates_iff`](../SafeVote/Format2/Contribution.lean) ties that style to the original roster even after a
 credential change. `Checked.ballot_iff` identifies the last eligible ballot
 per participating handle. `Checked.no_duplicates` excludes duplicate
 handles while allowing identical encrypted bytes from different voters.

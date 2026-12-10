@@ -136,6 +136,28 @@ All 24 reports matched native Lean. The updated module measured
 and `4ce239b3e23cc206ce382410915eb47db86db0813fdbdf7b48cf5e214e307d16`
 respectively. Use repeated device trials to set browser deadlines.
 
+#### Reuse checks for admitted coordinates
+
+The [admitted-part proof](assurance.md#encrypted-group-products) also
+removes the second subgroup check on each selected ciphertext coordinate.
+For 64 voters with two columns each that saves 256 subgroup powers.
+An initial comparison of this change alone had substantial load variation.
+It does not give a stable estimate of that change's speedup in isolation.
+
+A separate 64-ballot trial compared the original agreement build with
+both optimizations together using the same two orders as above. Both
+workers matched native Lean on all four runs per engine. Times are ms.
+
+| Browser | Original agreement build | Both changes |
+| --- | ---: | ---: |
+| Chromium | 22,313 / 22,691 | 13,677 / 13,709 |
+| WebKit | 22,018 / 22,393 | 13,466 / 13,497 |
+
+The final module SHA-256 was
+`0b9721fc9593c39677a83c63042c472073243e11ed86871f35d3ed5bd2d70d34`.
+These concurrent desktop runs quantify this particular synthetic record.
+The ballot count alone cannot predict cost for a different election.
+
 ### Format 2 recording evidence
 
 The [native ABI](clients.md#format-2-recording-evidence), `verify-recorded` command and Wasm use [one bounded
