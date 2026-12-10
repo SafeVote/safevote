@@ -345,7 +345,7 @@ help:
 	  'make verify-definition  Check witnessed rule changes and a recorded ballot' \
 	  'make verify-tally  Recount witnessed format 2 integer elections' \
 	  'make verify-canvass  Check signed closes, selection and encrypted products' \
-	  'make benchmark  Measure encrypted admission and independent recounts' \
+	  'make benchmark  Time a signed Format 2 browser recount against native Lean' \
 	  'make run-election  Run a local Format 2 election with two passkeys and test devices' \
 	  'make review-election  Create and approve a Format 2 test election with a passkey' \
 	  'make organizer  Start a persistent practice workspace on localhost' \
@@ -527,8 +527,9 @@ stack-down:
 	docker compose -f deploy/container/compose.yaml --profile hosted --profile hosted-aws --profile hosted-cast --profile hosted-close --profile cast --profile close down -v
 
 .PHONY: benchmark dev-test
-benchmark: build
-	node scripts/benchmark.ts
+TALLY_SIZES ?= 4
+benchmark: build build/wasm/format2.wasm browser-install node_modules/.safevote-stamp
+	node wasm/benchmark-tally.ts $(TALLY_SIZES)
 
 dev-test: build dev-web browser-install
 	node tests/test_dev_server.ts

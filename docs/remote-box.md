@@ -87,7 +87,7 @@ Intake validates a submitted signature, then runs Lean out of process. One SQLit
 
 ## Reproduce the engineering checks
 
-- `make remote-test` runs the service, public recount, attacks on evidence, guardian-loss cases, separate CLI roles, TLS loopback and a record over 1 MiB. That large record has 2,048 synthetic shape-only keys and no casts. It exercises the input framing. The [local benchmark](benchmark.md) measures encrypted returns and recounts separately. Production capacity remains unmeasured.
+- `make remote-test` runs the service, public recount, attacks on evidence, guardian-loss cases, separate CLI roles, TLS loopback and a record over 1 MiB. That large record has 2,048 synthetic shape-only keys and no casts. It exercises the input framing. The [current benchmark](benchmark.md) covers only Format 2 recounting. Production capacity remains unmeasured.
 - `make test` adds kernel replay, native builds, earlier profiles and archive integrity. `make clients` sends the public record and a changed tally through each host binding.
 - Run `make browser-install` for pinned browser test tools. `make remote-browser-test` uses Playwright Core and an installed Chromium browser. Set `PLAYWRIGHT_CORE` to the absolute module entry point if necessary and `CHROMIUM` to the browser executable. The phone-sized browser test drops the response after admission, reloads, retries, replaces, counts and verifies the older receipt from local files. Physical mobile devices still need testing.
 
