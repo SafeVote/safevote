@@ -28,7 +28,7 @@ import { decode, encode, type Value } from "../engine/cbor.ts";
 import { printCheckpoint, printNote, readNote, sha256, treeHash } from "../engine/log.ts";
 import { W } from "../remote/shared.ts";
 import { frameAdmissions } from "./amended-fixture.ts";
-import { freshCheckpoints, freshVoter } from "./fresh-recording.ts";
+import { freshCheckpoints, freshHistory, freshVoter } from "./fresh-recording.ts";
 import { item } from "./helpers.ts";
 import { makeComposite } from "./log/checkpoint.ts";
 import { fixtureKey } from "./sig/composite.ts";
@@ -398,19 +398,20 @@ function columns(part: Uint8Array, marks: bigint[], contestId = "city") {
   });
 }
 
-function products(westPart: Uint8Array, eastPart: Uint8Array) {
+function products(westPart: Uint8Array, eastPart: Uint8Array, eastMark: "yes" | "no" = "yes") {
   const order = arrayAt(definition, 8, 0, 9).map((option) => item(arrayAt(option), 0));
   assert.deepEqual(order, ["yes", "no"]);
   assert.deepEqual(arrayAt(definition, 9, 0, 4), [["city", ["no", "yes"]]]);
   assert.deepEqual(arrayAt(definition, 9, 1, 4), [["city", ["yes", "no"]]]);
 
   const westVote = columns(westPart, [0n, 1n]);
-  const eastVote = columns(eastPart, [1n, 0n]);
+  const eastVote = columns(eastPart, eastMark === "yes" ? [1n, 0n] : [0n, 1n]);
+  const totals = eastMark === "yes" ? [1n, 1n] : [0n, 2n];
   return westVote.flatMap((w, i) => {
     const e = item(eastVote, i);
     const alpha = (w.alpha * e.alpha) % W.P;
     const beta = (w.beta * e.beta) % W.P;
-    assert.equal(beta, (alpha ** 7n * W.G) % W.P); // one mark per column
+    assert.equal(beta, (alpha ** 7n * W.G ** item(totals, i)) % W.P);
     return [W.point(alpha), W.point(beta)];
   });
 }
@@ -534,13 +535,66 @@ if (practiceReissue || freshLog) {
   };
   if (freshLog) {
     const { runFreshRecording } = await import("./record-fresh.ts");
+    const witnessed = (rows: Uint8Array[]) => freshLog.witness(Buffer.from(checkpoint(rows)));
+    const change = reissue();
     await runFreshRecording({
       pin: Buffer.from(pin),
       code: Buffer.from(hk),
       evidence: await packet(),
       primary: freshVoter(handle, oldKey, voter),
       second: freshVoter(active.handle, active.credential, active.owner),
+      reissue: Buffer.from(change.body),
+      replacement: freshVoter(handle, newKey, replacement),
       witness: freshLog.witness,
+      async tally(history) {
+        const {
+          rules,
+          leaves: roll,
+          replacements: changes,
+          ballots,
+        } = await freshHistory({ definition: W.hex(pin), election: W.hex(hk) }, history);
+        // The actual recorded order is West yes, East no, reissue, West no.
+        // Keep even the voided West yes in the packet. Lean derives the
+        // counted set independently of these synthetic known answers.
+        const [position, body, credential] = item(changes, 0);
+        assert.equal(position, 9);
+        assert(body.equals(change.body) && credential.equals(newKey));
+        const [first, eastVote, last] = [item(ballots, 0), item(ballots, 1), item(ballots, 2)];
+        assert(
+          first[1].equals(oldKey) &&
+            eastVote[1].equals(active.credential) &&
+            last[1].equals(newKey),
+        );
+        columns(item(first[2], 0), [1n, 0n]);
+        const aggregate = products(item(last[2], 0), item(eastVote[2], 0), "no");
+        const voting = close("voting", rules.entries, []);
+        const prior = [...rules.entries, voting.entry];
+        const canvass = close("canvass", prior, []);
+        const entries = [...prior, canvass.entry];
+        const openings = sharesFor(aggregate, treeHash(prior), 100n);
+        const groups = [[[["ward", "voter"]], 2n, [0n, 2n], openings]];
+        const count = row(
+          "count-row",
+          ["city", "sum", groups, []],
+          ["city", "sum"],
+          authority.record,
+          hk,
+        );
+        return frameTally({
+          definition: rules.locked,
+          head: rules.head,
+          lock: rules.lock,
+          canvass: await witnessed(entries),
+          checkpoint: await witnessed([...entries, count.entry]),
+          entries,
+          ceremony: rules.ceremony,
+          roll,
+          changes,
+          ballots,
+          bodies: [voting.body, canvass.body],
+          counts: [[count.entry, count.body]],
+        });
+      },
     });
   } else {
     await emitFields([pin, hk, handle, oldKey, newKey, await packet(), await packet(reissue())]);

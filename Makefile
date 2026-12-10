@@ -329,6 +329,7 @@ help:
 	  'make wasm-seal-benchmark  Time browser ballot preparation and proof checking' \
 	  'make wasm-fixed-device  Test experimental sealing on two offline synthetic ballots' \
 	  'make wasm-practice  Build the offline interactive Format 2 practice ballot' \
+	  'make format2-recording-test  Record, replace and recount votes in both browsers' \
 	  'make wasm-draft-device  Build the offline Format 2 private session test' \
 	  'make wasm-seal-device  Build the offline ballot preparation test' \
 	  'make wasm-compare  Build a standalone offline Format 2 record comparison page' \
