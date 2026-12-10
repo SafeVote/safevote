@@ -3,6 +3,7 @@ import SafeVote.Sig.Keccak
 import SafeVote.Sig.Sha512
 import SafeVote.Sig.MlDsa
 import SafeVote.Sig.Ecdsa
+import SafeVote.Sig.Ed25519
 
 /-!
 # Signature verification
@@ -33,6 +34,9 @@ def ecdsa (algorithm : Ecdsa.Algorithm) : Scheme where
   verify pk M signature :=
     Ecdsa.verifyBytes algorithm.curve algorithm.Hash algorithm.curve.decodeFixed pk M signature
 
+/-- Ed25519 (RFC 8032, Section 5.1.7). It has no context. -/
+def ed25519 : Scheme := ⟨"ed25519", 32, 64, Ed25519.verify⟩
+
 /-- A signature type. -/
 inductive SigType where
   /-- ML-DSA in pure mode; `ctx` is its context string. -/
@@ -41,6 +45,8 @@ inductive SigType where
   | ecdsa (algorithm : Ecdsa.Algorithm)
   /-- ECDSA, the signature as DER `Ecdsa-Sig-Value`; `ctx` must be empty. -/
   | ecdsaDer (algorithm : Ecdsa.Algorithm)
+  /-- Ed25519; `ctx` must be empty. -/
+  | ed25519
 
 /-- Whether `signature` is a signature of type `type` on the message `M` under the public key
     `pk`, with the context `ctx`. A type without a context refuses every context but the empty
@@ -53,12 +59,14 @@ def verify (type : SigType) (pk M signature ctx : Bytes) : Bool :=
     Ecdsa.verifyBytes algorithm.curve algorithm.Hash algorithm.curve.decodeFixed pk M signature
   | .ecdsaDer algorithm =>
     ctx.isEmpty && Ecdsa.verifyBytes algorithm.curve algorithm.Hash Ecdsa.decodeDer pk M signature
+  | .ed25519 => ctx.isEmpty && Ed25519.verify pk M signature
 
 /-- A type whose keys and signatures have fixed lengths, as a scheme with its context fixed. -/
 def SigType.scheme (type : SigType) (ctx : Bytes) : Option Scheme :=
   match type with
   | .mlDsa p => some (Sig.mlDsa p ctx)
   | .ecdsa algorithm => if ctx.isEmpty then some (Sig.ecdsa algorithm) else none
+  | .ed25519 => if ctx.isEmpty then some Sig.ed25519 else none
   | .ecdsaDer _ => none
 
 /-- A scheme made from a type is the entry with the context fixed. -/
@@ -70,6 +78,10 @@ theorem verify_of_scheme {type : SigType} {ctx : Bytes} {scheme : Scheme}
   case ecdsa algorithm =>
     split at made
     · next empty => cases made; simp [verify, Sig.ecdsa, empty]
+    · cases made
+  case ed25519 =>
+    split at made
+    · next empty => cases made; simp [verify, Sig.ed25519, empty]
     · cases made
   all_goals cases made
 

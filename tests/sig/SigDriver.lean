@@ -112,6 +112,7 @@ def ecdsa? (c h : String) : Option Ecdsa.Algorithm := do
 /-- The signature type that a request names. -/
 def sigType? (kind : List String) (second : List ByteArray) : Option SigType :=
   match kind, second with
+  | ["ed25519"], [] => some .ed25519
   | [name], [] => (mlDsa? name).map .mlDsa
   | ["ecdsa", c, h], [] => (ecdsa? c h).map .ecdsa
   | ["ecdsa-der", c, h], [] => (ecdsa? c h).map .ecdsaDer
