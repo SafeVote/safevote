@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { en } from "../ui/i18n/locales/en/dev.ts";
-import { startDev } from "../scripts/dev/server.ts";
+import { fileURLToPath } from "node:url";
+import { startDev, type DevOptions } from "../scripts/dev/server.ts";
 import type { Browser, JSHandle, Locator, Page } from "playwright-core";
 import { checkPage } from "./accessibility.ts";
 import { chosenEngine, launchBrowser } from "./browser.ts";
@@ -188,10 +189,6 @@ const guards = (page: Page): Promise<boolean> =>
     return unload.defaultPrevented;
   });
 
-const app = await startDev();
-const files = mkdtempSync(join(tmpdir(), "sv-dev-downloads-"));
-const secret = new URLSearchParams(new URL(app.url).hash.slice(1)).get("session");
-assert(secret !== null);
 /** Only the declared public envelopes cross the local service boundary. */
 function requestShape(path: string, raw: unknown): void {
   const data = fieldsOf(raw);
@@ -233,505 +230,524 @@ function disposition(pin: string, code: string, input: Buffer, refusal = false):
   return text;
 }
 
-const shot = async (name: string, size = desktop): Promise<void> => {
-  const folder = process.env["SV_SCREENSHOTS"];
-  if (!opened || !folder) return;
-  const before = opened.viewportSize() ?? desktop;
-  await opened.setViewportSize(size);
-  // A capture in the same frame as a resize can show the old surface tiled.
-  await opened.evaluate(
-    () =>
-      new Promise((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(resolve));
-      }),
-  );
-  await opened.screenshot({ path: join(folder, "dev-" + name + ".png"), fullPage: true });
-  await opened.setViewportSize(before);
-};
-// The catch and finally blocks below reach the browser and its page through these.
-let browser: Browser | undefined, opened: Page | undefined;
-try {
-  browser = await launchBrowser(process.env["CHROMIUM"]);
-  const context = await browser.newContext({ viewport: desktop, acceptDownloads: true });
-  const page = await context.newPage();
-  opened = page;
-  const errors: string[] = [],
-    logged: string[] = [],
-    dialogs: string[] = [],
-    sent: { path: string; data: unknown }[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") logged.push(message.text());
-  });
-  page.on("dialog", (dialog) => {
-    dialogs.push(dialog.type());
-    void dialog.dismiss();
-  });
-  page.on("request", (req) => {
-    const url = new URL(req.url());
-    if (url.protocol === "blob:") return;
-    if (url.origin !== app.origin || url.search || url.hash || req.url().includes(secret))
-      errors.push("unexpected-url");
-    if (req.method() !== "POST") return;
-    const body = req.postData();
-    if (
-      !body ||
-      /PRIVATE KEY|Leave blank|"(?:Yes|No|yes|no|openings|passphrase|choices|seed|marks)"/.test(
-        body,
-      )
-    )
-      errors.push("private-data");
-    sent.push({ path: url.pathname, data: parse(body ?? "null") });
-  });
-  let workers = 0;
-  page.on("worker", () => workers++);
-  page.setDefaultTimeout(180000);
-  const save = async (name: string, filename: string): Promise<void> => {
-    const [file] = await Promise.all([page.waitForEvent("download"), button(page, name).click()]);
-    assert.equal(file.suggestedFilename(), filename);
-    await file.saveAs(join(files, filename));
+export async function runDevBrowser(options: DevOptions = {}): Promise<void> {
+  const app = await startDev(options);
+  const files = mkdtempSync(join(tmpdir(), "sv-dev-downloads-"));
+  const secret = new URLSearchParams(new URL(app.url).hash.slice(1)).get("session");
+  assert(secret !== null);
+  const shot = async (name: string, size = desktop): Promise<void> => {
+    const folder = process.env["SV_SCREENSHOTS"];
+    if (!opened || !folder) return;
+    const before = opened.viewportSize() ?? desktop;
+    await opened.setViewportSize(size);
+    // A capture in the same frame as a resize can show the old surface tiled.
+    await opened.evaluate(
+      () =>
+        new Promise((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(resolve));
+        }),
+    );
+    await opened.screenshot({ path: join(folder, "dev-" + name + ".png"), fullPage: true });
+    await opened.setViewportSize(before);
   };
-  /** The next request to this route gets a made-up answer and never reaches the service. */
-  const answer = async (path: string, status: number, error: string): Promise<void> => {
-    await page.route("**/api/" + path, (route) => route.fulfill({ status, json: { error } }), {
-      times: 1,
+  // The catch and finally blocks below reach the browser and its page through these.
+  let browser: Browser | undefined, opened: Page | undefined;
+  try {
+    browser = await launchBrowser(process.env["CHROMIUM"]);
+    const context = await browser.newContext({ viewport: desktop, acceptDownloads: true });
+    const page = await context.newPage();
+    opened = page;
+    const errors: string[] = [],
+      logged: string[] = [],
+      dialogs: string[] = [],
+      sent: { path: string; data: unknown }[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error") logged.push(message.text());
     });
-  };
-  /** The next reply of the close is edited on its way to the page. */
-  const tamper = async (edit: (evidence: Record<string, unknown>) => void): Promise<void> => {
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.type());
+      void dialog.dismiss();
+    });
+    page.on("request", (req) => {
+      const url = new URL(req.url());
+      if (url.protocol === "blob:") return;
+      if (url.origin !== app.origin || url.search || url.hash || req.url().includes(secret))
+        errors.push("unexpected-url");
+      if (req.method() !== "POST") return;
+      const body = req.postData();
+      if (
+        !body ||
+        /PRIVATE KEY|Leave blank|"(?:Yes|No|yes|no|openings|passphrase|choices|seed|marks)"/.test(
+          body,
+        )
+      )
+        errors.push("private-data");
+      sent.push({ path: url.pathname, data: parse(body ?? "null") });
+    });
+    let workers = 0;
+    page.on("worker", () => workers++);
+    page.setDefaultTimeout(180000);
+    const save = async (name: string, filename: string): Promise<void> => {
+      const [file] = await Promise.all([page.waitForEvent("download"), button(page, name).click()]);
+      assert.equal(file.suggestedFilename(), filename);
+      await file.saveAs(join(files, filename));
+    };
+    /** The next request to this route gets a made-up answer and never reaches the service. */
+    const answer = async (path: string, status: number, error: string): Promise<void> => {
+      await page.route("**/api/" + path, (route) => route.fulfill({ status, json: { error } }), {
+        times: 1,
+      });
+    };
+    /** The next reply of the close is edited on its way to the page. */
+    const tamper = async (edit: (evidence: Record<string, unknown>) => void): Promise<void> => {
+      await page.route(
+        "**/api/finish",
+        async (route) => {
+          const response = await route.fetch({ timeout: 180000 });
+          const json = fieldsOf(await response.json());
+          edit(json);
+          await route.fulfill({ response, json });
+        },
+        { times: 1 },
+      );
+    };
+
+    // Without the private link the page says how to get it, and why a reload lands here.
+    await page.goto(app.origin);
+    await page
+      .getByRole("heading", { level: 2, name: "Open the private link", exact: true })
+      .waitFor();
+    await sees(
+      page,
+      "This page keeps no copy of the link. After a reload, open it from the terminal again.",
+    );
+    await inspect(page, "developer link");
+
+    await page.goto(app.url);
+    await page
+      .getByRole("heading", { level: 2, name: "Step 1 of 4 · Set up One voter, two receipts" })
+      .waitFor();
+    assert.equal(page.url(), app.origin + "/");
+    assert.equal(await page.title(), "SafeVote · Local rehearsal");
+    const banner = page.getByRole("banner");
+    for (const text of ["SafeVote", "Developer rehearsal", "Local only"])
+      await banner.getByText(text, { exact: true }).waitFor();
+    await page
+      .getByRole("contentinfo")
+      .getByText(/^Synthetic election · One local process/)
+      .waitFor();
+    await progress(page, [], "Set up");
+    await explains(
+      page,
+      [/election code ties/, /voter list includes/, /checks the guardians’ proofs/],
+      /^Voter identity or ballot secrecy\./,
+    );
+    assert(!(await guards(page)), "nothing to lose before the rehearsal starts");
+    await inspect(page, "developer start");
+    await shot("start");
+
+    // A service that fails is not a failed check. The page names the status and the code.
+    await answer("start", 500, "rehearsal-failed");
+    await button(page, "Start rehearsal").click();
+    await stopped(
+      page,
+      "crashed",
+      "The local service failed",
+      "HTTP 500 · rehearsal-failed",
+      "The service could not complete this step. Look at the terminal that runs make dev.",
+    );
+    assert.equal(await button(page, "Start over").count(), 0, "the first step is its own restart");
+    await inspect(page, "developer service failure");
+
+    // Each part of a step is on screen before its work begins.
+    const seen = await observe(page);
+    await button(page, "Start rehearsal").click();
+    await stage(page, "Step 2 of 4 · First ballot " + question);
+    await checkProgress(seen, ["/api/start"], en["progress.election"]);
+    assert.equal(await page.getByRole("alert").count(), 0, "a new attempt clears the failure");
+    assert(await guards(page), "the active rehearsal cannot be resumed on reload");
+    await progress(page, ["Set up, done"], "Cast");
+    await explains(
+      page,
+      [/exact tracker it saved/, /checks the signatures on the election record/],
+      /^That this ballot is counted\./,
+    );
+    await inspect(page, "developer ballot");
+    assert.deepEqual(
+      sent.map(({ path }) => path),
+      ["/api/start", "/api/start"],
+    );
+    assert.deepEqual(item(sent, 1).data, {});
+
+    // An unanswered question is reported beside it. Nothing is sent.
+    assert(await button(page, "Cast ballot").isEnabled());
+    await button(page, "Cast ballot").click();
+    assert.equal(await page.locator("#choice-error").innerText(), "Choose one option to continue.");
+    assert.equal(await page.getByRole("radiogroup").getAttribute("aria-invalid"), "true");
+    assert(
+      await page
+        .getByRole("radio")
+        .first()
+        .evaluate((el) => el === document.activeElement),
+      "focus goes to the first option",
+    );
+    assert.equal(sent.length, 2);
+    await inspect(page, "developer ballot without a choice");
+    await page.getByLabel("Yes", { exact: true }).check();
+    assert.equal(await page.locator("#choice-error").count(), 0);
+
+    // Exercise the real worker's lifecycle guard before it can request a signature.
+    await page.evaluate(() => {
+      const Saved = globalThis.Worker;
+      globalThis.Worker = class extends Saved {
+        constructor(...args: ConstructorParameters<typeof Saved>) {
+          super(...args);
+          globalThis.Worker = Saved;
+          queueMicrotask(() => document.dispatchEvent(new Event("freeze")));
+        }
+      };
+    });
+    await button(page, "Cast ballot").click();
+    await stopped(
+      page,
+      "cancelled",
+      "Ballot preparation stopped",
+      undefined,
+      en["failure.cancelled.detail"],
+    );
+    assert.equal(sent.length, 2);
+    await checkProgress(seen, [], en["progress.cast"]);
+    await inspect(page, "developer interrupted preparation");
+
+    // Lose the acknowledgement after the real service accepts the vote.
+    // Intercept fetch only. A pending WebKit network route can also stall
+    // the local blob worker that must create the packet before this POST.
+    const accepted = page.waitForResponse("**/api/cast");
+    await page.evaluate(() => {
+      const send = globalThis.fetch;
+      globalThis.fetch = async (...call) => {
+        const target = call[0];
+        const path = new URL(target instanceof Request ? target.url : target, location.href)
+          .pathname;
+        if (path !== "/api/cast") return send(...call);
+        globalThis.fetch = send;
+        const reply = await send(...call);
+        await reply.arrayBuffer();
+        throw new TypeError("lost-acknowledgement");
+      };
+    });
+    await button(page, "Cast ballot").click();
+    await stopped(
+      page,
+      "silent",
+      "The local service did not answer",
+      undefined,
+      "Nothing answered at this address. See whether make dev is still running in its terminal. If it stopped, run it again and open the new link.",
+    );
+    assert.equal((await accepted).status(), 200);
+    await checkProgress(seen, ["/api/sign", "/api/cast"], en["progress.cast"]);
+    await sees(
+      page,
+      "The options are locked. A retry sends the same encrypted ballot again, so a lost reply cannot add a second one.",
+    );
+    assert(await page.getByLabel("No", { exact: true }).isDisabled());
+    await inspect(page, "developer retry");
+    await button(page, "Retry same ballot").click();
+    await stage(page, "Step 3 of 4 · Replacement ballot " + question);
+    const retried = sent.filter((r) => r.path === "/api/cast");
+    assert.equal(retried.length, 2);
+    assert.deepEqual(
+      retried[0],
+      retried[1],
+      "retry reuses the exact signed packet and original head",
+    );
+    await checkProgress(seen, ["/api/cast"], en["progress.retry"]);
+    await progress(page, ["Set up, done", "Cast, done"], "Replace");
+    await explains(
+      page,
+      [/signed key change for the same registration/, /recorded as revision 2/],
+      /^Which ballot counts/,
+    );
+    await page.setViewportSize({ width: 320, height: 740 });
+    await inspect(page, "developer replacement");
+    await shot("mobile", { width: 320, height: 740 });
+    await page.setViewportSize(desktop);
+
+    // An error thrown by the page’s own code is a bug. It is not shown as a failed check.
+    await page.evaluate(() => {
+      const source = globalThis.crypto;
+      Object.defineProperty(source, "getRandomValues", {
+        configurable: true,
+        value: () => {
+          Reflect.deleteProperty(source, "getRandomValues");
+          throw new TypeError("rehearsal-bug");
+        },
+      });
+    });
+    await page.getByLabel("No", { exact: true }).check();
+    const quiet = logged.length;
+    await button(page, "Cast replacement").click();
+    await stopped(
+      page,
+      "bug",
+      "The rehearsal itself failed",
+      "TypeError",
+      "Start over. If this happens again, report the step and error type without sharing the private link or your choices.",
+    );
+    assert(
+      !logged.slice(quiet).some((line) => line.includes("rehearsal-bug")),
+      "a failure never logs details from private ballot preparation",
+    );
+    assert(await page.getByLabel("No", { exact: true }).isEnabled(), "nothing was sealed");
+    assert.equal(sent.filter((r) => r.path === "/api/sign").length, 1);
+    await inspect(page, "developer bug");
+
+    // A stopped rehearsal can start again without a trip to the terminal.
+    const restarted = page.waitForResponse("**/api/start");
+    await button(page, "Start over").click();
+    await stage(page, "Step 2 of 4 · First ballot " + question);
+    assert.equal(await page.getByRole("alert").count(), 0);
+    assert.equal(item(sent, -1).path, "/api/start");
+    const secondRun = sent.length;
+    const election = fieldsOf(await (await restarted).json());
+    const pins = fieldsOf(election["pins"]);
+    const pin = textOf(pins["definition"]);
+    const code = textOf(pins["election"]);
+    assert.notEqual(pin, fieldsOf(item(sent, 2).data)["definition"]);
+    await started(seen);
+    await page.getByLabel("Yes", { exact: true }).check();
+    await button(page, "Cast ballot").click();
+    await stage(page, "Step 3 of 4 · Replacement ballot " + question);
+    await checkProgress(seen, ["/api/sign", "/api/cast"], en["progress.cast"]);
+    assert(
+      !(await page.getByLabel("Yes", { exact: true }).isChecked()),
+      "a fresh ballot each time",
+    );
+    await page.getByLabel("No", { exact: true }).check();
+    await button(page, "Cast replacement").click();
+    await stage(page, "Step 4 of 4 · Close and verify Both ballots were received.");
+    await checkProgress(seen, ["/api/replace", "/api/sign", "/api/cast"], en["progress.replace"]);
+    await progress(page, ["Set up, done", "Cast, done", "Replace, done"], "Verify");
+    await explains(
+      page,
+      [/checks the signed record/, /superseded and the second counted/, /rejects the changed copy/],
+      /^That the operators are independent\./,
+    );
+    assert.deepEqual(await page.locator(".tag").allInnerTexts(), ["Received", "Received"]);
+    await inspect(page, "developer close");
+    await started(seen);
+
+    // A refusal names the service’s own reason. An unlisted reason still reads as a refusal.
+    await answer("finish", 409, "busy");
+    await button(page, "Close and verify").click();
+    await stopped(
+      page,
+      "refused",
+      "The local service refused the request",
+      "HTTP 409 · busy",
+      "The service is still working on an earlier request. Wait a moment and try the step again.",
+    );
+    await inspect(page, "developer refusal");
+    await answer("finish", 400, "made-up-reason");
+    await button(page, "Close and verify").click();
+    await stopped(
+      page,
+      "refused",
+      "The local service refused the request",
+      "HTTP 400 · made-up-reason",
+      "The code is the service’s reason. Search the repository for it to read the rule.",
+    );
+
+    await answer("finish", 422, "check-failed");
+    await button(page, "Close and verify").click();
+    await stopped(
+      page,
+      "refused",
+      "The local service refused the request",
+      "HTTP 422 · check-failed",
+      "The local service found a problem with the election evidence. Do not rely on this result. Check the reason in the terminal.",
+    );
+
+    // Something in between can answer for the service, without its code or its JSON.
     await page.route(
       "**/api/finish",
-      async (route) => {
-        const response = await route.fetch({ timeout: 180000 });
-        const json = fieldsOf(await response.json());
-        edit(json);
-        await route.fulfill({ response, json });
-      },
+      (route) =>
+        route.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad gateway</h1>" }),
       { times: 1 },
     );
-  };
-
-  // Without the private link the page says how to get it, and why a reload lands here.
-  await page.goto(app.origin);
-  await page
-    .getByRole("heading", { level: 2, name: "Open the private link", exact: true })
-    .waitFor();
-  await sees(
-    page,
-    "This page keeps no copy of the link. After a reload, open it from the terminal again.",
-  );
-  await inspect(page, "developer link");
-
-  await page.goto(app.url);
-  await page
-    .getByRole("heading", { level: 2, name: "Step 1 of 4 · Set up One voter, two receipts" })
-    .waitFor();
-  assert.equal(page.url(), app.origin + "/");
-  assert.equal(await page.title(), "SafeVote · Local rehearsal");
-  const banner = page.getByRole("banner");
-  for (const text of ["SafeVote", "Developer rehearsal", "Local only"])
-    await banner.getByText(text, { exact: true }).waitFor();
-  await page
-    .getByRole("contentinfo")
-    .getByText(/^Synthetic election · One local process/)
-    .waitFor();
-  await progress(page, [], "Set up");
-  await explains(
-    page,
-    [/election code ties/, /voter list includes/, /checks the guardians’ proofs/],
-    /^Voter identity or ballot secrecy\./,
-  );
-  assert(!(await guards(page)), "nothing to lose before the rehearsal starts");
-  await inspect(page, "developer start");
-  await shot("start");
-
-  // A service that fails is not a failed check. The page names the status and the code.
-  await answer("start", 500, "rehearsal-failed");
-  await button(page, "Start rehearsal").click();
-  await stopped(
-    page,
-    "crashed",
-    "The local service failed",
-    "HTTP 500 · rehearsal-failed",
-    "The service could not complete this step. Look at the terminal that runs make dev.",
-  );
-  assert.equal(await button(page, "Start over").count(), 0, "the first step is its own restart");
-  await inspect(page, "developer service failure");
-
-  // Each part of a step is on screen before its work begins.
-  const seen = await observe(page);
-  await button(page, "Start rehearsal").click();
-  await stage(page, "Step 2 of 4 · First ballot " + question);
-  await checkProgress(seen, ["/api/start"], en["progress.election"]);
-  assert.equal(await page.getByRole("alert").count(), 0, "a new attempt clears the failure");
-  assert(await guards(page), "the active rehearsal cannot be resumed on reload");
-  await progress(page, ["Set up, done"], "Cast");
-  await explains(
-    page,
-    [/exact tracker it saved/, /checks the signatures on the election record/],
-    /^That this ballot is counted\./,
-  );
-  await inspect(page, "developer ballot");
-  assert.deepEqual(
-    sent.map(({ path }) => path),
-    ["/api/start", "/api/start"],
-  );
-  assert.deepEqual(item(sent, 1).data, {});
-
-  // An unanswered question is reported beside it. Nothing is sent.
-  assert(await button(page, "Cast ballot").isEnabled());
-  await button(page, "Cast ballot").click();
-  assert.equal(await page.locator("#choice-error").innerText(), "Choose one option to continue.");
-  assert.equal(await page.getByRole("radiogroup").getAttribute("aria-invalid"), "true");
-  assert(
-    await page
-      .getByRole("radio")
-      .first()
-      .evaluate((el) => el === document.activeElement),
-    "focus goes to the first option",
-  );
-  assert.equal(sent.length, 2);
-  await inspect(page, "developer ballot without a choice");
-  await page.getByLabel("Yes", { exact: true }).check();
-  assert.equal(await page.locator("#choice-error").count(), 0);
-
-  // Exercise the real worker's lifecycle guard before it can request a signature.
-  await page.evaluate(() => {
-    const Saved = globalThis.Worker;
-    globalThis.Worker = class extends Saved {
-      constructor(...args: ConstructorParameters<typeof Saved>) {
-        super(...args);
-        globalThis.Worker = Saved;
-        queueMicrotask(() => document.dispatchEvent(new Event("freeze")));
-      }
-    };
-  });
-  await button(page, "Cast ballot").click();
-  await stopped(
-    page,
-    "cancelled",
-    "Ballot preparation stopped",
-    undefined,
-    en["failure.cancelled.detail"],
-  );
-  assert.equal(sent.length, 2);
-  await checkProgress(seen, [], en["progress.cast"]);
-  await inspect(page, "developer interrupted preparation");
-
-  // Lose the acknowledgement after the real service accepts the vote.
-  // Intercept fetch only. A pending WebKit network route can also stall
-  // the local blob worker that must create the packet before this POST.
-  const accepted = page.waitForResponse("**/api/cast");
-  await page.evaluate(() => {
-    const send = globalThis.fetch;
-    globalThis.fetch = async (...call) => {
-      const target = call[0];
-      const path = new URL(target instanceof Request ? target.url : target, location.href).pathname;
-      if (path !== "/api/cast") return send(...call);
-      globalThis.fetch = send;
-      const reply = await send(...call);
-      await reply.arrayBuffer();
-      throw new TypeError("lost-acknowledgement");
-    };
-  });
-  await button(page, "Cast ballot").click();
-  await stopped(
-    page,
-    "silent",
-    "The local service did not answer",
-    undefined,
-    "Nothing answered at this address. See whether make dev is still running in its terminal. If it stopped, run it again and open the new link.",
-  );
-  assert.equal((await accepted).status(), 200);
-  await checkProgress(seen, ["/api/sign", "/api/cast"], en["progress.cast"]);
-  await sees(
-    page,
-    "The options are locked. A retry sends the same encrypted ballot again, so a lost reply cannot add a second one.",
-  );
-  assert(await page.getByLabel("No", { exact: true }).isDisabled());
-  await inspect(page, "developer retry");
-  await button(page, "Retry same ballot").click();
-  await stage(page, "Step 3 of 4 · Replacement ballot " + question);
-  const retried = sent.filter((r) => r.path === "/api/cast");
-  assert.equal(retried.length, 2);
-  assert.deepEqual(
-    retried[0],
-    retried[1],
-    "retry reuses the exact signed packet and original head",
-  );
-  await checkProgress(seen, ["/api/cast"], en["progress.retry"]);
-  await progress(page, ["Set up, done", "Cast, done"], "Replace");
-  await explains(
-    page,
-    [/signed key change for the same registration/, /recorded as revision 2/],
-    /^Which ballot counts/,
-  );
-  await page.setViewportSize({ width: 320, height: 740 });
-  await inspect(page, "developer replacement");
-  await shot("mobile", { width: 320, height: 740 });
-  await page.setViewportSize(desktop);
-
-  // An error thrown by the page’s own code is a bug. It is not shown as a failed check.
-  await page.evaluate(() => {
-    const source = globalThis.crypto;
-    Object.defineProperty(source, "getRandomValues", {
-      configurable: true,
-      value: () => {
-        Reflect.deleteProperty(source, "getRandomValues");
-        throw new TypeError("rehearsal-bug");
-      },
-    });
-  });
-  await page.getByLabel("No", { exact: true }).check();
-  const quiet = logged.length;
-  await button(page, "Cast replacement").click();
-  await stopped(
-    page,
-    "bug",
-    "The rehearsal itself failed",
-    "TypeError",
-    "Start over. If this happens again, report the step and error type without sharing the private link or your choices.",
-  );
-  assert(
-    !logged.slice(quiet).some((line) => line.includes("rehearsal-bug")),
-    "a failure never logs details from private ballot preparation",
-  );
-  assert(await page.getByLabel("No", { exact: true }).isEnabled(), "nothing was sealed");
-  assert.equal(sent.filter((r) => r.path === "/api/sign").length, 1);
-  await inspect(page, "developer bug");
-
-  // A stopped rehearsal can start again without a trip to the terminal.
-  const restarted = page.waitForResponse("**/api/start");
-  await button(page, "Start over").click();
-  await stage(page, "Step 2 of 4 · First ballot " + question);
-  assert.equal(await page.getByRole("alert").count(), 0);
-  assert.equal(item(sent, -1).path, "/api/start");
-  const secondRun = sent.length;
-  const election = fieldsOf(await (await restarted).json());
-  const pins = fieldsOf(election["pins"]);
-  const pin = textOf(pins["definition"]);
-  const code = textOf(pins["election"]);
-  assert.notEqual(pin, fieldsOf(item(sent, 2).data)["definition"]);
-  await started(seen);
-  await page.getByLabel("Yes", { exact: true }).check();
-  await button(page, "Cast ballot").click();
-  await stage(page, "Step 3 of 4 · Replacement ballot " + question);
-  await checkProgress(seen, ["/api/sign", "/api/cast"], en["progress.cast"]);
-  assert(!(await page.getByLabel("Yes", { exact: true }).isChecked()), "a fresh ballot each time");
-  await page.getByLabel("No", { exact: true }).check();
-  await button(page, "Cast replacement").click();
-  await stage(page, "Step 4 of 4 · Close and verify Both ballots were received.");
-  await checkProgress(seen, ["/api/replace", "/api/sign", "/api/cast"], en["progress.replace"]);
-  await progress(page, ["Set up, done", "Cast, done", "Replace, done"], "Verify");
-  await explains(
-    page,
-    [/checks the signed record/, /superseded and the second counted/, /rejects the changed copy/],
-    /^That the operators are independent\./,
-  );
-  assert.deepEqual(await page.locator(".tag").allInnerTexts(), ["Received", "Received"]);
-  await inspect(page, "developer close");
-  await started(seen);
-
-  // A refusal names the service’s own reason. An unlisted reason still reads as a refusal.
-  await answer("finish", 409, "busy");
-  await button(page, "Close and verify").click();
-  await stopped(
-    page,
-    "refused",
-    "The local service refused the request",
-    "HTTP 409 · busy",
-    "The service is still working on an earlier request. Wait a moment and try the step again.",
-  );
-  await inspect(page, "developer refusal");
-  await answer("finish", 400, "made-up-reason");
-  await button(page, "Close and verify").click();
-  await stopped(
-    page,
-    "refused",
-    "The local service refused the request",
-    "HTTP 400 · made-up-reason",
-    "The code is the service’s reason. Search the repository for it to read the rule.",
-  );
-
-  await answer("finish", 422, "check-failed");
-  await button(page, "Close and verify").click();
-  await stopped(
-    page,
-    "refused",
-    "The local service refused the request",
-    "HTTP 422 · check-failed",
-    "The local service found a problem with the election evidence. Do not rely on this result. Check the reason in the terminal.",
-  );
-
-  // Something in between can answer for the service, without its code or its JSON.
-  await page.route(
-    "**/api/finish",
-    (route) =>
-      route.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad gateway</h1>" }),
-    { times: 1 },
-  );
-  await button(page, "Close and verify").click();
-  await stopped(
-    page,
-    "crashed",
-    "The local service failed",
-    "HTTP 502",
-    "The service could not complete this step. Look at the terminal that runs make dev.",
-  );
-
-  // An HTTP success with invalid binary evidence is a browser verification failure.
-  await tamper((reply) => {
-    reply["tally"] = Buffer.from("SVT1").toString("base64");
-  });
-  await button(page, "Close and verify").click();
-  await stopped(
-    page,
-    "check",
-    "A check failed",
-    "invalid-wire",
-    "The code is the name of the check in the browser’s verifier. Search the repository for it to read the rule.",
-  );
-  assert.equal(await page.getByText("Original record verified", { exact: true }).count(), 0);
-  await inspect(page, "developer failed check");
-  let submitted: Buffer | undefined;
-  await tamper((reply) => {
-    const packet = Buffer.from(textOf(reply["tally"]), "base64");
-    submitted = Buffer.from(packet);
-    packet[packet.length - 1] = packet.readUInt8(packet.length - 1) ^ 1;
-    reply["tally"] = packet.toString("base64");
-  });
-  await button(page, "Close and verify").click();
-  await stopped(
-    page,
-    "check",
-    "A check failed",
-    "row.body-digest",
-    "The code is the name of the check in the browser’s verifier. Search the repository for it to read the rule.",
-  );
-  assert.equal(await page.getByText("Original record verified", { exact: true }).count(), 0);
-  assert(await guards(page), "a stopped close still holds both receipts");
-  await started(seen);
-
-  const beforeRecounts = workers;
-  await button(page, "Close and verify").click();
-  await stage(page, "Verified by Lean in your browser Only your replacement counted.");
-  assert.equal(workers - beforeRecounts, 2, "each Lean verification gets a fresh worker");
-  await checkProgress(seen, ["/api/finish"], en["progress.close"]);
-  await page.getByRole("heading", { name: "Changed record rejected", exact: true }).waitFor();
-  assert.equal(await page.getByRole("alert").count(), 0);
-  await progress(page, ["Set up, done", "Cast, done", "Replace, done", "Verify, done"], undefined);
-  const totals = page.getByRole("table", { name: question, exact: true });
-  assert.deepEqual(await totals.getByRole("columnheader").allInnerTexts(), ["Option", "Votes"]);
-  assert.deepEqual(await totals.getByRole("rowheader").allInnerTexts(), [
-    "No",
-    "Yes",
-    "Leave blank",
-  ]);
-  assert.deepEqual(await totals.getByRole("cell").allInnerTexts(), ["1", "0", "0"]);
-  assert.deepEqual(await page.locator(".tag").allInnerTexts(), ["Superseded", "Counted"]);
-  assert(!(await guards(page)), "the result can be left");
-  await inspect(page, "developer evidence");
-  await shot("result", documented);
-  for (const { path, data } of sent) requestShape(path, data);
-  const completed = sent.slice(secondRun);
-  assert.deepEqual(
-    completed.filter((r) => r.path !== "/api/finish").map((r) => r.path),
-    ["/api/sign", "/api/cast", "/api/replace", "/api/sign", "/api/cast"],
-  );
-  const closes = completed.filter((r) => r.path === "/api/finish");
-  assert.equal(closes.length, 7);
-  for (const request of closes) assert.deepEqual(request, closes[0]);
-  for (const request of completed) assert.equal(fieldsOf(request.data)["definition"], pin);
-  assert.deepEqual(
-    completed.filter((r) => r.path === "/api/sign").map((r) => fieldsOf(r.data)["revision"]),
-    [1, 2],
-  );
-  assert.deepEqual(
-    completed
-      .slice(0, 6)
-      .filter((r) => r.path !== "/api/sign")
-      .map((r) => fieldsOf(fieldsOf(r.data)["head"])["size"]),
-    [7, 8, 9, 10],
-  );
-  // The election code is shown under that name, and the verifier command carries it.
-  await page.locator("summary", { hasText: "Election code" }).click();
-  await page.locator("summary", { hasText: "Run the Lean verifier" }).click();
-  await sees(page, code);
-  await sees(page, pin);
-  await sees(
-    page,
-    ".lake/build/bin/safevote verify-disposition test " + pin + " " + code + " < original.svt",
-  );
-  await inspect(page, "developer files");
-  await save("Save receipt 1", "receipt-1.json");
-  await save("Save receipt 2", "receipt-2.json");
-  await save("Download original record", "original.svt");
-  await save("Download changed copy", "changed.svt");
-  const original = readFileSync(join(files, "original.svt"));
-  assert(
-    submitted && original.equals(submitted),
-    "close retries returned the same witnessed tally",
-  );
-  const changed = readFileSync(join(files, "changed.svt"));
-  assert.equal(changed.length, original.length);
-  assert.equal(changed.filter((b, i) => b !== original[i]).length, 1);
-  assert.equal(disposition(pin, code, changed, true), "refuse row.body-digest");
-  const report = fieldsOf(parse(disposition(pin, code, original)));
-  assert.equal(report["counted"], 1);
-  const ballots = itemsOf(report["ballots"]);
-  assert.equal(ballots.length, 2);
-  const trackers = await page.locator(".tracker code").allInnerTexts();
-  for (const [i, at] of [7, 9].entries()) {
-    const receipt = fieldsOf(
-      parse(readFileSync(join(files, "receipt-" + (i + 1) + ".json"), "utf8")),
+    await button(page, "Close and verify").click();
+    await stopped(
+      page,
+      "crashed",
+      "The local service failed",
+      "HTTP 502",
+      "The service could not complete this step. Look at the terminal that runs make dev.",
     );
-    const tracker = textOf(receipt["tracker"]);
-    assert.match(tracker, /^[a-f0-9]{64}$/);
-    assert.deepEqual(receipt, { pin, code, revision: i + 1, tracker });
-    assert.deepEqual(item(ballots, i), {
-      position: at,
-      revision: i + 1,
-      tracker,
-      counted: i === 1,
-    });
-    assert.equal(trackers[i], tracker, "each receipt shows its tracker");
-  }
-  assert.deepEqual(await page.locator(".tracker span").allInnerTexts(), ["Tracker", "Tracker"]);
-  assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
-  const again = page.waitForResponse("**/api/start");
-  await button(page, "Start another rehearsal").click();
-  await stage(page, "Step 2 of 4 · First ballot " + question);
-  const nextPins = fieldsOf(fieldsOf(await (await again).json())["pins"]);
-  assert.notEqual(nextPins["definition"], pin);
-  assert.notEqual(nextPins["election"], code);
-  assert.equal(await page.getByText("Superseded", { exact: true }).count(), 0);
-  assert.deepEqual(errors, []);
-  assert.deepEqual(dialogs, [], "the page asks nothing through a browser dialog");
 
-  // A real reload asks first. Chromium is the engine whose headless build shows the question.
-  if (chosenEngine() === "chromium") {
-    await page.getByLabel("Yes", { exact: true }).check();
-    const asked = page.waitForEvent("dialog");
-    // The person stays, so this reload never completes. It ends when the page is closed.
-    const reload = page.reload().catch(() => null);
-    assert.equal((await asked).type(), "beforeunload");
-    assert(await page.getByLabel("Yes", { exact: true }).isChecked(), "staying keeps the ballot");
-    await page.close();
-    await reload;
-    opened = undefined;
+    // An HTTP success with invalid binary evidence is a browser verification failure.
+    await tamper((reply) => {
+      reply["tally"] = Buffer.from("SVT1").toString("base64");
+    });
+    await button(page, "Close and verify").click();
+    await stopped(
+      page,
+      "check",
+      "A check failed",
+      "invalid-wire",
+      "The code is the name of the check in the browser’s verifier. Search the repository for it to read the rule.",
+    );
+    assert.equal(await page.getByText("Original record verified", { exact: true }).count(), 0);
+    await inspect(page, "developer failed check");
+    let submitted: Buffer | undefined;
+    await tamper((reply) => {
+      const packet = Buffer.from(textOf(reply["tally"]), "base64");
+      submitted = Buffer.from(packet);
+      packet[packet.length - 1] = packet.readUInt8(packet.length - 1) ^ 1;
+      reply["tally"] = packet.toString("base64");
+    });
+    await button(page, "Close and verify").click();
+    await stopped(
+      page,
+      "check",
+      "A check failed",
+      "row.body-digest",
+      "The code is the name of the check in the browser’s verifier. Search the repository for it to read the rule.",
+    );
+    assert.equal(await page.getByText("Original record verified", { exact: true }).count(), 0);
+    assert(await guards(page), "a stopped close still holds both receipts");
+    await started(seen);
+
+    const beforeRecounts = workers;
+    await button(page, "Close and verify").click();
+    await stage(page, "Verified by Lean in your browser Only your replacement counted.");
+    assert.equal(workers - beforeRecounts, 2, "each Lean verification gets a fresh worker");
+    await checkProgress(seen, ["/api/finish"], en["progress.close"]);
+    await page.getByRole("heading", { name: "Changed record rejected", exact: true }).waitFor();
+    assert.equal(await page.getByRole("alert").count(), 0);
+    await progress(
+      page,
+      ["Set up, done", "Cast, done", "Replace, done", "Verify, done"],
+      undefined,
+    );
+    const totals = page.getByRole("table", { name: question, exact: true });
+    assert.deepEqual(await totals.getByRole("columnheader").allInnerTexts(), ["Option", "Votes"]);
+    assert.deepEqual(await totals.getByRole("rowheader").allInnerTexts(), [
+      "No",
+      "Yes",
+      "Leave blank",
+    ]);
+    assert.deepEqual(await totals.getByRole("cell").allInnerTexts(), ["1", "0", "0"]);
+    assert.deepEqual(await page.locator(".tag").allInnerTexts(), ["Superseded", "Counted"]);
+    assert(!(await guards(page)), "the result can be left");
+    await inspect(page, "developer evidence");
+    await shot("result", documented);
+    for (const { path, data } of sent) requestShape(path, data);
+    const completed = sent.slice(secondRun);
+    assert.deepEqual(
+      completed.filter((r) => r.path !== "/api/finish").map((r) => r.path),
+      ["/api/sign", "/api/cast", "/api/replace", "/api/sign", "/api/cast"],
+    );
+    const closes = completed.filter((r) => r.path === "/api/finish");
+    assert.equal(closes.length, 7);
+    for (const request of closes) assert.deepEqual(request, closes[0]);
+    for (const request of completed) assert.equal(fieldsOf(request.data)["definition"], pin);
+    assert.deepEqual(
+      completed.filter((r) => r.path === "/api/sign").map((r) => fieldsOf(r.data)["revision"]),
+      [1, 2],
+    );
+    assert.deepEqual(
+      completed
+        .slice(0, 6)
+        .filter((r) => r.path !== "/api/sign")
+        .map((r) => fieldsOf(fieldsOf(r.data)["head"])["size"]),
+      [7, 8, 9, 10],
+    );
+    // The election code is shown under that name, and the verifier command carries it.
+    await page.locator("summary", { hasText: "Election code" }).click();
+    await page.locator("summary", { hasText: "Run the Lean verifier" }).click();
+    await sees(page, code);
+    await sees(page, pin);
+    await sees(
+      page,
+      ".lake/build/bin/safevote verify-disposition test " + pin + " " + code + " < original.svt",
+    );
+    await inspect(page, "developer files");
+    await save("Save receipt 1", "receipt-1.json");
+    await save("Save receipt 2", "receipt-2.json");
+    await save("Download original record", "original.svt");
+    await save("Download changed copy", "changed.svt");
+    const original = readFileSync(join(files, "original.svt"));
+    assert(
+      submitted && original.equals(submitted),
+      "close retries returned the same witnessed tally",
+    );
+    const changed = readFileSync(join(files, "changed.svt"));
+    assert.equal(changed.length, original.length);
+    assert.equal(changed.filter((b, i) => b !== original[i]).length, 1);
+    assert.equal(disposition(pin, code, changed, true), "refuse row.body-digest");
+    const report = fieldsOf(parse(disposition(pin, code, original)));
+    assert.equal(report["counted"], 1);
+    const ballots = itemsOf(report["ballots"]);
+    assert.equal(ballots.length, 2);
+    const trackers = await page.locator(".tracker code").allInnerTexts();
+    for (const [i, at] of [7, 9].entries()) {
+      const receipt = fieldsOf(
+        parse(readFileSync(join(files, "receipt-" + (i + 1) + ".json"), "utf8")),
+      );
+      const tracker = textOf(receipt["tracker"]);
+      assert.match(tracker, /^[a-f0-9]{64}$/);
+      assert.deepEqual(receipt, { pin, code, revision: i + 1, tracker });
+      assert.deepEqual(item(ballots, i), {
+        position: at,
+        revision: i + 1,
+        tracker,
+        counted: i === 1,
+      });
+      assert.equal(trackers[i], tracker, "each receipt shows its tracker");
+    }
+    assert.deepEqual(await page.locator(".tracker span").allInnerTexts(), ["Tracker", "Tracker"]);
+    assert.deepEqual(
+      await page.evaluate(() => [localStorage.length, sessionStorage.length]),
+      [0, 0],
+    );
+    const again = page.waitForResponse("**/api/start");
+    await button(page, "Start another rehearsal").click();
+    await stage(page, "Step 2 of 4 · First ballot " + question);
+    const nextPins = fieldsOf(fieldsOf(await (await again).json())["pins"]);
+    assert.notEqual(nextPins["definition"], pin);
+    assert.notEqual(nextPins["election"], code);
+    assert.equal(await page.getByText("Superseded", { exact: true }).count(), 0);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(dialogs, [], "the page asks nothing through a browser dialog");
+
+    // A real reload asks first. Chromium is the engine whose headless build shows the question.
+    if (chosenEngine() === "chromium") {
+      await page.getByLabel("Yes", { exact: true }).check();
+      const asked = page.waitForEvent("dialog");
+      // The person stays, so this reload never completes. It ends when the page is closed.
+      const reload = page.reload().catch(() => null);
+      assert.equal((await asked).type(), "beforeunload");
+      assert(await page.getByLabel("Yes", { exact: true }).isChecked(), "staying keeps the ballot");
+      await page.close();
+      await reload;
+      opened = undefined;
+    }
+    console.log(
+      "Developer rehearsal, service failures, encrypted retry, key replacement, verified dispositions and tamper rejection passed.",
+    );
+  } catch (error) {
+    if (opened) {
+      console.error((await opened.locator("body").innerText()).slice(0, 900));
+      await shot("failure");
+    }
+    throw error;
+  } finally {
+    await browser?.close();
+    await app.close();
+    await app.close();
+    rmSync(files, { recursive: true, force: true });
   }
-  console.log(
-    "Developer rehearsal, service failures, encrypted retry, key replacement, verified dispositions and tamper rejection passed.",
-  );
-} catch (error) {
-  if (opened) {
-    console.error((await opened.locator("body").innerText()).slice(0, 900));
-    await shot("failure");
-  }
-  throw error;
-} finally {
-  await browser?.close();
-  await app.close();
-  await app.close();
-  rmSync(files, { recursive: true, force: true });
 }
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) await runDevBrowser();

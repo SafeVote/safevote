@@ -127,19 +127,29 @@ jobs:
         if: ${{ !cancelled() && matrix.suite == 'service' && steps.build.outcome == 'success' }}
         run: make spec-test
       - name: Locate PostgreSQL server binaries
-        if: ${{ !cancelled() && matrix.suite == 'service' && steps.build.outcome == 'success' }}
+        id: postgres
+        if: ${{ !cancelled() && (matrix.suite == 'service' || matrix.suite == 'browsers') && steps.build.outcome == 'success' }}
         run: |
-          dir=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1 || true)
+          postgres_server_bin() {
+            for bin in /usr/lib/postgresql/*/bin; do
+              if [ -x "$bin/initdb" ] && [ -x "$bin/pg_ctl" ]; then
+                printf '%s\n' "$bin"
+              fi
+            done | sort -V | tail -n 1
+          }
+          dir=$(postgres_server_bin)
           if [ -z "$dir" ]; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends postgresql
-            dir=$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -n 1)
+            dir=$(postgres_server_bin)
           fi
+          test -n "$dir"
           echo "PG_BINDIR=$dir" >> "$GITHUB_ENV"
       - name: Hosted intake and recovery on disposable PostgreSQL clusters
         if: ${{ !cancelled() && matrix.suite == 'service' && steps.build.outcome == 'success' }}
         run: make hosted-test
       - name: Locate a Chromium browser
+        id: chromium
         if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
         run: |
           bin=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
@@ -147,6 +157,9 @@ jobs:
           echo "BROWSER_BIN=$bin" >> "$GITHUB_ENV"
           # Ubuntu restricts unprivileged user namespaces, which the browser sandbox needs.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Hosted Format 2 journey in Chromium on disposable PostgreSQL
+        if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.postgres.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        run: SV_ENGINE=chromium make hosted-format2-browser-test
       - name: Voter, organizer and practice desk journeys
         if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
         run: make dev-test desk-browser-test remote-browser-test hosted-browser-test
@@ -167,6 +180,7 @@ jobs:
           path: build/screens
           if-no-files-found: ignore
       - name: Install Playwright's WebKit
+        id: webkit
         if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
         timeout-minutes: 20
         run: |
@@ -180,6 +194,9 @@ jobs:
             sudo dpkg --configure -a || true
           done
           exit 1
+      - name: Hosted Format 2 journey in WebKit on disposable PostgreSQL
+        if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.postgres.outcome == 'success' && steps.webkit.outcome == 'success' }}
+        run: SV_ENGINE=webkit make hosted-format2-browser-test
       - name: Voter, practice desk and rehearsal journeys in WebKit
         if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
         run: make engines-test

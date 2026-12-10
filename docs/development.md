@@ -12,6 +12,12 @@ Save both receipts and the original and changed records. Expand **Run the Lean v
 
 Run `make dev-test` for service and browser checks. Use `SV_ENGINE=webkit make dev-test` for the other browser engine. `make dev-web` only rebuilds the developer page and its dependencies.
 
+### Check the PostgreSQL path
+
+Use `make hosted-format2-test` for the service and HTTP role checks. Set `PG_BINDIR` to a local PostgreSQL server bin directory containing `initdb` and `pg_ctl` if `pg_config` cannot find them. The harness starts a disposable cluster with no TCP listener. Run as an ordinary user.
+
+Run `make hosted-format2-browser-test` for the same guided rehearsal against PostgreSQL. Use `SV_ENGINE=webkit make hosted-format2-browser-test` for WebKit. The test shuts the service down, opens a new pool, disables every signing callback and compares both signed artifacts byte for byte. This tests recovery of a completed election. It does not recover a browser draft or the private keys of an unfinished election.
+
 ## Pick a starting point
 
 | Command | What it does | What it stores |
@@ -28,7 +34,7 @@ Run `make dev-test` for service and browser checks. Use `SV_ENGINE=webkit make d
 | `make wasm-profile` | [Measure core time](../wasm/README.md#profile-the-core-locally) for sealing, checking, challenging and recounting the public example. Node 24 is enough to run the probe after compilation. | Pinned build tools and native Lean output. The instrumented Wasm module is deleted after the run. |
 | `make wasm-seal-benchmark` and `make wasm-recount-benchmark` | Time [ballot preparation](../wasm/benchmark-seal.md) or inspect [recount progress and memory](../wasm/benchmark-recount.md) in an offline browser. Use `CHROMIUM` or install WebKit with `make browser-engines` and set `SV_ENGINE=webkit`. | Build products and browser dependencies. The measurements go to standard output. |
 | `make reproduce` | Build the current commit twice from nothing and compare the SHA-256 of every shipped file. [Reproducible builds](reproducible-builds.md) says what a pass proves. | Two temporary copies, removed after a pass. The manifest and both build logs under `build/reproduce/`. |
-| `make check` | Run the gate for every TypeScript change: `make format-check`, `make lint` and `make typecheck`. | Locked npm dependencies under each `node_modules/`. |
+| `make check` | Check formatting, lint, types and the [hosted service import graph](../scripts/check-format2-service.ts). | Locked npm dependencies under each `node_modules/`. |
 | `make screens` | Serve every component and screen as a [story](interfaces.md#sample-states-and-stories) at `http://127.0.0.1:6006`. The page redraws as you edit. | Locked Storybook packages under `ui/storybook/node_modules/`, about 130 MB. The shipped pages do not use them. |
 | `make video-preview` | Play the [explainer film](../video/README.md) at `http://127.0.0.1:4173/` and redraw it as you edit. `make video` renders it with a Chromium-family browser and ffmpeg. | The page, pictures and video under `build/video/`. |
 | `make format` | Rewrite TypeScript and CSS in the project style with oxfmt. | Changes tracked source files in place. |
