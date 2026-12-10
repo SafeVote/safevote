@@ -1,7 +1,7 @@
 // Whole-election cases for the actual offline worker. A bounded generated roll
 // exercises state across many chunks. No test attempts to exhaust the host.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import type { Page } from "../tests/browser.ts";
 import { B } from "../remote/shared.ts";
 import { buildStreamedRoll, type KeyPool } from "../tests/fuzz/corpus.ts";
@@ -63,13 +63,17 @@ export async function checkElectionLimits(
     });
   }
   const expected = trials.map((trial) => {
-    const native = spawnSync(".lake/build/bin/safevote", ["recount", trial.pin], {
-      encoding: "utf8",
-      input: (trial.prefix ? prefix : "") + trial.tail,
-    });
-    assert.equal(native.status, trial.error === null ? 0 : 1, native.stderr);
+    const native = runPublicVerifier(
+      ".lake/build/bin/safevote",
+      ["recount", trial.pin],
+      Buffer.from((trial.prefix ? prefix : "") + trial.tail),
+      1 << 20,
+    );
+    if (native.error) throw native.error;
+    assert.equal(native.status, trial.error === null ? 0 : 1, native.stderr.toString());
+    const reply = native.stdout.toString();
     assert.deepEqual(
-      parse(native.stdout),
+      parse(reply),
       trial.error === null
         ? {
             ok: true,
@@ -78,7 +82,7 @@ export async function checkElectionLimits(
           }
         : { ok: false, version: 1, error: trial.error },
     );
-    return native.stdout.trimEnd();
+    return reply.trimEnd();
   });
   // Send the large common prefix once. An odd chunk size cuts across key rows.
   // An immediate refusal must stop the source before its next pull.

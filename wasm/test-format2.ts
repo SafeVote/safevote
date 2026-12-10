@@ -1,9 +1,9 @@
 // Only public inputs cross into the offline browser. Check all reported
 // lengths, refusal codes, leaf bytes and proof decisions against native Lean.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { build } from "esbuild";
+import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { districtsFixture } from "../tests/districts-fixture.ts";
 import { tallyFixture } from "../tests/tally-fixture.ts";
 import { type Page, chosenEngine, launchBrowser } from "../tests/browser.ts";
@@ -30,11 +30,13 @@ async function testTally(page: Page, wasm: string, thread: string): Promise<void
   const { pin: definition, election, valid, wrongTotal, empty } = tallyFixture();
   const districts = districtsFixture();
   const oracle = (input: Buffer, refusal?: string, pin = definition, code = election) => {
-    const { status, stdout, stderr } = spawnSync(
+    const { status, stdout, stderr, error } = runPublicVerifier(
       ".lake/build/bin/safevote",
       ["verify-tally", "test", pin, code],
-      { input },
+      input,
+      1 << 20,
     );
+    if (error) throw error;
     assert.equal(status, refusal ? 1 : 0, stderr.toString());
     assert.equal(stdout.at(-1), 10);
     const reply = stdout.subarray(0, -1);
