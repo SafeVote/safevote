@@ -103,6 +103,125 @@ export async function checkElectionLimits(
         }
         results.push(await globalThis.SafeVoteLean.recount(moduleBytes, trial.pin, stream()));
       }
+      const api = globalThis.SafeVoteLean;
+      const testPin = cases[0]?.pin;
+      if (!testPin) throw Error("missing test pin");
+      const Original = Worker;
+      let started = 0;
+      let terminated = 0;
+      globalThis.Worker = class extends Original {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+          started++;
+        }
+        override terminate() {
+          terminated++;
+          super.terminate();
+        }
+      };
+      const rejected = async (request: Promise<string>, message: string): Promise<void> => {
+        const refused = await request.then(
+          () => false,
+          (err: unknown) => err instanceof Error && err.message === message,
+        );
+        if (!refused) throw Error("expected host refusal " + message);
+        if (terminated !== started) throw Error("worker survived " + message);
+      };
+      try {
+        for (const invalid of [-1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])
+          await rejected(
+            api.recount(moduleBytes, testPin, roll, undefined, undefined, invalid),
+            "invalid-record-budget",
+          );
+        await rejected(
+          api.recount(moduleBytes, testPin, roll, undefined, undefined, roll.length - 1),
+          "record-budget-exceeded",
+        );
+        if (started !== 0) throw Error("worker started before budget checks");
+        // Recheck the charged length when the worker asks for the record.
+        if (typeof ArrayBuffer.prototype.resize === "function") {
+          const growing = new ArrayBuffer(1, { maxByteLength: 2 });
+          const startedRead = api.recount(
+            moduleBytes,
+            testPin,
+            new Uint8Array(growing),
+            undefined,
+            undefined,
+            1,
+          );
+          growing.resize(2);
+          await rejected(startedRead, "record-budget-exceeded");
+        }
+        for (const budget of [0, Number.MAX_SAFE_INTEGER]) {
+          const empty = await api.recount(
+            moduleBytes,
+            testPin,
+            new Uint8Array(),
+            undefined,
+            undefined,
+            budget,
+          );
+          if (empty !== JSON.stringify({ error: "empty-record", ok: false, version: 1 }))
+            throw Error("empty input changed verdict");
+        }
+
+        let closed = 0;
+        let reachedLimit = false;
+        async function* overrun(): AsyncGenerator<Uint8Array> {
+          try {
+            // The first nonempty view crosses the host's internal 64 KiB split.
+            yield new Uint8Array(api.maxChunkBytes + 3).subarray(1, api.maxChunkBytes + 2);
+            yield new Uint8Array();
+            yield roll.subarray(0, 1);
+            reachedLimit = true;
+            yield roll.subarray(0, 1);
+            throw Error("read after overrun");
+          } finally {
+            closed++;
+          }
+        }
+        await rejected(
+          api.recount(moduleBytes, testPin, overrun(), undefined, undefined, api.maxChunkBytes + 2),
+          "record-budget-exceeded",
+        );
+        if (!reachedLimit || closed !== 1) throw Error("incorrect overrun boundary or cleanup");
+
+        // A stalled next and even a stalled return cannot delay abort or worker disposal.
+        const controller = new AbortController();
+        let returns = 0;
+        const blocked = new Promise<IteratorResult<Uint8Array>>(() => undefined);
+        const stalled: AsyncIterable<Uint8Array> = {
+          [Symbol.asyncIterator]() {
+            return {
+              next() {
+                queueMicrotask(() => controller.abort(Error("cancelled while reading")));
+                return blocked;
+              },
+              return() {
+                returns++;
+                return blocked;
+              },
+            };
+          },
+        };
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            rejected(
+              api.recount(moduleBytes, testPin, stalled, undefined, controller.signal, 0),
+              "cancelled while reading",
+            ),
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(() => reject(Error("stalled source blocked cancellation")), 10000);
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+        if (returns !== 1) throw Error("incomplete cancellation cleanup");
+      } finally {
+        globalThis.Worker = Original;
+      }
       return results;
     },
     { source: wasm.toString("base64"), common: prefix, cases: trials },

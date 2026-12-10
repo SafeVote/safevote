@@ -10,7 +10,7 @@ For the full check set `CHROMIUM` to a Chromium-family executable, run `make bro
 
 The [whole-election tests](test-limits.ts) stream a synthetic roll of 2,048 keys, three admissions and one replacement through the offline worker. The record exceeds 1 MiB even before the last key. Each browser must match native Lean on the totals, short and overfull rolls, a changed last key, a premature cast and a row after the tally. Separately pinned headers test zero, the maximum unsigned 32-bit roll size and one above it. The maximum declaration alone must end with an incomplete roll. [Lean checks the admission guard](../tests/RecountLimits.lean) at the last available slot and after it fills, without constructing billions of ballots.
 
-The 1 MiB cap applies to each line. There is no whole-stream byte or time budget. The roll and latest ballots consume memory as the election grows. Memory exhaustion can trap at or below the module’s 256 MiB linear memory ceiling. Before switching the default, [measure](benchmark-recount.md) realistic roll sizes, turnout, replacements and contest widths on the target phones, set per-device budgets and check cancellation and failure without a partial verdict.
+The 1 MiB cap applies to each line. The voter page sets no whole-stream byte or time budget by default. The roll and latest ballots consume memory as the election grows. Memory exhaustion can trap at or below the module’s 256 MiB linear memory ceiling. Before switching the default, [measure](benchmark-recount.md) realistic roll sizes, turnout, replacements and contest widths on the target phones, set per-device budgets and check cancellation and failure without a partial verdict.
 
 [Measurements and remaining work](../docs/shared-core.md) explain why this build is opt-in.
 
@@ -111,6 +111,16 @@ Point `GMP` at this second directory and repeat the commands with `-include $PWD
 The build links the test module in a temporary directory, runs the same native comparisons and timings in both engines and discards the module. It leaves the website and regular Wasm file untouched. Repeat on an idle machine to estimate variance. Neither backend establishes constant-time behavior.
 
 ## Calling the module
+
+The [browser client](client.ts) accepts an optional byte budget for one public record. Existing callers can omit the sixth argument.
+
+```ts
+const reply = await recount(wasm, pin, publicBytes, receipt, signal, maxRecordBytes)
+```
+
+`maxRecordBytes` must be a nonnegative safe integer. It counts raw public bytes, including every LF. The optional private receipt has its own 1 MiB line cap. A record exactly at the budget still needs EOF and must pass every Lean check. The client rejects an invalid budget with `invalid-record-budget`. It rejects a known oversized array before worker startup, or an oversized source chunk before copying any part of it, with `record-budget-exceeded`. Neither failure supplies a verdict.
+
+A byte budget cannot bound the time spent waiting for the next chunk, empty chunks or proof checking. Pass an `AbortSignal` to the client and to the source of any network reads. Cancellation terminates the worker and requests iterator cleanup without waiting for pending reads or cleanup promises. A source that ignores cancellation may keep doing work. Bound the source’s own allocations and choose a deadline appropriate to the device.
 
 Use a worker with its own instance. Provide the WASI Preview 1 imports required by the pinned runtime, including a cryptographic `random_get`. Fail closed on an unsupported operation and retire a worker that traps. The host owns the worker lifetime and deadline. The runtime stubs have no heartbeat or native stack monitor.
 

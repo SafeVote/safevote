@@ -7,23 +7,68 @@ const maxLine = 1024 * 1024;
 export const maxChunkBytes: number = 65536;
 
 type RecordSource = Uint8Array | AsyncIterable<Uint8Array>;
-type Chunks = AsyncGenerator<Uint8Array<ArrayBuffer>, void>;
-
-function* split(bytes: Uint8Array): Generator<Uint8Array<ArrayBuffer>, void> {
-  for (let start = 0; start < bytes.length; start += maxChunkBytes)
-    yield new Uint8Array(bytes.subarray(start, start + maxChunkBytes));
+interface Chunks {
+  next(): Promise<IteratorResult<Uint8Array<ArrayBuffer>, void>>;
+  close(): Promise<void>;
 }
 
-async function* chunks(record: RecordSource, receipt?: Uint8Array): Chunks {
-  if (receipt) yield* split(receipt);
-  if (record instanceof Uint8Array) yield* split(record);
-  else {
-    for await (const chunk of record) {
+function* split(
+  bytes: Uint8Array,
+  end = bytes.byteLength,
+): Generator<Uint8Array<ArrayBuffer>, void> {
+  // Never copy beyond the charged length, even with a resizable backing buffer.
+  for (let start = 0; start < end; start += maxChunkBytes)
+    yield new Uint8Array(bytes.subarray(start, Math.min(end, start + maxChunkBytes)));
+}
+
+function chunks(record: RecordSource, receipt?: Uint8Array, maxRecordBytes?: number): Chunks {
+  let reader: AsyncIterator<Uint8Array> | undefined;
+  let remaining = maxRecordBytes;
+
+  function* publicBytes(chunk: Uint8Array): Generator<Uint8Array<ArrayBuffer>, void> {
+    // Charge before copying or splitting. Subtraction keeps even the largest
+    // allowed budget exact, with no running total that can overflow.
+    const size = chunk.byteLength;
+    if (remaining !== undefined) {
+      if (size > remaining) throw Error("record-budget-exceeded");
+      remaining -= size;
+    }
+    yield* split(chunk, size);
+  }
+
+  async function* produce(): AsyncGenerator<Uint8Array<ArrayBuffer>, void> {
+    if (receipt) yield* split(receipt);
+    if (record instanceof Uint8Array) {
+      // A resizable buffer may have grown during worker startup.
+      yield* publicBytes(record);
+      return;
+    }
+    reader = record[Symbol.asyncIterator]();
+    while (reader) {
+      const item = await reader.next();
+      if (!reader || item.done) {
+        reader = undefined;
+        return;
+      }
+      const chunk = item.value;
       if (!(chunk instanceof Uint8Array)) throw Error("invalid-chunk");
       if (chunk.length === 0) yield new Uint8Array();
-      else yield* split(chunk);
+      else yield* publicBytes(chunk);
     }
   }
+
+  const stream = produce();
+  return {
+    next: () => stream.next(),
+    async close() {
+      // A generator's return queues behind an outstanding next. Ask the actual
+      // source to close now too, and discard anything a late read supplies.
+      const source = reader;
+      reader = undefined;
+      void stream.return().catch(() => undefined);
+      await source?.return?.();
+    },
+  };
 }
 
 async function call(
@@ -67,37 +112,46 @@ async function call(
     worker?.terminate();
     worker = undefined;
     // A blocked source must never keep the worker alive or delay cancellation.
-    if (stream) void stream.return().catch(() => undefined);
+    if (stream) void stream.close().catch(() => undefined);
     if (operation.kind !== "recount" && operation.input.byteLength) operation.input.fill(0);
     URL.revokeObjectURL(url);
   }
 }
 
 /** An optional receipt is one JSON line with or without its final LF. The
- * caller must leave the record unchanged until its bytes have been consumed. */
+ * caller must leave the record unchanged until its bytes have been consumed.
+ * maxRecordBytes counts the public NDJSON including LF, excluding the receipt.
+ * Omit it for no aggregate cap. Use a signal to bound time or stalled reads. */
 export async function recount(
   wasm: Uint8Array,
   pin: string,
   record: RecordSource,
   receipt?: Uint8Array,
   signal?: AbortSignal,
+  maxRecordBytes?: number,
 ): Promise<string> {
   signal?.throwIfAborted();
   if (pin.includes("\0") || pin.length > 64) throw Error("invalid-pin");
-  let ticket: Uint8Array | undefined;
-  if (receipt !== undefined) {
-    const size = receipt.length - (receipt.at(-1) === 10 ? 1 : 0);
-    if (size > maxLine) throw Error("request-limit");
-    ticket = new Uint8Array(size + 1);
-    ticket.set(receipt.subarray(0, size));
-    if (ticket.includes(10)) throw Error("invalid-receipt");
-    ticket[size] = 10;
+  if (maxRecordBytes !== undefined) {
+    if (!Number.isSafeInteger(maxRecordBytes) || maxRecordBytes < 0)
+      throw RangeError("invalid-record-budget");
+    if (record instanceof Uint8Array && record.byteLength > maxRecordBytes)
+      throw Error("record-budget-exceeded");
   }
+  let ticket: Uint8Array | undefined;
   try {
+    if (receipt !== undefined) {
+      const size = receipt.length - (receipt.at(-1) === 10 ? 1 : 0);
+      if (size > maxLine) throw Error("request-limit");
+      ticket = new Uint8Array(size + 1);
+      ticket.set(receipt.subarray(0, size));
+      if (ticket.includes(10)) throw Error("invalid-receipt");
+      ticket[size] = 10;
+    }
     return await call(
       wasm,
       { kind: "recount", pin, withReceipt: ticket !== undefined },
-      chunks(record, ticket),
+      chunks(record, ticket, maxRecordBytes),
       signal,
     );
   } finally {

@@ -208,7 +208,17 @@ try {
           if (name === "invalid-wire") throw Error("read past first rejection");
         }
         const sourceRecord = name === "counted" ? input : sourceChunks();
-        const reply = await api.recount(bytes, expectedPin, sourceRecord, receipt);
+        // A private receipt does not count against the public record budget.
+        // Exercise the inclusive boundary for both contiguous and fragmented input.
+        const budget = receipt === undefined ? undefined : input.byteLength;
+        const reply = await api.recount(
+          bytes,
+          expectedPin,
+          sourceRecord,
+          receipt,
+          undefined,
+          budget,
+        );
         console.log(name, Math.round(performance.now() - started), "ms");
         results.push(reply);
       }
