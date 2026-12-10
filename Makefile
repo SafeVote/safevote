@@ -14,6 +14,7 @@ demo: build
 proofs: build
 	"$(LAKE)" env leanchecker --fresh SafeVote
 	"$(LAKE)" env lean scripts/check-axioms.lean
+	"$(LAKE)" env lean -R wasm/experiments wasm/experiments/BrowserSeal.lean
 
 archive:
 	python3 scripts/verify-archive.py
@@ -21,6 +22,7 @@ archive:
 test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
+	"$(LAKE)" env lean --run tests/FixedBase.lean
 	python3 tests/test_core.py
 	node tests/test_recorded.ts
 	python3 tests/test_remote_profile.py

@@ -76,6 +76,9 @@ async function profile(job: Job) {
     jointStart = 0,
     jointMs = 0,
     jointCalls = 0,
+    fixedStart = 0,
+    fixedMulMs = 0,
+    fixedMulCalls = 0,
     subgroupStart = 0,
     subgroupMs = 0,
     subgroupCalls = 0,
@@ -145,6 +148,13 @@ async function profile(job: Job) {
       case 12:
         haclCalls++;
         break;
+      case 13:
+        fixedStart = t;
+        break;
+      case 14:
+        fixedMulCalls++;
+        fixedMulMs += t - fixedStart;
+        break;
       default:
         throw Error("unknown probe");
     }
@@ -161,7 +171,7 @@ async function profile(job: Job) {
   assert.equal(api.start(), 1);
   const initialized = performance.now();
   haclCalls = calls = powMs = jointCalls = jointMs = configMs = configPowMs = 0;
-  subgroupCalls = subgroupMs = 0;
+  subgroupCalls = subgroupMs = fixedMulCalls = fixedMulMs = 0;
   assert.equal(active, 0);
   mulCalls = divCalls = mulMs = divMs = 0;
   let coreMs = 0;
@@ -211,8 +221,10 @@ async function profile(job: Job) {
     jointMs,
     subgroupCalls,
     subgroupMs,
-    arithmeticMs: powMs + jointMs + subgroupMs,
-    otherCoreMs: coreMs - powMs - jointMs - subgroupMs,
+    fixedMulCalls,
+    fixedMulMs,
+    arithmeticMs: powMs + jointMs + subgroupMs + fixedMulMs,
+    otherCoreMs: coreMs - powMs - jointMs - subgroupMs - fixedMulMs,
     trustMs: job.op === "recount" ? null : configMs,
     trustPowMs: job.op === "recount" ? null : configPowMs,
     linearBytesAtExit: api.memory.buffer.byteLength,
@@ -226,10 +238,8 @@ if (!isMainThread) {
 } else {
   const module = new Uint8Array(readFileSync(item(process.argv, 2)));
   const backend = item(process.argv, 3);
-  assert(
-    backend === "portable" || backend === "gmp" || backend === "hacl" || backend === "hacl-public",
-  );
-  const joint = backend === "portable" || backend === "hacl";
+  assert(["portable", "fixed", "gmp", "hacl", "hacl-public"].includes(backend));
+  const joint = backend === "portable" || backend === "hacl" || backend === "fixed";
   const pin = readFileSync("examples/box-1/fingerprint.txt", "utf8").trim();
   const input = readFileSync("examples/box-1/record.ndjson", "utf8");
   const rows = recordRowsOf(input);
@@ -330,6 +340,15 @@ if (!isMainThread) {
       backend === "hacl-public" ? 2 * publicProducts[job.op] + checks[job.op] : 0;
     const ordinary: number =
       backend === "hacl" || backend === "hacl-public" ? groupPowers[job.op] : 0;
+    // Two tables of 128 rows with three products per row. Seven powers
+    // per selection and two per contest each consume exactly 128 rows.
+    const fixedSeal = job.op === "seal" && backend === "fixed";
+    if (fixedSeal) {
+      assert("powCalls" in stats);
+      assert.equal(stats.powCalls, 4, "expected three public share powers and one key check");
+    }
+    assert("fixedMulCalls" in stats);
+    assert.equal(stats.fixedMulCalls, fixedSeal ? (2 * 3 + 7 * 7 + 2 * 2) * 128 : 0);
     assert("haclCalls" in stats);
     assert.equal(stats.haclCalls, ordinary + additional);
     console.log(

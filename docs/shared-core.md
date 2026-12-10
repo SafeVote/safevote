@@ -174,6 +174,23 @@ Two more 16-contest trials per engine on a quieter machine alternated which impl
 
 The running format caps contests at 16. These desktop samples leave the draft’s larger phone workloads untested. Prioritize the modular arithmetic backend and measure verification separately from secret operations.
 
+### Reusing the two public bases
+
+In the running format, every selection uses the same generator and election key. The [experimental Lean sealer](../SafeVote/Box/FixedBase.lean) builds two tables once per ballot. Each table has 128 rows, one per two bits of a 256-bit exponent. Every ordinary scalar reads all rows in order. The [simulated proof identity](../SafeVote/Box/Simulated.lean) uses the known opening to express the other branch in terms of those same two bases. This removes powers of fresh ciphertexts from preparation. The local check still verifies the public ballot independently, without the opening.
+
+These are single uninstrumented runs of the [disposable benchmark](../wasm/README.md#test-the-fixed-base-sealer) on the M5 Max, in seconds. All four unsigned ballots matched native Lean byte for byte. The timings include the unchanged local check. The classic measurements ran in the same benchmark. The earlier portable results above came from separate sessions.
+
+| Browser | Contests | Lean seal | Lean check | Lean total | Classic total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chromium 158 | 2 | 0.71 | 0.93 | 1.64 | 0.50 |
+| WebKit 27.2 | 2 | 0.58 | 0.88 | 1.46 | 0.33 |
+| Chromium 158 | 16 | 2.73 | 5.51 | 8.24 | 3.99 |
+| WebKit 27.2 | 16 | 2.61 | 5.20 | 7.81 | 2.59 |
+
+The [developer profiler](../wasm/README.md#test-the-fixed-base-sealer) used a different, fixed two-contest fixture with seven selections. At sealing it counted 64 standalone powers and 32,456 long divisions on the baseline, then 4 and 6,389 with the experiment. The independent check stayed at 38 joint products, 20 subgroup checks and 9,638 divisions in both runs.
+
+The long ballot meets the 10-second target in these two desktop samples. Its public check now takes about twice as long as preparation. Repeat on phones and isolate the cost of joint products, subgroup checks and repeated election validation. Preserve the independent check. [Output equality](assurance.md#ballot-preparation) leaves timing leakage unresolved. The selection, reduction and runtime arithmetic can still vary with private values. Keep this experiment out of voter builds.
+
 ### Fixed-width powers
 
 A [disposable experiment](../wasm/README.md#test-the-hacl-power-operation)

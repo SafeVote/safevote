@@ -44,9 +44,11 @@ private def fastMul (a b : Nat) : Nat :=
   let x := a * b
   correct x p (((x >>> 4064) * reciprocal) >>> 4128)
 
-private def publicMul := mul
+/-- An exact reduction for public arithmetic and the separate fixed-base
+    experiment. The quotient correction and fallback have variable timing. -/
+def reducedMul := mul
 
-@[csimp] private theorem publicMul_eq : publicMul = fastMul := by
+@[csimp] private theorem reducedMul_eq : reducedMul = fastMul := by
   funext a b
   exact (correct_eq _ _ _).symm
 
@@ -56,10 +58,10 @@ private def squares (x : Nat) : Nat → Nat
   | 0 => x
   | n + 1 =>
     let y := squares x n
-    publicMul y y
+    reducedMul y y
 
 private def appendBits (hi : Nat) (n : Nat) (lo : Nat) : Nat :=
-  publicMul (squares hi n) lo
+  reducedMul (squares hi n) lo
 
 private theorem squares_eq (a u n : Nat) :
     squares (a^u % p) n = a^(u * 2^n) % p := by
@@ -67,13 +69,13 @@ private theorem squares_eq (a u n : Nat) :
   | zero => simp [squares]
   | succ n ih =>
     rw [squares, ih, Nat.pow_succ 2 n, ← Nat.mul_assoc, Nat.pow_mul a (u * 2^n) 2, Nat.pow_two]
-    simp only [publicMul, mul, Nat.mod_mul_mod, Nat.mul_mod_mod]
+    simp only [reducedMul, mul, Nat.mod_mul_mod, Nat.mul_mod_mod]
 
 private theorem append_eq {x y a u v : Nat} (n : Nat)
     (hx : x = a^u % p) (hy : y = a^v % p) :
     appendBits x n y = a^(u * 2^n + v) % p := by
   rw [appendBits, hx, hy, squares_eq, Nat.pow_add]
-  simp only [publicMul, mul, Nat.mod_mul_mod, Nat.mul_mod_mod]
+  simp only [reducedMul, mul, Nat.mod_mul_mod, Nat.mul_mod_mod]
 
 /-- Fixed exponent for public subgroup checks only. Each rN has exponent
     2^N - 1. The last byte of q is 0x43, appended as 01 then 000011.
@@ -113,18 +115,18 @@ theorem subgroupPower_eq (a : Nat) : subgroupPower a = power a q := by
   exact finishChain result rfl
 
 private def powers (a : Nat) : Array Nat :=
-  let x := publicMul a a
-  #[1, a, x, publicMul x a]
+  let x := reducedMul a a
+  #[1, a, x, reducedMul x a]
 
 /-- Entry 4*i + j holds a^i * b^j modulo p, for digits from zero to three. -/
 private def table (a b : Nat) : Array Nat :=
   let xs := powers a
   let ys := powers b
-  (Array.range 16).map fun i => publicMul xs[i / 4]! ys[i % 4]!
+  (Array.range 16).map fun i => reducedMul xs[i / 4]! ys[i % 4]!
 
 private def fourth (x : Nat) : Nat :=
-  let sq := publicMul x x
-  publicMul sq sq
+  let sq := reducedMul x x
+  reducedMul sq sq
 
 /-- Scan base-four digits from the most significant pair. Two shared
     squarings and at most one table product per pair. The protocol checks
@@ -134,7 +136,7 @@ private def scan (t : Array Nat) (u v : Nat) : Nat :=
   else
     let r := fourth (scan t (u / 4) (v / 4))
     let i := u % 4 * 4 + v % 4
-    if i = 0 then r else publicMul r t[i]!
+    if i = 0 then r else reducedMul r t[i]!
 termination_by u + v
 decreasing_by omega
 
@@ -143,20 +145,20 @@ private theorem powers_eq (a i : Nat) (hi : i < 4) :
   have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
   rcases this with rfl|rfl|rfl|rfl
   · rfl
-  · simp [powers, publicMul]
-  · simp [powers, publicMul, mul, Nat.pow_two]
-  · simp [powers, publicMul, mul, Nat.pow_succ a 2, Nat.pow_two, Nat.mod_mul_mod]
+  · simp [powers, reducedMul]
+  · simp [powers, reducedMul, mul, Nat.pow_two]
+  · simp [powers, reducedMul, mul, Nat.pow_succ a 2, Nat.pow_two, Nat.mod_mul_mod]
 
 private theorem table_eq (a b u v : Nat) (hu : u < 4) (hv : v < 4) :
     (table a b)[u*4+v]! = a^u * b^v % p := by
   rw [getElem!_pos _ _ (by simp [table]; omega)]
   simp only [table, Array.getElem_map, Array.getElem_range, show (u*4+v)/4 = u by omega,
-    show (u*4+v)%4 = v by omega, publicMul, mul]
+    show (u*4+v)%4 = v by omega, reducedMul, mul]
   rw [Nat.mul_mod, powers_eq a u hu, powers_eq b v hv, Nat.mod_mul_mod, Nat.mul_mod_mod]
 
 private theorem fourth_eq (x : Nat) : fourth (x % p) = x^4 % p := by
   rw [show 4 = 2 * 2 from rfl, Nat.pow_mul]
-  simp only [fourth, publicMul, mul, Nat.mod_mul_mod, Nat.mul_mod_mod, Nat.pow_two]
+  simp only [fourth, reducedMul, mul, Nat.mod_mul_mod, Nat.mul_mod_mod, Nat.pow_two]
 
 private theorem scan_eq (a b u v : Nat) :
     scan (table a b) u v = a^u * b^v % p := by
@@ -174,7 +176,7 @@ private theorem scan_eq (a b u v : Nat) :
     split
     · rw [show u%4 = 0 by omega, show v%4 = 0 by omega, Nat.pow_zero, Nat.pow_zero,
         Nat.mul_one, Nat.mul_one]
-    · rw [publicMul, mul, Nat.mod_mul_mod, Nat.mul_mod_mod, Nat.mul_mul_mul_comm]
+    · rw [reducedMul, mul, Nat.mod_mul_mod, Nat.mul_mod_mod, Nat.mul_mul_mul_comm]
 termination_by u + v
 decreasing_by omega
 

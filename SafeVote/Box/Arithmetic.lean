@@ -49,8 +49,8 @@ theorem lifted_eq (key r m : Nat) :
 theorem encryption_lifted (key nonce : Nat) (yes : Bool) :
     encryption key nonce yes = lifted key nonce (if yes then 1 else 0) := by
   cases yes
-  · simp only [encryption, Bool.false_eq_true, ↓reduceIte, lifted_eq, power_zero]
-  · simp only [encryption, ↓reduceIte, lifted_eq, power_one g_lt_p]
+  · simp only [encryption_eq, Bool.false_eq_true, ↓reduceIte, lifted_eq, power_zero]
+  · simp only [encryption_eq, ↓reduceIte, lifted_eq, power_one g_lt_p]
 
 /-- The product law. `Cipher.times` on two lifted encryptions under one key adds
     the nonces and adds the encrypted numbers. -/

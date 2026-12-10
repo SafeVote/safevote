@@ -192,6 +192,20 @@ For the portable backend, `limbs` times the Lean runtime’s multi-precision mul
 
 For a controlled [comparison between two uninstrumented modules](compare-recount.md), measure thread CPU and elapsed time in alternating pairs. For end-to-end browser timings use [the synthetic ballot benchmark](benchmark-seal.md) or [the streamed recount benchmark](benchmark-recount.md). The latter measures startup, chunk acknowledgements, peak linear memory and cancellation on an offline test page. For a local GMP tree prepared below, `python3 wasm/build.py --benchmark-gmp "$GMP" --profile` runs just the Node profile. After `make native browser-install browser-engines`, use `--benchmark-contests 16` in place of `--profile` to run a paired ballot in each browser.
 
+## Test the fixed-base sealer
+
+After the [build prerequisites](#build) and `make native browser-install browser-engines`, run these independently from the repository root.
+
+```sh
+python3 wasm/build.py --fetch --benchmark-fixed
+python3 wasm/build.py --fetch --benchmark-fixed --profile
+python3 wasm/build.py --fetch --benchmark-fixed --benchmark-contests 16 --benchmark-contests 2
+```
+
+The first command runs browser parity tests. The second profiles public synthetic fixtures in Node. The third compares ballot bytes with native Lean and times sealing plus independent verification in both browsers. Each command discards its module. None replaces the voter artifact. The [alternative adapter](experiments/BrowserSeal.lean) changes only preparation. Use synthetic data only. The implementation uses variable-time arithmetic.
+
+The fixed profile adds `fixedMulMs` to `arithmeticMs`. It times the modular products during table construction and use. Digit selection and allocation outside the products remain in `otherCoreMs`. On the two-contest fixture, `fixedMulCalls` must be 7,552. Building two tables takes 768 products. Seven selections use seven powers each and two contests use two more each, all at 128 products per power. A different count can indicate a table rebuilt inside a loop or a missing compiler substitution. The other operations and backends must report zero.
+
 ## Test the HACL* power operation
 
 This local experiment replaces one integer operation under the existing

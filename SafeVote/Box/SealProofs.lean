@@ -56,11 +56,11 @@ private theorem selections_ok {key : Nat} (hkey : member key = true) {scope : By
       bitOK (hash "selection" (scope ++ word (index + i))) key b = true := by
   induction coins generalizing index bits with
   | nil =>
-    simp only [selections, pure_ok] at h
+    simp only [selections, selectionsUsing, pure_ok] at h
     subst bits
     simp [parts]
   | cons coin rest ih =>
-    simp only [selections, bind_ok, pure_ok] at h
+    simp only [selections, selectionsUsing, bind_ok, pure_ok] at h
     obtain ⟨_, _, bit, hb, tail, ht, rfl⟩ := h
     obtain ⟨hct, hok⟩ := prepare_accepted hkey hb
     obtain ⟨htail, hlen, hrest⟩ := ih ht
@@ -94,7 +94,7 @@ theorem contest_accepted {key : Nat} (hkey : member key = true)
         bitOK (hash "selection" (scope ++ word i)) key b = true) ∧
       product (bits.map Ballot.ct) = encryption key (coins.selections.map (·.nonce)).sum true ∧
       ContestProof key (scope ++ digest "vector" encoded) (bits.map Ballot.ct) proof := by
-  simp only [contest, bind_ok, require_ok, pure_ok, Bool.and_eq_true, decide_eq_true_eq,
+  simp only [contest, contestUsing, bind_ok, require_ok, pure_ok, Bool.and_eq_true, decide_eq_true_eq,
     beq_iff_eq] at h
   obtain ⟨_, hm, _, ⟨⟨hw, _⟩, _⟩, bits, hb, rfl⟩ := h
   obtain ⟨hbits, hlen, hvalid⟩ := selections_ok hkey hb

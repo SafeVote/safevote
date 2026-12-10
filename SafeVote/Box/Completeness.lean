@@ -26,12 +26,12 @@ private theorem honest_commitments {key : Nat} (hkey : member key = true) (n w c
 /-- The executable encryption of "no". -/
 theorem encryption_false (key nonce : Nat) :
     encryption key nonce false = ⟨power g nonce, power key nonce⟩ := by
-  simp only [encryption, Bool.false_eq_true, ↓reduceIte, mul_one (power_lt _ _)]
+  simp only [encryption_eq, Bool.false_eq_true, ↓reduceIte, mul_one (power_lt _ _)]
 
 /-- The executable encryption of "yes". -/
 theorem encryption_true (key nonce : Nat) :
     encryption key nonce true = ⟨power g nonce, mul (power key nonce) g⟩ := by
-  simp only [encryption, ↓reduceIte]
+  simp only [encryption_eq, ↓reduceIte]
 
 /-- `encryption` with a nonce between zero and `q` passes `Cipher.valid`. -/
 theorem encryption_valid {key : Nat} (hkey : member key = true) {nonce : Nat}
@@ -122,14 +122,14 @@ theorem prepare_accepted {key : Nat} (hkey : member key = true) {pin : Bytes}
     (h : prepare pin key yes nonce witness sim = .ok b) :
     b.ct = encryption key nonce yes ∧ bitOK pin key b = true := by
   cases yes
-  · unfold prepare at h
-    simp only [bind_ok, require_ok, pure_ok, Bool.and_eq_true, decide_eq_true_eq,
+  · unfold prepare prepareUsing at h
+    simp only [Bases.standard, simulated, bind_ok, require_ok, pure_ok, Bool.and_eq_true, decide_eq_true_eq,
       Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨-, ⟨⟨⟨⟨hn0, hnq⟩, -⟩, -⟩, hsim⟩, rfl⟩ := h
     exact ⟨rfl, accepts_zero hkey (encryption_valid hkey hn0 hnq false) rfl
       (encryption_no key nonce) hsim⟩
-  · unfold prepare at h
-    simp only [bind_ok, require_ok, pure_ok, Bool.and_eq_true, decide_eq_true_eq,
+  · unfold prepare prepareUsing at h
+    simp only [Bases.standard, simulated, bind_ok, require_ok, pure_ok, Bool.and_eq_true, decide_eq_true_eq,
       ↓reduceIte] at h
     obtain ⟨-, ⟨⟨⟨⟨hn0, hnq⟩, -⟩, -⟩, hsim⟩, rfl⟩ := h
     exact ⟨rfl, accepts_one hkey (encryption_valid hkey hn0 hnq true) rfl

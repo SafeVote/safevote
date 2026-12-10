@@ -104,23 +104,60 @@ def commitments (left right publicLeft publicRight : Nat) (s : Response) : Bytes
 
 def bitOK := bitOKWith commitments rfl
 
+private def encryptUsing (left right : Nat → Nat) (nonce : Nat) (yes : Bool) : Cipher :=
+  ⟨left nonce, mul (right nonce) (if yes then g else 1)⟩
+
 /-- For an audit-only ballot opening or synthetic practice. Never publish a cast nonce. -/
 def encryption (key nonce : Nat) (yes : Bool) : Cipher :=
-  ⟨power g nonce, mul (power key nonce) (if yes then g else 1)⟩
+  encryptUsing (power g) (power key) nonce yes
+
+theorem encryption_eq (key nonce : Nat) (yes : Bool) :
+    encryption key nonce yes = ⟨power g nonce, mul (power key nonce) (if yes then g else 1)⟩ := rfl
+
+/-- The prover may use the known opening of its own freshly prepared ciphertext.
+    This function is never used to check a response supplied by another party. -/
+def simulated (key nonce : Nat) (yes : Bool) (sim : Response)
+    (ct : { x // x = encryption key nonce yes }) : Bytes :=
+  commitments g key ct.val.a (if yes then ct.val.b else mul ct.val.b (power g (q - 1))) sim
+
+/-- The election supplies the two fixed public bases. Any alternative must
+    prove equality for both powers and the simulated branch. -/
+structure Bases (key : Nat) where
+  generator : Nat → Nat
+  election : Nat → Nat
+  other : (nonce : Nat) → (yes : Bool) → Response →
+    { x // x = encryption key nonce yes } → Bytes
+  generator_eq : generator = power g
+  election_eq : election = power key
+  other_eq : other = simulated key
+
+def Bases.standard (key : Nat) : Bases key :=
+  ⟨power g, power key, simulated key, rfl, rfl, rfl⟩
+
+theorem Bases.eq_standard {key : Nat} (ops : Bases key) : ops = standard key := by
+  obtain ⟨_, _, _, rfl, rfl, rfl⟩ := ops
+  rfl
 
 /-- Offline research ballot preparation. All four scalars come from the host.
     This Nat-based implementation offers no constant-time execution guarantee. -/
-def prepare (pin : Bytes) (key : Nat) (yes : Bool) (nonce witness : Nat) (sim : Response) :
+def prepareUsing (pin : Bytes) (key : Nat) (ops : Bases key) (yes : Bool)
+    (nonce witness : Nat) (sim : Response) :
     Check Ballot := do
   require (0 < nonce && nonce < q && 0 < witness && witness < q && sim.valid) "invalid-randomness"
-  let ct := encryption key nonce yes
-  let honest := point (power g witness) ++ point (power key witness)
-  let other := commitments g key ct.a (if yes then ct.b else mul ct.b (power g (q - 1))) sim
+  let ct := encryptUsing ops.generator ops.election nonce yes
+  have opened : ct = encryption key nonce yes := by
+    unfold ct
+    rw [ops.generator_eq, ops.election_eq]
+    rfl
+  let honest := point (ops.generator witness) ++ point (ops.election witness)
+  let other := ops.other nonce yes sim ⟨ct, opened⟩
   let transcripts := if yes then other ++ honest else honest ++ other
   let total := num (domain "bit" (pin ++ point key ++ ct.bytes ++ transcripts)) % q
   let c := (total + q - sim.c) % q
   let real : Response := ⟨c, (witness + q - c * nonce % q) % q⟩
   return if yes then ⟨ct, sim, real⟩ else ⟨ct, real, sim⟩
+
+def prepare (pin : Bytes) (key : Nat) := prepareUsing pin key (.standard key)
 
 def decryptOK (statement : Bytes) (key : Nat) (ct : Cipher) (yes : Nat) (s : Response) : Bool := Id.run do
   unless ct.valid && s.valid && yes < q do return false

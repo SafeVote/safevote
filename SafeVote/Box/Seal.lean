@@ -22,37 +22,43 @@ structure ContestCoins where
   witness : Nat
 
 /-- Prepare the selections, starting at the given zero-based index. -/
-def selections (key : Nat) (scope : Bytes) (mark index : Nat) :
+def selectionsUsing (key : Nat) (ops : Bases key) (scope : Bytes) (mark index : Nat) :
     List SelectionCoins → Check (List Ballot)
   | [] => pure []
   | coin :: rest => do
     require (0 < coin.simulated.c && 0 < coin.simulated.v) "invalid-randomness"
-    let bit ← prepare (hash "selection" (scope ++ word index)) key (mark == index)
+    let bit ← prepareUsing (hash "selection" (scope ++ word index)) key ops (mark == index)
       coin.nonce coin.witness coin.simulated
-    return bit :: (← selections key scope mark (index + 1) rest)
+    return bit :: (← selectionsUsing key ops scope mark (index + 1) rest)
+
+def selections (key : Nat) := selectionsUsing key (.standard key)
 
 /-- Prove that the product encrypts one, with the sum of the encryption nonces. -/
-def contestResponse (key : Nat) (statement : Bytes) (nonce witness : Nat) : Response :=
-  let commitment := point (power g witness) ++ point (power key witness)
+def contestResponseUsing (key : Nat) (ops : Bases key) (statement : Bytes) (nonce witness : Nat) : Response :=
+  let commitment := point (ops.generator witness) ++ point (ops.election witness)
   let c := num (hash "one" (statement ++ commitment)) % q
   ⟨c, (witness + q - c * nonce % q) % q⟩
 
+def contestResponse (key : Nat) := contestResponseUsing key (.standard key)
+
 /-- Seal one contest with the scope and width from its checked election. -/
-def contest (key : Nat) (scope : Bytes) (width mark : Nat) (coins : ContestCoins) :
+def contestUsing (key : Nat) (ops : Bases key) (scope : Bytes) (width mark : Nat) (coins : ContestCoins) :
     Check Json := do
   require (mark < width) "missing-choice"
   require (coins.selections.length == width && 0 < coins.witness && coins.witness < q)
     "invalid-randomness"
-  let bits ← selections key scope mark 0 coins.selections
+  let bits ← selectionsUsing key ops scope mark 0 coins.selections
   let encoded := Json.arr (bits.map ballotJson).toArray
   let statement := scope ++ digest "vector" encoded
-  let proof := contestResponse key statement (coins.selections.map (·.nonce)).sum coins.witness
+  let proof := contestResponseUsing key ops statement (coins.selections.map (·.nonce)).sum coins.witness
   return .arr #[encoded, responseJson proof]
+
+def contest (key : Nat) := contestUsing key (.standard key)
 
 /-- Build the body that the voter signs, for an election checked by `Box.election`.
     Marks are zero-based choice indices. The last choice in each contest is blank.
     Only the public body leaves this function. -/
-def body (e : Election) (voter : Bytes) (revision : Nat) (marks : List Nat)
+def bodyUsing (e : Election) (ops : Bases e.key) (voter : Bytes) (revision : Nat) (marks : List Nat)
     (coins : List ContestCoins) : Check Json := do
   require (rsaKey voter && 0 < revision && revision < 2^32) "invalid-ballot-shape"
   require (marks.length == e.widths.length) "missing-choice"
@@ -60,8 +66,10 @@ def body (e : Election) (voter : Bytes) (revision : Nat) (marks : List Nat)
   let prefixBytes := e.pin ++ voter ++ word revision
   let mut races := #[]
   for width in e.widths, mark in marks, draws in coins, i in [:e.widths.length] do
-    races := races.push (← contest e.key (prefixBytes ++ word i) width mark draws)
+    races := races.push (← contestUsing e.key ops (prefixBytes ++ word i) width mark draws)
   return .arr #[hex voter, .str (toString revision), .arr races]
+
+def body (e : Election) := bodyUsing e (.standard e.key)
 
 /-- Read the host's draws in contest order. Four per encrypted selection,
     followed by one per contest. Neither short input nor spare draws are valid. -/
@@ -83,14 +91,21 @@ private def unpack (widths : List Nat) (draws : List Nat) : Check (List ContestC
 /-- In-memory sealing boundary. Check the election against its pin before using
     any of its parameters. Only the unsigned public ballot or an error code
     crosses back to the host. Never forward this request to a service. -/
-def request (input : Bytes) : Check Json := do
+def requestUsing (init : (key : Nat) → Bases key) (input : Bytes) : Check Json := do
   let .arr #[.str "safevote-1", .str "box-seal", trust, .arr #[voter, rev, choices, draws]] ←
     parse input | throw "invalid-wire"
   let e ← fromTrust trust
   let marks ← Wire.items choices 16 uint
   let coins ← Wire.items draws (4 * 128 + 16) fun j => return num (← Wire.hex32 j)
-  let unsigned ← body e (← rsa voter) (← uint rev) marks (← unpack e.widths coins)
+  let unsigned ← bodyUsing e (init e.key) (← rsa voter) (← uint rev) marks (← unpack e.widths coins)
   return Json.mkObj [("check", .str "box-seal"), ("electionPin", hex e.pin), ("body", unsigned)]
+
+def request := requestUsing Bases.standard
+
+theorem requestUsing_eq (init : (key : Nat) → Bases key) : requestUsing init = request := by
+  have same : init = Bases.standard := funext fun k => (init k).eq_standard
+  rw [same]
+  rfl
 
 /-- Private in-memory operation. The public evidence verifier never dispatches here. -/
 @[export safevote_lean_seal_v1]
