@@ -239,14 +239,15 @@ export function person(tone: Colour = "leaf"): string {
 }
 
 /**
- * A raised index finger. The booth reveals the stain and its glints together. The small
- * badge on the phone shot uses the same drawing with the ink already visible.
+ * A raised index finger, drawn a little smaller than its neighbours so that it does not
+ * stand out among them. The ink on its tip is the part `<name>.ink`: the booth fades it in,
+ * and the small badge on the phone shot shows it from the start.
  */
 export function finger(name: string): string {
   // Share the silhouette so the fingertip stays still as the ink appears.
   const tip = "M-24.6-27-26-44C-27-56-11-58-10-46L-8.2-29";
   return (
-    `<g fill="${palette.flap}" stroke="${palette.abyss}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">` +
+    `<g transform="translate(0 3) scale(.84)" fill="${palette.flap}" stroke="${palette.abyss}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">` +
     `<path d="${tip}L-6-10 27 1 32 11Q31 21 22 29Q18 33 18 42L-17 44` +
     `C-17 29-30 27-33 9Q-35-1-25-5L-23-5Z"/>` +
     `<path d="M-22 24Q2 33 30 16Q28 22 21 28Q17 32 17 41H9Q12 33 2 32Q-15 31-22 24Z" fill="${palette.envelope}" stroke="none"/>` +
@@ -259,8 +260,7 @@ export function finger(name: string): string {
     `<path d="M-5-5Q-2-5 2-1Q5 2 1 4L-7 1Z" fill="${palette.paper}" stroke="none"/>` +
     `<g data-p="${name}.ink">` +
     `<path d="${tip}Q-13-27-17-29T-24.6-27Z" fill="${palette.violet}"/>` +
-    `<path d="M-22-42Q-23-49-18-49" fill="none" stroke="${palette.paper}" stroke-width="2" opacity=".8"/>` +
-    `<path d="M-37-31l-8 2M-38-41l-11-3M-1-45l7-5M0-35l9 1" stroke="${palette.amber}" fill="none" stroke-width="3"/>` +
+    `<path d="M-22-42Q-23-49-18-49" fill="none" stroke="${palette.paper}" stroke-width="2" opacity=".5"/>` +
     `</g>` +
     `<g transform="translate(0 45) rotate(-3)">` +
     `<rect x="-22" y="-8" width="44" height="17" rx="4" fill="${palette.mint}"/>` +

@@ -6,7 +6,8 @@
    A headless browser opens the same page as the preview and is told which second to show,
    frame by frame. Each frame is photographed and handed to ffmpeg. Sound files under
    video/audio/ are mixed in at the times their names give them. Everything lands in
-   build/video/. Set CHROMIUM to a Chromium-family browser, as for the browser tests. */
+   build/video/. The browser is the one CHROMIUM names, or else an installed Chrome, Brave,
+   Chromium or Edge. */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -16,7 +17,17 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { launchChromium } from "../tests/browser.ts";
 import { type Clip, clips, lengthOf, place } from "./engine/schedule.ts";
-import { audio, check, lasts, out, serve, soundFiles, writeScript } from "./site.ts";
+import {
+  audio,
+  browserPath,
+  check,
+  lasts,
+  needFfmpeg,
+  out,
+  serve,
+  soundFiles,
+  writeScript,
+} from "./site.ts";
 import { film } from "./storyboard.ts";
 
 type Browser = Awaited<ReturnType<typeof launchChromium>>;
@@ -265,9 +276,11 @@ async function movie(browser: Browser, url: string): Promise<void> {
 }
 
 check();
+needFfmpeg();
+const program = browserPath();
 writeScript();
 const served = await serve(false);
-const browser = await launchChromium(process.env["CHROMIUM"]);
+const browser = await launchChromium(program);
 try {
   await (asked.stills ? stills(browser, served.url) : movie(browser, served.url));
 } finally {

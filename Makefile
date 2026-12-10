@@ -129,7 +129,8 @@ screens-test: screens-build browser-install
 # `make video` renders build/video/safevote.mp4 with any sound files in video/audio/ mixed in.
 # `make video-sound` generates the narration and the music with Runway. It needs
 # RUNWAYML_API_SECRET, in the environment or in .env.
-# It needs ffmpeg and CHROMIUM, as the browser tests do. Pass options to the renderer with
+# It needs ffmpeg and a Chromium-family browser: the one CHROMIUM names, or else an installed
+# Chrome, Brave, Chromium or Edge. Pass options to the renderer with
 # VIDEO, for example VIDEO="--shot sealed" or VIDEO="--at 12,40.5" for stills.
 .PHONY: video video-preview video-stills video-script video-sound
 VIDEO ?=

@@ -23,7 +23,11 @@ The line under the picture shows the time, the shot and the seconds into it, and
 
 ## Render it
 
-Set `CHROMIUM` to a Chromium-family browser, as for the browser tests, and have `ffmpeg` on the path.
+```sh
+make video
+```
+
+This writes the finished film, with its narration and music, to `build/video/safevote.mp4`. It needs `ffmpeg` on the path and Chrome, Brave, Chromium or Edge installed. The renderer finds the browser by itself. Set `CHROMIUM` to a browser's program to choose one.
 
 | Command | Writes to `build/video/` |
 | --- | --- |
@@ -36,6 +40,19 @@ Set `CHROMIUM` to a Chromium-family browser, as for the browser tests, and have 
 | `make video-script` | `voiceover.md`, `safevote.srt` and `safevote.vtt`, and a timing table in the terminal |
 
 A full render takes a few minutes. Nothing under `build/` is kept in Git.
+
+### A change to the pictures alone
+
+A redrawn picture must not move anything in time or sound. The finished film is the full render with narration and music. A silent or partial render is only a way to look at a change.
+
+| Check | How |
+| --- | --- |
+| Timing, narration and music are untouched | `git diff --stat -- video/storyboard.ts video/audio` prints nothing |
+| The picture looks right at the moments it changes | `make video-stills VIDEO="--at 24.8,57.5"`, with the seconds you need |
+| The film is as long as before | The last line of `make video` gives the length and the number of sound files. Both match the render before the change |
+| The usual checks | `make check` |
+
+Edit only [shots/](shots/) and [art/kit.ts](art/kit.ts) for such a change. A drawing a shot moves keeps its part names, such as `finger.ink`: the shot's movements find it by them.
 
 ## Where things are
 

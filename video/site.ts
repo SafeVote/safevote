@@ -16,6 +16,48 @@ export const audio: string = join(here, "audio");
 export const out: string = resolve(here, "../build/video");
 const site = join(out, "site");
 
+const programs = [
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/usr/bin/brave-browser",
+  "/usr/bin/microsoft-edge",
+  "/snap/bin/chromium",
+];
+
+/**
+ * The browser that photographs the film: the one CHROMIUM names, or else the first
+ * Chromium-family browser found where they are usually installed.
+ */
+export function browserPath(): string {
+  const named = process.env["CHROMIUM"];
+  if (named !== undefined && named !== "") {
+    assert(existsSync(named), `CHROMIUM names a browser that is not there: ${named}`);
+    return named;
+  }
+  const found = programs.find((program) => existsSync(program));
+  assert(
+    found !== undefined,
+    "The film is rendered with Chrome, Brave, Chromium or Edge, and none was found. " +
+      'Install one, or name its program: CHROMIUM="/path/to/browser" make video',
+  );
+  return found;
+}
+
+/** Stops with a plain message if ffmpeg, which encodes the film, is not installed. */
+export function needFfmpeg(): void {
+  const tried = spawnSync("ffmpeg", ["-version"], { encoding: "utf8" });
+  assert(
+    tried.status === 0,
+    "The film is encoded with ffmpeg, and it was not found. Install it and try again: " +
+      "brew install ffmpeg on a Mac, apt install ffmpeg on Debian or Ubuntu.",
+  );
+}
+
 /** The sound files under video/audio/, as paths with forward slashes. */
 export function soundFiles(): string[] {
   if (!existsSync(audio)) return [];
