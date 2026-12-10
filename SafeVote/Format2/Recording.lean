@@ -40,7 +40,7 @@ private def encodeRules (x : DefinitionWire.Input) : Bytes :=
   let fields := [x.locked, x.head, x.lock, x.note] ++ x.prior ++ x.entries ++ x.ceremony
   x.changes.foldl pair (fields.foldl put head)
 
-private def encode (x : AdmissionWire.Input) : Bytes :=
+def encode (x : AdmissionWire.Input) : Bytes :=
   let changes := Attachments.extract x.rows
   let head := "SVA1".toUTF8 ++ fixed 4 x.roll.length ++ fixed 4 changes.length ++
     fixed 4 x.ballots.length

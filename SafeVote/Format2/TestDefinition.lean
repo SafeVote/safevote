@@ -1,0 +1,44 @@
+import SafeVote.Format2.Definition
+
+/-! A self-contained, synthetic election for the developer rehearsal.
+    All authority keys arrive from fresh platform signers. -/
+namespace SafeVote.Format2.TestDefinition
+open Profile Cbor
+
+private def row (key : Bytes) : Authorities.SigKey := ⟨Token.of "mldsa65-p384",key⟩
+private def record (key : Bytes) : Authorities.SigKey := ⟨Token.of "mldsa65-p384-slh192s",key⟩
+
+private def authorities (keys : List Bytes) : Check Authorities.Block := do
+  let [ir,ic,rr,rc,intake,wr,wc,ar,ac,er,ec,br,bc] := keys | throw "invalid-wire"
+  return ⟨⟨row ir,record ic⟩,⟨row rr,record rc⟩,⟨"log.example/lock",row intake⟩,
+    [⟨"witness.example/review",row wr,record wc⟩],1,[⟨row ar,record ac⟩],1,2,
+    [⟨1,row er,record ec,Token.of "east"⟩,⟨2,row br,record bc,Token.of "west"⟩]⟩
+
+private def english (s : String) : Value := .array [.array [.text "en",.text s]]
+private def choice (id label : String) : Value :=
+  .array [.text id,.text "choice",.array [],.array [],english label,.array []]
+
+private def style (id a b : String) : Value :=
+  .array [.text id,.array [.text "ward"],.array [],.array [.text "en"],
+    .array [.array [.text "city",.array [.text a,.text b]]],.array []]
+
+def encode (keys : List Bytes) : Check Bytes := do
+  let a ← authorities keys
+  let contest : Value := .array [.text "city",.text "measure",
+    english "Should the library open on Sundays?",.text "ward",.text "plurality",
+    .uint 1,.uint 0,.uint 0,.uint 1,.array [choice "yes" "Yes",choice "no" "No"],
+    .array [],.text "dl",.text "sum",.array [],.array [],.array [.text "plurality",.array []],
+    .array [],.array []]
+  let policy : Value := .array [.text "reissue",.array [],.text "auto",.array [],
+    .array [.text "draft-check"],.array [.uint 0,.uint 0],.uint 1,.array [],
+    .array [.text "voter-hybrid"],.uint 1,.array [.uint 30,.uint 40],
+    .array [.uint 1,.uint 2,.uint 2,.uint 3,.uint 0],.array []]
+  return Cbor.encode (.array [.text "sv2",.text SuiteSpec.int4096.id.val,.text "test",
+    .array [.uint 1,.array []],
+    .array [.text "town",english "Cedar County library vote",.text "local",.text "2026-01-01",
+      .uint 10,.uint 20,.array []],
+    .array [.array [.text "ward",.text "district",english "Ward",.array [],.array []]],
+    .array [],.array [],.array [contest],.array [style "west" "no" "yes",style "east" "yes" "no"],
+    Authorities.codec.enc a,policy,.array []])
+
+end SafeVote.Format2.TestDefinition

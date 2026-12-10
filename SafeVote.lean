@@ -101,6 +101,8 @@ import SafeVote.Format2.DefinitionSelection
 import SafeVote.Format2.TallyReport
 import SafeVote.Format2.SumCommand
 import SafeVote.Format2.CloseCommand
+import SafeVote.Format2.RecordCommand
+import SafeVote.Format2.SetupCommand
 import SafeVote.Format2.TallySound
 import SafeVote.Format2.CountedSource
 import SafeVote.Format2.MatrixSource

@@ -16,6 +16,8 @@ import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.TallyReport
 import SafeVote.Format2.SumCommand
 import SafeVote.Format2.CloseCommand
+import SafeVote.Format2.RecordCommand
+import SafeVote.Format2.SetupCommand
 
 open SafeVote.Wire
 
@@ -36,6 +38,8 @@ private def digest (hex : String) : Option ByteArray := do
 
 private inductive Evidence where
   | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | amendedCanvass | amendedTally
+  | setup (op : SafeVote.Format2.SetupCommand.Op)
+  | record (op : SafeVote.Format2.RecordCommand.Op)
   | close (op : SafeVote.Format2.CloseCommand.Operation)
   | sum (op : SafeVote.Format2.SumCommand.Operation)
   | reissue (propose : Bool)
@@ -53,6 +57,8 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     return (mode, ← digest d, ← digest e) : Option (UInt32 × ByteArray × ByteArray))
     | IO.println "refuse invalid-arguments"; return 1
   let limit := match kind with
+    | .setup _ => SetupCommand.maxBytes
+    | .record _ => RecordCommand.maxBytes
     | .close op => CloseCommand.limit op
     | .sum op => SumCommand.limit op
     | .reissue propose => Reissue.maxBytes propose
@@ -67,6 +73,8 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .agreement | .agreementReport => 4 + 2 * TallyWire.maxBytes
   let evidence ← readRequest input limit
   let result := match kind with
+    | .setup op => SetupCommand.check op mode definitionPin electionCode evidence
+    | .record op => RecordCommand.check op mode electionCode evidence
     | .close op => CloseCommand.check op mode definitionPin electionCode evidence
     | .sum op => SumCommand.check op mode definitionPin electionCode evidence
     | .reissue propose => Reissue.check mode definitionPin electionCode evidence propose
@@ -103,6 +111,19 @@ private def privateBox (bytes : ByteArray) : SafeVote.Wire.Decode Lean.Json := d
 
 def main (args : List String) : IO UInt32 := do
   let input ← IO.getStdin
+  if let "prepare-test" :: rest := args then
+    if rest != ["test"] then
+      IO.println "refuse invalid-arguments"
+      return 1
+    let bytes ← readRequest input SafeVote.Format2.SetupCommand.maxBytes
+    match SafeVote.Format2.SetupCommand.check .prepare 0 .empty .empty bytes with
+    | .ok message => IO.println message; return 0
+    | .error reason => IO.println ("refuse " ++ reason); return 1
+  if let "propose-test" :: rest := args then return ← verify input rest (.setup .propose)
+  if let "finish-test" :: rest := args then return ← verify input rest (.setup .finish)
+  if let "prepare-record" :: rest := args then return ← verify input rest (.record .prepare)
+  if let "attach-record" :: rest := args then return ← verify input rest (.record .attach)
+  if let "check-signed-row" :: rest := args then return ← verify input rest (.record .compare)
   if let "prepare-voting-close" :: rest := args then return ← verify input rest (.close .voting)
   if let "prepare-canvass-close" :: rest := args then return ← verify input rest (.close .canvass)
   if let "propose-close" :: rest := args then return ← verify input rest (.close .propose)
