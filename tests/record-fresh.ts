@@ -26,6 +26,13 @@ async function bundle(name: string, globalName: string) {
   });
   return item(files.outputFiles, 0).text;
 }
+// Use separate elections, keys and witnessed histories. Expected totals
+// belong only to this assertion harness, never to the statement producer.
+// The replacement skips the single contest in the WebKit run.
+const scenario =
+  chosenEngine() === "webkit"
+    ? { choices: [["no"], ["yes"], []], totals: [1, 0] }
+    : { choices: [["yes"], ["no"], ["no"]], totals: [0, 2] };
 const encoded = (b: Uint8Array) => Buffer.from(b).toString("base64");
 async function registerSigners(page: Page, f: FreshRecording) {
   const voters = [f.primary, f.second, f.replacement];
@@ -89,7 +96,7 @@ async function prepare(page: Page, f: FreshRecording, after?: { before: Buffer; 
           ...input,
           presentation: shown.presentation,
           seed,
-          selections: [["city", [!data.after && index === 0 ? "yes" : "no"]]],
+          selections: [["city", v.selection]],
         }).finally(() => seed.fill(0));
         if (!review.ok) throw Error(review.error);
         const signature = Uint8Array.from(
@@ -114,12 +121,16 @@ async function prepare(page: Page, f: FreshRecording, after?: { before: Buffer; 
         : null,
       binary: encoded(readFileSync("build/wasm/draft.wasm")),
       thread: await bundle("draft-thread", "DraftThread"),
-      voters: voters.map((v) => ({ handle: encoded(v.handle), credential: encoded(v.credential) })),
+      voters: voters.map((v, i) => ({
+        handle: encoded(v.handle),
+        credential: encoded(v.credential),
+        selection: item(scenario.choices, after ? 2 : i),
+      })),
     },
   );
 }
 
-async function replay(page: Page, f: FreshRecording, history: Buffer, tally = false) {
+async function replayText(page: Page, f: FreshRecording, history: Buffer, tally = false) {
   const output = await page.evaluate(
     async (data) => {
       // This callback runs in a separate browser realm.
@@ -150,13 +161,23 @@ async function replay(page: Page, f: FreshRecording, history: Buffer, tally = fa
       thread: await bundle("format2-thread", "PublicThread"),
     },
   );
-  return fieldsOf(parse(output));
+  return output;
 }
 
 async function recount(page: Page, f: FreshRecording, history: Buffer) {
   const election = f.code.toString("hex");
   const definition = f.pin.toString("hex");
-  const evidence = await f.tally(history);
+  const {
+    packet: evidence,
+    closed,
+    wrongTotal,
+    substituted,
+    substitutedClosed,
+    withCounts,
+    changedNote,
+    canvassRoot,
+    counted,
+  } = await f.tally(history);
   const verify = (packet: Buffer, pin: string) =>
     runPublicVerifier(
       ".lake/build/bin/safevote",
@@ -166,17 +187,49 @@ async function recount(page: Page, f: FreshRecording, history: Buffer) {
     );
   const native = verify(evidence, definition);
   assert.equal(native.status, 0, native.stdout.toString());
-  const report = await replay(page, f, evidence, true);
+  const report = fieldsOf(parse(await replayText(page, f, evidence, true)));
   assert.deepEqual(report, parse(native.stdout.toString()));
   assert.equal(report["size"], 14);
   assert.equal(report["counted"], 2);
+  assert.equal(report["counted"], counted);
+  assert.equal(report["canvassRoot"], canvassRoot);
   assert.deepEqual(report["contests"], [
     {
       id: "city",
       unknown: [],
-      groups: [{ cells: [{ unit: "ward", category: "voter" }], ballots: 2, totals: [0, 2] }],
+      groups: [
+        { cells: [{ unit: "ward", category: "voter" }], ballots: 2, totals: scenario.totals },
+      ],
     },
   ]);
+  // A signature and a witnessed root do not make a changed total true.
+  for (const [packet, code] of [
+    [wrongTotal, "tally.combine"],
+    [substituted, "log.root"],
+  ] as const) {
+    const refusal = verify(packet, definition);
+    assert.equal(refusal.status, 1);
+    const reason = refusal.stdout.toString().trimEnd();
+    assert.equal(reason, "refuse " + code);
+    assert.equal((await replayText(page, f, packet, true)).trimEnd(), reason);
+  }
+  for (const [mode, pin, code, input, expected] of [
+    ["test", election, election, closed, "row.body-digest"],
+    ["test", definition, definition, closed, "lock.code"],
+    ["live", definition, election, closed, "invalid-arguments"],
+    ["test", definition, election, withCounts, "tally.suffix"],
+    ["test", definition, election, changedNote, "tally.suffix"],
+    ["test", definition, election, substitutedClosed, "log.root"],
+  ] as const) {
+    const r = runPublicVerifier(
+      ".lake/build/bin/safevote",
+      ["rehearse-sum", mode, pin, code],
+      input,
+      1 << 20,
+    );
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout.toString().trimEnd(), "refuse " + expected);
+  }
   const wrong = verify(evidence, election);
   assert.equal(wrong.status, 1);
   assert.match(wrong.stdout.toString(), /^refuse row.body-digest/);
@@ -276,7 +329,7 @@ export async function runFreshRecording(f: FreshRecording): Promise<void> {
       const final = await store.head();
       assert.equal(final.size, 11);
       assert.equal(final.root, third.root);
-      const report = await replay(page, f, final.history);
+      const report = fieldsOf(parse(await replayText(page, f, final.history)));
       assert.equal(report["registrations"], 3);
       assert.equal(report["replacements"], 1);
       assert.equal(report["root"], third.root);
@@ -295,7 +348,7 @@ export async function runFreshRecording(f: FreshRecording): Promise<void> {
     }
     console.log(
       chosenEngine(),
-      "verified three trackers and counted two votes after a witnessed credential reissue. Native Lean and Wasm agreed.",
+      "verified three trackers and counted two ballots after a witnessed credential reissue. Native Lean and Wasm agreed on totals and refusals.",
     );
   } finally {
     await browser.close();

@@ -1,10 +1,12 @@
 // Synthetic only. No exported fixture contains a private key. These callbacks
 // keep test keys in this process and sign in one prescribed context each.
 import assert from "node:assert/strict";
+import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { readCheckpoint } from "../engine/log.ts";
 import { generateTestKey, signCheckpoint, testPublicKey } from "../remote/format2/checkpoint.ts";
 import { verifyHead, type Pins } from "../remote/format2/recording.ts";
 import { frameAdmissions, type AdmissionsView } from "./amended-fixture.ts";
+import { fieldsOf, item, itemsOf, parse, textOf } from "./helpers.ts";
 import type { fixtureKey } from "./sig/composite.ts";
 
 export interface FreshVoter {
@@ -22,7 +24,17 @@ export interface FreshRecording {
   /** Issuer and reviewer signed a void-earlier change. Lean still needs to admit it. */
   reissue: Buffer;
   replacement: FreshVoter;
-  tally(history: Buffer): Promise<Buffer>;
+  tally(history: Buffer): Promise<{
+    closed: Buffer;
+    packet: Buffer;
+    wrongTotal: Buffer;
+    substituted: Buffer;
+    substitutedClosed: Buffer;
+    withCounts: Buffer;
+    changedNote: Buffer;
+    counted: number;
+    canvassRoot: string;
+  }>;
   witness(checkpoint: Buffer): Promise<Uint8Array>;
 }
 
@@ -116,4 +128,71 @@ export async function freshHistory(pins: Pins, history: Buffer): Promise<Admissi
   assert.equal(offset, saved.length);
   assert(frameAdmissions(view).equals(saved));
   return view;
+}
+
+function sumCommand(command: string, pins: Pins, input: Buffer) {
+  const child = runPublicVerifier(
+    ".lake/build/bin/safevote",
+    [command, "test", pins.definition, pins.election],
+    input,
+    2 * 1024 * 1024,
+  );
+  if (child.error) throw child.error;
+  assert.equal(child.status, 0, child.stdout.toString());
+  return fieldsOf(parse(child.stdout.toString()));
+}
+
+/** This test election has one contest. Only Lean chooses the contributions,
+ * derives the tally and creates the unsigned count statement. */
+export function prepareCount(
+  pins: Pins,
+  closed: Buffer,
+): {
+  statement: Buffer;
+  counted: number;
+  canvassRoot: string;
+  checkShares: (shares: Uint8Array) => void;
+} {
+  const result = sumCommand("rehearse-sum", pins, closed);
+  const { statements, counted, canvassRoot } = result;
+  assert(typeof counted === "number" && Number.isSafeInteger(counted) && counted >= 0);
+  assert(typeof canvassRoot === "string" && /^[0-9a-f]{64}$/.test(canvassRoot));
+  const list = itemsOf(statements);
+  assert.equal(list.length, 1);
+  const encoded = textOf(item(list, 0));
+  const statement = Buffer.from(encoded, "base64");
+  assert(statement.length > 0 && statement.toString("base64") === encoded);
+
+  // The public two-step path must commit to the very same closed history.
+  const prepared = sumCommand("prepare-sum", pins, closed);
+  assert.equal(prepared["counted"], counted);
+  assert.equal(prepared["canvassRoot"], canvassRoot);
+  const contests = itemsOf(prepared["contests"]);
+  assert.equal(contests.length, 1);
+  const contest = fieldsOf(item(contests, 0));
+  assert.equal(contest["id"], "city");
+  const groups = itemsOf(contest["groups"]);
+  assert.equal(groups.length, 1);
+  const group = fieldsOf(item(groups, 0));
+  assert.equal(group["ballots"], counted);
+  const columns = itemsOf(group["columns"]);
+  assert.equal(columns.length, 2);
+  for (const pair of columns) {
+    const points = itemsOf(pair);
+    assert.equal(points.length, 2);
+    for (const point of points) assert.match(textOf(point), /^[a-f0-9]{1024}$/);
+  }
+  return {
+    statement,
+    counted,
+    canvassRoot,
+    checkShares(shares) {
+      const length = Buffer.alloc(4);
+      length.writeUInt32BE(closed.length);
+      assert.deepEqual(
+        sumCommand("finish-sum", pins, Buffer.concat([length, closed, shares])),
+        result,
+      );
+    },
+  };
 }
