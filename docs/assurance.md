@@ -428,6 +428,19 @@ the entire layout, label accuracy or what appears on a device.
 two-contest style, a second district with one contest, and the changed
 title and columns across signed amendments.
 
+[PresentedMarks](../SafeVote/Format2/PresentedMarks.lean) connects the
+position check to a complete resolved packet. Assume a contest at an
+authorized index and the corresponding lookup in the active election.
+For an option checked against that contest, `Position.packet` ties the
+canonical packet bytes, amendment digest and style to the selection
+list and its mark. `Position.distinguishes` proves that including the
+option in one resolved selection and omitting it from another for the
+same authorization gives different matrices. `Position.atPreparation`
+shows that review passes this matrix to the authorized preparer and
+pairs the bit's row with the same contest in the sealing loop.
+These results end at the input to part construction. They do not
+prove that changing a mark must change a ciphertext or signing input.
+
 ### One-shot review session
 
 [DraftSession](../SafeVote/Format2/DraftSession.lean) retains the unsigned

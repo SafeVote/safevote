@@ -79,7 +79,9 @@ canonical CBOR codec. The example uses array notation for readability.
 Call [DraftChoices.beginReview](../../SafeVote/Format2/DraftChoices.lean)
 with the authorization, a fresh 32-byte seed and these bytes. The host
 must separately confirm that the screen faithfully represents the signed
-options. A name-to-column proof cannot establish what a voter saw.
+options. The [checked correspondence](../../SafeVote/Format2/PresentedMarks.lean)
+reaches the marks supplied to preparation. It cannot establish what
+a voter saw.
 
 The [session](../assurance.md#one-shot-review-session) returns the signing
 input, tracker and a single-use token. Sign the entire input under the
