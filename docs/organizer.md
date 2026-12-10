@@ -19,6 +19,21 @@ Run `make review-election` from the repository root. This local exercise needs a
 
 The command saves `admissions.sva` and `pins.json` under `build/reviews/<id>/`. The record has three registrations and no ballots. The command retires the signing devices on exit. A new run creates a fresh election. The private accounts and approval journal remain in `organizer-data/`. Type `quit` at a prompt to cancel.
 
+## Run a complete Format 2 test election
+
+Run `make run-election` on a Mac or Linux desktop. This uses SQLite, two loopback sites and temporary signing processes. Use only fictional data. The local host controls the test devices and the guardian secrets are public. Run `make dev` for the shorter guided demo.
+
+1. Register a test passkey on the printed organizer site. Paste that private account code into the terminal. Use a separate browser profile to register the closing operator and paste its different code when asked. The terminal hides typed input throughout.
+2. Use the first account to create and approve the election as above. Press Enter in the terminal to enroll. Keep that terminal open. It prints the independent voter site URL and the full path of the primary assignment.
+3. Open the voter URL in a visible window beside the terminal. Select the assignment file, mark your ballot, review it, seal it and download the signing request. Keep the browser window visible while signing. Hiding it clears the draft.
+4. In the running terminal, type `primary ` and paste the full request file path, including any spaces, without quotes or shell escapes. Compare the entire SHA-256 digest with the one on the page. If they match, type `sign`. Import the printed signature file to submit. Save the receipt. A matching digest identifies the file. It cannot tell you how the device interpreted your vote.
+5. Reload the first organizer dashboard. Review the public voter ID, new key digest, and exact record before confirming replacement. This test policy removes the first ballot from the count. Save the updated record. Type `replacement` in the terminal to obtain the new assignment. Repeat the ballot steps using `replacement ` before the new request path.
+6. Type `second` for the other participating voter’s assignment. Sign that voter’s request using `second ` before the path. The third voter can abstain. If a reply is lost, reopen the original assignment in the same browser and retry the stored ballot.
+7. Reload the second organizer dashboard. Compare the record, review the effect of closing, then confirm. If another ballot arrived during review, refresh and inspect the new record first. Download the final `.svt` file before ending the session.
+8. Type `quit` to stop the sites and retire all signing devices. Use the [offline checker](../ui/receipt/README.md) to check each receipt against the downloaded record and the opening pins. In this rehearsal the organizer and test devices share a host, so checking the codes exercises the steps without independent delivery.
+
+Private assignments, signature files and the local database are in `build/reviews/<id>/private/`. Keep that directory private. Share only the intended public files. Restarting the command creates a different election. The pending return can survive a page reload, but private signing keys do not survive host shutdown.
+
 ## Test the hosted election flow
 
 The older workspace below still creates format 1 elections. For the format 2 integration run `make hosted-format2-browser-test` with [these prerequisites](development.md#check-the-postgresql-path). It uses the same passkey registration screen for two distinct accounts. A test host assigns the registrar and operator separately. The registrar reviews the assigned public handle and key change. The operator separately reviews the exact record before freezing and counting. If another ballot arrives, the operator must refresh and confirm the new record. The [management requests](hosting.md#format-2-service-roles) return the signed files for independent checks.

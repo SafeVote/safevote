@@ -187,7 +187,7 @@ hosted-test: build web hosted-install hosted-format2-test
 	./deploy/test-postgres.sh deploy/postgres/test-recovery.ts
 	./deploy/test-postgres.sh specs/mbt/handoff.ts
 
-hosted-browser-test: build web review-web hosted-install browser-install
+hosted-browser-test: build web review-web hosted-install browser-install poll-test
 	node tests/test_organizer_review.ts
 	node tests/test_hosted_browser.ts
 
@@ -346,6 +346,7 @@ help:
 	  'make verify-tally  Recount witnessed format 2 integer elections' \
 	  'make verify-canvass  Check signed closes, selection and encrypted products' \
 	  'make benchmark  Measure encrypted admission and independent recounts' \
+	  'make run-election  Run a local Format 2 election with two passkeys and test devices' \
 	  'make review-election  Create and approve a Format 2 test election with a passkey' \
 	  'make organizer  Start a persistent practice workspace on localhost' \
 	  'make stack      Start the container rehearsal' \
@@ -492,6 +493,14 @@ verify-recorded: build
 
 verify: build
 	node scripts/verify-example.ts
+
+.PHONY: run-election poll-test
+run-election: build review-web voter-web receipt remote/organizer/node_modules/.safevote-stamp
+	node scripts/dev/organizer-review.ts --vote
+
+poll-test: build review-web voter-web receipt remote/organizer/node_modules/.safevote-stamp browser-install
+	node tests/test_file_signer.ts
+	node tests/test_poll.ts
 
 .PHONY: review-election review-web
 review-web: node_modules/.safevote-stamp

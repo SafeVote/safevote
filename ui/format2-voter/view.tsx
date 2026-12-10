@@ -40,6 +40,7 @@ const { t } = createI18n(
       handoff:
         "Take the request file to your separate test signer. Sign it there, then bring the signature file back here.",
       request: "Download signing request",
+      digest: "Compare this SHA-256 digest with the signer before approving",
       signatureStep: "2. Submit your signed ballot",
       submits:
         "Choosing the signature file immediately sends your ballot. Keep your private key on the signing device.",
@@ -226,6 +227,12 @@ export function Voter(props: { state: State; actions: Actions }): JSX.Element {
               <Button data-testid="request" onClick={() => props.actions.request()}>
                 {t("request")}
               </Button>
+              <div class="voter-answer">
+                <p>{t("digest")}</p>
+                <code data-testid="request-digest" dir="ltr">
+                  {props.state.requestDigest}
+                </code>
+              </div>
               <h2 class="voter-next">{t("signatureStep")}</h2>
               <p id="signature-help">{t("submits")}</p>
               <Pick

@@ -9,11 +9,14 @@ import { createProposalSlot, type ProposalSlot } from "../../remote/format2/prop
 import { verifyHead } from "../../remote/format2/recording.ts";
 import { provisionTestElection } from "../../remote/format2/setup.ts";
 import { openApprovalStore } from "../../remote/organizer/approval-store.ts";
+import type { ManageFormat2 } from "../../remote/organizer/format2.ts";
 import { bindProposal, type ProposalBinding } from "../../remote/organizer/proposal.ts";
 import type { ReviewScope } from "../../remote/organizer/review-port.ts";
 import { startOrganizer } from "../../remote/organizer/server.ts";
 
 process.umask(0o077);
+const args = new Set(process.argv.slice(2));
+const voting = args.has("--vote");
 const directory = "organizer-data";
 const id = randomBytes(16).toString("hex");
 // No readline output or history. A terminal is placed into raw mode so the
@@ -25,6 +28,7 @@ const input = createInterface({
 });
 const lines = input[Symbol.asyncIterator]();
 const stop = new AbortController();
+const quit = Error("quit");
 function cancel() {
   stop.abort();
   input.close();
@@ -39,7 +43,7 @@ async function prompt(text: string): Promise<string> {
   const line = await lines.next();
   if (line.done || line.value === "quit") {
     cancel();
-    throw Error("cancelled");
+    throw line.done ? Error("cancelled") : quit;
   }
   stop.signal.throwIfAborted();
   return line.value;
@@ -94,8 +98,12 @@ function save({ definition, roll, code }: ReviewScope, history: Buffer) {
 
 async function run() {
   let binding: ProposalBinding | undefined;
+  let management: ManageFormat2 | undefined;
   const admin = await startOrganizer(directory, {
-    port: process.argv[2] === "--ephemeral" ? 0 : 9090,
+    port: args.has("--ephemeral") ? 0 : 9090,
+    ...(voting && {
+      format2: async (actor, action, ref) => management?.(actor, action, ref),
+    }),
     review: (issuer, ref) => binding?.review(issuer, ref),
     propose(issuer, ref) {
       const port = binding?.propose(issuer, ref);
@@ -118,6 +126,19 @@ async function run() {
     console.log("Synthetic election only. Use a test passkey and no real voter data.");
     console.log("Open " + admin.origin + "/register and sign in to get the account code.");
     const reference = await assign();
+    let closingRef: string | undefined;
+    if (voting) {
+      console.log(
+        "For the second account, open " +
+          admin.origin +
+          "/register in a separate browser profile. This account will close and count the election.",
+      );
+      closingRef = await assign();
+      while (closingRef === reference) {
+        console.log("Closing requires a different account. Paste the second account’s code.");
+        closingRef = await assign();
+      }
+    }
     const authorities = createTestAuthorities();
     slot = createProposalSlot(admin.origin, reference, authorities);
     const store = openApprovalStore(join(directory, "approvals.sqlite"));
@@ -155,8 +176,33 @@ async function run() {
           await verifyHead(election.pins, election.history);
           stop.signal.throwIfAborted();
           save(approved, election.history);
+          if (closingRef) {
+            const { runPoll } = await import("./poll.ts");
+            stop.signal.throwIfAborted();
+            const { title, question } = pending.proposal;
+            try {
+              await runPoll({
+                issuer: admin.origin,
+                registrar: reference,
+                operator: closingRef,
+                title,
+                question,
+                election,
+                roll,
+                id,
+                prompt,
+                install(grant: ManageFormat2 | undefined) {
+                  management = grant;
+                },
+              });
+            } catch (error) {
+              // An explicit quit after export ends an open rehearsal normally.
+              if (error !== quit) throw error;
+            }
+          }
           return;
         } finally {
+          management = undefined;
           await roll.close();
         }
       }

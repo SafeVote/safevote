@@ -165,6 +165,7 @@ export async function checkReceipts(
   pins: Pins,
   receipts: Buffer[],
   tally: Buffer,
+  expected: readonly ("excluded" | "counted")[] = ["excluded", "counted"],
 ): Promise<void> {
   const page = await browser.newPage({ offline: true, viewport: { width: 375, height: 760 } });
   try {
@@ -176,15 +177,17 @@ export async function checkReceipts(
       mimeType: "application/octet-stream",
       buffer: tally,
     });
-    assert.equal(receipts.length, 2);
+    assert.equal(receipts.length, expected.length);
     for (const [i, buffer] of receipts.entries()) {
       await page.setInputFiles("#receipt", {
         name: "receipt.json",
         mimeType: "application/json",
         buffer,
       });
+      assert.equal(await page.locator("#verdict").count(), 0);
       await page.getByRole("button", { name: "Check my receipt", exact: true }).click();
-      const status = i === 0 ? "excluded" : "counted";
+      const status = expected[i];
+      assert(status);
       await page.locator('[data-status="' + status + '"]').waitFor({ timeout: 90000 });
       await checkPage(page, "offline " + status);
     }

@@ -58,6 +58,9 @@ function harness(mode: "normal" | "storage" | "wrong-position" | "signature" | "
       download() {
         events.push("download");
       },
+      async digest() {
+        return "01".repeat(32);
+      },
       async signature() {
         events.push("import");
         if (mode === "signature") throw Error("signature");

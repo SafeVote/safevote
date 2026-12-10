@@ -16,6 +16,8 @@ Run `make dev-test` for service and browser checks. Use `SV_ENGINE=webkit make d
 
 Run [`make review-election`](organizer.md#create-a-format-2-test-election) to set the question and three ballot styles in the dashboard, approve the proposal and save the witnessed opening record. This uses local SQLite and works without PostgreSQL. The [standalone organizer build](../scripts/build-organizer-review.ts) uses native Lean on the server and needs no WebAssembly compiler or legacy voter bundle. `make hosted-browser-test` drives the same command in a disposable directory using a virtual passkey.
 
+Run [`make run-election`](organizer.md#run-a-complete-format-2-test-election) to keep the same election open after approval and use the full voter and organizer screens. No database server or cloud account is needed. Run `make poll-test` to drive two passkey profiles, three file handoffs, replacement, closing and verification in an isolated working directory. This test uses Chromium and the local native Lean executable.
+
 ### Check the PostgreSQL path
 
 Use `make hosted-format2-test` for the service and HTTP role checks. Set `PG_BINDIR` to a local PostgreSQL server bin directory containing `initdb` and `pg_ctl` if `pg_config` cannot find them. The harness starts a disposable cluster with no TCP listener. Run as an ordinary user.

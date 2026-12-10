@@ -43,6 +43,10 @@ const actions = voterSession(
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
     },
+    async digest(bytes) {
+      const hash = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
+      return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+    },
     async signature(file) {
       if (file.size < 1 || file.size > 4096) throw Error("signature");
       return new Uint8Array(await file.arrayBuffer());

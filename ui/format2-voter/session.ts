@@ -13,6 +13,7 @@ export interface State {
   options: { id: "yes" | "no"; label: string }[];
   choice: Choice | "unset";
   tracker: string;
+  requestDigest: string;
 }
 export interface Actions {
   open(file: File): void;
@@ -39,6 +40,7 @@ interface Ports {
   current(pins: Pins): Promise<{ head: Head; history: Uint8Array }>;
   cast(pins: Pins, head: Head, submission: Uint8Array): Promise<Uint8Array>;
   download(request: Uint8Array, name: string): void;
+  digest(bytes: Uint8Array): Promise<string>;
   signature(file: File): Promise<Uint8Array>;
 }
 
@@ -49,6 +51,7 @@ const initial: State = {
   options: [],
   choice: "unset",
   tracker: "",
+  requestDigest: "",
 };
 function check(ok: unknown): asserts ok {
   if (!ok) throw Error("invalid-voter-state");
@@ -192,9 +195,11 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
         check(assignment && before);
         const draft = await ports.client.prepare(assignment.input, choice, async (bytes) => {
           check(epoch === generation);
+          const requestDigest = await ports.digest(bytes.slice());
+          check(epoch === generation);
           return new Promise<Uint8Array>((resolve, reject) => {
             handoff = { bytes, resolve, reject: () => reject(Error("cancelled")) };
-            set({ ...initial, phase: "sign" });
+            set({ ...initial, phase: "sign", requestDigest });
           });
         });
         if (epoch !== generation) return;
