@@ -176,6 +176,21 @@ export async function identity({
         res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
         res.end(JSON.stringify({ error: code }));
       };
+      // Better Auth can put provider details in the error query. Return only
+      // a fixed local destination and a one-shot flag, never the query itself.
+      const signInFailure = (target: URL): boolean => {
+        if (!google || target.origin !== origin) return false;
+        if (
+          target.pathname !== "/manage/auth/error" &&
+          target.pathname !== "/manage/auth/error/register"
+        )
+          return false;
+        const page = target.pathname.endsWith("/register") ? "/register" : "/";
+        res.writeHead(303, { Location: page + "#signin=failed" });
+        res.end();
+        return true;
+      };
+      if (req.method === "GET" && signInFailure(url)) return;
       if (!routes.has(route)) return refuse(404, "not-found");
       // An account is made only for a browser that is signed in to none. The
       // library would begin the ceremony for the account of the session, the
@@ -194,6 +209,13 @@ export async function identity({
       const cookies = response.headers.getSetCookie();
       if (cookies.length > 0) res.setHeader("Set-Cookie", cookies);
       if (response.status < 400) {
+        const location = response.headers.get("location");
+        if (
+          route === "GET /callback/google" &&
+          location &&
+          signInFailure(new URL(location, origin))
+        )
+          return;
         for (const [name, value] of response.headers)
           if (name !== "set-cookie") res.setHeader(name, value);
         res.writeHead(response.status);

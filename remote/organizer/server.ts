@@ -401,6 +401,7 @@ export async function startOrganizer(
       if (err instanceof Problem) return send(err.status, { error: err.message });
       // Domain errors carry a stable lowercase code. Anything else stays private.
       const code = err instanceof Error && "code" in err ? err.code : null;
+      if (code === "invalid-stored-roll") return send(500, { error: code });
       if (typeof code === "string" && /^[a-z]+(-[a-z]+)+$/.test(code))
         return send(400, { error: code });
       send(500, { error: "request-failed" });

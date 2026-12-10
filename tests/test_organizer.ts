@@ -236,7 +236,15 @@ try {
     assert(answerable.includes(code), code + " was not read from the source of the service");
   assert(catalogues.has("en"));
   for (const [locale, catalogue] of catalogues) {
-    const lacking = answerable.filter((code) => {
+    const pageCodes = [
+      "failed",
+      "invalid-response",
+      "invalid-redirect",
+      "missing-key",
+      "unmounted-field",
+      "google-sign-in-failed",
+    ];
+    const lacking = [...answerable, ...pageCodes].filter((code) => {
       const sentence = catalogue["error." + code];
       return typeof sentence !== "string" || !/\p{L}/u.test(sentence);
     });
@@ -543,9 +551,26 @@ try {
     400,
     "invalid-proof",
   );
+  // Simulate a damaged stored list. This is a fault at lock, not an instruction
+  // to a voter to regenerate the key they are trying to enroll.
+  const roll = new DatabaseSync(join(accounts, "roll.sqlite"));
+  try {
+    roll.exec(
+      "UPDATE seats SET status='enrolled', token_hash=NULL, expires=NULL, nonce=NULL, proof_deadline=NULL, voter=NULL",
+    );
+  } finally {
+    roll.close();
+  }
+  const { revision } = await json(send("/manage/view", draft, undefined, own));
+  await refused(
+    send("/manage/freeze", { ...draft, revision }, undefined, own),
+    500,
+    "invalid-stored-roll",
+  );
+  assert.equal((await json(send("/manage/view", draft, undefined, own)))["state"], "draft");
   await stop();
 
-  app = await startOrganizer(dir, { port: 0, google });
+  app = await startOrganizer(dir, { port: 0, google, trustedProxies: 1 });
   assert.equal((await json(send("/manage/session")))["google"], true);
   const direct = await send("/manage/auth/sign-in/social", {
     provider: "google",
@@ -568,6 +593,48 @@ try {
   );
   assert(url.searchParams.get("state"));
   assert(!url.href.includes(google.clientSecret));
+  // Denial never exchanges a code or contacts Google. Strip provider details
+  // before redirecting, including when no state survived the round trip.
+  const denial =
+    "/manage/auth/callback/google?error=access_denied&error_description=private-marker";
+  const denied = await send(
+    denial + "&state=" + encodeURIComponent(url.searchParams.get("state") ?? ""),
+    undefined,
+    undefined,
+    { cookie: cookiesOf(response) },
+  );
+  const missingState = await send(denial);
+  const directFailure = await send(
+    "/manage/auth/error?error=private-marker&next=https://untrusted.invalid/",
+  );
+  for (const failed of [denied, missingState, directFailure]) {
+    assert.equal(failed.status, 303);
+    assert.equal(failed.headers.get("location"), "/#signin=failed");
+    assert.equal(await failed.text(), "");
+  }
+  assert.equal((await json(send("/manage/session")))["name"], null);
+  // Registration is a second client with its own sign-in rate limit.
+  const voterAddress = forwarded("192.0.2.42");
+  const voterSignIn = await send(
+    "/manage/auth/sign-in/social",
+    {
+      provider: "google",
+      callbackURL: live().origin + "/register",
+      errorCallbackURL: live().origin + "/manage/auth/error/register",
+    },
+    undefined,
+    voterAddress,
+  );
+  assert.equal(voterSignIn.status, 200);
+  const voterUrl = new URL(String((await json(voterSignIn))["url"]));
+  const rejected = await send(
+    denial + "&state=" + encodeURIComponent(voterUrl.searchParams.get("state") ?? ""),
+    undefined,
+    undefined,
+    { ...voterAddress, cookie: cookiesOf(voterSignIn) },
+  );
+  assert.equal(rejected.status, 303);
+  assert.equal(rejected.headers.get("location"), "/register#signin=failed");
   await refused(social("https://untrusted.invalid/"), 403, "invalid-request");
   await stop();
   const key = join(dir, "test-key.pem"),

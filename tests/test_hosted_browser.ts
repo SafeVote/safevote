@@ -145,6 +145,14 @@ try {
     "Question 1 lists “Yes” more than once. List each choice once.",
   );
   assert.equal(await a.getByLabel("Election name").getAttribute("aria-invalid"), "false");
+  for (const blank of ["LEAVE BLANK", "(Leave-blank)", "Leaveblank"]) {
+    await a.getByLabel("Choices, one per line").fill("Yes\n" + blank);
+    await button(a, "Review election");
+    await refused(
+      a.getByLabel("Choices, one per line"),
+      "Take “Leave blank” out of question 1. It is added to every question for you.",
+    );
+  }
   await a.getByLabel("Choices, one per line").fill("Yes\nNo");
   await shots(a, "create");
   await inspect(a, "election editor");
@@ -152,6 +160,21 @@ try {
   await heading(a, "Check your election");
   await a.locator("h2:focus").waitFor();
   await shots(a, "editor-review");
+  // A newer registrar may reserve a name that this browser does not know yet.
+  await a.route(
+    "**/manage/create",
+    (route) => route.fulfill({ status: 400, json: { error: "blank-choice" } }),
+    { times: 1 },
+  );
+  await button(a, "Create election");
+  await heading(a, "Create an election");
+  assert.equal(await a.getByLabel("Choices, one per line").inputValue(), "Yes\nNo");
+  await announced(
+    a,
+    "One of your choices reads as “Leave blank”. Take it out. Every question already lets a voter leave it blank.",
+  );
+  await button(a, "Review election");
+  await heading(a, "Check your election");
   // A session that ended is renewed in place. What was typed is kept and sent.
   await a.context().clearCookies();
   await button(a, "Create election");
@@ -1401,6 +1424,25 @@ async function providerRehearsal(): Promise<void> {
     await page.getByRole("button", { name: "Continue with Google", exact: true }).waitFor();
     await inspect(page, "sign-in with Google offered");
     await shots(page, "sign-in-google");
+    await page.goto(
+      social.origin +
+        "/manage/auth/callback/google?error=access_denied&error_description=private-marker",
+    );
+    await heading(page, "Run a vote people can check.");
+    await announced(page, "Google sign-in didn’t finish. Try again or use a passkey.");
+    assert.equal(page.url(), social.origin + "/");
+    assert(!(await page.locator("body").innerText()).includes("private-marker"));
+    await page.route(
+      "**/manage/auth/sign-in/social",
+      (route) => route.fulfill({ json: { url: "https://untrusted.invalid/" } }),
+      { times: 1 },
+    );
+    await button(page, "Continue with Google");
+    await announced(
+      page,
+      "The Google sign-in address wasn’t recognized. SafeVote kept you on this page. Try signing in with a passkey.",
+    );
+    assert.equal(page.url(), social.origin + "/");
     await page.goto("about:blank");
     await page.goto(social.origin + "/#member=" + "A".repeat(43));
     await heading(page, "Sign in to enroll");

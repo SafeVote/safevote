@@ -20,6 +20,7 @@ import { Button } from "../../ui/components/button.tsx";
 import { Input } from "../../ui/components/input.tsx";
 import { Panel } from "../../ui/components/card.tsx";
 import { i18n } from "../../ui/i18n/organizer.ts";
+import { readsAsBlank } from "../control/blank.ts";
 import type { Credential, CredentialFile } from "../protocol.ts";
 
 const B = SafeVoteBox,
@@ -948,9 +949,16 @@ async function googleSignIn() {
   const response = await api("/manage/auth/sign-in/social", isRedirect, {
     provider: "google",
     callbackURL: location.origin + location.pathname,
+    errorCallbackURL: location.origin + "/manage/auth/error" + (registration ? "/register" : ""),
   });
-  const url = new URL(response.url);
-  if (url.origin !== "https://accounts.google.com") throw Error("invalid-redirect");
+  let url: URL;
+  try {
+    url = new URL(response.url);
+  } catch {
+    throw Error("invalid-redirect");
+  }
+  if (url.origin !== "https://accounts.google.com" || url.username || url.password)
+    throw Error("invalid-redirect");
   location.assign(url.href);
 }
 function Welcome() {
@@ -1198,7 +1206,7 @@ function Editor() {
       if (choices.length < 2) problems.push([entry.choices, t("editor.choices.few", { number })]);
       else if (choices.length > 31)
         problems.push([entry.choices, t("editor.choices.many", { number })]);
-      else if (choices.includes(t("ballot.blank")) || choices.includes("Leave blank"))
+      else if (choices.some(readsAsBlank))
         problems.push([entry.choices, t("editor.choices.blank", { number })]);
       else if (repeated !== undefined)
         problems.push([entry.choices, t("editor.choices.repeated", { number, choice: repeated })]);
@@ -1225,7 +1233,8 @@ function Editor() {
       detail(await api("/manage/create", isElection, data));
     } catch (error) {
       // The registrar refused what was entered. Show the form again with its fields.
-      if (/^invalid-(title|window|contests)$/.test(codeOf(error))) setReview(undefined);
+      if (/^(invalid-(title|window|contests)|blank-choice)$/.test(codeOf(error)))
+        setReview(undefined);
       throw error;
     }
   }
@@ -2547,6 +2556,11 @@ async function open() {
     const text = words(error);
     navigate(() => <Unopened text={text} />, t("open.problem.title"));
     alarm([text]);
+    return;
+  }
+  if (fragment.get("signin") === "failed" && !token && session()?.google) {
+    fragment.delete("signin");
+    throw Error("google-sign-in-failed");
   }
 }
 void task(open, { zone: pageZone, progress: opening() });

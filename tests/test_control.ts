@@ -256,6 +256,7 @@ try {
     { ...bundle, roll: [] },
   ])
     assert.throws(() => validateBundle(invalid, frozenDigest));
+  err("invalid-frozen-roll", () => validateBundle({ ...bundle, roll: ["00"] }, frozenDigest));
   err("invalid-frozen-roll", () => validateBundle(bundle));
   err("invalid-frozen-roll", () => validateBundle(bundle, "0".repeat(64)));
   const history = db.audit(owner, id);

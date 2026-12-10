@@ -77,6 +77,8 @@ export const en = {
   "error.challenge-expired": "That step timed out. Try again with the same invitation.",
   "error.key-already-used":
     "This voting key has been used before and can’t be enrolled again. Open your invitation again and make a new key.",
+  "error.invalid-stored-roll":
+    "A voting key in the saved voter list is missing or damaged. The list cannot be locked. Tell the person who runs this SafeVote service.",
   "error.invalid-voter-key":
     "This voting key isn’t in the form SafeVote enrolls. Open your invitation again and make a new key.",
   "error.invalid-proof":
@@ -117,6 +119,16 @@ export const en = {
   "error.cancelled-create":
     "The passkey prompt closed before your account was created. You can try again.",
   "error.connection": "We couldn’t reach SafeVote. Check your connection and try again.",
+  "error.failed": "SafeVote couldn’t complete this step. Check what changed before trying again.",
+  "error.invalid-response":
+    "SafeVote sent an unexpected reply. Reload this page to check what was saved.",
+  "error.invalid-redirect":
+    "The Google sign-in address wasn’t recognized. SafeVote kept you on this page. Try signing in with a passkey.",
+  "error.google-sign-in-failed": "Google sign-in didn’t finish. Try again or use a passkey.",
+  "error.missing-key":
+    "This page no longer has your voting key. Open your invitation again and make a new key.",
+  "error.unmounted-field":
+    "This form is no longer available. Reopen the page and check what was saved.",
   "error.no-backup": "Save your voting key file first.",
   "error.password-mismatch": "The passphrases differ. Enter the same passphrase twice.",
   "error.fallback": "We couldn’t complete that step. Please try again.",

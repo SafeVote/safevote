@@ -30,9 +30,9 @@ import type {
   RosterRequest,
 } from "./roster.ts";
 import { statement } from "../sqlite.ts";
-import { en as organizerWords } from "../../ui/i18n/locales/en/organizer.ts";
-import { en as voterWords } from "../../ui/i18n/locales/en/voter.ts";
+import { readsAsBlank } from "./blank.ts";
 
+export { readsAsBlank } from "./blank.ts";
 export type { Contest, ElectionBundle, ElectionSpec, ReviewPacket } from "./roster.ts";
 
 /** An identity the HTTP adapter took from a verified server session, never from a request body. */
@@ -222,24 +222,6 @@ function principal(actor: unknown): string {
 const printable = (s: unknown): s is string =>
   typeof s === "string" && /^[ -~]{1,308}$/.test(s) && s.trim() === s;
 
-// The protocol adds a last choice to every contest that leaves it blank, and
-// names it in English. Each page shows that choice in the reader's language,
-// from its catalogue. A new locale adds its catalogues to this list.
-const blankNames = ["Leave blank", voterWords["ballot.blank"], organizerWords["ballot.blank"]];
-// What a text spells: its letters and digits, whatever the case, accents, spacing or punctuation.
-const spelling = (text: string): string =>
-  text
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toUpperCase()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]/gu, "");
-const blankSpellings = new Set(blankNames.map(spelling));
-/** Whether a choice spells a name of the blank choice. A voter would be shown that choice twice. */
-export function readsAsBlank(choice: string): boolean {
-  return blankSpellings.has(spelling(choice));
-}
-
 function specification(input: unknown, now: number, epoch: string = hex(32)): ElectionSpec {
   const title = field(input, "title"),
     contests = field(input, "contests"),
@@ -293,14 +275,11 @@ function labelOf(value: unknown): string {
   return label;
 }
 
-function checkVoterKey(voter: unknown): asserts voter is string {
-  check(
-    typeof voter === "string" && /^[89a-f][0-9a-f]{510}[13579bdf]$/.test(voter),
-    "invalid-voter-key",
-  );
+function isVoterKey(voter: unknown): voter is string {
+  return typeof voter === "string" && /^[89a-f][0-9a-f]{510}[13579bdf]$/.test(voter);
 }
 function keyFingerprint(voter: unknown): string {
-  checkVoterKey(voter);
+  check(isVoterKey(voter), "invalid-voter-key");
   return hash("key", voter);
 }
 
@@ -334,8 +313,7 @@ export function validateBundle(bundle: unknown, expectedDigest?: string): Electi
   let previous = "";
   const voters: string[] = [];
   for (const voter of roll) {
-    checkVoterKey(voter);
-    check(voter > previous, "invalid-frozen-roll");
+    check(isVoterKey(voter) && voter > previous, "invalid-frozen-roll");
     previous = voter;
     voters.push(voter);
   }
@@ -791,7 +769,7 @@ export function openControl(
       seat = lookup(token, recipient, at);
     const { nonce, proof_deadline: deadline } = seat;
     check(nonce !== null && deadline !== null && at < deadline, "challenge-expired");
-    checkVoterKey(voter);
+    check(isVoterKey(voter), "invalid-voter-key");
     checkProof(voter, proofMessage(seat, nonce, deadline, voter), signature);
     const fingerprint = keyFingerprint(voter);
     check(
@@ -820,12 +798,12 @@ export function openControl(
     const { counts } = summary(row);
     check(!counts.invited, "pending-invites");
     check(counts.enrolled > 0, "empty-roll");
-    const roll = sql<{ voter: string }>(
+    const roll = sql<{ voter: string | null }>(
       "SELECT voter FROM seats WHERE election=? AND status='enrolled' ORDER BY voter",
     )
       .all(id)
       .map((s) => s.voter);
-    for (const voter of roll) keyFingerprint(voter);
+    check(roll.every(isVoterKey), "invalid-stored-roll");
     const spec = specOf(row);
     const digest = hash("freeze", spec, roll);
     const events = history(row);
