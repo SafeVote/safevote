@@ -1,4 +1,4 @@
-import SafeVote.Format2.DraftPresentation
+import SafeVote.Format2.DraftSelection
 
 /-! Reproduce a signed public fixture from the witnessed prefix immediately
     before its last ballot. The seed and marks are synthetic and public. -/
@@ -31,10 +31,24 @@ private def named (state : Digest) (style contest : String) (selected : List Str
   Cbor.encode (.array [.text "sv2/private-choices/1", .bytes state.val, .text style,
     .array [.array [.text contest, .array (selected.map Cbor.Value.text)]]])
 
+private def selections (presentation : Bytes) (rows : List (String × List String)) : Bytes :=
+  let view := Hash.Sha256.Hex.encode (sha presentation)
+  (Lean.Json.arr #[.str "sv2/select/1", .str view, Lean.toJson rows]).compress.toUTF8
+
 private def checkOrdering : IO Unit := do
   let f ← fixture "tests/fixtures/districts.txt"
   let d ← unwrap (Definition.read DefinitionTimeline.limits .test (← digest (f 1)) (f 0))
   let [west, east] := d.election.styles | throw (IO.userError "expected two styles")
+  let state ← digest (f 1)
+  let rows := [("library", []), ("city", ["yes"])]
+  let input ← unwrap (DraftSelection.read (selections (f 0) rows))
+  let packet ← unwrap (DraftSelection.encode west state input.rows)
+  let decoded ← unwrap (ChoiceWire.read packet)
+  unless decoded.choices.map (fun r => (r.1.val, r.2.map Subtype.val)) == rows.reverse do
+    throw (IO.userError "interactive selection changed the named rows")
+  refused (DraftSelection.encode west state input.rows.reverse) "ballot.style"
+  refused (DraftSelection.encode east state input.rows) "ballot.style"
+  refused (DraftSelection.encode west state (input.rows ++ input.rows)) "ballot.style"
   let [library, city] ← unwrap (DraftPresentation.contests d.election west)
     | throw (IO.userError "wrong West contests")
   let [only] ← unwrap (DraftPresentation.contests d.election east)
@@ -92,6 +106,32 @@ def main : IO Unit := do
   let state := a.snapshot.binding.amendment
   let select := named state "west" "city"
   let yes := select ["yes"]
+  let view ← unwrap (DraftPresentation.render a)
+  let priorView ← unwrap (DraftPresentation.render before)
+  let rows := [("city", ["yes"])]
+  let chosen ← unwrap (DraftSelection.read (selections view rows))
+  unless (← unwrap (DraftSelection.packet a chosen)) == yes do
+    throw (IO.userError "interactive choices differ from canonical packet")
+  refused (DraftSelection.packet before chosen) "ballot.state"
+  for changed in [view.push 0, priorView] do
+    let stale ← unwrap (DraftSelection.read (selections changed rows))
+    refused (DraftSelection.packet a stale) "ballot.state"
+  for selected in [[], ["no"], ["yes","no"], ["absent"]] do
+    let r ← unwrap (DraftSelection.read (selections view [("city", selected)]))
+    let packet ← unwrap (DraftSelection.packet a r)
+    unless packet == select selected do throw (IO.userError "interactive names changed")
+    if selected.length > 1 then refused (DraftChoices.resolve a packet) "ballot.overvote"
+    else if selected == ["absent"] then refused (DraftChoices.resolve a packet) "ballot.option"
+  for bad in [selections view [], selections view [("city", ["bad/token"])],
+      selections view [("city", [""])], (selections view rows).push 32,
+      "[[[[[]]]]]".toUTF8, "123456789e9999999".toUTF8, zeros 64] do
+    refused (DraftSelection.read bad) "invalid-wire"
+  refused (DraftSelection.read (zeros (ChoiceWire.maxBytes+1))) "limits.exceeded"
+  let long := String.ofList (List.replicate 64 'x')
+  let many := (long, List.replicate 1024 long)
+  let maxRows := many :: many :: List.replicate 254 (long, [])
+  let large ← unwrap (DraftSelection.read (selections view maxRows))
+  unless large.rows.length == 256 do throw (IO.userError "interactive bound changed")
   unless (← unwrap (DraftChoices.resolve before oldYes)).marks == [[1,0]] &&
       (← unwrap (DraftChoices.resolve a yes)).marks == [[0,1]] &&
       (← unwrap (DraftChoices.resolve a (select ["no"]))).marks == [[1,0]] &&

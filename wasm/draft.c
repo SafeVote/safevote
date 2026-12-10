@@ -11,6 +11,8 @@ extern lean_object *safevote_lean_draft_present_v1(
     lean_object *, lean_object *, lean_object *, lean_object *, lean_object *);
 extern lean_object *safevote_lean_draft_begin_v1(
     lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *);
+extern lean_object *safevote_lean_draft_select_v1(
+    lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *);
 extern lean_object *safevote_lean_draft_finish_v1(
     lean_object *, lean_object *, lean_object *, lean_object *, lean_object *);
 extern lean_object *safevote_lean_draft_cancel_v1(lean_object *);
@@ -85,14 +87,18 @@ const uint8_t *draft_present(const uint8_t *pin, size_t np, const uint8_t *code,
     return lean_sarray_cptr(answer);
 }
 
-const uint8_t *draft_begin(const uint8_t *pin, size_t np, const uint8_t *code, size_t nc,
+typedef lean_object *(*prepare_fn)(lean_object *, lean_object *, lean_object *, lean_object *,
+                                   lean_object *, lean_object *, lean_object *);
+
+static const uint8_t *prepare(prepare_fn operation,
+                           const uint8_t *pin, size_t np, const uint8_t *code, size_t nc,
                            const uint8_t *handle, size_t nh, const uint8_t *credential, size_t nk,
                            const uint8_t *seed, size_t ns, const uint8_t *choices, size_t nm,
                            const uint8_t *evidence, size_t ne) {
     if (!open_once(pin, np, code, nc, handle, nh, credential, nk, evidence, ne) ||
         ns != 32 || nm > 160 * 1024 || !valid(seed, ns) || !valid(choices, nm)) return NULL;
 
-    lean_object *pair = safevote_lean_draft_begin_v1(
+    lean_object *pair = operation(
         copy(pin, np), copy(code, nc), copy(handle, nh), copy(credential, nk),
         copy(seed, ns), copy(choices, nm), copy(evidence, ne));
     answer = lean_ctor_get(pair, 0);
@@ -104,6 +110,22 @@ const uint8_t *draft_begin(const uint8_t *pin, size_t np, const uint8_t *code, s
     }
     lean_dec(pair);
     return lean_sarray_cptr(answer);
+}
+
+const uint8_t *draft_begin(const uint8_t *pin, size_t np, const uint8_t *code, size_t nc,
+                           const uint8_t *handle, size_t nh, const uint8_t *credential, size_t nk,
+                           const uint8_t *seed, size_t ns, const uint8_t *choices, size_t nm,
+                           const uint8_t *evidence, size_t ne) {
+    return prepare(safevote_lean_draft_begin_v1, pin, np, code, nc, handle, nh, credential, nk,
+                   seed, ns, choices, nm, evidence, ne);
+}
+
+const uint8_t *draft_select(const uint8_t *pin, size_t np, const uint8_t *code, size_t nc,
+                           const uint8_t *handle, size_t nh, const uint8_t *credential, size_t nk,
+                           const uint8_t *seed, size_t ns, const uint8_t *choices, size_t nm,
+                           const uint8_t *evidence, size_t ne) {
+    return prepare(safevote_lean_draft_select_v1, pin, np, code, nc, handle, nh, credential, nk,
+                   seed, ns, choices, nm, evidence, ne);
 }
 
 const uint8_t *draft_finish(const uint8_t *pin, size_t np, const uint8_t *code, size_t nc,

@@ -441,6 +441,15 @@ pairs the bit's row with the same contest in the sealing loop.
 These results end at the input to part construction. They do not
 prove that changing a mark must change a ciphertext or signing input.
 
+[DraftSelection](../SafeVote/Format2/DraftSelection.lean) re-renders the
+ballot under a newly checked authorization. It checks the hash of the
+presentation and the exact sequence of contest IDs before reordering.
+`reorder_at` proves that each resulting row is the original row found
+by contest ID, including all its selected names. The identity of the
+two presentations relies on SHA-256 collision resistance and an honest
+host hashing the bytes it displayed. The digest identifies a view, not
+a voter. The caller must keep the same pins, account and credential.
+
 ### One-shot review session
 
 [DraftSession](../SafeVote/Format2/DraftSession.lean) retains the unsigned

@@ -1,6 +1,9 @@
 // Offline, synthetic, in-memory only. Never include fixture values in diagnostics.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { draftFixture } from "../tests/draft-fixture.ts";
 import { item } from "../tests/helpers.ts";
@@ -23,11 +26,17 @@ async function bundle(file: string) {
 }
 const b64 = (bytes: Buffer) => bytes.toString("base64");
 const browser = await launchBrowser(process.env["CHROMIUM"]);
+const scratch = mkdtempSync(join(tmpdir(), "safevote-draft-"));
 try {
+  // A file origin provides WebCrypto to the worker in both engines.
+  // The temporary page contains no script, input, or result bytes.
+  const pagePath = join(scratch, "empty.html");
+  writeFileSync(pagePath, "<!doctype html>");
+  const file = pathToFileURL(pagePath).href;
   const context = await browser.newContext({ offline: true });
   let unexpected = false;
   context.on("request", (r) => {
-    if (!r.url().startsWith("blob:")) unexpected = true;
+    if (r.url() !== file && !r.url().startsWith("blob:")) unexpected = true;
   });
   const page = await context.newPage();
   page.on("console", () => {
@@ -39,6 +48,7 @@ try {
   page.on("websocket", () => {
     unexpected = true;
   });
+  await page.goto(file);
   await page.addScriptTag({ content: await bundle("worker") });
   const f = draftFixture();
   const result = await page.evaluate(
@@ -98,6 +108,59 @@ try {
       const shown = await presenting;
       if (!shown.ok || !same(shown.presentation, decode(data.presentation)))
         throw Error("presentation mismatch");
+      const selection = (names: string[] = ["yes"]) => ({
+        ...presentationInput(),
+        presentation: shown.presentation.slice(),
+        seed: decode(data.seed),
+        selections: [["city", names]] as const,
+      });
+      const select = (input: Client.SelectionInput) =>
+        PrivateDraft.beginSelection(binary, data.thread, input);
+      const names = ["yes"];
+      const input = selection(names);
+      const opening = select(input);
+      names[0] = "no";
+      for (const bytes of Object.values(input)) if (bytes instanceof Uint8Array) bytes.fill(0);
+      const selected = await opening;
+      const expected = decode(data.review);
+      if (
+        !selected.ok ||
+        !same(selected.tracker, expected.slice(4, 36)) ||
+        !same(selected.signingInput, expected.slice(36))
+      )
+        throw Error("named review mismatch");
+      const candidate = await selected.finish(refresh());
+      if (!candidate.ok || !same(candidate.submission, decode(data.submission)))
+        throw Error("named candidate mismatch");
+      await rejects(selected.cancel(), "session.consumed");
+
+      const other = selection(["no"]);
+      crypto.getRandomValues(other.seed);
+      const changed = await select(other);
+      if (
+        !changed.ok ||
+        same(selected.tracker, changed.tracker) ||
+        same(selected.signingInput, changed.signingInput)
+      )
+        throw Error("unchanged named review");
+      await changed.cancel();
+      await rejects(changed.finish(refresh()), "session.consumed");
+      const stale = selection();
+      stale.presentation[0] = (stale.presentation[0] ?? 0) ^ 1;
+      for (const [supplied, reason] of [
+        [stale, "ballot.state"],
+        [selection(["yes", "no"]), "ballot.overvote"],
+      ] as const) {
+        const refused = await select(supplied);
+        if (refused.ok || refused.error !== reason) throw Error("wrong selection refusal");
+      }
+      await rejects(select(selection(["x".repeat(160 * 1024)])), "invalid-draft-input");
+      const ctrl = new AbortController();
+      const preparing = PrivateDraft.beginSelection(binary, data.thread, selection(), {
+        signal: ctrl.signal,
+      });
+      ctrl.abort();
+      await rejects(preparing, "AbortError");
       const missing = await present({ ...presentationInput(), evidence: new Uint8Array(0) });
       if (missing.ok || missing.error !== "invalid-wire") throw Error("presentation refusal");
       await rejects(
@@ -136,12 +199,14 @@ try {
         hidden = true;
         await rejects(present(presentationInput()), "AbortError");
         await rejects(begin(fresh()), "AbortError");
+        await rejects(select(selection()), "AbortError");
         hidden = false;
         for (const event of ["visibilitychange", "pagehide", "freeze"]) {
           const [idle, signing] = await Promise.all([review(), review()]);
           const interrupted = Promise.all([
             rejects(present(presentationInput()), "AbortError"),
             rejects(begin(fresh()), "AbortError"),
+            rejects(select(selection()), "AbortError"),
             rejects(signing.finish(refresh()), "AbortError"),
           ]);
           hidden = event === "visibilitychange";
@@ -259,9 +324,10 @@ try {
   assert(!unexpected, "unexpected browser activity");
   console.log(
     chosenEngine(),
-    "private test presentation, review, signature, refresh, lifecycle and one-shot checks passed",
+    "private test presentation, named selection, review, signature, refresh, lifecycle and one-shot checks passed",
     result,
   );
 } finally {
+  rmSync(scratch, { recursive: true, force: true });
   await browser.close();
 }

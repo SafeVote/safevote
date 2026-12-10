@@ -9,10 +9,11 @@ type Reactor = {
   start(): number;
   malloc(length: number): number;
   free(pointer: number): void;
-  draft_present(...args: number[]): number;
-  draft_begin(...args: number[]): number;
-  draft_finish(...args: number[]): number;
-  draft_cancel(): number;
+  draft_present(this: void, ...args: number[]): number;
+  draft_select(this: void, ...args: number[]): number;
+  draft_begin(this: void, ...args: number[]): number;
+  draft_finish(this: void, ...args: number[]): number;
+  draft_cancel(this: void): number;
   draft_size(): number;
 };
 function matches(exports: WebAssembly.Exports): exports is WebAssembly.Exports & Reactor {
@@ -22,6 +23,7 @@ function matches(exports: WebAssembly.Exports): exports is WebAssembly.Exports &
     "malloc",
     "free",
     "draft_present",
+    "draft_select",
     "draft_begin",
     "draft_finish",
     "draft_cancel",
@@ -44,14 +46,14 @@ function call(r: Reactor, job: Job): Uint8Array<ArrayBuffer> {
       args.push(address, field.length);
       new Uint8Array(r.memory.buffer, address, field.length).set(field);
     }
-    const address =
-      job.kind === "present"
-        ? r.draft_present(...args)
-        : job.kind === "begin"
-          ? r.draft_begin(...args)
-          : job.kind === "finish"
-            ? r.draft_finish(...args)
-            : r.draft_cancel();
+    const operation = {
+      present: r.draft_present,
+      begin: r.draft_begin,
+      select: r.draft_select,
+      finish: r.draft_finish,
+      cancel: r.draft_cancel,
+    }[job.kind];
+    const address = operation(...args);
     const size = r.draft_size();
     if (!address || size < 1 || size > 16 * 1024 * 1024) throw Error("wasm-reply");
     return new Uint8Array(r.memory.buffer, address, size).slice();
@@ -68,9 +70,18 @@ let active: Reactor | undefined;
 let started = false;
 async function run(job: Job) {
   try {
-    if (job.kind === "begin" || job.kind === "present") {
+    if ("binary" in job) {
       if (started) throw Error("wasm-order");
       started = true;
+      if (job.kind === "select") {
+        // The channel already owns the deadline and foreground listeners.
+        // Termination during hashing cannot start a review on another worker.
+        const digest = await crypto.subtle.digest("SHA-256", job.presentation);
+        const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join(
+          "",
+        );
+        job.fields[5].set(new TextEncoder().encode(hex), job.digestOffset);
+      }
       const instance = await instantiate(job.binary);
       if (!matches(instance)) throw Error("wasm-abi");
       const { _initialize } = instance;
@@ -80,10 +91,11 @@ async function run(job: Job) {
     }
     const r = active;
     if (!r) throw Error("wasm-order");
-    if (job.kind !== "begin") active = undefined;
+    if (job.kind !== "begin" && job.kind !== "select") active = undefined;
     const reply = call(r, job);
     globalThis.postMessage({ kind: job.kind, reply }, { transfer: [reply.buffer] });
   } finally {
+    if (job.kind === "select") job.presentation.fill(0);
     for (const bytes of job.fields) bytes.fill(0);
   }
 }

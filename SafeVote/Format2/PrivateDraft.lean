@@ -1,4 +1,4 @@
-import SafeVote.Format2.DraftPresentation
+import SafeVote.Format2.DraftSelection
 
 /-! # Private test-only adapter shared by native and browser clients
 
@@ -34,23 +34,34 @@ def present (definition election voter credential evidence : Bytes) : Bytes :=
   | .ok output => output
   | .error e => refusal e
 
-private def start (definition election voter credential seed choices evidence : Bytes) :
+private def start (interactive : Bool) (definition election voter credential seed choices evidence : Bytes) :
     Check (BaseIO (Check DraftSession.Review)) := do
   require (choices.size ≤ ChoiceWire.maxBytes) "limits.exceeded"
   if hs : seed.size = 32 then
-    withAuthorization definition election voter credential evidence fun auth =>
-      .ok (DraftChoices.beginReview auth ⟨seed, hs⟩ choices)
+    let request ← if interactive then some <$> DraftSelection.read choices else pure none
+    withAuthorization definition election voter credential evidence fun auth => do
+      let wire ← match request with
+        | some r => DraftSelection.packet auth r
+        | none => pure choices
+      return DraftChoices.beginReview auth ⟨seed, hs⟩ wire
   else throw "invalid-arguments"
 
-@[export safevote_lean_draft_begin_v1]
-def beginReview (definition election voter credential seed choices evidence : Bytes) :
+private def review (interactive : Bool) (definition election voter credential seed choices evidence : Bytes) :
     BaseIO (Bytes × Option DraftSession.Token) := do
-  match start definition election voter credential seed choices evidence with
+  match start interactive definition election voter credential seed choices evidence with
   | .error e => return (refusal e, none)
   | .ok action =>
     match ← action with
     | .error e => return (refusal e, none)
     | .ok r => return ("SVP1".toUTF8 ++ r.tracker.val ++ r.signingInput, some r.token)
+
+@[export safevote_lean_draft_begin_v1]
+def beginReview (definition election voter credential seed choices evidence : Bytes) :=
+  review false definition election voter credential seed choices evidence
+
+@[export safevote_lean_draft_select_v1]
+def select (definition election voter credential seed choices evidence : Bytes) :=
+  review true definition election voter credential seed choices evidence
 
 @[export safevote_lean_draft_finish_v1]
 def finish (token : DraftSession.Token) (definition election evidence signature : Bytes) :

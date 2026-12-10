@@ -34,6 +34,13 @@ a separate worker and closes it on every outcome. Success returns
 The wrapper checks the version and mode. The host is responsible for
 safe rendering. Begin independently verifies the evidence again.
 
+For interactive selection, use [beginSelection](draft-worker.ts) with
+the same worker and module, the original five input fields, `seed`,
+the exact `presentation` bytes and `selections` in display order.
+[Lean checks the presentation and constructs the choice packet](../docs/spec/private-choices.md#interactive-selection).
+A secure browser context with WebCrypto in blob workers is required.
+The result has the same lifetime and review operations as `beginDraft`.
+
 [beginDraft](draft-worker.ts) takes trusted module bytes, trusted bundled
 [draft-thread.ts](draft-thread.ts) source, input buffers and optional
 `{signal, timeoutMs}`. Supply independent 32-byte pins, handle, credential,

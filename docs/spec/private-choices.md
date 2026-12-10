@@ -45,6 +45,35 @@ view changes, discard stale selections and request a fresh review.
 Preparation verifies the supplied evidence again. A client must compare
 any newly fetched view with the displayed one before reusing information.
 
+## Interactive selection
+
+A host that has displayed the presentation can call
+[beginSelection](../../wasm/draft-worker.ts) without a CBOR encoder.
+Give it the same pins, account, credential and evidence, the **original
+presentation bytes**, a new 32-byte seed and one pair of contest ID and
+selected option IDs for each contest **in display order**. Explicitly
+skipping a contest sends its ID with an empty list. Keep every input
+in memory only.
+
+The worker snapshots the inputs and uses WebCrypto to hash the presentation.
+The private `draft_select` entry takes the same fields as `draft_begin`,
+with a compact UTF-8 JSON array in place of the choice packet.
+
+```text
+["sv2/select/1","<64 lowercase SHA-256 hex digits>",[["library",[]],["city",["yes"]]]]
+```
+
+The in-memory bridge accepts at most 160 KiB. Only arrays and unescaped
+ASCII strings are allowed, with no whitespace. The reader bounds nesting,
+string lengths and counts before JSON parsing. [Lean](../../SafeVote/Format2/DraftSelection.lean)
+rechecks authorization and renders the active presentation. A different
+digest yields `ballot.state`. Missing, repeated or reordered contest rows
+yield `ballot.style`. Lean moves the whole named rows into definition
+order and supplies the authenticated style and state for the canonical
+packet below. Both paths use the same option checks, sealing and
+single-use review. The host must discard stale selections on any change
+of account or presentation. This hash does not prove what the user saw.
+
 ## Input
 
 Obtain an [authorization](../assurance.md#preparing-against-a-witnessed-prefix)

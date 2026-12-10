@@ -3,9 +3,17 @@
 import { onBackground } from "./draft-lifecycle.ts";
 
 type Bytes = Uint8Array<ArrayBuffer>;
+type BeginFields = [Bytes, Bytes, Bytes, Bytes, Bytes, Bytes, Bytes];
 export type Job =
   | { kind: "present"; binary: Bytes; fields: [Bytes, Bytes, Bytes, Bytes, Bytes] }
-  | { kind: "begin"; binary: Bytes; fields: [Bytes, Bytes, Bytes, Bytes, Bytes, Bytes, Bytes] }
+  | { kind: "begin"; binary: Bytes; fields: BeginFields }
+  | {
+      kind: "select";
+      binary: Bytes;
+      fields: BeginFields;
+      presentation: Bytes;
+      digestOffset: number;
+    }
   | { kind: "finish"; fields: [Bytes, Bytes, Bytes, Bytes] }
   | { kind: "cancel"; fields: [] };
 
@@ -19,6 +27,11 @@ export interface PresentationInput {
 export interface DraftInput extends PresentationInput {
   seed: Uint8Array;
   choices: Uint8Array;
+}
+export interface SelectionInput extends PresentationInput {
+  seed: Uint8Array;
+  presentation: Uint8Array;
+  selections: readonly (readonly [string, readonly string[]])[];
 }
 export interface Refresh {
   pin: Uint8Array;
@@ -157,6 +170,7 @@ function channel(source: string, signal: AbortSignal | undefined, timeoutMs: num
       try {
         const transfer = job.fields.map((field) => field.buffer);
         if ("binary" in job) transfer.push(job.binary.buffer);
+        if (job.kind === "select") transfer.push(job.presentation.buffer);
         worker.postMessage(job, transfer);
       } catch {
         stop(Error("wasm-worker"));
@@ -287,6 +301,72 @@ export async function beginDraft(
       copy(input.evidence, 16 * mib),
     ],
   };
+  return openReview(source, signal, timeoutMs, job);
+}
+
+// Check the transport shape and a lower bound on encoded length before
+// allocating JSON. Only Lean interprets identifiers, ordering and vote limits.
+function selectionBytes(rows: SelectionInput["selections"]) {
+  const cap = 160 * 1024;
+  let budget = cap;
+  function name(value: unknown) {
+    if (typeof value !== "string" || (budget -= value.length + 2) < 0)
+      throw RangeError("invalid-draft-input");
+    return value;
+  }
+  const snapshot: [string, string[]][] = [];
+  if (!Array.isArray(rows)) throw RangeError("invalid-draft-input");
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length !== 2 || !Array.isArray(row[1]))
+      throw RangeError("invalid-draft-input");
+    const contest = name(row[0]);
+    const selected: string[] = [];
+    for (const option of row[1]) selected.push(name(option));
+    snapshot.push([contest, selected]);
+  }
+  // Reserve exactly 64 ASCII bytes. The worker fills these before entering Lean.
+  const prefix = '["sv2/select/1","';
+  const packet = new TextEncoder().encode(
+    prefix + "0".repeat(64) + '",' + JSON.stringify(snapshot) + "]",
+  );
+  if (packet.length > cap) throw RangeError("invalid-draft-input");
+  return { packet, digestOffset: prefix.length };
+}
+
+/** Bind display-order selections to the exact bytes shown to the voter.
+ * Requires WebCrypto. The worker snapshots no state across reviews. */
+export async function beginSelection(
+  binary: Uint8Array,
+  source: string,
+  input: SelectionInput,
+  { signal, timeoutMs = 120000 }: Options = {},
+): Promise<Review | Refusal> {
+  checkWorker(source, signal, timeoutMs);
+  const { packet, digestOffset } = selectionBytes(input.selections);
+  const job: Job = {
+    kind: "select",
+    binary: copy(binary, 16 * mib),
+    presentation: copy(input.presentation, 16 * mib),
+    digestOffset,
+    fields: [
+      pin(input.pin),
+      pin(input.code),
+      pin(input.handle),
+      copy(input.credential, mib),
+      pin(input.seed),
+      packet,
+      copy(input.evidence, 16 * mib),
+    ],
+  };
+  return openReview(source, signal, timeoutMs, job);
+}
+
+async function openReview(
+  source: string,
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+  job: Extract<Job, { kind: "select" | "begin" }>,
+): Promise<Review | Refusal> {
   const worker = channel(source, signal, timeoutMs);
   try {
     const b = await worker.send(job);
