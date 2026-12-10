@@ -273,4 +273,33 @@ export const history: readonly Case[] = [
     await next.send(unlocking(voter));
     assert.deepEqual(next.on("mark").marks, [null, null]);
   }),
+
+  test("a ballot the voter chose to stay with can still be changed from its review", async (t) => {
+    const { run } = await reviewing(t);
+    // An address is typed with another election in it, and the voter stays with the ballot.
+    await run.visit(maple.pin);
+    assert.equal(run.on("review").question, "leave-ballot");
+    await run.send({ type: "question.stay" });
+    assert.equal(run.on("review").question, null);
+    await run.send({ type: "ballot.edit", contest: null });
+    assert.deepEqual(run.on("mark").marks, [1, 0]);
+    await run.send({ type: "ballot.review" });
+    run.on("review");
+  }),
+
+  test("Back to a ballot that was sent, with no screen left behind it, is undone", async (t) => {
+    const { run } = await marking(t);
+    await mark(run);
+    // The voter stayed with the ballot, so it is the first screen this page can return to.
+    await run.visit(maple.pin);
+    await run.send({ type: "question.stay" });
+    await run.send({ type: "ballot.review" });
+    await run.send({ type: "ballot.cast" });
+    await run.send({ type: "receipt.save" });
+    const receipt = run.on("receipt");
+    const before = run.world.position();
+    await run.travel(-1);
+    assert.equal(run.state(), receipt);
+    assert.deepEqual(run.world.position(), before);
+  }),
 ];

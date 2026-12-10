@@ -68,12 +68,15 @@ export function createTrail<S extends Stop>(options: TrailOptions<S>): Trail<S> 
     return mark !== null && mark.lap === lap && mark.at < stops.length ? mark.at : undefined;
   }
   const alive = (index: number): boolean => stops[index]?.alive() === true;
-  /** Where a move that reached `index` should end: an earlier live stop, or nowhere. */
+  /**
+   * Where a move that reached `index` should end: a live stop, or nowhere. A move back passes
+   * over the stops that are gone, and ends nowhere when every stop on its way is gone.
+   */
   function destination(index: number): number | undefined {
     if (index > at) return alive(index) ? index : undefined;
     let to = index;
-    while (to > 0 && !alive(to)) to--;
-    return to;
+    while (to >= 0 && !alive(to)) to--;
+    return to < 0 ? undefined : to;
   }
   /** Put the person back on the current stop after a move that may not happen. */
   async function restore(reached: number | undefined): Promise<void> {
@@ -81,12 +84,13 @@ export function createTrail<S extends Stop>(options: TrailOptions<S>): Trail<S> 
       await history.go(at - reached);
       return;
     }
-    // The distance from a stray is unknown, so the current screen goes on top of it.
+    // The distance from a stray is unknown, so the current screen goes on top of it, as the
+    // first stop of a new lap. Every stop then has an entry of its own.
     const here = stops[at];
     if (!here) return;
     lap++;
-    stops = [here, here];
-    at = 1;
+    stops = [here];
+    at = 0;
     write("push", here);
   }
   async function arrive(reached: number | undefined): Promise<void> {
