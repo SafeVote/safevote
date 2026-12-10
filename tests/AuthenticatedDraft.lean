@@ -1,4 +1,4 @@
-import SafeVote.Format2.DraftSession
+import SafeVote.Format2.DraftChoices
 
 /-! Reproduce a signed public fixture from the witnessed prefix immediately
     before its last ballot. The seed and marks are synthetic and public. -/
@@ -27,6 +27,10 @@ private def fixture (path : String) : IO (Nat → Bytes) := do
   unless fields.size ≥ 64 do throw (IO.userError "missing amended audit evidence")
   return fun i : Nat => fields[i]!
 
+private def named (state : Digest) (style contest : String) (selected : List String) : Bytes :=
+  Cbor.encode (.array [.text "sv2/private-choices/1", .bytes state.val, .text style,
+    .array [.array [.text contest, .array (selected.map Cbor.Value.text)]]])
+
 def main : IO Unit := do
   let f ← fixture "tests/fixtures/amended-audit.txt"
   let pin ← digest (f 1)
@@ -40,8 +44,8 @@ def main : IO Unit := do
     let rows := (List.range count).map fun i =>
       RollPrefix.Row.mk (f (9+i)) (if i == 11 then some (f 29, f 5) else none)
     let rules : DefinitionWire.Input := ⟨f 0, f 3, f 7, f note, [], rows.map RollPrefix.Row.raw,
-      [22,23,24,25,26,27].map f, [(f 39, f 40), (f 41, f 42)]⟩
-    AdmissionWire.Input.mk rules rows roll (ballots.take (if count == 13 then 3 else 2))
+      [22,23,24,25,26,27].map f, (if count == 8 then [] else [(f 39, f 40), (f 41, f 42)])⟩
+    AdmissionWire.Input.mk rules rows roll (ballots.take (if count == 8 then 1 else if count == 13 then 3 else 2))
   let input := makeInput f
   -- West has already voted. A definition change alone cannot reopen the slot.
   let prior ← unwrap (AdmissionReport.verify .test pin code (input 11 46))
@@ -53,6 +57,39 @@ def main : IO Unit := do
   refused (AuthenticatedDraft.authorize v handle (f 31)) "row.body-digest"
   refused (AuthenticatedDraft.authorize v (← digest (zeros 32)) credentialBody) "ballot.handle"
   let a ← unwrap (AuthenticatedDraft.authorize v handle credentialBody)
+  -- West displays "no" first at both positions. The amendment changes
+  -- the definition order underneath it. A named yes must move columns.
+  let initial ← unwrap (AdmissionReport.verify .test pin code (input 8 43))
+  let quiet := (← unwrap (Roll.readLeaf (f 33))).handle
+  let before ← unwrap (AuthenticatedDraft.authorize initial quiet (f 34))
+  let oldYes := named before.snapshot.binding.amendment "west" "city" ["yes"]
+  let state := a.snapshot.binding.amendment
+  let select := named state "west" "city"
+  let yes := select ["yes"]
+  unless (← unwrap (DraftChoices.resolve before oldYes)).marks == [[1,0]] &&
+      (← unwrap (DraftChoices.resolve a yes)).marks == [[0,1]] &&
+      (← unwrap (DraftChoices.resolve a (select ["no"]))).marks == [[1,0]] &&
+      (← unwrap (DraftChoices.resolve a (select []))).marks == [[0,0]] do
+    throw (IO.userError "named marks used display positions")
+  refused (DraftChoices.resolve a oldYes) "ballot.state"
+  refused (DraftChoices.resolve a (named state "east" "city" ["yes"])) "ballot.style"
+  refused (DraftChoices.resolve a (named state "west" "library" [])) "ballot.style"
+  refused (DraftChoices.resolve a (select ["absent"])) "ballot.option"
+  for options in [["yes","no"], ["yes","yes"]] do
+    refused (DraftChoices.resolve a (select options)) "ballot.overvote"
+  refused (DraftChoices.resolve a (yes.push 0)) "invalid-wire"
+  -- Exercise the duplicate check separately from the overvote check.
+  let [shape] := a.style.ballot.contests | throw (IO.userError "unexpected fixture style")
+  let both := {shape with votesAllowed := 2}
+  let align := DraftChoices.align (AuthenticatedDraft.current v) [both]
+  let y : Cbor.Token := .of "yes"
+  let n : Cbor.Token := .of "no"
+  refused (align [(shape.id, [y,y])]) "ballot.option"
+  refused (align []) "ballot.style"
+  refused (align [(shape.id, []), (shape.id, [])]) "ballot.style"
+  for selected in [[y,n], [n,y]] do
+    unless (← unwrap (align [(shape.id, selected)])).val == [[1,1]] do
+      throw (IO.userError "selection order changed the marks")
   let draft ← unwrap (AuthenticatedDraft.prepare a seed [[0,1]])
   let entry ← unwrap (LogEntry.decode ⟨16, Log.maxEntryBytes⟩ (f 21))
   let header ← unwrap (BallotHeader.bind 1 code entry (f 8))
@@ -92,6 +129,10 @@ def main : IO Unit := do
         completed.body.credential == credentialBody &&
         completed.body.parts == [f 28] do
       throw (IO.userError "completed session changed the signed ballot")
+  let fromNames ← unwrap (← DraftChoices.beginReview a seed yes)
+  unless fromNames.tracker == entry.id && fromNames.signingInput == DraftBallot.signingInput draft do
+    throw (IO.userError "named choice changed the reviewed bytes")
+  exact (← unwrap (← DraftSession.finish fromNames.token v sig))
   let first ← review
   let cancelled ← review
   unwrap (← DraftSession.cancel cancelled.token)

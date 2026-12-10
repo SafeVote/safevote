@@ -402,6 +402,20 @@ functions remain in Lean only. The public verifier takes no secret inputs.
 A private client still needs a secure signer, fresh entropy, draft
 retirement, memory handling and audited secret arithmetic.
 
+### Named choices and encryption order
+
+The [private choice contract](spec/private-choices.md) binds the style
+and amendment digest before sealing. `ChoiceWire.read_ok` proves
+canonical encoding and the aggregate bound on accepted packets.
+`read_encode` proves round trips within that bound. The
+[alignment proof](../SafeVote/Format2/DraftChoices.lean) requires an
+exact contest sequence and distinct, known selected names within each
+limit. `Aligned.atContest` identifies the corresponding input and output
+row at any authorized contest index. `column_at` gives one exactly when
+the corresponding canonical option was selected. The signed fixture
+checks the resulting ciphertext and proof bytes. These checks cannot
+establish the correctness of a client's displayed labels.
+
 ### One-shot review session
 
 [DraftSession](../SafeVote/Format2/DraftSession.lean) retains the unsigned

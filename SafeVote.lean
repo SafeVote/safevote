@@ -81,6 +81,7 @@ import SafeVote.Format2.AdmissionReport
 import SafeVote.Format2.AuthenticatedDraft
 import SafeVote.Format2.CompleteDraft
 import SafeVote.Format2.DraftSession
+import SafeVote.Format2.DraftChoices
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.DefinitionSelection
 import SafeVote.Format2.TallyReport

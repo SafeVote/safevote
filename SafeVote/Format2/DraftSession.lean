@@ -59,23 +59,26 @@ private def store (p : Pending) : BaseIO Token := do
   -- any comparison, decoding or signature check, including failing ones.
   return ⟨cell.swap none⟩
 
-private def prepare (v : AdmissionReport.Checked .test pin code x false)
-    (handle : Digest) (credentialBody : Bytes) (seed : Nonce.Seed)
-    (marks : List (List Nat)) : Check Pending := do
-  let a ← AuthenticatedDraft.authorize v handle credentialBody
-  let draft ← AuthenticatedDraft.prepare a seed marks
-  return ⟨identityOf v, credentialBody, draft.val, DraftBallot.signingInput draft⟩
+/-- Keep only public values after the private preparer returns. -/
+def beginAuthorized {v : AdmissionReport.Checked .test pin code x false}
+    {handle : Digest} {credentialBody : Bytes}
+    (a : AuthenticatedDraft.Authorized v handle credentialBody) (seed : Nonce.Seed)
+    (marks : List (List Nat)) : BaseIO (Check Review) := do
+  match AuthenticatedDraft.prepare a seed marks with
+  | .error e => return .error e
+  | .ok draft =>
+    let input := DraftBallot.signingInput draft
+    let token ← store ⟨identityOf v, credentialBody, draft.val, input⟩
+    return .ok ⟨input, ContestProof.digest input, token⟩
 
-/-- Marks are in canonical encrypted-column order. The producer supplies
-    a fresh private seed. No signing key crosses this boundary. -/
+/-- Low-level marks are in canonical encrypted-column order. The producer
+    supplies a fresh private seed. No signing key crosses this boundary. -/
 def beginReview (v : AdmissionReport.Checked .test pin code x false)
     (handle : Digest) (credentialBody : Bytes) (seed : Nonce.Seed)
     (marks : List (List Nat)) : BaseIO (Check Review) := do
-  match prepare v handle credentialBody seed marks with
+  match AuthenticatedDraft.authorize v handle credentialBody with
   | .error e => return .error e
-  | .ok p =>
-    let token ← store p
-    return .ok ⟨p.signingInput, ContestProof.digest p.signingInput, token⟩
+  | .ok a => beginAuthorized a seed marks
 
 def cancel (token : Token) : BaseIO (Check Unit) := do
   match ← token.take with
