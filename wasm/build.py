@@ -110,12 +110,15 @@ def dependencies(stdlib, adapters):
                   else (1, p.relative_to(stdlib)) if p.is_relative_to(stdlib) else (2, p.name))
 
 
-def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None):
-    run("lake", "build", "SafeVote.Box.Stream", "SafeVote.Box.Seal")
+def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cbor=False):
+    if cbor:
+        run("lake", "build", "SafeVote.Cbor.Tool", "safevote")
+    else:
+        run("lake", "build", "SafeVote.Box.Stream", "SafeVote.Box.Seal")
     if profile:
         run("lake", "build", "safevote")
     adapters = []
-    for module in ["BrowserRecount", "BrowserSeal"]:
+    for module in (["BrowserCbor"] if cbor else ["BrowserRecount", "BrowserSeal"]):
         target = work / (module + ".c")
         run("lake", "env", "lean", "-R", "wasm", "-c", target, f"wasm/{module}.lean")
         adapters.append(target)
@@ -135,7 +138,7 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None):
     runtime = lean / "src/runtime"
     shim = vir / "wasm/upstream_shim/runtime"
     sources = [runtime / (name + ".cpp") for name in RUNTIME]
-    sources += [shim / "once.cpp", SRC / "driver.c", SRC / "host.cpp", shim / "io_stubs.cpp"]
+    sources += [shim / "once.cpp", SRC / ("cbor.c" if cbor else "driver.c"), SRC / "host.cpp", shim / "io_stubs.cpp"]
     if profile:
         sources.append(SRC / "profile.c")
     sources += dependencies(lean / "stage0/stdlib", adapters)
@@ -178,11 +181,19 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None):
         objects.extend(["-Wl,--wrap=lean_nat_powmod",
                         "-Wl,--wrap=lp_safevote_SafeVote_Box_PublicProof_joint",
                         "-Wl,--wrap=lp_safevote_SafeVote_Box_fromTrust"])
-    target = work / "safevote.wasm"
+    target = work / ("cbor.wasm" if cbor else "safevote.wasm")
+    exports = ["cbor_line"] if cbor else [
+        "stream_start", "stream_feed", "stream_finish", "seal", "check_body", "challenge"]
     run(sdk / "bin/clang++", "--target=wasm32-wasip1", "-mexec-model=reactor", *objects,
-        "-Wl,--export=start,--export=stream_start,--export=stream_feed,--export=stream_finish",
-        "-Wl,--export=seal,--export=check_body,--export=challenge,--export=malloc,--export=free,--max-memory=268435456",
+        "-Wl,--export=start", *(f"-Wl,--export={name}" for name in exports),
+        "-Wl,--export=malloc,--export=free,--max-memory=268435456",
         "-Wl,--gc-sections,--strip-all,-z,stack-size=8388608", "-o", target)
+    if cbor:
+        print("Disposable CBOR module", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
+        for engine in ("chromium", "webkit"):
+            subprocess.run(["node", "wasm/test-cbor.ts", target], cwd=ROOT, check=True,
+                           env={**os.environ, "SV_ENGINE": engine})
+        return
     if profile:
         # Use a fresh, non-shippable reactor and only the fixed synthetic fixtures.
         print("Disposable profile module", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
@@ -220,7 +231,11 @@ def main():
                         help="profile synthetic cases locally and discard the instrumented reactor")
     parser.add_argument("--benchmark-contests", type=int, choices=range(1, 17), metavar="N",
                         help="time an N-contest ballot with --benchmark-gmp in each browser")
+    parser.add_argument("--test-cbor", action="store_true",
+                        help="test the format 2 encoding vectors offline in both browsers, then discard the module")
     args = parser.parse_args()
+    if args.test_cbor and (args.profile or args.benchmark_gmp or args.benchmark_contests):
+        parser.error("--test-cbor builds a separate reactor and cannot be combined with benchmarks")
     if args.benchmark_contests and (args.profile or not args.benchmark_gmp):
         parser.error("--benchmark-contests requires --benchmark-gmp without --profile")
     gmp = args.benchmark_gmp.resolve() if args.benchmark_gmp else None
@@ -237,7 +252,7 @@ def main():
     sdk = sdk_path(args.fetch)
     BUILD.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
-        build(Path(tmp), lean, vir, sdk, jobs, gmp, args.profile, args.benchmark_contests)
+        build(Path(tmp), lean, vir, sdk, jobs, gmp, args.profile, args.benchmark_contests, args.test_cbor)
 
 
 if __name__ == "__main__":

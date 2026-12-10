@@ -28,6 +28,19 @@ For an existing installation, set `LEAN4_SRC` and `LEAN_VIR_SRC` to clean source
 
 The result is `build/wasm/safevote.wasm` with license files beside it. The script prints the SHA-256 of the result. To compare builds, run the build twice from clean checkouts at the same SafeVote commit with the same toolchain and compare the reported digests. Files are compiled into a fresh temporary directory each time. A failed compile or link leaves the previous binary in place.
 
+## Check the format 2 encoding in browsers
+
+With Node 24, the build prerequisites above and `CHROMIUM` set to a Chromium-family executable, run
+
+```sh
+make browser-install browser-engines
+python3 wasm/build.py --test-cbor
+```
+
+Add `--fetch` on the first build if the pinned inputs are missing. This optional test links [a separate adapter](BrowserCbor.lean) to the same Lean function as `safevote cbor lines`. [The harness](test-cbor.ts) runs every [encoding vector](../examples/sv2/encoding/vectors.txt) on native Lean and in offline Chromium and WebKit pages. Each must give the recorded answer exactly, including the consumed byte count or refusal code. Any page request fails the test.
+
+The temporary module exposes the line reader in place of the voter operations. It is deleted after the test and never replaces `build/wasm/safevote.wasm`. This checks the draft encoding only. The voter still uses `sv-box-1`.
+
 ## Profile the core locally
 
 Run `make wasm-profile` with Node 24 and the [build prerequisites](#build). This creates a temporary instrumented module, checks the fixed public example against native Lean in fresh Node WASI workers and deletes the module. It never writes the voter artifact. Only this build links [the probes](profile.c). The browser test rejects their import and the voter worker cannot satisfy it. There is no runtime switch, telemetry or voter input.
