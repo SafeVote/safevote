@@ -6,7 +6,7 @@ import {
   type PublicAccount,
   type PublicElection,
 } from "../../remote/format2/setup.ts";
-import { openTestRoll, type TestRoll } from "../../remote/format2/enrollment.ts";
+import { freshTestProposal, openTestRoll, type TestRoll } from "../../remote/format2/enrollment.ts";
 export type { PublicAccount } from "../../remote/format2/setup.ts";
 import { electionService } from "../../remote/format2/service.ts";
 import type { RecordingStore } from "../../remote/format2/coordinator.ts";
@@ -40,9 +40,11 @@ export type CreateStore = (pins: Pins, initial: Buffer) => Promise<RecordingStor
 /** Start a fresh election. The path or store must be new. All operations use the
  * original independently retained pins, including exact retries. */
 export async function openRehearsal(storage: string | CreateStore): Promise<Rehearsal> {
-  const roll = await openTestRoll();
+  const proposal = freshTestProposal();
+  const authorities = createTestAuthorities();
+  const roll = await openTestRoll(proposal, authorities);
   try {
-    const election = await provisionTestElection(roll.keys, createTestAuthorities());
+    const election = await provisionTestElection(roll.keys, authorities, proposal);
     await roll.bind(election.pins.election);
     return await session(storage, roll, election);
   } catch (error) {

@@ -60,7 +60,7 @@ export function createTestSigner(kind: "row" | "record"): TestSigner {
       // Enrollment has its own composite context, never a log-row context.
       // The isolated voter first checks the message and its own slot in Lean.
       if (rowType === "enrollment" && !third && electionCode === undefined) {
-        if (!(input instanceof Uint8Array) || !input.length || input.length > 8300)
+        if (!(input instanceof Uint8Array) || !input.length || input.length > 8500)
           throw Error("Invalid test signing input");
         return Buffer.from(
           signComposite(

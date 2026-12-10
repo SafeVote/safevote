@@ -10,17 +10,34 @@ Supply the independently obtained definition pin and election code as 64-digit h
 
 ## Enroll test public keys
 
-These three local commands accept only the literal mode `test`. A frame is a 32-bit big-endian length followed by that many bytes. The host samples a fresh 32-byte challenge. The four public keys, each 2,049 bytes, are ordered west voter, nonvoter, east voter and future replacement for the west voter. No two keys may share either component. This fixed rehearsal profile discloses the four public keys and their ordering to every participating device.
+These three local commands accept only the literal mode `test`. A frame is a 32-bit big-endian length followed by that many bytes. **Every request starts with three separate 32-byte frames**, in order, for the definition pin, roll head digest and election code. The TypeScript host accepts these as `EnrollmentScope` fields `definition`, `roll` and `code`, each exactly 64 lowercase hexadecimal digits. The native input carries the decoded bytes.
 
-| Native command | Input frames in order | Successful JSON field |
+The host samples a fresh 32-byte challenge. The four public keys, each 2,049 bytes, are ordered first voter, nonvoter, second voter and future replacement for the first voter. No two keys may share either component. This fixed rehearsal profile discloses the four public keys and their ordering to every participating device.
+
+| Native command | Frames after the three scope frames, in order | Successful JSON field |
 | --- | --- | --- |
 | `prepare-enrollment test` | Challenge and four public keys | `messages` containing four base64 transcripts |
-| `check-enrollment test` | Device public key and one transcript of at most 8,300 bytes | `check` equal to `matched` |
+| `check-enrollment test` | Device public key and one transcript of at most 8,500 bytes | `check` equal to `matched` |
 | `verify-enrollment test` | Challenge, four public keys and four 3,405-byte signatures in the same order | `check` equal to `enrolled` |
 
-[Lean](../../SafeVote/Format2/TestEnrollment.lean) encodes the transcript as deterministic CBOR of `["sv2/test-enrollment/v1", challenge, slot, keys]`. The slot is zero-based. The challenge and keys are byte strings. The device checks the canonical transcript and its own key in the selected slot before signing under the composite context `sv2/mldsa65-p384/test-enrollment`. No ballot or checkpoint uses this context.
+[Lean](../../SafeVote/Format2/TestEnrollment.lean) encodes each transcript as deterministic CBOR of `["sv2/test-enrollment/v2", definition, roll, code, challenge, slot, keys]`. The three digests, challenge and individual keys are byte strings. The slot is a zero-based unsigned integer. The device checks the canonical transcript against its expected scope and its own key in the selected slot before signing under the composite context `sv2/mldsa65-p384/test-enrollment`. No ballot or checkpoint uses this context.
 
-The host must retain its own challenge and ordered keys through verification. An attempt ends on its first completion call. A successful result authorizes one local setup. Replaying the same public bytes through the stateless verifier still gives the same verdict. The host enforces single use in memory. This exchange does not bind an organizer-approved roster, election definition or device identity yet.
+The host retains the scope, challenge and ordered keys through verification. The first completion call ends the attempt even on failure. A successful result yields a process-local receipt for one setup under that exact scope. Trying a different scope consumes the receipt and fails. Replaying the same public bytes through the stateless verifier still gives the same verdict. Callers must independently authenticate the expected scope. The exchange alone cannot establish organizer approval or device identity.
+
+## Review and sign a test election
+
+[Setup](../../SafeVote/Format2/SetupCommand.lean) accepts one test-only yes/no contest in one ward. The same proposal starts every request. Supply one frame for each field in this order.
+
+1. Title and question in UTF-8, each at most 256 bytes. Neither may be blank or contain ASCII control characters.
+2. A 32-byte roll salt, then three pairs of 32-byte voter handle and ballot style (`east` or `west`) in strictly increasing handle order. The [local host](../../remote/format2/enrollment.ts) draws fresh random handles and salt. Each handle is public and must never contain identifying information.
+3. Thirteen authority public keys. Supply issuer and reviewer pairs, intake row key, witness pair, election authority pair, then east and west guardian pairs. A pair is a row key followed by a record key.
+4. The four voter public keys in enrollment order. Only the first three enter the initial roll.
+
+`review-test test` accepts exactly that proposal and returns only `definition`, `roll` and `election` as lowercase hex. The last field is the election code. Use all three for [enrollment](#enroll-test-public-keys).
+
+`prepare-test test` appends the framed challenge and four framed possession signatures to the proposal. Lean rebuilds the definition, roll head and election code and verifies the signatures against those values before returning any authority requests. The [host](../../remote/format2/setup.ts) checks the role and kind of each request before signing.
+
+`propose-test test PIN CODE` takes the same input followed by the ten framed authority signatures in request order. It returns the checkpoint text. `finish-test test PIN CODE` additionally takes the framed signed checkpoint note and returns the witnessed history, public credential assignments and a separate signed replacement. Both commands recheck enrollment. The synthetic host still arranges the replacement in advance. No registration in this exercise establishes real voter eligibility.
 
 ## SVB1
 

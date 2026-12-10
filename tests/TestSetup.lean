@@ -22,6 +22,11 @@ private def signatures (body : Bytes) : IO (List Bytes) := do
   | some (.array [.bytes a,.bytes b]) => return [a,b]
   | _ => throw (IO.userError "bad fixture signature")
 
+private def number (n : Nat) : Digest := ⟨scalar n,fixed_size 32 n⟩
+
+private def roster : TestSetup.Roster :=
+  ⟨number 54,⟨number 1234,.of "west"⟩,⟨number 1235,.of "west"⟩,⟨number 1236,.of "east"⟩⟩
+
 def main : IO Unit := do
   let lines ← IO.FS.lines "tests/fixtures/practice-reissue.txt"
   let fields ← lines.toList.mapM fun s => do
@@ -37,7 +42,7 @@ def main : IO Unit := do
       | throw (IO.userError "bad credential")
     pure c.pub.val
   let raw := x.rules.locked
-  let p ← unwrap (TestSetup.prepare raw keys)
+  let p ← unwrap (TestSetup.prepare roster raw keys)
   let some note := Log.readNote x.rules.note | throw (IO.userError "bad note")
   let sigs := (← (x.rules.ceremony ++ [x.rules.lock,amendment]).mapM signatures).flatten
   unless p.pin.val == pin && p.code.val == code && p.voters.head? == some (handle,oldKey) &&
@@ -49,11 +54,11 @@ def main : IO Unit := do
       (← unwrap (TestSetup.checkpoint p sigs)) == note.text &&
       (← unwrap (TestSetup.finish p sigs x.rules.note)) == before do
     throw (IO.userError "wrong setup output")
-  refused (TestSetup.prepare raw keys.tail) "invalid-wire"
-  refused (TestSetup.prepare raw (keys.take 3 ++ keys.take 1)) "credential.type"
+  refused (TestSetup.prepare roster raw keys.tail) "invalid-wire"
+  refused (TestSetup.prepare roster raw (keys.take 3 ++ keys.take 1)) "credential.type"
   for key in [Credential.mlKey keys[0]! ++ Credential.ecKey keys[3]!,
       Credential.mlKey keys[3]! ++ Credential.ecKey keys[0]!] do
-    refused (TestSetup.prepare raw (keys.set 3 key)) "credential.type"
+    refused (TestSetup.prepare roster raw (keys.set 3 key)) "credential.type"
   refused (TestSetup.checkpoint p sigs.tail) "encoding.shape"
   refused (TestSetup.checkpoint p (sigs.set 0 sigs[1]!)) "ceremony.signature"
   refused (TestSetup.checkpoint p (sigs.set 6 sigs[7]!)) "lock.signature"

@@ -46,36 +46,58 @@ try {
   assert.deepEqual(primary.publicKey, item(keys, 0));
 
   const challenge = randomBytes(32);
-  const messages = await prepareEnrollment(challenge, keys);
-  const own = item(messages, 0);
-  const { review, code } = draftFixture();
+  const { review, code, pin } = draftFixture();
   const input = review.subarray(36); // SVP1 then the 32-byte tracker.
   const scope = code.toString("hex");
+  const approved = {
+    definition: pin.toString("hex"),
+    roll: randomBytes(32).toString("hex"),
+    code: scope,
+  };
+  const messages = await prepareEnrollment(approved, challenge, keys);
+  const own = item(messages, 0);
   const invalid = /Invalid test signing input/;
   await assert.rejects(primary.sign(input), invalid);
   await assert.rejects(primary.bind(scope), /device-refused/);
-  await assert.rejects(primary.enroll(item(messages, 1)), /device-refused/);
-  await assert.rejects(primary.enroll(input), /device-refused/);
-  await assert.rejects(primary.enroll(Buffer.alloc(8301)), /device-refused/);
+  await assert.rejects(primary.enroll(approved, item(messages, 1)), /device-refused/);
+  await assert.rejects(primary.enroll(approved, input), /device-refused/);
+  await assert.rejects(primary.enroll(approved, Buffer.alloc(8501)), /device-refused/);
+
+  for (const field of ["definition", "roll", "code"]) {
+    await assert.rejects(
+      primary.enroll({ ...approved, [field]: "f".repeat(64) }, own),
+      /device-refused/,
+    );
+    await assert.rejects(
+      primary.enroll({ ...approved, [field]: "B".repeat(64) }, own),
+      /device-refused/,
+    );
+  }
 
   // The request is captured before an asynchronous verifier reads it.
   const mutable = Buffer.from(own);
-  const pending = primary.enroll(mutable);
+  const mutableScope = { ...approved };
+  const pending = primary.enroll(mutableScope, mutable);
+  mutableScope.code = "f".repeat(64);
   mutable.fill(0);
-  await assert.rejects(primary.enroll(own), /device-busy/);
+  await assert.rejects(primary.enroll(approved, own), /device-busy/);
   const signatures = [await pending];
   for (const [i, device] of devices.entries())
-    if (i !== 0) signatures.push(await device.enroll(item(messages, i)));
-  await verifyEnrollment(challenge, keys, signatures);
-  await assert.rejects(primary.enroll(own), /device-refused/);
+    if (i !== 0) signatures.push(await device.enroll(approved, item(messages, i)));
+  await verifyEnrollment(approved, challenge, keys, signatures);
+  await assert.rejects(primary.enroll(approved, own), /device-refused/);
   await assert.rejects(primary.sign(input), invalid);
-  for (const pin of ["", "f".repeat(63), "B".repeat(64), scope + "00"])
-    await assert.rejects(primary.bind(pin), /device-refused/);
+  for (const malformedCode of ["", "f".repeat(63), "B".repeat(64), scope + "00"])
+    await assert.rejects(primary.bind(malformedCode), /device-refused/);
 
+  // A different, well-formed election code cannot activate this key or
+  // consume the binding to the checked enrollment.
+  await assert.rejects(primary.bind(mutableScope.code), /device-refused/);
+  await assert.rejects(primary.sign(input), invalid);
   await primary.bind(scope);
   await assert.rejects(primary.bind(scope), /device-refused/);
   await assert.rejects(primary.bind("f".repeat(64)), /device-refused/);
-  await assert.rejects(primary.enroll(own), /device-refused/);
+  await assert.rejects(primary.enroll(approved, own), /device-refused/);
   const foreign = Buffer.from(input);
   foreign.writeUInt8(foreign.readUInt8(10) ^ 1, 10);
   for (const bad of [foreign, own, review, Buffer.alloc(0), Buffer.alloc(1048577)])
@@ -107,7 +129,7 @@ try {
     primary.close(),
     assert.rejects(interrupted, /device-closed/),
   ]);
-  await assert.rejects(primary.enroll(own), /device-closed/);
+  await assert.rejects(primary.enroll(approved, own), /device-closed/);
   await assert.rejects(primary.bind(scope), /device-closed/);
   await assert.rejects(primary.sign(input), /device-closed/);
   // Closing one child leaves the other devices independent.

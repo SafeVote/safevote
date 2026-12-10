@@ -1,6 +1,11 @@
 // Test election authority. Voter devices supply an already verified roll.
 // No voter signing capability is passed in or returned by this module.
-import { consumeEnrollment, type VoterKeys } from "./enrollment-proof.ts";
+import {
+  consumeEnrollment,
+  requireEnrollmentScope,
+  type EnrollmentScope,
+  type VoterKeys,
+} from "./enrollment-proof.ts";
 import { signWithCheckpointPorts, type CheckpointSigner } from "./checkpoint-ports.ts";
 import type { AuthoritySigner, TestAuthorities } from "./authorities.ts";
 import { frame, operatorBytes, setupReport, type Pins } from "./recording.ts";
@@ -68,13 +73,45 @@ function signer(pins: Pins, role: "voting" | "canvass" | "count", key: Authority
   };
 }
 
-/** The host supplies one verified roll and scoped authority ports.
- * The fixed test definition still uses public guardian exponents. */
-export async function provisionTestElection(
-  roll: VoterKeys,
+export interface TestProposal {
+  readonly title: string;
+  readonly question: string;
+  readonly salt: Uint8Array;
+  readonly registrations: readonly {
+    readonly handle: Uint8Array;
+    readonly style: "east" | "west";
+  }[];
+}
+
+function labelFrame(value: string) {
+  if (typeof value !== "string" || value.length > 256 || !value.isWellFormed())
+    throw Error("invalid-wire");
+  return frame(Buffer.from(value), 256);
+}
+function proposalFrames(proposal: TestProposal) {
+  if (!Array.isArray(proposal.registrations) || proposal.registrations.length !== 3)
+    throw Error("invalid-wire");
+  return [
+    labelFrame(proposal.title),
+    labelFrame(proposal.question),
+    frame(proposal.salt, 32),
+    ...proposal.registrations.flatMap(
+      ({ handle, style }: TestProposal["registrations"][number]) => [
+        frame(handle, 32),
+        labelFrame(style),
+      ],
+    ),
+  ];
+}
+
+// Prepare once for enrollment and again from the actual setup inputs.
+// No signing callback is invoked until both Lean results agree.
+async function prepare(
+  proposal: TestProposal,
   signers: TestAuthorities,
-): Promise<PublicElection> {
-  const voterKeys = consumeEnrollment(roll);
+  voterKeys: readonly Uint8Array[],
+  proof?: Buffer,
+) {
   const issuer = pair(signers.issuer),
     reviewer = pair(signers.reviewer),
     intake = checkpoint(signers.intake),
@@ -83,8 +120,9 @@ export async function provisionTestElection(
     authority = pair(signers.authority),
     east = pair(signers.east),
     west = pair(signers.west);
-  const keys = Buffer.concat(
-    [
+  const keys = Buffer.concat([
+    ...proposalFrames(proposal),
+    ...[
       issuer.row.publicKey,
       issuer.record.publicKey,
       reviewer.row.publicKey,
@@ -100,12 +138,64 @@ export async function provisionTestElection(
       west.record.publicKey,
       ...voterKeys,
     ].map((k) => frame(k, 2097)),
-  );
-  const plan = await setupReport(undefined, "prepare-test", keys);
+    ...(proof ? [proof] : []),
+  ]);
+  const plan = await setupReport(undefined, proof ? "prepare-test" : "review-test", keys);
   const pins = Object.freeze({
     definition: digest(plan["definition"]),
     election: digest(plan["election"]),
   });
+  const scope = Object.freeze({
+    definition: pins.definition,
+    roll: digest(plan["roll"]),
+    code: pins.election,
+  });
+  return {
+    scope,
+    pins,
+    keys,
+    plan,
+    issuer,
+    reviewer,
+    intake,
+    witness,
+    witnessRecord,
+    authority,
+    east,
+    west,
+  };
+}
+
+export async function enrollmentScope(
+  proposal: TestProposal,
+  signers: TestAuthorities,
+  voterKeys: readonly Uint8Array[],
+): Promise<EnrollmentScope> {
+  return (await prepare(proposal, signers, voterKeys)).scope;
+}
+
+/** The test ceremony uses public guardian exponents. */
+export async function provisionTestElection(
+  roll: VoterKeys,
+  signers: TestAuthorities,
+  proposal: TestProposal,
+): Promise<PublicElection> {
+  const evidence = consumeEnrollment(roll.scope, roll);
+  const {
+    scope,
+    pins,
+    keys,
+    plan,
+    issuer,
+    reviewer,
+    intake,
+    witness,
+    witnessRecord,
+    authority,
+    east,
+    west,
+  } = await prepare(proposal, signers, evidence.keys, evidence.proof);
+  requireEnrollmentScope(roll.scope, scope);
   // Keep role assignment local. A response cannot ask a key to sign
   // another row type or add an extra request.
   const roles = [
@@ -134,7 +224,7 @@ export async function provisionTestElection(
   for (const { key, kind, message } of jobs)
     signatures.push(frame(await key.sign(kind, message), 19629));
   const signed = Buffer.concat([keys, ...signatures]);
-  const proposal = await setupReport(pins, "propose-test", signed);
+  const checkpointProposal = await setupReport(pins, "propose-test", signed);
   const attest = async (text: Uint8Array) => {
     const signedAt = Math.floor(Date.now() / 1000);
     return Buffer.from(
@@ -147,7 +237,7 @@ export async function provisionTestElection(
       }),
     );
   };
-  const note = await attest(operatorBytes(proposal["checkpoint"], 318));
+  const note = await attest(operatorBytes(checkpointProposal["checkpoint"], 318));
   const final = await setupReport(pins, "finish-test", Buffer.concat([signed, frame(note)]));
   const voters = final["voters"];
   if (!Array.isArray(voters) || voters.length !== 4) throw Error("verifier-failure");

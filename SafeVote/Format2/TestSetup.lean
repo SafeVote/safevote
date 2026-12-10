@@ -105,10 +105,18 @@ private def credential (e : Definition.Election) (key : Bytes) : Check Bytes := 
     return body
   throw "encoding.shape"
 
-private def number (n : Nat) : Digest := ⟨scalar n,fixed_size 32 n⟩
+structure Assignment where
+  handle : Digest
+  style : Token
 
-private def registration (n : Nat) (style : Token) (body : Bytes) : Roll.Leaf :=
-  let handle := number n
+structure Roster where
+  salt : Digest
+  first : Assignment
+  quiet : Assignment
+  second : Assignment
+
+private def registration (assignment : Assignment) (body : Bytes) : Roll.Leaf :=
+  let ⟨handle,style⟩ := assignment
   let commitment := digest ("sv2/reg-commit".toUTF8.push 0 ++
     Cbor.encode (.array [.bytes handle.val,.text "test"]))
   ⟨handle,digest body,style,.of "ward",.of "voter",commitment⟩
@@ -127,12 +135,14 @@ structure Plan where
   private newKey : Bytes
   voters : List (Bytes × Bytes)
 
+def Plan.rollPin (p : Plan) : Digest := digest p.head
+
 def Plan.requests (p : Plan) : List Request :=
   (p.ceremonyRows ++ [p.lock,p.change]).flatMap Pending.requests
 
-/-- Voter keys are west, nonvoter, east, and the future replacement for
-    west. There are only three registrations. No key component may repeat. -/
-def prepare (definition : Bytes) (voterKeys : List Bytes) : Check Plan := do
+/-- Voter keys are first voter, nonvoter, second voter and replacement for
+    the first voter. There are only three registrations. No key component may repeat. -/
+def prepare (roster : Roster) (definition : Bytes) (voterKeys : List Bytes) : Check Plan := do
   let [a,b,c,d] := voterKeys | throw "invalid-wire"
   require (definition.size ≤ Authorities.maxBytes) "row.oversize"
   let pin := digest definition
@@ -146,13 +156,13 @@ def prepare (definition : Bytes) (voterKeys : List Bytes) : Check Plan := do
   let next ← credential e d
   require (voterKeys.zipIdx.all fun (key,i) =>
     (voterKeys.take i).all (Credential.separate key)) "credential.type"
-  let l := registration 1234 (.of "west") west
-  let m := registration 1235 (.of "west") quiet
-  let r := registration 1236 (.of "east") east
+  let l := registration roster.first west
+  let m := registration roster.quiet quiet
+  let r := registration roster.second east
   let roll := [(l.encode,west),(m.encode,quiet),(r.encode,east)]
   let leaves := roll.map Prod.fst
   let root ← DefinitionReport.digest (Log.mth leaves)
-  let head := Roll.Head.encode ⟨3,root,[⟨.of "ward",0,3⟩],number 54⟩
+  let head := Roll.Head.encode ⟨3,root,[⟨.of "ward",0,3⟩],roster.salt⟩
   let _ ← Roll.audit e.units (digest head) head leaves
   let (rows,code) ← ceremony pin (digest head)
   return ⟨pin,code,definition,checked,head,roll,rows,lockRow pin (digest head) code,

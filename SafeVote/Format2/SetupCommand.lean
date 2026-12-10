@@ -1,3 +1,4 @@
+import SafeVote.Format2.TestEnrollment
 import SafeVote.Format2.TestDefinition
 import SafeVote.Format2.TestSetup
 import Lean.Data.Json
@@ -9,21 +10,46 @@ open Profile PacketReader TestSetup
 open Lean (Json toJson)
 
 inductive Op where
-  | prepare | propose | finish
+  | review | prepare | propose | finish
 
-def maxBytes := 17 * (4 + 2097) + 10 * (4 + 19629) + 4 + Log.maxNoteBytes
+def maxBytes := 2 * (4 + 256) + 4 * (4 + 32) + 3 * (4 + 4) +
+  17 * (4 + 2097) + (4 + 32) + 4 * (4 + 3405) + 10 * (4 + 19629) + 4 + Log.maxNoteBytes
 
-private def parse (op : Op) : Reader (List Bytes × List Bytes × Bytes) := do
+private def label : Reader String := do
+  let some text := String.fromUTF8? (← frame 256) | throw "invalid-wire"
+  unless !text.trimAscii.isEmpty && text.toList.all (fun c => c.toNat ≥ 32 && c.toNat != 127) do
+    throw "invalid-wire"
+  return text
+
+private def pin : Reader Digest := do
+  let raw ← frame 32
+  if h : raw.size = 32 then return ⟨raw,h⟩
+  throw "invalid-wire"
+
+private def assignment : Reader Assignment := do
+  let handle ← pin
+  match String.fromUTF8? (← frame 4) with
+  | some "east" => return ⟨handle,.of "east"⟩
+  | some "west" => return ⟨handle,.of "west"⟩
+  | _ => throw "invalid-wire"
+
+private def parse (op : Op) : Reader (String × String × Roster × List Bytes × Bytes × List Bytes × List Bytes × Bytes) := do
+  let title ← label
+  let question ← label
+  let roster : Roster := ⟨← pin, ← assignment, ← assignment, ← assignment⟩
   let keys ← many 17 (frame 2097)
+  let (challenge,proofs) ← match op with
+    | .review => pure (ByteArray.empty,[])
+    | _ => do pure ((← pin).val,← many 4 (frame 3405))
   let signatures ← match op with
-    | .prepare => pure []
+    | .review | .prepare => pure []
     | _ => many 10 (frame 19629)
   let note ← match op with
     | .finish => frame Log.maxNoteBytes
     | _ => pure ByteArray.empty
   let s ← get
   unless s.pos == s.input.size do throw "invalid-wire"
-  return (keys,signatures,note)
+  return (title,question,roster,keys,challenge,proofs,signatures,note)
 
 private def bytes (raw : Bytes) : Check Json := do
   let some s := String.fromUTF8? (Log.base64 raw) | throw "invalid-wire"
@@ -38,13 +64,18 @@ private def voter (v : Bytes × Bytes) : Check Json := do
 def check (op : Op) (mode : UInt32) (definition election input : Bytes) : Check String := do
   require (mode == 0) "invalid-arguments"
   require (input.size ≤ maxBytes) "limits.exceeded"
-  let ((keys,signatures,note),_) ← (parse op).run {input}
-  let raw ← TestDefinition.encode (keys.take 13)
-  let plan ← TestSetup.prepare raw (keys.drop 13)
+  let ((title,question,roster,keys,challenge,proofs,signatures,note),_) ← (parse op).run {input}
+  let raw ← TestDefinition.encode title question (keys.take 13)
+  let plan ← TestSetup.prepare roster raw (keys.drop 13)
+  let scope := [("definition",toJson (Hash.Sha256.Hex.encode plan.pin.val)),
+      ("roll",toJson (Hash.Sha256.Hex.encode plan.rollPin.val)),
+      ("election",toJson (Hash.Sha256.Hex.encode plan.code.val))]
+  if let .review := op then return (Json.mkObj scope).compress
+  -- The host cannot obtain signing requests by substituting a reviewed pin.
+  -- Reconstruct the binding from the exact bytes used by this operation.
+  let _ ← TestEnrollment.verify ⟨plan.pin,plan.rollPin,plan.code⟩ challenge (keys.drop 13) proofs
   if let .prepare := op then
-    return (Json.mkObj [("definition",toJson (Hash.Sha256.Hex.encode plan.pin.val)),
-      ("election",toJson (Hash.Sha256.Hex.encode plan.code.val)),
-      ("requests",toJson (← plan.requests.mapM request))]).compress
+    return (Json.mkObj (("requests",toJson (← plan.requests.mapM request)) :: scope)).compress
   require (definition == plan.pin.val && election == plan.code.val) "setup.pins"
   if let .propose := op then
     let text ← TestSetup.checkpoint plan signatures

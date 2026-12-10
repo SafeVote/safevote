@@ -2,16 +2,19 @@
 // ordered IPC channel. The caller receives public bytes and signatures only.
 // This does not protect against a compromised host or provide durable keys.
 import { fork } from "node:child_process";
+import type { EnrollmentScope } from "./enrollment-proof.ts";
 
 export interface TestDevice {
   readonly publicKey: Buffer;
-  enroll(message: Uint8Array): Promise<Buffer>;
+  enroll(scope: EnrollmentScope, message: Uint8Array): Promise<Buffer>;
   bind(electionCode: string): Promise<void>;
   sign(message: Uint8Array): Promise<Buffer>;
   close(): Promise<void>;
 }
 
-const limits = { open: 0, enroll: 8300, bind: 32, sign: 1048576 };
+// Enrollment IPC carries three fixed 32-byte pins followed by the exact
+// message. Only the child can authorize the transition to ballot signing.
+const limits = { open: 0, enroll: 96 + 8500, bind: 32, sign: 1048576 };
 type Op = keyof typeof limits;
 function refusal(op: Op) {
   return Error(op === "sign" ? "Invalid test signing input" : "device-refused");
@@ -96,7 +99,16 @@ export async function openTestDevice(): Promise<TestDevice> {
       get publicKey() {
         return Buffer.from(publicKey);
       },
-      enroll: (message: Uint8Array) => send("enroll", message),
+      async enroll(scope: EnrollmentScope, message: Uint8Array) {
+        if (!scope || !(message instanceof Uint8Array) || !message.length || message.length > 8500)
+          throw Error("device-refused");
+        const pins = [scope.definition, scope.roll, scope.code].map((value) => {
+          if (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value))
+            throw Error("device-refused");
+          return Buffer.from(value, "hex");
+        });
+        return send("enroll", Buffer.concat([...pins, message]));
+      },
       async bind(code: string) {
         if (typeof code !== "string" || !/^[a-f0-9]{64}$/.test(code)) throw Error("device-refused");
         await send("bind", Buffer.from(code, "hex"));

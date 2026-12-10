@@ -46,6 +46,7 @@ export function frame(data: Uint8Array, maximum: number = limit): Buffer {
 async function run(pins: Pins | undefined, operation: string, input: Buffer): Promise<Fields> {
   if (
     ![
+      "review-test",
       "prepare-test",
       "prepare-checkpoint",
       "finish-checkpoint",
@@ -230,6 +231,7 @@ export function setupReport(
     | "finish-checkpoint"
     | "prepare-record"
     | "attach-record"
+    | "review-test"
     | "prepare-test"
     | "propose-test"
     | "finish-test",

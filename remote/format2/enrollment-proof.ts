@@ -11,33 +11,70 @@ function four(values: readonly Uint8Array[], length: number): Buffer[] {
   if (!Array.isArray(values) || values.length !== 4) throw Error("invalid-wire");
   return Array.from(values, (value: Uint8Array) => exact(value, length));
 }
-function request(challenge: Uint8Array, keys: readonly Uint8Array[]): Buffer {
-  return Buffer.concat([exact(challenge, 32), ...four(keys, 2049)].map((value) => frame(value)));
+export interface EnrollmentScope {
+  readonly definition: string;
+  readonly roll: string;
+  readonly code: string;
+}
+function pins(scope: EnrollmentScope): Buffer[] {
+  return [scope.definition, scope.roll, scope.code].map((value) => {
+    if (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)) throw Error("invalid-wire");
+    return frame(Buffer.from(value, "hex"));
+  });
+}
+export function requireEnrollmentScope(expected: EnrollmentScope, actual: EnrollmentScope): void {
+  if (
+    expected.definition !== actual.definition ||
+    expected.roll !== actual.roll ||
+    expected.code !== actual.code
+  )
+    throw Error("unverified-enrollment");
+}
+function request(
+  scope: EnrollmentScope,
+  challenge: Uint8Array,
+  keys: readonly Uint8Array[],
+): Buffer {
+  return Buffer.concat([
+    ...pins(scope),
+    frame(exact(challenge, 32)),
+    ...four(keys, 2049).map((value) => frame(value)),
+  ]);
 }
 export async function prepareEnrollment(
+  scope: EnrollmentScope,
   challenge: Uint8Array,
   keys: readonly Uint8Array[],
 ): Promise<Buffer[]> {
-  const result = await setupReport(undefined, "prepare-enrollment", request(challenge, keys));
+  const result = await setupReport(
+    undefined,
+    "prepare-enrollment",
+    request(scope, challenge, keys),
+  );
   const messages = result["messages"];
   if (!Array.isArray(messages) || messages.length !== 4) throw Error("verifier-failure");
-  return messages.map((value) => operatorBytes(value, 8300));
+  return messages.map((value) => operatorBytes(value, 8500));
 }
-export async function checkEnrollment(publicKey: Uint8Array, message: Uint8Array): Promise<void> {
+export async function checkEnrollment(
+  scope: EnrollmentScope,
+  publicKey: Uint8Array,
+  message: Uint8Array,
+): Promise<void> {
   const result = await setupReport(
     undefined,
     "check-enrollment",
-    Buffer.concat([frame(exact(publicKey, 2049)), frame(message, 8300)]),
+    Buffer.concat([...pins(scope), frame(exact(publicKey, 2049)), frame(message, 8500)]),
   );
   if (result["check"] !== "matched") throw Error("verifier-failure");
 }
 export async function verifyEnrollment(
+  scope: EnrollmentScope,
   challenge: Uint8Array,
   keys: readonly Uint8Array[],
   signatures: readonly Uint8Array[],
 ): Promise<void> {
   const bytes = Buffer.concat([
-    request(challenge, keys),
+    request(scope, challenge, keys),
     ...four(signatures, 3405).map((sig) => frame(sig)),
   ]);
   const result = await setupReport(undefined, "verify-enrollment", bytes);
@@ -48,32 +85,44 @@ export async function verifyEnrollment(
 // cannot swap out a mutable key array after verification or reuse a receipt.
 export interface VoterKeys {
   readonly profile: "test-four";
+  readonly scope: EnrollmentScope;
 }
-const accepted = new WeakMap<VoterKeys, Buffer[]>();
+interface Evidence {
+  readonly keys: Buffer[];
+  readonly proof: Buffer;
+}
+const accepted = new WeakMap<VoterKeys, Evidence>();
 export interface Enrollment {
   readonly messages: readonly Buffer[];
   complete(signatures: readonly Uint8Array[]): Promise<VoterKeys>;
 }
-export async function beginEnrollment(publicKeys: readonly Uint8Array[]): Promise<Enrollment> {
+export async function beginEnrollment(
+  scope: EnrollmentScope,
+  publicKeys: readonly Uint8Array[],
+): Promise<Enrollment> {
   const keys = four(publicKeys, 2049);
   const challenge = randomBytes(32);
-  const messages = await prepareEnrollment(challenge, keys);
+  const bound = Object.freeze({ definition: scope.definition, roll: scope.roll, code: scope.code });
+  const messages = await prepareEnrollment(bound, challenge, keys);
   let used = false;
   return {
     messages,
     async complete(signatures) {
       if (used) throw Error("enrollment-used");
       used = true;
-      await verifyEnrollment(challenge, keys, signatures);
-      const token: VoterKeys = Object.freeze({ profile: "test-four" });
-      accepted.set(token, keys);
+      const copies = four(signatures, 3405);
+      await verifyEnrollment(bound, challenge, keys, copies);
+      const proof = Buffer.concat([challenge, ...copies].map((part) => frame(part)));
+      const token: VoterKeys = Object.freeze({ profile: "test-four", scope: bound });
+      accepted.set(token, { keys, proof });
       return token;
     },
   };
 }
-export function consumeEnrollment(token: VoterKeys): Buffer[] {
-  const keys = accepted.get(token);
-  if (!keys) throw Error("unverified-enrollment");
+export function consumeEnrollment(scope: EnrollmentScope, token: VoterKeys): Evidence {
+  const evidence = accepted.get(token);
+  if (!evidence) throw Error("unverified-enrollment");
   accepted.delete(token);
-  return keys;
+  requireEnrollmentScope(scope, token.scope);
+  return evidence;
 }

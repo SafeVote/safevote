@@ -138,14 +138,15 @@ def main (args : List String) : IO UInt32 := do
       match SafeVote.Format2.TestCheckpoint.check (op == "finish-checkpoint") bytes with
       | .ok message => IO.println message; return 0
       | .error reason => IO.println ("refuse " ++ reason); return 1
-  if let "prepare-test" :: rest := args then
-    if rest != ["test"] then
-      IO.println "refuse invalid-arguments"
-      return 1
-    let bytes ← readRequest input SafeVote.Format2.SetupCommand.maxBytes
-    match SafeVote.Format2.SetupCommand.check .prepare 0 .empty .empty bytes with
-    | .ok message => IO.println message; return 0
-    | .error reason => IO.println ("refuse " ++ reason); return 1
+    if op == "prepare-test" || op == "review-test" then
+      if rest != ["test"] then
+        IO.println "refuse invalid-arguments"
+        return 1
+      let bytes ← readRequest input SafeVote.Format2.SetupCommand.maxBytes
+      let step : SafeVote.Format2.SetupCommand.Op := if op == "review-test" then .review else .prepare
+      match SafeVote.Format2.SetupCommand.check step 0 .empty .empty bytes with
+      | .ok message => IO.println message; return 0
+      | .error reason => IO.println ("refuse " ++ reason); return 1
   if let "propose-test" :: rest := args then return ← verify input rest (.setup .propose)
   if let "finish-test" :: rest := args then return ← verify input rest (.setup .finish)
   if let "prepare-record" :: rest := args then return ← verify input rest (.record .prepare)

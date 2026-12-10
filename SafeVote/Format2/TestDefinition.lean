@@ -22,10 +22,10 @@ private def style (id a b : String) : Value :=
   .array [.text id,.array [.text "ward"],.array [],.array [.text "en"],
     .array [.array [.text "city",.array [.text a,.text b]]],.array []]
 
-def encode (keys : List Bytes) : Check Bytes := do
+def encode (title question : String) (keys : List Bytes) : Check Bytes := do
   let a ← authorities keys
   let contest : Value := .array [.text "city",.text "measure",
-    english "Should the library open on Sundays?",.text "ward",.text "plurality",
+    english question,.text "ward",.text "plurality",
     .uint 1,.uint 0,.uint 0,.uint 1,.array [choice "yes" "Yes",choice "no" "No"],
     .array [],.text "dl",.text "sum",.array [],.array [],.array [.text "plurality",.array []],
     .array [],.array []]
@@ -35,7 +35,7 @@ def encode (keys : List Bytes) : Check Bytes := do
     .array [.uint 1,.uint 2,.uint 2,.uint 3,.uint 0],.array []]
   return Cbor.encode (.array [.text "sv2",.text SuiteSpec.int4096.id.val,.text "test",
     .array [.uint 1,.array []],
-    .array [.text "town",english "Cedar County library vote",.text "local",.text "2026-01-01",
+    .array [.text "town",english title,.text "local",.text "2026-01-01",
       .uint 10,.uint 20,.array []],
     .array [.array [.text "ward",.text "district",english "Ward",.array [],.array []]],
     .array [],.array [],.array [contest],.array [style "west" "no" "yes",style "east" "yes" "no"],

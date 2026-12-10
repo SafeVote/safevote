@@ -13,7 +13,7 @@ process.on("error", stop);
 const key = createTestSigner("row");
 let sequence = 0;
 let busy = false;
-let enrolled = false;
+let approvedCode: string | undefined;
 let election: string | undefined;
 
 async function dispatch(op: string, bytes: Buffer): Promise<Buffer | null> {
@@ -21,14 +21,26 @@ async function dispatch(op: string, bytes: Buffer): Promise<Buffer | null> {
     if (op !== "open" || bytes.length) stop();
     return key.publicKey;
   }
-  if (op === "enroll" && !enrolled && bytes.length <= 8300) {
-    await checkEnrollment(key.publicKey, bytes);
-    const signature = key.sign("enrollment", bytes);
-    enrolled = true;
+  if (op === "enroll" && !approvedCode && bytes.length > 96 && bytes.length <= 96 + 8500) {
+    const scope = {
+      definition: bytes.toString("hex", 0, 32),
+      roll: bytes.toString("hex", 32, 64),
+      code: bytes.toString("hex", 64, 96),
+    };
+    const message = bytes.subarray(96);
+    await checkEnrollment(scope, key.publicKey, message);
+    const signature = key.sign("enrollment", message);
+    approvedCode = scope.code;
     return signature;
   }
-  if (op === "bind" && enrolled && !election && bytes.length === 32) {
-    election = bytes.toString("hex");
+  if (
+    op === "bind" &&
+    approvedCode &&
+    !election &&
+    bytes.length === 32 &&
+    bytes.toString("hex") === approvedCode
+  ) {
+    election = approvedCode;
     return Buffer.alloc(0);
   }
   if (op === "sign" && election && bytes.length <= 1048576)
