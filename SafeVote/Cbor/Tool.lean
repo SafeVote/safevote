@@ -1,4 +1,5 @@
 import SafeVote.Cbor.Examples
+import SafeVote.Cbor.Rows
 import SafeVote.Format2.LogEntry
 
 /-! # The encoding at the command line
@@ -128,17 +129,6 @@ def replyLine (line : String) : String :=
   | [entry, depth, size] => ask entry depth size ""
   | _ => "fault invalid-line"
 
-/-- Reads rows one after another until the input ends. -/
-def readRows (limits : Limits) (bs : ByteArray) :
-    (fuel pos : Nat) → Array Value → Except Refusal (Array Value)
-  | 0, _, acc => .ok acc
-  | fuel + 1, pos, acc =>
-    if bs.size ≤ pos then .ok acc
-    else
-      match decodeFrom limits bs pos with
-      | .error e => .error e
-      | .ok (v, next) => readRows limits bs fuel next (acc.push v)
-
 /-- Standard input through its end, or its start once more than `limit` bytes have come. -/
 def readUpTo (input : IO.FS.Stream) (limit : Nat) : IO ByteArray := do
   let mut bytes := ByteArray.empty
@@ -152,7 +142,7 @@ def readUpTo (input : IO.FS.Stream) (limit : Nat) : IO ByteArray := do
     bytes written are the bytes read. -/
 def speedRun (limits : Limits) (asRows : Bool) (bs : ByteArray) : IO String := do
   let start ← IO.monoNanosNow
-  let read ← IO.lazyPure fun _ => readRows limits bs bs.size 0 #[]
+  let read ← IO.lazyPure fun _ => decodeRows limits bs
   match read with
   | .error e => return "refuse " ++ e.code
   | .ok values =>
