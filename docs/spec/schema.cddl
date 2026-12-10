@@ -114,8 +114,7 @@ suite = [id: token,                 ; e.g. "sv2-int4096"
          scalarBytes: uint,         ; width of a scalar, bytes
          hash: token,               ; the suite hash, e.g. "sha256", "sha512"
          h2s: token,                ; hash-to-scalar method id, e.g. "reduce"
-         h2g: token,                ; hash-to-group method id, e.g. "int-cofactor"
-         transport: token]          ; share-transport method id
+         h2g: token]                ; hash-to-group method id, e.g. "int-cofactor"
 
 group-params = int-group / curve-group
 
@@ -224,11 +223,11 @@ policy = [
   preset: opt<digest>            ; the policy-preset this block follows
 ]
 
-; Size limits ride in the policy as verifier limits; the format itself
-; sets no fixed ceiling on contests, options, columns or roll size.
+; Limits on counts are declared in the policy; the format itself sets no
+; fixed ceiling on contests, options, columns or roll size. The byte limit of
+; a body is a value of its type's registry entry (02-encoding.md, 2.6).
 verifier-limits = [maxContests: uint, maxOptionsPerContest: uint,
-                   maxColumns: uint, maxRoll: uint, maxRowBytes: uint,
-                   maxBallotBytes: uint, maxWriteInBytes: uint]
+                   maxColumns: uint, maxRoll: uint, maxWriteInBytes: uint]
 
 ; open names the policy fields an election sets for itself; every other field
 ; of a policy that names this preset equals the preset's (04, 4.11).
@@ -307,10 +306,12 @@ ballot-part = [contestId: token,
                limit: opt<range-proof>,       ; L+1 branches over the aggregate
                writeIn: opt<[+ ciphertext]>]  ; fixed count per slot
 
-; The parts of a ciphertext are fixed by the contest's ciphertext type, which
-; the contest names once. For "pub-elgamal": [alpha, beta].
-; PENDING(ciphertext-registry): hybrid (discrete-log + lattice) and
-; commitment-consistent ciphertext types are fixed by the post-quantum study.
+; The parts of a ciphertext are byte strings whose number, length and rule
+; are fixed by the contest's ciphertext type, which the contest names once
+; (06-ballot.md, 6.3). Registered: "dl", parts [alpha, beta], two group
+; elements. Reserved without a rule: "commit", "dl-lattice".
+; PENDING(forward-secret-ballot): a publicly verifiable type that keeps the
+; vote secret after a break of the group.
 ciphertext = [+ bstr]
 
 ; ---------------------------------------------------------------------------
@@ -335,10 +336,14 @@ close-row = [kind: ("voting" / "canvass"), size: uint, root: digest,
 
 ; commitments has exactly k elements; the proof has one challenge and exactly
 ; k responses.
-ceremony-commit = [i: uint, commitments: [+ gelt], transportPub: bstr,
+; transportPub is the guardian's key for the one share transport,
+; "hpke-mlkem1024-p384" (09-guardians.md, 9.3). The wrapped share is not in
+; the record; the share row carries its SHA-256.
+ceremony-commit = [i: uint, commitments: [+ gelt],
+                   transportPub: bstr .size 1665,
                    proof: [challenge: scalar, responses: [+ scalar]],
                    signature: sig]
-ceremony-share  = [from: uint, to: uint, wrapped: bstr, signature: sig]
+ceremony-share  = [from: uint, to: uint, wrappedDigest: digest, signature: sig]
 ceremony-final  = [i: uint, guardianRecord: digest, shareKey: gelt,
                    jointKey: gelt, signature: sig]
 readiness       = [i: uint, factor: gelt, proof: cp-proof, signature: sig]

@@ -33,7 +33,7 @@ ceremony-commit = [i, commitments, transportPub, proof, signature]
 Guardian i chooses a polynomial `P_i` of degree k − 1 with coefficients
 `a_0, …, a_{k−1}`. `commitments` is `[C_0, …, C_{k−1}]` with `C_j = g^{a_j}`:
 exactly k group elements. `transportPub` is the guardian's public key for share
-transport (§9.3). `proof` is one proof of knowledge of all k coefficients:
+transport, 1,665 bytes, generated for this ceremony (§9.3). `proof` is one proof of knowledge of all k coefficients:
 
 ```
 proof = [c, [v_0, …, v_{k−1}]]            one challenge, exactly k responses
@@ -54,11 +54,14 @@ choosing its commitments as a function of another's.
 to).**
 
 ```
-ceremony-share = [from, to, wrapped, signature]
+ceremony-share = [from, to, wrappedDigest, signature]
 ```
 
-`wrapped` is the evaluation `P_from(to)`, wrapped for the recipient's
-`transportPub` (§9.3). The recipient unwraps it and checks
+The sender wraps the evaluation `P_from(to)` for the recipient's
+`transportPub` (§9.3) and gives the wrapped share to the recipient and to the
+ceremony archive. The row carries `wrappedDigest`, the SHA-256 of the wrapped
+share, under the sender's signature; the wrapped share itself is not in the
+record. The recipient checks the digest, unwraps the share and checks
 `g^{P_from(to)} = ∏_m C_{from,m}^{to^m}` against the sender's commitments.
 
 **3. `ceremony-final`, one per guardian, by index.**
@@ -93,7 +96,11 @@ commitments and every share key is consistent with the commitments.
 
 The one thing a public verifier cannot check is that the wrapped shares were
 correct. Each guardian's final row is its signed statement that those addressed
-to it were; a guardian that receives a bad share does not sign.
+to it were; a guardian that receives a bad share does not sign. The sender's
+signature on `wrappedDigest` fixes what was sent, so on a complaint the wrapped
+share is produced from the archive and compared with the digest. Who was at
+fault is then settled by the ceremony's procedure, and that ceremony is
+abandoned in either case.
 
 A ceremony that does not reach all n final rows is abandoned and run again
 with fresh polynomials. An abandoned ceremony leaves no entry: a log begins
@@ -106,16 +113,55 @@ that round is procedure and leaves no row.
 
 ## 9.3 Share transport
 
-A guardian share is wrapped for its recipient under the suite's `transport`
-method ([§1.3](01-notation-suites.md)). RSA-OAEP (used by `sv-box-1`) is
-dropped ([§5.2](05-roll-credentials.md)). Because share transport is a
-mechanism we control, its default is a **hybrid KEM** that needs both a
-discrete-log part and a lattice part to fall before a share is exposed — this
-protects long-term secrecy against adversary (b)
-([chapter 13](13-trust.md)), not only the signatures.
+One transport serves every suite. Its token is `hpke-mlkem1024-p384`: HPKE
+(RFC 9180) in base mode, in the single-shot form of RFC 9180, §6.1, with
 
-PENDING(share-transport): the concrete hybrid KEM (the discrete-log part per
-suite and the lattice KEM) is fixed by the post-quantum and hybrid study.
+| | algorithm | HPKE identifier |
+| --- | --- | --- |
+| KEM | MLKEM1024-P384, the hybrid of ML-KEM-1024 and ECDH on P-384 | `0x0051` |
+| KDF | HKDF-SHA384 | `0x0002` |
+| AEAD | AES-256-GCM | `0x0002` |
+
+The KEM is the one draft-ietf-hpke-pq-05 (6 July 2026) defines: a public key
+and an encapsulation of 1,665 bytes each and a shared secret of 32 bytes. That
+document is not yet an RFC. The IANA registry of HPKE KEM identifiers lists
+`0x0051` with a reference to version 04 of the draft, while the text of
+version 05 still asks for the value. The token of `sv2` therefore means
+exactly the bytes of version 05 and of its test vector A.6 ("MLKEM1024-P384,
+HKDF-SHA384, AES-256-GCM"); a later document that changes a byte gets another
+token.
+
+```
+(encap, ct)   = SealBase(pkR = transportPub of the recipient, info, aad = "", pt)
+info          = "sv2/share" ‖ 0x00 ‖ enc([H_D, from, to])
+pt            = P_from(to), a scalar of scalarBytes bytes, big-endian
+wrapped       = encap ‖ ct                      1,665 + scalarBytes + 16 bytes
+wrappedDigest = SHA-256(wrapped)
+```
+
+No pre-shared key and no sender authentication mode is used; the sender is
+authenticated by its signature on the `ceremony-share` row. A transport key is
+generated for one ceremony and used for nothing else. RSA-OAEP, which
+`sv-box-1` uses, is dropped ([§5.2](05-roll-credentials.md)), and no transport
+is built in the suite group.
+
+**What the transport protects, and what it does not.** The transport keeps a
+share from anyone who records the ceremony's traffic or reads its archive, for
+as long as either of its two families holds. It does not give the votes
+long-term secrecy. Under the ciphertext type `dl` the decryption key is the
+discrete logarithm of the joint key K, and K is public: an adversary for whom
+discrete logarithms are easy computes the key from K and needs no share
+([§13.4](13-trust.md#134-what-a-published-ballot-discloses)). The hybrid
+transport makes sure that the transport is never the weakest point. That
+matters under classical erosion, where a transport on a smaller group than the
+suite's would be the first thing to fall, and for any later ciphertext type
+whose secrecy does not rest on discrete logarithms.
+
+PENDING(share-transport): the pin is to a draft, and no implementation has yet
+reproduced vector A.6 through this specification's `info`. The clause closes
+when the draft is published as an RFC and a test vector of chapter 14 agrees
+with it; if the published bytes differ from version 05, a new token is
+registered.
 
 ## 9.4 Offline custody
 

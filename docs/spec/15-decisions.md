@@ -341,11 +341,26 @@ right to erasure and data protection by design of the GDPR (Art. 5(1)(e), 17
 and 25); OEV, Annex, 12.8; C2SP `tlog-tiles`, which defines pruning of a log
 prefix and leaves the retention policy to its users.
 
-## D16. Share transport
+## D16. Share transport {#d16-share-transport}
 
-Off RSA-OAEP. Reference integer suite: hashed-ElGamal in the group; curve suite:
-HPKE (RFC 9180). Default is a hybrid KEM (discrete-log + lattice) so long-term
-share secrecy answers adversary (b). PENDING(share-transport).
+**Options.** A transport per suite, built in the suite group; or one transport
+for every suite, with a hybrid KEM.
+
+**Evidence.** A transport in the suite group rests on discrete logarithms
+alone. HPKE is specified in RFC 9180, and draft-ietf-hpke-pq-05 defines for it
+the hybrid KEM MLKEM1024-P384 with a test vector (A.6); the IANA registry
+already lists its identifier `0x0051` with a reference to the draft's
+version 04. A wrapped share that is published can be recorded by anyone and
+attacked at leisure; one that stays with the recipient and the archive cannot.
+
+**Choice.** One transport, `hpke-mlkem1024-p384`, pinned to version 05 of the
+draft and its vector; base mode, no pre-shared key
+([§9.3](09-guardians.md)). The public `ceremony-share` row carries the digest
+of the wrapped share and the sender's signature, and the wrapped share goes to
+the recipient and the ceremony archive. The transport does not give the votes
+long-term secrecy: under the type `dl` the decryption key follows from the
+public joint key. It ensures that the transport is never the weakest point.
+PENDING(share-transport) until the draft is an RFC and a vector agrees.
 
 ## D17. Cast-as-intended default
 

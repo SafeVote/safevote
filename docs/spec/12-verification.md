@@ -23,7 +23,7 @@ of the table.
 | `encoding.token` | a token is empty, too long, or has a disallowed byte |
 | `encoding.shape` | a body does not have the shape of its type in the schema: a wrong number of elements, a wrong type, an unknown enumeration value |
 | `row.unknown-critical` | an unrecognised critical row type or version |
-| `row.oversize` | a log entry exceeds 65,535 bytes, or a body exceeds `limits.maxRowBytes` |
+| `row.oversize` | a log entry exceeds 65,535 bytes, or a body exceeds the limit of its type ([§2.6](02-encoding.md)) |
 | `row.missing` | a body the step needs is not available |
 | `row.body-digest` | a body does not hash to the digest that names it |
 | `row.id` | an entry's `id` is not the id of its body |
@@ -34,7 +34,7 @@ of the table.
 | `suite.params` | the suite object differs from the registry entry of its id |
 | `suite.element` | a value is not a group element, or a scalar is not below the order |
 | `definition.invalid` | a validity rule of [§4.6](04-definition-policy.md) other than rule 9 fails |
-| `definition.registry` | the definition names a ciphertext type, signature type or credential type that is not registered, or a key that is not of the class or the form its type requires (rule 9) |
+| `definition.registry` | the definition names a ciphertext type, shuffle type, signature type, credential type, fingerprint hash or export kind that is not registered or is only reserved, or a key that is not of the class or the form its type requires (rule 9) |
 | `definition.history` | an earlier version of the definition that is served does not carry the number before its successor's ([§4.8](04-definition-policy.md)) |
 | `definition.preset` | a policy field that its preset does not leave open differs from the preset, or the preset is malformed ([§4.11](04-definition-policy.md)) |
 | `limits.exceeded` | a declared limit exceeds this verifier's configured bound, or the record exceeds a declared limit |
@@ -77,7 +77,7 @@ of the table.
 | `ballot.style` | `styleId` is not the style of the handle's roll leaf, or the ballot's contests are not those of the style |
 | `ballot.part` | a part does not hash to the header's `partDigest`, or names another contest |
 | `ballot.column-count` | a part's column count differs from the style's |
-| `ballot.shape` | a ciphertext has the wrong number of parts or an identity first part; a selection proof is missing or has the wrong number of branches; a limit proof or a write-in field is present or absent against the rules |
+| `ballot.shape` | a ciphertext does not have the parts of its contest's type (for `dl`: two parts, the first not the identity); a selection proof is missing or has the wrong number of branches; a limit proof or a write-in field is present or absent against the rules |
 | `proof.selection` | a selection proof fails |
 | `proof.limit` | a limit proof fails |
 | `ballot.revision` | a handle's revisions are not 1, 2, 3, … in log order |

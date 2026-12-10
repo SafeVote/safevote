@@ -40,10 +40,11 @@ A suite fixes:
    mod the group order (§1.5);
 5. **hash-to-group** (`h2g`): how a 32-byte digest becomes a group element of
    unknown discrete logarithm (§1.6);
-6. **share transport** (`transport`): how a guardian share is wrapped for a
-   recipient ([chapter 9](09-guardians.md));
-7. **text embedding**: how write-in bytes map into group elements
+6. **text embedding**: how write-in bytes map into group elements
    ([chapter 6](06-ballot.md)).
+
+How a guardian share is wrapped for its recipient is not a property of the
+suite: one transport serves every suite ([§9.3](09-guardians.md)).
 
 A suite does **not** fix the structural hash. Every digest that names,
 addresses or chains something is SHA-256 for every suite
@@ -82,8 +83,7 @@ scalar as its 32-byte big-endian value. `hash` is `sha256`. `h2s` is the method
 `reduce` (§1.5): the 256-bit output read as a big-endian integer, mod q; the
 suite uses the exception of §1.5 for an order just below a power of two, since
 (2^256 − q) / 2^256 = 189 / 2^256 is below 2^-248. `h2g` is the method
-`int-cofactor` (§1.6). `transport` is
-as [chapter 9](09-guardians.md) states. This suite carries every Lean theorem
+`int-cofactor` (§1.6). This suite carries every Lean theorem
 proved today; no theorem assumes anything about p, q or g (see
 [assurance.md](../assurance.md)). Its order is 256-bit: that is a property of
 this suite, never an assumption the format may make.

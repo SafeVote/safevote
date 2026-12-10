@@ -189,25 +189,42 @@ ceremony rows and the `lock` row are the first entries of the log
 submitter ([§7.5](07-log.md), [§11.5](11-cast-as-intended.md)); a `received` is
 a promise made before a log entry exists, and it is not itself logged.
 
-## 2.6 Size limits are verifier limits
+## 2.6 Size limits
 
-The format sets no fixed ceiling on the number of contests, options, columns,
-roll rows or bytes per row. Those limits live in `policy.limits`
-([chapter 4](04-definition-policy.md), `verifier-limits` in the schema) and are
-enforced by the verifier:
+**Entries.** A log entry is at most 65,535 bytes ([§7.1](07-log.md)).
+
+**Bodies.** A body is fetched and decoded on its own, so its limit is a value
+of its type's registry entry and not one constant of the format:
+
+| body type | limit |
+| --- | --- |
+| `ballot-part`, `mix-chunk`, `open-chunk` | set by the ciphertext type of the contest or the mix unit ([§6.3](06-ballot.md)); 16 MiB for `dl` |
+| `definition`, `roll-head`, `ballots-row` | 16 MiB |
+| `count-row` | 64 MiB |
+| every other type | 1 MiB |
+
+A body above its limit is refused before it is decoded (`row.oversize`). The
+values are sized for the registered types *(estimate)*: a part of 50 columns
+under `dl` on `sv2-int4096` is about 60 KiB, a row with ten three-part
+signatures about 200 KiB, and a sum-path count of 500 groups and 20 columns
+about 17 MiB. A type registered later states its own limit, so that a lattice
+ciphertext is not held to a limit chosen for group elements.
+
+**Counts.** The format sets no fixed ceiling on the number of contests,
+options, columns or roll rows. Those limits are declared in `policy.limits`
+([chapter 4](04-definition-policy.md), `verifier-limits` in the schema):
 
 ```
-maxContests, maxOptionsPerContest, maxColumns, maxRoll,
-maxRowBytes, maxBallotBytes, maxWriteInBytes
+maxContests, maxOptionsPerContest, maxColumns, maxRoll, maxWriteInBytes
 ```
 
 A record whose definition declares limits a verifier cannot meet is refused by
-that verifier with a stated code ([chapter 12](12-verification.md)); the record
-is not thereby invalid, it is beyond that verifier's configured bounds. The
-ballot-in-parts structure ([chapter 6](06-ballot.md)) and the tiled log
+that verifier with `limits.exceeded` ([chapter 12](12-verification.md)); the
+record is not thereby invalid, it is beyond that verifier's configured bounds.
+The ballot-in-parts structure ([chapter 6](06-ballot.md)) and the tiled log
 ([chapter 7](07-log.md)) keep working memory bounded regardless of total size,
 so a county-size record (tens of thousands of ballots, a long general-election
-ballot) is handled by streaming, not by raising a single row cap.
+ballot) is handled by streaming, not by raising a single cap.
 
 ## 2.7 Human renderings are never hashed
 

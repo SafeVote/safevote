@@ -55,20 +55,40 @@ from `(seed, marks, H_B)` for the draft check
 
 ## 6.3 Ciphertexts
 
-A ciphertext is a list of byte strings, `[+ bstr]`. What the parts are is fixed
-by the contest's **ciphertext type**, named once in the contest
+A ciphertext is a list of byte strings, `[+ bstr]`: its **parts**. How many
+parts there are, how long each is and what each must satisfy is fixed by the
+contest's **ciphertext type**, named once in the contest
 ([§4.2](04-definition-policy.md)); a ballot, a part and a column do not name
-it.
+it. A verifier checks every ciphertext of a contest against the rule of the
+contest's type and refuses any other shape (`ballot.shape`).
 
-The type `pub-elgamal` is exponential ElGamal over the suite group: for a mark
-m, nonce r, and joint key K, the parts are `[α, β] = [g^r, K^r · g^m]`. Both
-MUST be group elements (the suite's membership test), and `α` MUST NOT be the
-identity. The rest of this chapter is written for this type.
+| `ciphertextType` | status | parts | body limit ([§2.6](02-encoding.md)) |
+| --- | --- | --- | --- |
+| `dl` | registered | two group elements of the suite, `[α, β]` | 16 MiB |
+| `commit` | reserved | — | — |
+| `dl-lattice` | reserved | — | — |
 
-PENDING(ciphertext-registry): the further ciphertext types — a
-commitment-consistent type for long-term secrecy and a hybrid type with a
-discrete-log part and a lattice part — are **one registry entry each**, fixed
-by the post-quantum and hybrid study.
+**`dl`** is exponential ElGamal over the suite group: for a mark m, a nonce r
+and the joint key K, the parts are `[α, β] = [g^r, K^r · g^m]`, each of
+`eltBytes` bytes. Both MUST be group elements (the suite's membership test),
+and α MUST NOT be the identity. The rest of this chapter, and chapters 9 and
+10, are written for this type. A `dl` ciphertext fixes its mark for anyone who
+can compute discrete logarithms in the suite group. What follows from that for
+the count and for the secrecy of the vote, now and later, is stated in
+[§13.4](13-trust.md#134-what-a-published-ballot-discloses).
+
+**Reserved.** Two identifiers are reserved and have no rule: `commit`, for a
+type whose public part is a commitment that hides the mark whatever is later
+computed, and `dl-lattice`, for a type whose ciphertext is split between a
+discrete-log part and a lattice part. A definition that names a reserved
+identifier is refused like one that names an unknown type
+(`definition.registry`).
+
+PENDING(forward-secret-ballot): a ballot type that anyone can verify from the
+public record and that keeps the vote secret after a break of the group. The
+two reserved identifiers are its candidates; what it must meet is in
+[§13.4](13-trust.md#134-what-a-published-ballot-discloses) and what is known
+in the [README](README.md#forward-secret-ballot).
 
 ## 6.4 Selection proof (0 to B) on every column
 
