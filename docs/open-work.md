@@ -173,6 +173,8 @@ The [format 2 draft](spec/README.md) is the contract for the next record format.
 
 ### Indexed admission replay
 
+The [signed prefix comparison](spec/admission-wire.md#compare-two-admission-histories) now checks two complete histories. Keep its entry-preservation theorem and the divergent-history test when optimizing the scan. It deliberately repeats verification of shared entries and makes no freshness claim.
+
 The [active checker](../SafeVote/Format2/Audit.lean) uses one indexed admission pass. Keep the [per-leaf reference](../SafeVote/Format2/AuditReference.lean) for comparisons. It already shares the decoded public header list and the roster used to check ownership. With 64 leaves and 240 ballots, the reference still binds 15,360 headers during per-leaf scans. The signature and contest checks run only 240 times. These are operation counts for a successful admission stage.
 
 1. **Implemented.** The [account index](../SafeVote/Format2/AccountIndex.lean) preserves the authenticated roll order and looks up full handles. It checks credentials, styles and units even for nonvoters. Ballot and replacement transitions preserve registrations and other accounts. Keep the existing limits and external pins.

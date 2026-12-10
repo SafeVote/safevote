@@ -61,3 +61,11 @@ are unchanged. This report covers admission before close. It makes no
 claim of eligibility at canvass, final turnout, freshness or tally accuracy.
 The [stage policy](04-definition-policy.md#410-what-may-change-and-when)
 is still under review.
+
+## Compare two admission histories
+
+Run `.lake/build/bin/safevote verify-admission-prefix test PIN CODE`. Supply a four-byte unsigned big-endian length, the first SVA1 packet of that length and the second SVA1 packet through EOF. Each packet is limited to 16 MiB. The same command accepts `live` for the live verification mode.
+
+[Lean](../../SafeVote/Format2/AdmissionPrefix.lean) verifies both complete histories under the same mode, definition pin and election code. It returns the checkpoint sizes and roots (`priorSize`, `priorRoot`, `size`, `root`) and the two replacement counts (`priorReplacements`, `replacements`). Equal histories are allowed. Two valid histories whose entries diverge or go backwards produce `log.consistency`.
+
+`AdmissionPrefix.report_prefix` proves that a successful comparison of checked histories preserves every earlier raw log entry in order. A prefix can still be stale. The poll supervisor also checks the opening packet byte for byte and retains the last drained checkpoint across a restart.

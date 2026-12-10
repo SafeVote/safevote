@@ -1315,6 +1315,15 @@ parts even when a later amendment voids them. [SVA1](spec/admission-wire.md)
 reports only the effects of definition changes on parts. It does not certify
 which ballots will count.
 
+[AdmissionPrefix.report_prefix](../SafeVote/Format2/AdmissionPrefix.lean)
+proves that, for two checked histories under the same mode and pins, an
+accepted report preserves the entire earlier sequence of raw entries as
+the start of the later sequence. The [CLI tests](../tests/test_admission_prefix.ts)
+include two separately valid histories that diverge. Both signatures can
+verify while the comparison refuses the pair. Freshness still needs a
+trusted checkpoint. The proof covers entry continuity. Storage transactions,
+signer custody and the restart procedure are tested separately.
+
 ### Pinned definition and rules
 
 [Definition.read](../SafeVote/Format2/Definition.lean) takes the expected

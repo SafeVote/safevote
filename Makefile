@@ -28,6 +28,7 @@ test: proofs native archive verify remote-test engine-test sig-test signed-ballo
 	node tests/test_recording.ts
 	node tests/test_reissue.ts
 	node tests/test_checkpoint_signing.ts
+	node tests/test_admission_prefix.ts
 	node tests/test_recording_store.ts
 	node tests/test_tally.ts
 	node tests/test_disposition.ts
@@ -484,6 +485,7 @@ check-submission: build
 
 .PHONY: verify-admissions
 verify-admissions: build
+	node tests/test_admission_prefix.ts
 	node tests/test_amended.ts
 
 .PHONY: verify-definition

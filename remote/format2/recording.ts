@@ -145,6 +145,42 @@ export async function verifyHead(pins: Pins, history: Buffer): Promise<Head> {
   return { size, root };
 }
 
+/** Lean authenticates both SVA1 histories and checks the earlier log prefix. */
+export async function verifyAdmissionPrefix(
+  pins: Pins,
+  prior: Buffer,
+  later: Buffer,
+): Promise<Head & { prior: Head; replacements: number; priorReplacements: number }> {
+  if (!(later instanceof Uint8Array) || !later.length || later.length > limit)
+    throw Error("limits.exceeded");
+  const result = await run(pins, "verify-admission-prefix", Buffer.concat([frame(prior), later]));
+  const { size, root, priorSize, priorRoot, replacements, priorReplacements } = result;
+  if (
+    Object.keys(result).length !== 6 ||
+    !count(size) ||
+    size > 256 ||
+    !digest(root) ||
+    !count(priorSize) ||
+    !priorSize ||
+    priorSize > size ||
+    !digest(priorRoot) ||
+    (priorSize === size && priorRoot !== root) ||
+    !count(replacements) ||
+    !count(priorReplacements) ||
+    priorReplacements > priorSize ||
+    priorReplacements > replacements ||
+    replacements - priorReplacements > size - priorSize
+  )
+    throw Error("verifier-failure");
+  return {
+    size,
+    root,
+    prior: { size: priorSize, root: priorRoot },
+    replacements,
+    priorReplacements,
+  };
+}
+
 /** Lean checks the entire synthetic tally and projects the single city measure
  * in canonical yes/no order. Compare the signed voting boundary, before either
  * close, to the organizer's independently approved head. */
