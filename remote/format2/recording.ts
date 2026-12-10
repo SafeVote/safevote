@@ -30,7 +30,7 @@ const limit = 16 * 1024 * 1024;
 const digest = (x: unknown): x is string => typeof x === "string" && /^[a-f0-9]{64}$/.test(x);
 const count = (x: unknown): x is number =>
   typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
-function bytes(value: unknown, max: number): Buffer {
+export function operatorBytes(value: unknown, max: number): Buffer {
   if (typeof value !== "string" || !value.length) throw Error("verifier-failure");
   const data = Buffer.from(value, "base64");
   if (data.length > max || data.toString("base64") !== value) throw Error("verifier-failure");
@@ -43,13 +43,15 @@ export function frame(data: Uint8Array, maximum: number = limit): Buffer {
   n.writeUInt32BE(data.length);
   return Buffer.concat([n, data]);
 }
-async function run(pins: Pins, operation: string, input: Buffer): Promise<Fields> {
-  if (!digest(pins.definition) || !digest(pins.election)) throw Error("invalid-pin");
+async function run(pins: Pins | undefined, operation: string, input: Buffer): Promise<Fields> {
+  if (operation !== "prepare-test" && (!pins || !digest(pins.definition) || !digest(pins.election)))
+    throw Error("invalid-pin");
+  const args = pins ? [operation, "test", pins.definition, pins.election] : [operation, "test"];
   return new Promise((resolve, reject) => {
     const failed = () => reject(Error("verifier-failure"));
     const proc = execFile(
       exe,
-      [operation, "test", pins.definition, pins.election],
+      args,
       { encoding: "utf8", timeout: 120000, maxBuffer: 24 * 1024 * 1024 },
       (error, stdout) => {
         if (error) {
@@ -72,6 +74,27 @@ async function run(pins: Pins, operation: string, input: Buffer): Promise<Fields
     proc.stdin.end(input);
   });
 }
+/** Only public test-election evidence enters these operator commands. */
+export function sumReport(
+  pins: Pins,
+  operation: "prepare-sum" | "finish-sum" | "rehearse-sum",
+  input: Buffer,
+): Promise<Fields> {
+  return run(pins, operation, input);
+}
+
+export async function matchSignedRow(
+  pins: Pins,
+  statement: Buffer,
+  entry: Buffer,
+  body: Buffer,
+): Promise<void> {
+  const input = Buffer.concat([frame(statement), frame(entry, 65535), frame(body)]);
+  const result = await run(pins, "check-signed-row", input);
+  if (Object.keys(result).length !== 1 || result["check"] !== "matched")
+    throw Error("verifier-failure");
+}
+
 /** Private to the test-mode operator adapters. Keep this command set closed:
  * none of the routes accepts a mode or executable from a caller. */
 export async function operatorField(
@@ -89,7 +112,7 @@ export async function operatorField(
 ): Promise<Buffer> {
   const result = await run(pins, operation, input);
   if (Object.keys(result).length !== 1) throw Error("verifier-failure");
-  return bytes(result[field], maximum);
+  return operatorBytes(result[field], maximum);
 }
 function slot(r: Fields, check: string): Slot {
   const { position, revision, tracker, root } = r;
@@ -112,7 +135,7 @@ export async function verifyHead(pins: Pins, history: Buffer): Promise<Head> {
 export async function propose(pins: Pins, history: Buffer, ballot: Buffer): Promise<Proposal> {
   if (ballot.length > limit) throw Error("limits.exceeded");
   const r = await run(pins, "propose-recording", Buffer.concat([frame(history), ballot]));
-  return { ...slot(r, "candidate"), checkpoint: bytes(r["checkpoint"], 1024 * 1024) };
+  return { ...slot(r, "candidate"), checkpoint: operatorBytes(r["checkpoint"], 1024 * 1024) };
 }
 export async function checkRecording(
   pins: Pins,
@@ -126,7 +149,7 @@ export async function checkRecording(
     "check-recording",
     Buffer.concat([frame(history), frame(ballot), note]),
   );
-  return { ...slot(r, "recorded"), history: bytes(r["history"], limit) };
+  return { ...slot(r, "recorded"), history: operatorBytes(r["history"], limit) };
 }
 
 interface Change {
@@ -169,7 +192,7 @@ export async function proposeReissue(
   credential: Buffer,
 ): Promise<ReissueProposal> {
   const r = await run(pins, "propose-reissue", reissueInput(history, body, credential));
-  return { ...change(r, "reissue-candidate"), checkpoint: bytes(r["checkpoint"], 305) };
+  return { ...change(r, "reissue-candidate"), checkpoint: operatorBytes(r["checkpoint"], 305) };
 }
 export async function checkReissue(
   pins: Pins,
@@ -184,5 +207,13 @@ export async function checkReissue(
     "check-reissue",
     Buffer.concat([reissueInput(history, body, credential), note]),
   );
-  return { ...change(r, "reissued"), history: bytes(r["history"], limit) };
+  return { ...change(r, "reissued"), history: operatorBytes(r["history"], limit) };
+}
+
+export function setupReport(
+  pins: Pins | undefined,
+  operation: "prepare-record" | "attach-record" | "prepare-test" | "propose-test" | "finish-test",
+  input: Buffer,
+): Promise<Fields> {
+  return run(pins, operation, input);
 }

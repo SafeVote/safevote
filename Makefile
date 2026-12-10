@@ -19,7 +19,7 @@ proofs: build
 archive:
 	python3 scripts/verify-archive.py
 
-test: proofs native archive remote-test engine-test sig-test signed-ballot-test
+test: proofs native archive remote-test engine-test sig-test signed-ballot-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -372,6 +372,12 @@ wasm-draft-test: wasm-draft browser-install
 
 # CI has already built both workers. The standalone target builds them in
 # sequence since their compiler scratch directory is shared.
+.PHONY: format2-operator-test
+format2-operator-test: build
+	node tests/test_signing.ts
+	node tests/test_election_operator.ts
+	node tests/test_setup.ts
+
 .PHONY: format2-recording-test format2-recording-run
 format2-recording-test: build wasm-draft browser-install
 	python3 wasm/build.py --fetch --format2
