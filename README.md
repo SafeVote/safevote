@@ -71,6 +71,7 @@ A voter needs an authentic election code and a trustworthy device. An issuer can
 | Goal | Start here |
 | --- | --- |
 | Diagnose a first build | `make doctor` and `make help` |
+| Create a Format 2 election | [`make review-election`](docs/organizer.md#create-a-format-2-test-election) lets you write a question, approve three fictional voter assignments with a passkey session and verify the opening record. |
 | Run the passkey organizer | `make organizer` and the [full voter journey](docs/organizer.md). The workspace persists in the ignored `organizer-data/` directory. |
 | Check a receipt offline | Run `make receipt`, then open `build/web/remote/offline.html` from disk. Enter the definition pin and election code, then select a receipt and the signed record. [Try both sample receipts](ui/receipt/README.md) or use downloads from `make dev`. |
 | Compare two signed records | `make wasm-compare comparison-examples` builds an [offline Format 2 verifier](ui/compare/README.md) and synthetic elections. Try two copies with identical totals but different signed decisions. |

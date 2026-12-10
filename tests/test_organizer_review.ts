@@ -1,0 +1,99 @@
+// Run the same terminal prompts and dashboard used by make review-election.
+// Keep all identity, enrollment and journal data inside a disposable workspace.
+import assert from "node:assert/strict";
+import { spawn, execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { launchChromium } from "./browser.ts";
+import { virtualPasskey } from "./virtual-passkey.ts";
+import { parse, fieldsOf, textOf, item } from "./helpers.ts";
+
+const cwd = mkdtempSync(join(tmpdir(), "sv-organizer-review-"));
+const browser = await launchChromium(process.env["CHROMIUM"]);
+const child = spawn(process.execPath, [resolve("scripts/dev/organizer-review.ts"), "--ephemeral"], {
+  cwd,
+  timeout: 90000,
+});
+const exit = once(child, "close");
+let emitted = "";
+child.stdout.on("data", (chunk: Buffer) => {
+  emitted += chunk.toString();
+});
+child.stderr.on("data", (chunk: Buffer) => {
+  emitted += chunk.toString();
+});
+const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+async function expectLine(pattern: RegExp) {
+  for (;;) {
+    const line = await lines.next();
+    assert(!line.done, "review CLI stopped before " + pattern.source);
+    if (pattern.test(line.value)) return line.value;
+  }
+}
+try {
+  const opening = await expectLine(/http:\/\/localhost:\d+\/register/);
+  const origin = /http:\/\/localhost:\d+/.exec(opening)?.[0];
+  assert(origin);
+  const page = await browser.newPage();
+  await virtualPasskey(page);
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+  await page.goto(origin + "/register");
+  await page.getByRole("button", { name: "Create account with a passkey", exact: true }).click();
+  await page.getByRole("heading", { name: "Your account code", exact: true }).waitFor();
+  const account = await page.locator("code").innerText();
+  assert.match(account, /^[A-Za-z0-9_-]{43}$/);
+  child.stdin.write(account + "\n");
+  await expectLine(/Open or reload/);
+  await page.goto(origin);
+  for (const path of ["/example.js", "/protocol.js", "/verifier.js", "/manage/elections"]) {
+    assert(!requests.includes(path));
+    assert.equal((await page.request.get(origin + path)).status(), 404);
+  }
+  assert(!(await page.evaluate(() => "SafeVoteWeb" in window || "SafeVotePlatform" in window)));
+  const title = "Brookside community vote";
+  const question = "Should the town open a second library?";
+  await page.getByTestId("field.proposal.title").fill(title);
+  await page.getByTestId("field.proposal.question").fill(question);
+  await page.getByTestId("review.propose").click();
+  await page.getByTestId("review.approve").waitFor();
+  await expectLine(/Election code/);
+  child.stdin.write("\n");
+  await expectLine(/Still waiting for dashboard approval/);
+  await page.getByTestId("review.approve").click();
+  await page.getByTestId("review.approved").waitFor();
+  const display = await page.getByTestId("review.panel").innerText();
+  child.stdin.write("\n");
+  await expectLine(/verify-admissions test/);
+  assert.equal((await exit)[0], 0);
+  assert(!emitted.includes(account));
+  assert(!readdirSync(join(cwd, "organizer-data")).includes("roll.sqlite"));
+  const root = join(cwd, "build", "reviews");
+  const directory = join(root, item(readdirSync(root), 0));
+  const pins = fieldsOf(parse(readFileSync(join(directory, "pins.json"), "utf8")));
+  const history = readFileSync(join(directory, "admissions.sva"));
+  assert(history.includes(title) && history.includes(question) && !history.includes(account));
+  for (const key of ["definition", "roll", "code"]) {
+    const digest = textOf(pins[key]);
+    assert(display.includes(digest) && emitted.includes(digest));
+  }
+  const output = execFileSync(
+    ".lake/build/bin/safevote",
+    ["verify-admissions", "test", textOf(pins["definition"]), textOf(pins["code"])],
+    { input: history, encoding: "utf8" },
+  );
+  const report = fieldsOf(parse(output));
+  assert.equal(report["registrations"], 3);
+  assert.deepEqual(report["ballots"], []);
+  console.log(
+    "Organizer CLI: assigned passkey, explicit dashboard consent and saved witnessed roll verified in Lean.",
+  );
+} finally {
+  if (child.exitCode === null) child.kill();
+  await exit;
+  await browser.close();
+  rmSync(cwd, { recursive: true, force: true });
+}

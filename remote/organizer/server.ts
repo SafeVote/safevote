@@ -7,21 +7,28 @@ import { isIPv4, isIPv6 } from "node:net";
 import { existsSync, readFileSync, mkdirSync, writeFileSync, createReadStream } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, createHmac } from "node:crypto";
-import type { ResolveReview } from "./review-port.ts";
+import { proposalInput, type ResolveProposal, type ResolveReview } from "./review-port.ts";
 import { manageFormat2, type ManageFormat2 } from "./format2.ts";
 import { identity, peerHeader } from "./identity.ts";
 import type { GoogleConfig, Identity } from "./identity.ts";
-import { openControl } from "../control/index.ts";
 import type { Control, ControlLimits, Principal } from "../control/index.ts";
 
 const html = "text/html; charset=utf-8",
   script = "text/javascript",
   font = "font/woff2";
-const assets = new Map<string, [file: string, type: string]>([
+const commonAssets = new Map<string, [file: string, type: string]>([
   ["/", ["index.html", html]],
   ["/register", ["index.html", html]],
   ["/organizer.js", ["organizer.js", script]],
   ["/organizer.css", ["organizer.css", "text/css"]],
+]);
+const reviewAssets = new Map<string, [file: string, type: string]>([
+  ...commonAssets,
+  ["/sans.woff2", ["sans.woff2", font]],
+  ["/serif.woff2", ["serif.woff2", font]],
+]);
+const workspaceAssets = new Map<string, [file: string, type: string]>([
+  ...commonAssets,
   ["/protocol.js", ["../protocol.js", script]],
   ["/verifier.js", ["../../ui/web/verifier.js", script]],
   ["/example.js", ["../../ui/web/example.js", script]],
@@ -31,6 +38,7 @@ const assets = new Map<string, [file: string, type: string]>([
 // Each of these appends permanent rows to the private store.
 const writes = new Set([
   "/manage/approve",
+  "/manage/propose",
   "/manage/create",
   "/manage/import-roster",
   "/manage/invite",
@@ -221,6 +229,7 @@ export interface OrganizerOptions {
   format2?: ManageFormat2;
   /** Public review and consent only, assigned to an authenticated organizer. */
   review?: ResolveReview;
+  propose?: ResolveProposal;
 }
 export interface Organizer {
   origin: string;
@@ -240,6 +249,7 @@ export async function startOrganizer(
     rateLimits,
     format2,
     review,
+    propose,
   }: OrganizerOptions = {},
 ): Promise<Organizer> {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -266,7 +276,13 @@ export async function startOrganizer(
   // plain HTTP service a developer runs there, on any port.
   const strict = host !== null && pinnable(host.hostname);
   // Set once the listening port, and with it the origin, is known.
-  let ready: { origin: string; control: Control; auth: Identity } | undefined;
+  const reviewOnly = !!propose || !!review;
+  const assets = reviewOnly ? reviewAssets : workspaceAssets;
+  const publicFiles = new URL(
+    reviewOnly ? "../../build/organizer-review/" : "../../build/web/remote/organizer/",
+    import.meta.url,
+  );
+  let ready: { origin: string; control: Control | undefined; auth: Identity } | undefined;
   const joinLimit = limiter(rates.join),
     manageLimit = limiter(rates.manage);
   // This reference is meaningful only in the registration service. The
@@ -303,7 +319,7 @@ export async function startOrganizer(
       if (req.method === "GET" && asset) {
         const [file, type] = asset;
         res.setHeader("Content-Type", type);
-        createReadStream(new URL("../../build/web/remote/organizer/" + file, import.meta.url))
+        createReadStream(new URL(file, publicFiles))
           .on("error", () => res.destroy())
           .pipe(res);
         return;
@@ -325,6 +341,7 @@ export async function startOrganizer(
         return await auth.handler(req, res);
       }
       if (req.method === "POST" && /^\/(manage\/)?join\/(challenge|enroll|preview)$/.test(path)) {
+        if (!control) problem("not-found", 404);
         let who: Principal | undefined;
         if (path.startsWith("/manage/")) {
           const session = await auth.resolve(req);
@@ -360,12 +377,15 @@ export async function startOrganizer(
       if (!session) problem("sign-in-required", 401);
       const { actor } = session;
       if (req.method === "GET" && req.url === "/manage/review") {
-        const assigned = review?.(actor.issuer, reference(actor));
+        const ref = reference(actor);
+        const assigned = review?.(actor.issuer, ref);
+        if (!assigned && review && propose?.(actor.issuer, ref))
+          return send(200, { review: null, canPropose: true });
         return send(200, { review: assigned?.read() ?? null });
       }
       if (req.method === "GET" && path === "/manage/reference")
         return send(200, { reference: reference(actor) });
-      if (req.method === "GET" && path === "/manage/elections")
+      if (control && req.method === "GET" && path === "/manage/elections")
         return send(200, control.list(actor));
       if (req.method !== "POST") problem("not-found", 404);
       if (action || writes.has(path)) {
@@ -373,9 +393,24 @@ export async function startOrganizer(
         manageLimit("address " + address);
         manageLimit("account " + actor.subject);
       }
-      if (path === "/manage/approve") {
+      if (path === "/manage/approve" || path === "/manage/propose") {
         if (req.url !== path || !review) problem("not-found", 404);
-        const data = await input(req, 512);
+        const creating = path === "/manage/propose";
+        const data = await input(req, creating ? 4096 : 512);
+        const age = now() - session.authenticatedAt;
+        if (!Number.isSafeInteger(age) || age < 0 || age > 900)
+          problem("fresh-sign-in-required", 403);
+        const ref = reference(actor);
+        if (creating) {
+          const creator = propose?.(actor.issuer, ref);
+          if (!creator) problem("review-forbidden", 403);
+          const proposal = proposalInput(data);
+          if (!proposal) problem("invalid-request");
+          if (!(await creator.propose(proposal))) problem("stale-review", 409);
+          const created = review(actor.issuer, ref);
+          if (!created) problem("stale-review", 409);
+          return send(200, { review: created.read() });
+        }
         const { definition, roll, code } = data;
         if (
           Object.keys(data).length !== 3 ||
@@ -385,10 +420,7 @@ export async function startOrganizer(
           ![definition, roll, code].every((pin) => /^[a-f0-9]{64}$/.test(pin))
         )
           problem("invalid-request");
-        const age = now() - session.authenticatedAt;
-        if (!Number.isSafeInteger(age) || age < 0 || age > 900)
-          problem("fresh-sign-in-required", 403);
-        const assigned = review(actor.issuer, reference(actor));
+        const assigned = review(actor.issuer, ref);
         if (!assigned) problem("review-forbidden", 403);
         const approved = assigned.approve({ definition, roll, code });
         if (!approved) problem("stale-review", 409);
@@ -400,6 +432,7 @@ export async function startOrganizer(
           problem("fresh-sign-in-required", 403);
         return await manageFormat2(req, res, format2, actor, action, reference(actor));
       }
+      if (!control) problem("not-found", 404);
       const data = await input(req, path === "/manage/import-roster" ? 1048576 : 65536),
         { id, label, seatId, revision } = data;
       switch (path) {
@@ -479,11 +512,14 @@ export async function startOrganizer(
     auth?.close();
   });
   try {
-    control = openControl(join(directory, "roll.sqlite"), {
-      policy,
-      origin,
-      ...(limits && { limits }),
-    });
+    if (!reviewOnly) {
+      const { openControl } = await import("../control/index.ts");
+      control = openControl(join(directory, "roll.sqlite"), {
+        policy,
+        origin,
+        ...(limits && { limits }),
+      });
+    }
     auth = await identity({
       origin,
       file: join(directory, "identity.sqlite"),

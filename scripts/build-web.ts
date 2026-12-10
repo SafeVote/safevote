@@ -135,6 +135,7 @@ const { metafile } = await build({
   plugins: [solidPlugin()],
   define: {
     "process.env.NODE_ENV": '"production"',
+    SV_REVIEW_ONLY: "false",
     SAFE_VOTE_WASM: JSON.stringify(wasm.toString("base64")),
   },
   legalComments: "inline",

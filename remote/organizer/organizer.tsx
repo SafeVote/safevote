@@ -20,13 +20,18 @@ import { Button } from "../../ui/components/button.tsx";
 import { Input } from "../../ui/components/input.tsx";
 import { Panel } from "../../ui/components/card.tsx";
 import { i18n } from "../../ui/i18n/organizer.ts";
-import { confirmsReview, isReviewReply } from "./logic/review.ts";
-import type { ElectionReview as Review } from "./review-port.ts";
+import {
+  confirmsReview,
+  isReviewReply,
+  matchesProposal,
+  proposalLabel,
+  type Proposal,
+} from "./logic/review.ts";
+import type { ElectionReview as Review, ProposalInput } from "./review-port.ts";
 import { readsAsBlank } from "../control/blank.ts";
 import type { Credential, CredentialFile } from "../protocol.ts";
 
-const B = SafeVotePlatform,
-  W = SafeVoteWeb;
+declare const SV_REVIEW_ONLY: boolean;
 const { t, rich, lookup } = i18n;
 
 type Manifest = { title: string; start: number; stop: number; contests: [string, string[]][] };
@@ -143,7 +148,7 @@ const now = () => Date.now() / 1000;
 const registration = location.pathname === "/register";
 const fragment = new URLSearchParams(location.hash.slice(1));
 const bound = fragment.has("member"),
-  token = fragment.get(bound ? "member" : "join");
+  token = SV_REVIEW_ONLY ? null : fragment.get(bound ? "member" : "join");
 const enrollment = bound ? "/manage/join/" : "/join/";
 // The voting site saves the same key under the same name.
 const keyFile = "safevote-key";
@@ -928,7 +933,7 @@ async function signIn(create: boolean) {
   // does not make a second account for a session that already has one.
   const signedIn = create && (await api("/manage/session", isSession)).name;
   if (!signedIn) await ceremony(create);
-  if (bound && token) return join();
+  if (!SV_REVIEW_ONLY && bound && token) return join();
   await home();
 }
 /**
@@ -941,7 +946,7 @@ async function reauthenticate(): Promise<boolean> {
   const active = await api("/manage/session", isSession);
   adopt(active);
   if (before == null || active.name === before) return true;
-  if (token) await join();
+  if (!SV_REVIEW_ONLY && token) await join();
   else {
     await home();
     pageZone.show({ kind: "done", text: [t("session.switched")], recover: [] });
@@ -1087,17 +1092,39 @@ function Badge(props: { election: Pick<Summary, "state" | "start">; at: number }
   );
 }
 async function elections() {
-  const list = await api("/manage/elections", isSummaries);
-  navigate(() => <ElectionList list={list} />, t("list.title"));
+  if (SV_REVIEW_ONLY)
+    return navigate(
+      () => (
+        <>
+          <h1>{t("list.title")}</h1>
+          <AssignedReview />
+        </>
+      ),
+      t("list.title"),
+    );
+  else {
+    const list = await api("/manage/elections", isSummaries);
+    navigate(() => <ElectionList list={list} />, t("list.title"));
+  }
 }
 const newElection = () => navigate(Editor, t("editor.title"));
 // A review belongs to one mounted dashboard and one authenticated account.
 // Refresh on return from another tab. A late GET or POST may never revive
 // a previous account's panel or confirm a different list.
 function AssignedReview() {
-  type ProblemCode = "unavailable" | "stale" | "forbidden" | "signin" | "unconfirmed";
+  type ProblemCode =
+    | "unassigned"
+    | "unavailable"
+    | "stale"
+    | "forbidden"
+    | "signin"
+    | "unconfirmed"
+    | "proposalFailed";
   const owner = session();
-  const [data, setData] = createSignal<Review | ProblemCode | null>(null);
+  const [data, setData] = createSignal<Review | "propose" | ProblemCode | null>(null);
+  // Preserve edits across tab changes only while the same account still
+  // holds the proposal assignment. Nothing is persisted between sessions.
+  const draftProposal: Proposal = { title: "", question: "", styles: ["west", "west", "east"] };
   let generation = 0;
   let account: string | undefined;
   const current = (ticket: number) => ticket === generation && session() === owner && !lapsed();
@@ -1119,8 +1146,12 @@ function AssignedReview() {
     const mine = ++generation;
     setData(null);
     try {
-      const { review } = await api("/manage/review", isReviewReply);
-      if (!review || !current(mine)) return;
+      const { review, canPropose } = await api("/manage/review", isReviewReply);
+      if (!current(mine)) return;
+      if (!review && !canPropose) {
+        if (SV_REVIEW_ONLY) setData("unassigned");
+        return;
+      }
       const actor = await accountReference();
       if (!current(mine)) return;
       if (account !== undefined && actor !== account) {
@@ -1128,30 +1159,38 @@ function AssignedReview() {
         return;
       }
       account = actor;
-      setData(review);
+      setData(review ?? "propose");
     } catch (error) {
       if (current(mine) && codeOf(error) !== "not-found") setData(problem(error, "unavailable"));
     }
   }
-  async function approve(shown: Review) {
-    if (shown.approved || shown !== data() || !current(generation)) return;
+  async function submit(shown: Review | ProposalInput) {
+    const approval = "registrations" in shown;
+    if (!current(generation)) return;
+    if (approval ? shown.approved || shown !== data() : data() !== "propose") return;
     const mine = ++generation;
     try {
       const actor = await accountReference();
       if (!current(mine)) return;
       if (actor !== account) throw Error("review-forbidden");
-      const { definition, roll, code } = shown;
-      const { review } = await api("/manage/approve", isReviewReply, { definition, roll, code });
+      const { review } = approval
+        ? await api("/manage/approve", isReviewReply, {
+            definition: shown.definition,
+            roll: shown.roll,
+            code: shown.code,
+          })
+        : await api("/manage/propose", isReviewReply, shown);
       if (!current(mine)) return;
-      if (!confirmsReview(shown, review)) throw Error("stale-review");
+      if (approval ? !confirmsReview(shown, review) : !matchesProposal(shown, review))
+        throw Error("stale-review");
       if ((await accountReference()) !== account) throw Error("review-forbidden");
       if (!current(mine)) return;
       setData(review);
-      attendTo("#review-approved");
+      attendTo(approval ? "#review-approved" : "#review-title");
     } catch (error) {
       if (!current(mine)) return;
       // No automatic replay after signing in or after an ambiguous response.
-      setData(problem(error, "unconfirmed"));
+      setData(problem(error, approval ? "unconfirmed" : "proposalFailed"));
       attendTo("#review-problem");
     }
   }
@@ -1175,7 +1214,9 @@ function AssignedReview() {
     <Show when={session() === owner && !lapsed() && data()} keyed>
       {(value) => (
         <Panel class="panel assigned-review" data-testid="review.panel">
-          {typeof value === "string" ? (
+          {value === "propose" ? (
+            <ProposalForm draft={draftProposal} propose={submit} />
+          ) : typeof value === "string" ? (
             <>
               <h2 id="review-problem">
                 {value === "stale"
@@ -1191,11 +1232,101 @@ function AssignedReview() {
               </Actions>
             </>
           ) : (
-            <ReviewDetails review={value} approve={() => approve(value)} />
+            <ReviewDetails review={value} approve={() => submit(value)} />
           )}
         </Panel>
       )}
     </Show>
+  );
+}
+
+function ProposalForm(props: {
+  draft: Proposal;
+  propose: (value: ProposalInput) => Promise<void>;
+}) {
+  const title = control<HTMLInputElement>();
+  const wording = control<HTMLInputElement>();
+  const styles = props.draft.styles.map(() => control<HTMLSelectElement>());
+  function submit() {
+    const errors: Problem[] = [];
+    const name = proposalLabel(title.el.value);
+    const text = proposalLabel(wording.el.value);
+    if (!name) errors.push([title, t("proposal.invalidTitle")]);
+    if (!text) errors.push([wording, t("proposal.invalidQuestion")]);
+    const selected: Proposal["styles"] = [];
+    for (const field of styles) {
+      const style = field.el.value;
+      if (style === "west" || style === "east") selected.push(style);
+      else errors.push([field, t("proposal.invalidStyle")]);
+    }
+    if (!name || !text || errors.length) throw new Invalid(errors);
+    return props.propose({ title: name, question: text, styles: selected });
+  }
+  return (
+    <>
+      <p class="eyebrow">{t("proposal.eyebrow")}</p>
+      <h2>{t("proposal.heading")}</h2>
+      <p>{t("proposal.lead")}</p>
+      <Field for={title} label={t("proposal.title")}>
+        <Input
+          {...wire(title)}
+          data-testid="field.proposal.title"
+          autocomplete="off"
+          readOnly={busy()}
+          value={props.draft.title}
+          onInput={(event) => {
+            props.draft.title = event.currentTarget.value;
+            mend(title);
+          }}
+        />
+      </Field>
+      <Field for={wording} label={t("proposal.question")} help={t("proposal.answers")}>
+        <Input
+          {...wire(wording)}
+          data-testid="field.proposal.question"
+          autocomplete="off"
+          readOnly={busy()}
+          value={props.draft.question}
+          onInput={(event) => {
+            props.draft.question = event.currentTarget.value;
+            mend(wording);
+          }}
+        />
+      </Field>
+      <fieldset>
+        <legend>{t("proposal.styles")}</legend>
+        <div class="proposal-styles">
+          <For each={styles}>
+            {(field, i) => (
+              <Field for={field} label={t("proposal.voter", { number: i() + 1 })}>
+                <select
+                  {...wire(field)}
+                  data-testid={"field.proposal.style/" + i()}
+                  disabled={busy()}
+                  onChange={(event) => {
+                    const style = event.currentTarget.value;
+                    if (style === "east" || style === "west") props.draft.styles[i()] = style;
+                    mend(field);
+                  }}
+                >
+                  <option value="west" selected={props.draft.styles[i()] === "west"}>
+                    {t("proposal.west")}
+                  </option>
+                  <option value="east" selected={props.draft.styles[i()] === "east"}>
+                    {t("proposal.east")}
+                  </option>
+                </select>
+              </Field>
+            )}
+          </For>
+        </div>
+      </fieldset>
+      <Actions>
+        <Act testId="review.propose" run={submit} progress={t("proposal.preparing")}>
+          {t("proposal.submit")}
+        </Act>
+      </Actions>
+    </>
   );
 }
 
@@ -1204,7 +1335,7 @@ function ReviewDetails(props: { review: Review; approve: Action }) {
   return (
     <>
       <p class="eyebrow">{t("review.heading")}</p>
-      <h2>
+      <h2 id="review-title">
         <bdi>{review.title}</bdi>
       </h2>
       <p class="review-question">
@@ -1271,7 +1402,6 @@ function ElectionList(props: { list: Summary[] }) {
           <Act run={newElection}>{t("list.new")}</Act>
         </Show>
       </div>
-      <AssignedReview />
       <Panel class={props.list.length ? "panel" : "panel empty py-14"}>
         <Show when={!props.list.length}>
           <h2>{t("list.empty.title")}</h2>
@@ -2497,8 +2627,8 @@ function Enrollment(props: { info: Preview }) {
     if (pass.el.value.length < 12) throw new Invalid([[pass, t("error.passphrase-too-short")]]);
     if (pass.el.value !== repeat.el.value)
       throw new Invalid([[repeat, t("error.password-mismatch")]]);
-    const file = await B.register(pass.el.value);
-    const credential = await B.unlock(file, pass.el.value);
+    const file = await SafeVotePlatform.register(pass.el.value);
+    const credential = await SafeVotePlatform.unlock(file, pass.el.value);
     pass.el.value = repeat.el.value = "";
     setMade({ file, credential });
     setStep("save");
@@ -2527,11 +2657,11 @@ function Enrollment(props: { info: Preview }) {
       proof.stop !== props.info.stop
     )
       throw Error("invalid-invite");
-    const message = W.cat(
-      B.utf8("SafeVote/control-1/enrollment-proof\0"),
-      W.raw(proof.challenge, 32),
+    const message = SafeVoteWeb.cat(
+      SafeVotePlatform.utf8("SafeVote/control-1/enrollment-proof\0"),
+      SafeVoteWeb.raw(proof.challenge, 32),
     );
-    const signature = W.hex(
+    const signature = SafeVoteWeb.hex(
       new Uint8Array(
         await crypto.subtle.sign({ name: "RSA-PSS", saltLength: 32 }, credential.key, message),
       ),
@@ -2730,7 +2860,7 @@ function Unopened(props: { text: string }) {
 /** Open the page. A failure here leaves nothing else on screen, so it gets a screen of its own. */
 async function open() {
   try {
-    await (token ? join() : home());
+    await (!SV_REVIEW_ONLY && token ? join() : home());
   } catch (error) {
     const text = words(error);
     navigate(() => <Unopened text={text} />, t("open.problem.title"));

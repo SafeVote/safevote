@@ -222,6 +222,27 @@ export const en = {
   "state.draft": "Enrolling",
   "state.ended": "Enrollment ended",
 
+  "proposal.eyebrow": "Practice election",
+  "proposal.heading": "Set up an election",
+  "proposal.lead":
+    "Prepare the ballot for three fictional voters. You’ll review the details before you approve.",
+  "proposal.title": "Election title",
+  "proposal.question": "Yes or no question",
+  "proposal.answers": "Voters can choose Yes, No or leave the question blank.",
+  "proposal.styles": "Ballot styles",
+  "proposal.voter": "Voter {number}",
+  "proposal.west": "West · No first",
+  "proposal.east": "East · Yes first",
+  "proposal.invalidTitle":
+    "Enter an election title of up to 256 UTF-8 bytes without control characters.",
+  "proposal.invalidQuestion":
+    "Enter a question of up to 256 UTF-8 bytes without control characters.",
+  "proposal.invalidStyle": "Choose East or West for this voter.",
+  "proposal.preparing": "Preparing the election for review…",
+  "proposal.submit": "Review election and voter list",
+  "review.proposalFailed":
+    "We couldn’t confirm the proposal. Reload the review to see what was saved.",
+  "review.unassigned": "No election is assigned to this account yet.",
   "review.heading": "Election review",
   "review.voters": "Voter list",
   "review.handles": "Check each public voter ID and its ballot style against your approved list.",

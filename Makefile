@@ -165,7 +165,7 @@ hosted-format2-test: build hosted-install
 	./deploy/test-postgres.sh deploy/postgres/test-format2-routes.ts
 
 .PHONY: hosted-format2-browser-test
-hosted-format2-browser-test: build web hosted-install browser-install
+hosted-format2-browser-test: build review-web dev-web hosted-install browser-install
 	./deploy/test-postgres.sh deploy/postgres/test-format2-origins.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-browser.ts
 
@@ -182,7 +182,8 @@ hosted-test: build web hosted-install hosted-format2-test
 	./deploy/test-postgres.sh deploy/postgres/test-recovery.ts
 	./deploy/test-postgres.sh specs/mbt/handoff.ts
 
-hosted-browser-test: build web hosted-install browser-install
+hosted-browser-test: build web review-web hosted-install browser-install
+	node tests/test_organizer_review.ts
 	node tests/test_hosted_browser.ts
 
 .PHONY: browser-install browser-engines engines-test accessibility-test
@@ -340,6 +341,7 @@ help:
 	  'make verify-tally  Recount witnessed format 2 integer elections' \
 	  'make verify-canvass  Check signed closes, selection and encrypted products' \
 	  'make benchmark  Measure encrypted admission and independent recounts' \
+	  'make review-election  Create and approve a Format 2 test election with a passkey' \
 	  'make organizer  Start a persistent practice workspace on localhost' \
 	  'make stack      Start the container rehearsal' \
 	  'make wasm-dev   Run the rehearsal with Lean WebAssembly in the browser' \
@@ -395,6 +397,7 @@ format2-operator-test: build
 	node tests/test_enrollment.ts
 	node tests/test_format2_device.ts
 	node tests/test_pending_roll.ts
+	node tests/test_proposal.ts
 	node tests/test_authorities.ts
 	node tests/test_authority_setup.ts
 	node tests/test_election_operator.ts
@@ -484,6 +487,13 @@ verify-recorded: build
 
 verify: build
 	node scripts/verify-example.ts
+
+.PHONY: review-election review-web
+review-web: node_modules/.safevote-stamp
+	node scripts/build-organizer-review.ts
+
+review-election: build review-web remote/organizer/node_modules/.safevote-stamp
+	node scripts/dev/organizer-review.ts
 
 organizer: doctor web remote/organizer/node_modules/.safevote-stamp
 	node remote/organizer/start.ts

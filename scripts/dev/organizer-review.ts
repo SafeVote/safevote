@@ -1,0 +1,187 @@
+// Local synthetic rehearsal. The operator assigns the reviewer here, outside
+// the web session. Only the signed-in dashboard can approve that proposal.
+import { randomBytes } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { createTestAuthorities } from "../../remote/format2/authorities.ts";
+import { createProposalSlot, type ProposalSlot } from "../../remote/format2/proposal.ts";
+import { verifyHead } from "../../remote/format2/recording.ts";
+import { provisionTestElection } from "../../remote/format2/setup.ts";
+import { openApprovalStore } from "../../remote/organizer/approval-store.ts";
+import { bindProposal, type ProposalBinding } from "../../remote/organizer/proposal.ts";
+import type { ReviewScope } from "../../remote/organizer/review-port.ts";
+import { startOrganizer } from "../../remote/organizer/server.ts";
+
+process.umask(0o077);
+const directory = "organizer-data";
+const id = randomBytes(16).toString("hex");
+// No readline output or history. A terminal is placed into raw mode so the
+// private account reference isn't echoed, including on an unsuccessful paste.
+const input = createInterface({
+  input: process.stdin,
+  terminal: process.stdin.isTTY,
+  historySize: 0,
+});
+const lines = input[Symbol.asyncIterator]();
+const stop = new AbortController();
+function cancel() {
+  stop.abort();
+  input.close();
+}
+input.on("SIGINT", cancel);
+process.on("SIGINT", cancel);
+process.on("SIGTERM", cancel);
+process.on("SIGHUP", cancel);
+
+async function prompt(text: string): Promise<string> {
+  console.log(text);
+  const line = await lines.next();
+  if (line.done || line.value === "quit") {
+    cancel();
+    throw Error("cancelled");
+  }
+  stop.signal.throwIfAborted();
+  return line.value;
+}
+
+async function assign() {
+  for (;;) {
+    const code = await prompt(
+      "Paste the account code here and press Enter. Input stays hidden. Type quit to cancel.",
+    );
+    if (
+      /^[a-zA-Z0-9_-]{43}$/.test(code) &&
+      Buffer.from(code, "base64url").toString("base64url") === code
+    )
+      return code;
+    console.log("That isn’t a complete account code. Copy it again from the registration page.");
+  }
+}
+
+function compare(scope: ReviewScope) {
+  console.log(
+    "Compare these public values with the dashboard before approving.\n" +
+      "Election definition  " +
+      scope.definition +
+      "\n" +
+      "Voter list           " +
+      scope.roll +
+      "\n" +
+      "Election code        " +
+      scope.code +
+      "\n" +
+      "After approval, press Enter here to enroll the test voters.",
+  );
+}
+
+function save({ definition, roll, code }: ReviewScope, history: Buffer) {
+  const root = join("build", "reviews");
+  mkdirSync(root, { recursive: true });
+  const folder = join(root, id);
+  mkdirSync(folder);
+  const packet = join(folder, "admissions.sva");
+  writeFileSync(packet, history, { flag: "wx" });
+  writeFileSync(
+    join(folder, "pins.json"),
+    JSON.stringify({ definition, roll, code }, null, 2) + "\n",
+    { flag: "wx" },
+  );
+  console.log("Public test history and pins saved in " + folder);
+  console.log("Check the witnessed history with");
+  console.log(`.lake/build/bin/safevote verify-admissions test ${definition} ${code} < ${packet}`);
+}
+
+async function run() {
+  let binding: ProposalBinding | undefined;
+  const admin = await startOrganizer(directory, {
+    port: process.argv[2] === "--ephemeral" ? 0 : 9090,
+    review: (issuer, ref) => binding?.review(issuer, ref),
+    propose(issuer, ref) {
+      const port = binding?.propose(issuer, ref);
+      if (!port) return undefined;
+      return {
+        async propose(proposal) {
+          const staged = await port.propose(proposal);
+          if (staged && binding) {
+            const review = binding.review(issuer, ref)?.read();
+            if (review) compare(review);
+          }
+          return staged;
+        },
+      };
+    },
+  });
+  let slot: ProposalSlot | undefined;
+  try {
+    stop.signal.throwIfAborted();
+    console.log("Synthetic election only. Use a test passkey and no real voter data.");
+    console.log("Open " + admin.origin + "/register and sign in to get the account code.");
+    const reference = await assign();
+    const authorities = createTestAuthorities();
+    slot = createProposalSlot(admin.origin, reference, authorities);
+    const store = openApprovalStore(join(directory, "approvals.sqlite"));
+    try {
+      binding = bindProposal(slot, store, id, admin.origin, reference);
+      console.log(
+        "Open or reload " + admin.origin + "/ in the same browser and create a test proposal.",
+      );
+      for (;;) {
+        await prompt(
+          "Follow the dashboard instructions, compare the public values here and press Enter after approval.",
+        );
+        const pending = slot.pending();
+        if (!pending) {
+          console.log("No proposal is ready yet.");
+          continue;
+        }
+        let approved: ReviewScope;
+        try {
+          approved = binding.approvedScope();
+        } catch (error) {
+          if (!(error instanceof Error && error.message === "approval-required")) throw error;
+          console.log("Still waiting for dashboard approval.");
+          compare(pending.scope);
+          continue;
+        }
+        binding = undefined;
+        console.log("Enrolling synthetic voters and checking the witnessed history…");
+        const roll = await pending.enroll(approved);
+        try {
+          stop.signal.throwIfAborted();
+          const election = await provisionTestElection(roll.keys, authorities, pending.proposal);
+          stop.signal.throwIfAborted();
+          await roll.bind(election.pins.election);
+          await verifyHead(election.pins, election.history);
+          stop.signal.throwIfAborted();
+          save(approved, election.history);
+          return;
+        } finally {
+          await roll.close();
+        }
+      }
+    } finally {
+      binding = undefined;
+      store.close();
+    }
+  } finally {
+    const closed = new Promise<void>((resolve) => admin.server.close(() => resolve()));
+    admin.server.closeAllConnections();
+    await Promise.all([closed, slot?.close()]);
+  }
+}
+
+try {
+  await run();
+} catch (error) {
+  if (stop.signal.aborted) console.error("Review cancelled.");
+  else if (error instanceof Error && "code" in error && error.code === "EADDRINUSE")
+    console.error("Port 9090 is already in use. Stop the other organizer first.");
+  else
+    console.error(
+      "Could not finish the synthetic election. Check the local build and restart the review.",
+    );
+  process.exitCode = 1;
+} finally {
+  input.close();
+}

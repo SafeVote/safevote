@@ -8,7 +8,20 @@ For a quick trial, use the loopback steps below. For the hosted path, follow the
 
 Optional Google sign-in accepts only the server-initiated authorization code redirect. Direct provider tokens cannot start or refresh an organizer session. The [HTTP regression test](../tests/test_organizer.ts) checks both paths locally without sending credentials to Google.
 
-The workspace below still creates format 1 elections. For the format 2 integration run `make hosted-format2-browser-test` with [these prerequisites](development.md#check-the-postgresql-path). It uses the same passkey registration screen for two distinct accounts. A test host assigns the registrar and operator separately. It invokes their [management requests](hosting.md#format-2-service-roles) from the authenticated pages. The buttons for these actions are still open work.
+## Create a Format 2 test election
+
+Run `make review-election` from the repository root. This local exercise needs a browser with passkeys. Stop any other organizer using port 9090 first. Use fictional details throughout.
+
+1. Open the registration URL printed in the terminal. Create a test account with a passkey or sign in. Copy your private account code and paste it into the terminal to assign the review to that account.
+2. Open the dashboard URL in the same browser. In **Set up an election**, enter a title and one yes/no question. Choose a ballot style for each of the three fictional voters. West shows No first and East shows Yes first.
+3. Select **Review election and voter list**. Check the wording and assignments. Compare the three codes with the terminal output. Both come from the same local host, so this exercises the comparison without providing independent authentication.
+4. Choose **Approve election and voter list** and press Enter in the terminal. The host enrolls the temporary devices, runs the ceremony, verifies the opening history and prints a command to check it again.
+
+The command saves `admissions.sva` and `pins.json` under `build/reviews/<id>/`. The record has three registrations and no ballots. The command retires the signing devices on exit. A new run creates a fresh election. The private accounts and approval journal remain in `organizer-data/`. Type `quit` at a prompt to cancel.
+
+## Test the hosted election flow
+
+The older workspace below still creates format 1 elections. For the format 2 integration run `make hosted-format2-browser-test` with [these prerequisites](development.md#check-the-postgresql-path). It uses the same passkey registration screen for two distinct accounts. A test host assigns the registrar and operator separately. It invokes their [management requests](hosting.md#format-2-service-roles) from the authenticated pages. The buttons for these actions are still open work.
 
 ## Try the complete journey
 

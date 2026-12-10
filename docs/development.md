@@ -12,11 +12,15 @@ Save both receipts and the original and changed records. Expand **Run the Lean v
 
 Run `make dev-test` for service and browser checks. Use `SV_ENGINE=webkit make dev-test` for the other browser engine. `make dev-web` only rebuilds the developer page and its dependencies.
 
+### Create an election with a passkey
+
+Run [`make review-election`](organizer.md#create-a-format-2-test-election) to set the question and three ballot styles in the dashboard, approve the proposal and save the witnessed opening record. This uses local SQLite and works without PostgreSQL. The [standalone organizer build](../scripts/build-organizer-review.ts) uses native Lean on the server and needs no WebAssembly compiler or legacy voter bundle. `make hosted-browser-test` drives the same command in a disposable directory using a virtual passkey.
+
 ### Check the PostgreSQL path
 
 Use `make hosted-format2-test` for the service and HTTP role checks. Set `PG_BINDIR` to a local PostgreSQL server bin directory containing `initdb` and `pg_ctl` if `pg_config` cannot find them. The harness starts a disposable cluster with no TCP listener. Run as an ordinary user.
 
-Run `make hosted-format2-browser-test` for two PostgreSQL journeys. The [separate sites](../tests/format2-origins.ts) use the real organizer sign-up page and two Chromium virtual passkeys. One organizer reviews the election on a phone-sized dashboard and approves it. The test restarts the organizer service and reopens the approval journal before enrolling. The voter uses a separate browser and test-only signing callbacks. Use `SV_ENGINE=webkit make hosted-format2-browser-test` for a WebKit voter. Both runs need Chromium for organizer passkeys. The second journey uses the guided rehearsal, shuts the service down, opens a new pool, disables every signing callback and compares both signed artifacts byte for byte. This tests recovery of a completed election. It does not recover a browser draft or the private keys of an unfinished election.
+Run `make hosted-format2-browser-test` for two PostgreSQL journeys. The [separate sites](../tests/format2-origins.ts) use the real organizer sign-up page and two Chromium virtual passkeys. One organizer enters a custom question and ballot styles on a phone-sized dashboard, reviews the election and approves it. The test restarts the organizer service and reopens the approval journal before enrolling. The voter uses a separate browser and test-only signing callbacks. Use `SV_ENGINE=webkit make hosted-format2-browser-test` for a WebKit voter. Both runs need Chromium for organizer passkeys. The second journey uses the guided rehearsal, shuts the service down, opens a new pool, disables every signing callback and compares both signed artifacts byte for byte. This tests recovery of a completed election. It does not recover a browser draft or the private keys of an unfinished election.
 
 ## Pick a starting point
 
