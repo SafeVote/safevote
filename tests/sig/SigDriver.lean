@@ -92,6 +92,9 @@ def monteSha2 (Hash : ByteArray → ByteArray) (seed : ByteArray) : Array ByteAr
 def mlDsa? (name : String) : Option MlDsa.Params :=
   [MlDsa.mlDsa44, MlDsa.mlDsa65, MlDsa.mlDsa87].find? (·.name == name)
 
+def slhDsa? (name : String) : Option SlhDsa.Params :=
+  [SlhDsa.sha2_128s, SlhDsa.sha2_192s, SlhDsa.sha2_256s].find? (·.name == name)
+
 def curve? (name : String) : Option Ecdsa.Curve :=
   match name with
   | "p256" => some Ecdsa.P256
@@ -113,18 +116,19 @@ def ecdsa? (c h : String) : Option Ecdsa.Algorithm := do
 def sigType? (kind : List String) (second : List ByteArray) : Option SigType :=
   match kind, second with
   | ["ed25519"], [] => some .ed25519
-  | [name], [] => (mlDsa? name).map .mlDsa
+  | [name], [] => (mlDsa? name).map .mlDsa <|> (slhDsa? name).map .slhDsa
   | ["ecdsa", c, h], [] => (ecdsa? c h).map .ecdsa
   | ["ecdsa-der", c, h], [] => (ecdsa? c h).map .ecdsaDer
   | _, _ => none
 
 /-- The verdict of one verification request, or `none` for a request that is not understood.
     Every type goes through `SafeVote.Sig.verify`; `internal:` reaches `ML-DSA.Verify_internal`
-    for the published vectors that are stated on it. -/
+    and `slh_verify_internal` for the published vectors that are stated on them. -/
 def verdict (kind : String) (arguments : List ByteArray) : Option Bool :=
   match kind.splitOn ":", arguments with
   | ["internal", name], [pk, M', signature] =>
-    (mlDsa? name).map (MlDsa.Verify_internal · pk M' signature)
+    (mlDsa? name).map (MlDsa.Verify_internal · pk M' signature) <|>
+      (slhDsa? name).map (SlhDsa.slh_verify_internal · M' signature pk)
   | kind, pk :: M :: signature :: ctx :: second =>
     (sigType? kind second).map (verify · pk M signature ctx)
   | _, _ => none

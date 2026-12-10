@@ -23,8 +23,9 @@ import { ecdsa } from "./sig/ecdsa.ts";
 import { ed25519 } from "./sig/ed25519.ts";
 import { hashes } from "./sig/hashes.ts";
 import { mlDsa } from "./sig/ml_dsa.ts";
+import { slhDsa } from "./sig/slh_dsa.ts";
 
-const suites: readonly Suite[] = [hashes, mlDsa, ecdsa, ed25519];
+const suites: readonly Suite[] = [hashes, mlDsa, ecdsa, ed25519, slhDsa];
 
 const { values } = parseArgs({
   options: {

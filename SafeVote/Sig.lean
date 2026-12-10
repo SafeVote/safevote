@@ -2,6 +2,7 @@ import SafeVote.Sig.Scheme
 import SafeVote.Sig.Keccak
 import SafeVote.Sig.Sha512
 import SafeVote.Sig.MlDsa
+import SafeVote.Sig.SlhDsa
 import SafeVote.Sig.Ecdsa
 import SafeVote.Sig.Ed25519
 
@@ -25,6 +26,13 @@ def mlDsa (p : MlDsa.Params) (ctx : Bytes) : Scheme where
   signatureSize := MlDsa.signatureLength p
   verify pk M σ := MlDsa.Verify p pk M σ ctx
 
+/-- SLH-DSA with its context fixed (FIPS 205, Algorithm 24). -/
+def slhDsa (p : SlhDsa.Params) (ctx : Bytes) : Scheme where
+  name := p.name
+  keySize := SlhDsa.publicKeyLength p
+  signatureSize := SlhDsa.signatureLength p
+  verify PK M SIG := SlhDsa.slh_verify p M SIG ctx PK
+
 /-- ECDSA with the signature as fixed-width `r ‖ s` (FIPS 186-5, §6.4.2). It has no
     context. -/
 def ecdsa (algorithm : Ecdsa.Algorithm) : Scheme where
@@ -41,6 +49,8 @@ def ed25519 : Scheme := ⟨"ed25519", 32, 64, Ed25519.verify⟩
 inductive SigType where
   /-- ML-DSA in pure mode; `ctx` is its context string. -/
   | mlDsa (p : MlDsa.Params)
+  /-- SLH-DSA in pure mode; `ctx` is its context string. -/
+  | slhDsa (p : SlhDsa.Params)
   /-- ECDSA, the signature as fixed-width `r ‖ s`; `ctx` must be empty. -/
   | ecdsa (algorithm : Ecdsa.Algorithm)
   /-- ECDSA, the signature as DER `Ecdsa-Sig-Value`; `ctx` must be empty. -/
@@ -54,6 +64,7 @@ inductive SigType where
 def verify (type : SigType) (pk M signature ctx : Bytes) : Bool :=
   match type with
   | .mlDsa p => MlDsa.Verify p pk M signature ctx
+  | .slhDsa p => SlhDsa.slh_verify p M signature ctx pk
   | .ecdsa algorithm =>
     ctx.isEmpty &&
     Ecdsa.verifyBytes algorithm.curve algorithm.Hash algorithm.curve.decodeFixed pk M signature
@@ -65,6 +76,7 @@ def verify (type : SigType) (pk M signature ctx : Bytes) : Bool :=
 def SigType.scheme (type : SigType) (ctx : Bytes) : Option Scheme :=
   match type with
   | .mlDsa p => some (Sig.mlDsa p ctx)
+  | .slhDsa p => some (Sig.slhDsa p ctx)
   | .ecdsa algorithm => if ctx.isEmpty then some (Sig.ecdsa algorithm) else none
   | .ed25519 => if ctx.isEmpty then some Sig.ed25519 else none
   | .ecdsaDer _ => none
@@ -75,6 +87,7 @@ theorem verify_of_scheme {type : SigType} {ctx : Bytes} {scheme : Scheme}
     scheme.verify pk M signature = verify type pk M signature ctx := by
   cases type <;> simp only [SigType.scheme] at made
   case mlDsa p => cases made; rfl
+  case slhDsa p => cases made; rfl
   case ecdsa algorithm =>
     split at made
     · next empty => cases made; simp [verify, Sig.ecdsa, empty]
