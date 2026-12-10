@@ -86,29 +86,33 @@ public enum SafeVote {
     /// Returns "agreed <rootHex> <size>" or "refuse <code>" as UTF-8 bytes.
     public static func verifyAgreement(mode: Mode, definitionPin: Data, electionCode: Data,
                                        left: Data, right: Data) throws -> Data {
-        try definitionPin.withUnsafeBytes { pin in
-            try electionCode.withUnsafeBytes { code in
-                try left.withUnsafeBytes { first in
-                    try call(right) { bytes, length, response, count in
-                        safevote_verify_agreement_v1(
-                            mode.rawValue, pin.bindMemory(to: UInt8.self).baseAddress, pin.count,
-                            code.bindMemory(to: UInt8.self).baseAddress, code.count,
-                            first.bindMemory(to: UInt8.self).baseAddress, first.count,
-                            bytes, length, response, count)
-                    }
-                }
-            }
-        }
+        try verifyPair(mode, definitionPin, electionCode, left, right, safevote_verify_agreement_v1)
+    }
+
+    /// Independently verify two SVX1 packets under the same trusted pins.
+    /// Returns "agreed <rootHex> <size>" or "refuse <code>" as UTF-8 bytes.
+    public static func verifyAmendedAgreement(mode: Mode, definitionPin: Data, electionCode: Data,
+                                       left: Data, right: Data) throws -> Data {
+        try verifyPair(mode, definitionPin, electionCode, left, right, safevote_verify_amended_agreement_v1)
     }
 
     /// Replay both recordings. Equal logs are consistent. No freshness claim.
     public static func verifyExtension(mode: Mode, definitionPin: Data, electionCode: Data,
                                        earlier: Data, later: Data) throws -> Data {
+        try verifyPair(mode, definitionPin, electionCode, earlier, later, safevote_verify_extension_v1)
+    }
+
+    private static func verifyPair(_ mode: Mode, _ definitionPin: Data, _ electionCode: Data,
+                                   _ left: Data, _ right: Data,
+                                   _ operation: (UInt32, UnsafePointer<UInt8>?, Int,
+                                     UnsafePointer<UInt8>?, Int, UnsafePointer<UInt8>?, Int,
+                                     UnsafePointer<UInt8>?, Int, UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?,
+                                     UnsafeMutablePointer<Int>?) -> Int32) throws -> Data {
         try definitionPin.withUnsafeBytes { pin in
             try electionCode.withUnsafeBytes { code in
-                try earlier.withUnsafeBytes { first in
-                    try call(later) { bytes, length, response, count in
-                        safevote_verify_extension_v1(
+                try left.withUnsafeBytes { first in
+                    try call(right) { bytes, length, response, count in
+                        operation(
                             mode.rawValue, pin.bindMemory(to: UInt8.self).baseAddress, pin.count,
                             code.bindMemory(to: UInt8.self).baseAddress, code.count,
                             first.bindMemory(to: UInt8.self).baseAddress, first.count,

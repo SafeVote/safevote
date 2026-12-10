@@ -2,7 +2,8 @@ import org.safevote.SafeVote
 import java.io.File
 
 fun main() {
-    val agreement = System.getenv("SAFEVOTE_TEST_AGREEMENT")
+    val amendedAgreement = System.getenv("SAFEVOTE_TEST_AMENDED_AGREEMENT")
+    val agreement = amendedAgreement ?: System.getenv("SAFEVOTE_TEST_AGREEMENT")
     val definition = System.getenv("SAFEVOTE_TEST_DEFINITION")
     val amended = System.getenv("SAFEVOTE_TEST_AMENDED_BALLOT")
     val admissions = System.getenv("SAFEVOTE_TEST_ADMISSIONS")
@@ -15,21 +16,22 @@ fun main() {
     val fixture = System.getenv("SAFEVOTE_TEST_SEAL_FIXTURE")
     val response = when {
         agreement != null -> {
+            val verifyPair = if (amendedAgreement != null) SafeVote::verifyAmendedAgreement else SafeVote::verifyAgreement
             val pin = File(agreement, "definition.bin").readBytes()
             val code = File(agreement, "election.bin").readBytes()
             val left = File(agreement, "left.bin").readBytes()
             val right = File(agreement, "right.bin").readBytes()
             fun compare(a: ByteArray, b: ByteArray) =
-                SafeVote.verifyAgreement(SafeVote.Mode.TEST, pin, code, a, b)
+                verifyPair(SafeVote.Mode.TEST, pin, code, a, b)
             val result = compare(left, right)
             if (result.decodeToString().startsWith("agreed ")) {
                 for ((a, b) in listOf(ByteArray(31) to code, pin to ByteArray(33))) {
                     try {
-                        SafeVote.verifyAgreement(SafeVote.Mode.TEST, a, b, left, right)
-                        error("accepted malformed agreement pin")
+                        val reply = verifyPair(SafeVote.Mode.TEST, a, b, left, right)
+                        error("malformed agreement pin produced ${reply.size} bytes")
                     } catch (_: IllegalArgumentException) {}
                 }
-                val live = SafeVote.verifyAgreement(SafeVote.Mode.LIVE, pin, code, left, right)
+                val live = verifyPair(SafeVote.Mode.LIVE, pin, code, left, right)
                 check(live.decodeToString() == "refuse definition.invalid")
                 for (bad in listOf(ByteArray(0), ByteArray(16 * 1024 * 1024 + 1))) {
                     for ((a, b) in listOf(bad to right, left to bad)) {

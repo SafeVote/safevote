@@ -88,13 +88,29 @@ export function verifyAgreement(
   executable: string, mode: "test" | "live", definitionPin: Uint8Array,
   electionCode: Uint8Array, left: Uint8Array, right: Uint8Array,
 ): Uint8Array {
+  return compareTallies("verify-agreement", executable, mode, definitionPin, electionCode, left, right);
+}
+
+/** Check two SVX1 histories, including their rule changes and both signed closes. */
+export function verifyAmendedAgreement(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, left: Uint8Array, right: Uint8Array,
+): Uint8Array {
+  return compareTallies("verify-amended-agreement", executable, mode, definitionPin, electionCode, left, right);
+}
+
+function compareTallies(
+  command: "verify-agreement" | "verify-amended-agreement",
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, left: Uint8Array, right: Uint8Array,
+): Uint8Array {
   for (const packet of [left, right]) {
     if (!(packet instanceof Uint8Array) || !packet.byteLength || packet.byteLength > tallyLimit)
       throw RangeError("invalid agreement input");
   }
   const length = Buffer.alloc(4);
   length.writeUInt32BE(left.byteLength);
-  return checkViews(executable, mode, definitionPin, electionCode, "verify-agreement",
+  return checkViews(executable, mode, definitionPin, electionCode, command,
     Buffer.concat([length,left,right]));
 }
 
@@ -141,7 +157,7 @@ function checkViews(
   mode: "test" | "live",
   definitionPin: Uint8Array,
   electionCode: Uint8Array,
-  command: "verify-recorded" | "verify-extension" | "verify-tally" | "verify-amended-tally" | "verify-agreement" | "verify-definition" | "verify-amended-ballot" | "verify-admissions" | "verify-amended-canvass",
+  command: "verify-recorded" | "verify-extension" | "verify-tally" | "verify-amended-tally" | "verify-agreement" | "verify-amended-agreement" | "verify-definition" | "verify-amended-ballot" | "verify-admissions" | "verify-amended-canvass",
   input: Uint8Array,
 ): Uint8Array {
   if (
@@ -169,11 +185,12 @@ function checkViews(
     const { entryCount, amendmentCount } = definitionShape(input);
     return definitionResponse(result.stdout.subarray(0, -1), entryCount, amendmentCount, result.status);
   }
-  if (command === "verify-agreement") {
+  if (command === "verify-agreement" || command === "verify-amended-agreement") {
+    const shape = command === "verify-agreement" ? tallyShape : amendedTallyShape;
     if (result.stdout.at(-1) !== 10) throw Error("incomplete agreement response");
     const split = 4 + new DataView(input.buffer, input.byteOffset, 4).getUint32(0);
-    return agreementResponse(result.stdout.subarray(0,-1), tallyShape(input.subarray(4, split)).size,
-      tallyShape(input.subarray(split)).size, result.status);
+    return agreementResponse(result.stdout.subarray(0,-1), shape(input.subarray(4, split)).size,
+      shape(input.subarray(split)).size, result.status);
   }
   if (command === "verify-tally" || command === "verify-amended-tally") {
     if (result.stdout.at(-1) !== 10) throw Error("incomplete tally response");

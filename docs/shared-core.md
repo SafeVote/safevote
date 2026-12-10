@@ -192,6 +192,9 @@ The [amended canvass](clients.md#check-the-amended-canvass) and
 through both closes and the count rows. Native code, the CLI and browser
 Wasm call the same Lean checks. The browser reads framing counts to
 validate each response and performs no separate tally arithmetic.
+[Agreement](clients.md#compare-two-completed-elections) invokes two
+independent replays in Lean with an explicit choice of SVT1 or SVX1.
+The caller is responsible for obtaining the two copies independently.
 
 ### Format 2 recording evidence
 

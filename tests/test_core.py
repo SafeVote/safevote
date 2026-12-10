@@ -358,6 +358,7 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
         self.assertEqual(self.api.verify_agreement("test", pin, pin, packet, packet),
                          b"refuse invalid-wire")
         self.check_pair_arguments(self.api._lib.safevote_verify_agreement_v1, limit)
+        self.check_pair_arguments(self.api._lib.safevote_verify_amended_agreement_v1, limit)
 
     def check_pair_arguments(self, call, limit):
         pin = bytes(32)

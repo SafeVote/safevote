@@ -27,6 +27,7 @@ import {
   checkpointResult,
   receiptInput,
   receiptResult,
+  type AgreementKind,
   agreementInput,
   packetInput,
   recordedInput,
@@ -48,7 +49,7 @@ export type Job =
         | "recorded"
         | "extension"
         | "tally"
-        | "agreement"
+        | AgreementKind
         | "definition"
         | "amended-ballot"
         | "admissions"
@@ -282,6 +283,24 @@ export async function createFormat2Worker(
       },
     );
   }
+  const agreement =
+    (kind: AgreementKind): WorkerFormat2["verifyAgreement"] =>
+    async (mode, definitionPin, electionCode, left, right) => {
+      available();
+      const { bytes, leftSize, rightSize } = agreementInput(
+        kind,
+        mode,
+        definitionPin,
+        electionCode,
+        left,
+        right,
+      );
+      return request(
+        { kind, mode, bytes },
+        (value) => agreementResponse(value, leftSize, rightSize),
+        [bytes.buffer],
+      );
+    };
   const verifyRecorded: WorkerFormat2["verifyRecorded"] = async (
     mode,
     definitionPin,
@@ -375,21 +394,8 @@ export async function createFormat2Worker(
         bytes.buffer,
       ]);
     },
-    async verifyAgreement(mode, definitionPin, electionCode, left, right) {
-      available();
-      const { bytes, leftSize, rightSize } = agreementInput(
-        mode,
-        definitionPin,
-        electionCode,
-        left,
-        right,
-      );
-      return request(
-        { kind: "agreement", mode, bytes },
-        (value) => agreementResponse(value, leftSize, rightSize),
-        [bytes.buffer],
-      );
-    },
+    verifyAgreement: agreement("agreement"),
+    verifyAmendedAgreement: agreement("amended-agreement"),
     async verifyExtension(mode, definitionPin, electionCode, earlier, later) {
       available();
       const { bytes, first, second } = extensionInput(

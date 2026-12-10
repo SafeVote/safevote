@@ -9,7 +9,9 @@ fn main() {
     let canvass = std::env::var_os("SAFEVOTE_TEST_AMENDED_CANVASS");
     let amended_tally = std::env::var_os("SAFEVOTE_TEST_AMENDED_TALLY");
     let tally = std::env::var_os("SAFEVOTE_TEST_TALLY");
-    let response = if let Some(dir) = std::env::var_os("SAFEVOTE_TEST_AGREEMENT") {
+    let pair = std::env::var_os("SAFEVOTE_TEST_AMENDED_AGREEMENT");
+    let response = if let Some(dir) = pair.as_ref().cloned().or_else(|| std::env::var_os("SAFEVOTE_TEST_AGREEMENT")) {
+        let verify = if pair.is_some() { safevote::verify_amended_agreement } else { safevote::verify_agreement };
         let dir = std::path::PathBuf::from(dir);
         let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
         let pin = read("definition.bin").try_into().unwrap();
@@ -17,7 +19,7 @@ fn main() {
         let left = read("left.bin");
         let right = read("right.bin");
         let compare = |a: &[u8], b: &[u8]| {
-            safevote::verify_agreement(safevote::Mode::Test, &pin, &code, a, b)
+            verify(safevote::Mode::Test, &pin, &code, a, b)
         };
         let result = compare(&left, &right).unwrap();
         if result.starts_with(b"agreed ") {

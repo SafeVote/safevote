@@ -159,6 +159,13 @@ The host clients return owned UTF-8 bytes without a newline.
 | Node | `verifyAgreement(executable, "test", pin, code, a, b)` |
 | [Browser worker](../wasm/README.md#compare-two-completed-elections) | `await verifier.verifyAgreement("test", pin, code, a, b)` |
 
+For two [SVX1 records](spec/amended-tally-wire.md#compare-two-completed-records),
+use the same arguments with `verifyAmendedAgreement` in Swift, Kotlin,
+Node or the browser, and `verify_amended_agreement` in Python or Rust.
+The C entry point is `safevote_verify_amended_agreement_v1`. Choose the
+expected format before reading either packet. Keep the original mode and
+pins across all amendments.
+
 `agreed <rootHex> <size>` identifies the common final checkpoint. A
 `refuse <reason>` can indicate a failed replay or a conflict between
 valid records. Preserve both copies for investigation. Use the single

@@ -12,6 +12,7 @@ import { fieldsOf, item, itemsOf, parse, textOf } from "../tests/helpers.ts";
 import type * as Client from "./format2.ts";
 import type * as WorkerClient from "./format2-worker.ts";
 import { testAdmissions, testAmendedCanvass, testAmendedTally } from "./test-admissions.ts";
+import { testAmendedAgreement } from "./test-amended-agreement.ts";
 import { testDefinition } from "./test-definition.ts";
 import { testCheckpoints } from "./test-checkpoint.ts";
 import { testRecorded, testRevision, testViews } from "./test-recorded.ts";
@@ -242,6 +243,8 @@ try {
   await page.addScriptTag({ content: await bundle("format2", "SafeVoteFormat2") });
   await page.addScriptTag({ content: await bundle("format2-worker", "Format2Worker") });
   await testWorkerLifecycle(page, wasm, thread);
+  await testAmendedAgreement(page, wasm, thread);
+  console.log(chosenEngine() + ": verified agreement and disagreement of amended tally views.");
   await testAmendedTally(page, wasm, thread);
   console.log(chosenEngine() + ": verified amended tallies and rejected voided contributions.");
   await testAmendedCanvass(page, wasm, thread);

@@ -65,6 +65,14 @@ unsafe extern "C" {
         right: *const u8, right_len: usize,
         output: *mut *mut u8, size: *mut usize,
     ) -> c_int;
+    fn safevote_verify_amended_agreement_v1(
+        mode: u32,
+        definition_pin: *const u8, definition_pin_len: usize,
+        election_code: *const u8, election_code_len: usize,
+        left: *const u8, left_len: usize,
+        right: *const u8, right_len: usize,
+        output: *mut *mut u8, size: *mut usize,
+    ) -> c_int;
     fn safevote_verify_extension_v1(
         mode: u32,
         definition_pin: *const u8, definition_pin_len: usize,
@@ -214,6 +222,19 @@ pub fn verify_agreement(
     right: &[u8],
 ) -> Result<Vec<u8>, c_int> {
     verify_pair(mode, definition_pin, election_code, left, right, safevote_verify_agreement_v1)
+}
+
+/// Replay two SVX1 packets under one mode and pin pair. Returns the exact
+/// UTF-8 `agreed <rootHex> <size>` or `refuse <code>`. A match establishes
+/// neither freshness nor source independence.
+pub fn verify_amended_agreement(
+    mode: Mode,
+    definition_pin: &[u8; 32],
+    election_code: &[u8; 32],
+    left: &[u8],
+    right: &[u8],
+) -> Result<Vec<u8>, c_int> {
+    verify_pair(mode, definition_pin, election_code, left, right, safevote_verify_amended_agreement_v1)
 }
 
 /// Replay both recordings. Equal logs are consistent. No freshness claim.

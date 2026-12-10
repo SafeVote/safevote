@@ -13,6 +13,7 @@ async function execute(job: Job): Promise<unknown> {
   }
   if (!verifier) throw Error("wasm-init");
   switch (job.kind) {
+    case "amended-agreement":
     case "agreement":
     case "extension": {
       const cut = 68 + new DataView(job.bytes.buffer, job.bytes.byteOffset).getUint32(64);
@@ -23,6 +24,7 @@ async function execute(job: Job): Promise<unknown> {
         job.bytes.subarray(68, cut),
         job.bytes.subarray(cut),
       ] as const;
+      if (job.kind === "amended-agreement") return verifier.verifyAmendedAgreement(...args);
       return job.kind === "agreement"
         ? verifier.verifyAgreement(...args)
         : verifier.verifyExtension(...args);

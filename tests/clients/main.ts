@@ -10,6 +10,7 @@ import {
   verifyAmendedBallot,
   verifyTally,
   verifyAgreement,
+  verifyAmendedAgreement,
   verifyExtension,
   verifyMyRecording,
   verifyRecorded,
@@ -21,7 +22,8 @@ if (executable === undefined)
 const directory = process.env["SAFEVOTE_TEST_RECORDING"];
 const extension = process.env["SAFEVOTE_TEST_EXTENSION"];
 const tally = process.env["SAFEVOTE_TEST_TALLY"];
-const agreement = process.env["SAFEVOTE_TEST_AGREEMENT"];
+const amendedAgreement = process.env["SAFEVOTE_TEST_AMENDED_AGREEMENT"];
+const agreement = amendedAgreement ?? process.env["SAFEVOTE_TEST_AGREEMENT"];
 const rules = process.env["SAFEVOTE_TEST_DEFINITION"];
 const amended = process.env["SAFEVOTE_TEST_AMENDED_BALLOT"];
 const admissions = process.env["SAFEVOTE_TEST_ADMISSIONS"];
@@ -47,16 +49,17 @@ if (folder !== undefined) {
   assert.throws(() => verify(executable, "test", pin, code, new Uint8Array(16777217)), RangeError);
   process.stdout.write(verify(executable, "test", pin, code, packet));
 } else if (agreement !== undefined) {
+  const compare = amendedAgreement === undefined ? verifyAgreement : verifyAmendedAgreement;
   const read = (name: string): Buffer => readFileSync(join(agreement, name));
   const pin = read("definition.bin"),
     code = read("election.bin");
   const left = read("left.bin"),
     right = read("right.bin");
   for (const bad of [Buffer.alloc(0), Buffer.alloc(16 * 1024 * 1024 + 1)]) {
-    assert.throws(() => verifyAgreement(executable, "test", pin, code, bad, right), RangeError);
-    assert.throws(() => verifyAgreement(executable, "test", pin, code, left, bad), RangeError);
+    assert.throws(() => compare(executable, "test", pin, code, bad, right), RangeError);
+    assert.throws(() => compare(executable, "test", pin, code, left, bad), RangeError);
   }
-  process.stdout.write(verifyAgreement(executable, "test", pin, code, left, right));
+  process.stdout.write(compare(executable, "test", pin, code, left, right));
 } else if (tally !== undefined) {
   const read = (name: string): Buffer => readFileSync(join(tally, name));
   const pin = read("definition.bin");

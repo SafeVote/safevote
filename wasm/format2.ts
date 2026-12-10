@@ -11,6 +11,7 @@ import {
   tallyShape,
 } from "../clients/typescript/tally-response.ts";
 import {
+  type AgreementKind,
   agreementInput,
   packetInput,
   bounded,
@@ -120,6 +121,14 @@ export type Format2 = {
     left: Uint8Array,
     right: Uint8Array,
   ): Uint8Array;
+  /** Check both SVX1 views under the same independent pins. Return the original Lean reply. */
+  verifyAmendedAgreement(
+    mode: "test" | "live",
+    definitionPin: Uint8Array,
+    electionCode: Uint8Array,
+    left: Uint8Array,
+    right: Uint8Array,
+  ): Uint8Array;
   verifyRecorded(
     mode: "test" | "live",
     definitionPin: Uint8Array,
@@ -179,6 +188,7 @@ type Reactor = {
     length: number,
   ): number;
   verify_agreement(this: void, mode: number, address: number, length: number): number;
+  verify_amended_agreement(this: void, mode: number, address: number, length: number): number;
   verify_tally(this: void, mode: number, address: number, length: number): number;
   verify_definition(this: void, mode: number, address: number, length: number): number;
   verify_admissions(this: void, mode: number, address: number, length: number): number;
@@ -227,6 +237,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_recorded",
     "verify_extension",
     "verify_agreement",
+    "verify_amended_agreement",
     "verify_tally",
     "verify_definition",
     "verify_admissions",
@@ -324,6 +335,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_recorded,
     verify_extension,
     verify_agreement,
+    verify_amended_agreement,
     verify_tally,
     verify_definition,
     verify_admissions,
@@ -390,6 +402,23 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
       return recordedResult(digest(match[1]), digest(match[2]), Number(match[3]), expected);
     });
   }
+  const agreement =
+    (kind: AgreementKind): Format2["verifyAgreement"] =>
+    (mode, definitionPin, electionCode, left, right) => {
+      const { bytes, leftSize, rightSize } = agreementInput(
+        kind,
+        mode,
+        definitionPin,
+        electionCode,
+        left,
+        right,
+      );
+      return withInput(bytes, (address, length) => {
+        const verify = kind === "amended-agreement" ? verify_amended_agreement : verify_agreement;
+        const result = verify(mode === "test" ? 0 : 1, address, length);
+        return agreementResponse(replyView(result, 256).slice(), leftSize, rightSize);
+      });
+    };
   const verifyRecorded: Format2["verifyRecorded"] = (
     mode,
     definitionPin,
@@ -467,19 +496,8 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
         );
       });
     },
-    verifyAgreement(mode, definitionPin, electionCode, left, right) {
-      const { bytes, leftSize, rightSize } = agreementInput(
-        mode,
-        definitionPin,
-        electionCode,
-        left,
-        right,
-      );
-      return withInput(bytes, (address, length) => {
-        const result = verify_agreement(mode === "test" ? 0 : 1, address, length);
-        return agreementResponse(replyView(result, 256).slice(), leftSize, rightSize);
-      });
-    },
+    verifyAgreement: agreement("agreement"),
+    verifyAmendedAgreement: agreement("amended-agreement"),
     verifyExtension(mode, definitionPin, electionCode, earlier, later) {
       const { bytes, first, second } = extensionInput(
         mode,

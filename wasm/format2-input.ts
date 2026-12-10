@@ -1,6 +1,6 @@
 // Shared transport checks run before copying into either the worker or Wasm.
 import { definitionShape } from "../clients/typescript/definition-response.ts";
-import { tallyLimit, tallyShape } from "../clients/typescript/tally-response.ts";
+import { amendedTallyShape, tallyLimit, tallyShape } from "../clients/typescript/tally-response.ts";
 import type {
   Entry,
   CheckpointTrust,
@@ -252,7 +252,10 @@ function pairInput(
   return { bytes, a, b };
 }
 
+export type AgreementKind = "agreement" | "amended-agreement";
+
 export function agreementInput(
+  kind: AgreementKind,
   mode: "test" | "live",
   definitionPin: Uint8Array,
   electionCode: Uint8Array,
@@ -260,10 +263,11 @@ export function agreementInput(
   right: Uint8Array,
 ): { bytes: Uint8Array<ArrayBuffer>; leftSize: number; rightSize: number } {
   const { bytes, a } = pairInput(mode, definitionPin, electionCode, left, right, tallyLimit);
+  const shape = kind === "amended-agreement" ? amendedTallyShape : tallyShape;
   return {
     bytes,
-    leftSize: tallyShape(bytes.subarray(68, 68 + a)).size,
-    rightSize: tallyShape(bytes.subarray(68 + a)).size,
+    leftSize: shape(bytes.subarray(68, 68 + a)).size,
+    rightSize: shape(bytes.subarray(68 + a)).size,
   };
 }
 

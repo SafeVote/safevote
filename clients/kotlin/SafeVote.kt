@@ -56,6 +56,14 @@ object SafeVote {
         return verifyAgreementNative(mode.code, definitionPin, electionCode, left, right)
     }
 
+    /** Independently verify two SVX1 packets under the same trusted pins.
+     * Returns "agreed <rootHex> <size>" or "refuse <code>" as UTF-8 bytes. */
+    @JvmStatic fun verifyAmendedAgreement(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                                   left: ByteArray, right: ByteArray): ByteArray {
+        require(left.isNotEmpty() && right.isNotEmpty()) { "Expected two nonempty tally packets" }
+        return verifyAmendedAgreementNative(mode.code, definitionPin, electionCode, left, right)
+    }
+
     /** Replay both recordings. Equal logs are consistent. No freshness claim. */
     @JvmStatic fun verifyExtension(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
                                    earlier: ByteArray, later: ByteArray): ByteArray {
@@ -95,6 +103,10 @@ object SafeVote {
                                                               electionCode: ByteArray, evidence: ByteArray): ByteArray
 
     @JvmStatic private external fun verifyAgreementNative(mode: Int, definitionPin: ByteArray,
+                                                          electionCode: ByteArray, left: ByteArray,
+                                                          right: ByteArray): ByteArray
+
+    @JvmStatic private external fun verifyAmendedAgreementNative(mode: Int, definitionPin: ByteArray,
                                                           electionCode: ByteArray, left: ByteArray,
                                                           right: ByteArray): ByteArray
 

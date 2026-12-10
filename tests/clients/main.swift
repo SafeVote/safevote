@@ -11,27 +11,26 @@ let operations: [(String, Verify)] = [
     ("SAFEVOTE_TEST_AMENDED_TALLY", SafeVote.verifyAmendedTally),
     ("SAFEVOTE_TEST_TALLY", SafeVote.verifyTally),
 ]
-if let directory = environment["SAFEVOTE_TEST_AGREEMENT"] {
+let amendedAgreement = environment["SAFEVOTE_TEST_AMENDED_AGREEMENT"]
+if let directory = amendedAgreement ?? environment["SAFEVOTE_TEST_AGREEMENT"] {
+    let verifyPair = amendedAgreement == nil ? SafeVote.verifyAgreement : SafeVote.verifyAmendedAgreement
     let base = URL(fileURLWithPath: directory, isDirectory: true)
     let pin = try Data(contentsOf: base.appendingPathComponent("definition.bin"))
     let code = try Data(contentsOf: base.appendingPathComponent("election.bin"))
     let left = try Data(contentsOf: base.appendingPathComponent("left.bin"))
     let right = try Data(contentsOf: base.appendingPathComponent("right.bin"))
     func compare(_ a: Data, _ b: Data) throws -> Data {
-        try SafeVote.verifyAgreement(mode: .test, definitionPin: pin, electionCode: code,
-                                     left: a, right: b)
+        try verifyPair(.test, pin, code, a, b)
     }
     response = try compare(left, right)
     if response.starts(with: "agreed ".utf8) {
         for (a, b) in [(Data(count: 31), code), (pin, Data(count: 33))] {
             do {
-                _ = try SafeVote.verifyAgreement(mode: .test, definitionPin: a, electionCode: b,
-                                                  left: left, right: right)
+                _ = try verifyPair(.test, a, b, left, right)
                 fatalError("accepted malformed agreement pin")
             } catch SafeVoteError.transport(1) {}
         }
-        let live = try SafeVote.verifyAgreement(mode: .live, definitionPin: pin, electionCode: code,
-                                                left: left, right: right)
+        let live = try verifyPair(.live, pin, code, left, right)
         precondition(live == Data("refuse definition.invalid".utf8))
         let limit = 16 * 1024 * 1024
         for bad in [Data(), Data(count: limit + 1)] {

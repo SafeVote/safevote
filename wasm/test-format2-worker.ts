@@ -164,6 +164,25 @@ export async function testWorkerLifecycle(page: Page, wasm: string, thread: stri
           "wasm-reply",
         );
         await expect(wrongAgreement.check("item", limits, input), "wasm-closed");
+        const wrongAmendedAgreement = await open(
+          binary,
+          `onmessage = ({data}) => postMessage({id:data.id,
+        value:data.job.kind === 'init' ? 'ready' :
+          new TextEncoder().encode("agreed " + '0'.repeat(64) + " 17")})`,
+        );
+        const differentSuffix = nested.slice();
+        new DataView(differentSuffix.buffer).setUint32(4, 2);
+        await expect(
+          wrongAmendedAgreement.verifyAmendedAgreement(
+            "test",
+            digest,
+            digest,
+            nested,
+            differentSuffix,
+          ),
+          "wasm-reply",
+        );
+        await expect(wrongAmendedAgreement.check("item", limits, input), "wasm-closed");
         const stale = await open(
           binary,
           `onmessage = ({data}) => postMessage({id:1,
@@ -215,7 +234,7 @@ export async function testWorkerLifecycle(page: Page, wasm: string, thread: stri
         next.close();
         next.close();
         await expect(last, "wasm-closed");
-        if (stopped.size !== 16) throw Error("worker not terminated exactly once per session");
+        if (stopped.size !== 17) throw Error("worker not terminated exactly once per session");
       } finally {
         globalThis.Worker = RealWorker;
       }

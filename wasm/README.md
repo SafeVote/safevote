@@ -243,6 +243,12 @@ Both packets are verified in Lean. Equal totals alone cannot establish
 that the two signed histories match. Check the freshness of each source
 separately.
 
+For two [amended records](../docs/spec/amended-tally-wire.md#compare-two-completed-records),
+call `verifyAmendedAgreement` with the same arguments on either client.
+The [offline test](test-amended-agreement.ts) covers a common signed
+result, a conflicting canvass decision and a failed recount. The worker
+compares both expected log sizes to a successful reply.
+
 Each packet is limited to 16 MiB. Allow memory for both originals, the
 worker transfer, the Wasm input and the two replays. This byte limit
 does not bound total process memory. Two large recounts can exceed the

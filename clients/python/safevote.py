@@ -21,7 +21,8 @@ class SafeVote:
         ):
             operation.argtypes = [*pins, *signature]
             operation.restype = c.c_int
-        for operation in (self._lib.safevote_verify_extension_v1, self._lib.safevote_verify_agreement_v1):
+        for operation in (self._lib.safevote_verify_extension_v1, self._lib.safevote_verify_agreement_v1,
+                          self._lib.safevote_verify_amended_agreement_v1):
             operation.argtypes = [*pins, c.c_char_p, c.c_size_t, *signature]
             operation.restype = c.c_int
         self._lib.safevote_free_v1.argtypes = [c.c_void_p]
@@ -90,6 +91,15 @@ class SafeVote:
         Agreement establishes neither freshness nor independent sources.
         """
         return self._verify(self._lib.safevote_verify_agreement_v1, mode,
+                            definition_pin, election_code, left, right)
+
+    def verify_amended_agreement(self, mode: str, definition_pin: bytes, election_code: bytes,
+                         left: bytes, right: bytes) -> bytes:
+        """Replay two SVX1 packets. Return 'agreed <rootHex> <size>' or 'refuse <code>'.
+
+        Agreement establishes neither freshness nor independent sources.
+        """
+        return self._verify(self._lib.safevote_verify_amended_agreement_v1, mode,
                             definition_pin, election_code, left, right)
 
     def verify_extension(self, mode: str, definition_pin: bytes, election_code: bytes,
