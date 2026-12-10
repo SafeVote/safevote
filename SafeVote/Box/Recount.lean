@@ -96,15 +96,17 @@ private def partialProof (e : Election) (close : Bytes) (i j : Nat) (ct : Cipher
     return d
   | _ => .error "invalid-share"
 
-def decryption (b : Board) (cts : List Cipher) : Json → Check (Nat × List Nat)
+def decryptionFor (e : Election) (close : Bytes) (cts : List Cipher) : Json → Check (Nat × List Nat)
   | .arr #[id,.arr factors] => do
     let i ← uint id
     require (i ≥ 1 && i ≤ 3 && factors.size == cts.length) "invalid-share-set"
     let mut ds := #[]
     for ct in cts, factor in factors, j in [:factors.size] do
-      ds := ds.push (← partialProof b.e b.close i j ct factor)
+      ds := ds.push (← partialProof e close i j ct factor)
     return (i, ds.toList)
   | _ => .error "invalid-share-set"
+
+def decryption (b : Board) (cts : List Cipher) := decryptionFor b.e b.close cts
 
 /-- Lagrange coefficient for evaluation at zero, with two distinct nonzero indices. -/
 def weight (i j : Nat) := j * Nat.powMod ((j + q - i) % q) (q - 2) q % q

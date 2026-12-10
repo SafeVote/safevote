@@ -92,7 +92,7 @@ private theorem share_elim {α : Sort u} {P : α → Prop} (j : Json) (hit : Jso
 private theorem shares_elim {α : Sort u} {P : α → Prop} (j : Json)
     (hit : Json → Array Json → α) (miss : Json → α)
     (onHit : ∀ id factors, j = .arr #[id, .arr factors] → P (hit id factors))
-    (onMiss : P (miss j)) : P (decryption.match_5 (fun _ => α) j hit miss) := by
+    (onMiss : P (miss j)) : P (decryptionFor.match_5 (fun _ => α) j hit miss) := by
   cases j with
   | arr elems =>
     by_cases hs : elems.size = 2
@@ -100,8 +100,8 @@ private theorem shares_elim {α : Sort u} {P : α → Prop} (j : Json)
       cases b with
       | arr factors => exact onHit a factors rfl
       | _ => exact onMiss
-    · have : decryption.match_5 (fun _ => α) (.arr elems) hit miss = miss (.arr elems) := by
-        delta decryption.match_5
+    · have : decryptionFor.match_5 (fun _ => α) (.arr elems) hit miss = miss (.arr elems) := by
+        delta decryptionFor.match_5
         exact dite_eq_right hs
       rw [this]
       exact onMiss
@@ -309,7 +309,7 @@ theorem decryption_ok {b : Board} {cts : List Cipher} {j : Json} {i : Nat} {ds :
     1 ≤ i ∧ i ≤ 3 ∧ ∀ (k d : Nat), ds[k]? = some d →
       ∃ ct s, cts[k]? = some ct ∧ ShareProof b.e b.close i k ct d s := by
   revert h
-  unfold decryption
+  unfold decryption decryptionFor
   refine shares_elim (α := Check (Nat × List Nat)) (P := fun res => res = .ok (i, ds) → _) j _ _
     ?_ (fun h => nomatch h)
   intro id factors _ h

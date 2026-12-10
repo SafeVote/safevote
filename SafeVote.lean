@@ -1,3 +1,4 @@
+import SafeVote.Box.Tabulate
 import SafeVote.Core
 import SafeVote.Helios
 import SafeVote.Proofs
