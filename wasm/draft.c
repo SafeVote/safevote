@@ -7,6 +7,8 @@
    Lean pointer or resumable session handle crosses the worker boundary. */
 extern lean_object *initialize_BrowserDraft(uint8_t builtin);
 extern void vir_set_io_initializing(uint8_t);
+extern lean_object *safevote_lean_draft_present_v1(
+    lean_object *, lean_object *, lean_object *, lean_object *, lean_object *);
 extern lean_object *safevote_lean_draft_begin_v1(
     lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *);
 extern lean_object *safevote_lean_draft_finish_v1(
@@ -60,17 +62,35 @@ static lean_object *copy(const uint8_t *p, size_t n) {
     return bytes;
 }
 
+/* Presentation and review each consume a fresh reactor. Neither can
+   replace a live session, including on malformed or refused requests. */
+static int open_once(const uint8_t *pin, size_t np, const uint8_t *code, size_t nc,
+                     const uint8_t *handle, size_t nh, const uint8_t *credential, size_t nk,
+                     const uint8_t *evidence, size_t ne) {
+    int fresh = !used;
+    lean_object *previous = take();
+    if (previous) lean_dec(previous);
+    return fresh && initialized == 1 && np == 32 && nc == 32 && nh == 32 &&
+        nk <= 1024 * 1024 && ne <= 16 * 1024 * 1024 &&
+        valid(pin, np) && valid(code, nc) && valid(handle, nh) &&
+        valid(credential, nk) && valid(evidence, ne);
+}
+
+const uint8_t *draft_present(const uint8_t *pin, size_t np, const uint8_t *code, size_t nc,
+                             const uint8_t *handle, size_t nh, const uint8_t *credential, size_t nk,
+                             const uint8_t *evidence, size_t ne) {
+    if (!open_once(pin, np, code, nc, handle, nh, credential, nk, evidence, ne)) return NULL;
+    answer = safevote_lean_draft_present_v1(copy(pin, np), copy(code, nc), copy(handle, nh),
+                                           copy(credential, nk), copy(evidence, ne));
+    return lean_sarray_cptr(answer);
+}
+
 const uint8_t *draft_begin(const uint8_t *pin, size_t np, const uint8_t *code, size_t nc,
                            const uint8_t *handle, size_t nh, const uint8_t *credential, size_t nk,
                            const uint8_t *seed, size_t ns, const uint8_t *choices, size_t nm,
                            const uint8_t *evidence, size_t ne) {
-    int fresh = !used;
-    lean_object *previous = take();
-    if (previous) lean_dec(previous);
-    if (!fresh || initialized != 1 || np != 32 || nc != 32 || nh != 32 || ns != 32 ||
-        nk > 1024 * 1024 || nm > 160 * 1024 || ne > 16 * 1024 * 1024 ||
-        !valid(pin, np) || !valid(code, nc) || !valid(handle, nh) || !valid(credential, nk) ||
-        !valid(seed, ns) || !valid(choices, nm) || !valid(evidence, ne)) return NULL;
+    if (!open_once(pin, np, code, nc, handle, nh, credential, nk, evidence, ne) ||
+        ns != 32 || nm > 160 * 1024 || !valid(seed, ns) || !valid(choices, nm)) return NULL;
 
     lean_object *pair = safevote_lean_draft_begin_v1(
         copy(pin, np), copy(code, nc), copy(handle, nh), copy(credential, nk),

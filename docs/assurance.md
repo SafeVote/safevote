@@ -416,6 +416,18 @@ the corresponding canonical option was selected. The signed fixture
 checks the resulting ciphertext and proof bytes. These checks cannot
 establish the correctness of a client's displayed labels.
 
+The [presentation](../SafeVote/Format2/DraftPresentation.lean) uses the
+same authorization as preparation. The definition reader retains the
+English labels and both kinds of ordering. For each option the renderer
+checks a lookup at its canonical index and equality of the option ID.
+`Position.mark` proves that at this index the corresponding binary mark
+is one exactly when the displayed ID was selected. The theorem assumes
+that lookup and ID equality. It does not cover JSON serialization,
+the entire layout, label accuracy or what appears on a device.
+[Compiled tests](../tests/AuthenticatedDraft.lean) exercise a reversed
+two-contest style, a second district with one contest, and the changed
+title and columns across signed amendments.
+
 ### One-shot review session
 
 [DraftSession](../SafeVote/Format2/DraftSession.lean) retains the unsigned

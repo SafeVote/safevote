@@ -4,6 +4,11 @@ use std::ffi::{c_int, c_void};
 use std::ptr::{self, NonNull};
 
 unsafe extern "C" {
+    fn safevote_draft_present_v1(
+        pin: *const u8, pin_len: usize, code: *const u8, code_len: usize,
+        handle: *const u8, handle_len: usize, credential: *const u8, credential_len: usize,
+        evidence: *const u8, evidence_len: usize, reply: *mut *mut u8, len: *mut usize,
+    ) -> c_int;
     fn safevote_draft_begin_v1(
         pin: *const u8, pin_len: usize, code: *const u8, code_len: usize,
         handle: *const u8, handle_len: usize, credential: *const u8, credential_len: usize,
@@ -44,6 +49,25 @@ pub enum Begin {
 pub struct Draft {
     token: Token,
     review: Vec<u8>,
+}
+
+/// Verify the available test ballot without creating a session. Returns
+/// UTF-8 JSON or raw refusal bytes. Begin rechecks the supplied evidence.
+pub fn present(
+    pin: &[u8; 32], code: &[u8; 32], handle: &[u8; 32], credential: &[u8], evidence: &[u8],
+) -> Result<Vec<u8>, c_int> {
+    let mut output = ptr::null_mut();
+    let mut len = 0;
+    // SAFETY: all borrowed slices outlive the call and the output slots are distinct.
+    let status = unsafe {
+        safevote_draft_present_v1(
+            pin.as_ptr(), pin.len(), code.as_ptr(), code.len(),
+            handle.as_ptr(), handle.len(), credential.as_ptr(), credential.len(),
+            evidence.as_ptr(), evidence.len(), &mut output, &mut len,
+        )
+    };
+    // SAFETY: the native call follows the v1 copy-and-free contract.
+    unsafe { super::response(status, output, len) }
 }
 
 /// Supply independent pins, the credential body, private named choices and

@@ -10,6 +10,19 @@ class SyntheticDraft private constructor() {
         init { System.loadLibrary("safevote_draft_jni") }
 
         /**
+         * Read the authorized synthetic ballot before collecting choices.
+         * Returns exact UTF-8 presentation JSON or "refuse <code>". Does not
+         * create a draft session or reserve a ballot slot.
+         */
+        fun present(definitionPin: ByteArray, electionCode: ByteArray, handle: ByteArray,
+                    credential: ByteArray, evidence: ByteArray): ByteArray =
+            presentNative(definitionPin, electionCode, handle, credential, evidence)
+
+        @JvmStatic
+        private external fun presentNative(pin: ByteArray, code: ByteArray, handle: ByteArray,
+                                           credential: ByteArray, evidence: ByteArray): ByteArray
+
+        /**
          * On refusal return the original UTF-8 "refuse <code>" without invoking review.
          * Otherwise inspect the SVP1 bytes and sign only after review. The callback
          * owns the session for its duration, including any work on another thread.

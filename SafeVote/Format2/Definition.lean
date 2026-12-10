@@ -11,6 +11,7 @@ namespace SafeVote.Format2.Definition
 open Profile Cbor
 
 structure Election where
+  title : String
   units : List Token
   contests : List Contest
   styles : List Style
@@ -81,7 +82,7 @@ private def parseFields (caps : Caps) (mode : Mode) : Value → Check Election
     require (declared == mode.label) "definition.invalid"
     require (!units.isEmpty && !contests.isEmpty && !styles.isEmpty) "definition.invalid"
     external ext
-    let (start, stop) ← metadata metadataValue
+    let (start, stop, label) ← metadata metadataValue
     let p ← policy caps stop settings
     require (contests.length ≤ p.limits.contests) "limits.exceeded"
     -- Bound the full style × contest scan and the Nodup decision per style.
@@ -96,7 +97,7 @@ private def parseFields (caps : Caps) (mode : Mode) : Value → Check Election
     let _ ← uniqueIds (ss.map fun s => s.ballot.id)
     require (rosterFits authorities) "limits.exceeded"
     let a ← Authorities.parse authorities
-    return ⟨us, cs, ss, a, p, summaries mode start stop a p cs⟩
+    return ⟨label, us, cs, ss, a, p, summaries mode start stop a p cs⟩
   | _ => throw "class.unsupported"
 
 def parse (caps : Caps) (mode : Mode) (value : Value) : Check Election := do

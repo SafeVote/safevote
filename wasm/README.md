@@ -25,7 +25,14 @@ The 1 MiB cap applies to each line. The voter page sets no whole-stream byte or 
 Use `make wasm-draft-test` for a separate synthetic ballot session. This
 builds `build/wasm/draft.wasm` and exercises it in offline Chromium and
 WebKit. The public Format 2 verifier and current voter site never load
-this module. Its only election operations are begin, finish and cancel.
+this module. Its operations are present, begin, finish and cancel.
+
+Call [presentDraft](draft-worker.ts) with the trusted binary, bundled
+worker source and `{pin, code, handle, credential, evidence}`. It opens
+a separate worker and closes it on every outcome. Success returns
+`{ok:true,presentation}` with [UTF-8 ballot JSON](../docs/spec/private-choices.md#ballot-presentation).
+The wrapper checks the version and mode. The host is responsible for
+safe rendering. Begin independently verifies the evidence again.
 
 [beginDraft](draft-worker.ts) takes trusted module bytes, trusted bundled
 [draft-thread.ts](draft-thread.ts) source, input buffers and optional

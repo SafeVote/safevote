@@ -13,6 +13,38 @@ either button. A client that sends “second button” could change the vote.
 The device supplies identifiers. Lean looks up their columns in the
 authenticated definition.
 
+## Ballot presentation
+
+Before asking for choices, pass the independently trusted definition pin
+and election code, voter handle, current credential and pre-close SVA1
+evidence to [present](../clients.md#private-format-2-test-sessions).
+It needs no seed, signing key or marks. It verifies the supplied prefix
+and checks that the account could submit its next revision there. A
+refusal gives no partial ballot. This neither reserves a slot nor proves
+that the prefix is the newest one.
+
+The successful result is UTF-8 JSON, at most 16 MiB. It is local view
+data. Do not publish it, persist it as a receipt or treat it as signed
+evidence. It omits the handle and credential but can reveal a style and
+revision. Fields in version 1 are as follows.
+
+| Fields | Meaning |
+| --- | --- |
+| `version`, `mode` | Number 1 and string `test`. No live mode. |
+| `definitionPin`, `electionCode`, `definition` | Original pin, election code and effective definition digest. All digests use 64 lowercase hex digits. |
+| `root`, `size`, `state`, `stateDigest` | Checkpoint root and numeric size, amendment count and amendment digest. Decode the digest to 32 bytes for the choices packet. |
+| `styleId`, `revision`, `title`, `contests` | Assigned style, next revision as decimal text, election title and contests in display order. |
+| Contest | `id`, `title`, `kind`, `variation`, `votesAllowed` as decimal text, `canonicalIndex` and `options` in display order. |
+| Option | `id`, `title`, `kind`, `candidateId` (null for choice or blank), and `canonicalIndex`. |
+
+Render labels as plain text. Keep the displayed order. Use zero-based
+contest indices to arrange the named rows for submission. Option indices
+describe encryption columns for inspection only. Send option IDs. Keep
+the original pins, account, style and state with the selection. If the
+view changes, discard stale selections and request a fresh review.
+Preparation verifies the supplied evidence again. A client must compare
+any newly fetched view with the displayed one before reusing information.
+
 ## Input
 
 Obtain an [authorization](../assurance.md#preparing-against-a-witnessed-prefix)

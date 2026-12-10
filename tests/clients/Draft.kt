@@ -28,7 +28,16 @@ fun main() {
     val review = input.frame(packet)
     val submission = input.frame(packet)
     val changedEvidence = input.frame(packet)
+    val presentation = input.frame(packet)
     check(input.read() == -1)
+
+    fun present(voter: ByteArray = handle, history: ByteArray = evidence) =
+        SyntheticDraft.present(pin, code, voter, credential, history)
+    check(present().contentEquals(presentation))
+    check(present(voter = ByteArray(32)).decodeToString() == "refuse ballot.handle")
+    check(present(history = byteArrayOf()).decodeToString() == "refuse invalid-wire")
+    expectFailure<IllegalArgumentException> { present(voter = ByteArray(31)) }
+    expectFailure<IllegalArgumentException> { present(history = ByteArray(packet + 1)) }
 
     fun begin(action: (SyntheticDraft) -> ByteArray) =
         SyntheticDraft.withReview(pin, code, handle, credential, seed, choices, evidence) { raw, session ->

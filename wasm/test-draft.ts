@@ -48,14 +48,17 @@ try {
       /* oxlint-disable unicorn/consistent-function-scoping */
       const decode = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
       const binary = decode(data.wasm);
-      const fresh = () => ({
+      const presentationInput = () => ({
         pin: decode(data.pin),
         code: decode(data.code),
         handle: decode(data.handle),
         credential: decode(data.credential),
+        evidence: decode(data.evidence),
+      });
+      const fresh = () => ({
+        ...presentationInput(),
         seed: decode(data.seed),
         choices: decode(data.choices),
-        evidence: decode(data.evidence),
       });
       const refresh = () => ({
         pin: decode(data.pin),
@@ -87,6 +90,42 @@ try {
           throw Error("review mismatch");
         return r;
       }
+      const present = (input: Client.PresentationInput) =>
+        PrivateDraft.presentDraft(binary, data.thread, input);
+      const fields = presentationInput();
+      const presenting = present(fields);
+      for (const field of Object.values(fields)) field.fill(0);
+      const shown = await presenting;
+      if (!shown.ok || !same(shown.presentation, decode(data.presentation)))
+        throw Error("presentation mismatch");
+      const missing = await present({ ...presentationInput(), evidence: new Uint8Array(0) });
+      if (missing.ok || missing.error !== "invalid-wire") throw Error("presentation refusal");
+      await rejects(
+        present({ ...presentationInput(), handle: new Uint8Array(31) }),
+        "invalid-draft-input",
+      );
+      await rejects(
+        present({ ...presentationInput(), credential: new Uint8Array(1048577) }),
+        "invalid-draft-input",
+      );
+      for (const payload of ['{"version":1,"mode":"live"}', "{}", "not json"]) {
+        await rejects(
+          PrivateDraft.presentDraft(
+            binary,
+            "onmessage=()=>postMessage({kind:'present',reply:new TextEncoder().encode(" +
+              JSON.stringify(payload) +
+              ")})",
+            presentationInput(),
+          ),
+          "wasm-reply",
+        );
+      }
+      const stop = new AbortController();
+      const pending = PrivateDraft.presentDraft(binary, data.thread, presentationInput(), {
+        signal: stop.signal,
+      });
+      stop.abort();
+      await rejects(pending, "AbortError");
       const start = performance.now();
       const first = await review();
       const prepared = performance.now();
@@ -160,6 +199,7 @@ try {
       choices: b64(f.choices),
       evidence: b64(f.evidence),
       signature: b64(f.signature),
+      presentation: b64(f.presentation),
       review: b64(f.review),
       submission: b64(f.submission),
       changedEvidence: b64(f.changedEvidence),
@@ -168,7 +208,7 @@ try {
   assert(!unexpected, "unexpected browser activity");
   console.log(
     chosenEngine(),
-    "private test review, signature, refresh, cancellation and one-shot checks passed",
+    "private test presentation, review, signature, refresh, cancellation and one-shot checks passed",
     result,
   );
 } finally {

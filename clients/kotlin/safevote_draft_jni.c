@@ -59,6 +59,28 @@ static jbyteArray reply(JNIEnv *env, int status, uint8_t *out, size_t len) {
 }
 
 #define INPUT(i) fields[i].bytes, fields[i].len
+JNIEXPORT jbyteArray JNICALL Java_org_safevote_SyntheticDraft_presentNative(
+        JNIEnv *env, jclass cls, jbyteArray pin, jbyteArray code, jbyteArray handle,
+        jbyteArray credential, jbyteArray evidence) {
+    (void)cls;
+    field fields[] = {
+        {pin, SAFEVOTE_PIN_BYTES_V1, NULL, 0}, {code, SAFEVOTE_PIN_BYTES_V1, NULL, 0},
+        {handle, SAFEVOTE_PIN_BYTES_V1, NULL, 0},
+        {credential, SAFEVOTE_DRAFT_MAX_CREDENTIAL_BYTES_V1, NULL, 0},
+        {evidence, SAFEVOTE_MAX_DEFINITION_BYTES_V1, NULL, 0}
+    };
+    if (!copy(env, fields, 5)) {
+        clear(fields, 5);
+        return NULL;
+    }
+    uint8_t *out = NULL;
+    size_t len = 0;
+    int status = safevote_draft_present_v1(INPUT(0), INPUT(1), INPUT(2), INPUT(3),
+        INPUT(4), &out, &len);
+    clear(fields, 5);
+    return reply(env, status, out, len);
+}
+
 JNIEXPORT jbyteArray JNICALL Java_org_safevote_SyntheticDraft_beginNative(
         JNIEnv *env, jobject self, jbyteArray pin, jbyteArray code, jbyteArray handle,
         jbyteArray credential, jbyteArray seed, jbyteArray choices, jbyteArray evidence,

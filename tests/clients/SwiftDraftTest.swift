@@ -1,4 +1,4 @@
-// Eleven synthetic test fields arrive on stdin. No signing keys, file output
+// Twelve synthetic test fields arrive on stdin. No signing keys, file output
 // or diagnostics containing packet bytes. Exit nonzero on any mismatch.
 import Foundation
 
@@ -34,8 +34,19 @@ struct SwiftDraftTest {
         let pin = try next(), code = try next(), handle = try next(), credential = try next()
         let seed = try next(), choices = try next(), evidence = try next(), signature = try next()
         let review = try next(), submission = try next(), changed = try next()
+        let presentation = try next()
         try require(pos == input.count)
         let consumed = Data("refuse session.consumed".utf8)
+
+        func present(voter: Data = handle, history: Data = evidence) throws -> Data {
+            try Draft.present(definitionPin: pin, electionCode: code, handle: voter,
+                              credential: credential, evidence: history)
+        }
+        try require(try present() == presentation)
+        try require(try present(voter: Data(count: 32)) == Data("refuse ballot.handle".utf8))
+        try require(try present(history: Data()) == Data("refuse invalid-wire".utf8))
+        try transport(1) { _ = try present(voter: Data(count: 31)) }
+        try transport(2) { _ = try present(history: Data(count: (16 << 20) + 1)) }
 
         func begin(draw: Data = seed, selection: Data = choices, history: Data = evidence) throws -> Draft.Start {
             try Draft.begin(definitionPin: pin, electionCode: code, handle: handle,

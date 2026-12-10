@@ -9,6 +9,7 @@ type Reactor = {
   start(): number;
   malloc(length: number): number;
   free(pointer: number): void;
+  draft_present(...args: number[]): number;
   draft_begin(...args: number[]): number;
   draft_finish(...args: number[]): number;
   draft_cancel(): number;
@@ -20,6 +21,7 @@ function matches(exports: WebAssembly.Exports): exports is WebAssembly.Exports &
     "start",
     "malloc",
     "free",
+    "draft_present",
     "draft_begin",
     "draft_finish",
     "draft_cancel",
@@ -43,11 +45,13 @@ function call(r: Reactor, job: Job): Uint8Array<ArrayBuffer> {
       new Uint8Array(r.memory.buffer, address, field.length).set(field);
     }
     const address =
-      job.kind === "begin"
-        ? r.draft_begin(...args)
-        : job.kind === "finish"
-          ? r.draft_finish(...args)
-          : r.draft_cancel();
+      job.kind === "present"
+        ? r.draft_present(...args)
+        : job.kind === "begin"
+          ? r.draft_begin(...args)
+          : job.kind === "finish"
+            ? r.draft_finish(...args)
+            : r.draft_cancel();
     const size = r.draft_size();
     if (!address || size < 1 || size > 16 * 1024 * 1024) throw Error("wasm-reply");
     return new Uint8Array(r.memory.buffer, address, size).slice();
@@ -64,7 +68,7 @@ let active: Reactor | undefined;
 let started = false;
 async function run(job: Job) {
   try {
-    if (job.kind === "begin") {
+    if (job.kind === "begin" || job.kind === "present") {
       if (started) throw Error("wasm-order");
       started = true;
       const instance = await instantiate(job.binary);

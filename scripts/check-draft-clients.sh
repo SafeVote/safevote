@@ -12,7 +12,7 @@ exercise() {
 import { draftFixture } from "./tests/draft-fixture.ts";
 const f = draftFixture();
 for (const field of [f.pin, f.code, f.handle, f.credential, f.seed, f.choices,
-                     f.evidence, f.signature, f.review, f.submission, f.changedEvidence]) {
+                     f.evidence, f.signature, f.review, f.submission, f.changedEvidence, f.presentation]) {
     const length = Buffer.alloc(4);
     length.writeUInt32BE(field.length);
     process.stdout.write(length);

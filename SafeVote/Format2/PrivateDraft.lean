@@ -1,4 +1,4 @@
-import SafeVote.Format2.DraftChoices
+import SafeVote.Format2.DraftPresentation
 
 /-! # Private test-only adapter shared by native and browser clients
 
@@ -17,17 +17,29 @@ def submission (d : DraftSession.Completed) : Bytes :=
     framed d.body.header ++ framed d.body.credential ++ fixed 4 d.body.parts.length
   d.body.parts.foldl (fun out part => out ++ framed part) fields
 
-private def start (definition election voter credential seed choices evidence : Bytes) :
-    Check (BaseIO (Check DraftSession.Review)) := do
+private def withAuthorization {α : Type} (definition election voter credential evidence : Bytes)
+    (run : ∀ {pin code x handle} {v : AdmissionReport.Checked .test pin code x false},
+      AuthenticatedDraft.Authorized v handle credential → Check α) : Check α := do
   let pin ← DefinitionReport.digest definition
   let code ← DefinitionReport.digest election
   let handle ← DefinitionReport.digest voter
-  require (credential.size ≤ headerLimit && choices.size ≤ ChoiceWire.maxBytes) "limits.exceeded"
+  require (credential.size ≤ headerLimit) "limits.exceeded"
+  let packet ← AdmissionWire.read evidence
+  let verified ← AdmissionReport.verify .test pin code packet
+  run (← AuthenticatedDraft.authorize verified handle credential)
+
+@[export safevote_lean_draft_present_v1]
+def present (definition election voter credential evidence : Bytes) : Bytes :=
+  match withAuthorization definition election voter credential evidence DraftPresentation.render with
+  | .ok output => output
+  | .error e => refusal e
+
+private def start (definition election voter credential seed choices evidence : Bytes) :
+    Check (BaseIO (Check DraftSession.Review)) := do
+  require (choices.size ≤ ChoiceWire.maxBytes) "limits.exceeded"
   if hs : seed.size = 32 then
-    let packet ← AdmissionWire.read evidence
-    let verified ← AdmissionReport.verify .test pin code packet
-    let auth ← AuthenticatedDraft.authorize verified handle credential
-    return DraftChoices.beginReview auth ⟨seed, hs⟩ choices
+    withAuthorization definition election voter credential evidence fun auth =>
+      .ok (DraftChoices.beginReview auth ⟨seed, hs⟩ choices)
   else throw "invalid-arguments"
 
 @[export safevote_lean_draft_begin_v1]

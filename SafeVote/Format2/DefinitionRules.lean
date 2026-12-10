@@ -46,8 +46,10 @@ def token (v : Value) : Check Token :=
 private def clean (s : String) : Bool :=
   !s.isEmpty && s.all fun c => c.toNat ≥ 32 && !(127 ≤ c.toNat && c.toNat ≤ 159)
 
-private def name : Value → Check Unit
-  | .array [.array [.text "en", .text s]] => require (clean s) "definition.invalid"
+private def name : Value → Check String
+  | .array [.array [.text "en", .text s]] => do
+    require (clean s) "definition.invalid"
+    return s
   | _ => throw "class.unsupported"
 
 def external : Value → Check Unit
@@ -58,13 +60,13 @@ def external : Value → Check Unit
         "other"].contains kind && clean value) "definition.invalid"
   | _ => throw "encoding.shape"
 
-def metadata : Value → Check (UInt64 × UInt64)
+def metadata : Value → Check (UInt64 × UInt64 × String)
   | .array [id, title, .text kind, .text date, .uint start, .uint stop, ext] => do
     let _ ← token id
-    name title
+    let label ← name title
     external ext
     require (clean kind && clean date && start < stop) "definition.invalid"
-    return (start, stop)
+    return (start, stop, label)
   | _ => throw "encoding.shape"
 
 def rule (key : String) (args : List Value) : Value := .array (.text key :: args)
@@ -116,11 +118,11 @@ def uniqueIds (ids : List Token) : Check Ids := do
 def entity : Value → Check Token
   | .array [id, .text kind, title, .array [], ext] => do
     require (clean kind) "definition.invalid"
-    name title
+    let _ ← name title
     external ext
     token id
   | .array [id, title, .array [], ext] => do
-    name title
+    let _ ← name title
     external ext
     token id
   | _ => throw "class.unsupported"
@@ -132,24 +134,38 @@ def entities (width : Nat) (vs : List Value) : Check (List Token × Ids) := do
   let ids ← vs.mapM entity
   return (ids, ← uniqueIds ids)
 
+structure OptionLabel where
+  id : Token
+  title : String
+  kind : String
+  candidate : Option Token
+
 structure Contest where
   shape : ContestShape
-  canonical : List Token
+  labels : List OptionLabel
+  title : String
+  kind : String
+  variation : String
   options : Ids
   summary : Value
 
-private def optionId (kind : String) (candidates : Ids) : Value → Check Token
+def Contest.canonical (c : Contest) := c.labels.map OptionLabel.id
+
+private def optionLabel (kind : String) (candidates : Ids) : Value → Check OptionLabel
   | .array [id, .text option, .array refs, .array [], title, ext] => do
-    name title
+    let label ← name title
     external ext
-    match option, refs with
-    | "candidate", [ref] =>
+    let candidate ← match option, refs with
+    | "candidate", [ref] => do
       let candidate ← token ref
       require (kind == "candidate" && candidates.contains candidate.val) "definition.invalid"
-    | "choice", [] => require (kind == "measure") "definition.invalid"
-    | "blank", [] => pure ()
+      pure (some candidate)
+    | "choice", [] => do
+      require (kind == "measure") "definition.invalid"
+      pure none
+    | "blank", [] => pure none
     | _, _ => throw "class.unsupported"
-    token id
+    return ⟨← token id, label, option, candidate⟩
   | _ => throw "class.unsupported"
 
 def contest (caps : Caps) (units candidates : Ids) : Value → Check Contest
@@ -157,7 +173,7 @@ def contest (caps : Caps) (units candidates : Ids) : Value → Check Contest
       .uint 0, .uint 1, .array options, .array [], .text cipher, .text "sum",
       .array [], .array [], .array [.text counting, .array []], .array [], ext] => do
     let key ← token id
-    name title
+    let label ← name title
     external ext
     let unit ← token district
     require (units.contains unit.val && !options.isEmpty && votes ≥ 1) "definition.invalid"
@@ -170,8 +186,9 @@ def contest (caps : Caps) (units candidates : Ids) : Value → Check Contest
     require (shape.columns ≤ caps.options && shape.columns ≤ caps.columns &&
       ContestRandomness.cost shape ≤ caps.derivations &&
       ContestRandomness.payloadFloor .int4096 shape ≤ BallotPart.maxBytes) "limits.exceeded"
-    let ids ← options.mapM (optionId kind candidates)
-    return ⟨shape, ids, ← uniqueIds ids, rule "contest" [id, .text variation, .uint votes,
+    let labels ← options.mapM (optionLabel kind candidates)
+    let ids ← uniqueIds (labels.map OptionLabel.id)
+    return ⟨shape, labels, label, kind, variation, ids, rule "contest" [id, .text variation, .uint votes,
       .uint seats, .uint 0, .uint 1, .text cipher, .text "sum", .array [], .array [],
       .array [], .array [.text counting, .array []], .array []]⟩
   | _ => throw "class.unsupported"
@@ -180,6 +197,7 @@ structure Style where
   ballot : BallotStyle
   units : Ids
   display : Std.TreeMap String (List Token)
+  order : List Token
 
 def style (caps : Caps) (units : Ids) (contests : List Contest)
     (lookup : Std.TreeMap String Contest) : Value → Check Style
@@ -191,6 +209,7 @@ def style (caps : Caps) (units : Ids) (contests : List Contest)
     require (refs.all fun t => units.contains t.val) "definition.invalid"
     let coverage ← uniqueIds refs
     let mut display : Std.TreeMap String (List Token) := {}
+    let mut order := []
     for entry in content do
       let .array [ref, .array options] := entry | throw "encoding.shape"
       let cid ← token ref
@@ -199,12 +218,13 @@ def style (caps : Caps) (units : Ids) (contests : List Contest)
       let ids ← options.mapM token
       let _ ← uniqueIds ids
       require (ids.all fun t => c.options.contains t.val) "definition.invalid"
+      order := cid :: order
       display := display.insert cid.val ids
     let ordered := (contests.filter fun c => display.contains c.shape.id.val).map Contest.shape
     require ((ordered.map ContestShape.columns).sum ≤ caps.columns &&
       (ordered.map ContestRandomness.cost).sum ≤ caps.derivations) "limits.exceeded"
     if h : (ordered.map ContestShape.id).Nodup then
-      return ⟨⟨key, ordered, h⟩, coverage, display⟩
+      return ⟨⟨key, ordered, h⟩, coverage, display, order.reverse⟩
     else throw "definition.invalid"
   | _ => throw "class.unsupported"
 

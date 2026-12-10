@@ -1,4 +1,4 @@
-import SafeVote.Format2.DraftChoices
+import SafeVote.Format2.DraftPresentation
 
 /-! Reproduce a signed public fixture from the witnessed prefix immediately
     before its last ballot. The seed and marks are synthetic and public. -/
@@ -31,7 +31,31 @@ private def named (state : Digest) (style contest : String) (selected : List Str
   Cbor.encode (.array [.text "sv2/private-choices/1", .bytes state.val, .text style,
     .array [.array [.text contest, .array (selected.map Cbor.Value.text)]]])
 
+private def checkOrdering : IO Unit := do
+  let f ← fixture "tests/fixtures/districts.txt"
+  let d ← unwrap (Definition.read DefinitionTimeline.limits .test (← digest (f 1)) (f 0))
+  let [west, east] := d.election.styles | throw (IO.userError "expected two styles")
+  let [library, city] ← unwrap (DraftPresentation.contests d.election west)
+    | throw (IO.userError "wrong West contests")
+  let [only] ← unwrap (DraftPresentation.contests d.election east)
+    | throw (IO.userError "wrong East contests")
+  unless library.getObjValD "id" == .str "library" && library.getObjValD "canonicalIndex" == .num 1 &&
+      city.getObjValD "id" == .str "city" && city.getObjValD "canonicalIndex" == .num 0 &&
+      only.getObjValD "id" == .str "city" && only.getObjValD "canonicalIndex" == .num 0 do
+    throw (IO.userError "contest display order or district coverage changed")
+
+private def checkMeasure (raw : Bytes) (title : String) (first second : Nat) : IO Unit := do
+  let some text := String.fromUTF8? raw | throw (IO.userError "presentation UTF-8")
+  let j ← unwrap (Lean.Json.parse text)
+  let .arr #[city] := j.getObjValD "contests" | throw (IO.userError "contest count")
+  let .arr #[no, yes] := city.getObjValD "options" | throw (IO.userError "option count")
+  unless city.getObjValD "title" == .str title &&
+      no.getObjValD "id" == .str "no" && no.getObjValD "canonicalIndex" == Lean.toJson first &&
+      yes.getObjValD "id" == .str "yes" && yes.getObjValD "canonicalIndex" == Lean.toJson second do
+    throw (IO.userError "presentation differs from signed amendment")
+
 def main : IO Unit := do
+  checkOrdering
   let f ← fixture "tests/fixtures/amended-audit.txt"
   let pin ← digest (f 1)
   let code ← digest (f 2)
@@ -62,6 +86,8 @@ def main : IO Unit := do
   let initial ← unwrap (AdmissionReport.verify .test pin code (input 8 43))
   let quiet := (← unwrap (Roll.readLeaf (f 33))).handle
   let before ← unwrap (AuthenticatedDraft.authorize initial quiet (f 34))
+  checkMeasure (← unwrap (DraftPresentation.render before)) "Measure" 1 0
+  checkMeasure (← unwrap (DraftPresentation.render a)) "Corrected measure" 0 1
   let oldYes := named before.snapshot.binding.amendment "west" "city" ["yes"]
   let state := a.snapshot.binding.amendment
   let select := named state "west" "city"

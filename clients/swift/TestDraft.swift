@@ -29,6 +29,19 @@ extension SafeVote {
 
         deinit { safevote_draft_free_v1(handle) }
 
+        /// Read the authorized synthetic ballot before collecting choices.
+        /// Returns the exact UTF-8 presentation JSON or "refuse <code>".
+        /// Does not create a draft session or reserve a ballot slot.
+        public static func present(definitionPin: Data, electionCode: Data, handle: Data,
+                                   credential: Data, evidence: Data) throws -> Data {
+            try call([definitionPin, electionCode, handle, credential, evidence]) { b, output, count in
+                safevote_draft_present_v1(
+                    b[0].baseAddress, b[0].count, b[1].baseAddress, b[1].count,
+                    b[2].baseAddress, b[2].count, b[3].baseAddress, b[3].count,
+                    b[4].baseAddress, b[4].count, output, count)
+            }
+        }
+
         /// Supply authenticated pins, fresh private entropy, named CBOR choices
         /// and the current SVA1 prefix. Sign only signingInput after review.
         public static func begin(definitionPin: Data, electionCode: Data, handle: Data,

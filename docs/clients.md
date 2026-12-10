@@ -252,6 +252,14 @@ elections only. This interface has no live mode. It is never exposed
 through the public verification CLI. The ordinary voter service still
 uses `sv-box-1`.
 
+To display the ballot, call `safevote_draft_present_v1` with the two pins,
+handle, current credential and pre-close SVA1 evidence. Swift, Kotlin,
+Python and Rust expose `present` alongside the session entry points below.
+The [presentation schema](spec/private-choices.md#ballot-presentation)
+defines the returned UTF-8 JSON. Check for a logical refusal first.
+Free the native output with `safevote_free_v1`. Presentation creates no
+draft handle. To prepare and sign a synthetic ballot, proceed as follows.
+
 1. Call `safevote_draft_begin_v1` with the definition pin, election code,
    public handle, canonical current credential, fresh 32-byte seed,
    [named choices](spec/private-choices.md) and witnessed pre-close SVA1

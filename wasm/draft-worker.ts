@@ -2,18 +2,21 @@
 // All election, choice, proof and signature checks run in Lean.
 type Bytes = Uint8Array<ArrayBuffer>;
 export type Job =
+  | { kind: "present"; binary: Bytes; fields: [Bytes, Bytes, Bytes, Bytes, Bytes] }
   | { kind: "begin"; binary: Bytes; fields: [Bytes, Bytes, Bytes, Bytes, Bytes, Bytes, Bytes] }
   | { kind: "finish"; fields: [Bytes, Bytes, Bytes, Bytes] }
   | { kind: "cancel"; fields: [] };
 
-export interface DraftInput {
+export interface PresentationInput {
   pin: Uint8Array;
   code: Uint8Array;
   handle: Uint8Array;
   credential: Uint8Array;
+  evidence: Uint8Array;
+}
+export interface DraftInput extends PresentationInput {
   seed: Uint8Array;
   choices: Uint8Array;
-  evidence: Uint8Array;
 }
 export interface Refresh {
   pin: Uint8Array;
@@ -145,7 +148,7 @@ function channel(source: string, signal: AbortSignal | undefined, timeoutMs: num
       };
       try {
         const transfer = job.fields.map((field) => field.buffer);
-        if (job.kind === "begin") transfer.push(job.binary.buffer);
+        if ("binary" in job) transfer.push(job.binary.buffer);
         worker.postMessage(job, transfer);
       } catch {
         stop(Error("wasm-worker"));
@@ -190,14 +193,9 @@ function channel(source: string, signal: AbortSignal | undefined, timeoutMs: num
   return { send, stop, finish, cancel };
 }
 
-/** Supply trusted worker source and module bytes. Abort terminates the worker
- * even while replaying a prefix. Always finish, cancel or abort after review. */
-export async function beginDraft(
-  binary: Uint8Array,
-  source: string,
-  input: DraftInput,
-  { signal, timeoutMs = 120000 }: { signal?: AbortSignal; timeoutMs?: number } = {},
-): Promise<Review | Refusal> {
+type Options = { signal?: AbortSignal; timeoutMs?: number };
+
+function checkWorker(source: string, signal: AbortSignal | undefined, timeoutMs: number) {
   if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
   if (
     typeof source !== "string" ||
@@ -208,6 +206,65 @@ export async function beginDraft(
     timeoutMs > 2147483647
   )
     throw RangeError("invalid-draft-worker");
+}
+
+/** Read the authorized synthetic ballot before collecting choices. Returns
+ * owned JSON bytes. The worker terminates even on refusal or malformed output. */
+export async function presentDraft(
+  binary: Uint8Array,
+  source: string,
+  input: PresentationInput,
+  { signal, timeoutMs = 120000 }: Options = {},
+): Promise<Refusal | { ok: true; presentation: Bytes }> {
+  checkWorker(source, signal, timeoutMs);
+  const job: Job = {
+    kind: "present",
+    binary: copy(binary, 16 * mib),
+    fields: [
+      pin(input.pin),
+      pin(input.code),
+      pin(input.handle),
+      copy(input.credential, mib),
+      copy(input.evidence, 16 * mib),
+    ],
+  };
+  const worker = channel(source, signal, timeoutMs);
+  try {
+    const presentation = await worker.send(job);
+    const error = refusal(presentation);
+    if (error) return error;
+    let value: unknown;
+    try {
+      value = JSON.parse(
+        new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(presentation),
+      );
+    } catch {
+      throw Error("wasm-reply");
+    }
+    if (
+      !value ||
+      typeof value !== "object" ||
+      !("version" in value) ||
+      value.version !== 1 ||
+      !("mode" in value) ||
+      value.mode !== "test"
+    )
+      throw Error("wasm-reply");
+    return { ok: true, presentation };
+  } finally {
+    worker.stop();
+  }
+}
+
+/** Supply trusted worker source and module bytes. Abort terminates the worker
+ * even while replaying a prefix. Always finish, cancel or abort after review. */
+export async function beginDraft(
+  binary: Uint8Array,
+  source: string,
+  input: DraftInput,
+  { signal, timeoutMs = 120000 }: Options = {},
+): Promise<Review | Refusal> {
+  checkWorker(source, signal, timeoutMs);
   const job: Job = {
     kind: "begin",
     binary: copy(binary, 16 * mib),

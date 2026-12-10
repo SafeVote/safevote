@@ -14,6 +14,7 @@ LIB = ROOT / "build" / ("libsafevote.dylib" if sys.platform == "darwin" else "li
 P, N = c.c_void_p, c.c_size_t
 OUTPUTS = [c.POINTER(P), c.POINTER(N)]
 BEGIN = ("pin", "code", "handle", "credential", "seed", "choices", "evidence")
+PRESENT = ("pin", "code", "handle", "credential", "evidence")
 FINISH = ("pin", "code", "evidence", "signature")
 ARGUMENT, TOO_LARGE = 1, 2
 CONSUMED = b"refuse session.consumed"
@@ -36,6 +37,7 @@ class NativeDraft(unittest.TestCase):
         cls.f = fixture()
         cls.lib = c.CDLL(str(LIB))
         for name, args in [
+            ("present", [P, N] * len(PRESENT)),
             ("begin", [P, N] * len(BEGIN) + [c.POINTER(P)]),
             ("finish", [P] + [P, N] * len(FINISH)),
             ("cancel", [P]),
@@ -85,6 +87,24 @@ class NativeDraft(unittest.TestCase):
 
     def cancel(self, token, status=0):
         return self.reply(self.lib.safevote_draft_cancel_v1, token, status=status)
+
+    def test_presentation(self):
+        present = self.lib.safevote_draft_present_v1
+        self.assertEqual(self.reply(present, *self.arguments(PRESENT)), self.f["presentation"])
+        for field, bad, status, expected in [
+            ("pin", bytes(31), ARGUMENT, None),
+            ("pin", bytes(32), 0, b"refuse row.body-digest"),
+            ("code", bytes(32), 0, b"refuse lock.code"),
+            ("handle", bytes(32), 0, b"refuse ballot.handle"),
+            ("credential", b"", 0, b"refuse row.body-digest"),
+            ("credential", bytes(1048577), TOO_LARGE, None),
+            ("evidence", None, ARGUMENT, None),
+            ("evidence", b"", 0, b"refuse invalid-wire"),
+            ("evidence", self.f["changedEvidence"], 0, b"refuse ballot.replacement"),
+        ]:
+            with self.subTest(field=field, expected=expected):
+                args = self.arguments(PRESENT, **{field: bad})
+                self.assertEqual(self.reply(present, *args, status=status), expected)
 
     def test_independent_buffers(self):
         # Destroy the borrowed inputs. The review bytes remain caller-owned

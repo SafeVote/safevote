@@ -2,7 +2,7 @@
 // election and its two checkpoints without generating or saving a signing key.
 import assert from "node:assert/strict";
 import { decode, encode, type Value } from "../engine/cbor.ts";
-import { sha256 } from "../engine/log.ts";
+import { readCheckpoint, readNote, sha256 } from "../engine/log.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
@@ -21,6 +21,7 @@ function word(n: number) {
   return bytes;
 }
 
+const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const frame = (b: Buffer) => Buffer.concat([word(b.length), b]);
 
 export function draftFixture(): {
@@ -35,6 +36,7 @@ export function draftFixture(): {
   review: Buffer;
   submission: Buffer;
   changedEvidence: Buffer;
+  presentation: Buffer;
 } {
   const fields = definitionLines("tests/fixtures/amended-audit.txt");
   const raw = (i: number) => item(fields, i);
@@ -64,6 +66,42 @@ export function draftFixture(): {
   ]);
   const tracker = bytes(21, 3);
   assert.deepEqual(Buffer.from(sha256(signingInput)), tracker);
+  // Literal expectations for the signed replacement fixture. The amended
+  // title and display order are independent of the Lean rendering code.
+  const checkpoint = readCheckpoint(readNote(raw(47)).text);
+  const presentation = Buffer.from(
+    JSON.stringify({
+      contests: [
+        {
+          canonicalIndex: 0,
+          id: "city",
+          kind: "measure",
+          options: ["no", "yes"].map((id, canonicalIndex) => ({
+            candidateId: null,
+            canonicalIndex,
+            id,
+            kind: "choice",
+            title: id,
+          })),
+          title: "Corrected measure",
+          variation: "plurality",
+          votesAllowed: "1",
+        },
+      ],
+      definition: hex(sha256(raw(42))),
+      definitionPin: hex(raw(1)),
+      electionCode: hex(code),
+      mode: "test",
+      revision: "2",
+      root: hex(checkpoint.root),
+      size: checkpoint.size,
+      state: 2,
+      stateDigest: hex(state),
+      styleId: "west",
+      title: "Example",
+      version: 1,
+    }),
+  );
   return {
     pin: raw(1),
     code,
@@ -83,5 +121,6 @@ export function draftFixture(): {
       frame(raw(28)),
     ]),
     changedEvidence: valid,
+    presentation,
   };
 }

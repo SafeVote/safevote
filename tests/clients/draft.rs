@@ -16,12 +16,17 @@ fn main() {
         data
     };
     let [pin, code, handle, credential, seed, choices, evidence,
-         signature, review, submission, changed] = std::array::from_fn(|_| frame());
+         signature, review, submission, changed, presentation] = std::array::from_fn(|_| frame());
     assert!(input.read(&mut [0]).unwrap() == 0);
     let array = |data: Vec<u8>| -> [u8; 32] {
         data.try_into().unwrap_or_else(|_| panic!("wrong fixture width"))
     };
     let (pin, code, handle, seed) = (array(pin), array(code), array(handle), array(seed));
+    let present = |key: &[u8], packet: &[u8]| draft::present(&pin, &code, &handle, key, packet);
+    assert!(present(&credential, &evidence).unwrap() == presentation);
+    assert!(present(&credential, &changed).unwrap() == b"refuse ballot.replacement");
+    assert!(present(&[], &evidence).unwrap() == b"refuse row.body-digest");
+    assert!(matches!(present(&vec![0; 1048577], &evidence), Err(2)));
     let run = |choices: &[u8]| draft::begin(&pin, &code, &handle, &credential, &seed, choices, &evidence);
     assert!(matches!(run(&[]), Ok(Begin::Refused(r)) if r.starts_with(b"refuse ")));
     assert!(matches!(run(&vec![0; 163841]), Err(2)));

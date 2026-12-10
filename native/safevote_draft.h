@@ -20,10 +20,20 @@ typedef struct safevote_draft_v1 safevote_draft_v1;
    32-byte pins, a 32-byte voter handle and one pre-close SVA1 packet (16 MiB
    maximum). On SAFEVOTE_RESPONSE inspect the binary reply, including logical
    refusals, then release it with safevote_free_v1. No NUL terminator.
-   A successful review also sets *draft to an owned opaque handle. All other
+   Logical refusals for all calls are UTF-8 "refuse <code>".
+
+   Present verifies the account and returns the available ballot as UTF-8
+   JSON. No choices, seed or session are needed. Begin checks the inputs again. */
+int safevote_draft_present_v1(const uint8_t *definition_pin, size_t definition_pin_len,
+                              const uint8_t *election_code, size_t election_code_len,
+                              const uint8_t *handle, size_t handle_len,
+                              const uint8_t *credential, size_t credential_len,
+                              const uint8_t *evidence, size_t evidence_len,
+                              uint8_t **response, size_t *response_len);
+
+/* A successful review also sets *draft to an owned opaque handle. All other
    begin outcomes leave *draft NULL. Supply distinct output slots.
-   Review replies are "SVP1" + 32 tracker bytes + the exact signing input.
-   Logical refusals for all three calls are UTF-8 "refuse <code>". */
+   Review replies are "SVP1" + 32 tracker bytes + the exact signing input. */
 int safevote_draft_begin_v1(const uint8_t *definition_pin, size_t definition_pin_len,
                             const uint8_t *election_code, size_t election_code_len,
                             const uint8_t *handle, size_t handle_len,

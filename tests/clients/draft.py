@@ -17,9 +17,8 @@ def frame():
     return data
 
 
-pin, code, handle, credential, seed, choices, evidence, signature, review, submission, changed = (
-    frame() for _ in range(11)
-)
+(pin, code, handle, credential, seed, choices, evidence, signature, review, submission,
+ changed, presentation) = (frame() for _ in range(12))
 assert not sys.stdin.buffer.read(1)
 api = SyntheticDrafts(sys.argv[1])
 spent = b"refuse session.consumed"
@@ -36,6 +35,15 @@ def finish(d):
     return d.finish(pin, code, evidence, signature)
 
 
+assert api.present(pin, code, handle, credential, evidence) == presentation
+assert api.present(pin, code, handle, credential, changed) == b"refuse ballot.replacement"
+assert api.present(pin, code, handle, b"", evidence) == b"refuse row.body-digest"
+try:
+    api.present(pin, code, handle[:-1], credential, evidence)
+except ValueError:
+    pass
+else:
+    raise AssertionError("accepted short handle")
 assert api.begin(pin, code, handle, credential, seed, b"", evidence).startswith(b"refuse ")
 with begin() as draft:
     assert finish(draft) == submission

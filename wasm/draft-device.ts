@@ -11,7 +11,10 @@ import type * as Client from "./draft-worker.ts";
 declare global {
   var PrivateDraft: typeof Client;
 }
-type Sample = Record<Exclude<keyof ReturnType<typeof draftFixture>, "changedEvidence">, string> & {
+type Sample = Record<
+  Exclude<keyof ReturnType<typeof draftFixture>, "changedEvidence" | "presentation">,
+  string
+> & {
   wasmSha256: string;
   wasm: string;
   thread: string;

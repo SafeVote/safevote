@@ -87,14 +87,21 @@ class SyntheticDrafts:
         lib = self._client._lib
         field = [c.c_char_p, c.c_size_t]
         outputs = [c.POINTER(c.c_void_p), c.POINTER(c.c_size_t)]
+        lib.safevote_draft_present_v1.argtypes = field * 5 + outputs
         lib.safevote_draft_begin_v1.argtypes = field * 7 + [c.POINTER(c.c_void_p)] + outputs
         lib.safevote_draft_finish_v1.argtypes = [c.c_void_p] + field * 4 + outputs
         lib.safevote_draft_cancel_v1.argtypes = [c.c_void_p] + outputs
-        for fn in (lib.safevote_draft_begin_v1, lib.safevote_draft_finish_v1,
-                   lib.safevote_draft_cancel_v1):
+        for fn in (lib.safevote_draft_present_v1, lib.safevote_draft_begin_v1,
+                   lib.safevote_draft_finish_v1, lib.safevote_draft_cancel_v1):
             fn.restype = c.c_int
         lib.safevote_draft_free_v1.argtypes = [c.c_void_p]
         lib.safevote_draft_free_v1.restype = None
+
+    def present(self, definition_pin: bytes, election_code: bytes, handle: bytes,
+                credential: bytes, evidence: bytes) -> bytes:
+        """Return verified ballot JSON or raw refusal bytes without opening a session."""
+        args = _fields(definition_pin, election_code, handle, credential, evidence)
+        return self._client._call(self._client._lib.safevote_draft_present_v1, *args)
 
     def begin(self, definition_pin: bytes, election_code: bytes, handle: bytes,
               credential: bytes, seed: bytes, choices: bytes, evidence: bytes) -> Union[Draft, bytes]:
