@@ -882,6 +882,22 @@ valid records. The signed close bodies and both checkpoint sizes and
 roots agree on success. The [test](../tests/test_amended_agreement.ts)
 distinguishes a conflicting canvass decision from a different count order.
 
+### Signed times on matching records
+
+[CheckpointTrust.times](../SafeVote/Log/Times.lean) takes a proof that
+the exact note passed verification under the pinned trust. Its result
+carries the ordered cosigner indices and a proof for each signer linking
+the reported timestamp to its line, key ID and verified composite
+signature over that checkpoint. This uses the executable signature
+verifier and does not prove that a signer's clock was accurate.
+[CheckpointTimes](../tests/CheckpointTimes.lean) tests an unrelated line
+using a known name with another key ID. It cannot supply the time.
+
+[AgreementReport](../SafeVote/Format2/AgreementReport.lean) renders the
+two views only after the same comparison as the short reply. The
+[report contract](spec/checkpoint-times.md) distinguishes signing times,
+source information and freshness.
+
 ### Admission across rule changes
 
 [AdmissionReport.verify](../SafeVote/Format2/AdmissionReport.lean) binds

@@ -65,3 +65,6 @@ Different sets of valid witness signatures can attest the same record.
 Equal totals alone are insufficient. Two individually valid records that
 list the contests in opposite count order have different signed histories.
 Agreement cannot establish freshness or independence of the two sources.
+
+Use the [detailed report](checkpoint-times.md) to inspect each copy’s signed
+intake and witness times after a successful comparison.

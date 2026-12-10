@@ -145,3 +145,6 @@ Each replay checks its attachments. The comparison uses the signed entries
 and the two close bodies, without requiring all other attachments to be
 byte-identical. Obtain each copy independently. A match cannot tell the
 caller whether either source withheld a newer record.
+
+Use the [detailed report](checkpoint-times.md) to inspect each copy’s signed
+intake and witness times after a successful comparison.

@@ -88,7 +88,8 @@ theorem Matches.checkpoints (m : Matches left right) :
     ← left.tally.anchored.root, ← right.tally.anchored.root, same, m.tallyEntries]
   simpa using congrArg List.length same
 
-def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
+def compareWith (render : ∀ {m p c}, View m p c → View m p c → String)
+    (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
   require (mode ≤ 1) "invalid-arguments"
   let pin ← DefinitionReport.digest definitionPin
   let code ← DefinitionReport.digest electionCode
@@ -97,8 +98,12 @@ def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check Str
   let left ← AmendedTally.read kind pin code a
   let right ← AmendedTally.read kind pin code b
   let _ ← verify left right
-  let final := left.tally.anchored.log.checkpoint
-  return s!"agreed {Hash.Sha256.Hex.encode final.root} {final.size}"
+  return render left right
+
+def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String :=
+  compareWith (fun left _ =>
+    let final := left.tally.anchored.log.checkpoint
+    s!"agreed {Hash.Sha256.Hex.encode final.root} {final.size}") mode definitionPin electionCode input
 
 @[export safevote_lean_amended_agreement_v1]
 def reply (mode : UInt32) (input : Bytes) : String :=

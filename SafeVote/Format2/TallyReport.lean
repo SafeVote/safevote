@@ -78,7 +78,8 @@ def pair (max : Nat) (input : Bytes) : Check (Bytes × Bytes) := do
 /-- Both public packets are verified independently. A comparison is
     meaningful only after every check succeeds under the same trust pins.
     Each input has its own SVT1 budget. -/
-def agreement (mode : UInt32) (definitionPin electionCode input : Bytes) :
+def compareWith (render : ∀ {m p c}, View m p c → View m p c → String)
+    (mode : UInt32) (definitionPin electionCode input : Bytes) :
     Check String := do
   require (mode ≤ 1) "invalid-arguments"
   let expected ← pin definitionPin
@@ -88,8 +89,12 @@ def agreement (mode : UInt32) (definitionPin electionCode input : Bytes) :
   let left ← read kind expected code a
   let right ← read kind expected code b
   let _ ← Agreement.verify left.tally right.tally
-  let final := left.tally.anchored.log.checkpoint
-  return s!"agreed {Hash.Sha256.Hex.encode final.root} {final.size}"
+  return render left right
+
+def agreement (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String :=
+  compareWith (fun left _ =>
+    let final := left.tally.anchored.log.checkpoint
+    s!"agreed {Hash.Sha256.Hex.encode final.root} {final.size}") mode definitionPin electionCode input
 
 /-- The bridge prepends the two external pins to the public packet. -/
 @[export safevote_lean_tally_v1]
