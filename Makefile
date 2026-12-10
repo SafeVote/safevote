@@ -19,6 +19,7 @@ archive:
 	python3 scripts/verify-archive.py
 
 test: proofs native archive remote-test engine-test sig-test
+	"$(LAKE)" env lean --run tests/Suite.lean
 	python3 tests/test_core.py
 	python3 tests/test_remote_profile.py
 	python3 tests/test_reconcile.py
