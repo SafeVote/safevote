@@ -162,6 +162,7 @@ The [assurance notes](assurance.md) separate what is proven, what is tested and 
   - A published, signed manifest for each release, with provenance from a rebuild in CI, and a command that checks a running service against it.
   - A reproducible, signed container image. Medium. Its base images are pinned by digest. Its packages are not, and it has not been built twice and compared.
   - Not yet tried: a second machine, Linux, the container image, the Android and iOS applications.
+- **Faster CI.** Measured on the last complete runs in December 2026. The job that builds Lean and runs every test takes 26 minutes, because its steps run one after another: 8 minutes for the build, the kernel replay and the core tests, and 17 for the service, the browser journeys, the accessibility checks and the stories. As jobs side by side it would take about 10. The exhaustive model check runs when a model changes and takes 77 minutes: 16 to install the checker, which a cache would save, and an hour to visit the states, which one job for each model would share out. A push to `main` cancels the run of the push before it, so pushes close together leave no finished run. Small.
 
 ## Readiness for a real election
 
