@@ -21,7 +21,7 @@ private def reject (code : String) (test : Check Json) : IO Unit := do
   | .error actual => unless code == actual do throw (IO.userError actual)
   | .ok _ => throw (IO.userError s!"accepted a case expected to fail with {code}")
 
-def main (args : List String) : IO Unit := do
+def main : IO Unit := do
   let record ← IO.FS.lines "examples/box-1/record.ndjson"
   let pin ← IO.FS.readFile "examples/box-1/fingerprint.txt"
   let .arr #[.str "sv-box-1", config] ← accept (Json.parse record[0]!)
@@ -81,7 +81,7 @@ def main (args : List String) : IO Unit := do
   reject "noncanonical-record" (checkBodyRequest (raw.push 10))
   reject "request-limit" (checkBodyRequest (zeros (maxBytes + 1)))
   unless checkBodyResponse raw == SafeVote.Wire.render (.ok checked) do
-    throw (IO.userError "unexpected browser check result")
+    throw (IO.userError "unexpected check result")
   let firstNonces := first.selections.map (·.nonce)
   let secondNonces := second.selections.map (·.nonce)
   let openings := [firstNonces, secondNonces]
@@ -108,7 +108,3 @@ def main (args : List String) : IO Unit := do
   reject "noncanonical-record" (challengeRequest (opened.push 10))
   reject "request-limit" (challengeRequest (zeros (maxBytes + 1)))
   IO.println unsigned.compress
-  if args == ["with-check"] || args == ["with-profile"] then IO.println (checkBodyResponse raw)
-  if args == ["with-profile"] then
-    IO.println (String.fromUTF8! opened)
-    IO.println (challengeResponse opened)

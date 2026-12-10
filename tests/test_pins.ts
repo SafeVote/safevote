@@ -52,8 +52,8 @@ for (const name of workflows) {
   );
 }
 
-// Keep browser build pins aligned with the developer instructions. HACL*
-// is optional and only accepted as an already downloaded archive.
+// Check the browser toolchain and the pinned HACL* source used for the
+// disposable parity tests. Both fetched and local archives use this digest.
 const wasm = read("wasm/build.py");
 for (const name of ["LEAN", "VIR", "HACL"])
   assert.match(wasm, new RegExp("^" + name + ' = "[0-9a-f]{40}"$', "m"));

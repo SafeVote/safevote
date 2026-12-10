@@ -1,5 +1,6 @@
 """Compare Lean and the pinned HACL* adapter on synthetic native fixtures only."""
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -16,7 +17,7 @@ def test(work, archive, trials, bits):
         raise SystemExit("Use the pinned Lean toolchain")
     dist = hacl_dist(work, archive)
     test_hacl_alloc(work, dist, wide=bits == 64)
-    run("lake", "build", "safevote-reference", "SafeVote:static", "Hash:static")
+    run("lake", "build", "safevote", "SafeVote:static", "Hash:static")
     portable = dist / "portable-gcc-compatible"
     cc = [os.environ.get("CC", "cc"), "-std=c11", "-O2", "-DNDEBUG", "-D_DEFAULT_SOURCE",
           "-I" + output("lean", "--print-prefix") + "/include", f"-I{portable}",
@@ -67,25 +68,40 @@ def test(work, archive, trials, bits):
             for suffix, times in timings.items():
                 print(f"  {suffix} process ms: median {median(times):.1f}, "
                       f"range {min(times):.1f}–{max(times):.1f}", flush=True)
+        return reference
 
-    for driver in ("Seal", "AuthenticatedDraft", "Tally", "ReferenceMain"):
-        if driver == "ReferenceMain":
-            source = IR / "ReferenceMain.c"
+    for driver in ("AuthenticatedDraft", "Tally", "Main"):
+        if driver == "Main":
+            source = IR / "Main.c"
         else:
             source = work / f"{driver}.c"
             run("lake", "env", "lean", "-c", source, f"tests/{driver}.lean")
         for suffix, extra in (("lean", []), ("hacl", injected)):
             run(*leanc, "-o", work / f"{driver}-{suffix}", source, *extra, *libraries)
-        if driver != "ReferenceMain":
-            compare(driver, driver, ["with-profile"] if driver == "Seal" else [])
+        if driver != "Main":
+            compare(driver, driver, [])
             continue
-        example = ROOT / "examples/box-1"
-        pin = (example / "fingerprint.txt").read_text().strip()
-        record = (example / "record.ndjson").read_bytes()
-        for ticket in ("counted", "superseded"):
-            receipt = (example / f"{ticket}.json").read_bytes()
-            compare(ticket, driver, ["recount-with-receipt", pin], receipt + record)
-        compare("truncated", driver, ["recount", pin], record[:-1], status=1)
+
+        example = ROOT / "examples/sv2/rehearsal"
+        pin = (example / "definition.txt").read_text().strip()
+        code = (example / "election.txt").read_text().strip()
+        record = (example / "record.svt").read_bytes()
+        args = ["verify-disposition", "test", pin, code]
+        report = json.loads(compare("disposition", driver, args, record))
+        ballots = []
+        for index, position in enumerate((7, 9), 1):
+            receipt = json.loads((example / f"receipt-{index}.json").read_bytes())
+            ballots.append({"position": position, "tracker": receipt["tracker"],
+                            "revision": receipt["revision"], "counted": index == 2})
+        contests = [{"id": "city", "unknown": [], "groups": [
+            {"ballots": 1, "cells": [{"category": "voter", "unit": "ward"}], "totals": [0, 1]}]}]
+        if report["ballots"] != ballots or report["counted"] != 1 or report["contests"] != contests:
+            raise SystemExit("Unexpected ballot disposition or totals")
+        # Change the final count body without breaking framing. Both verifiers
+        # must reach the arithmetic checks before refusing the changed record.
+        changed = record[:-1] + bytes([record[-1] ^ 1])
+        if compare("changed count", driver, args, changed, status=1) != b"refuse row.body-digest\n":
+            raise SystemExit("Unexpected refusal for changed count body")
 
 
 if __name__ == "__main__":

@@ -61,7 +61,7 @@ export interface Inside {
   start: number;
   stop: number;
 }
-/** One valid record and what both verifiers must say about it. */
+/** One valid record and what Lean must report about it. */
 export interface Base {
   name: string;
   pin: string;
@@ -462,7 +462,7 @@ async function buildGenerated(seed: number, spec: Spec, pool: KeyPool): Promise<
     ...Array.from({ length: spec.absentees }, () => absentee(absent)),
   ];
   // The product's own configuration step: it sorts the roll, derives the pin and
-  // has both verifiers accept the configuration before anything is built on it.
+  // checks the configuration before anything is built on it.
   const { e, roll, trust } = await assemble(
     epoch,
     spec.manifest,

@@ -1,5 +1,5 @@
-// Project-relative esbuild inputs for the current browser reactors. The
-// historical sealing and recount clients belong only in their own tests.
+// Only these project-relative esbuild inputs belong in the two browser
+// reactors. The private and public workers share the runtime adapter.
 const draft = new Set(["wasm/draft-lifecycle.ts", "wasm/draft-thread.ts", "wasm/draft-worker.ts"]);
 const format2 = new Set([
   "wasm/format2.ts",

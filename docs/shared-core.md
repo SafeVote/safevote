@@ -94,7 +94,9 @@ An earlier Format 1 experiment used the [matching Lean VIR interpreter](https://
 
 ## Measured browser prototype
 
-Run [the browser checks](../wasm/README.md#try-it) with `make wasm-test`. The Format 2 exercise checks the guided rehearsal and receipt page. Separate Format 1 reference tests exercise the streaming reader, sealing and challenge operations against `safevote-reference`. Those tests use synthetic records and a dedicated module outside the voter site.
+Run [the browser checks](../wasm/README.md#try-it) with `make wasm-test` to exercise private Format 2 drafts and public verification. The suite also compares native Lean and Wasm on 300 signed tally cases in Node, including altered records. Use `make fuzz` for a longer comparison and `make wasm-profile` to [measure a signed recount](../wasm/README.md#profile-the-signed-recount-locally).
+
+Run `make wasm-draft-device-test` and `make wasm-tally-device-test` to check the standalone [ballot](../wasm/README.md#time-a-private-test-ballot-on-a-phone) and [tally](../wasm/README.md#test-a-signed-tally-on-a-phone) pages in desktop browsers. Measure them on the intended devices before drawing conclusions about phone performance.
 
 The separate [format 2 worker](../wasm/README.md#use-the-experimental-format-2-verifier) accepts public binary records only. It keeps one Lean instance per session and accepts one request at a time. Aborting, timing out or receiving a malformed reply ends the session. In both Chromium and WebKit the direct and worker clients matched native Lean on 483 encoding and log-entry checks and 206 Merkle decisions. The same paths agree on 11 checkpoint cases with real composite signatures and check the signed two-entry and three-entry views of the [native lock fixture](../tests/fixtures/lock.txt). The host supplies trusted worker and module bytes and an independently authenticated origin, intake key, witness list and threshold. The [13 receipt cases](../wasm/test-receipt.ts) exercise the signed entry at index two, substitutions and an authenticated leaf that fails entry decoding. Lean checks the canonical entry, path, position, note and quorum together. This establishes inclusion at that checkpoint. Freshness, consistency, ballot verification and counting remain separate.
 
@@ -302,7 +304,7 @@ from this fix.
 
 ## Historical Format 1 measurements
 
-The streaming, sealing and arithmetic experiments below used synthetic `sv-box-1` records unless a row explicitly names Format 2. “Classic” identifies the retired TypeScript implementation. The [current benchmark](../wasm/benchmark-seal.md) compares Lean builds against native Lean. Use the Format 2 measurements above for the current ballot and tally formats.
+The streaming, sealing and arithmetic experiments below used synthetic `sv-box-1` records unless a row explicitly names Format 2. “Classic” identifies the retired TypeScript implementation. The Format 1 Wasm reader, ballot client, profilers and benchmark runners have been retired. Their source and instructions remain in Git history. Use the Format 2 measurements above for the current ballot and tally formats.
 
 For the historical Format 1 streaming module, the 86,276-byte sample with three admissions gave these wall times. Each case ran once per engine with a new worker. This is a development baseline on the same Mac. Browser timings include worker startup and exclude download.
 
@@ -317,7 +319,7 @@ The module was 2,844,007 bytes, about 400 kB gzip compressed before embedding. T
 
 ### What limits speed
 
-We repeated the comparison in the browser, keeping Lean, the streaming reader, worker and test cases fixed. For this local experiment only, the runtime C++ files used `LEAN_USE_GMP` and linked a portable [GMP 6.3.0](https://gmplib.org/) static build for wasm32-wasi with assembly disabled. The [local benchmark](../wasm/README.md#repeat-the-arithmetic-experiment) takes an externally built GMP archive and discards the linked module after testing. No GMP source or artifact was added. Both builds matched native answers including the changed-total refusal.
+We repeated the comparison in the browser, keeping Lean, the streaming reader, worker and test cases fixed. For this local experiment only, the runtime C++ files used `LEAN_USE_GMP` and linked a portable [GMP 6.3.0](https://gmplib.org/) static build for wasm32-wasi with assembly disabled. The benchmark used an externally built GMP archive and discarded the linked module after testing. No GMP source or artifact was added. Both builds matched native answers including the changed-total refusal.
 
 | Same operation with GMP | Chromium 158 | WebKit 27.2 |
 | --- | ---: | ---: |
@@ -326,7 +328,7 @@ We repeated the comparison in the browser, keeping Lean, the streaming reader, w
 | Reject a changed total | 3.21 s | 3.18 s |
 | Seal two contests | 0.85 s | 0.79 s |
 
-In another run, allowing the Wasm compiler to use a single 64-bit product for two 32-bit limbs in GMP reduced the counted case to **2.07 s in Chromium and 2.00 s in WebKit**. Sealing took 0.55 s and 0.48 s respectively. Both browsers still matched native Lean on the original cases. The [expanded browser suite](../wasm/test-browser.ts) also checks all five receipt outcomes on the regular portable module, rejects forged and cross-election receipts and a wrong pin, and runs concurrent checks in isolated workers.
+In another run, allowing the Wasm compiler to use a single 64-bit product for two 32-bit limbs in GMP reduced the counted case to **2.07 s in Chromium and 2.00 s in WebKit**. Sealing took 0.55 s and 0.48 s respectively. Both browsers still matched native Lean on the original cases. The historical browser suite also checked all five receipt outcomes on the regular portable module, rejected forged and cross-election receipts and a wrong pin, and ran concurrent checks in isolated workers.
 
 Changing the arithmetic backend alone removed most of the delay. This experiment cannot separate the remaining costs of Wasm, the Lean runtime, compilation, the integer algorithms and the browser. Portable GMP still uses variable-time operations here. The numbers describe one run on a development machine. The classic TypeScript sealer took 0.35–0.36 s in Chromium and 0.27–0.33 s in WebKit over three trials. That path already had a checked configuration. The Lean operation rechecks the pin and configuration. Neither sealing measurement includes the separate local self-check.
 
@@ -334,23 +336,23 @@ The retired streaming benchmark read the 86,276-byte example in eleven chunks in
 
 ### Where the time goes
 
-Before joint exponentiation, [the developer profiler](../wasm/README.md#profile-the-core-locally) counted 82 modular powers for sealing, 101 for checking the same two-contest ballot and 373 for recounting the example without a receipt. In two Node WASI runs these took 98–99% of core time in every case. The first two workers each validated the same public election again, taking about one fifth of their core time, mostly in those powers. Preserve the independent check of the actual ballot. Evaluate sharing only a validated immutable election bound to its pin, with no marks, draws or openings retained.
+Before joint exponentiation, the retired profiler counted 82 modular powers for sealing, 101 for checking the same two-contest ballot and 373 for recounting the example without a receipt. In two Node WASI runs these took 98–99% of core time in every case. The first two workers each validated the same public election again, taking about one fifth of their core time, mostly in those powers. Preserve the independent check of the actual ballot. Evaluate sharing only a validated immutable election bound to its pin, with no marks, draws or openings retained.
 
-The portable runtime profiler separates multiplication from long division. On the M5 Max with Node 24.24.0 after joint exponentiation and before optimizing reduction, division consumed 2.07 of 2.63 core seconds sealing, 1.41 of 1.81 checking, 1.81 of 2.31 challenging and 5.64 of 7.20 recounting. This is an instrumented sample with the fixed developer inputs. It identifies a cost within modular powers, so it overlaps the timings above.
+The portable runtime profiler separated multiplication from long division. On the M5 Max with Node 24.24.0 after joint exponentiation and before optimizing reduction, division consumed 2.07 of 2.63 core seconds sealing, 1.41 of 1.81 checking, 1.81 of 2.31 challenging and 5.64 of 7.20 recounting. This is an instrumented sample with the fixed developer inputs. It identifies a cost within modular powers, so it overlaps the timings above.
 
 ### Sharing squarings in public verification
 
-The portable Wasm build computes `a^v × b^c mod p` in one pass over the public response. It shares squarings and uses a table of 16 products. Lean [proves equality](../SafeVote/Box/Joint.lean) with the original expression. Native and experimental GMP builds keep their own modular powers. The lookup depends on response digits. Use it only to verify public evidence.
+The Format 1 Wasm build computed `a^v × b^c mod p` in one pass over the public response. It shared squarings and used a table of 16 products. Lean [proves equality](../SafeVote/Box/Joint.lean) with the original expression. Native and experimental GMP builds kept their own modular powers. The lookup depends on response digits. Use it only to verify public evidence.
 
 With the 86,276-byte example and superseded receipt, two alternating pairs of uninstrumented Node 24.24.0 WASI runs on an M5 Max used **11.89 and 9.86 CPU seconds before, 6.46 and 6.42 after**. Both modules gave the expected verdict and ended at 9,306,112 linear bytes. This covers stream start through finish, excluding initialization. Load varied. The portable module grew from 2,864,990 to 2,870,965 bytes.
 
 The retired comparison harness measured thread CPU separately from elapsed time. In a separate Node 24.24.0 run on the same machine with the earlier `827fb7a` baseline and the joint product change alone (module hashes starting `a786eeb0` and `ffc01793`), the two pairs used 9.79 and 9.82 thread CPU seconds before, 6.48 and 6.41 after. Both builds also rejected the changed tally. This measures one public example. Scheduling can reverse the elapsed-time ordering under load.
 
-Before the subgroup change and without a receipt, `make wasm-profile` observed 113 single powers and 130 joint products in place of 373 single powers. During sealing, only the six public coefficient checks use the table. Opening a draft adds 14 single powers over checking it, with no extra joint lookups.
+Before the subgroup change and without a receipt, the Format 1 profiler observed 113 single powers and 130 joint products in place of 373 single powers. During sealing, only the six public coefficient checks used the table. Opening a draft added 14 single powers over checking it, with no extra joint lookups.
 
 ### Reducing public products
 
-The [public product implementation](../SafeVote/Box/Joint.lean) estimates a quotient by multiplying the high bits of the product by a fixed reciprocal. It checks the multiple before subtracting and uses an ordinary remainder when the estimate is outside its fast path. Lean proves the correction gives the exact remainder for **every** estimate. The portable verifier uses this shortcut for joint products and fixed public subgroup powers. Its branches depend on public values.
+The [public product implementation](../SafeVote/Box/Joint.lean) estimates a quotient by multiplying the high bits of the product by a fixed reciprocal. It checks the multiple before subtracting and uses an ordinary remainder when the estimate is outside its fast path. Lean proves the correction gives the exact remainder for **every** estimate. The Format 1 portable verifier used this shortcut for joint products and fixed public subgroup powers. Its branches depend on public values.
 
 On the developer recount without a receipt, the runtime probes counted 70,256 long divisions after this change, down from 121,316. Multiplications rose from 134,984 to 237,884. Two alternating uninstrumented Node 24.24.0 pairs with the superseded receipt used 6.37 and 7.67 thread CPU seconds before and 5.46 and 5.45 after on the M5 Max. Baseline load varied. Both modules refused the changed tally and matched native Lean on the original record. These samples do not predict phone latency.
 
@@ -358,7 +360,7 @@ In a second run of four alternating pairs the same change reduced thread CPU in 
 
 ### Fixed public subgroup checks
 
-For the running group, q is 2²⁵⁶ − 189. A [fixed addition chain](../SafeVote/Box/Joint.lean) computes the q-th power with 255 squarings and 12 other modular products. Lean proves equality to the original power for every base. Only public coefficients, ciphertext components and decryption shares use it in portable Wasm. The native and experimental GMP builds retain their original powers.
+For the Format 1 group, q is 2²⁵⁶ − 189. A [fixed addition chain](../SafeVote/Box/Joint.lean) computes the q-th power with 255 squarings and 12 other modular products. Lean proves equality to the original power for every base. The portable Wasm build used it only for public coefficients, ciphertext components and decryption shares. The native and experimental GMP builds retained their original powers.
 
 The following paired measurements use the superseded receipt, Node 24.24.0 and the same M5 Max. The historical harness compared modules starting `482e4a1a` and `8af40b59` by SHA-256. Both returned the native verdict, rejected the changed total and ended at 9,306,112 linear bytes.
 
@@ -384,7 +386,7 @@ Thread CPU fell 44–45% for this example. Each run ended at 9,306,112 bytes of 
 
 ### Sealing through the local check
 
-[Paired browser measurements](../wasm/benchmark-seal.md) on an Apple M5 Max used the experimental widening GMP build, two named choices and a blank per contest. Each row is one sample in seconds. Native Lean produced identical ballot bytes. Totals are rounded separately.
+Paired browser measurements on an Apple M5 Max used the experimental widening GMP build, two named choices and a blank per contest. Each row is one sample in seconds. Native Lean produced identical ballot bytes. Totals are rounded separately.
 
 | Browser | Contests | Lean seal | Lean check | Lean total | Classic total |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -404,11 +406,11 @@ After the subgroup change, the portable module (`8af40b59`) ran on the same M5 M
 
 Two more 16-contest trials per engine on a quieter machine alternated which implementation ran first. Chromium took 17.63 and 17.48 seconds with portable Wasm, and 3.99 and 3.99 with the classic path. WebKit took 15.29 and 15.30 with Wasm, and 2.63 and 2.62 with the classic path. The 16-contest samples exceed the 10-second target even on this laptop. The two tables were measured in different sessions with different loads. Compare backends in alternating runs before attributing differences to the backend.
 
-The running format caps contests at 16. These desktop samples leave the draft’s larger phone workloads untested. Prioritize the modular arithmetic backend and measure verification separately from secret operations.
+Format 1 capped contests at 16. These desktop samples leave the draft’s larger phone workloads untested. Prioritize the modular arithmetic backend and measure verification separately from secret operations.
 
 ### Reusing the two public bases
 
-In the running format, every selection uses the same generator and election key. The [experimental Lean sealer](../SafeVote/Box/FixedBase.lean) builds two tables once per ballot. Each table has 128 rows, one per two bits of a 256-bit exponent. Every ordinary scalar reads all rows in order. The [simulated proof identity](../SafeVote/Box/Simulated.lean) uses the known opening to express the other branch in terms of those same two bases. This removes powers of fresh ciphertexts from preparation. The local check still verifies the public ballot independently, without the opening.
+In Format 1, every selection uses the same generator and election key. The [experimental Lean sealer](../SafeVote/Box/FixedBase.lean) builds two tables once per ballot. Each table has 128 rows, one per two bits of a 256-bit exponent. Every ordinary scalar reads all rows in order. The [simulated proof identity](../SafeVote/Box/Simulated.lean) uses the known opening to express the other branch in terms of those same two bases. This removes powers of fresh ciphertexts from preparation. The local check still verifies the public ballot independently, without the opening.
 
 These are single uninstrumented runs of the retired fixed-base benchmark on the M5 Max, in seconds. All four unsigned ballots matched native Lean byte for byte. The timings include the unchanged local check. The classic measurements ran in the same benchmark. The earlier portable results above came from separate sessions.
 
@@ -421,15 +423,15 @@ These are single uninstrumented runs of the retired fixed-base benchmark on the 
 
 The fixed-base profiler used a different, fixed two-contest fixture with seven selections. At sealing it counted 64 standalone powers and 32,456 long divisions on the baseline, then 4 and 6,389 with the experiment. The independent check stayed at 38 joint products, 20 subgroup checks and 9,638 divisions in both runs.
 
-The long ballot meets the 10-second target in these two desktop samples. Its public check now takes about twice as long as preparation. Repeat on phones and isolate the cost of joint products, subgroup checks and repeated election validation. Preserve the independent check. [Output equality](assurance.md#ballot-preparation) leaves timing leakage unresolved. The selection, reduction and runtime arithmetic can still vary with private values. Keep this experiment out of voter builds.
+The long ballot met the 10-second target in these two desktop samples. Its public check took about twice as long as preparation. These measurements leave phone performance open. Preserve the independent check. [Output equality](assurance.md#ballot-preparation) leaves timing leakage unresolved. The selection, reduction and runtime arithmetic can still vary with private values. Keep this experiment out of voter builds.
 
 ### Four-way public response check
 
-Each public response has two 256-bit exponents. The [four-way check](../SafeVote/Box/Comb.lean) reads four bits at a time from each, spaced 64 bits apart. A table contains the 16 possible products for one base. This reduces each joint scan to 64 squarings and 128 other modular products, plus table setup. The [subgroup calculation](../SafeVote/Box/Joint.lean) yields the shifted ciphertext bases for four additional products per component. The portable build prepares one election-key table per ballot, shared across all its contests. It discards the table at the end of that ballot. The public ballot check still verifies every proof independently of the secret opening.
+Each public response has two 256-bit exponents. The [four-way check](../SafeVote/Box/Comb.lean) reads four bits at a time from each, spaced 64 bits apart. A table contains the 16 possible products for one base. This reduces each joint scan to 64 squarings and 128 other modular products, plus table setup. The [subgroup calculation](../SafeVote/Box/Joint.lean) yields the shifted ciphertext bases for four additional products per component. The portable build prepared one election-key table per ballot, shared across all its contests. It discarded the table at the end of that ballot. The public ballot check still verifies every proof independently of the secret opening.
 
-[Lean selects the verifier](../SafeVote/Box/Verifier.lean) by target through a kernel-checked equality. The native build keeps the original arithmetic. The [developer profiler](../wasm/README.md#profile-the-core-locally) observes seven public checks but one key table on a two-contest ballot and 21 checks with three tables on the recount. There are no comb checks during private sealing. Repeat the valid and invalid workloads on physical devices.
+[Lean selects the verifier](../SafeVote/Box/Verifier.lean) by target through a kernel-checked equality. The native build keeps the original arithmetic. The retired profiler observed seven public checks but one key table on a two-contest ballot and 21 checks with three tables on the recount. The profiler observed no comb checks during private sealing.
 
-[Extracting the four public bits](../SafeVote/Box/Comb.lean) by shifts and masks has a separate compiler equality. On the seven-selection fixture, the first comb implementation made 15,401 long divisions during the independent check and 57,093 in the three-ballot recount. With bit extraction and lazy initialization those counts fell to 3,350 and 19,974. No standalone powers run at startup. The first public selection now pays for the shared inverse.
+[Extracting the four public bits](../SafeVote/Box/Comb.lean) by shifts and masks has a separate compiler equality. On the seven-selection fixture, the first comb implementation made 15,401 long divisions during the independent check and 57,093 in the three-ballot recount. With bit extraction and lazy initialization those counts fell to 3,350 and 19,974. No standalone powers ran at startup. The first public selection paid for the shared inverse.
 
 Four alternating pairs compared the prior portable module (`cac0f800`) with the shared-key, shift-and-mask module (`57734883`) on an M5 Max running Node 24.24.0. The synthetic 86,276-byte record with a superseded receipt took 3.53, 3.52, 3.49 and 4.72 thread CPU seconds before and 2.89, 2.89, 2.88 and 3.24 after. The fourth pair ran under heavier load. Each pair used 17–31% less thread CPU. These timings exclude initialization. Wasm linear memory at exit grew by one 64 KiB page to 9,371,648 bytes. Both modules returned the native verdict and refused the altered total.
 
@@ -474,11 +476,10 @@ uses base 3 to exercise exponent words, since powers of −1 only check
 parity. These tests supplement the model. Review the adapter's C calls,
 memory, and the path from the verified source to each binary separately.
 
-A [disposable experiment](../wasm/README.md#test-the-hacl-power-operation)
-calls [HACL*'s 4096-bit operation](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/dist/portable-gcc-compatible/Hacl_Bignum4096_32.h)
+An earlier Format 1 experiment called [HACL*'s 4096-bit operation](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/dist/portable-gcc-compatible/Hacl_Bignum4096_32.h)
 for standalone powers modulo the group prime. The [adapter](../wasm/benchmark-hacl.c)
 checks the base and uses a fixed 256-bit exponent bound. The portable Lean
-joint products and subgroup chain still handle public proofs. The two builds
+joint products and subgroup chain handled public proofs in that experiment. The two builds
 agreed with native ballot bytes on the same synthetic inputs on an M5 Max.
 Each cell is one uninstrumented run in milliseconds. The builds ran separately.
 
@@ -494,23 +495,22 @@ run all 64 standalone sealing powers used the adapter. Joint products took
 66% of the local check and the subgroup chain another 25%. The experimental
 module was 2,894,022 bytes (SHA-256 prefix `04be4ad9`).
 
-With `--hacl-public`, the profiler counted 82 adapter calls for sealing,
+In a separate Format 1 build that also used HACL* for public powers, the profiler counted 82 adapter calls for sealing,
 101 for checking, 115 for challenge and 362 for recount. Eleven non-group
 powers remained on Lean in the recount. The uninstrumented 16-contest
 times were 13.405 seconds in Chromium and 7.284 in WebKit. Five contests
 took 2.938 and 4.749 seconds respectively. Concurrent builds also slowed
-the controls. Repeat in alternating order on an idle device before choosing
-between the two experiments.
+the controls. These runs do not establish which variant was faster.
 
 The upstream constant-time scope covers the exponent in that primitive.
 It does not cover conversion from Lean integers, proof construction, the
 compiler, the browser or the complete secret path. The C implementation still needs
 to be linked to the mathematical model above. Review those boundaries and
-repeat on phones before considering deployment. Only the [dedicated comparison builds](../wasm/README.md#compare-hacl-with-the-portable-and-native-builds) exercise HACL* on Format 2 inputs.
+repeat on phones before considering deployment. Run `make wasm-hacl` to [compare the HACL* and portable builds](../wasm/README.md#test-the-hacl-power-operation) on Format 2 private drafts and public records.
 
 ### Paired backend measurements
 
-On 10 December 2026 an Apple M5 Max ran the [paired browser test](../wasm/README.md#compare-hacl-with-the-portable-and-native-builds).
+On 10 December 2026 an Apple M5 Max ran the historical Format 1 browser comparison.
 Each pair alternated which implementation ran first. Both used the
 same synthetic box-1 marks and draws, fresh pages and workers. Every
 unsigned ballot matched the native reference bytes. The portable module
@@ -529,10 +529,10 @@ Concurrent tests affected timing. Individual 16-contest HACL* totals
 ranged from 7.06 to 12.14 seconds across the two engines. Repeat on
 idle physical phones before deciding whether the 10-second budget holds.
 
-The [native experiment](../wasm/test-native-hacl.py) timed whole fixture
+The [current native comparison](../wasm/test-native-hacl.py) exercises Format 2 drafts, tallies and the signed rehearsal, including a changed count. The older measurements below timed whole fixture
 programs including startup, checks and refusals. These times cannot be
 compared to one browser ballot. Each row gives the median of four pairs.
-Each word width had its own control run. The test checks nonzero dispatch
+Each word width had its own control run. The test checked nonzero dispatch
 counts and identical stdout and exit status for each pair.
 
 | Native fixture | HACL* word size | Lean with GMP | Lean with HACL* |

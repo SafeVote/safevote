@@ -1,6 +1,4 @@
-// One fuzz case under construction, and the fuzzer's own opinion of it. The
-// opinion is a third reading of docs/box-wire.md, used only to notice when the
-// two verifiers agree with each other but not with the document.
+// Track each edit and the result expected under docs/box-wire.md.
 import type { Base, Summary } from "./corpus.ts";
 import { worldOf } from "./corpus.ts";
 import {
@@ -28,7 +26,7 @@ export interface Change {
   effect: Effect;
 }
 
-/** A record under edit, from parsed rows down to the bytes both verifiers read. */
+/** A record under edit, from parsed rows down to the bytes Lean reads. */
 export interface Doc extends Board {
   base: Base;
   /** A valid record of another election, to borrow rows from. */
@@ -156,7 +154,7 @@ export async function admissible(doc: Doc): Promise<boolean> {
   return true;
 }
 
-/** The summary both verifiers should give a record believed valid. */
+/** The summary Lean should give a record believed valid. */
 export async function expectedSummary(doc: Doc): Promise<Summary | undefined> {
   // Without the ballots' contents only an unchanged set of admissions is known.
   if (!doc.world) return doc.pin === doc.base.pin ? doc.base.summary : undefined;

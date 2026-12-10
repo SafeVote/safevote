@@ -1,32 +1,26 @@
 # SafeVote in WebAssembly
 
-The Format 2 voter site and developer rehearsal run two portable Lean modules. [`draft.wasm`](#private-format-2-review) prepares private test ballots and [`format2.wasm`](#use-the-experimental-format-2-verifier) checks public evidence. The TypeScript adapters handle requests and replies. Lean applies the election rules. Lake emits C and the WASI SDK compiles it with the Lean runtime and single-threaded shims. Separate benchmarks and browser parity tests share the `sv-box-1` ballot and recount definitions with `safevote-reference`. They compare portable arithmetic with [pinned HACL*](#test-the-hacl-power-operation) for bounded 4096-bit group powers.
-
-## Incremental builds
-
-`make dev-cores` builds the public verifier and private draft modules in sequence because they share a compiler cache. Each has its own Lean entry point and C adapter. A change to either adapter rebuilds only its module. Changes to shared arithmetic rebuild both. The historical record reader, sealing adapter and HACL* test probes are outside the current build inputs.
-
-To see what an edit would rebuild without changing the files, run `make -n -W wasm/draft.c dev-cores` after a successful build. Only the draft command should appear. With `wasm/driver.c` in its place, neither current module should rebuild.
+SafeVote runs two Lean modules in the browser. [`draft.wasm`](#private-format-2-review) prepares a private test ballot. [`format2.wasm`](#use-the-experimental-format-2-verifier) checks the public record and recounts the election. The TypeScript adapters pass requests and replies between the page and the workers. Lean applies the election rules.
 
 ## Try it
 
-Run `make dev` for a temporary synthetic election or `make receipt` to build [the offline receipt checker](../ui/receipt/README.md) for use from disk. The first build downloads pinned dependencies. The local rehearsal embeds the portable `draft.wasm` and `format2.wasm` modules and their workers in one script. The offline checker embeds only the public format 2 module. If a worker cannot start, the operation fails.
+Run `make dev` for a temporary election or `make receipt` to build [the offline receipt checker](../ui/receipt/README.md). The rehearsal bundles both modules and their workers in one script. The offline checker needs only the public verifier. If a worker cannot start, the operation fails.
 
-`make web` builds the [four Format 2 interfaces](../docs/development.md#pick-a-starting-point). For `sv-box-1` testing, `make wasm` builds the portable reactor in `build/wasm/` and `make wasm-hacl` builds the HACL* reactor in `build/wasm-hacl/`. Both keep their license notices alongside the module.
+| Goal | Command |
+| --- | --- |
+| Build both portable Format 2 modules | `make wasm` |
+| Build the [four web interfaces](../docs/development.md#pick-a-starting-point) | `make web` |
+| Check both modules, the receipt checker and the rehearsal in Chromium and WebKit | `make wasm-test` |
+| [Compare HACL* and portable arithmetic](#test-the-hacl-power-operation) in both browsers | `make wasm-hacl` |
+| [Profile a signed recount](#profile-the-signed-recount-locally) in Node | `make wasm-profile` |
 
-For the full check set `CHROMIUM` to a Chromium-family executable, run `make browser-engines` once for WebKit and run `make wasm-test`. It checks offline native parity, cancellation and refusal cases, then exercises the receipt checker and developer rehearsal in both engines. The browser accepts only the expected WASI imports. The Format 1 streaming test allows one chunk in flight per worker. The Format 2 public worker accepts one request at a time and can serve multiple requests in a session. Served scripts cover their embedded modules with integrity checks. Local files need separate authentication.
+Run [the edited-record tests](../tests/fuzz/README.md) for a longer comparison of signed tallies. For browser tests, set `CHROMIUM` to a Chromium-family executable and run `make browser-engines` once for WebKit. The tests check agreement with native Lean, refusal cases and cancellation. The public worker processes one request at a time and can serve multiple requests per session. Served scripts cover embedded modules with integrity checks. Authenticate local files separately.
 
-### Format 1 reference tests
+For measurements on a phone, use the [private draft](#time-a-private-test-ballot-on-a-phone) or [signed tally](#test-a-signed-tally-on-a-phone) page.
 
-For Format 2 device tests, use the [private draft](#time-a-private-test-ballot-on-a-phone) or [signed tally](#test-a-signed-tally-on-a-phone) page. The following streaming and sealing tests exercise the separate `sv-box-1` module.
+## Incremental builds
 
-Run `make wasm-seal-benchmark` to [time ballot preparation and the proof check](benchmark-seal.md) in a desktop browser. For a side-by-side test on a device, `make wasm-hacl-compare` builds and checks [two offline HACL* and portable comparisons](benchmark-seal.md#compare-hacl-with-portable-lean).
-
-The [whole-election tests](test-limits.ts) stream a synthetic roll of 2,048 keys, three admissions and one replacement through the offline worker. The record exceeds 1 MiB even before the last key. Each browser must match native Lean on the totals, short and overfull rolls, a changed last key, a premature cast and a row after the tally. Separately pinned headers test zero, the maximum unsigned 32-bit roll size and one above it. The maximum declaration alone must end with an incomplete roll. [Lean checks the admission guard](../tests/RecountLimits.lean) at the last available slot and after it fills, without constructing billions of ballots.
-
-The 1 MiB cap applies to each line. The recount client sets no whole-stream byte or time budget by default. The roll and latest ballots consume memory as the election grows. Memory exhaustion can trap at or below the module’s 256 MiB linear memory ceiling. Before real use, measure realistic roll sizes, turnout, replacements and contest widths on the target phones, set per-device budgets and check cancellation and failure without a partial verdict.
-
-See the [backend decision and remaining review](../docs/shared-core.md).
+Lake emits C and the WASI SDK compiles it with the Lean runtime and single-threaded shims. The two modules build in sequence because they share a compiler cache. Each has its own Lean entry point and C adapter. After a successful build, `make -n -W wasm/draft.c wasm` should show only the draft command. Changes to shared arithmetic rebuild both modules.
 
 ## Private Format 2 review
 
@@ -151,7 +145,7 @@ python3 wasm/build.py --draft
 
 For an existing installation, set `LEAN4_SRC` and `LEAN_VIR_SRC` to clean source checkouts at the revisions below and `WASI_SDK_PATH` to the unpacked SDK directory. The local SDK is trusted. The build checks its version file. The archive digest check runs only on downloads. `WASM_JOBS` controls parallel compilation, defaulting to the smaller of ten or the host CPU count.
 
-These commands produce `build/wasm/format2.wasm` and `build/wasm/draft.wasm` with license files beside them. Running `python3 wasm/build.py` without a module flag builds the separate Format 1 reference module `build/wasm/safevote.wasm`. The script prints the SHA-256 of each result. To compare builds, run the build twice from clean checkouts at the same SafeVote commit with the same toolchain and compare the reported digests. Files are compiled into a fresh temporary directory each time. A failed compile or link leaves the previous binary in place.
+These commands produce `build/wasm/format2.wasm` and `build/wasm/draft.wasm` with license files beside them. Without a module flag, `python3 wasm/build.py` defaults to the portable public verifier (`--format2`). The script prints the SHA-256 of each result. To compare builds, run the build twice from clean checkouts at the same SafeVote commit with the same toolchain and compare the reported digests. Files are compiled into a fresh temporary directory each time. A failed compile or link leaves the previous binary in place.
 
 The generated Lean C files use `LEAN_EMSCRIPTEN` solely for the pinned
 header’s wasm32 scalar layout. The runtime and link target remain WASI.
@@ -422,8 +416,8 @@ needed.
 
 ### Profile the signed recount locally
 
-Run `python3 wasm/build.py --fetch --profile-tally` with the pinned Node
-version. The build preserves function names in a temporary Wasm module,
+Run `make wasm-profile` with the pinned Node version. It uses
+`python3 wasm/build.py --fetch --profile-tally`. The build preserves function names in a temporary Wasm module,
 runs [one public fixture](profile-tally.ts) twice in local V8 and discards
 the module. Both replies must match the native CLI byte for byte.
 Only the second call is sampled. The report counts a function at most
@@ -482,152 +476,31 @@ position. The reported elapsed times are diagnostic samples.
 
 The [binary client test](test-format2.ts) checks the direct and worker clients in the same offline engines. Only local Blob worker scripts may load. [Lifecycle tests](test-format2-worker.ts) exercise cancellation, timeouts, stale replies and termination. It compares the encoding vectors, additional log-entry checks and all inclusion and consistency decisions with native Lean. It also checks unsupported operations, out-of-range arguments and a module with the wrong ABI.
 
-The temporary module exposes just the two test readers and their runtime support. It is deleted after the test and leaves the Format 2 voter modules and the legacy `build/wasm/safevote.wasm` untouched.
-
-## Profile the core locally
-
-For the Format 1 reference module, run `make wasm-profile` with Node 24 and the [build prerequisites](#build). This creates a temporary instrumented module, checks the fixed public example against native Lean in fresh Node WASI workers and deletes the module. It leaves the regular reactor untouched. Only this build links [the probes](profile.c). The browser test rejects their import and the browser worker cannot satisfy it. There is no runtime switch, telemetry or voter input.
-
-[The harness](profile.ts) prints one JSON row each for sealing, checking, challenging and recounting. Times are milliseconds. The portable build counts standalone modular powers, joint products, subgroup checks, four-way selection checks and election-key tables separately.
-
-| Fixture | Powers | Joint products | Subgroup checks outside the comb | Comb checks | Key tables |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Seal | 64 | 6 | 6 | 0 | 0 |
-| Check body | 5 | 10 | 6 | 7 | 1 |
-| Challenge | 19 | 10 | 6 | 7 | 1 |
-| Recount | 51 | 46 | 20 | 21 | 3 |
-
-One comb check replaces four joint products and two subgroup checks. The table count detects accidental recomputation per contest or selection. The `initPowCalls` probe requires zero powers at startup. The generator and inverse tables initialize on first use. GMP and the all-power HACL* comparison use standalone powers throughout. The regular HACL* experiment uses the portable public checks. `arithmeticMs` includes `combMs` and `keyTableMs`. The former includes the full selection decision, including its hash, with separately timed nested powers subtracted to avoid double counting. These probes see calls across object files. Recheck the instrumentation if moving or inlining those functions. `trustMs` measures election validation in the first three operations. Its `trustPowMs` is already counted in both totals. The stream takes another path, so its trust fields are null. `launchMs` ends at worker startup, `compileMs` includes WASI setup and `initMs` includes instantiation and Lean initialization. `wallMs` also includes worker script loading, copies and result checks. Linear memory at exit excludes host memory. Probe overhead and scheduling affect every timing.
-
-For the portable backend, `limbs` times the Lean runtime’s multi-precision multiplication and division calls from `mpz.cpp` across the whole operation. Inner products used by long division count only as division. For the fixed portable recount, the harness requires more than five times as many products as divisions to catch a lost reciprocal reduction or repeated full-width bit extraction. These times overlap the power and trust timings. **Do not add them together.** The probes pass only start and stop codes, and never operands, widths or addresses. The experimental GMP build bypasses those routines and reports `null`. The probes add two host calls per measured operation, so use uninstrumented modules for speed comparisons.
-
-For browser timings, run the [synthetic ballot benchmark](benchmark-seal.md). For a local GMP tree prepared below, `python3 wasm/build.py --benchmark-gmp "$GMP" --profile` runs just the Node profile. After `make build reference-cli browser-install browser-engines`, use `--benchmark-contests 16` in place of `--profile` to time sealing and proof checking in each browser.
-
-Use `--benchmark-trials N` with `--benchmark-contests` for 1 to 20 trials per size and engine. Add `--compare-portable` to alternate the selected and portable Wasm builds on fresh pages with identical synthetic inputs. Build the portable control first with `make wasm`. Run `--profile` separately.
-
-### Compare the public check
-
-The portable Format 1 reference build selects the [four-way public response scan](../SafeVote/Box/Comb.lean) through [Lean's compiler equality](../SafeVote/Box/Verifier.lean). Run `make wasm-profile` to check operation counts and `make wasm-test` for browser parity. Public table indices depend on proof responses. Never use this path with secret scalars.
+The disposable encoding module exposes just the two test readers and their runtime support. The build removes it after testing and leaves both portable modules in place.
 
 ## Test the HACL* power operation
 
-For the Format 1 reference module, `make wasm-hacl` fetches and checks the archive automatically. The builder probes conversion, bounds and allocation failures before emitting `build/wasm-hacl/safevote.wasm`. The additional commands here build temporary modules for profiling and comparison only. Use synthetic records.
+Run `make wasm-hacl` with the [build](#build) and browser prerequisites above. The builder uses `--fetch --hacl-web` to compile temporary versions of the public verifier and private draft module with HACL* arithmetic for bounded 4096-bit group powers. It passes each module over standard input to the corresponding [public](test-format2.ts) or [draft](test-draft.ts) suite in Chromium and WebKit. Separate probes check [word conversions and bounds](test-hacl.ts) and [allocation failures](test-hacl-alloc.ts). The portable files in `build/wasm/` stay unchanged.
 
-Run `make wasm-test wasm` first, then point `HACL` at an external copy of
-[the pinned source archive](https://codeload.github.com/hacl-star/hacl-star/tar.gz/f557259007db9933442dde10aa995c1b00bd3446).
-The builder checks SHA-256
-`194ea0fe7e79b2a3f385712f9e47258a4a138a3633358a689ce0a52937efd4f4`
-before extracting any files. Each command builds a fresh module.
-
-```sh
-python3 wasm/build.py --benchmark-hacl "$HACL"
-python3 wasm/build.py --benchmark-hacl "$HACL" --profile
-python3 wasm/build.py --benchmark-hacl "$HACL" --benchmark-contests 16 --benchmark-contests 5
-```
-
-Add `--hacl-public` to any of those commands to measure the alternative
-that also sends public subgroup checks and both factors of each public
-product through the adapter. The profiler verifies the exact dispatch
-counts for both alternatives.
-
-The first compares all 128 base word positions, eight exponent word positions
-and eight arithmetic boundary cases with Lean. It checks that an oversized
-base or exponent traps, then runs the two offline browser suites. The second counts
-calls on fixed synthetic inputs. The third times sealing and proof checking
-without instrumentation. See [measurements and limitations](../docs/shared-core.md#fixed-width-powers).
+The [paired check](test-hacl-pair.ts) compares each temporary module with its portable counterpart in both browsers. It requires distinct module digests and matching export names and kinds. For the public verifier it checks a signed tally and refusal of an altered total. For the private module it checks the signed draft review and completed submission. The reported times describe one worker trial per build. Matching these fixtures establishes neither general equivalence nor constant-time execution.
 
 ### Compare HACL* with the portable and native builds
 
-Use the same pinned archive and prerequisites as above. These commands
-run only synthetic fixtures. The two Format 2 commands pass an isolated
-module to the existing Chromium and WebKit tests over standard input.
-They never replace the modules used by the voter or practice page.
+For a single browser suite, set `HACL` to the path of the [pinned source archive](https://codeload.github.com/hacl-star/hacl-star/tar.gz/f557259007db9933442dde10aa995c1b00bd3446). The builder checks SHA-256 `194ea0fe7e79b2a3f385712f9e47258a4a138a3633358a689ce0a52937efd4f4` before extraction. After building the portable modules and installing the browser dependencies, choose either command.
 
 ```sh
-python3 wasm/build.py --benchmark-hacl "$HACL" --benchmark-contests 2 --benchmark-trials 4 --compare-portable
-python3 wasm/build.py --benchmark-hacl-draft "$HACL"
 python3 wasm/build.py --benchmark-hacl-format2 "$HACL"
+python3 wasm/build.py --benchmark-hacl-draft "$HACL"
+```
+
+The separate [native experiment](test-native-hacl.py) compares 32-bit or 64-bit HACL* words with ordinary Lean on Format 2 draft and tally fixtures. It also checks the signed rehearsal record against both saved receipts and requires the same refusal after changing the count body. It redirects group powers only in temporary programs. Each run must report HACL* calls and match the native output and exit status. Timings include startup and fixture validation.
+
+```sh
 python3 -B wasm/test-native-hacl.py "$HACL" --bits 32 --trials 4
 python3 -B wasm/test-native-hacl.py "$HACL" --bits 64 --trials 4
 ```
 
-`--compare-portable` adds the portable control from `make wasm` to a desktop sealing benchmark.
-Each pair alternates which backend goes first. Check the two module
-digests and the ballot digest when comparing runs. Each run seals a
-fresh synthetic ballot and verifies it against native bytes.
-
-The [native test](test-native-hacl.py) compiles the generated Lean
-`Profile.Crypto` module in a temporary directory. Only this copy
-redirects group powers. It compares complete fixture programs, including
-startup, validation and refusal tests. Every run must report nonzero
-HACL* calls and agree with ordinary Lean on stdout and exit status.
-The normal client libraries remain unchanged. Run on an idle host for
-performance decisions. The [review](../docs/shared-core.md#hacl-context-and-buffer-review)
-describes the separate allocation tests and limits of the timing claims.
-
-## Repeat the arithmetic experiment
-
-The [comparison](../docs/shared-core.md#what-limits-speed) changed the Lean runtime's integer backend while keeping the protocol and the tests fixed. This experiment is local and optional. It requires the two browsers above, a host C compiler, GNU Make and a separately obtained [GNU MP 6.3.0 source archive](https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz) with SHA-256 `a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898`. Check the archive before extracting. The script trusts the local header and static library. Review upstream terms before distributing anything linked with them.
-
-First run `make wasm-test` for the portable Format 1 baseline. From the project root set `GMP` to an absolute path to a fresh, extracted source tree outside the repository. Then run
-
-```sh
-sdk="${WASI_SDK_PATH:-$PWD/build/wasm-deps/wasi-sdk}/bin"
-(
-  cd "${GMP:?set GMP to the extracted source tree}" || exit 1
-  CC="$sdk/clang" AR="$sdk/ar" NM="$sdk/nm" RANLIB="$sdk/ranlib" \
-    CFLAGS="-O3 -DNDEBUG -D_WASI_EMULATED_SIGNAL" LDFLAGS="-lwasi-emulated-signal" \
-    ./configure --host=wasm32-unknown-wasi --disable-assembly --disable-shared --enable-static --disable-fft &&
-    make -j4
-) && python3 wasm/build.py --benchmark-gmp "$GMP"
-```
-
-For the faster comparison use a second fresh source tree with 32-bit limbs and zero nail bits. In that tree create `flags.h` with the following contents. The hook lets the compiler emit one widening product using Wasm integer multiplication.
-
-```c
-#if defined(__wasm32__)
-#define UDWtype unsigned long long
-#define __umulsidi3(u,v) ((unsigned long long)(unsigned int)(u)*(unsigned int)(v))
-#endif
-```
-
-Point `GMP` at this second directory and repeat the commands with `-include $PWD/flags.h` appended inside the double quotes of `CFLAGS`. Check the generated `gmp.h` for `GMP_LIMB_BITS 32` and `GMP_NAIL_BITS 0` before using this configuration.
-
-The build links the test module in a temporary directory, runs the same native comparisons and timings in both engines and discards the module. It leaves the website and regular Wasm file untouched. Repeat on an idle machine to estimate variance. Neither backend establishes constant-time behavior.
-
-## Calling the module
-
-This section describes the Format 1 reference module `safevote.wasm` and its JSON and streaming interface. For Format 2 use the [public verifier](#use-the-experimental-format-2-verifier) or [private draft](#private-format-2-review).
-
-The [reference client](client.ts) accepts an optional byte budget for one public record. Existing callers can omit the sixth argument.
-
-```ts
-const reply = await recount(wasm, pin, publicBytes, receipt, signal, maxRecordBytes)
-```
-
-`maxRecordBytes` must be a nonnegative safe integer. It counts raw public bytes, including every LF. The optional private receipt has its own 1 MiB line cap. A record exactly at the budget still needs EOF and must pass every Lean check. The client rejects an invalid budget with `invalid-record-budget`. It rejects a known oversized array before worker startup, or an oversized source chunk before copying any part of it, with `record-budget-exceeded`. Neither failure supplies a verdict.
-
-A byte budget cannot bound the time spent waiting for the next chunk, empty chunks or proof checking. Pass an `AbortSignal` to the client and to the source of any network reads. Cancellation terminates the worker and requests iterator cleanup without waiting for pending reads or cleanup promises. A source that ignores cancellation may keep doing work. Bound the source’s own allocations and choose a deadline appropriate to the device.
-
-Use a worker with its own instance. Provide the WASI Preview 1 imports required by the pinned runtime, including a cryptographic `random_get`. Fail closed on an unsupported operation and retire a worker that traps. The host owns the worker lifetime and deadline. The runtime stubs have no heartbeat or native stack monitor.
-
-1. Call `_initialize()` once, then require `start() == 1`.
-2. Allocate inputs using `malloc`. Copy each byte buffer into linear memory. Refresh the JavaScript memory view after any call that could grow memory.
-3. Follow the sequence below. For each nonzero result pointer, copy the borrowed NUL-terminated UTF-8 JSON response before calling another operation. Parse its `ok` field and handle refusals.
-4. Free the input buffers once with `free`. The module manages the output pointer. Clear sensitive host buffers and discard the sealing worker after use. Lean can make internal copies, so clearing the input alone cannot establish memory erasure.
-
-| Export | Input and result |
-| --- | --- |
-| `stream_start(pin, ticket)` | Start a recount, discarding any unfinished one. Pass the independently obtained, NUL-terminated lowercase hexadecimal election pin. Set `ticket` to 1 for a receipt check or 0 otherwise. Return zero on success or a refusal pointer. |
-| `stream_feed(raw, length)` | Supply up to 65,536 bytes per call. An empty chunk is allowed. If checking a receipt, send its canonical private line with one LF first. Then send the exact public NDJSON, including its final LF. Lines may span chunks. Return zero on success or a refusal pointer. |
-| `stream_finish()` | Signal EOF and return the [recount response](../docs/box-wire.md) or refusal pointer. |
-| `check_body(raw, length)` | Pass `["safevote-1","box-check-body",[pin,config],unsignedBody]` as canonical UTF-8 JSON. Lean rechecks the configuration, contest bindings and proofs and returns the ordered ciphertexts. Never include marks or opening nonces. |
-| `challenge(raw, length)` | Pass `["safevote-1","box-challenge",[pin,config],[unsignedBody,marks,openings]]` locally. Marks are decimal strings. Each contest has one 32-byte lowercase hex nonce per selection, including the blank. Success returns the operation name and election pin. Discard the draft and its openings after a challenge. |
-| `seal(raw, length)` | Supply a private canonical JSON request as specified by [the sealer](../SafeVote/Box/Seal.lean). The host provides independent fresh randomness. Return the unsigned public ballot or an error. Keep the request on the local device. |
-
-A refusal or finish ends the stream. Calling feed or finish without an active stream traps. Only a successful finish verifies the record. The [adapter](BrowserRecount.lean) keeps the [CLI reader](../SafeVote/Box/Stream.lean) between calls. It retains the current partial line (up to 1 MiB) and verification state. The host can reuse a single input buffer and read the record incrementally. The module has a 256 MiB linear memory ceiling including its 8 MiB stack. Exhaustion can trap, so the host must treat an interrupted check as inconclusive.
-
-The [sealing adapter](BrowserSeal.lean) executes deterministic Lean code with variable-time integer operations. This is research software for synthetic elections.
+See the [allocation tests and limits of the timing claims](../docs/shared-core.md#hacl-context-and-buffer-review). [Historical Format 1 measurements](../docs/shared-core.md#historical-format-1-measurements) used a different reader and ballot format. Use the current Format 2 device tests to assess performance on a target phone.
 
 ## Pinned inputs and attribution
 

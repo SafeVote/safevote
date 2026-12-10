@@ -2,7 +2,6 @@
 // re-sign. The fuzzer uses it to build valid base records and then to repair a
 // record after an edit, so that the edited rule is the only one left to object.
 // It reuses the host group and hash layouts to construct synthetic inputs.
-// Native and Wasm recounts both run the Lean verifier.
 import { B, W } from "../../remote/shared.ts";
 import type { BitWire, Bytes, Ciphertext, GroupWire, ProofWire } from "../../remote/shared.ts";
 import type { Rng } from "./prng.ts";
@@ -42,7 +41,7 @@ export interface World {
   /** Guardian indexes that decrypt a rebuilt tally, in order. */
   pair: number[];
 }
-/** A record under edit, with the pin both verifiers will be given. */
+/** A record under edit, with the pin given to the verifier. */
 export interface Board {
   pin: string;
   rows: Node[];

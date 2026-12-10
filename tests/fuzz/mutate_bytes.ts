@@ -334,12 +334,12 @@ export const byteMutations: readonly Mutation[] = [
     weight: 3,
     apply(doc, rng) {
       const size = rng.pick([1048575, 1048576, 1048577, 1048578, 2097153]),
-        // At the front the verifiers refuse before any arithmetic. At the back they must first recount.
+        // At the front Lean refuses before any arithmetic. At the back it must first recount.
         front = rng.chance(5, 6),
         where = front ? "prepend" : "append";
       let row: Bytes, what: string;
       if (rng.chance(1, 3)) {
-        // Compact canonical JSON of exactly this size: both parsers must read all of it.
+        // Compact canonical JSON of exactly this size: the parser must read all of it.
         const [name, unit] = rng.pick([
             ["empty arrays", "[],"],
             ["empty strings", '"",'],

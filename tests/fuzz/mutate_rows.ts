@@ -831,7 +831,7 @@ export const rowMutations: readonly Mutation[] = [
       ] as const);
       if (pin === old) return null;
       doc.pin = pin;
-      return reject(`give both verifiers the pin ${what}`);
+      return reject(`give Lean the pin ${what}`);
     },
   },
   {

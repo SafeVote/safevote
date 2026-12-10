@@ -114,7 +114,9 @@ archive-cli:
 reference-cli:
 	"$(LAKE)" build safevote-reference
 
-reference-test: build archive-cli reference-cli wasm node_modules/.safevote-stamp
+reference-test: build archive-cli reference-cli node_modules/.safevote-stamp
+	"$(LAKE)" env lean tests/RecountLimits.lean
+	node tests/test_reference_limits.ts
 	python3 tests/test_reference_cli.py
 	node tests/test_seal.ts
 	node tests/test_box.ts
@@ -137,13 +139,15 @@ engine-test: build node_modules/.safevote-stamp
 	node tests/test_log.ts
 	node tests/fuzz_log.ts --cases 300
 
-# The native and Wasm builds of the reference Lean reader must agree on edited records.
+# Compare signed Format 2 outcomes on native Lean and browser Wasm. The
+# old reader also checks known answers on its native-only corpus.
 # A longer campaign: make fuzz FUZZ="--seeds 1,2,3 --cases 5000"
 # Compare the Lean codec with the test oracle: make fuzz FUZZ_CBOR="--seeds 1,2,3,4 --cases 500000"
 .PHONY: fuzz
 FUZZ ?= --seeds 1 --cases 2000
 FUZZ_CBOR ?= --seeds 1 --cases 500000
-fuzz: build reference-cli wasm node_modules/.safevote-stamp
+fuzz: build reference-cli build/wasm/format2.wasm node_modules/.safevote-stamp
+	node tests/fuzz_format2.ts $(FUZZ)
 	node tests/fuzz_recount.ts $(FUZZ)
 	node tests/fuzz_cbor.ts $(FUZZ_CBOR)
 	node tests/fuzz_log.ts $(FUZZ)
@@ -399,8 +403,8 @@ help:
 	  'make stack      Run a disposable Format 2 poll in Compose' \
 	  'make wasm-dev   Run the rehearsal with Lean WebAssembly in the browser' \
 	  'make wasm-test  Check browser Lean in Chromium and WebKit' \
-	  'make wasm-profile  Profile the historical Format 1 example' \
-	  'make wasm-seal-benchmark  Measure reference Format 1 sealing' \
+	  'make wasm-profile  Profile a signed Format 2 tally' \
+	  'make wasm-hacl  Compare the HACL* and portable Format 2 modules' \
 	  'make wasm-practice  Build the offline interactive Format 2 practice ballot' \
 	  'make format2-recording-test  Record, replace and recount votes in both browsers' \
 	  'make wasm-draft-device  Build the offline Format 2 private session test' \
@@ -435,8 +439,7 @@ comparison-examples: build
 	node scripts/comparison-examples.ts
 
 .PHONY: wasm-draft wasm-draft-test
-wasm-draft: node_modules/.safevote-stamp
-	python3 wasm/build.py --fetch --draft
+wasm-draft: build/wasm/draft.wasm node_modules/.safevote-stamp
 
 wasm-draft-test: wasm-draft browser-install
 	SV_ENGINE=chromium node wasm/test-draft.ts
@@ -463,8 +466,7 @@ format2-operator-test: poll-cli
 	node tests/test_setup.ts
 
 .PHONY: format2-recording-test format2-recording-run
-format2-recording-test: build wasm-draft browser-install
-	python3 wasm/build.py --fetch --format2
+format2-recording-test: build wasm browser-install
 	$(MAKE) format2-recording-run
 
 format2-recording-run:
@@ -610,12 +612,9 @@ dev-test: poll-cli dev-web browser-install
 	node tests/test_dev_server.ts
 	node tests/test_dev.ts
 
-# The reference reactor has portable and HACL* builds. Both current Format 2
-# reactors use the portable runtime.
-.PHONY: wasm wasm-hacl wasm-test wasm-dev wasm-hacl-compare
-# The two current reactors share arithmetic with the reference implementation.
-# Keep Lean prerequisites conservative within each family. The import guard
-# checks the three allowed Box modules against the actual browser entry points.
+# The public verifier and private ballot preparation run as separate Lean
+# modules. Neither includes the historical record reader.
+.PHONY: wasm wasm-hacl wasm-test wasm-dev
 WASM_BASE := wasm/build.py wasm/host.cpp wasm/lean-layout.h lean-toolchain lakefile.toml \
 	lake-manifest.json LICENSE third_party/lean4-hash/LICENSE \
 	$(shell find third_party/lean4-hash -name '*.lean')
@@ -623,10 +622,6 @@ WASM_LEAN := $(shell find SafeVote -name '*.lean')
 WASM_CURRENT := $(WASM_BASE) $(filter-out SafeVote/Wire% SafeVote/Box/% \
 	SafeVote/Profile/Board.lean SafeVote/Profile/Wire.lean,$(WASM_LEAN)) \
 	$(addprefix SafeVote/Box/,Comb.lean Joint.lean PublicProof.lean)
-WASM_REFERENCE := $(WASM_BASE) $(filter-out SafeVote/Format2/%,$(WASM_LEAN)) \
-	wasm/BrowserRecount.lean wasm/BrowserSeal.lean wasm/driver.c
-WASM_HACL := $(WASM_REFERENCE) wasm/benchmark-hacl.c wasm/hacl-alloc.h wasm/hacl-words.h \
-	wasm/test-hacl.c wasm/test-hacl-alloc.c wasm/test-hacl.ts wasm/test-hacl-alloc.ts tests/helpers.ts
 
 .PHONY: receipt receipt-test
 receipt: node_modules/.safevote-stamp build/wasm/format2.wasm
@@ -651,52 +646,30 @@ build/wasm/format2.wasm: $(WASM_CURRENT) wasm/BrowserFormat2.lean wasm/format2.c
 build/wasm/draft.wasm: $(WASM_CURRENT) wasm/BrowserDraft.lean wasm/draft.c | build/wasm/format2.wasm
 	python3 wasm/build.py --fetch --draft
 
-wasm: build/wasm/safevote.wasm
-build/wasm/safevote.wasm: $(WASM_REFERENCE)
-	python3 wasm/build.py --fetch
+wasm: dev-cores node_modules/.safevote-stamp
 
-# Restore a partial build if a module or notice has been removed.
-HACL_OUTPUTS := $(addprefix build/wasm-hacl/,safevote.wasm HACL-LICENSE KaRaMeL-NOTICE \
-	Lean-LICENSE Lean-LICENSES SafeVote-LICENSE VIR-LICENSE VIR-NOTICE lean4-hash-LICENSE)
-ifneq ($(strip $(filter-out $(wildcard $(HACL_OUTPUTS)),$(HACL_OUTPUTS))),)
-.PHONY: build/wasm-hacl/safevote.wasm.sha256
-endif
-wasm-hacl: build/wasm-hacl/safevote.wasm.sha256
-build/wasm-hacl/safevote.wasm.sha256: $(WASM_HACL)
+# Compare temporary HACL* builds against the portable releases. The temporary
+# binaries stay outside the shipped asset directories.
+wasm-hacl: wasm build browser-install
 	python3 wasm/build.py --fetch --hacl-web
 
 wasm-dev: dev
 
-wasm-hacl-compare: wasm wasm-hacl build reference-cli browser-install node_modules/.safevote-stamp
-	@set -e; for n in 2 16; do \
-	  node wasm/benchmark-seal.ts --hacl-device --contests "$$n"; \
-	  for engine in chromium webkit; do \
-	    SV_ENGINE=$$engine node wasm/test-seal-pair.ts "$$n" "$$(cat build/wasm-hacl/safevote.wasm.sha256)"; \
-	  done; \
-	done
-
-wasm-test: wasm wasm-hacl build reference-cli integrity-test browser-install
+wasm-test: wasm build integrity-test browser-install
+	node tests/fuzz_format2.ts --cases 300
 	node ui/receipt/test-session.ts
-	SV_ENGINE=chromium node ui/receipt/test-browser.ts
-	SV_ENGINE=webkit node ui/receipt/test-browser.ts
 	node tests/test_dev_server.ts
-	"$(LAKE)" env lean tests/RecountLimits.lean
-	node wasm/test-browser.ts
-	SV_ENGINE=webkit node wasm/test-browser.ts
-	node wasm/test-browser.ts build/wasm-hacl/safevote.wasm
-	SV_ENGINE=webkit node wasm/test-browser.ts build/wasm-hacl/safevote.wasm
-	node tests/test_dev.ts
-	SV_ENGINE=webkit node tests/test_dev.ts
-
-# Opt-in benchmark for a single synthetic ballot. No voter site is published.
-.PHONY: wasm-seal-benchmark
-wasm-seal-benchmark: wasm build reference-cli browser-install node_modules/.safevote-stamp
-	node wasm/benchmark-seal.ts $(SEAL_BENCH_ARGS)
+	@set -e; for engine in chromium webkit; do \
+	  SV_ENGINE=$$engine node wasm/test-cross-abi.ts; \
+	  SV_ENGINE=$$engine node wasm/test-format2.ts; \
+	  SV_ENGINE=$$engine node wasm/test-draft.ts; \
+	  SV_ENGINE=$$engine node ui/receipt/test-browser.ts; \
+	  SV_ENGINE=$$engine node tests/test_dev.ts; \
+	done
 
 # Standalone public record verifier. No route in the running voter app.
 .PHONY: wasm-compare wasm-compare-test wasm-compare-benchmark
-wasm-compare: node_modules/.safevote-stamp
-	python3 wasm/build.py --fetch --format2
+wasm-compare: build/wasm/format2.wasm node_modules/.safevote-stamp
 	node ui/compare/build.ts
 
 wasm-compare-test: wasm-compare browser-install
@@ -712,8 +685,7 @@ wasm-compare-benchmark: wasm-compare browser-install
 # Signed, synthetic SVT1 evidence. This page is never installed in build/web.
 TALLY_BALLOTS ?= 4
 .PHONY: wasm-tally-device wasm-tally-device-test
-wasm-tally-device: build node_modules/.safevote-stamp browser-install
-	python3 wasm/build.py --fetch --format2
+wasm-tally-device: build build/wasm/format2.wasm node_modules/.safevote-stamp browser-install
 	node wasm/tally-device.ts "$(TALLY_BALLOTS)"
 
 wasm-tally-device-test: wasm-tally-device
@@ -722,5 +694,5 @@ wasm-tally-device-test: wasm-tally-device
 
 # Developer-only, fixed public inputs. Never installs the instrumented reactor.
 .PHONY: wasm-profile
-wasm-profile:
-	python3 wasm/build.py --fetch --profile
+wasm-profile: build node_modules/.safevote-stamp
+	python3 wasm/build.py --fetch --profile-tally

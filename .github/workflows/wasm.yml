@@ -18,7 +18,6 @@ on:
       - lake-manifest.json
       - Main.lean
       - DiagnosticsMain.lean
-      - ReferenceMain.lean
       - SafeVote.lean
       - SafeVote/**
       - wasm/**
@@ -34,6 +33,7 @@ on:
       - remote/**
       - ui/*.ts
       - ui/*.css
+      - ui/web/fonts/**
       - ui/components/**
       - ui/compare/**
       - ui/receipt/**
@@ -43,7 +43,6 @@ on:
       - ui/i18n/**
       - ui/format2-voter/**
       # The worker tests share fixtures and browser helpers.
-      - examples/box-1/**
       - examples/sv2/encoding/**
       - tests/package*.json
       - tests/accessibility.ts
@@ -53,7 +52,9 @@ on:
       - tests/fresh-recording.ts
       - tests/test_rehearsal.ts
       - tests/record-fresh.ts
-      - tests/fuzz/**
+      - tests/fuzz_format2.ts
+      - tests/fuzz-format2/**
+      - tests/fuzz/prng.ts
       - tests/log/**
       - tests/fixtures/**
       - tests/*-fixture.ts
@@ -62,8 +63,6 @@ on:
       - tests/reference/composite.ts
       - tests/cbor/lines.ts
       - tests/reference/cbor.ts
-      - tests/Seal.lean
-      - tests/RecountLimits.lean
       - tests/test_integrity.ts
       - tests/test_wasm_inputs.ts
       - tests/test_dev.ts
@@ -80,7 +79,7 @@ concurrency:
 
 jobs:
   browser:
-    name: Recount and seal in Chromium and WebKit
+    name: Check Format 2 ballots and results in Chromium and WebKit
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     steps:
@@ -96,38 +95,22 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Install the browser engines
         run: make browser-engines ENGINES="chromium webkit" ENGINE_FLAGS=--with-deps
-      - name: Compare portable and HACL* Wasm with native Lean in both engines
-        run: make wasm-test
-      - name: Check the HACL* module digest and notices and Format 2 page integrity
-        run: |
-          test -s build/wasm-hacl/HACL-LICENSE
-          test -s build/wasm-hacl/KaRaMeL-NOTICE
-          digest=$(cat build/wasm-hacl/safevote.wasm.sha256)
-          test "$digest" = "$(sha256sum build/wasm-hacl/safevote.wasm | cut -d ' ' -f 1)"
-          test "$digest" != "$(sha256sum build/wasm/safevote.wasm | cut -d ' ' -f 1)"
-          node tests/test_integrity.ts
-          node tests/test_wasm_inputs.ts
-      - name: Check the format 2 encoding and log corpora in both offline engines
+      - name: Check the Format 2 sites, portable workers and HACL* parity in both engines
+        run: make wasm-test wasm-hacl
+      - name: Check the Format 2 encoding and log corpora in both offline engines
         run: python3 wasm/build.py --test-cbor
-      - name: Compare the separate binary format 2 client with native Lean
-        run: |
-          python3 wasm/build.py --format2
-          SV_ENGINE=chromium node wasm/test-format2.ts
-          SV_ENGINE=webkit node wasm/test-format2.ts
-      - name: Check isolated private Format 2 test sessions
-        run: make wasm-draft-test wasm-draft-device-test wasm-practice-test
+      - name: Check the private ballot device page and offline practice
+        run: make wasm-draft-device-test wasm-practice-test
       - name: Record fresh ballots and verify both trackers offline
         run: make format2-recording-run
       - name: Compare signed public records offline
+        run: make wasm-compare-test
+      - name: Exercise the signed tally device page and profile a Format 2 recount
+        run: make wasm-tally-device-test wasm-profile
+      - name: Check that only the current browser reactors were installed
         run: |
-          node ui/compare/build.ts
-          node ui/compare/test-session.ts
-          SV_ENGINE=chromium node ui/compare/test-browser.ts
-          SV_ENGINE=webkit node ui/compare/test-browser.ts
-      - name: Exercise the signed tally device page offline
-        run: |
-          node wasm/tally-device.ts 4
-          SV_ENGINE=chromium node wasm/test-tally-device.ts 4
-          SV_ENGINE=webkit node wasm/test-tally-device.ts 4
-      - name: Check public arithmetic paths on synthetic inputs
-        run: make wasm-profile
+          test -s build/wasm/format2.wasm
+          test -s build/wasm/draft.wasm
+          test ! -e build/wasm/safevote.wasm
+          test ! -e build/wasm-hacl/safevote.wasm
+          test ! -e .lake/build/bin/safevote-reference

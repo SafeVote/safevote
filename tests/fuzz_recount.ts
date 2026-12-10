@@ -1,10 +1,8 @@
-// A deterministic differential fuzzer for the two recounts of a public record:
-// the native Lean CLI and its Wasm browser worker. One integer
-// seed fixes every key, every base record and every case. Both verifiers read the
-// same bytes under the same pin, and any difference in what they accept, or in
-// what they report once they accept, is a failure.
+// Deterministic edited-record tests for the native Format 1 recount. A seed
+// fixes the keys, records and edits. Compare Lean's answer with the expected
+// effect of each edit, the known plaintext ballots and the public example.
 //
-//   make reference-cli wasm
+//   make reference-cli
 //   node tests/fuzz_recount.ts                        seed 1
 //   node tests/fuzz_recount.ts --seeds 1,2,3 --cases 5000 --out DIR
 //   node tests/fuzz_recount.ts --seed 3 --case 1741   one case again, record saved
@@ -40,19 +38,12 @@ import {
   type Level,
   type Mutation,
 } from "./fuzz/doc.ts";
+import { checkFixtures } from "./fuzz/fixtures.ts";
 import { insideMutations } from "./fuzz/mutate_inside.ts";
 import { byteMutations, tinyFiles } from "./fuzz/mutate_bytes.ts";
 import { rowMutations } from "./fuzz/mutate_rows.ts";
 import { textMutations } from "./fuzz/mutate_text.ts";
-import {
-  judge,
-  leanExecutable,
-  wasmPath,
-  outcomeText,
-  runLean,
-  runWasm,
-  type Input,
-} from "./fuzz/oracle.ts";
+import { leanExecutable, outcomeText, runLean, type Input } from "./fuzz/oracle.ts";
 import { rngFor } from "./fuzz/prng.ts";
 import { fieldsOf, flagOf, integerOf, listOf, parsed, textOf } from "./fuzz/read.ts";
 import { serialize } from "./fuzz/wire.ts";
@@ -71,16 +62,14 @@ interface Plan {
   donor: number;
   /** Which of the base's receipts to present, or -1 for none. */
   receipt: number;
-  /** How the bytes are cut into chunks for the browser decoder. */
-  chunk: number;
   steps: Step[];
 }
-type Kind = "accept" | "reject" | "codes" | "failure";
-/** What one case did and what both verifiers said about it. */
+type Kind = "accept" | "reject" | "failure";
+/** What one case did and what Lean reported. */
 interface Report {
   plan: Plan;
   base: string;
-  /** SHA-256 over the pin, the receipt and the record bytes both verifiers read. */
+  /** SHA-256 over the pin, the receipt and the record bytes. */
   hash: string;
   size: number;
   notes: string[];
@@ -89,12 +78,11 @@ interface Report {
   belief: string;
   insider: boolean;
   lean: string;
-  wasm: string;
   kind: Kind;
-  /** The failure class, the shared code, or `lean code / wasm code`. */
+  /** The failure class, rejection code or "accept". */
   signature: string;
   detail: string;
-  /** Ways the agreed result contradicts the fuzzer's own reading of the format. */
+  /** Ways the result contradicts the fuzzer's own reading of the format. */
   suspects: string[];
   /** Fields of an accepted result that differ from the base record's. */
   changed: string;
@@ -112,7 +100,7 @@ const mutations: readonly Mutation[] = [
 ];
 const byName = new Map(mutations.map((mutation) => [mutation.name, mutation]));
 const levels: readonly Level[] = ["rows", "text", "bytes"];
-const kinds: readonly Kind[] = ["accept", "reject", "codes", "failure"];
+const kinds: readonly Kind[] = ["accept", "reject", "failure"];
 
 const allowed = (mutation: Mutation, info: BaseInfo): boolean =>
   (!mutation.keys || info.generated) &&
@@ -134,7 +122,7 @@ function planFor(seed: number, index: number, bases: readonly BaseInfo[]): Plan 
     name: rng.weighted(pool, (mutation) => mutation.weight).name,
     salt: rng.u32(),
   }));
-  return { seed, index, base, donor, receipt, chunk: rng.below(8), steps };
+  return { seed, index, base, donor, receipt, steps };
 }
 
 function planOf(value: unknown): Plan {
@@ -145,7 +133,6 @@ function planOf(value: unknown): Plan {
     base: integerOf(plan["base"]),
     donor: integerOf(plan["donor"]),
     receipt: integerOf(plan["receipt"]),
-    chunk: integerOf(plan["chunk"]),
     steps: listOf(plan["steps"], (entry): Step => {
       const step = fieldsOf(entry);
       return { name: textOf(step["name"]), salt: integerOf(step["salt"]) };
@@ -166,7 +153,6 @@ function reportOf(value: unknown): Report {
     belief: textOf(report["belief"]),
     insider: flagOf(report["insider"]),
     lean: textOf(report["lean"]),
-    wasm: textOf(report["wasm"]),
     kind,
     signature: textOf(report["signature"]),
     detail: textOf(report["detail"]),
@@ -176,28 +162,10 @@ function reportOf(value: unknown): Report {
   };
 }
 
-// Most cases hand the decoder the 64 KiB chunks a file stream gives. Some cut
-// finer, down to single bytes for small records, so that lines and multi-byte
-// characters straddle chunk edges.
-const chunkSize = (choice: number, length: number): number =>
-  choice < 4
-    ? 65536
-    : choice === 4
-      ? 4093
-      : choice === 5
-        ? 509
-        : length > 16384
-          ? 1021
-          : choice === 6
-            ? 7
-            : 1;
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 const errorText = (cause: unknown): string =>
   cause instanceof Error ? (cause.stack ?? cause.message) : String(cause);
 const caseName = (plan: Plan): string => `seed ${plan.seed} case ${plan.index}`;
-
-// Rejections nobody awaited, collected while a case runs.
-const stray: string[] = [];
 
 /** A plan carried out: the edited record and what was done to it. */
 interface Built {
@@ -261,7 +229,7 @@ async function build(plan: Plan, base: Base, donor: Base): Promise<Built> {
 
 // One edit can undo another, as when a row is appended and then cut off again,
 // while the fuzzer's belief only ever moves away from valid. So before a record
-// it holds invalid counts against the verifiers that accept it, look for some of
+// it holds invalid counts against a verifier that accepts it, look for some of
 // the same edits that the fuzzer holds valid and that end in the very same input.
 async function validTwin(
   plan: Plan,
@@ -278,7 +246,7 @@ async function validTwin(
   return undefined;
 }
 
-/** Build the case, run both verifiers on it and compare. */
+/** Run the native verifier and check the independent expectations for this case. */
 async function execute(plan: Plan, fetch: Fetch, timeout: number, save: string): Promise<Report> {
   const base = await fetch(plan.base),
     donor = await fetch(plan.donor),
@@ -289,7 +257,6 @@ async function execute(plan: Plan, fetch: Fetch, timeout: number, save: string):
     pin: doc.pin,
     ticket,
     record: doc.bytes,
-    chunk: chunkSize(plan.chunk, doc.bytes.length),
   };
   const report: Report = {
     plan,
@@ -301,7 +268,6 @@ async function execute(plan: Plan, fetch: Fetch, timeout: number, save: string):
     belief: doc.belief,
     insider: doc.insider,
     lean: "not run",
-    wasm: "not run",
     kind: "failure",
     signature: "fuzzer error",
     detail: broken,
@@ -310,34 +276,18 @@ async function execute(plan: Plan, fetch: Fetch, timeout: number, save: string):
     repeats: [],
   };
   if (!broken) {
-    stray.length = 0;
-    const [lean, wasm] = await Promise.all([
-      runLean(input, timeout, (fault) => report.repeats.push(fault)),
-      runWasm(input, timeout),
-    ]);
-    // Give a rejection that nobody awaited one turn to surface.
-    await new Promise<void>((done) => {
-      setImmediate(done);
-    });
-    const judgement = judge(lean, wasm);
+    const lean = await runLean(input, timeout, (fault) => report.repeats.push(fault));
     report.lean = outcomeText(lean);
-    report.wasm = outcomeText(wasm);
-    report.kind = judgement.kind;
-    if (stray.length) {
-      report.kind = "failure";
-      report.signature = "wasm unhandled rejection";
-      report.detail = stray.join("; ");
-    } else if (judgement.kind === "failure") {
-      report.signature = judgement.signature;
-      report.detail = judgement.detail;
-    } else if (judgement.kind === "codes") {
-      report.signature = `${judgement.lean} / ${judgement.wasm}`;
-      report.detail = "";
-    } else if (judgement.kind === "reject") {
-      report.signature = judgement.code;
-      report.detail = "";
+    report.kind = lean.verdict === "fault" ? "failure" : lean.verdict;
+    if (lean.verdict === "fault") {
+      report.signature = "lean " + lean.fault;
+      report.detail = lean.detail;
+    } else if (lean.verdict === "reject") {
+      report.signature = lean.code;
+      if (doc.belief === "valid")
+        report.suspects.push("Lean rejected a record the fuzzer holds valid");
     } else {
-      const got = judgement.summary,
+      const got = lean.summary,
         outcome = base.outcomes[plan.receipt % Math.max(1, base.outcomes.length)],
         before = { ...base.summary, receipt: plan.receipt < 0 ? "not-requested" : outcome };
       report.signature = "accept";
@@ -356,7 +306,7 @@ async function execute(plan: Plan, fetch: Fetch, timeout: number, save: string):
         .filter((field) => !same(got[field], before[field]))
         .join("+");
       if (doc.belief === "invalid")
-        report.suspects.push("both accept a record the fuzzer holds invalid");
+        report.suspects.push("Lean accepted a record the fuzzer holds invalid");
       if (report.changed && !doc.insider)
         report.suspects.push(`edits made without any key changed the accepted ${report.changed}`);
       if (doc.belief === "valid") {
@@ -365,16 +315,14 @@ async function execute(plan: Plan, fetch: Fetch, timeout: number, save: string):
         for (const field of ["electionPin", "close", "admissions", "turnout", "totals"] as const)
           if (want && !same(got[field], want[field]))
             report.suspects.push(
-              `both report ${field} ${JSON.stringify(got[field])} where the fuzzer counts ${JSON.stringify(want[field])}`,
+              `Lean reports ${field} ${JSON.stringify(got[field])} where the fuzzer counts ${JSON.stringify(want[field])}`,
             );
         if (receipt !== undefined && receipt !== got.receipt)
           report.suspects.push(
-            `both call the receipt ${got.receipt} where the fuzzer expects ${receipt}`,
+            `Lean calls the receipt ${got.receipt} where the fuzzer expects ${receipt}`,
           );
       }
     }
-    if (doc.belief === "valid" && (judgement.kind === "reject" || judgement.kind === "codes"))
-      report.suspects.push("both reject a record the fuzzer holds valid");
   }
   if (save) {
     mkdirSync(save, { recursive: true });
@@ -387,15 +335,14 @@ async function execute(plan: Plan, fetch: Fetch, timeout: number, save: string):
   return report;
 }
 
-/** A case in words: what was edited, what each verifier said, how to run it again. */
+/** A case in words: what was edited, what Lean said, how to run it again. */
 function describe(report: Report): string[] {
   const { plan } = report;
   return [
     `${caseName(plan)}: base ${report.base}, ${report.size} bytes, input sha256 ${report.hash}`,
-    `  receipt: ${plan.receipt < 0 ? "none of the base's" : "number " + plan.receipt + " of the base"}, decoder chunk choice ${plan.chunk}`,
+    `  receipt: ${plan.receipt < 0 ? "none of the base's" : "number " + plan.receipt + " of the base"}`,
     ...(report.notes.length ? report.notes : ["no edit"]).map((note) => "  edit: " + note),
     `  lean: ${report.lean}`,
-    `  wasm: ${report.wasm}`,
     `  verdict: ${report.kind === "failure" ? "FAILURE, " : ""}${report.signature}${report.kind === "failure" && report.detail ? " (" + report.detail + ")" : ""}`,
     `  the fuzzer held the record ${report.belief}${report.insider ? ", edited with keys" : ""}${report.changed ? "; accepted result differs from the base in " + report.changed : ""}`,
     ...report.suspects.map((suspect) => "  SUSPECT: " + suspect),
@@ -451,9 +398,6 @@ async function answer(message: unknown): Promise<unknown> {
 }
 
 function serve(): void {
-  process.on("unhandledRejection", (reason) => {
-    stray.push(reason instanceof Error ? `${reason.name}: ${reason.message}` : String(reason));
-  });
   // A parent that is gone has no use for the answer.
   process.on("disconnect", () => process.exit(0));
   process.on("message", (message: unknown) => {
@@ -523,7 +467,7 @@ function lane(): Lane {
   };
 }
 
-/** Cases that share a failure class, a code pair or a mutation set. */
+/** Cases that share a failure class or a mutation set. */
 interface Group {
   count: number;
   /** The case with the fewest edits and then the smallest record. */
@@ -606,7 +550,7 @@ async function campaign(options: Options): Promise<number> {
       deadline,
     );
     if (reply["op"] === "case") return reportOf(reply["report"]);
-    // A lost worker cannot report either verdict. Keep the failing case identifiable.
+    // A lost worker cannot report a verdict. Keep the failing case identifiable.
     return {
       plan,
       base: bases[plan.base]?.name ?? "?",
@@ -617,9 +561,8 @@ async function campaign(options: Options): Promise<number> {
       belief: "unknown",
       insider: false,
       lean: "unknown",
-      wasm: "no answer",
       kind: "failure",
-      signature: reply["op"] === "lost" ? "wasm worker lost" : "fuzzer error in the worker",
+      signature: reply["op"] === "lost" ? "fuzzer worker lost" : "fuzzer error in the worker",
       detail: JSON.stringify(reply["reason"] ?? reply["message"] ?? ""),
       suspects: [],
       changed: "",
@@ -628,7 +571,6 @@ async function campaign(options: Options): Promise<number> {
   };
 
   const failures: Groups = new Map(),
-    codes: Groups = new Map(),
     suspects: Groups = new Map(),
     changes: Groups = new Map(),
     kept: Groups = new Map(),
@@ -659,6 +601,11 @@ async function campaign(options: Options): Promise<number> {
         ),
       ),
     );
+    if (seed === seeds[0]) {
+      const index = bases.findIndex((base) => base.name === "first-second");
+      await checkFixtures(await fromDisk(directory)(index), timeout);
+      console.log("Checked both sample receipts, signed conflicts and malformed records.");
+    }
     const began = performance.now();
     let shown = began;
     const reports = await spread(
@@ -672,19 +619,16 @@ async function campaign(options: Options): Promise<number> {
       },
     );
     const elapsed = (performance.now() - began) / 1000,
-      counts = { accept: 0, reject: 0, codes: 0, failure: 0 },
+      counts = { accept: 0, reject: 0, failure: 0 },
       digest = createHash("sha256"),
       lines: string[] = [];
     for (const report of reports) {
       counts[report.kind]++;
-      lines.push(
-        `${report.plan.index} ${report.hash} ${report.lean} | ${report.wasm} | ${report.signature}`,
-      );
+      lines.push(`${report.plan.index} ${report.hash} ${report.lean} | ${report.belief}`);
       for (const name of report.applied) uses.set(name, (uses.get(name) ?? 0) + 1);
       if (report.repeats.length)
         repeated.push(`${caseName(report.plan)} after ${report.repeats.join(", ")}`);
       if (report.kind === "failure") gather(failures, report.signature, report);
-      if (report.kind === "codes") gather(codes, report.signature, report);
       const edits = [...new Set(report.applied)].toSorted().join(" + ") || "no edit";
       for (const suspect of report.suspects)
         gather(
@@ -715,7 +659,7 @@ async function campaign(options: Options): Promise<number> {
       `seed ${seed}: ${cases} cases in ${summary.seconds} s (${summary.casesPerSecond} per second, ${options.jobs} workers, bases built in ${summary.buildSeconds} s)`,
     );
     console.log(
-      `  both accept ${counts.accept}, both reject with one code ${counts.reject}, both reject with two codes ${counts.codes}, FAILURES ${counts.failure}`,
+      `  accepted ${counts.accept}, rejected ${counts.reject}, FAILURES ${counts.failure}`,
     );
     console.log(`  digest of every case hash and verdict: ${summary.digest}`);
   }
@@ -724,7 +668,7 @@ async function campaign(options: Options): Promise<number> {
   const worker = lanes[0];
   const saved = new Map<string, string>();
   for (const [signature, group] of failures) {
-    if (!worker || signature === "wasm worker lost") continue;
+    if (!worker || signature === "fuzzer worker lost") continue;
     const again = (plan: Plan, save = ""): Promise<Report> =>
         runCase(worker, join(out, `corpus-${plan.seed}`), plan, save),
       holds = (report: Report): boolean =>
@@ -811,28 +755,19 @@ async function campaign(options: Options): Promise<number> {
     );
     for (const line of describe(group.best).slice(0, -1)) console.log("    " + line);
   }
-  console.log(
-    `\nSUSPECTS, where both verifiers agree against the fuzzer's reading: ${suspects.size}`,
-  );
+  console.log(`\nSUSPECTS, where Lean contradicts the expected result: ${suspects.size}`);
   for (const [reason, group] of ordered(suspects)) {
     console.log(`\n  ${reason}: ${group.count} cases, such as ${group.cases.join(", ")}`);
     for (const line of describe(group.best)) console.log("    " + line);
   }
-  console.log(
-    `\nBoth accept with a result unlike the base's, by the edits that did it: ${changes.size}`,
-  );
+  console.log(`\nAccepted edits that changed the result: ${changes.size}`);
   for (const [edits, group] of ordered(changes))
     console.log(
       `  ${String(group.count).padStart(6)}  ${edits}  (${group.best.changed}; ${caseName(group.best.plan)})`,
     );
-  console.log(`\nBoth accept an edited record with the base's own result: ${kept.size}`);
+  console.log(`\nAccepted edits that preserved the result: ${kept.size}`);
   for (const [edits, group] of ordered(kept))
     console.log(`  ${String(group.count).padStart(6)}  ${edits}  (${caseName(group.best.plan)})`);
-  console.log(`\nBoth reject with different codes, lean / wasm: ${codes.size} pairs`);
-  for (const [pair, group] of ordered(codes))
-    console.log(
-      `  ${String(group.count).padStart(6)}  ${pair}  (${caseName(group.best.plan)}: ${clip(group.best.notes.join("; "), 110)})`,
-    );
   const idle = [...uses].filter(([, count]) => count === 0).map(([name]) => name);
   console.log(
     `\nMutations applied: ${[...uses.values()].reduce((sum, count) => sum + count, 0)} in ${uses.size - idle.length} of ${uses.size} kinds${idle.length ? "; never applied: " + idle.join(", ") : ""}`,
@@ -855,7 +790,6 @@ async function campaign(options: Options): Promise<number> {
         suspects: table(suspects),
         changed: table(changes),
         unchanged: table(kept),
-        codes: table(codes),
         repeated,
         uses: Object.fromEntries(uses),
       },
@@ -873,7 +807,7 @@ async function campaign(options: Options): Promise<number> {
   console.log(
     failures.size
       ? "\nNothing new: every failure class listed above is allowed."
-      : "\nNative and Wasm agree on acceptance and every accepted summary.",
+      : "\nNative recount passed all checked expectations.",
   );
   return 0;
 }
@@ -940,10 +874,6 @@ async function main(): Promise<number> {
     examples: [sampleDirectory, ...extra.map((directory) => relative(root, directory))],
     allow: values.allow,
   };
-  if (!existsSync(wasmPath)) {
-    console.error("The browser verifier is not built. Run make wasm.");
-    return 2;
-  }
   if (!existsSync(leanExecutable)) {
     console.error(`Missing Format 1 verifier at ${leanExecutable}. Run make reference-cli.`);
     return 2;

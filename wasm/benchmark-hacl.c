@@ -15,13 +15,7 @@ extern lean_object *lp_safevote_SafeVote_Profile_p;
 #else
 extern lean_object *__real_lean_nat_powmod(lean_object *, lean_object *, lean_object *);
 #define ORDINARY_POWER __real_lean_nat_powmod
-#ifdef SAFEVOTE_PROFILE_HACL
-__attribute__((import_module("safevote_profile"), import_name("event")))
-extern void profile_event(int);
-#define HACL_POWER profile_hacl_powmod
-#else
 #define HACL_POWER __wrap_lean_nat_powmod
-#endif
 #endif
 
 /* Stick to the public, borrowed Nat API. Each word is little-endian by index. */
@@ -90,9 +84,6 @@ lean_object *HACL_POWER(lean_object *a, lean_object *e, lean_object *m) {
     words(a, base, BASE_WORDS);
     words(e, exponent, EXP_WORDS);
     group_power(ctx, base, 256, exponent, result);
-#ifdef SAFEVOTE_PROFILE_HACL
-    profile_event(12);
-#endif
     lean_object *value = nat(result);
     clear_words(base, BASE_WORDS);
     clear_words(exponent, EXP_WORDS);

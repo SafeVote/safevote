@@ -152,6 +152,24 @@ for (const file of pages) {
   }
 }
 
+// The rehearsal and voter prepare private ballots and verify public records.
+// The offline checker only verifies records. The organizer uses neither worker.
+for (const [path, draft, verifier] of [
+  ["web/scripts/dev/app.js", true, true],
+  ["format2-voter/app.js", true, true],
+  [offline, false, true],
+  ["organizer-review/organizer.js", false, false],
+] as const) {
+  const bundle = readFileSync(join(built, path), "utf8");
+  for (const [name, expected] of [
+    ["draft.wasm", draft],
+    ["format2.wasm", verifier],
+  ] as const) {
+    const encoded = readFileSync(join(built, "wasm", name)).toString("base64");
+    assert.equal(bundle.includes(encoded), expected, path + " embeds " + name);
+  }
+}
+
 // Check the copies against their sources as well as verifying the hashes
 // written into each page. The receipt checker embeds its own notices.
 function copied(source: string, destination: string) {
@@ -199,15 +217,21 @@ try {
     });
   symlinkSync(join(root, "node_modules"), join(scratch, "node_modules"), "dir");
   const output = join(scratch, "build");
-  mkdirSync(output);
-  symlinkSync(join(built, "wasm"), join(output, "wasm"), "dir");
+  // Require a clean web rebuild with just the two shipped reactor inputs.
+  // A developer may still have retired binaries or test probes in build/wasm.
+  mkdirSync(join(output, "wasm"), { recursive: true });
+  for (const name of ["draft.wasm", "format2.wasm", ...coreNotices])
+    cpSync(join(built, "wasm", name), join(output, "wasm", name));
   const stale = [
     "web/remote/client.js",
     "web/remote/index.html",
     "web/remote/wasm.enabled",
+    "web/remote/safevote.wasm",
+    "web/licenses/HACL-LICENSE",
     "web/ui/web/verifier.js",
     "organizer-review/protocol.js",
     "format2-voter/safevote.wasm",
+    "format2-voter/KaRaMeL-NOTICE",
   ];
   for (const name of stale) {
     const file = join(output, name);

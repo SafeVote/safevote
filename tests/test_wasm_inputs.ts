@@ -34,6 +34,10 @@ for (const scope of ["draft", "format2", "both"] as const) {
   for (const path of [
     "wasm/client.ts",
     "wasm/worker.ts",
+    "wasm/safevote.wasm",
+    "wasm/benchmark-seal.ts",
+    "wasm/test-format2.ts",
+    "wasm/profile-tally.ts",
     "wasm/format2-fixtures.ts",
     "wasm/draft-device.ts",
     "wasm/other.ts",
