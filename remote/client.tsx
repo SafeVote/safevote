@@ -37,6 +37,7 @@ import {
   Totals,
   type StepNumber,
 } from "./client/parts.tsx";
+import { discardDraft, sameInstance } from "./client/logic/lifetime.ts";
 import { createTrail, type Stop, type Trail } from "./client/trail.ts";
 import type {
   BoxProtocol,
@@ -179,7 +180,7 @@ let returning: { notice?: string; contest?: number } = {};
 
 function clear() {
   credential = undefined;
-  draft = undefined;
+  draft = discardDraft(draft);
   marks = undefined;
 }
 function show(screen: Screen) {
@@ -763,14 +764,13 @@ function sameJourney(): () => boolean {
 }
 /** True while the voting key that is unlocked now stays unlocked. */
 function sameKey(): () => boolean {
-  const access = credential;
-  return () => access !== undefined && credential === access;
+  return sameInstance(() => credential);
 }
 /** True while the ballot being marked now is still the one in hand. */
 function sameBallot(): () => boolean {
   const keyOpen = sameKey(),
-    chosen = marks;
-  return () => keyOpen() && chosen !== undefined && marks === chosen;
+    chosen = sameInstance(() => marks);
+  return () => keyOpen() && chosen();
 }
 const places = {
   home: (expand = false): Place => place("home", () => home(expand), { url: bare }),
@@ -797,9 +797,9 @@ const places = {
     ),
   review: (): Place => {
     const current = sameBallot(),
-      prepared = draft;
+      prepared = sameInstance(() => draft);
     return place("ballot", review, {
-      alive: () => current() && prepared !== undefined && draft === prepared,
+      alive: () => current() && prepared(),
     });
   },
   /** A saved ballot that still has no receipt. */
@@ -1454,7 +1454,7 @@ const group = (index: number): string => "race-" + index;
 const choiceWords = (race: Contest, index: number): string =>
   choiceName(race.choices, index, t("ballot.blank"));
 function mark(options: { notice?: string | undefined; contest?: number | undefined } = {}) {
-  draft = undefined;
+  draft = discardDraft(draft);
   const chosen = held(marks, "marks"),
     access = held(credential, "credential");
   async function prepare() {
@@ -1471,8 +1471,13 @@ function mark(options: { notice?: string | undefined; contest?: number | undefin
     );
     if (skipped.length) throw new Invalid(skipped);
     const prepared = await B.prepare(e, access.voter, revision, chosen);
+    try {
+      await B.checkBody(e, prepared.body);
+    } catch (cause) {
+      discardDraft(prepared);
+      throw cause;
+    }
     draft = prepared;
-    await B.checkBody(e, prepared.body);
     forward(places.review());
     review();
   }
@@ -1565,6 +1570,8 @@ function review() {
       journey++;
       trail.replace(place("after", draftFailed, { passing: true }));
       return draftFailed();
+    } finally {
+      discardDraft(old);
     }
     edit({ notice: t("review.challenge.matched") });
   }
@@ -1788,7 +1795,7 @@ function receiptPage(
 ) {
   const back = options.origin === "returning";
   // A returning voter keeps the key unlocked to mark a new ballot.
-  if (back) marks = draft = undefined;
+  if (back) marks = draft = discardDraft(draft);
   else clear();
   const vote = e;
   const [savedAs, setSavedAs] = createSignal<string>();

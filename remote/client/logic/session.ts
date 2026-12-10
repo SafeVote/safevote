@@ -35,6 +35,7 @@ import type {
   Task,
   Unsaved,
 } from "./state.ts";
+import { discardDraft, sameInstance } from "./lifetime.ts";
 import { createTrail, type Stop, type Trail } from "./trail.ts";
 
 type Kind = Intent["type"];
@@ -272,7 +273,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
 
   function clear(): void {
     credential = undefined;
-    draft = undefined;
+    draft = discardDraft(draft);
     marks = undefined;
   }
   const election = (): Election => held(e, "election");
@@ -583,14 +584,13 @@ export function createSession(ports: Ports): Session<State, Intent> {
   }
   /** True while the voting key that is unlocked now stays unlocked. */
   function sameKey(): () => boolean {
-    const access = credential;
-    return () => access !== undefined && credential === access;
+    return sameInstance(() => credential);
   }
   /** True while the ballot being marked now is still the one in hand. */
   function sameBallot(): () => boolean {
     const keyOpen = sameKey(),
-      chosen = marks;
-    return () => keyOpen() && chosen !== undefined && marks === chosen;
+      chosen = sameInstance(() => marks);
+    return () => keyOpen() && chosen();
   }
   const places = {
     home: (expand = false): Place => place("home", () => home(expand), { address: bare }),
@@ -617,9 +617,9 @@ export function createSession(ports: Ports): Session<State, Intent> {
       ),
     review: (): Place => {
       const current = sameBallot(),
-        prepared = draft;
+        prepared = sameInstance(() => draft);
       return place("ballot", review, {
-        alive: () => current() && prepared !== undefined && draft === prepared,
+        alive: () => current() && prepared(),
       });
     },
     /** A saved ballot that still has no receipt. */
@@ -1098,7 +1098,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
   function mark(
     options: { notice?: "passkey-saved" | "draft-matched" | undefined; contest?: number } = {},
   ): void {
-    draft = undefined;
+    draft = discardDraft(draft);
     const chosen = held(marks, "marks"),
       access = held(credential, "credential"),
       vote = election();
@@ -1120,8 +1120,13 @@ export function createSession(ports: Ports): Session<State, Intent> {
       );
       if (skipped.length) throw new Invalid(skipped);
       const prepared = await box.prepare(vote, access.voter, revision, chosen);
+      try {
+        await box.checkBody(vote, prepared.body);
+      } catch (cause) {
+        discardDraft(prepared);
+        throw cause;
+      }
       draft = prepared;
-      await box.checkBody(vote, prepared.body);
       forward(places.review());
       review();
     }
@@ -1179,6 +1184,8 @@ export function createSession(ports: Ports): Session<State, Intent> {
         journey++;
         trail.replace(place("after", draftFailed, { passing: true }));
         return draftFailed();
+      } finally {
+        discardDraft(old);
       }
       await edit({ notice: "draft-matched" });
     }
@@ -1310,7 +1317,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
   ): void {
     const returned = options.origin === "returning";
     // A returning voter keeps the key unlocked to mark a new ballot.
-    if (returned) marks = draft = undefined;
+    if (returned) marks = draft = discardDraft(draft);
     else clear();
     const vote = election();
     const markNew = returned && phase(vote) === "open";

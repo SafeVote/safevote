@@ -274,9 +274,18 @@ export const ballot: readonly Case[] = [
   test("a sealed ballot that fails its own check is not shown for review", async (t) => {
     const { run } = await marking(t);
     await mark(run);
+    const box = run.world.ports.box;
+    const prepare = box.prepare;
+    let rows: bigint[][] = [];
+    box.prepare = async (...args) => {
+      const draft = await prepare(...args);
+      rows = draft.openings.slice();
+      return draft;
+    };
     run.world.boxFails.checkBody = Error("invalid-record");
     await run.send({ type: "ballot.review" });
     const still = run.on("mark");
+    assert.ok(rows.length && rows.every((row) => row.every((nonce) => nonce === 0n)));
     assert.deepEqual(still.failure, { intent: "ballot.review", code: "fallback" });
     assert.deepEqual(still.marks, [1, 0]);
     assert.equal(run.logged()[0]?.kind, "defect");
@@ -339,6 +348,36 @@ export const ballot: readonly Case[] = [
     assert.equal(run.on("mark").notice, null);
   }),
 
+  test("an interrupted challenge cannot be cast or retried, even through history", async (t) => {
+    const { run } = await reviewing(t);
+    const box = run.world.ports.box;
+    const check = box.challengeDraft;
+    const gate = Promise.withResolvers<void>();
+    box.challengeDraft = async (...args) => {
+      await gate.promise;
+      await check(...args);
+    };
+    const pending = run.session.send({ type: "draft.check" });
+    const busy = run.on("review");
+    assert.equal(busy.progress?.work, "checking-draft");
+    await run.travel(-1);
+    for (const type of ["ballot.cast", "draft.check", "ballot.resend", "ballot.review"] as const)
+      assert.equal(await run.session.send({ type }), busy);
+    gate.resolve();
+    await run.rest(pending);
+    run.on("mark");
+    const checks = run.world.called("box.challengeDraft");
+    assert.equal(checks.length, 1);
+    assert.deepEqual(checks[0]?.detail, []);
+    await run.travel(1);
+    await run.send({ type: "ballot.cast" });
+    await run.send({ type: "ballot.resend" });
+    run.on("mark");
+    assert.equal(run.world.called("box.authorize").length, 0);
+    assert.equal(run.world.kept.size, 0);
+    assert.deepEqual(sent(run.world), []);
+  }),
+
   test("a draft that does not open to the voter's choices ends the ballot, and nothing is sent", async (t) => {
     const { run } = await marking(t);
     run.world.sealWrong = true;
@@ -346,6 +385,7 @@ export const ballot: readonly Case[] = [
     await run.send({ type: "ballot.review" });
     await run.send({ type: "draft.check" });
     const failed = run.on("draft-failed");
+    assert.deepEqual(run.world.called("box.challengeDraft")[0]?.detail, []);
     assert.deepEqual(
       { step: failed.step, unsaved: failed.unsaved, election: failed.election },
       { step: null, unsaved: null, election: cedar.title },
@@ -542,6 +582,7 @@ export const ballot: readonly Case[] = [
     run.on("receipt");
     const packets = sent(run.world);
     assert.equal(packets.length, 4);
+    assert.equal(run.world.called("box.authorize").length, 1);
     for (const packet of packets) assert.equal(packet, saved(run.world));
     // The service holds one ballot of this voter, however often it arrived.
     assert.equal(run.world.held(voter.voter).length, 1);

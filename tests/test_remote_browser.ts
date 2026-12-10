@@ -508,12 +508,48 @@ try {
   await page.getByText("Test that this device recorded my choices", { exact: true }).click();
   await checkPage(page, "review and challenge");
   if (wasm) assert(workers >= beforeDraft + 2, "sealing and the proof check use separate workers");
+  // Keep the check open across Back. Neither history nor a second click may
+  // let this draft be sent. Only public ciphertext components are compared.
+  const reviewAt = await position();
+  await page.evaluate(() => {
+    const box = SafeVoteBox;
+    const check = box.challengeDraft;
+    const prepare = box.prepare;
+    box.challengeDraft = async (e, draft, choices) => {
+      const rows = draft.openings.slice();
+      const used = new Set(draft.body[2].flatMap(([bits]) => bits.map(([[a]]) => a.join(""))));
+      box.prepare = async (...args) => {
+        const fresh = await prepare(...args);
+        const released = !draft.openings.length && rows.every((r) => r.every((n) => n === 0n));
+        const distinct = fresh.body[2].every(([bits]) =>
+          bits.every(([[a]]) => !used.has(a.join(""))),
+        );
+        if (released && distinct) document.body.dataset["resealed"] = "yes";
+        box.prepare = prepare;
+        return fresh;
+      };
+      await new Promise<void>((resolve) => {
+        addEventListener("continue-check", () => resolve(), { once: true });
+      });
+      await check(e, draft, choices);
+    };
+  });
   const beforeChallenge = workers;
   await click("Check and discard draft");
+  assert(await page.getByRole("button", { name: "Cast ballot", exact: true }).isDisabled());
+  await page.goBack();
+  await page.waitForFunction((at) => {
+    const state: unknown = history.state;
+    return typeof state === "object" && state !== null && "at" in state && state.at === at;
+  }, reviewAt);
+  assert(await page.getByRole("button", { name: "Cast ballot", exact: true }).isDisabled());
+  await page.evaluate(() => dispatchEvent(new Event("continue-check")));
   await text("The draft matched");
   if (wasm) assert(workers > beforeChallenge, "a challenge must recheck the draft in Lean");
   await heading("Step 3 of 5 Mark your ballot");
   await click("Review ballot");
+  await heading("Step 4 of 5 Review your choices");
+  assert.equal(await page.evaluate(() => document.body.dataset["resealed"]), "yes");
   // A draft that does not open to the voter’s choices stops the ballot. Nothing is sent, and there is a way to start again.
   await page.evaluate(() =>
     Reflect.set(SafeVoteBox, "challengeDraft", () => Promise.reject(new Error("invalid-draft"))),

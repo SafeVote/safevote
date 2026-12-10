@@ -428,6 +428,15 @@ export const sound: readonly Case[] = [
     await run.send({ type: "passkey.save" });
     await mark(run);
     await run.send({ type: "ballot.review" });
+    // The session drops nonce references after the check. Observe the
+    // synthetic marker at the port boundary, before those rows are cleared.
+    const box = run.world.ports.box;
+    const check = box.challengeDraft;
+    let openingAtCheck = "";
+    box.challengeDraft = (...args) => {
+      openingAtCheck = everything(args[1].openings);
+      return check(...args);
+    };
     await run.send({ type: "draft.check" });
     await run.send({ type: "ballot.review" });
     run.world.answer("/cast", run.world.refusal(500, "exploded"));
@@ -463,6 +472,7 @@ export const sound: readonly Case[] = [
 
     // Each of the four was in play: the ports were handed them.
     const handled = everything([
+      openingAtCheck,
       run.world.calls,
       [...run.world.vaulted.values()],
       run.world.handed,
