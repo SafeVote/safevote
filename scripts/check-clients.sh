@@ -354,19 +354,11 @@ rows[-1][2][0] = "2"
 check("recount with wrong totals", json.dumps(request).encode(),
       {"version": 1, "ok": False, "error": "wrong-total"})
 
-base = Path("examples/remote-v1")
-receipt = json.loads((base / "remote-receipt.json").read_bytes())
-pin = receipt[2][0]
-_, size, root, _ = receipt[3][1]
-close = hashlib.sha256(b"SafeVote/remote-1/close\0" + bytes.fromhex(pin)
-                       + int(size).to_bytes(4, "big") + bytes.fromhex(root)).hexdigest()
-for op, fields in [("remote-receipt", {"status": "in-close", "position": 0}),
-                   ("remote-result", {"turnout": 2, "yes": 1, "no": 1})]:
-    check(op, (base / (op + ".json")).read_bytes(), {"version": 1, "ok": True, "result":
-          {"check": op, "electionPin": pin, "checkpoint": close, **fields}})
-receipt[2][0] = "00" * 32
-check("different trusted election", json.dumps(receipt).encode(),
-      {"version": 1, "ok": False, "error": "election-pin-mismatch"})
+# Removed private-audit commands have no reader, even on older host adapters.
+for op in ("remote-receipt", "remote-prefix", "remote-result", "remote-private-audit",
+           "remote-prepare", "remote-challenge"):
+    check(op, json.dumps(["safevote-1", op, [], []]).encode(),
+          {"version": 1, "ok": False, "error": "unknown-operation"})
 PY
 }
 if [ "$#" -eq 0 ]; then set -- python swift rust typescript kotlin; fi

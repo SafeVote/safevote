@@ -20,7 +20,7 @@ Hashing is RFC 6962: a leaf hash is `SHA-256(0x00 ‖ entry)`, an internal node
 `SHA-256(0x01 ‖ left ‖ right)`. The leaf input after the zero byte MUST be the exact
 canonical CBOR encoding of the six fields. The two-byte length belongs only
 to the bundle. The [log implementation](../../SafeVote/Log/Merkle.lean)
-uses the same domain bytes as the binary profile.
+uses these domain bytes for leaf and internal node hashes.
 
 **The first entries.** The log begins with the key ceremony: the
 `ceremony-commit`, `ceremony-share` and `ceremony-final` rows

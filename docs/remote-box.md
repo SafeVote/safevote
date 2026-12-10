@@ -2,7 +2,7 @@
 
 **Technical target.** A voter can return an encrypted ballot from home, survive an interrupted response, replace a vote, and use an independently obtained record to verify the result. The first exercise uses several vote-for-one contests on a common ballot. Each contest has an explicit encrypted blank. The server has no tally secret. A clean machine with the election fingerprint and the exported public file must be able to repeat the count.
 
-This is a separate experimental protocol. The [binary profile](remote-profile.md) keeps its private auditor and existing wire format. This profile makes replacement **publicly checkable and linkable** within an election. A fresh pseudonymous signing key authenticates each voter’s submissions. Someone with the enrollment mapping or network logs could identify participation and replacements. Keep that mapping off the board. A coercer who saw an earlier tracker could detect a replacement. Private replacement remains a research requirement. Do not use real identities or real votes in this exercise.
+This experimental protocol makes replacement **publicly checkable and linkable** within an election. A fresh pseudonymous signing key authenticates each voter’s submissions. Someone with the enrollment mapping or network logs could identify participation and replacements. Keep that mapping off the board. A coercer who saw an earlier tracker could detect a replacement. Private replacement remains a research requirement. Do not use real identities or real votes in this exercise.
 
 ## Responsibility and trust
 

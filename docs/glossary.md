@@ -41,7 +41,6 @@ Plain definitions of the words used across SafeVote. For the story they fit into
 | Term | Meaning |
 | --- | --- |
 | **Public ballot box** (`sv-box-1`, "the box") | The current profile and the one this glossary and the step-by-step guide describe. Replacement is publicly checkable: anyone can recompute which revision counted for each key. The cost is that revisions and timing for each pseudonymous key are public. [Remote ballot box](remote-box.md) |
-| **Private-audit profile** (`remote-v1`, "the binary profile") | The earlier research profile for a single Yes or No question. The public record holds only commitments. The witnesses check in private which ballots were last, and the public relies on them for that step. It is kept for comparison with later formats. [Research profile](remote-profile.md) · [Samples](../examples/remote-v1/) |
 
 ## Format 2 draft terms
 

@@ -79,27 +79,3 @@ Domain errors return `{"version":1,"ok":false,"error":"invalid-ballot"}` or anot
 | `invalid-remote-id`, `election-mismatch` | Invalid handle or a submission belongs to another election |
 
 A future protocol with additional fields or signing requirements needs its own version and canonical encoding. The v1 JSON representation is a local interchange format.
-## Remote binary research operations
-
-These operations use the existing four-element envelope `["safevote-1", operation, [expectedPin, configuration], body]`. Supply the expected pin from an independent election configuration or an explicitly created local practice session. A pin copied from an untrusted evidence file authenticates nothing about its origin.
-
-All wire hex is lowercase. Digests and scalars encode 32 bytes. A group element is two 256-byte hex chunks in big-endian order. An RSA modulus or signature is one 256-byte hex string. Counters and positions are canonical decimal strings. In transcripts, integers use unsigned big-endian encoding. Positions, sizes, authorization numbers, turnout and the Yes count occupy four bytes. The group key and ciphertext coordinates occupy 512 bytes each. A scalar occupies 32. The function `D(label, fields)` hashes UTF-8 `SafeVote/remote-1/`, the ASCII label, a zero byte, and the concatenated binary fields with SHA-256. RSA-PSS signs that 32-byte message with SHA-256.
-
-| Value | Wire array, in order |
-| --- | --- |
-| Configuration | `[epoch, manifestHash, rollHash, groupKey, issuerRSA, intakeRSA, [four witness RSA moduli]]`. Pin is `D("config", epoch, manifestHash, rollHash, groupKey, issuerRSA, intakeRSA, witnesses…)`. Roll hash is `D("roll", size, handles…)` in frozen enrollment order. |
-| Checkpoint | `[phase, size, root, signatures]`. Phase is `snapshot` or `close`. Sign `D(phase, pin, size, root)`. Each signature is `[zeroBasedSignerIndex, signature]`. |
-| Receipt and proof | `[position, commitment, signature]`, signed over `D("receipt", pin, position, commitment)`. Proof is `[entryAtPosition, bottomUpSiblings]` or `[]` when unavailable. Leaves hash byte 0 and a commitment. Branches hash byte 1 and the two child hashes. |
-| Ballot and private opening | Ballot is `[[A,B],[c0,v0],[c1,v1]]`. Opening is `[handle, serial, salt, ballot, issuerSignature, intakeSignature]`. Commitment is `D("submission",pin,salt,handle,serial,A,B,c0,v0,c1,v1)`. The issuer signs `D("authorize",pin,commitment)`. |
-| Result | `[turnout,[A,B],yes,[c,v]]`. The aggregate statement is `D("aggregate",closeDigest,turnout,A,B)`. Sign `D("result",statement,yes,c,v)`. |
-
-| Operation | Body | Success |
-| --- | --- | --- |
-| `remote-prepare` | `[yesOrNo,nonce,realWitness,[simulatedChallenge,simulatedResponse]]` | A randomized, proved binary practice ciphertext. Supply independently sampled scalars from the host CSPRNG. |
-| `remote-challenge` | `[ballot,yesOrNo,nonce]` | The private opening of a discarded practice ballot matches the choice and proof. Retire that preparation. |
-| `remote-receipt` | `[receipt,checkpoint,proof]` | A signed receipt and witnessed checkpoint. Status is `in-snapshot`, `in-close`, `awaiting-publication`, `outside-close` or `slot-conflict`. The last two are authenticated discrepancies. Invalid signatures, missing or malformed paths produce errors. |
-| `remote-prefix` | `[earlierCheckpoint,laterCheckpoint,orderedCommitments]` | Both witnessed roots match the supplied final history and its exact prefix. A terminal checkpoint cannot grow. This bounded profile sends the whole list. |
-| `remote-private-audit` | `[close,result,roll,orderedOpenings,aggregateBlinder]` | An auditor has checked private authorizations, the exact log, binary proofs, winning ballots, aggregate and decryption. Returns the message the auditor may sign. This input belongs only in the private audit ceremony. |
-| `remote-result` | `[close,result,signatures]` | The public decryption proof and two witness quorums validate. Returns turnout, Yes, No and the identified close. |
-
-For the binary proof, hash `D("bit",pin,K,A,B,T00,T01,T10,T11)` modulo q. For a decryption, hash `D("decrypt",statement,yes,T0,T1)` modulo q. The commitment equations are in the [profile design](remote-profile.md). [Complete synthetic requests](../examples/remote-v1/)

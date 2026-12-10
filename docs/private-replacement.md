@@ -4,7 +4,7 @@
 
 ## The privacy conflict
 
-Suppose Alice shows somebody her first tracker. They then demand that she leave the vote unchanged. Today the public record binds that tracker to a key, revision and time. Searching later admissions reveals a replacement even if Alice keeps her phone and all later receipts private. Removing the word “superseded” from a website cannot hide that link. In the earlier [private binary profile](remote-profile.md), the public depends on auditors to select the right final authorizations. A correct decryption proof alone can authenticate the wrong input set.
+Suppose Alice shows somebody her first tracker. They then demand that she leave the vote unchanged. Today the public record binds that tracker to a key, revision and time. Searching later admissions reveals a replacement even if Alice keeps her phone and all later receipts private. Removing the word “superseded” from a website cannot hide that link. If auditors select the final authorizations in private, observers must trust them to choose the right set. A correct decryption proof alone can authenticate the wrong input set.
 
 | Observer | Current public box | Goal for the next experiment |
 | --- | --- | --- |

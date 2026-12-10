@@ -128,14 +128,13 @@ SafeVote targets US and EU public elections where the jurisdiction authorizes th
 | Election operations | Separate key generation, TLS transport, admission, durable retries, freeze, witness signing, decryption and public archive. | [CLI](remote/cli.ts) · [Intake](remote/intake.ts) · [Operator tests](tests/test_ceremony.ts) |
 | One-phone client | Keep signing keys, openings and marks local. Check inclusion and the entire result in a browser or through the native verifier. | [SolidJS voter](remote/client.tsx) · [Local verification](remote/recount.ts) · [Browser acceptance test](tests/test_remote_browser.ts) |
 | Private reconciliation | Rank authorized cross-channel returns and verify private dispositions against a frozen policy. | [Lean model](SafeVote/Reconcile.lean) · [Tests](tests/test_reconcile.py) |
-| Earlier remote voting rules | Verify the bounded binary profile and its signed intake and witness evidence. Compute exactly one maximum authorization per participating roll handle. | [Verifier](SafeVote/Profile/Audit.lean) · [Worked files](examples/remote-v1/) |
 | Encoding and clients | Bound and decode input once. Keep validation, sealing and counting in Lean. Target browser WebAssembly from the same definitions. Swift, Kotlin/JNI, Rust and Python call the C ABI. Node TypeScript calls the local executable. | [Wire contract](docs/wire.md) · [C header](native/safevote.h) · [Host clients](docs/clients.md) |
 
 The kernel consumes local data. Keep intake, network transport, publication and any ledger outside the Lean kernel. A transport decision cannot establish who was entitled to vote, which ballots reached the record, or whether a voter’s device captured their intent.
 
 ## Design decisions
 
-1. **Use a separate SafeVote transcript for the binary remote prototype.** Reuse ElectionGuard’s standard group. Check the published aggregate with a SafeVote decryption proof and independent audit signatures on the close and tally. Exact ElectionGuard 2.1 context verification remains available separately. Full ElectionGuard record compatibility requires reconciling private revotes with its public cast list. [Evidence and compatibility](docs/remote-profile.md)
+1. **Recount the public Format 2 transcript.** Replay the witnessed history, determine which ballots count and verify the encrypted aggregate and its openings. A private filter cannot establish the counted set for an outside reviewer. ElectionGuard context verification is separate. [Format 2 evidence](docs/spec/tally-wire.md)
 2. **Use Belenios to define trust assumptions.** Specify who issues credentials, which records attest to eligibility, and how final ballot dispositions are determined. The v1 record ID establishes uniqueness only within its input batch. The Belenios implementation is reference-only under the project’s reuse decision. [Review, license details and pinned sources](docs/protocol-review.md)
 3. **Separate consistency from authenticity.** Recomputing a digest proves a relationship among supplied bytes. An auditor also needs a trusted election identifier or commitment obtained independently of the submitted record. Record the source of that trust in any claim about a particular election.
 
@@ -151,7 +150,7 @@ Postal tracking and signature checks alone cannot meet SafeVote’s requirement 
 
 Full online support means an eligible voter can authenticate, mark and return a ballot from their own device, and independently check its inclusion. Give this channel its own protocol selection and threat model. ElectionGuard’s designers describe a Helios-like internet workflow and advise against its use for public elections. Belenios is a reference for remote credentials and ballot replacement. Its authors identify compromised voter devices and coercion as unresolved risks. In Estonia, an elector can replace an online ballot, and an in-person paper ballot takes precedence. That rule depends on national law. [ElectionGuard paper, §§3.3–3.4](references/protocols/electionguard-2024.pdf) · [Belenios FAQ](https://www.belenios.org/faq.html) · [Estonian State Electoral Office](https://www.valimised.ee/en/internet-voting/more-about-i-voting/introduction-i-voting)
 
-The worked record admits Alice’s authorization 2 (Yes), Bob’s 1 (No), then Alice’s delayed 1 (No). The verified count is one Yes and one No. A privately checked alternate aggregate using Alice’s older ballot fails. A signed receipt outside a witnessed terminal close is distinct from an unavailable proof. Remote dispute intake and a jurisdiction’s remedy still need operating procedures. [Synthetic evidence](examples/remote-v1/) · [Acceptance tests](tests/test_remote_profile.py)
+The [signed Format 2 example](examples/sv2/rehearsal/) admits a Yes ballot, replaces the credential and admits a No ballot. Both trackers survive in the witnessed history. Only the replacement counts. Remote dispute intake and a jurisdiction’s remedy still need operating procedures.
 
 ## How the verifier and the election rules fit together
 
@@ -161,7 +160,7 @@ Design the Lean interface around the evidence each rule consumes. For a closed-l
 
 ## Production readiness
 
-The working software supports several encrypted vote-for-one contests with explicit blanks, one shared style, one public key per enrolled participant, and replacement by a contiguous revision signed by that key. The [regression test](tests/test_box.ts) generates an alternate count from a superseded ballot with genuine guardian proofs for the wrong ciphertexts. Both new verifiers reject it. Keep the [earlier counterexample](tests/test_remote_profile.py) as a reminder of the private auditor's role in the binary profile.
+The working software supports several encrypted vote-for-one contests with explicit blanks, one shared style, one public key per enrolled participant, and replacement by a contiguous revision signed by that key. The [regression test](tests/test_box.ts) generates an alternate count from a superseded ballot with genuine guardian proofs for the wrong ciphertexts. The legacy box verifier rejects it. The six private-audit operations have been removed from native dispatch. No Format 2 tally relies on that private filter.
 
 | Capability exercised | Remaining engineering gate |
 | --- | --- |

@@ -36,13 +36,15 @@ Use `H(label, fields...)` for SHA-256 over UTF-8 `SafeVote/box-1/`, the ASCII la
 
 Send evaluation a + bj privately to recipient j. The reference exchange uses RSA-OAEP SHA-256 with a separate transport key and label `H("exchange", J(peers), i, j)`. The pinned guardian list determines `peers`, an ordered three-object array with keys `i,epoch,commitments,transport` in that order and numeric index i. Recipient j checks g^evaluation = A L^j for every sender, sums the evaluations modulo q and confirms g^share = Yⱼ. Operators must authenticate the same announcements and discard or securely sequester setup material. There is no complaint-resolution round. A mismatch halts the exercise.
 
-**Marking.** For contest i, context U concatenates the pin, voter modulus, revision and i. Use the [binary profile's bit proof](remote-profile.md) with election key K and bit context `H("selection", U, j)` for option j. Both components of each ciphertext must be subgroup elements. Every individual pad must be nonidentity.
+**Marking.** For contest i, context U concatenates the pin, voter modulus, revision and i. Use the [shared binary proof](../SafeVote/Profile/Crypto.lean) with election key K and bit context `H("selection", U, j)` for option j. Both components of each ciphertext must be subgroup elements. Every individual pad must be nonidentity.
 
 For an encrypted bit (a,b) = (g^r,K^r g^m), reconstruct Rₜ = g^vₜ a^cₜ and Tₜ = K^vₜ (b/g^t)^cₜ for t in 0,1. Add the two branch challenges modulo q. Require the sum to equal SHA-256 reduced modulo q over the following ordered bytes.
 
 ```text
 UTF8("SafeVote/remote-1/bit") || 0x00 || bitContext || K || a || b || R₀ || T₀ || R₁ || T₁
 ```
+
+The literal `SafeVote/remote-1/bit` remains part of the `sv-box-1` transcript. Changing it would invalidate existing proofs.
 
 The branch for t ≠ m uses simulated scalars. For the genuine branch choose fresh w, use (g^w,K^w) as its commitments, subtract the simulated challenge from the total challenge and respond with w − c·r. The [shared bit primitive](../SafeVote/Profile/Crypto.lean) defines this one inherited hash domain.
 

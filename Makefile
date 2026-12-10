@@ -42,7 +42,6 @@ test: proofs native archive verify remote-test engine-test sig-test signed-ballo
 	node tests/test_agreement_report.ts
 	node tests/test_witness_quorums.ts
 	node tests/test_review.ts
-	python3 tests/test_remote_profile.py
 	python3 tests/test_reconcile.py
 	python3 tests/test_private_selection.py
 	"$(LAKE)" env lean --run tests/PrivateSelection.lean

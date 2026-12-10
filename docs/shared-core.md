@@ -72,7 +72,7 @@ assumptions, Lean proofs and checks on the compiled code. The legacy browser vot
 
 The [platform](../remote/platform.ts) supplies credentials, configuration, entropy, signing and receipts. The [shared ballot adapter](../remote/lean-ballot.ts) routes private requests to a [fresh browser worker](../wasm/voter.ts) or [native stdin](../remote/native-box.ts). The [builder](../scripts/build-web.ts) checks the import graph. The [offline test](../wasm/test-voter.ts) checks that a missing adapter or worker cannot yield a ballot or a verdict. No operation retries in TypeScript.
 
-The operator uses [Lean tabulation](../SafeVote/Box/Tabulate.lean) to recover bounded counts from two verified shares. The operator must replay the complete signed record before accepting them. The browser never runs the operator search. The older `remote-1` practice verifier and some host checks still use TypeScript. Format 2 uses the Lean codec and log in the running service. Their [independent TypeScript counterparts](../tests/reference/README.md) run only in tests and vector generation. See [open work](open-work.md#first-priority--one-lean-core).
+The operator uses [Lean tabulation](../SafeVote/Box/Tabulate.lean) to recover bounded counts from two verified shares. The operator must replay the complete signed record before accepting them. The browser never runs the operator search. Format 2 uses the Lean codec and log in the running service. Their [independent TypeScript counterparts](../tests/reference/README.md) run only in tests and vector generation. See [open work](open-work.md#first-priority--one-lean-core).
 
 ### Stopping a recount
 

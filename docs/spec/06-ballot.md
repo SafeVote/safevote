@@ -132,10 +132,11 @@ c_0 + … + c_B  ≡  h2s("selection", H_B, contestId, j, B,
 ```
 
 The prover simulates the false branches and runs the true branch honestly, as
-in `SafeVote/Profile/Crypto.lean`. For B = 1 this is the two-branch proof of
-the current [binary profile](../remote-profile.md) under the `sv2` hash input;
-Lean proves that it binds the statement (`bit_input_fixes`) and is specially
-sound (`bitOK`), and the same argument carries to any B.
+in the [shared binary proof](../../SafeVote/Profile/Crypto.lean). For B = 1
+this uses the same two-branch construction with the `sv2` hash input. The
+[box proofs](../../SafeVote/Box/Soundness.lean) establish statement binding
+(`bit_input_fixes`) and special soundness (`bitOK_sound`) for the `sv-box-1`
+transcript. Those theorems alone do not cover the `sv2` encoding or larger B.
 
 ## 6.5 Selection limit (0 to L)
 
