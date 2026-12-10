@@ -46,6 +46,7 @@ export function frame(data: Uint8Array, maximum: number = limit): Buffer {
 async function run(pins: Pins | undefined, operation: string, input: Buffer): Promise<Fields> {
   if (
     ![
+      "clock-decision",
       "review-test",
       "prepare-test",
       "prepare-checkpoint",
@@ -138,6 +139,62 @@ function slot(r: Fields, check: string): Slot {
     throw Error("verifier-failure");
   return { position, revision, tracker, root };
 }
+/** Authenticate the exact checkpoint and its clock policy in one replay. */
+export async function verifiedWindowHead(
+  pins: Pins,
+  history: Buffer,
+): Promise<Head & { window: { opens: number; closes: number } | null }> {
+  if (history.length > limit) throw Error("limits.exceeded");
+  const result = await run(pins, "verify-window", Buffer.from(history));
+  const { size, root } = result;
+  if (Object.keys(result).length !== 3 || !count(size) || !digest(root))
+    throw Error("verifier-failure");
+  const w = result["window"];
+  if (w === null) return { size, root, window: null };
+  if (
+    !isFields(w) ||
+    Object.keys(w).length !== 2 ||
+    !count(w["opens"]) ||
+    !count(w["closes"]) ||
+    w["opens"] >= w["closes"]
+  )
+    throw Error("verifier-failure");
+  return { size, root, window: { opens: w["opens"], closes: w["closes"] } };
+}
+
+/** A null result identifies the authenticated manual rehearsal profile. */
+export async function verifiedWindow(
+  pins: Pins,
+  history: Buffer,
+): Promise<{ opens: number; closes: number } | null> {
+  return (await verifiedWindowHead(pins, history)).window;
+}
+
+/** Only freeze inspects pending. Reservation checks head and vacancy under the store lock. */
+export async function clockDecision(
+  window: { opens: number; closes: number },
+  high: number,
+  now: number,
+  action: "reserve" | "freeze",
+  pending: boolean,
+): Promise<{ high: number; allowed: boolean }> {
+  const seconds = [window.opens, window.closes, high, now];
+  if (
+    !seconds.every(count) ||
+    (action !== "reserve" && action !== "freeze") ||
+    typeof pending !== "boolean"
+  )
+    throw Error("invalid-arguments");
+  const input = Buffer.alloc(33);
+  input[0] = action === "reserve" ? 0 : pending ? 2 : 1;
+  seconds.forEach((value, i) => input.writeBigUInt64BE(BigInt(value), 1 + i * 8));
+  const result = await run(undefined, "clock-decision", input);
+  const allowed = result["allowed"];
+  if (Object.keys(result).length !== 2 || !count(result["high"]) || typeof allowed !== "boolean")
+    throw Error("verifier-failure");
+  return { high: result["high"], allowed };
+}
+
 export async function verifyHead(pins: Pins, history: Buffer): Promise<Head> {
   if (history.length > limit) throw Error("limits.exceeded");
   const { size, root } = await run(pins, "verify-admissions", history);

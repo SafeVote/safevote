@@ -1,4 +1,5 @@
 import SafeVote.BoundedInput
+import SafeVote.Format2.ClockCommand
 import SafeVote.Format2.SigningInput
 import SafeVote.Format2.Recording
 import SafeVote.Format2.Reissue
@@ -30,7 +31,7 @@ private def digest (hex : String) : Option ByteArray := do
 private inductive Evidence where
   | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | amendedTally
   | setup (op : SafeVote.Format2.SetupCommand.Op)
-  | disposition | operation
+  | disposition | operation | window
   | record (op : SafeVote.Format2.RecordCommand.Op)
   | close (op : SafeVote.Format2.CloseCommand.Operation)
   | sum (op : SafeVote.Format2.SumCommand.Operation)
@@ -58,7 +59,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .review _ => Review.maxPair
     | .recording => Recorded.maxBytes
     | .extension => 4 + 2 * Recorded.maxBytes
-    | .definition | .amendedBallot | .admissions | .amendedCanvass | .amendedTally => DefinitionWire.maxBytes
+    | .definition | .amendedBallot | .admissions | .window | .amendedCanvass | .amendedTally => DefinitionWire.maxBytes
     | .disposition | .operation | .tally => TallyWire.maxBytes
     | .admissionPrefix | .amendedAgreement | .amendedAgreementReport => 4 + 2 * DefinitionWire.maxBytes
     | .agreement | .agreementReport => 4 + 2 * TallyWire.maxBytes
@@ -81,6 +82,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .amendedTally => AmendedTally.check mode definitionPin electionCode evidence
     | .amendedCanvass => AmendedCanvass.check mode definitionPin electionCode evidence
     | .admissionPrefix => AdmissionPrefix.check mode definitionPin electionCode evidence
+    | .window => ClockCommand.window definitionPin electionCode evidence
     | .admissions => AdmissionReport.check mode definitionPin electionCode evidence
     | .amendedBallot => DefinitionReport.ballot mode definitionPin electionCode evidence
     | .definition => DefinitionReport.check mode definitionPin electionCode evidence
@@ -95,6 +97,16 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
 /-- Reject unknown commands before reading any request bytes. -/
 def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let op :: rest := args then
+    if op == "verify-window" then
+      let ["test", _, _] := rest
+        | IO.println "refuse invalid-arguments"; return 1
+      return ← verify input rest .window
+    if op == "clock-decision" then
+      let ["test"] := rest
+        | IO.println "refuse invalid-arguments"; return 1
+      match ClockCommand.decideTime (← readRequest input ClockCommand.limit) with
+      | .ok message => IO.println message; return 0
+      | .error reason => IO.println ("refuse " ++ reason); return 1
     if op == "device-signing-input" then
       let ["test", pin] := rest
         | IO.println "refuse invalid-arguments"; return 1
