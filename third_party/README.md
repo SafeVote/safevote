@@ -39,3 +39,7 @@ The [vectors of the witnessed log](../tests/log/vectors.json) include 196 inclus
 | Terms | Apache License 2.0, Copyright Google LLC. [License text](../tests/log/Apache-2.0.txt) |
 
 The same file holds the examples of the C2SP documents signed-note, tlog-checkpoint, tlog-cosignature and tlog-tiles, from revision `b2dd9892338af7009733a4575a6da05811ffae6c` of [C2SP/C2SP](https://github.com/C2SP/C2SP). Those specifications are under CC BY 4.0.
+
+## Published test vectors for signature verification
+
+[tests/sig/vectors](../tests/sig/vectors/) holds test cases converted from NIST (ACVP-Server release v1.1.0.44, CAVP and the example values), Project Wycheproof (commit `c0cfeee0654850a5f407628a00381e6e685227cd`), ed25519-speccheck and RFC 10073. The [manifest](../tests/sig/vectors/manifest.json) gives the address, version and SHA-256 of every source file and of every converted file. The [notice](../tests/sig/vectors/NOTICE.txt) keeps the NIST software notice, the Apache 2.0 attribution and the legend of the IETF Trust. [convert.py](../tests/sig/vectors/convert.py) reads the sources as data and changes no value. No SafeVote program executes anything from them.

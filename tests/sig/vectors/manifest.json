@@ -1,0 +1,335 @@
+{
+  "about": "Published test vectors for tests/test_sig.ts, made by convert.py from the sources below.",
+  "sources": [
+    {
+      "id": "nist-examples",
+      "title": "NIST, Cryptographic Standards and Guidelines, Examples with Intermediate Values",
+      "version": "as published on 2026-12-09",
+      "license": "Work of the United States Government, not subject to copyright in the United States",
+      "note": "The text of each document was taken out with PDFKit into nist-examples-text.",
+      "files": [
+        {
+          "path": "nist-examples/SHA3-224_Msg0.pdf",
+          "from": "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHA3-224_Msg0.pdf",
+          "sha256": "b2b915ff45b4b643c278aebc64616acc8b59aac47149ad3aad27c1606ed32653"
+        },
+        {
+          "path": "nist-examples/SHA3-256_Msg0.pdf",
+          "from": "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHA3-256_Msg0.pdf",
+          "sha256": "72c5a5d37ed639058421b0a292775605a6be1631cfc4c156a2fb4739e68f8e9c"
+        },
+        {
+          "path": "nist-examples/SHA3-384_Msg0.pdf",
+          "from": "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHA3-384_Msg0.pdf",
+          "sha256": "19927c316398729e82e98169efe39dc0a8f93aad171a293da5dbbc47da0fbdcb"
+        },
+        {
+          "path": "nist-examples/SHA3-512_Msg0.pdf",
+          "from": "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHA3-512_Msg0.pdf",
+          "sha256": "6d0a6fecea7babaffe9f3b09058fdb1590576e52b9dbfe0a637705db6f7de248"
+        },
+        {
+          "path": "nist-examples/SHA3-224_1600.pdf",
+          "from": "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHA3-224_1600.pdf",
+          "sha256": "c5f5e25ba7e20e89294f2877cbabc43f13cc7ed3986f92f11f17fa89cea7dc90"
+        },
+        {
+          "path": "nist-examples/SHA3-256_1600.pdf",
+          "from": "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHA3-256_1600.pdf",
+          "sha256": "ee3a3cfb383a1c9ac5982de0bf14388168922e7373519b18aea14513e6fbafae"
+        },
+        {
+          "path": "nist-examples/SHA3-384_1600.pdf",
+          "from": "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHA3-384_1600.pdf",
+          "sha256": "9460b7c2ecb5bb3c82b13738d2531ba9ec8455a0c7120468bde68b8e9e275e6a"
+        },
+        {
+          "path": "nist-examples/SHA3-512_1600.pdf",
+          "from": "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHA3-512_1600.pdf",
+          "sha256": "2f5f6ca71c3bd7bf3e99d142f7c4035b1e3fea95d7fc7e7a79a38ce995388211"
+        },
+        {
+          "path": "nist-examples/SHAKE128_Msg0.pdf",
+          "from": "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHAKE128_Msg0.pdf",
+          "sha256": "3013d904e0f6cebc8dad6393cbf3eed4d1a537b3b3dc5e7b48552ff597942974"
+        },
+        {
+          "path": "nist-examples/SHAKE256_Msg0.pdf",
+          "from": "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHAKE256_Msg0.pdf",
+          "sha256": "d736c1a93eb6440e1e6b640402e31ea5258281b2b9237f84ea0ba4186518fc59"
+        },
+        {
+          "path": "nist-examples/SHAKE128_Msg1600.pdf",
+          "from": "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHAKE128_Msg1600.pdf",
+          "sha256": "437f905d9790ce7a18625b396ba57c6118bb46d1542ec3cf1d46faac23c261ef"
+        },
+        {
+          "path": "nist-examples/SHAKE256_Msg1600.pdf",
+          "from": "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHAKE256_Msg1600.pdf",
+          "sha256": "f4226f5c72914e5d2b331812c5973d8d685c8af1ccb97c2a3a2fd1c02fd173d1"
+        },
+        {
+          "path": "nist-examples/SHA384.pdf",
+          "from": "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHA384.pdf",
+          "sha256": "a8f9dbb34991238f3d12708a5fbc0dd380d324ed8237a355dbed2460744daea2"
+        },
+        {
+          "path": "nist-examples/SHA512.pdf",
+          "from": "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHA512.pdf",
+          "sha256": "84ce867c99bad5a7b05abc74bb1dfc9de8486f49a160653cc8b15272cc532115"
+        }
+      ]
+    },
+    {
+      "id": "cavp",
+      "title": "NIST, Cryptographic Algorithm Validation Program, byte-oriented test vectors for SHA-3, SHAKE and SHA-2",
+      "version": "CAVS 19.0 of 2016-01-28 (SHA-3, SHAKE), CAVS 11.0 and 11.1 of 2011 (SHA-2)",
+      "license": "Work of the United States Government, not subject to copyright in the United States",
+      "files": [
+        {
+          "path": "cavp-sha3/sha-3bytetestvectors.zip",
+          "from": "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Algorithm-Validation-Program/documents/sha3/sha-3bytetestvectors.zip",
+          "sha256": "cd07701af2e47f5cc889d642528b4bf11f8b6eb55797c7307a96828ed8d8fc8c"
+        },
+        {
+          "path": "cavp-shake/shakebytetestvectors.zip",
+          "from": "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Algorithm-Validation-Program/documents/sha3/shakebytetestvectors.zip",
+          "sha256": "debfebc3157b3ceea002b84ca38476420389a3bf7e97dc5f53ea4689a16de4c7"
+        },
+        {
+          "path": "cavp-sha2/shabytetestvectors.zip",
+          "from": "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Algorithm-Validation-Program/documents/shs/shabytetestvectors.zip",
+          "sha256": "929ef80b7b3418aca026643f6f248815913b60e01741a44bba9e118067f4c9b8"
+        }
+      ]
+    },
+    {
+      "id": "acvp",
+      "title": "NIST, ACVP-Server, gen-val/json-files, ML-DSA-sigVer-FIPS204 and SLH-DSA-sigVer-FIPS205",
+      "version": "commit c719d09ba78c58c8a2083f0967c23fafb2e088bc (release v1.1.0.44)",
+      "license": "NIST software notice of the ACVP-Server repository, kept in NOTICE.txt",
+      "files": [
+        {
+          "path": "acvp-mldsa/prompt.json",
+          "from": "https://raw.githubusercontent.com/usnistgov/ACVP-Server/c719d09ba78c58c8a2083f0967c23fafb2e088bc/gen-val/json-files/ML-DSA-sigVer-FIPS204/prompt.json",
+          "sha256": "c079f98addbde09bb8a577fa37683fa592a32e82ea116f1de21c91eda8c8c9bb"
+        },
+        {
+          "path": "acvp-mldsa/expectedResults.json",
+          "from": "https://raw.githubusercontent.com/usnistgov/ACVP-Server/c719d09ba78c58c8a2083f0967c23fafb2e088bc/gen-val/json-files/ML-DSA-sigVer-FIPS204/expectedResults.json",
+          "sha256": "09404115e6ae01df4d7da39d26923f5e7d0f4f4aa8337968e06151ec322e4013"
+        },
+        {
+          "path": "acvp-mldsa/internalProjection.json",
+          "from": "https://raw.githubusercontent.com/usnistgov/ACVP-Server/c719d09ba78c58c8a2083f0967c23fafb2e088bc/gen-val/json-files/ML-DSA-sigVer-FIPS204/internalProjection.json",
+          "sha256": "4854f7925098fab1a5d934ad9d18c7173588257fded326749977630d5fe9173a"
+        },
+        {
+          "path": "acvp-slhdsa/prompt.json",
+          "from": "https://raw.githubusercontent.com/usnistgov/ACVP-Server/c719d09ba78c58c8a2083f0967c23fafb2e088bc/gen-val/json-files/SLH-DSA-sigVer-FIPS205/prompt.json",
+          "sha256": "42c00dcb860901b310ab6b3b3e25c6cb18d473306cb6a173a8675e93c88245ad"
+        },
+        {
+          "path": "acvp-slhdsa/expectedResults.json",
+          "from": "https://raw.githubusercontent.com/usnistgov/ACVP-Server/c719d09ba78c58c8a2083f0967c23fafb2e088bc/gen-val/json-files/SLH-DSA-sigVer-FIPS205/expectedResults.json",
+          "sha256": "f7a5744806df55bd603fbefc637f438756246f963cd5160c5596ec3c7919d3fe"
+        },
+        {
+          "path": "acvp-slhdsa/internalProjection.json",
+          "from": "https://raw.githubusercontent.com/usnistgov/ACVP-Server/c719d09ba78c58c8a2083f0967c23fafb2e088bc/gen-val/json-files/SLH-DSA-sigVer-FIPS205/internalProjection.json",
+          "sha256": "fc63f0985992bad1e68d24a74b3eec2b82199b4a94b06ba7195b61c44ec092d0"
+        }
+      ]
+    },
+    {
+      "id": "wycheproof",
+      "title": "Project Wycheproof, testvectors_v1",
+      "version": "commit c0cfeee0654850a5f407628a00381e6e685227cd of https://github.com/C2SP/wycheproof",
+      "license": "Apache License 2.0, kept in LICENSE-Apache-2.0.txt",
+      "files": [
+        {
+          "path": "wycheproof/files/ecdsa_secp256r1_sha256_test.json",
+          "from": "testvectors_v1/ecdsa_secp256r1_sha256_test.json",
+          "sha256": "182db4f3e230f6f9fa9f800d2a614dede30284b8e8438bbfe1171905402e9332"
+        },
+        {
+          "path": "wycheproof/files/ecdsa_secp256r1_sha256_p1363_test.json",
+          "from": "testvectors_v1/ecdsa_secp256r1_sha256_p1363_test.json",
+          "sha256": "c60de693930e386c3a5472d08081623ef8504decc54b38ac01ec6b2a2575c986"
+        },
+        {
+          "path": "wycheproof/files/ecdsa_secp256r1_sha512_test.json",
+          "from": "testvectors_v1/ecdsa_secp256r1_sha512_test.json",
+          "sha256": "8e940baad7c6172c58c8f354b10366d307be43a3cb82a5880cb46686c3e8f858"
+        },
+        {
+          "path": "wycheproof/files/ecdsa_secp256r1_sha512_p1363_test.json",
+          "from": "testvectors_v1/ecdsa_secp256r1_sha512_p1363_test.json",
+          "sha256": "95c41daca2101540641cc13ccab128d67ad665eaf8349896434e1e6a0c5c68fc"
+        },
+        {
+          "path": "wycheproof/files/ecdsa_secp384r1_sha256_test.json",
+          "from": "testvectors_v1/ecdsa_secp384r1_sha256_test.json",
+          "sha256": "660c948e5433279ecdf966e8a1386b69ecec618efc1ff00269e85aa9dc84f0a6"
+        },
+        {
+          "path": "wycheproof/files/ecdsa_secp384r1_sha384_test.json",
+          "from": "testvectors_v1/ecdsa_secp384r1_sha384_test.json",
+          "sha256": "8a5b3ae1760975143414811f13588c24d951d9d8c904195087ba327591dfe9cc"
+        },
+        {
+          "path": "wycheproof/files/ecdsa_secp384r1_sha384_p1363_test.json",
+          "from": "testvectors_v1/ecdsa_secp384r1_sha384_p1363_test.json",
+          "sha256": "e27344bf6daae75fa19663620883809f91c79fc4b4420eff9eae8036b34476be"
+        },
+        {
+          "path": "wycheproof/files/ecdsa_secp384r1_sha512_test.json",
+          "from": "testvectors_v1/ecdsa_secp384r1_sha512_test.json",
+          "sha256": "f44bae32e419fc75c5b5af751cff4e35145cfbcc24944e378d5f30889d310513"
+        },
+        {
+          "path": "wycheproof/files/ecdsa_secp384r1_sha512_p1363_test.json",
+          "from": "testvectors_v1/ecdsa_secp384r1_sha512_p1363_test.json",
+          "sha256": "d994c43b997760ce51c4bbae4a974bf9f9c61db2c4b0e454c3999179de7aae46"
+        },
+        {
+          "path": "wycheproof/files/ecdsa_secp521r1_sha512_test.json",
+          "from": "testvectors_v1/ecdsa_secp521r1_sha512_test.json",
+          "sha256": "0fa3bb09a2319242253028b53d555fb8ec2081d891271321205cdaeabb3eef3e"
+        },
+        {
+          "path": "wycheproof/files/ecdsa_secp521r1_sha512_p1363_test.json",
+          "from": "testvectors_v1/ecdsa_secp521r1_sha512_p1363_test.json",
+          "sha256": "d294cbe0485dff0a2c53f6b363103ddb81c444e7e5ee44df56549ea92b873840"
+        },
+        {
+          "path": "wycheproof/files/mldsa_44_verify_test.json",
+          "from": "testvectors_v1/mldsa_44_verify_test.json",
+          "sha256": "f70759c95146ff3057ae9708438f6e8d25ba822e3af11d2e87bb20d9a9c39d0e"
+        },
+        {
+          "path": "wycheproof/files/mldsa_65_verify_test.json",
+          "from": "testvectors_v1/mldsa_65_verify_test.json",
+          "sha256": "1ca235f61928421a173a171780beb00264ae9155dc33c52a11e1766cc7979034"
+        },
+        {
+          "path": "wycheproof/files/mldsa_87_verify_test.json",
+          "from": "testvectors_v1/mldsa_87_verify_test.json",
+          "sha256": "54adffe10f6dad7941ffd97f77ad4e5c85cb3a54d44cf5ce1c95cb1757b9ba14"
+        },
+        {
+          "path": "wycheproof/files/ed25519_test.json",
+          "from": "testvectors_v1/ed25519_test.json",
+          "sha256": "ea80ffebac085e21cb9d3e903e7fa2b448d96702da5b31f061d0b83b430b74b3"
+        }
+      ]
+    },
+    {
+      "id": "speccheck",
+      "title": "ed25519-speccheck, cases.json",
+      "version": "branch main of https://github.com/novifinancial/ed25519-speccheck on 2026-12-09",
+      "license": "Apache License 2.0, kept in LICENSE-Apache-2.0.txt",
+      "files": [
+        {
+          "path": "speccheck/cases.json",
+          "from": "https://raw.githubusercontent.com/novifinancial/ed25519-speccheck/main/cases.json",
+          "sha256": "08e47a36d9aead288664930505584f353fff113ab854f2800db1e4f5b3540450"
+        }
+      ]
+    },
+    {
+      "id": "rfc10073",
+      "title": "IETF, RFC 10073, Appendix E, Test Vectors",
+      "version": "November 2026",
+      "license": "Revised BSD License of the IETF Trust for code components, legend kept in NOTICE.txt",
+      "files": [
+        {
+          "path": "rfc10073/rfc10073.txt",
+          "from": "https://www.rfc-editor.org/rfc/rfc10073.txt",
+          "sha256": "f3c1a1e2499eec60c54a6334281b3341307214c41938230a65dbb711dafb43c0"
+        }
+      ]
+    }
+  ],
+  "vectors": [
+    {
+      "file": "hash.txt.gz",
+      "sources": [
+        "nist-examples",
+        "cavp"
+      ],
+      "sha256": "18030f1f5071d51e7cf5d2976f68551b39dbae547db2c446588d2e1b19b774df",
+      "cases": 1674,
+      "valid": 0,
+      "invalid": 0,
+      "either": 0
+    },
+    {
+      "file": "mldsa-acvp.txt.gz",
+      "sources": [
+        "acvp"
+      ],
+      "sha256": "f62de096fc2143c4f6d567709eb9df4383e96b97560ebb21c0e4476242eef78e",
+      "cases": 90,
+      "valid": 18,
+      "invalid": 72,
+      "either": 0
+    },
+    {
+      "file": "mldsa-wycheproof.txt.gz",
+      "sources": [
+        "wycheproof"
+      ],
+      "sha256": "dc035355cb66a6c9b380a23875c03abe19c4cd638c6ddc5a48d2a6734a5c6ff7",
+      "cases": 631,
+      "valid": 227,
+      "invalid": 404,
+      "either": 0
+    },
+    {
+      "file": "slhdsa-acvp.txt.gz",
+      "sources": [
+        "acvp"
+      ],
+      "sha256": "cd6e0bad2d6735e5d9544294ff77cea496866f837ca5d982d548f15c2d280262",
+      "cases": 84,
+      "valid": 12,
+      "invalid": 72,
+      "either": 0
+    },
+    {
+      "file": "ecdsa-wycheproof.txt.gz",
+      "sources": [
+        "wycheproof"
+      ],
+      "sha256": "41712db8d62e2930acd1e204e775c11eb51c5be726fcda11444169d0bd4f5f71",
+      "cases": 4608,
+      "valid": 2305,
+      "invalid": 2303,
+      "either": 0
+    },
+    {
+      "file": "ed25519.txt.gz",
+      "sources": [
+        "wycheproof",
+        "speccheck"
+      ],
+      "sha256": "ce01eb49740a4e49aa283e1a6761b106893a42049f9ff70720be97861ae7668c",
+      "cases": 222,
+      "valid": 118,
+      "invalid": 75,
+      "either": 29
+    },
+    {
+      "file": "composite-rfc10073.txt.gz",
+      "sources": [
+        "rfc10073"
+      ],
+      "sha256": "9fb9849bd35305873f95c731e696be4686f4e2538b0a8864e4af7a7548ca49b0",
+      "cases": 16,
+      "valid": 16,
+      "invalid": 0,
+      "either": 0
+    }
+  ]
+}
