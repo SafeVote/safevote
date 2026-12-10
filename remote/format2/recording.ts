@@ -143,6 +143,35 @@ export async function verifyHead(pins: Pins, history: Buffer): Promise<Head> {
   if (!count(size) || !digest(root)) throw Error("verifier-failure");
   return { size, root };
 }
+
+/** Lean checks the entire synthetic tally and projects the single city measure
+ * in canonical yes/no order. Compare the signed voting boundary, before either
+ * close, to the organizer's independently approved head. */
+export async function operationReport(
+  pins: Pins,
+  expected: Head,
+  tally: Uint8Array,
+): Promise<{ counted: number; totals: number[] }> {
+  const { size, root } = expected;
+  if (!count(size) || !digest(root)) throw Error("stale-head");
+  if (!(tally instanceof Uint8Array) || !tally.length || tally.length > limit)
+    throw Error("limits.exceeded");
+  const result = await run(pins, "verify-operation", Buffer.from(tally));
+  const { counted, totals } = result;
+  if (
+    Object.keys(result).length !== 4 ||
+    !count(result["size"]) ||
+    !digest(result["root"]) ||
+    !count(counted) ||
+    !Array.isArray(totals) ||
+    totals.length !== 2 ||
+    !totals.every(count)
+  )
+    throw Error("verifier-failure");
+  if (size !== result["size"] || root !== result["root"]) throw Error("stale-head");
+  return { counted, totals };
+}
+
 export async function propose(pins: Pins, history: Buffer, ballot: Buffer): Promise<Proposal> {
   if (ballot.length > limit) throw Error("limits.exceeded");
   const r = await run(pins, "propose-recording", Buffer.concat([frame(history), ballot]));

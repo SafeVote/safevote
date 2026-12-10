@@ -33,6 +33,7 @@ test: proofs native archive verify remote-test engine-test sig-test signed-ballo
 	node tests/test_recording_store.ts
 	node tests/test_tally.ts
 	node tests/test_disposition.ts
+	node tests/test_operation_report.ts
 	node tests/test_sum_producer.ts
 	node tests/test_close_operator.ts
 	node tests/test_definition.ts

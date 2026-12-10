@@ -110,15 +110,46 @@ private def render (r : Row) : Json :=
   Json.mkObj [("position",toJson r.position),("tracker",toJson (Hash.Sha256.Hex.encode r.tracker)),
     ("revision",toJson r.revision.toNat),("counted",toJson r.counted)]
 
-def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
+private def verified (mode : UInt32) (definitionPin electionCode input : Bytes)
+    (renderView : ∀ {pin election}, TallyReport.View .test pin election → Check String) :
+    Check String := do
   require (mode == 0) "invalid-arguments"
   let expected ← DefinitionReport.digest definitionPin
   let code ← DefinitionReport.digest electionCode
-  let view ← TallyReport.read .test expected code input
-  let closed := view.closed
-  let fields := TallyReport.fields view.tally.anchored.log.checkpoint closed.canvass.body.root
-    closed.counted.length closed.votingUnknown closed.canvassUnknown view.tally.results
-  return (Json.mkObj (("ballots",toJson ((ballots closed).map render)) :: fields)).compress
+  renderView (← TallyReport.read .test expected code input)
+
+def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String :=
+  verified mode definitionPin electionCode input fun view => do
+    let closed := view.closed
+    let fields := TallyReport.fields view.tally.anchored.log.checkpoint closed.canvass.body.root
+      closed.counted.length closed.votingUnknown closed.canvassUnknown view.tally.results
+    return (Json.mkObj (("ballots",toJson ((ballots closed).map render)) :: fields)).compress
+
+/-- Compact projection for the synthetic organizer. The voting close authenticates
+    the prefix before either close row. The host must compare both fields with
+    the approved head. Results use definition order, independent of display order. -/
+def operation (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String :=
+  verified mode definitionPin electionCode input fun view => do
+    let [contest] := view.definition.election.contests | throw "class.unsupported"
+    require (contest.shape.id.val == "city" && contest.kind == "measure" &&
+      contest.variation == "plurality" && contest.shape.votesAllowed == 1 &&
+      contest.canonical.map (·.val) == ["yes", "no"] &&
+      contest.labels.all (·.kind == "choice")) "class.unsupported"
+    let [result] := view.tally.results | throw "class.unsupported"
+    require (result.contest == contest.shape.id) "class.unsupported"
+    let counted := view.closed.counted.length
+    let totals ← match counted, result.groups with
+      | 0, [] => pure [0, 0]
+      | _ + 1, [(group, [yes, no])] => do
+        let [cell] := group.cells | throw "class.unsupported"
+        require (group.ballots == counted && cell.unitId.val == "ward" &&
+          cell.category.val == "voter") "class.unsupported"
+        pure [yes, no]
+      | _, _ => throw "class.unsupported"
+    let prior := view.closed.voting.body
+    return (Json.mkObj [("size",toJson prior.size.toNat),
+      ("root",toJson (Hash.Sha256.Hex.encode prior.root.val)),
+      ("counted",toJson counted), ("totals",toJson totals)]).compress
 
 @[export safevote_lean_disposition_v1]
 def reply (mode : UInt32) (input : Bytes) : String := DefinitionReport.respond check mode input

@@ -131,6 +131,23 @@ of replacement. A counted ballot contributes only to contests on its style.
 The report omits voter handles and marks. This test command does not
 establish that a supplied record is the latest one.
 
+## Check the organizer’s approved record
+
+Run `.lake/build/bin/safevote verify-operation test PIN CODE < packet.svt`.
+[Lean](../../SafeVote/Format2/Disposition.lean) runs the same complete replay
+as `verify-disposition`. Its compact answer contains the voting close’s
+authenticated pre-close `size` and `root`, the number of `counted` ballots and
+`totals` in canonical Yes, No order. These are the entries that existed at
+the instant the operator approved the freeze. The full tally includes more
+entries. The [host adapter](../../remote/format2/recording.ts) compares both
+pre-close values with the operator’s saved approval before releasing totals.
+
+Only the single city measure with one vote allowed and one ward/voter group
+is supported. Zero counted ballots and no groups gives two zero totals.
+A blank ballot contributes to turnout. Other profiles are refused.
+The report is a convenience for the dashboard. Anyone can check the complete
+signed record independently. It cannot establish who authorized the close.
+
 ## Compare two completed records
 
 Run `safevote verify-agreement test DEFINITION_HEX ELECTION_HEX` (or
