@@ -3,9 +3,6 @@
 # files whose SHA-256 is pinned in lean-toolchain.sha256. Each file is checked
 # before anything in it is unpacked or run. Nothing is piped into a shell.
 #
-# It is meant to stand in for the elan install script in CI and in the
-# container image. Neither uses it yet: it has run on macOS only, and
-# docs/reproducible-builds.md lists what is left before the change.
 # It installs into ELAN_HOME, by default ~/.elan, and needs curl, tar and zstd.
 # It never replaces a toolchain that is already there: one that this script did
 # not install stops it, because its bytes were never checked.

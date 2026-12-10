@@ -83,14 +83,14 @@ Limits:
 | --- | --- | --- |
 | Node | Exact version | [.node-version](../.node-version). CI and `make doctor PINNED=1` read it, and the container image is the one for that version. Development works with a newer Node. |
 | npm packages | Version and hash | The `package-lock.json` files. Every install is `npm ci` with install scripts disabled. |
-| Lean | Version | [lean-toolchain](../lean-toolchain). elan fetches it over TLS. |
+| Lean | Version | [lean-toolchain](../lean-toolchain). CI and container builds also pin release hashes. |
 | CI runner image | Release | `ubuntu-26.04` in the workflows |
 | CI actions | Commit | The workflows |
 | Container base images and the Dockerfile frontend | Release and digest | [Dockerfile](../deploy/container/Dockerfile) and [compose.yaml](../deploy/container/compose.yaml) |
 
 `make reproduce-test` fails when one of the pins on Node, a workflow or an image is loosened. It needs Node only.
 
-[scripts/install-lean.sh](../scripts/install-lean.sh) installs elan and Lean from release files and checks each against the SHA-256 in [lean-toolchain.sha256](../lean-toolchain.sha256) before it is unpacked or run. It has run on macOS only. CI and the container image do not use it yet: they still fetch the elan install script over TLS and run it.
+[scripts/install-lean.sh](../scripts/install-lean.sh) installs elan and Lean from release files and checks each against the SHA-256 in [lean-toolchain.sha256](../lean-toolchain.sha256) before it is unpacked or run. The main workflow, Wasm checks and container build use it. Restoring the toolchain relies on cache integrity and the recorded archive digest. The installer does not rehash extracted files. The Quint model checker manages its own dependencies.
 
 ## Not yet reproducible
 
@@ -108,15 +108,13 @@ Limits:
 
 ## Open work
 
-This is the detail behind the entry for builds in the project's list of [open work](open-work.md). Each item says what is known and where to start. Nothing below is in CI: a change to a workflow should arrive in a pull request whose run shows it working.
+This is the detail behind the entry for builds in the project's list of [open work](open-work.md). Each item says what is known and where to start. CI exercises browser refusal of altered served files in Chromium and WebKit.
 
 | Work | What is known | Where to start | Size |
 | --- | --- | --- | --- |
 | Run `make reproduce` on Linux, then in CI | It passes on macOS. It has never run on Linux. On Linux the manifest lists the web files, the verifier and `build/libsafevote.so`. | Run it on a Linux machine with the tools of [Developing SafeVote](development.md). Then add a job with the setup steps of the `verify` job in [ci.yml](../.github/workflows/ci.yml) that runs `make reproduce` and keeps `build/reproduce` as an artifact. | Half a day |
 | Compare the web bundles of Linux and macOS | The web files are the same bytes on macOS under two Node versions. esbuild and Tailwind run a different program on each platform, so equal output is expected and not yet measured. | Two CI jobs run `make web` and `node scripts/manifest.ts write web.json web`. One of them fetches the other's file and runs `node scripts/manifest.ts compare … web`. | Half a day |
-| Install Lean in CI and in the image from checked files | `scripts/install-lean.sh` works on macOS: it installs, stops on a wrong hash and keeps a toolchain it installed before. The hashes of the Linux files are in `lean-toolchain.sha256`. The script has never run on Linux. | The step "Install Elan" in ci.yml and the `elan` stage of the Dockerfile, which also needs `zstd`. Add the pin file and the script to the cache key. | Half a day, with a CI run and one image build |
 | A Linux host library that names no folder | On macOS the library finds the Lean runtime in its own folder and the build maps away every path. The Lean runtime for Linux needs only the C library. The compiler inside the Lean toolchain brings no C library headers. | The Linux branch of [scripts/build-native.sh](../scripts/build-native.sh): a run-path of `$ORIGIN`, a copy of `libleanshared.so` beside the library, and `-ffile-prefix-map`. Then list that copy in `scripts/manifest.ts`. | One day, on Linux |
-| Show the browser's refusal in CI | `make integrity-browser-test` passes on macOS in Chromium and in WebKit. It has not run on Linux. | Two steps in the `verify` job, one with `SV_ENGINE=webkit`. | An hour |
 | One macOS version in every compiled Lean module | Lake compiles for the macOS version of the build machine. Setting `MACOSX_DEPLOYMENT_TARGET` for the whole build is not the fix: two libraries that come with the Lean toolchain are built for macOS 15, and the linker then reports every object in them. | A compiler option for macOS only in the Lake configuration, which needs the Lean form of the lakefile. | Half a day |
 | Publish a manifest with each release, and sign it | The manifest of `make reproduce` is the file to publish. Nothing signs it or publishes it. | A release job that runs `make reproduce` on the reference platform and attaches `build/reproduce/manifest.json`. | Two days |
 | Check a running service against a manifest | The manifest has the hash of every page, script, stylesheet and font. No command fetches a site and compares. | A script beside `scripts/manifest.ts` that fetches each file under `build/web` from a service and compares. | Two days |

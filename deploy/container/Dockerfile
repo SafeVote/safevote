@@ -24,16 +24,14 @@ ARG DEBIAN_IMAGE=debian:bookworm-20261123-slim@sha256:e67eeead736ff7bbe258ef088b
 # --- Lean toolchain, pinned by the repository's lean-toolchain file ----------
 FROM ${DEBIAN_IMAGE} AS elan
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git build-essential \
+ && apt-get install -y --no-install-recommends ca-certificates curl git build-essential zstd \
  && rm -rf /var/lib/apt/lists/*
 ENV ELAN_HOME=/opt/elan
 ENV PATH=/opt/elan/bin:$PATH
-# The same installer command as CI. It is fetched over TLS and is not pinned by hash.
-RUN curl --proto '=https' --tlsv1.2 -sSf https://elan.lean-lang.org/elan-init.sh \
-    | sh -s -- -y --default-toolchain none
 WORKDIR /src
-COPY lean-toolchain ./
-RUN elan toolchain install "$(cat lean-toolchain)"
+COPY lean-toolchain lean-toolchain.sha256 ./
+COPY scripts/install-lean.sh ./scripts/install-lean.sh
+RUN ./scripts/install-lean.sh
 
 # --- Verifier executable ----------------------------------------------------
 FROM elan AS lean

@@ -1,8 +1,7 @@
 // What a build takes from outside stays pinned: one exact Node, runner images
 // by release, actions by commit, container images by digest and the Lean
 // downloads of scripts/install-lean.sh by SHA-256. Reads the files only. Needs
-// no network and no build. CI and the container image still install elan with
-// its own install script: docs/reproducible-builds.md lists that as open.
+// no network and no build.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -24,6 +23,10 @@ let actions = 0;
 for (const name of workflows) {
   const path = ".github/workflows/" + name;
   const text = read(path);
+  if (name === "ci.yml" || name === "wasm.yml") {
+    assert.match(text, /^ +\.\/scripts\/install-lean\.sh$/m, path + " uses the pinned installer");
+    assert.doesNotMatch(text, /elan-init\.sh|elan toolchain install/);
+  }
   const images = [...text.matchAll(/^\s*runs-on:\s*(.+)$/gm)].map(([, image = ""]) => image.trim());
   assert(images.length > 0, path + " names a runner image");
   // A name with the release in it, such as ubuntu-26.04 or macos-26. Never "latest".
@@ -55,6 +58,10 @@ assert.match(
   dockerfile.split("\n")[0] ?? "",
   /^# syntax=docker\/dockerfile:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/,
 );
+assert.match(dockerfile, /^COPY lean-toolchain lean-toolchain\.sha256 \.\/$/m);
+assert.match(dockerfile, /^COPY scripts\/install-lean\.sh \.\/scripts\/install-lean\.sh$/m);
+assert.match(dockerfile, /^RUN \.\/scripts\/install-lean\.sh$/m);
+assert.doesNotMatch(dockerfile, /elan-init\.sh|elan toolchain install/);
 const images = new Map<string, string>();
 for (const [, name = "", image = ""] of dockerfile.matchAll(/^ARG (\w+_IMAGE)=(\S+)$/gm)) {
   assert.match(image, digest, `${name} is pinned by digest`);

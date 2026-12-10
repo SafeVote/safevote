@@ -5,6 +5,8 @@ on:
   push:
     branches: [main]
     paths:
+      - scripts/install-lean.sh
+      - lean-toolchain.sha256
       - "wasm/**"
       - "SafeVote/Box/**"
       - "SafeVote/Profile/**"

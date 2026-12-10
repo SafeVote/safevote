@@ -44,7 +44,11 @@ jobs:
         run: make spec
 
   verify:
-    name: Lean proofs and tests
+    name: Lean / ${{ matrix.suite }}
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [core, service, browsers]
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     steps:
@@ -54,29 +58,76 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-      - name: Install Elan for the pinned Lean toolchain
+      # Fail closed on a preinstalled elan. The installer deliberately keeps
+      # an existing manager, so only its toolchains may come from the cache.
+      - name: Reserve clean directories and identify the pinned toolchain
+        id: pins
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          mkdir "$HOME/.elan" .lake
+          echo "ELAN_HOME=$HOME/.elan" >> "$GITHUB_ENV"
+          echo "key=${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lean-toolchain.sha256', 'scripts/install-lean.sh') }}" >> "$GITHUB_OUTPUT"
+      - name: Restore the pinned Lean toolchain
+        id: toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.elan/toolchains
-            .lake
-          key: lean-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('**/*.lean') }}
-          restore-keys: |
-            lean-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
-      - run: make doctor PINNED=1
-      - name: Lean build, kernel replay and core tests
+          path: ~/.elan/toolchains
+          key: pinned-lean-v1-${{ steps.pins.outputs.key }}
+      - name: Install checked elan and validate or install Lean
+        env:
+          EXACT: ${{ steps.toolchain.outputs.cache-hit }}
+        run: |
+          if [ -e "$ELAN_HOME/bin" ] || [ -L "$ELAN_HOME/bin" ]; then
+            echo "::error::Refusing to run a restored elan."
+            exit 1
+          fi
+          if [ -e "$ELAN_HOME/toolchains" ] && [ "$EXACT" != true ]; then
+            echo "::error::Refusing a partial toolchain cache hit."
+            exit 1
+          fi
+          ./scripts/install-lean.sh
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      # One writer per cache, only on main. Never save a PR's build or
+      # include elan executables, settings, package downloads or test output.
+      - name: Save the checked toolchain
+        if: matrix.suite == 'core' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.elan/toolchains
+          key: ${{ steps.toolchain.outputs.cache-primary-key }}
+      - name: Restore the matching Lake build
+        id: lake
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake/build
+          key: lake-build-v1-${{ steps.pins.outputs.key }}-${{ hashFiles('lake-manifest.json', 'lakefile.toml', '**/*.lean') }}
+      - name: Check prerequisites and build the shared executables
+        id: build
+        env:
+          EXACT: ${{ steps.lake.outputs.cache-hit }}
+        run: |
+          if [ -e .lake/build ] && [ "$EXACT" != true ]; then
+            echo "::error::Refusing a partial Lake cache hit."
+            exit 1
+          fi
+          make doctor PINNED=1
+          make build
+      - name: Save the shared Lake build
+        if: matrix.suite == 'core' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.lake.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake/build
+          key: ${{ steps.lake.outputs.cache-primary-key }}
+      - name: Kernel replay and core tests
+        if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: make test
       - name: Web verifier against Lean
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: make ui-test
       - name: Intake model replayed against the service
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.suite == 'service' && steps.build.outcome == 'success' }}
         run: make spec-test
       - name: Locate PostgreSQL server binaries
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.suite == 'service' && steps.build.outcome == 'success' }}
         run: |
           dir=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -z "$dir" ]; then
@@ -86,10 +137,10 @@ jobs:
           fi
           echo "PG_BINDIR=$dir" >> "$GITHUB_ENV"
       - name: Hosted intake and recovery on disposable PostgreSQL clusters
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.suite == 'service' && steps.build.outcome == 'success' }}
         run: make hosted-test
       - name: Locate a Chromium browser
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
         run: |
           bin=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
           echo "CHROMIUM=$bin" >> "$GITHUB_ENV"
@@ -97,23 +148,26 @@ jobs:
           # Ubuntu restricts unprivileged user namespaces, which the browser sandbox needs.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Voter, organizer and practice desk journeys
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
         run: make dev-test desk-browser-test remote-browser-test hosted-browser-test
+      - name: Subresource integrity in Chromium
+        if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
+        run: make integrity-browser-test
       - name: Accessibility checks
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
         run: make accessibility-test
       - name: Every story built, checked and photographed
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
         run: make screens-test
       - name: Keep the pictures of every screen
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screens
           path: build/screens
           if-no-files-found: ignore
       - name: Install Playwright's WebKit
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
         timeout-minutes: 20
         run: |
           # The package mirror sometimes slows to a crawl. Start over instead of waiting it out.
@@ -127,5 +181,8 @@ jobs:
           done
           exit 1
       - name: Voter, practice desk and rehearsal journeys in WebKit
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
         run: make engines-test
+      - name: Subresource integrity in WebKit
+        if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
+        run: SV_ENGINE=webkit make integrity-browser-test

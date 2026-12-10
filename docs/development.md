@@ -1,6 +1,6 @@
 # Developing SafeVote
 
-Use a macOS or Linux shell with Make, a C compiler, [Elan](https://lean-lang.org/install/) and Node 24.12 or later with npm. CI builds with exactly the Node in [.node-version](../.node-version), the container image is the one for that version, and `make doctor PINNED=1` accepts only that one. The root [toolchain file](../lean-toolchain) pins Lean. Run `make doctor` to check what is installed. Elan downloads the toolchain on first use if necessary. [scripts/install-lean.sh](../scripts/install-lean.sh) installs both from release files that it checks against a pinned SHA-256. It has run on macOS only, and CI does not use it yet. The Lean build uses the checked-in SHA-256 sources.
+Use a macOS or Linux shell with Make, a C compiler, [Elan](https://lean-lang.org/install/) and Node 24.12 or later with npm. CI builds with exactly the Node in [.node-version](../.node-version), the container image is the one for that version, and `make doctor PINNED=1` accepts only that one. The root [toolchain file](../lean-toolchain) pins Lean. Run `make doctor` to check what is installed. Elan downloads the toolchain on first use if necessary. [scripts/install-lean.sh](../scripts/install-lean.sh) installs both from release files that it checks against a pinned SHA-256. The main and Wasm workflows and the rehearsal image use that installer. The Lean build uses the checked-in SHA-256 sources.
 
 ## Pick a starting point
 
@@ -18,7 +18,7 @@ Use a macOS or Linux shell with Make, a C compiler, [Elan](https://lean-lang.org
 | `make format` | Rewrite TypeScript and CSS in the project style with oxfmt. | Changes tracked source files in place. |
 | `make lint` | Run type-aware oxlint with warnings treated as errors. | Nothing. |
 
-On first use each Make target installs its own pinned npm dependencies with install scripts disabled. Subsequent runs reuse them until the manifest or lock changes. For a clean reinstall remove only the applicable `node_modules/.safevote-stamp` and rerun the target. Use `make help` to list common commands. A [container stack and development container](../deploy/container/README.md) package the same toolchain. CI builds the image and rehearses the default services. The hosted profile and the development container have not been run yet.
+On first use each Make target installs its own pinned npm dependencies with install scripts disabled. Subsequent runs reuse them until the manifest or lock changes. For a clean reinstall remove only the applicable `node_modules/.safevote-stamp` and rerun the target. Use `make help` to list common commands. A [container stack and development container](../deploy/container/README.md) package the same toolchain. CI builds the image and rehearses the default services. The rehearsal includes the hosted profile. The development container still needs its own build check.
 
 The developer service gives its link holder control of one temporary election. Never expose the port, share the URL or supply personal data. Start a new rehearsal to generate fresh keys. A forced termination can leave temporary data behind. The development clock and co-located role keys are deliberately isolated from normal intake.
 
