@@ -20,11 +20,11 @@ For the full check set `CHROMIUM` to a Chromium-family executable, run `make bro
 
 For Format 2 device tests, use the [private draft](#time-a-private-test-ballot-on-a-phone) or [signed tally](#test-a-signed-tally-on-a-phone) page. The following streaming and sealing tests exercise the separate `sv-box-1` module.
 
-Run `make wasm-device` for an [offline recount test](benchmark-recount.md#test-on-a-device) or `make wasm-seal-device` for [ballot preparation and the proof check](benchmark-seal.md#run-on-a-device). Both pages use synthetic inputs and live outside the voter site. The browser needs no development tools.
+Run `make wasm-seal-benchmark` to [time ballot preparation and the proof check](benchmark-seal.md) in a desktop browser. For a side-by-side test on a device, `make wasm-hacl-compare` builds and checks [two offline HACL* and portable comparisons](benchmark-seal.md#compare-hacl-with-portable-lean).
 
 The [whole-election tests](test-limits.ts) stream a synthetic roll of 2,048 keys, three admissions and one replacement through the offline worker. The record exceeds 1 MiB even before the last key. Each browser must match native Lean on the totals, short and overfull rolls, a changed last key, a premature cast and a row after the tally. Separately pinned headers test zero, the maximum unsigned 32-bit roll size and one above it. The maximum declaration alone must end with an incomplete roll. [Lean checks the admission guard](../tests/RecountLimits.lean) at the last available slot and after it fills, without constructing billions of ballots.
 
-The 1 MiB cap applies to each line. The recount client sets no whole-stream byte or time budget by default. The roll and latest ballots consume memory as the election grows. Memory exhaustion can trap at or below the module’s 256 MiB linear memory ceiling. Before real use, [measure](benchmark-recount.md) realistic roll sizes, turnout, replacements and contest widths on the target phones, set per-device budgets and check cancellation and failure without a partial verdict.
+The 1 MiB cap applies to each line. The recount client sets no whole-stream byte or time budget by default. The roll and latest ballots consume memory as the election grows. Memory exhaustion can trap at or below the module’s 256 MiB linear memory ceiling. Before real use, measure realistic roll sizes, turnout, replacements and contest widths on the target phones, set per-device budgets and check cancellation and failure without a partial verdict.
 
 See the [backend decision and remaining review](../docs/shared-core.md).
 
@@ -501,31 +501,13 @@ One comb check replaces four joint products and two subgroup checks. The table c
 
 For the portable backend, `limbs` times the Lean runtime’s multi-precision multiplication and division calls from `mpz.cpp` across the whole operation. Inner products used by long division count only as division. For the fixed portable recount, the harness requires more than five times as many products as divisions to catch a lost reciprocal reduction or repeated full-width bit extraction. These times overlap the power and trust timings. **Do not add them together.** The probes pass only start and stop codes, and never operands, widths or addresses. The experimental GMP build bypasses those routines and reports `null`. The probes add two host calls per measured operation, so use uninstrumented modules for speed comparisons.
 
-For a controlled [comparison between two uninstrumented modules](compare-recount.md), measure thread CPU and elapsed time in alternating pairs. For end-to-end browser timings use [the synthetic ballot benchmark](benchmark-seal.md) or [the streamed recount benchmark](benchmark-recount.md). The latter measures startup, chunk acknowledgements, peak linear memory and cancellation on an offline test page. For a local GMP tree prepared below, `python3 wasm/build.py --benchmark-gmp "$GMP" --profile` runs just the Node profile. After `make build browser-install browser-engines`, use `--benchmark-contests 16` in place of `--profile` to run a paired ballot in each browser.
+For browser timings, run the [synthetic ballot benchmark](benchmark-seal.md). For a local GMP tree prepared below, `python3 wasm/build.py --benchmark-gmp "$GMP" --profile` runs just the Node profile. After `make build reference-cli browser-install browser-engines`, use `--benchmark-contests 16` in place of `--profile` to time sealing and proof checking in each browser.
 
-## Test the fixed-base sealer
-
-This experiment changes the Format 1 reference sealer. The Format 2 draft worker uses its own Lean entry point.
-
-After the [build prerequisites](#build) and `make build browser-install browser-engines`, run these independently from the repository root.
-
-```sh
-python3 wasm/build.py --fetch --benchmark-fixed
-python3 wasm/build.py --fetch --benchmark-fixed --profile
-python3 wasm/build.py --fetch --benchmark-fixed --benchmark-contests 16 --benchmark-contests 2 --benchmark-trials 4
-```
-
-The first command runs browser parity tests. The second profiles public synthetic fixtures in Node. The third compares ballot bytes with native Lean and times sealing plus independent verification in both browsers. Each command discards its module. All three leave the regular reactor untouched. The [alternative adapter](experiments/BrowserSeal.lean) changes only preparation. Use synthetic data only. The implementation uses variable-time arithmetic.
-
-For an [offline phone comparison](benchmark-seal.md#try-the-experimental-fixed-base-build-on-a-device) run `make wasm-fixed-device`. It retains two standalone HTML tests under `build/device/` and discards the loose Wasm file. No experimental pages enter the voter site.
-
-Use `--benchmark-trials N` with `--benchmark-contests` for 1 to 20 trials per size and engine. Add `--compare-portable` to alternate the selected and portable Wasm builds on fresh pages with identical synthetic inputs. Run `--profile` separately.
-
-The fixed profile adds `fixedMulMs` to `arithmeticMs`. It times the modular products during table construction and use. Digit selection and allocation outside the products remain in `otherCoreMs`. On the two-contest fixture, `fixedMulCalls` must be 7,552. Building two tables takes 768 products. Seven selections use seven powers each and two contests use two more each, all at 128 products per power. A different count can indicate a table rebuilt inside a loop or a missing compiler substitution. The other operations and backends must report zero.
+Use `--benchmark-trials N` with `--benchmark-contests` for 1 to 20 trials per size and engine. Add `--compare-portable` to alternate the selected and portable Wasm builds on fresh pages with identical synthetic inputs. Build the portable control first with `make wasm`. Run `--profile` separately.
 
 ### Compare the public check
 
-The portable Format 1 reference build selects the [four-way public response scan](../SafeVote/Box/Comb.lean) through [Lean's compiler equality](../SafeVote/Box/Verifier.lean). The old experimental `--comb` flag and generated C redirection are gone. Run `make wasm-profile` to check operation counts and `make wasm-test` for browser parity. Use the [alternating recount comparison](compare-recount.md) with two trusted modules to measure changes. Public table indices depend on proof responses. Never use this path with secret scalars.
+The portable Format 1 reference build selects the [four-way public response scan](../SafeVote/Box/Comb.lean) through [Lean's compiler equality](../SafeVote/Box/Verifier.lean). Run `make wasm-profile` to check operation counts and `make wasm-test` for browser parity. Public table indices depend on proof responses. Never use this path with secret scalars.
 
 ## Test the HACL* power operation
 

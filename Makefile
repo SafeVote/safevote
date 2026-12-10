@@ -13,7 +13,6 @@ proofs: build
 	"$(LAKE)" env lean --run scripts/check-format2-imports.lean
 	"$(LAKE)" env leanchecker --fresh SafeVote
 	"$(LAKE)" env lean scripts/check-axioms.lean
-	"$(LAKE)" env lean -R wasm/experiments wasm/experiments/BrowserSeal.lean
 
 archive:
 	python3 scripts/verify-archive.py
@@ -108,14 +107,13 @@ voter-session-test: node_modules/.safevote-stamp
 	node tests/test_hosted_voter_session.ts
 
 # The historical JSON readers are only needed for reference checks.
-.PHONY: archive-cli reference-cli reference-test remote-test
+.PHONY: archive-cli reference-cli reference-test
 archive-cli:
 	"$(LAKE)" build safevote-archive
 
 reference-cli:
 	"$(LAKE)" build safevote-reference
 
-remote-test: reference-test
 reference-test: build archive-cli reference-cli wasm node_modules/.safevote-stamp
 	python3 tests/test_reference_cli.py
 	node tests/test_seal.ts
@@ -139,9 +137,9 @@ engine-test: build node_modules/.safevote-stamp
 	node tests/test_log.ts
 	node tests/fuzz_log.ts --cases 300
 
-# The Lean recount and the browser's recount read the same edited records and must agree.
+# The native and Wasm builds of the reference Lean reader must agree on edited records.
 # A longer campaign: make fuzz FUZZ="--seeds 1,2,3 --cases 5000"
-# The two codecs of format 2 likewise: make fuzz FUZZ_CBOR="--seeds 1,2,3,4 --cases 500000"
+# Compare the Lean codec with the test oracle: make fuzz FUZZ_CBOR="--seeds 1,2,3,4 --cases 500000"
 .PHONY: fuzz
 FUZZ ?= --seeds 1 --cases 2000
 FUZZ_CBOR ?= --seeds 1 --cases 500000
@@ -401,18 +399,14 @@ help:
 	  'make stack      Run a disposable Format 2 poll in Compose' \
 	  'make wasm-dev   Run the rehearsal with Lean WebAssembly in the browser' \
 	  'make wasm-test  Check browser Lean in Chromium and WebKit' \
-	  'make wasm-profile  Attribute core time on a fixed public example' \
-	  'make wasm-seal-benchmark  Time browser ballot preparation and proof checking' \
-	  'make wasm-fixed-device  Test experimental sealing on two offline synthetic ballots' \
+	  'make wasm-profile  Profile the historical Format 1 example' \
+	  'make wasm-seal-benchmark  Measure reference Format 1 sealing' \
 	  'make wasm-practice  Build the offline interactive Format 2 practice ballot' \
 	  'make format2-recording-test  Record, replace and recount votes in both browsers' \
 	  'make wasm-draft-device  Build the offline Format 2 private session test' \
-	  'make wasm-seal-device  Build the offline ballot preparation test' \
 	  'make wasm-compare  Build a standalone offline Format 2 record comparison page' \
 	  'make wasm-compare-benchmark  Measure worker cancellation, retry and Wasm memory' \
 	  'make wasm-tally-device  Build an offline signed format 2 test for a phone' \
-	  'make wasm-device  Build a portable, offline recount test for a phone' \
-	  'make wasm-recount-benchmark  Measure streaming, memory and cancellation' \
 	  'make web        Build the Format 2 browser interfaces' \
 	  'make served-test  Compare Format 2 service and mirror files with the local manifest' \
 	  'make integrity-browser-test  Check browser enforcement on all four Format 2 interfaces' \
@@ -588,9 +582,7 @@ review-web: node_modules/.safevote-stamp
 review-election: poll-cli review-web remote/organizer/node_modules/.safevote-stamp
 	node scripts/dev/organizer-review.ts
 
-.PHONY: publish-test stack stack-test
-publish-test:
-	node publication/test.ts
+.PHONY: stack stack-test
 
 # Linux host networking keeps both sites bound to the local loopback interface.
 # The test runner independently checks the results with its own native and Wasm builds.
@@ -700,32 +692,6 @@ wasm-test: wasm wasm-hacl build reference-cli integrity-test browser-install
 .PHONY: wasm-seal-benchmark
 wasm-seal-benchmark: wasm build reference-cli browser-install node_modules/.safevote-stamp
 	node wasm/benchmark-seal.ts $(SEAL_BENCH_ARGS)
-
-.PHONY: wasm-fixed-device
-wasm-fixed-device: build browser-install node_modules/.safevote-stamp
-	python3 wasm/build.py --fetch --benchmark-fixed --device
-
-.PHONY: wasm-seal-device wasm-seal-device-test
-wasm-seal-device: wasm build reference-cli browser-install node_modules/.safevote-stamp
-	node wasm/benchmark-seal.ts --device $(SEAL_BENCH_ARGS)
-
-wasm-seal-device-test: wasm-seal-device
-	node wasm/test-device.ts seal
-	SV_ENGINE=webkit node wasm/test-device.ts seal
-
-.PHONY: wasm-recount-benchmark
-wasm-recount-benchmark: wasm build reference-cli browser-install node_modules/.safevote-stamp
-	node wasm/benchmark-recount.ts $(RECOUNT_FIXTURE)
-
-# Separate from build/web. The native verdict and fixed public inputs
-# travel with the page so a phone can measure the same offline check.
-.PHONY: wasm-device wasm-device-test
-wasm-device: wasm build reference-cli node_modules/.safevote-stamp browser-install
-	node wasm/benchmark-recount.ts --device $(RECOUNT_FIXTURE)
-
-wasm-device-test: wasm-device
-	node wasm/test-device.ts $(RECOUNT_FIXTURE)
-	SV_ENGINE=webkit node wasm/test-device.ts $(RECOUNT_FIXTURE)
 
 # Standalone public record verifier. No route in the running voter app.
 .PHONY: wasm-compare wasm-compare-test wasm-compare-benchmark

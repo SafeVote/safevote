@@ -1,6 +1,6 @@
 import SafeVote.Box.Seal
 
-/-! A fixed synthetic ballot for the independent browser implementation.
+/-! A fixed synthetic ballot for the reference Lean browser interface.
     Reads only public example files. The descending scalars exercise wraparound
     in the contest proof. They are predictable and only for this test. -/
 
@@ -36,10 +36,10 @@ def main (args : List String) : IO Unit := do
   let second := draws 18 3
   let coins := [first, second]
   let marks := [1, 2]
-  let makeBody := body e voter
+  let makeBody := bodyUsing e (.standard e.key) voter
   reject "invalid-ballot-shape" (makeBody 0 marks coins)
   reject "invalid-ballot-shape" (makeBody (2^32) marks coins)
-  reject "invalid-ballot-shape" (body e ByteArray.empty 1 marks coins)
+  reject "invalid-ballot-shape" (bodyUsing e (.standard e.key) ByteArray.empty 1 marks coins)
   reject "missing-choice" (makeBody 1 [1] coins)
   reject "missing-choice" (makeBody 1 [4, 2] coins)
   reject "invalid-randomness" (makeBody 1 marks [first])

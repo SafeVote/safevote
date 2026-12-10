@@ -50,17 +50,6 @@ lean_object *__wrap_lp_safevote_SafeVote_Box_PublicProof_subgroupPower(lean_obje
     return r;
 }
 
-#ifdef SAFEVOTE_PROFILE_FIXED
-extern lean_object *lp_safevote___private_SafeVote_Box_Joint_0__SafeVote_Box_PublicProof_fastMul(
-    lean_object *, lean_object *);
-lean_object *profile_fixed_mul(lean_object *a, lean_object *b) {
-    profile_event(13);
-    lean_object *r = lp_safevote___private_SafeVote_Box_Joint_0__SafeVote_Box_PublicProof_fastMul(a, b);
-    profile_event(14);
-    return r;
-}
-#endif
-
 /* The generated Lean Bool result is an unboxed byte. Pass the opaque
    arguments through unchanged, including the per-ballot election table. */
 extern uint8_t __real_lp_safevote_SafeVote_Box_PublicProof_Comb_checkWith(

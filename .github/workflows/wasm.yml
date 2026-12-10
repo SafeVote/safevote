@@ -97,7 +97,7 @@ jobs:
       - name: Install the browser engines
         run: make browser-engines ENGINES="chromium webkit" ENGINE_FLAGS=--with-deps
       - name: Compare portable and HACL* Wasm with native Lean in both engines
-        run: make wasm-test wasm-device-test wasm-seal-device-test
+        run: make wasm-test
       - name: Check the HACL* module digest and notices and Format 2 page integrity
         run: |
           test -s build/wasm-hacl/HACL-LICENSE
@@ -107,8 +107,6 @@ jobs:
           test "$digest" != "$(sha256sum build/wasm/safevote.wasm | cut -d ' ' -f 1)"
           node tests/test_integrity.ts
           node tests/test_wasm_inputs.ts
-      - name: Exercise isolated fixed-base sealing on both offline pages
-        run: make wasm-fixed-device
       - name: Check the format 2 encoding and log corpora in both offline engines
         run: python3 wasm/build.py --test-cbor
       - name: Compare the separate binary format 2 client with native Lean

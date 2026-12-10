@@ -69,8 +69,6 @@ def bodyUsing (e : Election) (ops : Bases e.key) (voter : Bytes) (revision : Nat
     races := races.push (← contestUsing e.key ops (prefixBytes ++ word i) width mark draws)
   return .arr #[hex voter, .str (toString revision), .arr races]
 
-def body (e : Election) := bodyUsing e (.standard e.key)
-
 /-- Read the host's draws in contest order. Four per encrypted selection,
     followed by one per contest. Neither short input nor spare draws are valid. -/
 private def unpack (widths : List Nat) (draws : List Nat) : Check (List ContestCoins) := do

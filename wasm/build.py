@@ -187,12 +187,12 @@ def test_hacl_alloc(work, dist, sdk=None, wide=False):
 
 
 def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cbor=False,
-          hacl=None, hacl_public=False, format2=False, fixed=False, trials=1, device=False, profile_tally=False, tally_ballots=None, draft=False, hacl_parity=None,
-          compare_portable=False, hacl_web=False):
-    if hacl_web and (not hacl or any((profile, gmp, fixed, hacl_public, cbor, format2, draft,
-                                       device, contests, profile_tally, hacl_parity, compare_portable))):
+          hacl=None, hacl_public=False, format2=False, trials=1, profile_tally=False,
+          tally_ballots=None, draft=False, hacl_parity=None, compare_portable=False, hacl_web=False):
+    if hacl_web and (not hacl or any((profile, gmp, hacl_public, cbor, format2, draft,
+                                       contests, profile_tally, hacl_parity, compare_portable))):
         raise SystemExit("HACL* rehearsal requires the dedicated browser configuration")
-    if draft and (gmp or hacl or cbor or format2 or profile or profile_tally or fixed):
+    if draft and (gmp or hacl or cbor or format2 or profile or profile_tally):
         raise SystemExit("Private drafts require a separate portable reactor")
     if hacl_public and not hacl:
         raise SystemExit("Public power comparison needs HACL*")
@@ -203,8 +203,8 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
         # Neither ordinary reactor will accept an alternate arithmetic backend.
         kind, archive = hacl_parity
         if kind not in ("draft", "format2") or not archive or any((
-                gmp, profile, contests, cbor, hacl, hacl_public, format2, fixed, trials != 1,
-                device, profile_tally, tally_ballots, draft)):
+                gmp, profile, contests, cbor, hacl, hacl_public, format2, trials != 1,
+                profile_tally, tally_ballots, draft)):
             raise SystemExit("HACL* parity requires its own disposable reactor")
         draft, format2 = kind == "draft", kind == "format2"
         hacl, hacl_public = archive, True
@@ -226,21 +226,18 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
         target = work / "safevote.wasm"
         exports = ["stream_start", "stream_feed", "stream_finish", "seal", "check_body", "challenge"]
         run("lake", "build", "SafeVote.Box.Stream", "SafeVote.Box.Seal")
-    if fixed:
-        run("lake", "build", "SafeVote.Box.FixedBase")
     # Only disposable comparisons need native CLI fixtures. The Format 2
     # parity suite also runs the CBOR and log batch corpora.
     if format2 and hacl_parity:
         run("lake", "build", "safevote", "safevote-diagnostics")
     elif profile_tally:
         run("lake", "build", "safevote")
-    elif profile or fixed or gmp or (dist and not hacl_web and not hacl_parity):
+    elif profile or gmp or (dist and not hacl_web and not hacl_parity):
         run("lake", "build", "safevote-reference")
     adapters = []
     for module in modules:
         adapter = work / (module + ".c")
-        folder = Path("wasm/experiments" if fixed and module == "BrowserSeal" else "wasm")
-        run("lake", "env", "lean", "-R", folder, "-c", adapter, folder / f"{module}.lean")
+        run("lake", "env", "lean", "-R", "wasm", "-c", adapter, Path("wasm") / f"{module}.lean")
         adapters.append(adapter)
 
     inc = work / "include"
@@ -295,12 +292,6 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
             extra.extend(["-include", str(SRC / "hacl-alloc.h")])
         if dist and profile and source.name in ("profile.c", "benchmark-hacl.c"):
             extra.append("-DSAFEVOTE_PROFILE_HACL")
-        if fixed and profile and source.name == "FixedBase.c":
-            # Count only products from the experimental tables. Other callers
-            # of the same reducer are already timed by the public probes.
-            extra.append("-Dlp_safevote___private_SafeVote_Box_Joint_0__SafeVote_Box_PublicProof_fastMul=profile_fixed_mul")
-        if fixed and profile and source.name == "profile.c":
-            extra.append("-DSAFEVOTE_PROFILE_FIXED")
         if cpp and gmp:
             extra.extend(["-DLEAN_USE_GMP", f"-I{gmp}", f"-ffile-prefix-map={gmp}=gmp"])
         if profile and not gmp and source.name == "mpz.cpp":
@@ -376,30 +367,19 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
     if profile:
         # Use a fresh, non-shippable reactor and only the fixed synthetic fixtures.
         print("Disposable profile module", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
-        backend = "fixed" if fixed else "gmp" if gmp else "portable"
+        backend = "gmp" if gmp else "portable"
         if dist:
             backend = "hacl-public" if hacl_public else "hacl"
         run("node", "wasm/profile.ts", target, backend)
         return
-    if gmp or (dist and not hacl_web) or fixed:
+    if gmp or (dist and not hacl_web):
         # Local measurements only. Keep experimental modules separate from the
         # portable and HACL* parity builds.
-        if fixed:
-            label = "Lean fixed bases"
-        elif dist:
+        if dist:
             label = "HACL* all powers" if hacl_public else "HACL*"
         else:
             label = "GMP"
         print(f"Local {label} benchmark", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
-        if device:
-            digest = hashlib.sha256(target.read_bytes()).hexdigest()
-            for count in ("2", "16"):
-                run("node", "wasm/benchmark-seal.ts", "--device", "--module", target,
-                    "--fixed-device", digest, "--contests", count)
-                for engine in ("chromium", "webkit"):
-                    subprocess.run(["node", "wasm/test-device.ts", "seal-fixed", count, digest],
-                                   cwd=ROOT, check=True, env={**os.environ, "SV_ENGINE": engine})
-            return
         for count in contests or [None]:
             for engine in ("chromium", "webkit"):
                 command = (["node", "wasm/benchmark-seal.ts", "--module", target,
@@ -445,10 +425,6 @@ def main():
     for name in ("draft", "format2"):
         backend.add_argument(f"--benchmark-hacl-{name}", type=Path, metavar="ARCHIVE",
                              help=f"check the disposable all-power HACL* {name} module in both browsers")
-    backend.add_argument("--benchmark-fixed", action="store_true",
-                         help="use the proved Lean fixed-base powers on synthetic ballots, then discard")
-    parser.add_argument("--device", action="store_true",
-                        help="build and check two offline synthetic fixed-base test pages")
     parser.add_argument("--hacl-public", action="store_true",
                         help="also route public products and subgroup checks through HACL*")
     parser.add_argument("--profile", action="store_true",
@@ -472,7 +448,7 @@ def main():
                         help="alternate synthetic sealing trials against the portable Wasm reactor")
     args = parser.parse_args()
     if args.hacl_web and any((args.test_cbor, args.format2, args.draft, args.profile,
-                              args.profile_tally, args.tally_ballots, args.device, args.hacl_public,
+                              args.profile_tally, args.tally_ballots, args.hacl_public,
                               args.benchmark_contests, args.benchmark_trials, args.compare_portable)):
         parser.error("--hacl-web cannot be combined with other builds or measurements")
     if args.compare_portable and not args.benchmark_contests:
@@ -480,7 +456,7 @@ def main():
     parity = None
     if args.benchmark_hacl_draft or args.benchmark_hacl_format2:
         if any((args.test_cbor, args.format2, args.draft, args.profile, args.profile_tally,
-                args.tally_ballots, args.device, args.hacl_public, args.benchmark_contests,
+                args.tally_ballots, args.hacl_public, args.benchmark_contests,
                 args.benchmark_trials)):
             parser.error("HACL* draft and format2 parity cannot be combined with other experiments or builds")
         parity = (("draft", args.benchmark_hacl_draft) if args.benchmark_hacl_draft
@@ -490,11 +466,9 @@ def main():
         parser.error("--tally-ballots needs --profile-tally and up to eight sizes between 1 and 64")
     if args.profile_tally:
         args.format2 = True
-    if args.device and (not args.benchmark_fixed or args.profile or args.benchmark_contests):
-        parser.error("--device requires --benchmark-fixed without --profile or --benchmark-contests")
     if args.hacl_public and not args.benchmark_hacl:
         parser.error("--hacl-public requires --benchmark-hacl")
-    benchmark = args.benchmark_gmp or args.benchmark_hacl or args.benchmark_fixed
+    benchmark = args.benchmark_gmp or args.benchmark_hacl
     if (args.test_cbor or args.format2 or args.draft) and (args.profile or benchmark or args.benchmark_contests):
         parser.error("the format 2 reactors cannot be combined with benchmarks")
     if args.benchmark_contests and (args.profile or not benchmark):
@@ -521,7 +495,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         build(Path(tmp), lean, vir, sdk, jobs, gmp, args.profile,
               args.benchmark_contests, args.test_cbor, archive, args.hacl_public, args.format2,
-              args.benchmark_fixed, trials=args.benchmark_trials or 1, device=args.device,
+              trials=args.benchmark_trials or 1,
               profile_tally=args.profile_tally, tally_ballots=args.tally_ballots, draft=args.draft,
               hacl_parity=parity, compare_portable=args.compare_portable, hacl_web=args.hacl_web)
 

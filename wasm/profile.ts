@@ -80,9 +80,6 @@ async function profile(job: Job) {
     combMs = 0,
     keyTableCalls = 0,
     keyTableMs = 0,
-    fixedStart = 0,
-    fixedMulMs = 0,
-    fixedMulCalls = 0,
     subgroupStart = 0,
     subgroupMs = 0,
     subgroupCalls = 0,
@@ -91,7 +88,7 @@ async function profile(job: Job) {
     configPowMs = 0;
   // A comb check covers a whole selection, including its challenge hash.
   // Charge any inner power probes to their own counters exactly once.
-  const innerMs = () => powMs + jointMs + subgroupMs + fixedMulMs;
+  const innerMs = () => powMs + jointMs + subgroupMs;
   let outer = 0,
     outerStart = 0,
     innerStart = 0;
@@ -158,13 +155,6 @@ async function profile(job: Job) {
       case 12:
         haclCalls++;
         break;
-      case 13:
-        fixedStart = t;
-        break;
-      case 14:
-        fixedMulCalls++;
-        fixedMulMs += t - fixedStart;
-        break;
       case 15:
       case 17:
         if (outer) throw Error("nested comb probe");
@@ -203,7 +193,7 @@ async function profile(job: Job) {
   const initialized = performance.now();
   const initPowCalls = calls;
   haclCalls = calls = powMs = jointCalls = jointMs = configMs = configPowMs = 0;
-  subgroupCalls = subgroupMs = fixedMulCalls = fixedMulMs = 0;
+  subgroupCalls = subgroupMs = 0;
   combCalls = combMs = keyTableCalls = keyTableMs = 0;
   assert.equal(outer, 0);
   assert.equal(active, 0);
@@ -259,8 +249,6 @@ async function profile(job: Job) {
     jointMs,
     subgroupCalls,
     subgroupMs,
-    fixedMulCalls,
-    fixedMulMs,
     combCalls,
     combMs,
     keyTableCalls,
@@ -280,8 +268,8 @@ if (!isMainThread) {
 } else {
   const module = new Uint8Array(readFileSync(item(process.argv, 2)));
   const backend = item(process.argv, 3);
-  assert(["portable", "fixed", "gmp", "hacl", "hacl-public"].includes(backend));
-  const joint = backend === "portable" || backend === "hacl" || backend === "fixed";
+  assert(["portable", "gmp", "hacl", "hacl-public"].includes(backend));
+  const joint = backend === "portable" || backend === "hacl";
   const pin = readFileSync("examples/box-1/fingerprint.txt", "utf8").trim();
   const input = readFileSync("examples/box-1/record.ndjson", "utf8");
   const rows = recordRowsOf(input);
@@ -393,15 +381,6 @@ if (!isMainThread) {
     // The inverse table initializes only on the first public selection.
     const ordinary: number =
       backend === "hacl" || backend === "hacl-public" ? groupPowers[job.op] : 0;
-    // Two tables of 128 rows with three products per row. Seven powers
-    // per selection and two per contest each consume exactly 128 rows.
-    const fixedSeal = job.op === "seal" && backend === "fixed";
-    if (fixedSeal) {
-      assert("powCalls" in stats);
-      assert.equal(stats.powCalls, 4, "expected three public share powers and one key check");
-    }
-    assert("fixedMulCalls" in stats);
-    assert.equal(stats.fixedMulCalls, fixedSeal ? (2 * 3 + 7 * 7 + 2 * 2) * 128 : 0);
     assert("haclCalls" in stats);
     assert.equal(stats.haclCalls, ordinary + additional);
     console.log(

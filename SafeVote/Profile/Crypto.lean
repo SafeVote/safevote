@@ -74,7 +74,6 @@ structure Response where
   v : Nat
   deriving DecidableEq
 
-def Response.bytes (s : Response) := scalar s.c ++ scalar s.v
 def Response.valid (s : Response) := s.c < q && s.v < q
 
 structure Ballot where
@@ -82,8 +81,6 @@ structure Ballot where
   zero : Response
   one : Response
   deriving DecidableEq
-
-def Ballot.bytes (b : Ballot) := b.ct.bytes ++ b.zero.bytes ++ b.one.bytes
 
 def commitments (left right publicLeft publicRight : Nat) (s : Response) : Bytes :=
   point (mul (power left s.v) (power publicLeft s.c)) ++
@@ -159,11 +156,5 @@ def prepareUsing (pin : Bytes) (key : Nat) (ops : Bases key) (yes : Bool)
   return if yes then ⟨ct, sim, real⟩ else ⟨ct, real, sim⟩
 
 def prepare (pin : Bytes) (key : Nat) := prepareUsing pin key (.standard key)
-
-def decryptOK (statement : Bytes) (key : Nat) (ct : Cipher) (yes : Nat) (s : Response) : Bool := Id.run do
-  unless ct.valid && s.valid && yes < q do return false
-  let factor := mul ct.b (power g ((q - yes) % q))
-  let proof := commitments g ct.a key factor s
-  return s.c == num (domain "decrypt" (statement ++ word yes ++ proof)) % q
 
 end SafeVote.Profile

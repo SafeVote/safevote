@@ -330,7 +330,7 @@ In another run, allowing the Wasm compiler to use a single 64-bit product for tw
 
 Changing the arithmetic backend alone removed most of the delay. This experiment cannot separate the remaining costs of Wasm, the Lean runtime, compilation, the integer algorithms and the browser. Portable GMP still uses variable-time operations here. The numbers describe one run on a development machine. The classic TypeScript sealer took 0.35–0.36 s in Chromium and 0.27–0.33 s in WebKit over three trials. That path already had a checked configuration. The Lean operation rechecks the pin and configuration. Neither sealing measurement includes the separate local self-check.
 
-The [streaming benchmark](../wasm/benchmark-recount.md) read the 86,276-byte example in eleven chunks in Chromium 158 and WebKit 27.2. Both returned the native verdict and reached 9,043,968 bytes of Wasm linear memory. The separate cancellation trial stopped after one acknowledged chunk and called worker termination once. That measures host behavior. It cannot establish when the operating system reclaimed memory or the cost of a larger record.
+The retired streaming benchmark read the 86,276-byte example in eleven chunks in Chromium 158 and WebKit 27.2. Both returned the native verdict and reached 9,043,968 bytes of Wasm linear memory. The separate cancellation trial stopped after one acknowledged chunk and called worker termination once. That measures host behavior. It cannot establish when the operating system reclaimed memory or the cost of a larger record.
 
 ### Where the time goes
 
@@ -344,7 +344,7 @@ The portable Wasm build computes `a^v × b^c mod p` in one pass over the public 
 
 With the 86,276-byte example and superseded receipt, two alternating pairs of uninstrumented Node 24.24.0 WASI runs on an M5 Max used **11.89 and 9.86 CPU seconds before, 6.46 and 6.42 after**. Both modules gave the expected verdict and ended at 9,306,112 linear bytes. This covers stream start through finish, excluding initialization. Load varied. The portable module grew from 2,864,990 to 2,870,965 bytes.
 
-The [paired harness](../wasm/compare-recount.md) now measures thread CPU separately from elapsed time. In a separate Node 24.24.0 run on the same machine with the earlier `827fb7a` baseline and the joint product change alone (module hashes starting `a786eeb0` and `ffc01793`), the two pairs used 9.79 and 9.82 thread CPU seconds before, 6.48 and 6.41 after. Both builds also rejected the changed tally. This measures one public example. Scheduling can reverse the elapsed-time ordering under load.
+The retired comparison harness measured thread CPU separately from elapsed time. In a separate Node 24.24.0 run on the same machine with the earlier `827fb7a` baseline and the joint product change alone (module hashes starting `a786eeb0` and `ffc01793`), the two pairs used 9.79 and 9.82 thread CPU seconds before, 6.48 and 6.41 after. Both builds also rejected the changed tally. This measures one public example. Scheduling can reverse the elapsed-time ordering under load.
 
 Before the subgroup change and without a receipt, `make wasm-profile` observed 113 single powers and 130 joint products in place of 373 single powers. During sealing, only the six public coefficient checks use the table. Opening a draft adds 14 single powers over checking it, with no extra joint lookups.
 
@@ -360,7 +360,7 @@ In a second run of four alternating pairs the same change reduced thread CPU in 
 
 For the running group, q is 2²⁵⁶ − 189. A [fixed addition chain](../SafeVote/Box/Joint.lean) computes the q-th power with 255 squarings and 12 other modular products. Lean proves equality to the original power for every base. Only public coefficients, ciphertext components and decryption shares use it in portable Wasm. The native and experimental GMP builds retain their original powers.
 
-The following paired measurements use the superseded receipt, Node 24.24.0 and the same M5 Max. The [harness](../wasm/compare-recount.md) compared modules starting `482e4a1a` and `8af40b59` by SHA-256. Both returned the native verdict, rejected the changed total and ended at 9,306,112 linear bytes.
+The following paired measurements use the superseded receipt, Node 24.24.0 and the same M5 Max. The historical harness compared modules starting `482e4a1a` and `8af40b59` by SHA-256. Both returned the native verdict, rejected the changed total and ended at 9,306,112 linear bytes.
 
 | Pair | Thread CPU before (s) | After (s) | Elapsed before (s) | After (s) |
 | --- | ---: | ---: | ---: | ---: |
@@ -410,7 +410,7 @@ The running format caps contests at 16. These desktop samples leave the draft’
 
 In the running format, every selection uses the same generator and election key. The [experimental Lean sealer](../SafeVote/Box/FixedBase.lean) builds two tables once per ballot. Each table has 128 rows, one per two bits of a 256-bit exponent. Every ordinary scalar reads all rows in order. The [simulated proof identity](../SafeVote/Box/Simulated.lean) uses the known opening to express the other branch in terms of those same two bases. This removes powers of fresh ciphertexts from preparation. The local check still verifies the public ballot independently, without the opening.
 
-These are single uninstrumented runs of the [disposable benchmark](../wasm/README.md#test-the-fixed-base-sealer) on the M5 Max, in seconds. All four unsigned ballots matched native Lean byte for byte. The timings include the unchanged local check. The classic measurements ran in the same benchmark. The earlier portable results above came from separate sessions.
+These are single uninstrumented runs of the retired fixed-base benchmark on the M5 Max, in seconds. All four unsigned ballots matched native Lean byte for byte. The timings include the unchanged local check. The classic measurements ran in the same benchmark. The earlier portable results above came from separate sessions.
 
 | Browser | Contests | Lean seal | Lean check | Lean total | Classic total |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -419,7 +419,7 @@ These are single uninstrumented runs of the [disposable benchmark](../wasm/READM
 | Chromium 158 | 16 | 2.73 | 5.51 | 8.24 | 3.99 |
 | WebKit 27.2 | 16 | 2.61 | 5.20 | 7.81 | 2.59 |
 
-The [developer profiler](../wasm/README.md#test-the-fixed-base-sealer) used a different, fixed two-contest fixture with seven selections. At sealing it counted 64 standalone powers and 32,456 long divisions on the baseline, then 4 and 6,389 with the experiment. The independent check stayed at 38 joint products, 20 subgroup checks and 9,638 divisions in both runs.
+The fixed-base profiler used a different, fixed two-contest fixture with seven selections. At sealing it counted 64 standalone powers and 32,456 long divisions on the baseline, then 4 and 6,389 with the experiment. The independent check stayed at 38 joint products, 20 subgroup checks and 9,638 divisions in both runs.
 
 The long ballot meets the 10-second target in these two desktop samples. Its public check now takes about twice as long as preparation. Repeat on phones and isolate the cost of joint products, subgroup checks and repeated election validation. Preserve the independent check. [Output equality](assurance.md#ballot-preparation) leaves timing leakage unresolved. The selection, reduction and runtime arithmetic can still vary with private values. Keep this experiment out of voter builds.
 
@@ -431,7 +431,7 @@ Each public response has two 256-bit exponents. The [four-way check](../SafeVote
 
 [Extracting the four public bits](../SafeVote/Box/Comb.lean) by shifts and masks has a separate compiler equality. On the seven-selection fixture, the first comb implementation made 15,401 long divisions during the independent check and 57,093 in the three-ballot recount. With bit extraction and lazy initialization those counts fell to 3,350 and 19,974. No standalone powers run at startup. The first public selection now pays for the shared inverse.
 
-Four [alternating pairs](../wasm/compare-recount.md) compared the prior portable module (`cac0f800`) with the shared-key, shift-and-mask module (`57734883`) on an M5 Max running Node 24.24.0. The synthetic 86,276-byte record with a superseded receipt took 3.53, 3.52, 3.49 and 4.72 thread CPU seconds before and 2.89, 2.89, 2.88 and 3.24 after. The fourth pair ran under heavier load. Each pair used 17–31% less thread CPU. These timings exclude initialization. Wasm linear memory at exit grew by one 64 KiB page to 9,371,648 bytes. Both modules returned the native verdict and refused the altered total.
+Four alternating pairs compared the prior portable module (`cac0f800`) with the shared-key, shift-and-mask module (`57734883`) on an M5 Max running Node 24.24.0. The synthetic 86,276-byte record with a superseded receipt took 3.53, 3.52, 3.49 and 4.72 thread CPU seconds before and 2.89, 2.89, 2.88 and 3.24 after. The fourth pair ran under heavier load. Each pair used 17–31% less thread CPU. These timings exclude initialization. Wasm linear memory at exit grew by one 64 KiB page to 9,371,648 bytes. Both modules returned the native verdict and refused the altered total.
 
 The following measurements predate that change. The disposable module redirected the generated C call and prepared the key table once per selection. The private sealer is still experimental.
 
@@ -446,7 +446,7 @@ Two alternating trials per size on an Apple M5 Max. Each cell gives the first an
 
 The combined samples above ran after other builds and browser checks finished. During concurrent builds and tests the same combined module (`d73eb6c4`) took 7.21 / 7.18 seconds in Chromium and 9.82 / 13.86 in WebKit for 16 contests. Classic WebKit took 4.58 / 4.92 seconds under that load. The slower run missed the 10-second target. These desktop trials establish neither a device budget nor a constant-time guarantee.
 
-The [standalone fixed-base tests](../wasm/benchmark-seal.md#try-the-experimental-fixed-base-build-on-a-device) now exercise the shared key table and the private experiment together. On the same desktop, a single offline run for two and sixteen contests took 1.80 and 6.50 seconds in Chromium, and 1.58 and 6.28 in WebKit. The test intercepted both worker messages to verify the actual embedded module (`c1c2c9a6`). These are smoke-test timings. Repeat uninstrumented on representative phones.
+The retired standalone fixed-base tests exercised the shared key table and the private experiment together. On the same desktop, a single offline run for two and sixteen contests took 1.80 and 6.50 seconds in Chromium, and 1.58 and 6.28 in WebKit. The test intercepted both worker messages to verify the actual embedded module (`c1c2c9a6`). These smoke-test timings belong to Format 1. Use the [current device page](../wasm/README.md#time-a-private-test-ballot-on-a-phone) for Format 2.
 
 ## Arithmetic experiments across formats
 

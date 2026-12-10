@@ -2,9 +2,9 @@
 // Run with "node wasm/benchmark-seal.ts --help". Never use these draws to vote.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
@@ -28,15 +28,13 @@ const { values } = parseArgs({
     trials: { type: "string", default: "1" },
     module: { type: "string" },
     "compare-portable": { type: "boolean" },
-    "fixed-device": { type: "string" },
     "hacl-device": { type: "boolean" },
-    device: { type: "boolean" },
     help: { type: "boolean" },
   },
 });
 if (values.help) {
   console.log(
-    "node wasm/benchmark-seal.ts [--contests 1..16] [--choices 2..31] [--trials 1..20] [--module PATH] [--compare-portable] [--device] [--fixed-device SHA256]\n--hacl-device compares both built modules offline for 2 or 16 contests of 2 choices. Use it alone with --contests.\n--fixed-device requires --device and the trusted experimental --module.\nOne synthetic ballot. At most 128 selections including one blank per contest.",
+    "node wasm/benchmark-seal.ts [--contests 1..16] [--choices 2..31] [--trials 1..20] [--module PATH] [--compare-portable]\n--hacl-device compares both built modules offline for 2 or 16 contests of 2 choices. Use it alone with --contests.\nOne synthetic ballot. At most 128 selections including one blank per contest.",
   );
   process.exit(0);
 }
@@ -54,7 +52,6 @@ const trials = count("trials", 1, 20);
 const columns = contests * (choices + 1);
 assert(columns <= 128, "sv-box-1 supports at most 128 selections including blanks");
 const ordinary = "build/wasm/safevote.wasm";
-const fixed = values["fixed-device"];
 const hacl = values["hacl-device"];
 const candidatePath = "build/wasm-hacl/safevote.wasm";
 if (hacl)
@@ -62,23 +59,12 @@ if (hacl)
     (contests === 2 || contests === 16) &&
       choices === 2 &&
       trials === 1 &&
-      !values.device &&
       !values["compare-portable"] &&
-      values.module === undefined &&
-      fixed === undefined,
+      values.module === undefined,
     "--hacl-device needs 2 or 16 contests with 2 choices, 1 trial and no other mode or module",
   );
-if (fixed !== undefined) {
-  assert(values.device && values.module, "--fixed-device requires --device and --module");
-  assert(/^[a-f0-9]{64}$/.test(fixed), "expected a lowercase SHA-256 digest");
-  assert(
-    resolve(values.module) !== resolve(ordinary) &&
-      realpathSync(values.module) !== resolve(ordinary),
-    "expected a disposable fixed-base module",
-  );
-}
 const paired = values["compare-portable"];
-if (paired) assert(values.module && !values.device, "comparison requires a desktop --module");
+if (paired) assert(values.module, "comparison requires a desktop --module");
 const wasm = readFileSync(hacl ? candidatePath : (values.module ?? ordinary));
 const portable = paired || hacl ? readFileSync(ordinary) : undefined;
 if (portable) assert(!portable.equals(wasm), "comparison needs two different modules");
@@ -91,7 +77,6 @@ if (hacl)
     wasmSha256,
     "HACL* module digest mismatch",
   );
-if (fixed !== undefined) assert.equal(wasmSha256, fixed, "fixed-base module digest mismatch");
 
 // Reuse the public guardian proofs and roster of the checked example. Only
 // labels and contest shape change. Both native Lean and the browser validate it.
@@ -152,7 +137,7 @@ const data = {
   sealed,
   checked,
 };
-// Serialized into both offline device pages and the desktop test.
+// Shared by the offline HACL* comparison and the desktop test.
 async function measure(input: typeof data & { source: string }) {
   const api = globalThis.SafeVoteLean;
   const bytes = Uint8Array.from(atob(input.source), (c) => c.charCodeAt(0));
@@ -198,29 +183,6 @@ if (hacl) {
   );
   mkdirSync("build/device", { recursive: true });
   const file = `build/device/seal-hacl-${contests}.html`;
-  writeFileSync(file, page);
-  console.log(hash(page), file);
-  process.exit(0);
-}
-
-if (values.device) {
-  assert(trials === 1, "reload the device page between trials");
-  const { writeDevicePage } = await import("./device-page.ts");
-  const probe = `async (data) => ({...await (${measure.toString()})(data), nativeMatch: true})`;
-  const page = writeDevicePage(
-    script,
-    probe,
-    { ...data, source: wasm.toString("base64") },
-    {
-      ...(fixed ? { fixture: "seal-fixed", backend: "fixed-base" } : { fixture: "seal" }),
-      wasmSha256,
-      contests,
-      choices,
-      columns,
-    },
-  );
-  mkdirSync("build/device", { recursive: true });
-  const file = fixed ? `build/device/seal-fixed-${contests}.html` : "build/device/seal.html";
   writeFileSync(file, page);
   console.log(hash(page), file);
   process.exit(0);

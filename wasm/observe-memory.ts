@@ -1,25 +1,17 @@
 // Synthetic benchmark pages only. Both functions are embedded via toString().
 import type { Job } from "./worker.ts";
 
-// Prefix only the test page's Blob worker. Preserve the original worker
-// program and pull protocol. Mark receipt of one busy chunk in the last trial.
-export function observe(target?: number): void {
+// Record the operation type and linear memory on the comparison page's workers.
+export function observe(): void {
   const post: (message: object) => void = self.postMessage.bind(self);
   let kind: string | undefined;
-  if (target === undefined)
-    self.addEventListener(
-      "message",
-      (event: MessageEvent<Job>) => {
-        kind = event.data.operation.kind;
-      },
-      { once: true },
-    );
-  else post({ boot: true });
-  let received = 0;
-  if (target)
-    self.addEventListener("message", (event: MessageEvent<unknown>) => {
-      if (event.data instanceof Uint8Array && ++received === target) post({ busy: true });
-    });
+  self.addEventListener(
+    "message",
+    (event: MessageEvent<Job>) => {
+      kind = event.data.operation.kind;
+    },
+    { once: true },
+  );
   const instantiate = WebAssembly.instantiate;
   let linear: WebAssembly.Memory | undefined;
   Object.defineProperty(WebAssembly, "instantiate", {
@@ -34,7 +26,7 @@ export function observe(target?: number): void {
   });
   Object.defineProperty(self, "postMessage", {
     value: (message: object) =>
-      post({ ...message, ...(kind ? { kind } : {}), linearBytes: linear?.buffer.byteLength ?? 0 }),
+      post({ ...message, kind, linearBytes: linear?.buffer.byteLength ?? 0 }),
   });
 }
 
