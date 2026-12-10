@@ -91,19 +91,22 @@ export function createJourney(request: Request) {
       credential: decode(voter["credential"], 1048576),
     };
     check(input.handle.length === 32);
+    let presentation: Uint8Array;
     if (prior) {
       check(base64(prior.handle) === base64(input.handle), "election-mismatch");
-      await verify(() =>
+      presentation = await verify(() =>
         client.checkReissue({
           ...prior,
           nextEvidence: input.evidence,
           replacement: input.credential,
         }),
       );
+    } else {
+      const shown = await verify(() => presentDraft(draft, SV_DRAFT_THREAD, input));
+      if (!shown.ok) throw new CheckFailed(shown.error);
+      presentation = shown.presentation;
     }
-    const shown = await verify(() => presentDraft(draft, SV_DRAFT_THREAD, input));
-    if (!shown.ok) throw new CheckFailed(shown.error);
-    const { ballot, size, root } = await verify(async () => readPresentation(shown.presentation));
+    const { ballot, size, root } = await verify(async () => readPresentation(presentation));
     const [contest] = ballot.contests;
     // This rehearsal supports exactly the west style in TestDefinition.
     // Its display order is the reverse of the canonical tally columns.

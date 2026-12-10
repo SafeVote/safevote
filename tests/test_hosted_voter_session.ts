@@ -7,6 +7,7 @@ import type { Pending } from "../ui/format2-voter/retry.ts";
 import { voterSession, type State } from "../ui/format2-voter/session.ts";
 import { readPresentation } from "../ui/draft/session.ts";
 import { draftFixture } from "./draft-fixture.ts";
+import { fieldsOf, parse } from "./helpers.ts";
 
 const sample = draftFixture();
 const { root, size } = readPresentation(sample.presentation);
@@ -33,12 +34,18 @@ const receipt = {
   tracker: tracker.toString("hex"),
   revision: 2,
 };
-const opening = ["open", "read", "current", "reissue", "present"] as const;
+const reopening = ["open", "read", "reissue"] as const;
+const opening = [...reopening, "current", "present"] as const;
 const sealing = ["prepare", "digest", "signature", "finish", "save"] as const;
 const sending = ["cast", "verify", "clear"] as const;
 const steps = [...opening, ...sealing, ...sending];
 type Step = (typeof steps)[number];
 type Failure = Step | "wrong-position" | "wrong-size" | "wrong-revision";
+
+function presentation(revision: number) {
+  const view = fieldsOf(parse(sample.presentation.toString()));
+  return Buffer.from(JSON.stringify({ ...view, revision: String(revision) }));
+}
 
 function harness(pause?: Step) {
   const events: string[] = [];
@@ -50,7 +57,14 @@ function harness(pause?: Step) {
   const casts: unknown[] = [];
   const checks: Uint8Array[] = [];
   const gate = Promise.withResolvers<void>();
-  const host: { failure?: Failure; primary?: boolean; revision?: number } = {};
+  const host: {
+    failure?: Failure;
+    primary?: boolean;
+    sameHistory?: boolean;
+    assignedRevision?: number;
+    displayedRevision?: number;
+    revision?: number;
+  } = {};
   async function step(name: Step) {
     events.push(name);
     if (pause === name) {
@@ -92,11 +106,12 @@ function harness(pause?: Step) {
       async current(scope) {
         assert.deepEqual(scope, pins);
         await step("current");
-        return { head, history: sample.evidence };
+        return { head, history: host.sameHistory ? sample.evidence : sample.changedEvidence };
       },
-      async present() {
+      async present(_, next) {
         await step("present");
-        return sample.presentation;
+        assert.equal(next, host.sameHistory ? undefined : sample.changedEvidence);
+        return presentation(host.displayedRevision ?? host.assignedRevision ?? 2);
       },
       async cast(scope, expected, submission) {
         casts.push(structuredClone({ scope, expected, submission }));
@@ -115,8 +130,11 @@ function harness(pause?: Step) {
         return sample.signature;
       },
       client: {
-        async checkReissue() {
+        async checkReissue({ nextEvidence, replacement }) {
           await step("reissue");
+          assert.equal(nextEvidence, sample.evidence);
+          assert.equal(replacement, sample.credential);
+          return presentation(host.assignedRevision ?? 2);
         },
         async prepare(_, choice, sign) {
           choices.push(choice);
@@ -238,7 +256,7 @@ for (const phase of ["mismatch", "error"] as const) {
   run.actions.reset();
   run.actions.open(file, digest);
   await setImmediate();
-  assert.deepEqual(run.events, ["open", "open", "read"]);
+  assert.deepEqual(run.events, ["open", ...reopening]);
   assert.equal(run.opened[1]?.[1], digest);
   assert.equal(run.current().phase, "retry");
   run.actions.retry();
@@ -387,8 +405,7 @@ for (const fault of [...sending, "wrong-size", "wrong-position", "wrong-revision
     ...attempts,
     ...attempts,
     "close:test",
-    "open",
-    "read",
+    ...reopening,
     ...sending,
     "close:test",
   ]);
@@ -399,6 +416,88 @@ for (const fault of [...sending, "wrong-size", "wrong-position", "wrong-revision
   assert.deepEqual(run.checks, Array(fault === "cast" ? 1 : 3).fill(Uint8Array.from(tracker)));
   assert.equal(run.saved.size, 0);
   assert.equal(run.current().phase, "recorded");
+}
+
+// A replacement can precede the first vote or follow one. The assignment
+// fixes the revision even if the original cast committed before a lost reply.
+for (const revision of [1, 2]) {
+  const run = harness();
+  run.host.assignedRevision = revision;
+  run.host.sameHistory = true;
+  run.host.failure = "cast";
+  await run.begin(file, "yes");
+  assert.equal(run.current().phase, "sign");
+  await run.submit();
+  assert.equal(run.current().phase, "retry");
+  assert.deepEqual(run.saved.get(file), structuredClone(packet));
+  run.actions.reset();
+  // Opening a saved return must not fetch or authorize a new draft.
+  run.host.failure = "current";
+  run.host.revision = revision === 1 ? 2 : 1;
+  run.actions.open(file, digest);
+  await setImmediate();
+  assert.equal(run.current().phase, "retry");
+  run.actions.retry();
+  await setImmediate();
+  assert.equal(run.current().phase, "retry");
+  assert.deepEqual(run.saved.get(file), structuredClone(packet));
+  run.host.revision = revision;
+  run.actions.retry();
+  await setImmediate();
+  assert.equal(run.current().phase, "recorded");
+  assert.equal(run.saved.size, 0);
+  assert.deepEqual(run.events, [
+    ...reopening,
+    "current",
+    ...sealing,
+    "cast",
+    "close:test",
+    ...reopening,
+    "cast",
+    "verify",
+    ...sending,
+    "close:test",
+  ]);
+  assert.deepEqual(
+    run.casts,
+    Array(3).fill(
+      structuredClone({
+        scope: pins,
+        expected: head,
+        submission: packet.submission,
+      }),
+    ),
+  );
+  run.actions.receipt();
+  assert.deepEqual(run.downloads, [
+    {
+      name: "receipt-" + revision + ".json",
+      bytes: Buffer.from(JSON.stringify({ ...receipt, revision })),
+    },
+  ]);
+}
+
+// An extension may change the head, but must still authorize the same revision.
+for (const revision of [1, 2]) {
+  const run = harness();
+  run.host.assignedRevision = revision;
+  run.host.displayedRevision = revision === 1 ? 2 : 1;
+  await run.begin();
+  assert.equal(run.current().phase, "error");
+  assert.deepEqual(run.events, [...opening, "close:test"]);
+  assert.equal(run.casts.length, 0);
+}
+
+// Failing to authenticate a reopened replacement leaves the packet intact.
+{
+  const run = harness();
+  run.saved.set(file, structuredClone(packet));
+  run.host.failure = "reissue";
+  run.actions.open(file, digest);
+  await setImmediate();
+  assert.equal(run.current().phase, "error");
+  assert.deepEqual(run.events, [...reopening, "close:test"]);
+  assert.deepEqual(run.saved.get(file), structuredClone(packet));
 }
 
 // A recovered primary assignment expects revision one. A replacement

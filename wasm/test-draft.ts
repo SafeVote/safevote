@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { amendmentPractice, draftFixture, reissuePractice } from "../tests/draft-fixture.ts";
 import { item } from "../tests/helpers.ts";
+import { readPresentation } from "../ui/draft/session.ts";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
 import type * as Client from "./draft-worker.ts";
 import type * as Reactor from "./reactor.ts";
@@ -56,7 +57,7 @@ try {
   const f = draftFixture();
   const reissue = reissuePractice();
   const amendment = amendmentPractice();
-  const result = await page.evaluate(
+  const { reissued, ...result } = await page.evaluate(
     async (data) => {
       // These helpers run inside a separate browser realm. Playwright
       // serializes this function without its enclosing module's bindings.
@@ -495,7 +496,11 @@ try {
         ),
         "wasm-reply",
       );
-      return { beginMs: Math.round(prepared - start), finishMs: Math.round(completed - prepared) };
+      return {
+        reissued: [...changedKey.presentation],
+        beginMs: Math.round(prepared - start),
+        finishMs: Math.round(completed - prepared),
+      };
     },
     {
       wasm: readFileSync(
@@ -530,6 +535,8 @@ try {
       after: b64(amendment.next),
     },
   );
+  // This key changed at the opening, before any ballot was recorded.
+  assert.equal(readPresentation(Uint8Array.from(reissued)).ballot.revision, "1");
   assert(!unexpected, "unexpected browser activity");
   console.log(
     chosenEngine(),

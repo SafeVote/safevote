@@ -9,6 +9,7 @@ import { build } from "esbuild";
 import { openRehearsal, type View, type PublicAccount } from "../scripts/dev/election.ts";
 import type { BallotClient, createBallotClient } from "../scripts/dev/ballot.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
+import { readPresentation } from "../ui/draft/session.ts";
 import { chosenEngine, launchBrowser } from "./browser.ts";
 import { item, parse } from "./helpers.ts";
 
@@ -112,11 +113,11 @@ try {
     const before = { size: saved.position + 1, root: saved.root };
     const change = await session.replace(before);
     assert.deepEqual(await session.replace(before), change);
-    await page.evaluate(
+    const reissued = await page.evaluate(
       async (data) => {
         const bytes = (key: keyof typeof data) =>
           Uint8Array.from(atob(data[key]), (c) => c.charCodeAt(0));
-        await exercise.checkReissue({
+        const presentation = await exercise.checkReissue({
           pin: bytes("pin"),
           code: bytes("code"),
           handle: bytes("handle"),
@@ -125,6 +126,7 @@ try {
           nextEvidence: bytes("changed"),
           replacement: bytes("replacement"),
         });
+        return [...presentation];
       },
       {
         pin: encode(trusted.pin),
@@ -136,6 +138,7 @@ try {
         replacement: encode(change.voter.credential),
       },
     );
+    assert.equal(readPresentation(Uint8Array.from(reissued)).ballot.revision, "2");
     const second = await prepare(change.view, change.voter, 2);
     const latest = await session.cast(change.view, Buffer.from(second.packet));
     const head = { size: latest.position + 1, root: latest.root };

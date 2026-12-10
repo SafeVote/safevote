@@ -49,6 +49,10 @@ The host checks the fresh presentation against the exact bytes returned
 by the Lean replacement check before showing a blank ballot. The view
 never supplies the account or either history.
 
+## Ballot numbers after a key change
+
+A voter who replaces a key before casting a ballot still votes for the first time. The [hosted session](../ui/format2-voter/session.ts) reads the ballot number from the presentation Lean authenticates when checking the new key. It checks that number against the current ballot and the signed record. After a lost reply, the session rechecks the original assignment and retries the saved submission. The latest record may already include that ballot.
+
 ## The seam
 
 The [hosted voter](../ui/format2-voter/session.ts) exposes typed actions and a state callback. Its `phase` field determines which actions are available. The [developer rehearsal](../scripts/dev/session.ts) uses the three functions in the [general session contract](../ui/session.ts).

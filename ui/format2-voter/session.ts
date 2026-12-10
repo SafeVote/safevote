@@ -74,6 +74,7 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
   let generation = 0;
   let active: Assignment | undefined;
   let head: Head | undefined;
+  let expectedRevision: number | undefined;
   let ticket: { pin: string; code: string; tracker: string; revision: number } | undefined;
   let pending: Pending | undefined;
   let handoff:
@@ -92,6 +93,7 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
     ticket = undefined;
     pending = undefined;
     head = undefined;
+    expectedRevision = undefined;
   }
   function run(job: (epoch: number) => Promise<void>) {
     const epoch = generation;
@@ -104,8 +106,9 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
   }
   async function submit(epoch: number) {
     const item = pending,
-      assignment = active;
-    check(item && assignment);
+      assignment = active,
+      revision = expectedRevision;
+    check(item && assignment && revision !== undefined);
     try {
       const evidence = await ports.cast(assignment.pins, item.head, item.submission);
       if (epoch !== generation) return;
@@ -116,7 +119,7 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
       check(
         receipt.position === item.head.size &&
           receipt.size === item.head.size + 1 &&
-          receipt.revision === (assignment.prior ? 2 : 1),
+          receipt.revision === revision,
       );
       if (epoch !== generation) return;
       await assignment.retry.clear(item);
@@ -155,6 +158,22 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
         const { input, prior, pins, retry } = assignment;
         const saved = await retry.read();
         if (epoch !== generation) return;
+        // Original assignments start at the opening. Replacing a key can
+        // precede the first ballot, so use Lean's revision at reissue. On
+        // retry the live head may already contain the pending ballot.
+        const reissued = prior
+          ? readPresentation(
+              await ports.client.checkReissue({
+                ...input,
+                ...prior,
+                nextEvidence: input.evidence,
+                replacement: input.credential,
+              }),
+            )
+          : undefined;
+        if (epoch !== generation) return;
+        const revision = reissued?.ballot.revision ?? "1";
+        expectedRevision = Number(revision);
         if (saved) {
           pending = saved;
           set({ ...initial, phase: "retry" });
@@ -165,23 +184,16 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
         const same =
           current.history.length === input.evidence.length &&
           current.history.every((b, i) => input.evidence[i] === b);
-        if (prior)
-          await ports.client.checkReissue({
-            ...input,
-            ...prior,
-            nextEvidence: input.evidence,
-            replacement: input.credential,
-          });
-        if (epoch !== generation) return;
-        const { ballot, size, root } = readPresentation(
-          await ports.present(input, same ? undefined : current.history),
-        );
+        const { ballot, size, root } =
+          same && reissued
+            ? reissued
+            : readPresentation(await ports.present(input, same ? undefined : current.history));
         if (epoch !== generation) return;
         const [contest] = ballot.contests;
         check(
           current.head.size === size &&
             current.head.root === root &&
-            ballot.revision === (prior ? "2" : "1") &&
+            ballot.revision === revision &&
             ballot.contests.length === 1 &&
             contest?.id === "city" &&
             contest.votesAllowed === 1 &&

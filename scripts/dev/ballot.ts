@@ -57,7 +57,7 @@ export interface BallotClient {
   ): Promise<{ submission: Uint8Array; tracker: Uint8Array }>;
   checkReissue(
     input: BallotInput & { nextEvidence: Uint8Array; replacement: Uint8Array },
-  ): Promise<void>;
+  ): Promise<Uint8Array>;
   verifyRecording(input: Evidence, tracker: Uint8Array): Promise<Recording>;
   verifyDisposition(input: Evidence): Promise<DispositionReport>;
   verifyTally(input: Evidence): Promise<TallyReport>;
@@ -131,6 +131,7 @@ export function createBallotClient(assets: BallotAssets): BallotClient {
     async checkReissue(input) {
       const checked = await checkReissue(draft, draftThread, input);
       if (!checked.ok) throw Error(checked.error);
+      return checked.presentation;
     },
     async verifyRecording(input, tracker) {
       if (!(tracker instanceof Uint8Array) || tracker.byteLength !== 32)
