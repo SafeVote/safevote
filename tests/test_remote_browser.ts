@@ -22,15 +22,18 @@ const refuse =
   (error: string) =>
   (route: Route): Promise<void> =>
     route.fulfill({ status: 409, json: { error } });
-// The page reads the service clock from the Date header of the election reply.
-// Rewriting that header is how a test moves the voting window around the page.
+// A proxy overwrites Date. The voting window should still follow the intake.
 const serviceTime =
   (seconds: () => number) =>
   async (route: Route): Promise<void> => {
     const response = await route.fetch();
     await route.fulfill({
       response,
-      headers: { ...response.headers(), date: new Date(seconds() * 1000).toUTCString() },
+      headers: {
+        ...response.headers(),
+        "safevote-intake-time": String(seconds()),
+        date: new Date(0).toUTCString(),
+      },
     });
   };
 const phone = { width: 390, height: 844 };
@@ -76,7 +79,7 @@ let srv: Served | undefined, browser: Browser | undefined;
 try {
   const start = Math.floor(Date.now() / 1000) - 1;
   const { pin, stop } = await setup(root, { start, seconds: 600 });
-  let now = stop - 5;
+  let now = start + 60;
   srv = await serve(root + "/intake", { port: 0, clock: () => now });
   const { origin } = srv;
   const passphrase = readFileSync(root + "/voters/1.pass", "utf8").trim();

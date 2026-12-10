@@ -36,6 +36,7 @@ export type Intake = {
   /** The pinned configuration exactly as read, after Lean and `B.election` accepted it. */
   trust: unknown;
   e: Election;
+  votingTime(): number;
   accept(packet: unknown): Promise<Receipt>;
   /** Refuses a key outside the roll with `unknown-key`. Reads memory and writes nothing. */
   enrolled(voter: string): void;
@@ -251,7 +252,8 @@ export async function openIntake(
       unlinkSync(tmp);
     }
   }
-  return { trust, e, accept, enrolled, lookup, freeze, close: () => db.close() };
+  const votingTime = (): number => (state().ended ? Math.max(e.stop, clock()) : clock());
+  return { trust, e, votingTime, accept, enrolled, lookup, freeze, close: () => db.close() };
 }
 
 export function checkFrozen(

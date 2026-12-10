@@ -9,6 +9,7 @@ import {
   useContext,
   type JSX,
 } from "solid-js";
+import { servedMillis } from "./intake-time.ts";
 import { Dynamic, render } from "solid-js/web";
 import { Button } from "../ui/components/button.tsx";
 import { ask, type Question } from "../ui/components/confirm.tsx";
@@ -638,7 +639,7 @@ const pendingArchive = Symbol("pending-archive");
 async function exchange(
   path: string,
   data?: unknown,
-): Promise<[value: unknown, date: string | null]> {
+): Promise<[value: unknown, served: number | null]> {
   const task = new AbortController();
   const timeout = setTimeout(() => task.abort(), 60000);
   let response: Response | undefined;
@@ -665,15 +666,15 @@ async function exchange(
     clearTimeout(timeout);
   }
   const reply = typeof value === "object" && value !== null ? value : {};
-  const date = response.headers.get("date");
+  const served = servedMillis(response.headers);
   if (response.status === 202) {
     if ((path === "/cast" || path === "/status") && "state" in reply && reply.state === "pending")
-      return [pendingArchive, date];
+      return [pendingArchive, served];
     throw Error(path === "/cast" ? "retry" : "invalid-status");
   }
   if (!response.ok)
     throw Error("error" in reply && typeof reply.error === "string" ? reply.error : "");
-  return [value, date];
+  return [value, served];
 }
 async function request(path: string, data?: unknown): Promise<unknown> {
   const [value] = await exchange(path, data);
@@ -919,13 +920,12 @@ function home(expand = false) {
  * code. The reply also says what time the service thinks it is.
  */
 async function adopt(code: string) {
-  const [reply, date] = await exchange("/election");
+  const [reply, served] = await exchange("/election");
   const [provided, cfg] = list(reply) ? reply : [];
   if (provided !== code) throw Error("election-pin-mismatch");
   e = known = await B.election(code, cfg);
   fingerprint = code;
-  const served = date === null ? NaN : Date.parse(date);
-  skew = Number.isFinite(served) ? served - Date.now() : 0;
+  skew = served === null ? 0 : served - Date.now();
 }
 async function find() {
   const code = pin();

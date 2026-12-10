@@ -74,12 +74,14 @@ The default listener binds to 127.0.0.1. For a controlled multi-device test, the
 | Route | What to expect |
 | --- | --- |
 | `GET /directory` | Optional public organizer link. No voter identity, session or per-person query. |
-| `GET /election` | Election configuration and fingerprint. Check against a separately trusted election code. The notice fragment `#pin=...` fills it automatically. |
+| `GET /election` | Election configuration and fingerprint. The `SafeVote-Intake-Time` response header carries the effective voting clock in whole Unix seconds. Check the configuration against a separately trusted election code. The notice fragment `#pin=...` fills it automatically. |
 | `POST /status` | A [fresh signed request](box-wire.md#private-status-request) from the voting key returns null, a pending state or the latest signed envelope and ticket. A bare public modulus is rejected. A status reply can be stale. Compare the receipt with the final close. |
 | `POST /cast` | Send a signed envelope. A hosted reservation awaiting archive confirmation returns HTTP 202 and `{"state":"pending"}`. Keep the exact packet and retry. Only HTTP 200 with a valid signed receipt confirms acceptance. |
 | `GET /record` | The verified final record once released. A voter can also check a separately saved record offline. |
 
 On HTTPS or localhost, a compatible browser can protect a local copy with a passkey after the first successful file unlock. Keep the original encrypted file and passphrase separately. See [key storage and loss](organizer.md#key-storage-and-loss) for shared devices and loss before and after roster lock.
+
+The voting window follows the local intake clock or the PostgreSQL primary’s clock. Once a reservation or freeze has latched the deadline, the displayed time is at least the cutoff, even after a clock rollback. Fetching the election is read-only. It neither sets the latch nor grants permission to vote. Older servers without the dedicated header use HTTP Date as a display estimate. The header is outside the pinned election bytes.
 
 Intake validates a submitted signature, then runs Lean out of process. One SQLite immediate transaction rechecks the revision, frozen state and clock, assigns the next slot and stores the packet and signed ticket before replying. The acceptance time is the transaction's admission check after verification. The window includes the start and excludes the stop. A packet still being verified at cutoff can miss that window. The cutoff is a latch: the first transaction that reads the clock at the stop stores it, and the intake then admits nothing more, whatever the clock reads later and after a restart. Exact retries return their original receipt. A new packet at an occupied revision receives HTTP 409. Separate workers use the same database constraints. Local WAL and synchronous commits protect a restart on intact storage. They provide no independent replica, rollback detection or off-site disaster recovery.
 

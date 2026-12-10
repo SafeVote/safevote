@@ -15,7 +15,7 @@ export interface Reply {
   readonly status: number;
   /** The JSON the service answered with. */
   readonly value: unknown;
-  /** When the service says it answered, in milliseconds since 1970. Null when it does not say. */
+  /** Effective voting time in milliseconds since 1970, or null when unavailable. */
   readonly served: number | null;
 }
 

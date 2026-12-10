@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { servedMillis } from "../../remote/intake-time.ts";
 import type { Ports, Service } from "../../remote/client/logic/ports.ts";
 import type { Intent } from "../../remote/client/logic/state.ts";
 import { decrypt, publish, seal, setup, tally, witness } from "../../remote/operations.ts";
@@ -39,9 +40,9 @@ function serviceAt(origin: string, world: World): Service {
           ? {}
           : { method: "POST", headers: { "Content-Type": "application/json" }, body: sent },
       );
-      const served = Date.parse(response.headers.get("date") ?? "");
+      const served = servedMillis(response.headers);
       const value: unknown = await response.json();
-      return { status: response.status, value, served: Number.isNaN(served) ? null : served };
+      return { status: response.status, value, served };
     },
     async record() {
       world.calls.push({ name: "service /record", detail: undefined });
@@ -89,7 +90,7 @@ async function journey(
   const start = Math.floor(Date.now() / 1000) - 1;
   const { pin, stop } = await setup(root, { start, seconds: 600, participants: 1 });
   // The service decides by its own clock, which this case moves to the close.
-  let now = stop - 5;
+  let now = start + 60;
   const srv: Served = await serve(join(root, "intake"), { port: 0, clock: () => now });
   closers.push(() => new Promise((done) => srv.server.close(done)));
   const ports = realPorts(srv.origin);
@@ -185,10 +186,11 @@ async function journey(
   // The key is opened on another page: what the service holds is believed once it is checked.
   const later = bench.open({ linked: pin }, ports);
   await later.send({ type: "start" });
-  await later.send({ type: "election.confirm" });
+  later.on("closed");
+  await later.send({ type: "receipt.recover" });
   await later.send(unlock(later.world.file("voting-key.json", keyFile)));
   const again = later.on("receipt");
-  assert.deepEqual([again.origin, again.tracker], ["returning", receipt.tracker]);
+  assert.deepEqual([again.origin, again.tracker], ["recovered", receipt.tracker]);
   assert.deepEqual(order(later, ["verifier.signed", "box.receipt", "show receipt"]), [
     "verifier.signed",
     "box.receipt",

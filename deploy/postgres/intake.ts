@@ -33,6 +33,7 @@ export type Pending = { state: "pending" };
 export type Submission = Pending | { state: "accepted"; ticket: Ticket };
 export type HostedBox = {
   e: Election;
+  votingTime(): Promise<number>;
   trust: Trust;
   consumeStatus(nonce: string, second: number): Promise<void>;
   /** Refuses a key outside the roll with `unknown-key`, without replaying any proof. */
@@ -291,6 +292,14 @@ export async function openHostedBox({
   return {
     e,
     trust: structuredClone(trust),
+    async votingTime() {
+      const [row] = await rows(intake, "SELECT sv_box.voting_time($1,$2) AS seconds", [
+        pin,
+        gate?.binding ?? "",
+      ]);
+      need(row && typeof row["seconds"] === "string", "busy");
+      return Number(row["seconds"]);
+    },
     consumeStatus,
     enrolled,
     lookup,

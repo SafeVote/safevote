@@ -9,6 +9,7 @@ import { createReadStream, readFileSync, existsSync } from "node:fs";
 import { isIP } from "node:net";
 import { join } from "node:path";
 import { B } from "./shared.ts";
+import { intakeTimeHeader } from "./intake-time.ts";
 import { openIntake, maximum, type Intake } from "./intake.ts";
 
 const assets = new Map(
@@ -74,6 +75,7 @@ async function body(req: IncomingMessage): Promise<unknown> {
 // `enrolled` rejects a key outside the roll with unknown-key. It is cheap and
 // writes nothing. `lookup` may replay stored proofs, so it runs last.
 export type BallotService = Pick<Intake, "trust" | "e"> & {
+  votingTime(): number | Promise<number>;
   accept(packet: unknown): Promise<unknown>;
   enrolled(voter: string): unknown;
   lookup(voter: string): unknown;
@@ -202,6 +204,7 @@ export async function serve(
     entry.held = 0;
   }
   const uploads = new Map<string, number>();
+  let readingTime = 0;
   let uploading = 0,
     verifying = 0,
     origin = "";
@@ -263,7 +266,21 @@ export async function serve(
                   : "text/javascript",
           );
         if (path === "/directory") return reply(200, { organizerUrl });
-        if (path === "/election") return reply(200, box.trust);
+        if (path === "/election") {
+          // Keep public clock reads bounded separately from ballot verification.
+          if (readingTime >= limits.verifying) throw Error("busy");
+          readingTime++;
+          try {
+            const seconds = await box.votingTime();
+            if (!Number.isSafeInteger(seconds) || seconds < 0) throw Error("busy");
+            res.setHeader(intakeTimeHeader, String(seconds));
+            return reply(200, box.trust);
+          } catch {
+            throw Error("busy");
+          } finally {
+            readingTime--;
+          }
+        }
         if (path === "/record" && existsSync(result)) return send(result, "application/x-ndjson");
       }
       if (req.method === "POST" && (path === "/status" || path === "/cast")) {

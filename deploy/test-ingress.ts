@@ -79,6 +79,11 @@ try {
     },
   });
   host = front;
+  const electionReply = await fetch(front.origin + "/election");
+  assert.equal(electionReply.status, 200);
+  assert.deepEqual(await electionReply.json(), trust);
+  const serviceTime = Number(electionReply.headers.get("SafeVote-Intake-Time"));
+  assert(Math.abs(serviceTime - (await hostedBox.votingTime())) <= 2);
   const file = read(join(dir, "voters", "1.json"));
   const key = await B.unlock(file, readFileSync(join(dir, "voters", "1.pass"), "utf8").trim());
   const { body } = await B.prepare(hostedBox.e, key.voter, 1, [1, 1]);

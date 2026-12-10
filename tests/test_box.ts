@@ -206,7 +206,9 @@ async function reportServiceConditions(): Promise<void> {
 async function exercise(): Promise<void> {
   const { pin, stop: deadline } = await setup(d, { start: time, seconds: 200 });
   await launch();
-  const trust = boxTrustOf(await (await fetch(live().origin + "/election")).json()),
+  const electionReply = await fetch(live().origin + "/election");
+  assert.equal(electionReply.headers.get("SafeVote-Intake-Time"), String(time));
+  const trust = boxTrustOf(await electionReply.json()),
     e = await B.election(pin, trust[1]);
   assert.equal(W.group(verify("box-config", trust, []).key), e.key);
   const wrong = structuredClone(trust);
@@ -282,6 +284,9 @@ async function exercise(): Promise<void> {
   // a clock that steps back into the window admits nothing more, before a
   // restart or after one. A return it admitted still gets its receipt.
   time = deadline - 1;
+  const latched = await fetch(live().origin + "/election");
+  assert.equal(latched.headers.get("SafeVote-Intake-Time"), String(deadline));
+  assert.deepEqual(await latched.json(), trust);
   const ended = [410, { error: "outside-window" }];
   assert.deepEqual(await post(late), ended);
   await stop();
