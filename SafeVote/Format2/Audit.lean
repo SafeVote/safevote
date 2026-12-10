@@ -1,4 +1,5 @@
 import SafeVote.Format2.Ceremony
+import SafeVote.Format2.AccountIndex
 
 /-! # All-handle admission audit for a small pre-close snapshot
 
@@ -24,7 +25,7 @@ structure Input where
 
 /-- Local limits on the reference workload, independent of election rules.
     Limit the list dimensions before traversing their contents. -/
-private def fits (x : Input) : Bool := Id.run do
+def fits (x : Input) : Bool := Id.run do
   unless (x.rows.take 257).length ≤ 256 && (x.ceremonyBodies.take 257).length ≤ 256 &&
       (x.roll.take 65).length ≤ 64 && (x.ballots.take 257).length ≤ 256 do return false
   let mut size := x.note.size + x.lock.size + x.rollHead.size
@@ -84,37 +85,29 @@ structure Replayed (c : LockedLog.Config) (styles : List Definition.Style)
   last : Admission.State
   admitted : Admission.run c.replacement Admission.initial events = .ok last
 
+private def replayRegistered (c : LockedLog.Config) (styles : List Definition.Style) (x : Input)
+    (changes : List Roll.Change) (headers : List LogEntry) (same : headers = x.headers)
+    (r : Registration c styles) : Check (Replayed c styles x changes r.pair) := do
+  let cs := selected changes r.leaf
+  let config := {c with style := r.style.ballot}
+  let chain ← Roll.replay (config.context x.rows.length 1) r.leaf.handle (Roll.initial r.leaf) cs
+  match traced : LockedLog.events config r.leaf work x.rows
+      (project x headers r.leaf.handle) cs with
+  | .error e => throw e
+  | .ok events =>
+    match admitted : Admission.run c.replacement Admission.initial events with
+    | .error e => throw e
+    | .ok last =>
+      return ⟨r.leaf, r.read, r.key, r.initial, r.style, r.listed, r.styled, r.assigned,
+        chain.val, chain.property, events, LockedLog.events_ok (by rw [same] at traced; exact traced),
+        last, admitted⟩
+
 private def replayWith (c : LockedLog.Config) (styles : List Definition.Style) (x : Input)
     (changes : List Roll.Change) (headers : List LogEntry) (same : headers = x.headers)
-    (pair : Bytes × Bytes) :
-    Check (Replayed c styles x changes pair) := do
-  match read : Roll.readLeaf pair.1 with
-  | .error e => throw e
-  | .ok leaf =>
-    match initial : Credential.read c.policy.allowed c.policy.authorities leaf.credentialId pair.2 with
-    | .error e => throw e
-    | .ok key =>
-      match listed : styles.find? (fun s => s.ballot.id == leaf.styleId) with
-      | none => throw "ballot.style"
-      | some style =>
-        if assigned : style.units.contains leaf.unitId.val = true then
-          let cs := selected changes leaf
-          let config := {c with style := style.ballot}
-          let chain ← Roll.replay (config.context x.rows.length 1) leaf.handle (Roll.initial leaf) cs
-          match traced : LockedLog.events config leaf work x.rows
-              (project x headers leaf.handle) cs with
-          | .error e => throw e
-          | .ok events =>
-            match admitted : Admission.run c.replacement Admission.initial events with
-            | .error e => throw e
-            | .ok last =>
-              return ⟨leaf, read, key, initial, style, List.mem_of_find?_eq_some listed,
-                eq_of_beq (List.find?_some
-                  (p := fun s : Definition.Style => s.ballot.id == leaf.styleId) listed),
-                assigned, chain.val, chain.property,
-                events, LockedLog.events_ok (by rw [same] at traced; exact traced),
-                last, admitted⟩
-        else throw "ballot.style"
+    (pair : Bytes × Bytes) : Check (Replayed c styles x changes pair) := do
+  let r ← register c styles pair
+  let result ← replayRegistered c styles x changes headers same r.val
+  return r.property ▸ result
 
 def replay (c : LockedLog.Config) (styles : List Definition.Style) (x : Input)
     (changes : List Roll.Change) := replayWith c styles x changes x.headers rfl
@@ -246,6 +239,44 @@ def checkAccounts (c : LockedLog.Config) (styles : List Definition.Style)
     else throw "ballot.handle"
   else throw (if headers.length > x.ballots.length then "row.missing" else "encoding.shape")
 
+/-- Indexed membership is exactly the original raw-leaf ownership test. -/
+theorem AccountIndex.knows_eq (idx : AccountIndex c styles x.roll) (tag : Bytes) :
+    idx.table[tag]?.isSome = x.knows tag := by
+  apply Bool.eq_iff_iff.mpr
+  rw [Option.isSome_iff_exists, Input.knows]
+  conv => rhs; rw [← idx.ordered, List.any_map, List.any_eq_true]
+  constructor
+  · rintro ⟨a, found⟩
+    obtain ⟨r, mem, eq, _⟩ := (idx.lookup _ _).mp found
+    exact ⟨r, mem, by simp [r.read, eq]⟩
+  · rintro ⟨r, mem, known⟩
+    simp [r.read] at known
+    exact ⟨r.start, (idx.lookup _ _).mpr ⟨r, mem, known, rfl⟩⟩
+
+/-- Validate every registration before routing evidence to its owner.
+    The index replaces repeated ownership searches. The per-leaf scan
+    still supplies the complete trace until single-pass replay is proved.
+    As in checkAccounts, this stage assumes a separately authenticated roll. -/
+def indexedAccounts (c : LockedLog.Config) (styles : List Definition.Style)
+    (x : Input) (changes : List Roll.Change) :
+    Check { _idx : AccountIndex c styles x.roll // Complete c styles x changes } := do
+  require (fits x && (changes.take 257).length ≤ 256) "limits.exceeded"
+  let headers := x.headers
+  if length : headers.length = x.ballots.length then
+    let idx ← AccountIndex.build c styles x.roll
+    if ballots : headers.all (fun e => idx.table[subject e]?.isSome) = true then
+      if replacements : changes.all (fun change => idx.table[change.handle.val]?.isSome) = true then
+        let all ← every (replayRegistered c styles x changes headers rfl) idx.roster
+        return ⟨idx, length, by simpa only [idx.knows_eq] using ballots,
+          by simpa only [idx.knows_eq] using replacements, by
+            intro p hp
+            rw [← idx.ordered] at hp
+            obtain ⟨r, mem, rfl⟩ := List.mem_map.mp hp
+            exact all.down r mem⟩
+      else throw "amend.credential"
+    else throw "ballot.handle"
+  else throw (if headers.length > x.ballots.length then "row.missing" else "encoding.shape")
+
 variable {caps : Definition.Caps} {mode : Definition.Mode} {pin : Digest} {raw : Bytes}
 
 def inputs (x : Input) (expected : Digest) (result : Ceremony.Result) : Definition.Inputs :=
@@ -259,6 +290,7 @@ structure Checked (d : Definition.Checked caps mode pin raw) (expected : Digest)
   replayed : Ceremony.replay d ⟨256,256⟩ x.rows x.ceremonyBodies = .ok result
   seed : Definition.Style
   view : LockedLog.Checked (d.config (inputs x expected result) seed) x.rows x.note x.lock
+  initialIndex : AccountIndex (d.config (inputs x expected result) seed) d.election.styles x.roll
   complete : Complete (d.config (inputs x expected result) seed) d.election.styles x
     view.witnessed.changes
 
@@ -279,9 +311,18 @@ def verify (d : Definition.Checked caps mode pin raw) (expected : Digest) (x : I
       let seed :: _ := d.election.styles | throw "definition.invalid"
       let c := d.config (inputs x expected result) seed
       let view ← LockedLog.authenticate c x.rows x.note x.lock
-      let complete ← checkAccounts c d.election.styles x view.witnessed.changes
-      return ⟨roster, bounded, result, replayed, seed, view, complete.down⟩
+      let complete ← indexedAccounts c d.election.styles x view.witnessed.changes
+      return ⟨roster, bounded, result, replayed, seed, view, complete.val, complete.property⟩
   else throw "limits.exceeded"
+
+/-- In a successful audit the complete index in roll order commits to
+    exactly the root of the roll head authenticated by the election lock. -/
+theorem Checked.index_root {d : Definition.Checked caps mode pin raw} {expected : Digest}
+    {x : Input} (v : Checked d expected x) :
+    Log.mth (v.initialIndex.roster.map (fun r => r.pair.1)) = v.roster.head.root.val := by
+  have ordered := congrArg (List.map Prod.fst) v.initialIndex.ordered
+  rw [List.map_map] at ordered
+  exact (congrArg Log.mth ordered).trans v.roster.root
 
 theorem Checked.pins {d : Definition.Checked caps mode pin raw} {expected : Digest} {x : Input}
     (v : Checked d expected x) :

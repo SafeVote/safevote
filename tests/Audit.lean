@@ -17,6 +17,13 @@ private def digest (b : Bytes) : IO Digest := do
   if h : b.size = 32 then return ⟨b, h⟩
   throw (IO.userError "invalid digest")
 
+private def castHeader {c : LockedLog.Config} {styles : List Definition.Style}
+    (table : Audit.Accounts c styles) (entry : LogEntry) (item : LockedLog.Earlier) :
+    Check (Audit.Accounts c styles) := do
+  match bound : BallotHeader.bind c.version c.history.code entry item.header with
+  | .error code => throw code
+  | .ok h => return (← Audit.ballot table Audit.work entry item h bound).table
+
 def main : IO Unit := do
   let lines ← IO.FS.lines "tests/fixtures/revision.txt"
   let [raw,pin,code,head,leaf,key,note,lockBody,second,
@@ -49,6 +56,52 @@ def main : IO Unit := do
   let stage := Audit.checkAccounts c d.election.styles
   let other := {r.leaf with handle := ContestProof.digest "other".toUTF8}
   let stranger := (other.encode, original)
+  -- Compare both coverage checks on the same valid and invalid rosters.
+  let indexed := Audit.indexedAccounts c d.election.styles
+  let _ ← unwrap (indexed {x with roll := stranger :: x.roll} [change])
+  let _ ← unwrap (indexed {x with roll := x.roll ++ [stranger]} [change])
+  refused (indexed {x with roll := [stranger]} [change]) "ballot.handle"
+  refused (indexed x [{change with handle := other.handle}]) "amend.credential"
+  refused (indexed {x with roll := x.roll ++ [(other.encode, key)]} [change]) "row.body-digest"
+  refused (indexed {x with roll := x.roll ++ x.roll} [change]) "roll.order"
+  let badStyle := {other with styleId := .of "not-listed"}
+  let badUnit := {other with unitId := .of "not-assigned"}
+  for bad in [badStyle, badUnit] do
+    refused (indexed {x with roll := x.roll ++ [(bad.encode, original)]} [change]) "ballot.style"
+
+  -- An additional test account shares the first 31 handle bytes with
+  -- the voter, but uses a different style. Only the voter should advance.
+  let close := r.leaf.handle.val.set! 31 (r.leaf.handle.val[31]! ^^^ 1)
+  let alt := {r.style with ballot := {r.style.ballot with id := .of "alternate"}}
+  let secondLeaf := {r.leaf with handle := ← digest close, styleId := alt.ballot.id}
+  let idx ← unwrap (Audit.AccountIndex.build c (alt :: d.election.styles)
+    [(secondLeaf.encode, original), (leaf, original)])
+  let voter := r.leaf.handle.val
+  unless idx.table.size == 2 && (idx.table.get? ByteArray.empty).isNone && (idx.table.get? other.handle.val).isNone &&
+      (idx.table.get? voter).isSome && (checked.initialIndex.table.get? voter).isSome &&
+      (idx.roster.map (fun a => a.leaf.handle.val)) == [close, voter] do
+    throw (IO.userError "inexact handle index")
+  let [firstEntry, secondEntry] := x.headers | throw (IO.userError "wrong header count")
+  let one ← unwrap (castHeader idx.table firstEntry old)
+  let reissued ← unwrap (Audit.replace one rows.length 8 change)
+  let two ← unwrap (castHeader reissued.table secondEntry new)
+  let some actual := two.get? voter | throw (IO.userError "lost voter")
+  let some untouched := two.get? close | throw (IO.userError "lost nonvoter")
+  unless actual.admission == r.last && actual.current.id == r.current.id &&
+      actual.current.voidBefore == some 8 && actual.current.next == 9 &&
+      untouched.registration.style.ballot.id == alt.ballot.id &&
+      untouched.admission == Admission.initial && untouched.current.id == secondLeaf.credentialId &&
+      untouched.current.voidBefore.isNone && untouched.current.next == 0 do
+    throw (IO.userError "indexed transition disagrees with per-leaf replay")
+  refused (castHeader idx.table secondEntry new) "ballot.credential"
+  refused (castHeader one firstEntry old) "ballot.revision"
+  refused (castHeader (∅ : Audit.Accounts c d.election.styles) firstEntry old) "ballot.handle"
+  refused (Audit.replace one rows.length 7 change) "amend.credential"
+  refused (Audit.replace reissued.table rows.length 8 change) "amend.credential"
+  refused (Audit.replace one rows.length 8 {change with handle := other.handle}) "amend.credential"
+  refused (Audit.replace one rows.length 8 {change with newBody := original}) "amend.credential"
+  refused (Audit.AccountIndex.build c d.election.styles (List.replicate 65 stranger)) "limits.exceeded"
+
   -- The owner can be at either end of the roll. A malformed leaf cannot
   -- stand in for an owner or conceal a missing credential.
   let _ ← unwrap (stage {x with roll := stranger :: x.roll} [change])
