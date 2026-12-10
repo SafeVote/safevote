@@ -54,7 +54,6 @@ const refusals = new Map([
 ]);
 export interface OrganizerSession {
   actor: Principal;
-  name: string;
   /** Unix seconds at which this session was created by a sign-in. */
   authenticatedAt: number;
 }
@@ -167,7 +166,6 @@ export async function identity({
     if (!session || session.session.userId !== session.user.id) return null;
     return {
       actor: { issuer: origin, subject: session.user.id },
-      name: session.user.name,
       authenticatedAt: Math.floor(+new Date(session.session.createdAt) / 1000),
     };
   };

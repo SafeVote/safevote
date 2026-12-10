@@ -108,7 +108,7 @@ Keep the terminal running until you have downloaded the final record. A [supervi
 
 ## Authentication and deployment
 
-The [organizer service](../remote/organizer/server.ts) checks the [Better Auth session](../remote/organizer/identity.ts) for protected requests. It identifies an account by the organizer origin and an internal user ID. The terminal assigns each role using a private account code. Registration alone grants no election role. Creating or approving the proposal, replacing a key and closing require a sign-in within the last 15 minutes. If asked, sign in again and review the current record before confirming.
+The [organizer service](../remote/organizer/server.ts) checks the [Better Auth session](../remote/organizer/identity.ts) for protected requests. It identifies an account by the organizer origin and an internal user ID. The terminal assigns each role using a private account code. Registration alone grants no election role. Creating or approving the proposal, replacing a key and closing require a sign-in within the last 15 minutes. The session endpoint reports only whether you are signed in and whether Google sign-in is available. If your session expires or another tab signs out, signing back in opens a fresh dashboard. Choose the action again and review the current record before confirming.
 
 Keep `organizer-data/` private, including the account database, approval journal and generated session secret. Preserve the organizer origin and secret together. Changing either can invalidate account references. Never share account codes, session cookies, assignment files or private signing requests in logs or screenshots.
 

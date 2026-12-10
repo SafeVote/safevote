@@ -29,7 +29,7 @@ import { OperationHost } from "./operation-host.tsx";
 
 const { t, lookup } = i18n;
 
-type Session = { name: string | null; google: boolean };
+type Session = { signedIn: boolean; google: boolean };
 type Action = () => unknown;
 type Guard<T> = (value: unknown) => value is T;
 type Fields = Readonly<Record<string, unknown>>;
@@ -40,7 +40,8 @@ const isFields = (value: unknown): value is Fields => typeof value === "object" 
 const isText = (value: unknown): value is string => typeof value === "string";
 const isSession = (value: unknown): value is Session =>
   isFields(value) &&
-  (value["name"] === null || isText(value["name"])) &&
+  Object.keys(value).length === 2 &&
+  typeof value["signedIn"] === "boolean" &&
   typeof value["google"] === "boolean";
 const isReference = (value: unknown): value is { reference: string } =>
   isFields(value) && isText(value["reference"]);
@@ -164,7 +165,7 @@ type Recovery = {
   readonly progress?: string | undefined;
 };
 type Notice = {
-  readonly kind: "working" | "done" | "problem";
+  readonly kind: "working" | "problem";
   readonly text: readonly string[];
   readonly recover: readonly Recovery[];
   /** Set when the text only counts the fields that are marked. */
@@ -294,24 +295,14 @@ type Job = {
   /** The button that was pressed. */
   readonly origin?: HTMLElement | undefined;
 };
-// The zone of the running action, and the zone that still shows a result.
-let running: Zone | undefined, lit: Zone | undefined;
-// The progress last said for the running action.
-let underWay: string | undefined;
-/** Change the progress text of the running action. */
-function say(text: string) {
-  // The ways out stay in place while one of them is working.
-  running?.show({ kind: "working", text: [text], recover: running.notice()?.recover ?? [] });
-  underWay = text;
-  announce(text);
-}
+let lit: Zone | undefined;
 async function task(fn: Action, job: Job): Promise<void> {
   if (busy()) return;
   setBusy(true);
   calm();
   unflag(job.zone);
   if (lit !== job.zone) lit?.show(undefined);
-  lit = running = job.zone;
+  lit = job.zone;
   // A way out that was pressed stays on screen while it runs, so focus stays on it.
   const kept = job.origin?.closest(".recover") ? (job.zone.notice()?.recover ?? []) : [];
   job.zone.show(
@@ -319,7 +310,6 @@ async function task(fn: Action, job: Job): Promise<void> {
       ? { kind: "working", text: job.progress ? [job.progress] : [], recover: kept }
       : undefined,
   );
-  underWay = job.progress;
   if (job.progress) announce(job.progress);
   try {
     await fn();
@@ -332,11 +322,10 @@ async function task(fn: Action, job: Job): Promise<void> {
       if (document.activeElement === document.body) mainHeading()?.focus({ preventScroll: true });
     });
   } catch (error) {
-    report(error, fn, job);
+    report(error, job);
   } finally {
-    running = undefined;
     setBusy(false);
-    unsay(underWay);
+    unsay(job.progress);
   }
 }
 /** The words for a failure. An unlisted one is a defect, so its cause stays visible. */
@@ -346,7 +335,7 @@ function words(error: unknown): string {
   return known ?? t("error.fallback");
 }
 /** Every failure is shown, next to what caused it. Known codes get their own advice. */
-function report(error: unknown, retry: Action, job: Job) {
+function report(error: unknown, job: Job) {
   if (error instanceof Invalid) {
     for (const [field, ...messages] of error.problems) flag(field, messages, job.zone);
     const count = error.problems.length;
@@ -362,7 +351,7 @@ function report(error: unknown, retry: Action, job: Job) {
   if (error instanceof Told) ({ text, recover } = error);
   else {
     text = [words(error)];
-    recover = recovery(codeOf(error), retry, job);
+    recover = recovery(codeOf(error));
   }
   job.zone.show({ kind: "problem", text, recover });
   alarm(text);
@@ -386,22 +375,18 @@ function report(error: unknown, retry: Action, job: Job) {
     place.scrollIntoView({ block: "nearest" });
   });
 }
-/** A signed-out or stale session is repaired in place, then the action runs again. */
-function recovery(code: string, retry: Action, job: Job): Recovery[] {
+/** A new session starts at its own landing page. Never repeat the old action. */
+function recovery(code: string): Recovery[] {
   if (code !== "sign-in-required" && code !== "fresh-sign-in-required") return [];
   if (code === "sign-in-required") setLapsed(true);
   const options: Recovery[] = [];
   const again = async () => {
-    let same: boolean;
     try {
-      same = await reauthenticate();
+      await signIn(false);
     } catch (error) {
       // A closed passkey prompt leaves the same way out on offer.
       throw new Told([words(error)], options);
     }
-    if (!same) return;
-    if (job.progress) say(job.progress);
-    await retry();
   };
   options.push({
     label: t("session.signIn"),
@@ -427,7 +412,6 @@ function Feedback(props: { zone: Zone }) {
       }}
     >
       <p class="working">{lines("working")[0]}</p>
-      <p class="done">{lines("done")[0]}</p>
       <div class="problem">
         <For each={lines("problem")}>{(line) => <p>{line}</p>}</For>
       </div>
@@ -645,24 +629,9 @@ async function ceremony(create: boolean) {
 async function signIn(create: boolean) {
   // A browser that signed in from another tab goes to that account. The service
   // does not make a second account for a session that already has one.
-  const signedIn = create && (await api("/manage/session", isSession)).name;
+  const signedIn = create && (await api("/manage/session", isSession)).signedIn;
   if (!signedIn) await ceremony(create);
   await home();
-}
-/**
- * Sign in again without leaving the screen. Resolves to false when a
- * different account answered, because nothing on screen belongs to it.
- */
-async function reauthenticate(): Promise<boolean> {
-  const before = session()?.name;
-  await ceremony(false);
-  const active = await api("/manage/session", isSession);
-  adopt(active);
-  if (before == null || active.name === before) return true;
-  await home();
-  pageZone.show({ kind: "done", text: [t("session.switched")], recover: [] });
-  announce(t("session.switched"));
-  return false;
 }
 async function googleSignIn() {
   const response = await api("/manage/auth/sign-in/social", isRedirect, {
@@ -728,7 +697,7 @@ function Welcome() {
 async function home() {
   const active = await api("/manage/session", isSession);
   adopt(active);
-  if (!active.name)
+  if (!active.signedIn)
     return navigate(
       Welcome,
       registration ? t("welcome.voter.title") : t("welcome.organizer.title"),
@@ -1096,7 +1065,7 @@ function ReviewDetails(props: { review: Review; approve: Action }) {
 
 render(
   () => (
-    <Show when={session()?.name && !lapsed()}>
+    <Show when={session()?.signedIn && !lapsed()}>
       <Show when={!registration}>
         <Act tone="link" run={myCode} progress={t("progress.code")}>
           {t("account.myCode")}

@@ -529,7 +529,7 @@ try {
   // A browser must never be told to pin plain loopback HTTP.
   assert.equal(landing.headers.has("strict-transport-security"), false);
   assert.deepEqual(await json(send("/manage/session")), {
-    name: null,
+    signedIn: false,
     google: false,
   });
   assert.deepEqual(
@@ -683,7 +683,7 @@ try {
   const signedIn = cookiesOf(made);
   assert.match(signedIn, /sv-organizer\.session_token=/);
   const account = await json(send("/manage/session", undefined, undefined, { cookie: signedIn }));
-  assert.match(String(account["name"]), /^Organizer [0-9a-f]{8}$/);
+  assert.deepEqual(account, { signedIn: true, google: false });
   assert.deepEqual([stored("user"), stored("passkey")], [1, 1]);
   // The same browser cannot make a second account. It is refused before a
   // browser would ask its owner for a passkey, in words the page has.
@@ -785,7 +785,7 @@ try {
     assert.equal(failed.headers.get("location"), "/#signin=failed");
     assert.equal(await failed.text(), "");
   }
-  assert.equal((await json(send("/manage/session")))["name"], null);
+  assert.deepEqual(await json(send("/manage/session")), { signedIn: false, google: true });
   // Registration is a second client with its own sign-in rate limit.
   const voterAddress = forwarded("192.0.2.42");
   const voterSignIn = await send(
@@ -877,7 +877,7 @@ try {
     });
   const session = await secure("/manage/session");
   assert.equal(session.code, 200);
-  assert.deepEqual(JSON.parse(session.body), { name: null, google: false });
+  assert.deepEqual(JSON.parse(session.body), { signedIn: false, google: false });
   // Every response over TLS pins the registration host to HTTPS, errors included.
   assert.equal(session.headers["strict-transport-security"], "max-age=63072000");
   const steps = await Promise.all(
@@ -905,7 +905,7 @@ try {
   });
   const loopback = await secure("/manage/session", "GET", "localhost");
   assert.equal(loopback.code, 200);
-  assert.deepEqual(JSON.parse(loopback.body), { name: null, google: false });
+  assert.deepEqual(JSON.parse(loopback.body), { signedIn: false, google: false });
   assert.equal(loopback.headers["strict-transport-security"], undefined);
   console.log(
     "Organizer route isolation, session, origin, passkey policy, sign-up, a sentence for every code, client address, rate limits, retired routes, HSTS and optional Google redirect checks passed.",

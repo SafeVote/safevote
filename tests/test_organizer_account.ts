@@ -89,7 +89,22 @@ async function accounts() {
     await screen(tab, en["list.title"]);
     await button(tab, en["account.myCode"]).click();
     assert.equal(await accountCode(tab), first);
+    // The old tab still offers My code when another tab signs out.
+    // Signing back in must open a fresh dashboard, never replay that request.
+    await button(tab, en["account.signOut"]).click();
+    await screen(tab, en["welcome.organizer.title"]);
     await tab.close();
+    await page.bringToFront();
+    await button(page, en["account.myCode"]).click();
+    await button(page, en["session.signIn"]).click();
+    await page.locator(".recover").waitFor({ state: "detached" });
+    await screen(page, en["list.title"]);
+    await page.getByText(en["review.unassigned"], { exact: true }).waitFor();
+    assert.equal(await page.locator("code").count(), 0);
+    assert.deepEqual(await (await page.request.get(origin + "/manage/session")).json(), {
+      signedIn: true,
+      google: false,
+    });
 
     const other = await device();
     await other.setViewportSize({ width: 320, height: 740 });
@@ -123,7 +138,10 @@ async function accounts() {
     assert.equal(await accountCode(other), second);
     assert(!requests.some((value) => value.includes(first) || value.includes(second)));
   } finally {
-    await server[Symbol.asyncDispose]();
+    // Chromium can leave a speculative connection open without a request.
+    const closed = server[Symbol.asyncDispose]();
+    server.closeAllConnections();
+    await closed;
   }
 }
 
@@ -161,7 +179,10 @@ async function google() {
     await announced(en["error.invalid-redirect"]);
     assert.equal(page.url(), origin + "/");
   } finally {
-    await server[Symbol.asyncDispose]();
+    // Chromium can leave a speculative connection open without a request.
+    const closed = server[Symbol.asyncDispose]();
+    server.closeAllConnections();
+    await closed;
   }
 }
 

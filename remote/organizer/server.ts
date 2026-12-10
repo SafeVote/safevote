@@ -316,7 +316,7 @@ export async function startOrganizer(
       if (!read && !write) problem("not-found", 404);
       const session = await auth.resolve(req);
       if (req.method === "GET" && path === "/manage/session") {
-        return send(200, { name: session?.name ?? null, google: !!google });
+        return send(200, { signedIn: session !== null, google: !!google });
       }
       if (!session) problem("sign-in-required", 401);
       const { actor } = session;

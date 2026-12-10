@@ -70,9 +70,6 @@ export const en = {
 
   "open.problem.title": "This page didn’t open",
 
-  "session.switched":
-    "You signed in to a different account. SafeVote stopped the previous action. Check the assignment for this account before continuing.",
-
   "account.myCode": "My code",
   "account.signOut": "Sign out",
 
