@@ -17,7 +17,11 @@ import { withIntegrity } from "./integrity.ts";
 // Only emit the named public assets. No server code, secrets or source maps.
 const root = resolve(import.meta.dirname, "..");
 process.chdir(root);
-const useWasm = process.argv.includes("--wasm");
+const fullWasm = process.argv.includes("--wasm");
+const recountOnly = process.argv.includes("--wasm-recount");
+if (fullWasm && recountOnly) throw Error("Choose one of --wasm and --wasm-recount");
+const useWasm = fullWasm || recountOnly;
+const voterEntry = recountOnly ? "wasm/voter-recount.ts" : "wasm/voter.ts";
 const out = join(root, "build/web");
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
@@ -65,12 +69,13 @@ const entries = [
   "remote/recount",
   ...screens.map(([path, page]) => path + "/" + page),
 ];
-await build({
+const { metafile } = await build({
+  metafile: true,
   // Both voter journeys load this entry before their UI code. Select one
   // implementation at build time. The Wasm bundle has no fallback recount.
   entryPoints: entries.map((name) => ({
     out: name,
-    in: useWasm && name === "remote/recount" ? "wasm/voter.ts" : source(name),
+    in: useWasm && name === "remote/recount" ? voterEntry : source(name),
   })),
   outdir: out,
   outbase: root,
@@ -93,6 +98,12 @@ await build({
   minify: true,
   logLevel: "warning",
 });
+// Check the entire application graph, including imports through another entry.
+// The metadata stays in memory and is never served.
+if (useWasm && "remote/recount.ts" in metafile.inputs)
+  throw Error("A Wasm voter build includes the classic recount");
+if (recountOnly && "wasm/voter.ts" in metafile.inputs)
+  throw Error("The recount-only build includes the Wasm ballot adapter");
 // The clients support Chrome 111 and Safari 16.4 or later. esbuild lowers syntax
 // to its target but supplies no missing library function, so refuse a bundle
 // that names one those browsers lack.

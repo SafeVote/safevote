@@ -76,7 +76,7 @@ A voter needs an authentic election code and a trustworthy device. An issuer can
 | Work on the web interfaces | [SolidJS, Tailwind and shadcn-solid](ui/components/README.md) · [Voter](remote/client.tsx) · [Organizer](remote/organizer/organizer.tsx) · [Practice desk](ui/web/desk.tsx) |
 | Integrate a client | [Swift, Kotlin/JNI, Rust, TypeScript and Python](docs/clients.md) · [Swift and Android hosts](ui/README.md) |
 | Check changes | `make check` runs the format check, type-aware lint and strict types. `make test` replays Lean proofs and adversarial tests. `make ui-test` compares verifier results. See [contributor setup](docs/development.md) for prerequisites and browser tests, and [CONTRIBUTING](CONTRIBUTING.md) for the standard a change must meet. |
-| Run Lean in the browser | `make wasm-dev` runs the [opt-in browser core](wasm/README.md). `make wasm-profile` shows where it spends time on a public example. [Proof coverage and measurements](docs/shared-core.md) |
+| Run Lean in the browser | Try `make wasm-recount-dev` for the public count or `make wasm-dev` for [both counting and ballot preparation](wasm/README.md). `make wasm-profile` shows where it spends time on a public example. [Proof coverage and measurements](docs/shared-core.md) |
 | Measure a real encrypted workload | `make benchmark` runs four synthetic voters and two replacements. [Measured phases and limits](docs/benchmark.md) |
 | Work on the explainer film | `make video-preview` plays it and redraws as you edit. `make video` renders it. [Storyboard, shots and sound](video/README.md) |
 | Evaluate hosting | [AWS and PostgreSQL design](docs/hosting.md) · [Controlled writer handoff](docs/recovery.md) · [Login.gov sandbox boundary](docs/login-gov.md) |

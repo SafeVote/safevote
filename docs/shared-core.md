@@ -12,6 +12,18 @@ The [experimental binary format 2 client](../wasm/README.md#use-the-experimental
 
 The classic web build still uses TypeScript for the running format. Treat those algorithms and the existing TypeScript CBOR and log checks as migration references. Freeze new ports. Keep independent specification vectors, adversarial fixtures and differential tests after migration. Native and Wasm agreement tests compiler and adapter differences. They share protocol bugs. Independent reviewers must be able to implement the public specification without trusting either binary.
 
+## Browser rollout
+
+| Local rehearsal | Recount | Ballot preparation and challenge checks |
+| --- | --- | --- |
+| `make dev` | TypeScript | TypeScript |
+| `make wasm-recount-dev` | Lean/Wasm | TypeScript |
+| `make wasm-dev` | Lean/Wasm | Lean/Wasm |
+
+All three use `sv-box-1`. The [recount-only build](../wasm/README.md#try-it) lets us test the public verifier independently of secret arithmetic. It preserves the same ballot preparation path as the classic site. Both Wasm builds fail a recount if the worker cannot run. The server still uses the TypeScript tally implementation for its own work. The experimental format 2 verifier has a separate entry point.
+
+For one local build of the portable reactor (`7dee0165a57b9fa577c8338f02c48f79b95be289101a7839aed6caf6f817b650`), the embedded recount script measured 579,339 bytes compressed for recount alone and 580,027 bytes for both operations, compared with 2,025 bytes for the classic script. Measure after each build with `gzip -n -9 -c build/web/remote/recount.js | wc -c`. This measures a single asset. Both experiments still carry the full module. The public-only build separates how it is used and allows independent device testing.
+
 ## What crosses the boundary
 
 - **Recount.** Take the independently obtained pin, an optional private receipt and the ordered, LF-terminated public bytes. Feed the same Lean `Box.Reader` used by the CLI. Require the verified result, close, counts and receipt disposition or a refusal. A trap, malformed answer, exhausted budget or unavailable module is a failed check. Never retry through another algorithm or accept a server total. Bound memory before copying and feed chunks directly from the file stream.

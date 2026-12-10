@@ -1,26 +1,7 @@
-// The experimental voter build embeds the reactor inside the integrity-checked
-// recount bundle. Opening offline.html never needs a fetch or a server.
+// Full experimental voter build, including private ballot preparation.
 import type { BoxProtocol, CastBody, Election } from "../remote/protocol.ts";
-import type { Recounter } from "../remote/recount.ts";
-import { lines } from "../remote/record-lines.ts";
-import { isFields, isRecount } from "../remote/results.ts";
-import { challenge, checkBody, recount, seal } from "./client.ts";
-
-declare const SAFE_VOTE_WASM: string;
-let binary: Uint8Array | undefined;
-function core(): Uint8Array {
-  return (binary ??= Uint8Array.from(atob(SAFE_VOTE_WASM), (c) => c.charCodeAt(0)));
-}
-
-function answer(text: string, pin: string): Record<string, unknown> {
-  const reply: unknown = JSON.parse(text);
-  if (!isFields(reply) || reply["version"] !== 1) throw Error("verifier-failure");
-  if (reply["ok"] === false && typeof reply["error"] === "string") throw Error(reply["error"]);
-  const result = reply["result"];
-  if (reply["ok"] !== true || !isFields(result) || result["electionPin"] !== pin)
-    throw Error("verifier-failure");
-  return result;
-}
+import { challenge, checkBody, seal } from "./client.ts";
+import { answer, core, count } from "./voter-core.ts";
 
 // The caller also checks all selection and contest proofs before offering a draft.
 function isBody(value: unknown, voter: string, rev: number): value is CastBody {
@@ -118,25 +99,6 @@ const box: BoxProtocol = {
       input?.fill(0);
       draws.fill("");
     }
-  },
-};
-
-const count: Pick<Recounter, "lines" | "recount"> = {
-  lines,
-  async recount(pin, source, ticket) {
-    // Preserve the exact lines and their final LF. The host's fatal UTF-8
-    // decoder and lines() reject invalid bytes and unterminated records.
-    const encoder = new TextEncoder();
-    async function* encoded(): AsyncGenerator<Uint8Array, void> {
-      for await (const line of source) {
-        if (line.length > 1048576 || line.includes("\n")) throw Error("request-limit");
-        yield encoder.encode(line + "\n");
-      }
-    }
-    const receipt = ticket === undefined ? undefined : SafeVoteBox.json(ticket);
-    const result = answer(await recount(core(), pin, encoded(), receipt), pin);
-    if (!isRecount(result)) throw Error("verifier-failure");
-    return result;
   },
 };
 

@@ -283,6 +283,8 @@ help:
 	  'make organizer  Start a persistent practice workspace on localhost' \
 	  'make stack      Start the container rehearsal' \
 	  'make wasm-dev   Run the rehearsal with Lean WebAssembly in the browser' \
+	  'make wasm-recount-dev   Rehearse Lean recount with classic ballot preparation' \
+	  'make wasm-recount-test  Check that rollout independently in both engines' \
 	  'make wasm-test  Check browser Lean in Chromium and WebKit' \
 	  'make wasm-profile  Attribute core time on a fixed public example' \
 	  'make wasm-seal-benchmark  Time browser ballot preparation and proof checking' \
@@ -342,7 +344,7 @@ dev-test: build web browser-install
 	node tests/test_dev.ts
 
 # Opt-in, synthetic elections only. Keep the SDK out of normal web builds.
-.PHONY: wasm wasm-web wasm-test wasm-dev
+.PHONY: wasm wasm-web wasm-test wasm-dev wasm-recount-web wasm-recount-dev wasm-recount-test
 wasm:
 	python3 wasm/build.py --fetch
 
@@ -352,13 +354,30 @@ wasm-web: wasm node_modules/.safevote-stamp
 wasm-dev: doctor build wasm-web
 	node scripts/dev/server.ts
 
+# Isolate public recount rollout from private ballot preparation. All web
+# variants replace build/web, so build and exercise one variant at a time.
+wasm-recount-web: wasm node_modules/.safevote-stamp
+	node scripts/build-web.ts --wasm-recount
+
+wasm-recount-dev: doctor build wasm-recount-web
+	node scripts/dev/server.ts
+
+wasm-recount-test: wasm-recount-web build browser-install
+	node tests/test_integrity.ts
+	SV_WASM_TEST=recount node wasm/test-voter.ts
+	SV_WASM_TEST=recount SV_ENGINE=webkit node wasm/test-voter.ts
+	SV_WASM_TEST=recount node tests/test_remote_browser.ts
+	SV_WASM_TEST=recount SV_ENGINE=webkit node tests/test_remote_browser.ts
+	SV_WASM_TEST=recount node tests/test_dev.ts
+	SV_WASM_TEST=recount SV_ENGINE=webkit node tests/test_dev.ts
+
 wasm-test: wasm-web build browser-install
 	"$(LAKE)" env lean tests/RecountLimits.lean
 	node tests/test_integrity.ts
 	node wasm/test-browser.ts
 	SV_ENGINE=webkit node wasm/test-browser.ts
-	node wasm/test-voter.ts
-	SV_ENGINE=webkit node wasm/test-voter.ts
+	SV_WASM_TEST=1 node wasm/test-voter.ts
+	SV_WASM_TEST=1 SV_ENGINE=webkit node wasm/test-voter.ts
 	SV_WASM_TEST=1 node tests/test_remote_browser.ts
 	SV_WASM_TEST=1 SV_ENGINE=webkit node tests/test_remote_browser.ts
 	SV_WASM_TEST=1 node tests/test_dev.ts

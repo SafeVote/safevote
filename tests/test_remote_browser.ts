@@ -88,7 +88,8 @@ try {
   const context = await browser.newContext({ viewport: phone, acceptDownloads: true });
   const page = await context.newPage();
   const failures: string[] = [];
-  const wasm = process.env["SV_WASM_TEST"] === "1";
+  const mode = process.env["SV_WASM_TEST"];
+  const wasm = mode === "1" || mode === "recount";
   let workers = 0;
   page.on("worker", () => {
     workers++;
@@ -535,7 +536,9 @@ try {
   await click("Review ballot");
   await page.getByText("Test that this device recorded my choices", { exact: true }).click();
   await checkPage(page, "review and challenge");
-  if (wasm) assert(workers >= beforeDraft + 2, "sealing and the proof check use separate workers");
+  if (mode === "1")
+    assert(workers >= beforeDraft + 2, "sealing and the proof check use separate workers");
+  else assert.equal(workers, beforeDraft, "classic drafts require no worker");
   // Keep the check open across Back. Neither history nor a second click may
   // let this draft be sent. Only public ciphertext components are compared.
   const reviewAt = await position();
@@ -570,7 +573,8 @@ try {
   assert(await page.getByRole("button", { name: "Cast ballot", exact: true }).isDisabled());
   await page.evaluate(() => dispatchEvent(new Event("continue-check")));
   await text("The draft matched");
-  if (wasm) assert(workers > beforeChallenge, "a challenge must recheck the draft in Lean");
+  if (mode === "1") assert(workers > beforeChallenge, "a challenge must recheck the draft in Lean");
+  else assert.equal(workers, beforeChallenge, "classic challenges require no worker");
   await heading("Step 3 of 5 Mark your ballot");
   await click("Review ballot");
   await heading("Step 4 of 5 Review your choices");
@@ -947,7 +951,7 @@ try {
   const beforeOfflineCheck = workers;
   await click("Check result");
   await heading("A later ballot replaced this one");
-  if (wasm) assert(workers > beforeOfflineCheck, "offline recount must start a new worker");
+  assert.equal(workers - beforeOfflineCheck, wasm ? 1 : 0, "offline recount worker count");
   await checkPage(page, "superseded receipt");
   assert(await fits(page));
   await shot("superseded");
