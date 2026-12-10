@@ -2,9 +2,9 @@
 // The caller cannot choose a database, signer, guardian mode or election.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isFields, type Fields } from "../results.ts";
-import type { Head, Pins } from "./recording.ts";
+import type { Head, Pins, Reissued } from "./recording.ts";
 import type { ElectionService } from "./service.ts";
-import type { Operators, Guardians } from "./operator.ts";
+import type { Outcome } from "./operator.ts";
 
 export const mib: number = 1024 * 1024;
 const encodedLimit = (bytes: number) => Math.ceil(bytes / 3) * 4;
@@ -135,18 +135,8 @@ export async function body(req: IncomingMessage, path: string): Promise<Fields> 
 // is selected by the registrar, never by an untrusted JSON parameter.
 export type Grant = { pins: Pins } & (
   | { role: "voter"; port: ElectionService["voter"] }
-  | {
-      role: "registrar";
-      port: ElectionService["registrar"];
-      amendment: Uint8Array;
-      credential: Uint8Array;
-    }
-  | {
-      role: "operator";
-      port: ElectionService["operator"];
-      operators: Operators;
-      guardians: Guardians | "rehearsal";
-    }
+  | { role: "registrar"; port: { readonly replace: (expected: Head) => Promise<Reissued> } }
+  | { role: "operator"; port: { readonly finish: (expected: Head) => Promise<Outcome> } }
 );
 export type Authorize = (req: IncomingMessage) => Promise<Grant | undefined>;
 const roles = new Map([
@@ -159,14 +149,6 @@ const roles = new Map([
 // upload yields. Service ports are immutable and bound to one store.
 function snapshot(grant: Grant): Grant {
   const pins = { ...grant.pins };
-  if (grant.role === "registrar")
-    return {
-      ...grant,
-      pins,
-      amendment: Buffer.from(grant.amendment),
-      credential: Buffer.from(grant.credential),
-    };
-  if (grant.role === "operator") return { ...grant, pins, operators: { ...grant.operators } };
   return { ...grant, pins };
 }
 async function dispatch(path: string, grant: Grant, input: Fields) {
@@ -185,13 +167,13 @@ async function dispatch(path: string, grant: Grant, input: Fields) {
   }
   const expected = head(input["head"]);
   if (grant.role === "operator") {
-    const result = await grant.port.finish(expected, grant.operators, grant.guardians);
+    const result = await grant.port.finish(expected);
     return { tally: result.tally.toString("base64") };
   }
   const result =
     grant.role === "voter"
       ? await grant.port.cast(expected, binary(input["submission"], 16 * mib))
-      : await grant.port.replace(expected, grant.amendment, grant.credential);
+      : await grant.port.replace(expected);
   return { history: result.history.toString("base64") };
 }
 

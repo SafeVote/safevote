@@ -95,16 +95,14 @@ try {
   grants.set("registrar", {
     pins,
     role: "registrar",
-    port: ports.registrar,
-    amendment: reissue,
-    credential: replacement.credential,
+    port: {
+      replace: (expected) => ports.registrar.replace(expected, reissue, replacement.credential),
+    },
   });
   grants.set("operator", {
     pins,
     role: "operator",
-    port: ports.operator,
-    operators,
-    guardians: "rehearsal",
+    port: { finish: (expected) => ports.operator.finish(expected, operators, "rehearsal") },
   });
   const { size, root } = await fresh.head();
   const initial = { ...pins, head: { size, root } };

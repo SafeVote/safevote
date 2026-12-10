@@ -56,7 +56,7 @@ const preview = (chain?: string): Promise<Response> =>
 
 // Stands in for a completed passkey sign-in, which needs a browser authenticator:
 // stores an account and a session, then signs the session cookie as the portal does.
-function signIn(directory: string, user: string): Record<string, string> {
+function signIn(directory: string, user: string, createdAt = Date.now()): Record<string, string> {
   const secret = readFileSync(join(directory, "session-secret"), "utf8");
   const token = randomBytes(24).toString("base64url"),
     at = new Date().toISOString();
@@ -71,7 +71,14 @@ function signIn(directory: string, user: string): Record<string, string> {
       .prepare(
         "INSERT INTO session (id,expiresAt,token,createdAt,updatedAt,userId) VALUES (?,?,?,?,?,?)",
       )
-      .run("session-" + user, new Date(Date.now() + 3600000).toISOString(), token, at, at, user);
+      .run(
+        "session-" + user,
+        new Date(Date.now() + 3600000).toISOString(),
+        token,
+        new Date(createdAt).toISOString(),
+        at,
+        user,
+      );
   } finally {
     accounts.close();
   }
@@ -147,6 +154,13 @@ function serviceSource(file: URL, seen = new Map<string, string>()): Map<string,
     /^(?:import|export)\b[^"]*?\bfrom "(\.[^"]+)"/gm,
   )) {
     const next = new URL(specifier, file);
+    // The optional Format 2 transport has its own wire errors. The organizer
+    // page does not invoke it. Keep checking the bridge and every portal route.
+    if (
+      file.href === new URL("organizer/format2.ts", remote).href &&
+      next.href === new URL("format2/routes.ts", remote).href
+    )
+      continue;
     if (next.href.startsWith(remote.href)) serviceSource(next, seen);
   }
   return seen;
@@ -222,6 +236,160 @@ async function refused(
   assert.deepEqual(await json(answer), { error: code });
   assert.match(answer.headers.get("content-type") ?? "", /^application\/json/);
   assert(answerable.includes(code), code + " is read from the source of the service");
+}
+
+// Real Better Auth sessions with narrow stand-in service ports. No election,
+// invitation, roster or signing key is created in this organizer's database.
+async function managedActions(): Promise<void> {
+  const directory = join(dir, "managed");
+  const pins = { definition: "ab".repeat(32), election: "cd".repeat(32) };
+  const head = { size: 8, root: "ef".repeat(32) };
+  const payload = { ...pins, head };
+  const history = Buffer.from("signed reissue"),
+    tally = Buffer.from("signed count");
+  const grants: string[] = [],
+    calls: string[] = [];
+  const references = new Map<string, unknown>();
+  app = await startOrganizer(directory, {
+    port: 0,
+    trustedProxies: 1,
+    rateLimits: { manage: 3 },
+    format2: async (actor, action, reference) => {
+      grants.push(actor.subject + ":" + action);
+      assert.equal(actor.issuer, live().origin);
+      assert.equal(reference, references.get(actor.subject));
+      // Intentionally grant by subject alone. The transport must still check the action.
+      if (actor.subject === "registrar")
+        return {
+          role: "registrar",
+          pins,
+          port: {
+            async replace(expected) {
+              calls.push("replace");
+              assert.deepEqual(expected, head);
+              return {
+                position: head.size,
+                root: head.root,
+                handle: "01".repeat(32),
+                oldCredential: "02".repeat(32),
+                newCredential: "03".repeat(32),
+                effect: "void-earlier",
+                history,
+              };
+            },
+          },
+        };
+      if (actor.subject === "operator")
+        return {
+          role: "operator",
+          pins,
+          port: {
+            async finish(expected) {
+              calls.push("finish");
+              assert.deepEqual(expected, head);
+              return { closed: Buffer.from("intermediate"), tally };
+            },
+          },
+        };
+      if (actor.subject === "fault") throw Error("private " + actor.subject + reference);
+      return undefined;
+    },
+  });
+  const account = async (name: string, ip: number, age = 0) => {
+    const headers = {
+      ...signIn(directory, name, Date.now() - age * 1000),
+      ...forwarded("203.0.113." + ip),
+    };
+    const { reference } = await json(send("/manage/reference", undefined, undefined, headers));
+    assert.equal(typeof reference, "string");
+    references.set(name, reference);
+    return headers;
+  };
+  const registrar = await account("registrar", 1),
+    operator = await account("operator", 2);
+  const replace = "/manage/api/replace",
+    finish = "/manage/api/finish";
+  await refused(send(replace, payload), 401, "sign-in-required");
+  await refused(send(finish, payload, "https://untrusted.invalid", operator), 403, "wrong-origin");
+  await refused(
+    fetch("http://127.0.0.1:" + port() + finish, {
+      method: "POST",
+      headers: { ...operator, origin: live().origin },
+    }),
+    403,
+    "wrong-host",
+  );
+  await refused(send(replace, undefined, undefined, registrar), 404, "not-found");
+  for (const alias of [
+    replace + "?x=1",
+    finish + "/",
+    "/manage/api/sign",
+    "/manage/api/cast",
+    "/manage/api/head",
+    "/api/sign",
+  ])
+    await refused(send(alias, payload, undefined, registrar), 404, "not-found");
+  await refused(
+    send(replace, payload, undefined, await account("past", 3, 1000)),
+    403,
+    "fresh-sign-in-required",
+  );
+  await refused(
+    send(finish, payload, undefined, await account("future", 4, -60)),
+    403,
+    "fresh-sign-in-required",
+  );
+  assert.deepEqual(grants, []);
+  const check = async (
+    path: string,
+    headers: Record<string, string>,
+    expectedStatus: number,
+    result: unknown,
+    data: unknown = payload,
+  ) => {
+    const response = await send(path, data, undefined, headers);
+    assert.equal(response.status, expectedStatus);
+    assert.deepEqual(await json(response), result);
+  };
+  await check(replace, await account("unassigned", 5), 403, { error: "unauthorized" });
+  await check(finish, await account("fault", 6), 500, { error: "service-failed" });
+  await check(finish, registrar, 403, { error: "unauthorized" });
+  await check(replace, operator, 403, { error: "unauthorized" });
+  await check(
+    replace,
+    registrar,
+    400,
+    { error: "invalid-request" },
+    { ...payload, actor: "registrar" },
+  );
+  await check(
+    finish,
+    operator,
+    409,
+    { error: "stale-election" },
+    { ...payload, election: pins.definition },
+  );
+  assert.deepEqual(calls, []);
+  await check(replace, registrar, 200, { history: history.toString("base64") });
+  await check(finish, operator, 200, { tally: tally.toString("base64") });
+  await refused(
+    send(finish, payload, undefined, { ...operator, ...forwarded("203.0.113.9") }),
+    429,
+    "slow-down",
+  );
+  await refused(send(replace, payload, undefined, await account("other", 1)), 429, "slow-down");
+  assert.deepEqual(calls, ["replace", "finish"]);
+  assert.deepEqual(grants, [
+    "unassigned:replace",
+    "fault:finish",
+    "registrar:finish",
+    "operator:replace",
+    "registrar:replace",
+    "operator:finish",
+    "registrar:replace",
+    "operator:finish",
+  ]);
+  await stop();
 }
 
 try {
@@ -349,6 +517,7 @@ try {
     ),
     times(9, () => 401),
   );
+  await refused(send("/manage/api/finish", {}), 404, "not-found");
   await refused(send("/manage/create", {}, "https://untrusted.invalid"), 403, "wrong-origin");
   await refused(fetch("http://127.0.0.1:" + port() + "/manage/session"), 403, "wrong-host");
   // An account route that is not offered is refused as any unknown path is.
@@ -368,6 +537,8 @@ try {
   assert.deepEqual(await statuses([preview("203.0.113.1"), preview("203.0.113.2")]), [400, 400]);
   await refused(preview("203.0.113.3"), 429, "slow-down");
   await stop();
+
+  await managedActions();
 
   // One trusted proxy: the address it appended is the client, whatever the client claimed.
   const limited = join(dir, "limited");

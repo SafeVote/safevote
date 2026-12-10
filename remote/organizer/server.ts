@@ -7,6 +7,7 @@ import { isIPv4, isIPv6 } from "node:net";
 import { existsSync, readFileSync, mkdirSync, writeFileSync, createReadStream } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, createHmac } from "node:crypto";
+import { manageFormat2, type ManageFormat2 } from "./format2.ts";
 import { identity, peerHeader } from "./identity.ts";
 import type { GoogleConfig, Identity } from "./identity.ts";
 import { openControl } from "../control/index.ts";
@@ -214,6 +215,8 @@ export interface OrganizerOptions {
   /** Caps on permanent rows per account. See `ControlLimits` for defaults and error codes. */
   limits?: Partial<ControlLimits>;
   rateLimits?: Partial<RateLimits>;
+  /** Opt in to the authenticated registrar and operator routes for a pinned election. */
+  format2?: ManageFormat2;
 }
 export interface Organizer {
   origin: string;
@@ -231,6 +234,7 @@ export async function startOrganizer(
     trustedProxies = 0,
     limits,
     rateLimits,
+    format2,
   }: OrganizerOptions = {},
 ): Promise<Organizer> {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -333,6 +337,17 @@ export async function startOrganizer(
         );
       }
       if (!path.startsWith("/manage/")) problem("not-found", 404);
+      const action =
+        path === "/manage/api/replace"
+          ? "replace"
+          : path === "/manage/api/finish"
+            ? "finish"
+            : undefined;
+      if (
+        path.startsWith("/manage/api/") &&
+        (!action || !format2 || req.method !== "POST" || req.url !== path)
+      )
+        problem("not-found", 404);
       const session = await auth.resolve(req);
       if (req.method === "GET" && path === "/manage/session") {
         return send(200, { name: session?.name ?? null, google: !!google, boundOnly: !!policy });
@@ -344,10 +359,16 @@ export async function startOrganizer(
       if (req.method === "GET" && path === "/manage/elections")
         return send(200, control.list(actor));
       if (req.method !== "POST") problem("not-found", 404);
-      if (writes.has(path)) {
+      if (action || writes.has(path)) {
         // Sign-up is open, so an address is limited across all of its accounts too.
         manageLimit("address " + address);
         manageLimit("account " + actor.subject);
+      }
+      if (action && format2) {
+        const age = now() - session.authenticatedAt;
+        if (!Number.isSafeInteger(age) || age < 0 || age > 900)
+          problem("fresh-sign-in-required", 403);
+        return await manageFormat2(req, res, format2, actor, action, reference(actor));
       }
       const data = await input(req, path === "/manage/import-roster" ? 1048576 : 65536),
         { id, label, seatId, revision } = data;

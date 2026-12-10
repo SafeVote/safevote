@@ -158,6 +158,8 @@ hosted-install: remote/organizer/node_modules/.safevote-stamp remote/federation/
 
 .PHONY: hosted-format2-test
 hosted-format2-test: build hosted-install
+	node tests/test_format2_assignments.ts
+	node tests/test_format2_voter_server.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-routes.ts
 
