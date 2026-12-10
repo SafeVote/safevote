@@ -82,6 +82,8 @@ jobs:
         run: make browser-engines ENGINES="chromium webkit" ENGINE_FLAGS=--with-deps
       - name: Compare native and Wasm results and exercise both clients
         run: make wasm-test wasm-recount-test wasm-device-test wasm-seal-device-test
+      - name: Exercise isolated fixed-base sealing on both offline pages
+        run: make wasm-fixed-device
       - name: Check the format 2 encoding and log corpora in both offline engines
         run: python3 wasm/build.py --test-cbor
       - name: Compare the separate binary format 2 client with native Lean

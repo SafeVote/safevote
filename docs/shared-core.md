@@ -214,6 +214,8 @@ Two alternating trials per size on an Apple M5 Max. Each cell gives the first an
 
 The combined samples above ran after other builds and browser checks finished. During concurrent builds and tests the same combined module (`d73eb6c4`) took 7.21 / 7.18 seconds in Chromium and 9.82 / 13.86 in WebKit for 16 contests. Classic WebKit took 4.58 / 4.92 seconds under that load. The slower run missed the 10-second target. These desktop trials establish neither a device budget nor a constant-time guarantee.
 
+The [standalone fixed-base tests](../wasm/benchmark-seal.md#try-the-experimental-fixed-base-build-on-a-device) now exercise the shared key table and the private experiment together. On the same desktop, a single offline run for two and sixteen contests took 1.80 and 6.50 seconds in Chromium, and 1.58 and 6.28 in WebKit. The test intercepted both worker messages to verify the actual embedded module (`c1c2c9a6`). These are smoke-test timings. Repeat uninstrumented on representative phones.
+
 ### Fixed-width powers
 
 A [disposable experiment](../wasm/README.md#test-the-hacl-power-operation)

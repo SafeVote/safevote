@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
@@ -18,14 +18,15 @@ const { values } = parseArgs({
     contests: { type: "string", default: "16" },
     choices: { type: "string", default: "2" },
     trials: { type: "string", default: "1" },
-    module: { type: "string", default: "build/wasm/safevote.wasm" },
+    module: { type: "string" },
+    "fixed-device": { type: "string" },
     device: { type: "boolean" },
     help: { type: "boolean" },
   },
 });
 if (values.help) {
   console.log(
-    "node wasm/benchmark-seal.ts [--contests 1..16] [--choices 2..31] [--trials 1..20] [--module PATH] [--device]\nOne synthetic ballot. At most 128 selections including one blank per contest.",
+    "node wasm/benchmark-seal.ts [--contests 1..16] [--choices 2..31] [--trials 1..20] [--module PATH] [--device] [--fixed-device SHA256]\n--fixed-device requires --device and the trusted experimental --module.\nOne synthetic ballot. At most 128 selections including one blank per contest.",
   );
   process.exit(0);
 }
@@ -42,8 +43,22 @@ const choices = count("choices", 2, 31);
 const trials = count("trials", 1, 20);
 const columns = contests * (choices + 1);
 assert(columns <= 128, "sv-box-1 supports at most 128 selections including blanks");
-const wasm = readFileSync(values.module);
+const ordinary = "build/wasm/safevote.wasm";
+const fixed = values["fixed-device"];
+if (fixed !== undefined) {
+  assert(values.device && values.module, "--fixed-device requires --device and --module");
+  assert(/^[a-f0-9]{64}$/.test(fixed), "expected a lowercase SHA-256 digest");
+  assert(
+    resolve(values.module) !== resolve(ordinary) &&
+      realpathSync(values.module) !== resolve(ordinary),
+    "expected a disposable fixed-base module",
+  );
+}
+const wasm = readFileSync(values.module ?? ordinary);
 const hash = (data: string | Uint8Array): string => createHash("sha256").update(data).digest("hex");
+
+const wasmSha256 = hash(wasm);
+if (fixed !== undefined) assert.equal(wasmSha256, fixed, "fixed-base module digest mismatch");
 
 // Reuse the public guardian proofs and roster of the checked example. Only
 // labels and contest shape change. Both native Lean and the browser validate it.
@@ -175,10 +190,16 @@ if (values.device) {
     script,
     probe,
     { pin, config, voter, marks, draws, expected },
-    { fixture: "seal", wasmSha256: hash(wasm), contests, choices, columns },
+    {
+      ...(fixed ? { fixture: "seal-fixed", backend: "fixed-base" } : { fixture: "seal" }),
+      wasmSha256,
+      contests,
+      choices,
+      columns,
+    },
   );
   mkdirSync("build/device", { recursive: true });
-  const file = "build/device/seal.html";
+  const file = fixed ? `build/device/seal-fixed-${contests}.html` : "build/device/seal.html";
   writeFileSync(file, page);
   console.log(hash(page), file);
   process.exit(0);
@@ -224,7 +245,7 @@ try {
         arch: process.arch,
         cpu: cpus()[0]?.model,
         wasmBytes: wasm.length,
-        wasmSha256: hash(wasm),
+        wasmSha256,
         contests,
         choices,
         columns,

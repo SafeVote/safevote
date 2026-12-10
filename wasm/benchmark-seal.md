@@ -19,6 +19,31 @@ The page runs the actual Lean voter adapter with a fixed election, marks and pub
 
 One desktop run of the 16-contest page took 12.19 seconds to prepare and 5.49 to check in Chromium, compared with 9.99 and 5.25 in WebKit. Both matched native Lean. This uses the same [portable reactor](../docs/shared-core.md#browser-rollout) as the recount page. The test uses `sv-box-1` and a synthetic ballot. It cannot establish compliance with the draft format 2 reference device or ballot budgets.
 
+## Try the experimental fixed-base build on a device
+
+Run `make wasm-fixed-device` to build and test two separate standalone pages.
+Use `build/device/seal-fixed-2.html` for two contests and
+`build/device/seal-fixed-16.html` for sixteen. Both use two named options and
+one blank per contest. The build leaves the voter module and
+`build/device/seal.html` alone. **These pages contain experimental code and
+predictable draws. Never use them to vote.**
+
+Check the printed HTML digest after transfer using the [offline device
+procedure](benchmark-recount.md#test-on-a-device). Confirm the experimental
+warning and contest count before starting. The report identifies the fixture
+as `seal-fixed` and the backend as `fixed-base`. Its `wasmSha256` identifies
+the embedded reactor. Compare the same contest count on the same device,
+alternating which build runs first and reloading between trials. Keep these
+developer pages separate from the voter site.
+
+The build passes its temporary module and SHA-256 to
+`node wasm/benchmark-seal.ts --device --module PATH --fixed-device SHA256 --contests N`.
+The digest checks that the supplied bytes match the trusted build. It cannot
+identify the arithmetic backend of an arbitrary module. The offline check
+`node wasm/test-device.ts seal-fixed N SHA256` verifies the warning, the
+report and the module bytes sent to both workers. The test copies those
+bytes for inspection, so use fresh, uninstrumented page loads for timings.
+
 ## Desktop comparison
 
 Each sample is **one** synthetic `sv-box-1` ballot. The default has 16 contests, two named choices each and a blank in each, for 48 encrypted selections. Use 1–16 contests, 2–31 named choices and at most 128 selections including blanks. The [election reader](../SafeVote/Box/Protocol.lean) enforces these limits. The 28- and 100-contest workloads belong to [the format 2 draft](../docs/spec/06-ballot.md#69-bounds-on-the-voters-device). Several small ballots cannot establish the cost of one larger ballot.

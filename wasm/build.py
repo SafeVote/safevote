@@ -137,7 +137,7 @@ def hacl_dist(work, path):
 
 
 def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cbor=False,
-          hacl=None, hacl_public=False, format2=False, fixed=False, trials=1):
+          hacl=None, hacl_public=False, format2=False, fixed=False, trials=1, device=False):
     if hacl_public and not hacl:
         raise SystemExit("Public power comparison needs HACL*")
     if hacl and (gmp or cbor or format2):
@@ -291,6 +291,15 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
         else:
             label = "GMP"
         print(f"Local {label} benchmark", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
+        if device:
+            digest = hashlib.sha256(target.read_bytes()).hexdigest()
+            for count in ("2", "16"):
+                run("node", "wasm/benchmark-seal.ts", "--device", "--module", target,
+                    "--fixed-device", digest, "--contests", count)
+                for engine in ("chromium", "webkit"):
+                    subprocess.run(["node", "wasm/test-device.ts", "seal-fixed", count, digest],
+                                   cwd=ROOT, check=True, env={**os.environ, "SV_ENGINE": engine})
+            return
         for count in contests or [None]:
             for engine in ("chromium", "webkit"):
                 command = (["node", "wasm/benchmark-seal.ts", "--module", target,
@@ -321,6 +330,8 @@ def main():
                         help="test the pinned HACL* tar.gz locally and discard the module")
     backend.add_argument("--benchmark-fixed", action="store_true",
                          help="use the proved Lean fixed-base powers on synthetic ballots, then discard")
+    parser.add_argument("--device", action="store_true",
+                        help="build and check two offline synthetic fixed-base test pages")
     parser.add_argument("--hacl-public", action="store_true",
                         help="also route public products and subgroup checks through HACL*")
     parser.add_argument("--profile", action="store_true",
@@ -335,6 +346,8 @@ def main():
     reactor.add_argument("--test-cbor", action="store_true",
                         help="test the format 2 encoding and log vectors offline in both browsers, then discard the module")
     args = parser.parse_args()
+    if args.device and (not args.benchmark_fixed or args.profile or args.benchmark_contests):
+        parser.error("--device requires --benchmark-fixed without --profile or --benchmark-contests")
     if args.hacl_public and not args.benchmark_hacl:
         parser.error("--hacl-public requires --benchmark-hacl")
     benchmark = args.benchmark_gmp or args.benchmark_hacl or args.benchmark_fixed
@@ -360,7 +373,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         build(Path(tmp), lean, vir, sdk, jobs, gmp, args.profile,
               args.benchmark_contests, args.test_cbor, args.benchmark_hacl, args.hacl_public, args.format2,
-              args.benchmark_fixed, trials=args.benchmark_trials or 1)
+              args.benchmark_fixed, trials=args.benchmark_trials or 1, device=args.device)
 
 
 if __name__ == "__main__":

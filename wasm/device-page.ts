@@ -17,6 +17,7 @@ interface SealRun {
 interface Info {
   fixture: string;
   wasmSha256: string;
+  backend?: "fixed-base";
   contests?: number;
   choices?: number;
   columns?: number;
@@ -31,7 +32,7 @@ function install(run: () => Promise<Run | SealRun>, info: Info): void {
   const start = async (): Promise<void> => {
     button.disabled = true;
     status.textContent =
-      info.fixture === "seal"
+      info.fixture === "seal" || info.fixture === "seal-fixed"
         ? "Preparing and checking a synthetic ballot…"
         : "Checking the synthetic record and two cancellations…";
     try {
@@ -90,7 +91,8 @@ export function writeDevicePage(bundle: string, probe: string, input: object, in
 body{max-width:38rem;margin:3rem auto;padding:0 1.2rem;font:1.1rem/1.55 system-ui;color:#123f38;background:#f5faf8}
 h1{font-size:2rem;line-height:1.15}strong{color:#116653}button{font:inherit;font-weight:650;background:#10493e;color:white;padding:.75rem 1rem;border:none;border-radius:.45rem}
 button:disabled{background:#45605b}output,pre{display:block;margin-top:1rem}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}
-</style></head><body><main><strong>SafeVote · Developer tools</strong><h1>${info.fixture === "seal" ? "Test ballot preparation" : "Test a Lean recount"}</h1>
+</style></head><body><main><strong>SafeVote · Developer tools</strong><h1>${info.fixture === "seal" || info.fixture === "seal-fixed" ? "Test ballot preparation" : "Test a Lean recount"}</h1>
+${info.fixture === "seal-fixed" ? `<p><strong>Experimental fixed-base build. Synthetic ballots only. Never use this page to vote.</strong></p><p>${info.contests} contests · ${info.columns} encrypted selections</p>` : ""}
 <p>This synthetic election runs on this device. Keep the page open and in the foreground. Results stay here. Reload for a fresh trial.</p>
 <button disabled>Run device test</button><output aria-live="polite">Loading the offline test…</output>
 <pre></pre></main><script>${script}</script></body></html>\n`;
