@@ -1,5 +1,11 @@
 // Shared transport checks run before copying into either the worker or Wasm.
-import type { Entry, CheckpointTrust, CheckpointResult, ReceiptResult } from "./format2.ts";
+import type {
+  Entry,
+  CheckpointTrust,
+  CheckpointResult,
+  ReceiptResult,
+  RecordedResult,
+} from "./format2.ts";
 
 const entries: readonly Entry[] = ["item", "prefix", "token", "text", "log-entry"];
 export const maxBytes: number = 1048576;
@@ -166,4 +172,57 @@ export function receiptResult(
   )
     throw Error("wasm-reply");
   return { ...checkpoint, index: expected, leaf: snapshot(leaf, 32) };
+}
+
+// The proof bundle is opaque to the host. Only the two independently
+// supplied 32-byte pins precede it, with the mode passed out of band.
+export function recordedInput(
+  mode: "test" | "live",
+  definitionPin: Uint8Array,
+  electionCode: Uint8Array,
+  evidence: Uint8Array,
+): Uint8Array<ArrayBuffer> {
+  if (
+    (mode !== "test" && mode !== "live") ||
+    !(definitionPin instanceof Uint8Array) ||
+    definitionPin.byteLength !== 32 ||
+    !(electionCode instanceof Uint8Array) ||
+    electionCode.byteLength !== 32 ||
+    !(evidence instanceof Uint8Array)
+  )
+    throw RangeError("invalid-format2-input");
+  const length = evidence.byteLength;
+  if (length > 4 * maxBytes) throw RangeError("invalid-format2-input");
+  // Fix the length of each view before copying even for growable buffers.
+  const bytes = new Uint8Array(64 + length);
+  bytes.set(new Uint8Array(definitionPin.buffer, definitionPin.byteOffset, 32));
+  bytes.set(new Uint8Array(electionCode.buffer, electionCode.byteOffset, 32), 32);
+  bytes.set(new Uint8Array(evidence.buffer, evidence.byteOffset, length), 64);
+  return bytes;
+}
+
+// Snapshot the requested position before transferring the buffer. Lean
+// reports truncated framing, which can never produce a successful reply.
+export function requestedPosition(bytes: Uint8Array): number {
+  return bytes.byteLength < 88 ? -1 : new DataView(bytes.buffer, bytes.byteOffset).getUint32(64);
+}
+
+export function recordedResult(
+  tracker: unknown,
+  root: unknown,
+  index: unknown,
+  expected: number,
+): RecordedResult {
+  if (
+    !(tracker instanceof Uint8Array) ||
+    tracker.byteLength !== 32 ||
+    !(root instanceof Uint8Array) ||
+    root.byteLength !== 32 ||
+    typeof index !== "number" ||
+    !bounded(index, 4095) ||
+    index !== expected ||
+    Object.is(index, -0)
+  )
+    throw Error("wasm-reply");
+  return { ok: true, tracker: snapshot(tracker, 32), root: snapshot(root, 32), index };
 }

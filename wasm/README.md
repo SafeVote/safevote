@@ -69,7 +69,47 @@ Aborting the session signal rejects outstanding work with `AbortError`, includin
 - `verifyCheckpoint(trust, note)` invokes Lean’s [checkpoint policy](../SafeVote/Log/Policy.lean). Supply the independently authenticated origin, intake public key, ordered witness names and public keys as byte arrays, plus the numeric threshold. The signed note cannot supply its own policy. Success returns the tree size, root and zero-based cosigner indices in policy order. Refusal returns the Lean error code. Checkpoints alone do not establish freshness or consistency with an earlier observation.
 - The transport allows up to 256 witnesses, names through 255 bytes, public keys through 4,096 bytes, a threshold from 0 to 256 and a note through 1 MiB. Lean enforces the actual key lengths, a positive threshold, key separation within the policy and the composite signatures. The caller remains responsible for the rest of the election definition and separation from other roles.
 - `verifyInclusion` and `verifyConsistency(oldSize, newSize, oldRoot, newRoot, path)` check Merkle proofs against supplied roots. Neither establishes signature validity, witness agreement or root trust. Invalid proofs and malformed proof arguments return false.
-- The host accepts at most 1 MiB per input and size limit, depth through 64, nonnegative safe integer tree sizes and indices, and at most 64 proof steps of 32 bytes each. Unsupported encoding operations and out-of-range host inputs throw. These resource bounds do not change the draft. The Lean log-entry wire limit remains 65,535 bytes.
+- The encoding checker accepts at most 1 MiB per input and size limit, depth through 64, nonnegative safe integer tree sizes and indices, and at most 64 proof steps of 32 bytes each. Unsupported encoding operations and out-of-range host inputs throw. These resource bounds do not change the draft. The Lean log-entry wire limit remains 65,535 bytes.
+
+### Recorded ballot evidence
+
+`verifyRecorded(mode, definitionPin, electionCode, evidence)` runs
+[the Lean public replay](../SafeVote/Format2/Ceremony.lean). Supply
+`"test"` or `"live"` and two independently authenticated 32-byte values.
+Never take the expected pins from the evidence provider alone. This is a
+research profile even when the declared mode is live.
+
+On success the result contains `ok: true`, the signed ballot’s tracker,
+the checkpoint root and a zero-based index. **Compare the tracker with
+the voter’s saved tracker** before claiming this was their ballot. Another
+valid ballot in the same election has its own valid evidence. Check
+freshness and consistency separately. A successful replay says nothing
+about later replacement or the final count. On refusal the result contains
+`ok: false` and an error code.
+
+The [test](test-recorded.ts) shows the local transport. Each integer below
+is unsigned, four bytes, big-endian. The mode and pins are separate API
+arguments. Evidence starts with six integers in this order.
+
+1. Ballot entry index, entry count, ceremony body count.
+2. Voter roll index, roll path length, ballot part count.
+
+Then supply each of the following byte strings preceded by its length.
+
+1. Definition, roll head, roll leaf, credential, signed note, lock body,
+   ballot header body.
+2. All raw log entries in order, followed by all ceremony bodies in order.
+3. Roll proof hashes in path order, then the ballot parts in canonical
+   contest order.
+
+No trailing bytes are allowed. The local cap is 4 MiB, 4,096 entries,
+256 ceremony rows and commitment cells, 64 siblings and 256 parts.
+The [definition profile](../docs/assurance.md#pinned-definition-and-rules)
+is further capped at 256 contests, 1,024 options per contest, 2,048 columns,
+2³²−1 roll rows, zero write-in bytes and 16,384 derivations. This adapter
+provides no roll-amendment payloads or prior ballot bodies. It refuses
+records requiring those inputs. This framing is independent of the public
+record format.
 
 ## Check the format 2 encoding in browsers
 

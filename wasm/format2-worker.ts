@@ -1,6 +1,13 @@
 // Async host for a trusted, bundled format2-thread.ts. No network, implicit
 // fallback to the caller thread, or queue of pending public records.
-import type { Check, Entry, Format2, CheckpointTrust, CheckpointResult } from "./format2.ts";
+import type {
+  Check,
+  Entry,
+  Format2,
+  CheckpointTrust,
+  CheckpointResult,
+  RecordedResult,
+} from "./format2.ts";
 import {
   bounded,
   checkOperation,
@@ -11,6 +18,9 @@ import {
   checkpointResult,
   receiptInput,
   receiptResult,
+  recordedInput,
+  requestedPosition,
+  recordedResult,
 } from "./format2-input.ts";
 
 export type WorkerFormat2 = {
@@ -18,6 +28,7 @@ export type WorkerFormat2 = {
 } & { close(): void };
 
 export type Job =
+  | { kind: "recorded"; mode: "test" | "live"; bytes: Uint8Array<ArrayBuffer> }
   | {
       kind: "receipt";
       trust: CheckpointTrust;
@@ -37,6 +48,28 @@ export type Job =
       second: Uint8Array;
       path: Uint8Array[];
     };
+
+function recordedReply(value: unknown, expected: number): RecordedResult {
+  if (value && typeof value === "object" && "ok" in value) {
+    if (
+      value.ok === false &&
+      "error" in value &&
+      typeof value.error === "string" &&
+      /^[a-z][a-z0-9.-]{0,127}$/.test(value.error) &&
+      Object.keys(value).length === 2
+    )
+      return { ok: false, error: value.error };
+    if (
+      value.ok === true &&
+      "tracker" in value &&
+      "root" in value &&
+      "index" in value &&
+      Object.keys(value).length === 4
+    )
+      return recordedResult(value.tracker, value.root, value.index, expected);
+  }
+  throw Error("wasm-reply");
+}
 
 function checkpointReply(value: unknown, count: number, threshold: number): CheckpointResult {
   if (value && typeof value === "object" && "ok" in value) {
@@ -241,6 +274,14 @@ export async function createFormat2Worker(
         (value) => checkpointReply(value, trust.witnesses.length, trust.threshold),
         [note.buffer],
       );
+    },
+    async verifyRecorded(mode, definitionPin, electionCode, evidence) {
+      available();
+      const bytes = recordedInput(mode, definitionPin, electionCode, evidence);
+      const expected = requestedPosition(bytes);
+      return request({ kind: "recorded", mode, bytes }, (value) => recordedReply(value, expected), [
+        bytes.buffer,
+      ]);
     },
     async verifyReceipt(policy, raw, index, path, signed) {
       available();

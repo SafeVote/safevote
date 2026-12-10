@@ -8,6 +8,9 @@ import {
   checkpointResult,
   receiptInput,
   receiptResult,
+  recordedInput,
+  requestedPosition,
+  recordedResult,
 } from "./format2-input.ts";
 import { instantiate } from "./reactor.ts";
 
@@ -27,7 +30,16 @@ export type CheckpointResult =
 export type ReceiptResult =
   | { ok: false; error: string }
   | (Extract<CheckpointResult, { ok: true }> & { index: number; leaf: Uint8Array });
+export type RecordedResult =
+  | { ok: false; error: string }
+  | { ok: true; tracker: Uint8Array; root: Uint8Array; index: number };
 export type Format2 = {
+  verifyRecorded(
+    mode: "test" | "live",
+    definitionPin: Uint8Array,
+    electionCode: Uint8Array,
+    evidence: Uint8Array,
+  ): RecordedResult;
   verifyReceipt(
     trust: CheckpointTrust,
     entry: Uint8Array,
@@ -72,6 +84,7 @@ type Reactor = {
     address: number,
     length: number,
   ): number;
+  verify_recorded(this: void, mode: number, address: number, length: number): number;
   verify_receipt(
     this: void,
     count: number,
@@ -109,6 +122,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_proof",
     "verify_checkpoint",
     "verify_receipt",
+    "verify_recorded",
   ];
   return (
     e["memory"] instanceof WebAssembly.Memory &&
@@ -197,6 +211,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_proof,
     verify_checkpoint,
     verify_receipt,
+    verify_recorded,
   } = reactor;
   _initialize();
   if (start() !== 1) throw Error("wasm-init");
@@ -254,6 +269,22 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
       return withInput(bytes, (address, length) => {
         const result = verify_checkpoint(count, trust.threshold, address, length);
         return parseCheckpoint(read(result, 1200), count, trust.threshold);
+      });
+    },
+    verifyRecorded(mode, definitionPin, electionCode, evidence) {
+      const bytes = recordedInput(mode, definitionPin, electionCode, evidence);
+      return withInput(bytes, (address, length) => {
+        const reply = read(verify_recorded(mode === "test" ? 0 : 1, address, length), 256);
+        const refusal = /^refuse ([a-z][a-z0-9.-]{0,127})$/.exec(reply);
+        if (refusal?.[1]) return { ok: false, error: refusal[1] };
+        const match = /^recorded ([0-9a-f]{64}) ([0-9a-f]{64}) (0|[1-9][0-9]{0,15})$/.exec(reply);
+        if (!match?.[1] || !match[2]) throw Error("wasm-reply");
+        return recordedResult(
+          digest(match[1]),
+          digest(match[2]),
+          Number(match[3]),
+          requestedPosition(bytes),
+        );
       });
     },
     verifyReceipt(policy, raw, index, path, signed) {

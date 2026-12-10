@@ -68,3 +68,13 @@ const char *verify_receipt(uint32_t count, uint32_t threshold, uint64_t index,
     answer = sv_format2_receipt(count, threshold, index, entry_len, steps, copy(raw, length));
     return lean_string_cstr(answer);
 }
+
+extern lean_object *sv_format2_recorded(uint32_t, lean_object *);
+
+/* Two independent 32-byte pins and at most 4 MiB of public evidence. */
+const char *verify_recorded(uint32_t mode, const uint8_t *raw, size_t length) {
+    if (mode > 1 || length > 64 + 4 * 1024 * 1024) return NULL;
+    if (answer) lean_dec(answer);
+    answer = sv_format2_recorded(mode, copy(raw, length));
+    return lean_string_cstr(answer);
+}

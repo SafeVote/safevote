@@ -51,6 +51,17 @@ export async function testWorkerLifecycle(page: Page, wasm: string, thread: stri
         );
         await expect(broken.check("item", limits, input), "wasm-reply");
         await expect(broken.check("item", limits, input), "wasm-closed");
+        const misplaced = await open(
+          binary,
+          `onmessage = ({data}) => postMessage({id:data.id,
+        value:data.job.kind === 'init' ? 'ready' :
+          {ok:true,tracker:new Uint8Array(32),root:new Uint8Array(32),index:1}})`,
+        );
+        await expect(
+          misplaced.verifyRecorded("test", digest, digest, new Uint8Array(24)),
+          "wasm-reply",
+        );
+        await expect(misplaced.check("item", limits, input), "wasm-closed");
         const stale = await open(
           binary,
           `onmessage = ({data}) => postMessage({id:1,
@@ -102,7 +113,7 @@ export async function testWorkerLifecycle(page: Page, wasm: string, thread: stri
         next.close();
         next.close();
         await expect(last, "wasm-closed");
-        if (stopped.size !== 7) throw Error("worker not terminated exactly once per session");
+        if (stopped.size !== 8) throw Error("worker not terminated exactly once per session");
       } finally {
         globalThis.Worker = RealWorker;
       }
