@@ -46,6 +46,24 @@ try {
         if (!matched) throw Error("expected " + code + " at refusal " + index);
       };
 
+      // A repeated in-range scalar must fail before any draft reaches a worker.
+      const descriptor = Object.getOwnPropertyDescriptor(crypto, "getRandomValues");
+      let requests = 0;
+      try {
+        Object.defineProperty(crypto, "getRandomValues", {
+          configurable: true,
+          value: (bytes: Uint8Array) => {
+            if (++requests > 2) throw Error("entropy retry");
+            return bytes.fill(1);
+          },
+        });
+        await reject(prepare(), "invalid-randomness");
+        if (requests !== 2) throw Error("unexpected random draw count");
+      } finally {
+        if (descriptor) Object.defineProperty(crypto, "getRandomValues", descriptor);
+        else Reflect.deleteProperty(crypto, "getRandomValues");
+      }
+
       // Use a valid draft here so a fallback would succeed.
       const original = globalThis.Worker;
       try {

@@ -12,6 +12,7 @@ import {
   everything,
   leaks,
   mark,
+  marking,
   opened,
   reviewing,
   test,
@@ -221,6 +222,16 @@ const arises: Readonly<Record<ErrorCode, Arises>> = {
   "bad-code": {
     where: { as: "problem", screen: "home", field: "code" },
     bring: found("no code"),
+  },
+  "invalid-randomness": {
+    where: { as: "failure", screen: "mark", intent: "ballot.review" },
+    async bring(bench) {
+      const { run } = await marking(bench);
+      await mark(run);
+      run.world.boxFails.prepare = Error("invalid-randomness");
+      await run.send({ type: "ballot.review" });
+      return run;
+    },
   },
   "invalid-draft": {
     where: { as: "screen", screen: "draft-failed" },

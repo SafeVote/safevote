@@ -23,6 +23,52 @@ const lean = execFileSync(
   },
 );
 
+// Exercise failed and cycling sources without ever waiting on an unbounded loop.
+for (const mode of ["zero", "large", "repeat", "cycle", "exception"]) {
+  const buffers: Uint8Array[] = [];
+  const broken = mock.method(crypto, "getRandomValues", (bytes: unknown) => {
+    assert(bytes instanceof Uint8Array);
+    buffers.push(bytes);
+    if (mode === "exception" || buffers.length > 8) throw Error("private platform error");
+    return bytes.fill(
+      mode === "zero"
+        ? 0
+        : mode === "large"
+          ? 255
+          : mode === "cycle"
+            ? 1 + (buffers.length % 3)
+            : 1,
+    );
+  });
+  try {
+    await assert.rejects(
+      B.prepare(election, voter[1], revision, marks),
+      /^Error: invalid-randomness$/,
+    );
+    const expected = mode === "exception" ? 1 : mode === "repeat" ? 2 : mode === "cycle" ? 4 : 8;
+    assert.equal(buffers.length, expected);
+    assert(buffers.every((b) => b.every((n) => n === 0)));
+  } finally {
+    broken.mock.restore();
+  }
+}
+
+// Rejected samples never become a scalar through modular reduction.
+let attempts = 0;
+const retries = mock.method(crypto, "getRandomValues", (bytes: unknown) => {
+  assert(bytes instanceof Uint8Array);
+  const n = [0n, W.Q, 13n][attempts++];
+  assert(n !== undefined);
+  bytes.set(W.raw(W.scalar(n), 32));
+  return bytes;
+});
+try {
+  assert.equal(W.coin(), 13n);
+  assert.equal(attempts, 3);
+} finally {
+  retries.mock.restore();
+}
+
 // Exercise the normal rejection sampler with the same descending draws as Lean.
 let draws = 0;
 const random = mock.method(crypto, "getRandomValues", (bytes: unknown) => {

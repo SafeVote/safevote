@@ -103,6 +103,8 @@ export interface WebVerifier {
   num: (bytes: ArrayLike<number>) => bigint;
   /** A uniformly random nonzero scalar below Q. */
   coin: () => bigint;
+  /** One short-lived source per ballot. Repeated values fail closed. */
+  ballotCoins: () => () => bigint;
   ballotBytes: (ballot: unknown) => Bytes;
   cipher: (v: unknown) => Ciphertext;
   pow: (a: bigint, n: bigint) => bigint;
@@ -230,11 +232,33 @@ const implementation: WebVerifier = (() => {
   const commit = (l: bigint, r: bigint, x: bigint, y: bigint, c: bigint, v: bigint) =>
     cat(point((pow(l, v) * pow(x, c)) % P), point((pow(r, v) * pow(y, c)) % P));
   function coin(): bigint {
-    let n: bigint;
-    do {
-      n = num(crypto.getRandomValues(new Uint8Array(32)));
-    } while (!n || n >= Q);
-    return n;
+    const bytes = new Uint8Array(32);
+    try {
+      // Rejection sampling preserves uniformity. Bound the loop so a broken
+      // platform returning only zeros cannot hang the page.
+      for (let attempt = 0; attempt < 8; attempt++) {
+        crypto.getRandomValues(bytes);
+        const n = num(bytes);
+        if (n > 0n && n < Q) return n;
+      }
+    } catch {
+      // Never forward platform exception text with a secret-bearing request.
+      throw Error("invalid-randomness");
+    } finally {
+      bytes.fill(0);
+    }
+    throw Error("invalid-randomness");
+  }
+  function ballotCoins(): () => bigint {
+    // Catch a stuck or cycling source even when it emits in-range scalars.
+    // No election-wide state. This cannot establish unpredictability.
+    const seen = new Set<bigint>();
+    return () => {
+      const n = coin();
+      need(!seen.has(n), "invalid-randomness");
+      seen.add(n);
+      return n;
+    };
   }
   const eq = (a: Uint8Array, b: Uint8Array) => hex(a) === hex(b);
   function choice(s: unknown): boolean {
@@ -585,6 +609,7 @@ const implementation: WebVerifier = (() => {
     group,
     num,
     coin,
+    ballotCoins,
     ballotBytes,
     cipher,
     pow,

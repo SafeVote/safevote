@@ -86,34 +86,36 @@ const box: BoxProtocol = {
   async prepare(e, voter, revision, marks) {
     const trust = context(e);
     const draws: string[] = [];
-    const openings = e.contests.map((race) => {
-      const nonces = race.choices.map(() => {
-        const nonce = web.coin();
-        draws.push(
-          web.scalar(nonce),
-          web.scalar(web.coin()),
-          web.scalar(web.coin()),
-          web.scalar(web.coin()),
-        );
-        return nonce;
-      });
-      draws.push(web.scalar(web.coin()));
-      return nonces;
-    });
-    const input = SafeVoteBox.json([
-      "safevote-1",
-      "box-seal",
-      trust,
-      [voter, String(revision), marks.map(String), draws],
-    ]);
+    const coin = web.ballotCoins();
+    const openings: bigint[][] = [];
+    let input: Uint8Array<ArrayBuffer> | undefined;
     try {
+      for (const race of e.contests) {
+        const row: bigint[] = [];
+        openings.push(row);
+        for (let i = 0; i < race.choices.length; i++) {
+          const nonce = coin();
+          row.push(nonce);
+          draws.push(web.scalar(nonce), web.scalar(coin()), web.scalar(coin()), web.scalar(coin()));
+        }
+        draws.push(web.scalar(coin()));
+      }
+      input = platform.json([
+        "safevote-1",
+        "box-seal",
+        trust,
+        [voter, String(revision), marks.map(String), draws],
+      ]);
       const result = answer(await seal(core(), input), e.pin);
       const body = result["body"];
       if (result["check"] !== "box-seal" || !isBody(body, voter, revision))
         throw Error("verifier-failure");
       return { body, openings };
+    } catch (cause) {
+      for (const row of openings) row.fill(0n);
+      throw cause;
     } finally {
-      input.fill(0);
+      input?.fill(0);
       draws.fill("");
     }
   },

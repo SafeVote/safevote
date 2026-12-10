@@ -37,6 +37,8 @@ For a discarded draft, [`Seal.challenge_ok`](../SafeVote/Box/SealProofs.lean) pr
 
 Both browser paths [snapshot the unsigned body](../remote/client/logic/lifetime.ts) and check its voter and revision before checking proofs. The same frozen nested arrays are used for review, signing and any challenge. [Authorization](../remote/protocol.ts) also makes a private copy before awaiting WebCrypto, so a caller editing the original cannot change the returned envelope. This protects against mutation across asynchronous steps. It does not defend against a malicious device.
 
+Both browser paths use the [same platform sampler](../ui/web/verifier.ts) for `sv-box-1`. It refuses a WebCrypto error, eight consecutive out-of-range draws for one scalar, or any repeated scalar within one preparation. The temporary byte buffer is cleared even on error. These checks detect some broken sources. They cannot establish entropy, detect reuse across separate drafts or erase all copies of JavaScript strings and integers.
+
 [Deterministic tests](../tests/test_seal.ts) compare both contests byte for byte with an independent implementation, open the draft and reject a different choice or changed revision. [Native tests](../tests/test_core.py) exercise the dedicated sealing ABI and its input bound. The theorem covers one successfully generated contest. Parsing, serialization round trips, the user's intent, signing, randomness, constant-time behavior, memory erasure and compilation remain outside it. [Shared-core rollout](shared-core.md)
 
 ## Public remote ballot box

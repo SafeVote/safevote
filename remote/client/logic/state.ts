@@ -103,6 +103,7 @@ export type ErrorCode =
   | "local-storage"
   | "record"
   | "status-expired"
+  | "invalid-randomness"
   | "invalid-status-proof"
   | "invalid-status"
   | "key-file"

@@ -326,6 +326,7 @@ const errorCodes: Readonly<Record<ErrorCode, true>> = {
   "local-storage": true,
   record: true,
   "status-expired": true,
+  "invalid-randomness": true,
   "invalid-status-proof": true,
   "invalid-status": true,
   "key-file": true,

@@ -95,6 +95,8 @@ export const en = {
     "The election record failed a check. We can’t confirm this count. Keep your receipt and the original record and contact the organizer.",
   "error.status-expired":
     "The request to check your ballot expired. Check the date and time on your device, then try again.",
+  "error.invalid-randomness":
+    "This device couldn’t safely encrypt your ballot. Nothing was sent. Try another browser or device.",
   "error.invalid-status-proof":
     "The election service couldn’t verify the request to check your ballot. Try again. If this keeps happening, contact the organizer.",
   "error.invalid-status":

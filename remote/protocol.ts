@@ -152,7 +152,6 @@ const implementation: BoxProtocol = (() => {
     scalar,
     group,
     pow,
-    coin,
     sha,
     arr,
     count,
@@ -379,6 +378,7 @@ const implementation: BoxProtocol = (() => {
   ): Promise<Draft> {
     need(Number.isInteger(revision) && revision > 0 && revision < 2 ** 32);
     arr(marks, e.contests.length);
+    const coin = W.ballotCoins();
     const races: ContestBallot[] = [],
       openings: bigint[][] = [];
     for (const [i, race] of e.contests.entries()) {
