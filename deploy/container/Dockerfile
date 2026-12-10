@@ -40,9 +40,12 @@ COPY third_party/lean4-hash ./third_party/lean4-hash
 # The default targets also include a signature test driver under tests/sig.
 # Only the library and verifier sources are present in this stage.
 RUN lake build SafeVote safevote
-COPY examples/tally.json ./examples/tally.json
-# The equivalent of `make demo`. Stops the build if the executable cannot run.
-RUN .lake/build/bin/safevote < examples/tally.json > /dev/null
+COPY examples/sv2/rehearsal/ ./examples/sv2/rehearsal/
+# Replay a signed election before compiling the browser modules.
+RUN example=examples/sv2/rehearsal \
+ && .lake/build/bin/safevote verify-disposition test \
+      "$(cat "$example/definition.txt")" "$(cat "$example/election.txt")" \
+      < "$example/record.svt" > /dev/null
 
 # --- Compile and probe the browser reactor with the pinned Node executable ---
 FROM ${NODE_IMAGE} AS nodebase
@@ -94,8 +97,8 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=web /app /app
 COPY --from=lean /src/.lake/build/bin/safevote /app/.lake/build/bin/safevote
-# Fail the build here if the executable does not run on the runtime base image.
-RUN .lake/build/bin/safevote < examples/tally.json > /dev/null \
+# Exercise the runtime executable and Node client against both receipts.
+RUN node scripts/verify-example.ts \
  && mkdir -p /data /public /archive && chown node:node /data /public /archive
 # Application files stay owned by root and read-only to the service user.
 # All state goes to /data. The hosted profile also uses /public for its public

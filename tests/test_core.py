@@ -21,8 +21,8 @@ from seal_fixture import BODY_SHA256, compact, synthetic_packet
 
 LIB = ROOT / "build" / ("libsafevote.dylib" if sys.platform == "darwin" else "libsafevote.so")
 CLI = ROOT / ".lake/build/bin/safevote"
-EXAMPLE = (ROOT / "examples/tally.json").read_bytes()
-EXPECTED = json.loads((ROOT / "examples/tally.expected.json").read_bytes())
+EXAMPLE = (ROOT / "tests/fixtures/tally.json").read_bytes()
+EXPECTED = json.loads((ROOT / "tests/fixtures/tally.expected.json").read_bytes())
 
 
 def sample():

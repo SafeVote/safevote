@@ -22,7 +22,7 @@ A manifest contains 1–32 distinct contests, each with 1–64 distinct options.
 
 A batch contains 0–1,024 records for a single manifest. Each opaque record ID must be unique across both dispositions. The host supplies the final disposition, either `cast` or `challenged`. A second submission with the same ID rejects the batch. An error invalidates the entire request. The host must resolve eligibility, re-votes and adjudication before calling the kernel and assign each frozen manifest a unique election ID. Equality of the election ID checks a label supplied by the host. Authenticating the manifest contents and binding source records to it requires separate evidence.
 
-The response includes the election ID, cast and challenged record counts, and every contest and option in manifest order, including options with zero votes. Tied options retain their counts. The result supplies totals only. [Multi-contest example](../examples/tally.json) · [Expected response](../examples/tally.expected.json)
+The response includes the election ID, cast and challenged record counts, and every contest and option in manifest order, including options with zero votes. Tied options retain their counts. The result supplies totals only. [Multi-contest example](../tests/fixtures/tally.json) · [Expected response](../tests/fixtures/tally.expected.json)
 
 ## Helios encrypted product
 

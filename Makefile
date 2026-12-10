@@ -1,15 +1,12 @@
 LAKE ?= $(or $(wildcard $(HOME)/.elan/bin/lake),lake)
 export PATH := $(HOME)/.elan/bin:$(PATH)
 
-.PHONY: build native demo test proofs archive clients ui-test sig-test
+.PHONY: build native test proofs archive clients ui-test sig-test
 build:
 	"$(LAKE)" build
 
 native: build
 	./scripts/build-native.sh
-
-demo: build
-	.lake/build/bin/safevote < examples/tally.json
 
 proofs: build
 	"$(LAKE)" env leanchecker --fresh SafeVote
