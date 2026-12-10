@@ -17,7 +17,7 @@ On macOS 27 on Apple silicon all four parts pass: 45 files, the same bytes in bo
 
 At commit `b101b80`, [two clean Linux builds](https://github.com/SafeVote/safevote/actions/runs/48491095799) matched. Comparing the Linux and macOS manifests for that commit with the `web` argument below found the same bytes in all 24 web files. After packaging the runtime beside the Linux host library, [two Linux builds at `2a78966`](https://github.com/SafeVote/safevote/actions/runs/48491853177) matched again, including both shared objects.
 
-The [Linux workflow](../.github/workflows/reproduce.yml) now runs two clean builds on changes to the toolchain and packaging, or on demand. Check its result for the exact commit before making a reproducibility claim. [Open work](#open-work) says what is left.
+The [rebuild workflow](../.github/workflows/reproduce.yml) runs two clean Linux builds on toolchain and packaging changes or on demand. A macOS job then builds just the default web files from the same commit and compares their paths and hashes to the Linux manifest. Both jobs retain their manifests. The opt-in Wasm build is outside this comparison. Check its result for the exact commit before making a reproducibility claim. [Open work](#open-work) says what is left.
 
 ## Check it yourself
 
@@ -101,7 +101,7 @@ Limits:
 | Node | Exact version | [.node-version](../.node-version). CI and `make doctor PINNED=1` read it, and the container image is the one for that version. Development works with a newer Node. |
 | npm packages | Version and hash | The `package-lock.json` files. Every install is `npm ci` with install scripts disabled. |
 | Lean | Version | [lean-toolchain](../lean-toolchain). CI and container builds also pin release hashes. |
-| CI runner image | Release | `ubuntu-26.04` in the workflows |
+| CI runner image | Release | `ubuntu-26.04` and `macos-26` |
 | CI actions | Commit | The workflows |
 | Container base images and the Dockerfile frontend | Release and digest | [Dockerfile](../deploy/container/Dockerfile) and [compose.yaml](../deploy/container/compose.yaml) |
 

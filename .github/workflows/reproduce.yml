@@ -1,4 +1,4 @@
-name: Reproducible Linux build
+name: Reproducible Linux and web builds
 
 on:
   workflow_dispatch:
@@ -10,6 +10,11 @@ on:
       - scripts/manifest.ts
       - scripts/build-native.sh
       - scripts/build-web.ts
+      - scripts/integrity.ts
+      - .node-version
+      - package.json
+      - package-lock.json
+      - Makefile
       - scripts/install-lean.sh
       - lean-toolchain
       - lean-toolchain.sha256
@@ -36,6 +41,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
+          package-manager-cache: false
       - name: Install the pinned compiler without a build cache
         run: |
           export ELAN_HOME="$HOME/.elan"
@@ -52,5 +58,39 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-manifests
-          path: build/reproduce/*.json
+          path: |
+            build/reproduce/manifest.json
+            build/reproduce/first.json
+            build/reproduce/second.json
           if-no-files-found: error
+
+  compare-web:
+    name: Compare macOS and Linux web files
+    needs: reproduce
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Build only the default web assets
+        run: |
+          make web
+          node scripts/manifest.ts write build/macos-web.json web
+      - name: Keep the macOS web manifest for diagnosis
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-web-manifest
+          path: build/macos-web.json
+          if-no-files-found: error
+      # With no token or run ID, download-artifact can only read this run.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-manifests
+          path: build/linux
+      - name: Require the same commit, file names and web hashes
+        run: node scripts/manifest.ts compare build/linux/manifest.json build/macos-web.json web
