@@ -87,6 +87,13 @@ export async function testWorkerLifecycle(page: Page, wasm: string, thread: stri
           "wasm-reply",
         );
         await expect(invalidReport.check("item", limits, input), "wasm-closed");
+        const badCanvass = await open(
+          binary,
+          `onmessage = ({data}) => postMessage({id:data.id,
+        value:data.job.kind === 'init' ? 'ready' : new TextEncoder().encode('{"selected":[]}')})`,
+        );
+        await expect(badCanvass.verifyAmendedCanvass("test", digest, digest, input), "wasm-reply");
+        await expect(badCanvass.check("item", limits, input), "wasm-closed");
         const badAdmissions = await open(
           binary,
           `onmessage = ({data}) => postMessage({id:data.id,
@@ -188,7 +195,7 @@ export async function testWorkerLifecycle(page: Page, wasm: string, thread: stri
         next.close();
         next.close();
         await expect(last, "wasm-closed");
-        if (stopped.size !== 14) throw Error("worker not terminated exactly once per session");
+        if (stopped.size !== 15) throw Error("worker not terminated exactly once per session");
       } finally {
         globalThis.Worker = RealWorker;
       }

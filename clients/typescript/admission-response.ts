@@ -13,14 +13,23 @@ export function admissionShape(bytes: Uint8Array): { registrations: number; repl
   };
 }
 
-function object(x: unknown): x is Record<string, unknown> {
+export function object(x: unknown): x is Record<string, unknown> {
   return x !== null && typeof x === "object" && !Array.isArray(x);
 }
-function digest(x: unknown): boolean {
+export function digest(x: unknown): boolean {
   return typeof x === "string" && /^[0-9a-f]{64}$/.test(x);
 }
-function within(x: unknown, limit: number): x is number {
+export function within(x: unknown, limit: number): x is number {
   return typeof x === "number" && Number.isSafeInteger(x) && x >= 0 && x <= limit;
+}
+export function receipt(b: unknown, size: number, state: number, ballots: number): b is { position: number } {
+    if (!object(b) || !within(b["position"], size - 1) ||
+        !digest(b["tracker"]) || !within(b["state"], state) ||
+        !within(b["revision"], ballots) || b["revision"] === 0 ||
+        !Array.isArray(b["parts"]) || b["parts"].length > 256 ||
+        !b["parts"].every((id: unknown) => typeof id === "string" && /^[a-zA-Z0-9_.:-]{1,64}$/.test(id)))
+      return false;
+  return true;
 }
 function report(x: unknown, shape: ReturnType<typeof admissionShape>): boolean {
   if (!object(x) || !digest(x["root"]) || !within(shape.size, 256) || shape.size === 0 ||
@@ -31,12 +40,7 @@ function report(x: unknown, shape: ReturnType<typeof admissionShape>): boolean {
       !Array.isArray(x["ballots"]) || x["ballots"].length !== shape.ballots) return false;
   let previous = -1;
   for (const b of x["ballots"] as unknown[]) {
-    if (!object(b) || !within(b["position"], shape.size - 1) || b["position"] <= previous ||
-        !digest(b["tracker"]) || !within(b["state"], shape.state) ||
-        !within(b["revision"], shape.ballots) || b["revision"] === 0 ||
-        !Array.isArray(b["parts"]) || b["parts"].length > 256 ||
-        !b["parts"].every((id: unknown) => typeof id === "string" && /^[a-zA-Z0-9_.:-]{1,64}$/.test(id)))
-      return false;
+    if (!receipt(b, shape.size, shape.state, shape.ballots) || b.position <= previous) return false;
     previous = b["position"];
   }
   return true;

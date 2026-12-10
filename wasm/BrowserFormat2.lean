@@ -2,6 +2,7 @@ import SafeVote.Format2.Recorded
 import SafeVote.Format2.TallyReport
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.AdmissionReport
+import SafeVote.Format2.AmendedCanvass
 import SafeVote.Log.Policy
 
 /-! Binary inputs for the experimental browser verifier. No diagnostic

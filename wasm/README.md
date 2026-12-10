@@ -196,6 +196,15 @@ signed ballot histories with a retired credential and an incorrect state.
 Each reported ballot was admitted at its own position. Later eligibility
 and revision selection require a separate canvass.
 
+### Verify an amended canvass
+
+Use `await verifier.verifyAmendedCanvass("test", pin, code, bytes)` with
+the [SVC1 packet](../docs/spec/amended-canvass-wire.md). The verifier
+returns owned UTF-8 bytes for the selection report or a refusal. Both
+browser adapters enforce the same 16 MiB cap and check the reply against
+the log size, state and roster bounds. The [test](test-admissions.ts)
+includes three separate signed outcomes and two incomplete fingerprints.
+
 ### Recount a signed integer election
 
 Use `await verifier.verifyTally("test", definitionPin, electionCode, packet)`

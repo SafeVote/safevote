@@ -1,5 +1,6 @@
 // Async host for a trusted, bundled format2-thread.ts. No network, implicit
 // fallback to the caller thread, or queue of pending public records.
+import { canvassResponse, canvassShape } from "../clients/typescript/canvass-response.ts";
 import { admissionResponse, admissionShape } from "../clients/typescript/admission-response.ts";
 import { definitionResponse, definitionShape } from "../clients/typescript/definition-response.ts";
 import { agreementResponse } from "../clients/typescript/agreement-response.ts";
@@ -46,7 +47,8 @@ export type Job =
         | "agreement"
         | "definition"
         | "amended-ballot"
-        | "admissions";
+        | "admissions"
+        | "amended-canvass";
       mode: "test" | "live";
       bytes: Uint8Array<ArrayBuffer>;
     }
@@ -310,6 +312,16 @@ export async function createFormat2Worker(
       );
     },
     verifyRecorded,
+    async verifyAmendedCanvass(mode, definitionPin, electionCode, evidence) {
+      available();
+      const bytes = packetInput(mode, definitionPin, electionCode, evidence);
+      const shape = canvassShape(bytes.subarray(64));
+      return request(
+        { kind: "amended-canvass", mode, bytes },
+        (value) => canvassResponse(value, shape),
+        [bytes.buffer],
+      );
+    },
     async verifyAdmissions(mode, definitionPin, electionCode, evidence) {
       available();
       const bytes = packetInput(mode, definitionPin, electionCode, evidence);

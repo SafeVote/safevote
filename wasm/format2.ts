@@ -1,5 +1,6 @@
 // Experimental, synchronous public-data checks. Supply authenticated module
 // bytes and run in a dedicated worker for isolation and cancellation.
+import { canvassResponse, canvassShape } from "../clients/typescript/canvass-response.ts";
 import { admissionResponse, admissionShape } from "../clients/typescript/admission-response.ts";
 import { definitionResponse, definitionShape } from "../clients/typescript/definition-response.ts";
 import { agreementResponse } from "../clients/typescript/agreement-response.ts";
@@ -64,6 +65,13 @@ export type Format2 = {
     evidence: Uint8Array,
     savedTracker: Uint8Array,
   ): MyRecordingResult;
+  /** Verify the SVC1 closes and selections. Return the original Lean report or refusal bytes. */
+  verifyAmendedCanvass(
+    mode: "test" | "live",
+    definitionPin: Uint8Array,
+    electionCode: Uint8Array,
+    evidence: Uint8Array,
+  ): Uint8Array;
   /** Verify SVA1 pre-close admissions. The original Lean bytes do not represent a tally. */
   verifyAdmissions(
     mode: "test" | "live",
@@ -162,6 +170,7 @@ type Reactor = {
   verify_tally(this: void, mode: number, address: number, length: number): number;
   verify_definition(this: void, mode: number, address: number, length: number): number;
   verify_admissions(this: void, mode: number, address: number, length: number): number;
+  verify_amended_canvass(this: void, mode: number, address: number, length: number): number;
   verify_amended_ballot(this: void, mode: number, address: number, length: number): number;
   verify_extension(this: void, mode: number, address: number, length: number): number;
   verify_recorded(this: void, mode: number, address: number, length: number): number;
@@ -208,6 +217,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_tally",
     "verify_definition",
     "verify_admissions",
+    "verify_amended_canvass",
     "verify_amended_ballot",
   ];
   return (
@@ -303,6 +313,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_tally,
     verify_definition,
     verify_admissions,
+    verify_amended_canvass,
     verify_amended_ballot,
   } = reactor;
   _initialize();
@@ -391,6 +402,14 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
       });
     },
     verifyRecorded,
+    verifyAmendedCanvass(mode, definitionPin, electionCode, evidence) {
+      const bytes = packetInput(mode, definitionPin, electionCode, evidence);
+      const shape = canvassShape(bytes.subarray(64));
+      return withInput(bytes, (address, length) => {
+        const result = verify_amended_canvass(mode === "test" ? 0 : 1, address, length);
+        return canvassResponse(replyView(result, tallyLimit + 1).slice(), shape);
+      });
+    },
     verifyAdmissions(mode, definitionPin, electionCode, evidence) {
       const bytes = packetInput(mode, definitionPin, electionCode, evidence);
       const shape = admissionShape(bytes.subarray(64));

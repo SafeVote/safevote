@@ -47,6 +47,12 @@ public enum SafeVote {
         try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_admissions_v1)
     }
 
+    /// Verify both closes and the selected ballots. This does not verify tally totals.
+    public static func verifyAmendedCanvass(mode: Mode, definitionPin: Data, electionCode: Data,
+                                            evidence: Data) throws -> Data {
+        try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_amended_canvass_v1)
+    }
+
     /// Verify the signed ballot in its amended state. This does not establish counting.
     public static func verifyAmendedBallot(mode: Mode, definitionPin: Data, electionCode: Data,
                                            evidence: Data) throws -> Data {

@@ -18,6 +18,7 @@ os.environ.pop("SAFEVOTE_TEST_EXTENSION", None)
 os.environ.pop("SAFEVOTE_TEST_TALLY", None)
 os.environ.pop("SAFEVOTE_TEST_DEFINITION", None)
 os.environ.pop("SAFEVOTE_TEST_ADMISSIONS", None)
+os.environ.pop("SAFEVOTE_TEST_AMENDED_CANVASS", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_BALLOT", None)
 os.environ.pop("SAFEVOTE_TEST_AGREEMENT", None)
 
@@ -100,6 +101,29 @@ with tempfile.TemporaryDirectory() as directory:
     extension(later, fork, b"refuse log.consistency")
     extension(prefix, later[:-1], b"refuse invalid-wire")
     extension(bytes(4 * 1024 * 1024), bytes(4 * 1024 * 1024), b"refuse log.inclusion")
+
+# Both signed decisions and fingerprint failures must survive the binding.
+with tempfile.TemporaryDirectory() as directory:
+    files = Path(directory)
+    subprocess.run(["node", "--input-type=module", "-e", """
+        import { writeFileSync } from "node:fs";
+        import { closedAmendedFixture } from "./tests/closed-amended-fixture.ts";
+        const {pin,election,valid,rejected,wrongVoting} = closedAmendedFixture();
+        for (const [name, value] of Object.entries({
+            definition: Buffer.from(pin, "hex"), election: Buffer.from(election, "hex"),
+            valid, rejected, wrongVoting,
+        })) writeFileSync(process.argv[1] + "/" + name + ".bin", value);
+    """, directory], check=True)
+    pins = [(files / f"{name}.bin").read_bytes().hex() for name in ("definition", "election")]
+    for name in ("valid", "rejected", "wrongVoting"):
+        data = (files / f"{name}.bin").read_bytes()
+        (files / "evidence.bin").write_bytes(data)
+        expected = (b"refuse log.fingerprint" if name == "wrongVoting" else subprocess.check_output(
+            [".lake/build/bin/safevote", "verify-amended-canvass", "test", *pins], input=data).removesuffix(b"\n"))
+        actual = subprocess.check_output(command, stdin=subprocess.DEVNULL,
+                                         env={**os.environ, "SAFEVOTE_TEST_AMENDED_CANVASS": directory})
+        if actual != expected:
+            raise SystemExit(f"{client} returned a different canvass reply for {name}")
 
 # Require the exact ordered receipt list, including voided earlier parts.
 with tempfile.TemporaryDirectory() as directory:
@@ -273,7 +297,7 @@ if agreement:
         (root / "election.bin").read_bytes(), (root / "left.bin").read_bytes(),
         (root / "right.bin").read_bytes()))
     sys.exit(0)
-for op in ("definition", "amended_ballot", "admissions"):
+for op in ("definition", "amended_ballot", "admissions", "amended_canvass"):
     folder = os.getenv("SAFEVOTE_TEST_" + op.upper())
     if folder:
         root = pathlib.Path(folder)

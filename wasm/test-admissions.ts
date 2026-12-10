@@ -2,6 +2,7 @@
 // change. All signed fixtures are public. No secret input reaches this test.
 import assert from "node:assert/strict";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
+import { closedAmendedFixture } from "../tests/closed-amended-fixture.ts";
 import { amendedFixture } from "../tests/amended-fixture.ts";
 import type { Page } from "../tests/browser.ts";
 import { item } from "../tests/helpers.ts";
@@ -16,10 +17,37 @@ export async function testAdmissions(page: Page, wasm: string, thread: string): 
     [f.valid.subarray(0, -1), "invalid-wire"],
     [Buffer.of(0), "invalid-wire"],
   ];
+  await compare(page, wasm, thread, f, "verifyAdmissions", cases);
+}
+
+export async function testAmendedCanvass(page: Page, wasm: string, thread: string): Promise<void> {
+  const f = closedAmendedFixture();
+  await compare(page, wasm, thread, f, "verifyAmendedCanvass", [
+    [f.valid],
+    [f.accepted],
+    [f.rejected],
+    [f.wrongVoting, "log.fingerprint"],
+    [f.wrongCanvass, "log.fingerprint"],
+    [f.late, "close.order"],
+    [f.wrongTarget, "decision.target"],
+    [f.valid.subarray(0, -1), "invalid-wire"],
+    [Buffer.of(0), "invalid-wire"],
+  ]);
+}
+
+async function compare(
+  page: Page,
+  wasm: string,
+  thread: string,
+  f: { pin: string; election: string },
+  method: "verifyAdmissions" | "verifyAmendedCanvass",
+  cases: [Buffer, string?][],
+): Promise<void> {
+  const command = method === "verifyAdmissions" ? "verify-admissions" : "verify-amended-canvass";
   const expected = cases.map(([input, refusal]) => {
     const { status, error, stdout, stderr } = runPublicVerifier(
       ".lake/build/bin/safevote",
-      ["verify-admissions", "test", f.pin, f.election],
+      [command, "test", f.pin, f.election],
       input,
       1 << 20,
     );
@@ -32,7 +60,7 @@ export async function testAdmissions(page: Page, wasm: string, thread: string): 
   });
   const replies = await page.evaluate(
     async (data) => {
-      const bytes = (key: Exclude<keyof typeof data, "packets">) =>
+      const bytes = (key: "wasm" | "pin" | "code") =>
         Uint8Array.from(atob(data[key]), (c) => c.charCodeAt(0));
       const binary = bytes("wasm");
       const pin = bytes("pin"),
@@ -51,8 +79,8 @@ export async function testAdmissions(page: Page, wasm: string, thread: string): 
             [pin, code, new Uint8Array(16 * 1024 * 1024 + 1)],
           ] as const) {
             try {
-              await client.verifyAdmissions("test", d, e, packet);
-              throw Error("accepted invalid admission input");
+              await client[data.method]("test", d, e, packet);
+              throw Error("accepted invalid public evidence input");
             } catch (error) {
               if (!(error instanceof RangeError) || error.message !== "invalid-format2-input")
                 throw error;
@@ -61,7 +89,7 @@ export async function testAdmissions(page: Page, wasm: string, thread: string): 
           const results: Uint8Array[] = [];
           for (const encoded of data.packets) {
             const packet = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
-            const pending = client.verifyAdmissions("test", pin, code, packet);
+            const pending = client[data.method]("test", pin, code, packet);
             packet.fill(0);
             results.push(await pending);
           }
@@ -76,6 +104,7 @@ export async function testAdmissions(page: Page, wasm: string, thread: string): 
     {
       wasm,
       thread,
+      method,
       pin: Buffer.from(f.pin, "hex").toString("base64"),
       code: Buffer.from(f.election, "hex").toString("base64"),
       packets: cases.map(([input]) => input.toString("base64")),

@@ -93,6 +93,7 @@ const char *verify_extension(uint32_t mode, const uint8_t *raw, size_t length) {
 extern lean_object *sv_format2_tally(uint32_t, lean_object *);
 
 extern lean_object *safevote_lean_definition_v1(uint32_t, lean_object *);
+extern lean_object *safevote_lean_amended_canvass_v1(uint32_t, lean_object *);
 extern lean_object *safevote_lean_admissions_v1(uint32_t, lean_object *);
 extern lean_object *safevote_lean_amended_ballot_v1(uint32_t, lean_object *);
 
@@ -108,6 +109,10 @@ static const char *verify_packet(uint32_t mode, const uint8_t *raw, size_t lengt
 
 const char *verify_tally(uint32_t mode, const uint8_t *raw, size_t length) {
     return verify_packet(mode, raw, length, sv_format2_tally);
+}
+
+const char *verify_amended_canvass(uint32_t mode, const uint8_t *raw, size_t length) {
+    return verify_packet(mode, raw, length, safevote_lean_amended_canvass_v1);
 }
 
 const char *verify_admissions(uint32_t mode, const uint8_t *raw, size_t length) {
