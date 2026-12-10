@@ -69,6 +69,7 @@ import SafeVote.Format2.DefinitionHistory
 import SafeVote.Format2.DefinitionEffects
 import SafeVote.Format2.CeremonyKeys
 import SafeVote.Format2.CeremonyCommit
+import SafeVote.Format2.OpenedShare
 import SafeVote.Format2.Recorded
 import SafeVote.Format2.Audit
 import SafeVote.Format2.Canvass

@@ -1509,6 +1509,14 @@ wrapped-share digests are placeholders. The signatures attest to private
 processing. They cannot show whether each guardian actually received,
 decrypted or erased a share. Private HPKE transport, eligibility, closing and counting remain separate work.
 
+### Checking a share at the recipient
+
+During setup, each guardian sends every other guardian a share. The recipient can check that the number it received matches the sender’s public commitments. [OpenedShare](../SafeVote/Format2/OpenedShare.lean) performs this check for the integer profile. It takes two verified commitment rows and a signed delivery for the same election, roster and direction.
+
+Lean checks the length and signed digest of the delivery before asking an opener for the share. The request carries the recipient’s transport key, the wrapped bytes, the [specified context](spec/09-guardians.md) and empty associated data. `info_fixes` shows that equal context bytes fix the definition context and both guardian indices. `Checked.authenticated` ties the delivery digest and direction to the signature check. `Checked.evaluation` shows that the opener supplied a 32-byte integer below the group order and that its public group element agrees with the sender’s polynomial commitments at the recipient’s index.
+
+The [compiled test](../tests/OpenedShare.lean) uses [signed synthetic rows](../tests/fixtures/opened-share.txt) and an opener that supplies a known scalar. The check assumes the opener’s result. It cannot establish that the scalar came from decryption. The running rehearsal still uses public test secrets. Real exchange needs validated transport keys, authenticated setup, a checked HPKE implementation and arithmetic suitable for private inputs.
+
 ### Recorded ballot history
 
 The [local evidence reader](../SafeVote/Format2/HistoryWire.lean) accepts
