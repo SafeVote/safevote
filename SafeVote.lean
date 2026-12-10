@@ -29,3 +29,6 @@ import SafeVote.Cbor.Examples
 import SafeVote.Cbor.Tool
 import SafeVote.Log
 import SafeVote.Sig
+import SafeVote.Format2.LogEntry
+import SafeVote.Format2.BallotHeader
+import SafeVote.Format2.HeaderCommand

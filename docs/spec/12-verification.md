@@ -14,14 +14,18 @@ of the table.
 
 | code | raised when |
 | --- | --- |
+| `encoding.truncated` | input ends before the next required byte of a CBOR item |
+| `encoding.reserved` | additional information is 28, 29 or 30 on a permitted major type |
+| `encoding.depth` | another array would exceed the reader's nesting budget |
+| `encoding.size` | one encoded item exceeds the reader's byte budget |
 | `encoding.major-type` | a value uses a CBOR major type outside {0, 2, 3, 4} |
 | `encoding.not-shortest` | an item is not in preferred (shortest) serialization |
 | `encoding.indefinite` | an indefinite-length item appears |
-| `encoding.trailing` | bytes follow the end of an encoded body |
+| `encoding.trailing` | bytes follow the end of a single encoded entry or body |
 | `encoding.bad-utf8` | a text string is not well-formed UTF-8 |
 | `encoding.control-char` | a disallowed control character appears in text |
 | `encoding.token` | a token is empty, too long, or has a disallowed byte |
-| `encoding.shape` | a body does not have the shape of its type in the schema: a wrong number of elements, a wrong type, an unknown enumeration value |
+| `encoding.shape` | an entry or body does not have the shape of its type in the schema: a wrong number of elements, a wrong type, an unknown enumeration value |
 | `row.unknown-critical` | an unrecognised critical row type or version |
 | `row.oversize` | a log entry exceeds 65,535 bytes, or a body exceeds the limit of its type ([§2.6](02-encoding.md)) |
 | `row.missing` | a body the step needs is not available |
@@ -118,6 +122,36 @@ refusal codes.
 | `reason.other-channel` | a return in a channel of higher precedence counts ([§8.4](08-lifecycle.md)) |
 | `reason.superseded` | replaced under the office's reissue procedure |
 | `reason.withdrawn` | withdrawn by the voter where the law allows |
+
+### Order within one log entry
+
+1. Check the length of the entry payload. Above 65,535 bytes report
+   `row.oversize`. Within that bound, check the reader's byte budget
+   (`encoding.size`). The definition's election-wide limits are checked
+   separately at step 3 (`limits.exceeded`).
+2. Read exactly one canonical CBOR item. Traverse arrays in wire order.
+   For each head check that a byte is present, the major type is allowed,
+   the additional information is permitted, the argument is complete and
+   its encoding is shortest, in that order. Check depth on opening an array.
+   For strings check the full length before UTF-8 validity. Refuse trailing
+   bytes before interpreting the schema.
+3. Read the six fields from left to right. Missing, extra, wrongly typed
+   or out-of-range fields give `encoding.shape`. A text token that violates
+   §2.3 gives `encoding.token` as soon as that field is reached. Preserve
+   the values of the public array for the row-specific checks in §2.4.
+   Decoding a token and version alone grants no permission to skip an entry.
+
+### Public-tag ballot header binding
+
+For an entry being checked as a public-tag ballot header at a supported
+version, require the critical flag to equal 1 (`encoding.shape`). Refuse an
+unsupported critical type or version with `row.unknown-critical`. Apply the
+1 MiB body limit before checking the body digest (`row.body-digest`).
+Decode the body against the seven-field schema, checking arity before
+fields at each fixed array. Validate the [tracker](03-context-hashing.md#34-the-tracker)
+under the supplied election code (`row.id`), then the four public fields in
+order (`row.public`). The record verifier still has to establish that election
+code from the record and perform the credential and ballot checks in §12.2.
 
 ## 12.2 Verification steps and the claim each establishes
 

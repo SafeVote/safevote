@@ -1,4 +1,5 @@
 import SafeVote.Cbor.Examples
+import SafeVote.Format2.LogEntry
 
 /-! # The encoding at the command line
 
@@ -23,7 +24,8 @@ unit of every other character.
 The entries are `item`, the whole input as one item; `prefix`, one item from
 the front of the input; `token` and `text`, the whole input as a token or as
 text with no control character; and `row`, the whole input as a row of
-`Example.Row`.
+`Example.Row`. For `log-entry`, an entry of the format 2 log, the lowercase hex
+leaf hash precedes the diagnostic value, separated by one space.
 
 Nothing here is part of what the theorems are about except the functions it calls. -/
 
@@ -103,9 +105,16 @@ def answer (entry : String) (limits : Limits) (bs : ByteArray) : Except Refusal 
   | _ => .ok "fault unknown-entry"
 
 def reply (entry : String) (limits : Limits) (bs : ByteArray) : String :=
-  match answer entry limits bs with
-  | .error e => "refuse " ++ e.code
-  | .ok line => line
+  if entry == "log-entry" then
+    match Format2.LogEntry.decode limits bs with
+    | .error code => "refuse " ++ code
+    | .ok value =>
+      let hash := (Log.leafHash bs).foldl pushHex ""
+      (Format2.LogEntry.codec.enc value).render s!"accept {bs.size} {hash} "
+  else
+    match answer entry limits bs with
+    | .error e => "refuse " ++ e.code
+    | .ok line => line
 
 /-- The answer for one line of `safevote cbor lines`, with or without its
     newline. A line that ends after the size stands for the empty input. -/
@@ -189,7 +198,8 @@ def command (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   | [entry, depth, size] =>
     match depth.toNat?, size.toNat? with
     | some depth, some size =>
-      let line := reply entry ⟨depth, size⟩ (← readUpTo input size)
+      let cap := if entry == "log-entry" then Log.maxEntryBytes else size
+      let line := reply entry ⟨depth, size⟩ (← readUpTo input cap)
       output.putStrLn line
       return if line.startsWith "accept " then 0 else 1
     | _, _ =>

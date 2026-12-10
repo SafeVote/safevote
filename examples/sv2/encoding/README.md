@@ -68,7 +68,7 @@ For `prefix`, a byte is left only if it is among the first `size` bytes of the i
 
 Well-formed UTF-8 is what table 3-7 of the Unicode Standard allows: every character in its shortest form, no surrogate and nothing above U+10FFFF. No entry normalises a text, and U+FEFF is a character like any other. U+007F is not a C0 or C1 control character and passes `text`.
 
-[Chapter 12 of the draft](../../../docs/spec/12-verification.md) names six of the twelve codes: `encoding.major-type`, `encoding.not-shortest`, `encoding.indefinite`, `encoding.bad-utf8`, `encoding.control-char` and `encoding.token`. It has no code yet for the other six cases. `encoding.truncated`, `encoding.trailing`, `encoding.reserved`, `encoding.depth`, `encoding.size` and `schema.type` are the names both codecs use for them, and the order above is theirs too. Both are proposals to the draft.
+[Chapter 12 of the draft](../../../docs/spec/12-verification.md) names the wire errors and gives their order for a log entry. The generic codec also has internal schema diagnostics such as `schema.type`. The `log-entry` command checks the six fields and reports malformed shapes as `encoding.shape`. On success it prints `accept <bytes read> <leaf hash in lowercase hex> <value>`. [The entry tests](../../../tests/test_entry.ts) check the Lean reader against independent hashes and expected refusals.
 
 ## Running the vectors
 
