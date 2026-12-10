@@ -23,7 +23,7 @@ private def digest (hex : String) : Option ByteArray := do
   return b
 
 private inductive Evidence where
-  | recording | extension | tally
+  | recording | extension | tally | agreement
 
 open SafeVote.Format2 in
 private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence) : IO UInt32 := do
@@ -39,11 +39,13 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .recording => Recorded.maxBytes
     | .extension => 4 + 2 * Recorded.maxBytes
     | .tally => TallyWire.maxBytes
+    | .agreement => 4 + 2 * TallyWire.maxBytes
   let evidence ← readRequest input limit
   let result := match kind with
     | .recording => Recorded.check mode (definitionPin ++ electionCode ++ evidence)
     | .extension => Recorded.extension mode definitionPin electionCode evidence
     | .tally => TallyReport.check mode definitionPin electionCode evidence
+    | .agreement => TallyReport.agreement mode definitionPin electionCode evidence
   match result with
   | .ok message => IO.println message; return 0
   | .error reason => IO.println ("refuse " ++ reason); return 1
@@ -52,6 +54,7 @@ def main (args : List String) : IO UInt32 := do
   let input ← IO.getStdin
   if let "verify-recorded" :: rest := args then return ← verify input rest .recording
   if let "verify-extension" :: rest := args then return ← verify input rest .extension
+  if let "verify-agreement" :: rest := args then return ← verify input rest .agreement
   if let "verify-tally" :: rest := args then return ← verify input rest .tally
   if let "cbor" :: rest := args then return ← SafeVote.Cbor.command input rest
   if args == ["ballot-header"] then

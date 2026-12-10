@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { decode, encode, type Value } from "../engine/cbor.ts";
-import { printCheckpoint, printNote, sha256, treeHash } from "../engine/log.ts";
+import { printCheckpoint, printNote, readNote, sha256, treeHash } from "../engine/log.ts";
 import { W } from "../remote/shared.ts";
 import { item } from "./helpers.ts";
 import { makeComposite } from "./log/checkpoint.ts";
@@ -553,73 +553,98 @@ if (extra) {
     ...(districts ? [item(parts, 4)] : []),
   ];
   if (districts) {
-    const voting = close("voting", after, fingerprints(votingStream));
-    const prior = [...after, voting.entry];
-    const root = treeHash(prior);
-    const priorStream = [...votingStream, ...pairBytes(voting)];
-    const canvass = close("canvass", prior, fingerprints(priorStream));
-    const entries = [...prior, canvass.entry];
-    const stream = [...priorStream, ...pairBytes(canvass)];
-    // 37–43: witnessed closes and the two additional West parts.
-    fields.push(
-      note(entries),
-      ...pairBytes(voting),
-      ...pairBytes(canvass),
-      item(parts, 3),
-      item(parts, 4),
-    );
-    const open = (part: number, marks: bigint[], id: string, index: bigint, nonce: bigint) => {
-      const aggregate = columns(item(parts, part), marks, id).flatMap(({ alpha, beta }) => [
-        W.point(alpha),
-        W.point(beta),
-      ]);
-      return sharesFor(aggregate, root, nonce, id, index);
-    };
-    const w = open(1, [0n, 1n], "city", 0n, 100n);
-    const e = open(2, [1n, 0n], "city", 1n, 200n);
-    const lib = open(4, [1n, 0n], "library", 0n, 300n);
-    const cityGroups = (annex = e) => [
-      [[["ward", "voter"]], 1n, [0n, 1n], w],
-      [[["annex", "voter"]], 1n, [1n, 0n], annex],
-    ];
-    const libraryGroups = [[[["ward", "voter"]], 1n, [1n, 0n], lib]];
-    const count = (id: string, groups: Value[], previous?: Signed) =>
-      row(
-        "count-row",
-        [id, "sum", groups, fingerprints(previous ? [...stream, ...pairBytes(previous)] : stream)],
-        [id, "sum"],
-        authority.record,
-        hk,
+    for (const alternate of [false, true]) {
+      const voting = close("voting", after, alternate ? [] : fingerprints(votingStream));
+      const nonceOffset = alternate ? 300n : 0n;
+      const prior = [...after, voting.entry];
+      const root = treeHash(prior);
+      const priorStream = [...votingStream, ...pairBytes(voting)];
+      const canvass = close("canvass", prior, fingerprints(priorStream));
+      const entries = [...prior, canvass.entry];
+      const stream = [...priorStream, ...pairBytes(canvass)];
+      const open = (part: number, marks: bigint[], id: string, index: bigint, nonce: bigint) => {
+        const aggregate = columns(item(parts, part), marks, id).flatMap(({ alpha, beta }) => [
+          W.point(alpha),
+          W.point(beta),
+        ]);
+        return sharesFor(aggregate, root, nonceOffset + nonce, id, index);
+      };
+      const w = open(1, [0n, 1n], "city", 0n, 100n);
+      const e = open(2, [1n, 0n], "city", 1n, 200n);
+      const lib = open(4, [1n, 0n], "library", 0n, 300n);
+      const cityGroups = (annex = e) => [
+        [[["ward", "voter"]], 1n, [0n, 1n], w],
+        [[["annex", "voter"]], 1n, [1n, 0n], annex],
+      ];
+      const libraryGroups = [[[["ward", "voter"]], 1n, [1n, 0n], lib]];
+      const count = (id: string, groups: Value[], previous?: Signed) =>
+        row(
+          "count-row",
+          [
+            id,
+            "sum",
+            groups,
+            fingerprints(previous ? [...stream, ...pairBytes(previous)] : stream),
+          ],
+          [id, "sum"],
+          authority.record,
+          hk,
+        );
+      const city = count("city", cityGroups());
+      const librarySecond = count("library", libraryGroups, city);
+      const finish = (a: Signed, b: Signed) => note([...entries, a.entry, b.entry]);
+      const closes = [note(entries), ...pairBytes(voting), ...pairBytes(canvass)];
+      if (alternate) {
+        // 64–73: omit the optional voting fingerprint and rebuild the
+        // subsequent roots, signatures and proofs with fresh test nonces.
+        fields.push(
+          ...closes,
+          ...pairBytes(city),
+          ...pairBytes(librarySecond),
+          finish(city, librarySecond),
+        );
+        assert.equal(fields.length, 74);
+        continue;
+      }
+      // 37–43: witnessed closes and the two additional West parts.
+      fields.push(...closes, item(parts, 3), item(parts, 4));
+      const library = count("library", libraryGroups);
+      const citySecond = count("city", cityGroups(), library);
+      // Keep the second group's original factor, replacing just its proof.
+      const [i, factors] = item(e, 0);
+      const proof = item(item(w, 0)[1], 0)[1];
+      const copied = e.with(0, [i, factors.with(0, [item(factors, 0)[0], proof])]);
+      const badProof = count("city", cityGroups(copied), library);
+      const badOrder = count("city", cityGroups().toReversed(), library);
+      const duplicate = count("city", cityGroups(), city);
+      // 44–57: signed entry/body pairs. Each position has its own prefix
+      // fingerprint. 58–63: independent final checkpoints, including a
+      // stale second fingerprint and two distinct rows for the same contest.
+      fields.push(
+        ...[city, librarySecond, library, citySecond, badProof, badOrder, duplicate].flatMap(
+          pairBytes,
+        ),
       );
-    const city = count("city", cityGroups());
-    const library = count("library", libraryGroups);
-    const librarySecond = count("library", libraryGroups, city);
-    const citySecond = count("city", cityGroups(), library);
-    // Keep the second group's original factor, replacing just its proof.
-    const [i, factors] = item(e, 0);
-    const proof = item(item(w, 0)[1], 0)[1];
-    const copied = e.with(0, [i, factors.with(0, [item(factors, 0)[0], proof])]);
-    const badProof = count("city", cityGroups(copied), library);
-    const badOrder = count("city", cityGroups().toReversed(), library);
-    const duplicate = count("city", cityGroups(), city);
-    // 44–57: signed entry/body pairs. Each position has its own prefix
-    // fingerprint. 58–63: independent final checkpoints, including a
-    // stale second fingerprint and two distinct rows for the same contest.
-    fields.push(
-      ...[city, librarySecond, library, citySecond, badProof, badOrder, duplicate].flatMap(
-        pairBytes,
-      ),
-    );
-    const finish = (a: Signed, b: Signed) => note([...entries, a.entry, b.entry]);
-    fields.push(
-      finish(city, librarySecond),
-      finish(library, citySecond),
-      finish(library, badProof),
-      finish(library, badOrder),
-      finish(city, library),
-      finish(city, duplicate),
-    );
-    assert.equal(fields.length, 64);
+      fields.push(
+        finish(city, librarySecond),
+        finish(library, citySecond),
+        finish(library, badProof),
+        finish(library, badOrder),
+        finish(city, library),
+        finish(city, duplicate),
+      );
+      assert.equal(fields.length, 64);
+    }
+    // 74: refresh only the authorized witness line on the original final
+    // note. The checkpoint text and the intake signature stay byte-identical.
+    const { text, lines } = readNote(item(fields, 58));
+    const previous = item(lines, 1);
+    const time = Number(Buffer.from(previous.signature).readBigUInt64BE()) + 1;
+    const fresh = makeComposite(text, time, witnessName, witness.row.sign).line;
+    assert.deepEqual(fresh.id, previous.id);
+    assert.notDeepEqual(fresh.signature, previous.signature);
+    fields.push(printNote({ text, lines: lines.with(1, fresh) }));
+    assert.equal(fields.length, 75);
   } else if (closed) {
     function decision(
       target: Uint8Array,

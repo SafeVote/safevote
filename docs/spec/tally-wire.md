@@ -117,3 +117,31 @@ Match contests by identifier and use the pinned definition for labels.
 An empty contest has an empty group list. Report any unchecked algorithms
 to the caller. A successful recount does not validate those fingerprints.
 Use `make verify-tally` to replay the synthetic records and refusals.
+
+## Compare two completed records
+
+Run `safevote verify-agreement test DEFINITION_HEX ELECTION_HEX` (or
+`live`) with the same out-of-band pins as for a single recount. Supply a
+four-byte unsigned big-endian length for the first SVT1 packet, then that
+packet, then a second SVT1 packet ending at EOF. Each must contain 1 to
+16,777,216 bytes. The total budget is 33,554,436 bytes. The first packet
+is checked before the second. A malformed or invalid election returns its
+ordinary refusal before any comparison of signed histories.
+
+Lean compares the following in order, stopping at the first disagreement.
+
+| Required equality | Refusal |
+| --- | --- |
+| Original definition bytes | `log.definition-conflict` |
+| Original ordered entries through voting close inclusive and its signed body | `log.voting-conflict` |
+| Original ordered entries through canvass close inclusive and its signed body | `log.canvass-conflict` |
+| Complete ordered log including count rows | `log.tally-conflict` |
+
+Success returns `agreed <rootHex> <size>` and exit status 0. These are
+the final checkpoint's lowercase SHA-256 digest and decimal entry count.
+Failure returns `refuse <reason>` and exit status 1. Both lines end in LF.
+Different valid witness signatures on the same checkpoint are allowed.
+Each replay checks its attachments. The comparison uses the signed entries
+and the two close bodies, without requiring all other attachments to be
+byte-identical. Obtain each copy independently. A match cannot tell the
+caller whether either source withheld a newer record.

@@ -11,12 +11,8 @@ const { pin, election } = fixture;
 const args = ["test", pin, election];
 const fields = readFileSync("tests/fixtures/tally.txt", "utf8").trim().split(/\r?\n/);
 const raw = (index: number) => Buffer.from(item(fields, index), "base64");
-function run(input: Buffer, status: number, parameters = args): string {
-  const child = runPublicVerifier(
-    ".lake/build/bin/safevote",
-    ["verify-tally", ...parameters],
-    input,
-  );
+function run(input: Buffer, status: number, parameters = args, command = "verify-tally"): string {
+  const child = runPublicVerifier(".lake/build/bin/safevote", [command, ...parameters], input);
   if (child.error) throw child.error;
   const output = child.stdout.toString();
   assert.equal(child.status, status, child.stderr.toString() + output);
@@ -106,4 +102,63 @@ for (const [label, packet, reason] of districts.refusals)
   assert.equal(run(packet, 1, trusted), "refuse " + reason, label);
 console.log(
   "Both contest orders matched the signed district election. Cross-group and history substitutions refused.",
+);
+
+function pair(left: Buffer, right: Buffer): Buffer {
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(left.length);
+  return Buffer.concat([length, left, right]);
+}
+function agree(bytes: Buffer, status = 1, parameters = args): string {
+  return run(bytes, status, parameters, "verify-agreement");
+}
+const originalRoot = Buffer.from(
+  treeHash([...Array.from({ length: 11 }, (_, i) => i + 9), 38, 96, 103].map(raw)),
+).toString("hex");
+assert.equal(agree(pair(fixture.valid, fixture.valid), 0), `agreed ${originalRoot} 14`);
+assert.equal(
+  agree(pair(districts.valid, districts.valid), 0, trusted),
+  `agreed ${rootOf([...prior, 40, 44, 46])} 15`,
+);
+const alternatePrefix = [...prior.slice(0, -1), 65];
+assert.deepEqual(JSON.parse(run(districts.alternateVoting, 0, trusted)), {
+  root: rootOf([...alternatePrefix, 67, 69, 71]),
+  size: 15,
+  canvassRoot: rootOf(alternatePrefix),
+  counted: 2,
+  votingUnknown: [],
+  canvassUnknown: [],
+  contests: [city, library],
+});
+assert.notDeepEqual(districts.valid, districts.freshWitness);
+for (const [left, right] of [
+  [districts.valid, districts.freshWitness],
+  [districts.freshWitness, districts.valid],
+] as const)
+  assert.equal(agree(pair(left, right), 0, trusted), `agreed ${rootOf([...prior, 40, 44, 46])} 15`);
+const damaged = Buffer.from(districts.freshWitness);
+const note = Buffer.from(item(entries, 74), "base64");
+const start = damaged.indexOf(note);
+assert(start >= 0);
+const offset = start + note.length - 8;
+damaged[offset] = damaged[offset] === 65 ? 66 : 65;
+assert.equal(agree(pair(districts.valid, damaged), 1, trusted), "refuse log.signature");
+for (const [left, right, parameters, reason] of [
+  [districts.valid, districts.alternateVoting, trusted, "log.voting-conflict"],
+  [fixture.valid, fixture.empty, args, "log.canvass-conflict"],
+  [districts.valid, districts.reordered, trusted, "log.tally-conflict"],
+  [fixture.valid, fixture.wrongTotal, args, "tally.combine"],
+  [fixture.valid, fixture.valid.subarray(0, -1), args, "invalid-wire"],
+  [fixture.valid, Buffer.alloc(0), args, "invalid-wire"],
+  [fixture.valid, Buffer.alloc(16 * 1024 * 1024 + 1), args, "limits.exceeded"],
+] as const) {
+  assert.equal(agree(pair(left, right), 1, parameters), "refuse " + reason);
+  assert.equal(agree(pair(right, left), 1, parameters), "refuse " + reason);
+}
+assert.equal(agree(pair(fixture.valid, fixture.valid), 1, ["test", pin, pin]), "refuse lock.code");
+assert.equal(agree(Buffer.alloc(3)), "refuse invalid-wire");
+assert.equal(agree(Buffer.alloc(5, 255)), "refuse invalid-wire");
+assert.equal(agree(Buffer.alloc(32 * 1024 * 1024 + 5)), "refuse limits.exceeded");
+console.log(
+  "Signed views agreed or identified the first differing close or count in both directions.",
 );

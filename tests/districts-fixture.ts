@@ -10,17 +10,19 @@ export function districtsFixture(): {
   election: string;
   valid: Buffer;
   reordered: Buffer;
+  alternateVoting: Buffer;
+  freshWitness: Buffer;
   refusals: [string, Buffer, string][];
 } {
   const fields = readFileSync("tests/fixtures/districts.txt", "utf8").trim().split(/\r?\n/);
-  assert.equal(fields.length, 64);
+  assert.equal(fields.length, 75);
   const raw = (index: number) => Buffer.from(item(fields, index), "base64");
-  const packet = (checkpoint: number, a: number, b: number) =>
+  const packet = (checkpoint: number, a: number, b: number, canvass = 37) =>
     frameElection(raw, {
-      canvass: 37,
+      canvass,
       checkpoint,
-      end: [38, 40],
-      bodies: [39, 41],
+      end: [canvass + 1, canvass + 3],
+      bodies: [canvass + 2, canvass + 4],
       first: [42],
       second: [43],
       counts: [a, a + 1, b, b + 1],
@@ -30,6 +32,8 @@ export function districtsFixture(): {
     election: raw(2).toString("hex"),
     valid: packet(58, 44, 46),
     reordered: packet(59, 48, 50),
+    alternateVoting: packet(73, 69, 71, 64),
+    freshWitness: packet(74, 44, 46),
     refusals: [
       ["copied group proof", packet(60, 48, 52), "proof.share"],
       ["reversed groups", packet(61, 48, 54), "tally.group"],

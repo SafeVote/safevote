@@ -1,4 +1,5 @@
 import SafeVote.Format2.TallyWire
+import SafeVote.Format2.Agreement
 import SafeVote.Format2.Tally
 import Lean.Data.Json
 
@@ -24,15 +25,33 @@ private def contest (c : Tally.Result) : Json :=
 private def pin (bytes : Bytes) : Check Digest :=
   if h : bytes.size = 32 then .ok ⟨bytes,h⟩ else .error "invalid-arguments"
 
+private def limits : Definition.Caps := ⟨256,1024,2048,4294967295,0,16384⟩
+
+/-- Each view has one witnessed tally, derived from its own packet under
+    the caller's mode and pins. No host-supplied intermediate verdicts. -/
+structure View (mode : Definition.Mode) (expected code : Digest) where
+  raw : Bytes
+  base : Lifecycle.Input
+  suffix : TallyLog.Input
+  definition : Definition.Checked limits mode expected raw
+  closed : Lifecycle.Checked definition code base
+  tally : Tally.Checked closed suffix
+
+def read (mode : Definition.Mode) (expected code : Digest) (input : Bytes) :
+    Check (View mode expected code) := do
+  let (raw,base,suffix) ← TallyWire.read input
+  let d ← Definition.read limits mode expected raw
+  let closed ← Lifecycle.verify d code base
+  let tally ← Tally.verify closed suffix
+  return ⟨raw,base,suffix,d,closed,tally⟩
+
 def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
   require (mode ≤ 1) "invalid-arguments"
   let expected ← pin definitionPin
   let code ← pin electionCode
-  let (raw,base,suffix) ← TallyWire.read input
-  let d ← Definition.read ⟨256,1024,2048,4294967295,0,16384⟩
-    (if mode == 0 then .test else .live) expected raw
-  let closed ← Lifecycle.verify d code base
-  let tally ← Tally.verify closed suffix
+  let view ← read (if mode == 0 then .test else .live) expected code input
+  let closed := view.closed
+  let tally := view.tally
   let final := tally.anchored.log.checkpoint
   return (Json.mkObj [
     ("root", toJson (Hash.Sha256.Hex.encode final.root)), ("size", toJson final.size),
@@ -41,6 +60,27 @@ def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check Str
     ("canvassUnknown", toJson closed.canvassUnknown),
     ("contests", toJson (tally.results.map contest))]).compress
 
+/-- Both public packets are verified independently. A comparison is
+    meaningful only after every check succeeds under the same trust pins.
+    Each input has its own SVT1 budget. -/
+def agreement (mode : UInt32) (definitionPin electionCode input : Bytes) :
+    Check String := do
+  require (mode ≤ 1) "invalid-arguments"
+  let expected ← pin definitionPin
+  let code ← pin electionCode
+  let max := TallyWire.maxBytes
+  require (input.size ≤ 4 + 2 * max) "limits.exceeded"
+  require (input.size ≥ 4) "invalid-wire"
+  let length := HistoryWire.word input 0
+  require (length > 0 && 4 + length < input.size) "invalid-wire"
+  require (length ≤ max && input.size - (4 + length) ≤ max) "limits.exceeded"
+  let kind := if mode == 0 then Definition.Mode.test else Definition.Mode.live
+  let left ← read kind expected code (input.extract 4 (4 + length))
+  let right ← read kind expected code (input.extract (4 + length) input.size)
+  let _ ← Agreement.verify left.tally right.tally
+  let final := left.tally.anchored.log.checkpoint
+  return s!"agreed {Hash.Sha256.Hex.encode final.root} {final.size}"
+
 /-- The bridge prepends the two external pins to the public packet. -/
 @[export safevote_lean_tally_v1]
 def reply (mode : UInt32) (input : Bytes) : String :=
@@ -48,6 +88,15 @@ def reply (mode : UInt32) (input : Bytes) : String :=
   else if input.size > 64 + TallyWire.maxBytes then "refuse limits.exceeded"
   else
     match check mode (input.extract 0 32) (input.extract 32 64) (input.extract 64 input.size) with
+    | .ok result => result
+    | .error reason => "refuse " ++ reason
+
+@[export safevote_lean_agreement_v1]
+def compareReply (mode : UInt32) (input : Bytes) : String :=
+  if input.size < 64 then "refuse invalid-wire"
+  else if input.size > 68 + 2 * TallyWire.maxBytes then "refuse limits.exceeded"
+  else
+    match agreement mode (input.extract 0 32) (input.extract 32 64) (input.extract 64 input.size) with
     | .ok result => result
     | .error reason => "refuse " ++ reason
 

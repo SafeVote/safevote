@@ -781,6 +781,30 @@ The [generator](../tests/generate-views.ts) uses public test secrets.
 This bounded, unamended integer profile establishes neither freshness nor
 private eligibility. A complete proof from bytes to results remains open.
 
+### Agreement between completed records
+
+[Agreement.verify](../SafeVote/Format2/Agreement.lean) compares two checked
+tallies indexed by the same mode, definition digest and election code.
+[The reader](../SafeVote/Format2/TallyReport.lean) replays each complete
+[SVT1 packet](spec/tally-wire.md#compare-two-completed-records) before comparison.
+`agrees_iff` proves acceptance exactly when all six equalities hold.
+Agreement is reflexive, symmetric and transitive. For two verified inputs,
+`verify_error_iff` characterizes the first conflicting stage and
+`verify_error_symm` preserves that reason when exchanging the records.
+A parsing or replay failure on one side can precede comparison.
+
+`Matches.closes` proves equality of both decoded signed closes.
+`Matches.checkpoints` proves equal tree sizes and roots at the witnessed
+canvass and final checkpoints. These conclusions follow from equality
+of the original bytes and deterministic computation. They need no hash
+collision assumption. They make no claim about freshness, source
+independence or private eligibility.
+
+The [tests](../tests/test_tally.ts) distinguish a different signed voting
+close with equal totals, different canvass decisions, and the same
+contests published in opposite orders. They accept a fresh valid witness
+signature over unchanged history and refuse a damaged signature.
+
 ### Pinned definition and rules
 
 [Definition.read](../SafeVote/Format2/Definition.lean) takes the expected
