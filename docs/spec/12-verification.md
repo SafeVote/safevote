@@ -73,7 +73,7 @@ of the table.
 | `ballot.state` | a ballot's `state` is not the number of `definition-amend` entries before it |
 | `ballot.credential` | a ballot's `credentialId` is not the current credential of its handle |
 | `credential.webauthn` | a `webauthn-*` assertion fails to verify |
-| `ballot.signature` | the voting-key signature over the tracker fails |
+| `ballot.signature` | the signature of the voter's credential on a ballot header fails |
 | `ballot.style` | `styleId` is not the style of the handle's roll leaf, or the ballot's contests are not those of the style |
 | `ballot.part` | a part does not hash to the header's `partDigest`, or names another contest |
 | `ballot.column-count` | a part's column count differs from the style's |
@@ -191,8 +191,8 @@ step, its claim, its counts, and pass or the code.
    the definition and eligibility outcomes are authorised, and the version of
    the definition at every position of the log is known.
 10. **Ballots.** For each ballot entry: the handle is on the roll, the state
-    is the one in force, the credential is its current one, the signature
-    over the tracker verifies, the style and the parts match the version of
+    is the one in force, the credential is its current one, its signature
+    on the header verifies, the style and the parts match the version of
     the definition at that state, and every selection and limit proof holds
     ([chapter 6](06-ballot.md)) — each ballot is a well-formed encrypted ballot
     of a listed voter, encrypting marks within the contest's rules, and is

@@ -257,12 +257,10 @@ roll-leaf = [handle: oct32, credentialId: digest, styleId: token,
              unitId: token, category: token, regCommit: digest]
 
 ; A credential binds a public key of a registered type. Its id is its body
-; digest. The default voter type is a hybrid voting key derived from the
-; output of the passkey's prf extension (see 05 and 15); a platform-signature
-; type is also registered.
-; PENDING(voter-credential): the concrete hybrid algorithms of the default
-; voter type and the COSE algorithm set of the platform-signature type are
-; fixed by the post-quantum and hybrid study.
+; digest. Registered ctypes (05-roll-credentials.md, 5.3): "voter-hybrid-prf"
+; and "voter-hybrid", whose pub is a key of sigtype "mldsa65-p384", and
+; "webauthn-es256". Which of them an election admits is declared in
+; policy.credentialTypes; there is no default.
 credential = [ctype: token, pub: bstr,
               rpIdHash: opt<digest>]     ; rpIdHash present for platform types
 

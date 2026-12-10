@@ -20,7 +20,9 @@ contest. The header (`ballot-header`, [schema](schema.cddl)) is
   style.
 - `parts` is the list of `[contestId, partDigest]` pairs, in the definition's
   contest order.
-- `signature` is the voting-key signature over the
+- `signature` is the signature of the voter's credential
+  ([§5.3](05-roll-credentials.md)): for a hybrid type over the header's
+  signing input, for a platform type an assertion whose challenge is the
   [tracker](03-context-hashing.md#34-the-tracker). The tracker is the id of
   the header: the hash of everything above under the election code. It fixes
   every part.
@@ -259,10 +261,11 @@ Two limits follow and are stated, not hidden:
    altogether. `sv2-int4096-sha256` is outside both bounds on that profile and
    suits a phone only for a short ballot.
 2. **The device's arithmetic is not constant-time.** A browser client computes
-   on the script engine's big integers, whose running time depends on the
-   values. The nonces of a ballot's encryption and, where the browser has no
-   ML-DSA of its own, the lattice part of the voter's signing key
-   ([§5.3](05-roll-credentials.md)) are computed that way. A program that can
+   the group arithmetic on the script engine's big integers, whose running
+   time depends on the values, and no script code is promised to run in
+   constant time. The nonces of a ballot's encryption are handled that way,
+   and so is the lattice part of the voter's signature where the browser has
+   no ML-DSA of its own ([§5.3](05-roll-credentials.md)). A program that can
    time the device's work closely may learn something about them; how much is
    not measured.
 

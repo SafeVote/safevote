@@ -85,10 +85,13 @@ standards as their designers upgrade them and defines no second standard
 beside them. Shape (b) rests today on ES256 (P-256) alone and makes the
 verifier parse a WebAuthn assertion: the authenticator data and the JSON
 `clientDataJSON` whose hash is signed (WebAuthn Level 3, §6.1 and §7.2). Shape
-(a)'s vote signature is our hybrid, answering both adversaries, with nothing
-more for the voter to do. **Choice:** (a) is the default; (b) is registered as
-`webauthn-<cose-alg>` under the platform-credential exception, assessed in
-[§13.5](13-trust.md#135-the-platform-credential-exception-assessed).
+(a)'s vote signature is the hybrid of [§5.2](05-roll-credentials.md),
+answering both adversaries, with nothing more for the voter to do. **Choice:**
+both are registered, (a) as `voter-hybrid-prf` and `voter-hybrid`, (b) as
+`webauthn-<name>` under the platform-credential exception, assessed in
+[§13.8](13-trust.md#138-platform-algorithms-on-the-voters-side). Which of
+them an election admits, and in which order, is declared in
+`policy.credentialTypes`; the format sets no default.
 
 **Where the key lives.** (1) Generate the key, wrap it under a key derived
 from the `prf` output and keep the wrapped copy in the browser's storage, as
@@ -157,12 +160,16 @@ ECDSA key from random bits (Appendix A.2.1). A derived key is therefore
 outside the approved key-generation modes of both, and
 [§5.3](05-roll-credentials.md) says so.
 
-**Choice.** Derive (2). The default credential `voter-hybrid-prf` computes its
+**Choice.** Derive (2). The credential type `voter-hybrid-prf` computes its
 key from the `prf` output and stores nothing. A browser or authenticator
-without the extension falls back, in this order, to another device of the
-voter that has it, to a `voter-hybrid` credential in a passphrase-protected
-file, and, where the policy admits it, to a `webauthn-*` credential.
-PENDING(voter-credential), capped by PENDING(comfort-thresholds).
+without the extension leaves the voter, in this order, another device that
+has it, a `voter-hybrid` credential in a passphrase-protected file, and,
+where the policy admits it, a `webauthn-*` credential. Both hybrid types sign
+with `mldsa65-p384`; where a browser has no ML-DSA the client computes that
+part in script, with the exposure stated in
+[§5.3](05-roll-credentials.md). What stays open is
+PENDING(voter-credential): the pinned script implementation and its review,
+and a test on devices that the `prf` output is the same on each.
 
 ## D5. Encoding
 
@@ -238,9 +245,10 @@ SLH-DSA at the same levels (ECCG ACM 3.0, note 53). RFC 10073 (November 2026)
 defines composite signatures of ML-DSA with a traditional algorithm, among
 them ML-DSA-65 with ECDSA on P-384, and states their limits: no strong
 unforgeability, and no reuse of component keys (§9.2.2, §9.3). It defines
-no composite of three. No browser offers SLH-DSA; Node 26 signs with
-SLH-DSA-SHA2-192s in about 0.4 seconds and verifies in 0.3 milliseconds
-*(measured: Node 26.12, one thread of an Apple M5 Max laptop)*.
+no composite of three. SLH-DSA is in neither browser engine's cryptography
+interface *(measured: Chromium 158 and the WebKit 27.2 build of Playwright)*;
+Node 26 signs with SLH-DSA-SHA2-192s in about 0.4 seconds and verifies in 0.3
+milliseconds *(measured: Node 26.12, one thread of an Apple M5 Max laptop)*.
 
 **Choice.** Two types ([§5.2](05-roll-credentials.md)). `mldsa65-p384` is the
 RFC's composite, used for every row an official role signs often, every line

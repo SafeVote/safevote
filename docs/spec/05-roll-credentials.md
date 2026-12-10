@@ -206,10 +206,11 @@ Every other row, every line of a checkpoint, and every answer of the intake is
 signed with a row key; the intake holds a row key only. A voter's own key is
 of class `row`.
 
-No browser offers SLH-DSA in its cryptography interface, so a record key is
-used where it can be computed natively: by the issuer's and the reviewer's
-signing tools, the witness, the canvass tool and the guardian tool, all of
-which run outside a browser. Signing with the three-part type takes about
+SLH-DSA is not in the browsers' cryptography interface *(measured, 9 December
+2026: neither Chromium 158 nor the WebKit 27.2 build of Playwright offers
+it)*, so a record key is used where it can be computed natively: by the
+issuer's and the reviewer's signing tools, the witness, the canvass tool and
+the guardian tool, all of which run outside a browser. Signing with the three-part type takes about
 0.4 seconds and verifying under a millisecond; the two-part type takes about a
 millisecond to sign and half a millisecond to verify *(measured: Node 26.12,
 one thread of an Apple M5 Max laptop)*. No role signs a record row in a
@@ -243,30 +244,56 @@ Its id is its body digest, and a roll leaf or an amendment names it by that id.
 
 The voter's side has an **exception** to §5.2: a platform credential of the
 voter (WebAuthn, a phone's secure hardware) is taken as the platform provides
-it. `sv2` does not specify a second key or a co-signature of our own beside a
-platform credential, and does not specify a variant of any platform standard. A
-platform-signature credential type names its algorithm by its COSE identifier,
-so a new platform algorithm is a registry entry, not a format change. The bar on
-the voter's side is that nothing require more than a current phone and browser
-can do and nothing cost the voter comfort: no extra prompt, no second file or
-secret to keep, no wait the voter would notice.
+it. `sv2` does not specify a second key or a co-signature of its own beside a
+platform credential, and does not specify a variant of any platform standard.
+The bar on the voter's side is that nothing require more than a current phone
+and browser can do and nothing cost the voter comfort: no extra prompt, no
+second file or secret to keep, no wait the voter would notice. The numbers
+are in [§6.9](06-ballot.md).
 
-| `ctype` | what signs the tracker | basis | default? |
+| `ctype` | what signs a ballot | where the key is | rests on |
 | --- | --- | --- | --- |
-| `voter-hybrid-prf` | a hybrid voting key of our own, **derived** from the output of the WebAuthn `prf` extension of the voter's passkey, so that it exists wherever the passkey does and nothing is stored; user verification required | our hybrid type (answers both adversaries); the key is as well kept as the passkey | **yes**, in the browser |
-| `voter-hybrid` | the same hybrid voting key, generated on the device and held by a native platform key store or in a file protected by a passphrase | our hybrid type | native clients; the fallback without `prf` |
-| `webauthn-<cose-alg>` | the passkey's own WebAuthn assertion, with the tracker as the challenge | the platform's algorithm (the exception) | no |
+| `voter-hybrid-prf` | a key of the type `mldsa65-p384` (§5.2) | **derived** at each use from the output of the WebAuthn `prf` extension of the voter's passkey, with user verification; nothing is stored | the hybrid signature, which answers both adversaries; the passkey and its provider |
+| `voter-hybrid` | the same | generated on the device and held by a native key store, or in a file protected by a passphrase | the hybrid signature; the device, or the file and its passphrase |
+| `webauthn-es256` | the passkey's own WebAuthn assertion, with the tracker as the challenge | in the authenticator | ECDSA on P-256 alone: the exception |
 
-`webauthn-es256` is the only concrete `webauthn-*` member today; it rests on
-P-256, which the exception permits, and it strengthens by itself when the
-platforms ship a post-quantum or larger passkey algorithm — then
-`webauthn-<new-alg>` is a new COSE registry entry, nothing in the format
-changes. `rpIdHash` (the SHA-256 of the relying-party id) is declared in the
-credential for a `webauthn-*` type and checked by the verifier; it is absent for
-the two hybrid types, whose passkey, where used, only yields the key and is not
-itself the voting key.
+**No default.** `policy.credentialTypes` lists the types an election admits,
+in the order a client prefers them: a client uses the first listed type that
+the voter's device supports. A credential of a type that is not listed is
+refused (`credential.type`). What each type rests on is compared in
+[§13.7](13-trust.md) and, for the platform's algorithms,
+[§13.8](13-trust.md#138-platform-algorithms-on-the-voters-side).
 
-### The default: a key derived from the passkey
+For the two hybrid types `pub` is the 2,049-byte public key of §5.2 and
+`rpIdHash` is absent: the passkey, where one is used, only yields the key and
+is not itself the voting key. The signature of a ballot header or of an
+`affidavit-commit` is the two-part signature of §5.2 over the row's signing
+input, with the row's type token as the label of its context. For a
+`webauthn-*` type `pub` is the credential's public key, `rpIdHash` is the
+SHA-256 of the relying-party id, declared in the credential and checked by the
+verifier, and the signature is the assertion; the verifier parses the
+authenticator data and the client data whose hash the authenticator signed
+(WebAuthn Level 3, §6.1 and §7.2).
+
+**Admitting a `webauthn-*` type.** The token is `webauthn-` and the
+algorithm's name in the IANA registry of COSE algorithms, in lower case. An
+entry is registered when the registry recommends the algorithm the identifier
+denotes, a platform passkey provider issues credentials with it, and verifier
+test vectors exist. No entry is registered for an RSA algorithm
+([decision record](15-decisions.md#d7-no-rsa)), for RS1 or for secp256k1.
+
+One entry meets the rule today, `webauthn-es256`: COSE identifier −7, ECDSA on
+P-256 with SHA-256. The registry marks the name ES256 as deprecated in favour
+of the fully specified ESP256 (−9), which it recommends, while WebAuthn Level
+3 asks relying parties to request −7 and says that within WebAuthn the two
+"represent the same thing"; the entry is the algorithm under the identifier
+passkeys carry. Because no RSA entry exists, an authenticator that offers
+only RS256 cannot be used with this type. Chromium's guidance for relying
+parties notes that "`RS256` is necessary for compatibility with Microsoft
+Windows platform authenticators"; a voter with such a device uses a hybrid
+type.
+
+### `voter-hybrid-prf`: a key derived from the passkey
 
 The key of `voter-hybrid-prf` is not generated and stored. It is computed, each
 time it is needed, from the passkey:
@@ -284,13 +311,15 @@ time it is needed, from the passkey:
    (RFC 5869).
 3. Each part of the hybrid key is derived from `prk` under its own label:
    `HKDF-Expand(prk, "sv2/voter-key" ‖ 0x00 ‖ type ‖ 0x00 ‖ part, L)`, where
-   `type` is the signature type's token (§5.2) and `part` names the part.
-   - The lattice part takes L = 32 bytes as the seed ξ of
+   `type` is the signature type's token, `mldsa65-p384`, and `part` is
+   `mldsa` or `ecdsa`.
+   - The part `mldsa` takes L = 32 bytes as the seed ξ of
      `ML-DSA.KeyGen_internal(ξ)` (FIPS 204, Algorithm 6).
-   - The curve part takes L = 8 bytes more than the byte length of the curve
-     order n, and the private scalar is `d = (c mod (n − 1)) + 1` for the
-     output read as a big-endian integer c (the conversion of FIPS 186-5,
-     Appendix A.4.1, which Appendix A.2.1 uses for key generation).
+   - The part `ecdsa` takes L = 56 bytes, 8 more than the byte length of the
+     order n of P-384, and the private scalar is `d = (c mod (n − 1)) + 1`
+     for the output read as a big-endian integer c (the conversion of
+     FIPS 186-5, Appendix A.4.1, which Appendix A.2.1 uses for key
+     generation).
 4. The client compares the derived public key with the credential the roll
    holds for the handle. It signs only if they are equal.
 
@@ -322,30 +351,41 @@ another of their devices that holds the passkey and offers the extension; a
 passphrase-protected file, enrolled at the start or put in place of the first
 by a roll amendment (§5.4); and, only where `policy.credentialTypes` admits it,
 a `webauthn-*` credential, which needs no extension. The second costs the voter
-a file and a passphrase to keep, which is why it is the fallback and not the
-default.
+a file and a passphrase to keep.
 
-**The decision.** The default is `voter-hybrid-prf`. Reasoning, recorded in
-full in the [decision record](15-decisions.md#d4-voter-credential): the threat
-model requires the voter's vote signature to withstand both classical erosion
-of today's sizes and discrete-log/factoring becoming easy; only a hybrid of our
-own meets that today, and a key derived from the passkey costs the voter
-nothing beyond the passkey gesture (no second secret, no file, no noticeable
-wait; the concrete hybrid algorithms are PENDING(voter-credential), capped by
-PENDING(comfort-thresholds)). The passkey's own signature (`webauthn-es256`)
-gives the best comfort and hardware binding but rests on P-256 until the
-platforms move and forces the verifier to parse a WebAuthn assertion
-(`authenticatorData` and the JSON `clientDataJSON`, reintroducing JSON into the
-verified path); it is registered so a jurisdiction may choose it and so platform
-upgrades are free, but it is not the default. Choosing it also means the ballot
-signature is a passkey signature, which conflicts with the glossary line "A
-passkey is never the voting key"; amending that public term is left to the owner
-([chapter 15](15-decisions.md#left-to-the-owner)).
+### Where the browser has no ML-DSA
 
-PENDING(voter-credential): the concrete hybrid algorithms of `voter-hybrid` and
-`voter-hybrid-prf`, and the COSE algorithm set admitted for `webauthn-*`, are
-fixed by the post-quantum and hybrid study, which is collecting what FIDO, W3C,
-the COSE registry and the platform vendors publish.
+ML-DSA is in the cryptography interface of some browser engines and not of
+others; ECDSA on P-384 is in both *(measured, 9 December 2026: Chromium 158
+offers ML-DSA-44, -65 and -87 through the Web Cryptography interface; the
+WebKit 27.2 build of Playwright offers none)*. Where it is missing, a client
+computes the ML-DSA part of the signature in script. Three things are stated
+about that:
+
+- **It is fast enough.** One ML-DSA-65 signature in script takes 12 to 14
+  milliseconds in WebKit and 29 to 46 milliseconds in Chromium on the
+  reference low profile, inside the 0.1-second bound of
+  [§6.9](06-ballot.md) *(measured: the same date and machine, with the
+  library @noble/post-quantum 0.7.1; WebKit cannot be slowed and was measured
+  at full speed)*.
+- **It is not constant-time**, and this specification does not rely on its
+  being so ([§6.9](06-ballot.md), limit 2).
+- **The hybrid bounds the consequence.** A flaw or a leak in the script half
+  leaves the P-384 half, which the browser computes itself, at full strength.
+  The intake verifies both parts before it admits a ballot, so a wrong
+  signature is refused when it is cast and not found later.
+
+PENDING(voter-credential): which script implementation of ML-DSA-65 a client
+pins where the browser has none, and its review; and a test, on two devices of
+each passkey provider, that the `prf` output is the same on both, which the
+comparison of step 4 relies on to be a convenience and not an obstacle. The
+types, the derivation and the admission rule above are fixed.
+
+**A public term.** With a `webauthn-*` type the ballot's signature is a
+passkey signature. The [glossary](../glossary.md) says "A passkey is never the
+voting key", which holds for the two hybrid types and not for this one; the
+wording of that public term is outside this specification
+([chapter 15](15-decisions.md#outside-this-specification)).
 
 ## 5.4 Roll amendments
 

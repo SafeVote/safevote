@@ -161,9 +161,10 @@ tracker = H("id", H_K, "ballot-header", version,
             [voterTag, credentialId, state, revision, styleId, parts])
 ```
 
-where `parts` is the list of `[contestId, partDigest]` pairs. The voting-key
-signature in the header is over the tracker and is not part of it, so two
-valid signatures on one ballot are one ballot. Because each `partDigest` is the
+where `parts` is the list of `[contestId, partDigest]` pairs. The voter's
+signature in the header is made over the bytes the tracker is the digest of
+([§5.2](05-roll-credentials.md)) and is not part of the tracker, so two valid
+signatures on one ballot are one ballot. Because each `partDigest` is the
 body digest of a ballot part ([chapter 6](06-ballot.md)), the tracker fixes
 every part: an accepted tracker determines the whole ballot or exhibits a hash
 collision. The receipt and the cast-as-intended check
