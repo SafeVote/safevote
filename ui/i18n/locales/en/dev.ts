@@ -56,7 +56,7 @@ export const en = {
   "failure.silent.detail":
     "Nothing answered at this address. See whether {command} is still running in its terminal. If it stopped, run it again and open the new link.",
   "failure.crashed.detail":
-    "The service stopped while it worked on this step. It does not report whether one of its checks failed or its own code did. Look at the terminal that runs {command}.",
+    "The service could not complete this step. Look at the terminal that runs {command}.",
   "failure.bug.title": "The rehearsal itself failed",
   "failure.bug.body":
     "The page’s own code threw an error. This is a bug in the rehearsal, not a verification result. No check ran to the end.",
@@ -95,6 +95,8 @@ export const en = {
     "The service is still working on an earlier request. Wait a moment and try the step again.",
   "service.cast-rejected":
     "The intake service ran its own checks on the ballot and turned it down. They cover the signature, the voter list, the proofs, the revision and the deadline.",
+  "service.check-failed":
+    "The local service found a problem with the election evidence. Do not rely on this result. Check the reason in the terminal.",
   "service.conflict":
     "The service holds another state than this page expects. Another tab with the same link may have started over or closed the election.",
   "service.other":

@@ -45,6 +45,84 @@ class RequestError extends Error {
   }
 }
 
+// The shared intake and verifier report refusals as plain Errors. Keep the
+// recognized names explicit. A new error, a runtime exception or a database
+// fault is never evidence against a ballot. Never log an exception, URL,
+// header, path, packet or verifier output.
+const ballotChecks = new Set([
+  "unknown-key",
+  "invalid-envelope",
+  "invalid-voter-signature",
+  "revision-conflict",
+  "outside-window",
+  "invalid-ballot-shape",
+  "invalid-contest",
+  "wrong-contest-size",
+  "invalid-selection-proof",
+  "invalid-contest-proof",
+  "invalid-wire",
+  "invalid-hex",
+  "invalid-group-width",
+  "invalid-chunk",
+  "collection-limit",
+  "invalid-rsa-width",
+]);
+class BallotRefusal extends Error {}
+
+// During close the same ballot rules apply to rows read back from the board.
+const evidenceChecks = new Set([
+  ...ballotChecks,
+  "invalid-header",
+  "invalid-roll",
+  "incomplete-roll",
+  "invalid-admission",
+  "invalid-order",
+  "invalid-share",
+  "invalid-share-proof",
+  "invalid-share-set",
+  "duplicate-guardian",
+  "need-two-guardians",
+  "wrong-total-size",
+  "contest-total-mismatch",
+  "noncanonical-record",
+  "truncated-record",
+  "unexpected-row",
+  "wrong-record-stage",
+  "unexpected-recount",
+  "unexpected-tally",
+  "tampering-not-detected",
+  "election-pin-mismatch",
+  "roll-mismatch",
+  "wrong-intake-key",
+  "verifier-disagreement",
+  "invalid-quorum",
+  "invalid-receipt",
+  "wrong-total",
+  "frozen-board-changed",
+  "conflicting-close",
+]);
+const systemCodes = new Set(["ENOENT", "EACCES", "ENOSPC", "ERR_SQLITE_ERROR", "ETIMEDOUT"]);
+function ruleName(error: unknown): string {
+  return error instanceof Error && error.name === "Error" && !("code" in error)
+    ? error.message
+    : "";
+}
+
+function failure(step: string, error: unknown): { status: number; code: string } {
+  const name = ruleName(error);
+  const system =
+    error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "";
+  const report = (status: number, code: string, detail: string) => {
+    console.error(`SafeVote rehearsal: ${step} ${status} ${code} (${detail})`);
+    return { status, code };
+  };
+  if (error instanceof BallotRefusal) return report(422, "cast-rejected", error.message);
+  if (evidenceChecks.has(name)) return report(422, "check-failed", name);
+  if (name === "verifier-timeout" || name === "verifier-failure" || name === "verifier-unavailable")
+    return report(503, "verifier-unavailable", name);
+  return report(500, "rehearsal-failed", systemCodes.has(system) ? system : "unexpected-fault");
+}
+
 async function body(req: IncomingMessage): Promise<unknown> {
   if (req.headers["content-type"] !== "application/json")
     throw new RequestError(415, "content-type");
@@ -170,8 +248,10 @@ export async function startDev({ port = 0 }: { port?: number } = {}): Promise<De
         const receipt = await box.accept(input);
         run.receipts[Number(receipt[1])] = receipt;
         return receipt;
-      } catch {
-        throw new RequestError(400, "cast-rejected");
+      } catch (error) {
+        const name = ruleName(error);
+        if (ballotChecks.has(name)) throw new BallotRefusal(name);
+        throw error;
       } finally {
         box.close();
       }
@@ -201,11 +281,13 @@ export async function startDev({ port = 0 }: { port?: number } = {}): Promise<De
       res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
       res.end(JSON.stringify(value));
     }
+    let step = "request";
     try {
       if (req.headers.host !== host) throw new RequestError(403, "wrong-host");
       const path = req.url ?? "";
       const asset = assets.get(path);
       if (req.method === "GET" && asset) {
+        step = "asset";
         const bytes = readFileSync(new URL("../../build/web/" + asset, import.meta.url));
         const type = types.get(asset.slice(asset.lastIndexOf(".") + 1));
         res.writeHead(200, type === undefined ? {} : { "Content-Type": type });
@@ -223,6 +305,8 @@ export async function startDev({ port = 0 }: { port?: number } = {}): Promise<De
         throw new RequestError(403, "unauthorized");
       const input = await body(req);
       if (running || closing) throw new RequestError(409, "busy");
+      // The route allowlist above excludes arbitrary paths and query strings.
+      step = path;
       running = operate(path, input);
       try {
         send(200, await running);
@@ -232,9 +316,8 @@ export async function startDev({ port = 0 }: { port?: number } = {}): Promise<De
     } catch (error) {
       if (error instanceof RequestError) send(error.status, { error: error.message });
       else {
-        // The page is told only that the service failed. The cause belongs in this terminal.
-        console.error(error);
-        send(500, { error: "rehearsal-failed" });
+        const { status, code } = failure(step, error);
+        send(status, { error: code });
       }
     }
   }

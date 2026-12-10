@@ -1,9 +1,11 @@
 // Exercise the same local-only starter a contributor gets from make dev.
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { mock } from "node:test";
 import { startDev } from "../scripts/dev/server.ts";
 import { auditRecord } from "../remote/evidence.ts";
 import { audit } from "../remote/shared.ts";
@@ -349,7 +351,7 @@ try {
     "crashed",
     "The local service failed",
     "HTTP 500 · rehearsal-failed",
-    "The service stopped while it worked on this step. It does not report whether one of its checks failed or its own code did. Look at the terminal that runs make dev.",
+    "The service could not complete this step. Look at the terminal that runs make dev.",
   );
   assert.equal(await button(page, "Start over").count(), 0, "the first step is its own restart");
   await inspect(page, "developer service failure");
@@ -395,10 +397,57 @@ try {
   await page.getByLabel("Yes", { exact: true }).check();
   assert.equal(await page.locator("#choice-error").count(), 0);
 
+  // Exercise real intake failures before letting this packet through. An
+  // operational fault during acceptance must not look like a rejected vote.
+  const intake = join(app.directory, item(readdirSync(app.directory), 0), "intake");
+  const refuse = async (data: unknown, status: number, error: string): Promise<void> => {
+    const response = await post("cast", data);
+    assert.equal(response.status, status);
+    assert.deepEqual(await response.json(), { error });
+  };
+  async function failedCasts(packet: unknown): Promise<void> {
+    const diagnostics: unknown[][] = [];
+    const log = mock.method(console, "error", (...args: unknown[]) => {
+      diagnostics.push(args);
+    });
+    try {
+      await refuse([envelopeOf(packet)[0], "0".repeat(512)], 422, "cast-rejected");
+      const config = join(intake, "election.json");
+      const original = readFileSync(config);
+      try {
+        writeFileSync(
+          config,
+          JSON.stringify(["00".repeat(32), item(itemsOf(parse(original.toString())), 1)]),
+        );
+        await refuse(packet, 422, "check-failed");
+      } finally {
+        writeFileSync(config, original);
+      }
+      const db = new DatabaseSync(join(intake, "box.sqlite"));
+      try {
+        db.exec(
+          "CREATE TRIGGER fail_cast BEFORE INSERT ON admissions BEGIN SELECT RAISE(ABORT, 'private fault marker'); END",
+        );
+        await refuse(packet, 500, "rehearsal-failed");
+        db.exec("DROP TRIGGER fail_cast");
+      } finally {
+        db.close();
+      }
+    } finally {
+      log.mock.restore();
+    }
+    assert.deepEqual(diagnostics, [
+      ["SafeVote rehearsal: /api/cast 422 cast-rejected (invalid-voter-signature)"],
+      ["SafeVote rehearsal: /api/cast 422 check-failed (election-pin-mismatch)"],
+      ["SafeVote rehearsal: /api/cast 500 rehearsal-failed (ERR_SQLITE_ERROR)"],
+    ]);
+  }
+
   // A lost acknowledgement must resend the identical encrypted return.
   await page.route(
     "**/api/cast",
     async (route) => {
+      await failedCasts(parse(textOf(route.request().postData())));
       const accepted = await route.fetch();
       assert.equal(accepted.status(), 200);
       await route.abort();
@@ -517,6 +566,16 @@ try {
     "The code is the service’s reason. Search the repository for it to read the rule.",
   );
 
+  await answer("finish", 422, "check-failed");
+  await button(page, "Close and verify").click();
+  await stopped(
+    page,
+    "refused",
+    "The local service refused the request",
+    "HTTP 422 · check-failed",
+    "The local service found a problem with the election evidence. Do not rely on this result. Check the reason in the terminal.",
+  );
+
   // Something in between can answer for the service, without its code or its JSON.
   await page.route(
     "**/api/finish",
@@ -530,7 +589,7 @@ try {
     "crashed",
     "The local service failed",
     "HTTP 502",
-    "The service stopped while it worked on this step. It does not report whether one of its checks failed or its own code did. Look at the terminal that runs make dev.",
+    "The service could not complete this step. Look at the terminal that runs make dev.",
   );
 
   // A page that merely renders a server assertion would accept this response.
@@ -604,6 +663,7 @@ try {
       "/api/start",
       "/api/cast",
       "/api/cast",
+      "/api/finish",
       "/api/finish",
       "/api/finish",
       "/api/finish",
