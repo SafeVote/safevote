@@ -1,5 +1,0 @@
-["safevote-1","remote-last-authorized-model","demo-epoch",[
-  ["demo-epoch","credential-a","ballot-first"],
-  ["demo-epoch","credential-b","ballot-other"],
-  ["demo-epoch","credential-a","ballot-replacement"]
-]]

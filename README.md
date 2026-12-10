@@ -106,7 +106,7 @@ SafeVote’s own code uses the [MIT license](LICENSE). [Third-party components](
 | Work on the explainer film | `make video-preview` plays it and redraws as you edit. `make video` renders it. [Storyboard, shots and sound](video/README.md) |
 | Evaluate hosting | [AWS and PostgreSQL design](docs/hosting.md) · [Format 2 writer handoff](docs/hosting.md#format-2-writer-handoff) · [Login.gov sandbox boundary](docs/login-gov.md) |
 
-The [pure Lean core](SafeVote/) has no network, cloud or ledger dependencies. The default verifier implements the [Format 2 integer profile](docs/spec/README.md). `make build` adds diagnostics and a signature test driver. `make reference-test` builds the historical readers for regression tests. The [ElectionGuard context check](SafeVote/ElectionGuard/Context.lean) is a separate interoperability test. The [private cross-channel model](docs/reconciliation.md) checks competing returns and credential rotation separately from the public count.
+The [pure Lean core](SafeVote/) has no network, cloud or ledger dependencies. The default verifier implements the [Format 2 integer profile](docs/spec/README.md). `make build` adds diagnostics and a signature test driver. The [ElectionGuard context check](SafeVote/ElectionGuard/Context.lean) is a separate interoperability test. The [private cross-channel model](docs/reconciliation.md) checks competing returns and credential rotation separately from the public count.
 
 ### Research library
 

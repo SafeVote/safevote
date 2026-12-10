@@ -40,7 +40,9 @@ Run `lake build` for the Format 2 verifier, `.lake/build/bin/safevote`. The rehe
 
 The three executables built by `make build` are `safevote`, the test-only batch driver `safevote-diagnostics` and the signature driver `safevote-sig`. The poll package ships only `safevote`. Use `make diagnostics` for the CBOR, log and ballot-header batch tests. Run `make proofs` to build the full `SafeVote` library and replay its declarations in the Lean kernel.
 
-For the [archived JSON examples](wire.md), `make archive-cli` builds `safevote-archive`. For Format 1 records, `make reference-cli` builds `safevote-reference`. Both executables go in `.lake/build/bin/`. `make reference-test` builds both before running the reference checks. `make fuzz` builds `safevote-reference` automatically.
+Run `make research-test` for the [plaintext tally](../tests/TallyModel.lean) and the [Helios, ElectionGuard and ballot replacement models](../tests/ResearchModels.lean). These tests call Lean directly.
+
+For [Format 1 records](wire.md), `make reference-cli` builds `.lake/build/bin/safevote-reference`. Both `make reference-test` and `make fuzz` build that checker automatically.
 
 ## Pick a starting point
 

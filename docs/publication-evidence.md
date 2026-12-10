@@ -39,7 +39,7 @@ These are proposed requirements for a private protocol with external publication
 
 ## One revote shows the boundary
 
-Suppose the accepted commitments in positions 0, 1 and 2 are `A1`, `B1` and `A2`. In this synthetic example Alice cast twice and Bob once. Only the private model knows that `A1` and `A2` belong to one credential. The last-authorized rule gives the effective set `[B1, A2]`. [Corresponding executable model fixture](../examples/remote-last-authorized.json)
+Suppose the accepted commitments in positions 0, 1 and 2 are `A1`, `B1` and `A2`. Alice cast twice and Bob once. Only the [private model](../SafeVote/Remote.lean) knows that `A1` and `A2` belong to one credential. The last-authorized rule gives the effective set `[B1, A2]`. Run `make research-test` to check the [replacement rule in Lean](../tests/ResearchModels.lean).
 
 | What the auditor sees | Conclusion under the proposed contract |
 | --- | --- |

@@ -17,7 +17,7 @@ proofs: build
 archive:
 	python3 scripts/verify-archive.py
 
-test: proofs native archive verify reference-test engine-test sig-test signed-ballot-test format2-operator-test
+test: proofs native archive verify research-test reference-test engine-test sig-test signed-ballot-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -106,14 +106,16 @@ voter-session-test: node_modules/.safevote-stamp
 	node tests/test_hosted_voter_session.ts
 
 # The historical JSON readers are only needed for reference checks.
-.PHONY: archive-cli reference-cli reference-test
-archive-cli:
-	"$(LAKE)" build safevote-archive
+.PHONY: research-test reference-cli reference-test
+research-test:
+	"$(LAKE)" build SafeVote.Core SafeVote.Helios SafeVote.ElectionGuard.Context SafeVote.Remote SafeVote.JsonDecode
+	"$(LAKE)" env lean --run tests/TallyModel.lean
+	"$(LAKE)" env lean --run tests/ResearchModels.lean
 
 reference-cli:
 	"$(LAKE)" build safevote-reference
 
-reference-test: build archive-cli reference-cli node_modules/.safevote-stamp
+reference-test: build reference-cli node_modules/.safevote-stamp
 	"$(LAKE)" env lean tests/RecountLimits.lean
 	node tests/test_reference_limits.ts
 	python3 tests/test_reference_cli.py
