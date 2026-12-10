@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { build, type Metafile } from "esbuild";
 import { solidPlugin } from "esbuild-plugin-solid";
 import { withIntegrity } from "./integrity.ts";
+import { checkWasmInput, type WasmScope } from "./wasm-inputs.ts";
 import { coreNotices } from "./web-notices.ts";
 
 function reactor(name: string, required: string[]) {
@@ -27,12 +28,10 @@ function reactor(name: string, required: string[]) {
   return JSON.stringify(bytes.toString("base64"));
 }
 
-function checkGraph(meta: Metafile) {
+function checkGraph(meta: Metafile, scope: WasmScope) {
   for (const path of Object.keys(meta.inputs)) {
-    if (
-      /^(tests|examples|remote|engine|ui\/web)\//.test(path) ||
-      /^wasm\/(voter|seal|recount)/.test(path)
-    )
+    checkWasmInput(path, scope);
+    if (/^(tests|examples|remote|engine|ui\/web)\//.test(path))
       throw Error("Unexpected developer bundle dependency: " + path);
   }
 }
@@ -43,20 +42,20 @@ const options = {
   metafile: true,
   write: false,
 } as const;
-async function bundle(entry: string, define: Record<string, string> = {}) {
+async function bundle(entry: string, scope: WasmScope, define: Record<string, string> = {}) {
   const result = await build({
     ...options,
     entryPoints: [entry],
     plugins: [solidPlugin()],
     define,
   });
-  checkGraph(result.metafile);
+  checkGraph(result.metafile, scope);
   const [file] = result.outputFiles;
   if (!file || result.outputFiles.length !== 1) throw Error("Unexpected script outputs");
   return file.text;
 }
 export async function ballotBundle(entry: string): Promise<string> {
-  return bundle(entry, {
+  return bundle(entry, "both", {
     "process.env.NODE_ENV": '"production"',
     SV_DRAFT_CORE: reactor("draft", [
       "draft_present",
@@ -66,8 +65,8 @@ export async function ballotBundle(entry: string): Promise<string> {
       "draft_reissue",
     ]),
     SV_PUBLIC_CORE: reactor("format2", ["verify_disposition", "verify_admissions", "verify_tally"]),
-    SV_DRAFT_THREAD: JSON.stringify(await bundle("wasm/draft-thread.ts")),
-    SV_PUBLIC_THREAD: JSON.stringify(await bundle("wasm/format2-thread.ts")),
+    SV_DRAFT_THREAD: JSON.stringify(await bundle("wasm/draft-thread.ts", "draft")),
+    SV_PUBLIC_THREAD: JSON.stringify(await bundle("wasm/format2-thread.ts", "format2")),
   });
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -23,6 +23,7 @@ on:
       - scripts/build-organizer-review.ts
       - scripts/build-voter.ts
       - scripts/build-dev.ts
+      - scripts/wasm-inputs.ts
       - scripts/web-notices.ts
       - scripts/integrity.ts
       - examples/sv2/rehearsal/**

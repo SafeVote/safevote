@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
 import { solidPlugin } from "esbuild-plugin-solid";
+import { checkWasmInput } from "../scripts/wasm-inputs.ts";
 
 function font(file: string, family: string, weight: string): string {
   const data = readFileSync("ui/web/fonts/" + file + ".woff2").toString("base64");
@@ -31,6 +32,7 @@ export async function buildOffline({
   fallback,
   constants,
 }: OfflinePage): Promise<void> {
+  assert.equal(module, page === "draft" ? "draft" : "format2");
   const out = page === "receipt" ? "build/web/remote/offline.html" : `build/wasm/${page}.html`;
   const wasm = readFileSync(`build/wasm/${module}.wasm`);
   const exports = WebAssembly.Module.exports(new WebAssembly.Module(wasm));
@@ -76,8 +78,7 @@ export async function buildOffline({
     // Fixtures supply data at build time. No test or legacy implementation
     // belongs in a packaged page or its worker.
     assert(!/^(engine|remote|examples|tests|ui\/web)\//.test(path), path);
-    assert(!/^wasm\/(seal|voter|recount)/.test(path), path);
-    if (page !== "draft") assert(!path.startsWith("wasm/draft"), path);
+    checkWasmInput(path, module);
   }
   const script = host.outputFiles[0]?.text;
   assert(script && host.outputFiles.length === 1 && !/<\/script/i.test(script));

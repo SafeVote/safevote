@@ -28,6 +28,7 @@ on:
       - scripts/build-voter.ts
       - scripts/browser-support.ts
       - scripts/build-dev.ts
+      - scripts/wasm-inputs.ts
       - scripts/integrity.ts
       - scripts/dev/**
       - remote/**
@@ -64,6 +65,7 @@ on:
       - tests/Seal.lean
       - tests/RecountLimits.lean
       - tests/test_integrity.ts
+      - tests/test_wasm_inputs.ts
       - tests/test_dev.ts
       - tests/test_dev_server.ts
       - scripts/web-notices.ts
@@ -104,6 +106,7 @@ jobs:
           test "$digest" = "$(sha256sum build/wasm-hacl/safevote.wasm | cut -d ' ' -f 1)"
           test "$digest" != "$(sha256sum build/wasm/safevote.wasm | cut -d ' ' -f 1)"
           node tests/test_integrity.ts
+          node tests/test_wasm_inputs.ts
       - name: Exercise isolated fixed-base sealing on both offline pages
         run: make wasm-fixed-device
       - name: Check the format 2 encoding and log corpora in both offline engines

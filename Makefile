@@ -320,6 +320,7 @@ typecheck: node_modules/.safevote-stamp hosted-install browser-install screens-i
 .PHONY: integrity-test integrity-browser-test
 integrity-test: web
 	node tests/test_integrity.ts
+	node tests/test_wasm_inputs.ts
 
 integrity-browser-test: integrity-test browser-install
 	node tests/test_integrity_browser.ts

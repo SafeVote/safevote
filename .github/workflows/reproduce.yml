@@ -15,6 +15,7 @@ on:
       - scripts/browser-support.ts
       - scripts/doctor.sh
       - scripts/build-dev.ts
+      - scripts/wasm-inputs.ts
       - scripts/integrity.ts
       - .node-version
       - package.json
