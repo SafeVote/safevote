@@ -64,3 +64,4 @@ import SafeVote.Format2.Canvass
 import SafeVote.Format2.Decision
 import SafeVote.Format2.Close
 import SafeVote.Format2.Lifecycle
+import SafeVote.Format2.SumInput

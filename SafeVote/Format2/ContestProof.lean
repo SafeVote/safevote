@@ -119,7 +119,7 @@ theorem Scope.forced {scope : Scope} {key : Nat} {ct : Cipher} {bound : Nat}
     scope.challenge key ct bound commits = int4096.forcedLimit key ct commits :=
   int4096_laws.answers_forced hk hc ok bad
 
-private def readColumn : Value → Check Cipher
+def readColumn : Value → Check Cipher
   | .array [.bytes a, .bytes b] => do
     require (a.size == 512 && b.size == 512) "suite.element"
     let ct : Cipher := ⟨num a, num b⟩

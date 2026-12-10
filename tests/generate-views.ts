@@ -213,6 +213,55 @@ function note(entries: Uint8Array[]) {
     ],
   });
 }
+function arrayAt(root: Value, ...path: number[]) {
+  let value = root;
+  for (const index of path) {
+    assert(isArray(value));
+    value = item(value, index);
+  }
+  assert(isArray(value));
+  return value;
+}
+
+// Independent known answers for this test election only. The public
+// fixture uses K = g^7, so each expected mark can be checked directly.
+// Keep definition order even though the two styles rotate the display.
+function products(westPart: Uint8Array, eastPart: Uint8Array) {
+  const order = arrayAt(definition, 8, 0, 9).map((option) => item(arrayAt(option), 0));
+  assert.deepEqual(order, ["yes", "no"]);
+  assert.deepEqual(arrayAt(definition, 9, 0, 4), [["city", ["no", "yes"]]]);
+  assert.deepEqual(arrayAt(definition, 9, 1, 4), [["city", ["yes", "no"]]]);
+
+  function columns(part: Uint8Array, marks: bigint[]) {
+    const decodedPart = decode(limits, part);
+    assert(decodedPart.ok);
+    const contest = arrayAt(decodedPart.value);
+    assert.equal(contest[0], "city");
+    const ciphertexts = arrayAt(contest, 1);
+    assert.equal(ciphertexts.length, order.length);
+    return ciphertexts.map((cipher, i) => {
+      const coords = arrayAt(cipher);
+      assert.equal(coords.length, 2);
+      const [alpha, beta] = coords.map((field) => {
+        assert(field instanceof Uint8Array && field.length === 512);
+        return BigInt("0x" + Buffer.from(field).toString("hex"));
+      });
+      assert(alpha && beta);
+      assert.equal(beta, (alpha ** 7n * W.G ** item(marks, i)) % W.P);
+      return { alpha, beta };
+    });
+  }
+  const westVote = columns(westPart, [0n, 1n]);
+  const eastVote = columns(eastPart, [1n, 0n]);
+  return westVote.flatMap((w, i) => {
+    const e = item(eastVote, i);
+    const alpha = (w.alpha * e.alpha) % W.P;
+    const beta = (w.beta * e.beta) % W.P;
+    assert.equal(beta, (alpha ** 7n * W.G) % W.P); // one mark per column
+    return [W.point(alpha), W.point(beta)];
+  });
+}
+
 const fingerprints = (stream: Uint8Array[]) => {
   const hash = createHash("shake256", { outputLength: 48 });
   hash.update("sv2/fingerprint\0");
@@ -371,6 +420,17 @@ if (extra) {
       ].flatMap(pairBytes),
     );
     assert.equal(fields.length, 95);
+
+    // 95–97: close the same admitted log with no decisions. Under auto,
+    // West's new ballot and East's original ballot count. The voided
+    // West ballot stays out. 98–101: yes α, yes β, no α, no β.
+    const both = endAt([voting]);
+    fields.push(
+      both.checkpoint,
+      ...pairBytes(both.end),
+      ...products(item(parts, 1), item(parts, 2)),
+    );
+    assert.equal(fields.length, 102);
   }
 } else {
   // First 30 fields follow revision.txt. Append the earlier checkpoint,

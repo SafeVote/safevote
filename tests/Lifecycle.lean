@@ -1,4 +1,4 @@
-import SafeVote.Format2.Lifecycle
+import SafeVote.Format2.SumInput
 
 /-! An independently signed three-registration election. Recreate the
     public evidence with node tests/generate-views.ts --closed. -/
@@ -49,6 +49,8 @@ def main : IO Unit := do
   let verify := Lifecycle.verify d expected
   let tracker := (← unwrap (LogEntry.decode ⟨16,Log.maxEntryBytes⟩ h2)).id.val
   let owner := (← unwrap (Roll.readLeaf west)).handle.val
+  let cell : SumGroups.Cell := ⟨.of "ward",.of "voter"⟩
+  let city : Cbor.Token := .of "city"
   for (input,prints) in [(plain,0),(fingerprinted,1)] do
     let result ← unwrap (verify input)
     unless result.voting.body.size == 11 && result.canvass.body.size == 15 &&
@@ -57,6 +59,10 @@ def main : IO Unit := do
         result.votingUnknown.isEmpty && result.canvassUnknown.isEmpty &&
         result.counted == [⟨owner, tracker, 10⟩] do
       throw (IO.userError "wrong closed selection")
+    let sum ← unwrap (SumInput.verify result city [⟨[cell],1⟩])
+    unless sum.inputs.map SumInput.Contribution.part == [part2] do
+      throw (IO.userError "voided or withdrawn part included")
+    refused (SumInput.verify result city [⟨[cell],2⟩]) "tally.group"
   refused (verify (packet badNote sv svBody badEnd badBody)) "log.fingerprint"
   refused (Audit.verify d expected plain.snapshot) "close.order"
   refused (verify ⟨x,[]⟩) "close.order"
@@ -67,7 +73,20 @@ def main : IO Unit := do
   refused (verify {plain with bodies := [zeros (4*1024*1024)]}) "limits.exceeded"
   -- Each alternative carries its own valid witnessed checkpoint. These
   -- tests must reach the lifecycle checks rather than fail on a stale root.
-  unless fields.length == 95 do throw (IO.userError "wrong closed fixture length")
+  let [both,endEntry,bothBody,ay,byes,an,bno] := fields.drop 95
+    | throw (IO.userError "wrong closed fixture length")
+  let together ← unwrap (verify (assemble both [vote,endEntry] [vBody,bothBody]))
+  let group : SumGroups.Group := ⟨[cell],2⟩
+  let sum ← unwrap (SumInput.verify together city [group])
+  unless together.counted.map Canvass.Ballot.position == [10,9] &&
+      sum.inputs.map SumInput.Contribution.part == [part2,part3] &&
+      sum.outputs == [[⟨num ay,num byes⟩,⟨num an,num bno⟩]] do
+    throw (IO.userError "opposite display orders changed the encrypted products")
+  refused (SumInput.verify together city []) "tally.group"
+  refused (SumInput.verify together city [group,group]) "tally.group"
+  refused (SumInput.verify together (.of "unknown") [group]) "tally.rows"
+  refused (SumInput.verify together city (List.replicate 65 group)) "limits.exceeded"
+  refused (SumInput.verify together city [⟨List.replicate 65 cell,2⟩]) "limits.exceeded"
   let cases : List (Nat × List Nat × String) := [
     (68,[77],"close.order"), (69,[38],"close.order"), (70,[77,79],"close.order"),
     (71,[81,19,83],"close.order"), (72,[38,39,40,41,42,85],"close.order"),
@@ -78,4 +97,4 @@ def main : IO Unit := do
     let entries := indices.map fun i => RollPrefix.Row.mk fields[i]! none
     let bodies := (indices.filter (· != 19)).map fun i => fields[i + (if i ≤ 42 then 5 else 1)]!
     refused (verify ⟨{x with note := fields[checkpoint]!, rows := start ++ entries},bodies⟩) reason
-  IO.println "Both signed closes, voter and ballot decisions, SHAKE fingerprints and final selection passed."
+  IO.println "Both signed closes, voter and ballot decisions, SHAKE fingerprints, selection and encrypted group products passed."

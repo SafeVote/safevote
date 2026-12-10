@@ -138,7 +138,14 @@ The [active checker](../SafeVote/Format2/Audit.lean) uses one indexed admission 
 
 1. **Implemented.** [Selection](../SafeVote/Format2/Canvass.lean) applies the final void cutoff, ballot decisions, acceptance policy and handle decisions. Lean proves membership, fallback to the last eligible ballot and uniqueness per handle. [Fifteen cases](../tests/Canvass.lean) cover both acceptance policies. The closed audit derives the inputs from witnessed admissions and signed decisions.
 2. **Signed rows implemented.** The [close and decision readers](assurance.md#signed-decisions-and-closes) verify each quorum, prefix size and root, and individual canvass signatures. The [integrated test](../tests/Lifecycle.lean) checks lifecycle order, target ownership and SHAKE256 fingerprints over the full stream. It rejects nine independently witnessed invalid histories and a validly signed mismatch. The pre-close receipt reader remains separate.
-3. Compare both closes across independent sources, cover amended definitions and carry exactly the surviving encrypted parts into the tally. Public tags still link replacements.
+3. Compare both closes across independent sources, cover amended definitions and connect decision evidence to the private eligibility process. Public tags still link replacements.
+
+### Integer tally after canvass
+
+1. **Implemented.** [SumInput.verify](../SafeVote/Format2/SumInput.lean) derives contest parts from the closed audit. [Cell coverage and encrypted products](assurance.md#encrypted-group-products) are checked against the pinned definition and declared group sizes. Tests cross opposite display orders, voiding and withdrawal.
+2. Decode and authenticate the complete `count-row` under the canvass quorum. Extend the witnessed prefix beyond the canvass close, including fingerprints. Require exactly one sum row per declared contest, including empty contests. Reject regrouping. Clients must never accept a standalone group result as an election tally.
+3. For each derived aggregate column verify exactly k ordered guardian shares. Bind the §3.3 challenge to the election code, canvass root, contest, group, column, guardian and ciphertext. Exercise a wrong column, wrong root, duplicate guardian and proof copied between groups.
+4. Apply the quorum’s Lagrange weights, check each published total against the aggregate and enforce column and contest bounds. Prove recount soundness from authenticated selection through group coverage and decryption. The open path and encrypted write-in text remain separate.
 
 ## Private replacement and selection
 

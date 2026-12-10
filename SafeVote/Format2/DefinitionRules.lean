@@ -35,6 +35,7 @@ def Acceptance.label : Acceptance → String
 structure Policy where
   replacement : Admission.Policy
   acceptance : Acceptance
+  minimumGroupSize : Nat
   allowed : List Token
   limits : Caps
   rules : List Value
@@ -92,7 +93,7 @@ def policy (caps : Caps) (stop : UInt64) : Value → Check Policy
       cols.toNat ≤ caps.columns && roll.toNat ≤ caps.roll && text.toNat ≤ caps.writeInBytes)
       "limits.exceeded"
     let limits := [Value.uint contests, .uint opts, .uint cols, .uint roll, .uint text]
-    return ⟨replacement, acceptance, allowed,
+    return ⟨replacement, acceptance, minimum.toNat, allowed,
       ⟨contests.toNat, opts.toNat, cols.toNat, roll.toNat, text.toNat, caps.derivations⟩,
       [rule "credential-types" [.array kinds], rule "replacement" [.text replace],
        rule "precedence" [.array []], rule "acceptance" [.text acceptance.label],

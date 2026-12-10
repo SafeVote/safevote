@@ -611,7 +611,7 @@ replacement for its handle. `Checked.counted_iff_last` applies the
 reader. These results do not prove every parsing and scheduling rule or
 the cryptographic primitives.
 
-Run `make signed-ballot-test` for the [closed election](../tests/Lifecycle.lean).
+Run `make verify-canvass` for the [closed election](../tests/Lifecycle.lean).
 Regenerate with `node tests/generate-views.ts --closed > build/closed.txt`
 after `make build`. The three-registration fixture exercises reissue,
 rejection, cure and withdrawal. Nine separately witnessed variants isolate
@@ -640,6 +640,42 @@ rules out two different winners for the same handle. `ordered` gives a
 subsequence of roll handles. The [tests](../tests/Canvass.lean) include
 rejection fallback and its interaction with voiding. These are statements
 about selection on supplied inputs, independent of their authentication.
+
+### Encrypted group products
+
+[SumInput.verify](../SafeVote/Format2/SumInput.lean) takes the closed audit,
+a declared contest identifier and proposed cells and sizes. It derives
+the selected parts from the authenticated ballots and the effective roll
+styles. A ballot whose style omits that contest contributes nothing. The
+cell is the roll leaf’s unit and category. Display order has no effect on
+encrypted column order.
+
+[SumGroups](../SafeVote/Format2/SumGroups.lean) checks unit and category
+ordering, exact coverage without overlap, individual group sizes and the
+definition’s minimum except for a sole group. A contest with no participating
+ballots has no groups. `Checked.occurrences` fixes the multiplicity of each
+cell in the partition. `Checked.total` proves that group counts sum to the
+number of participating inputs.
+
+[SumAggregate](../SafeVote/Format2/SumAggregate.lean) reuses the admission
+column reader. `aggregate_ok` proves that each output column is the product
+of one ciphertext per input. `aggregate_lifted` proves that if these are
+encryptions under the same valid key, the product encrypts the sum with the
+summed nonce. No openings are requested. `SumInput.Products.atGroup` ties
+the result at each group index to the derived parts, size and column count.
+
+The [signed test](../tests/Lifecycle.lean) compares two endings of the same
+admission history. With withdrawal, only the revised West ballot contributes.
+With no decisions, the revised West ballot and original East ballot count.
+Their styles reverse the display order. All four ciphertext components match
+an [independent calculation](../tests/generate-views.ts). The [group](../tests/SumGroups.lean)
+and [product](../tests/SumAggregate.lean) tests also exercise malformed inputs.
+
+This is the input to decryption. The grouping is a proposal, with no
+count-row authentication yet. Guardian shares, range checks, plaintext
+totals and completeness across contests remain open. The source mapping
+is tested on signed histories. A full proof from log bytes to the reported
+tally remains open.
 
 ### Pinned definition and rules
 

@@ -40,15 +40,19 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	"$(LAKE)" env lean --run tests/Roll.lean
 	"$(LAKE)" env lean --run tests/Admission.lean
 	"$(LAKE)" env lean --run tests/Canvass.lean
+	"$(LAKE)" env lean --run tests/SumGroups.lean
+	"$(LAKE)" env lean --run tests/SumAggregate.lean
 	"$(LAKE)" env lean --run tests/Attachments.lean
 	"$(LAKE)" env lean --run tests/GuardianProof.lean
 
 # The signed fixtures do substantial 4096-bit arithmetic. Compile their
 # drivers against the same archives as the native clients.
-.PHONY: signed-ballot-test
-signed-ballot-test: native
+.PHONY: signed-ballot-test verify-canvass
+signed-ballot-test: drivers := SignedBallot RollEvidence RollAmendment Authorities CeremonyCommit CeremonyKeys CeremonyShare CeremonyFinal Ceremony Audit AccountScan MultiAudit RecordedViews Decision Close Lifecycle
+verify-canvass: drivers := Lifecycle
+signed-ballot-test verify-canvass: native
 	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
-	for test in SignedBallot RollEvidence RollAmendment Authorities CeremonyCommit CeremonyKeys CeremonyShare CeremonyFinal Ceremony Audit AccountScan MultiAudit RecordedViews Decision Close Lifecycle; do \
+	for test in $(drivers); do \
 		echo "Checking $$test with compiled Lean"; \
 		"$(LAKE)" env lean -c "$$work/$$test.c" "tests/$$test.lean"; \
 		"$(LAKE)" env leanc -O3 -o "$$work/$$test" "$$work/$$test.c" \
@@ -282,6 +286,7 @@ help:
 	  'make dev        Start a temporary election on this computer' \
 	  'make verify     Check two sample receipts in Lean, offline' \
 	  'make verify-recorded  Replay the signed format 2 ballot fixture' \
+	  'make verify-canvass  Check signed closes, selection and encrypted products' \
 	  'make benchmark  Measure encrypted admission and independent recounts' \
 	  'make organizer  Start a persistent practice workspace on localhost' \
 	  'make stack      Start the container rehearsal' \
