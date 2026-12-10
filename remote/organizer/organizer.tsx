@@ -16,35 +16,15 @@ import { Button } from "../../ui/components/button.tsx";
 import { Input } from "../../ui/components/input.tsx";
 import { Panel } from "../../ui/components/card.tsx";
 import { i18n } from "../../ui/i18n/organizer.ts";
+import { accountReference, createAccountHost, request } from "./account-host.ts";
+import type { AccountState } from "./logic/account.ts";
 import { createSetupHost } from "./setup-host.ts";
 import { SetupView } from "./setup-view.tsx";
 import { OperationHost } from "./operation-host.tsx";
 
 const { t, lookup } = i18n;
 
-type Session = { signedIn: boolean; google: boolean };
 type Action = () => unknown;
-type Guard<T> = (value: unknown) => value is T;
-type Fields = Readonly<Record<string, unknown>>;
-
-// Server replies are checked before use. A reply of the wrong shape stops the
-// step with the general failure message.
-const isFields = (value: unknown): value is Fields => typeof value === "object" && value !== null;
-const isText = (value: unknown): value is string => typeof value === "string";
-const isSession = (value: unknown): value is Session =>
-  isFields(value) &&
-  Object.keys(value).length === 2 &&
-  typeof value["signedIn"] === "boolean" &&
-  typeof value["google"] === "boolean";
-const isReference = (value: unknown): value is { reference: string } =>
-  isFields(value) && isText(value["reference"]);
-const isRedirect = (value: unknown): value is { url: string } =>
-  isFields(value) && isText(value["url"]);
-// The browser’s own WebAuthn parser validates the option fields.
-const isCreationOptions = (value: unknown): value is PublicKeyCredentialCreationOptionsJSON =>
-  isFields(value);
-const isRequestOptions = (value: unknown): value is PublicKeyCredentialRequestOptionsJSON =>
-  isFields(value);
 
 function byId(id: string): HTMLElement {
   const element = document.getElementById(id);
@@ -64,14 +44,7 @@ if (location.hash) history.replaceState(null, "", location.pathname);
 
 // Shared state. One action runs at a time.
 const [busy, setBusy] = createSignal(false);
-const [session, setSession] = createSignal<Session>();
-// Set while the service says the session has ended and nobody has signed in again.
-const [lapsed, setLapsed] = createSignal(false);
-/** Take the session the service reports as the one this page works for. */
-function adopt(active: Session) {
-  setSession(active);
-  setLapsed(false);
-}
+const [session, setSession] = createSignal<AccountState>();
 const [screen, setScreen] = createSignal<Component>(() => null);
 
 /**
@@ -282,8 +255,18 @@ type Job = {
   readonly origin?: HTMLElement | undefined;
 };
 let lit: Zone | undefined;
+let generation = 0;
+// A new window's session must not wait on an old page action or inherit its feedback.
+function resetTask() {
+  generation++;
+  setBusy(false);
+  lit?.show(undefined);
+  lit = undefined;
+  unsay(lastSaid);
+}
 async function task(fn: Action, job: Job): Promise<void> {
   if (busy()) return;
+  const mine = generation;
   setBusy(true);
   calm();
   unflag(job.zone);
@@ -299,6 +282,7 @@ async function task(fn: Action, job: Job): Promise<void> {
   if (job.progress) announce(job.progress);
   try {
     await fn();
+    if (mine !== generation) return;
     if (job.zone.notice()?.kind === "working") job.zone.show(undefined);
     // The pressed button can be gone by now. Focus must not fall back to the page top.
     queueMicrotask(() => {
@@ -308,10 +292,12 @@ async function task(fn: Action, job: Job): Promise<void> {
       if (document.activeElement === document.body) mainHeading()?.focus({ preventScroll: true });
     });
   } catch (error) {
-    report(error, job);
+    if (mine === generation) report(error, job);
   } finally {
-    setBusy(false);
-    unsay(job.progress);
+    if (mine === generation) {
+      setBusy(false);
+      unsay(job.progress);
+    }
   }
 }
 /** The words for a failure. An unlisted one is a defect, so its cause stays visible. */
@@ -363,24 +349,26 @@ function report(error: unknown, job: Job) {
 }
 /** A new session starts at its own landing page. Never repeat the old action. */
 function recovery(code: string): Recovery[] {
-  if (code !== "sign-in-required" && code !== "fresh-sign-in-required") return [];
-  if (code === "sign-in-required") setLapsed(true);
   const options: Recovery[] = [];
   const again = async () => {
     try {
-      await signIn(false);
+      await account.signIn(false);
     } catch (error) {
       // A closed passkey prompt leaves the same way out on offer.
       throw new Told([words(error)], options);
     }
   };
-  options.push({
-    label: t("session.signIn"),
-    run: again,
-    progress: t("progress.passkey"),
-  });
-  if (session()?.google)
-    options.push({ label: t("session.google"), run: googleSignIn, progress: t("progress.google") });
+  for (const method of account.recovery(code)) {
+    options.push(
+      method === "passkey"
+        ? { label: t("session.signIn"), run: again, progress: t("progress.passkey") }
+        : {
+            label: t("session.google"),
+            run: () => account.googleSignIn(),
+            progress: t("progress.google"),
+          },
+    );
+  }
   return options;
 }
 
@@ -494,10 +482,16 @@ async function copyText(text: string): Promise<boolean> {
 function CopyCode(props: { reference: string; select: () => void }) {
   const [state, setState] = createSignal<"ready" | "copied" | "blocked">("ready");
   let timer: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(timer));
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+    clearTimeout(timer);
+  });
   async function copy() {
     clearTimeout(timer);
-    if (await copyText(props.reference)) {
+    const copied = await copyText(props.reference);
+    if (disposed) return;
+    if (copied) {
       setState("copied");
       announce(t("status.copied"));
       timer = setTimeout(() => setState("ready"), 4000);
@@ -519,121 +513,23 @@ function CopyCode(props: { reference: string; select: () => void }) {
   );
 }
 
-async function failure(res: Response): Promise<string> {
-  let data: unknown;
-  try {
-    data = await res.json();
-  } catch (error) {
-    // A proxy or crash can answer without a JSON body. WebKit reports that with a
-    // DOMException of the same name, which is not a SyntaxError object.
-    if (
-      error instanceof SyntaxError ||
-      (error instanceof DOMException && error.name === "SyntaxError")
-    )
-      return "failed";
-    throw error;
-  }
-  if (!isFields(data)) return "failed";
-  if (isText(data["error"]) && data["error"]) return data["error"];
-  if (isText(data["code"]) && data["code"]) return data["code"];
-  return "failed";
-}
-async function send(path: string, body?: unknown): Promise<Response> {
-  const init: RequestInit = { cache: "no-store", credentials: "same-origin" };
-  if (body !== undefined)
-    Object.assign(init, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-  let res: Response;
-  try {
-    res = await fetch(path, init);
-  } catch (cause) {
-    // No reply at all: the device is offline or the service is down.
-    if (cause instanceof TypeError) throw Error("connection", { cause });
-    throw cause;
-  }
-  // The portal answers its own limits with this code. A proxy in front of it can
-  // answer 429 by itself, with no code at all.
-  if (res.status === 429) throw Error("slow-down");
-  if (!res.ok) throw Error(await failure(res));
-  return res;
-}
-/** A request whose reply carries nothing this page reads. */
-async function post(path: string, body: unknown): Promise<void> {
-  await send(path, body);
-}
-async function api<T>(path: string, expect: Guard<T>, body?: unknown): Promise<T> {
-  const parsed: unknown = await (await send(path, body)).json();
-  if (!expect(parsed)) throw Error("invalid-response");
-  return parsed;
-}
 const codeOf = (error: unknown): string => (error instanceof Error ? error.message : "");
 
-/**
- * A password manager can answer a passkey request with an object of its own,
- * so ask for the one member used here and not for the browser’s class.
- */
-const serializable = (credential: object): credential is { toJSON: () => unknown } =>
-  "toJSON" in credential && typeof credential.toJSON === "function";
-/** Create or use a passkey and let the server open a session for it. */
-async function ceremony(create: boolean) {
-  const PK = globalThis.PublicKeyCredential;
-  if (!PK?.parseCreationOptionsFromJSON || !PK?.parseRequestOptionsFromJSON || !PK.prototype.toJSON)
-    throw Error("no-passkeys");
-  const prefix = "/manage/auth/passkey/";
-  let credential;
-  try {
-    credential = create
-      ? await navigator.credentials.create({
-          publicKey: PK.parseCreationOptionsFromJSON(
-            await api(prefix + "generate-register-options", isCreationOptions),
-          ),
-        })
-      : await navigator.credentials.get({
-          publicKey: PK.parseRequestOptionsFromJSON(
-            await api(prefix + "generate-authenticate-options", isRequestOptions),
-          ),
-        });
-  } catch (cause) {
-    // The person closed the prompt, or no passkey for this site is at hand.
-    if (cause instanceof DOMException && cause.name === "NotAllowedError")
-      throw Error(create ? "cancelled-create" : "cancelled", { cause });
-    throw cause;
+const account = createAccountHost(registration, displayAccount, resetTask);
+
+function displayAccount(next: AccountState) {
+  setSession(next);
+  switch (next.screen) {
+    case "welcome":
+      return navigate(
+        () => <Welcome />,
+        registration ? t("welcome.voter.title") : t("welcome.organizer.title"),
+      );
+    case "dashboard":
+      return navigate(() => <AssignedDashboard />, t("list.title"));
+    case "code":
+      return navigate(() => <AccountCode reference={next.reference} />, t("code.title"));
   }
-  if (credential === null) throw Error(create ? "cancelled-create" : "cancelled");
-  if (!serializable(credential)) throw Error("no-passkeys");
-  const serialized: unknown = credential.toJSON();
-  if (!isFields(serialized)) throw Error("no-passkeys");
-  const { clientExtensionResults: _, ...proof } = serialized;
-  await post(
-    prefix + (create ? "verify-registration" : "verify-authentication"),
-    create ? { response: proof, createSession: true } : { response: proof },
-  );
-}
-async function signIn(create: boolean) {
-  // A browser that signed in from another tab goes to that account. The service
-  // does not make a second account for a session that already has one.
-  const signedIn = create && (await api("/manage/session", isSession)).signedIn;
-  if (!signedIn) await ceremony(create);
-  await home();
-}
-async function googleSignIn() {
-  const response = await api("/manage/auth/sign-in/social", isRedirect, {
-    provider: "google",
-    callbackURL: location.origin + location.pathname,
-    errorCallbackURL: location.origin + "/manage/auth/error" + (registration ? "/register" : ""),
-  });
-  let url: URL;
-  try {
-    url = new URL(response.url);
-  } catch {
-    throw Error("invalid-redirect");
-  }
-  if (url.origin !== "https://accounts.google.com" || url.username || url.password)
-    throw Error("invalid-redirect");
-  location.assign(url.href);
 }
 function Welcome() {
   const steps = registration
@@ -663,14 +559,18 @@ function Welcome() {
         </h2>
         <p>{registration ? t("welcome.voter.panel.body") : t("welcome.organizer.panel.body")}</p>
         <Actions stack>
-          <Act run={() => signIn(true)} progress={t("progress.passkey")}>
+          <Act run={() => account.signIn(true)} progress={t("progress.passkey")}>
             {t("welcome.createAccount")}
           </Act>
-          <Act tone="secondary" run={() => signIn(false)} progress={t("progress.passkey")}>
+          <Act tone="secondary" run={() => account.signIn(false)} progress={t("progress.passkey")}>
             {t("welcome.signIn")}
           </Act>
           <Show when={session()?.google}>
-            <Act tone="secondary" run={googleSignIn} progress={t("progress.google")}>
+            <Act
+              tone="secondary"
+              run={() => account.googleSignIn()}
+              progress={t("progress.google")}
+            >
               {t("welcome.google")}
             </Act>
           </Show>
@@ -680,30 +580,12 @@ function Welcome() {
     </div>
   );
 }
-async function home() {
-  const active = await api("/manage/session", isSession);
-  adopt(active);
-  if (!active.signedIn)
-    return navigate(
-      Welcome,
-      registration ? t("welcome.voter.title") : t("welcome.organizer.title"),
-    );
-  if (registration) return myCode();
-  dashboard();
-}
-async function accountReference() {
-  return (await api("/manage/reference", isReference)).reference;
-}
-async function myCode() {
-  const { reference } = await api("/manage/account-code", isReference);
-  navigate(() => <AccountCode reference={reference} />, t("code.title"));
-}
 function AccountCode(props: { reference: string }) {
   let code: HTMLElement | undefined;
   return (
     <div class="narrow">
       <Show when={!registration}>
-        <Act tone="link" run={dashboard} progress={t("progress.elections")}>
+        <Act tone="link" run={() => account.dashboard()} progress={t("progress.elections")}>
           {t("nav.allElections")}
         </Act>
       </Show>
@@ -738,11 +620,6 @@ function AccountCode(props: { reference: string }) {
     </div>
   );
 }
-function dashboard() {
-  // A reload must remount the dashboard with the newly reported session.
-  navigate(() => <AssignedDashboard />, t("list.title"));
-}
-
 // A review belongs to one mounted dashboard and one authenticated account.
 // Refresh on return from another tab. A late GET or POST may never revive
 // a previous account's panel or confirm a different list.
@@ -752,7 +629,7 @@ function AssignedDashboard() {
   return (
     <>
       <h1>{t("list.title")}</h1>
-      <Show when={session() === owner && !lapsed()}>
+      <Show when={session() === owner}>
         <OperationHost reference={accountReference} assigned={setAssigned} />
       </Show>
       <AssignedReview hideUnassigned={assigned()} />
@@ -761,11 +638,11 @@ function AssignedDashboard() {
 }
 function AssignedReview(props: { hideUnassigned: boolean }) {
   const owner = session();
-  const current = () => session() === owner && !lapsed();
+  const current = () => session() === owner;
   const host = createSetupHost({
     current,
     reference: accountReference,
-    request: async (path, body): Promise<unknown> => (await send(path, body)).json(),
+    request,
     focus(selector) {
       const target = byId("screen").querySelector<HTMLElement>(selector);
       if (target)
@@ -780,8 +657,8 @@ function AssignedReview(props: { hideUnassigned: boolean }) {
         state={host.data()}
         hideUnassigned={props.hideUnassigned}
         form={() => <ProposalForm host={host} />}
-        reload={home}
-        signIn={() => signIn(false)}
+        reload={() => account.home()}
+        signIn={() => account.signIn(false)}
         approve={host.submit}
         action={(testId, label, run, progress) => (
           <Actions>
@@ -885,28 +762,22 @@ function ProposalForm(props: { host: ReturnType<typeof createSetupHost> }) {
 
 render(
   () => (
-    <Show when={session()?.signedIn && !lapsed()}>
+    <Show when={session()?.signedIn}>
       <Show when={!registration}>
-        <Act tone="link" run={myCode} progress={t("progress.code")}>
+        <Act tone="link" run={() => account.myCode()} progress={t("progress.code")}>
           {t("account.myCode")}
         </Act>
       </Show>
-      <Act
-        tone="link"
-        run={async () => {
-          await post("/manage/auth/sign-out", {});
-          await home();
-        }}
-        progress={t("progress.signingOut")}
-      >
+      <Act tone="link" run={() => account.signOut()} progress={t("progress.signingOut")}>
         {t("account.signOut")}
       </Act>
     </Show>
   ),
   byId("account"),
 );
-render(
-  () => (
+render(() => {
+  onCleanup(() => account.dispose());
+  return (
     <>
       <output class="sr-only">{spoken()}</output>
       <div class="sr-only" role="alert">
@@ -917,9 +788,8 @@ render(
       </div>
       <Dynamic component={screen()} />
     </>
-  ),
-  byId("screen"),
-);
+  );
+}, byId("screen"));
 /** The page could not be opened. It says why and offers another try. */
 function Unopened(props: { text: string }) {
   return (
@@ -937,7 +807,7 @@ function Unopened(props: { text: string }) {
 /** Open the page. A failure here leaves nothing else on screen, so it gets a screen of its own. */
 async function open() {
   try {
-    await home();
+    await account.home();
   } catch (error) {
     const text = words(error);
     navigate(() => <Unopened text={text} />, t("open.problem.title"));

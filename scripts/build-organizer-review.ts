@@ -30,6 +30,9 @@ const script = await build({
 // cleanly for browsers. Admit only the dashboard and its public dependencies.
 const browserFiles = new Set([
   "remote/organizer/organizer.tsx",
+  "remote/organizer/account-events.ts",
+  "remote/organizer/account-host.ts",
+  "remote/fields.ts",
   "remote/organizer/setup-host.ts",
   "remote/organizer/setup-view.tsx",
   "remote/organizer/operation-host.tsx",

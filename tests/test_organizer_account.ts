@@ -1,9 +1,10 @@
 // Real WebAuthn ceremonies against Better Auth, using Chromium's virtual
-// authenticators. No election assignment or external provider is needed.
+// authenticators. Only the assigned review is a stand-in.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ElectionReview } from "../remote/organizer/review-port.ts";
 import { startOrganizer } from "../remote/organizer/server.ts";
 import { en } from "../ui/i18n/locales/en/organizer.ts";
 import { checkPage } from "./accessibility.ts";
@@ -51,8 +52,64 @@ async function device() {
   await virtualPasskey(page);
   return page;
 }
+const review: ElectionReview = {
+  title: "Library hours",
+  question: "Open on Sundays?",
+  registrations: [
+    { handle: "01".repeat(32), style: "west" },
+    { handle: "02".repeat(32), style: "west" },
+    { handle: "03".repeat(32), style: "east" },
+  ],
+  definition: "04".repeat(32),
+  roll: "05".repeat(32),
+  code: "06".repeat(32),
+  approved: false,
+};
+
+async function signOutElsewhere(page: Page, origin: string) {
+  await button(page, en["nav.allElections"]).click();
+  await page.getByTestId("review.approve").waitFor();
+  const elsewhere = await page.context().newPage();
+  try {
+    elsewhere.on("pageerror", (error) => failures.push(error.message));
+    await elsewhere.goto(origin);
+    await elsewhere.getByTestId("review.approve").waitFor();
+    await page.getByText(review.code, { exact: true }).waitFor();
+    // Both windows stay visible. A refocus, reload or visibility change
+    // could fetch the signed-out session and mask a missed notification.
+    assert.equal(await elsewhere.evaluate(() => document.visibilityState), "visible");
+    assert.equal(await page.evaluate(() => document.visibilityState), "visible");
+    const events = await page.evaluateHandle(() => {
+      const seen: string[] = [];
+      window.addEventListener("focus", () => seen.push("focus"));
+      document.addEventListener("visibilitychange", () => seen.push(document.visibilityState));
+      return seen;
+    });
+    await button(elsewhere, en["account.signOut"]).click();
+    await screen(elsewhere, en["welcome.organizer.title"]);
+    await screen(page, en["welcome.organizer.title"]);
+    assert.deepEqual(await events.jsonValue(), []);
+    assert.equal(await page.getByTestId("review.panel").count(), 0);
+    assert.equal(await button(page, en["account.myCode"]).count(), 0);
+    assert.equal(await button(page, en["account.signOut"]).count(), 0);
+    assert.equal(await page.getByText(review.code, { exact: true }).count(), 0);
+  } finally {
+    await elsewhere.close();
+  }
+}
+
 async function accounts() {
-  const { origin, server } = await startOrganizer(join(root, "accounts"), { port: 0 });
+  let assigned: string | undefined;
+  const { origin, server } = await startOrganizer(join(root, "accounts"), {
+    port: 0,
+    review: (_issuer, reference) =>
+      reference === assigned
+        ? {
+            read: () => review,
+            approve: () => assert.fail("unexpected approval"),
+          }
+        : undefined,
+  });
   try {
     const page = await device();
     await page.goto(origin);
@@ -89,12 +146,11 @@ async function accounts() {
     await screen(tab, en["list.title"]);
     await button(tab, en["account.myCode"]).click();
     assert.equal(await accountCode(tab), first);
-    // The old tab still offers My code when another tab signs out.
-    // Signing back in must open a fresh dashboard, never replay that request.
-    await button(tab, en["account.signOut"]).click();
-    await screen(tab, en["welcome.organizer.title"]);
     await tab.close();
     await page.bringToFront();
+    // Simulate expiration without a sign-out notification. Signing back
+    // in must open a fresh dashboard, never replay the My code request.
+    await page.context().clearCookies();
     await button(page, en["account.myCode"]).click();
     await button(page, en["session.signIn"]).click();
     await page.locator(".recover").waitFor({ state: "detached" });
@@ -136,6 +192,8 @@ async function accounts() {
     assert.equal(await accountCode(page), first);
     await other.reload();
     assert.equal(await accountCode(other), second);
+    assigned = first;
+    await signOutElsewhere(page, origin);
     assert(!requests.some((value) => value.includes(first) || value.includes(second)));
   } finally {
     // Chromium can leave a speculative connection open without a request.
@@ -191,7 +249,7 @@ try {
   await google();
   assert.deepEqual(failures, []);
   console.log(
-    "Organizer passkey registration, account isolation, sign-out and Google redirect checks passed.",
+    "Organizer passkeys, account isolation, visible-window sign-out and Google redirect checks passed.",
   );
 } finally {
   await browser.close();

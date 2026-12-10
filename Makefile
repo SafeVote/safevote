@@ -192,6 +192,8 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 
 .PHONY: organizer-session-test
 organizer-session-test:
+	node tests/test_account_events.ts
+	node tests/test_account_session.ts
 	node tests/test_operation_session.ts
 	node tests/test_setup_session.ts
 	node tests/test_proposal_form.ts

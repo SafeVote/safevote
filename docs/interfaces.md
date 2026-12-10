@@ -10,11 +10,25 @@ Keep views, session logic and platform operations separate. A screen should be p
 
 In the [developer rehearsal](../scripts/dev/app.tsx), the host reads the link, connects the journey to the service and downloads files on request. The [session](../scripts/dev/session.ts) owns progress, retry decisions and the current step. A lost reply locks the exact pending choice, including option zero. Only the session can request the next cast. The [view](../scripts/dev/view.tsx) receives display fields and sends intents. The record bytes and link stay outside the rendered state. Run `node tests/test_dev_session.ts` to exercise the transitions without a browser.
 
-The [organizer setup session](../remote/organizer/logic/setup.ts) checks the account before and after requests, holds the exact review shown for approval and ignores superseded replies. [Form logic](../remote/organizer/logic/proposal-form.ts) supplies defaults and returns a validated copy of the proposal. The [setup host](../remote/organizer/setup-host.ts) connects requests, visibility changes and focus to the session. The [view](../remote/organizer/setup-view.tsx) displays review details, approval and errors. The [dashboard](../remote/organizer/organizer.tsx) still owns the proposal controls, field messages, sign-in, navigation and shared request and focus helpers.
+## Organizer accounts and election actions
+
+The [account session](../remote/organizer/logic/account.ts) chooses between the welcome screen, dashboard and account code. Before creating a passkey it checks for an account already signed in from another window. After sign-in it reads the session again. Signed-in visitors to `/register` see their code. Other signed-in visitors see the dashboard. After navigation or account invalidation, the session ignores late replies and the results of superseded passkey prompts.
+
+The [account host](../remote/organizer/account-host.ts) handles HTTP requests, WebAuthn and the optional Google redirect. It reads `/manage/reference` to check which account owns a panel. Only a request to show the code through `/manage/account-code` passes the account reference and sign-in time to the host for a possible role handover.
+
+For account actions, `sign-in-required` clears the private screen. With `fresh-sign-in-required` the session keeps the screen while offering another sign-in. Both offer a passkey and, when configured, Google. Cancelling the passkey prompt leaves the recovery controls available. Successful recovery starts at the account’s landing screen and never repeats the failed action.
+
+After successful passkey verification or sign-out, the [window events adapter](../remote/organizer/account-events.ts) sends the fixed message `invalidate` over a same-origin `BroadcastChannel`. It sends no account code or session data. On receipt, the other window drops the displayed code or dashboard and returns to welcome without fetching a new session. A `pageshow` event with `persisted` set does the same when the browser restores a cached page. A window can miss a notice if the channel is unavailable or delivery fails. The optional external Google return does not send a notice. The [server](../remote/organizer/server.ts) checks the current session on each protected request.
+
+The [organizer setup session](../remote/organizer/logic/setup.ts) checks the account before and after requests, holds the exact review shown for approval and ignores superseded replies. [Form logic](../remote/organizer/logic/proposal-form.ts) supplies defaults and returns a validated copy of the proposal. The [setup host](../remote/organizer/setup-host.ts) connects requests, visibility changes and focus to the session. The [view](../remote/organizer/setup-view.tsx) displays review details, approval and errors.
 
 The [organizer action panel](../remote/organizer/operation.tsx) renders the assigned action, confirmation and result. Its [session](../remote/organizer/logic/operation.ts) invalidates the snapshot on account changes. Only the [host](../remote/organizer/operation-host.tsx) makes requests and downloads evidence.
 
+The [dashboard](../remote/organizer/organizer.tsx) still mounts the screens and panels, renders the account and proposal controls and handles copying the code. It tracks busy actions, discards stale feedback, translates error codes, presents recovery choices, announces progress and moves focus.
+
 The [operator terminal](../scripts/dev/role-terminal.ts) parses commands, presents prompts and translates results. The [handover session](../remote/organizer/handover.ts) receives a dialog and a freshness check through ports. The [host](../scripts/dev/poll.ts) connects these to the live stores and drains the old binding before reopening. The terminal never decides whether an account may take over.
+
+## Voter and offline tools
 
 The [hosted Format 2 voter](../ui/format2-voter/README.md) keeps the current screen and choices in plain data. Its host passes selected files to the assignment and signature readers. The view never sees the assignment contents, retry key or pending packet. The session provides the request and receipt only to the download port.
 
@@ -119,6 +133,8 @@ The import and global access rules below apply to the rehearsal’s `session.ts`
 | The parts joined to real services | One or two browser journeys for each interface | The journey a person takes, start to finish. |
 
 A test of an interface asserts behaviour, security or accessibility. It does not assert wording, layout or colour, so the design can keep changing without tests being rewritten. Wording is reviewed in the catalogue and in the pictures.
+
+The [account session tests](../tests/test_account_session.ts) control the order of replies and check sign-in recovery. The [window event tests](../tests/test_account_events.ts) cover unavailable channels, cached pages and cleanup. The [account browser journey](../tests/test_organizer_account.ts) exercises passkeys, sign-out in another tab and session expiry without a notice. It checks Google redirect handling without signing in to Google.
 
 The [setup session tests](../tests/test_setup_session.ts) pause requests to check account changes, duplicate submissions and late replies. The [form tests](../tests/test_proposal_form.ts) check field order, label limits and independent drafts. Both run in Node. The [organizer browser journey](../tests/test_organizer_review.ts) confirms approval after a lost reply without resubmitting and verifies the resulting roll in Lean.
 
