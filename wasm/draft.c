@@ -9,6 +9,8 @@ extern lean_object *initialize_BrowserDraft(uint8_t builtin);
 extern void vir_set_io_initializing(uint8_t);
 extern lean_object *safevote_lean_draft_present_v1(
     lean_object *, lean_object *, lean_object *, lean_object *, lean_object *);
+extern lean_object *safevote_lean_draft_refresh_v1(
+    lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *);
 extern lean_object *safevote_lean_draft_begin_v1(
     lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *);
 extern lean_object *safevote_lean_draft_select_v1(
@@ -64,7 +66,7 @@ static lean_object *copy(const uint8_t *p, size_t n) {
     return bytes;
 }
 
-/* Presentation and review each consume a fresh reactor. Neither can
+/* Presentation, refresh and review each consume a fresh reactor. None can
    replace a live session, including on malformed or refused requests. */
 static int open_once(const uint8_t *pin, size_t np, const uint8_t *code, size_t nc,
                      const uint8_t *handle, size_t nh, const uint8_t *credential, size_t nk,
@@ -84,6 +86,16 @@ const uint8_t *draft_present(const uint8_t *pin, size_t np, const uint8_t *code,
     if (!open_once(pin, np, code, nc, handle, nh, credential, nk, evidence, ne)) return NULL;
     answer = safevote_lean_draft_present_v1(copy(pin, np), copy(code, nc), copy(handle, nh),
                                            copy(credential, nk), copy(evidence, ne));
+    return lean_sarray_cptr(answer);
+}
+
+const uint8_t *draft_refresh(const uint8_t *pin, size_t np, const uint8_t *code, size_t nc,
+                             const uint8_t *handle, size_t nh, const uint8_t *credential, size_t nk,
+                             const uint8_t *evidence, size_t ne, const uint8_t *next, size_t nn) {
+    if (!open_once(pin, np, code, nc, handle, nh, credential, nk, evidence, ne) ||
+        nn > 16 * 1024 * 1024 || !valid(next, nn)) return NULL;
+    answer = safevote_lean_draft_refresh_v1(copy(pin, np), copy(code, nc), copy(handle, nh),
+                                           copy(credential, nk), copy(evidence, ne), copy(next, nn));
     return lean_sarray_cptr(answer);
 }
 

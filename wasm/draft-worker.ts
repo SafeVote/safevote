@@ -3,9 +3,11 @@
 import { onBackground } from "./draft-lifecycle.ts";
 
 type Bytes = Uint8Array<ArrayBuffer>;
+type PresentationFields = [Bytes, Bytes, Bytes, Bytes, Bytes];
 type BeginFields = [Bytes, Bytes, Bytes, Bytes, Bytes, Bytes, Bytes];
 export type Job =
-  | { kind: "present"; binary: Bytes; fields: [Bytes, Bytes, Bytes, Bytes, Bytes] }
+  | { kind: "present"; binary: Bytes; fields: PresentationFields }
+  | { kind: "refresh"; binary: Bytes; fields: [...PresentationFields, Bytes] }
   | { kind: "begin"; binary: Bytes; fields: BeginFields }
   | {
       kind: "select";
@@ -231,6 +233,16 @@ function checkWorker(source: string, signal: AbortSignal | undefined, timeoutMs:
     throw RangeError("invalid-draft-worker");
 }
 
+function presentationFields(input: PresentationInput): PresentationFields {
+  return [
+    pin(input.pin),
+    pin(input.code),
+    pin(input.handle),
+    copy(input.credential, mib),
+    copy(input.evidence, 16 * mib),
+  ];
+}
+
 /** Read the authorized synthetic ballot before collecting choices. Returns
  * owned JSON bytes. The worker terminates even on refusal or malformed output. */
 export async function presentDraft(
@@ -240,17 +252,35 @@ export async function presentDraft(
   { signal, timeoutMs = 120000 }: Options = {},
 ): Promise<Refusal | { ok: true; presentation: Bytes }> {
   checkWorker(source, signal, timeoutMs);
-  const job: Job = {
+  return readPresentation(source, signal, timeoutMs, {
     kind: "present",
     binary: copy(binary, 16 * mib),
-    fields: [
-      pin(input.pin),
-      pin(input.code),
-      pin(input.handle),
-      copy(input.credential, mib),
-      copy(input.evidence, 16 * mib),
-    ],
-  };
+    fields: presentationFields(input),
+  });
+}
+
+/** Replay both supplied prefixes in Lean before replacing a presentation.
+ * The caller supplies the next evidence and decides how to obtain a fresh view. */
+export async function refreshDraft(
+  binary: Uint8Array,
+  source: string,
+  input: PresentationInput & { nextEvidence: Uint8Array },
+  { signal, timeoutMs = 120000 }: Options = {},
+): Promise<Refusal | { ok: true; presentation: Bytes }> {
+  checkWorker(source, signal, timeoutMs);
+  return readPresentation(source, signal, timeoutMs, {
+    kind: "refresh",
+    binary: copy(binary, 16 * mib),
+    fields: [...presentationFields(input), copy(input.nextEvidence, 16 * mib)],
+  });
+}
+
+async function readPresentation(
+  source: string,
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+  job: Extract<Job, { kind: "present" | "refresh" }>,
+): Promise<Refusal | { ok: true; presentation: Bytes }> {
   const worker = channel(source, signal, timeoutMs);
   try {
     const presentation = await worker.send(job);

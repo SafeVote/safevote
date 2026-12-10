@@ -1,4 +1,5 @@
 import SafeVote.Format2.DraftSelection
+import SafeVote.Format2.DraftRefresh
 
 /-! Reproduce a signed public fixture from the witnessed prefix immediately
     before its last ballot. The seed and marks are synthetic and public. -/
@@ -109,6 +110,13 @@ def main : IO Unit := do
   let view ← unwrap (DraftPresentation.render a)
   let priorView ← unwrap (DraftPresentation.render before)
   let rows := [("city", ["yes"])]
+  let revised ← unwrap (AuthenticatedDraft.authorize prior quiet (f 34))
+  unless (← unwrap (DraftRefresh.compare before before)).val == priorView do
+    throw (IO.userError "unchanged history changed the presentation")
+  checkMeasure (← unwrap (DraftRefresh.compare before revised)).val "Corrected measure" 0 1
+  refused (DraftRefresh.compare revised before) "log.consistency"
+  let original ← unwrap (DraftSelection.read (selections priorView rows))
+  refused (DraftSelection.packet revised original) "ballot.state"
   let chosen ← unwrap (DraftSelection.read (selections view rows))
   unless (← unwrap (DraftSelection.packet a chosen)) == yes do
     throw (IO.userError "interactive choices differ from canonical packet")

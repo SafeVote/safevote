@@ -45,6 +45,23 @@ view changes, discard stale selections and request a fresh review.
 Preparation verifies the supplied evidence again. A client must compare
 any newly fetched view with the displayed one before reusing information.
 
+## Checking a later history
+
+Pass the two complete SVA1 packets in order to
+[refreshDraft](../../wasm/draft-worker.ts) with the original pins,
+handle and credential. [Lean](../../SafeVote/Format2/DraftRefresh.lean)
+verifies both histories and authorizations. It requires identical lock
+bytes and checkpoint origin, and every old entry in exactly its old
+position with identical bytes. A rollback or conflicting history fails
+with `log.consistency` if both accounts were otherwise authorized.
+An occupied slot or superseded credential fails authorization.
+
+Success returns the presentation for the second packet. Equal histories
+are allowed. This check cannot establish that a source supplied the latest
+history. Obtain that evidence independently. Discard the prior draft and
+clear answers on change. Stop on any failed check. Never silently accept
+a different credential.
+
 ## Interactive selection
 
 A host that has displayed the presentation can call

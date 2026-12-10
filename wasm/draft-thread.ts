@@ -10,6 +10,7 @@ type Reactor = {
   malloc(length: number): number;
   free(pointer: number): void;
   draft_present(this: void, ...args: number[]): number;
+  draft_refresh(this: void, ...args: number[]): number;
   draft_select(this: void, ...args: number[]): number;
   draft_begin(this: void, ...args: number[]): number;
   draft_finish(this: void, ...args: number[]): number;
@@ -23,6 +24,7 @@ function matches(exports: WebAssembly.Exports): exports is WebAssembly.Exports &
     "malloc",
     "free",
     "draft_present",
+    "draft_refresh",
     "draft_select",
     "draft_begin",
     "draft_finish",
@@ -48,6 +50,7 @@ function call(r: Reactor, job: Job): Uint8Array<ArrayBuffer> {
     }
     const operation = {
       present: r.draft_present,
+      refresh: r.draft_refresh,
       begin: r.draft_begin,
       select: r.draft_select,
       finish: r.draft_finish,

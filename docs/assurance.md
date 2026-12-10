@@ -428,6 +428,14 @@ the entire layout, label accuracy or what appears on a device.
 two-contest style, a second district with one contest, and the changed
 title and columns across signed amendments.
 
+[DraftRefresh.compare](../SafeVote/Format2/DraftRefresh.lean) returns
+a dependent pair. Success carries proofs of identical locks and checkpoint
+origins, exact log prefix equality and rendering from the second authorized
+account. The account types share the pins, handle and credential. The
+compiled test accepts equal and amended histories, rejects reversal and
+refuses old selections after amendment. No theorem guarantees freshness
+of an external source or that the host requested a refresh.
+
 [PresentedMarks](../SafeVote/Format2/PresentedMarks.lean) connects the
 position check to a complete resolved packet. Assume a contest at an
 authorized index and the corresponding lookup in the active election.

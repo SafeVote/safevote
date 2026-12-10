@@ -108,6 +108,40 @@ try {
       const shown = await presenting;
       if (!shown.ok || !same(shown.presentation, decode(data.presentation)))
         throw Error("presentation mismatch");
+      const update = (nextEvidence: Uint8Array) => ({ ...presentationInput(), nextEvidence });
+      const replay = (request: ReturnType<typeof update>) =>
+        PrivateDraft.refreshDraft(binary, data.thread, request);
+      const snapshot = update(decode(data.evidence));
+      const replaying = replay(snapshot);
+      for (const field of Object.values(snapshot)) field.fill(0);
+      const refreshed = await replaying;
+      if (!refreshed.ok || !same(refreshed.presentation, shown.presentation))
+        throw Error("refreshed presentation mismatch");
+      for (const [request, reason] of [
+        [update(decode(data.changedEvidence)), "ballot.replacement"],
+        [update(Uint8Array.of(0)), "invalid-wire"],
+        [{ ...update(decode(data.evidence)), evidence: new Uint8Array(0) }, "invalid-wire"],
+      ] as const) {
+        const refusal = await replay(request);
+        if (refusal.ok || refusal.error !== reason) throw Error("wrong refresh refusal");
+      }
+      const oversize = new Uint8Array(16777217);
+      await rejects(replay(update(oversize)), "invalid-draft-input");
+      await rejects(
+        replay({ ...update(decode(data.evidence)), evidence: oversize }),
+        "invalid-draft-input",
+      );
+      const interrupt = new AbortController();
+      const updating = PrivateDraft.refreshDraft(
+        binary,
+        data.thread,
+        update(decode(data.evidence)),
+        {
+          signal: interrupt.signal,
+        },
+      );
+      interrupt.abort();
+      await rejects(updating, "AbortError");
       const selection = (names: string[] = ["yes"]) => ({
         ...presentationInput(),
         presentation: shown.presentation.slice(),
@@ -198,6 +232,7 @@ try {
       try {
         hidden = true;
         await rejects(present(presentationInput()), "AbortError");
+        await rejects(replay(update(decode(data.evidence))), "AbortError");
         await rejects(begin(fresh()), "AbortError");
         await rejects(select(selection()), "AbortError");
         hidden = false;
@@ -205,6 +240,7 @@ try {
           const [idle, signing] = await Promise.all([review(), review()]);
           const interrupted = Promise.all([
             rejects(present(presentationInput()), "AbortError"),
+            rejects(replay(update(decode(data.evidence))), "AbortError"),
             rejects(begin(fresh()), "AbortError"),
             rejects(select(selection()), "AbortError"),
             rejects(signing.finish(refresh()), "AbortError"),

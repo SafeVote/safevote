@@ -1,4 +1,5 @@
 import SafeVote.Format2.DraftSelection
+import SafeVote.Format2.DraftRefresh
 
 /-! # Private test-only adapter shared by native and browser clients
 
@@ -31,6 +32,13 @@ private def withAuthorization {α : Type} (definition election voter credential 
 @[export safevote_lean_draft_present_v1]
 def present (definition election voter credential evidence : Bytes) : Bytes :=
   match withAuthorization definition election voter credential evidence DraftPresentation.render with
+  | .ok output => output
+  | .error e => refusal e
+
+@[export safevote_lean_draft_refresh_v1]
+def refresh (definition election voter credential evidence nextEvidence : Bytes) : Bytes :=
+  match withAuthorization definition election voter credential evidence
+      (fun old => DraftRefresh.refresh old nextEvidence) with
   | .ok output => output
   | .error e => refusal e
 
