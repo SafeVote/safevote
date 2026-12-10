@@ -227,7 +227,7 @@ export async function submit(
   return { state: "accepted", ticket };
 }
 
-// HTTP ingress interface. Its dedicated pool may reserve and look up only the
+// Format 1 storage interface. Its dedicated pool may reserve and look up only the
 // configured election. Startup checks the full sorted roll, timing and pin.
 export async function openHostedBox({
   trust: input,

@@ -1,4 +1,4 @@
-/* A real loopback return and file and stream adapters for the Lean recount. No permanent test keys or network dependencies. */
+// Exercise the SQLite intake and the file and stream adapters for the Lean recount.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { auditRecord } from "../remote/evidence.ts";
@@ -11,7 +11,6 @@ import type {
   CastRow,
   CipherWire,
   Credential,
-  Election,
   Envelope,
   RecordRow,
   RecountSummary,
@@ -19,18 +18,13 @@ import type {
 import { setup, witness, seal, decrypt, tally, publish } from "../remote/operations.ts";
 import { contribute, distribute, receive, release } from "../remote/guardians.ts";
 import type { GuardianKey } from "../remote/guardians.ts";
-import { serve } from "../remote/server.ts";
-import type { Served } from "../remote/server.ts";
-import { openIntake, checkFrozen } from "../remote/intake.ts";
-import { checkUnpublishedIntake } from "./intake-routes.ts";
+import { openIntake, checkFrozen, type Intake } from "../remote/intake.ts";
 import {
   boxTrustOf,
   credentialFileOf,
   fieldsOf,
   item,
-  localBox,
   parse,
-  receiptOf,
   recordRowsOf,
   tallyRow,
   textOf,
@@ -47,38 +41,15 @@ const encode = (rows: readonly unknown[]): string =>
   rows.map((r) => JSON.stringify(r) + "\n").join("");
 let time = 1700000000;
 const clock = (): number => time;
-let host: Served | null = null;
-function live(): Served {
-  assert(host);
-  return host;
+// A fresh SQLite connection for each stage also checks persistence on reopen.
+async function withIntake<T>(run: (db: Intake) => T | Promise<T>, directory = intake): Promise<T> {
+  const db = await openIntake(directory, clock);
+  try {
+    return await run(db);
+  } finally {
+    db.close();
+  }
 }
-const closed = (served: Served): Promise<unknown> =>
-  new Promise((resolve) => served.server.close(resolve));
-const launch = async (): Promise<void> => {
-  host = await serve(intake, { port: 0, clock });
-};
-const stop = async (): Promise<void> => {
-  if (host) await closed(host);
-  host = null;
-};
-type Reply = [status: number, body: unknown];
-async function send(
-  origin: string,
-  path: string,
-  data: unknown,
-  extra: Record<string, string> = {},
-): Promise<Reply> {
-  const r = await fetch(origin + path, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...extra },
-    body: JSON.stringify(data),
-  });
-  const body: unknown = await r.json();
-  return [r.status, body];
-}
-const post = (data: unknown, path = "/cast", extra: Record<string, string> = {}): Promise<Reply> =>
-  send(live().origin, path, data, extra);
-const refusal = ([, body]: Reply): unknown => fieldsOf(body)["error"];
 const keyfile = (role: string, i: number): string => join(d, role, i + ".json");
 const credential = async (i: number): Promise<Credential> =>
   B.unlock(read(keyfile("voters", i)), contents(join(d, "voters", i + ".pass")).trim());
@@ -149,116 +120,9 @@ async function streamLifetime(pin: string, ticket: unknown) {
     /^Error: invalid-receipt$/,
   );
 }
-// A status request from a key outside the roll is refused as an unknown key
-// before its nonce can cost anything. Each one is sent twice: had the first been
-// remembered, the second would be refused as a replay instead, and enough of
-// them would fill the bounded replay table and lock enrolled voters out.
-async function refuseOutsiders(e: Election, enrolled: Credential): Promise<void> {
-  const refused = [403, { error: "unknown-key" }];
-  const keys = await Promise.all([outsider(), outsider(), outsider()]);
-  for (let round = 0; round < 32; round++) {
-    for (const key of keys) {
-      const stray = await B.statusRequest(e, key);
-      assert.deepEqual(await post(stray, "/status"), refused);
-      assert.deepEqual(await post(stray, "/status"), refused);
-    }
-  }
-  assert.deepEqual(await post(await B.statusRequest(e, enrolled), "/status"), [200, null]);
-  // A hosted box keeps its replay state in a database, behind consumeStatus.
-  // The same refusal must come before that write.
-  // Its lookup replays stored proofs, so a replayed request must stop at the nonce.
-  const spent: string[] = [];
-  let lookups = 0;
-  const hosted = await serve(intake, {
-    port: 0,
-    hostedBox: {
-      ...live().box,
-      consumeStatus: async (nonce) => {
-        if (spent.includes(nonce)) throw Error("invalid-status-proof");
-        spent.push(nonce);
-      },
-      lookup: (voter) => {
-        lookups++;
-        return live().box.lookup(voter);
-      },
-      close: () => undefined,
-    },
-  });
-  try {
-    const stray = await B.statusRequest(e, item(keys, 0));
-    assert.deepEqual(await send(hosted.origin, "/status", stray), refused);
-    assert.deepEqual(await send(hosted.origin, "/status", stray), refused);
-    assert.deepEqual(spent, []);
-    assert.equal(lookups, 0);
-    const fresh = await B.statusRequest(e, enrolled);
-    assert.deepEqual(await send(hosted.origin, "/status", fresh), [200, null]);
-    assert.deepEqual(spent, [fresh[2]]);
-    assert.deepEqual(await send(hosted.origin, "/status", fresh), [
-      403,
-      { error: "invalid-status-proof" },
-    ]);
-    assert.equal(lookups, 1);
-  } finally {
-    await closed(hosted);
-  }
-}
-// A verifier that runs out of time is the service’s condition, and so is a
-// writer gate that finds its database a step behind. The voter is told to try
-// again, not that the ballot was wrong. The operator's log names each reason
-// the voter was not told, once a second at most, and never quotes a request.
-async function reportServiceConditions(): Promise<void> {
-  const reasons = [
-    "verifier-timeout",
-    "authority-prefix-disagreement",
-    "authority-prefix-disagreement",
-    "revision-conflict",
-    "writer-fenced",
-    "Unexpected token 'x', \"secret\" is not valid JSON",
-    "authority-prefix-disagreement",
-  ];
-  const lines: string[] = [];
-  let second = 1000;
-  const slow = await serve(intake, {
-    port: 0,
-    clock: () => second,
-    log: (line) => lines.push(line),
-    hostedBox: {
-      ...live().box,
-      accept: () => Promise.reject(new Error(reasons.shift())),
-      close: () => undefined,
-    },
-  });
-  try {
-    const busy = [503, { error: "busy" }],
-      failed = [400, { error: "request-failed" }];
-    const cast = (): Promise<unknown> => send(slow.origin, "/cast", []);
-    assert.deepEqual(await cast(), busy);
-    assert.deepEqual(await cast(), busy);
-    assert.deepEqual(await cast(), busy);
-    assert.deepEqual(await cast(), [409, { error: "revision-conflict" }]);
-    assert.deepEqual(await cast(), failed);
-    assert.deepEqual(await cast(), failed);
-    second++;
-    assert.deepEqual(await cast(), busy);
-    assert.deepEqual(lines, [
-      "Refused /cast verifier-timeout",
-      "Refused /cast authority-prefix-disagreement",
-      "Refused /cast writer-fenced",
-      "Refused /cast operation-failed",
-      "Refused /cast authority-prefix-disagreement and 1 more",
-    ]);
-  } finally {
-    await closed(slow);
-  }
-}
 async function exercise(): Promise<void> {
   const { pin, stop: deadline } = await setup(d, { start: time, seconds: 200 });
-  await launch();
-  await checkUnpublishedIntake(live().origin);
-  const electionReply = await fetch(live().origin + "/election");
-  assert.equal(electionReply.status, 200);
-  assert.equal(electionReply.headers.get("SafeVote-Intake-Time"), String(time));
-  const trust = boxTrustOf(await electionReply.json()),
+  const trust = boxTrustOf(read(join(intake, "election.json"))),
     e = await B.election(pin, trust[1]);
   assert.equal(W.group(verify("box-config", trust, []).key), e.key);
   const wrong = structuredClone(trust);
@@ -287,80 +151,80 @@ async function exercise(): Promise<void> {
   const second = await packet(b, 1, [1, 2]);
   const next = await packet(a, 2, [2, 0]),
     rival = await packet(a, 2, [3, 1]);
-  const proof = await B.statusRequest(e, a);
-  assert.equal((await post(a.voter, "/status"))[0], 400);
-  assert.equal((await post([b.voter, ...proof.slice(1)], "/status"))[0], 403);
-  assert.equal((await post(await B.statusRequest(e, a, 1), "/status"))[0], 403);
-  assert.deepEqual(await post(proof, "/status"), [200, null]);
-  assert.equal((await post(proof, "/status"))[0], 403);
-  await refuseOutsiders(e, a);
-  await reportServiceConditions();
-  assert.equal((await post(old, "/cast", { origin: "https://wrong.example" }))[0], 403);
-  assert.equal((await post(next))[0], 409);
-  const invalid = structuredClone(old);
-  invalid[0][0] = "f".repeat(512);
-  // Substituting a key invalidates the signature before the roll is read.
-  assert.deepEqual(await post(invalid), [400, { error: "invalid-voter-signature" }]);
-  assert.equal((await post([old[0], flip(old[1])]))[0], 400);
-  const broken = structuredClone(old[0]);
-  const contestProof = item(broken[2], 0)[1];
-  contestProof[1] = flip(contestProof[1]);
-  assert.equal(refusal(await post(await B.authorize(e, a, broken))), "invalid-contest-proof");
-  const switched = structuredClone(old[0]);
-  item(switched[2], 0)[0].reverse();
-  assert.equal(refusal(await post(await B.authorize(e, a, switched))), "invalid-selection-proof");
-  const [code, accepted] = await post(old);
-  assert.equal(code, 200);
-  const r1 = receiptOf(accepted);
-  assert.equal((await post([old[0], flip(old[1])]))[0], 400);
+  const r1 = await withIntake(async (db) => {
+    const stray = await outsider();
+    assert.throws(() => db.enrolled(stray.voter), /unknown-key/);
+    assert.throws(() => db.lookup(stray.voter), /unknown-key/);
+    await assert.rejects(db.accept(await packet(stray, 1, [0, 1])), /unknown-key/);
+    db.enrolled(a.voter);
+    assert.equal(db.lookup(a.voter), null);
+    await assert.rejects(db.accept(next), /revision-conflict/);
+    const invalid = structuredClone(old);
+    invalid[0][0] = "f".repeat(512);
+    // Substituting a key invalidates the signature before the roll is read.
+    await assert.rejects(db.accept(invalid), /invalid-voter-signature/);
+    await assert.rejects(db.accept([old[0], flip(old[1])]), /invalid-voter-signature/);
+    const broken = structuredClone(old[0]);
+    const contestProof = item(broken[2], 0)[1];
+    contestProof[1] = flip(contestProof[1]);
+    await assert.rejects(db.accept(await B.authorize(e, a, broken)), /invalid-contest-proof/);
+    const switched = structuredClone(old[0]);
+    item(switched[2], 0)[0].reverse();
+    await assert.rejects(db.accept(await B.authorize(e, a, switched)), /invalid-selection-proof/);
+    assert.equal(db.lookup(a.voter), null);
+    const accepted = await db.accept(old);
+    assert.deepEqual(db.lookup(a.voter), [old, accepted]);
+    await assert.rejects(db.accept([old[0], flip(old[1])]), /invalid-voter-signature/);
+    assert.throws(() => db.freeze(file("too-early")), /still-open/);
+    return accepted;
+  });
   assert.equal(verify("box-receipt", trust, r1).tracker, r1[3]);
   await B.receipt(e, r1, W.hex(await B.tracker(e, old[0])));
-  assert.throws(() => localBox(live()).freeze(file("too-early")), /still-open/);
-  await stop();
-  await launch();
-  assert.deepEqual(await post(old), [200, r1]);
-  assert.deepEqual(await post(await B.statusRequest(e, a), "/status"), [200, [old, r1]]);
-  time++;
-  const [r2, r2retry] = await Promise.all([post(second), post(second)]);
-  assert.equal(r2[0], 200);
-  assert.deepEqual(r2, r2retry);
-  time++;
-  const raced = await Promise.all([post(next), post(rival)]);
-  assert.deepEqual(
-    raced.map((x) => x[0]).toSorted((x, y) => x - y),
-    [200, 409],
-  );
-  const which = raced.findIndex((x) => x[0] === 200),
-    r3 = receiptOf(item(raced, which)[1]);
-  const expected = which === 0 ? [0, 1, 1, 0, 1, 0, 1] : [0, 1, 0, 1, 0, 1, 1];
-  assert.equal(r3[1], "2");
-  time = deadline;
   const late = await packet(b, 2, [1, 0]);
-  assert.equal((await post(late))[0], 410);
-  // The deadline is a latch. This intake has read its clock at the deadline, so
-  // a clock that steps back into the window admits nothing more, before a
-  // restart or after one. A return it admitted still gets its receipt.
-  time = deadline - 1;
-  const latched = await fetch(live().origin + "/election");
-  assert.equal(latched.headers.get("SafeVote-Intake-Time"), String(deadline));
-  assert.deepEqual(await latched.json(), trust);
-  const ended = [410, { error: "outside-window" }];
-  assert.deepEqual(await post(late), ended);
-  await stop();
-  await launch();
-  assert.deepEqual(await post(late), ended);
-  assert.deepEqual(await post(old), [200, r1]);
-  assert.throws(() => localBox(live()).freeze(file("stepped-back")), /still-open/);
-  time = deadline;
+  const { r2, r3, latest, expected } = await withIntake(async (db) => {
+    assert.deepEqual(db.lookup(a.voter), [old, r1]);
+    assert.equal(db.lookup(b.voter), null);
+    assert.deepEqual(await db.accept(old), r1);
+    time++;
+    // Independent connections must agree on an exact retry. Only one of
+    // two different packets for the same revision may claim the next slot.
+    const results = await withIntake(async (peer) => {
+      const [receipt, retry] = await Promise.all([db.accept(second), peer.accept(second)]);
+      assert.deepEqual(receipt, retry);
+      time++;
+      const [left, right] = await Promise.allSettled([db.accept(next), peer.accept(rival)]);
+      const [winner, loser] = left.status === "fulfilled" ? [left, right] : [right, left];
+      assert(winner.status === "fulfilled" && loser.status === "rejected");
+      assert(loser.reason instanceof Error && loser.reason.message === "revision-conflict");
+      assert.equal(winner.value[1], "2");
+      const totals = left.status === "fulfilled" ? [0, 1, 1, 0, 1, 0, 1] : [0, 1, 0, 1, 0, 1, 1];
+      const admitted = left.status === "fulfilled" ? next : rival;
+      assert.deepEqual(peer.lookup(a.voter), [admitted, winner.value]);
+      return { r2: receipt, r3: winner.value, latest: admitted, expected: totals };
+    });
+    // Once observed, the deadline survives a backwards clock and a restart.
+    time = deadline;
+    await assert.rejects(db.accept(late), /outside-window/);
+    time--;
+    await assert.rejects(db.accept(late), /outside-window/);
+    return results;
+  });
   const board = file("board"),
     sealed = file("sealed"),
     final = file("final");
-  localBox(live()).freeze(board);
-  assert.deepEqual(await post(old), [200, r1]);
-  await stop();
-  await launch();
+  await withIntake(async (db) => {
+    await assert.rejects(db.accept(late), /outside-window/);
+    assert.deepEqual(await db.accept(old), r1);
+    // Retrying an earlier revision must not displace the winning return.
+    assert.deepEqual(db.lookup(a.voter), [latest, r3]);
+    assert.deepEqual(db.lookup(b.voter), [second, r2]);
+    assert.throws(() => db.freeze(file("stepped-back")), /still-open/);
+    time = deadline;
+    db.freeze(board);
+    assert.deepEqual(await db.accept(old), r1);
+  });
   const backup = file("backup");
-  localBox(live()).freeze(backup);
+  await withIntake((db) => db.freeze(backup));
   assert.equal(contents(backup), contents(board));
   const first = audit("inspect", pin, board);
   assert.equal(first.admissions, 3);
@@ -427,7 +291,7 @@ async function exercise(): Promise<void> {
   );
   for (const [r, status] of [
     [r1, "superseded"],
-    [r2[1], "counted"],
+    [r2, "counted"],
     [r3, "counted"],
   ] as const) {
     const { result } = await auditRecord(pin, final, r);
@@ -583,16 +447,11 @@ async function exercise(): Promise<void> {
     /wrong-frozen-board/,
   );
   assert.equal(publish(intake, final).close, first.close);
-  const published = await fetch(live().origin + "/record");
-  assert.equal(published.status, 200);
-  assert.equal(published.headers.get("content-type"), "application/x-ndjson");
-  assert.equal(await published.text(), record);
-  assert.equal((await fetch(live().origin + "/key.json")).status, 404);
+  assert.equal(contents(join(intake, "result.ndjson")), record);
   assert(
     !record.includes("PRIVATE KEY") &&
       !record.includes(credentialFileOf(read(keyfile("voters", 1)))[4]),
   );
-  await stop();
   console.log(
     "Public recount, replacement, retries, conflicts, close, all guardian pairs and alternate tally passed.",
   );
@@ -600,12 +459,10 @@ async function exercise(): Promise<void> {
 async function empty(): Promise<void> {
   const dir = file("zero");
   const { pin } = await setup(dir, { start: time - 60, seconds: 60, participants: 1 });
-  const db = await openIntake(join(dir, "intake"), clock);
   const board = file("zero-board"),
     sealed = file("zero-sealed"),
     final = file("zero-result");
-  db.freeze(board);
-  db.close();
+  await withIntake((db) => db.freeze(board), join(dir, "intake"));
   const sigs = await Promise.all(
     [1, 2, 3].map((i) => witness(join(dir, "witnesses", i + ".json"), board, clock)),
   );
@@ -663,6 +520,5 @@ try {
   await exercise();
   await empty();
 } finally {
-  await stop();
   rmSync(tmp, { recursive: true, force: true });
 }

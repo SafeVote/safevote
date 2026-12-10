@@ -23,7 +23,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [reissue.qnt](reissue.qnt) | The [recording store](../remote/format2/store.ts) when a ballot races a signed credential change, with the [reissue admission rule](../SafeVote/Format2/Admission.lean) | One handle and at most one replacement. The model assumes valid issuer and reviewer signatures and omits counting. |
 | [verifier.qnt](verifier.qnt) | `nextRevision`, `replace`, `Board.admit` and `Board.status` in [Recount.lean](../SafeVote/Box/Recount.lean), `ticket` in [Protocol.lean](../SafeVote/Box/Protocol.lean) | Cryptography. A signature or proof is valid or it is not. |
 | [admission.qnt](admission.qnt) | The checks of `accept` in [remote/intake.ts](../remote/intake.ts), as pure functions in the code's order | |
-| [intake.qnt](intake.qnt) | `openIntake` in remote/intake.ts: `accept` in its two parts around the Lean check, `lookup`, `freeze`, restart | HTTP framing and limits, the status nonce, the bytes of the exported board |
+| [intake.qnt](intake.qnt) | `openIntake` in remote/intake.ts: `accept` in its two parts around the Lean check, `lookup`, `freeze`, restart | The bytes of the exported board |
 | [hosted.qnt](hosted.qnt) | `submit`, `lookup`, `retainNext`, `freeze`, `recoverBoard` and `reconstruct` in [deploy/postgres/intake.ts](../deploy/postgres/intake.ts) with the functions of [001_intake.sql](../deploy/postgres/001_intake.sql) | Database roles, object versions, batch limits, the writer gate |
 | [witness.qnt](witness.qnt) | `withWitness` and `requirePrefix` in [remote/witness-state.ts](../remote/witness-state.ts), `witness` in [remote/operations.ts](../remote/operations.ts), `attest` and `certify` in [deploy/postgres/recovery.ts](../deploy/postgres/recovery.ts), the three-of-four quorum rule | Signatures. A board is a name in a tree of prefixes. |
 | [handoff.qnt](handoff.qnt) | `writerGate`, `halt`, `settle`, `challenge`, `stagePromotion` and `finishPromotion` in deploy/postgres/recovery.ts, `sv_guard.enter`, `offer` and `retain` in [authority.sql](../deploy/postgres/authority.sql), the gated paths of deploy/postgres/intake.ts | The admission rule, racing signatures, the witnesses as individuals, the gate's pauses before it refuses a primary that is one row behind, a restore that moves the authority back a generation |
@@ -110,16 +110,16 @@ The model checks the seven recording invariants and four more. `allowedHistory` 
 | Property | Statement | Code | Existing test |
 | --- | --- | --- | --- |
 | `slotsContiguous` | Slots are contiguous from 0. | The transaction of `accept` | [tests/test_box.ts](../tests/test_box.ts), receipt slots |
-| `revisionsInOrder` | Each voter's admitted revisions are exactly 1..m, in slot order. | `accept`, both revision checks | test_box.ts, `409` for a skipped revision |
+| `revisionsInOrder` | Each voter's admitted revisions are exactly 1..m, in slot order. | `accept`, both revision checks | test_box.ts, `revision-conflict` for a skipped revision |
 | `verifierAccepts` | The Lean rule accepts the admitted rows, and counts each voter's revision m. | `accept` against `Board.admit` | test_box.ts, `audit("inspect")` of the frozen board |
-| `retryReturnsTheReceipt` | An exact retry gets the stored receipt, at any time and after freeze, and adds no row. | `retry` in both locked checks | test_box.ts, two concurrent posts of one envelope and a post after freeze |
-| `usedRevisionRefused` | A different envelope at an admitted revision is refused and adds no row. | `retry`: `revision-conflict` | test_box.ts, two rival second revisions give `200` and `409` |
-| `insideTheWindow` | Every admission time is inside the window and times do not go back. | The transaction: `outside-window`, `invalid-clock-or-size` | test_box.ts, `410` at the deadline |
+| `retryReturnsTheReceipt` | An exact retry gets the stored receipt, at any time and after freeze, and adds no row. | `retry` in both locked checks | test_box.ts, concurrent submissions on two connections and a retry after freeze |
+| `usedRevisionRefused` | A different envelope at an admitted revision is refused and adds no row. | `retry`: `revision-conflict` | test_box.ts, only one rival revision gets a receipt |
+| `insideTheWindow` | Every admission time is inside the window and times do not go back. | The transaction: `outside-window`, `invalid-clock-or-size` | test_box.ts, `outside-window` at the deadline |
 | `frozenBoardFixed` | Nothing is admitted after freeze. A second export equals the first. | `freeze`, the frozen flag | test_box.ts, export again after a restart |
 | `receiptOnlyForAdmittedSlot`, `everyRowHasItsReceipt` | A receipt exists exactly for each admitted row, and a restart changes neither. | Row and receipt are one insert | test_box.ts, the same receipt after a restart |
 | `receiptsVerify` | The Lean rule classes every issued receipt as counted or superseded. | `Board.status` | [tests/test_evidence.ts](../tests/test_evidence.ts) |
-| `onlyTheRoll`, `statusIsAdmitted` | Only listed keys have rows. A lookup reports only an admitted row. | `enrolled`, `lookup` | test_box.ts, `/status` |
-| `nothingAfterTheDeadline` | Once the intake has read its clock at the deadline it admits nothing, whatever the clock reads later and after a restart. | The latch `election.ended`, stored by the transaction of `accept` and by `freeze` | test_box.ts, `410` after the clock steps back and again after a restart |
+| `onlyTheRoll`, `statusIsAdmitted` | Only listed keys have rows. A lookup reports only an admitted row. | `enrolled`, `lookup` | test_box.ts, direct lookup |
+| `nothingAfterTheDeadline` | Once the intake has read its clock at the deadline it admits nothing, whatever the clock reads later and after a restart. | The latch `election.ended`, stored by the transaction of `accept` and by `freeze` | test_box.ts, `outside-window` after the clock steps back and again after a restart |
 
 ### Hosted intake
 

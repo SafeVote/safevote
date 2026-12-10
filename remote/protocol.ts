@@ -1,4 +1,4 @@
-// Node-only sv-box-1 reference service and test primitives.
+// Node-only sv-box-1 reference CLI and test primitives.
 import { leanBallot } from "./lean-ballot.ts";
 import type { BitWire, Bytes, Ciphertext, GroupWire, ProofWire } from "../ui/web/verifier.ts";
 
@@ -60,8 +60,6 @@ export interface Credential {
   voter: string;
   key: CryptoKey;
 }
-/** A fresh signed request for the voter's own latest admission. */
-export type StatusProof = [voter: string, second: string, nonce: string, signature: string];
 /** One contest's encrypted selections and the proof that exactly one is set. */
 export type ContestBallot = [bits: BitWire[], proof: ProofWire];
 export type CastBody = [voter: string, revision: string, contests: ContestBallot[]];
@@ -101,9 +99,6 @@ export interface BoxProtocol {
   register: (password: string) => Promise<CredentialFile>;
   unlock: (file: unknown, password: string) => Promise<Credential>;
   tracker: (e: Election, body: unknown) => Promise<Bytes>;
-  statusRequest: (e: Election, credential: Credential, second?: number) => Promise<StatusProof>;
-  /** Returns the voter whose fresh signature the proof carries. */
-  statusVoter: (e: Election, proof: unknown, now?: number) => Promise<string>;
   prepare: (
     e: Election,
     voter: string,
@@ -314,31 +309,6 @@ const platform: BoxPlatform = (() => {
     need(await signed(voter, test, await sign(key, test)), "wrong-credential");
     return { voter: digits(voter, 256), key };
   }
-  const statusHash = (e: Election, voter: unknown, second: number, nonce: unknown) =>
-    hash("status", e.bytes, rsaBytes(voter), word(second), raw(nonce, 32));
-  async function statusRequest(
-    e: Election,
-    { voter, key }: Credential,
-    second = Math.floor(Date.now() / 1000),
-  ): Promise<StatusProof> {
-    const nonce = hex(random(32));
-    return [
-      voter,
-      String(second),
-      nonce,
-      await sign(key, await statusHash(e, voter, second, nonce)),
-    ];
-  }
-  async function statusVoter(e: Election, proof: unknown, now = Math.floor(Date.now() / 1000)) {
-    const [voter, t, nonce, signature] = arr(proof, 4);
-    const second = number(t);
-    need(Math.abs(now - second) <= 90, "status-expired");
-    need(
-      await signed(voter, await statusHash(e, voter, second, nonce), signature),
-      "invalid-status-proof",
-    );
-    return digits(voter, 256);
-  }
   const tracker = (e: Election, body: unknown) => hash("cast", e.bytes, json(body));
   async function authorize(e: Election, credential: Credential, body: CastBody): Promise<Envelope> {
     // Sign and return one snapshot, even if the caller edits its input while
@@ -382,8 +352,6 @@ const platform: BoxPlatform = (() => {
     register,
     unlock,
     tracker,
-    statusRequest,
-    statusVoter,
     authorize,
     message,
     receipt,

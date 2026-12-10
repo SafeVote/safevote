@@ -58,9 +58,9 @@ Let (A,B) be the product of all ciphertexts in this contest. Prove equality of d
 
 ## Private status request
 
-This HTTP request is outside the public transcript. POST `[voter,second,nonce,signature]` as compact JSON to `/status`. Use canonical decimal Unix seconds, a fresh random 32-byte nonce encoded as 64 lowercase hex characters and the same voter signature scheme as admission. Sign the digest `H("status", pin, voter, second, nonce)` as a message. The voter modulus is 256 raw bytes and the second is a four-byte big-endian integer. A signature from a different election, an unsigned lookup or a timestamp more than 90 seconds from the verifier clock fails. Sign a new request for each check.
+The retired Format 1 listener accepted a private status request outside the public transcript. Its compact JSON body was `[voter,second,nonce,signature]`. The voter signed `H("status", pin, voter, second, nonce)` with the same signature scheme as admission. The digest used the 256-byte voter modulus, a four-byte big-endian Unix timestamp and a fresh 32-byte nonce. The request encoded the time as canonical decimal seconds and the nonce as 64 lowercase hex characters. The verifier rejected a timestamp more than 90 seconds from its clock.
 
-The hosted writer atomically consumes each nonce across ingress replicas and rechecks the time window. The loopback adapter has a bounded in-memory replay cache that resets on restart. Keep signed requests private over TLS and out of telemetry. Neither the status request nor its response belongs in a public archive. A confirmed envelope and ticket are independently verifiable. Only a final recount can establish inclusion.
+Neither the request nor the reply belongs in a public archive. A confirmed envelope and ticket are independently verifiable. Only a final recount can establish inclusion.
 
 ## Interfaces and claims
 

@@ -1,6 +1,8 @@
 # Remote ballot box · version 1
 
-**Technical target.** A voter can return an encrypted ballot from home, survive an interrupted response, replace a vote, and use an independently obtained record to verify the result. The first exercise uses several vote-for-one contests on a common ballot. Each contest has an explicit encrypted blank. The server has no tally secret. A clean machine with the election fingerprint and the exported public file must be able to repeat the count.
+**Reference protocol.** The Format 1 browser and HTTP listener have been retired. For a browser rehearsal with voting, use [Format 2](organizer.md#run-a-complete-format-2-test-election). The offline tools below still verify signed tickets, ballot replacements and the final count.
+
+Format 1 uses several vote-for-one contests on a common ballot. Each contest has an explicit encrypted blank. Intake has no tally secret. A clean machine with the election fingerprint and the exported public file must be able to repeat the count.
 
 This experimental protocol makes replacement **publicly checkable and linkable** within an election. A fresh pseudonymous signing key authenticates each voter’s submissions. Someone with the enrollment mapping or network logs could identify participation and replacements. Keep that mapping off the board. A coercer who saw an earlier tracker could detect a replacement. Private replacement remains a research requirement. Do not use real identities or real votes in this exercise.
 
@@ -21,7 +23,7 @@ Use synthetic credentials and a fresh election. Cast two different ballots, repl
 
 ## Run a complete rehearsal
 
-For a browser rehearsal with voting, use [Format 2](organizer.md#run-a-complete-format-2-test-election). The Format 1 reference CLI works with local files and no longer starts an HTTP service. For the reference checks, use the pinned Lean toolchain and Node with built-in SQLite and Web Crypto. Work from the repository root and keep generated election directories outside version control.
+For the reference checks, use the pinned Lean toolchain and Node with built-in SQLite and Web Crypto. Work from the repository root and keep generated election directories outside version control.
 
 **Check an existing count immediately.** The [public sample](../examples/box-1/) contains only synthetic evidence. No server or secret material is needed.
 
@@ -65,24 +67,15 @@ The following file exchange avoids handing all secrets to a coordinator. The [op
 | Combine | `tally PIN SEALED FINAL SHARE_A SHARE_B` | Any two distinct valid shares suffice. Verify additional shares in separate pairs. Check the complete record before distributing it. |
 | Return evidence | `publish SERVICE FINAL`, then `verify PIN FINAL [RECEIPT]` | The local copy must match the frozen digest. Run the verifier independently on another copy. |
 
-### Reference HTTP tests
+### Reference intake
 
-The [intake tests](../tests/test_box.ts) and [operator test](../tests/test_ceremony.ts) start the Format 1 HTTP adapter directly on loopback. These routes describe the test fixture. The Format 2 voter site has [separate service roles](hosting.md#format-2-service-roles).
+The [SQLite intake](../remote/intake.ts) authenticates an envelope and checks for an exact retry before calling Lean. After verification, an immediate transaction checks the revision, frozen state and clock again, assigns the next slot and stores the packet and signed ticket together. An exact retry returns the original ticket. A different packet at an occupied revision fails with `revision-conflict`.
 
-| Route | What to expect |
-| --- | --- |
-| `GET /election` | Election configuration and fingerprint. The `SafeVote-Intake-Time` response header carries the effective voting clock in whole Unix seconds. Check the configuration against a separately trusted election code. |
-| `POST /status` | A [fresh signed request](box-wire.md#private-status-request) from the voting key returns null, a pending state or the latest signed envelope and ticket. A bare public modulus is rejected. A status reply can be stale. Compare the receipt with the final close. |
-| `POST /cast` | Send a signed envelope. A hosted reservation awaiting archive confirmation returns HTTP 202 and `{"state":"pending"}`. Keep the exact packet and retry. Only HTTP 200 with a valid signed receipt confirms acceptance. |
-| `GET /record` | The verified final record once released. A voter can also check a separately saved record offline. |
-
-The voting window follows the local intake clock or the PostgreSQL primary’s clock. Once a reservation or freeze has latched the deadline, the displayed time is at least the cutoff, even after a clock rollback. Fetching the election is read-only. It neither sets the latch nor grants permission to vote. The header is outside the pinned election bytes.
-
-Intake validates a submitted signature, then runs Lean out of process. One SQLite immediate transaction rechecks the revision, frozen state and clock, assigns the next slot and stores the packet and signed ticket before replying. The acceptance time is the transaction's admission check after verification. The window includes the start and excludes the stop. A packet still being verified at cutoff can miss that window. The cutoff is a latch: the first transaction that reads the clock at the stop stores it, and the intake then admits nothing more, whatever the clock reads later and after a restart. Exact retries return their original receipt. A new packet at an occupied revision receives HTTP 409. Separate workers use the same database constraints. Local WAL and synchronous commits protect a restart on intact storage. They provide no independent replica, rollback detection or off-site disaster recovery.
+The window includes the start and excludes the stop. A packet still being verified at cutoff can miss the window. Once an admission check records that the deadline has passed, a clock rollback or restart cannot reopen voting. Local WAL and synchronous commits protect a restart on intact storage. They provide no independent replica, rollback detection or off-site disaster recovery.
 
 ## Reproduce the engineering checks
 
-- `make remote-test` runs the reference HTTP tests, public recount, attacks on evidence, guardian-loss cases, separate CLI roles, TLS loopback and a record over 1 MiB. That large record has 2,048 synthetic shape-only keys and no casts. It exercises the input framing. The [current benchmark](benchmark.md) covers only Format 2 recounting. Production capacity remains unmeasured.
+- `make remote-test` checks the reference intake, public recount, attacks on evidence, guardian-loss cases, separate CLI roles and a record over 1 MiB. That large record has 2,048 synthetic shape-only keys and no casts. It exercises the input framing. The [current benchmark](benchmark.md) covers only Format 2 recounting. Production capacity remains unmeasured.
 - `make test` adds kernel replay, native builds, earlier profiles and archive integrity.
 - [Format 2 browser checks](development.md#edit-and-test) cover the current voter site and offline receipt checker. Physical mobile devices still need testing.
 

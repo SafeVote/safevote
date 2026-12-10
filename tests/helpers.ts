@@ -1,8 +1,6 @@
 // Typed reading of the JSON that tests receive from HTTP responses, files and
 // child processes. Production types stay strict: a test narrows what it reads.
 import assert from "node:assert/strict";
-import type { Intake } from "../remote/intake.ts";
-import type { BallotService, Served } from "../remote/server.ts";
 import type {
   BoxTrust,
   CredentialFile,
@@ -94,9 +92,6 @@ export const boxTrustOf = (value: unknown): BoxTrust =>
   narrow(value, isBoxTrust, "a pinned box-1 configuration");
 export const credentialFileOf = (value: unknown): CredentialFile =>
   narrow(value, isCredentialFile, "a voter key file");
-export const envelopeOf = (value: unknown): Envelope =>
-  narrow(value, isEnvelope, "a signed ballot envelope");
-export const receiptOf = (value: unknown): Receipt => narrow(value, isReceipt, "an intake receipt");
 /** Every row of a record file, in order. */
 export const recordRowsOf = (ndjson: string): RecordRow[] =>
   ndjson
@@ -119,14 +114,4 @@ export function tallyRow(rows: readonly RecordRow[]): TallyRow {
   const row = rows.at(-1);
   assert(row?.[0] === "tally", "expected a tally row");
   return row;
-}
-
-type LocalBox = BallotService & Pick<Intake, "freeze">;
-const canFreeze = (box: BallotService): box is LocalBox =>
-  "freeze" in box && typeof box.freeze === "function";
-/** The box behind a loopback server: the SQLite intake, which a test may also freeze. */
-export function localBox(served: Served): LocalBox {
-  const { box } = served;
-  assert(canFreeze(box), "expected the local SQLite box");
-  return box;
 }

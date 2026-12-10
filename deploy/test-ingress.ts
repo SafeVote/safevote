@@ -1,6 +1,5 @@
 // Run only through ./deploy/test-postgres.sh deploy/test-ingress.ts.
 import { Pool } from "pg";
-import type { Served } from "../remote/server.ts";
 import { randomBytes } from "node:crypto";
 import { initializeGate, writerGate, bindingFor } from "./postgres/recovery.ts";
 import assert from "node:assert/strict";
@@ -10,9 +9,7 @@ import { openHostedBox, provision, retainNext } from "./postgres/intake.ts";
 import { connectionOptions, configuration } from "./runtime.ts";
 import { setup } from "../remote/operations.ts";
 import { read, B, signature } from "../remote/shared.ts";
-import { serve } from "../remote/server.ts";
-import { checkUnpublishedIntake } from "../tests/intake-routes.ts";
-import { strings } from "./postgres/wire.ts";
+import { retainedTicket, strings } from "./postgres/wire.ts";
 import type { Archive, Stored, WriterGate } from "./postgres/wire.ts";
 const socket = process.argv[2] ?? "";
 assert.match(socket, /^\/tmp\/safevote-pg-[A-Za-z0-9]+$/);
@@ -29,14 +26,11 @@ const connect = (user: string, database = "postgres"): Pool =>
 const owner = connect("sv_owner"),
   worker = connect("sv_archive"),
   intake = connect("sv_in"),
+  replicaIntake = connect("sv_in"),
   authority = connect("sv_owner", "authority"),
   gateIn = connect("sv_gate_in", "authority"),
+  replicaGate = connect("sv_gate_in", "authority"),
   gateArchive = connect("sv_gate_archive", "authority");
-const closed = (service: Served): Promise<unknown> =>
-  new Promise((resolve) => {
-    service.server.close(resolve);
-  });
-let host: Served | undefined, replica: Served | undefined;
 try {
   const install = async (name: string, db = owner): Promise<void> => {
     await db.query(readFileSync(new URL("./postgres/" + name, import.meta.url), "utf8"));
@@ -71,65 +65,47 @@ try {
     bindingFor(token),
   );
   const hostedBox = await openHostedBox({ trust, intake, gate });
-  const refusals: string[] = [];
-  const front = await serve(join(dir, "public"), {
-    port: 0,
-    hostedBox,
-    log: (line) => {
-      refusals.push(line);
-    },
+  const replica = await openHostedBox({
+    trust,
+    intake: replicaIntake,
+    gate: writerGate(replicaGate, pin, token),
   });
-  host = front;
-  await checkUnpublishedIntake(front.origin);
-  const electionReply = await fetch(front.origin + "/election");
-  assert.equal(electionReply.status, 200);
-  assert.deepEqual(await electionReply.json(), trust);
-  const serviceTime = Number(electionReply.headers.get("SafeVote-Intake-Time"));
-  assert(Math.abs(serviceTime - (await hostedBox.votingTime())) <= 2);
+  assert.deepEqual(hostedBox.trust, trust);
   const file = read(join(dir, "voters", "1.json"));
   const key = await B.unlock(file, readFileSync(join(dir, "voters", "1.pass"), "utf8").trim());
   const { body } = await B.prepare(hostedBox.e, key.voter, 1, [1, 1]);
   const packet = await B.authorize(hostedBox.e, key, body);
-  async function post(path: string, data: unknown, service = front): Promise<[number, unknown]> {
-    const r = await fetch(service.origin + path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    });
-    const reply: unknown = await r.json();
-    return [r.status, reply];
-  }
-  replica = await serve(join(dir, "public"), {
-    port: 0,
-    hostedBox: await openHostedBox({ trust, intake: connect("sv_in"), gate }),
-  });
-  const status = await B.statusRequest(hostedBox.e, key);
-  const both = await Promise.all([post("/status", status), post("/status", status, replica)]);
-  assert.deepEqual(
-    both.map((x) => x[0]).toSorted((a, b) => a - b),
-    [200, 403],
-  );
-  assert.equal(both.find((x) => x[0] === 200)?.[1], null);
-  assert.equal((await post("/status", status, replica))[0], 403);
-  assert.deepEqual(await post("/cast", packet), [202, { state: "pending" }]);
-  assert.deepEqual(await post("/status", await B.statusRequest(hostedBox.e, key)), [
-    202,
-    { state: "pending" },
+  // Separate intake and authority pools model two replicas racing the same
+  // nonce. An expired attempt must not consume it before the race.
+  const second = await hostedBox.votingTime();
+  assert(second >= hostedBox.e.start && second < hostedBox.e.stop);
+  const nonce = randomBytes(32).toString("hex");
+  await assert.rejects(replica.consumeStatus(nonce, second - 91), /status-expired/);
+  const both = await Promise.allSettled([
+    hostedBox.consumeStatus(nonce, second),
+    replica.consumeStatus(nonce, second),
   ]);
+  assert.equal(both.filter((outcome) => outcome.status === "fulfilled").length, 1);
+  const refusal = both.find((outcome) => outcome.status === "rejected");
+  assert(refusal?.reason instanceof Error);
+  assert.equal(refusal.reason.message, "invalid-status-proof");
+  await assert.rejects(replica.consumeStatus(nonce, second), /invalid-status-proof/);
+  assert.equal(await replica.lookup(key.voter), null);
+  assert.deepEqual(await hostedBox.accept(packet), { state: "pending" });
+  assert.deepEqual(await replica.lookup(key.voter), { state: "pending" });
   const retained = new Map<string, Stored>(),
     archive: Archive = {
       read: async (k) => retained.get(k) || null,
       createOnce: async (k, bytes) => {
+        assert(!retained.has(k), "an exact retry must reuse the retained bytes");
         retained.set(k, { bytes, version: "test-1" });
       },
     };
   const intakeKey = read(join(base, "key.json"));
   assert(typeof intakeKey === "string");
   const sign = (msg: Uint8Array): string => signature(intakeKey, msg);
-  // The archive worker records a ballot with the authority and then with this
-  // database. A worker that stops between the two leaves this database one step
-  // behind, and the gate refuses the ingress until the worker resumes. That is
-  // the service's condition: the voter is told to try again and nothing is spent.
+  // Interrupt the worker after the authority has recorded the ballot but
+  // before the primary confirms it. Neither replica may release the receipt.
   const workerGate = writerGate(gateArchive, pin, token);
   const interrupted: WriterGate = {
     ...workerGate,
@@ -139,40 +115,47 @@ try {
     },
   };
   await assert.rejects(retainNext(worker, trust, sign, archive, interrupted), /lost-confirm/);
-  const lagging = await B.statusRequest(hostedBox.e, key);
-  assert.deepEqual(await post("/cast", packet), [503, { error: "busy" }]);
-  assert.deepEqual(await post("/status", lagging), [503, { error: "busy" }]);
-  // The operator is told why, at most once a second. Nothing else was refused without a reason.
-  assert.equal(refusals[0], "Refused /cast authority-prefix-disagreement");
-  assert(refusals.length <= 2);
-  // Those two answers came after the gate had looked four times. A confirmation
-  // normally follows within milliseconds, so the gate lets go of the writer lock
-  // and looks again before it refuses. Here the worker resumes during the first
-  // pause, which it could not do if the lock were still held, and the second
-  // look passes.
+  const lagging = randomBytes(32).toString("hex");
+  const when = await hostedBox.votingTime();
+  const disagreement = /authority-prefix-disagreement/;
+  await assert.rejects(hostedBox.accept(packet), disagreement);
+  await assert.rejects(replica.lookup(key.voter), disagreement);
+  await assert.rejects(replica.consumeStatus(lagging, when), disagreement);
+
+  // The archive worker can acquire its lock during the first pause only if
+  // the gate released the writer lock before waiting for confirmation.
   let pauses = 0;
   const patient = writerGate(gateIn, pin, token, async () => {
     pauses++;
-    await retainNext(worker, trust, sign, archive, workerGate);
+    assert(await retainNext(worker, trust, sign, archive, workerGate));
   });
   await patient.run(intake, async () => {});
   assert.equal(pauses, 1);
-  const [code, ticket] = await post("/cast", packet);
-  assert.equal(code, 200);
-  await B.receipt(hostedBox.e, ticket);
-  // The refused status request spent no nonce, so the same request is answered now.
-  assert.deepEqual(await post("/status", lagging), [200, [packet, ticket]]);
-  assert.deepEqual(await post("/status", await B.statusRequest(hostedBox.e, key)), [
-    200,
-    [packet, ticket],
-  ]);
-  assert.deepEqual(await post("/cast", packet), [200, ticket]);
-  console.log(
-    "HTTP /cast and /status withheld receipts until independent retention, then exact retry and verification passed.",
+  // A refused call did not spend its nonce. After repair it works once.
+  await hostedBox.consumeStatus(lagging, when);
+  await assert.rejects(replica.consumeStatus(lagging, when), /invalid-status-proof/);
+  const ticket = await hostedBox.accept(packet);
+  assert.equal(retained.size, 1);
+  const [stored] = retained.values();
+  assert(stored);
+  assert.deepEqual(ticket, retainedTicket(stored.bytes));
+  await B.receipt(
+    hostedBox.e,
+    ticket,
+    Buffer.from(await B.tracker(hostedBox.e, body)).toString("hex"),
   );
+  assert.deepEqual(await replica.lookup(key.voter), [packet, ticket]);
+  assert.deepEqual(await replica.accept(packet), ticket);
+  console.log("PostgreSQL nonce race, gated retry and independently retained receipt passed.");
 } finally {
-  if (replica) await closed(replica);
-  if (host) await closed(host);
-  else await intake.end();
-  await Promise.all([worker.end(), owner.end(), gateIn.end(), gateArchive.end(), authority.end()]);
+  await Promise.all([
+    intake.end(),
+    replicaIntake.end(),
+    worker.end(),
+    owner.end(),
+    gateIn.end(),
+    replicaGate.end(),
+    gateArchive.end(),
+    authority.end(),
+  ]);
 }
