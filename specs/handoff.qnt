@@ -41,6 +41,7 @@ module handoffProtocol {
     writer: str,      // poll.writer_hash
     instance: str,    // poll.instance: a label that a byte copy keeps
     retired: bool,    // poll.retired
+    latched: bool,    // poll.ended, set when this database observes the cutoff
     frozen: bool,     // poll.frozen
     rows: List[str],  // admissions in slot order
     kept: int,        // poll.retained: the first `kept` rows have evidence
@@ -83,7 +84,9 @@ module handoffProtocol {
   var cursor: List[str]
   /// Handoff certificates that exist.
   var certs: Set[Cert]
-  /// Voting has ended.
+  /// Monotone cutoff bit in sv_guard.writer, inherited on activation.
+  var carried: bool
+  /// History only: a serving primary observed the cutoff.
   var ended: bool
 
   /// History: receipts given to voters, as (slot, return).
@@ -99,7 +102,7 @@ module handoffProtocol {
   var certificateDroppedWitnessed: bool
 
   pure val NO_DB: Db =
-    { made: false, writer: "", instance: "", retired: false, frozen: false, rows: [], kept: 0, born: 0 }
+    { made: false, writer: "", instance: "", retired: false, frozen: false, latched: false, rows: [], kept: 0, born: 0 }
 
   pure def holds(rows: List[str], r: str): bool = rows.indices().exists(i => rows[i] == r)
   pure def startsWith(longer: List[str], shorter: List[str]): bool = and {
@@ -150,7 +153,7 @@ module handoffProtocol {
     cleared' = Set(),
     cursor' = [],
     certs' = Set(),
-    ended' = false,
+    ended' = false, carried' = false,
     released' = Set(),
     reserved' = Set(),
     witnessed' = [],
@@ -162,7 +165,7 @@ module handoffProtocol {
   def mayReserve(t: str, d: str, r: str): bool = and {
     serving(t, d),
     not(db.get(d).frozen),
-    not(ended),
+    not(db.get(d).latched),
     not(db.get(d).rows.holds(r)),
   }
   action reserve(t: str, d: str, r: str): bool = all {
@@ -171,7 +174,7 @@ module handoffProtocol {
     reserved' = reserved.union(Set(r)),
     released' = released,
     ghostsKept,
-    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended,
+    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried,
   }
 
   /// `retainNext` up to the gate: `next_packet` returns the first row without
@@ -187,7 +190,7 @@ module handoffProtocol {
     cleared' = cleared.union(Set({
       token: t, home: d, slot: db.get(d).kept, row: db.get(d).rows[db.get(d).kept],
     })),
-    authorityKept, archive' = archive, db' = db, witnessesKept, ended' = ended, historyKept,
+    authorityKept, archive' = archive, db' = db, witnessesKept, ended' = ended, carried' = carried, historyKept,
   }
 
   /// `sv_guard.offer`: the authority alone decides. It keeps the first row
@@ -198,7 +201,7 @@ module handoffProtocol {
     intent' = if (intent == "") k.row else intent,
     gen' = gen, owner' = owner, stopped' = stopped, heir' = heir, records' = records,
     spent' = spent, winner' = winner, basis' = basis,
-    archive' = archive, db' = db, cleared' = cleared, witnessesKept, ended' = ended, historyKept,
+    archive' = archive, db' = db, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried, historyKept,
   }
 
   /// `archive.createOnce` with the offered row. No gate covers this call: a
@@ -208,7 +211,7 @@ module handoffProtocol {
     archive' =
       if (archive.keys().contains(records.length())) archive
       else archive.put(records.length(), intent),
-    authorityKept, db' = db, cleared' = cleared, witnessesKept, ended' = ended, historyKept,
+    authorityKept, db' = db, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried, historyKept,
   }
 
   /// `gate.retain` after the read-back, one authority transaction. The worker's
@@ -237,7 +240,7 @@ module handoffProtocol {
     intent' = "",
     gen' = gen, owner' = owner, stopped' = stopped, heir' = heir,
     spent' = spent, winner' = winner, basis' = basis,
-    archive' = archive, db' = db, cleared' = cleared, witnessesKept, ended' = ended, historyKept,
+    archive' = archive, db' = db, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried, historyKept,
   }
 
   /// A worker that starts when the object is already in the archive. It skips
@@ -263,7 +266,7 @@ module handoffProtocol {
     intent' = "",
     gen' = gen, owner' = owner, stopped' = stopped, heir' = heir,
     spent' = spent, winner' = winner, basis' = basis,
-    archive' = archive, db' = db, cleared' = cleared, witnessesKept, ended' = ended, historyKept,
+    archive' = archive, db' = db, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried, historyKept,
   }
 
   /// `gate.run(confirm, slot)`: the one catch-up the gate allows. The primary is
@@ -282,7 +285,7 @@ module handoffProtocol {
   action confirm(t: str, d: str): bool = all {
     mayConfirm(t, d),
     db' = db.set(d, { ...db.get(d), kept: db.get(d).kept + 1 }),
-    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, historyKept,
+    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried, historyKept,
   }
 
   /// A voter is given the receipt of a retained slot, by a retry or a lookup.
@@ -293,22 +296,24 @@ module handoffProtocol {
     released' = released.union(Set((slot, db.get(d).rows[slot]))),
     reserved' = reserved,
     ghostsKept,
-    authorityKept, archive' = archive, db' = db, cleared' = cleared, witnessesKept, ended' = ended,
+    authorityKept, archive' = archive, db' = db, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried,
   }
 
   /// `freeze` through the gate, after the end of voting, with nothing pending.
   action freeze(t: str, d: str): bool = all {
     serving(t, d),
-    ended,
+    db.get(d).latched,
     db.get(d).kept == db.get(d).rows.length(),
     db' = db.set(d, { ...db.get(d), frozen: true }),
-    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, historyKept,
+    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried, historyKept,
   }
 
   action deadline = all {
     not(ended),
-    ended' = true,
-    authorityKept, archive' = archive, db' = db, cleared' = cleared, witnessesKept, historyKept,
+    serving(owner, winner),
+    ended' = true, carried' = carried,
+    db' = db.set(winner, { ...db.get(winner), latched: true }),
+    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, historyKept,
   }
 
   /// What `halt` requires of database `d` before it retires it: `d` carries the
@@ -358,14 +363,14 @@ module handoffProtocol {
     heir' = s,
     gen' = gen, owner' = owner, records' = records, intent' = intent,
     spent' = spent, winner' = winner, basis' = basis,
-    archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, historyKept,
+    archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, carried' = (carried or db.get(d).latched), historyKept,
   }
   /// `halt` stops between its two commits: the source is retired and the
   /// authority still shows the old generation as active.
   action haltInterrupted(d: str, s: str): bool = all {
     mayHalt(d, s),
     db' = db.set(d, { ...db.get(d), retired: true }),
-    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, historyKept,
+    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried, historyKept,
   }
 
   /// `settle`: complete the one outstanding intent of a stopped generation.
@@ -378,7 +383,7 @@ module handoffProtocol {
     intent' = "",
     gen' = gen, owner' = owner, stopped' = stopped, heir' = heir,
     spent' = spent, winner' = winner, basis' = basis,
-    db' = db, cleared' = cleared, witnessesKept, ended' = ended, historyKept,
+    db' = db, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried, historyKept,
   }
 
   /// What a witness checks before it signs the authority's observation: the
@@ -397,7 +402,7 @@ module handoffProtocol {
     certificateDroppedReceipt' = certificateDroppedReceipt,
     certificateDroppedWitnessed' = certificateDroppedWitnessed,
     released' = released, reserved' = reserved,
-    authorityKept, archive' = archive, db' = db, cleared' = cleared, ended' = ended,
+    authorityKept, archive' = archive, db' = db, cleared' = cleared, ended' = ended, carried' = carried,
   }
   /// A handoff certificate: the generation is stopped and settled
   /// ("unsettled-authority") and the archive holds no next slot ("stale-primary").
@@ -413,7 +418,7 @@ module handoffProtocol {
       released.exists(x => not(x._1 < records.length() and records[x._1] == x._2))),
     certificateDroppedWitnessed' = (certificateDroppedWitnessed or not(startsWith(records, witnessed))),
     released' = released, reserved' = reserved,
-    authorityKept, archive' = archive, db' = db, cleared' = cleared, ended' = ended,
+    authorityKept, archive' = archive, db' = db, cleared' = cleared, ended' = ended, carried' = carried,
   }
 
   /// What `stagePromotion` checks before it writes the target: the certificate
@@ -429,7 +434,7 @@ module handoffProtocol {
     not(archive.keys().contains(c.prefix.length())),
   }
   pure def candidate(c: Cert, d: str): Db = {
-    made: true, writer: c.heir, instance: d, retired: true, frozen: false,
+    made: true, writer: c.heir, instance: d, retired: true, frozen: false, latched: false,
     rows: c.prefix, kept: c.prefix.length(), born: c.prefix.length(),
   }
   /// `stagePromotion`: rebuild the prefix in an empty, disabled target and claim
@@ -446,7 +451,7 @@ module handoffProtocol {
     winner' = d,
     basis' = c.prefix,
     records' = records, intent' = intent,
-    archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, historyKept,
+    archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried, historyKept,
   }
   /// `stagePromotion` writes its target and does not get the claim: it stopped
   /// before the claim, or another candidate took it ("handoff-consumed"). The
@@ -456,7 +461,7 @@ module handoffProtocol {
     archived(c.prefix),
     not(db.get(d).made),
     db' = db.set(d, candidate(c, d)),
-    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, historyKept,
+    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried, historyKept,
   }
   /// `finishPromotion`: enable the winning instance after reading it back
   /// ("stale-promotion", "wrong-candidate", "damaged-candidate").
@@ -474,8 +479,8 @@ module handoffProtocol {
   }
   action finish(d: str): bool = all {
     mayFinish(d),
-    db' = db.set(d, { ...db.get(d), retired: false }),
-    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, historyKept,
+    db' = db.set(d, { ...db.get(d), retired: false, latched: db.get(d).latched or carried }),
+    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried, historyKept,
   }
 
   // Faults. Each one removes one stated assumption.
@@ -486,7 +491,7 @@ module handoffProtocol {
     db.get(d).made,
     not(db.get(copy).made),
     db' = db.set(copy, db.get(d)),
-    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, historyKept,
+    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried, historyKept,
   }
   /// Without "one trusted primary per binding": the primary is restored to an
   /// earlier state of its own, with `rows` admissions and `kept` pieces of
@@ -499,9 +504,9 @@ module handoffProtocol {
     db.get(d).born <= kept, kept <= rows, rows <= db.get(d).rows.length(), kept <= db.get(d).kept,
     rows < db.get(d).rows.length() or kept < db.get(d).kept,
     db' = db.set(d, {
-      ...db.get(d), rows: db.get(d).rows.slice(0, rows), kept: kept, retired: false, frozen: false,
+      ...db.get(d), rows: db.get(d).rows.slice(0, rows), kept: kept, retired: false, frozen: false, latched: false,
     }),
-    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, historyKept,
+    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried, historyKept,
   }
   /// Without "durable independent authority state": the authority is restored
   /// to a state with fewer retained rows. Only rows go back: a stop stays.
@@ -512,7 +517,7 @@ module handoffProtocol {
     intent' = "",
     gen' = gen, owner' = owner, stopped' = stopped, heir' = heir,
     spent' = spent, winner' = winner, basis' = basis,
-    archive' = archive, db' = db, cleared' = cleared, witnessesKept, ended' = ended, historyKept,
+    archive' = archive, db' = db, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried, historyKept,
   }
   /// The warning of docs/recovery.md: "Never restore its state along with a
   /// ballot database". The authority and the primary, which is the database it
@@ -533,7 +538,7 @@ module handoffProtocol {
     }),
     gen' = gen, owner' = owner, stopped' = stopped, heir' = heir,
     spent' = spent, winner' = winner, basis' = basis,
-    archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, historyKept,
+    archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried, historyKept,
   }
   /// Without "uncompromised application paths": a process with database
   /// credentials and the receipt signer calls `sv_box.confirm` and reads the
@@ -546,19 +551,19 @@ module handoffProtocol {
     released' = released.union(Set((db.get(d).kept, db.get(d).rows[db.get(d).kept]))),
     reserved' = reserved,
     ghostsKept,
-    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended,
+    authorityKept, archive' = archive, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried,
   }
   /// Without "independently held witness state": the witnesses lose their cursors.
   action witnessRollback = all {
     cursor' = [],
     certs' = certs,
-    authorityKept, archive' = archive, db' = db, cleared' = cleared, ended' = ended, historyKept,
+    authorityKept, archive' = archive, db' = db, cleared' = cleared, ended' = ended, carried' = carried, historyKept,
   }
   /// Without an archive that keeps what it retained: one object is gone.
   action archiveLoss(slot: int): bool = all {
     archive.keys().contains(slot),
     archive' = archive.keys().exclude(Set(slot)).mapBy(k => archive.get(k)),
-    authorityKept, db' = db, cleared' = cleared, witnessesKept, ended' = ended, historyKept,
+    authorityKept, db' = db, cleared' = cleared, witnessesKept, ended' = ended, carried' = carried, historyKept,
   }
 
   pure val SLOTS = 0.to(ROWS.size())
@@ -648,6 +653,10 @@ module handoffProtocol {
 
   pure val WRITERS = tuples(BINDINGS, DBS)
   def servers: Set[(str, str)] = WRITERS.filter(w => serving(w._1, w._2))
+
+  /// Compare the historical event with the local flags actually used by reserve.
+  invariant cutoffSurvivesHandoff = ended implies servers.forall(w =>
+    db.get(w._2).latched and ROWS.forall(r => not(mayReserve(w._1, w._2, r))))
 
   /// At most one writer generation can release receipts at a time, from one
   /// database, and what it serves is the authority's prefix.
@@ -902,6 +911,13 @@ module handoff {
     .then(certifyHandoff)
     .then(stage({ gen: 1, prefix: ["r1"], heir: "t2" }, "d2")).then(finish("d2"))
     .then(release("t2", "d2", 0)).expect(reservedIsKept and released == Set((0, "r1")))
+
+  run cutoffHandoffTest = init
+    .then(retainOne("t1", "d1", "r1")).then(deadline)
+    .then(haltInterrupted("d1", "t2")).expect(not(carried) and db.get("d1").latched)
+    .then(handOver("d1", "t2", "d2")).expect(carried and db.get("d2").latched)
+    .then(release("t2", "d2", 0)).expect(not(mayReserve("t2", "d2", "r2")))
+    .then(handOver("d2", "t3", "d3")).expect(cutoffSurvivesHandoff and serving("t3", "d3"))
 
   /// A frozen source cannot hand off to an open replacement.
   run frozenSourceTest = init

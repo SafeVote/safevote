@@ -212,7 +212,7 @@ const relations: Relation[] = [
   {
     file: "handoff",
     step: "step",
-    holds: handoff,
+    holds: [...handoff, "cutoffSurvivesHandoff"],
     reaches: ["handoffCompleted"],
     simulate: ["handoff", 200, 40],
     enumerate: ["handoffSmall", "handoffSpare", "handoffTwice", "handoff"],

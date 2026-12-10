@@ -244,11 +244,16 @@ export async function halt(
       const [old] = await rows(
         source,
         `UPDATE sv_box.poll SET retired=true WHERE pin=$1 AND writer_hash=$2 AND instance=$3
-         RETURNING slots,retained,archive_root,frozen`,
+         RETURNING slots,retained,archive_root,frozen,ended`,
         [pin, oldBinding, text(boundary, "instance")],
       );
       need(old, "wrong-primary");
       need(!old["frozen"], "already-frozen");
+      // The authority row is already locked. If its commit is lost, the
+      // retired source still holds this bit for the next halt attempt.
+      need(typeof old["ended"] === "boolean", "wrong-primary");
+      if (old["ended"])
+        await client.query("UPDATE sv_guard.writer SET ended=true WHERE pin=$1", [pin]);
       const local = text(old, "retained"),
         slots = text(old, "slots");
       // A stale snapshot may trail the independent prefix. Never switch away
@@ -622,7 +627,7 @@ export async function finishPromotion({
   return transaction(owner, async (guard) => {
     const [live] = await rows(
       guard,
-      `SELECT w.retained,w.generation,w.head,t.certificate,t.instance
+      `SELECT w.retained,w.generation,w.head,w.ended,t.certificate,t.instance
       FROM sv_guard.writer w JOIN sv_guard.transition t USING(pin,generation,binding)
       WHERE pin=$1 AND binding=$2 AND NOT w.stopped AND w.generation>1 FOR SHARE OF w`,
       [pin, binding],
@@ -710,7 +715,13 @@ export async function finishPromotion({
         count === summary.admissions && last === poll["last_second"] && head.equals(liveHead),
         "damaged-candidate",
       );
-      await client.query("UPDATE sv_box.poll SET retired=false WHERE pin=$1", [pin]);
+      // No staged target serves requests. Restore the cutoff in the same
+      // commit that first enables this instance. Never clear a local latch.
+      need(typeof live["ended"] === "boolean", "wrong-database");
+      await client.query("UPDATE sv_box.poll SET ended=ended OR $2, retired=false WHERE pin=$1", [
+        pin,
+        live["ended"],
+      ]);
     });
     return summary;
   });

@@ -89,6 +89,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 | `certificateKeepsReleased`, `certificateKeepsWitnessed`, `witnessedIsKept` | No handoff certificate drops a released receipt or a witnessed row. | `withBoard` and `reconstruct`: `checkpoint-rollback`, `stale-primary` | test-recovery.ts, `checkpoint-rollback` |
 | `generationsAreCounted` | One generation per binding. A binding or a certificate is not used twice. | `halt`: `reused-writer`, the claim in `stagePromotion` | test-recovery.ts, `reused-writer` |
 | `retainedOnce` | No return is retained twice. The authority keeps the first row offered for a slot. | `sv_guard.offer`, `sv_guard.retain` | test-recovery.ts, the lost confirmation |
+| `cutoffSurvivesHandoff` | After a serving source sees the cutoff, every serving successor has its own latch set and refuses new reservations. | `halt` saves the bit in the authority and `finishPromotion` restores it atomically with activation. | [mbt/handoff.ts](mbt/handoff.ts) interrupts the halt, settles a pending receipt and tests a slower successor. |
 | `sourceNeverStranded` | A `halt` lost between its commits can be repeated: while a generation is active, a retired source passes every source check of `halt`. See finding 1. | `retain` in `writerGate`: `authority-prefix-disagreement` | test-recovery.ts, the refused retention and the repeated `halt`. [mbt/handoff.ts](mbt/handoff.ts) |
 
 ## What was checked
@@ -108,7 +109,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `hosted` | `step` | 2000 | 40 | 16 |
 | `hosted` | `stepSkew`, `stepRollback`, `stepLoss` | 300 each | 40 | 16, 10 and 11 |
 | `witness` | `step` | 200 | 30 | 11 |
-| `handoff` | `step` | 200 | 40 | 15 |
+| `handoff` | `step` | 200 | 40 | 16 |
 | `handoff` | Seven fault relations | 40 each | 40 | Those that hold under each |
 
 These instances are larger than the enumerated ones. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
@@ -127,10 +128,10 @@ These instances are larger than the enumerated ones. `intake` and `hosted` have 
 | `hostedSmall` | `stepBoth` | 10,183,052 | 8 |
 | `witness` | `step` | 66,744 | All 10, and `shapeIsThreeOfFour` |
 | `witnessHonest` | `step` | 2,598,416 | All 10 |
-| `handoffSmall` | `step` | 1,080 | All 15 |
-| `handoffSpare` | `step` | 2,767 | All 15 |
-| `handoffTwice` | `step` | 1,277 | All 15 |
-| `handoff` | `step` | 194,501 | All 15 |
+| `handoffSmall` | `step` | 1,130 | All 16 |
+| `handoffSpare` | `step` | 2,967 | All 16 |
+| `handoffTwice` | `step` | 1,797 | All 16 |
+| `handoff` | `step` | 214,669 | All 16 |
 
 The ten that hold when the hosted primary loses rows are the reservation properties `slotsContiguous`, `revisionsInOrder`, `insideTheWindow`, `verifierAccepts`, `reservesWhatLocalAdmits`, `nothingAfterTheDeadline`, `pendingIsNotAccepted` and `oneReceiptPerSlot`, with `recoveryNeverInvents` and `exportKeepsReleased`. When the archive loses objects, `releasedIsRetained` holds as well. When both lose state, `oneReceiptPerSlot` and `exportKeepsReleased` fail and the other eight hold. A restored primary loses the latch with its rows. `nothingAfterTheDeadline` holds under these relations because their clock does not go back. The fault relations of handoff.qnt are in the [last table of this section](#what-breaks-without-each-assumption).
 
@@ -158,7 +159,7 @@ The shortest witness trace has six steps. Voting ends. Witness 2 and witness 4 c
 
 ### What breaks without each assumption
 
-[docs/recovery.md](../docs/recovery.md) says the runtime checks assume "one trusted primary per binding, durable independent authority state, uncompromised application paths and independently held witness state". handoff.qnt has a step relation that removes each one, and three for its warning never to restore the authority along with a ballot database. Every state was visited under each relation in `handoffSmall`. Where a row gives a second count, every state of `handoffTwice` was visited as well. `fencedWriterIsIdle` and `generationsAreCounted` hold in every row. `sourceNeverStranded` holds in every row but the first and the third.
+[docs/recovery.md](../docs/recovery.md) says the runtime checks assume "one trusted primary per binding, durable independent authority state, uncompromised application paths and independently held witness state". handoff.qnt has a step relation that removes each one, and three for its warning never to restore the authority along with a ballot database. The fault counts below were measured before the model gained separate deadline latches. The normal runs above include the new invariant. Where a row gives a second count, every state of `handoffTwice` was visited as well. `fencedWriterIsIdle` and `generationsAreCounted` hold in every row. `sourceNeverStranded` holds in every row but the first and the third.
 
 | Assumption removed | Relation | States | Still holds | Breaks |
 | --- | --- | --- | --- | --- |
@@ -232,7 +233,7 @@ The hosted and witness models are tied to the code by reading and by the existin
 - The properties are safety properties. Nothing here shows that a return is eventually retained or that a handoff completes. `sourceNeverStranded` says that `halt` would pass, not that it is run.
 - A faulty witness signs everything. Which witness is faulty is fixed as the first one: the model is symmetric in the witnesses, and the proof does not depend on the choice.
 - The restore of a primary alone puts its `retired` and `frozen` flags back with its rows, as a snapshot does. The other restores in handoff.qnt take back rows only: the authority keeps its stop and its generation, and a database restored with it keeps its flags. Object versions are not modelled: an archive object is its bytes.
-- The deadline's latch is set by a read. A clock that passes the deadline and steps back before a new return or a freeze reads it leaves nothing behind, and admission goes on: `unreadDeadlineTest`. A database restored to an earlier state loses the latch with its rows. A handoff does not carry it either. handoff.qnt has one end of voting for every database, and in the code the successor is rebuilt without the latch and goes by its own clock.
+- The deadline's latch is set by a read. A clock that passes the deadline and steps back before a new return or a freeze reads it leaves nothing behind, and admission goes on: `unreadDeadlineTest`. A database restored to an earlier state loses the latch with its rows. The controlled handoff copies the latch through the independent authority. The handoff model tracks the observation separately from the local and authority bits. Restoring a snapshot before the observation can still erase it.
 - The storage rollback relation of intake.qnt has too many states to visit. Its expected violations are found by search and by `storageRollbackTest`.
 - When Veil reports a violated invariant, Quint downloads a small evaluator to `~/.quint` to name it. The expected violations here use `--observation`, which does not.
 

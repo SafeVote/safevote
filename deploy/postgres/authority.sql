@@ -9,6 +9,8 @@ CREATE TABLE sv_guard.writer (
   generation bigint NOT NULL CHECK(generation BETWEEN 1 AND 4294967295),
   binding text COLLATE "C" NOT NULL CHECK(binding ~ '^[a-f0-9]{64}$'),
   stopped boolean NOT NULL DEFAULT false,
+  -- Monotone across writer generations, even before a staged target is enabled.
+  ended boolean NOT NULL DEFAULT false,
   successor text COLLATE "C",
   challenge text COLLATE "C",
   retained bigint NOT NULL DEFAULT 0 CHECK(retained BETWEEN 0 AND 4294967295),

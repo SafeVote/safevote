@@ -1,12 +1,11 @@
 /* Replays the `lostHaltTest` run of specs/handoff.qnt against the hosted coordinator on
-   PostgreSQL, from the reservation to the settled stop. After every step the code must give the
+   PostgreSQL, from the reservation through activation of a slower successor. After every step the code must give the
    outcome the model gives. Run it in the disposable cluster of deploy/test-postgres.sh:
      PG_BINDIR=... ./deploy/test-postgres.sh specs/mbt/handoff.ts
    A `halt` is lost between its two commits while one signed row is in flight. The worker's
    retention must be refused and undone, the same `halt` must pass, and `settle` must complete the
    row. If the coordinator changes so that an outcome differs, this test fails and the model must
-   change with it. The model's run goes on to the certificate and the successor. That part is the
-   promotion that deploy/postgres/test-recovery.ts exercises. */
+   change with it. The cutoff observation and check on the promoted writer also exercise cutoffHandoffTest. */
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -15,6 +14,10 @@ import { join } from "node:path";
 import type { Pool as PgPool, PoolClient } from "pg";
 import { provision, openHostedBox, retainNext } from "../../deploy/postgres/intake.ts";
 import {
+  attest,
+  certify,
+  finishPromotion,
+  stagePromotion,
   bindingFor,
   challenge,
   halt,
@@ -120,7 +123,8 @@ try {
   const first = await B.authorize(e, voter, (await B.prepare(e, voter.voter, 1, [1])).body);
   const token = randomBytes(32).toString("hex"),
     binding = bindingFor(token),
-    successor = bindingFor(randomBytes(32).toString("hex"));
+    nextToken = randomBytes(32).toString("hex"),
+    successor = bindingFor(nextToken);
   await provision(
     primary,
     trust,
@@ -151,6 +155,18 @@ try {
   assert.deepEqual(await box.accept(first), { state: "pending" });
   assert.equal(await refusal(halt(owner, primary, pin, binding, successor)), "drain-required");
 
+  // Only the source observes the cutoff. A second, valid revision must
+  // still be refused once the replacement is serving on its earlier clock.
+  const second = await B.authorize(e, voter, (await B.prepare(e, voter.voter, 2, [0])).body);
+  assert(Number.isSafeInteger(e.stop));
+  await primary.query(
+    `CREATE OR REPLACE FUNCTION sv_box.clock() RETURNS bigint LANGUAGE sql AS 'SELECT ${e.stop}::bigint'`,
+  );
+  assert.equal(await refusal(box.accept(second)), "outside-window");
+  assert.deepEqual(await rows(primary, "SELECT ended,frozen FROM sv_box.poll"), [
+    { ended: true, frozen: false },
+  ]);
+
   // clear, offer, haltInterrupted, store. One call of the worker makes them in this order when
   // the halt arrives between its offer and its conditional write. The retention that the worker
   // then attempts is refused and undone: `not(mayRetain(task("t1", "d1", 0, "r1")))`.
@@ -173,6 +189,7 @@ try {
   const disagreement = "authority-prefix-disagreement";
   assert.equal(await refusal(retainNext(worker, trust, sign, racing, workerGate)), disagreement);
   assert.equal(interrupted, "coordinator-lost");
+  assert.deepEqual(await rows(owner, "SELECT ended FROM sv_guard.writer"), [{ ended: false }]);
 
   // `not(stopped) and records == [] and intent == "r1"`, and the source is retired with its row:
   // `db.get("d1").retired and db.get("d1").rows == ["r1"] and db.get("d1").kept == 0`.
@@ -200,6 +217,7 @@ try {
   // `stopped and heir == "t2" and records == [] and intent == "r1"`. The witnesses are not asked
   // to sign before the row is settled, as in drainTest.
   assert.equal(await refusal(halt(owner, primary, pin, binding, successor)), "");
+  assert.deepEqual(await rows(owner, "SELECT ended FROM sv_guard.writer"), [{ ended: true }]);
   const stopped = { ...lost, stopped: true };
   assert.deepEqual(await state(), stopped);
   const [writer] = await rows(owner, "SELECT successor,intent FROM sv_guard.writer WHERE pin=$1", [
@@ -231,6 +249,43 @@ try {
   // `settle` is safe to repeat, and the stopped source stays as it was.
   assert.equal(await refusal(settle(owner, trust, archive)), "");
   assert.deepEqual(await state(), settled);
+  const request = await challenge(observer, pin);
+  const votes = await Promise.all(
+    [1, 2, 3].map((i) =>
+      attest({ observer, trust, roll, archive, request }, path("witnesses", i + ".json")),
+    ),
+  );
+  await primary.query("CREATE DATABASE replacement");
+  const target = pool("sv_owner", "replacement");
+  await target.query(sql("001_intake.sql"));
+  await target.query(sql("grants.sql"));
+  const promotion = {
+    owner,
+    target,
+    trust,
+    roll,
+    archive,
+    token: nextToken,
+    roles: { intake: "sv_in", archive: "sv_archive", close: "sv_close" },
+    certificate: await certify(trust, request, votes),
+  };
+  await stagePromotion(promotion);
+  await finishPromotion(promotion);
+  const restored = await openHostedBox({
+    trust,
+    intake: pool("sv_in", "replacement"),
+    gate: writerGate(gateIn, pin, nextToken),
+  });
+  assert.deepEqual(
+    await rows(target, "SELECT ended,retired,sv_box.clock() < stops AS early FROM sv_box.poll"),
+    [{ ended: true, retired: false, early: true }],
+  );
+  const retry = await restored.accept(first);
+  assert(Array.isArray(retry));
+  assert.deepEqual(await restored.lookup(voter.voter), [first, retry]);
+  assert.equal(await refusal(restored.accept(second)), "outside-window");
+  assert.deepEqual(await rows(target, "SELECT slots FROM sv_box.poll"), [{ slots: "1" }]);
+  console.log("The successor with an earlier clock preserved the cutoff and the original receipt.");
   console.log(
     "lostHaltTest of handoff.qnt agrees with deploy/postgres: after a halt lost between its commits the retention is refused, the same halt passes and settle completes the row",
   );
