@@ -1,6 +1,6 @@
 // Fault model: after one accepted return a synthetic deployment loses every
-// independent operator's persistent state. Two copies then finalize different
-// boards. Neither installation nor its test keys survive this process.
+// independent operator's persistent state. Isolated copies finalize different
+// boards. No installation or test keys survive this process.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -13,7 +13,15 @@ import { decrypt, finish, setup, tally } from "../remote/operations.ts";
 import { B, read } from "../remote/shared.ts";
 import type { CastRow, RecordRow } from "../remote/shared.ts";
 import { checkEvidence } from "../scripts/check-evidence.ts";
-import { fieldsOf, item, itemsOf, parse, recordRowsOf, tallyRow } from "./helpers.ts";
+import {
+  credentialFileOf,
+  fieldsOf,
+  item,
+  itemsOf,
+  parse,
+  recordRowsOf,
+  tallyRow,
+} from "./helpers.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "sv-disputes-"));
 const file = (name: string) => join(dir, name);
@@ -38,9 +46,27 @@ const native = (...args: string[]): Triage => {
   return { status: run.status, report, records, output: run.stdout };
 };
 
+// What a reader of one verified public board can see. No access to the other
+// history, the receipt verdict, the roll mapping, a key file or a voting device.
+function admissions(path: string): CastRow[] {
+  return recordRowsOf(readFileSync(path, "utf8")).filter((r): r is CastRow => r[0] === "cast");
+}
+function schedule(rows: CastRow[]): string[][] {
+  return rows.map(([, [[, revision]], [, slot, time]]) => [slot, time, revision]);
+}
+function revisions(rows: CastRow[], key: string): string[] {
+  return rows.filter((r) => r[1][0][0] === key).map((r) => r[1][0][1]);
+}
+function fromTracker(rows: CastRow[], tracker: string): string[] {
+  const original = rows.find((r) => r[2][3] === tracker);
+  assert(original);
+  return revisions(rows, original[1][0][0]);
+}
+
 try {
   const first = file("primary"),
-    branch = file("fork");
+    branch = file("fork"),
+    other = file("other-replacement");
   const start = 1700000000;
   const { pin, stop } = await setup(first, {
     start,
@@ -54,19 +80,32 @@ try {
       readFileSync(join(first, "voters", i + ".pass"), "utf8").trim(),
     );
   const [alice, bob] = await Promise.all([credential(1), credential(2)]);
-  async function cast(root: string, voter: typeof alice, revision: number, mark: number) {
+  async function cast(
+    root: string,
+    voter: typeof alice,
+    revision: number,
+    mark: number,
+    observedScreen?: number[],
+  ) {
     const box = await openIntake(join(root, "intake"), () => start + 1);
     try {
+      observedScreen?.push(mark);
       const draft = await B.prepare(box.e, voter.voter, revision, [mark]);
       return await box.accept(await B.authorize(box.e, voter, draft.body));
     } finally {
       box.close();
     }
   }
-  const a = await cast(first, alice, 1, 0);
+  const screen: number[] = [];
+  const a = await cast(first, alice, 1, 0, screen);
   cpSync(first, branch, { recursive: true });
   const old = await cast(first, bob, 1, 0);
+  // Two possible histories share both signed first admissions. In each, one
+  // person replaces mark 0 with mark 1 in slot 2 at the same clock reading.
+  cpSync(first, other, { recursive: true });
+  const otherScreen = screen.slice();
   const current = await cast(first, bob, 2, 1);
+  await cast(other, alice, 2, 1, otherScreen);
   await cast(branch, bob, 1, 1);
   const clock = () => stop;
   const real = await finish(first, clock),
@@ -75,6 +114,40 @@ try {
   assert.notEqual(real.close, fork.close);
   const original = join(first, "public", "result.ndjson"),
     alternate = join(branch, "public", "result.ndjson");
+  // A privacy counterexample for sv-box-1 (docs/private-replacement.md).
+  // Verify each history separately. In a real election, seeing two closes
+  // for the same election would itself be evidence of a conflict.
+  await finish(other, clock);
+  const otherResult = join(other, "public", "result.ndjson");
+  const left = admissions(original),
+    right = admissions(otherResult);
+  assert.deepEqual(left.slice(0, 2), right.slice(0, 2));
+  assert.deepEqual(item(left, 0)[2], a);
+  assert.deepEqual(item(left, 1)[2], old);
+  assert.deepEqual(schedule(left), schedule(right));
+  const backup = credentialFileOf(read(join(first, "voters", "1.json")));
+  for (const [path, rows, target, peer, status] of [
+    [original, left, ["1"], ["1", "2"], "counted"],
+    [otherResult, right, ["1", "2"], ["1"], "superseded"],
+  ] as const) {
+    const { result } = await auditRecord(pin, path, a);
+    assert.equal(result.turnout, 2);
+    assert.equal(result.admissions, 3);
+    assert.deepEqual(result.totals, [1, 1, 0]);
+    assert.equal(result.receipt, status);
+    // A tracker alone identifies its public key and all later revisions.
+    assert.deepEqual(fromTracker(rows, a[3]), target);
+    assert.deepEqual(fromTracker(rows, old[3]), peer);
+    // An issuer retaining the enrollment mapping can join it to intake
+    // rows. A backup custodian with the wrapped file sees the same public
+    // modulus without the passphrase. Neither view needs a receipt.
+    assert.deepEqual(revisions(rows, alice.voter), target);
+    assert.deepEqual(revisions(rows, backup[1]), target);
+  }
+  // Model an observer present whenever the target marks a ballot.
+  assert.deepEqual(screen, [0]);
+  assert.deepEqual(otherScreen, [0, 1]);
+
   const ticket = write("sensitive-name-private.json", JSON.stringify(a, null, 2) + "\n");
   const earlier = write("old.json", JSON.stringify(old)),
     later = write("current.json", JSON.stringify(current));
@@ -218,7 +291,7 @@ try {
   assert.equal(native("not-trusted", ticket, original).status, 1);
   assert.equal(native(pin, ticket).report["finding"], "invalid-arguments");
   console.log(
-    "Offline dispute checks passed including forked closes, signed omissions, disputed slots, private reporting and byte fingerprints.",
+    "Offline dispute checks passed including public revision linkage, forked closes, signed omissions, disputed slots, private reporting and byte fingerprints.",
   );
 } finally {
   rmSync(dir, { force: true, recursive: true });

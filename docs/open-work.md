@@ -98,6 +98,10 @@ The [format 2 draft](spec/README.md) is the contract for the next record format.
 - **Services and clients.** Move the intake, the hosted path, the organizer site, the voter site and the five host clients to format 2. Large, and last.
 - **A second verifier.** A verifier written by someone else from the specification alone is the test of the specification. Large, and best done outside the project.
 
+## Private replacement and selection
+
+- **Keep replacement links private.** The [two-history test](private-replacement.md#what-the-current-public-record-reveals) distinguishes replacements in `sv-box-1` even at identical public totals. Require a new transcript to pass that privacy test. Keep private decisions out of the public tally. The [independent enumerator](../tests/test_private_selection.py) agrees with Lean on 16,250 synthetic reports. Bind the effective returns to the exact encrypted aggregate and design independently verifiable private selection. Large.
+
 ## Long-term secrecy of the ballot
 
 Today every sealed ballot is published, which is what lets anyone recount the election. The seal rests on discrete logarithms in one group. Someone who keeps a copy of the record could open the ballots after a later break of that group and learn how each voting key voted. The count cannot be changed that way, because it rests on the hash function alone.

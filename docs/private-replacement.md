@@ -15,6 +15,19 @@ Suppose Alice shows somebody her first tracker. They then demand that she leave 
 
 This would change what a receipt proves. Preserve the old status meanings for existing records. Introduce a new version only after an independent review of the evidence and voter experience.
 
+### What the current public record reveals
+
+Run `make build && node tests/test_evidence.ts`. The [synthetic test](../tests/test_evidence.ts) starts two histories with the same two signed returns. One voter replaces a return in each history. The voter doing so changes between histories. Lean verifies each history separately. Both have two voters, three admissions, the same slots, times and revision numbers, and a 1–1 tally with no blanks. Each observer needs only one history.
+
+| Observer | What distinguishes the histories |
+| --- | --- |
+| Earlier receipt holder | Find the tracker in a public admission, then look for that voting key in later rows. The same receipt is counted in one history and superseded in the other. Hiding the status label leaves this link intact. |
+| Issuer working with intake | A retained enrollment mapping ties a person to the key on admitted rows, even without a receipt. |
+| Compromised recovery service | If it holds the current encrypted backup and knows whose it is, the visible public modulus suffices to link revisions without the passphrase. A recovery server is optional. |
+| Observer of the voting device | Someone watching each marking session also sees the choices before encryption. The test models that view using synthetic marks. |
+
+The tracker links activity under a key. By itself it gives neither a civil identity nor a decryption key. Hiding the link would address only one part of coercion resistance. The test compares alternative histories. Two different witnessed closes actually presented for one election would be a conflict.
+
 ## Relation the proof must establish
 
 1. Freeze an authenticated election definition, channel precedence, style and district rules, registry commitment, review policy and closing conditions. Include the protocol version and domain in every commitment. A public hash of names or predictable identifiers is vulnerable to guessing.
@@ -26,8 +39,10 @@ This would change what a receipt proves. Preserve the old status meanings for ex
 
 ## First experiment and rejection tests
 
-Start with a small synthetic relation and a second, independently written enumerator. Compare every permutation of the two-person, two-channel cases against the Lean procedure, including a rotation at the time boundary and a rejected provisional. Attempt a duplicate, omitted row, swapped credential, changed review, changed policy, a valid decryption of the wrong subset and the same winner from a different election. All must fail before release.
+The [Python enumerator](../tests/test_private_selection.py) independently ranks two people’s remote and provisional returns. For each person it considers every subset of the two remote grants and an absent, accepted or rejected provisional. The older grant has the maximum serial at time 139 and the newer one has serial 1 at time 140. Both channel priorities are tested. It compares 16,250 full reports against Lean, permuting inventory order and review order independently. This finite grid covers dispositions only. Run `make native && python3 tests/test_private_selection.py`.
+
+For the encrypted relation, attempt a duplicate, omitted row, swapped credential, changed review, changed policy, a valid decryption of the wrong subset and the same winner from a different election. All must fail before release.
 
 Next compare candidate proof systems on proof size, verifier memory, trusted setup, proving time, threshold operation and the information revealed to each participant. No proof system or corruption threshold for private selection has been chosen. A single prover seeing all person-to-return links is a privacy risk even with a zero-knowledge public transcript. Evaluate distributed proving and the effects of retained enrollment logs, traffic timing, rare ballot styles and small groups.
 
-Test two histories with matching public totals and turnout but different replacement links. Include a person holding an earlier receipt, an issuer colluding with intake, a compromised recovery service and a voter whose device is observed. Record the distinguishing information available to each. Distinguish hiding a public revision link from coercion resistance. Two colluding decryption guardians in the current configuration can still read individual ciphertexts. A ledger commitment cannot repair that trust boundary.
+Repeat the [two-history test](#what-the-current-public-record-reveals) for each proposed public transcript. Reject a proposal if an earlier receipt and public data alone reveal a replacement. Distinguish hiding a public revision link from coercion resistance. Two colluding decryption guardians in the current configuration can still read individual ciphertexts. A ledger commitment cannot repair that trust boundary.

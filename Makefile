@@ -25,6 +25,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	node tests/test_recorded.ts
 	python3 tests/test_remote_profile.py
 	python3 tests/test_reconcile.py
+	python3 tests/test_private_selection.py
 	"$(LAKE)" env lean --run tests/CborRows.lean
 	"$(LAKE)" env lean --run tests/Format2Suite.lean
 	"$(LAKE)" env lean --run tests/Format2Nonce.lean
