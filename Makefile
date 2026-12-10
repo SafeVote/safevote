@@ -156,6 +156,9 @@ hosted-install: remote/organizer/node_modules/.safevote-stamp remote/federation/
 
 .PHONY: hosted-format2-test
 hosted-format2-test: build hosted-install
+	node tests/test_poll_options.ts
+	./deploy/test-postgres.sh deploy/postgres/test-provision-poll.ts
+	./deploy/test-postgres.sh deploy/postgres/test-poll-store.ts
 	node tests/test_format2_assignments.ts
 	node tests/test_approval_store.ts
 	node tests/test_format2_voter_server.ts
@@ -349,6 +352,8 @@ help:
 	  'make verify-canvass  Check signed closes, selection and encrypted products' \
 	  'make benchmark  Time a signed Format 2 browser recount against native Lean' \
 	  'make run-election  Run a local Format 2 election with two passkeys and test devices' \
+	  'make run-postgres-election  Run the two-site test poll with a provisioned PostgreSQL writer' \
+	  'make postgres-poll-test  Rehearse the poll on a disposable PostgreSQL cluster' \
 	  'make review-election  Create and approve a Format 2 test election with a passkey' \
 	  'make organizer  Start a persistent practice workspace on localhost' \
 	  'make stack      Start the container rehearsal' \
@@ -498,11 +503,22 @@ verify-recorded: build
 verify: build
 	node scripts/verify-example.ts
 
-.PHONY: run-election poll-test
-run-election: build review-web voter-web receipt remote/organizer/node_modules/.safevote-stamp
+.PHONY: poll-assets run-election poll-test provision-postgres-poll run-postgres-election postgres-poll-test
+poll-assets: build review-web voter-web receipt remote/organizer/node_modules/.safevote-stamp
+
+provision-postgres-poll: deploy/node_modules/.safevote-stamp
+	node deploy/postgres/provision-poll.ts
+
+run-postgres-election: poll-assets deploy/node_modules/.safevote-stamp
+	node scripts/dev/organizer-review.ts --vote --postgres
+
+postgres-poll-test: poll-assets deploy/node_modules/.safevote-stamp browser-install
+	./deploy/test-postgres.sh deploy/postgres/test-poll.ts
+
+run-election: poll-assets
 	node scripts/dev/organizer-review.ts --vote
 
-poll-test: build review-web voter-web receipt remote/organizer/node_modules/.safevote-stamp browser-install
+poll-test: poll-assets browser-install
 	node tests/test_file_signer.ts
 	node tests/test_poll.ts
 

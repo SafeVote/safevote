@@ -1,5 +1,5 @@
 // Inspect the hosted runtime imports without creating a deployment bundle.
-// Type-only references disappear. The host injects the database pool, signer
+// Type-only references disappear. The poll host supplies a writer pool, signer
 // ports and role assignment. Only the public Lean adapter may spawn a process.
 import { build } from "esbuild";
 
@@ -12,6 +12,7 @@ const entries = [
   "remote/organizer/review.ts",
   "remote/organizer/proposal.ts",
   "deploy/postgres/format2.ts",
+  "deploy/postgres/poll-store.ts",
   "remote/format2/service.ts",
   "remote/format2/routes.ts",
 ];
@@ -39,6 +40,11 @@ const allowed = new Map<string, readonly string[]>([
   ["remote/organizer/review.ts", []],
   ["remote/organizer/proposal.ts", ["remote/organizer/review.ts"]],
   ["deploy/postgres/format2.ts", [coordinator, recording]],
+  [
+    "deploy/postgres/poll-store.ts",
+    ["pg", "deploy/postgres/poll-config.ts", "deploy/postgres/format2.ts"],
+  ],
+  ["deploy/postgres/poll-config.ts", ["node:fs", "node:path"]],
   ["remote/format2/service.ts", []],
   ["remote/format2/routes.ts", [fields]],
   [coordinator, [finalize, recording]],
@@ -72,7 +78,7 @@ for (const [file, input] of Object.entries(metafile.inputs)) {
     if (
       dep.kind !== "import-statement" ||
       !imports.includes(dep.path) ||
-      Boolean(dep.external) !== dep.path.startsWith("node:")
+      Boolean(dep.external) !== (dep.path.startsWith("node:") || dep.path === "pg")
     ) {
       throw Error("Unexpected Format 2 service import: " + file + " -> " + dep.path);
     }

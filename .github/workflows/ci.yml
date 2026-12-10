@@ -161,7 +161,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Hosted Format 2 journey in Chromium on disposable PostgreSQL
         if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.postgres.outcome == 'success' && steps.chromium.outcome == 'success' }}
-        run: SV_ENGINE=chromium make hosted-format2-browser-test
+        run: SV_ENGINE=chromium make hosted-format2-browser-test postgres-poll-test
       - name: Voter, organizer and rehearsal journeys
         if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
         run: make dev-test remote-browser-test hosted-browser-test

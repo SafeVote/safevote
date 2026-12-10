@@ -4,9 +4,19 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { cpSync, mkdirSync, symlinkSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  symlinkSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { launchChromium, type Page } from "./browser.ts";
@@ -14,8 +24,16 @@ import { checkReceipts } from "./format2-browser-voter.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 import { virtualPasskey } from "./virtual-passkey.ts";
 
+const postgres = process.argv[2] === "--postgres";
+assert.deepEqual(process.argv.slice(2), postgres ? ["--postgres"] : []);
+const socket = process.env["SV_POLL_SOCKET"] ?? "";
+if (postgres) {
+  assert.match(socket, /^\/tmp\/safevote-pg-[a-zA-Z0-9]+$/);
+  assert(lstatSync(socket).isDirectory());
+  assert.equal(process.env["SV_POLL_OWNER"], undefined);
+}
 const browser = await launchChromium(process.env["CHROMIUM"]);
-const cwd = mkdtempSync(join(tmpdir(), "sv-poll-"));
+const cwd = mkdtempSync(join(postgres ? socket : tmpdir(), "sv-poll-"));
 // Exercise the actual host without the old protocol, control service,
 // verifier, fixtures or test oracles in its source tree. The native CLI
 // still includes both command families. Reuse it and installed dependencies.
@@ -25,6 +43,13 @@ for (const name of [
   "remote/fields.ts",
   "remote/sqlite.ts",
   "remote/format2",
+  ...(postgres
+    ? [
+        "deploy/postgres/poll-config.ts",
+        "deploy/postgres/poll-store.ts",
+        "deploy/postgres/format2.ts",
+      ]
+    : []),
   ...[
     "server",
     "identity",
@@ -43,13 +68,26 @@ for (const name of [
   "build/organizer-review",
   "build/format2-voter",
 ])
-  cpSync(name, join(root, name), { recursive: true });
+  cpSync(name, join(root, name), {
+    recursive: true,
+    // The identity service still uses SQLite. The ballot store cannot fall back to it.
+    filter: (source) => !postgres || resolve(source) !== resolve("remote/format2/store.ts"),
+  });
+if (postgres) {
+  assert(!existsSync(join(root, "remote/format2/store.ts")));
+  symlinkSync(resolve("deploy/node_modules"), join(root, "deploy/node_modules"));
+}
 mkdirSync(join(root, ".lake/build/bin"), { recursive: true });
 for (const name of [".lake/build/bin/safevote", "remote/organizer/node_modules"])
   symlinkSync(resolve(name), join(root, name));
 const child = spawn(
   process.execPath,
-  [join(root, "scripts/dev/organizer-review.ts"), "--ephemeral", "--vote"],
+  [
+    join(root, "scripts/dev/organizer-review.ts"),
+    "--ephemeral",
+    "--vote",
+    ...(postgres ? ["--postgres"] : []),
+  ],
   {
     cwd,
     timeout: 240000,
@@ -131,6 +169,7 @@ try {
   assert.match(site, /^http:\/\/127\.0\.0\.1:\d+$/);
   const voter = await browser.newPage();
   voter.setDefaultTimeout(90000);
+  let ballotDatabase: string | undefined;
   async function vote(role: "primary" | "replacement" | "second") {
     if (role !== "primary") send(role);
     const assignment = await valueAfter(
@@ -141,6 +180,9 @@ try {
           : "Replacement assignment",
     );
     assert(isAbsolute(assignment));
+    if (role === "primary") ballotDatabase = join(dirname(assignment), "test.sqlite");
+    assert(ballotDatabase);
+    assert.equal(existsSync(ballotDatabase), !postgres);
     await voter.bringToFront();
     await voter.goto(site);
     await voter.getByTestId("assignment").setInputFiles(assignment);
@@ -219,6 +261,16 @@ try {
   assert.equal(await operator.page.getByTestId("operation.column/2").textContent(), "2");
   send("quit");
   assert.equal((await exit)[0], 0);
+  if (postgres) {
+    assert(ballotDatabase && !existsSync(ballotDatabase));
+    // Hand only the verified public dashboard record and its independently
+    // approved pins to the post-shutdown replay.
+    writeFileSync(join(socket, "browser-pins.txt"), definition + "\n" + election + "\n", {
+      flag: "wx",
+      mode: 0o600,
+    });
+    writeFileSync(join(socket, "browser-record.svt"), tally, { flag: "wx", mode: 0o600 });
+  }
   assert(!emitted.includes(registrar.account) && !emitted.includes(operator.account));
   for (const url of [site, origin])
     await assert.rejects(fetch(url, { signal: AbortSignal.timeout(2000) }), TypeError);

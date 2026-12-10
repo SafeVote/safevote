@@ -13,10 +13,12 @@ import type { ManageFormat2 } from "../../remote/organizer/format2.ts";
 import { bindProposal, type ProposalBinding } from "../../remote/organizer/proposal.ts";
 import type { ReviewScope } from "../../remote/organizer/review-port.ts";
 import { startOrganizer } from "../../remote/organizer/server.ts";
+import type { CreateStore } from "./election.ts";
 
 process.umask(0o077);
 const args = new Set(process.argv.slice(2));
 const voting = args.has("--vote");
+const postgres = args.has("--postgres");
 const directory = "organizer-data";
 const id = randomBytes(16).toString("hex");
 // No readline output or history. A terminal is placed into raw mode so the
@@ -96,7 +98,7 @@ function save({ definition, roll, code }: ReviewScope, history: Buffer) {
   console.log(`.lake/build/bin/safevote verify-admissions test ${definition} ${code} < ${packet}`);
 }
 
-async function run() {
+async function run(createStore: CreateStore) {
   let binding: ProposalBinding | undefined;
   let management: ManageFormat2 | undefined;
   const admin = await startOrganizer(directory, {
@@ -182,6 +184,7 @@ async function run() {
             const { title, question } = pending.proposal;
             try {
               await runPoll({
+                createStore,
                 issuer: admin.origin,
                 registrar: reference,
                 operator: closingRef,
@@ -217,15 +220,53 @@ async function run() {
   }
 }
 
+// Select storage once, before opening either site. A failed PostgreSQL
+// connection must never silently create a different election in SQLite.
+async function start() {
+  if (
+    (postgres && !voting) ||
+    args.size !== process.argv.length - 2 ||
+    [...args].some((arg) => !["--ephemeral", "--vote", "--postgres"].includes(arg))
+  ) {
+    console.error(
+      "Use --vote for a poll, optionally with --postgres. Use --ephemeral for a free port.",
+    );
+    process.exitCode = 2;
+    return;
+  }
+  if (!postgres) {
+    await run(async (pins, history) => {
+      const { openRecordingStore } = await import("../../remote/format2/store.ts");
+      return openRecordingStore(
+        join("build", "reviews", id, "private", "test.sqlite"),
+        pins,
+        history,
+      );
+    });
+    return;
+  }
+  const { connectPollStore } = await import("../../deploy/postgres/poll-store.ts");
+  const writer = await connectPollStore();
+  try {
+    stop.signal.throwIfAborted();
+    console.log("Recording synthetic ballots in PostgreSQL. Organizer accounts stay on this host.");
+    await run(writer.open);
+  } finally {
+    await writer.close();
+  }
+}
+
 try {
-  await run();
+  await start();
 } catch (error) {
   if (stop.signal.aborted) console.error("Review cancelled.");
   else if (error instanceof Error && "code" in error && error.code === "EADDRINUSE")
     console.error("Port 9090 is already in use. Stop the other organizer first.");
   else
     console.error(
-      "Could not finish the synthetic election. Check the local build and restart the review.",
+      postgres
+        ? "Could not run the PostgreSQL poll. Check the writer login, schema and local build."
+        : "Could not finish the synthetic election. Check the local build and restart the review.",
     );
   process.exitCode = 1;
 } finally {

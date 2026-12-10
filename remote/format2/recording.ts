@@ -63,7 +63,8 @@ async function run(pins: Pins | undefined, operation: string, input: Buffer): Pr
     const proc = execFile(
       exe,
       args,
-      { encoding: "utf8", timeout: 120000, maxBuffer: 24 * 1024 * 1024 },
+      // The verifier needs only the request bytes and its public arguments.
+      { env: {}, encoding: "utf8", timeout: 120000, maxBuffer: 24 * 1024 * 1024 },
       (error, stdout) => {
         if (error) {
           const code = /^refuse ([a-zA-Z0-9.-]{1,80})\n$/.exec(stdout)?.[1];

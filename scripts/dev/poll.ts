@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TestRoll } from "../../remote/format2/enrollment.ts";
 import type { PublicElection } from "../../remote/format2/setup.ts";
-import { openRecordingStore } from "../../remote/format2/store.ts";
+import type { CreateStore } from "./election.ts";
 import { electionService } from "../../remote/format2/service.ts";
 import { startVoterServer } from "../../remote/format2/voter-server.ts";
 import { bindLifecycle } from "../../remote/organizer/lifecycle.ts";
@@ -21,6 +21,7 @@ interface Options {
   title: string;
   question: string;
   election: PublicElection;
+  createStore: CreateStore;
   roll: TestRoll;
   id: string;
   prompt: (text: string) => Promise<string>;
@@ -32,7 +33,7 @@ export async function runPoll(options: Options): Promise<void> {
   const { pins, history, operators, primary, second, replacement } = election;
   const folder = resolve("build", "reviews", id, "private");
   mkdirSync(folder, { mode: 0o700 });
-  const store = await openRecordingStore(join(folder, "test.sqlite"), pins, history);
+  const store = await options.createStore(pins, history);
   try {
     const service = electionService(store, async (note) => operators.witness(note));
     let changed: Buffer | undefined;

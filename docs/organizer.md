@@ -34,6 +34,24 @@ Run `make run-election` on a Mac or Linux desktop. This uses SQLite, two loopbac
 
 Private assignments, signature files and the local database are in `build/reviews/<id>/private/`. Keep that directory private. Share only the intended public files. Restarting the command creates a different election. The pending return can survive a page reload, but private signing keys do not survive host shutdown.
 
+## Run the poll with PostgreSQL
+
+Use `make postgres-poll-test` for a disposable end-to-end run. It creates a temporary PostgreSQL cluster, drives the real poll with two Chromium passkeys, then stops the poll and checks the saved tally against the browser download with all signers disabled. It requires Chromium and the [local PostgreSQL tools](development.md#check-the-postgresql-path). It does not use a developer database.
+
+For an interactive synthetic election, use a **fresh, dedicated test database** on a local PostgreSQL server. Arrange two distinct login roles in advance. The setup login owns that database. The application login must have no role memberships, elevated privileges or right to create schemas or objects in `public`. Both need permission to connect over the Unix socket on port 5432. Use lowercase names such as the ones below, configure authentication separately, and substitute your actual socket directory.
+
+```sh
+export SV_POLL_SOCKET=/var/run/postgresql
+export SV_POLL_DATABASE=sv_poll_db
+export SV_POLL_USER=sv_poll
+SV_POLL_OWNER=sv_poll_owner make provision-postgres-poll
+make run-postgres-election
+```
+
+Run the [setup command](../deploy/postgres/provision-poll.ts) once. It installs the Format 2 schema and writer grants in one transaction. It refuses a preexisting election schema. Only the setup command needs owner access. The [poll writer](../deploy/postgres/poll-store.ts) checks its login and grants before either site opens. An unavailable writer stops startup. There is no switch to a local ballot file.
+
+Follow the [same two-account steps](#run-a-complete-format-2-test-election). PostgreSQL stores the election history, reservations, frozen head and close journal. The organizer still uses private local SQLite for accounts and approvals. The test assignment and signature files stay on the host. Each invocation starts a new election. The database can replay a completed result, but restarting the poll does not recover devices or role assignments. Both web servers stay on loopback and the test guardians use public coefficients. Use fictional data only.
+
 ## Test the hosted election flow
 
 The older workspace below still creates format 1 elections. For the format 2 integration run `make hosted-format2-browser-test` with [these prerequisites](development.md#check-the-postgresql-path). It uses the same passkey registration screen for two distinct accounts. A test host assigns the registrar and operator separately. The registrar reviews the assigned public handle and key change. The operator separately reviews the exact record before freezing and counting. If another ballot arrives, the operator must refresh and confirm the new record. The [management requests](hosting.md#format-2-service-roles) return the signed files for independent checks.
