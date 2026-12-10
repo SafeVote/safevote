@@ -20,6 +20,8 @@ import { Button } from "../../ui/components/button.tsx";
 import { Input } from "../../ui/components/input.tsx";
 import { Panel } from "../../ui/components/card.tsx";
 import { i18n } from "../../ui/i18n/organizer.ts";
+import { confirmsReview, isReviewReply } from "./logic/review.ts";
+import type { ElectionReview as Review } from "./review-port.ts";
 import { readsAsBlank } from "../control/blank.ts";
 import type { Credential, CredentialFile } from "../protocol.ts";
 
@@ -581,6 +583,7 @@ function Actions(props: { children: JSX.Element; stack?: boolean }) {
 }
 function Act(props: {
   run: Action;
+  testId?: string;
   children: JSX.Element;
   tone?: "link" | "secondary" | "danger";
   size?: "sm";
@@ -607,6 +610,7 @@ function Act(props: {
         (working() && !question() ? " working" : "")
       }
       aria-disabled={busy()}
+      data-testid={props.testId}
       aria-label={props.label}
       aria-describedby={props.describedby}
       onClick={(event) => {
@@ -1017,8 +1021,11 @@ async function home() {
   if (registration) return myCode();
   await elections();
 }
+async function accountReference() {
+  return (await api("/manage/reference", isReference)).reference;
+}
 async function myCode() {
-  const { reference } = await api("/manage/reference", isReference);
+  const reference = await accountReference();
   navigate(() => <AccountCode reference={reference} />, t("code.title"));
 }
 function AccountCode(props: { reference: string }) {
@@ -1084,6 +1091,177 @@ async function elections() {
   navigate(() => <ElectionList list={list} />, t("list.title"));
 }
 const newElection = () => navigate(Editor, t("editor.title"));
+// A review belongs to one mounted dashboard and one authenticated account.
+// Refresh on return from another tab. A late GET or POST may never revive
+// a previous account's panel or confirm a different list.
+function AssignedReview() {
+  type ProblemCode = "unavailable" | "stale" | "forbidden" | "signin" | "unconfirmed";
+  const owner = session();
+  const [data, setData] = createSignal<Review | ProblemCode | null>(null);
+  let generation = 0;
+  let account: string | undefined;
+  const current = (ticket: number) => ticket === generation && session() === owner && !lapsed();
+
+  function problem(error: unknown, fallback: ProblemCode): ProblemCode {
+    switch (codeOf(error)) {
+      case "sign-in-required":
+      case "fresh-sign-in-required":
+        return "signin";
+      case "review-forbidden":
+        return "forbidden";
+      case "stale-review":
+        return "stale";
+      default:
+        return fallback;
+    }
+  }
+  async function load() {
+    const mine = ++generation;
+    setData(null);
+    try {
+      const { review } = await api("/manage/review", isReviewReply);
+      if (!review || !current(mine)) return;
+      const actor = await accountReference();
+      if (!current(mine)) return;
+      if (account !== undefined && actor !== account) {
+        setData("forbidden");
+        return;
+      }
+      account = actor;
+      setData(review);
+    } catch (error) {
+      if (current(mine) && codeOf(error) !== "not-found") setData(problem(error, "unavailable"));
+    }
+  }
+  async function approve(shown: Review) {
+    if (shown.approved || shown !== data() || !current(generation)) return;
+    const mine = ++generation;
+    try {
+      const actor = await accountReference();
+      if (!current(mine)) return;
+      if (actor !== account) throw Error("review-forbidden");
+      const { definition, roll, code } = shown;
+      const { review } = await api("/manage/approve", isReviewReply, { definition, roll, code });
+      if (!current(mine)) return;
+      if (!confirmsReview(shown, review)) throw Error("stale-review");
+      if ((await accountReference()) !== account) throw Error("review-forbidden");
+      if (!current(mine)) return;
+      setData(review);
+      attendTo("#review-approved");
+    } catch (error) {
+      if (!current(mine)) return;
+      // No automatic replay after signing in or after an ambiguous response.
+      setData(problem(error, "unconfirmed"));
+      attendTo("#review-problem");
+    }
+  }
+  const suspend = () => {
+    generation++;
+    setData(null);
+  };
+  const resumed = () => {
+    if (document.hidden) suspend();
+    else void load();
+  };
+  onMount(() => {
+    void load();
+    document.addEventListener("visibilitychange", resumed);
+    onCleanup(() => {
+      generation++;
+      document.removeEventListener("visibilitychange", resumed);
+    });
+  });
+  return (
+    <Show when={session() === owner && !lapsed() && data()} keyed>
+      {(value) => (
+        <Panel class="panel assigned-review" data-testid="review.panel">
+          {typeof value === "string" ? (
+            <>
+              <h2 id="review-problem">
+                {value === "stale"
+                  ? t("error.stale-review")
+                  : value === "forbidden"
+                    ? t("error.review-forbidden")
+                    : t(`review.${value}` as const)}
+              </h2>
+              <Actions>
+                <Act testId="review.reload" run={value === "signin" ? () => signIn(false) : home}>
+                  {value === "signin" ? t("session.signIn") : t("review.reload")}
+                </Act>
+              </Actions>
+            </>
+          ) : (
+            <ReviewDetails review={value} approve={() => approve(value)} />
+          )}
+        </Panel>
+      )}
+    </Show>
+  );
+}
+
+function ReviewDetails(props: { review: Review; approve: Action }) {
+  const review = props.review;
+  return (
+    <>
+      <p class="eyebrow">{t("review.heading")}</p>
+      <h2>
+        <bdi>{review.title}</bdi>
+      </h2>
+      <p class="review-question">
+        <bdi>{review.question}</bdi>
+      </p>
+      <div class="review-columns">
+        <div>
+          <h3>{t("review.voters")}</h3>
+          <p class="muted">{t("review.handles")}</p>
+          <ol>
+            <For each={review.registrations}>
+              {(voter) => (
+                <li>
+                  {t("review.style", { style: voter.style })}
+                  <code dir="ltr">{voter.handle}</code>
+                </li>
+              )}
+            </For>
+          </ol>
+        </div>
+        <div>
+          <h3>{t("review.codes")}</h3>
+          <p class="muted">{t("review.compare")}</p>
+          <dl>
+            <dt>{t("review.definition")}</dt>
+            <dd>
+              <code dir="ltr">{review.definition}</code>
+            </dd>
+            <dt>{t("review.roll")}</dt>
+            <dd>
+              <code dir="ltr">{review.roll}</code>
+            </dd>
+            <dt>{t("review.code")}</dt>
+            <dd>
+              <code dir="ltr">{review.code}</code>
+            </dd>
+          </dl>
+        </div>
+      </div>
+      <Show
+        when={!review.approved}
+        fallback={
+          <p class="done" data-testid="review.approved" id="review-approved">
+            {t("review.approved")}
+          </p>
+        }
+      >
+        <Actions>
+          <Act testId="review.approve" run={props.approve} progress={t("review.approving")}>
+            {t("review.approve")}
+          </Act>
+        </Actions>
+      </Show>
+    </>
+  );
+}
+
 function ElectionList(props: { list: Summary[] }) {
   return (
     <>
@@ -1093,6 +1271,7 @@ function ElectionList(props: { list: Summary[] }) {
           <Act run={newElection}>{t("list.new")}</Act>
         </Show>
       </div>
+      <AssignedReview />
       <Panel class={props.list.length ? "panel" : "panel empty py-14"}>
         <Show when={!props.list.length}>
           <h2>{t("list.empty.title")}</h2>

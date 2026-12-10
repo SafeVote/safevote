@@ -222,6 +222,27 @@ export const en = {
   "state.draft": "Enrolling",
   "state.ended": "Enrollment ended",
 
+  "review.heading": "Election review",
+  "review.voters": "Voter list",
+  "review.handles": "Check each public voter ID and its ballot style against your approved list.",
+  "review.style": "Ballot style · {style}",
+  "review.codes": "Election checks",
+  "review.compare": "Compare all three codes with your independent copy before approving.",
+  "review.definition": "Election definition",
+  "review.roll": "Voter list",
+  "review.code": "Election code",
+  "review.approve": "Approve election and voter list",
+  "review.approving": "Saving approval…",
+  "review.approved": "Election and voter list approved",
+  "review.unavailable": "The election review couldn’t load. Try again to see your assignment.",
+  "error.stale-review":
+    "The election or voter list changed. Review the latest version before approving.",
+  "error.review-forbidden":
+    "This account can’t approve that review. Check which account is signed in.",
+  "review.signin": "Sign in again to review the election and voter list.",
+  "review.unconfirmed": "We couldn’t confirm approval. Reload the review to check what was saved.",
+  "review.reload": "Reload review",
+
   "list.title": "Your elections",
   "list.new": "New election",
   "list.empty.title": "Plan your first election",

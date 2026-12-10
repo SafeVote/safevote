@@ -5,6 +5,9 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { openApprovalStore } from "../remote/organizer/approval-store.ts";
+import { stageReview, type StagedReview } from "../remote/organizer/review.ts";
+import { checkPage } from "./accessibility.ts";
 import { startOrganizer } from "../remote/organizer/server.ts";
 import type { ManageFormat2 } from "../remote/organizer/format2.ts";
 import { assignedManagement } from "../remote/organizer/assignments.ts";
@@ -13,7 +16,7 @@ import { electionService } from "../remote/format2/service.ts";
 import type { RecordingStore } from "../remote/format2/coordinator.ts";
 import type { Head, Pins } from "../remote/format2/recording.ts";
 import { provisionTestElection } from "../remote/format2/setup.ts";
-import { freshTestProposal, openTestRoll } from "../remote/format2/enrollment.ts";
+import { freshTestProposal, prepareTestRoll } from "../remote/format2/enrollment.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { launchBrowser, launchChromium, type Page } from "./browser.ts";
 import { fieldsOf, itemsOf, item, parse, textOf } from "./helpers.ts";
@@ -53,15 +56,35 @@ async function manage(
   if (status !== 200) assert.deepEqual(Object.keys(data), ["error"]);
   return data;
 }
+async function approval(page: Page, body: unknown, status: number) {
+  const response = await page.evaluate(async (value) => {
+    const result = await fetch("/manage/approve", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(value),
+    });
+    return { status: result.status, text: await result.text() };
+  }, body);
+  assert.equal(response.status, status);
+  const data = fieldsOf(parse(response.text));
+  if (status !== 200) assert.deepEqual(Object.keys(data), ["error"]);
+  return data;
+}
 export async function runOrigins(
   createStore: (pins: Pins, initial: Buffer) => Promise<RecordingStore>,
 ): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "sv-origins-"));
   let grants: ManageFormat2 | undefined;
-  const admin = await startOrganizer(dir, {
-    port: 0,
-    format2: async (actor, action, reference) => grants?.(actor, action, reference),
-  });
+  let staged: StagedReview | undefined;
+  const journal = join(dir, "review.sqlite");
+  let approvals = openApprovalStore(journal);
+  const start = (port: number) =>
+    startOrganizer(dir, {
+      port,
+      review: (issuer, ref) => staged?.resolve(issuer, ref),
+      format2: async (actor, action, reference) => grants?.(actor, action, reference),
+    });
+  let admin = await start(0);
   try {
     // The virtual passkey authenticator is available in Chromium. Exercise
     // the separate voter site with whichever engine this run selects.
@@ -75,9 +98,67 @@ export async function runOrigins(
       assert.notEqual(registerRef, closeRef);
       const proposal = freshTestProposal();
       const authorities = createTestAuthorities();
-      const roll = await openTestRoll(proposal, authorities);
+      const pending = await prepareTestRoll(proposal, authorities);
+      closeRoll = () => pending.close();
+      staged = stageReview(approvals, "town", admin.origin, registerRef, pending);
+      assert.throws(() => staged?.approvedScope(), /approval-required/);
+      assert.equal(staged.resolve("https://elsewhere.invalid", registerRef), undefined);
+      const hidden = await operator.evaluate(async () => (await fetch("/manage/review")).text());
+      assert.deepEqual(parse(hidden), { review: null });
+      await approval(operator, pending.scope, 403);
+      await approval(registrar, { ...pending.scope, reference: registerRef }, 400);
+      for (const field of ["definition", "roll", "code"]) {
+        await approval(registrar, { ...pending.scope, [field]: "00".repeat(32) }, 409);
+      }
+      assert.throws(() => staged?.approvedScope(), /approval-required/);
+      await registrar.setViewportSize({ width: 375, height: 810 });
+      await registrar.reload();
+      const panel = registrar.getByTestId("review.panel");
+      await panel.waitFor({ timeout: 10000 });
+      const shown = await panel.textContent();
+      for (const field of [
+        proposal.title,
+        proposal.question,
+        pending.scope.definition,
+        pending.scope.roll,
+        pending.scope.code,
+        ...proposal.registrations.map(({ handle }) => Buffer.from(handle).toString("hex")),
+      ])
+        assert(shown?.includes(field), "missing public review field");
+      assert(!shown?.includes(registerRef));
+      await checkPage(registrar, "Organizer review");
+      assert(await registrar.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await registrar
+        .getByRole("button", { name: "Approve election and voter list", exact: true })
+        .click();
+      await registrar.getByTestId("review.approved").waitFor({ timeout: 10000 });
+      assert.deepEqual(staged.approvedScope(), pending.scope);
+      // Model a lost reply. The same account can repeat this approval, but a
+      // new session on the same origin still cannot change the proposal.
+      const again = await approval(registrar, pending.scope, 200);
+      assert.equal(fieldsOf(again["review"])["approved"], true);
+      const origin = admin.origin;
+      await new Promise<void>((resolve) => admin.server.close(() => resolve()));
+      approvals.close();
+      approvals = openApprovalStore(journal);
+      assert.throws(
+        () =>
+          stageReview(approvals, "town", origin, registerRef, {
+            proposal: pending.proposal,
+            scope: { ...pending.scope, roll: "00".repeat(32) },
+          }),
+        /approval-mismatch/,
+      );
+      staged = stageReview(approvals, "town", origin, registerRef, pending);
+      admin = await start(Number(new URL(origin).port));
+      assert.equal(admin.origin, origin);
+      await registrar.reload();
+      await registrar.getByTestId("review.approved").waitFor({ timeout: 10000 });
+      await checkPage(registrar, "Recovered approval");
+      await approval(operator, pending.scope, 403);
+      const roll = await pending.enroll(staged.approvedScope());
       closeRoll = () => roll.close();
-      const election = await provisionTestElection(roll.keys, authorities, proposal);
+      const election = await provisionTestElection(roll.keys, authorities, pending.proposal);
       const { pins, operators } = election;
       await roll.bind(pins.election);
       const store = await createStore(pins, election.history);
@@ -168,7 +249,7 @@ export async function runOrigins(
               });
             }
             console.log(
-              "Independent origins: two passkey accounts, two browser casts, approved reissue and one counted replacement matched native Lean.",
+              "Independent origins: organizer approval survived restart, two passkey accounts, two browser casts, approved reissue and one counted replacement matched native Lean.",
             );
           } finally {
             await site.close();
@@ -184,6 +265,7 @@ export async function runOrigins(
     }
   } finally {
     await new Promise<void>((resolve) => admin.server.close(() => resolve()));
+    approvals.close();
     rmSync(dir, { recursive: true, force: true });
   }
 }

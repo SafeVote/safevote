@@ -377,6 +377,30 @@
     outline: none;
   }
 
+  .assigned-review {
+    overflow-wrap: anywhere;
+  }
+  .assigned-review .review-question {
+    font-size: var(--text-lg);
+    color: var(--color-foreground);
+  }
+  .review-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+    column-gap: calc(var(--spacing) * 7);
+  }
+  .review-columns dl,
+  .review-columns ol {
+    margin-block-start: calc(var(--spacing) * 4);
+  }
+  .review-columns dt,
+  .review-columns li {
+    font-weight: var(--font-weight-semibold);
+  }
+  .review-columns code {
+    font-weight: var(--font-weight-normal);
+    margin-block: calc(var(--spacing) * 1.5) calc(var(--spacing) * 4);
+  }
   .panel + .panel {
     margin-block-start: calc(var(--spacing) * 5);
   }

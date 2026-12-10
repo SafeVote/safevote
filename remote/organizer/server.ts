@@ -7,6 +7,7 @@ import { isIPv4, isIPv6 } from "node:net";
 import { existsSync, readFileSync, mkdirSync, writeFileSync, createReadStream } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, createHmac } from "node:crypto";
+import type { ResolveReview } from "./review-port.ts";
 import { manageFormat2, type ManageFormat2 } from "./format2.ts";
 import { identity, peerHeader } from "./identity.ts";
 import type { GoogleConfig, Identity } from "./identity.ts";
@@ -29,6 +30,7 @@ const assets = new Map<string, [file: string, type: string]>([
 ]);
 // Each of these appends permanent rows to the private store.
 const writes = new Set([
+  "/manage/approve",
   "/manage/create",
   "/manage/import-roster",
   "/manage/invite",
@@ -217,6 +219,8 @@ export interface OrganizerOptions {
   rateLimits?: Partial<RateLimits>;
   /** Opt in to the authenticated registrar and operator routes for a pinned election. */
   format2?: ManageFormat2;
+  /** Public review and consent only, assigned to an authenticated organizer. */
+  review?: ResolveReview;
 }
 export interface Organizer {
   origin: string;
@@ -235,6 +239,7 @@ export async function startOrganizer(
     limits,
     rateLimits,
     format2,
+    review,
   }: OrganizerOptions = {},
 ): Promise<Organizer> {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -354,6 +359,10 @@ export async function startOrganizer(
       }
       if (!session) problem("sign-in-required", 401);
       const { actor } = session;
+      if (req.method === "GET" && req.url === "/manage/review") {
+        const assigned = review?.(actor.issuer, reference(actor));
+        return send(200, { review: assigned?.read() ?? null });
+      }
       if (req.method === "GET" && path === "/manage/reference")
         return send(200, { reference: reference(actor) });
       if (req.method === "GET" && path === "/manage/elections")
@@ -363,6 +372,27 @@ export async function startOrganizer(
         // Sign-up is open, so an address is limited across all of its accounts too.
         manageLimit("address " + address);
         manageLimit("account " + actor.subject);
+      }
+      if (path === "/manage/approve") {
+        if (req.url !== path || !review) problem("not-found", 404);
+        const data = await input(req, 512);
+        const { definition, roll, code } = data;
+        if (
+          Object.keys(data).length !== 3 ||
+          typeof definition !== "string" ||
+          typeof roll !== "string" ||
+          typeof code !== "string" ||
+          ![definition, roll, code].every((pin) => /^[a-f0-9]{64}$/.test(pin))
+        )
+          problem("invalid-request");
+        const age = now() - session.authenticatedAt;
+        if (!Number.isSafeInteger(age) || age < 0 || age > 900)
+          problem("fresh-sign-in-required", 403);
+        const assigned = review(actor.issuer, reference(actor));
+        if (!assigned) problem("review-forbidden", 403);
+        const approved = assigned.approve({ definition, roll, code });
+        if (!approved) problem("stale-review", 409);
+        return send(200, { review: approved });
       }
       if (action && format2) {
         const age = now() - session.authenticatedAt;

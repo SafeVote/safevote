@@ -254,6 +254,9 @@ async function managedActions(): Promise<void> {
     port: 0,
     trustedProxies: 1,
     rateLimits: { manage: 3 },
+    review: () => {
+      throw Error("unexpected-review");
+    },
     format2: async (actor, action, reference) => {
       grants.push(actor.subject + ":" + action);
       assert.equal(actor.issuer, live().origin);
@@ -338,6 +341,34 @@ async function managedActions(): Promise<void> {
     send(finish, payload, undefined, await account("future", 4, -60)),
     403,
     "fresh-sign-in-required",
+  );
+  const review = { definition: pins.definition, roll: head.root, code: pins.election };
+  await refused(send("/manage/review"), 401, "sign-in-required");
+  await refused(send("/manage/approve", review), 401, "sign-in-required");
+  await refused(
+    send("/manage/approve", review, "https://elsewhere.invalid", registrar),
+    403,
+    "wrong-origin",
+  );
+  await refused(
+    send("/manage/approve", review, undefined, await account("old-review", 10, 1000)),
+    403,
+    "fresh-sign-in-required",
+  );
+  await refused(
+    send("/manage/approve", review, undefined, await account("future-review", 11, -60)),
+    403,
+    "fresh-sign-in-required",
+  );
+  await refused(
+    send(
+      "/manage/approve",
+      { ...review, code: "f".repeat(513) },
+      undefined,
+      await account("oversize", 12),
+    ),
+    413,
+    "request-too-large",
   );
   assert.deepEqual(grants, []);
   const check = async (
