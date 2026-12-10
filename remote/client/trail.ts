@@ -96,8 +96,9 @@ export function createTrail<S extends Stop>(options: TrailOptions<S>): Trail<S> 
   function destination(index: number): number | undefined {
     if (index > at) return alive(index) ? index : undefined;
     let to = index;
-    while (to > 0 && !alive(to)) to--;
-    return to;
+    // The first stop can itself be a ballot, for example after a declined link.
+    while (to >= 0 && !alive(to)) to--;
+    return to < 0 ? undefined : to;
   }
   /** Put the reader back on the current stop after a traversal that may not happen. */
   function restore(reached: number | undefined): void {

@@ -1996,6 +1996,8 @@ function showResult(
   fromFile: boolean,
   checked: Receipt | undefined,
 ) {
+  // Back can come straight from a ballot the voter agreed to leave.
+  clear();
   const [savedAs, setSavedAs] = createSignal<string>();
   const outcome = held(
     outcomes.find((status) => status === result.receipt),

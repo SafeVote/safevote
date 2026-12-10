@@ -151,11 +151,20 @@ try {
       return leaving.defaultPrevented;
     });
   // Where the page stands in the history entries it wrote.
-  const position = (): Promise<unknown> =>
-    page.evaluate(() => {
+  const position = async (): Promise<number> => {
+    const at = await page.evaluate(() => {
       const state: unknown = history.state;
       return typeof state === "object" && state !== null && "at" in state ? state.at : undefined;
     });
+    assert(typeof at === "number");
+    return at;
+  };
+  const restored = async (positionToKeep: number): Promise<void> => {
+    await page.waitForFunction((at) => {
+      const state: unknown = history.state;
+      return typeof state === "object" && state !== null && "at" in state && state.at === at;
+    }, positionToKeep);
+  };
   const opened = "Step 1 of 5 Cedar County rehearsal";
   const unlock = async (target: Page = page, label = "Open ballot"): Promise<void> => {
     await target.setInputFiles("#key", root + "/voters/1.json");
@@ -497,10 +506,7 @@ try {
   // Forward cannot bring back a sealed draft that was dropped.
   const marking = await position();
   await page.goForward();
-  await page.waitForFunction((at) => {
-    const state: unknown = history.state;
-    return typeof state === "object" && state !== null && "at" in state && state.at === at;
-  }, marking);
+  await restored(marking);
   await heading("Step 3 of 5 Mark your ballot");
   await click("Review ballot");
   await heading("Step 4 of 5 Review your choices");
@@ -522,10 +528,7 @@ try {
   await page.goBack();
   await asked("Leave your ballot?");
   await answer("Stay on my ballot");
-  await page.waitForFunction((at) => {
-    const state: unknown = history.state;
-    return typeof state === "object" && state !== null && "at" in state && state.at === at;
-  }, marking);
+  await restored(marking);
   await heading("Step 3 of 5 Mark your ballot");
   assert(await page.getByLabel("Yes").isChecked());
   const beforeDraft = workers;
@@ -563,10 +566,7 @@ try {
   await click("Check and discard draft");
   assert(await page.getByRole("button", { name: "Cast ballot", exact: true }).isDisabled());
   await page.goBack();
-  await page.waitForFunction((at) => {
-    const state: unknown = history.state;
-    return typeof state === "object" && state !== null && "at" in state && state.at === at;
-  }, reviewAt);
+  await restored(reviewAt);
   assert(await page.getByRole("button", { name: "Cast ballot", exact: true }).isDisabled());
   await page.evaluate(() => dispatchEvent(new Event("continue-check")));
   await text("The draft matched");
@@ -754,16 +754,19 @@ try {
   await page.getByLabel("Alex Taylor").check();
   await page.getByLabel("No", { exact: true }).check();
   // Declining a typed election link must restore this ballot's URL before reload.
-  await page.evaluate(() => {
-    location.hash = "pin=" + "0".repeat(64);
-  });
-  await asked("Leave your ballot?");
-  const entries = await page.evaluate(() => history.length);
-  await answer("Stay on my ballot");
-  await page.waitForFunction((expected) => location.hash === expected, "#pin=" + pin);
-  assert.equal(await page.evaluate(() => history.length), entries);
-  await heading("Step 3 of 5 Mark your ballot");
-  assert(await page.getByLabel("Alex Taylor").isChecked());
+  const declineLink = async () => {
+    await page.evaluate(() => {
+      location.hash = "pin=" + "0".repeat(64);
+    });
+    await asked("Leave your ballot?");
+    const entries = await page.evaluate(() => history.length);
+    await answer("Stay on my ballot");
+    await page.waitForFunction((expected) => location.hash === expected, "#pin=" + pin);
+    assert.equal(await page.evaluate(() => history.length), entries);
+    await heading("Step 3 of 5 Mark your ballot");
+    assert(await page.getByLabel("Alex Taylor").isChecked());
+  };
+  await declineLink();
   // A reload asks first. After it the address still names the election.
   await page.reload();
   await heading(opened);
@@ -772,8 +775,18 @@ try {
   await click("Mark a new ballot");
   await page.getByLabel("Alex Taylor").check();
   await page.getByLabel("No", { exact: true }).check();
+  // The refused link made the ballot the first stop in this page's new history.
+  await declineLink();
+  assert.equal(await position(), 0);
   await click("Review ballot");
   await click("Cast replacement");
+  await heading("Step 5 of 5 Ballot received");
+  // With the ballot sent, nothing left behind this receipt can be shown.
+  const sentAt = await position();
+  assert.equal(sentAt, 1);
+  await page.goBack();
+  await restored(sentAt);
+  assert.equal(await page.locator("dialog[open], #error").count(), 0);
   await heading("Step 5 of 5 Ballot received");
   // Before the count there is no result, and the page says when voting closes.
   await click("Check after the count");
@@ -846,6 +859,39 @@ try {
   await page.goBack();
   await heading(missing);
   await keep(firstClaim);
+
+  // The page still has the election it opened before the close. Start a new ballot but
+  // leave it at review, going straight back to the earlier result.
+  const resultAt = await position();
+  await click("Vote");
+  await heading(opened);
+  await click("Continue");
+  await unlock();
+  await click("Mark a new ballot");
+  await page.getByLabel("Alex Taylor").check();
+  await page.getByLabel("No", { exact: true }).check();
+  await click("Review ballot");
+  await heading("Step 4 of 5 Review your choices");
+  assert.equal(await guardsUnload(), true);
+  const steps = (await position()) - resultAt;
+  assert(steps > 0);
+  await page.evaluate((delta) => history.go(-delta), steps);
+  await asked("Leave your ballot?");
+  await answer("Leave and clear my choices");
+  await heading(missing);
+  assert.equal(await guardsUnload(), false);
+  // Wait for the attempted traversal to arrive before checking that it is undone.
+  await page.evaluate(
+    (delta) =>
+      new Promise<void>((done) => {
+        addEventListener("popstate", () => done(), { once: true });
+        history.go(delta);
+      }),
+    steps,
+  );
+  await restored(resultAt);
+  await heading(missing);
+  assert.equal(await page.locator("dialog[open], #error").count(), 0);
 
   // In another language the totals name the blank choice in that language as well.
   const counted = await translated.newPage();
