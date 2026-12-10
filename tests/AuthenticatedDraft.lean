@@ -1,3 +1,4 @@
+import SafeVote.Format2.VerifiedWindow
 import SafeVote.Format2.PrivateDraft
 import SafeVote.Format2.Submission
 
@@ -76,6 +77,11 @@ private def checkReissue : IO Unit := do
   let voter ← digest (f 2)
   let old ← unwrap (AdmissionReport.verify .test pin code (← unwrap (AdmissionWire.read (f 5))))
   let next ← unwrap (AdmissionReport.verify .test pin code (← unwrap (AdmissionWire.read (f 6))))
+  let oldTime ← unwrap (AdmissionWindow.fromChecked old)
+  let newTime ← unwrap (AdmissionWindow.fromChecked next)
+  unless oldTime.opens == 10 && oldTime.closes == 20 &&
+      newTime.opens == oldTime.opens && newTime.closes == oldTime.closes do
+    throw (IO.userError "credential reissue changed the voting interval")
   let before ← unwrap (AuthenticatedDraft.authorize old voter (f 3))
   let after ← unwrap (AuthenticatedDraft.authorize next voter (f 4))
   refused (AuthenticatedDraft.authorize next voter (f 3)) "row.body-digest"
@@ -124,6 +130,7 @@ def main : IO Unit := do
   let input := makeInput f
   -- West has already voted. A definition change alone cannot reopen the slot.
   let prior ← unwrap (AdmissionReport.verify .test pin code (input 11 46))
+  refused (AdmissionWindow.fromChecked prior) "class.unsupported"
   refused (AuthenticatedDraft.authorize prior handle (f 31)) "ballot.replacement"
   refused (AuthenticatedDraft.authorize prior handle credentialBody) "row.body-digest"
 

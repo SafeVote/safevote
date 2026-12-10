@@ -54,6 +54,14 @@ Lean proves properties of functions used by the verifier. Quint explores possibl
 
 For the [witness model](../specs/witness.qnt), Veil also turns Quint obligations into [Lean proofs](../specs/proofs/witness.lean). Assuming honest witnesses retain their history and any two certifying quorums share an honest witness, certified prefixes are ordered, a certified close extends them, and two distinct closes cannot both be certified. These results apply to the model across arbitrary run lengths. The separate recording state count is bounded.
 
+### Time of admission
+
+The [proposed window](../specs/README.md#proposed-format-2-voting-window) counts a new reservation as on time when it wins the position at or after opening and strictly before closing. An earlier reservation can finish later. The [Lean decision](../SafeVote/Format2/AdmissionWindow.lean) takes the previous highest observed time and the current clock reading. `reserve_iff` and `freeze_iff` characterize both decisions. `high_monotone` and `cutoff_durable` show that the returned maximum never decreases and retains an observed deadline, including on refusal. With that maximum carried forward, `cutoff_irreversible` rules out every later reservation even if the clock goes back.
+
+[Reading a verified schedule](../SafeVote/Format2/VerifiedWindow.lean) takes an authenticated pre-close history and reads the opening and closing seconds from its locked definition. The `unamended` theorem requires the list of post-lock definition changes to be empty on success. A [signed fixture test](../tests/AuthenticatedDraft.lean) checks that replacing a credential leaves the window intact and that a history with a definition amendment is refused. Deciding when an amended schedule takes effect remains open.
+
+These proofs apply to the pure functions. The [trace replay](../specs/mbt/admission-window.ts) compares those functions with Quint. Integration still needs an authenticated schedule, an accurate clock and atomic storage of every observation in SQLite and PostgreSQL. The rehearsal currently uses a manual freeze.
+
 ## What Lean checks
 
 ### Earlier tally and interoperability models

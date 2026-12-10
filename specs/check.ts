@@ -133,7 +133,38 @@ const recording = [
   "stableRetry",
   "witnessedPrefix",
 ];
+const windowSafety = [
+  "insideWindow",
+  "noBackdating",
+  "cutoffDurable",
+  "noNewSlotAfterEnd",
+  "committedReservation",
+  "receiptBacked",
+  "freezeFixed",
+];
 const relations: Relation[] = [
+  {
+    // Proposed signed voting window. The counterexamples each weaken one lock decision.
+    file: "admission-window",
+    step: "step",
+    holds: windowSafety,
+    simulate: ["admissionWindow", 1000, 30],
+    enumerate: ["admissionWindow"],
+  },
+  {
+    file: "admission-window",
+    step: "stepDispatchOnly",
+    holds: without(windowSafety, "insideWindow", "noBackdating", "noNewSlotAfterEnd"),
+    reaches: ["lateReservation"],
+    enumerate: ["admissionWindow"],
+  },
+  {
+    file: "admission-window",
+    step: "stepLostLatch",
+    holds: without(windowSafety, "cutoffDurable", "noNewSlotAfterEnd"),
+    reaches: ["reopenedAfterRollback"],
+    enumerate: ["admissionWindow"],
+  },
   {
     // Proposed cross-primary recovery, separate from the same-database transfer.
     file: "primary-loss",
@@ -469,6 +500,7 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["admission-window", "admissionWindow"],
   ["primary-loss", "primaryLoss"],
   ["writer-transfer", "writerTransfer"],
   ["retention", "retention"],
@@ -485,6 +517,7 @@ const tests = [
   ["handoff", "handoff"],
 ] as const;
 const files = [
+  "admission-window",
   "primary-loss",
   "writer-transfer",
   "retention",
