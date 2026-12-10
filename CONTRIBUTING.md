@@ -6,7 +6,7 @@ SafeVote is research software for verifiable remote voting. A change is ready fo
 
 - Install the prerequisites in the [developer guide](docs/development.md) and run `make doctor`.
 - Run `make dev` once to see the voter journey you are changing.
-- Read the [master plan](MASTER_PLAN.md) for the current milestone and priorities. Open an issue before starting a large change.
+- Read the [master plan](MASTER_PLAN.md) for the current milestone and priorities, and [open work](docs/open-work.md) for what is waiting to be done. Open an issue before starting a large change.
 - SafeVote is licensed under [MIT](LICENSE) and contributions are accepted under MIT. The archived Helios source and the vendored components keep their own licenses. See the [third-party notices](third_party/README.md). Do not copy code from the archived Helios tree, Belenios or any other source whose terms you have not checked. See the [reuse decisions](docs/protocol-review.md).
 
 ## The gate: `make check`

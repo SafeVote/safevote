@@ -12,11 +12,15 @@ Work in this order when goals compete.
 4. **Easy local development and deployment.**
 5. **Later integrations.** Logins and identity providers, election management systems, and public publication of verification data, including optional public ledgers or blockchains.
 
+**What SafeVote decides, and what it leaves to an election authority.** SafeVote sets the standard. It fixes how each rule works, makes the rules of every election public and refuses a record that departs from them. It does not choose among reasonable rules for an election authority. Where alternatives trade one property for another, each is a registered option, the election's definition declares the one in use, and the documentation states what each option rests on. Anyone can read the rules of an election, and experts can compare the options. One thing is not an option: anyone can check the count from the public record.
+
 **Engineering standard.** TypeScript is strict with `isolatedDeclarations`, linted with type-aware oxlint and formatted with oxfmt. `make check` runs all three and CI enforces it with the Lean proofs and tests. [Contributing](CONTRIBUTING.md) · [Developer guide](docs/development.md)
 
 ## Active engineering milestone
 
 **Current state on 9 December 2026.** The local rehearsal runs from a clean checkout with `make dev`. It creates a synthetic election, accepts two genuinely encrypted returns from the same key, verifies both receipts and shows Lean and the browser rejecting a changed total. `make verify` checks existing evidence offline. Start with the [developer guide](docs/development.md) or [readiness review](docs/technical-readiness.md).
+
+**Release target: a developer preview.** The first release is for developers to run, read and build on. It is not for production and not for binding elections. It needs `main` to pass every gate, the rehearsal to run from a clean checkout, the draft of the next record format to be published and the remaining work to be written down. [Open work](docs/open-work.md) is that list.
 
 **Next milestone.** Bind private reconciliation to the complete inventory and verified encrypted aggregate while protecting replacement history. Continue to reject altered, omitted and conflicting evidence under the existing public format. Keep experiments versioned separately. [Design and rejection tests](docs/private-replacement.md) · [Next agent task](#next-agent-task)
 
@@ -100,6 +104,8 @@ The working software supports several encrypted vote-for-one contests with expli
 | **Rules and scale** cover one common style and stream larger-than-request records. | Add authenticated per-style assignments, multilingual labels, write-ins, adjudication and reconciliation. Scale the encrypted benchmark to hosted peak load, track memory and exercise the deadline with a failed region. The large framing test still uses abstaining keys. |
 
 ## Next agent task
+
+Everything that remains open, in every area, is listed in [open work](docs/open-work.md). The steps below are the order for the current milestone.
 
 1. Run `make check verify test ui-test`. Preserve the counterexample in [test_box.ts](tests/test_box.ts) where both checkers reject a valid decryption of the wrong effective set. Use `make dev` to check the user-visible distinction between acceptance and counting.
 2. Start the [private selection experiment](docs/private-replacement.md). Define the binding between authenticated admission IDs, one person across rotated keys, each encrypted vector and the final aggregate. Build the independent enumerator and negative fixtures first. Stop if a later return can be detected using only an earlier receipt and public data under the proposed privacy goal.
