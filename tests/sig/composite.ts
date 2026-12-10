@@ -209,6 +209,12 @@ function signedBy(
   return signed;
 }
 
+/** Sign several test messages under a single two-part row key. */
+export function recordSigner(): (message: Uint8Array, context: Uint8Array) => Signed {
+  const keys = keyPair(recordAlgorithm);
+  return (message, context) => signedBy(recordAlgorithm, keys, false, message, context);
+}
+
 /** The record's composite followed by an SLH-DSA signature of the same message
     representative under a context of its own. */
 function signedByThree(

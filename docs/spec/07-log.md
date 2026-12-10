@@ -122,8 +122,8 @@ size".
   reached (`log.cosignature`). For a threshold t of m witnesses, two cosigned
   checkpoints that disagree need at least 2t − m witnesses to have signed
   both; with t at or below half of m they need none, so a threshold above
-  half is what makes the cosignatures an agreement. `quorum_intersect` and
-  `conflicting_closes` prove this today for three of four.
+  half is what makes the cosignatures an agreement. The Lean log theorems `Log.quorum_intersect` and
+  `Log.conflicting_checkpoints` cover any such threshold.
 
 **Lines of the assigned types.** A checkpoint MAY also carry lines of the
 types the C2SP documents assign — an Ed25519 signature of the log (`0x01`),

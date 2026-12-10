@@ -26,9 +26,7 @@ theorem check_ok {α : Type} {ok : Bool} {reason : String} {next : Except String
     order: no part is left out. -/
 theorem slices_schemes (parts : List Scheme) (key signature : Bytes) :
     (slices parts key signature).map (·.1) = parts := by
-  induction parts generalizing key signature with
-  | nil => rfl
-  | cons s rest ih => simp only [slices, List.map_cons, ih]
+  exact Sig.slices_schemes parts key signature
 
 /-- A key and a signature are accepted for a type only if the type has a part,
     both have the size the parts fix, and every part's scheme verifies its own
@@ -38,17 +36,26 @@ theorem partsOK_all {t : SigType} {key message signature : Bytes}
     t.parts ≠ [] ∧ key.size = t.keySize ∧ signature.size = t.signatureSize ∧
       ∀ part ∈ slices t.parts key signature,
         part.1.verify part.2.1 message part.2.2 = true := by
-  simp only [partsOK, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, beq_iff_eq,
+  simp only [partsOK, Sig.Scheme.all, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, beq_iff_eq,
     List.all_eq_true] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
 
-/-- The assigned types, whose schemes are not checked yet, accept no signature:
-    what cannot be checked is refused and never passed over. -/
-theorem assigned_refused {t : SigType} (h : t ∈ assigned) (key message signature : Bytes) :
-    partsOK t key message signature = false := by
-  simp only [assigned, List.mem_cons, List.mem_nil_iff, or_false] at h
-  rcases h with rfl | rfl | rfl <;>
-    simp [partsOK, slices, ed25519, mlDsa44, Scheme.unchecked]
+/-- A one-scheme log line must pass the scheme on the complete, unsliced inputs.
+    This applies both to assigned types and to the format 2 composite. -/
+theorem single_verified {id : Bytes} {form : Form} {s : Scheme} {key m signature : Bytes}
+    (h : partsOK ⟨id, form, [s]⟩ key m signature = true) :
+    s.verify key m signature = true := by
+  obtain ⟨_, hk, hs, all⟩ := partsOK_all h
+  simp [SigType.keySize, SigType.signatureSize] at hk hs
+  have ok := all _ (List.mem_cons_self ..)
+  simpa [← hk, ← hs] using ok
+
+/-- Acceptance of the §7.4 type requires the fixed-width RFC 10073 verifier
+    under the checkpoint context, including both of its component checks. -/
+theorem checkpoint_verified {key m signature : Bytes}
+    (h : partsOK checkpointType key m signature = true) :
+    Sig.verify (.composite checkpointAlgorithm) key m signature checkpointContext = true :=
+  single_verified (s := checkpointScheme) h
 
 /-- A signature line is accepted for a key only under a time for which every
     part of the key's type verifies the message of the type's form. -/
@@ -63,6 +70,16 @@ theorem lineOK_parts {name : Bytes} {key : Key} {c : Checkpoint} {text signature
   · exact ⟨0, _, (partsOK_all h).2.2.2⟩
 
 /-! ## What acceptance implies -/
+
+/-- A format 2 acceptance is an acceptance under its pinned policy, so the
+    same inclusion and quorum results apply without trusting a new verifier. -/
+theorem verify_of_trust {t : CheckpointTrust} {note : Bytes} {v : Verified}
+    (h : t.verify note = .ok v) :
+    t.ok = true ∧ verifyCheckpoint t.policy note = .ok v := by
+  cases valid : t.ok <;> cases hv : verifyCheckpoint t.policy note <;>
+    simp [CheckpointTrust.verify, valid, hv, Except.mapError, bind, Except.bind,
+      throw, throwThe, MonadExceptOf.throw] at h ⊢
+  exact h
 
 /-- Witness `i` of the policy cosigned the checkpoint `c` of a note: the witness
     has a key, and for every one of its keys the note carries a line with the

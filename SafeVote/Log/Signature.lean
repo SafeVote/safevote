@@ -1,4 +1,5 @@
 import SafeVote.Log.Note
+import SafeVote.Sig
 
 /-! # Signature types of a signed note
 
@@ -12,44 +13,41 @@ expressed. A composite, whose halves sign a value made from the message and
 not the message itself, is one scheme with one verifier, and so a type of one
 part.
 
-The schemes are the signature primitives. The verifier can check one today,
-RSASSA-PSS over SHA-256, which the format 2 draft does not keep. The types in
-`types` therefore stand in for the draft's until those can be checked. The
-types the C2SP documents assign need Ed25519 (`0x01`, `0x04`) or ML-DSA-44
-(`0x06`). They are in `assigned` with their identifiers, message forms and
-sizes, over schemes that accept nothing, so each needs only its verifier. -/
+The generic C2SP verifier can check assigned Ed25519 and ML-DSA-44 lines
+and the earlier RSA test types. Only the composite of §7.4 is a format 2
+checkpoint key. The format 2 policy sets that type itself. -/
 
 namespace SafeVote.Log
 open SafeVote.Profile (Bytes sha num)
 
-/-- A signature primitive: the exact sizes of its public key and its signature,
-    and its verifier. -/
-structure Scheme where
-  name : String
-  keySize : Nat
-  signatureSize : Nat
-  verify : (key message signature : Bytes) → Bool
+abbrev Scheme := Sig.Scheme
 
 /-- RSASSA-PSS (RFC 8017 §8.1) with SHA-256, MGF1 over SHA-256, 32 bytes of salt
     and a 2048-bit modulus. The key is the modulus as 256 bytes, most significant
     first. The public exponent is 65537. -/
 def rsaPss : Scheme := ⟨"rsa2048-pss-sha256", 256, 256, SafeVote.Profile.signatureOK⟩
 
-/-- A scheme whose sizes are known and whose signatures this verifier cannot
-    check yet. It accepts none, so a key of such a scheme can be named, its key
-    ID computed and its verifier key read, and nothing it signs is accepted. -/
-def Scheme.unchecked (name : String) (keySize signatureSize : Nat) : Scheme :=
-  ⟨name, keySize, signatureSize, fun _ _ _ => false⟩
+/-- C2SP signed-note and tlog-cosignature use pure Ed25519. -/
+def ed25519 : Scheme := Sig.ed25519
 
-/-- Ed25519 (RFC 8032): a 32-byte key and a 64-byte signature. Not checked yet. -/
-def ed25519 : Scheme := .unchecked "ed25519" 32 64
+/-- The assigned subtree signature uses pure ML-DSA-44, with empty context. -/
+def mlDsa44 : Scheme := Sig.mlDsa Sig.MlDsa.mlDsa44 .empty
 
-/-- ML-DSA-44 (FIPS 204): a 1312-byte key and a 2420-byte signature. Not checked yet. -/
-def mlDsa44 : Scheme := .unchecked "ml-dsa-44" 1312 2420
+/-- §5.2 and §7.4 use one composite key, with a checkpoint-specific context.
+    The component sizes and fixed-width checks come from the signature library. -/
+def checkpointAlgorithm := Sig.Composite.MLDSA65_ECDSA_P384_SHA512
+def checkpointContext := ascii "sv2/mldsa65-p384/checkpoint"
 
-/-- The schemes this verifier knows. It can check the first, and knows the
-    sizes of the others. -/
-def schemes : List Scheme := [rsaPss, ed25519, mlDsa44]
+def checkpointScheme : Scheme :=
+  let alg := checkpointAlgorithm
+  { Sig.Scheme.all [Sig.Composite.mldsa alg, Sig.Composite.trad alg] with
+    name := "mldsa65-p384"
+    verify := fun pk m s => Sig.verify (.composite alg) pk m s checkpointContext }
+
+#guard checkpointScheme.keySize == 2049 && checkpointScheme.signatureSize == 3405
+
+/-- Schemes available in the generic log diagnostic tool. -/
+def schemes : List Scheme := [rsaPss, ed25519, mlDsa44, checkpointScheme]
 
 /-- What the signatures of a type are made over. -/
 inductive Form where
@@ -82,10 +80,10 @@ structure SigType where
   parts : List Scheme
 
 /-- The size of a public key of the type: the keys of its parts, side by side. -/
-def SigType.keySize (t : SigType) : Nat := (t.parts.map Scheme.keySize).sum
+def SigType.keySize (t : SigType) : Nat := (t.parts.map Sig.Scheme.keySize).sum
 
 /-- The size of a signature of the type: the signatures of its parts, side by side. -/
-def SigType.signatureSize (t : SigType) : Nat := (t.parts.map Scheme.signatureSize).sum
+def SigType.signatureSize (t : SigType) : Nat := (t.parts.map Sig.Scheme.signatureSize).sum
 
 /-- The identifier of a type the signed-note document assigns no byte to:
     `0xff`, then a label, then a zero byte. The label names the form and the
@@ -94,22 +92,28 @@ def SigType.signatureSize (t : SigType) : Nat := (t.parts.map Scheme.signatureSi
     of two. -/
 def customId (form : Form) (parts : List Scheme) : Bytes :=
   ((ByteArray.empty.push 0xff) ++
-    ascii ("SafeVote/note-1/" ++ form.name ++ "/" ++ "+".intercalate (parts.map Scheme.name))).push 0
+    ascii ("SafeVote/note-1/" ++ form.name ++ "/" ++ "+".intercalate (parts.map Sig.Scheme.name))).push 0
 
 /-- The type with these schemes and this form, under its `customId`. -/
 def SigType.custom (form : Form) (parts : List Scheme) : SigType := ⟨customId form parts, form, parts⟩
 
-/-- The types the verifier accepts unless it is given another list. -/
-def types : List SigType :=
-  [.custom .note [rsaPss], .custom .cosignature [rsaPss], .custom .subtree [rsaPss]]
-
 /-- The types the C2SP documents assign a byte to and a checkpoint may carry:
     `0x01`, an Ed25519 signature of the log over the note; `0x04`, a
     timestamped Ed25519 cosignature; and `0x06`, a timestamped ML-DSA-44
-    cosignature. Their schemes are not checked yet, so none of them is accepted. -/
+    cosignature. -/
 def assigned : List SigType :=
   [⟨⟨#[0x01]⟩, .note, [ed25519]⟩, ⟨⟨#[0x04]⟩, .cosignature, [ed25519]⟩,
     ⟨⟨#[0x06]⟩, .subtree, [mlDsa44]⟩]
+
+/-- The identifier is the exact §7.4 label, distinct from legacy test labels. -/
+def checkpointType : SigType :=
+  ⟨((ByteArray.empty.push 0xff) ++ ascii "sv2/subtree/v1/mldsa65-p384").push 0,
+   .subtree, [checkpointScheme]⟩
+
+/-- A generic verifier key may name any known type. Format 2 pins just one. -/
+def types : List SigType :=
+  checkpointType :: assigned ++
+    [.custom .note [rsaPss], .custom .cosignature [rsaPss], .custom .subtree [rsaPss]]
 
 /-- The key ID of signed-note: the first four bytes of the SHA-256 of the key
     name, a newline, the type identifier and the public key. -/
@@ -118,18 +122,12 @@ def keyId (name : Bytes) (t : SigType) (key : Bytes) : Bytes :=
 
 /-- The scheme, key and signature of each part: consecutive slices of the sizes
     the schemes fix. -/
-def slices : List Scheme → Bytes → Bytes → List (Scheme × Bytes × Bytes)
-  | [], _, _ => []
-  | s :: rest, key, signature =>
-    (s, key.extract 0 s.keySize, signature.extract 0 s.signatureSize) ::
-      slices rest (key.extract s.keySize key.size)
-        (signature.extract s.signatureSize signature.size)
+abbrev slices := Sig.slices
 
 /-- Whether a key and a signature of a type verify a message: the type has a
     part, both have exactly the size the parts fix, and every part verifies. -/
 def partsOK (t : SigType) (key message signature : Bytes) : Bool :=
-  !t.parts.isEmpty && key.size == t.keySize && signature.size == t.signatureSize &&
-    (slices t.parts key signature).all fun part => part.1.verify part.2.1 message part.2.2
+  (Sig.Scheme.all t.parts).verify key message signature
 
 /-- The message of the `cosignature/v1` form: the label, the time and the text
     of the checkpoint, which is its origin, size, root and extension lines. -/

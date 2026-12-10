@@ -10,10 +10,20 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { build as bundle } from "esbuild";
 import * as log from "../engine/log.ts";
+import { recordSigner } from "./sig/composite.ts";
 import { rngFor } from "./fuzz/prng.ts";
 import { answer, canonical, hex, isFields, unhex, type Reply } from "./log/answer.ts";
 import { leanExecutable, leanReplies } from "./log/lean.ts";
-import { keyPool, lineBy, secretOf, signerOf, types, wireType, type Party } from "./log/sign.ts";
+import {
+  keyPool,
+  lineBy,
+  secretOf,
+  signerOf,
+  types,
+  wirePolicy,
+  wireType,
+  type Party,
+} from "./log/sign.ts";
 
 if (!existsSync(leanExecutable))
   throw Error(`The Lean verifier is not built: ${leanExecutable} is missing. Run make build.`);
@@ -634,6 +644,152 @@ assert.equal(
   "log.signature",
 );
 
+// Lean verifies the assigned C2SP types directly. The policy above requires
+// both witness keys. In §7.4 each authority instead has one composite key.
+const generic = (...lines: log.NoteLine[]): unknown => [
+  "checkpoint-verify",
+  wirePolicy(hybrid),
+  hex(noteOf(...lines)),
+];
+const changeByte = (line: log.NoteLine, at: number): log.NoteLine => {
+  const signature = line.signature.slice();
+  assert.ok(at < signature.length);
+  signature[at] = (signature[at] ?? 0) ^ 1;
+  return { ...line, signature };
+};
+const checkpoint = {
+  origin: text(origin),
+  size: number(writer.size),
+  root: hex(writer.root),
+  extensions: [],
+};
+const accepted = (stamp: string | null, times: string[]): Reply =>
+  done({ checkpoint, log: [stamp], cosigners: ["0"], times: [times] });
+const at = number(time);
+const assignedChecks: [unknown, Reply][] = [
+  [generic(logLine, postQuantumLine, classicalLine), accepted(null, [at, at])],
+  [generic(changeByte(logLine, 0), postQuantumLine, classicalLine), refused("log.signature")],
+  [generic(logLine, spoiled, classicalLine), refused("close.cosignature")],
+  [generic(logLine, postQuantumLine, changeByte(classicalLine, 8)), refused("close.cosignature")],
+  [generic(logLine, postQuantumLine), refused("close.quorum")],
+];
+// Use the signature suite's independent RFC 10073 signer. Derive the key ID
+// directly from the specification, without asking the verifier for it.
+const tag = Buffer.concat([Uint8Array.of(255), utf8("sv2/subtree/v1/mldsa65-p384\0")]);
+const checkpointContext = "sv2/mldsa65-p384/checkpoint";
+const makeComposite = (
+  name: string,
+  signTest: ReturnType<typeof recordSigner>,
+  context = checkpointContext,
+  over = name,
+) => {
+  const msg = log.signedMessage("subtree/v1", over, time, head);
+  const { pk, sig } = signTest(msg, utf8(context));
+  const stamp = Buffer.alloc(8);
+  stamp.writeBigUInt64BE(BigInt(time));
+  const id = new Uint8Array(digest(utf8(name + "\n"), tag, pk).subarray(0, 4));
+  const line: log.NoteLine = { name, id, signature: new Uint8Array(Buffer.concat([stamp, sig])) };
+  assert.equal(pk.length, 2049);
+  assert.equal(line.signature.length, 3413);
+  return { line, pk: hex(pk) };
+};
+const intake = makeComposite(origin, recordSigner());
+const witnessName = "witness.example/hybrid";
+const signWitness = recordSigner();
+const witness = makeComposite(witnessName, signWitness);
+const trustKeys = (key = witness.pk, threshold = "1", name = witnessName): unknown => [
+  text(origin),
+  intake.pk,
+  [[text(name), key]],
+  threshold,
+];
+const bothLines = noteOf(intake.line, witness.line);
+const verifyNote = (...lines: log.NoteLine[]): unknown => [
+  "checkpoint-sv2",
+  trustKeys(),
+  hex(noteOf(...lines)),
+];
+const verifyEntry = (entry: log.Bytes): unknown => [
+  "receipt-sv2",
+  trustKeys(),
+  hex(entry),
+  number(index),
+  hexes(proof),
+  hex(bothLines),
+];
+const success = accepted(at, [at]);
+const missing = refused("log.cosignature");
+const checks: [unknown, Reply][] = [
+  ...assignedChecks,
+  [verifyNote(intake.line, witness.line), success],
+  [verifyEntry(ballot), success],
+  [verifyEntry(utf8("another ballot")), refused("log.inclusion")],
+  [verifyNote(logLine, postQuantumLine, classicalLine), refused("log.signature")],
+  [verifyNote(intake.line, postQuantumLine, classicalLine), missing],
+  [verifyNote(intake.line, witness.line, postQuantumLine), success],
+  [verifyNote(intake.line, witness.line, witness.line), refused("log.signature")],
+  [verifyNote(intake.line, witness.line, spoiled, spoiled), refused("log.signature")],
+  [["checkpoint-sv2", trustKeys(), "ff"], refused("log.checkpoint")],
+  [verifyNote(intake.line, witness.line, spoiled), success],
+  [verifyNote(changeByte(intake.line, 8), witness.line), refused("log.signature")],
+  [
+    verifyNote(intake.line, makeComposite(witnessName, signWitness, "sv2/mldsa65-p384/lock").line),
+    refused("log.signature"),
+  ],
+  [
+    verifyNote(
+      intake.line,
+      makeComposite(witnessName, signWitness, checkpointContext, origin).line,
+    ),
+    refused("log.signature"),
+  ],
+  [
+    verifyNote(intake.line, { ...witness.line, signature: witness.line.signature.slice(0, -1) }),
+    refused("log.signature"),
+  ],
+];
+for (const offset of [7, 8, witness.line.signature.length - 1])
+  checks.push([
+    verifyNote(intake.line, changeByte(witness.line, offset)),
+    refused("log.signature"),
+  ]);
+const splitPoint = 1952 * 2; // ML-DSA-65 public key in hex.
+for (const badPolicy of [
+  trustKeys(witness.pk, "0"),
+  trustKeys(witness.pk, "2"),
+  trustKeys(witness.pk, "1", origin),
+  trustKeys(intake.pk.slice(0, splitPoint) + witness.pk.slice(splitPoint)),
+  trustKeys(witness.pk.slice(0, splitPoint) + intake.pk.slice(splitPoint)),
+  trustKeys(witness.pk.slice(2)),
+])
+  checks.push([["checkpoint-sv2", badPolicy, hex(bothLines)], refused("definition.invalid")]);
+// A bad line from a known second witness remains fatal after quorum.
+// The same line from an unknown key was deliberately ignored above.
+const second = makeComposite("witness.example/other", recordSigner());
+const twoWitnesses = [
+  text(origin),
+  intake.pk,
+  [
+    [text(witnessName), witness.pk],
+    [text(second.line.name), second.pk],
+  ],
+  "1",
+];
+checks.push(
+  [["checkpoint-sv2", twoWitnesses, hex(bothLines)], success],
+  [
+    [
+      "checkpoint-sv2",
+      twoWitnesses,
+      hex(noteOf(intake.line, witness.line, changeByte(second.line, 8))),
+    ],
+    refused("log.signature"),
+  ],
+);
+const answers = await leanReplies(checks.map(([query]) => query));
+for (const [i, [, wanted]] of checks.entries())
+  assert.deepEqual(answers[i], wanted, `Lean signature case ${i}`);
+
 // The module runs in a browser at the floor: it bundles with no Node module and
 // names no library function that Chrome 111 or Safari 16.4 lacks.
 const output = await bundle({
@@ -664,5 +820,5 @@ assert.equal(hex(fromBundle), hex(writer.root));
 assert.equal(hex(unhex(hex(writer.root))), hex(writer.root));
 
 console.log(
-  `The witnessed log passed: ${vectors.length} vectors and ${requests} requests answered alike by Lean and TypeScript.`,
+  `Lean and TypeScript agreed on ${vectors.length} log vectors and ${requests} requests. Lean passed ${checks.length} signed log cases.`,
 );

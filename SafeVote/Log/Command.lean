@@ -88,6 +88,16 @@ private def policy : Json → Decode Policy
       ← nat threshold⟩
   | _ => throw "invalid-wire"
 
+private def witnessKey : Json → Decode (Bytes × Bytes)
+  | .arr #[name, material] => return (← bytes name, ← bytes material)
+  | _ => throw "invalid-wire"
+
+/-- The format 2 entry accepts no algorithm identifiers or user-chosen message forms. -/
+private def trust : Json → Decode CheckpointTrust
+  | .arr #[origin, intake, witnesses, threshold] =>
+    return ⟨← bytes origin, ← bytes intake, ← list witnesses 256 witnessKey, ← nat threshold⟩
+  | _ => throw "invalid-wire"
+
 private def line : Json → Decode Line
   | .arr #[name, id, signature] => return ⟨← bytes name, ← bytes id, ← bytes signature⟩
   | _ => throw "invalid-wire"
@@ -177,6 +187,13 @@ def run : Json → Decode Json
     let c ← orRefuse Refusal.checkpoint (readCheckpoint checkpoint)
     require (cosignerName name) "argument"
     return hex (message shape name time c checkpoint)
+  | .arr #[.str "checkpoint-sv2", t, note] => do
+    let (t, note) := (← trust t, ← bytes note)
+    return verifiedJson t.policy note (← t.verify note)
+  | .arr #[.str "receipt-sv2", t, entry, index, proof, note] => do
+    let (t, entry, index) := (← trust t, ← bytes entry, ← nat index)
+    let (proof, note) := (← bytesList proof, ← bytes note)
+    return verifiedJson t.policy note (← t.receipt entry index proof note)
   | .arr #[.str "checkpoint-verify", p, note] => do
     let (p, note) := (← policy p, ← bytes note)
     return verifiedJson p note (← verifyCheckpoint p note)

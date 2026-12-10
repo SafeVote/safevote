@@ -7,8 +7,8 @@ A policy names one log and `n` witnesses and asks for the log's signature and
 the cosignatures of at least `k` witnesses. A signer, the log or a witness, has
 one name and any number of keys, each with its own signature type, and has
 signed only if every one of its keys has. Nothing here assumes one key or one
-signature for a signer: a witness of the format 2 draft has two keys, and its
-two cosignature lines must both verify for it to count.
+signature for a signer: a generic C2SP policy may require several
+lines. A format 2 witness instead has one composite row key and one line.
 
 Every refusal carries a code of `Refusal`, and the checks run in a fixed
 order, so two verifiers refuse the same input with the same code. -/
@@ -111,6 +111,55 @@ def verifyReceipt (p : Policy) (entry : Bytes) (index : Nat) (proof : List Bytes
     | .ok v =>
       check (verifyInclusion index v.checkpoint.size (leafHash entry) proof v.checkpoint.root)
         Refusal.inclusion (.ok v)
+
+/-! ## Format 2, §§4.6 and 7.4
+
+Supply names, raw row keys and a threshold from an independently authenticated
+definition. The note never supplies its own policy. Only the format 2 composite
+can contribute a line. Other keys, including the assigned C2SP types, are unknown.
+The definition verifier must also check key separation from roles outside this log. -/
+
+structure CheckpointTrust where
+  origin : Bytes
+  intake : Bytes
+  witnesses : List (Bytes × Bytes)
+  threshold : Nat
+
+def CheckpointTrust.policy (t : CheckpointTrust) : Policy :=
+  let signer := fun (name key : Bytes) => Signer.mk name [⟨checkpointType, key⟩]
+  ⟨t.origin, signer t.origin t.intake, t.witnesses.map (fun w => signer w.1 w.2), t.threshold⟩
+
+/-- No two authorities may share even one component of a composite key. -/
+def CheckpointTrust.ok (t : CheckpointTrust) : Bool :=
+  let keys := t.intake :: t.witnesses.map Prod.snd
+  let components := keys.map (Sig.Composite.DeserializePublicKey checkpointAlgorithm)
+  t.threshold > 0 && t.threshold ≤ t.witnesses.length &&
+    distinct (t.origin :: t.witnesses.map Prod.fst) &&
+    keys.all (·.size == checkpointScheme.keySize) &&
+    distinct (components.map Prod.fst) && distinct (components.map Prod.snd) &&
+    t.policy.ok
+
+/-- §§12 and 14 distinguish a bad signature from too few witnesses.
+    The generic parser reports a repeated name and ID as a malformed checkpoint.
+    Only that failure requires recovering the individual lines. -/
+def checkpointError (note : Bytes) (code : String) : String :=
+  if code == Refusal.quorum then "log.cosignature"
+  else if code == Refusal.cosignature then Refusal.signature
+  else if code == Refusal.checkpoint then
+    match readNote note with
+    | some n =>
+      if !distinct (n.lines.map fun l => (l.name, l.id)) then Refusal.signature else code
+    | none => code
+  else code
+
+def CheckpointTrust.verify (t : CheckpointTrust) (note : Bytes) : Except String Verified := do
+  unless t.ok do throw Refusal.definition
+  (verifyCheckpoint t.policy note).mapError (checkpointError note)
+
+def CheckpointTrust.receipt (t : CheckpointTrust) (entry : Bytes) (index : Nat)
+    (proof : List Bytes) (note : Bytes) : Except String Verified := do
+  unless t.ok do throw Refusal.definition
+  (verifyReceipt t.policy entry index proof note).mapError (checkpointError note)
 
 /-- Check that a later checkpoint only appends to an earlier one: both are of
     one log, they do not give one size two roots, and the proof shows that the
