@@ -529,6 +529,17 @@ needs to process these events once for all handles.
 
 Run `make signed-ballot-test`. The [test](../tests/Audit.lean) uses the ten-entry signed reissue fixture. Separate admission-stage tests cover unknown handles, a replacement with no later ballot and invalid credentials for nonvoters. Those isolated cases do not claim fresh signatures on the modified histories.
 
+The [multi-voter test](../tests/MultiAudit.lean) exercises the full checker
+on an eleven-entry signed snapshot. Three independently credentialed
+registrations use two styles with different option order. A West voter casts,
+receives a replacement credential and casts again after an East voter. A third
+registration never votes. The test compares all three resulting accounts
+against the reference and checks their styles, revisions, keys and void cutoffs.
+It rejects an omitted nonvoter, swapped credentials and misordered evidence.
+Run `node tests/generate-views.ts --multi > build/multi.txt` after `make build`
+to generate fresh synthetic evidence. The test uses public guardian coefficients
+and placeholder transport data. It exercises public verification only.
+
 The [account index](../SafeVote/Format2/AccountIndex.lean) checks every leaf, credential, style and unit before routing evidence. Its keys are the full 32-byte handles. `AccountIndex.lookup` proves that a lookup succeeds exactly for the corresponding registration in the ordered roll. `Checked.index_root` ties that order to the authenticated roll root. `Updated.registration_eq` preserves the original registration at every handle. A valid ballot or replacement step changes only its own account. Tests include two handles differing only in the last byte and assigned different styles.
 
 After authentication, the [indexed scan](../SafeVote/Format2/AccountScan.lean)

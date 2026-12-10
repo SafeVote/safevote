@@ -15,7 +15,11 @@ private def part (hex : String) (draw : UInt8) (marks : List Nat) : IO Unit := d
   else throw (IO.userError "incorrect digest length")
 
 def main (args : List String) : IO Unit := do
-  let [first,second] := args | throw (IO.userError "expected two ballot hashes")
+  let first :: second :: rest := args | throw (IO.userError "expected two or three ballot hashes")
+  let third ← match rest with
+    | [] => pure second
+    | [third] => pure third
+    | _ => throw (IO.userError "expected two or three ballot hashes")
   part first 1 [1,0]
   part second 2 [0,1]
-  part second 3 [1,0]
+  part third 3 [1,0]

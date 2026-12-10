@@ -1,6 +1,7 @@
 // Regenerate the synthetic signed views from the repository root after make build:
 // node tests/generate-views.ts > build/views.txt
-// Review the new public fixture with the Lean tests before replacing views.txt.
+// node tests/generate-views.ts --multi > build/multi.txt
+// Review the public fixture with RecordedViews.lean or MultiAudit.lean before replacing it.
 // Every run creates a new test election. No signing key is serialized.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -12,6 +13,9 @@ import { item } from "./helpers.ts";
 import { makeComposite } from "./log/checkpoint.ts";
 import { fixtureKey } from "./sig/composite.ts";
 
+const options = process.argv.slice(2);
+const multi = options.length === 1 && options[0] === "--multi";
+assert(options.length === 0 || multi, "expected only the optional --multi flag");
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
   const encoded = encode(limits, value);
@@ -41,12 +45,22 @@ const keys = (x: typeof issuer) => [named(x.row), named(x.record)];
 const origin = "log.example/lock",
   witnessName = "witness.example/review";
 
-// Keep revision.txt's public contest, policies and limits. Replace every authority.
+// Keep revision.txt's public contest and replace every authority. The
+// multi-account election adds a reversed display order and a three-leaf roll.
 const template = item(readFileSync("tests/fixtures/revision.txt", "utf8").split("\n"), 0);
 const decoded = decode(limits, Buffer.from(template, "base64"));
 const isArray = (v: Value): v is readonly Value[] => Array.isArray(v);
 assert(decoded.ok && isArray(decoded.value) && decoded.value[2] === "test");
 const definition: Value[] = [...decoded.value];
+if (multi) {
+  const styles = item(definition, 9);
+  const policy = item(definition, 11);
+  assert(isArray(styles) && isArray(policy));
+  definition[9] = [...styles, ["east", ["ward"], [], ["en"], [["city", ["yes", "no"]]], []]];
+  const caps = item(policy, 11);
+  assert(isArray(caps) && caps[3] === 1n);
+  definition[11] = policy.with(11, caps.with(3, 3n));
+}
 definition[10] = [
   keys(issuer),
   keys(reviewer),
@@ -72,17 +86,26 @@ const oldKey = bytes(["voter-hybrid", voter.pk, []]),
   newKey = bytes(["voter-hybrid", replacement.pk, []]);
 const oldId = sha256(oldKey),
   newId = sha256(newKey);
-const handle = scalar(1234n),
-  tag = ["public", handle];
-const leaf = bytes([
-  handle,
-  oldId,
-  "west",
-  "ward",
-  "voter",
-  digest("reg-commit", scalar(15n), "test"),
-]);
-const head = bytes([1n, treeHash([leaf]), [["ward", 0n, 1n]], scalar(54n)]);
+function registration(n: bigint, style: string, id: Uint8Array) {
+  const handle = scalar(n);
+  const tag = ["public", handle];
+  const leaf = bytes([handle, id, style, "ward", "voter", digest("reg-commit", scalar(n), "test")]);
+  return { handle, tag, style, leaf };
+}
+function additional(n: bigint, style: string) {
+  const owner = key();
+  const credential = bytes(["voter-hybrid", owner.pk, []]);
+  const id = sha256(credential);
+  return { ...registration(n, style, id), owner, credential, id };
+}
+const primary = registration(1234n, "west", oldId);
+const { handle, leaf } = primary;
+const extra = multi
+  ? { quiet: additional(1235n, "west"), active: additional(1236n, "east") }
+  : undefined;
+const leaves = extra ? [leaf, extra.quiet.leaf, extra.active.leaf] : [leaf];
+const size = BigInt(leaves.length);
+const head = bytes([size, treeHash(leaves), [["ward", 0n, size]], scalar(54n)]);
 function row(
   kind: string,
   statement: Value[],
@@ -126,24 +149,30 @@ const hk = digest("keys", digest("roll", hd, sha256(head)), ch, point(7n), [
 ]);
 const lock = row("lock", [pin, sha256(head), hk], [hk], [issuer.record, reviewer.record]);
 
-// Lean prepares the actual encrypted contest and proofs. The two alternatives
-// have the same replacement credential and revision but different marks.
-const ballotHash = (id: Uint8Array, revision: bigint) =>
-  W.hex(digest("ballot", hk, tag, id, revision, "west"));
-const parts = execFileSync(
-  "lake",
-  ["env", "lean", "--run", "tests/ViewParts.lean", ballotHash(oldId, 1n), ballotHash(newId, 2n)],
-  { encoding: "utf8" },
-)
+// The third part either belongs to the other voter or opens a fork at
+// the primary voter's second revision. Lean uses a distinct seed per part.
+const ballotHash = (account: typeof primary, id: Uint8Array, revision: bigint) =>
+  W.hex(digest("ballot", hk, account.tag, id, revision, account.style));
+const hashes = [ballotHash(primary, oldId, 1n), ballotHash(primary, newId, 2n)];
+if (extra) hashes.push(ballotHash(extra.active, extra.active.id, 1n));
+const parts = execFileSync("lake", ["env", "lean", "--run", "tests/ViewParts.lean", ...hashes], {
+  encoding: "utf8",
+})
   .trim()
   .split("\n")
   .map((s) => Buffer.from(s, "hex"));
 assert.equal(parts.length, 3);
-const ballot = (id: Uint8Array, revision: bigint, part: Uint8Array, owner: typeof voter) =>
+const ballot = (
+  id: Uint8Array,
+  revision: bigint,
+  part: Uint8Array,
+  owner: typeof voter,
+  account = primary,
+) =>
   row(
     "ballot-header",
-    [tag, id, 0n, revision, "west", [["city", sha256(part)]]],
-    [handle, id, 0n, revision],
+    [account.tag, id, 0n, revision, account.style, [["city", sha256(part)]]],
+    [account.handle, id, 0n, revision],
     owner,
     hk,
   );
@@ -156,10 +185,7 @@ const change = row(
   hk,
 );
 const second = ballot(newId, 2n, item(parts, 1), replacement);
-const fork = ballot(newId, 2n, item(parts, 2), replacement);
 const before = [...ceremony, lock, first].map((r) => r.entry);
-const after = [...before, change.entry, second.entry];
-const diverged = [...before, change.entry, fork.entry];
 function note(entries: Uint8Array[]) {
   const text = printCheckpoint({
     origin,
@@ -176,30 +202,52 @@ function note(entries: Uint8Array[]) {
     ],
   });
 }
-// First 30 fields follow revision.txt. Append the earlier checkpoint, then
-// a conflicting checkpoint and the alternate last entry, body and part.
-const fields = [
-  raw,
-  pin,
-  hk,
-  head,
-  leaf,
-  newKey,
-  note(after),
-  lock.body,
-  second.body,
-  ...after,
-  ...ceremony.map((r) => r.body),
-  item(parts, 1),
-  change.body,
-  first.body,
-  oldKey,
-  item(parts, 0),
-  note(before),
-  note(diverged),
-  fork.entry,
-  fork.body,
-  item(parts, 2),
-];
-assert.equal(fields.length, 35);
+const common = [raw, pin, hk, head, leaf, newKey];
+const bodies = ceremony.map((r) => r.body);
+const evidence = [item(parts, 1), change.body, first.body, oldKey, item(parts, 0)];
+let fields: Uint8Array[];
+if (extra) {
+  // West votes, replaces the key, East votes, West votes again. The
+  // middle registration is authenticated but has no ballot or change.
+  const { quiet, active } = extra;
+  const third = ballot(active.id, 1n, item(parts, 2), active.owner, active);
+  const after = [...before, change.entry, third.entry, second.entry];
+  fields = [
+    ...common,
+    note(after),
+    lock.body,
+    second.body,
+    ...after,
+    ...bodies,
+    ...evidence,
+    quiet.leaf,
+    quiet.credential,
+    active.leaf,
+    active.credential,
+    third.body,
+    item(parts, 2),
+  ];
+  assert.equal(fields.length, 37);
+} else {
+  // First 30 fields follow revision.txt. Append the earlier checkpoint,
+  // a conflicting checkpoint and the alternate last entry, body and part.
+  const fork = ballot(newId, 2n, item(parts, 2), replacement);
+  const after = [...before, change.entry, second.entry];
+  const diverged = [...before, change.entry, fork.entry];
+  fields = [
+    ...common,
+    note(after),
+    lock.body,
+    second.body,
+    ...after,
+    ...bodies,
+    ...evidence,
+    note(before),
+    note(diverged),
+    fork.entry,
+    fork.body,
+    item(parts, 2),
+  ];
+  assert.equal(fields.length, 35);
+}
 for (const field of fields) console.log(Buffer.from(field).toString("base64"));
