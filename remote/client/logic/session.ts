@@ -35,6 +35,7 @@ import type {
   Task,
   Unsaved,
 } from "./state.ts";
+import { untilStopped } from "./recount.ts";
 import { checkedDraft, discardDraft, sameInstance } from "./lifetime.ts";
 import { createTrail, type Stop, type Trail } from "./trail.ts";
 
@@ -406,6 +407,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
 
   /** True while an intent is being carried out or the voter is moving through history. */
   let active = false;
+  let checking: AbortController | undefined;
   let started = false;
   let job: Promise<void> = Promise.resolve();
   /** Tells whoever follows the job that it waits for an answer. */
@@ -489,14 +491,17 @@ export function createSession(ports: Ports): Session<State, Intent> {
     action: Action,
   ): Promise<void> {
     const visit = state.visit;
+    if (type === "result.check") checking = new AbortController();
     change({ busy: true, progress, problems: [], failure: null });
     let outcome: Partial<Pick<Common, "problems" | "failure" | "attention">> = {};
     try {
-      await action();
+      if (checking) await untilStopped(checking.signal, async () => action());
+      else await action();
     } catch (cause) {
       // The control that failed may have left with its screen.
       outcome = failed(cause, state.visit === visit ? type : null, fallback);
     }
+    checking = undefined;
     change({ busy: false, progress: null, ...outcome });
   }
   /** Show the screen of a place from inside an action, as an action of its own would. */
@@ -522,8 +527,9 @@ export function createSession(ports: Ports): Session<State, Intent> {
   async function exchange(
     path: "/election" | "/directory" | "/status" | "/cast",
     data?: unknown,
+    signal?: AbortSignal,
   ): Promise<[value: unknown, served: number | null]> {
-    const reply = await ports.service.ask(path, data);
+    const reply = await ports.service.ask(path, data, signal);
     const fields = typeof reply.value === "object" && reply.value !== null ? reply.value : {};
     if (reply.status === 202) {
       if (
@@ -546,10 +552,10 @@ export function createSession(ports: Ports): Session<State, Intent> {
     return value;
   }
   /** The content of a small file the voter picked, as JSON. A problem is reported at its field. */
-  async function load(file: Picked, problem: Problem): Promise<unknown> {
+  async function load(file: Picked, problem: Problem, signal?: AbortSignal): Promise<unknown> {
     if (file.size > 16384) invalid(problem);
     try {
-      return JSON.parse(await ports.files.text(file));
+      return JSON.parse(await ports.files.text(file, signal));
     } catch (cause) {
       // The file is not JSON, or the device could no longer read it.
       if (cause instanceof SyntaxError || codeOf(cause) === "unreadable-file")
@@ -735,11 +741,14 @@ export function createSession(ports: Ports): Session<State, Intent> {
    * Load the election this service runs and accept it only under the given code. The reply also
    * says what time the service thinks it is.
    */
-  async function adopt(code: string): Promise<void> {
-    const [reply, served] = await exchange("/election");
+  async function adopt(code: string, signal?: AbortSignal): Promise<void> {
+    const [reply, served] = await exchange("/election", undefined, signal);
+    signal?.throwIfAborted();
     const [provided, config] = list(reply) ? reply : [];
     if (provided !== code) throw Error("election-pin-mismatch");
-    e = known = await box.election(code, config);
+    const adopted = await box.election(code, config);
+    signal?.throwIfAborted();
+    e = known = adopted;
     fingerprint = code;
     skew = served === null ? 0 : served - ports.clock.now();
   }
@@ -1350,12 +1359,16 @@ export function createSession(ports: Ports): Session<State, Intent> {
   /* Checking the count. */
 
   /** The record this service publishes, or the reason there is none to read yet. */
-  async function publishedRecord(code: string): Promise<AsyncIterable<string>> {
-    const record = await ports.service.record();
+  async function publishedRecord(
+    code: string,
+    signal: AbortSignal,
+  ): Promise<AsyncIterable<string>> {
+    const record = await ports.service.record(signal);
+    signal.throwIfAborted();
     if (record !== null) return record;
     // Say when voting closes if this service runs the election the code names.
     try {
-      if (known?.pin !== code) await adopt(code);
+      if (known?.pin !== code) await adopt(code, signal);
     } catch (cause) {
       if (codeOf(cause) === "election-pin-mismatch")
         invalid({ field: "code", reason: "election-pin-mismatch" }, cause);
@@ -1367,21 +1380,27 @@ export function createSession(ports: Ports): Session<State, Intent> {
   async function checkResult(
     intent: Extract<Intent, { readonly type: "result.check" }>,
     expected: string,
+    signal: AbortSignal,
   ): Promise<void> {
+    signal.throwIfAborted();
     if (!isCode(expected)) invalid({ field: "code", reason: "bad-code" });
     const r =
       intent.receipt === null
         ? ticket
-        : await load(intent.receipt, { field: "receipt-file", reason: "receipt-file" });
+        : await load(intent.receipt, { field: "receipt-file", reason: "receipt-file" }, signal);
+    signal.throwIfAborted();
     if (intent.receipt !== null && !(list(r) && r.length === 5))
       invalid({ field: "receipt-file", reason: "receipt-file" });
     const file = intent.record;
     if (file === null && offline) invalid({ field: "record-file", reason: "record-file" });
-    const source = file === null ? await publishedRecord(expected) : ports.files.pieces(file);
+    const source =
+      file === null ? await publishedRecord(expected, signal) : ports.files.pieces(file, signal);
+    signal.throwIfAborted();
     let config: unknown;
     async function* lines(): AsyncGenerator<string, void, void> {
       let received = 0;
       for await (const line of count.lines(source)) {
+        signal.throwIfAborted();
         if (config === undefined) {
           const first: unknown = JSON.parse(line);
           if (list(first)) config = first[1];
@@ -1391,8 +1410,10 @@ export function createSession(ports: Ports): Session<State, Intent> {
         yield line;
       }
     }
-    const result = await count.recount(expected, lines(), r);
+    const result = await count.recount(expected, lines(), r, signal);
+    signal.throwIfAborted();
     const ballot = await box.election(expected, config);
+    signal.throwIfAborted();
     fingerprint = expected;
     ticket = isReceipt(r) ? r : undefined;
     // The result keeps the receipt it was checked with, whatever is checked after it.
@@ -1408,7 +1429,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
         (intent) => {
           const code = codeValue(intent.code);
           redraw(checkScene(code));
-          return checkResult(intent, code);
+          return checkResult(intent, code, held(checking, "recount").signal);
         },
         { progress: "checking-record", fallback: "record" },
       ),
@@ -1581,6 +1602,13 @@ export function createSession(ports: Ports): Session<State, Intent> {
           },
         );
       return begin(() => trail.traverse());
+    }
+    if (intent.type === "result.cancel" && checking && state.screen === "check") {
+      checking.abort();
+      // A subscriber may send this synchronously while begin() is assigning job.
+      return Promise.resolve()
+        .then(() => job)
+        .then(() => state);
     }
     if (active) return settled();
     if (intent.type === "task.choose") {

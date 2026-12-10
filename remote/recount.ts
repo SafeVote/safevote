@@ -57,6 +57,7 @@ export interface Recounter {
     pin: string,
     lines: AsyncIterable<string> | Iterable<string>,
     ticket?: unknown,
+    signal?: AbortSignal,
   ) => Promise<RecountSummary>;
   /** Combines two guardian shares and solves each bounded count. */
   tabulate: (
@@ -217,7 +218,9 @@ const implementation: Recounter = (() => {
     pin: string,
     rows: AsyncIterable<string> | Iterable<string>,
     ticket?: unknown,
+    signal?: AbortSignal,
   ): Promise<RecountSummary> {
+    signal?.throwIfAborted();
     let e: Election | undefined,
       rollHash = await B.empty(),
       previous = "",
@@ -232,6 +235,7 @@ const implementation: Recounter = (() => {
     // The requested receipt, once the election has accepted its signature.
     let wanted: unknown[] | undefined;
     for await (const line of rows) {
+      signal?.throwIfAborted();
       const row = decode(line);
       if (!e || !head) {
         const [version, cfg] = arr(row, 2);
@@ -309,6 +313,7 @@ const implementation: Recounter = (() => {
         }
       }
     }
+    signal?.throwIfAborted();
     need(totals && close, "incomplete-record");
     const receipt: ReceiptOutcome = !wanted
       ? "not-requested"

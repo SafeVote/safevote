@@ -194,7 +194,7 @@ export const form = <Type extends Kind>(
 ): Form => ({ type, read });
 const isForm = (asked: Intent | Form): asked is Form => "read" in asked;
 
-/** A button that sends one intent. It is locked while the session is busy. */
+/** A button that sends one intent. Only the stop control stays available during a recount. */
 export function Do(props: {
   /** The intent to send, or for the button of a form, how to read it from the fields. */
   intent: Intent | Form;
@@ -216,7 +216,7 @@ export function Do(props: {
   return (
     <Button
       id={props.id}
-      disabled={state.busy}
+      disabled={state.busy && asked().type !== "result.cancel"}
       class={kind()}
       variant={kind() === "primary" ? "default" : kind() === "text" ? "link" : "outline"}
       aria-label={props.label}

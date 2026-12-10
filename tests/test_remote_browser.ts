@@ -824,6 +824,32 @@ try {
   );
   await tally(pin, tmp + "/sealed", tmp + "/result", shares);
   publish(root + "/intake", tmp + "/result");
+  // A stalled record fetch must not lock the selected receipt into a pending check.
+  await page.evaluate(() => {
+    const original = window.fetch;
+    window.fetch = (url, init) => {
+      if (url !== "/record") return original(url, init);
+      window.fetch = original;
+      document.body.dataset["recordFetch"] = "waiting";
+      return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener(
+          "abort",
+          () => {
+            document.body.dataset["recordFetch"] = "cancelled";
+            reject(new DOMException("Cancelled", "AbortError"));
+          },
+          { once: true },
+        );
+      });
+    };
+  });
+  await page.locator("#check").click();
+  await page.waitForFunction(() => document.body.dataset["recordFetch"] === "waiting");
+  await page.getByTestId("result.cancel").click();
+  await page.waitForFunction(() => document.body.dataset["recordFetch"] === "cancelled");
+  await page.locator("#check:enabled").waitFor();
+  assert.equal(await page.locator("#error, table.totals").count(), 0);
+  assert.equal(await page.inputValue("#pin"), grouped(pin));
   await click("Check result");
   await heading("Your ballot counted");
   assert.equal(await page.locator("table.totals").count(), 2);
@@ -948,6 +974,50 @@ try {
   await page.fill("#pin", pin);
   await page.setInputFiles("#receipt", tmp + "/ticket.json");
   await page.setInputFiles("#record", tmp + "/result");
+  // The actual file stream can stall even after a worker has requested
+  // bytes. Observe cancellation at both boundaries, then retry the same files.
+  await page.evaluate(() => {
+    const file = document.querySelector<HTMLInputElement>("#record")?.files?.[0];
+    if (!file) throw Error("missing synthetic record");
+    Object.defineProperty(file, "stream", {
+      configurable: true,
+      value() {
+        Reflect.deleteProperty(file, "stream");
+        return new ReadableStream<Uint8Array>(
+          {
+            pull() {
+              document.body.dataset["recordRead"] = "waiting";
+              return new Promise<void>(() => {});
+            },
+            cancel() {
+              document.body.dataset["recordRead"] = "cancelled";
+            },
+          },
+          { highWaterMark: 0 },
+        );
+      },
+    });
+    const original = globalThis.Worker;
+    globalThis.Worker = class extends original {
+      override terminate(): void {
+        document.body.dataset["recountTerminated"] = "yes";
+        globalThis.Worker = original;
+        super.terminate();
+      }
+    };
+  });
+  const beforeStop = workers;
+  const startedWorker = wasm ? page.waitForEvent("worker") : undefined;
+  await page.locator("#check").click();
+  await page.waitForFunction(() => document.body.dataset["recordRead"] === "waiting");
+  await startedWorker;
+  await page.getByTestId("result.cancel").click();
+  await page.waitForFunction(() => document.body.dataset["recordRead"] === "cancelled");
+  await page.locator("#check:enabled").waitFor();
+  assert.equal(workers - beforeStop, wasm ? 1 : 0);
+  if (wasm) await page.waitForFunction(() => document.body.dataset["recountTerminated"] === "yes");
+  assert.equal(await page.locator("#error, table.totals").count(), 0);
+  assert.equal(await page.locator("#progress").textContent(), "");
   const beforeOfflineCheck = workers;
   await click("Check result");
   await heading("A later ballot replaced this one");

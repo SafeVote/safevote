@@ -110,6 +110,7 @@ export function examples(voter: Voter, file: Picked): Examples {
     "ballot.begin": { type: "ballot.begin" },
     "receipt.fetch": { type: "receipt.fetch" },
     "receipt.save": { type: "receipt.save" },
+    "result.cancel": { type: "result.cancel" },
     "result.check": { type: "result.check", code: cedar.pin, receipt: null, record: null },
     "receipt.deselect": { type: "receipt.deselect", code: cedar.pin },
     "result.another": { type: "result.another" },

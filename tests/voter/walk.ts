@@ -97,6 +97,7 @@ const makers: {
   "ballot.begin": () => ({ type: "ballot.begin" }),
   "receipt.fetch": () => ({ type: "receipt.fetch" }),
   "receipt.save": () => ({ type: "receipt.save" }),
+  "result.cancel": () => ({ type: "result.cancel" }),
   "result.check"({ random, files, receipts, record }) {
     const roll = random();
     const receipt =

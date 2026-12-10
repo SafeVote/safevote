@@ -23,7 +23,7 @@ export function answer(text: string, pin: string): Record<string, unknown> {
 
 export const count: Pick<Recounter, "lines" | "recount"> = {
   lines,
-  async recount(pin, source, ticket) {
+  async recount(pin, source, ticket, signal) {
     // Preserve the exact lines and their final LF. The host's fatal UTF-8
     // decoder and lines() reject invalid bytes and unterminated records.
     const encoder = new TextEncoder();
@@ -34,8 +34,12 @@ export const count: Pick<Recounter, "lines" | "recount"> = {
       }
     }
     const receipt = ticket === undefined ? undefined : SafeVoteBox.json(ticket);
-    const result = answer(await recount(core(), pin, encoded(), receipt), pin);
-    if (!isRecount(result)) throw Error("verifier-failure");
-    return result;
+    try {
+      const result = answer(await recount(core(), pin, encoded(), receipt, signal), pin);
+      if (!isRecount(result)) throw Error("verifier-failure");
+      return result;
+    } finally {
+      receipt?.fill(0);
+    }
   },
 };

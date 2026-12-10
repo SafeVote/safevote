@@ -373,6 +373,7 @@ const intents: Readonly<Record<Intent["type"], true>> = {
   "ballot.begin": true,
   "receipt.fetch": true,
   "receipt.save": true,
+  "result.cancel": true,
   "result.check": true,
   "receipt.deselect": true,
   "result.another": true,

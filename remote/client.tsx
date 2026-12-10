@@ -37,6 +37,7 @@ import {
   Totals,
   type StepNumber,
 } from "./client/parts.tsx";
+import { untilStopped } from "./client/logic/recount.ts";
 import { checkedDraft, discardDraft, sameInstance } from "./client/logic/lifetime.ts";
 import { createTrail, type Stop, type Trail } from "./client/trail.ts";
 import type {
@@ -158,6 +159,7 @@ const desk = el("desk");
 const offline = location.protocol === "file:";
 const [page, setPage] = createSignal<Screen>();
 const [busy, setBusy] = createSignal(false);
+const [checking, setChecking] = createSignal<AbortController>();
 const [organizer, setOrganizer] = createSignal<string>();
 const [problems, setProblems] = createSignal<readonly Problem[]>([]);
 const [failure, setFailure] = createSignal<Failure>();
@@ -640,9 +642,13 @@ const pendingArchive = Symbol("pending-archive");
 async function exchange(
   path: string,
   data?: unknown,
+  signal?: AbortSignal,
 ): Promise<[value: unknown, served: number | null]> {
   const task = new AbortController();
-  const timeout = setTimeout(() => task.abort(), 60000);
+  signal?.throwIfAborted();
+  const stop = (): void => task.abort();
+  signal?.addEventListener("abort", stop, { once: true });
+  const timeout = setTimeout(stop, 60000);
   let response: Response | undefined;
   let value: unknown;
   try {
@@ -665,6 +671,7 @@ async function exchange(
     throw cause;
   } finally {
     clearTimeout(timeout);
+    signal?.removeEventListener("abort", stop);
   }
   const reply = typeof value === "object" && value !== null ? value : {};
   const served = servedMillis(response.headers);
@@ -924,11 +931,14 @@ function home(expand = false) {
  * Load the election this service runs and accept it only under the given
  * code. The reply also says what time the service thinks it is.
  */
-async function adopt(code: string) {
-  const [reply, served] = await exchange("/election");
+async function adopt(code: string, signal?: AbortSignal) {
+  const [reply, served] = await exchange("/election", undefined, signal);
+  signal?.throwIfAborted();
   const [provided, cfg] = list(reply) ? reply : [];
   if (provided !== code) throw Error("election-pin-mismatch");
-  e = known = await B.election(code, cfg);
+  const adopted = await B.election(code, cfg);
+  signal?.throwIfAborted();
+  e = known = adopted;
   fingerprint = code;
   skew = served === null ? 0 : served - Date.now();
 }
@@ -1857,9 +1867,9 @@ function receiptPage(
   // Until it is saved, leaving this screen asks first. A returning voter may have it already.
   if (!back && !savedReceipts.has(r)) unsavedReceipt = r;
 }
-async function* textChunks(stream: ReadableStream<Uint8Array<ArrayBuffer>>) {
+async function* textChunks(stream: ReadableStream<Uint8Array<ArrayBuffer>>, signal: AbortSignal) {
   const reader = stream
-    .pipeThrough(new TextDecoderStream("utf-8", { fatal: true, ignoreBOM: true }))
+    .pipeThrough(new TextDecoderStream("utf-8", { fatal: true, ignoreBOM: true }), { signal })
     .getReader();
   try {
     for (;;) {
@@ -1874,17 +1884,21 @@ async function* textChunks(stream: ReadableStream<Uint8Array<ArrayBuffer>>) {
 }
 
 /** The published record of this service, or the reason there is none to read yet. */
-async function publishedRecord(code: string): Promise<ReadableStream<Uint8Array<ArrayBuffer>>> {
+async function publishedRecord(
+  code: string,
+  signal: AbortSignal,
+): Promise<ReadableStream<Uint8Array<ArrayBuffer>>> {
   let res: Response;
   try {
-    res = await fetch("/record", { cache: "no-store" });
+    res = await fetch("/record", { cache: "no-store", signal });
+    signal.throwIfAborted();
   } catch (cause) {
     throw Error("connection", { cause });
   }
   if (res.ok && res.body) return res.body;
   // Say when voting closes if this service runs the election the code names.
   try {
-    if (known?.pin !== code) await adopt(code);
+    if (known?.pin !== code) await adopt(code, signal);
   } catch (cause) {
     if (codeOf(cause) === "election-pin-mismatch") invalid("pin", "election-pin-mismatch", cause);
     throw Error("unavailable", { cause });
@@ -1895,19 +1909,31 @@ async function publishedRecord(code: string): Promise<ReadableStream<Uint8Array<
   );
 }
 async function checkResult() {
+  const task = new AbortController();
+  setChecking(task);
+  try {
+    await untilStopped(task.signal, () => readResult(task.signal));
+  } finally {
+    setChecking(undefined);
+  }
+}
+async function readResult(signal: AbortSignal) {
   const expected = pin();
   const receiptInput = field("receipt", HTMLInputElement),
     recordInput = field("record", HTMLInputElement);
   const imported = Boolean(receiptInput.files?.length);
   const r = imported ? await load("receipt", "receipt-file") : ticket;
+  signal.throwIfAborted();
   if (imported && !(list(r) && r.length === 5)) invalid("receipt", "receipt-file");
   const file = recordInput.files?.[0];
   if (!file && offline) invalid("record", "record-file");
-  const source = file ? file.stream() : await publishedRecord(expected);
+  const source = file ? file.stream() : await publishedRecord(expected, signal);
+  signal.throwIfAborted();
   let config: unknown;
   async function* lines() {
     let received = 0;
-    for await (const line of C.lines(textChunks(source))) {
+    for await (const line of C.lines(textChunks(source, signal))) {
+      signal.throwIfAborted();
       if (config === undefined) {
         const first: unknown = JSON.parse(line);
         if (list(first)) config = first[1];
@@ -1917,8 +1943,10 @@ async function checkResult() {
       yield line;
     }
   }
-  const result = await C.recount(expected, lines(), r);
+  const result = await C.recount(expected, lines(), r, signal);
+  signal.throwIfAborted();
   const ballot = await B.election(expected, config);
+  signal.throwIfAborted();
   fingerprint = expected;
   // A later check can change the selection. Back must offer the receipt checked on this visit.
   const checked = isReceipt(r) ? r : undefined;
@@ -1978,6 +2006,19 @@ function verify() {
           <Do id="check" action={checkResult} progress={t("verify.checking")} fallback="record">
             {t("verify.action")}
           </Do>
+          <Show when={checking()} keyed>
+            {(task) => (
+              <Button
+                id="stop-check"
+                data-testid="result.cancel"
+                class="secondary"
+                variant="outline"
+                onClick={() => task.abort()}
+              >
+                {t("verify.cancel")}
+              </Button>
+            )}
+          </Show>
         </Actions>
         <PinHelp />
       </>

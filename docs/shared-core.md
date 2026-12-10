@@ -24,6 +24,12 @@ All three use `sv-box-1`. The [recount-only build](../wasm/README.md#try-it) let
 
 For one local build of the portable reactor (`7dee0165a57b9fa577c8338f02c48f79b95be289101a7839aed6caf6f817b650`), the embedded recount script measured 579,339 bytes compressed for recount alone and 580,027 bytes for both operations, compared with 2,025 bytes for the classic script. Measure after each build with `gzip -n -9 -c build/web/remote/recount.js | wc -c`. This measures a single asset. Both experiments still carry the full module. The public-only build separates how it is used and allows independent device testing.
 
+### Stopping a recount
+
+**Stop checking** cancels the current receipt check. The voter can retry immediately. Stopping a check leaves the ballot and saved receipt unchanged and gives no verdict. The [session](../remote/client/logic/session.ts) and [browser host](../remote/client.tsx) propagate an abort signal through record retrieval and verification and discard results from a stopped attempt. A late answer must never replace a newer result.
+
+The Lean client terminates the Wasm worker on abort. The classic verifier checks for cancellation between rows. A blocked host call may outlive the attempt. The [session tests](../tests/voter/count.ts) exercise stale completions and the [browser tests](../tests/test_remote_browser.ts) interrupt a fetch and a file read before a successful retry. Device measurements are still needed to establish when CPU and memory are released.
+
 ## What crosses the boundary
 
 - **Recount.** Take the independently obtained pin, an optional private receipt and the ordered, LF-terminated public bytes. Feed the same Lean `Box.Reader` used by the CLI. Require the verified result, close, counts and receipt disposition or a refusal. A trap, malformed answer, exhausted budget or unavailable module is a failed check. Never retry through another algorithm or accept a server total. Bound memory before copying and feed chunks directly from the file stream.

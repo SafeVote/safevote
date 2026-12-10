@@ -29,13 +29,14 @@ export interface Service {
   readonly ask: (
     path: "/election" | "/directory" | "/status" | "/cast",
     body?: unknown,
+    signal?: AbortSignal,
   ) => Promise<Reply>;
   /**
    * The record this service publishes, as text, piece by piece and in order. Null when the
    * service has none to give yet. It rejects with `Error("connection")` when the service cannot
    * be reached.
    */
-  readonly record: () => Promise<AsyncIterable<string> | null>;
+  readonly record: (signal?: AbortSignal) => Promise<AsyncIterable<string> | null>;
 }
 
 /**
@@ -115,9 +116,9 @@ export interface Files {
    * The whole text of a picked file. It rejects with `Error("unreadable-file")` when the file can
    * no longer be read.
    */
-  readonly text: (file: Picked) => Promise<string>;
+  readonly text: (file: Picked, signal?: AbortSignal) => Promise<string>;
   /** The text of a picked file piece by piece and in order, for a file too large to hold. */
-  readonly pieces: (file: Picked) => AsyncIterable<string>;
+  readonly pieces: (file: Picked, signal?: AbortSignal) => AsyncIterable<string>;
   /** Hands a file to the person to save and returns the name it was given. */
   readonly save: (file: Keepsake) => string;
 }

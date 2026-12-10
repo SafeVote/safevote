@@ -510,6 +510,7 @@ export type Intent =
   | { readonly type: "receipt.save" }
 
   /* Checking the count. */
+  | { readonly type: "result.cancel" }
   | {
       readonly type: "result.check";
       readonly code: string;

@@ -302,6 +302,75 @@ export const count: readonly Case[] = [
     );
   }),
 
+  test("stopping a recount releases a blocked service read and keeps a later result", async (t) => {
+    const { run, receipts } = await checking(t);
+    const pending = run.world.hold("/record");
+    const checkingFirst = check(run, { receipt: receiptFile(run.world, receipts[0]) });
+    await pending.reached;
+    const visit = run.on("check").visit;
+    assert.equal(run.state().busy, true);
+    await run.send({ type: "result.cancel" });
+    await checkingFirst;
+    const form = run.on("check");
+    assert.equal(form.visit, visit);
+    assert.equal(form.busy, false);
+    assert.equal(form.progress, null);
+    assert.equal(form.failure, null);
+    assert.equal(form.code, cedar.pin);
+    await check(run, { receipt: receiptFile(run.world, receipts[1]) });
+    const result = run.on("result");
+    assert.equal(result.outcome, "counted");
+    pending.release();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(run.state(), result);
+    assert.equal(run.world.names(0).filter((name) => name === "count.recount").length, 1);
+  }),
+
+  test("a stopped recount cannot publish a late verdict or failure", async (t) => {
+    for (const fail of [false, true]) {
+      const waiting = Promise.withResolvers<AbortSignal>();
+      const release = Promise.withResolvers<void>();
+      let first = true;
+      const run = t.open({}, (world) => ({
+        ...world.ports,
+        count: {
+          ...world.ports.count,
+          async recount(pin, rows, ticket, signal) {
+            const verdict = await world.ports.count.recount(pin, rows, ticket);
+            if (first) {
+              first = false;
+              assert(signal);
+              waiting.resolve(signal);
+              await release.promise;
+              if (fail) throw Error("late failure");
+            }
+            return verdict;
+          },
+        },
+      }));
+      const receipts = await voted(run.world);
+      close(run.world);
+      await run.send({ type: "start" });
+      await run.send({ type: "task.choose", task: "verify" });
+      const old = check(run, { receipt: receiptFile(run.world, receipts[0]) });
+      const signal = await waiting.promise;
+      await run.send({ type: "result.cancel" });
+      await old;
+      assert(signal.aborted);
+      assert.equal(run.on("check").selected, false);
+      await check(run);
+      const result = run.on("result");
+      assert.equal(result.outcome, "not-requested");
+      const turns = run.states.length;
+      release.resolve();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(run.states.length, turns);
+      assert.equal(run.state(), result);
+      await run.travel(-1);
+      assert.equal(run.on("check").selected, false);
+    }
+  }),
+
   test("while a long record is counted, the progress line says how many ballots it has read", async (t) => {
     const run = t.open();
     for (let ballot = 0; ballot < 60; ballot++)

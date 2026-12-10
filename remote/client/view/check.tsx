@@ -66,6 +66,16 @@ export function Check(props: { state: On<"check"> }): JSX.Element {
         >
           {t("verify.action")}
         </Do>
+        <Show
+          when={
+            props.state.progress?.work === "checking-record" ||
+            props.state.progress?.work === "checking-ballots"
+          }
+        >
+          <Do kind="secondary" intent={{ type: "result.cancel" }}>
+            {t("verify.cancel")}
+          </Do>
+        </Show>
       </Actions>
       <CodeHelp />
     </Desk>

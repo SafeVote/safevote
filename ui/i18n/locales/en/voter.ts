@@ -359,6 +359,7 @@ export const en = {
   "verify.record.optional": "Saved election record",
   "verify.record.offlineHelp": "Choose the full record you downloaded after the count.",
   "verify.record.onlineHelp": "Leave this empty to check the count published on this website.",
+  "verify.cancel": "Stop checking",
   "verify.checking": "Checking each ballot and the totals on this device…",
   "verify.progress": "Checking ballot {count} on this device…",
   "verify.action": "Check result",

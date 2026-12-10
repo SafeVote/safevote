@@ -508,6 +508,13 @@ export const checkOffline: On<"check"> = { ...check, ...shown(1), offline: true,
 /** The receipt this page received last is the one to check. */
 export const checkSelected: On<"check"> = { ...check, ...shown(9), selected: true };
 
+/** The voter can stop a long check and keep the selected receipt. */
+export const checkCounting: On<"check"> = {
+  ...checkSelected,
+  busy: true,
+  progress: { work: "checking-ballots", checked: 25 },
+};
+
 /** The receipt matches a ballot in the count, which this website publishes. */
 export const resultCounted: On<"result"> = {
   ...calm,
