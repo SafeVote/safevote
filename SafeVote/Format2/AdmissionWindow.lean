@@ -81,4 +81,52 @@ theorem cutoff_irreversible (closed : w.closes ≤ high) :
   obtain ⟨_, _, _, _, before, ordered⟩ := reserve_iff.mp allowed
   exact UInt64.not_lt.mpr (UInt64.le_trans closed ordered) before
 
+/-! Two abstract durable values for one scheduled election. Assume serialized
+    access and an independent copy that survives primary restoration. These
+    results concern the order of writes, without modeling a database, host
+    code, or the accuracy of an observation. -/
+
+structure DurableClock where
+  primary : UInt64
+  independent : UInt64
+
+/-- Every transaction, including a retry, must first obtain a matching prior. -/
+def DurableClock.read? (s : DurableClock) : Option UInt64 :=
+  if s.primary = s.independent then some s.primary else none
+
+theorem mismatch_stops {s : DurableClock} :
+    s.read? = none ↔ s.primary ≠ s.independent := by
+  simp [DurableClock.read?]
+
+/-- Starting at an agreed high, save the observation independently first.
+    A crash before the primary commit leaves the primary at its old value. -/
+def afterRetention (high now : UInt64) (committed : Bool) : DurableClock :=
+  let next := max high now
+  ⟨if committed then next else high, next⟩
+
+theorem commit_agrees :
+    (afterRetention high now true).read? = some (max high now) := by
+  simp [afterRetention, DurableClock.read?]
+
+/-- An interrupted advance is detectable even at an unchanged log position.
+    Rewriting the same maximum leaves no clock difference to detect. -/
+theorem crash_stops_iff :
+    (afterRetention high now false).read? = none ↔ high < now := by
+  rw [mismatch_stops]
+  by_cases h : high ≤ now <;> simp [afterRetention, UInt64.max_def, UInt64.lt_iff_le_and_ne, h]
+
+/-- After the independent write, any restored primary either fails the check
+    or supplies a prior that forbids a fresh slot. This includes both sides
+    of the primary commit and an older backup at the same checkpoint. -/
+theorem retained_cutoff {restored : UInt64} {committed : Bool}
+    (seen : w.closes ≤ high ∨ w.closes ≤ now) :
+    let saved := afterRetention high now committed
+    match { saved with primary := restored }.read? with
+    | none => True
+    | some prior => (reserve w prior later current vacant frozen).allowed = false := by
+  by_cases agrees : restored = max high now
+  · simp only [afterRetention, DurableClock.read?, agrees, ↓reduceIte]
+    exact cutoff_irreversible (retained seen)
+  · simp [afterRetention, DurableClock.read?, agrees]
+
 end SafeVote.Format2.AdmissionWindow

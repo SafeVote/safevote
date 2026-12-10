@@ -159,6 +159,7 @@ spec: specs/node_modules/.safevote-stamp
 spec-test: build reference-cli specs/node_modules/.safevote-stamp
 	"$(LAKE)" build SafeVote.Format2.AdmissionWindow
 	LAKE="$(LAKE)" node specs/mbt/admission-window.ts
+	node specs/mbt/clock-retention.ts
 	node specs/mbt/management.ts
 	node specs/mbt/assignment-recovery.ts
 	node specs/mbt/recording.ts

@@ -58,11 +58,57 @@ export async function scheduledElection(): Promise<PublicElection> {
   }
 }
 
+// Keep the cutoff observation here independent of the stale retry below.
+async function pendingFreeze(open: Open, setTime: (now: number) => Promise<void>) {
+  const { pins, history, reissue, replacement, operators } = await scheduledElection();
+  const key = replacement.credential;
+  await setTime(150);
+  const store = await open(pins, history);
+  const head = await store.head();
+  try {
+    // Both times are in the signed interval. New work must wait until the
+    // clock catches up to the last observation, even after a refused freeze.
+    await assert.rejects(store.freeze(head), /still-open/);
+    await setTime(149);
+    await assert.rejects(store.reissue(head, reissue, key, unexpected), /outside-window/);
+    assert.equal(await store.resume(unexpected), undefined);
+    await setTime(150);
+    await assert.rejects(
+      store.reissue(head, reissue, key, async () => {
+        throw Error("signer-offline");
+      }),
+      /signer-offline/,
+    );
+    // This is the only request that sees the deadline before restart.
+    await setTime(200);
+    await assert.rejects(store.freeze(head), /recording-pending/);
+  } finally {
+    store.close();
+  }
+
+  await setTime(199);
+  const reopened = await open(pins);
+  try {
+    const saved = await reopened.resume(async (note) => operators.witness(note));
+    assert(saved && "handle" in saved);
+    const tip = await reopened.head();
+    assert.equal(tip.size, head.size + 1);
+    assert.deepEqual(tip.history, saved.history);
+    await assert.rejects(reopened.record(tip, Buffer.of(1), unexpected), /outside-window/);
+    assert.equal(await reopened.resume(unexpected), undefined);
+    await setTime(200);
+    await reopened.freeze(tip);
+  } finally {
+    reopened.close();
+  }
+}
+
 export async function checkWindow(
   open: Open,
   setTime: (now: number) => Promise<void>,
 ): Promise<PublicElection> {
   await manualBallot(open);
+  await pendingFreeze(open, setTime);
   const election = await scheduledElection();
   const { pins, history, reissue, replacement, operators } = election;
   const key = replacement.credential;

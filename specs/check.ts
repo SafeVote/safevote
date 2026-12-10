@@ -142,7 +142,36 @@ const windowSafety = [
   "receiptBacked",
   "freezeFixed",
 ];
+const clockSafety = [
+  "boundedClocks",
+  "retainedCoversPrimary",
+  "durableFloor",
+  "matchedRecovery",
+  "exactCommit",
+  "noLateAdmission",
+];
 const relations: Relation[] = [
+  {
+    file: "clock-retention",
+    step: "step",
+    holds: clockSafety,
+    simulate: ["clockRetention", 1000, 30],
+    enumerate: ["clockRetention"],
+  },
+  {
+    file: "clock-retention",
+    step: "stepPrimaryFirst",
+    holds: without(clockSafety, "retainedCoversPrimary", "durableFloor", "noLateAdmission"),
+    reaches: ["lostCutoff"],
+    enumerate: ["clockRetention"],
+  },
+  {
+    file: "clock-retention",
+    step: "stepHeadOnly",
+    holds: without(clockSafety, "matchedRecovery", "exactCommit", "noLateAdmission"),
+    reaches: ["ignoredCutoff"],
+    enumerate: ["clockRetention"],
+  },
   {
     // Proposed signed voting window. The counterexamples each weaken one lock decision.
     file: "admission-window",
@@ -500,6 +529,7 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["clock-retention", "clockRetention"],
   ["admission-window", "admissionWindow"],
   ["primary-loss", "primaryLoss"],
   ["writer-transfer", "writerTransfer"],
@@ -517,6 +547,7 @@ const tests = [
   ["handoff", "handoff"],
 ] as const;
 const files = [
+  "clock-retention",
   "admission-window",
   "primary-loss",
   "writer-transfer",

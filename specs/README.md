@@ -22,6 +22,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [recording.qnt](recording.qnt) | [Format 2 local recording](../remote/format2/store.ts), including reservation before signing, optimistic head checks, recovery and exact retries | Authentication and byte checks are Lean verdicts. Storage rollback, witness equivocation, clock policy and liveness are outside the model. |
 | [retention.qnt](retention.qnt) | [Checking replies and recovery](../remote/format2/retained-store.ts) against a [separate history and freeze marker](../remote/format2/prefix.ts) | One reply in flight. The retained copy can be unavailable but never rolls back. Lean verification and primary commits are atomic. |
 | [admission-window.qnt](admission-window.qnt) | [Voting window](#format-2-voting-window) for a signed Format 2 definition. Two locked checks, retries, restart and freeze. | One slot, two candidate packets, four clock readings. The model assumes an authenticated schedule and intact storage. |
+| [clock-retention.qnt](clock-retention.qnt) | [Keeping a cutoff across a restore](#retaining-the-clock-across-a-restore) when the witnessed ballot history stays the same | One scheduled poll, one writer transaction at a time and a retained clock that cannot roll back. |
 | [primary-loss.qnt](primary-loss.qnt) | Proposed rules for resuming Format 2 voting on a different primary after database loss | The independent fence and complete recovery evidence are assumptions. No implementation or availability claim. |
 | [writer-transfer.qnt](writer-transfer.qnt) | A [Format 2 writer change](../deploy/postgres/transfer.ts) between two logins in one PostgreSQL database | Authentication, signatures and the database lock are abstract. Freeze, the close journal, database rollback and progress are outside the model. |
 | [freeze.qnt](freeze.qnt) | [RecordingStore.freeze](../remote/format2/store.ts), the reservation check in the write transaction and retries across freeze | One coordinator. The verified head is an exact prefix. Storage rollback and publication are outside the model. |
@@ -42,6 +43,7 @@ Each file describes its assumptions. The models include the following failures.
 | management | A lookup can finish after revocation. A request can retain an old grant while the binding drains. Work already started can finish. |
 | recording | Two workers competing for the same head, identical and rival submissions, stale requests, lost or malformed witness replies, restart and a lost answer after commit. |
 | retention | Retention fails after a commit or freeze, a reply is lost, or a restored primary has different history or lacks the freeze at the same head. |
+| clockRetention | A retained write can fail, a transaction can stop between the two commits, or an older primary can return with exactly the same witnessed ballots. |
 | primaryLoss | The old database disappears after a witnessed head, an unsigned reservation, a commit or a freeze. The retained copy may still describe the previous step. |
 | writerTransfer | A witness can reply after its writer retires, a transfer can present an old or conflicting copy, and a caller can retry a previously committed packet. |
 | freeze | The coordinator may stop or be overtaken by a reservation or commit after inspecting the head. Proposals can finish after freeze. A restart loses the pending head check but keeps the freeze. |
@@ -182,6 +184,23 @@ The [Lean replay](mbt/admission-window.ts) checks 29 clock decisions across eigh
 
 Run `node specs/check.ts admission-window` for the ten scenarios and simulation. Run `node specs/check.ts verify admission-window` to check every state at this bound and search for both [counterexamples](#expected-violations).
 
+### Retaining the clock across a restore
+
+At second 200 a scheduled poll refuses a new request because voting has closed. Nobody has added a ballot. If the primary is restored from a backup taken before that refusal and the clock returns to second 100, the ballot history alone gives no warning.
+
+The [clock retention model](clock-retention.qnt) isolates this case from the [voting window](#format-2-voting-window). It fixes the signed interval at `[100,200)` and keeps one witnessed history throughout. The [supervisor](../docs/hosting.md#retaining-the-clock) compares the primary’s highest observed second with a separately saved value. It commits any increase to the retained copy first. An interruption can leave that copy ahead. A mismatch stops recovery, even when every ballot matches.
+
+| Invariant | What must hold |
+| --- | --- |
+| `boundedClocks` | The only clock values are 0 (no observation), 100 (opening) and 200 (closing). |
+| `retainedCoversPrimary`, `durableFloor` | The retained value is at least the primary’s value and equals the greatest second ever written durably to either store. |
+| `matchedRecovery`, `exactCommit` | Successful recovery and completed writes require equal clock values. |
+| `noLateAdmission` | Once either store has durably observed closing, the clock can never authorize a new reservation. |
+
+The model tracks the greatest durable observation in `peak` only to test the invariants. The writer cannot consult it. The retained store may be unavailable, but the model assumes it never rolls back. It cannot establish clock accuracy, protect against losing both copies or show that a stopped poll will resume. Admission here means permission to reserve a place. The model omits signing, delivery and changes to the ballot history.
+
+Run `node specs/check.ts clock-retention` for the scenarios and simulation. Run `node specs/check.ts verify clock-retention` to enumerate the three bounded relations and find both [expected violations](#expected-violations).
+
 ### Freezing the recording store
 
 The [freeze model](freeze.qnt) adds one coordinator to the two recording workers. The coordinator checks the expected head before acquiring the write lock. A worker may reserve a slot or commit in the meantime. The coordinator must check the same head again under lock and refuse a pending slot. A repeated freeze of the same head succeeds. An exact retry still gets the original signed result, even if its proposal started before the freeze. The [SQLite tests](../tests/test_recording_store.ts) exercise these boundaries.
@@ -257,7 +276,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-All sixteen files typecheck. The 115 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 4 for recording, 8 for retention, 10 for the voting window, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All seventeen files typecheck. The 120 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 4 for recording, 8 for retention, 10 for the voting window, 5 for clock retention, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -271,6 +290,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `recording` | `step` | 1000 | 40 | 7 |
 | `retention` | `step` | 1000 | 40 | 6 |
 | `admissionWindow` | `step` | 1000 | 30 | 7 |
+| `clockRetention` | `step` | 1000 | 30 | 6 |
 | `primaryLoss` | `step` | 1000 | 20 | 6 |
 | `writerTransfer` | `step` | 1000 | 40 | 6 |
 | `freeze` | `stepFreeze` | 1000 | 40 | 11 |
@@ -283,7 +303,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `handoff` | `step` | 200 | 40 | 16 |
 | `handoff` | Seven fault relations | 40 each | 40 | Those that hold under each |
 
-Assignment recovery, management, recording, retention, the voting window, primary loss, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
+Assignment recovery, management, recording, retention, the voting window, clock retention, primary loss, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
 
 ### Every state at a bound
 
@@ -297,6 +317,9 @@ Assignment recovery, management, recording, retention, the voting window, primar
 | `admissionWindow` | `step` | 500 | All 7 |
 | `admissionWindow` | `stepDispatchOnly` | 1,604 | `cutoffDurable`, `committedReservation`, `receiptBacked`, `freezeFixed` |
 | `admissionWindow` | `stepLostLatch` | 940 | All except `cutoffDurable` and `noNewSlotAfterEnd` |
+| `clockRetention` | `step` | 25 | All 6 |
+| `clockRetention` | `stepPrimaryFirst` | 47 | `boundedClocks`, `matchedRecovery`, `exactCommit` |
+| `clockRetention` | `stepHeadOnly` | 30 | `boundedClocks`, `retainedCoversPrimary`, `durableFloor` |
 | `primaryLoss` | `step` | 44 | All 6 |
 | `primaryLoss` | `stepPrefixOnly` | 48 | `fencedFirst`, `markerRespected` |
 | `writerTransfer` | `step` | 515 | All 6 |
@@ -336,6 +359,8 @@ These are searched for, and the check fails if one is not found.
 | --- | --- | --- |
 | The clock is checked again when reserving | `stepDispatchOnly` of admissionWindow | `lateReservation` reserves at the deadline after an on-time dispatch. |
 | A refusal persists its deadline observation | `stepLostLatch` of admissionWindow | `reopenedAfterRollback` reserves after seeing the deadline and rolling the clock back. |
+| The retained clock commits first | `stepPrimaryFirst` of clockRetention | In `lostCutoff`, only the primary saves the cutoff observation. A crash and restore erase that observation and allow a new reservation at 100. |
+| Recovery compares both clock values | `stepHeadOnly` of clockRetention | `ignoredCutoff` accepts the restored ballot history and authorizes a new reservation at 100 even though the retained clock still says 200. |
 | An independent source confirms the latest head, freeze and reservation after primary loss | `stepPrefixOnly` of primaryLoss | `rivalAfterLoss` requests a different ballot, `staleAfterLoss` resumes behind a witnessed commit and `reopenedAfterLoss` resumes at the same head after losing a freeze decision. |
 | The database file is not rolled back | `stepRollback` of intake | `receiptOutsideRecord`, `receiptSlotConflict`: a receipt the record no longer backs |
 | The primary keeps its rows | `stepRollback` of hosted | `receiptMissingFromPrimary`. Freeze then refuses with `stale-primary`. |
@@ -386,6 +411,7 @@ node specs/check.ts handoff    # the same for one model
 node specs/mbt/assignment-recovery.ts  # four local assignment traces
 make poll-cli                  # Format 2 verifier for retention and writer transfer
 node specs/mbt/retention.ts    # SQLite primary
+node specs/mbt/clock-retention.ts  # scheduled poll, separate SQLite clock record
 make hosted-install            # PostgreSQL driver
 ./deploy/test-postgres.sh deploy/postgres/test-retention-traces.ts
 ./deploy/test-postgres.sh deploy/postgres/test-transfer-traces.ts
@@ -402,7 +428,7 @@ node specs/check.ts verify handoff stepClone   # one step relation of one model
 ./deploy/test-postgres.sh specs/mbt/handoff.ts
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 37 exhaustive checks and 27 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 46 exhaustive checks and 34 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
 
 One check by hand, from `specs/`:
 
@@ -432,6 +458,16 @@ The [retention replay](mbt/retention-runner.ts) compares four traces, 27 states 
 | `freezeRollbackTest` | 6 | After a successful freeze, removing only the primary freeze restores the open poll at the same signed head. Recovery refuses with `stale-prefix`. |
 
 The replay also checks that a matching frozen primary reopens successfully before the simulated rollback. The other four scenarios, including `closeSignerTest`, run only in Quint. Separate [retention tests](../tests/test_retained_store.ts) check the marker before the first close signer. Run `make retention-test` for those checks and [tests of the saved chain](../tests/test_prefix.ts). The [poll tests](../tests/test_poll.ts) exercise supervised restarts on both backends.
+
+The [clock retention replay](mbt/clock-retention.ts) compares 16 states across three traces with a scheduled SQLite poll. Separate read-only connections inspect both saved clock values, including the gap between commits. The replay checks that no slot was reserved and no signer was called.
+
+| Trace | States | What the replay checks |
+| --- | --- | --- |
+| `sameHeadTest` | 5 | A refused request records the cutoff. Restoring the primary to its original backup leaves the same ballots but an earlier clock, so recovery stops. |
+| `gapTest` | 4 | An interruption after saving 200 in the retained file rolls back the primary transaction. The two values differ and recovery stops. |
+| `retryTest` | 7 | An unavailable retained file leaves both clocks unchanged. Recovery succeeds, a retry records the cutoff and the writer still refuses a fresh request when the clock returns to 100. |
+
+For each of the two seven-state counterexamples, `primaryFirstTest` and `headOnlyTest`, the replay checks the first difference from SQLite and the complete expected Quint trace. Only Quint runs the weaker rules. The test injects failures at the storage boundary and supplies clock readings. It does not simulate a power loss or run PostgreSQL. Run `make spec-test` for the replay.
 
 The [PostgreSQL writer transfer replay](../deploy/postgres/test-transfer-traces.ts) checks the ten states of `pendingSignerTest`. The first writer reserves a ballot and waits for a witness. After transfer the successor refuses a competing credential change and resumes the reserved ballot. The former writer’s witness reply arrives first but cannot commit. Two valid orderings of the signatures distinguish the writers’ replies. The test checks the successor’s commit, retention and exact retry separately.
 
