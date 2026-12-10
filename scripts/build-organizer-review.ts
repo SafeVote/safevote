@@ -1,8 +1,15 @@
 // Build the Format 2 organizer without a legacy voter, practice verifier,
 // device signer, or Wasm toolchain. Lean runs on the setup host.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  copyFileSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join, resolve, sep } from "node:path";
 import { build } from "esbuild";
 import { solidPlugin } from "esbuild-plugin-solid";
 import { withIntegrity } from "./integrity.ts";
@@ -33,10 +40,13 @@ const browserFiles = new Set([
   "ui/i18n/index.ts",
   "ui/i18n/organizer.ts",
 ]);
+// esbuild resolves the shared node_modules symlink in a clean rebuild.
+const dependencies = realpathSync("node_modules") + sep;
 for (const path of Object.keys(script.metafile.inputs))
   if (
     !browserFiles.has(path) &&
-    !/^(node_modules|ui\/components|remote\/organizer\/logic)\//.test(path) &&
+    !resolve(path).startsWith(dependencies) &&
+    !/^(ui\/components|remote\/organizer\/logic)\//.test(path) &&
     !/^ui\/i18n\/locales\/[^/]+\/organizer\.ts$/.test(path)
   )
     throw Error("Unexpected organizer dependency: " + path);

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  appendFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -216,6 +217,17 @@ try {
   execFileSync(process.execPath, ["scripts/build-current-web.ts"], { cwd: scratch });
   for (const name of stale) assert(!existsSync(join(output, name)), "Stale asset: " + name);
   for (const name of pages) assert(existsSync(join(output, name)), "Missing page: " + name);
+  // Server policy can bundle without Node builtins. Keep it off the dashboard.
+  writeFileSync(join(scratch, "remote/organizer/server-only.ts"), "export const policy = 1;");
+  appendFileSync(join(scratch, "remote/organizer/organizer.tsx"), '\nimport "./server-only.ts";\n');
+  assert.throws(
+    () =>
+      execFileSync(process.execPath, ["scripts/build-organizer-review.ts"], {
+        cwd: scratch,
+        stdio: "pipe",
+      }),
+    /Unexpected organizer dependency: remote\/organizer\/server-only\.ts/,
+  );
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }
