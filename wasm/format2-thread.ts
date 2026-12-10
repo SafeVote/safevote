@@ -53,6 +53,7 @@ async function execute(job: Job): Promise<unknown> {
     case "admissions":
     case "definition":
     case "amended-ballot":
+    case "disposition":
     case "tally":
     case "recorded": {
       const args = [
@@ -66,6 +67,7 @@ async function execute(job: Job): Promise<unknown> {
       if (job.kind === "admissions") return verifier.verifyAdmissions(...args);
       if (job.kind === "definition") return verifier.verifyDefinition(...args);
       if (job.kind === "amended-ballot") return verifier.verifyAmendedBallot(...args);
+      if (job.kind === "disposition") return verifier.verifyDisposition(...args);
       if (job.kind === "tally") return verifier.verifyTally(...args);
       return verifier.verifyRecorded(...args);
     }

@@ -45,14 +45,18 @@ def read (mode : Definition.Mode) (expected code : Digest) (input : Bytes) :
   let tally ← Tally.verify closed suffix
   return ⟨raw,base,suffix,d,closed,tally⟩
 
-def report (final : Log.Checkpoint) (root : Digest) (counted : Nat)
-    (votingUnknown canvassUnknown : List String) (results : List Tally.Result) : String :=
-  (Json.mkObj [
+def fields (final : Log.Checkpoint) (root : Digest) (counted : Nat)
+    (votingUnknown canvassUnknown : List String) (results : List Tally.Result) : List (String × Json) :=
+  [
     ("root", toJson (Hash.Sha256.Hex.encode final.root)), ("size", toJson final.size),
     ("canvassRoot", toJson (Hash.Sha256.Hex.encode root.val)),
     ("counted", toJson counted), ("votingUnknown", toJson votingUnknown),
     ("canvassUnknown", toJson canvassUnknown),
-    ("contests", toJson (results.map contest))]).compress
+    ("contests", toJson (results.map contest))]
+
+def report (final : Log.Checkpoint) (root : Digest) (counted : Nat)
+    (votingUnknown canvassUnknown : List String) (results : List Tally.Result) : String :=
+  (Json.mkObj (fields final root counted votingUnknown canvassUnknown results)).compress
 
 def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
   require (mode ≤ 1) "invalid-arguments"

@@ -118,6 +118,19 @@ An empty contest has an empty group list. Report any unchecked algorithms
 to the caller. A successful recount does not validate those fingerprints.
 Use `make verify-tally` to replay the synthetic records and refusals.
 
+## Check which ballots counted
+
+Run `.lake/build/bin/safevote verify-disposition test PIN CODE < packet.svt`
+or call the Wasm client's `verifyDisposition` with the same pins and bytes.
+Lean verifies the full tally before returning the usual result plus a
+`ballots` array in log order. Each row contains the log `position`, hex
+`tracker`, signed `revision` and Boolean `counted`. Compare the saved
+tracker with the returned rows. A superseded ballot stays in the record
+with `counted` false. A missing tracker is a discrepancy, never evidence
+of replacement. A counted ballot contributes only to contests on its style.
+The report omits voter handles and marks. This test command does not
+establish that a supplied record is the latest one.
+
 ## Compare two completed records
 
 Run `safevote verify-agreement test DEFINITION_HEX ELECTION_HEX` (or

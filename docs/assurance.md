@@ -1170,6 +1170,15 @@ private eligibility. A complete proof from bytes to results remains open.
 
 ### Agreement between completed records
 
+[Disposition](../SafeVote/Format2/Disposition.lean) projects one row per
+admitted ballot in log order (`coverage`). The `source` theorem ties its
+tracker, position and signed revision to that ballot and its status to
+canvass selection. For each checked contest result, `contributes` proves
+that the ballot enters the encrypted sum exactly when selected and
+participating in that contest. The [test command](spec/tally-wire.md#check-which-ballots-counted)
+replays the full tally. These proofs concern Lean values and exclude the
+JSON rendering, host display, signer custody and freshness of the record.
+
 [Agreement.verify](../SafeVote/Format2/Agreement.lean) compares two checked
 tallies indexed by the same mode, definition digest and election code.
 [The reader](../SafeVote/Format2/TallyReport.lean) replays each complete

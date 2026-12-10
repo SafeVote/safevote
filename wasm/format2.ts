@@ -1,5 +1,9 @@
 // Experimental, synchronous public-data checks. Supply authenticated module
 // bytes and run in a dedicated worker for isolation and cancellation.
+import {
+  dispositionResponse,
+  dispositionShape,
+} from "../clients/typescript/disposition-response.ts";
 import { canvassResponse, canvassShape } from "../clients/typescript/canvass-response.ts";
 import { admissionResponse, admissionShape } from "../clients/typescript/admission-response.ts";
 import { definitionResponse, definitionShape } from "../clients/typescript/definition-response.ts";
@@ -112,6 +116,13 @@ export type Format2 = {
     electionCode: Uint8Array,
     evidence: Uint8Array,
   ): RecordedResult;
+  /** Test-only SVT1 replay with per-ballot dispositions. Live requests are refused by Lean. */
+  verifyDisposition(
+    mode: "test" | "live",
+    definitionPin: Uint8Array,
+    electionCode: Uint8Array,
+    evidence: Uint8Array,
+  ): Uint8Array;
   /** Verify SVT1 public evidence. Returns the original Lean report or refusal bytes. */
   verifyTally(
     mode: "test" | "live",
@@ -218,6 +229,7 @@ type Reactor = {
     address: number,
     length: number,
   ): number;
+  verify_disposition(this: void, mode: number, address: number, length: number): number;
   verify_tally(this: void, mode: number, address: number, length: number): number;
   verify_definition(this: void, mode: number, address: number, length: number): number;
   verify_admissions(this: void, mode: number, address: number, length: number): number;
@@ -270,6 +282,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_amended_agreement",
     "verify_agreement_report",
     "verify_amended_agreement_report",
+    "verify_disposition",
     "verify_tally",
     "verify_definition",
     "verify_admissions",
@@ -371,6 +384,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_amended_agreement,
     verify_agreement_report,
     verify_amended_agreement_report,
+    verify_disposition,
     verify_tally,
     verify_definition,
     verify_admissions,
@@ -531,6 +545,16 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verifyAmendedBallot(mode, definitionPin, electionCode, evidence) {
       const bytes = packetInput(mode, definitionPin, electionCode, evidence);
       return checkRecording(mode, bytes, verify_amended_ballot, amendedPosition(bytes));
+    },
+    verifyDisposition(mode, definitionPin, electionCode, evidence) {
+      const bytes = packetInput(mode, definitionPin, electionCode, evidence);
+      return withInput(bytes, (address, length) => {
+        const result = verify_disposition(mode === "test" ? 0 : 1, address, length);
+        return dispositionResponse(
+          replyView(result, tallyLimit + 1).slice(),
+          dispositionShape(bytes.subarray(64)),
+        );
+      });
     },
     verifyTally(mode, definitionPin, electionCode, evidence) {
       const bytes = packetInput(mode, definitionPin, electionCode, evidence);

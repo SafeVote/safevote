@@ -17,6 +17,7 @@ import SafeVote.Format2.TallyReport
 import SafeVote.Format2.SumCommand
 import SafeVote.Format2.CloseCommand
 import SafeVote.Format2.RecordCommand
+import SafeVote.Format2.Disposition
 import SafeVote.Format2.SetupCommand
 
 open SafeVote.Wire
@@ -39,6 +40,7 @@ private def digest (hex : String) : Option ByteArray := do
 private inductive Evidence where
   | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | amendedCanvass | amendedTally
   | setup (op : SafeVote.Format2.SetupCommand.Op)
+  | disposition
   | record (op : SafeVote.Format2.RecordCommand.Op)
   | close (op : SafeVote.Format2.CloseCommand.Operation)
   | sum (op : SafeVote.Format2.SumCommand.Operation)
@@ -68,7 +70,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .recording => Recorded.maxBytes
     | .extension => 4 + 2 * Recorded.maxBytes
     | .definition | .amendedBallot | .admissions | .amendedCanvass | .amendedTally => DefinitionWire.maxBytes
-    | .tally => TallyWire.maxBytes
+    | .disposition | .tally => TallyWire.maxBytes
     | .amendedAgreement | .amendedAgreementReport => 4 + 2 * DefinitionWire.maxBytes
     | .agreement | .agreementReport => 4 + 2 * TallyWire.maxBytes
   let evidence ← readRequest input limit
@@ -92,6 +94,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .admissions => AdmissionReport.check mode definitionPin electionCode evidence
     | .amendedBallot => DefinitionReport.ballot mode definitionPin electionCode evidence
     | .definition => DefinitionReport.check mode definitionPin electionCode evidence
+    | .disposition => Disposition.check mode definitionPin electionCode evidence
     | .tally => TallyReport.check mode definitionPin electionCode evidence
     | .agreement => TallyReport.agreement mode definitionPin electionCode evidence
   match result with
@@ -156,6 +159,7 @@ def main (args : List String) : IO UInt32 := do
   if let "verify-admissions" :: rest := args then return ← verify input rest .admissions
   if let "verify-amended-ballot" :: rest := args then return ← verify input rest .amendedBallot
   if let "verify-definition" :: rest := args then return ← verify input rest .definition
+  if let "verify-disposition" :: rest := args then return ← verify input rest .disposition
   if let "verify-tally" :: rest := args then return ← verify input rest .tally
   if let "cbor" :: rest := args then return ← SafeVote.Cbor.command input rest
   if args == ["ballot-header"] then

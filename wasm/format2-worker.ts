@@ -1,5 +1,9 @@
 // Async host for a trusted, bundled format2-thread.ts. No network, implicit
 // fallback to the caller thread, or queue of pending public records.
+import {
+  dispositionResponse,
+  dispositionShape,
+} from "../clients/typescript/disposition-response.ts";
 import { canvassResponse, canvassShape } from "../clients/typescript/canvass-response.ts";
 import { admissionResponse, admissionShape } from "../clients/typescript/admission-response.ts";
 import { definitionResponse, definitionShape } from "../clients/typescript/definition-response.ts";
@@ -51,6 +55,7 @@ export type Job =
       kind:
         | "recorded"
         | "extension"
+        | "disposition"
         | "tally"
         | "review"
         | AgreementKind
@@ -390,6 +395,16 @@ export async function createFormat2Worker(
       return request(
         { kind: "amended-ballot", mode, bytes },
         (value) => recordedReply(value, expected),
+        [bytes.buffer],
+      );
+    },
+    async verifyDisposition(mode, definitionPin, electionCode, evidence) {
+      available();
+      const bytes = packetInput(mode, definitionPin, electionCode, evidence);
+      const shape = dispositionShape(bytes.subarray(64));
+      return request(
+        { kind: "disposition", mode, bytes },
+        (value) => dispositionResponse(value, shape),
         [bytes.buffer],
       );
     },

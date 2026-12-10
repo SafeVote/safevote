@@ -32,6 +32,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test 
 	node tests/test_checkpoint_signing.ts
 	node tests/test_recording_store.ts
 	node tests/test_tally.ts
+	node tests/test_disposition.ts
 	node tests/test_sum_producer.ts
 	node tests/test_close_operator.ts
 	node tests/test_definition.ts
@@ -384,6 +385,8 @@ format2-recording-test: build wasm-draft browser-install
 	$(MAKE) format2-recording-run
 
 format2-recording-run:
+	SV_ENGINE=chromium node tests/test_rehearsal.ts
+	SV_ENGINE=webkit node tests/test_rehearsal.ts
 	node tests/generate-views.ts --fresh-empty
 	SV_ENGINE=chromium node tests/generate-views.ts --fresh-recording
 	SV_ENGINE=webkit node tests/generate-views.ts --fresh-recording
@@ -446,6 +449,7 @@ verify-definition: build
 
 .PHONY: verify-tally
 verify-tally: build
+	node tests/test_disposition.ts
 	node tests/test_tally.ts
 	node tests/test_sum_producer.ts
 	node tests/test_close_operator.ts

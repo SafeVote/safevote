@@ -1,0 +1,159 @@
+// Synthetic city rehearsal only. The caller supplies trusted worker bundles,
+// modules and independent election pins. No transport or persisted voter state.
+import {
+  beginSelection,
+  checkReissue,
+  presentDraft,
+  type PresentationInput,
+} from "../../wasm/draft-worker.ts";
+import { snapshot } from "../../wasm/format2-input.ts";
+import { createFormat2Worker } from "../../wasm/format2-worker.ts";
+
+export interface BallotAssets {
+  draft: Uint8Array;
+  draftThread: string;
+  publicCore: Uint8Array;
+  publicThread: string;
+}
+export type BallotInput = PresentationInput;
+export type Evidence = Pick<BallotInput, "pin" | "code" | "evidence">;
+export interface Recording {
+  root: string;
+  size: number;
+  position: number;
+  tracker: string;
+  revision: number;
+}
+export interface TallyReport {
+  root: string;
+  size: number;
+  canvassRoot: string;
+  counted: number;
+  votingUnknown: string[];
+  canvassUnknown: string[];
+  contests: {
+    id: string;
+    unknown: string[];
+    groups: { cells: { unit: string; category: string }[]; ballots: number; totals: number[] }[];
+  }[];
+}
+export interface DispositionReport extends TallyReport {
+  ballots: (Pick<Recording, "position" | "tracker" | "revision"> & { counted: boolean })[];
+}
+interface Reports {
+  verifyDisposition: DispositionReport;
+  verifyAdmissions: {
+    root: string;
+    size: number;
+    ballots: Pick<Recording, "position" | "revision" | "tracker">[];
+  };
+  verifyTally: TallyReport;
+}
+export interface BallotClient {
+  prepare(
+    input: BallotInput,
+    choice: "yes" | "no" | null,
+    sign: (message: Uint8Array) => Promise<Uint8Array>,
+  ): Promise<{ submission: Uint8Array; tracker: Uint8Array }>;
+  checkReissue(
+    input: BallotInput & { nextEvidence: Uint8Array; replacement: Uint8Array },
+  ): Promise<void>;
+  verifyRecording(input: Evidence, tracker: Uint8Array): Promise<Recording>;
+  verifyDisposition(input: Evidence): Promise<DispositionReport>;
+  verifyTally(input: Evidence): Promise<TallyReport>;
+}
+
+const mib = 1024 * 1024;
+
+// A caller can change its buffers while a worker starts or a signer awaits a
+// gesture. Bind every step to the same bounded snapshot.
+function capture({ pin, code, evidence }: Evidence): Evidence {
+  return {
+    pin: snapshot(pin, 32),
+    code: snapshot(code, 32),
+    evidence: snapshot(evidence, 16 * mib),
+  };
+}
+
+export function createBallotClient(assets: BallotAssets): BallotClient {
+  const { draftThread, publicThread } = assets;
+  const draft = snapshot(assets.draft, 16 * mib);
+  const publicCore = snapshot(assets.publicCore, 16 * mib);
+
+  // The public worker already validates each report's shape against the
+  // request, including reply bounds and refusal syntax.
+  async function replay<K extends keyof Reports>(kind: K, input: Evidence): Promise<Reports[K]> {
+    const { pin, code, evidence } = capture(input);
+    const worker = await createFormat2Worker(publicCore, publicThread, { timeoutMs: 120000 });
+    try {
+      const reply = await worker[kind]("test", pin, code, evidence);
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(reply);
+      if (text.startsWith("refuse ")) throw Error(text.slice(7));
+      const report: unknown = JSON.parse(text);
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- worker checked these exact bytes with the matching response guard
+      return report as Reports[K];
+    } finally {
+      worker.close();
+    }
+  }
+
+  return {
+    async prepare(input, choice, sign) {
+      if (choice !== null && choice !== "yes" && choice !== "no")
+        throw RangeError("invalid-choice");
+      const saved = {
+        ...capture(input),
+        handle: snapshot(input.handle, 32),
+        credential: snapshot(input.credential, mib),
+      };
+      const shown = await presentDraft(draft, draftThread, saved);
+      if (!shown.ok) throw Error(shown.error);
+      const seed = crypto.getRandomValues(new Uint8Array(32));
+      const review = await beginSelection(draft, draftThread, {
+        ...saved,
+        presentation: shown.presentation,
+        seed,
+        selections: [["city", choice === null ? [] : [choice]]],
+      }).finally(() => seed.fill(0));
+      if (!review.ok) throw Error(review.error);
+      let signature: Uint8Array;
+      try {
+        signature = await sign(review.signingInput);
+      } catch (error) {
+        // Visibility loss may already have consumed the one-shot worker.
+        await review.cancel().catch(() => undefined);
+        throw error;
+      }
+      const completed = await review.finish({ ...saved, signature });
+      if (!completed.ok) throw Error(completed.error);
+      return { submission: completed.submission, tracker: review.tracker };
+    },
+    async checkReissue(input) {
+      const checked = await checkReissue(draft, draftThread, input);
+      if (!checked.ok) throw Error(checked.error);
+    },
+    async verifyRecording(input, tracker) {
+      if (!(tracker instanceof Uint8Array) || tracker.byteLength !== 32)
+        throw RangeError("invalid-format2-input");
+      const expected = Array.from(tracker, (b) => b.toString(16).padStart(2, "0")).join("");
+      const report = await replay("verifyAdmissions", input);
+      // Matching a saved tracker shows admission in this witnessed view.
+      // Later replacements and the final count are separate checks.
+      const ballot = report.ballots.find((b) => b.tracker === expected);
+      if (!ballot) throw Error("host.tracker-mismatch");
+      return {
+        root: report.root,
+        size: report.size,
+        position: ballot.position,
+        tracker: ballot.tracker,
+        revision: ballot.revision,
+      };
+    },
+    async verifyDisposition(input) {
+      return replay("verifyDisposition", input);
+    },
+    async verifyTally(input) {
+      return replay("verifyTally", input);
+    },
+  };
+}
