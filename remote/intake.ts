@@ -30,11 +30,9 @@ const need: Need = B.need;
 const now = (): number => Math.floor(Date.now() / 1000);
 
 /** The latest admitted envelope for a voting key with its receipt, as stored. */
-export type Admitted = [envelope: unknown, receipt: unknown];
+type Admitted = [envelope: unknown, receipt: unknown];
 /** The single-writer SQLite ballot box behind one election's intake key. */
 export type Intake = {
-  /** The pinned configuration exactly as read, after Lean and `B.election` accepted it. */
-  trust: unknown;
   e: Election;
   accept(packet: unknown): Promise<Receipt>;
   /** Refuses a key outside the roll with `unknown-key`. Reads memory and writes nothing. */
@@ -245,7 +243,7 @@ export async function openIntake(
       unlinkSync(tmp);
     }
   }
-  return { trust, e, accept, enrolled, lookup, freeze, close: () => db.close() };
+  return { e, accept, enrolled, lookup, freeze, close: () => db.close() };
 }
 
 export function checkFrozen(

@@ -2,7 +2,7 @@
 // The snapshot, tracker, proof check and stored bytes must describe one return.
 import { B, W, type Election, type Need } from "./shared.ts";
 
-export const envelopeLimit = 1048576;
+const envelopeLimit = 1048576;
 const need: Need = B.need;
 
 interface Authenticated {

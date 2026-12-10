@@ -38,7 +38,6 @@ import {
   type Attestation,
 } from "../../remote/witness-state.ts";
 export type { LiveRequest } from "../../remote/witness-state.ts";
-export type { WriterGate } from "./wire.ts";
 export type Certificate = [Statement, WitnessVote[]];
 export type CheckpointSummary = {
   generation: number;

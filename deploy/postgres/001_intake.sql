@@ -63,14 +63,14 @@ $$;
 -- Recheck the deployed key set against the authenticated pin on process start.
 -- The sorted fold matches H("roll") and H("key",previous,modulus) in Lean.
 CREATE FUNCTION sv_box.bound_poll(p_pin text)
-RETURNS TABLE (opens bigint, stops bigint, eligible bigint, roll_hash text, writer_hash text, retained bigint)
+RETURNS TABLE (opens bigint, stops bigint, eligible bigint, roll_hash text, writer_hash text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   k text;
   root bytea := sha256(convert_to('SafeVote/box-1/roll','UTF8') || decode('00','hex'));
   prefix bytea := convert_to('SafeVote/box-1/key','UTF8') || decode('00','hex');
 BEGIN
-  SELECT p.opens,p.stops,p.writer_hash,p.retained INTO opens,stops,writer_hash,retained FROM sv_box.poll p
+  SELECT p.opens,p.stops,p.writer_hash INTO opens,stops,writer_hash FROM sv_box.poll p
     WHERE p.pin=p_pin AND p.intake_role=session_user AND NOT p.retired;
   IF NOT FOUND THEN RAISE EXCEPTION 'unknown-election'; END IF;
   eligible := 0;

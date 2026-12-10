@@ -28,11 +28,10 @@ import {
   text,
   tuple,
 } from "./wire.ts";
-export type { Archive, Roles } from "./wire.ts";
 
-export type Pending = { state: "pending" };
-export type Submission = Pending | { state: "accepted"; ticket: Ticket };
-export type HostedBox = {
+type Pending = { state: "pending" };
+type Submission = Pending | { state: "accepted"; ticket: Ticket };
+type HostedBox = {
   e: Election;
   trust: Trust;
   consumeStatus(nonce: string, second: number): Promise<void>;
@@ -42,7 +41,7 @@ export type HostedBox = {
   accept(packet: unknown): Promise<Ticket | Pending>;
   close(): Promise<void>;
 };
-export type DrainResult = { processed: number; reason: "aborted" | "budget" | "idle" | "limit" };
+type DrainResult = { processed: number; reason: "aborted" | "budget" | "idle" | "limit" };
 type HostedOptions = { trust: Trust; intake: Pool; gate?: WriterGate };
 type BatchOptions = {
   worker: Pool;
