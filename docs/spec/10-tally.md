@@ -1,64 +1,201 @@
 # 10. Tally paths
 
 Each contest declares `tally: "sum"` or `tally: "open"`. Both read exactly
-the counted set ([chapter 8](08-lifecycle.md)).
+the counted set ([chapter 8](08-lifecycle.md)), and every tally row follows the
+close of canvass. In this chapter the **ballots of a contest** are the counted
+ballots whose style contains the contest, and the **cell** of a ballot is the
+pair `[unitId, category]` of its handle's roll leaf.
 
 ## 10.1 The sum path (in full)
 
-As in `sv-box-1`, generalised to k of n and to selection limits.
+As in `sv-box-1`, generalised to k of n, to selection limits and to subtotals.
+For each contest on the sum path — and, as the cross-check of §10.3, for each
+contest on the open path — the canvass quorum signs one row:
 
-1. **Aggregate.** For each column j of the contest, multiply the ciphertexts of
-   all counted ballots of the styles that contain the contest:
-   `(A_j, B_j) = (∏ α, ∏ β)`. The empty product is `(1, 1)`.
-2. **Partial decryption.** Each guardian i in a quorum of k releases, per column,
-   a factor `F = A_j^{shareᵢ}` and a Chaum–Pedersen proof of equal logs for
-   `(g, Yᵢ)` and `(A_j, F)`, under the `share` hash input (§3.3), bound to
-   `canvassRoot`. The verifier recomputes `g^v Yᵢ^c` and `A_j^v F^c`.
-3. **Combine and read.** With Lagrange weights for the quorum, for each count n
-   require `B_j = g^n · ∏ᵢ Fᵢ^{weightᵢ}` and `0 ≤ n ≤ turnout`. The counts of a
-   contest satisfy `Σ_j n_j ≤ L × (counted ballots of styles with the contest)`;
-   for a vote-for-one contest with a `blank` option the sum equals that count.
-   `recount_sound` carries this: each total is the number of counted ballots
-   that encrypt one in that column. No individual ballot is decrypted.
+```
+count-row = [contestId, "sum", groups, fingerprints, signatures]
+group     = [cells, ballots, totals, shares]
+```
 
-The result is a `count-row` with `path: "sum"`, the totals, the per-guardian
-factors and proofs, and the canvass signatures.
+`fingerprints` is as in a close ([§8.1](08-lifecycle.md)), over the entries
+before the row.
+
+1. **Groups.** A tally group is a set of cells, and the contest is counted
+   once per group. Every cell that holds at least one ballot of the contest
+   MUST be in exactly one group, and a group lists no other cell. Cells are
+   listed in the definition's unit order and, within a unit, in bytewise order
+   of the category; groups in the order of their first cell. `ballots` MUST be
+   the number of the contest's ballots in the group's cells. Each group MUST
+   hold at least `policy.minimumGroupSize` ballots, unless it is the only
+   group of the row. A contest without any ballot has a row without groups
+   (`tally.group`).
+2. **Aggregate.** For each group and each column j, multiply the ciphertexts of
+   the group's ballots: `(A_j, B_j) = (∏ α, ∏ β)`. The verifier computes the
+   aggregate itself; it is not in the row.
+3. **Partial decryption.** `shares` has exactly k entries `[i, factors]`, by
+   ascending guardian index, each with one `[F, proof]` per column
+   (`tally.quorum`). Guardian i's factor is `F = A_j^{sᵢ}`, and `proof = [c, v]`
+   is a Chaum–Pedersen proof of equal logarithms for `(g, Yᵢ)` and `(A_j, F)`.
+   The verifier recomputes `U = g^v · Yᵢ^c` and `V = A_j^v · F^c` and requires
+   the `share` challenge of
+   [§3.3](03-context-hashing.md#33-per-proof-hash-inputs) with
+   `position = ["sum", contestId, group, j]`, where `group` is the index of the
+   group in the row (`proof.share`).
+4. **Combine and read.** `totals` is `[n_0, n_1, …]`, one count per column.
+   With the Lagrange weights of the quorum Q,
+   `wᵢ = ∏_{l ∈ Q, l ≠ i} l · (l − i)^{-1}` mod the group order, the verifier
+   requires, for each column,
+
+   ```
+   B_j = g^{n_j} · ∏_{i ∈ Q} Fᵢ^{wᵢ}                                (tally.combine)
+   ```
+
+   and `n_j ≤ ballots × B`, where B is the column bound, and
+   `Σ_j n_j ≤ ballots × L` where the contest carries a limit proof
+   (`tally.range`).
+
+`recount_sound` carries this: each total is the sum of the values the group's
+ballots encrypt in that column — for an ordinary mark, the number of ballots
+that mark the option. No individual ballot is decrypted. Votes not used are
+`ballots × L − Σ_j n_j` per group.
+
+A record MUST hold exactly one `count-row` for each path a contest needs —
+`sum` for every contest, and `open` as well for a contest on the open path —
+and no other (`tally.rows`). A second grouping of the same contest would let
+small groups be read by subtraction; the guardian tool refuses to serve one
+([§9.4](09-guardians.md)).
 
 ## 10.2 The open path
 
-For `tally: "open"`, the counted ballots of the contest are shuffled and then
-each is decrypted. Rows, in order:
+For `tally: "open"`, the ballots of the contest are shuffled and then each is
+decrypted.
 
-- `mix-row` per stage: `[contestId, stage, inputDigest, output, proof]`. Stage 0
-  takes the counted set; each later stage takes the previous stage's output.
-  `output` is the re-encrypted, permuted ciphertexts in chunks. `proof` is the
-  proof of shuffle.
-- `open-row` per guardian: the factors and share proofs over the final stage's
-  ciphertexts (the same share proof as the sum path).
-- `ballots-row`: the decoded marks per position, with `auditId =
-  hash(final-ciphertext-row)`, and any opened write-in text.
-- `count-row` with `path: "open"`: the result and, for a ranked contest, the
-  round-by-round certificate.
+**Mix units.** Every open-path contest names a mix group
+([§4.2](04-definition-policy.md)). For a mix group and a style, take the
+contests of the group that the style contains, in the definition's contest
+order. A **mix unit** is a mix group together with one such non-empty list;
+its ballots are the counted ballots whose style gives that list, in log order.
+All ballots of a unit have the same contests and so the same columns. A
+definition that needs whole ballots, for paper (§10.4), puts every contest in
+one mix group; a contest in a mix group of its own is shuffled independently of
+every other contest, over all its voters.
 
-**Checks.** Stage 0's input MUST be exactly the counted set that
-`counted_selected` characterises (`inputDigest` equals the digest of that set).
-Each `mix-row.proof` must verify against the stage input and output. The final
-output is decrypted by the `open-row` factors, which `partialProof` checks.
-Commitment generators come from the context hash through the suite's
-`h2g`. Rows are whole ballots where paper is needed (§10.4), or per contest with
-independent permutations, as the policy's `minimumGroupSize` and the anonymity
-set allow.
+**Short units.** The size of every unit is known from the counted set and the
+styles before any guardian acts. Let m be `policy.minimumGroupSize`. A unit
+with fewer than m ballots is short. If a group has a short unit and more than
+one unit, its short units are joined into one **merged unit**; while that has
+fewer than m ballots and another unit of the group remains, the smallest
+remaining unit joins it (among equals, the one with the lowest `unit` digest).
+The contests of a merged unit are all contests of the group. A ballot's row
+carries, for a contest its style does not contain, the fixed ciphertext
+`[1, 1]` in every place of that contest — the encryption of zero with nonce
+zero, which a shuffle re-encrypts like any other. A group's only unit, and a
+merged unit that has taken in every unit of its group, is opened even if it is
+short: no larger set exists.
 
-PENDING(shuffle-algorithm): the `mix-row.proof` structure, its statement and its
-field order in [§3.3](03-context-hashing.md#33-per-proof-hash-inputs) are fixed
-by the prototype comparing Terelius–Wikström and Bayer–Groth. The row framing
-above does not depend on the choice; only `shuffle-proof` (a blob today) and the
-`mix` hash input are pending.
+An opened row of a merged unit does not show which contests its ballot held: a
+contest that reads all zero was absent or left blank. Totals are unaffected,
+and the number of ballots that held each contest is known from the counted
+set. Such a row cannot be remade as paper of one style; a jurisdiction that
+needs paper for every ballot chooses its mix groups and its minimum so that no
+unit is merged.
 
-**Cost** *(estimate)*: a published count gives about 9N exponentiations to
-verify a shuffle of N single ciphertexts; our derivation for rows of w
-ciphertexts is about (5 + 4w)N. The work splits by stage and chunk, so it
-streams.
+The digest `unit` of
+[§3.6](03-context-hashing.md#36-derived-identifiers-and-commitments) names a
+unit by its group, its contests and whether it is merged. A verifier forms the
+units itself and refuses a record whose rows name any other (`tally.unit`).
+
+**Rows.** The row of a ballot is the concatenation, over the unit's contests in
+order, of the ciphertexts of the ballot's part: its columns in canonical order
+where the contest is on the open path, then the ciphertexts of its `writeIn`
+field where the contest has one ([§6.7](06-ballot.md)).
+
+**Stages.** Each stage is a row signed by the guardian who mixed, with its
+output in separate bodies:
+
+```
+mix-row   = [unit, stage, mixer, input, chunks, proof, signature]
+mix-chunk = [+ [+ ciphertext]]              rows of the stage's output
+```
+
+Stages are numbered from 0. `input` of stage 0 is
+`H("mix-input", H_K, unit, trackers)`, with `trackers` the trackers of the
+unit's ballots in order; the tracker of a ballot fixes its row. `input` of a
+later stage is the id of the stage before it. `chunks` lists the body digests
+of the stage's `mix-chunk` bodies; the output is their rows in order, as many
+rows as the input and as many ciphertexts in each row. `proof` is the proof
+of shuffle. A unit MUST have at least k stages, and no guardian mixes two
+stages of one unit (`tally.mixers`): with fewer than k guardians colluding, at
+least one stage's permutation stays unknown to them.
+
+**Opening.** Exactly k guardians each sign one row per unit (`tally.quorum`):
+
+```
+open-row   = [unit, guardian, final, chunks, signature]
+open-chunk = [+ [+ [F, proof]]]
+```
+
+`final` is the id of the unit's last stage. `chunks` lists one `open-chunk`
+for each chunk of that stage, in order, and an `open-chunk` holds, row for row
+and ciphertext for ciphertext, the guardian's factor and share proof. The
+proof is the `share` proof of §10.1 with `position = ["open", unit, r, t]`: r
+the index of the row in the final output, t the index of the ciphertext in
+the row.
+
+**Opened ballots.** A canvass key signs one row for each chunk of the last
+stage:
+
+```
+ballots-row   = [unit, chunk, ballots, signature]
+opened-ballot = [auditId, marks, writeIns]
+```
+
+`chunk` is the chunk's index and `ballots` has one `opened-ballot` for each of
+its rows, in order. Each opened ballot has its own
+`auditId = H("audit-id", H_K, unit, row)`, with `row` the array of that row's
+ciphertexts in the last stage. `marks` has one list per contest of the unit:
+the value of each column, or an empty list where the contest's columns are
+not in the row. `writeIns` lists `[contest, slot, text]` for each write-in slot
+whose text is not empty, by the contest's index in the unit and the slot's
+index; `text` is absent where the slot's chunks do not decode to text.
+
+For the ciphertext `(A, B)` at row r and index t the verifier computes
+`M = B / ∏_{i ∈ Q} Fᵢ^{wᵢ}` and requires `M = g^x` for the stated value x: a
+mark no greater than the column bound, or the chunk of the stated text
+([§6.7](06-ballot.md)) (`tally.opened`); and it recomputes each `auditId`
+(`tally.audit-id`).
+
+**The count.** The canvass quorum signs, per open-path contest,
+
+```
+count-row = [contestId, "open", totals, writeIns, certificate, fingerprints, signatures]
+```
+
+`totals` has, per column, the sum of that column's marks over all opened
+ballots of the units that hold the contest. `writeIns` lists `[text, votes]`
+for each distinct text, in bytewise order: the sum of the marks of the slots
+that hold it. `certificate` is present for a ranked contest and holds the
+round-by-round count. The verifier recomputes all of it from the
+`ballots-row` rows (`tally.totals`).
+
+**Checks, in order.** The units are the ones the counted set gives. Stage 0
+names the input the verifier computes (`tally.input`); each stage names the one
+before it and its `proof` verifies against its input and output
+(`proof.shuffle`). The share proofs of the `open-row` rows verify against the
+last stage, the opened ballots match the decryption, and the count matches the
+opened ballots.
+
+PENDING(shuffle-algorithm): the content of `proof` in a `mix-row` (a byte
+string in the schema today), its statement and the `mix` hash input of
+[§3.3](03-context-hashing.md#33-per-proof-hash-inputs) are fixed by the
+prototype comparing Terelius–Wikström and Bayer–Groth. Nothing else in this
+section depends on the choice; commitment generators come from `h2g`
+([§1.6](01-notation-suites.md)).
+
+**Cost** *(estimate)*: verifying one stage of N rows of w ciphertexts takes
+about (5 + 4w)·N exponentiations with a proof of the Terelius–Wikström kind,
+by our count of its verification equations; the prototype measures it. The
+work splits by stage and chunk, so it streams.
 
 **Lean target**: `open_sound` in the style of `recount_sound` — if the shuffle
 and share proof statements hold, the multiset of opened ballots equals the
@@ -67,14 +204,19 @@ ported from the Coq developments.
 
 ## 10.3 Cross-check between the paths
 
-When a vote-for-N contest is on the open path, the verifier also computes its
-homomorphic totals (sum path) and requires that the number of opened ballots
-marking each option equals the homomorphic total. The homomorphic total rests on
-`recount_sound`, which is machine-checked today, so such a contest's totals do
-not depend on the shuffle verifier; only the grouping of marks into whole
-ballots does. The open path may therefore be used before its own soundness proof
-is complete. For a ranked contest the same check gives the sum of ranks per
-candidate.
+Every contest on the open path also has its `count-row` of path `sum` (§10.1)
+over the same ballots. The verifier requires, for each column, that the sum of
+the groups' totals equals the `totals` entry of the open-path count
+(`tally.cross-check`): for an ordinary mark, that the number of opened ballots
+marking an option equals its homomorphic total; for a ranked contest, the same
+for the sum of ranks per candidate.
+
+The homomorphic total rests on `recount_sound`, which is machine-checked
+today, so such a contest's totals do not depend on the shuffle verifier; only
+the grouping of marks into whole ballots does. The open path may therefore be
+used before its own soundness proof is complete. The sum-path row also gives
+the open-path contest its subtotals by unit and category, which opened ballots
+cannot give: they carry no unit.
 
 ## 10.4 Cast vote records and paper remake
 
@@ -94,12 +236,35 @@ remade ballot matches an opened ballot, and the opened ballots are the counted
 ballots). The audit id plays the part of the duplication serial number (confirm
 per state). How a state classifies the arrangement is for that state to say.
 
+**Export rows.** Each exported file is announced by a row the canvass quorum
+signs:
+
+```
+export-row = [kind, fileDigest, signatures]
+```
+
+`kind` is `results` (SP 1500-100), `cvr` (SP 1500-103), `print`,
+`participation` (the handles with a counted return,
+[§5.6](05-roll-credentials.md)) or `events`; `fileDigest` is the SHA-256 of the
+file. A verifier that implements exports produces the file from the record
+itself and requires its digest to equal `fileDigest` (`export.mismatch`): it
+writes an export and never parses one, so no reader of JSON or XML enters the
+verified path.
+
+PENDING(export-profile): the byte-exact rendering of each export kind — the
+mapping to the NIST formats and its serialisation — is written with the
+exports; until then a verifier checks the signatures of an `export-row` and
+reports the file as not compared.
+
 ## 10.5 Subtotals and privacy
 
-Sum-path totals are produced per reporting unit and per ballot category by
-aggregating each group's ballots separately; unit and category come from the
-roll leaf. `policy.minimumGroupSize` merges a unit into its parent, or suppresses
-it, when too few ballots would expose votes; the export marks a suppressed unit
-(`IsSuppressedForPrivacy`). Exports in the NIST formats let ballot-polling and
-ballot-comparison audits (including ONEAudit over homomorphic subtotals) treat
-remote ballots with no special handling.
+Sum-path totals are produced per tally group (§10.1). The canvass chooses the
+groups — a reporting unit, a ballot category within it, or several cells
+together — and the verifier checks that they cover every ballot once and that
+none is below `policy.minimumGroupSize`. A cell with too few ballots is
+therefore reported only together with others; the export marks its unit
+(`IsSuppressedForPrivacy`). On the open path the same minimum governs the
+size of a shuffled unit (§10.2). Exports in the NIST formats let
+ballot-polling and ballot-comparison audits treat remote ballots with no
+special handling, including ONEAudit, which builds a comparison audit on
+"batch-level results (e.g., precinct subtotals)" (arXiv 2303.03335, abstract).
