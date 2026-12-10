@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { Page } from "../tests/browser.ts";
-import { recordedFixture, revisionFixture } from "../tests/recorded-fixture.ts";
+import { recordedFixture, revisionFixture, viewFixture } from "../tests/recorded-fixture.ts";
 
 export async function testRecorded(page: Page, wasm: string, thread: string): Promise<void> {
   const {
@@ -202,4 +202,103 @@ export async function testRevision(page: Page, wasm: string, thread: string): Pr
     latest,
     { index: 7, root, tracker: [...Buffer.from(f.earlierTracker, "hex")] },
   ]);
+}
+
+// The two ten-entry checkpoints both extend the signed eight-entry view.
+// They disagree at the last ballot. All signatures and proofs remain valid.
+export async function testViews(page: Page, wasm: string, thread: string): Promise<void> {
+  const f = viewFixture();
+  const results = await page.evaluate(
+    async (data) => {
+      const bytes = (key: keyof typeof data) =>
+        Uint8Array.from(atob(data[key]), (c) => c.charCodeAt(0));
+      const binary = bytes("wasm");
+      const direct = await SafeVoteFormat2.createFormat2(binary);
+      const worker = await Format2Worker.createFormat2Worker(binary, data.thread, {
+        timeoutMs: 120000,
+      });
+      const pin = bytes("pin"),
+        code = bytes("code"),
+        old = bytes("old"),
+        later = bytes("later"),
+        fork = bytes("fork");
+      const checked = [];
+      try {
+        for (const client of [direct, worker]) {
+          const huge = new Uint8Array(4 * 1024 * 1024 + 1);
+          for (const [a, b, x, y] of [
+            [pin.slice(1), code, old, later],
+            [pin, code.slice(1), old, later],
+            [pin, code, new Uint8Array(), later],
+            [pin, code, old, new Uint8Array()],
+            [pin, code, huge, later],
+            [pin, code, old, huge],
+          ] as const) {
+            try {
+              await client.verifyExtension("test", a, b, x, y);
+              throw Error("unbounded extension input");
+            } catch (error) {
+              if (!(error instanceof RangeError)) throw error;
+            }
+          }
+          const truncated = await client.verifyExtension(
+            "test",
+            pin,
+            code,
+            old.slice(0, -1),
+            later,
+          );
+          if (truncated.ok || truncated.error !== "invalid-wire")
+            throw Error("truncated earlier view");
+          const mismatched = await client.verifyExtension("test", code, code, old, later);
+          if (mismatched.ok || mismatched.error !== "row.body-digest")
+            throw Error("incorrect definition pin");
+          const first = old.slice();
+          const next = (client === direct ? later : fork).slice();
+          const pending = client.verifyExtension("test", pin, code, first, next);
+          first.fill(0);
+          next.fill(0);
+          const result = await pending;
+          if (!result.ok) throw Error("extension refused " + result.error);
+          checked.push({
+            earlierSize: result.earlierSize,
+            laterSize: result.laterSize,
+            earlierRoot: [...result.earlierRoot],
+            laterRoot: [...result.laterRoot],
+          });
+          const inconsistent = await client.verifyExtension(
+            "test",
+            pin,
+            code,
+            later,
+            client === direct ? old : fork,
+          );
+          if (inconsistent.ok || inconsistent.error !== "log.consistency")
+            throw Error("inconsistent view accepted");
+        }
+        return checked;
+      } finally {
+        worker.close();
+      }
+    },
+    {
+      wasm,
+      thread,
+      pin: hex(f.pin),
+      code: hex(f.election),
+      old: f.old.toString("base64"),
+      later: f.later.toString("base64"),
+      fork: f.fork.toString("base64"),
+    },
+  );
+  assert.notEqual(f.laterRoot, f.forkRoot);
+  assert.deepEqual(
+    results,
+    [f.laterRoot, f.forkRoot].map((root) => ({
+      earlierSize: 8,
+      laterSize: 10,
+      earlierRoot: [...Buffer.from(f.oldRoot, "hex")],
+      laterRoot: [...Buffer.from(root, "hex")],
+    })),
+  );
 }

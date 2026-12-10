@@ -15,6 +15,14 @@ unsafe extern "C" {
         evidence: *const u8, evidence_len: usize,
         output: *mut *mut u8, size: *mut usize,
     ) -> c_int;
+    fn safevote_verify_extension_v1(
+        mode: u32,
+        definition_pin: *const u8, definition_pin_len: usize,
+        election_code: *const u8, election_code_len: usize,
+        earlier: *const u8, earlier_len: usize,
+        later: *const u8, later_len: usize,
+        output: *mut *mut u8, size: *mut usize,
+    ) -> c_int;
     fn safevote_free_v1(output: *mut u8);
 }
 
@@ -34,6 +42,15 @@ pub enum Mode {
     Live,
 }
 
+impl Mode {
+    fn code(self) -> u32 {
+        match self {
+            Mode::Test => 0,
+            Mode::Live => 1,
+        }
+    }
+}
+
 /// Check public recording evidence against an independently chosen mode and pins.
 /// Returns UTF-8 `recorded <tracker> <root> <index>` or `refuse <code>` without
 /// a newline. Transport failures are Err. Recording does not establish counting.
@@ -43,19 +60,40 @@ pub fn verify_recorded(
     election_code: &[u8; 32],
     evidence: &[u8],
 ) -> Result<Vec<u8>, c_int> {
-    let mode = match mode {
-        Mode::Test => 0,
-        Mode::Live => 1,
-    };
     let mut output = ptr::null_mut();
     let mut size = 0;
     // SAFETY: all inputs are borrowed for this call and both output slots are writable.
     let status = unsafe {
         safevote_verify_recorded_v1(
-            mode,
+            mode.code(),
             definition_pin.as_ptr(), definition_pin.len(),
             election_code.as_ptr(), election_code.len(),
             evidence.as_ptr(), evidence.len(),
+            &mut output, &mut size,
+        )
+    };
+    // SAFETY: the native call above follows the v1 response ownership contract.
+    unsafe { response(status, output, size) }
+}
+
+/// Replay both recordings. Equal logs are consistent. No freshness claim.
+pub fn verify_extension(
+    mode: Mode,
+    definition_pin: &[u8; 32],
+    election_code: &[u8; 32],
+    earlier: &[u8],
+    later: &[u8],
+) -> Result<Vec<u8>, c_int> {
+    let mut output = ptr::null_mut();
+    let mut size = 0;
+    // SAFETY: every input is borrowed for this call and both output slots are writable.
+    let status = unsafe {
+        safevote_verify_extension_v1(
+            mode.code(),
+            definition_pin.as_ptr(), definition_pin.len(),
+            election_code.as_ptr(), election_code.len(),
+            earlier.as_ptr(), earlier.len(),
+            later.as_ptr(), later.len(),
             &mut output, &mut size,
         )
     };

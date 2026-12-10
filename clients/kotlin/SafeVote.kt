@@ -17,6 +17,13 @@ object SafeVote {
                                   evidence: ByteArray): ByteArray =
         verifyRecordedNative(mode.code, definitionPin, electionCode, evidence)
 
+    /** Replay both recordings. Equal logs are consistent. No freshness claim. */
+    @JvmStatic fun verifyExtension(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                                   earlier: ByteArray, later: ByteArray): ByteArray {
+        require(earlier.isNotEmpty() && later.isNotEmpty()) { "Expected two nonempty recordings" }
+        return verifyExtensionNative(mode.code, definitionPin, electionCode, earlier, later)
+    }
+
     /** Match the verified recording to a tracker saved separately by the voter. */
     @JvmStatic fun verifyMyRecording(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
                                      evidence: ByteArray, savedTracker: ByteArray): ByteArray {
@@ -29,6 +36,10 @@ object SafeVote {
         }
         return reply
     }
+
+    @JvmStatic private external fun verifyExtensionNative(mode: Int, definitionPin: ByteArray,
+                                                          electionCode: ByteArray, earlier: ByteArray,
+                                                          later: ByteArray): ByteArray
 
     @JvmStatic private external fun verifyRecordedNative(mode: Int, definitionPin: ByteArray,
                                                          electionCode: ByteArray, evidence: ByteArray): ByteArray

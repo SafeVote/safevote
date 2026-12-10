@@ -5,6 +5,7 @@ import type {
   CheckpointResult,
   ReceiptResult,
   RecordedResult,
+  ExtensionResult,
   MyRecordingResult,
 } from "./format2.ts";
 
@@ -177,29 +178,104 @@ export function receiptResult(
 
 // The proof bundle is opaque to the host. Only the two independently
 // supplied 32-byte pins precede it, with the mode passed out of band.
-export function recordedInput(
+function pinnedFrame(
   mode: "test" | "live",
   definitionPin: Uint8Array,
   electionCode: Uint8Array,
-  evidence: Uint8Array,
+  length: number,
 ): Uint8Array<ArrayBuffer> {
   if (
     (mode !== "test" && mode !== "live") ||
     !(definitionPin instanceof Uint8Array) ||
     definitionPin.byteLength !== 32 ||
     !(electionCode instanceof Uint8Array) ||
-    electionCode.byteLength !== 32 ||
-    !(evidence instanceof Uint8Array)
+    electionCode.byteLength !== 32
   )
     throw RangeError("invalid-format2-input");
-  const length = evidence.byteLength;
-  if (length > 4 * maxBytes) throw RangeError("invalid-format2-input");
-  // Fix the length of each view before copying even for growable buffers.
   const bytes = new Uint8Array(64 + length);
   bytes.set(new Uint8Array(definitionPin.buffer, definitionPin.byteOffset, 32));
   bytes.set(new Uint8Array(electionCode.buffer, electionCode.byteOffset, 32), 32);
+  return bytes;
+}
+
+function evidenceLength(evidence: Uint8Array): number {
+  if (!(evidence instanceof Uint8Array)) throw RangeError("invalid-format2-input");
+  const length = evidence.byteLength;
+  if (length > 4 * maxBytes) throw RangeError("invalid-format2-input");
+  return length;
+}
+
+export function recordedInput(
+  mode: "test" | "live",
+  definitionPin: Uint8Array,
+  electionCode: Uint8Array,
+  evidence: Uint8Array,
+): Uint8Array<ArrayBuffer> {
+  const length = evidenceLength(evidence);
+  const bytes = pinnedFrame(mode, definitionPin, electionCode, length);
   bytes.set(new Uint8Array(evidence.buffer, evidence.byteOffset, length), 64);
   return bytes;
+}
+
+// Mirror the native verify-extension framing. Capture the two advertised
+// entry counts from the bounded snapshot before transferring its buffer.
+export function extensionInput(
+  mode: "test" | "live",
+  definitionPin: Uint8Array,
+  electionCode: Uint8Array,
+  earlier: Uint8Array,
+  later: Uint8Array,
+): { bytes: Uint8Array<ArrayBuffer>; first: number; second: number } {
+  const a = evidenceLength(earlier);
+  const b = evidenceLength(later);
+  if (!a || !b) throw RangeError("invalid-format2-input");
+  const bytes = pinnedFrame(mode, definitionPin, electionCode, 4 + a + b);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(64, a);
+  bytes.set(new Uint8Array(earlier.buffer, earlier.byteOffset, a), 68);
+  bytes.set(new Uint8Array(later.buffer, later.byteOffset, b), 68 + a);
+  return {
+    bytes,
+    first: a < 24 ? -1 : view.getUint32(72),
+    second: b < 24 ? -1 : view.getUint32(72 + a),
+  };
+}
+
+export function extensionResult(value: unknown, first: number, second: number): ExtensionResult {
+  if (value && typeof value === "object" && "ok" in value) {
+    if (
+      value.ok === false &&
+      "error" in value &&
+      typeof value.error === "string" &&
+      /^[a-z][a-z0-9.-]{0,127}$/.test(value.error) &&
+      Object.keys(value).length === 2
+    )
+      return { ok: false, error: value.error };
+    if (
+      value.ok === true &&
+      Object.keys(value).length === 5 &&
+      "earlierSize" in value &&
+      value.earlierSize === first &&
+      first > 0 &&
+      "laterSize" in value &&
+      value.laterSize === second &&
+      second >= first &&
+      second <= 4096 &&
+      "earlierRoot" in value &&
+      value.earlierRoot instanceof Uint8Array &&
+      value.earlierRoot.byteLength === 32 &&
+      "laterRoot" in value &&
+      value.laterRoot instanceof Uint8Array &&
+      value.laterRoot.byteLength === 32
+    ) {
+      const earlierRoot = snapshot(value.earlierRoot, 32);
+      const laterRoot = snapshot(value.laterRoot, 32);
+      if (first === second && !earlierRoot.every((byte, i) => byte === laterRoot[i]))
+        throw Error("wasm-reply");
+      return { ok: true, earlierRoot, earlierSize: first, laterRoot, laterSize: second };
+    }
+  }
+  throw Error("wasm-reply");
 }
 
 // Snapshot the requested position before transferring the buffer. Lean

@@ -2,9 +2,30 @@ import org.safevote.SafeVote
 import java.io.File
 
 fun main() {
+    val extension = System.getenv("SAFEVOTE_TEST_EXTENSION")
     val directory = System.getenv("SAFEVOTE_TEST_RECORDING")
     val fixture = System.getenv("SAFEVOTE_TEST_SEAL_FIXTURE")
     val response = when {
+        extension != null -> {
+            val pin = File(extension, "definition.bin").readBytes()
+            val code = File(extension, "election.bin").readBytes()
+            val earlier = File(extension, "earlier.bin").readBytes()
+            val later = File(extension, "later.bin").readBytes()
+            fun compare(a: ByteArray, b: ByteArray) =
+                SafeVote.verifyExtension(SafeVote.Mode.TEST, pin, code, a, b)
+            val result = compare(earlier, later)
+            if (result.decodeToString().startsWith("consistent ")) {
+                for (bad in listOf(ByteArray(0), ByteArray(4 * 1024 * 1024 + 1))) {
+                    for ((a, b) in listOf(bad to later, earlier to bad)) {
+                        try {
+                            compare(a, b)
+                            error("accepted invalid view length")
+                        } catch (_: IllegalArgumentException) {}
+                    }
+                }
+            }
+            result
+        }
         directory != null -> {
             val pin = File(directory, "definition.bin").readBytes()
             val code = File(directory, "election.bin").readBytes()

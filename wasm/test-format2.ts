@@ -9,7 +9,7 @@ import { fieldsOf, item, itemsOf, textOf } from "../tests/helpers.ts";
 import type * as Client from "./format2.ts";
 import type * as WorkerClient from "./format2-worker.ts";
 import { testCheckpoints } from "./test-checkpoint.ts";
-import { testRecorded, testRevision } from "./test-recorded.ts";
+import { testRecorded, testRevision, testViews } from "./test-recorded.ts";
 import { testWorkerLifecycle } from "./test-format2-worker.ts";
 import { expected, requests, vectors } from "./format2-fixtures.ts";
 
@@ -75,6 +75,8 @@ try {
   await page.addScriptTag({ content: await bundle("format2", "SafeVoteFormat2") });
   await page.addScriptTag({ content: await bundle("format2-worker", "Format2Worker") });
   await testWorkerLifecycle(page, wasm, thread);
+  await testViews(page, wasm, thread);
+  console.log(chosenEngine() + ": verified signed extensions and refused a fork and rollback.");
   await testCheckpoints(page, wasm, thread);
   await testRecorded(page, wasm, thread);
   await testRevision(page, wasm, thread);

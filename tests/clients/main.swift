@@ -2,7 +2,30 @@ import Foundation
 
 let response: Data
 let environment = ProcessInfo.processInfo.environment
-if let directory = environment["SAFEVOTE_TEST_RECORDING"] {
+if let directory = environment["SAFEVOTE_TEST_EXTENSION"] {
+    let base = URL(fileURLWithPath: directory, isDirectory: true)
+    let pin = try Data(contentsOf: base.appendingPathComponent("definition.bin"))
+    let code = try Data(contentsOf: base.appendingPathComponent("election.bin"))
+    let earlier = try Data(contentsOf: base.appendingPathComponent("earlier.bin"))
+    let later = try Data(contentsOf: base.appendingPathComponent("later.bin"))
+    func compare(_ a: Data, _ b: Data) throws -> Data {
+        try SafeVote.verifyExtension(mode: .test, definitionPin: pin, electionCode: code,
+                                     earlier: a, later: b)
+    }
+    response = try compare(earlier, later)
+    if response.starts(with: "consistent ".utf8) {
+        for bad in [Data(), Data(count: 4 * 1024 * 1024 + 1)] {
+            for (a, b) in [(bad, later), (earlier, bad)] {
+                do {
+                    _ = try compare(a, b)
+                    fatalError("accepted invalid view length")
+                } catch SafeVoteError.transport(let status) {
+                    precondition(status == (bad.isEmpty ? 1 : 2))
+                }
+            }
+        }
+    }
+} else if let directory = environment["SAFEVOTE_TEST_RECORDING"] {
     let base = URL(fileURLWithPath: directory, isDirectory: true)
     let pin = try Data(contentsOf: base.appendingPathComponent("definition.bin"))
     let code = try Data(contentsOf: base.appendingPathComponent("election.bin"))

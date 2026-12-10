@@ -54,6 +54,18 @@ A valid extension can still contain a replacement that voids the original
 ballot. See [the proof and limits](assurance.md#comparing-recorded-views).
 Run `make verify-recorded` for signed examples.
 
+All five clients accept two separate buffers and return the same UTF-8 reply without a trailing newline. Node supplies the framing to the CLI.
+
+| Host | Compare two views in test mode |
+| --- | --- |
+| Swift | `try SafeVote.verifyExtension(mode: .test, definitionPin: pin, electionCode: code, earlier: first, later: second)` |
+| Kotlin | `SafeVote.verifyExtension(SafeVote.Mode.TEST, pin, code, first, second)` |
+| Rust | `safevote::verify_extension(Mode::Test, &pin, &code, &first, &second)` |
+| Python | `api.verify_extension("test", pin, code, first, second)` |
+| Node | `verifyExtension(executable, "test", pin, code, first, second)` |
+
+The C function `safevote_verify_extension_v1` takes the same mode and pins as `safevote_verify_recorded_v1`, followed by two buffer and length pairs and the usual output slots. An empty view is an argument error (status 1). The size limit applies separately to each view (status 2).
+
 ## Remote recount
 
 Each host can send `["safevote-1","box-recount",pin,[ticket,rows]]` using its existing byte adapter. Obtain the pin independently, parse the public rows in order and supply an empty array instead of a ticket for a result-only check. Inspect both the verified count and the receipt disposition. [All five host tests](../scripts/check-clients.sh) replay the [sample](../examples/box-1/) and require rejection after changing the claimed total. The 1 MiB request cap still applies. Use the [incremental CLI](box-wire.md#interfaces-and-claims) for larger archives. The new voting flow runs in a browser. The native mobile shells still package the separate practice election.

@@ -12,10 +12,13 @@ class SafeVote:
         for operation in (self._lib.safevote_eval_v1, self._lib.safevote_seal_v1):
             operation.argtypes = signature
             operation.restype = c.c_int
-        self._lib.safevote_verify_recorded_v1.argtypes = [
-            c.c_uint32, c.c_char_p, c.c_size_t, c.c_char_p, c.c_size_t, *signature
-        ]
+        pins = [c.c_uint32, c.c_char_p, c.c_size_t, c.c_char_p, c.c_size_t]
+        self._lib.safevote_verify_recorded_v1.argtypes = [*pins, *signature]
         self._lib.safevote_verify_recorded_v1.restype = c.c_int
+        self._lib.safevote_verify_extension_v1.argtypes = [
+            *pins, c.c_char_p, c.c_size_t, *signature
+        ]
+        self._lib.safevote_verify_extension_v1.restype = c.c_int
         self._lib.safevote_free_v1.argtypes = [c.c_void_p]
         self._lib.safevote_free_v1.restype = None
 
@@ -33,13 +36,22 @@ class SafeVote:
         Return the CLI response without its newline. Only 'recorded' denotes
         success. A 'refuse' response carries the verifier's refusal code.
         """
+        return self._verify(self._lib.safevote_verify_recorded_v1, mode,
+                            definition_pin, election_code, evidence)
+
+    def verify_extension(self, mode: str, definition_pin: bytes, election_code: bytes,
+                         earlier: bytes, later: bytes) -> bytes:
+        """Replay both recordings. Equal logs are consistent. No freshness claim."""
+        return self._verify(self._lib.safevote_verify_extension_v1, mode,
+                            definition_pin, election_code, earlier, later)
+
+    def _verify(self, operation, mode, *fields) -> bytes:
         if mode not in ("test", "live"):
             raise ValueError("mode must be test or live")
-        if not all(type(value) is bytes for value in (definition_pin, election_code, evidence)):
+        if not all(type(value) is bytes for value in fields):
             raise TypeError("pins and evidence must be bytes")
-        return self._call(self._lib.safevote_verify_recorded_v1, int(mode == "live"),
-                          definition_pin, len(definition_pin), election_code, len(election_code),
-                          evidence, len(evidence))
+        args = [arg for field in fields for arg in (field, len(field))]
+        return self._call(operation, int(mode == "live"), *args)
 
     def verify_my_recording(self, mode: str, definition_pin: bytes, election_code: bytes,
                             evidence: bytes, saved_tracker: bytes) -> bytes:

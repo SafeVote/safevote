@@ -263,6 +263,36 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
             self.assertIsNone(out.value)
             self.assertEqual(size.value, 0)
 
+    def test_extension_arguments_and_ownership(self):
+        pin = bytes(32)
+        verify = self.api.verify_extension
+        limit = 4 * 1024 * 1024
+        # Both views may use the entire budget, independent of the frame and pins.
+        self.assertEqual(verify("test", pin, pin, bytes(limit), bytes(limit)), b"refuse log.inclusion")
+        with self.assertRaises(ValueError):
+            verify("other", pin, pin, b"x", b"y")
+        with self.assertRaises(TypeError):
+            verify("test", pin, pin, b"x", "y")
+        call = self.api._lib.safevote_verify_extension_v1
+        huge = c.c_size_t(-1).value
+        for mode, d, dl, e, el, a, al, b, bl, expected in (
+                (2, pin, 32, pin, 32, b"x", 1, b"y", 1, 1),
+                (0, None, 32, pin, 32, b"x", 1, b"y", 1, 1),
+                (0, pin, 31, pin, 32, b"x", 1, b"y", 1, 1),
+                (0, pin, 32, None, 32, b"x", 1, b"y", 1, 1),
+                (0, pin, 32, pin, 33, b"x", 1, b"y", 1, 1),
+                (0, pin, 32, pin, 32, None, 1, b"y", 1, 1),
+                (0, pin, 32, pin, 32, b"x", 1, None, 1, 1),
+                (0, pin, 32, pin, 32, b"", 0, b"y", 1, 1),
+                (0, pin, 32, pin, 32, b"x", 1, b"", 0, 1),
+                (0, pin, 32, pin, 32, b"x", huge, b"y", 1, 2),
+                (0, pin, 32, pin, 32, b"x", 1, b"y", huge, 2)):
+            out, size = c.c_void_p(1), c.c_size_t(1)
+            status = call(mode, d, dl, e, el, a, al, b, bl, c.byref(out), c.byref(size))
+            self.assertEqual(status, expected)
+            self.assertIsNone(out.value)
+            self.assertEqual(size.value, 0)
+
     def test_parallel_calls_and_abi_ownership(self):
         requests = [EXAMPLE, b'invalid'] * 64
         with ThreadPoolExecutor(max_workers=8) as pool:

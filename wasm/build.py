@@ -146,7 +146,7 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
     if format2:
         run("lake", "build", "SafeVote.Format2.Recorded", "safevote")
         modules, driver = ["BrowserFormat2"], "format2.c"
-        target, exports = work / "format2.wasm", ["check_cbor", "verify_proof", "verify_checkpoint", "verify_receipt", "verify_recorded"]
+        target, exports = work / "format2.wasm", ["check_cbor", "verify_proof", "verify_checkpoint", "verify_receipt", "verify_recorded", "verify_extension"]
     elif cbor:
         modules, driver = ["BrowserCbor"], "cbor.c"
         target, exports = work / "cbor.wasm", ["cbor_line", "log_line"]

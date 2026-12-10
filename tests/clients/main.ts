@@ -1,13 +1,35 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { evaluate, verifyMyRecording, verifyRecorded } from "../../clients/typescript/safevote.ts";
+import {
+  evaluate,
+  verifyExtension,
+  verifyMyRecording,
+  verifyRecorded,
+} from "../../clients/typescript/safevote.ts";
 
 const [, , executable] = process.argv;
 if (executable === undefined)
   throw Error("Pass the SafeVote executable. The request is read from stdin.");
 const directory = process.env["SAFEVOTE_TEST_RECORDING"];
-if (directory !== undefined) {
+const extension = process.env["SAFEVOTE_TEST_EXTENSION"];
+if (extension !== undefined) {
+  const read = (name: string): Buffer => readFileSync(join(extension, name));
+  const pin = read("definition.bin");
+  const code = read("election.bin");
+  const earlier = read("earlier.bin");
+  const later = read("later.bin");
+  const compare = (a: Uint8Array, b: Uint8Array) =>
+    verifyExtension(executable, "test", pin, code, a, b);
+  const result = compare(earlier, later);
+  if (Buffer.from(result).toString().startsWith("consistent ")) {
+    for (const bad of [new Uint8Array(0), new Uint8Array(4 * 1024 * 1024 + 1)]) {
+      assert.throws(() => compare(bad, later), RangeError);
+      assert.throws(() => compare(earlier, bad), RangeError);
+    }
+  }
+  process.stdout.write(result);
+} else if (directory !== undefined) {
   const read = (name: string): Buffer => readFileSync(join(directory, name));
   const pin = read("definition.bin");
   const code = read("election.bin");

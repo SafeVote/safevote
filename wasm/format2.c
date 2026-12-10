@@ -78,3 +78,14 @@ const char *verify_recorded(uint32_t mode, const uint8_t *raw, size_t length) {
     answer = sv_format2_recorded(mode, copy(raw, length));
     return lean_string_cstr(answer);
 }
+
+extern lean_object *sv_format2_extension(uint32_t, lean_object *);
+
+/* Two 32-byte pins, the first length, then two bounded public evidence blobs.
+   Lean checks the individual lengths and consumes the entire frame. */
+const char *verify_extension(uint32_t mode, const uint8_t *raw, size_t length) {
+    if (mode > 1 || length > 68 + 2 * 4 * 1024 * 1024) return NULL;
+    if (answer) lean_dec(answer);
+    answer = sv_format2_extension(mode, copy(raw, length));
+    return lean_string_cstr(answer);
+}

@@ -37,6 +37,24 @@ public enum SafeVote {
         }
     }
 
+    /// Replay both recordings. Equal logs are consistent. No freshness claim.
+    public static func verifyExtension(mode: Mode, definitionPin: Data, electionCode: Data,
+                                       earlier: Data, later: Data) throws -> Data {
+        try definitionPin.withUnsafeBytes { pin in
+            try electionCode.withUnsafeBytes { code in
+                try earlier.withUnsafeBytes { first in
+                    try call(later) { bytes, length, response, count in
+                        safevote_verify_extension_v1(
+                            mode.rawValue, pin.bindMemory(to: UInt8.self).baseAddress, pin.count,
+                            code.bindMemory(to: UInt8.self).baseAddress, code.count,
+                            first.bindMemory(to: UInt8.self).baseAddress, first.count,
+                            bytes, length, response, count)
+                    }
+                }
+            }
+        }
+    }
+
     /// Match the verified recording to a tracker saved separately by the voter.
     public static func verifyMyRecording(mode: Mode, definitionPin: Data, electionCode: Data,
                                          evidence: Data, savedTracker: Data) throws -> Data {

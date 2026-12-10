@@ -21,26 +21,67 @@ export function verifyRecorded(
   electionCode: Uint8Array,
   evidence: Uint8Array,
 ): Uint8Array {
+  if (!(evidence instanceof Uint8Array) || evidence.byteLength > maxEvidence)
+    throw RangeError("invalid recorded-ballot input");
+  return checkViews(executable, mode, definitionPin, electionCode, "verify-recorded", evidence);
+}
+
+/** Replay both recordings. Equal logs are consistent. No freshness claim. */
+export function verifyExtension(
+  executable: string,
+  mode: "test" | "live",
+  definitionPin: Uint8Array,
+  electionCode: Uint8Array,
+  earlier: Uint8Array,
+  later: Uint8Array,
+): Uint8Array {
+  for (const view of [earlier, later]) {
+    if (!(view instanceof Uint8Array) || !view.byteLength || view.byteLength > maxEvidence)
+      throw RangeError("invalid recording view");
+  }
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(earlier.byteLength);
+  return checkViews(
+    executable,
+    mode,
+    definitionPin,
+    electionCode,
+    "verify-extension",
+    Buffer.concat([length, earlier, later]),
+  );
+}
+
+const maxEvidence = 4 * 1024 * 1024;
+
+function checkViews(
+  executable: string,
+  mode: "test" | "live",
+  definitionPin: Uint8Array,
+  electionCode: Uint8Array,
+  command: "verify-recorded" | "verify-extension",
+  input: Uint8Array,
+): Uint8Array {
   if (
     (mode !== "test" && mode !== "live") ||
     !(definitionPin instanceof Uint8Array) ||
     definitionPin.byteLength !== 32 ||
     !(electionCode instanceof Uint8Array) ||
-    electionCode.byteLength !== 32 ||
-    !(evidence instanceof Uint8Array) ||
-    evidence.byteLength > 4 * 1024 * 1024
+    electionCode.byteLength !== 32
   )
     throw RangeError("invalid recorded-ballot input");
   const pin = Buffer.from(definitionPin).toString("hex");
   const code = Buffer.from(electionCode).toString("hex");
-  const result = spawnSync(executable, ["verify-recorded", mode, pin, code], {
-    input: evidence,
+  const result = spawnSync(executable, [command, mode, pin, code], {
+    input,
     maxBuffer: 1024,
   });
   if (result.error) throw result.error;
   const answer = result.stdout.toString("utf8");
+  const success = command === "verify-recorded"
+    ? /^recorded [0-9a-f]{64} [0-9a-f]{64} (0|[1-9][0-9]*)\n$/
+    : /^consistent [0-9a-f]{64} [1-9][0-9]* [0-9a-f]{64} [1-9][0-9]*\n$/;
   if (
-    (result.status === 0 && /^recorded [0-9a-f]{64} [0-9a-f]{64} (0|[1-9][0-9]*)\n$/.test(answer)) ||
+    (result.status === 0 && success.test(answer)) ||
     (result.status === 1 && /^refuse [a-z][a-z0-9.-]{0,127}\n$/.test(answer))
   )
     return result.stdout.subarray(0, -1);

@@ -19,6 +19,8 @@ import {
   receiptInput,
   receiptResult,
   recordedInput,
+  extensionInput,
+  extensionResult,
   requestedPosition,
   recordedResult,
   savedTrackerCheck,
@@ -29,7 +31,7 @@ export type WorkerFormat2 = {
 } & { close(): void };
 
 export type Job =
-  | { kind: "recorded"; mode: "test" | "live"; bytes: Uint8Array<ArrayBuffer> }
+  | { kind: "recorded" | "extension"; mode: "test" | "live"; bytes: Uint8Array<ArrayBuffer> }
   | {
       kind: "receipt";
       trust: CheckpointTrust;
@@ -290,6 +292,21 @@ export async function createFormat2Worker(
       );
     },
     verifyRecorded,
+    async verifyExtension(mode, definitionPin, electionCode, earlier, later) {
+      available();
+      const { bytes, first, second } = extensionInput(
+        mode,
+        definitionPin,
+        electionCode,
+        earlier,
+        later,
+      );
+      return request(
+        { kind: "extension", mode, bytes },
+        (value) => extensionResult(value, first, second),
+        [bytes.buffer],
+      );
+    },
     async verifyMyRecording(mode, definitionPin, electionCode, evidence, savedTracker) {
       const compare = savedTrackerCheck(savedTracker);
       return compare(await verifyRecorded(mode, definitionPin, electionCode, evidence));

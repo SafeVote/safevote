@@ -154,6 +154,21 @@ is further capped at 256 contests, 1,024 options per contest, 2,048 columns,
 are still unsupported. This framing is independent of the public
 record format.
 
+### Compare two witnessed recordings
+
+Call `verifyExtension(mode, definitionPin, electionCode, earlier, later)` on
+the direct client or worker with two nonempty evidence packets, each at
+most 4 MiB. Lean replays each packet with the same independent pins and
+checks that the locks match and every earlier entry remains byte-for-byte
+at its original position. The selected ballots can differ.
+
+Success returns `ok: true`, the 32-byte `earlierRoot` and `laterRoot`, and
+the entry counts `earlierSize` and `laterSize`. A rollback or a signed fork
+returns `{ ok: false, error: "log.consistency" }`. Equal histories pass.
+This compares two supplied views. It cannot establish which view is most
+recent or whether a recorded ballot counts. Use a worker to keep the page
+responsive during both verifications.
+
 ## Check the format 2 encoding in browsers
 
 With Node 24, the build prerequisites above and `CHROMIUM` set to a Chromium-family executable, run

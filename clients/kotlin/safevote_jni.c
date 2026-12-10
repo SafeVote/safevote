@@ -69,10 +69,8 @@ JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_seal(
     return call(env, request, safevote_seal_v1);
 }
 
-JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyRecordedNative(
-        JNIEnv *env, jclass cls, jint mode, jbyteArray definition, jbyteArray election,
-        jbyteArray evidence) {
-    (void)cls;
+static jbyteArray verify(JNIEnv *env, jint mode, jbyteArray definition, jbyteArray election,
+                         jbyteArray evidence, jbyteArray later) {
     if (!definition || !election)
         return fail(env, "java/lang/NullPointerException", "recording pins");
     if ((*env)->GetArrayLength(env, definition) != SAFEVOTE_PIN_BYTES_V1 ||
@@ -87,8 +85,36 @@ JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyRecordedNative(
     uint8_t *input, *output = NULL;
     size_t input_len, output_len = 0;
     if (!copy_input(env, evidence, SAFEVOTE_MAX_RECORDED_BYTES_V1, &input, &input_len)) return NULL;
-    int status = safevote_verify_recorded_v1((uint32_t)mode, pin, sizeof pin, code, sizeof code,
-                                             input, input_len, &output, &output_len);
+    int status;
+    if (later) {
+        uint8_t *second;
+        size_t second_len;
+        if (!copy_input(env, later, SAFEVOTE_MAX_RECORDED_BYTES_V1, &second, &second_len)) {
+            free(input);
+            return NULL;
+        }
+        status = safevote_verify_extension_v1((uint32_t)mode, pin, sizeof pin, code, sizeof code,
+                                               input, input_len, second, second_len, &output, &output_len);
+        free(second);
+    } else {
+        status = safevote_verify_recorded_v1((uint32_t)mode, pin, sizeof pin, code, sizeof code,
+                                              input, input_len, &output, &output_len);
+    }
     free(input);
     return finish(env, status, output, output_len);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyRecordedNative(
+        JNIEnv *env, jclass cls, jint mode, jbyteArray definition, jbyteArray election,
+        jbyteArray evidence) {
+    (void)cls;
+    return verify(env, mode, definition, election, evidence, NULL);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyExtensionNative(
+        JNIEnv *env, jclass cls, jint mode, jbyteArray definition, jbyteArray election,
+        jbyteArray earlier, jbyteArray later) {
+    (void)cls;
+    if (!later) return fail(env, "java/lang/NullPointerException", "later");
+    return verify(env, mode, definition, election, earlier, later);
 }

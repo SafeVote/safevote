@@ -44,6 +44,18 @@ int safevote_verify_recorded_v1(uint32_t mode,
                                 const uint8_t *evidence, size_t evidence_len,
                                 uint8_t **response, size_t *response_len);
 
+/* Verify two public recordings against the same pins and compare their logs.
+   Each evidence buffer must contain 1 through 4194304 bytes. Same status and
+   ownership as safevote_verify_recorded_v1. Replies are "refuse <code>" or
+   "consistent <earlierRootHex> <earlierSize> <laterRootHex> <laterSize>".
+   Equal logs are consistent. This does not establish freshness or counting. */
+int safevote_verify_extension_v1(uint32_t mode,
+                                 const uint8_t *definition_pin, size_t definition_pin_len,
+                                 const uint8_t *election_code, size_t election_code_len,
+                                 const uint8_t *earlier, size_t earlier_len,
+                                 const uint8_t *later, size_t later_len,
+                                 uint8_t **response, size_t *response_len);
+
 void safevote_free_v1(uint8_t *response);
 
 #ifdef __cplusplus

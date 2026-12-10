@@ -13,6 +13,16 @@ async function execute(job: Job): Promise<unknown> {
   }
   if (!verifier) throw Error("wasm-init");
   switch (job.kind) {
+    case "extension": {
+      const cut = 68 + new DataView(job.bytes.buffer, job.bytes.byteOffset).getUint32(64);
+      return verifier.verifyExtension(
+        job.mode,
+        job.bytes.subarray(0, 32),
+        job.bytes.subarray(32, 64),
+        job.bytes.subarray(68, cut),
+        job.bytes.subarray(cut),
+      );
+    }
     case "recorded":
       return verifier.verifyRecorded(
         job.mode,

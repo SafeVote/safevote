@@ -9,6 +9,8 @@ import {
   receiptInput,
   receiptResult,
   recordedInput,
+  extensionInput,
+  extensionResult,
   requestedPosition,
   recordedResult,
   savedTrackerCheck,
@@ -34,6 +36,15 @@ export type ReceiptResult =
 export type RecordedResult =
   | { ok: false; error: string }
   | { ok: true; tracker: Uint8Array; root: Uint8Array; index: number };
+export type ExtensionResult =
+  | { ok: false; error: string }
+  | {
+      ok: true;
+      earlierRoot: Uint8Array;
+      earlierSize: number;
+      laterRoot: Uint8Array;
+      laterSize: number;
+    };
 export type MyRecordingResult =
   | RecordedResult
   | { ok: false; source: "host"; error: "host.tracker-mismatch" };
@@ -52,6 +63,14 @@ export type Format2 = {
     electionCode: Uint8Array,
     evidence: Uint8Array,
   ): RecordedResult;
+  /** Replay both signed views and check exact prefix consistency. Equal views are allowed. */
+  verifyExtension(
+    mode: "test" | "live",
+    definitionPin: Uint8Array,
+    electionCode: Uint8Array,
+    earlier: Uint8Array,
+    later: Uint8Array,
+  ): ExtensionResult;
   verifyReceipt(
     trust: CheckpointTrust,
     entry: Uint8Array,
@@ -96,6 +115,7 @@ type Reactor = {
     address: number,
     length: number,
   ): number;
+  verify_extension(this: void, mode: number, address: number, length: number): number;
   verify_recorded(this: void, mode: number, address: number, length: number): number;
   verify_receipt(
     this: void,
@@ -135,6 +155,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_checkpoint",
     "verify_receipt",
     "verify_recorded",
+    "verify_extension",
   ];
   return (
     e["memory"] instanceof WebAssembly.Memory &&
@@ -224,6 +245,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_checkpoint,
     verify_receipt,
     verify_recorded,
+    verify_extension,
   } = reactor;
   _initialize();
   if (start() !== 1) throw Error("wasm-init");
@@ -305,6 +327,36 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
       });
     },
     verifyRecorded,
+    verifyExtension(mode, definitionPin, electionCode, earlier, later) {
+      const { bytes, first, second } = extensionInput(
+        mode,
+        definitionPin,
+        electionCode,
+        earlier,
+        later,
+      );
+      return withInput(bytes, (address, length) => {
+        const reply = read(verify_extension(mode === "test" ? 0 : 1, address, length), 256);
+        const refusal = /^refuse ([a-z][a-z0-9.-]{0,127})$/.exec(reply);
+        if (refusal?.[1]) return { ok: false, error: refusal[1] };
+        const match =
+          /^consistent ([0-9a-f]{64}) ([1-9][0-9]{0,3}) ([0-9a-f]{64}) ([1-9][0-9]{0,3})$/.exec(
+            reply,
+          );
+        if (!match?.[1] || !match[3]) throw Error("wasm-reply");
+        return extensionResult(
+          {
+            ok: true,
+            earlierRoot: digest(match[1]),
+            earlierSize: Number(match[2]),
+            laterRoot: digest(match[3]),
+            laterSize: Number(match[4]),
+          },
+          first,
+          second,
+        );
+      });
+    },
     verifyMyRecording(mode, definitionPin, electionCode, evidence, savedTracker) {
       const compare = savedTrackerCheck(savedTracker);
       return compare(verifyRecorded(mode, definitionPin, electionCode, evidence));

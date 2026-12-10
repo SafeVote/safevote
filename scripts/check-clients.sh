@@ -14,6 +14,7 @@ from seal_fixture import BODY_SHA256, compact, synthetic_packet
 client, command = sys.argv[1], sys.argv[2:]
 os.environ.pop("SAFEVOTE_TEST_SEAL_FIXTURE", None)
 os.environ.pop("SAFEVOTE_TEST_RECORDING", None)
+os.environ.pop("SAFEVOTE_TEST_EXTENSION", None)
 
 def check(name, document, expected):
     result = subprocess.run(command, input=document, stdout=subprocess.PIPE, check=True)
@@ -59,6 +60,41 @@ with tempfile.TemporaryDirectory() as directory:
     (files / "election.bin").write_bytes(values[2])
     (files / "definition.bin").write_bytes(values[2])
     recorded(recording, b"refuse row.body-digest")
+
+# Two independently replayed views of one election and an authentic fork.
+lines = Path("tests/fixtures/views.txt").read_bytes().splitlines()
+values = [base64.b64decode(line, validate=True) for line in lines]
+if len(values) != 35:
+    raise SystemExit("wrong signed views fixture")
+prefix = (struct.pack(">6I", 7, 8, 6, 0, 0, 1)
+          + b"".join(map(field, [0, 3, 4, 28, 30, 7, 27, *range(9, 17), *range(19, 25), 29])))
+def extended(note, header, entry, part):
+    return (struct.pack(">6I", 9, 10, 6, 0, 0, 1)
+            + b"".join(map(field, [0, 3, 4, 5, note, 7, header, *range(9, 18), entry,
+                                   *range(19, 25), part]))
+            + b"SVH1" + struct.pack(">3I", 1, 1, 8)
+            + field(26) + field(5) + field(27) + field(28) + word(1) + field(29))
+later = extended(6, 8, 18, 25)
+fork = extended(31, 33, 32, 34)
+with tempfile.TemporaryDirectory() as directory:
+    files = Path(directory)
+    (files / "definition.bin").write_bytes(values[1])
+    (files / "election.bin").write_bytes(values[2])
+    def extension(before, after, expected):
+        (files / "earlier.bin").write_bytes(before)
+        (files / "later.bin").write_bytes(after)
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                env={**os.environ, "SAFEVOTE_TEST_EXTENSION": directory},
+                                check=True)
+        if result.stdout != expected:
+            raise SystemExit(f"{client} returned a different extension verdict: {result.stdout!r}")
+    extension(prefix, later,
+              b"consistent 39ad6748225d26af391eaea3a210054dd3de09105af3187c7f9b5d8cd5a7f423 8 "
+              b"ecfaac6771cadee7ff5addced83423e241182e1c019f532a075062bb8d6ed55e 10")
+    extension(later, prefix, b"refuse log.consistency")
+    extension(later, fork, b"refuse log.consistency")
+    extension(prefix, later[:-1], b"refuse invalid-wire")
+    extension(bytes(4 * 1024 * 1024), bytes(4 * 1024 * 1024), b"refuse log.inclusion")
 
 # Test executables only. Supply a known public fixture, never private stdin or
 # real ballot data. The Node CLI remains a public evidence verifier.
@@ -130,6 +166,13 @@ for client in "$@"; do
 import os,pathlib,sys
 lib = next(pathlib.Path("build").resolve().glob("libsafevote.*"))
 api = SafeVote(lib)
+extension = os.getenv("SAFEVOTE_TEST_EXTENSION")
+if extension:
+    root = pathlib.Path(extension)
+    sys.stdout.buffer.write(api.verify_extension("test", (root / "definition.bin").read_bytes(),
+        (root / "election.bin").read_bytes(), (root / "earlier.bin").read_bytes(),
+        (root / "later.bin").read_bytes()))
+    sys.exit(0)
 recording = os.getenv("SAFEVOTE_TEST_RECORDING")
 if recording:
     root = pathlib.Path(recording)

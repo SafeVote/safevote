@@ -113,4 +113,10 @@ def receipt (count threshold : UInt32) (index : UInt64) (length steps : UInt32)
 def recorded (mode : UInt32) (input : ByteArray) : String :=
   Format2.Recorded.reply mode input
 
+/-- Reuse the native framing and verdict. Only the independently supplied
+    pins precede the framed public views in the Wasm call. -/
+@[export sv_format2_extension]
+def extension (mode : UInt32) (input : ByteArray) : String :=
+  Format2.Recorded.extensionReply mode input
+
 end SafeVote.BrowserFormat2
