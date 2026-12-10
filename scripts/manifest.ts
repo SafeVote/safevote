@@ -78,11 +78,7 @@ function filesOf(root: string, part: Part, platform: string): string[] {
       ["build/web", "build/format2-voter", "build/organizer-review"].flatMap((folder) =>
         filesUnder(root, folder),
       ),
-    verifier: () => [
-      ".lake/build/bin/safevote",
-      ".lake/build/lib/libsafevote_Hash.a",
-      ".lake/build/lib/libsafevote_SafeVote.a",
-    ],
+    verifier: () => [".lake/build/bin/safevote"],
     // Ship the pinned runtime beside the library on both platforms.
     native: () =>
       platform.startsWith("darwin")

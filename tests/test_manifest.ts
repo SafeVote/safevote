@@ -59,15 +59,11 @@ try {
     ["build/web/b.js", hex("b")],
   ]);
 
-  // The verifier and the host library are named files. One that is missing stops the tool.
-  assert.throws(() => hashParts(root, ["verifier"], "linux-x64"), /is missing/);
-  for (const path of [
-    ".lake/build/bin/safevote",
-    ".lake/build/lib/libsafevote_Hash.a",
-    ".lake/build/lib/libsafevote_SafeVote.a",
-    "build/libsafevote.so",
-  ])
-    put(path, path);
+  // The shipped CLI is sufficient even in a build with no intermediate archives.
+  const cli = ".lake/build/bin/safevote";
+  assert.throws(() => hashParts(root, ["verifier"], "linux-x64"), /bin\/safevote is missing/);
+  put(cli, "verifier");
+  put("build/libsafevote.so", "build/libsafevote.so");
   assert.throws(() => hashParts(root, ["native"], "linux-x64"), /libleanshared\.so is missing/);
   symlinkSync("libsafevote.so", join(root, "build/libleanshared.so"));
   assert.throws(() => hashParts(root, ["native"], "linux-x64"), /is not a regular file/);
@@ -75,6 +71,7 @@ try {
   put("build/libleanshared.so", "lean runtime");
   const linux = hashParts(root, ["native", "verifier"], "linux-x64");
   assert.deepEqual(Object.keys(linux), ["verifier", "native"]);
+  assert.deepEqual(linux.verifier, { [cli]: hex("verifier") });
   assert.deepEqual(linux.native, {
     "build/libleanshared.so": hex("lean runtime"),
     "build/libsafevote.so": hex("build/libsafevote.so"),
@@ -123,6 +120,14 @@ try {
 
   // A difference is named: the file, and what each build has.
   assert.deepEqual(differences(manifest, parse(text)), []);
+  put(cli, "Verifier");
+  const rebuilt = {
+    ...manifest,
+    files: hashParts(root, ["web", "verifier", "native"], "linux-x64"),
+  };
+  assert.deepEqual(differences(manifest, rebuilt), [
+    `differs: ${cli}\n    first  ${hex("verifier")}\n    second ${hex("Verifier")}`,
+  ]);
   const other = parse(text);
   other.tools["node"] = "v26.12.1";
   (other.files.web ?? {})["build/web/b.js"] = hex("changed");
@@ -160,7 +165,7 @@ try {
   assert(first && second && changed && spaced);
   const same = run("compare", first, second);
   assert.equal(same.code, 0, same.err);
-  assert.match(same.out, /same bytes: 10 files of web, verifier, native\./);
+  assert.match(same.out, /same bytes: 8 files of web, verifier, native\./);
   const differing = run("compare", first, changed);
   assert.equal(differing.code, 1);
   assert.match(differing.err, /differs: build\/web\/b\.js/);

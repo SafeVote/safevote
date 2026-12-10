@@ -6,13 +6,30 @@
 # to the host library, even when a client loads it from another directory.
 set -eu
 cd "$(dirname "$0")/.."
-lake build SafeVote:static Hash:static
 prefix=$(lean --print-prefix)
 mkdir -p build
 # Stage on the destination filesystem. Concurrent client tests must never
 # see a missing or partially linked library while another build runs.
 work=$(mktemp -d build/.native.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
+
+# Build only the modules initialized by the C bridge and their checked
+# transitive imports. A clean build needs the root interfaces before Lean
+# can inspect that closure. Keep the same object order on both platforms.
+imports=scripts/check-format2-imports.lean
+lake env lean --run "$imports" --native-roots >"$work/roots"
+set --
+while IFS= read -r name; do
+  set -- "$@" "$name"
+done <"$work/roots"
+lake build "$@" Hash:static
+lake env lean --run "$imports" --native-closure >"$work/modules"
+set --
+while IFS= read -r name; do
+  set -- "$@" "$name:c.o.export"
+done <"$work/modules"
+lake build "$@"
+sed 's|\.|/|g; s|^|.lake/build/ir/|; s|$|.c.o.export|' "$work/modules" >"$work/objects.rsp"
 
 case $(uname -s) in
   Darwin)
@@ -36,7 +53,7 @@ case $(uname -s) in
     # toolchain's own list of system library symbols. @loader_path is the folder
     # the library is loaded from.
     if ! MACOSX_DEPLOYMENT_TARGET=$macos "$prefix/bin/clang" -dynamiclib -o "$work/$lib" \
-      "$work/safevote.o" .lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a \
+      "$work/safevote.o" @"$work/objects.rsp" .lake/build/lib/libsafevote_Hash.a \
       -L "$prefix/lib/lean" -lleanshared --sysroot "$prefix" -L "$prefix/lib/libc" -fuse-ld=lld \
       "-Wl,-install_name,@rpath/$lib" -Wl,-rpath,@loader_path 2>"$work/link.log"; then
       cat "$work/link.log" >&2
@@ -63,7 +80,7 @@ case $(uname -s) in
     "$@" -std=c11 -O2 -fPIC -pthread -shared "-Wl,-soname,$lib" \
       "-ffile-prefix-map=$prefix=lean" "-ffile-prefix-map=$PWD=." \
       -I"$prefix/include" native/safevote.c \
-      .lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a \
+      @"$work/objects.rsp" .lake/build/lib/libsafevote_Hash.a \
       -L"$prefix/lib/lean" -lleanshared \
       '-Wl,-z,origin,--enable-new-dtags,-rpath,$ORIGIN' -o "$work/$lib"
     cp "$prefix/lib/lean/$runtime" "$work/$runtime"

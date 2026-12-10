@@ -149,6 +149,14 @@ jobs:
         with:
           path: .lake/build
           key: ${{ steps.lake.outputs.cache-primary-key }}
+      - name: Link native clients without the full test archive
+        if: matrix.suite == 'core' && steps.build.outcome == 'success'
+        run: |
+          make native
+          test -s build/libsafevote.so
+          test ! -e .lake/build/lib/libsafevote_SafeVote.a
+          test ! -e .lake/build/lib/lean/SafeVote.olean
+          test ! -e .lake/build/lib/lean/SafeVote/Wire.olean
       - name: Kernel replay and core tests
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: make test

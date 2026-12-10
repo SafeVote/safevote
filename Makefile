@@ -5,7 +5,7 @@ export PATH := $(HOME)/.elan/bin:$(PATH)
 build:
 	"$(LAKE)" build safevote safevote-diagnostics safevote-sig
 
-native: build
+native:
 	./scripts/build-native.sh
 
 proofs: build
@@ -67,11 +67,14 @@ test: proofs native archive verify reference-test engine-test sig-test signed-ba
 	"$(LAKE)" env lean --run tests/GuardianProof.lean
 
 # The signed fixtures do substantial 4096-bit arithmetic. Compile their
-# drivers against the same archives as the native clients.
-.PHONY: signed-ballot-test verify-canvass
+# drivers against the full test archives. Native clients only need a subset.
+.PHONY: signed-ballot-test verify-canvass test-archives
+test-archives:
+	"$(LAKE)" build SafeVote:static Hash:static
+
 signed-ballot-test: drivers := SignedBallot ChoiceWire AuthenticatedDraft CheckpointTimes Recency RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyShare CeremonyFinal Ceremony Audit AccountScan MultiAudit RecordedViews Decision Close CloseProducer TestSetup Lifecycle CountRow SumShares TestGuardian Tally
 verify-canvass: drivers := Lifecycle
-signed-ballot-test verify-canvass: native
+signed-ballot-test verify-canvass: test-archives
 	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
 	for test in $(drivers); do \
 		echo "Checking $$test with compiled Lean"; \
@@ -84,7 +87,7 @@ signed-ballot-test verify-canvass: native
 sig-test: build
 	node tests/test_sig.ts $(SIG)
 
-clients: build native
+clients: poll-cli native
 	./scripts/check-clients.sh
 	./scripts/check-draft-clients.sh
 
@@ -333,7 +336,7 @@ integrity-browser-test: integrity-test browser-install
 # everything a build takes from outside is still pinned. It needs Node only, and
 # ui-test runs it too.
 .PHONY: manifest reproduce reproduce-test
-manifest: build web native
+manifest: poll-cli web native
 	$(if $(filter Darwin,$(shell uname -s)),./scripts/build-swift-desk.sh)
 	node scripts/manifest.ts write build/manifest.json $(if $(COMMIT),--commit "$(COMMIT)")
 

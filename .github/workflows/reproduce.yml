@@ -9,6 +9,7 @@ on:
       - scripts/reproduce.sh
       - scripts/manifest.ts
       - scripts/build-native.sh
+      - scripts/check-format2-imports.lean
       - scripts/build-current-web.ts
       - scripts/build-organizer-review.ts
       - scripts/build-voter.ts

@@ -2,13 +2,17 @@
 
 The five public clients verify **Format 2** evidence. Swift, Kotlin, Rust and Python use operation-specific functions in the [native C interface](../native/safevote.h). The Node TypeScript client invokes the same Lean checks through the local executable.
 
-The `_v1` suffix on native functions identifies the **C ABI revision**. It says nothing about the election record format. The [older JSON requests](wire.md) and [`sv-box-1` examples](box-wire.md) remain available through the Lean CLI for compatibility testing. There is no generic JSON call or legacy sealing operation in the client bindings.
+The `_v1` suffix on native functions identifies the **C ABI revision**. It says nothing about the election record format. For compatibility tests, `make archive-cli` builds `safevote-archive` for [older JSON requests](wire.md) and `make reference-cli` builds `safevote-reference` for [`sv-box-1` examples](box-wire.md). There is no generic JSON call or legacy sealing operation in the client bindings.
 
 ```sh
 make native
 ```
 
-This produces `build/libsafevote.dylib` on macOS or `build/libsafevote.so` on Linux. The host library links to the pinned toolchain's Lean shared runtime. Keep the library and its sibling runtime (`libleanshared.dylib` on macOS or `libleanshared.so` on Linux) together in a trusted folder. The library searches its own directory for the runtime. A distributable mobile build will need a runtime built for its target CPU, operating system and SDK. The host binary, code signatures and run paths are platform-specific.
+The [native build](../scripts/build-native.sh) reads the Lean initializers in the [C bridge](../native/safevote.c). The [import checker](../scripts/check-format2-imports.lean) follows their transitive imports and lists the required `SafeVote` modules in sorted order. The linker uses those module objects, the `Hash` static archive and the pinned toolchain’s shared Lean runtime. This includes the public verification and private test draft entry points. Building the full `SafeVote` archive is unnecessary for the host library.
+
+The result is `build/libsafevote.dylib` on macOS or `build/libsafevote.so` on Linux. Keep the library and its sibling runtime (`libleanshared.dylib` on macOS or `libleanshared.so` on Linux) together in a trusted folder. The library searches its own directory for the runtime. A distributable mobile build will need a runtime built for its target CPU, operating system and SDK. The host binary, code signatures and run paths are platform-specific.
+
+The [build manifest](reproducible-builds.md#what-the-check-covers) lists the host library and runtime together under `native`. The `verifier` part covers only the executable used by Node.
 
 ## Browser and device policy
 
@@ -148,7 +152,7 @@ does not tell you why a recorded ballot was excluded.
 
 Run `make verify` to check [both sample receipts](../examples/sv2/rehearsal/).
 The [offline example](../scripts/verify-example.ts) passes the standalone
-Format 2 executable `safevote` to the Node binding. The legacy commands
+Format 2 executable `safevote` to the Node binding. The Format 1 record commands
 remain available separately in `safevote-reference`.
 `make clients` compares each binding’s response bytes with native Lean on
 valid and empty results, a wrong signed total, truncation and boundary inputs.

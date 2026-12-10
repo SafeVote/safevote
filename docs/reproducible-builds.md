@@ -9,7 +9,7 @@ A build is reproducible when anyone can build the published source and get the s
 | Part | Files |
 | --- | --- |
 | `web` | Every file under `build/web/`, `build/format2-voter/` and `build/organizer-review/` from `make web`. |
-| `verifier` | The Format 2 Lean verifier `.lake/build/bin/safevote` and the two static libraries that the host library is linked from. |
+| `verifier` | Only the Format 2 command-line verifier `.lake/build/bin/safevote`. |
 | `native` | The [host library](clients.md) `build/libsafevote.dylib` or `build/libsafevote.so`. Both platforms include the Lean runtime library beside it. |
 | `desk` | Every file in `build/SafeVote Desk.app`, including its bundled copy of `build/wasm/draft.html`. macOS only. |
 
@@ -21,11 +21,13 @@ The [rebuild workflow](../.github/workflows/reproduce.yml) runs two clean Linux 
 
 ## Current packaging
 
-At [`d7785bb`](https://github.com/SafeVote/safevote/commit/d7785bbae3fad77ef0061a72fc9657988697da077cdb127ad28b4f405289479d), two independent builds on the same Apple silicon Mac matched all 42 files. The web part had 33 files, the verifier three, the native library and runtime two, and the practice app four. Both used Node 24.24.0, Lean 4.36.0, Swift 6.4 and macOS SDK 27.0. This result covers that commit on that machine. The Linux and cross-platform checks remain open.
+The [native build](../scripts/build-native.sh) links the C bridge with the object files for its Lean entry modules and their transitive `SafeVote` imports, the `Hash` archive and the shared Lean runtime. The manifest compares the finished host library and the runtime under `native`. Intermediate object files and static archives are outside the comparison.
 
 ## Historical comparisons
 
-The following runs used earlier sets of files. They do not establish that the current three-directory web manifest matches across builds or platforms.
+The following runs used earlier sets of files. They do not establish a match for the current native link or manifest.
+
+At [`d7785bb`](https://github.com/SafeVote/safevote/commit/d7785bbae3fad77ef0061a72fc9657988697da077cdb127ad28b4f405289479d), two independent builds on the same Apple silicon Mac matched all 42 files. That manifest included 33 web files, the native library and runtime, and four practice app files. Its three verifier entries were the executable and two static archives. Both used Node 24.24.0, Lean 4.36.0, Swift 6.4 and macOS SDK 27.0. This result covers that commit on that machine.
 
 An earlier macOS 27 run on Apple silicon matched all 45 files across four parts. The web files also matched under Node 24.24.0 and Node 26.12.1. Those measurements predate the current practice app.
 
@@ -81,7 +83,7 @@ One JSON file, sorted and written the same way every time. Shortened here:
 ## What a pass proves
 
 - **It proves that the source builds to these bytes.** At that commit, on that platform and with those tools, the build gives the files in the manifest. Two people with the same manifest hold the same files.
-- **It makes a substitution detectable.** A file that is not in the manifest of its commit was not built from that source, and anyone can find that out. It does not stop the substitution.
+- **It makes a substitution detectable for listed files.** A changed file will differ from its recorded hash. The manifest makes no claim about unlisted build products.
 - **A service can send different files to different visitors.** [Check the files served to you](#check-a-running-service) against a manifest you trust.
 - **It does not prove that the tools are honest.** The compilers, Node and the npm packages are taken as they are, at pinned versions.
 
@@ -140,7 +142,7 @@ On Linux the default compiler and linker come from the pinned Lean release and u
 | What | Why |
 | --- | --- |
 | Other platforms | A pass covers only the runner and commit identified by the manifest. |
-| The static libraries between two Macs | Lake compiles each Lean module for the macOS version of the build machine, and the two static libraries keep that version. The verifier and the host library linked from them do not: built from modules compiled for another version, both came out the same bytes. |
+| Intermediate Lean objects and archives across Macs | Lake can record the build machine’s macOS version in these files. They are outside the manifest. Compare the final verifier, host library and runtime on each target platform. |
 | The macOS practice app across machines | The Swift compiler and the macOS SDK come with Xcode and are not pinned. The manifest names both versions. A release signed with a developer identity will differ in its signature. |
 | The [Format 2 poll image](../deploy/container/README.md) | Its Debian packages are not pinned and its layers carry build times. Comparing two clean image builds remains open. |
 | The iOS and Android apps | They are not part of the check. |
