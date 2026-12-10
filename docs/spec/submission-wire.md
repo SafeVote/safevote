@@ -51,3 +51,11 @@ On success the JSON includes `check` set to `recorded`, the position, revision a
 4. Lean checks the signed extension. One transaction stores the new SVA1 and the note for that slot. Concurrent identical requests return the first committed history even if another signature set was also valid.
 
 This small synthetic store keeps every complete history. It assumes a single durable database, without rollback or cloning. No voter receipt UI, external archive, election clock or independent witness service is implied. [The Quint model](../../specs/README.md#format-2-recording) states the safety assumptions.
+
+## Freeze before closing
+
+Call `store.freeze(expected)` with the size and root the operator intends to close. Lean checks the current history. A write transaction then rechecks those bytes and refuses any pending reservation. If a new entry committed, refresh the head. If a witness is outstanding, finish that reservation before retrying. Do not discard it.
+
+After a successful freeze, a new ballot or credential change fails with `recording-frozen`. An exact committed retry can still retrieve its original evidence. Freezing the same head again returns the same verified history, even after reopening SQLite. Send those bytes to the [close commands](tally-wire.md#from-witnessed-admissions-to-a-final-packet).
+
+The [Quint model](../../specs/freeze.qnt) treats SQLite write transactions as atomic. The [store tests](../../tests/test_recording_store.ts) check a pending signature, a stale head, a competing signature after freeze, reopening and a valid new ballot after a zero-turnout freeze. This local stop does not enforce election time, protect against restoring an older database or persist the subsequent signatures.

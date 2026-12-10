@@ -127,7 +127,11 @@ try {
       throw Error("missing signer");
     }),
   ]);
+  await assert.rejects(b.freeze(prior), /recording-pending/);
   const fast = await b.record(prior, submission, witness);
+  await assert.rejects(b.freeze(prior), /stale-head/);
+  const final = await b.head();
+  assert.deepEqual(await b.freeze(final), final);
   release.resolve();
   assert.deepEqual(await slow, fast);
   assert(fast.history.equals(changedEvidence));
@@ -135,6 +139,21 @@ try {
   assert.equal((await a.head()).size, 13);
   a.close();
   b.close();
+  const reopened = await openRecordingStore(race, pins);
+  assert.deepEqual(await reopened.freeze(final), final);
+  assert.deepEqual(await reopened.record(prior, submission, unexpected), fast);
+  await assert.rejects(
+    reopened.reissue(final, Buffer.from([1]), Buffer.from([2]), unexpected),
+    /recording-frozen/,
+  );
+  reopened.close();
+
+  // A valid submission arriving after freeze cannot even request a signature.
+  const empty = await openRecordingStore(join(dir, "empty.sqlite"), pins, evidence);
+  assert.deepEqual(await empty.freeze(prior), prior);
+  await assert.rejects(empty.record(prior, submission, unexpected), /recording-frozen/);
+  assert.equal(await empty.resume(unexpected), undefined);
+  empty.close();
   console.log(
     "Format 2 recording recovered from two process exits and a transaction failure. Racing writers returned the original witnessed history.",
   );

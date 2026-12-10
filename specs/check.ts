@@ -18,6 +18,7 @@ const path = join(homedir(), ".elan", "bin") + delimiter + (process.env["PATH"] 
 /** A step relation of one model, what is true of it, and the instances it is checked on. */
 type Relation = {
   file: string;
+  init?: string;
   step: string;
   /** Invariants that hold in every reachable state. */
   holds: readonly string[];
@@ -133,6 +134,20 @@ const recording = [
   "witnessedPrefix",
 ];
 const relations: Relation[] = [
+  {
+    file: "freeze",
+    init: "initFreeze",
+    step: "stepFreeze",
+    holds: [
+      ...recording,
+      "frozenForever",
+      "verifiedHeadOnly",
+      "frozenEvidenceFixed",
+      "exactWhenFrozen",
+    ],
+    simulate: ["freeze", 1000, 40],
+    enumerate: ["freeze"],
+  },
   {
     file: "reissue",
     step: "stepReissue",
@@ -361,6 +376,7 @@ const relations: Relation[] = [
 ];
 const tests = [
   ["recording", "recording"],
+  ["freeze", "freeze"],
   ["reissue", "reissue"],
   ["intake", "intake"],
   ["hosted", "hosted"],
@@ -376,6 +392,7 @@ const files = [
   "witness",
   "handoff",
   "recording",
+  "freeze",
   "reissue",
 ];
 /** Proved for every value of the constants of `witnessGeneral`, by proofs/witness.lean. */
@@ -424,16 +441,18 @@ for (const [file, main] of relation === undefined ? tests : [])
       "typescript",
       "--main",
       main,
-      // The reissue module imports the existing recording scenarios.
+      // Both of these modules also import the original recording scenarios.
+      ...(file === "freeze" ? ["--match", "^freeze.*Test$"] : []),
       ...(file === "reissue"
         ? ["--match", "^(voteAgain|amendmentWins|ballotWins)Test$", "--seed", "0x5afe"]
         : []),
     ],
     /\d+ passing/,
   );
-for (const { file, step, holds, reaches = [], simulate, enumerate } of relations) {
+for (const { file, init, step, holds, reaches = [], simulate, enumerate } of relations) {
   if (relation !== undefined && relation !== step) continue;
   const model = file + ".qnt";
+  const start = init ? ["--init", init] : [];
   if (!verify) {
     if (simulate === undefined || holds.length === 0) continue;
     const [main, samples, steps] = simulate;
@@ -447,6 +466,7 @@ for (const { file, step, holds, reaches = [], simulate, enumerate } of relations
         "typescript",
         "--main",
         main,
+        ...start,
         "--step",
         step,
         "--max-samples",
@@ -463,7 +483,7 @@ for (const { file, step, holds, reaches = [], simulate, enumerate } of relations
     continue;
   }
   for (const main of enumerate) {
-    const veil = ["verify", model, "--backend", "veil", "--main", main, "--step", step];
+    const veil = ["verify", model, "--backend", "veil", "--main", main, ...start, "--step", step];
     if (holds.length > 0)
       check(
         file,

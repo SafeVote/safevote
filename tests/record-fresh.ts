@@ -340,7 +340,9 @@ export async function runFreshRecording(f: FreshRecording): Promise<void> {
         assert.equal(receipt["position"], index === 2 ? 10 : 7 + index);
         assert.equal(receipt["tracker"], Buffer.from(draft.tracker).toString("hex"));
       }
-      await recount(page, f, final.history);
+      const frozen = await store.freeze(final);
+      assert.deepEqual(await other.record(initial, a, blocked), first);
+      await recount(page, f, frozen.history);
       assert.equal(diagnostics, 0);
     } finally {
       store.close();

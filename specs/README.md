@@ -17,6 +17,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | Model | Code it describes | Left out |
 | --- | --- | --- |
 | [recording.qnt](recording.qnt) | [Format 2 local recording](../remote/format2/store.ts), including reservation before signing, optimistic head checks, recovery and exact retries | Authentication and byte checks are Lean verdicts. Storage rollback, witness equivocation, clock policy and liveness are outside the model. |
+| [freeze.qnt](freeze.qnt) | [RecordingStore.freeze](../remote/format2/store.ts), the reservation check in the write transaction and retries across freeze | One coordinator. The verified head is an exact prefix. Storage rollback and publication are outside the model. |
 | [reissue.qnt](reissue.qnt) | The [recording store](../remote/format2/store.ts) when a ballot races a signed credential change, with the [reissue admission rule](../SafeVote/Format2/Admission.lean) | One handle and at most one replacement. The model assumes valid issuer and reviewer signatures and omits counting. |
 | [verifier.qnt](verifier.qnt) | `nextRevision`, `replace`, `Board.admit` and `Board.status` in [Recount.lean](../SafeVote/Box/Recount.lean), `ticket` in [Protocol.lean](../SafeVote/Box/Protocol.lean) | Cryptography. A signature or proof is valid or it is not. |
 | [admission.qnt](admission.qnt) | The checks of `accept` in [remote/intake.ts](../remote/intake.ts), as pure functions in the code's order | |
@@ -30,6 +31,7 @@ Each file opens with the code it follows and the abstraction it makes. The failu
 | Model | Failure actions |
 | --- | --- |
 | recording | Two workers competing for the same head, identical and rival submissions, stale requests, lost or malformed witness replies, restart and a lost answer after commit. |
+| freeze | The coordinator may stop or be overtaken by a reservation or commit after inspecting the head. Proposals can finish after freeze. A restart loses the pending head check but keeps the freeze. |
 | reissue | Either worker can reserve first. A key change can overtake an old proposal, a worker can crash after reservation, and both old ballots and amendments can arrive again after the key changes. |
 | intake | A request that arrives twice or while another is at the verifier, a lost reply followed by a retry, a restart that drops the requests in flight, an export that stops after the frozen flag commits, the clock passing the deadline, a clock that steps back. Outside the assumptions: a database file restored to an earlier state. |
 | hosted | Two workers on one slot with different signatures, a worker that stops between any two calls, an archive write whose reply is lost, a retry at any point, a clock that steps back. Outside the assumptions: a primary restored without rows, an archive that loses objects, both together. |
@@ -52,6 +54,12 @@ The [Lean transition](../SafeVote/Format2/Recording.lean) establishes the conten
 | `stableRetry` | An exact retry gets the originally committed result, even with an old expected head. |
 
 Run `node specs/check.ts verify recording step` after installing Veil. Run `make check-submission` to exercise [the SQLite implementation](../tests/test_recording_store.ts) with actual signed evidence. There is no timeout that silently abandons a reservation. A missing witness can stall recording. Safety and progress are separate questions.
+
+### Freezing the recording store
+
+The [freeze model](freeze.qnt) adds one coordinator to the two recording workers. The coordinator checks the expected head before acquiring the write lock. A worker may reserve a slot or commit in the meantime. The coordinator must check the same head again under lock and refuse a pending slot. A repeated freeze of the same head succeeds. An exact retry still gets the original signed result, even if its proposal started before the freeze. The [SQLite tests](../tests/test_recording_store.ts) exercise these boundaries.
+
+In addition to the seven recording invariants, `verifiedHeadOnly` compares every successful freeze with the head inspected earlier. `frozenForever` checks that the latch survives restarts. `frozenEvidenceFixed` keeps the exact prefix and stored replies fixed with no pending slot. `exactWhenFrozen` checks that only recorded packets can get a response. A freeze stops admission in this store. It does not issue the signed voting or canvass closes. Run `node specs/check.ts freeze` and `node specs/check.ts verify freeze stepFreeze`.
 
 ### Credential replacement during recording
 
@@ -122,7 +130,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The counts are from one run of each.
 
-All eight files typecheck. The 69 scenario tests cover 4 for recording, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 25 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All nine files typecheck. The 72 scenario tests cover 4 for recording, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 25 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -131,6 +139,7 @@ Random walks from a fixed seed. None violated an invariant.
 | Instance | Relation | Walks | Steps | Invariants |
 | --- | --- | --- | --- | --- |
 | `recording` | `step` | 1000 | 40 | 7 |
+| `freeze` | `stepFreeze` | 1000 | 40 | 11 |
 | `reissue` | `stepReissue` | 1000 | 50 | 11 |
 | `intake` | `step` | 5000 | 30 | 13 |
 | `intake` | `stepSkew` | 3000 | 30 | 13 |
@@ -140,13 +149,14 @@ Random walks from a fixed seed. None violated an invariant.
 | `handoff` | `step` | 200 | 40 | 16 |
 | `handoff` | Seven fault relations | 40 each | 40 | Those that hold under each |
 
-Recording and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
+Recording, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
 
 ### Every state at a bound
 
 | Instance | Relation | States | Invariants that hold |
 | --- | --- | --- | --- |
 | `recording` | `step` | 5,243 | All 7 |
+| `freeze` | `stepFreeze` | 26,281 | All 11 |
 | `reissue` | `stepReissue` | 43,038 | All 11 |
 | `intakeSmall` | `step` | 557,792 | All 13 |
 | `intakeSmall` | `stepSkew` | 1,763,232 | All 13 |

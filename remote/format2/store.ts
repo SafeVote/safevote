@@ -18,6 +18,8 @@ import {
 export type Witness = (checkpoint: Buffer) => Promise<Uint8Array>;
 export interface RecordingStore {
   head(): Promise<Head & { history: Buffer }>;
+  /** Stop new reservations at the exact verified head, even after restart. */
+  freeze(expected: Head): Promise<Head & { history: Buffer }>;
   record(expected: Head, submission: Uint8Array, witness: Witness): Promise<Recording>;
   reissue(
     expected: Head,
@@ -41,6 +43,9 @@ const schema = `
   ) STRICT;
   CREATE TABLE history (
     size INTEGER PRIMARY KEY, root TEXT NOT NULL, history BLOB NOT NULL
+  ) STRICT;
+  CREATE TABLE frozen (
+    id INTEGER PRIMARY KEY CHECK(id=1), size INTEGER NOT NULL REFERENCES history(size), root TEXT NOT NULL
   ) STRICT;
   CREATE TABLE slots (
     position INTEGER PRIMARY KEY REFERENCES history(size),
@@ -68,6 +73,7 @@ function store(db: DatabaseSync, pins: Pins): RecordingStore {
   const at = statement<Snapshot>(db, "SELECT * FROM history WHERE size=?");
   const existing = statement<Slot>(db, "SELECT * FROM slots WHERE payload=? AND credential=?");
   const pending = statement<Slot>(db, "SELECT * FROM slots WHERE note IS NULL");
+  const frozen = statement<Head>(db, "SELECT size, root FROM frozen WHERE id=1");
   const current = () => {
     const row = latest.get();
     if (!row) throw Error("missing-history");
@@ -79,6 +85,23 @@ function store(db: DatabaseSync, pins: Pins): RecordingStore {
     const checked = await verifyHead(pins, history);
     if (!same(checked, row)) throw Error("damaged-history");
     return { ...checked, history };
+  }
+  // Verify outside the write transaction. The same lock protects the
+  // head comparison, reservation check and permanent freeze.
+  async function freeze(expected: Head) {
+    const target = { size: expected.size, root: expected.root };
+    const checked = await head();
+    if (!same(checked, target)) throw Error("stale-head");
+    return atomic(db, () => {
+      const row = current();
+      if (!same(row, checked) || !checked.history.equals(row.history)) throw Error("stale-head");
+      if (pending.get()) throw Error("recording-pending");
+      const prior = frozen.get();
+      if (prior) {
+        if (!same(prior, checked)) throw Error("damaged-history");
+      } else db.prepare("INSERT INTO frozen VALUES(1,?,?)").run(checked.size, checked.root);
+      return checked;
+    });
   }
   // Empty credential denotes a ballot. A reissue is identified by both
   // its signed body and its nonempty credential. Both compete for one slot.
@@ -113,10 +136,18 @@ function store(db: DatabaseSync, pins: Pins): RecordingStore {
     credential: Buffer,
     witness: Witness,
   ): Promise<Recording | Reissued> {
-    const prior = existing.get(payload, credential);
-    if (prior?.note) return replay(prior);
-    const before = current();
-    if (!same(expected, before)) throw Error("stale-head");
+    // Read the receipt, freeze and head in one snapshot. A commit between
+    // separate reads could make an exact retry look like a stale proposal.
+    const snapshot = atomic(db, () => {
+      const prior = existing.get(payload, credential);
+      if (prior?.note) return prior;
+      if (frozen.get()) throw Error("recording-frozen");
+      const row = current();
+      if (!same(expected, row)) throw Error("stale-head");
+      return row;
+    });
+    if ("payload" in snapshot) return replay(snapshot);
+    const before = snapshot;
     const history = Buffer.from(before.history);
     const proposal = credential.length
       ? await proposeReissue(pins, history, payload, credential)
@@ -126,6 +157,7 @@ function store(db: DatabaseSync, pins: Pins): RecordingStore {
     const saved = atomic(db, () => {
       const previous = existing.get(payload, credential);
       if (previous?.note) return previous;
+      if (frozen.get()) throw Error("recording-frozen");
       if (!same(before, current())) throw Error("stale-head");
       if (previous) {
         if (previous.position !== before.size) throw Error("damaged-history");
@@ -177,6 +209,7 @@ function store(db: DatabaseSync, pins: Pins): RecordingStore {
   }
   return {
     head,
+    freeze,
     async record(expected, submission, witness) {
       if (submission.byteLength > 16 * 1024 * 1024) throw Error("limits.exceeded");
       const result = await append(expected, Buffer.from(submission), Buffer.alloc(0), witness);
