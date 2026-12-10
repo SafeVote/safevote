@@ -494,7 +494,12 @@ account. Ordinary refresh shares the pins, handle and credential.
 strict extension and different authenticated credential IDs. Its success
 carries proofs of both conditions. Neither operation issues credentials. The
 compiled test accepts equal and amended histories, rejects reversal and
-refuses old selections after amendment. No theorem guarantees freshness
+refuses old selections after amendment. The separate `checkReissue` case
+in [AuthenticatedDraft](../tests/AuthenticatedDraft.lean) checks signed
+histories of seven and eight entries. It rejects swapped credentials,
+rollback and unchanged credentials, checks the new presentation byte for
+byte and refuses an old answer with `ballot.state`.
+No theorem guarantees freshness
 of an external source or that the host requested a refresh.
 
 [PresentedMarks](../SafeVote/Format2/PresentedMarks.lean) connects the

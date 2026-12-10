@@ -89,12 +89,14 @@ class SyntheticDrafts:
         outputs = [c.POINTER(c.c_void_p), c.POINTER(c.c_size_t)]
         lib.safevote_draft_present_v1.argtypes = field * 5 + outputs
         lib.safevote_draft_refresh_v1.argtypes = field * 6 + outputs
+        lib.safevote_draft_reissue_v1.argtypes = field * 7 + outputs
         lib.safevote_draft_begin_v1.argtypes = field * 7 + [c.POINTER(c.c_void_p)] + outputs
         lib.safevote_draft_select_v1.argtypes = lib.safevote_draft_begin_v1.argtypes
         lib.safevote_draft_finish_v1.argtypes = [c.c_void_p] + field * 4 + outputs
         lib.safevote_draft_cancel_v1.argtypes = [c.c_void_p] + outputs
         for fn in (lib.safevote_draft_present_v1, lib.safevote_draft_refresh_v1,
-                   lib.safevote_draft_begin_v1, lib.safevote_draft_select_v1,
+                   lib.safevote_draft_reissue_v1, lib.safevote_draft_begin_v1,
+                   lib.safevote_draft_select_v1,
                    lib.safevote_draft_finish_v1, lib.safevote_draft_cancel_v1):
             fn.restype = c.c_int
         lib.safevote_draft_free_v1.argtypes = [c.c_void_p]
@@ -115,6 +117,18 @@ class SyntheticDrafts:
         """
         args = _fields(definition_pin, election_code, handle, credential, evidence, next_evidence)
         return self._client._call(self._client._lib.safevote_draft_refresh_v1, *args)
+
+    def check_reissue(self, definition_pin: bytes, election_code: bytes, handle: bytes,
+                      credential: bytes, evidence: bytes, next_evidence: bytes,
+                      replacement: bytes) -> bytes:
+        """Verify a changed credential in a strictly longer witnessed history.
+
+        Return the replacement ballot JSON or raw refusal bytes. Discard the
+        previous review and ask for fresh choices before preparing a new one.
+        """
+        args = _fields(definition_pin, election_code, handle, credential, evidence,
+                       next_evidence, replacement)
+        return self._client._call(self._client._lib.safevote_draft_reissue_v1, *args)
 
     def begin(self, definition_pin: bytes, election_code: bytes, handle: bytes,
               credential: bytes, seed: bytes, choices: bytes, evidence: bytes) -> Union[Draft, bytes]:

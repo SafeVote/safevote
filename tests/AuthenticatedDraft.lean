@@ -20,12 +20,12 @@ private def digest (b : Bytes) : IO Digest := do
 
 private def seed : Nonce.Seed := ⟨⟨Array.replicate 32 2⟩, by simp [ByteArray.size]⟩
 
-private def fixture (path : String) : IO (Nat → Bytes) := do
+private def fixture (path : String) (minimum : Nat := 64) : IO (Nat → Bytes) := do
   let lines ← IO.FS.lines path
   let fields ← lines.mapM fun s => do
     let some bytes := Log.readBase64 s.toUTF8 | throw (IO.userError "bad fixture encoding")
     pure bytes
-  unless fields.size ≥ 64 do throw (IO.userError "missing amended audit evidence")
+  unless fields.size ≥ minimum do throw (IO.userError "missing signed fixture fields")
   return fun i : Nat => fields[i]!
 
 private def named (state : Digest) (style contest : String) (selected : List String) : Bytes :=
@@ -69,7 +69,28 @@ private def checkMeasure (raw : Bytes) (title : String) (first second : Nat) : I
       yes.getObjValD "id" == .str "yes" && yes.getObjValD "canonicalIndex" == Lean.toJson second do
     throw (IO.userError "presentation differs from signed amendment")
 
+private def checkReissue : IO Unit := do
+  let f ← fixture "tests/fixtures/practice-reissue.txt" 7
+  let pin ← digest (f 0)
+  let code ← digest (f 1)
+  let voter ← digest (f 2)
+  let old ← unwrap (AdmissionReport.verify .test pin code (← unwrap (AdmissionWire.read (f 5))))
+  let next ← unwrap (AdmissionReport.verify .test pin code (← unwrap (AdmissionWire.read (f 6))))
+  let before ← unwrap (AuthenticatedDraft.authorize old voter (f 3))
+  let after ← unwrap (AuthenticatedDraft.authorize next voter (f 4))
+  refused (AuthenticatedDraft.authorize next voter (f 3)) "row.body-digest"
+  refused (AuthenticatedDraft.authorize old voter (f 4)) "row.body-digest"
+  refused (DraftRefresh.replacementView before before) "ballot.credential"
+  refused (DraftRefresh.replacementView after before) "log.consistency"
+  let changed ← unwrap (DraftRefresh.replacementView before after)
+  unless changed.val == (← unwrap (DraftPresentation.render after)) do
+    throw (IO.userError "wrong replacement ballot")
+  let shown ← unwrap (DraftPresentation.render before)
+  let answer ← unwrap (DraftSelection.read (selections shown [("city", ["yes"])]))
+  refused (DraftSelection.packet after answer) "ballot.state"
+
 def main : IO Unit := do
+  checkReissue
   checkOrdering
   let f ← fixture "tests/fixtures/amended-audit.txt"
   let pin ← digest (f 1)

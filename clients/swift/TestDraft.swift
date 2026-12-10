@@ -56,6 +56,22 @@ extension SafeVote {
             }
         }
 
+        /// Check a replacement public credential against a strictly longer
+        /// witnessed history for the same account. Clear old choices and reviews.
+        /// Returns the new ballot presentation or a refusal, without changing any key.
+        public static func checkReissue(definitionPin: Data, electionCode: Data, handle: Data,
+                                   credential: Data, evidence: Data, nextEvidence: Data,
+                                   replacement: Data) throws -> Data {
+            let fields = [definitionPin, electionCode, handle, credential, evidence, nextEvidence, replacement]
+            return try call(fields) { b, output, count in
+                safevote_draft_reissue_v1(
+                    b[0].baseAddress, b[0].count, b[1].baseAddress, b[1].count,
+                    b[2].baseAddress, b[2].count, b[3].baseAddress, b[3].count,
+                    b[4].baseAddress, b[4].count, b[5].baseAddress, b[5].count,
+                    b[6].baseAddress, b[6].count, output, count)
+            }
+        }
+
         /// Supply authenticated pins, fresh private entropy, named CBOR choices
         /// and the current SVA1 prefix. Sign only signingInput after review.
         public static func begin(definitionPin: Data, electionCode: Data, handle: Data,

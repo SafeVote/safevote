@@ -17,6 +17,7 @@ BEGIN = ("pin", "code", "handle", "credential", "seed", "choices", "evidence")
 SELECT = ("pin", "code", "handle", "credential", "seed", "selection", "evidence")
 PRESENT = ("pin", "code", "handle", "credential", "evidence")
 REFRESH = PRESENT + ("nextEvidence",)
+REISSUE = REFRESH + ("replacement",)
 FINISH = ("pin", "code", "evidence", "signature")
 ARGUMENT, TOO_LARGE = 1, 2
 CONSUMED = b"refuse session.consumed"
@@ -25,26 +26,31 @@ CONSUMED = b"refuse session.consumed"
 def fixture():
     # No fixture data in process arguments, environment variables or files.
     source = b"""
-import {amendmentPractice, draftFixture} from "./tests/draft-fixture.ts";
+import {amendmentPractice, draftFixture, reissuePractice} from "./tests/draft-fixture.ts";
 const changed = amendmentPractice();
 const frames = {...draftFixture(), quietHandle: changed.handle, quietCredential: changed.credential,
                 before: changed.evidence, after: changed.next};
-const fields = Object.entries(frames).map(([k, b]) => [k, b.toString("base64")]);
-process.stdout.write(JSON.stringify(Object.fromEntries(fields)));
+const encode = (sample) =>
+  Object.fromEntries(Object.entries(sample).map(([k, b]) => [k, b.toString("base64")]));
+process.stdout.write(JSON.stringify([encode(frames), encode(reissuePractice())]));
 """
     raw = subprocess.check_output(["node", "--input-type=module"], cwd=ROOT, input=source)
-    return {name: base64.b64decode(value, validate=True) for name, value in json.loads(raw).items()}
+    return [{name: base64.b64decode(value, validate=True) for name, value in sample.items()}
+            for sample in json.loads(raw)]
 
 
 class NativeDraft(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.f = fixture()
+        cls.f, cls.reissue = fixture()
+        cls.reissue["credential"] = cls.reissue.pop("oldCredential")
+        cls.reissue["replacement"] = cls.reissue.pop("newCredential")
         cls.f["nextEvidence"] = cls.f["evidence"]
         cls.lib = c.CDLL(str(LIB))
         for name, args in [
             ("present", [P, N] * len(PRESENT)),
             ("refresh", [P, N] * len(REFRESH)),
+            ("reissue", [P, N] * len(REISSUE)),
             ("begin", [P, N] * len(BEGIN) + [c.POINTER(P)]),
             ("select", [P, N] * len(SELECT) + [c.POINTER(P)]),
             ("finish", [P] + [P, N] * len(FINISH)),
@@ -55,10 +61,11 @@ class NativeDraft(unittest.TestCase):
         for fn in [cls.lib.safevote_draft_free_v1, cls.lib.safevote_free_v1]:
             fn.argtypes, fn.restype = [P], None
 
-    def arguments(self, names, **changes):
+    def arguments(self, names, source=None, **changes):
+        source = self.f if source is None else source
         args = []
         for name in names:
-            data = changes.get(name, self.f[name])
+            data = changes.get(name, source[name])
             args.extend((data, len(data)) if data is not None else (None, 1))
         return args
 
@@ -156,6 +163,49 @@ class NativeDraft(unittest.TestCase):
         self.assertTrue(self.reply(refresh, *forward) == new, "wrong amended presentation")
         rollback = self.arguments(REFRESH, **account, evidence=after, nextEvidence=before)
         self.assertTrue(self.reply(refresh, *rollback) == b"refuse log.consistency")
+
+    def test_reissue(self):
+        f = self.reissue
+        reissue = self.lib.safevote_draft_reissue_v1
+        before, after = f["evidence"], f["nextEvidence"]
+        old, new = f["credential"], f["replacement"]
+        next_args = self.arguments(PRESENT, f, evidence=after, credential=new)
+        expected = self.reply(self.lib.safevote_draft_present_v1, *next_args)
+        self.assertTrue(expected.startswith(b"{"))
+        self.assertTrue(self.reply(reissue, *self.arguments(REISSUE, f)) == expected,
+                        "wrong replacement presentation")
+        # Ordinary refresh cannot silently switch credentials.
+        same = self.reply(self.lib.safevote_draft_refresh_v1, *self.arguments(REFRESH, f))
+        self.assertTrue(same == b"refuse row.body-digest")
+        for changes, reason in [
+            (dict(nextEvidence=before, replacement=old), b"ballot.credential"),
+            (dict(evidence=after, nextEvidence=before, credential=new, replacement=old),
+             b"log.consistency"),
+            (dict(credential=new), b"row.body-digest"),
+            (dict(replacement=old), b"row.body-digest"),
+            (dict(replacement=self.f["credential"]), b"row.body-digest"),
+            (dict(nextEvidence=b""), b"invalid-wire"),
+        ]:
+            with self.subTest(reason=reason):
+                args = self.arguments(REISSUE, f, **changes)
+                self.assertTrue(self.reply(reissue, *args) == b"refuse " + reason)
+
+    def test_reissue_bounds(self):
+        f = self.reissue
+        reissue = self.lib.safevote_draft_reissue_v1
+        for field, cap in [("credential", 1 << 20), ("replacement", 1 << 20),
+                           ("evidence", 16 << 20), ("nextEvidence", 16 << 20)]:
+            with self.subTest(field=field):
+                self.reply(reissue, *self.arguments(REISSUE, f, **{field: None}), status=ARGUMENT)
+                args = self.arguments(REISSUE, f, **{field: bytes(cap + 1)})
+                self.reply(reissue, *args, status=TOO_LARGE)
+        args = self.arguments(REISSUE, f, replacement=bytes(1 << 20))
+        self.assertTrue(self.reply(reissue, *args) == b"refuse row.body-digest")
+        # A null, zero-length replacement on an unchanged prefix must still
+        # be checked as a reissue, even though ordinary refresh would succeed.
+        prefix = self.arguments(REFRESH, f, nextEvidence=f["evidence"])
+        self.assertTrue(self.reply(reissue, *prefix, None, 0) == b"refuse row.body-digest")
+        self.assertEqual(reissue(*self.arguments(REISSUE, f), None, None), ARGUMENT)
 
     def test_selection(self):
         # Both private input formats must produce exactly the signed candidate.

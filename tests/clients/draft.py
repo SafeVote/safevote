@@ -20,6 +20,7 @@ def frame():
 (pin, code, handle, credential, seed, choices, evidence, signature, review, submission,
  changed, presentation, selection, stale_selection,
  quiet, key, before, after) = (frame() for _ in range(18))
+(reissue_pin, reissue_code, voter, old_key, new_key, prior, later) = (frame() for _ in range(7))
 assert not sys.stdin.buffer.read(1)
 api = SyntheticDrafts(sys.argv[1])
 spent = b"refuse session.consumed"
@@ -49,6 +50,13 @@ assert api.refresh(pin, code, quiet, key, before, after) == amended
 assert api.refresh(pin, code, quiet, key, after, before) == b"refuse log.consistency"
 assert api.refresh(pin, code, handle, credential, evidence, evidence) == presentation
 assert api.refresh(pin, code, handle, credential, evidence, changed) == b"refuse ballot.replacement"
+account = (reissue_pin, reissue_code, voter)
+replacement = api.present(*account, new_key, later)
+assert replacement.startswith(b"{")
+assert api.check_reissue(*account, old_key, prior, later, new_key) == replacement
+assert api.check_reissue(*account, new_key, later, prior, old_key) == b"refuse log.consistency"
+assert api.check_reissue(*account, old_key, prior, later, old_key) == b"refuse row.body-digest"
+assert api.check_reissue(*account, old_key, prior, prior, old_key) == b"refuse ballot.credential"
 try:
     api.present(pin, code, handle[:-1], credential, evidence)
 except ValueError:

@@ -43,6 +43,20 @@ int safevote_draft_refresh_v1(const uint8_t *definition_pin, size_t definition_p
                               const uint8_t *next_evidence, size_t next_evidence_len,
                               uint8_t **response, size_t *response_len);
 
+/* Explicit credential change for the same handle. Require a strictly
+   longer witnessed history and a different authorized public credential
+   body (at most 1 MiB). The two evidence packets have independent 16 MiB
+   limits. Same presentation and ownership as refresh. Never transfers
+   marks, keys or a pending review. */
+int safevote_draft_reissue_v1(const uint8_t *definition_pin, size_t definition_pin_len,
+                              const uint8_t *election_code, size_t election_code_len,
+                              const uint8_t *handle, size_t handle_len,
+                              const uint8_t *credential, size_t credential_len,
+                              const uint8_t *evidence, size_t evidence_len,
+                              const uint8_t *next_evidence, size_t next_evidence_len,
+                              const uint8_t *replacement, size_t replacement_len,
+                              uint8_t **response, size_t *response_len);
+
 /* A successful review also sets *draft to an owned opaque handle. All other
    begin or select outcomes leave *draft NULL. Supply distinct output slots.
    Review replies are "SVP1" + 32 tracker bytes + the exact signing input. */

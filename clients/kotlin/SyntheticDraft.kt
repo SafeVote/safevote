@@ -36,6 +36,21 @@ class SyntheticDraft private constructor() {
             credential: ByteArray, evidence: ByteArray, nextEvidence: ByteArray): ByteArray
 
         /**
+         * Check a replacement public credential against a strictly longer
+         * witnessed history for the same account. Clear old choices and reviews.
+         * Returns the new ballot presentation or a refusal, without changing any key.
+         */
+        fun checkReissue(definitionPin: ByteArray, electionCode: ByteArray, handle: ByteArray,
+                    credential: ByteArray, evidence: ByteArray, nextEvidence: ByteArray,
+                    replacement: ByteArray): ByteArray =
+            reissueNative(definitionPin, electionCode, handle, credential, evidence, nextEvidence, replacement)
+
+        @JvmStatic
+        private external fun reissueNative(pin: ByteArray, code: ByteArray, handle: ByteArray,
+            credential: ByteArray, evidence: ByteArray, nextEvidence: ByteArray,
+            replacement: ByteArray): ByteArray
+
+        /**
          * On refusal return the original UTF-8 "refuse <code>" without invoking review.
          * Otherwise inspect the SVP1 bytes and sign only after review. The callback
          * owns the session for its duration, including any work on another thread.

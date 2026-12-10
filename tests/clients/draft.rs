@@ -18,6 +18,8 @@ fn main() {
     let [pin, code, handle, credential, seed, choices, evidence,
          signature, review, submission, changed, presentation,
          selection, stale_selection, quiet, key, before, after] = std::array::from_fn(|_| frame());
+    let [reissue_pin, reissue_code, voter, old_key, new_key, prior, later] =
+        std::array::from_fn(|_| frame());
     assert!(input.read(&mut [0]).unwrap() == 0);
     let array = |data: Vec<u8>| -> [u8; 32] {
         data.try_into().unwrap_or_else(|_| panic!("wrong fixture width"))
@@ -36,6 +38,17 @@ fn main() {
     let refresh = |next: &[u8]| draft::refresh(&pin, &code, &handle, &credential, &evidence, next);
     assert!(refresh(&evidence).unwrap() == presentation);
     assert!(refresh(&changed).unwrap() == b"refuse ballot.replacement");
+    let (reissue_pin, reissue_code, voter) = (array(reissue_pin), array(reissue_code), array(voter));
+    let replacement = draft::present(&reissue_pin, &reissue_code, &voter, &new_key, &later).unwrap();
+    assert!(replacement.starts_with(b"{"));
+    let check = |credential: &[u8], first: &[u8], second: &[u8], replacement: &[u8]| {
+        draft::check_reissue(&reissue_pin, &reissue_code, &voter, credential, first, second, replacement)
+            .unwrap()
+    };
+    assert!(check(&old_key, &prior, &later, &new_key) == replacement);
+    assert!(check(&new_key, &later, &prior, &old_key) == b"refuse log.consistency");
+    assert!(check(&old_key, &prior, &later, &old_key) == b"refuse row.body-digest");
+    assert!(check(&old_key, &prior, &prior, &old_key) == b"refuse ballot.credential");
     let select = |bytes: &[u8]| draft::select(&pin, &code, &handle, &credential, &seed, bytes, &evidence);
     assert!(matches!(select(&stale_selection), Ok(Begin::Refused(r)) if r == b"refuse ballot.state"));
     assert!(matches!(select(&vec![0; 163841]), Err(2)));

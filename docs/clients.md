@@ -268,6 +268,16 @@ and requires the old entries to be an exact prefix. The call neither
 consumes nor updates a live draft. Cancel an obsolete draft and clear
 the selections on failure or change. Check freshness independently.
 
+For a [replacement voting key](spec/private-choices.md#explicit-credential-replacement),
+call `safevote_draft_reissue_v1` with the six refresh fields followed by
+the replacement public credential (at most 1 MiB). Swift and Kotlin call it
+`checkReissue`, Python and Rust use `check_reissue`. Lean requires a strict
+extension of the witnessed history and a different authorized credential ID
+for the same voter. The result is a refusal or the new presentation, with
+the same ownership as `present`. This call issues no key and transfers no
+draft. Discard the old review and selections, ask the voter to restart and
+begin a fresh session with the replacement credential and later evidence.
+
 Native callers can use `safevote_draft_select_v1` to prepare from the
 [interactive selection envelope](spec/private-choices.md#interactive-selection).
 It has the argument order and ownership rules of `safevote_draft_begin_v1`

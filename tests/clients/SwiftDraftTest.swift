@@ -1,4 +1,4 @@
-// Fourteen synthetic test fields arrive on stdin. No signing keys, file output
+// Synthetic test fields arrive on stdin. No signing keys, file output
 // or diagnostics containing packet bytes. Exit nonzero on any mismatch.
 import Foundation
 
@@ -36,7 +36,24 @@ struct SwiftDraftTest {
         let review = try next(), submission = try next(), changed = try next()
         let presentation = try next(), selection = try next(), staleSelection = try next()
         let quiet = try next(), key = try next(), before = try next(), after = try next()
+        let reissuePin = try next(), reissueCode = try next(), voter = try next()
+        let oldKey = try next(), newKey = try next(), oldHistory = try next(), newHistory = try next()
         try require(pos == input.count)
+        let expected = try Draft.present(definitionPin: reissuePin, electionCode: reissueCode,
+                                         handle: voter, credential: newKey, evidence: newHistory)
+        try require(expected.first == 0x7b)
+        func reissue(_ replacement: Data) throws -> Data {
+            try Draft.checkReissue(definitionPin: reissuePin, electionCode: reissueCode, handle: voter,
+                              credential: oldKey, evidence: oldHistory, nextEvidence: newHistory,
+                              replacement: replacement)
+        }
+        try require(try reissue(newKey) == expected)
+        try require(try reissue(oldKey) == Data("refuse row.body-digest".utf8))
+        try require(try Draft.checkReissue(definitionPin: reissuePin, electionCode: reissueCode, handle: voter,
+                                      credential: newKey, evidence: newHistory, nextEvidence: oldHistory,
+                                      replacement: oldKey) == Data("refuse log.consistency".utf8))
+        try transport(2) { _ = try reissue(Data(count: (1 << 20) + 1)) }
+
         let amended = try Draft.present(definitionPin: pin, electionCode: code, handle: quiet,
                                         credential: key, evidence: after)
         try require(amended.first == 0x7b)
