@@ -13,7 +13,7 @@ SafeVote has four interfaces: the voter site, the organizer site, the practice d
 [ui/session.ts](../ui/session.ts) defines the seam between logic and view. The logic of an interface is a session with three functions.
 
 - `state()` returns the state now.
-- `send(intent)` takes what the person asked for. Its promise resolves with the state once everything the intent set off has finished. It never rejects, because a failure is a state the person has to be shown.
+- `send(intent)` takes what the person asked for. Its promise resolves with the state once everything the intent set off has finished, or once the logic has put a question to the person, whose answer is an intent of its own. It never rejects, because a failure is a state the person has to be shown. An intent that the screen in view does not offer, or that arrives while another is being carried out, changes nothing.
 - `subscribe(listener)` reports every later state, including the ones in between such as "sending".
 
 **State** is what the person can see.
@@ -27,7 +27,7 @@ SafeVote has four interfaces: the voter site, the organizer site, the practice d
 Every state of an interface has the same few fields beside the screen's own.
 
 - `visit` counts the screens shown. A view starts a screen afresh when it changes and forgets what it kept for itself.
-- `busy` says that the controls are locked: an intent is being carried out, or a question waits for its answer.
+- `busy` says that the controls are locked because an intent is being carried out. An intent that puts a question stays in hand until the answer arrives, so a state can be busy and hold a question. Once `send` has resolved, a state is busy only while such a question waits.
 - A question is answered by one of two intents, to stay or to go ahead.
 - A problem names the field it is about. When the person changes that field, the view sends an intent that says so and the logic withdraws the problem. A view never hides a problem by itself, because the screen would then disagree with the state.
 - A failure that belongs to no field names the intent that failed. The view shows it beside the control that sends that intent, and at the top of the screen when that control is gone.
@@ -41,7 +41,7 @@ Every state of an interface has the same few fields beside the screen's own.
 
 ## Ports
 
-Whatever the logic needs from the platform is passed in when the session is created: the network, storage, the clock, randomness, the cryptographic library, the passkey vault, picked files, saving a file and the history of where the person has been. Each port is a small typed interface. The browser host implements the ports with `fetch`, site storage and the rest. A test implements them with fakes that record every call in order. Another platform implements them natively.
+Whatever the logic needs from the platform is passed in when the session is created: the network, storage, the clock, the cryptographic library, the passkey vault, picked files, saving a file, the history of where the person has been and a log for defects. The library draws its own randomness, so the logic handles none. Each port is a small typed interface. It asks for nothing that a host can decide by itself: the port that saves a file is told what the file is and returns the name it saved it under, and the vault names its own passkey. The browser host implements the ports with `fetch`, site storage and the rest. A test implements them with fakes that record every call in order. Another platform implements them natively. [The ports of the voter site](../remote/client/logic/ports.ts) are the example.
 
 ## Views
 
@@ -70,11 +70,13 @@ An interface that follows this structure looks like the voter site will:
 
 | Path | Holds |
 | --- | --- |
-| `remote/client/logic/` | The state, the intents, the ports and the session. `.ts` files only. |
+| `remote/client/logic/` | The state, the intents, the ports, the session and the table of what each screen may hold. `.ts` files only. |
 | `remote/client/view/` | One view per screen. |
 | `remote/client/fixtures.ts` | The sample states. |
 | `remote/client.tsx` | The browser host. |
 | `ui/storybook/stories/` | One story per shared component and per sample state. |
+
+The voter site has all of these but the host. Its page is still the client that was written before them, and `remote/client.tsx` holds that client until the page is moved onto the session.
 
 The linter holds the line, so `make check` fails when it is crossed.
 
@@ -85,11 +87,18 @@ The linter holds the line, so `make check` fails when it is crossed.
 
 | What is tested | Where | How |
 | --- | --- | --- |
-| Behaviour and security: what is saved before it is sent, what is checked before it is shown, what each failure leads to | Node tests of the logic with fake ports | Send intents, then compare the states and the recorded calls. No browser. |
+| Behaviour and security: what is saved before it is sent, what is checked before it is shown, what each failure leads to | Node tests of the logic with fake ports, in `make ui-test` | Send intents, then compare the states and the recorded calls. No browser. |
 | Every screen: it draws, passes the accessibility rules and fits a 320 px window | `make screens-test` | Each story is opened in a browser. |
 | The parts joined to real services | One or two browser journeys for each interface | The journey a person takes, start to finish. |
 
 A test of an interface asserts behaviour, security or accessibility. It does not assert wording, layout or colour, so the design can keep changing without tests being rewritten. Wording is reviewed in the catalogue and in the pictures.
+
+[The tests of the voter logic](../tests/voter/) show what the Node tests of an interface hold to.
+
+- A table in `logic/` says, as data, what each screen may hold, and one function returns what is wrong with a state by that table. Every state a session emits in any test is checked with it and must survive JSON unchanged.
+- The fakes plant a recognisable value for every secret. No state and no line of the log may contain one.
+- An intent that a screen does not offer changes nothing, and `send` resolves whatever fails. A seeded walk of random intents and failures checks both after every step.
+- One test runs the main journey with the real library against the real service in the same process.
 
 ## Pictures
 

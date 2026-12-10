@@ -11,7 +11,8 @@ export interface Session<State, Intent> {
   readonly state: () => State;
   /**
    * Takes one intent. The promise resolves with the state once everything the intent set off has
-   * finished. It never rejects, because a failure is a state the person has to be shown.
+   * finished, or once the session has put a question to the person, whose answer is an intent of
+   * its own. It never rejects, because a failure is a state the person has to be shown.
    */
   readonly send: (intent: Intent) => Promise<State>;
   /** Calls the listener with every later state. Returns the function that stops it. */
