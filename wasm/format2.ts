@@ -7,6 +7,7 @@ import {
   agreementReportResponse,
   MAX_AGREEMENT_REPORT_BYTES,
 } from "../clients/typescript/agreement-report-response.ts";
+import { MAX_REVIEW_BYTES, reviewResponse } from "../clients/typescript/review-response.ts";
 import { agreementResponse } from "../clients/typescript/agreement-response.ts";
 import {
   tallyLimit,
@@ -17,6 +18,7 @@ import {
 import {
   type AgreementKind,
   agreementInput,
+  reviewInput,
   packetInput,
   bounded,
   checkOperation,
@@ -138,6 +140,16 @@ export type Format2 = {
   verifyAgreementReport: Format2["verifyAgreement"];
   /** The same report for a pair of amended SVX1 records. */
   verifyAmendedAgreementReport: Format2["verifyAgreement"];
+  /** Compare two histories under the reviewer's own clock and optional source policy.
+   * A valid response can report that the review policy was not satisfied. */
+  verifyReview(
+    mode: "test" | "live",
+    definitionPin: Uint8Array,
+    electionCode: Uint8Array,
+    policy: Uint8Array,
+    left: Uint8Array,
+    right: Uint8Array,
+  ): Uint8Array;
   verifyRecorded(
     mode: "test" | "live",
     definitionPin: Uint8Array,
@@ -196,6 +208,7 @@ type Reactor = {
     address: number,
     length: number,
   ): number;
+  verify_review(this: void, mode: number, address: number, length: number): number;
   verify_agreement(this: void, mode: number, address: number, length: number): number;
   verify_amended_agreement(this: void, mode: number, address: number, length: number): number;
   verify_agreement_report(this: void, mode: number, address: number, length: number): number;
@@ -252,6 +265,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_receipt",
     "verify_recorded",
     "verify_extension",
+    "verify_review",
     "verify_agreement",
     "verify_amended_agreement",
     "verify_agreement_report",
@@ -352,6 +366,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_receipt,
     verify_recorded,
     verify_extension,
+    verify_review,
     verify_agreement,
     verify_amended_agreement,
     verify_agreement_report,
@@ -525,6 +540,13 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
           replyView(result, tallyLimit + 1).slice(),
           tallyShape(bytes.subarray(64)),
         );
+      });
+    },
+    verifyReview(mode, definitionPin, electionCode, policy, left, right) {
+      const { bytes, shape } = reviewInput(mode, definitionPin, electionCode, policy, left, right);
+      return withInput(bytes, (address, length) => {
+        const result = verify_review(mode === "test" ? 0 : 1, address, length);
+        return reviewResponse(replyView(result, MAX_REVIEW_BYTES + 1).slice(), shape);
       });
     },
     verifyAgreement: agreement("agreement"),

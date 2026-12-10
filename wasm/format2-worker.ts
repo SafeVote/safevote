@@ -4,6 +4,7 @@ import { canvassResponse, canvassShape } from "../clients/typescript/canvass-res
 import { admissionResponse, admissionShape } from "../clients/typescript/admission-response.ts";
 import { definitionResponse, definitionShape } from "../clients/typescript/definition-response.ts";
 import { agreementReportResponse } from "../clients/typescript/agreement-report-response.ts";
+import { reviewResponse } from "../clients/typescript/review-response.ts";
 import { agreementResponse } from "../clients/typescript/agreement-response.ts";
 import {
   amendedTallyShape,
@@ -30,6 +31,7 @@ import {
   receiptResult,
   type AgreementKind,
   agreementInput,
+  reviewInput,
   packetInput,
   recordedInput,
   extensionInput,
@@ -50,6 +52,7 @@ export type Job =
         | "recorded"
         | "extension"
         | "tally"
+        | "review"
         | AgreementKind
         | "definition"
         | "amended-ballot"
@@ -395,6 +398,13 @@ export async function createFormat2Worker(
       const bytes = packetInput(mode, definitionPin, electionCode, evidence);
       const shape = tallyShape(bytes.subarray(64));
       return request({ kind: "tally", mode, bytes }, (value) => tallyResponse(value, shape), [
+        bytes.buffer,
+      ]);
+    },
+    async verifyReview(mode, definitionPin, electionCode, policy, left, right) {
+      available();
+      const { bytes, shape } = reviewInput(mode, definitionPin, electionCode, policy, left, right);
+      return request({ kind: "review", mode, bytes }, (value) => reviewResponse(value, shape), [
         bytes.buffer,
       ]);
     },

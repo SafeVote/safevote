@@ -80,6 +80,11 @@ object SafeVote {
         return verifyAmendedAgreementReportNative(mode.code, definitionPin, electionCode, left, right)
     }
 
+    /** Apply an external SVR1 policy. Inspect "satisfied" even on a JSON reply. */
+    @JvmStatic fun verifyReview(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                                policy: ByteArray, left: ByteArray, right: ByteArray): ByteArray =
+        verifyReviewNative(mode.code, definitionPin, electionCode, policy, left, right)
+
     /** Replay both recordings. Equal logs are consistent. No freshness claim. */
     @JvmStatic fun verifyExtension(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
                                    earlier: ByteArray, later: ByteArray): ByteArray {
@@ -133,6 +138,10 @@ object SafeVote {
     @JvmStatic private external fun verifyAmendedAgreementReportNative(mode: Int, definitionPin: ByteArray,
                                                           electionCode: ByteArray, left: ByteArray,
                                                           right: ByteArray): ByteArray
+
+    @JvmStatic private external fun verifyReviewNative(mode: Int, definitionPin: ByteArray,
+                                                       electionCode: ByteArray, policy: ByteArray,
+                                                       left: ByteArray, right: ByteArray): ByteArray
 
     @JvmStatic private external fun verifyExtensionNative(mode: Int, definitionPin: ByteArray,
                                                           electionCode: ByteArray, earlier: ByteArray,

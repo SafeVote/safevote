@@ -9,6 +9,7 @@ import {
   verifyDefinition,
   verifyAmendedBallot,
   verifyTally,
+  verifyReview,
   verifyAgreement,
   verifyAgreementReport,
   verifyAmendedAgreementReport,
@@ -32,7 +33,24 @@ const admissions = process.env["SAFEVOTE_TEST_ADMISSIONS"];
 const canvass = process.env["SAFEVOTE_TEST_AMENDED_CANVASS"];
 const amendedTally = process.env["SAFEVOTE_TEST_AMENDED_TALLY"];
 const folder = rules ?? amended ?? admissions ?? canvass ?? amendedTally;
-if (folder !== undefined) {
+const review = process.env["SAFEVOTE_TEST_REVIEW"];
+if (review !== undefined) {
+  const read = (name: string): Buffer => readFileSync(join(review, name));
+  const pin = read("definition.bin"),
+    code = read("election.bin"),
+    policy = read("policy.bin");
+  const left = read("left.bin"),
+    right = read("right.bin");
+  assert.throws(
+    () => verifyReview(executable, "test", pin.subarray(1), code, policy, left, right),
+    RangeError,
+  );
+  assert.throws(
+    () => verifyReview(executable, "test", pin, code, policy.subarray(1), left, right),
+    RangeError,
+  );
+  process.stdout.write(verifyReview(executable, "test", pin, code, policy, left, right));
+} else if (folder !== undefined) {
   const read = (name: string): Buffer => readFileSync(join(folder, name));
   const verify =
     amendedTally !== undefined

@@ -89,6 +89,15 @@ unsafe extern "C" {
         right: *const u8, right_len: usize,
         output: *mut *mut u8, size: *mut usize,
     ) -> c_int;
+    fn safevote_verify_review_v1(
+        mode: u32,
+        definition_pin: *const u8, definition_pin_len: usize,
+        election_code: *const u8, election_code_len: usize,
+        policy: *const u8, policy_len: usize,
+        left: *const u8, left_len: usize,
+        right: *const u8, right_len: usize,
+        output: *mut *mut u8, size: *mut usize,
+    ) -> c_int;
     fn safevote_verify_extension_v1(
         mode: u32,
         definition_pin: *const u8, definition_pin_len: usize,
@@ -277,6 +286,33 @@ pub fn verify_amended_agreement_report(
     right: &[u8],
 ) -> Result<Vec<u8>, c_int> {
     verify_pair(mode, definition_pin, election_code, left, right, safevote_verify_amended_agreement_report_v1)
+}
+
+/// Apply an external SVR1 policy. Inspect "satisfied" even on a JSON reply.
+pub fn verify_review(
+    mode: Mode,
+    definition_pin: &[u8; 32],
+    election_code: &[u8; 32],
+    policy: &[u8],
+    left: &[u8],
+    right: &[u8],
+) -> Result<Vec<u8>, c_int> {
+    let mut output = ptr::null_mut();
+    let mut size = 0;
+    // SAFETY: all five inputs outlive this call and both output slots are writable.
+    let status = unsafe {
+        safevote_verify_review_v1(
+            mode.code(),
+            definition_pin.as_ptr(), definition_pin.len(),
+            election_code.as_ptr(), election_code.len(),
+            policy.as_ptr(), policy.len(),
+            left.as_ptr(), left.len(),
+            right.as_ptr(), right.len(),
+            &mut output, &mut size,
+        )
+    };
+    // SAFETY: the review call uses the v1 copy-and-free ownership contract.
+    unsafe { response(status, output, size) }
 }
 
 /// Replay both recordings. Equal logs are consistent. No freshness claim.

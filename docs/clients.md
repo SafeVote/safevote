@@ -183,6 +183,24 @@ symbols are `safevote_verify_agreement_report_v1` and
 then decode the owned UTF-8 JSON. Preserve the side and checkpoint for
 each signer. The records can agree while the signature times differ.
 
+## Apply a review policy
+
+Pass mode, definition pin, election code, [SVR1 policy](spec/review-policy.md),
+left bytes and right bytes in that order. Use `verifyReview` in Swift,
+Kotlin, the browser and Node (prepend the executable in Node), or
+`verify_review` in Python and Rust. The C entry point
+`safevote_verify_review_v1` uses pointer and length pairs and the usual
+owned response. Each packet is limited to 16 MiB plus 3417 bytes only
+when signed delivery is required. Pass policy bytes separately from
+both records. Never accept an operator-provided policy.
+
+Check for a refusal before decoding the UTF-8 report. A JSON result
+confirms agreement. Require `satisfied == true` to claim the chosen
+window was met. Source challenges are single-use across sessions.
+[Client tests](../scripts/check-clients.sh) compare all five hosts with
+the CLI on a missed window, signed SVT1 and SVX1 deliveries and swapped
+responses.
+
 ## Remote recount
 
 Each host can send `["safevote-1","box-recount",pin,[ticket,rows]]` using its existing byte adapter. Obtain the pin independently, parse the public rows in order and supply an empty array instead of a ticket for a result-only check. Inspect both the verified count and the receipt disposition. [All five host tests](../scripts/check-clients.sh) replay the [sample](../examples/box-1/) and require rejection after changing the claimed total. The 1 MiB request cap still applies. Use the [incremental CLI](box-wire.md#interfaces-and-claims) for larger archives. The new voting flow runs in a browser. The native mobile shells still package the separate practice election.

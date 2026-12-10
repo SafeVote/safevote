@@ -13,6 +13,20 @@ async function execute(job: Job): Promise<unknown> {
   }
   if (!verifier) throw Error("wasm-init");
   switch (job.kind) {
+    case "review": {
+      const { bytes } = job;
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const end = 68 + view.getUint32(64);
+      const cut = end + 4 + view.getUint32(end);
+      return verifier.verifyReview(
+        job.mode,
+        bytes.subarray(0, 32),
+        bytes.subarray(32, 64),
+        bytes.subarray(68, end),
+        bytes.subarray(end + 4, cut),
+        bytes.subarray(cut),
+      );
+    }
     case "agreement-report":
     case "amended-agreement-report":
     case "amended-agreement":

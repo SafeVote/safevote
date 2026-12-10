@@ -362,6 +362,20 @@ sys.stdout.buffer.write(api.evaluate_bytes(sys.stdin.buffer.read()))
         self.check_pair_arguments(self.api._lib.safevote_verify_amended_agreement_v1, limit)
         self.check_pair_arguments(self.api._lib.safevote_verify_amended_agreement_report_v1, limit)
 
+    def test_review_arguments(self):
+        review = self.api._lib.safevote_verify_review_v1
+        for width, extra in ((29, 0), (4191, 3417)):
+            policy = bytes(width)
+            def pair(mode, d, dl, e, el, *rest):
+                return review(mode, d, dl, e, el, policy, width, *rest)
+            self.check_pair_arguments(pair, 16 * 1024 * 1024 + extra)
+            for data, size in ((None, width), (policy, width - 1), (policy, width + 1)):
+                out, n = c.c_void_p(1), c.c_size_t(1)
+                self.assertEqual(review(0, bytes(32), 32, bytes(32), 32, data, size,
+                                        b"x", 1, b"y", 1, c.byref(out), c.byref(n)), 1)
+                self.assertIsNone(out.value)
+                self.assertEqual(n.value, 0)
+
     def check_pair_arguments(self, call, limit):
         pin = bytes(32)
         huge = c.c_size_t(-1).value

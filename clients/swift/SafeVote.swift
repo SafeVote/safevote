@@ -110,6 +110,19 @@ public enum SafeVote {
         try verifyPair(mode, definitionPin, electionCode, left, right, safevote_verify_amended_agreement_report_v1)
     }
 
+    /// Apply an external SVR1 policy. Inspect "satisfied" even on a JSON reply.
+    public static func verifyReview(mode: Mode, definitionPin: Data, electionCode: Data,
+                                    policy: Data, left: Data, right: Data) throws -> Data {
+        try policy.withUnsafeBytes { rules in
+            try verifyPair(mode, definitionPin, electionCode, left, right) {
+                kind, pin, pinLen, code, codeLen, a, aLen, b, bLen, output, count in
+                safevote_verify_review_v1(kind, pin, pinLen, code, codeLen,
+                    rules.bindMemory(to: UInt8.self).baseAddress, rules.count,
+                    a, aLen, b, bLen, output, count)
+            }
+        }
+    }
+
     /// Replay both recordings. Equal logs are consistent. No freshness claim.
     public static func verifyExtension(mode: Mode, definitionPin: Data, electionCode: Data,
                                        earlier: Data, later: Data) throws -> Data {

@@ -10,7 +10,16 @@ fn main() {
     let amended_tally = std::env::var_os("SAFEVOTE_TEST_AMENDED_TALLY");
     let tally = std::env::var_os("SAFEVOTE_TEST_TALLY");
     let pair = std::env::var_os("SAFEVOTE_TEST_AMENDED_AGREEMENT");
-    let response = if let Some(dir) = pair.as_ref().cloned().or_else(|| std::env::var_os("SAFEVOTE_TEST_AGREEMENT")) {
+    let response = if let Some(dir) = std::env::var_os("SAFEVOTE_TEST_REVIEW") {
+        let dir = std::path::PathBuf::from(dir);
+        let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
+        let pin = read("definition.bin").try_into().unwrap();
+        let code = read("election.bin").try_into().unwrap();
+        safevote::verify_review(
+            safevote::Mode::Test, &pin, &code,
+            &read("policy.bin"), &read("left.bin"), &read("right.bin"),
+        )
+    } else if let Some(dir) = pair.as_ref().cloned().or_else(|| std::env::var_os("SAFEVOTE_TEST_AGREEMENT")) {
         let verify = match (pair.is_some(), std::env::var_os("SAFEVOTE_TEST_TIMES").is_some()) {
             (true, true) => safevote::verify_amended_agreement_report,
             (false, true) => safevote::verify_agreement_report,

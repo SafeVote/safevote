@@ -13,6 +13,8 @@ extern lean_obj_res initialize_safevote_SafeVote_Format2_DefinitionReport(uint8_
 extern lean_obj_res initialize_safevote_SafeVote_Format2_AdmissionReport(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_AmendedCanvass(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_AmendedTally(uint8_t builtin);
+extern lean_obj_res initialize_safevote_SafeVote_Format2_Review(uint8_t builtin);
+extern lean_obj_res safevote_lean_review_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_amended_tally_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_amended_canvass_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_admissions_v1(uint32_t mode, lean_obj_arg bytes);
@@ -71,6 +73,10 @@ static void initialize(void) {
     res = initialize_safevote_SafeVote_Format2_AmendedTally(1);
     ready = lean_io_result_is_ok(res);
     lean_dec_ref(res);
+    if (!ready) return;
+    res = initialize_safevote_SafeVote_Format2_Review(1);
+    ready = lean_io_result_is_ok(res);
+    lean_dec_ref(res);
     if (ready) lean_io_mark_end_initialization();
 }
 
@@ -123,6 +129,16 @@ int safevote_seal_v1(const uint8_t *request, size_t request_len,
     return call_lean(safevote_lean_seal_v1, request, request_len, response, response_len);
 }
 
+/* All callers check the per-field length before allocating the request. */
+static uint8_t *put_frame(uint8_t *dest, const uint8_t *field, size_t length) {
+    dest[0] = (uint8_t)(length >> 24);
+    dest[1] = (uint8_t)(length >> 16);
+    dest[2] = (uint8_t)(length >> 8);
+    dest[3] = (uint8_t)length;
+    memcpy(dest + 4, field, length);
+    return dest + 4 + length;
+}
+
 enum evidence_kind {
     VERIFY_RECORDED, VERIFY_EXTENSION, VERIFY_TALLY, VERIFY_AGREEMENT, VERIFY_AMENDED_AGREEMENT,
     VERIFY_AGREEMENT_REPORT, VERIFY_AMENDED_AGREEMENT_REPORT,
@@ -163,12 +179,8 @@ static int verify_pinned(uint32_t mode, enum evidence_kind operation,
     dest += definition_pin_len + election_code_len;
     if (compare) {
         /* Only the first packet needs a length. The second consumes the rest. */
-        dest[0] = (uint8_t)(evidence_len >> 24);
-        dest[1] = (uint8_t)(evidence_len >> 16);
-        dest[2] = (uint8_t)(evidence_len >> 8);
-        dest[3] = (uint8_t)evidence_len;
-        memcpy(dest + 4, evidence, evidence_len);
-        memcpy(dest + 4 + evidence_len, later, later_len);
+        dest = put_frame(dest, evidence, evidence_len);
+        memcpy(dest, later, later_len);
         if (operation == VERIFY_AMENDED_AGREEMENT)
             return copy_reply(safevote_lean_amended_agreement_v1(mode, bytes), response, response_len);
         if (operation == VERIFY_AGREEMENT)
@@ -307,6 +319,37 @@ int safevote_verify_amended_agreement_report_v1(uint32_t mode,
     return verify_pinned(mode, VERIFY_AMENDED_AGREEMENT_REPORT, definition_pin, definition_pin_len,
                          election_code, election_code_len, left, left_len,
                          right, right_len, response, response_len);
+}
+
+int safevote_verify_review_v1(uint32_t mode,
+                              const uint8_t *definition_pin, size_t definition_pin_len,
+                              const uint8_t *election_code, size_t election_code_len,
+                              const uint8_t *policy, size_t policy_len,
+                              const uint8_t *left, size_t left_len,
+                              const uint8_t *right, size_t right_len,
+                              uint8_t **response, size_t *response_len) {
+    if (!response || !response_len) return SAFEVOTE_ARGUMENT;
+    *response = NULL;
+    *response_len = 0;
+    const int sources = policy_len == SAFEVOTE_REVIEW_SOURCE_POLICY_BYTES_V1;
+    if (mode > 1 || !definition_pin || definition_pin_len != SAFEVOTE_PIN_BYTES_V1 ||
+        !election_code || election_code_len != SAFEVOTE_PIN_BYTES_V1 ||
+        !policy || (!sources && policy_len != SAFEVOTE_REVIEW_POLICY_BYTES_V1) ||
+        !left || !left_len || !right || !right_len) return SAFEVOTE_ARGUMENT;
+    const size_t limit = SAFEVOTE_MAX_TALLY_BYTES_V1 +
+        (sources ? SAFEVOTE_REVIEW_SOURCE_OVERHEAD_V1 : 0);
+    if (left_len > limit || right_len > limit) return SAFEVOTE_TOO_LARGE;
+    int status = attach();
+    if (status != SAFEVOTE_RESPONSE) return status;
+    size_t length = definition_pin_len + election_code_len + 4 + policy_len + 4 + left_len + right_len;
+    lean_object *bytes = lean_alloc_sarray(1, length, length);
+    uint8_t *dest = lean_sarray_cptr(bytes);
+    memcpy(dest, definition_pin, definition_pin_len);
+    memcpy(dest + definition_pin_len, election_code, election_code_len);
+    dest = put_frame(dest + definition_pin_len + election_code_len, policy, policy_len);
+    dest = put_frame(dest, left, left_len);
+    memcpy(dest, right, right_len);
+    return copy_reply(safevote_lean_review_v1(mode, bytes), response, response_len);
 }
 
 int safevote_verify_extension_v1(uint32_t mode,

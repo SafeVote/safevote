@@ -1,4 +1,9 @@
 // Shared transport checks run before copying into either the worker or Wasm.
+import {
+  reviewShape,
+  type ReviewShape,
+  sourceOverhead,
+} from "../clients/typescript/review-response.ts";
 import { definitionShape } from "../clients/typescript/definition-response.ts";
 import { amendedTallyShape, tallyLimit, tallyShape } from "../clients/typescript/tally-response.ts";
 import type {
@@ -275,6 +280,41 @@ export function agreementInput(
     bytes,
     leftSize: shape(bytes.subarray(68, 68 + a)).size,
     rightSize: shape(bytes.subarray(68 + a)).size,
+  };
+}
+
+// A review adds an independently supplied SVR1 policy before the pair.
+// Snapshot all inputs and derive the reply constraints from those exact bytes,
+// before transferring the buffer. Lean alone interprets the policy and records.
+export function reviewInput(
+  mode: "test" | "live",
+  definitionPin: Uint8Array,
+  electionCode: Uint8Array,
+  policy: Uint8Array,
+  left: Uint8Array,
+  right: Uint8Array,
+): { bytes: Uint8Array<ArrayBuffer>; shape: ReviewShape } {
+  const n = evidenceLength(policy, 4191);
+  if (n !== 29 && n !== 4191) throw RangeError("invalid-format2-input");
+  const limit = tallyLimit + (n === 4191 ? sourceOverhead : 0);
+  const a = evidenceLength(left, limit);
+  const b = evidenceLength(right, limit);
+  if (!a || !b) throw RangeError("invalid-format2-input");
+  const bytes = pinnedFrame(mode, definitionPin, electionCode, 8 + n + a + b);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(64, n);
+  bytes.set(new Uint8Array(policy.buffer, policy.byteOffset, n), 68);
+  view.setUint32(68 + n, a);
+  const start = 72 + n;
+  bytes.set(new Uint8Array(left.buffer, left.byteOffset, a), start);
+  bytes.set(new Uint8Array(right.buffer, right.byteOffset, b), start + a);
+  return {
+    bytes,
+    shape: reviewShape(
+      bytes.subarray(68, 68 + n),
+      bytes.subarray(start, start + a),
+      bytes.subarray(start + a),
+    ),
   };
 }
 

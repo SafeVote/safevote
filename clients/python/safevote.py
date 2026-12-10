@@ -27,6 +27,10 @@ class SafeVote:
                           self._lib.safevote_verify_amended_agreement_report_v1):
             operation.argtypes = [*pins, c.c_char_p, c.c_size_t, *signature]
             operation.restype = c.c_int
+        self._lib.safevote_verify_review_v1.argtypes = [
+            *pins, c.c_char_p, c.c_size_t, c.c_char_p, c.c_size_t, *signature
+        ]
+        self._lib.safevote_verify_review_v1.restype = c.c_int
         self._lib.safevote_free_v1.argtypes = [c.c_void_p]
         self._lib.safevote_free_v1.restype = None
 
@@ -121,6 +125,12 @@ class SafeVote:
         """
         return self._verify(self._lib.safevote_verify_amended_agreement_report_v1, mode,
                             definition_pin, election_code, left, right)
+
+    def verify_review(self, mode: str, definition_pin: bytes, election_code: bytes,
+                      policy: bytes, left: bytes, right: bytes) -> bytes:
+        """Apply an external SVR1 policy. Inspect 'satisfied' even on a JSON reply."""
+        return self._verify(self._lib.safevote_verify_review_v1, mode,
+                            definition_pin, election_code, policy, left, right)
 
     def verify_extension(self, mode: str, definition_pin: bytes, election_code: bytes,
                          earlier: bytes, later: bytes) -> bytes:

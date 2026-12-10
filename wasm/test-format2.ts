@@ -16,6 +16,7 @@ import { testAgreementReport } from "./test-agreement-report.ts";
 import { testAmendedAgreement } from "./test-amended-agreement.ts";
 import { testDefinition } from "./test-definition.ts";
 import { testCheckpoints } from "./test-checkpoint.ts";
+import { testReview } from "./test-review.ts";
 import { testRecorded, testRevision, testViews } from "./test-recorded.ts";
 import { testWorkerLifecycle } from "./test-format2-worker.ts";
 import { expected, requests, vectors } from "./format2-fixtures.ts";
@@ -244,6 +245,8 @@ try {
   await page.addScriptTag({ content: await bundle("format2", "SafeVoteFormat2") });
   await page.addScriptTag({ content: await bundle("format2-worker", "Format2Worker") });
   await testWorkerLifecycle(page, wasm, thread);
+  await testReview(page, wasm, thread);
+  console.log(chosenEngine() + ": checked witness windows and signed source deliveries.");
   await testAgreementReport(page, wasm, thread);
   console.log(chosenEngine() + ": checked signed checkpoint times from each source.");
   await testAmendedAgreement(page, wasm, thread);

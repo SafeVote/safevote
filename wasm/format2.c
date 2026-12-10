@@ -162,3 +162,14 @@ const char *verify_agreement_report(uint32_t mode, const uint8_t *raw, size_t le
 const char *verify_amended_agreement_report(uint32_t mode, const uint8_t *raw, size_t length) {
     return verify_pair(mode, raw, length, safevote_lean_amended_agreement_report_v1);
 }
+
+extern lean_object *safevote_lean_review_v1(uint32_t, lean_object *);
+
+/* Two pins, a framed reviewer policy and a pair of public packets. Lean
+   enforces the policy-dependent limit on each source envelope or bare tally. */
+const char *verify_review(uint32_t mode, const uint8_t *raw, size_t length) {
+    if (mode > 1 || length > 68 + 4191 + 4 + 2 * (16 * 1024 * 1024 + 3417)) return NULL;
+    if (answer) lean_dec(answer);
+    answer = safevote_lean_review_v1(mode, copy(raw, length));
+    return lean_string_cstr(answer);
+}

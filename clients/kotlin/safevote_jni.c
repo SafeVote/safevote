@@ -138,6 +138,40 @@ JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyRecordedNative(
     return verify(env, VERIFY_RECORDED, mode, definition, election, evidence, NULL);
 }
 
+JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyReviewNative(
+        JNIEnv *env, jclass cls, jint mode, jbyteArray definition, jbyteArray election,
+        jbyteArray policy, jbyteArray left, jbyteArray right) {
+    (void)cls;
+    if (!definition || !election || !policy || !left || !right)
+        return fail(env, "java/lang/NullPointerException", "review inputs");
+    const jsize rules = (*env)->GetArrayLength(env, policy);
+    const int sources = rules == SAFEVOTE_REVIEW_SOURCE_POLICY_BYTES_V1;
+    const jsize limit = SAFEVOTE_MAX_TALLY_BYTES_V1 +
+        (sources ? SAFEVOTE_REVIEW_SOURCE_OVERHEAD_V1 : 0);
+    if (mode < 0 || mode > 1 || (!sources && rules != SAFEVOTE_REVIEW_POLICY_BYTES_V1) ||
+        (*env)->GetArrayLength(env, definition) != SAFEVOTE_PIN_BYTES_V1 ||
+        (*env)->GetArrayLength(env, election) != SAFEVOTE_PIN_BYTES_V1 ||
+        !(*env)->GetArrayLength(env, left) || !(*env)->GetArrayLength(env, right) ||
+        (*env)->GetArrayLength(env, left) > limit || (*env)->GetArrayLength(env, right) > limit)
+        return fail(env, "java/lang/IllegalArgumentException", "review inputs");
+
+    jbyteArray fields[] = {definition, election, policy, left, right};
+    const jsize bounds[] = {SAFEVOTE_PIN_BYTES_V1, SAFEVOTE_PIN_BYTES_V1, rules, limit, limit};
+    uint8_t *bytes[5] = {NULL}, *output = NULL;
+    size_t sizes[5], output_len = 0;
+    for (int i = 0; i < 5; ++i) {
+        if (!copy_input(env, fields[i], bounds[i], &bytes[i], &sizes[i])) {
+            for (int j = 0; j < i; ++j) free(bytes[j]);
+            return NULL;
+        }
+    }
+    int status = safevote_verify_review_v1((uint32_t)mode,
+        bytes[0], sizes[0], bytes[1], sizes[1], bytes[2], sizes[2],
+        bytes[3], sizes[3], bytes[4], sizes[4], &output, &output_len);
+    for (int i = 0; i < 5; ++i) free(bytes[i]);
+    return finish(env, status, output, output_len);
+}
+
 JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyExtensionNative(
         JNIEnv *env, jclass cls, jint mode, jbyteArray definition, jbyteArray election,
         jbyteArray earlier, jbyteArray later) {

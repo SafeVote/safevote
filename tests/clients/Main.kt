@@ -2,6 +2,7 @@ import org.safevote.SafeVote
 import java.io.File
 
 fun main() {
+    val review = System.getenv("SAFEVOTE_TEST_REVIEW")
     val amendedAgreement = System.getenv("SAFEVOTE_TEST_AMENDED_AGREEMENT")
     val agreement = amendedAgreement ?: System.getenv("SAFEVOTE_TEST_AGREEMENT")
     val definition = System.getenv("SAFEVOTE_TEST_DEFINITION")
@@ -15,6 +16,11 @@ fun main() {
     val directory = System.getenv("SAFEVOTE_TEST_RECORDING")
     val fixture = System.getenv("SAFEVOTE_TEST_SEAL_FIXTURE")
     val response = when {
+        review != null -> {
+            fun read(name: String) = File(review, name).readBytes()
+            SafeVote.verifyReview(SafeVote.Mode.TEST, read("definition.bin"), read("election.bin"),
+                read("policy.bin"), read("left.bin"), read("right.bin"))
+        }
         agreement != null -> {
             val times = System.getenv("SAFEVOTE_TEST_TIMES") != null
             val verifyPair = when {

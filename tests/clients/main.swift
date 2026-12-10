@@ -12,7 +12,15 @@ let operations: [(String, Verify)] = [
     ("SAFEVOTE_TEST_TALLY", SafeVote.verifyTally),
 ]
 let amendedAgreement = environment["SAFEVOTE_TEST_AMENDED_AGREEMENT"]
-if let directory = amendedAgreement ?? environment["SAFEVOTE_TEST_AGREEMENT"] {
+if let directory = environment["SAFEVOTE_TEST_REVIEW"] {
+    let base = URL(fileURLWithPath: directory, isDirectory: true)
+    func read(_ name: String) throws -> Data {
+        try Data(contentsOf: base.appendingPathComponent(name))
+    }
+    response = try SafeVote.verifyReview(mode: .test, definitionPin: read("definition.bin"),
+        electionCode: read("election.bin"), policy: read("policy.bin"),
+        left: read("left.bin"), right: read("right.bin"))
+} else if let directory = amendedAgreement ?? environment["SAFEVOTE_TEST_AGREEMENT"] {
     let verifyPair = environment["SAFEVOTE_TEST_TIMES"] == nil
         ? (amendedAgreement == nil ? SafeVote.verifyAgreement : SafeVote.verifyAmendedAgreement)
         : (amendedAgreement == nil ? SafeVote.verifyAgreementReport : SafeVote.verifyAmendedAgreementReport)

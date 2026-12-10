@@ -271,6 +271,17 @@ or the short refusal. The [offline check](test-agreement-report.ts)
 compares the bytes to native Lean, including a renewed witness signature.
 The worker rejects an inconsistent root or duplicate signer index.
 
+### Apply an external time window and check signed deliveries
+
+Call `verifyReview(mode, definitionPin, electionCode, policy, left, right)`
+on the direct instance or worker. Use the [SVR1 contract](../docs/spec/review-policy.md).
+Obtain all trust inputs independently. The [offline tests](test-review.ts)
+compare both APIs with native Lean and check that overwriting the caller's
+buffers after submission leaves the answer intact. The browser verifier
+neither obtains the packets nor generates or retires the challenges.
+A matching report can have `satisfied: false`. Preserve that distinction
+when displaying or exporting it.
+
 ### Test a signed tally on a phone
 
 Run `make wasm-tally-device` to build `build/device/tally-4.html`.

@@ -22,6 +22,7 @@ os.environ.pop("SAFEVOTE_TEST_AMENDED_TALLY", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_CANVASS", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_BALLOT", None)
 os.environ.pop("SAFEVOTE_TEST_AGREEMENT", None)
+os.environ.pop("SAFEVOTE_TEST_REVIEW", None)
 os.environ.pop("SAFEVOTE_TEST_TIMES", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_AGREEMENT", None)
 
@@ -104,6 +105,48 @@ with tempfile.TemporaryDirectory() as directory:
     extension(later, fork, b"refuse log.consistency")
     extension(prefix, later[:-1], b"refuse invalid-wire")
     extension(bytes(4 * 1024 * 1024), bytes(4 * 1024 * 1024), b"refuse log.inclusion")
+
+# Each binding must preserve a policy miss, a signed match, and a refusal.
+with tempfile.TemporaryDirectory() as directory:
+    files = Path(directory)
+    subprocess.run(["node", "--input-type=module", "-e", """
+        import { writeFileSync } from "node:fs";
+        import { reviewFixture, clockPolicy, signedReview } from "./tests/review-fixture.ts";
+        import { witnessQuorumsFixture } from "./tests/witness-quorums-fixture.ts";
+        import { amendedTallyFixture } from "./tests/amended-tally-fixture.ts";
+        const f = witnessQuorumsFixture(), a = amendedTallyFixture();
+        const specimens = [
+          {...f, policy: clockPolicy(false, 1800000023, 1, 0), left: f.valid, right: f.renewed},
+          reviewFixture(), signedReview(a, true, a.valid)
+        ];
+        for (const [i, v] of specimens.entries()) {
+          for (const [name, bytes] of Object.entries({
+            definition: Buffer.from(v.pin, "hex"), election: Buffer.from(v.election, "hex"),
+            policy: v.policy, left: v.left, right: v.right
+          })) writeFileSync(process.argv[1] + "/" + i + "-" + name, bytes);
+        }
+    """, directory], check=True)
+    for i, swap in [(0, False), (1, False), (2, False), (1, True)]:
+        definition, election, policy, left, right = [
+            (files / f"{i}-{name}").read_bytes()
+            for name in ("definition", "election", "policy", "left", "right")]
+        if swap:
+            left, right = right, left
+        for name, data in zip(("definition", "election", "policy", "left", "right"),
+                              (definition, election, policy, left, right)):
+            (files / (name + ".bin")).write_bytes(data)
+        expected = subprocess.run([".lake/build/bin/safevote", "verify-review", "test",
+            definition.hex(), election.hex(), policy.hex()], input=word(len(left)) + left + right,
+            stdout=subprocess.PIPE)
+        reply = expected.stdout.removesuffix(b"\n")
+        if (expected.returncode != int(swap) or
+                (reply != b"refuse source.signature" if swap else
+                 json.loads(reply)["satisfied"] != (i != 0))):
+            raise SystemExit(f"unexpected reference review for {i}, swapped={swap}")
+        actual = subprocess.check_output(command, stdin=subprocess.DEVNULL,
+            env={**os.environ, "SAFEVOTE_TEST_REVIEW": directory})
+        if actual != reply:
+            raise SystemExit(f"{client} returned a different review for {i}, swapped={swap}")
 
 def check_agreement(directory, pins, operation, variable):
     files = Path(directory)
@@ -330,6 +373,11 @@ for client in "$@"; do
 import os,pathlib,sys
 lib = next(pathlib.Path("build").resolve().glob("libsafevote.*"))
 api = SafeVote(lib)
+if review := os.getenv("SAFEVOTE_TEST_REVIEW"):
+    fields = [(pathlib.Path(review) / (name + ".bin")).read_bytes()
+              for name in ("definition", "election", "policy", "left", "right")]
+    sys.stdout.buffer.write(api.verify_review("test", *fields))
+    sys.exit(0)
 amended_pair = os.getenv("SAFEVOTE_TEST_AMENDED_AGREEMENT")
 agreement = amended_pair or os.getenv("SAFEVOTE_TEST_AGREEMENT")
 if agreement:

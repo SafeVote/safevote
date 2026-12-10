@@ -11,6 +11,9 @@ extern "C" {
 #define SAFEVOTE_MAX_RECORDED_BYTES_V1 4194304
 #define SAFEVOTE_MAX_TALLY_BYTES_V1 16777216
 #define SAFEVOTE_MAX_DEFINITION_BYTES_V1 16777216
+#define SAFEVOTE_REVIEW_POLICY_BYTES_V1 29
+#define SAFEVOTE_REVIEW_SOURCE_POLICY_BYTES_V1 4191
+#define SAFEVOTE_REVIEW_SOURCE_OVERHEAD_V1 3417
 #define SAFEVOTE_PIN_BYTES_V1 32
 
 enum safevote_status_v1 {
@@ -142,6 +145,19 @@ int safevote_verify_amended_agreement_report_v1(uint32_t mode,
                                  const uint8_t *left, size_t left_len,
                                  const uint8_t *right, size_t right_len,
                                  uint8_t **response, size_t *response_len);
+
+/* Apply an independently supplied SVR1 policy to two completed records.
+   Each input is nonempty and at most SAFEVOTE_MAX_TALLY_BYTES_V1 bytes.
+   Only the 4191-byte source policy allows 3417 extra bytes per signed delivery.
+   Same output ownership and status as safevote_verify_recorded_v1. Inspect
+   "satisfied" in the JSON reply. A valid comparison may miss the time window. */
+int safevote_verify_review_v1(uint32_t mode,
+                              const uint8_t *definition_pin, size_t definition_pin_len,
+                              const uint8_t *election_code, size_t election_code_len,
+                              const uint8_t *policy, size_t policy_len,
+                              const uint8_t *left, size_t left_len,
+                              const uint8_t *right, size_t right_len,
+                              uint8_t **response, size_t *response_len);
 
 /* Verify two public recordings against the same pins and compare their logs.
    Each evidence buffer must contain 1 through 4194304 bytes. Same status and
