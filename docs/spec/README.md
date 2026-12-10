@@ -1,9 +1,10 @@
 # SafeVote format 2 (`sv2`) — normative specification
 
-**Status — partially implemented draft.** The running voter, service and
-recount use [`sv-box-1`](../box-wire.md). The [master plan](../../MASTER_PLAN.md#active-engineering-milestone)
-tracks two parallel changes. Moving browser operations to Lean/Wasm keeps
-the current record unchanged. Format 2 is developed directly in Lean.
+**Status — partially implemented draft.** The developer rehearsal (`make dev`),
+[local test elections](../organizer.md#run-a-complete-format-2-test-election)
+and default `safevote` executable use the Format 2 integer profile.
+The older hosted service and container still use [`sv-box-1`](../box-wire.md)
+through `safevote-reference`. See the [cutover plan](../open-work.md#replace-format-1).
 
 | Draft capability | Current boundary |
 | --- | --- |
@@ -16,8 +17,14 @@ the current record unchanged. Format 2 is developed directly in Lean.
 | [Integer sum path](../assurance.md#signed-integer-tallies) | Reconstructs the encrypted products and checks the partition, signed count rows, guardian share proofs and totals against an extended witnessed log. The [local evidence packet](tally-wire.md) covers the unamended integer profile. |
 | [Browser checks](../../wasm/README.md#use-the-experimental-format-2-verifier) | A separate Lean/Wasm module verifies binary encodings, inclusion and consistency proofs, signed checkpoints and recorded-entry receipts under pinned authority keys. [Recorded-ballot replay](../../wasm/README.md#recorded-ballot-evidence) and the [integer recount](../../wasm/README.md#recount-a-signed-integer-election) derive those keys from the pinned definition. |
 
-The [bounded admission audit](../assurance.md#whole-roll-admission-audit) covers every handle and feeds the closed election checker. The bounded sum recount does not cover the open tally path, encrypted write-ins or exports. The [candidate check](submission-wire.md) validates the signed return against a witnessed prefix. The service still needs a format 2 election runner, including durable append and receipt issuance. This draft is
-the implementation contract and need not remain compatible with `sv-box-1`.
+The [bounded admission audit](../assurance.md#whole-roll-admission-audit) covers every handle and feeds the closed election checker. The bounded sum recount does not cover the open tally path, encrypted write-ins or exports.
+
+The [candidate check](submission-wire.md) validates the signed return against a
+witnessed prefix. The [recording coordinator](../../remote/format2/coordinator.ts)
+commits witnessed appends in [SQLite](../../remote/format2/store.ts) or
+[PostgreSQL](../../deploy/postgres/format2.ts) and returns the same receipt
+on an exact retry. This draft is the implementation contract and need not
+remain compatible with `sv-box-1`.
 
 `sv2` gathers every breaking change into one format. The encoding is
 deterministic CBOR ([chapter 2](02-encoding.md)). The record is a tiled Merkle

@@ -1,12 +1,12 @@
 # Glossary
 
-Plain definitions of the words used across SafeVote. For the story they fit into, read [How SafeVote works, step by step](how-it-works.md).
+Plain definitions of the words used across SafeVote. The first three sections describe the older hosted workflow in [How SafeVote works, step by step](how-it-works.md). The [Format 2 terms](#format-2-draft-terms) cover the current rehearsal and verifier.
 
 ## What a voter sees
 
 | Term | Meaning |
 | --- | --- |
-| **Election code** | A 64-character value that identifies one exact election: its ballot text, voting dates, voter list and operator keys. Voters get it from a trusted notice. Verifiers refuse a record that does not match it. Older documents, filenames and commands call the same value the **fingerprint** or the **pin** (`fingerprint.txt`, `#pin=…`, `PIN`). New writing uses "election code". [How it is computed](box-wire.md#hash-and-proof-statements) |
+| **Election code** | A 64-character value that identifies one exact election: its ballot text, voting dates, voter list and operator keys. Voters get it from a trusted notice. Verifiers refuse a record that does not match it. Only in Format 1 do **fingerprint** and **pin** refer to this same value. Format 2 uses a separate definition pin. [How it is computed](box-wire.md#hash-and-proof-statements) |
 | **Voting key** | A signing key made on the voter's device for one election. The public half goes on the voter list. The private half signs each encrypted ballot and never leaves the voter's control. It is separate from any account sign-in. [Key storage and loss](organizer.md#key-storage-and-loss) |
 | **Passkey** | A sign-in credential kept by a phone, computer or password manager and unlocked with the device's usual screen lock. SafeVote uses passkeys in two places: to sign in to an organizer or registration account, and optionally to unlock a saved voting key. A passkey is never the voting key. |
 | **Vault** | An optional encrypted copy of the voting key kept in the browser on a personal device and unlocked with a passkey. The original key file and passphrase remain the backup. [Implementation](../remote/vault.ts) |
@@ -40,17 +40,19 @@ Plain definitions of the words used across SafeVote. For the story they fit into
 
 | Term | Meaning |
 | --- | --- |
-| **Public ballot box** (`sv-box-1`, "the box") | The current profile and the one this glossary and the step-by-step guide describe. Replacement is publicly checkable: anyone can recompute which revision counted for each key. The cost is that revisions and timing for each pseudonymous key are public. [Remote ballot box](remote-box.md) |
+| **Public ballot box** (`sv-box-1`, "the box") | The older profile used by the hosted service and container. Replacement is publicly checkable: anyone can recompute which revision counted for each key. The cost is that revisions and timing for each pseudonymous key are public. [Remote ballot box](remote-box.md) |
+| **Format 2** (`sv2`) | The developer rehearsal, local test elections and default `safevote` verifier implement the integer sum path of the [draft specification](spec/README.md). [Sample election and receipts](../examples/sv2/rehearsal/) |
 
 ## Format 2 draft terms
 
-These words are used by the draft [format 2 specification](spec/README.md). Format 2 is a design draft and is not yet implemented; the running code is the public ballot box above.
-
 | Term | Meaning |
 | --- | --- |
+| **Definition pin** (`PIN`) | The SHA-256 digest of the exact election definition. It identifies the rules and ballot text. |
+| **Election code** (`CODE`) | A [separate digest](spec/03-context-hashing.md#32-the-context-chain) that also binds the voter roll and guardian ceremony. Obtain both 64-character values independently of the record. |
+| **Saved receipt** | A file containing the definition pin, election code, tracker and revision. The [offline checker](../ui/receipt/README.md) uses the signed record to determine whether that ballot was recorded and counted. |
 | **Suite** | The named set of cryptographic parameters an election uses: the mathematical group, the sizes of its values, the hash and the related methods. One election uses one suite, and its name is part of the election code. |
 | **Voter handle** | A random name for one row of the voter list, kept steady even if the voting key is replaced. Ballots are counted per handle, so a lost or stolen key can be changed without changing who the voter is. |
 | **Reporting unit** | A place results are reported for, such as a precinct, a county or a state. A voter's list row names their reporting unit. |
 | **Tally path** | How a contest is counted. The **sum** path adds the sealed ballots and opens only the totals. The **open** path shuffles the counted ballots so no one can tell whose is whose, then opens each one; it is what makes write-ins, ranked contests and a paper copy possible. |
-| **Checkpoint** and **cosignature** | A **checkpoint** is a short signed statement of the record's size and contents at a moment. A **cosignature** is a witness's countersignature on a checkpoint, with an independent timestamp. A receipt points to a cosigned checkpoint. |
+| **Checkpoint** and **cosignature** | A **checkpoint** is a short signed statement of the record's size and contents at a moment. A **cosignature** is a witness's countersignature on a checkpoint, with an independent timestamp. The rehearsal verifies a witnessed recording before offering the saved receipt. |
 | **Hybrid signature** | A signature made of parts from different kinds of mathematics, all of which must check. It stays sound as long as any one kind stays sound, so it holds even if one kind is later weakened. |

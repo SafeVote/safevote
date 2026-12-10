@@ -15,7 +15,7 @@
 https://github.com/user-attachments/assets/dd598447-97bb-4034-9284-2815b684b33f
 
 - **Secure.** The server never sees how you voted. Your ballot is encrypted on your phone before it is sent, and no single person holds the key to the count.
-- **Verifiable.** You don’t have to trust anyone to count honestly. Your receipt shows that the service accepted your ballot. Check it against the election record to see whether it counted, was replaced, or needs investigation. Anyone can recount the election.
+- **Verifiable.** You don’t have to trust anyone to count honestly. Check your receipt against the signed election record to see whether your ballot was recorded and whether it counted. Anyone can recount the election.
 - **Mathematically proven.** Lean 4 proves [what an accepted record tells you about the count](docs/assurance.md). The kernel rechecks those proofs in CI.
 - **Open source.** You can inspect the voting and verification code. SafeVote’s own code uses the [MIT license](LICENSE). [Third-party components](third_party/README.md) retain their own licenses.
 
@@ -41,6 +41,10 @@ The first run builds the native Lean verifier and two format 2 WebAssembly modul
 **Prefer the command line?** Run `make verify` with Lean and Node installed. Native Lean replays a [signed format 2 example](examples/sv2/rehearsal/) offline. The first receipt matches a superseded ballot. The replacement counts, giving the library measure zero Yes votes and one No vote. For your own run, download the original record and use the command shown on the results screen.
 
 ## What can you check?
+
+In the [Format 2 rehearsal](examples/sv2/rehearsal/), the receipt saves a tracker and revision. The [offline checker](ui/receipt/README.md) matches both against the signed record using the definition pin and election code you saved at setup.
+
+The table and screenshots below describe the older [Format 1 hosted workflow](docs/remote-box.md).
 
 | Question | Evidence you can inspect |
 | --- | --- |
@@ -84,7 +88,7 @@ A voter needs an authentic election code and a trustworthy device. An issuer can
 | Work on the explainer film | `make video-preview` plays it and redraws as you edit. `make video` renders it. [Storyboard, shots and sound](video/README.md) |
 | Evaluate hosting | [AWS and PostgreSQL design](docs/hosting.md) · [Controlled writer handoff](docs/recovery.md) · [Login.gov sandbox boundary](docs/login-gov.md) |
 
-The [pure Lean core](SafeVote/) has no network, cloud or ledger dependencies. The public format is [SafeVote’s own protocol](docs/box-wire.md). Its [ElectionGuard context check](SafeVote/ElectionGuard/Context.lean) is a separate interoperability test. The [private cross-channel model](docs/reconciliation.md) checks competing returns and credential rotation separately from the public count.
+The [pure Lean core](SafeVote/) has no network, cloud or ledger dependencies. The default verifier implements the [Format 2 integer profile](docs/spec/README.md). The [ElectionGuard context check](SafeVote/ElectionGuard/Context.lean) is a separate interoperability test. The [private cross-channel model](docs/reconciliation.md) checks competing returns and credential rotation separately from the public count.
 
 ### Research library
 

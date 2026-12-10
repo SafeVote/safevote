@@ -1,6 +1,6 @@
 # SafeVote in WebAssembly
 
-The Format 2 voter site and developer rehearsal run the private and public Lean modules. The legacy voter site runs the same Lean `sv-box-1` ballot and recount definitions as the native clients. Lake emits C and the WASI SDK compiles it with the Lean runtime and single-threaded shims. The older voter site uses [pinned HACL*](#test-the-hacl-power-operation) for bounded 4096-bit group powers alongside the Lean public proof optimizations.
+The Format 2 voter site and developer rehearsal run the private and public Lean modules. The legacy voter site shares its Lean `sv-box-1` ballot and recount definitions with `safevote-reference`. Lake emits C and the WASI SDK compiles it with the Lean runtime and single-threaded shims. The older voter site uses [pinned HACL*](#test-the-hacl-power-operation) for bounded 4096-bit group powers alongside the Lean public proof optimizations.
 
 ## Try it
 
@@ -471,7 +471,7 @@ position. The reported elapsed times are diagnostic samples.
 
 The [binary client test](test-format2.ts) checks the direct and worker clients in the same offline engines. Only local Blob worker scripts may load. [Lifecycle tests](test-format2-worker.ts) exercise cancellation, timeouts, stale replies and termination. It compares the encoding vectors, additional log-entry checks and all inclusion and consistency decisions with native Lean. It also checks unsupported operations, out-of-range arguments and a module with the wrong ABI.
 
-The temporary module exposes just the two test readers and their runtime support. It is deleted after the test and never replaces `build/wasm/safevote.wasm`. The voter still uses `sv-box-1`.
+The temporary module exposes just the two test readers and their runtime support. It is deleted after the test and leaves the Format 2 voter modules and the legacy `build/wasm/safevote.wasm` untouched.
 
 ## Profile the core locally
 
@@ -490,11 +490,11 @@ One comb check replaces four joint products and two subgroup checks. The table c
 
 For the portable backend, `limbs` times the Lean runtime’s multi-precision multiplication and division calls from `mpz.cpp` across the whole operation. Inner products used by long division count only as division. For the fixed portable recount, the harness requires more than five times as many products as divisions to catch a lost reciprocal reduction or repeated full-width bit extraction. These times overlap the power and trust timings. **Do not add them together.** The probes pass only start and stop codes, and never operands, widths or addresses. The experimental GMP build bypasses those routines and reports `null`. The probes add two host calls per measured operation, so use uninstrumented modules for speed comparisons.
 
-For a controlled [comparison between two uninstrumented modules](compare-recount.md), measure thread CPU and elapsed time in alternating pairs. For end-to-end browser timings use [the synthetic ballot benchmark](benchmark-seal.md) or [the streamed recount benchmark](benchmark-recount.md). The latter measures startup, chunk acknowledgements, peak linear memory and cancellation on an offline test page. For a local GMP tree prepared below, `python3 wasm/build.py --benchmark-gmp "$GMP" --profile` runs just the Node profile. After `make native browser-install browser-engines`, use `--benchmark-contests 16` in place of `--profile` to run a paired ballot in each browser.
+For a controlled [comparison between two uninstrumented modules](compare-recount.md), measure thread CPU and elapsed time in alternating pairs. For end-to-end browser timings use [the synthetic ballot benchmark](benchmark-seal.md) or [the streamed recount benchmark](benchmark-recount.md). The latter measures startup, chunk acknowledgements, peak linear memory and cancellation on an offline test page. For a local GMP tree prepared below, `python3 wasm/build.py --benchmark-gmp "$GMP" --profile` runs just the Node profile. After `make build browser-install browser-engines`, use `--benchmark-contests 16` in place of `--profile` to run a paired ballot in each browser.
 
 ## Test the fixed-base sealer
 
-After the [build prerequisites](#build) and `make native browser-install browser-engines`, run these independently from the repository root.
+After the [build prerequisites](#build) and `make build browser-install browser-engines`, run these independently from the repository root.
 
 ```sh
 python3 wasm/build.py --fetch --benchmark-fixed
@@ -518,7 +518,7 @@ The portable Wasm build now selects the [four-way public response scan](../SafeV
 
 The legacy builder fetches and checks the archive automatically for `make legacy-web`. It probes conversion, bounds and allocation failures before emitting `build/wasm-hacl/safevote.wasm`. The additional commands here build temporary modules for profiling and comparison only. Use synthetic records.
 
-Run `make wasm-test wasm native` first, then point `HACL` at an external copy of
+Run `make wasm-test wasm` first, then point `HACL` at an external copy of
 [the pinned source archive](https://codeload.github.com/hacl-star/hacl-star/tar.gz/f557259007db9933442dde10aa995c1b00bd3446).
 The builder checks SHA-256
 `194ea0fe7e79b2a3f385712f9e47258a4a138a3633358a689ce0a52937efd4f4`

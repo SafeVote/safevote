@@ -8,7 +8,7 @@ independently of this transport.
 
 ## Run the verifier
 
-From the repository root, build with `make build`. For a test election, run
+From the repository root, build with `lake build safevote`. For a test election, run
 
 ```sh
 .lake/build/bin/safevote verify-tally test PIN CODE < packet.svt
