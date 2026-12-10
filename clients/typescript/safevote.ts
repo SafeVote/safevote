@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { runPublicVerifier } from "./public-input.ts";
 
 /** One offline call to the host executable. Domain errors are JSON with ok=false. */
 export function evaluate(executable: string, request: Uint8Array): Uint8Array {
@@ -71,10 +72,7 @@ function checkViews(
     throw RangeError("invalid recorded-ballot input");
   const pin = Buffer.from(definitionPin).toString("hex");
   const code = Buffer.from(electionCode).toString("hex");
-  const result = spawnSync(executable, [command, mode, pin, code], {
-    input,
-    maxBuffer: 1024,
-  });
+  const result = runPublicVerifier(executable, [command, mode, pin, code], input);
   if (result.error) throw result.error;
   const answer = result.stdout.toString("utf8");
   const success = command === "verify-recorded"

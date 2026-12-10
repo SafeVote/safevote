@@ -1,18 +1,36 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { recordedFixture, revisionFixture, viewFixture } from "./recorded-fixture.ts";
 
+// Preserve offsets, exact binary contents and EOF on the large-input path.
+const backing = Buffer.alloc(1024 * 1024 + 33, 0x55);
+const large = backing.subarray(11, -9);
+large[0] = 0;
+large[large.length - 1] = 255;
+const digest = runPublicVerifier(
+  process.execPath,
+  [
+    "-e",
+    "process.stdout.write(require('node:crypto').createHash('sha256').update(require('node:fs').readFileSync(0)).digest())",
+  ],
+  large,
+);
+assert.equal(digest.status, 0, digest.stderr.toString());
+assert.deepEqual(digest.stdout, createHash("sha256").update(large).digest());
 const { definition, election, evidence, expectedRecording } = recordedFixture();
 const pin = Buffer.from(definition, "base64").toString("hex");
 const code = Buffer.from(election, "base64").toString("hex");
 const args = ["test", pin, code];
 function check(parameters: string[], input: Buffer, status: number, answer: string): void {
-  const child = spawnSync(".lake/build/bin/safevote", ["verify-recorded", ...parameters], {
+  const child = runPublicVerifier(
+    ".lake/build/bin/safevote",
+    ["verify-recorded", ...parameters],
     input,
-    encoding: "utf8",
-  });
-  assert.equal(child.status, status, child.stderr);
-  assert.equal(child.stdout, answer + "\n");
+  );
+  if (child.error) throw child.error;
+  assert.equal(child.status, status, child.stderr.toString());
+  assert.equal(child.stdout.toString(), answer + "\n");
 }
 const tracker = Buffer.from(expectedRecording.tracker).toString("hex");
 const root = Buffer.from(expectedRecording.root).toString("hex");
@@ -50,12 +68,14 @@ function views(first: Buffer, second: Buffer, length = first.length): Buffer {
   return Buffer.concat([size, first, second]);
 }
 function compareViews(parameters: string[], input: Buffer, status: number, answer: string): void {
-  const child = spawnSync(".lake/build/bin/safevote", ["verify-extension", ...parameters], {
+  const child = runPublicVerifier(
+    ".lake/build/bin/safevote",
+    ["verify-extension", ...parameters],
     input,
-    encoding: "utf8",
-  });
-  assert.equal(child.status, status, child.stderr);
-  assert.equal(child.stdout, answer + "\n");
+  );
+  if (child.error) throw child.error;
+  assert.equal(child.status, status, child.stderr.toString());
+  assert.equal(child.stdout.toString(), answer + "\n");
 }
 const pair = views(revision.earlier, revision.current);
 compareViews(revisedArgs, pair, 0, `consistent ${revision.root} 10 ${revision.root} 10`);
