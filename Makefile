@@ -198,8 +198,9 @@ integrity-browser-test: web browser-install
 # this platform ships and writes build/manifest.json: the commit, the tools and
 # the SHA-256 of every shipped file. reproduce builds the commit twice from
 # nothing, in two folders and two environments, and fails if one file differs.
-# reproduce-test checks the tool that writes and compares manifests. It needs
-# Node only, and ui-test runs it too.
+# reproduce-test checks the tool that writes and compares manifests, and that
+# everything a build takes from outside is still pinned. It needs Node only, and
+# ui-test runs it too.
 .PHONY: manifest reproduce reproduce-test
 manifest: build web native
 	$(if $(filter Darwin,$(shell uname -s)),./scripts/build-swift-desk.sh)
@@ -210,6 +211,7 @@ reproduce:
 
 reproduce-test:
 	node tests/test_manifest.ts
+	node tests/test_pins.ts
 
 ui-test: reproduce-test
 
