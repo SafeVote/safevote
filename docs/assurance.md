@@ -835,10 +835,27 @@ signature over unchanged history and refuse a damaged signature.
 
 [Definition.read](../SafeVote/Format2/Definition.lean) takes the expected
 mode, digest and resource limits independently of the bytes. It checks
-canonical encoding, the registered integer suite and a version-one
-definition. Lean proves that two successful reads of the same bytes under
+canonical encoding, the registered integer suite and the definition
+version link. Version 1 must have no predecessor. Every later version
+must name its predecessor by a 32-byte digest. Lean proves that two successful reads of the same bytes under
 the same settings agree on the entire election, including the ordered
 [rule list](spec/04-definition-policy.md#413-the-rules-of-an-election).
+
+[DefinitionHistory.verify](../SafeVote/Format2/DefinitionHistory.lean)
+accepts an optional list of predecessor bodies, newest first. Each link
+checks the digest and a one-step descent without unsigned wraparound.
+The earlier drafts must decode and have a well-formed version field.
+Their election rules need not have been valid. Lean proves the version
+at each supplied index, the oldest reached and that an empty history is
+always permitted. This chain is independent of the row schema version.
+
+[DefinitionEffects](../SafeVote/Format2/DefinitionEffects.lean) compares
+the locked fields of two validated definitions and consumes one effect
+for each changed or removed contest, in the previous contest order.
+`Covers.count` proves that retaining earlier parts requires the contest
+to survive with equal tally shape bytes. The [test](../tests/DefinitionEffects.lean)
+distinguishes a title edit from reversing options, changing a limit or
+dropping the contest. Comparison alone does not authenticate an amendment.
 
 [Authorities](../SafeVote/Format2/Authorities.lean) checks signing classes,
 widths, P-384 points, thresholds, guardian indices and affiliation limits.

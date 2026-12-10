@@ -1,4 +1,4 @@
-import SafeVote.Format2.Definition
+import SafeVote.Format2.DefinitionHistory
 
 open SafeVote SafeVote.Profile SafeVote.Format2 SafeVote.Cbor
 
@@ -81,7 +81,55 @@ private def failWith {α} (result : Check α) (wanted : String) : IO Unit := do
 private def changed (atIndex : Nat) (v : Value) (code := "definition.invalid") : IO Unit :=
   failWith (Definition.parse caps .test (.array (fields.set atIndex v))) code
 
+private def historyTests : IO Unit := do
+  let link := fun (n : UInt64) (previous : Bytes) =>
+    Value.array [.uint n, .array [.bytes (sha previous)]]
+  let body := fun (v : Value) => Cbor.encode (.array (fields.set 3 v))
+  let read := fun (raw : Bytes) => Definition.read caps .test (ContestProof.digest raw) raw
+  -- Draft one decodes, but its election is invalid. It must never be
+  -- treated as the checked election or used to supply its rules.
+  let first := Cbor.encode (.array (fields.set 8 (.array [])))
+  failWith (read first) "definition.invalid"
+  let second := body (link 2 first)
+  let third := body (link 3 second)
+  let .ok d := read third | throw (IO.userError "refused version three")
+  let .ok absent := DefinitionHistory.verify d [] | throw (IO.userError "required earlier drafts")
+  let .ok partialHistory := DefinitionHistory.verify d [second] | throw (IO.userError "partial history")
+  let .ok full := DefinitionHistory.verify d [second, first] | throw (IO.userError "full history")
+  unless absent.number == 3 && absent.oldest == 3 && absent.next.map Subtype.val == some (sha second) &&
+      partialHistory.oldest == 2 && partialHistory.next.map Subtype.val == some (sha first) &&
+      full.oldest == 1 && full.next.isNone do
+    throw (IO.userError "incorrect history boundary")
+  failWith (DefinitionHistory.verify d [first, second]) "row.body-digest"
+  failWith (DefinitionHistory.verify d [second, first.push 0]) "row.body-digest"
+  failWith (DefinitionHistory.verify d [second, first, first]) "definition.history"
+  failWith (DefinitionHistory.verify d (List.replicate 65 first)) "limits.exceeded"
+  let half := zeros (Authorities.maxBytes / 2 + 1)
+  failWith (DefinitionHistory.verify d [half, half]) "limits.exceeded"
+  failWith (DefinitionHistory.verify d [zeros (Authorities.maxBytes + 1)]) "row.oversize"
+  let prior := fun (n : UInt64) (earlier : Bytes) (wanted : String) => do
+    let .ok later := read (body (link n earlier)) | throw (IO.userError "refused successor")
+    failWith (DefinitionHistory.verify later [earlier]) wanted
+  prior 3 first "definition.history"
+  prior 2 (first.push 0) "encoding.trailing"
+  prior 3 (body (.array [.uint 2, .array []])) "definition.history"
+  prior 2 (body (link 1 first)) "definition.history"
+  prior 2 (body (link 0 first)) "definition.history"
+  prior 3 (body (.array [.uint 2, .array [.bytes (zeros 31)]])) "encoding.shape"
+  let max : UInt64 := 18446744073709551615
+  let penultimate := body (link (max - 1) first)
+  let .ok high := read (body (link max penultimate)) | throw (IO.userError "maximum definition version")
+  let .ok step := DefinitionHistory.verify high [penultimate] | throw (IO.userError "high predecessor")
+  unless step.oldest == max - 1 do throw (IO.userError "version wrapped")
+  for invalid in [Value.array [.uint 0, .array []], link 0 first, link 1 first] do
+    changed 3 invalid
+  for bad in [Value.uint 1, .array [.uint 2, .bytes (zeros 32)], .array [.uint 2, .array [.uint 7]],
+      .array [.uint 2, .array [.bytes (zeros 31)]], .array [.uint 2, .array [.bytes (zeros 33)]],
+      .array [.uint 2, .array [.bytes (zeros 32), .bytes (zeros 32)]]] do
+    changed 3 bad "encoding.shape"
+
 def run : IO Unit := do
+  historyTests
   let raw := Cbor.encode (.array fields)
   let pin := ContestProof.digest raw
   let .ok d := Definition.read caps .test pin raw | throw (IO.userError "refused definition")
@@ -139,7 +187,7 @@ def run : IO Unit := do
     "limits.exceeded"
   changed 1 (.text "unknown") "suite.unknown"
   changed 1 (.text "sv2-p384-sha512") "class.unsupported"
-  changed 3 (.array [.uint 2, .array []]) "class.unsupported"
+  changed 3 (.array [.uint 2, .array []]) "definition.invalid"
   changed 8 (.array [race "a", race "a"])
   changed 8 (.array [race "a" 0, race "b"])
   changed 9 (.array [style "unknown"])

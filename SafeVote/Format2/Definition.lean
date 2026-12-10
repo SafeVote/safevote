@@ -3,7 +3,7 @@ import SafeVote.Format2.DefinitionRules
 
 /-! # From pinned definition bytes to a pre-close ballot check
 
-This first profile supports a version-one definition and version-one rows.
+The pre-lock definition number is independent of the version-one row schema.
 A host pins both the expected mode and the election code independently.
 Ceremony results and eligibility still need external authentication. -/
 
@@ -35,8 +35,44 @@ def rosterFits : Value → Bool
     ws.length < Log.maxSignatures && gs.length ≤ 64
   | _ => true -- malformed shapes fail in Authorities.parse
 
-def parse (caps : Caps) (mode : Mode) : Value → Check Election
-  | .array [.text "sv2", suite, .text declared, .array [.uint 1, .array []], metadataValue,
+/-- Read the §4.8 link from the whole definition. Draft history uses the
+    same link grammar, without running the election's policy checks. -/
+def version : Value → Check (UInt64 × Option Digest)
+  | .array [.text "sv2", _, _, link, _, _, _, _, _, _, _, _, _] =>
+    match link with
+    | .array [.uint n, .array []] =>
+      if n = 1 then .ok (n, none) else .error "definition.invalid"
+    | .array [.uint n, .array [.bytes previous]] =>
+      if size : previous.size = 32 then
+        if n > 1 then .ok (n, some ⟨previous, size⟩) else .error "definition.invalid"
+      else .error "encoding.shape"
+    | _ => .error "encoding.shape"
+  | _ => .error "class.unsupported"
+
+theorem version_ok {value : Value} {n : UInt64} {previous : Option Digest}
+    (ok : version value = .ok (n, previous)) :
+    0 < n.toNat ∧ (previous = none ↔ n.toNat = 1) := by
+  unfold version at ok
+  split at ok
+  · split at ok
+    · split at ok
+      · cases ok
+        subst_vars
+        decide
+      · cases ok
+    · split at ok
+      · split at ok
+        · cases ok
+          simp only [reduceCtorEq, false_iff]
+          have lt : 1 < n.toNat := UInt64.lt_iff_toNat_lt.mp (by assumption : (1 : UInt64) < n)
+          omega
+        · cases ok
+      · cases ok
+    · cases ok
+  · cases ok
+
+private def parseFields (caps : Caps) (mode : Mode) : Value → Check Election
+  | .array [.text "sv2", suite, .text declared, _, metadataValue,
       .array units, .array [], .array candidates, .array contests, .array styles,
       authorities, settings, ext] => do
     let sid ← token suite
@@ -63,6 +99,10 @@ def parse (caps : Caps) (mode : Mode) : Value → Check Election
     return ⟨us, cs, ss, a, p, summaries mode start stop a p cs⟩
   | _ => throw "class.unsupported"
 
+def parse (caps : Caps) (mode : Mode) (value : Value) : Check Election := do
+  let _ ← version value
+  parseFields caps mode value
+
 structure Checked (caps : Caps) (mode : Mode) (pin : Digest) (raw : Bytes) where
   value : Value
   election : Election
@@ -85,6 +125,14 @@ def read (caps : Caps) (mode : Mode) (pin : Digest) (raw : Bytes) :
   else throw "row.body-digest"
 
 variable {caps : Caps} {mode : Mode} {pin : Digest} {raw : Bytes}
+
+theorem Checked.versioned (d : Checked caps mode pin raw) :
+    ∃ n previous, version d.value = .ok (n, previous) := by
+  cases link : version d.value with
+  | error =>
+    have h := d.parsed
+    simp [parse, link, Bind.bind, Except.bind] at h
+  | ok result => exact ⟨result.1, result.2, rfl⟩
 
 /-- Identical pinned bytes and verifier settings cannot produce two rule lists. -/
 theorem Checked.deterministic (x y : Checked caps mode pin raw) :
