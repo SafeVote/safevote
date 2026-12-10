@@ -15,6 +15,7 @@ import { ticketFor } from "../tests/fuzz/forge.ts";
 import { serialize } from "../tests/fuzz/wire.ts";
 import { item, recordRowsOf } from "../tests/helpers.ts";
 import type * as Client from "./client.ts";
+import { checkElectionLimits } from "./test-limits.ts";
 
 declare global {
   var SafeVoteLean: typeof Client;
@@ -273,6 +274,7 @@ try {
     "interrupted",
   ]);
   assert.deepEqual(result.results, expected);
+  await checkElectionLimits(page, wasm, seed, pool);
   assert.equal(
     result.refusedSeal,
     JSON.stringify({ error: "invalid-wire", ok: false, version: 1 }),

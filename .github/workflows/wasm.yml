@@ -5,21 +5,47 @@ on:
   push:
     branches: [main]
     paths:
+      - .github/workflows/wasm.yml
+      - .node-version
+      - package*.json
+      - tsconfig.json
+      - Makefile
       - scripts/install-lean.sh
+      - lean-toolchain
       - lean-toolchain.sha256
-      - "wasm/**"
-      - "SafeVote/Box/**"
-      - "SafeVote/Cbor.lean"
-      - "SafeVote/Cbor/**"
-      - "SafeVote/Log.lean"
-      - "SafeVote/Log/**"
-      - "SafeVote/Sig/**"
-      - "tests/log/vectors.json"
-      - "examples/sv2/encoding/**"
-      - "SafeVote/Profile/**"
-      - "lean-toolchain"
-      - "scripts/build-web.ts"
-      - ".github/workflows/wasm.yml"
+      - lakefile.toml
+      - lake-manifest.json
+      - Main.lean
+      - SafeVote.lean
+      - SafeVote/**
+      - wasm/**
+      # Inputs to the served and offline bundles and the developer rehearsal.
+      - scripts/build-web.ts
+      - scripts/integrity.ts
+      - scripts/dev/**
+      - remote/**
+      - ui/*.ts
+      - ui/*.css
+      - ui/components/**
+      - ui/i18n/**
+      - ui/web/**
+      # The worker tests share fixtures, browser helpers and the voter journey.
+      - examples/box-1/**
+      - examples/sv2/encoding/**
+      - tests/package*.json
+      - tests/accessibility.ts
+      - tests/browser.ts
+      - tests/helpers.ts
+      - tests/fuzz/**
+      - tests/log/vectors.json
+      - tests/Seal.lean
+      - tests/RecountLimits.lean
+      - tests/test_integrity.ts
+      - tests/test_dev.ts
+      - tests/test_remote_browser.ts
+      - tests/test_hosted_browser.ts
+      - tests/test_voter.ts
+      - tests/voter/**
 
 permissions:
   contents: read

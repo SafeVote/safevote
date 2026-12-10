@@ -323,6 +323,7 @@ wasm-dev: doctor build wasm-web
 	node scripts/dev/server.ts
 
 wasm-test: wasm-web build browser-install
+	"$(LAKE)" env lean tests/RecountLimits.lean
 	node tests/test_integrity.ts
 	node wasm/test-browser.ts
 	SV_ENGINE=webkit node wasm/test-browser.ts

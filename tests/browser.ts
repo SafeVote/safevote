@@ -1,6 +1,7 @@
 // Every browser test starts its synthetic browser here.
 import assert from "node:assert/strict";
 import type { Browser, BrowserType } from "playwright-core";
+export type { Page } from "playwright-core";
 
 const engines = ["chromium", "webkit"] as const;
 /** A browser engine Playwright can drive. */

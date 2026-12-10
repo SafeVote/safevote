@@ -422,6 +422,18 @@ export function worldOf(base: Base): World | undefined {
   };
 }
 
+/** A bounded, low-turnout record whose roll alone crosses the single-line limit.
+ * Keep it out of the ordinary fuzz distribution. Only the two voters who cast need secrets. */
+export function buildStreamedRoll(seed: number, pool: KeyPool): Promise<Base> {
+  const spec = specs.find((candidate) => candidate.name === "replacement");
+  if (!spec) throw Error("missing-replacement-fixture");
+  return buildGenerated(
+    seed,
+    { ...spec, absentees: 2048 - spec.enrolled.length, spares: false },
+    pool,
+  );
+}
+
 async function buildGenerated(seed: number, spec: Spec, pool: KeyPool): Promise<Base> {
   const rng = (...path: (string | number)[]): Rng => rngFor(seed, "base", spec.name, ...path);
   const epoch = W.hex(rng("epoch").bytes(32));
