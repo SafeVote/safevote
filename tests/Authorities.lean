@@ -124,8 +124,19 @@ def run : IO Unit := do
   failWith (Definition.read caps .test (ContestProof.digest (raw.push 0)) (raw.push 0))
     "encoding.trailing"
   for small in [{caps with contests := 3}, {caps with options := 7}, {caps with columns := 11},
-      {caps with roll := 499}, {caps with derivations := 10}] do
+      {caps with roll := 499}, {caps with derivations := 10}, {caps with derivations := 18}] do
     failWith (Definition.parse small .test (.array fields)) "limits.exceeded"
+  let .ok _ := Definition.parse {caps with derivations := 19} .test (.array fields)
+    | throw (IO.userError "exact derivation budget refused")
+  let .array block := authorityValue | throw (IO.userError "fixture shape")
+  changed 10 (.array (block.set 3 (.array [.array (List.replicate 100 (.array [])), .uint 1])))
+    "limits.exceeded"
+  changed 10 (.array (block.set 5 (.array [.uint 2, .array (List.replicate 65 (.array []))])))
+    "limits.exceeded"
+  let .array fieldsA := race "a" | throw (IO.userError "fixture contest")
+  let big := fieldsA.set 9 (.array (List.replicate 15000 (choice "yes")))
+  failWith (Definition.contest ⟨1,15000,15000,1,0,100000⟩ ((∅ : Definition.Ids).insert "ward") ∅ (.array big))
+    "limits.exceeded"
   changed 1 (.text "unknown") "suite.unknown"
   changed 1 (.text "sv2-p384-sha512") "class.unsupported"
   changed 3 (.array [.uint 2, .array []]) "class.unsupported"

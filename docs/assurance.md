@@ -531,7 +531,8 @@ automatic acceptance and hybrid credentials. It refuses unsupported
 profiles, including presets, amendments, other languages, parties, ranked
 contests and write-ins. In addition to the 16 MiB bound, this profile
 allows 262,144 CBOR nodes, 1,024 contests, 65,536 style–contest pairs and a
-witness threshold of at most 99. It checks maxColumns across a style.
+maximum of 99 witnesses and 64 guardians. It refuses impossible
+minimum part sizes and sums derivation costs across the entire style. It checks maxColumns across a style.
 
 `Checked.verify` selects the style by the roll leaf, checks its unit and
 roll size, derives the official keys and policy and calls the locked log

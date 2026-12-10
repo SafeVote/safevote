@@ -154,7 +154,8 @@ def contest (caps : Caps) (units candidates : Ids) : Value → Check Contest
       "class.unsupported"
     let shape : ContestShape := ⟨key, options.length, 1, votes.toNat, false, 0⟩
     require (shape.columns ≤ caps.options && shape.columns ≤ caps.columns &&
-      ContestRandomness.cost shape ≤ caps.derivations) "limits.exceeded"
+      ContestRandomness.cost shape ≤ caps.derivations &&
+      ContestRandomness.payloadFloor .int4096 shape ≤ BallotPart.maxBytes) "limits.exceeded"
     let ids ← options.mapM (optionId kind candidates)
     return ⟨shape, ids, ← uniqueIds ids, rule "contest" [id, .text variation, .uint votes,
       .uint seats, .uint 0, .uint 1, .text cipher, .text "sum", .array [], .array [],
@@ -186,7 +187,8 @@ def style (caps : Caps) (units : Ids) (contests : List Contest)
       require (ids.all fun t => c.options.contains t.val) "definition.invalid"
       display := display.insert cid.val ids
     let ordered := (contests.filter fun c => display.contains c.shape.id.val).map Contest.shape
-    require ((ordered.map ContestShape.columns).sum ≤ caps.columns) "limits.exceeded"
+    require ((ordered.map ContestShape.columns).sum ≤ caps.columns &&
+      (ordered.map ContestRandomness.cost).sum ≤ caps.derivations) "limits.exceeded"
     if h : (ordered.map ContestShape.id).Nodup then
       return ⟨⟨key, ordered, h⟩, coverage, display⟩
     else throw "definition.invalid"

@@ -27,6 +27,14 @@ private def summaries (mode : Mode) (start stop : UInt64) (a : Authorities.Block
     rule "canvass" [.uint a.canvassThreshold, .uint a.canvass.length.toUInt64]] ++
     p.rules ++ contests.map Contest.summary)
 
+/-- Bound the complete roster before validating its curve points. Leave
+    one note line for intake. A 64-member ceremony has 4,160 public rows.
+    These are local resource limits, independent of the protocol registry. -/
+def rosterFits : Value → Bool
+  | .array [_, _, _, .array [.array ws, _], _, .array [_, .array gs]] =>
+    ws.length < Log.maxSignatures && gs.length ≤ 64
+  | _ => true -- malformed shapes fail in Authorities.parse
+
 def parse (caps : Caps) (mode : Mode) : Value → Check Election
   | .array [.text "sv2", suite, .text declared, .array [.uint 1, .array []], metadataValue,
       .array units, .array [], .array candidates, .array contests, .array styles,
@@ -50,8 +58,8 @@ def parse (caps : Caps) (mode : Mode) : Value → Check Election
       m.insert c.shape.id.val c) ∅
     let ss ← styles.mapM (style p.limits unitIds cs lookup)
     let _ ← uniqueIds (ss.map fun s => s.ballot.id)
+    require (rosterFits authorities) "limits.exceeded"
     let a ← Authorities.parse authorities
-    require (a.witnessThreshold ≤ 99) "limits.exceeded"
     return ⟨us, cs, ss, a, p, summaries mode start stop a p cs⟩
   | _ => throw "class.unsupported"
 
