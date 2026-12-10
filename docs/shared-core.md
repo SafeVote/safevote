@@ -197,6 +197,10 @@ Each public response has two 256-bit exponents. The [four-way check](../SafeVote
 
 [Lean selects the verifier](../SafeVote/Box/Verifier.lean) by target through a kernel-checked equality. The native build keeps the original arithmetic. The [developer profiler](../wasm/README.md#profile-the-core-locally) observes seven public checks but one key table on a two-contest ballot and 21 checks with three tables on the recount. There are no comb checks during private sealing. Repeat the valid and invalid workloads on physical devices.
 
+[Extracting the four public bits](../SafeVote/Box/Comb.lean) by shifts and masks has a separate compiler equality. On the seven-selection fixture, the first comb implementation made 15,401 long divisions during the independent check and 57,093 in the three-ballot recount. With bit extraction and lazy initialization those counts fell to 3,350 and 19,974. No standalone powers run at startup. The first public selection now pays for the shared inverse.
+
+Four [alternating pairs](../wasm/compare-recount.md) compared the prior portable module (`cac0f800`) with the shared-key, shift-and-mask module (`57734883`) on an M5 Max running Node 24.24.0. The synthetic 86,276-byte record with a superseded receipt took 3.53, 3.52, 3.49 and 4.72 thread CPU seconds before and 2.89, 2.89, 2.88 and 3.24 after. The fourth pair ran under heavier load. Each pair used 17–31% less thread CPU. These timings exclude initialization. Wasm linear memory at exit grew by one 64 KiB page to 9,371,648 bytes. Both modules returned the native verdict and refused the altered total.
+
 The following measurements predate that change. The disposable module redirected the generated C call and prepared the key table once per selection. The private sealer is still experimental.
 
 Two alternating trials per size on an Apple M5 Max. Each cell gives the first and second samples in seconds. The fixed-base module used the original public check. The combined module used the four-way check. Both were measured against the classic path in separate runs. Classic times below come from the combined run. Each unsigned ballot matched native Lean.

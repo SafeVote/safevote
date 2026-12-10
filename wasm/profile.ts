@@ -201,6 +201,7 @@ async function profile(job: Job) {
   assert(isApi(api));
   assert.equal(api.start(), 1);
   const initialized = performance.now();
+  const initPowCalls = calls;
   haclCalls = calls = powMs = jointCalls = jointMs = configMs = configPowMs = 0;
   subgroupCalls = subgroupMs = fixedMulCalls = fixedMulMs = 0;
   combCalls = combMs = keyTableCalls = keyTableMs = 0;
@@ -241,7 +242,7 @@ async function profile(job: Job) {
   // The reciprocal path trades divisions for products. A missing compiler
   // substitution can preserve every verdict while restoring long division.
   if (job.op === "recount" && jointCalls > 0)
-    assert(2 * divCalls < mulCalls, "portable recount lost reciprocal reduction");
+    assert(5 * divCalls < mulCalls, "check reciprocal reduction and bit extraction");
   const arithmeticMs = innerMs() + combMs + keyTableMs;
   assert(arithmeticMs <= coreMs, "overlapping arithmetic probes");
   return {
@@ -249,6 +250,7 @@ async function profile(job: Job) {
     op: job.op,
     compileMs: compiled - begin,
     initMs: initialized - compiled,
+    initPowCalls,
     coreMs,
     haclCalls,
     powCalls: calls,
@@ -357,6 +359,8 @@ if (!isMainThread) {
     // Each of three admissions contains seven selections across two contests.
     // Each comb check replaces four joint products and two subgroup checks.
     const ballots = { seal: 0, check_body: 1, challenge: 1, recount: 3 };
+    assert("initPowCalls" in stats);
+    assert.equal(stats.initPowCalls, 0, "selection tables must initialize lazily");
     const tables = joint ? ballots[job.op] : 0;
     const selections = 7 * tables;
     assert("keyTableCalls" in stats && "combCalls" in stats);
@@ -386,12 +390,9 @@ if (!isMainThread) {
     );
     const additional: number =
       backend === "hacl-public" ? 2 * publicProducts[job.op] + checks[job.op] : 0;
-    // The comb inverse table initializes before the job, replacing the
-    // first selection's lazy g^(q−1). The other paths still compute it in-job.
+    // The inverse table initializes only on the first public selection.
     const ordinary: number =
-      backend === "hacl" || backend === "hacl-public"
-        ? groupPowers[job.op] - (selections ? 1 : 0)
-        : 0;
+      backend === "hacl" || backend === "hacl-public" ? groupPowers[job.op] : 0;
     // Two tables of 128 rows with three products per row. Seven powers
     // per selection and two per contest each consume exactly 128 rows.
     const fixedSeal = job.op === "seal" && backend === "fixed";

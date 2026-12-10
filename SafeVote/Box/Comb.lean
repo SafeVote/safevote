@@ -23,6 +23,15 @@ private theorem pair_eq (a i j b c : Nat) (hb : b < 2) (hc : c < 2) :
 private def digit (n : Nat) :=
   (n % 2 + 2 * (n / 2^64 % 2)) + 4 * (n / 2^128 % 2 + 2 * (n / 2^192 % 2))
 
+/-- Extract the same public bits without full-width division or remainder. -/
+private def bitDigit (n : Nat) :=
+  ((n &&& 1) + 2 * ((n >>> 64) &&& 1)) +
+  4 * (((n >>> 128) &&& 1) + 2 * ((n >>> 192) &&& 1))
+
+@[csimp] private theorem digit_eq : digit = bitDigit := by
+  funext n
+  simp only [digit, bitDigit, Nat.and_one_is_mod, Nat.shiftRight_eq_div_pow]
+
 private def slice (n w : Nat) :=
   (1 * (n % w) + 2^64 * (n / 2^64 % w)) +
   (2^128 * (n / 2^128 % w) + 2^192 * (n / 2^192 % w))
@@ -41,7 +50,7 @@ private theorem table_eq (a n : Nat) :
 private def scan (l r : Array Nat) (u v : Nat) : Nat → Nat
   | 0 => 1
   | k+1 =>
-    let x := scan l r (u / 2) (v / 2) k
+    let x := scan l r (u >>> 1) (v >>> 1) k
     reducedMul (reducedMul (reducedMul x x) l[digit u]!) r[digit v]!
 
 private theorem step (n w : Nat) :
@@ -62,7 +71,8 @@ private theorem scan_eq (a b u v k : Nat) :
   induction k generalizing u v with
   | zero => simp [scan, slice, Nat.mod_one, power_zero, one_mul one_lt_p]
   | succ k ih =>
-    rw [scan, ih, table_eq, table_eq, reducedMul, mul_mul_mul_comm,
+    rw [scan, Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow, Nat.pow_one,
+      ih, table_eq, table_eq, reducedMul, mul_mul_mul_comm,
       power_add, power_add, mul_assoc, mul_mul_mul_comm, power_add,
       power_add, step, step, Nat.pow_succ]
 
@@ -125,8 +135,10 @@ private theorem cached_eq {x value : Nat} (h : value = power x q) :
   unfold cached member
   split <;> simp_all
 
-private def generator := prepare g (shifts g) (shifts_eq g)
-private def inverse := shifts (power g (q-1))
+-- Keep the compiler's once cells lazy. A worker that only seals a ballot
+-- or refuses its input before the first selection needs neither table.
+private def generator (_ : Unit) := prepare g (shifts g) (shifts_eq g)
+private def inverse (_ : Unit) := shifts (power g (q-1))
 
 private theorem valid_eq {a b u v : Nat} (ha : u = power a q) (hb : v = power b q) :
     (fun ct : Cipher => ct.a != 1 && cached u ha ct.a && cached v hb ct.b) = Cipher.valid := by
@@ -135,7 +147,7 @@ private theorem valid_eq {a b u v : Nat} (ha : u = power a q) (hb : v = power b 
 
 private def adjust {b : Nat} (qs : Quarters) (eq : qs = quarters b) :
     Prepared (mul b (power g (q-1))) :=
-  prepare _ (shifted qs inverse) (by rw [eq, inverse, shifts_eq]; exact shifted_eq b (power g (q-1)))
+  prepare _ (shifted qs (inverse ())) (by rw [eq, inverse, shifts_eq]; exact shifted_eq b (power g (q-1)))
 
 @[noinline] def keyTable (key : Nat) : Prepared key :=
   prepare key (shifts key) (shifts_eq key)
@@ -149,7 +161,8 @@ private def useTables (pin : Bytes) (key : Nat) (k : Prepared key) (ballot : Bal
     let beta := prepare b r.2 (congrArg Prod.snd hr)
     let other := adjust (b := b) r.2 (congrArg Prod.snd hr)
     bitOKUsing isValid (valid_eq (a := a) (b := b) (congrArg Prod.fst hl) (congrArg Prod.fst hr))
-      (reconstruct generator k alpha beta other) (reconstruct_eq generator k alpha beta other) pin key ballot
+      (reconstruct (generator ()) k alpha beta other)
+      (reconstruct_eq (generator ()) k alpha beta other) pin key ballot
 
 @[noinline] def checkWith (pin : Bytes) (key : Nat) (k : Prepared key) (ballot : Ballot) : Bool :=
   let a := ballot.ct.a
