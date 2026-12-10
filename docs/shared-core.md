@@ -191,6 +191,12 @@ The [developer profiler](../wasm/README.md#test-the-fixed-base-sealer) used a di
 
 The long ballot meets the 10-second target in these two desktop samples. Its public check now takes about twice as long as preparation. Repeat on phones and isolate the cost of joint products, subgroup checks and repeated election validation. Preserve the independent check. [Output equality](assurance.md#ballot-preparation) leaves timing leakage unresolved. The selection, reduction and runtime arithmetic can still vary with private values. Keep this experiment out of voter builds.
 
+### Four-way public response check
+
+Each public response has two 256-bit exponents. The [comb experiment](../SafeVote/Box/Comb.lean) reads four bits at a time from each, spaced 64 bits apart. A table contains the 16 possible products for one base. This reduces each joint scan to 64 squarings and 128 other modular products, plus table setup. The [subgroup calculation](../SafeVote/Box/Joint.lean) yields the shifted ciphertext bases for four additional products per component. The experiment prepares the election key again for each selection. The public ballot check still verifies every proof independently of the secret opening.
+
+The [benchmark](../wasm/README.md#compare-the-public-check) changes just the public selection check relative to the fixed-base experiment. The [equivalence proofs](assurance.md#ballot-preparation) cover the Lean calculation. Keep the public table lookup out of all private preparation. Before enabling this path, move selection into a proof-backed Lean compiler substitution, add separate operation counters, measure reuse of the public election key within one ballot and recheck both valid and invalid workloads on devices.
+
 ### Fixed-width powers
 
 A [disposable experiment](../wasm/README.md#test-the-hacl-power-operation)

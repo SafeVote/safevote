@@ -114,6 +114,59 @@ theorem subgroupPower_eq (a : Nat) : subgroupPower a = power a q := by
   have result := append_eq 6 (append_eq 2 h248 h1) h2
   exact finishChain result rfl
 
+/-- The four bases for the successive 64-bit quarters of a public exponent. -/
+structure Quarters where
+  a : Nat
+  b : Nat
+  c : Nat
+  d : Nat
+
+def quarters (a : Nat) : Quarters :=
+  ⟨a % p, power a (2^64), power a (2^128), power a (2^192)⟩
+
+/-- Reuse the subgroup check to obtain the quarter bases. Each rN is the
+    base raised to 2^N - 1, so one more factor gives the shift by N bits.
+    In total this takes 255 squarings and 16 other products. -/
+def splitPower (a : Nat) : Nat × Quarters :=
+  let r1 := a % p
+  let r2 := appendBits r1 1 r1
+  let r4 := appendBits r2 2 r2
+  let r8 := appendBits r4 4 r4
+  let r16 := appendBits r8 8 r8
+  let r32 := appendBits r16 16 r16
+  let r64 := appendBits r32 32 r32
+  let r128 := appendBits r64 64 r64
+  let r192 := appendBits r128 64 r64
+  let r224 := appendBits r192 32 r32
+  let r240 := appendBits r224 16 r16
+  let r248 := appendBits r240 8 r8
+  (appendBits (appendBits r248 2 r1) 6 r2,
+    ⟨r1, reducedMul r64 r1, reducedMul r128 r1, reducedMul r192 r1⟩)
+
+private theorem shift_eq {a r e : Nat} (h : r = a^e % p) (n : Nat) (he : e + 1 = 2^n) :
+    reducedMul r (a % p) = power a (2^n) := by
+  rw [reducedMul, mul, h, Nat.mod_mul_mod, Nat.mul_mod_mod, power, Nat.powMod_def,
+    ← he, Nat.pow_succ]
+
+/-- Both outputs agree with the independent powers for every base, including
+    bases that fail the subgroup check. -/
+theorem splitPower_eq (a : Nat) : splitPower a = (power a q, quarters a) := by
+  have h1 : a % p = a^1 % p := by rw [Nat.pow_one]
+  have h2 := append_eq 1 h1 h1
+  have h4 := append_eq 2 h2 h2
+  have h8 := append_eq 4 h4 h4
+  have h16 := append_eq 8 h8 h8
+  have h32 := append_eq 16 h16 h16
+  have h64 := append_eq 32 h32 h32
+  have h128 := append_eq 64 h64 h64
+  have h192 := append_eq 64 h128 h64
+  have h224 := append_eq 32 h192 h32
+  have h240 := append_eq 16 h224 h16
+  have h248 := append_eq 8 h240 h8
+  have result := append_eq 6 (append_eq 2 h248 h1) h2
+  simp only [splitPower, quarters, finishChain result rfl,
+    shift_eq h64 64 rfl, shift_eq h128 128 rfl, shift_eq h192 192 rfl]
+
 private def powers (a : Nat) : Array Nat :=
   let x := reducedMul a a
   #[1, a, x, reducedMul x a]

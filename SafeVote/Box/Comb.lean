@@ -1,0 +1,171 @@
+import SafeVote.Box.PublicProof
+import SafeVote.Profile.Group
+
+/-! Four-way comb for public 256-bit responses. Never use a secret
+    exponent as an index. Separate from the voter build pending measurement. -/
+namespace SafeVote.Box.PublicProof.Comb
+open SafeVote.Profile
+
+private def pair (x y : Nat) := #[1, x, y, reducedMul x y]
+
+private def table (xs : Quarters) :=
+  let lo := pair xs.a xs.b
+  let hi := pair xs.c xs.d
+  (Array.range 16).map fun i => reducedMul lo[i%4]! hi[i/4]!
+
+private theorem pair_eq (a i j b c : Nat) (hb : b < 2) (hc : c < 2) :
+    (pair (power a i) (power a j))[b + 2*c]! = power a (i*b + j*c) := by
+  have h : b = 0 ∨ b = 1 := by omega
+  have k : c = 0 ∨ c = 1 := by omega
+  rcases h with rfl|rfl <;> rcases k with rfl|rfl <;>
+    simp [pair, reducedMul, power_add, power_zero]
+
+private def digit (n : Nat) :=
+  (n % 2 + 2 * (n / 2^64 % 2)) + 4 * (n / 2^128 % 2 + 2 * (n / 2^192 % 2))
+
+private def slice (n w : Nat) :=
+  (1 * (n % w) + 2^64 * (n / 2^64 % w)) +
+  (2^128 * (n / 2^128 % w) + 2^192 * (n / 2^192 % w))
+
+private theorem table_eq (a n : Nat) :
+    (table (quarters a))[digit n]! = power a (slice n 2) := by
+  have h : a % p = power a 1 := by rw [power, Nat.powMod_def, Nat.pow_one]
+  rw [getElem!_pos _ _ (by simp only [table, Array.size_map, Array.size_range, digit]; omega)]
+  simp only [table, Array.getElem_map, Array.getElem_range, quarters, h,
+    show digit n % 4 = n % 2 + 2 * (n / 2^64 % 2) by unfold digit; omega,
+    show digit n / 4 = n / 2^128 % 2 + 2 * (n / 2^192 % 2) by unfold digit; omega]
+  rw [pair_eq _ _ _ _ _ (by omega) (by omega), pair_eq _ _ _ _ _ (by omega) (by omega),
+    reducedMul, power_add]
+  rfl
+
+private def scan (l r : Array Nat) (u v : Nat) : Nat → Nat
+  | 0 => 1
+  | k+1 =>
+    let x := scan l r (u / 2) (v / 2) k
+    reducedMul (reducedMul (reducedMul x x) l[digit u]!) r[digit v]!
+
+private theorem step (n w : Nat) :
+    slice (n / 2) w + slice (n / 2) w + slice n 2 = slice n (w * 2) := by
+  have low (x : Nat) : x / 2 % w + x / 2 % w + x % 2 = x % (w * 2) := by
+    rw [Nat.mul_comm w, Nat.mod_mul (a := 2) (b := w)]
+    omega
+  have part (d : Nat) : n / 2 / d % w + n / 2 / d % w + n / d % 2 = n / d % (w * 2) := by
+    rw [Nat.div_div_eq_div_mul, Nat.mul_comm, ← Nat.div_div_eq_div_mul]
+    exact low _
+  unfold slice
+  rw [← low n, ← part (2^64), ← part (2^128), ← part (2^192)]
+  omega
+
+private theorem scan_eq (a b u v k : Nat) :
+    scan (table (quarters a)) (table (quarters b)) u v k =
+      mul (power a (slice u (2^k))) (power b (slice v (2^k))) := by
+  induction k generalizing u v with
+  | zero => simp [scan, slice, Nat.mod_one, power_zero, one_mul one_lt_p]
+  | succ k ih =>
+    rw [scan, ih, table_eq, table_eq, reducedMul, mul_mul_mul_comm,
+      power_add, power_add, mul_assoc, mul_mul_mul_comm, power_add,
+      power_add, step, step, Nat.pow_succ]
+
+private theorem full (n : Nat) (hn : n < 2^256) : slice n (2^64) = n := by
+  unfold slice
+  omega
+
+/-- Build the table once. Only the public exponent pair varies across scans. -/
+structure Prepared (a : Nat) where
+  entries : Array Nat
+  same : entries = table (quarters a)
+
+def prepare (a : Nat) (qs : Quarters) (h : qs = quarters a) : Prepared a :=
+  ⟨table qs, by rw [h]⟩
+
+def evaluate {a b : Nat} (left : Prepared a) (right : Prepared b) (s : Response) :=
+  if s.v < 2^256 && s.c < 2^256 then scan left.entries right.entries s.v s.c 64
+  else product a b s
+
+theorem evaluate_eq {a b : Nat} (left : Prepared a) (right : Prepared b) (s : Response) :
+    evaluate left right s = product a b s := by
+  unfold evaluate
+  split
+  · rename_i h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    rw [left.same, right.same, scan_eq, full _ h.1, full _ h.2]
+    rfl
+  · rfl
+
+private def shifted (x y : Quarters) : Quarters :=
+  ⟨reducedMul x.a y.a, reducedMul x.b y.b, reducedMul x.c y.c, reducedMul x.d y.d⟩
+
+private theorem shifted_eq (x y : Nat) :
+    shifted (quarters x) (quarters y) = quarters (mul x y) := by
+  simp only [shifted, quarters, reducedMul, mul_power]
+  simp [mul, Nat.mod_mul_mod, Nat.mul_mod_mod]
+
+private def pick {a : Nat} (cached : Prepared a) (x : Nat) : Prepared x :=
+  if same : a = x then same ▸ cached else prepare x (quarters x) rfl
+
+private def reconstruct {key a b : Nat} (gen : Prepared g) (k : Prepared key)
+    (alpha : Prepared a) (beta : Prepared b) (other : Prepared (mul b (power g (q-1))))
+    (x y z w : Nat) (s : Response) :=
+  let last := if b = w then pick beta w else pick other w
+  point (evaluate (pick gen x) (pick alpha z) s) ++ point (evaluate (pick k y) last s)
+
+private theorem reconstruct_eq {key a b : Nat} (gen : Prepared g) (k : Prepared key)
+    (alpha : Prepared a) (beta : Prepared b) (other : Prepared (mul b (power g (q-1)))) :
+    reconstruct gen k alpha beta other = Profile.commitments := by
+  funext x y z w s
+  simp only [reconstruct, evaluate_eq]
+  rfl
+
+private def cached {x : Nat} (checked : Nat) (_ : checked = power x q) (n : Nat) :=
+  0 < n && n < p && (if n = x then checked else power n q) == 1
+
+private theorem cached_eq {x value : Nat} (h : value = power x q) :
+    cached value h = member := by
+  funext n
+  unfold cached member
+  split <;> simp_all
+
+private def generator := prepare g (quarters g) rfl
+private def inverse := quarters (power g (q-1))
+
+private theorem valid_eq {a b u v : Nat} (ha : u = power a q) (hb : v = power b q) :
+    (fun ct : Cipher => ct.a != 1 && cached u ha ct.a && cached v hb ct.b) = Cipher.valid := by
+  rw [cached_eq, cached_eq]
+  rfl
+
+private def adjust {b : Nat} (qs : Quarters) (eq : qs = quarters b) :
+    Prepared (mul b (power g (q-1))) :=
+  prepare _ (shifted qs inverse) (by rw [eq]; exact shifted_eq b (power g (q-1)))
+
+private def keyTable (key : Nat) : Prepared key :=
+  prepare key (splitPower key).2 (congrArg Prod.snd (splitPower_eq key))
+
+private def useTables (pin : Bytes) (key : Nat) (ballot : Ballot)
+    (a b : Nat) (l r : Nat × Quarters) (hl : l = (power a q, quarters a))
+    (hr : r = (power b q, quarters b)) : Bool :=
+    let isValid := fun ct : Cipher => ct.a != 1 &&
+      cached (x := a) l.1 (congrArg Prod.fst hl) ct.a && cached (x := b) r.1 (congrArg Prod.fst hr) ct.b
+    let alpha := prepare a l.2 (congrArg Prod.snd hl)
+    let beta := prepare b r.2 (congrArg Prod.snd hr)
+    let other := adjust (b := b) r.2 (congrArg Prod.snd hr)
+    let k := keyTable key
+    bitOKUsing isValid (valid_eq (a := a) (b := b) (congrArg Prod.fst hl) (congrArg Prod.fst hr))
+      (reconstruct generator k alpha beta other) (reconstruct_eq generator k alpha beta other) pin key ballot
+
+def check (pin : Bytes) (key : Nat) (ballot : Ballot) : Bool :=
+  let a := ballot.ct.a
+  let b := ballot.ct.b
+  if a = 1 ∨ a = 0 ∨ a ≥ p ∨ b = 0 ∨ b ≥ p then PublicProof.bitOK pin key ballot
+  else useTables pin key ballot a b (splitPower a) (splitPower b)
+    (splitPower_eq a) (splitPower_eq b)
+
+theorem check_eq : check = PublicProof.bitOK := by
+  funext pin key ballot
+  unfold check
+  dsimp only
+  split
+  · rfl
+  · simp only [useTables, cached_eq, reconstruct_eq]
+    rfl
+
+end SafeVote.Box.PublicProof.Comb

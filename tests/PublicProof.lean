@@ -1,4 +1,4 @@
-import SafeVote.Box.PublicProof
+import SafeVote.Box.Comb
 
 /-! Fixed public inputs. Compare the joint verifier to the two independent
     powers used before the compiler substitution, including all 16 digit pairs. -/
@@ -11,6 +11,9 @@ private def expect (label : String) (ok : Bool) : IO Unit := do
 
 private def comparePair (a b v c : Nat) : IO Unit := do
   let independent := mul (power a v) (power b c)
+  let left := PublicProof.Comb.prepare a (PublicProof.quarters a) rfl
+  let right := PublicProof.Comb.prepare b (PublicProof.quarters b) rfl
+  expect "quarter scan" (PublicProof.Comb.evaluate left right ⟨c,v⟩ == independent)
   expect "joint exponentiation" (PublicProof.joint a b ⟨c, v⟩ == independent)
 
 -- Exercise the portable path explicitly, including on a native test host.
@@ -25,12 +28,21 @@ private theorem jointCommitments_eq : jointCommitments = commitments := by
 def main : IO Unit := do
   let key := power g 7
   for a in [0, 1, 2, g, key, p - 1, p, p + 1, 2^8192 + 17] do
+    let (result, qs) := PublicProof.splitPower a
+    expect "subgroup with quarter shifts" (result == power a q && qs.a == a % p &&
+      qs.b == power a (2^64) && qs.c == power a (2^128) && qs.d == power a (2^192))
     expect "fixed subgroup power" (PublicProof.subgroupPower a == power a q)
     expect "membership" (PublicProof.chainMember a == member a)
   for a in [0, p - 1, p, p + 1] do
     expect "outside subgroup" (!PublicProof.chainMember a)
   for a in [1, g, key] do
     expect "in subgroup" (PublicProof.chainMember a)
+  -- Select every subset of the four 64-bit quarters at both ends.
+  for i in [0:16] do
+    let n := i%2 + i/2%2 * 2^64 + i/4%2 * 2^128 + i/8%2 * 2^192
+    comparePair g key n (n * 2^63)
+  comparePair g key (2^256) 3
+  comparePair g key 5 (2^256+1)
   for v in [0:4] do
     for c in [0:4] do
       comparePair g key v c
@@ -51,6 +63,14 @@ def main : IO Unit := do
       | throw (IO.userError "fixture preparation failed")
     let verifyAt := bitOKWith jointCommitments jointCommitments_eq
     let verify := verifyAt pin key
+    let comb := PublicProof.Comb.check pin key
+    expect "quarter proof" (comb b)
+    expect "quarter wrong context" (!PublicProof.Comb.check (pin.push 0) key b)
+    expect "quarter wrong key" (!PublicProof.Comb.check pin (power g 8) b)
+    expect "quarter invalid response" (!comb {b with zero := {b.zero with v := q}})
+    expect "quarter altered ciphertext" (!comb {b with ct := encryption key 19 yes})
+    for a in [0, 1, p - 1, p, p + 1] do
+      expect "quarter invalid element" (!comb {b with ct := {b.ct with a}})
     expect "selected backend" (PublicProof.bitOK pin key b)
     expect "honest proof" (verify b)
     expect "wrong context" (!verifyAt (pin.push 0) key b)

@@ -136,8 +136,28 @@ def hacl_dist(work, path):
     return work / prefix
 
 
+def check_comb_abi(generated):
+    # Fail closed if the pinned compiler stops emitting this call, changes
+    # its signature, or starts borrowing an argument. An owned argument
+    # would be released by the boxed wrapper after a borrowed call.
+    prefix = "lp_safevote_SafeVote_Box_PublicProof_"
+    caller = IR / "SafeVote/Box/Protocol.c"
+    if caller not in generated or caller.read_text().count(f"= {prefix}bitOK(") != 1:
+        raise SystemExit("Expected one call to the public bit check")
+    for module, symbol in [("PublicProof", "bitOK"), ("Comb", "Comb_check")]:
+        path = IR / f"SafeVote/Box/{module}.c"
+        name = prefix + symbol
+        if path not in generated:
+            raise SystemExit(f"Missing implementation of {name}")
+        code = path.read_text()
+        signature = f"uint8_t {name}(lean_object*, lean_object*, lean_object*);"
+        wrapper = re.search(rf"{name}___boxed\(lean_object\* v_.*?\n}}", code, re.S)
+        if signature not in code or not wrapper or "lean_dec" in wrapper.group():
+            raise SystemExit(f"Review argument ownership and signature of {name}")
+
+
 def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cbor=False,
-          hacl=None, hacl_public=False, format2=False, fixed=False):
+          hacl=None, hacl_public=False, format2=False, fixed=False, trials=1, comb=False):
     if hacl_public and not hacl:
         raise SystemExit("Public power comparison needs HACL*")
     if hacl and (gmp or cbor or format2):
@@ -157,7 +177,7 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
         exports = ["stream_start", "stream_feed", "stream_finish", "seal", "check_body", "challenge"]
         run("lake", "build", "SafeVote.Box.Stream", "SafeVote.Box.Seal")
     if fixed:
-        run("lake", "build", "SafeVote.Box.FixedBase")
+        run("lake", "build", "SafeVote.Box.FixedBase", "SafeVote.Box.Comb")
     if profile:
         run("lake", "build", "safevote")
     adapters = []
@@ -193,6 +213,8 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
         sources += [SRC / "benchmark-hacl.c", portable / "Hacl_Bignum.c",
                     portable / "Hacl_Bignum4096_32.c"]
     generated = dependencies(lean / "stage0/stdlib", adapters)
+    if comb:
+        check_comb_abi(generated)
     sources += generated
     generated_paths = set(generated)
     print(f"Compiling {len(sources)} files with {jobs} workers", flush=True)
@@ -217,6 +239,10 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
                           f"-I{dist}/karamel/include", f"-I{dist}/karamel/krmllib/dist/minimal"])
         if dist and profile and source.name in ("profile.c", "benchmark-hacl.c"):
             extra.append("-DSAFEVOTE_PROFILE_HACL")
+        if comb and source == IR / "SafeVote/Box/Protocol.c":
+            # Substitute just the public bit check at its single call site.
+            # Both generated functions consume three owned objects and return UInt8.
+            extra.append("-Dlp_safevote_SafeVote_Box_PublicProof_bitOK=lp_safevote_SafeVote_Box_PublicProof_Comb_check")
         if fixed and profile and source.name == "FixedBase.c":
             # Count only products from the experimental tables. Other callers
             # of the same reducer are already timed by the public probes.
@@ -282,12 +308,17 @@ def build(work, lean, vir, sdk, jobs, gmp=None, profile=False, contests=None, cb
     if gmp or dist or fixed:
         # Local measurements only. Never replace the voter artifact or feed
         # the optional backend to the web bundler.
-        label = "Lean fixed bases" if fixed else "HACL* all powers" if hacl_public else "HACL*" if dist else "GMP"
+        if fixed:
+            label = "Lean fixed bases + public comb" if comb else "Lean fixed bases"
+        elif dist:
+            label = "HACL* all powers" if hacl_public else "HACL*"
+        else:
+            label = "GMP"
         print(f"Local {label} benchmark", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
         for count in contests or [None]:
             for engine in ("chromium", "webkit"):
                 command = (["node", "wasm/benchmark-seal.ts", "--module", target,
-                            "--contests", str(count)] if count else
+                            "--contests", str(count), "--trials", str(trials)] if count else
                            ["node", "wasm/test-browser.ts", target])
                 subprocess.run(command, cwd=ROOT, check=True,
                                env={**os.environ, "SV_ENGINE": engine})
@@ -314,18 +345,24 @@ def main():
                         help="test the pinned HACL* tar.gz locally and discard the module")
     backend.add_argument("--benchmark-fixed", action="store_true",
                          help="use the proved Lean fixed-base powers on synthetic ballots, then discard")
+    parser.add_argument("--comb", action="store_true",
+                        help="also use the four-way public check in an uninstrumented fixed benchmark")
     parser.add_argument("--hacl-public", action="store_true",
                         help="also route public products and subgroup checks through HACL*")
     parser.add_argument("--profile", action="store_true",
                         help="profile synthetic cases locally and discard the instrumented reactor")
     parser.add_argument("--benchmark-contests", type=int, choices=range(1, 17), metavar="N", action="append",
                         help="time an N-contest ballot on the selected backend in each browser (repeatable)")
+    parser.add_argument("--benchmark-trials", type=int, choices=range(1, 21), metavar="N",
+                        help="run 1 to 20 alternating pairs per --benchmark-contests and browser (default: 1)")
     reactor = parser.add_mutually_exclusive_group()
     reactor.add_argument("--format2", action="store_true",
                          help="build the separate experimental binary format 2 verifier")
     reactor.add_argument("--test-cbor", action="store_true",
                         help="test the format 2 encoding and log vectors offline in both browsers, then discard the module")
     args = parser.parse_args()
+    if args.comb and (not args.benchmark_fixed or args.profile):
+        parser.error("--comb requires --benchmark-fixed without --profile")
     if args.hacl_public and not args.benchmark_hacl:
         parser.error("--hacl-public requires --benchmark-hacl")
     benchmark = args.benchmark_gmp or args.benchmark_hacl or args.benchmark_fixed
@@ -333,6 +370,8 @@ def main():
         parser.error("the format 2 reactors cannot be combined with benchmarks")
     if args.benchmark_contests and (args.profile or not benchmark):
         parser.error("--benchmark-contests requires an arithmetic benchmark without --profile")
+    if args.benchmark_trials is not None and not args.benchmark_contests:
+        parser.error("--benchmark-trials requires --benchmark-contests")
     gmp = args.benchmark_gmp.resolve() if args.benchmark_gmp else None
     if gmp and not all((gmp / f).is_file() for f in ["gmp.h", ".libs/libgmp.a"]):
         raise SystemExit("Expected a local WASI GMP build containing gmp.h and .libs/libgmp.a")
@@ -348,7 +387,8 @@ def main():
     BUILD.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         build(Path(tmp), lean, vir, sdk, jobs, gmp, args.profile,
-              args.benchmark_contests, args.test_cbor, args.benchmark_hacl, args.hacl_public, args.format2, args.benchmark_fixed)
+              args.benchmark_contests, args.test_cbor, args.benchmark_hacl, args.hacl_public, args.format2,
+              args.benchmark_fixed, trials=args.benchmark_trials or 1, comb=args.comb)
 
 
 if __name__ == "__main__":

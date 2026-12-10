@@ -199,12 +199,25 @@ After the [build prerequisites](#build) and `make native browser-install browser
 ```sh
 python3 wasm/build.py --fetch --benchmark-fixed
 python3 wasm/build.py --fetch --benchmark-fixed --profile
-python3 wasm/build.py --fetch --benchmark-fixed --benchmark-contests 16 --benchmark-contests 2
+python3 wasm/build.py --fetch --benchmark-fixed --benchmark-contests 16 --benchmark-contests 2 --benchmark-trials 4
 ```
 
 The first command runs browser parity tests. The second profiles public synthetic fixtures in Node. The third compares ballot bytes with native Lean and times sealing plus independent verification in both browsers. Each command discards its module. None replaces the voter artifact. The [alternative adapter](experiments/BrowserSeal.lean) changes only preparation. Use synthetic data only. The implementation uses variable-time arithmetic.
 
+Use `--benchmark-trials N` with `--benchmark-contests` on any disposable arithmetic backend (fixed base, GMP or HACL*). Each ballot size in each browser gets its own series of 1 to 20 pairs, defaulting to one. The selected Wasm module goes first in odd pairs and classic TypeScript goes first in even pairs. Choose an even number for equal turns going first. The example runs four pairs per size per browser. Each sample uses a fresh offline page and the same synthetic inputs. The JSON lists the samples in run order, with separate times for sealing and checking. Run `--profile` separately.
+
 The fixed profile adds `fixedMulMs` to `arithmeticMs`. It times the modular products during table construction and use. Digit selection and allocation outside the products remain in `otherCoreMs`. On the two-contest fixture, `fixedMulCalls` must be 7,552. Building two tables takes 768 products. Seven selections use seven powers each and two contests use two more each, all at 128 products per power. A different count can indicate a table rebuilt inside a loop or a missing compiler substitution. The other operations and backends must report zero.
+
+### Compare the public check
+
+Add `--comb` to the uninstrumented fixed-base experiment to test the [four-way public response scan](../SafeVote/Box/Comb.lean). The first command runs browser parity. The second repeats the same timed workloads. Compare against a run without `--comb` on the same device.
+
+```sh
+python3 wasm/build.py --fetch --benchmark-fixed --comb
+python3 wasm/build.py --fetch --benchmark-fixed --comb --benchmark-contests 16 --benchmark-contests 2 --benchmark-trials 2
+```
+
+Only the generated protocol module redirects its call to `PublicProof.bitOK`. The build checks for that call and the pinned compiler's function signatures and argument ownership before substitution. Lean proves the two functions equal. This local wiring is outside the theorem. Review it on compiler upgrades. The experiment rejects `--profile` because the regular joint-product counters cannot see the substituted scan. The selection tables use public proof responses as indices. Never reuse them with secret scalars.
 
 ## Test the HACL* power operation
 
