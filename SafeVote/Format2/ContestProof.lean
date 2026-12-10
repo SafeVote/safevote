@@ -1,3 +1,4 @@
+import SafeVote.Profile.FixedDecode
 import SafeVote.Format2.ContestRandomness
 import SafeVote.Format2.CombLimit
 
@@ -150,7 +151,6 @@ private def preflight (shape : ContestShape) (budget : Budget) (key : Nat) : Che
     shape.votesAllowed < 2^64 && ContestRandomness.cost shape ≤ budget.maxDerivations.toNat &&
     ContestRandomness.payloadFloor .int4096 shape ≤ BallotPart.maxBytes) "limits.exceeded"
   require (key != 1 && Box.PublicProof.publicMember key) "suite.element"
-
 
 private def checkValue (shape : ContestShape) (ballot : Digest) (key : Nat) :
     Value → Check Unit
@@ -499,5 +499,158 @@ theorem sealPart_fields {shape : ContestShape} {budget : Budget} {ballot : Diges
         .array proofs, .array limits, .array []]) := by
   obtain ⟨draws, proofs, limits, prepared, raw, _⟩ := sealPart_proofs ok
   exact ⟨draws, proofs, limits, prepared, raw⟩
+
+/-! ## Reading the sealed values back through the public verifier -/
+
+private theorem read_responses
+    {rs : List Response} (valid : ∀ r ∈ rs, int4096.validResponse r = true) :
+    readProof (responses rs) = .ok rs := by
+  simp only [responses, readProof]
+  induction rs with
+  | nil => rfl
+  | cons r rs ih =>
+    have vr := valid r (List.mem_cons_self ..)
+    have ok : r.valid = true := vr
+    obtain ⟨hc, hv⟩ := Suite.validResponse_iff.mp vr
+    have rc : num (scalar r.c) = r.c := num_fixed (Nat.lt_of_lt_of_le hc q_le_scalar)
+    have rv : num (scalar r.v) = r.v := num_fixed (Nat.lt_of_lt_of_le hv q_le_scalar)
+    have branch : readBranch (pair (scalar r.c) (scalar r.v)) = .ok r := by
+      simp [readBranch, pair, rc, rv, show ∀ n, (scalar n).size = 32 from fixed_size 32,
+        require, ok, Bind.bind, Except.bind]
+      rfl
+    rw [List.map_cons, List.mapM_cons, branch, ih (fun s h => valid s (List.mem_cons_of_mem _ h))]
+    rfl
+
+theorem read_checked
+    {rs : List Response} {key bound : Nat} {ct : Cipher} {scope : Scope}
+    (ok : PublicLimit.check scope.challenge key ct bound rs = true) :
+    readProof (responses rs) = .ok rs :=
+  read_responses (Suite.limitOKWith_iff.mp ok).2.2.1
+
+theorem read_lifted
+    {key : Nat} (hk : member key = true) {bound : Nat}
+    (d : ContestRandomness.Draw .int4096 bound) :
+    readColumn (ciphertext (int4096.lifted key d.nonce.val d.mark)) =
+      .ok (int4096.lifted key d.nonce.val d.mark) := by
+  let ct := int4096.lifted key d.nonce.val d.mark
+  have group : member ct.a = true ∧ member ct.b = true :=
+    int4096_laws.lifted_inGroup hk d.nonce.val d.mark
+  have point_ok {x : Nat} (h : member x = true) : num (fixed 512 x) = x :=
+    num_fixed (Nat.lt_trans (member_iff.mp h).2.1 p_fits)
+  have first : (ct.a != 1) = true := by
+    apply bne_iff_ne.mpr
+    intro eq
+    exact (Nat.ne_of_gt d.nonce_pos) (g_log _ 0 d.nonce.property
+      (Nat.lt_trans d.nonce_pos d.nonce.property) (eq.trans (power_zero g).symm))
+  change readColumn (ciphertext ct) = .ok ct
+  simp only [ciphertext, pair, readColumn, point, fixed_size, point_ok group.1,
+    point_ok group.2, Box.PublicProof.publicMember, group.1, group.2, first]
+  rfl
+
+private theorem allM {α β : Type} {f : α → Check β} {xs : List α}
+    (each : ∀ x ∈ xs, ∃ y, f x = .ok y) : ∃ ys, xs.mapM f = .ok ys := by
+  induction xs with
+  | nil => exact ⟨[], rfl⟩
+  | cons a as ih =>
+    obtain ⟨b, hb⟩ := each a (List.mem_cons_self ..)
+    obtain ⟨bs, hbs⟩ := ih (fun x hx => each x (List.mem_cons_of_mem _ hx))
+    exact ⟨b :: bs, by rw [List.mapM_cons, hb, hbs]; rfl⟩
+
+private theorem loop_ok {α : Type} {xs : List α} {f : α → PUnit → Check (ForInStep PUnit)}
+    (each : ∀ a ∈ xs, f a .unit = .ok (.yield .unit)) :
+    forIn xs .unit f = .ok .unit := by
+  induction xs with
+  | nil => rfl
+  | cons a as ih =>
+    rw [List.forIn_cons, each a (List.mem_cons_self ..)]
+    exact ih (fun x hx => each x (List.mem_cons_of_mem _ hx))
+
+private theorem read_columns {key bound : Nat} (hk : member key = true)
+    (ds : List (ContestRandomness.Draw .int4096 bound)) :
+    (ds.map fun d => ciphertext (int4096.lifted key d.nonce.val d.mark)).mapM readColumn =
+      .ok (ds.map fun d => int4096.lifted key d.nonce.val d.mark) := by
+  induction ds with
+  | nil => rfl
+  | cons d ds ih =>
+    rw [List.map_cons, List.mapM_cons, read_lifted hk, ih]
+    rfl
+
+private theorem Accepted.check {shape : ContestShape} {ballot : Digest} {key : Nat}
+    {draws : ContestRandomness.Contest .int4096 shape} {proofs limits : List Value}
+    (h : Accepted shape ballot key draws proofs limits) (hk : member key = true) :
+    checkValue shape ballot key (.array [.text shape.id.val,
+      .array (draws.columns.map fun d => ciphertext (int4096.lifted key d.nonce.val d.mark)),
+      .array proofs, .array limits, .array []]) = .ok () := by
+  have aligned (i : Nat) (hi : i < proofs.length) : i < draws.columns.length := by
+    rwa [draws.count, ← h.length]
+  have readable : ∀ x ∈ proofs, ∃ rs, readProof x = .ok rs := by
+    intro x hx
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hx
+    obtain ⟨rs, atRow, verified⟩ := h.selection (List.getElem?_eq_getElem (aligned i hi))
+    rw [List.getElem?_eq_getElem hi] at atRow
+    rw [Option.some.inj atRow]
+    exact ⟨rs, read_checked verified⟩
+  obtain ⟨rs, parsed⟩ := allM readable
+  have sum : ∃ sums, limits.mapM readProof = .ok sums ∧ ∀ r ∈ sums,
+      PublicLimit.check (Scope.challenge ⟨ballot, shape.id, .limit⟩) key
+        (int4096.product (draws.columns.map fun d => int4096.lifted key d.nonce.val d.mark))
+        shape.votesAllowed r = true := by
+    have present := h.aggregate
+    split at present
+    · subst limits
+      exact ⟨[], rfl, by simp⟩
+    · obtain ⟨r, rfl, valid⟩ := present
+      exact ⟨[r], by rw [List.mapM_cons, read_checked valid]; rfl, by simpa using valid⟩
+  obtain ⟨sums, sumsRead, sumsOK⟩ := sum
+  simp only [checkValue, read_columns hk, parsed, sumsRead, Bind.bind, Except.bind]
+  rw [loop_ok]
+  · simp only
+    rw [loop_ok]
+    · rfl
+    · intro r hr
+      rw [sumsOK r hr]
+      rfl
+  · rintro ⟨⟨ct, r⟩, j⟩ hj
+    obtain ⟨i, atIndex⟩ := List.mem_iff_getElem?.mp hj
+    rw [List.getElem?_zipIdx, Nat.zero_add, Option.map_eq_some_iff] at atIndex
+    obtain ⟨⟨_,_⟩, atPair, eq⟩ := atIndex
+    cases eq
+    obtain ⟨atCt, atRs⟩ := List.getElem?_zip_eq_some.mp atPair
+    rw [List.getElem?_map, Option.map_eq_some_iff] at atCt
+    obtain ⟨d, atD, eq⟩ := atCt
+    obtain ⟨values, atValue, valid⟩ := h.selection atD
+    obtain ⟨actual, atActual, read⟩ := (traversal parsed).2 atValue
+    rw [read_checked valid] at read
+    cases read
+    rw [atActual] at atRs
+    cases atRs
+    cases eq
+    erw [valid]
+    rfl
+
+/-- Once the sealer succeeds, verification of its exact bytes can only
+    fail at structural binding. This includes refusals for a wrong digest.
+    The equation does not assume that a hash is injective. -/
+theorem verify_sealed {shape : ContestShape} {budget : Budget} {ballot : Digest}
+    {key : Nat} {seed : Nonce.Seed} {marks : List Nat} {raw : Bytes}
+    (sealed : sealPart shape budget ballot key seed marks = .ok raw) (expected : Digest) :
+    verify shape budget ballot key expected raw =
+      (do let _ ← BallotPart.bind shape expected raw; pure ()) := by
+  obtain ⟨draws, proofs, limits, _, bytes, accepted⟩ := sealPart_proofs sealed
+  unfold sealPart at sealed
+  obtain ⟨u, pre, _⟩ := step_ok sealed
+  cases u
+  unfold verify
+  cases bound : BallotPart.bind shape expected raw with
+  | error => simp [pre, Bind.bind, Except.bind]
+  | ok part =>
+    obtain ⟨size, _, encoded, _⟩ := BallotPart.bind_ok bound
+    have small : (encode part).size < 2 ^ 64 := by
+      rw [← encoded]
+      exact Nat.lt_of_le_of_lt size (by decide)
+    have same := Cbor.encode_injective small (encoded.symm.trans bytes)
+    subst part
+    rw [pre]
+    exact accepted.check (preflight_member pre)
 
 end SafeVote.Format2.ContestProof

@@ -342,6 +342,15 @@ The caller supplies the verified group key, ballot context and contest shape.
   contest, index and bound. Where required, the single aggregate response
   satisfies the public check against the product of those ciphertexts.
   This statement concerns the values supplied to the encoder.
+- [`num_fixed`](../SafeVote/Profile/FixedDecode.lean) proves that decoding
+  recovers every integer that fits its field. `read_lifted` and
+  `read_checked` apply this to the ciphertext pairs and response arrays.
+  `verify_sealed` shows that after successful sealing with the same shape,
+  budget, ballot digest and key, the public verifier has exactly the
+  outcome of [structural binding](../SafeVote/Format2/BallotPart.lean).
+  If binding succeeds, all group and proof checks succeed. If it fails,
+  verification returns the same refusal. The proof uses injectivity of
+  canonical CBOR on bounded values, without assuming injectivity of SHA-256.
 - `verify_bound` connects a successful part verification to canonical bytes,
   the committed digest, shape checks and the proof checker.
 
@@ -349,8 +358,9 @@ The caller supplies the verified group key, ballot context and contest shape.
 three-column part, the four challenge inputs by size and digest, each reduced
 challenge and each response. Mutation tests change the trusted context,
 key, ordering, branch bytes and encodings. These results cover the integer
-suite. They do not prove the parser-to-prover round trip, secrecy or the
-security of the host.
+suite. The remaining completeness step is to show that binding always
+succeeds for a sealed part and its own digest, including the node budget,
+decoding limits and shape inspection. Secrecy and host security remain open.
 
 ### Offline integer ballot
 
