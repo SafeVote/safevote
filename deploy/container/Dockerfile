@@ -71,7 +71,6 @@ COPY clients/typescript ./clients/typescript
 COPY wasm ./wasm
 COPY ui ./ui
 COPY remote/fields.ts remote/sqlite.ts ./remote/
-COPY remote/control/blank.ts ./remote/control/
 COPY remote/format2 ./remote/format2
 COPY remote/organizer ./remote/organizer
 COPY deploy/package.json deploy/package-lock.json ./deploy/

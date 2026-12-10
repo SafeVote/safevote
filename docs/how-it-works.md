@@ -58,7 +58,7 @@ The **election code** is a 64-character value computed from the ballot text, the
 
 During enrollment your browser creates a fresh **voting key** for this one election. The public half goes on the **voter list**. The private half stays with you in a backup file encrypted with your passphrase. On a personal device you can also keep a copy in the browser **vault**, unlocked with a **passkey**. Think of a personal seal made at home. The election office records what its imprint looks like and never holds the seal.
 
-**What you can check yourself.** Choose **Set up a key** on the voter site, or follow the [organizer walkthrough](organizer.md#try-the-complete-journey) with `make organizer`. The storage rules are under [key storage and loss](organizer.md#key-storage-and-loss).
+**What you can check yourself.** Run [the Format 2 poll](organizer.md#run-a-complete-format-2-test-election) to see the assignment and signature steps. The rehearsal uses [temporary signing devices](organizer.md#key-storage-and-loss) on the same computer. It does not yet give the voter independent custody or a portable backup.
 
 **What it relies on.** The people who issue invitations must identify each eligible person once. No mathematical check can confirm that. In the signed workflow a separate reviewer signs the exact list before it is locked. A lost key can be restored only from your backup. After the list is locked there is no replacement for a lost or stolen key yet.
 

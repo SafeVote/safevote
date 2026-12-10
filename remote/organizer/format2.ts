@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { Principal } from "../control/index.ts";
+import type { Principal } from "./identity.ts";
 import type { Operation } from "./operation-port.ts";
 import { format2Routes, RequestError, type Grant } from "../format2/routes.ts";
 

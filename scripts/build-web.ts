@@ -73,55 +73,18 @@ const out = join(root, "build/web");
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, "licenses"), { recursive: true });
 for (const { name, bytes } of notices) writeFileSync(join(out, "licenses", name), bytes);
-// Every served screen names hashed assets. The offline receipt checker
-// embeds its script and stylesheet under a hash-based policy.
-const screens = [
-  ["remote", "client", "style"],
-  ["remote/organizer", "organizer", "organizer"],
-] as const;
-// The organizer service sends these files from the top of its origin, so its
-// page names them without their folders: remote/organizer/server.ts.
-const organizerFiles = new Map([
-  ["/organizer.css", "remote/organizer/organizer.css"],
-  ["/organizer.js", "remote/organizer/organizer.js"],
-  ["/protocol.js", "remote/protocol.js"],
-  ["/verifier.js", "ui/web/verifier.js"],
-  ["/example.js", "ui/web/example.js"],
-]);
-/** The built file behind an address on a page: beside the page, or from the top of the site. */
-function builtFile(folder: string, address: string): Buffer {
-  const file = !address.startsWith("/")
-    ? join(folder, address)
-    : ((folder === "remote/organizer" ? organizerFiles.get(address) : undefined) ??
-      address.slice(1));
-  if (relative(out, join(out, file)).startsWith("..") || !existsSync(join(out, file)))
-    throw Error(`${folder}/index.html names ${address}, which is not a built file`);
-  return readFileSync(join(out, file));
-}
-function source(path: string): string {
-  for (const ext of [".tsx", ".ts"]) if (existsSync(path + ext)) return path + ext;
-  throw Error("Missing browser entry " + path);
-}
-const entries = [
-  "ui/web/example",
-  "ui/web/verifier",
-  "remote/protocol",
-  "remote/vault",
-  "remote/recount",
-  ...screens.map(([path, page]) => path + "/" + page),
-];
+// This compatibility build serves the old voter only. The organizer has
+// its own Format 2 builder and output directory.
 const { metafile } = await build({
   metafile: true,
-  // Both pages use the same Lean ballot and recount worker.
-  entryPoints: entries.map((name) => ({
-    out: name,
-    in:
-      name === "remote/protocol"
-        ? "remote/platform.ts"
-        : name === "remote/recount"
-          ? "wasm/voter.ts"
-          : source(name),
-  })),
+  entryPoints: {
+    "ui/web/example": "ui/web/example.ts",
+    "ui/web/verifier": "ui/web/verifier.ts",
+    "remote/protocol": "remote/platform.ts",
+    "remote/vault": "remote/vault.ts",
+    "remote/recount": "wasm/voter.ts",
+    "remote/client": "remote/client.tsx",
+  },
   outdir: out,
   outbase: root,
   bundle: true,
@@ -131,7 +94,6 @@ const { metafile } = await build({
   plugins: [solidPlugin()],
   define: {
     "process.env.NODE_ENV": '"production"',
-    SV_REVIEW_ONLY: "false",
     SAFE_VOTE_WASM: JSON.stringify(wasm.toString("base64")),
   },
   legalComments: "inline",
@@ -142,6 +104,8 @@ const { metafile } = await build({
 // The metadata stays in memory and is never served.
 if (Object.keys(metafile.inputs).some((path) => path.startsWith("tests/reference/")))
   throw Error("The browser bundle includes a test-only reference implementation");
+if (Object.keys(metafile.inputs).some((path) => path.startsWith("remote/organizer/")))
+  throw Error("The legacy voter includes organizer code");
 if ("remote/protocol.ts" in metafile.inputs || "remote/recount.ts" in metafile.inputs)
   throw Error("The browser bundle includes a Node-only ballot or recount adapter");
 // Keep the older voter utility classes local to this compatibility build.
@@ -157,28 +121,26 @@ await buildDev(theme);
 for (const file of readdirSync(out, { recursive: true, encoding: "utf8" })) {
   if (file.endsWith(".js")) checkBrowserSupport(file, readFileSync(join(out, file), "utf8"));
 }
-for (const [path, , css] of screens)
-  writeFileSync(
-    join(out, path, css + ".css"),
-    theme + "\n" + readFileSync(join(path, css + ".css"), "utf8"),
-  );
+writeFileSync(
+  join(out, "remote/style.css"),
+  theme + "\n" + readFileSync("remote/style.css", "utf8"),
+);
 cpSync("ui/web/fonts", join(out, "ui/web/fonts"), { recursive: true });
 cpSync("ui/components/LICENSE.md", join(out, "ui/web/shadcn-solid-LICENSE.md"));
-// Pages come last: an integrity value is the hash of a file that is already written.
-for (const [path] of screens) {
-  const page = join(path, "index.html");
-  let html = readFileSync(page, "utf8");
-  if (path === "remote") {
-    html = html.replace(
-      "script-src 'self' file:;",
-      "script-src 'self' file: 'wasm-unsafe-eval'; worker-src blob:;",
-    );
-    writeFileSync(join(out, path, "wasm.enabled"), "1");
-  }
-  writeFileSync(
-    join(out, page),
-    withIntegrity(html, (address) => builtFile(path, address)),
-  );
-}
+// Write the voter page after the files its integrity attributes cover.
+const html = readFileSync("remote/index.html", "utf8").replace(
+  "script-src 'self' file:;",
+  "script-src 'self' file: 'wasm-unsafe-eval'; worker-src blob:;",
+);
+writeFileSync(join(out, "remote/wasm.enabled"), "1");
+writeFileSync(
+  join(out, "remote/index.html"),
+  withIntegrity(html, (address) => {
+    const file = resolve(out, "remote", address);
+    if (relative(out, file).startsWith("..") || !existsSync(file))
+      throw Error(`remote/index.html names ${address}, which is not a built file`);
+    return readFileSync(file);
+  }),
+);
 await buildReceipt();
 console.log("Built local interfaces in build/web");

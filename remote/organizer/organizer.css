@@ -1,4 +1,4 @@
-/* Organizer workspace. Tokens, element defaults and the focus ring come from
+/* Organizer accounts, proposals and reviews. Tokens, element defaults and the focus ring come from
    ui/tokens.css and ui/styles.css. Every rule here sits in a cascade layer
    below the shared component utilities. */
 @font-face {
@@ -65,7 +65,6 @@
   p {
     margin-block-start: calc(var(--spacing) * 2.5);
   }
-  ul,
   ol {
     margin-block: calc(var(--spacing) * 2) 0;
     padding-inline-start: 1.3em;
@@ -79,28 +78,10 @@
     font-weight: var(--font-weight-semibold);
     font-size: var(--text-base);
   }
-  input,
-  textarea {
+  input {
     display: block;
     margin-block-start: calc(var(--spacing) * 1.5);
     font-weight: var(--font-weight-normal);
-  }
-  textarea {
-    width: 100%;
-    min-width: 0;
-    padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
-    border: 1px solid var(--color-input);
-    border-radius: var(--radius-lg);
-    background: var(--color-background);
-    font-size: var(--text-base);
-    resize: vertical;
-  }
-  textarea[aria-invalid="true"] {
-    border: 2px solid var(--color-destructive);
-  }
-  input[type="checkbox"][aria-invalid="true"] {
-    outline: 2px solid var(--color-destructive);
-    outline-offset: 2px;
   }
   fieldset {
     border-block-start: 1px solid var(--color-border);
@@ -120,39 +101,6 @@
     line-height: 1.5;
     word-break: break-all;
     margin-block: calc(var(--spacing) * 3);
-  }
-  summary {
-    min-height: var(--control-height-sm);
-    display: flex;
-    align-items: center;
-    gap: calc(var(--spacing) * 2);
-  }
-  summary::before {
-    content: "+";
-    font-family: var(--font-mono);
-  }
-  details[open] > summary::before {
-    content: "−";
-  }
-  summary::-webkit-details-marker {
-    display: none;
-  }
-  dialog {
-    width: min(100% - 2rem, 31rem);
-    max-height: calc(100% - 2rem);
-    margin: auto;
-    padding: var(--panel-padding);
-    overflow: auto;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-2xl);
-    background: var(--color-card);
-    color: var(--color-card-foreground);
-    box-shadow: var(--shadow-panel);
-  }
-  /* Older browsers at the floor do not pass custom properties to a backdrop. */
-  dialog::backdrop {
-    background: CanvasText;
-    opacity: 0.55;
   }
 }
 
@@ -181,12 +129,7 @@
   }
   .mast,
   .brand,
-  .actions,
-  .strip,
-  .seat,
-  .summary,
-  .dates,
-  .copy {
+  .actions {
     display: flex;
     align-items: center;
     gap: calc(var(--spacing) * 4);
@@ -206,8 +149,7 @@
     border-inline-start: 1px solid var(--color-border);
     color: var(--color-body);
   }
-  .badge,
-  .status {
+  .badge {
     display: inline-block;
     border-radius: var(--radius-md);
     padding: calc(var(--spacing) * 1) calc(var(--spacing) * 2.5);
@@ -216,18 +158,6 @@
     background: var(--color-badge);
     color: var(--color-badge-foreground);
     white-space: nowrap;
-  }
-  .status {
-    background: var(--color-secondary);
-    color: var(--color-secondary-foreground);
-  }
-  .status.invited {
-    background: var(--color-warning-surface);
-    color: var(--color-warning-ink);
-  }
-  .status.withdrawn {
-    background: var(--color-muted);
-    color: var(--color-muted-foreground);
   }
   .eyebrow {
     font-size: var(--text-xs);
@@ -240,9 +170,6 @@
   .muted {
     font-size: var(--text-sm);
     color: var(--color-muted-foreground);
-  }
-  .lead {
-    font-size: var(--text-lg);
   }
 
   /* Progress, results and problems are written beside the buttons that cause
@@ -261,9 +188,7 @@
   .working,
   .done,
   .problem,
-  .field-error,
-  .notice,
-  .warning {
+  .field-error {
     margin-block-start: calc(var(--spacing) * 3);
     padding: calc(var(--spacing) * 3) calc(var(--spacing) * 3.5);
     border-inline-start: 4px solid var(--color-primary);
@@ -305,30 +230,18 @@
     color: var(--color-destructive-ink);
   }
   .problem p,
-  .field-error p,
-  .warning p {
+  .field-error p {
     margin: 0;
     color: inherit;
   }
   .problem p + p,
-  .field-error p + p,
-  .warning p + p {
+  .field-error p + p {
     margin-block-start: calc(var(--spacing) * 1.5);
   }
   .field-error {
     margin-block-start: calc(var(--spacing) * 2);
     padding-block: calc(var(--spacing) * 2);
     font-weight: var(--font-weight-semibold);
-  }
-  .warning {
-    margin-block-start: calc(var(--spacing) * 5);
-    border-color: var(--color-warning);
-    background: var(--color-warning-surface);
-    color: var(--color-warning-ink);
-  }
-  .warning h2 {
-    margin-block-end: calc(var(--spacing) * 1.5);
-    font-size: var(--text-xl);
   }
   .page-zone .feedback {
     margin-block: 0 calc(var(--spacing) * 5);
@@ -342,39 +255,6 @@
   }
   .field > .muted {
     margin-block-start: calc(var(--spacing) * 1);
-  }
-  .check {
-    display: flex;
-    align-items: flex-start;
-    gap: calc(var(--spacing) * 3);
-    min-height: var(--control-height);
-    padding-block: calc(var(--spacing) * 2.25);
-    font-weight: var(--font-weight-normal);
-    cursor: pointer;
-  }
-  .check input {
-    margin-block: 0.15rem 0;
-    margin-inline: 0;
-  }
-  /* A confirmation that an action depends on is set apart as its own box. */
-  .check.confirm {
-    padding-inline: calc(var(--spacing) * 3.5);
-    border: 1px solid var(--color-input);
-    border-radius: var(--radius-lg);
-    background: var(--color-background);
-    font-weight: var(--font-weight-semibold);
-  }
-  .check.confirm:has(:checked) {
-    border-color: var(--color-primary);
-    box-shadow: inset 0 0 0 1px var(--color-primary);
-    background: var(--color-secondary);
-  }
-  .check:has(:focus-visible) {
-    outline: var(--ring-width) solid var(--color-ring);
-    outline-offset: var(--ring-offset);
-  }
-  .check input:focus-visible {
-    outline: none;
   }
 
   .assigned-review {
@@ -477,24 +357,10 @@
     color: var(--color-primary);
     font-weight: var(--font-weight-bold);
   }
-  .plan li > p:first-child {
-    margin-block-start: 0;
-  }
   .stack {
     display: grid;
     gap: calc(var(--spacing) * 3);
     margin-block-start: calc(var(--spacing) * 5);
-  }
-  .strip,
-  .seat {
-    justify-content: space-between;
-  }
-  .strip {
-    flex-wrap: wrap;
-    margin-block-end: calc(var(--spacing) * 5);
-  }
-  .strip h2 {
-    margin: 0;
   }
   .actions {
     flex-wrap: wrap;
@@ -505,13 +371,6 @@
     flex-basis: 100%;
     margin: 0;
   }
-  .dates {
-    align-items: flex-start;
-  }
-  .dates > * {
-    flex: 1;
-    min-width: 0;
-  }
   .narrow {
     width: min(100%, 38rem);
     margin-inline: auto;
@@ -521,141 +380,6 @@
   }
   .narrow .panel {
     margin-block-start: calc(var(--spacing) * 5);
-  }
-  .narrow .panel h2:not(:first-child) {
-    margin-block-start: calc(var(--spacing) * 7);
-  }
-  .summary {
-    list-style: none;
-    border-block: 1px solid var(--color-border);
-    margin-block-start: calc(var(--spacing) * 5);
-    gap: calc(var(--spacing) * 6);
-    padding: calc(var(--spacing) * 3.5) 0;
-  }
-  .summary li {
-    margin: 0;
-  }
-  .summary strong {
-    display: block;
-    font-family: var(--font-serif);
-    font-size: var(--text-2xl);
-    font-weight: 600;
-    color: var(--color-foreground);
-  }
-  .summary span {
-    font-size: var(--text-sm);
-    color: var(--color-muted-foreground);
-  }
-  .seats {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    color: var(--color-foreground);
-  }
-  .seat {
-    margin: 0;
-    padding-block: calc(var(--spacing) * 4);
-    border-block-end: 1px solid var(--color-border);
-    flex-wrap: wrap;
-  }
-  /* Nothing follows the last voter of a locked list, so no rule is drawn under it. */
-  .seats:last-child > .seat:last-child {
-    border-block-end: 0;
-    padding-block-end: 0;
-  }
-  .seat .actions {
-    margin: 0;
-    gap: calc(var(--spacing) * 2);
-  }
-  .seat .who {
-    flex: 1;
-    min-width: 7rem;
-  }
-  .seat .who p {
-    margin-block-start: calc(var(--spacing) * 0.5);
-  }
-  .seat > .feedback,
-  .seat > .link {
-    flex-basis: 100%;
-    margin: 0;
-  }
-  /* A new invitation link sits in the row of the voter it belongs to. */
-  .link {
-    padding: calc(var(--spacing) * 4);
-    border-radius: var(--radius-xl);
-    background: var(--color-secondary);
-  }
-  .link .muted {
-    margin-block-start: calc(var(--spacing) * 1);
-  }
-  .copy {
-    align-items: flex-start;
-    flex-wrap: wrap;
-    gap: calc(var(--spacing) * 2);
-    margin-block-start: calc(var(--spacing) * 2.5);
-  }
-  .copy input {
-    flex: 1 1 12rem;
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: var(--text-sm);
-  }
-  .copy p {
-    flex-basis: 100%;
-    margin: 0;
-  }
-  .add {
-    margin-block-start: calc(var(--spacing) * 8);
-  }
-  .add > h3:first-child {
-    margin-block-start: 0;
-    font-family: var(--font-serif);
-    font-size: var(--text-xl);
-    font-weight: 600;
-    letter-spacing: var(--tracking-heading);
-  }
-  .add textarea {
-    min-height: 6.5rem;
-  }
-  .board {
-    display: grid;
-    grid-template-columns: 1.5fr 1fr;
-    gap: calc(var(--spacing) * 5);
-    align-items: start;
-  }
-  .board > * {
-    min-width: 0;
-  }
-  .aside {
-    background: var(--color-secondary);
-    border-radius: var(--radius-2xl);
-    padding: calc(var(--spacing) * 6);
-  }
-  .aside.next {
-    margin-block: calc(var(--spacing) * 5);
-  }
-  .aside.next > p:not(.eyebrow) {
-    max-width: 65ch;
-  }
-  .aside code {
-    max-width: 44rem;
-  }
-  .standalone {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--control-height-sm);
-    font-weight: var(--font-weight-semibold);
-  }
-  .empty {
-    text-align: center;
-  }
-  .empty p {
-    max-width: 45ch;
-    margin-block: calc(var(--spacing) * 3) calc(var(--spacing) * 5);
-    margin-inline: auto;
-  }
-  dialog h2 {
-    font-size: var(--text-xl);
   }
 
   @media (max-width: 760px) {
@@ -680,11 +404,8 @@
       font-size: var(--text-xs);
       padding-inline: calc(var(--spacing) * 1.5);
     }
-    .intro,
-    .board {
-      grid-template-columns: 1fr;
-    }
     .intro {
+      grid-template-columns: 1fr;
       margin: 0;
     }
     .intro h1 {
@@ -696,23 +417,8 @@
     .steps li {
       margin-block: calc(var(--spacing) * 2);
     }
-    .dates {
-      display: block;
-    }
     .actions > button:not(.link) {
       flex-grow: 1;
-    }
-    .seat .actions {
-      width: 100%;
-    }
-    .summary {
-      gap: calc(var(--spacing) * 4.5);
-    }
-    .strip {
-      gap: calc(var(--spacing) * 3);
-    }
-    .aside {
-      padding: calc(var(--spacing) * 4.5);
     }
   }
 
@@ -732,44 +438,23 @@
     .badge {
       margin-inline-start: auto;
     }
-    .summary {
-      gap: calc(var(--spacing) * 2);
-      justify-content: space-between;
-    }
-    .summary span {
-      font-size: var(--text-xs);
-    }
     .intro > * {
       min-width: 0;
     }
-    .board,
     .intro {
       grid-template-columns: minmax(0, 1fr);
-    }
-    .copy > button {
-      flex-grow: 1;
-    }
-    .link {
-      padding: calc(var(--spacing) * 3);
     }
   }
 
   /* Forced colours remove the fills that set these apart. */
   @media (forced-colors: active) {
     .badge,
-    .status,
-    .aside,
-    .link,
+    button.link,
     .working,
     .done,
     .problem,
-    .field-error,
-    .notice,
-    .warning {
+    .field-error {
       border: 1px solid CanvasText;
-    }
-    .check.confirm:has(:checked) {
-      border: 3px solid Highlight;
     }
   }
 }

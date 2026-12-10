@@ -4,8 +4,10 @@ Browser messages live in [locales](locales/) or directly in the registry files l
 
 | Surface | Source catalogue | Registry | Used by |
 | --- | --- | --- | --- |
-| Voter site | [locales/en/voter.ts](locales/en/voter.ts) | [voter.ts](voter.ts) | [remote/client.tsx](../../remote/client.tsx) |
-| Organizer workspace | [locales/en/organizer.ts](locales/en/organizer.ts) | [organizer.ts](organizer.ts) | [remote/organizer/organizer.tsx](../../remote/organizer/organizer.tsx) |
+| Format 2 voter site | [view.tsx](../format2-voter/view.tsx) | In the view | [Voter site](../format2-voter/README.md) |
+| Older voter site | [locales/en/voter.ts](locales/en/voter.ts) | [voter.ts](voter.ts) | [remote/client.tsx](../../remote/client.tsx) |
+| Organizer dashboard and account sign-up | [locales/en/organizer.ts](locales/en/organizer.ts) | [organizer.ts](organizer.ts) | [remote/organizer/organizer.tsx](../../remote/organizer/organizer.tsx) |
+| Organizer actions | [operation.tsx](../../remote/organizer/operation.tsx) | In the view | [Action panel](../../remote/organizer/operation-host.tsx) |
 | Offline practice ballot | [draft.ts](draft.ts) | [draft.ts](draft.ts) | [draft/view.tsx](../draft/view.tsx) |
 | Offline receipt | [locales/en/receipt.ts](locales/en/receipt.ts) | [receipt.ts](receipt.ts) | [receipt/view.tsx](../receipt/view.tsx) |
 | Offline comparison | [locales/en/compare.ts](locales/en/compare.ts) | [compare.ts](compare.ts) | [compare/view.tsx](../compare/view.tsx) |
@@ -18,7 +20,7 @@ Keys are stable, dot-separated identifiers. Change the text freely and keep the 
 ```ts
 "mark.closes": "Voting closes {stop, datetime}.",
 "result.voters": { one: "{count} voter", other: "{count} voters" },
-"enroll.invitation": "Open it to enroll, or <link>get your account code</link> first.",
+"link.body": "Run <strong>{command}</strong> in the project folder and open the full link printed in the terminal.",
 ```
 
 | Form | Meaning |
@@ -34,7 +36,7 @@ Write whole sentences. Never join translated fragments with `+`, because word or
 ```ts
 const { t, rich, lookup } = i18n;
 t("mark.closes", { stop: new Date(election.stop * 1000) });
-rich("enroll.invitation", { link: (text) => <a href={url}>{text}</a> });
+rich("link.body", { strong: (text) => <strong>{text}</strong> }, { command: "make dev" });
 lookup("error." + code) ?? t("error.fallback");
 ```
 
@@ -52,8 +54,8 @@ TypeScript rejects an unknown key, a missing or misspelled parameter, a paramete
 
 2. Register it beside English in the surface registry: `createI18n({ en, fr })`.
 3. Keep every placeholder and tag of the English message. Add plural categories the language needs, such as `few` and `many`. A plain English string may become a plural object when the target language inflects it.
-4. Put the translations of `ballot.blank` in [the shared labels](blank-labels.ts), use them in the catalogues and reserve each spelling in [the registrar](../../remote/control/blank.ts). Keep page catalogues out of the registrar. Run `node tests/test_control.ts` to check the registrar.
-5. Run `make check web` for Format 2. Run `make wasm-practice-test` for the offline ballot and `make legacy-web` for the older voter and organizer clients. Run the browser tests, then review each surface in the new locale and in `en-XA`.
+4. For the older voter site, put the translations of `ballot.blank` in [the shared labels](blank-labels.ts), use them in the catalogues and reserve each spelling in [the registrar](../../remote/control/blank.ts). Keep page catalogues out of the registrar. Run `node tests/test_control.ts` to check the registrar.
+5. Run `make check web` for Format 2. Run `make wasm-practice-test` for the offline ballot and `make legacy-web` for the older voter site. Check organizer messages with `node tests/test_i18n.ts` and `node tests/test_organizer.ts`. Keep the dynamic `review.*` states and the service’s `error.*` responses covered. Run the browser tests, then review each surface in the new locale and in `en-XA`.
 
 ## How a locale is chosen
 
@@ -67,4 +69,4 @@ Two pseudo-locales are derived from English at run time. `en-XA` accents every l
 
 ## Not yet covered
 
-Three things are still English only. Each `index.html` holds its page title, the sentence shown when JavaScript is off and, on the organizer page, the words of the frame until its script replaces them. [remote/platform.ts](../../remote/platform.ts) writes the choice label “Leave blank” into every ballot, though the voter and organizer pages show their own catalogue's words for it. Server-side validation messages are not translated.
+Three things are still English only. Each `index.html` holds its page title, the sentence shown when JavaScript is off and, on the organizer page, the words of the frame until its script replaces them. [remote/platform.ts](../../remote/platform.ts) writes the choice label “Leave blank” into every ballot, though the older voter page uses its own catalogue for that label. Server-side validation messages are not translated.

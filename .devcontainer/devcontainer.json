@@ -20,11 +20,11 @@
     "BROWSER_BIN": "/usr/bin/chromium",
     "PG_BINDIR": "/usr/lib/postgresql/15/bin"
   },
-  // Forwarded to the local machine only: make organizer, remote/cli.ts serve.
+  // Forwarded to the local machine only: make review-election, remote/cli.ts serve.
   "forwardPorts": [8080, 9090],
   "portsAttributes": {
     "8080": { "label": "Voter practice site", "onAutoForward": "silent" },
-    "9090": { "label": "Organizer practice workspace", "onAutoForward": "silent" }
+    "9090": { "label": "Format 2 organizer", "onAutoForward": "silent" }
   },
   // The same first steps as docs/development.md. Install scripts stay disabled.
   "postCreateCommand": "make doctor && make build web hosted-install browser-install",

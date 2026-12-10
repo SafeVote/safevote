@@ -431,3 +431,17 @@ export async function runOrigins(
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+// The accessibility journey needs no database server. PostgreSQL exercises
+// the same journey through the exported entry point in its own test.
+if (import.meta.main) {
+  const { openRecordingStore } = await import("../remote/format2/store.ts");
+  const directory = mkdtempSync(join(tmpdir(), "sv-origins-store-"));
+  try {
+    await runOrigins((pins, initial) =>
+      openRecordingStore(join(directory, "poll.sqlite"), pins, initial),
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}

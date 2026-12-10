@@ -644,7 +644,7 @@ async function testBlankChoice(): Promise<void> {
         if (typeof name === "string") names.push(name);
       }
     }
-  assert(names.length >= 2, "the voter and organizer catalogues name the blank choice");
+  assert(names.length >= 2, "the voter and rehearsal catalogues name the blank choice");
   for (const name of names) {
     assert.match(name, /[\p{L}\p{N}]/u, "a name for the blank choice needs a letter");
     assert(readsAsBlank(name), "the registrar does not reserve “" + name + "”");

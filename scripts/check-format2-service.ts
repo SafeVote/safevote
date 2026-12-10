@@ -8,6 +8,8 @@ const entries = [
   "remote/format2/device-child.ts",
   "remote/format2/setup.ts",
   "remote/format2/voter-server.ts",
+  "remote/organizer/server.ts",
+  "remote/organizer/approval-store.ts",
   "remote/organizer/format2.ts",
   "remote/organizer/assignments.ts",
   "remote/organizer/management.ts",
@@ -26,6 +28,12 @@ const finalize = "remote/format2/finalize.ts";
 const close = "remote/format2/close.ts";
 const sum = "remote/format2/sum.ts";
 const fields = "remote/fields.ts";
+const accountPackages = [
+  "better-auth",
+  "better-auth/db/migration",
+  "better-auth/node",
+  "@better-auth/passkey",
+];
 const allowed = new Map<string, readonly string[]>([
   ["remote/format2/authorities.ts", ["remote/format2/checkpoint.ts", "remote/format2/signing.ts"]],
   [
@@ -48,6 +56,26 @@ const allowed = new Map<string, readonly string[]>([
   ["remote/format2/enrollment-proof.ts", ["node:crypto", recording]],
   ["remote/format2/checkpoint-ports.ts", [recording]],
   ["remote/format2/voter-server.ts", ["node:http", "remote/format2/routes.ts"]],
+  [
+    "remote/organizer/server.ts",
+    [
+      "node:http",
+      "node:https",
+      "node:net",
+      "node:fs",
+      "node:path",
+      "node:crypto",
+      "remote/organizer/review-port.ts",
+      "remote/organizer/format2.ts",
+      "remote/organizer/identity.ts",
+    ],
+  ],
+  [
+    "remote/organizer/identity.ts",
+    ["node:sqlite", "node:crypto", "node:stream/consumers", ...accountPackages],
+  ],
+  ["remote/organizer/approval-store.ts", ["node:fs", "node:sqlite", "remote/sqlite.ts"]],
+  ["remote/sqlite.ts", []],
   ["remote/organizer/format2.ts", ["remote/format2/routes.ts"]],
   ["remote/organizer/assignments.ts", []],
   ["remote/organizer/management.ts", []],
@@ -104,10 +132,13 @@ for (const [file, input] of Object.entries(metafile.inputs)) {
     if (
       dep.kind !== "import-statement" ||
       !imports.includes(dep.path) ||
-      Boolean(dep.external) !== (dep.path.startsWith("node:") || dep.path === "pg")
+      Boolean(dep.external) !==
+        (dep.path.startsWith("node:") || dep.path === "pg" || accountPackages.includes(dep.path))
     ) {
       throw Error("Unexpected Format 2 service import: " + file + " -> " + dep.path);
     }
   }
 }
-console.log("Checked the hosted Format 2 service, role routes and PostgreSQL runtime imports.");
+console.log(
+  "Checked the hosted Format 2 service, organizer accounts, role routes and PostgreSQL runtime imports.",
+);

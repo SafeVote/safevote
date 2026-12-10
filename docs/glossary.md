@@ -7,7 +7,7 @@ Plain definitions of the words used across SafeVote. The first three sections de
 | Term | Meaning |
 | --- | --- |
 | **Election code** | A 64-character value that identifies one exact election: its ballot text, voting dates, voter list and operator keys. Voters get it from a trusted notice. Verifiers refuse a record that does not match it. Only in Format 1 do **fingerprint** and **pin** refer to this same value. Format 2 uses a separate definition pin. [How it is computed](box-wire.md#hash-and-proof-statements) |
-| **Voting key** | A signing key made on the voter's device for one election. The public half goes on the voter list. The private half signs each encrypted ballot and never leaves the voter's control. It is separate from any account sign-in. [Key storage and loss](organizer.md#key-storage-and-loss) |
+| **Voting key** | A signing key made on the voter's device for one election. The public half goes on the voter list. The private half signs each encrypted ballot and never leaves the voter's control. It is separate from any account sign-in. [Format 2 test devices](organizer.md#key-storage-and-loss) |
 | **Passkey** | A sign-in credential kept by a phone, computer or password manager and unlocked with the device's usual screen lock. SafeVote uses passkeys in two places: to sign in to an organizer or registration account, and optionally to unlock a saved voting key. A passkey is never the voting key. |
 | **Vault** | An optional encrypted copy of the voting key kept in the browser on a personal device and unlocked with a passkey. The original key file and passphrase remain the backup. [Implementation](../remote/vault.ts) |
 | **Draft check** | An optional test before casting. The device opens a sealed draft, compares it with the voter's choices and discards it. Casting then uses a fresh encryption. The research literature and some older documents call this a **challenge**. |
@@ -20,7 +20,7 @@ Plain definitions of the words used across SafeVote. The first three sections de
 
 | Term | Meaning |
 | --- | --- |
-| **Voter list**, **roll** and **roster** | The **voter list** is the set of eligible participants. The **roll** is its public form inside the election record: a sorted list of voting-key public halves with no names. The **roster** is the private signed list of eligible people that an issuer gives the organizer before enrollment. [Signed roster rehearsal](organizer.md#signed-roster-rehearsal) |
+| **Voter list**, **roll** and **roster** | The **voter list** is the set of eligible participants. The **roll** is its public form inside the election record: a sorted list of voting-key public halves with no names. The **roster** is the private signed list of eligible people that an issuer gives the organizer before enrollment. [Current enrollment limits](organizer.md#voter-lists-and-invitations) |
 | **Organizer**, **issuer** and **reviewer** | The organizer sets up the ballot and invites voters. The issuer decides who is eligible and signs the roster. An independent reviewer signs the exact list and ballot before they are locked. |
 | **Intake** | The service that receives encrypted ballots. It checks the signature, voter list, proof, revision and deadline, assigns a position and signs the receipt. It holds no key that can read a ballot. |
 | **Archive** | A separately run store that keeps an exact copy of every accepted encrypted ballot. In the hosted design, intake releases a receipt only after the archive confirms its copy. [Recovery](recovery.md) |

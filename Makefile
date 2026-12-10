@@ -181,7 +181,7 @@ hosted-format2-browser-test: poll-cli review-web voter-web receipt dev-web hoste
 served-test: poll-cli integrity-test remote/organizer/node_modules/.safevote-stamp
 	node tests/test_served.ts
 
-hosted-test: build legacy-web hosted-install hosted-format2-test
+hosted-test: build review-web hosted-install hosted-format2-test
 	node tests/test_control.ts
 	node tests/test_organizer.ts
 	node tests/test_federation.ts
@@ -192,9 +192,9 @@ hosted-test: build legacy-web hosted-install hosted-format2-test
 	./deploy/test-postgres.sh deploy/postgres/test-recovery.ts
 	./deploy/test-postgres.sh specs/mbt/handoff.ts
 
-hosted-browser-test: build legacy-web review-web hosted-install browser-install poll-test
+hosted-browser-test: poll-test
 	node tests/test_organizer_review.ts
-	node tests/test_hosted_browser.ts
+	node tests/test_organizer_account.ts
 
 .PHONY: browser-install browser-engines engines-test accessibility-test
 browser-install: tests/node_modules/.safevote-stamp
@@ -214,9 +214,10 @@ engines-test: build legacy-web browser-install
 	  done; \
 	done
 
-accessibility-test: build legacy-web hosted-install browser-install
+accessibility-test: build legacy-web review-web voter-web hosted-install browser-install
 	SV_A11Y=1 node ui/receipt/test-browser.ts
-	SV_A11Y=1 node tests/test_hosted_browser.ts
+	SV_A11Y=1 node tests/test_organizer_account.ts
+	SV_A11Y=1 node tests/format2-origins.ts
 	SV_A11Y=1 node tests/test_remote_browser.ts
 	SV_A11Y=1 node tests/test_dev.ts
 
@@ -335,7 +336,7 @@ lint: node_modules/.safevote-stamp hosted-install browser-install screens-instal
 check: format-check lint typecheck
 	node scripts/check-format2-service.ts
 
-.PHONY: help doctor dev verify organizer
+.PHONY: help doctor dev verify
 help:
 	@printf '%s\n' 'make doctor     Check local prerequisites' \
 	  'make dev        Start a temporary election on this computer' \
@@ -358,7 +359,6 @@ help:
 	  'make run-postgres-election  Run the two-site test poll with a provisioned PostgreSQL writer' \
 	  'make postgres-poll-test  Rehearse the poll on a disposable PostgreSQL cluster' \
 	  'make review-election  Create and approve a Format 2 test election with a passkey' \
-	  'make organizer  Start the older Format 1 practice workspace' \
 	  'make poll-image       Build the standalone Format 2 PostgreSQL image' \
 	  'make poll-image-test  Run the packaged election end to end in Docker on Linux' \
 	  'make stack      Run a disposable Format 2 poll in Compose' \
@@ -547,9 +547,6 @@ review-web: node_modules/.safevote-stamp
 
 review-election: poll-cli review-web remote/organizer/node_modules/.safevote-stamp
 	node scripts/dev/organizer-review.ts
-
-organizer: doctor legacy-web remote/organizer/node_modules/.safevote-stamp
-	node remote/organizer/start.ts
 
 .PHONY: publish-test stack stack-test
 publish-test:

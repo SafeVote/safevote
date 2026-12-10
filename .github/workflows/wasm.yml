@@ -64,7 +64,6 @@ on:
       - tests/test_dev.ts
       - tests/test_dev_server.ts
       - tests/test_remote_browser.ts
-      - tests/test_hosted_browser.ts
       - tests/test_voter.ts
       - tests/voter/**
       - scripts/web-notices.ts

@@ -59,6 +59,7 @@ for (const [tag, why] of refused) assert.throws(() => withIntegrity(tag, fileOf)
 // Each origin has its own routes. In particular, the rehearsal and voter
 // both load app.js and style.css, with different bytes for each page.
 type Assets = readonly (readonly [address: string, file: string])[];
+assert(!existsSync(join(built, "web/remote/organizer")), "Unexpected legacy organizer assets");
 const served = new Map<string, Assets>();
 served.set("web/scripts/dev/index.html", [
   ["/scripts/dev/style.css", "web/scripts/dev/style.css"],
@@ -73,13 +74,6 @@ if (legacy) {
     ["vault.js", "web/remote/vault.js"],
     ["recount.js", "web/remote/recount.js"],
     ["client.js", "web/remote/client.js"],
-  ]);
-  served.set("web/remote/organizer/index.html", [
-    ["/organizer.css", "web/remote/organizer/organizer.css"],
-    ["/example.js", "web/ui/web/example.js"],
-    ["/verifier.js", "web/ui/web/verifier.js"],
-    ["/protocol.js", "web/remote/protocol.js"],
-    ["/organizer.js", "web/remote/organizer/organizer.js"],
   ]);
 } else {
   served.set("format2-voter/index.html", [

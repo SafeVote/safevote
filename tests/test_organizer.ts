@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { clientAddress, clientNetwork, startOrganizer } from "../remote/organizer/server.ts";
 import type { Organizer } from "../remote/organizer/server.ts";
 import { statement } from "../remote/sqlite.ts";
-const dir = mkdtempSync(join(tmpdir(), "sv-control-"));
+const dir = mkdtempSync(join(tmpdir(), "sv-organizer-"));
 const google = { clientId: "demo-client", clientSecret: "example-secret" };
 let app: Organizer | undefined;
 function live(): Organizer {
@@ -51,9 +51,6 @@ const statuses = (responses: Promise<Response>[]): Promise<number[]> =>
   Promise.all(responses.map(status));
 const times = <Item>(n: number, make: () => Item): Item[] => Array.from({ length: n }, make);
 const forwarded = (chain: string): Record<string, string> => ({ "X-Forwarded-For": chain });
-const preview = (chain?: string): Promise<Response> =>
-  send("/join/preview", { token: "x" }, undefined, chain === undefined ? {} : forwarded(chain));
-
 // Stands in for a completed passkey sign-in, which needs a browser authenticator:
 // stores an account and a session, then signs the session cookie as the portal does.
 function signIn(directory: string, user: string, createdAt = Date.now()): Record<string, string> {
@@ -85,9 +82,6 @@ function signIn(directory: string, user: string, createdAt = Date.now()): Record
   const mac = createHmac("sha256", secret).update(token).digest("base64");
   return { cookie: "sv-organizer.session_token=" + encodeURIComponent(token + "." + mac) };
 }
-const pin = (): string | undefined =>
-  generateKeyPairSync("ed25519").publicKey.export({ format: "jwk" }).x;
-
 // A new passkey, made here in software and reported as a browser reports one
 // that carries no attestation. It lets the whole sign-up run over HTTP.
 const cborHead = (major: number, length: number): Buffer =>
@@ -151,7 +145,7 @@ function serviceSource(file: URL, seen = new Map<string, string>()): Map<string,
   const source = readFileSync(file, "utf8");
   seen.set(file.href, source);
   for (const [, specifier = ""] of source.matchAll(
-    /^(?:import|export)\b[^"]*?\bfrom "(\.[^"]+)"/gm,
+    /^(?:import|export)\b(?! type\b)[^"]*?\bfrom "(\.[^"]+)"/gm,
   )) {
     const next = new URL(specifier, file);
     // The Format 2 panel maps transport status codes to review states.
@@ -165,9 +159,8 @@ function serviceSource(file: URL, seen = new Map<string, string>()): Map<string,
   }
   return seen;
 }
-// A code is lowercase words joined by hyphens. The portal passes on no other
-// shape from the registrar. Where the portal writes a refusal of its own, a
-// code can be a single word.
+// A code is lowercase words joined by hyphens. Refusals written directly
+// by the portal can also consist of one word.
 function codeTexts(): Set<string> {
   const texts = new Set<string>();
   for (const source of serviceSource(new URL("organizer/server.ts", remote)).values())
@@ -194,23 +187,12 @@ const otherTexts = [
 const startup = "The service does not start, and the person who started it reads the reason.";
 const unanswered: Readonly<Record<string, string>> = {
   "incomplete-google-config": startup,
-  "invalid-limits": startup,
   "invalid-origin": startup + " Requests reuse the origin that was checked then.",
   "invalid-rate-limits": startup,
-  "invalid-roster-policy": startup,
   "invalid-trusted-proxies": startup,
   "missing-auth-secret": startup,
-  "missing-roster-policy": startup,
   "missing-tls-files": startup,
   "not-listening": startup,
-  "practice-store-mismatch": startup,
-  "roster-policy-mismatch": startup,
-  "wrong-control-store": startup,
-  "corrupt-control-store": "It is raised without a code, so the portal answers request-failed.",
-  "invalid-challenge": "The registrar hashes the challenge it checks, so its shape is never wrong.",
-  "invalid-clock": "The portal reads the system clock, which gives whole seconds.",
-  "invalid-review": "Only the reviewer’s own tool inspects a review. No route does.",
-  "invalid-roster-request": "The registrar names every election itself.",
 };
 const answerable = [...codeTexts()].filter(
   (text) => !otherTexts.includes(text) && !Object.hasOwn(unanswered, text),
@@ -237,6 +219,43 @@ async function refused(
   assert.deepEqual(await json(answer), { error: code });
   assert.match(answer.headers.get("content-type") ?? "", /^application\/json/);
   assert(answerable.includes(code), code + " is read from the source of the service");
+}
+
+// Both signed-in and anonymous requests must see the same removed routes.
+async function removedRoutes(directory: string, headers: Record<string, string>) {
+  for (const path of ["/manage/elections", "/protocol.js", "/verifier.js", "/example.js"])
+    await refused(send(path, undefined, undefined, headers), 404, "not-found");
+  for (const path of [
+    "create",
+    "view",
+    "invite",
+    "withdraw",
+    "reissue",
+    "freeze",
+    "export",
+    "roster-request",
+    "import-roster",
+    "review",
+    "join/preview",
+    "join/challenge",
+    "join/enroll",
+  ])
+    await refused(send("/manage/" + path, { id: "old" }, undefined, headers), 404, "not-found");
+  for (const step of ["preview", "challenge", "enroll"])
+    await refused(send("/join/" + step, { token: "old" }, undefined, headers), 404, "not-found");
+  assert(!readdirSync(directory).includes("roll.sqlite"));
+}
+
+const approval = { definition: "12".repeat(32), roll: "34".repeat(32), code: "56".repeat(32) };
+// A valid request from an unassigned account reaches the permission check
+// unless throttled. Use a new account per request to isolate the address limit.
+function approvalRequests(directory: string) {
+  let user = 0;
+  return (chain?: string, account = signIn(directory, "request-" + ++user)) =>
+    send("/manage/approve", approval, undefined, {
+      ...account,
+      ...(chain === undefined ? {} : forwarded(chain)),
+    });
 }
 
 // Real Better Auth sessions with narrow stand-in service ports. No election,
@@ -430,9 +449,8 @@ try {
   const texts = codeTexts();
   for (const text of [...otherTexts, ...Object.keys(unanswered)])
     assert(texts.has(text), text + " is no longer in the source of the service");
-  // The reading reaches each module of the service: the portal, the account
-  // routes, the registrar and its signed rosters.
-  for (const code of ["starting", "already-signed-in", "invalid-title", "invalid-approval"])
+  // Check coverage of the portal, account and review handlers.
+  for (const code of ["starting", "already-signed-in", "review-forbidden", "stale-review"])
     assert(answerable.includes(code), code + " was not read from the source of the service");
   assert(catalogues.has("en"));
   for (const [locale, catalogue] of catalogues) {
@@ -440,7 +458,10 @@ try {
       "failed",
       "invalid-response",
       "invalid-redirect",
-      "missing-key",
+      "no-passkeys",
+      "cancelled",
+      "cancelled-create",
+      "connection",
       "unmounted-field",
       "google-sign-in-failed",
     ];
@@ -499,11 +520,7 @@ try {
     startOrganizer(dir, { port: 0, rateLimits: { manage: 0 } }),
     /invalid-rate-limits/,
   );
-  await assert.rejects(
-    startOrganizer(join(dir, "unlimited"), { port: 0, limits: { elections: 0 } }),
-    /invalid-limits/,
-  );
-  app = await startOrganizer(dir, { port: 0, rateLimits: { join: 3 } });
+  app = await startOrganizer(dir, { port: 0 });
   assert.equal(statSync(join(dir, "session-secret")).mode & 0o777, 0o600);
   const landing = await send("/");
   assert.equal(landing.status, 200);
@@ -514,7 +531,6 @@ try {
   assert.deepEqual(await json(send("/manage/session")), {
     name: null,
     google: false,
-    boundOnly: false,
   });
   assert.deepEqual(
     await statuses(
@@ -531,32 +547,35 @@ try {
     ),
     times(8, () => 404),
   );
-  assert.deepEqual(
-    await statuses(
-      [
-        "invite",
-        "freeze",
-        "create",
-        "export",
-        "view",
-        "join/preview",
-        "roster-request",
-        "import-roster",
-        "review",
-      ].map((path) =>
-        send("/manage/" + path, { actor: { issuer: live().origin, subject: "spoofed" } }),
-      ),
-    ),
-    times(9, () => 401),
-  );
-  await refused(send("/manage/api/finish", {}), 404, "not-found");
-  await refused(send("/manage/create", {}, "https://untrusted.invalid"), 403, "wrong-origin");
+  const dashboard = readFileSync(new URL("../build/organizer-review/index.html", import.meta.url));
+  assert.deepEqual(Buffer.from(await landing.arrayBuffer()), dashboard);
+  assert.deepEqual(Buffer.from(await (await send("/register")).arrayBuffer()), dashboard);
+  await removedRoutes(dir, {});
+  const signed = signIn(dir, "signed");
+  await removedRoutes(dir, signed);
+  for (const path of ["operation", "review", "reference"])
+    await refused(send("/manage/" + path), 401, "sign-in-required");
+  assert.deepEqual(await json(send("/manage/review", undefined, undefined, signed)), {
+    review: null,
+  });
+  assert.deepEqual(await json(send("/manage/operation", undefined, undefined, signed)), {
+    operation: null,
+  });
+  const { reference } = await json(send("/manage/reference", undefined, undefined, signed));
+  assert(typeof reference === "string" && /^[A-Za-z0-9_-]{43}$/.test(reference));
+  for (const path of ["api/finish", "api/replace", "approve", "propose"])
+    await refused(send("/manage/" + path, {}, undefined, signed), 404, "not-found");
+  await refused(send("/manage/approve", {}, "https://untrusted.invalid"), 403, "wrong-origin");
   await refused(fetch("http://127.0.0.1:" + port() + "/manage/session"), 403, "wrong-host");
   // An account route that is not offered is refused as any unknown path is.
   await refused(send("/manage/auth/get-session"), 404, "not-found");
   await refused(send("/manage/auth/sign-in/social", { provider: "google" }), 404, "not-found");
   await refused(send("/manage/auth/sign-up/email", { email: "a@b.invalid" }), 404, "not-found");
-  await refused(send("/join/preview", { token: "x".repeat(65537) }), 413, "request-too-large");
+  await refused(
+    send("/manage/auth/passkey/verify-registration", { response: "x".repeat(65537) }),
+    413,
+    "request-too-large",
+  );
   assert.partialDeepStrictEqual(
     await json(send("/manage/auth/passkey/generate-register-options")),
     {
@@ -564,23 +583,28 @@ try {
       authenticatorSelection: { userVerification: "required", residentKey: "required" },
     },
   );
+  await stop();
+
   // With no trusted proxy the header is ignored, so rotating it buys nothing.
-  // The oversized request above was the first of three allowed for this peer.
-  assert.deepEqual(await statuses([preview("203.0.113.1"), preview("203.0.113.2")]), [400, 400]);
-  await refused(preview("203.0.113.3"), 429, "slow-down");
+  const directLimit = join(dir, "direct");
+  app = await startOrganizer(directLimit, {
+    port: 0,
+    review: () => undefined,
+    rateLimits: { manage: 2 },
+  });
+  const directApproval = approvalRequests(directLimit);
+  for (const ip of ["203.0.113.1", "203.0.113.2"])
+    await refused(directApproval(ip), 403, "review-forbidden");
+  await refused(directApproval("203.0.113.3"), 429, "slow-down");
   await stop();
 
   await managedActions();
 
-  // Managed actions alone must select Format 2 even without proposal or review ports.
+  // A management-only instance also refuses every retired route.
   const management = join(dir, "management-only");
   app = await startOrganizer(management, { port: 0, format2: async () => undefined });
   const managedSession = signIn(management, "registrar", Date.now());
-  assert(!readdirSync(management).includes("roll.sqlite"));
-  await refused(send("/manage/elections", undefined, undefined, managedSession), 404, "not-found");
-  await refused(send("/join/preview", {}), 404, "not-found");
-  for (const path of ["/protocol.js", "/verifier.js", "/example.js"])
-    await refused(send(path), 404, "not-found");
+  await removedRoutes(management, managedSession);
   await stop();
 
   // One trusted proxy: the address it appended is the client, whatever the client claimed.
@@ -588,19 +612,18 @@ try {
   app = await startOrganizer(limited, {
     port: 0,
     trustedProxies: 1,
-    rateLimits: { join: 3, manage: 6 },
-    limits: { elections: 2, invitations: 2 },
+    rateLimits: { manage: 3 },
+    review: () => undefined,
   });
-  assert.deepEqual(await statuses(times(3, () => preview("203.0.113.9"))), [400, 400, 400]);
-  assert.equal(await status(preview("203.0.113.9")), 429);
-  assert.equal(await status(preview("198.51.100.77, 203.0.113.9")), 429);
-  assert.equal(await status(preview("203.0.113.9, 203.0.113.10")), 400);
-  assert.deepEqual(await statuses(times(3, () => preview("2001:db8:1:2::1"))), [400, 400, 400]);
-  assert.equal(await status(preview("2001:db8:1:2:ffff:ffff:ffff:9")), 429);
-  assert.equal(await status(preview("2001:db8:1:3::1")), 400);
-  // A request that skipped the proxy is counted against its own connection.
-  assert.deepEqual(await statuses(times(3, () => preview())), [400, 400, 400]);
-  assert.equal(await status(preview()), 429);
+  const approve = approvalRequests(limited);
+  for (const ip of ["203.0.113.9", "2001:db8:1:2::1", undefined]) {
+    assert.deepEqual(await statuses(times(3, () => approve(ip))), [403, 403, 403]);
+    await refused(approve(ip), 429, "slow-down");
+  }
+  await refused(approve("198.51.100.77, 203.0.113.9"), 429, "slow-down");
+  await refused(approve("203.0.113.9, 203.0.113.10"), 403, "review-forbidden");
+  await refused(approve("2001:db8:1:2:ffff:ffff:ffff:9"), 429, "slow-down");
+  await refused(approve("2001:db8:1:3::1"), 403, "review-forbidden");
   // The account limiter sees the same derived address, not the shared proxy.
   const registerOptions = (client: string): Promise<Response> =>
     send("/manage/auth/passkey/generate-register-options", undefined, undefined, forwarded(client));
@@ -614,57 +637,28 @@ try {
   assert.match(flooded.headers.get("retry-after") ?? "", /^[1-9]\d?$/);
   assert.equal(await status(registerOptions("203.0.113.21")), 200);
 
-  // Organizer writes are limited for each account and address, and capped in the store.
-  const first = { ...signIn(limited, "first"), ...forwarded("203.0.113.50") };
-  const manage = (
-    path: string,
-    body: Record<string, unknown>,
-    headers: Record<string, string> = first,
-  ): Promise<Response> => send("/manage/" + path, body, undefined, headers);
-  const opening = Math.floor(Date.now() / 1000) + 86400;
-  const ballot = {
-    title: "Cedar County election",
-    contests: [["Library", ["Yes", "No"]]],
-    start: opening,
-    stop: opening + 3600,
-  };
-  const created = await manage("create", ballot);
-  assert.equal(created.status, 201);
-  const { id } = await json(created);
-  assert.equal(await status(manage("create", ballot)), 201);
-  const third = await manage("create", ballot);
-  assert.equal(third.status, 400);
-  assert.deepEqual(await json(third), { error: "election-limit-reached" });
-  const invited = await manage("invite", { id, label: "Resident A" });
-  assert.equal(invited.status, 201);
-  const { seatId } = await json(invited);
-  assert.equal(await status(manage("reissue", { id, seatId })), 200);
-  const overdrawn = await manage("invite", { id, label: "Resident B" });
-  assert.equal(overdrawn.status, 400);
-  assert.deepEqual(await json(overdrawn), { error: "invitation-limit-reached" });
-  // That was the sixth write. The seventh is refused before it reaches the store.
-  const seventh = await manage("withdraw", { id, seatId });
-  assert.equal(seventh.status, 429);
-  assert.deepEqual(await json(seventh), { error: "slow-down" });
-  // Reading is unaffected, and nothing was withdrawn.
-  assert.partialDeepStrictEqual(await json(manage("view", { id })), {
-    counts: { invited: 1, enrolled: 0, withdrawn: 0 },
-  });
-  // Moving to another address does not reset the account, and a second
-  // account does not reset the address.
-  const moved = { ...first, ...forwarded("203.0.113.51") };
-  assert.equal(await status(manage("withdraw", { id, seatId }, moved)), 429);
-  const second = signIn(limited, "second");
-  const sameAddress = { ...second, ...forwarded("203.0.113.50") };
-  assert.equal(await status(manage("create", ballot, sameAddress)), 429);
-  // An unrelated account at an unrelated address has its own allowance and its own cap.
-  const elsewhere = { ...second, ...forwarded("203.0.113.52") };
-  assert.equal(await status(manage("create", ballot, elsewhere)), 201);
+  // Changing addresses does not reset an account. A second account on a
+  // throttled address cannot write either. Reads remain available.
+  const first = signIn(limited, "first");
+  for (let n = 0; n < 3; n++)
+    await refused(approve("203.0.113.50", first), 403, "review-forbidden");
+  await refused(approve("203.0.113.51", first), 429, "slow-down");
+  await refused(approve("203.0.113.50"), 429, "slow-down");
+  await refused(approve("203.0.113.52"), 403, "review-forbidden");
+  assert.deepEqual(
+    await json(
+      send("/manage/review", undefined, undefined, {
+        ...first,
+        ...forwarded("203.0.113.50"),
+      }),
+    ),
+    { review: null },
+  );
   await stop();
 
   // A browser that is signed in to no account makes one with a passkey.
   const accounts = join(dir, "accounts");
-  app = await startOrganizer(accounts, { port: 0 });
+  app = await startOrganizer(accounts, { port: 0, review: () => undefined });
   const offer = (cookie = ""): Promise<Response> =>
     send("/manage/auth/passkey/generate-register-options", undefined, undefined, { cookie });
   const register = (passkey: Record<string, unknown>, cookie: string): Promise<Response> =>
@@ -732,56 +726,21 @@ try {
   // A request the library cannot read.
   await refused(send("/manage/auth/passkey/verify-registration", {}), 400, "invalid-request");
 
-  // So does the rest of the portal: for a request it cannot read, for a step
-  // this service does not offer, and for one that comes too early.
+  // Check the review boundary with the actual newly registered session.
   const own = { cookie: signedIn };
   await refused(
-    send("/manage/create", {}, undefined, { ...own, "Content-Type": "text/plain" }),
+    send("/manage/approve", approval, undefined, { ...own, "Content-Type": "text/plain" }),
     415,
     "invalid-request",
   );
-  await refused(send("/manage/create", [], undefined, own), 400, "invalid-request");
-  const drafted = await json(send("/manage/create", ballot, undefined, own));
-  const draft = { id: drafted["id"] };
+  await refused(send("/manage/approve", [], undefined, own), 400, "invalid-request");
   await refused(
-    send("/manage/roster-request", draft, undefined, own),
+    send("/manage/approve", { ...approval, actor: "spoofed" }, undefined, own),
     400,
-    "roster-policy-required",
+    "invalid-request",
   );
-  await refused(send("/manage/export", draft, undefined, own), 400, "not-frozen");
-  // A voter who enrolls is told what is wrong with the key or with its proof.
-  const invitation = await json(
-    send("/manage/invite", { ...draft, label: "Resident A" }, undefined, own),
-  );
-  const token = invitation["token"];
-  await refused(send("/join/challenge", { token, voter: "00" }), 400, "invalid-voter-key");
-  const modulus = generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey.export({
-    format: "jwk",
-  }).n;
-  const voter = Buffer.from(modulus ?? "", "base64url").toString("hex");
-  assert.equal(await status(send("/join/challenge", { token, voter })), 200);
-  await refused(
-    send("/join/enroll", { token, voter, signature: "00".repeat(256) }),
-    400,
-    "invalid-proof",
-  );
-  // Simulate a damaged stored list. This is a fault at lock, not an instruction
-  // to a voter to regenerate the key they are trying to enroll.
-  const roll = new DatabaseSync(join(accounts, "roll.sqlite"));
-  try {
-    roll.exec(
-      "UPDATE seats SET status='enrolled', token_hash=NULL, expires=NULL, nonce=NULL, proof_deadline=NULL, voter=NULL",
-    );
-  } finally {
-    roll.close();
-  }
-  const { revision } = await json(send("/manage/view", draft, undefined, own));
-  await refused(
-    send("/manage/freeze", { ...draft, revision }, undefined, own),
-    500,
-    "invalid-stored-roll",
-  );
-  assert.equal((await json(send("/manage/view", draft, undefined, own)))["state"], "draft");
+  await refused(send("/manage/approve", approval, undefined, own), 403, "review-forbidden");
+  await removedRoutes(accounts, own);
   await stop();
 
   app = await startOrganizer(dir, { port: 0, google, trustedProxies: 1 });
@@ -880,14 +839,15 @@ try {
     tls: { bind: "127.0.0.1", origin, key, cert },
     secret: randomBytes(48).toString("hex"),
   };
-  const policy = { issuerKey: pin(), reviewerKey: pin(), district: "Cedar", style: "North" };
-  await assert.rejects(startOrganizer(dir, hosted), /missing-roster-policy/);
-  await assert.rejects(startOrganizer(dir, { ...hosted, policy }), /practice-store-mismatch/);
   await assert.rejects(
-    startOrganizer(dir, { ...hosted, policy, tls: { ...hosted.tls, origin: "localhost" } }),
+    startOrganizer(dir, { ...hosted, tls: { ...hosted.tls, origin: "localhost" } }),
     /invalid-origin/,
   );
-  app = await startOrganizer(join(dir, "guarded"), { ...hosted, policy });
+  await assert.rejects(
+    startOrganizer(dir, { ...hosted, tls: { origin, bind: "127.0.0.1" } }),
+    /missing-tls-files/,
+  );
+  app = await startOrganizer(join(dir, "guarded"), hosted);
   const secure = (
     path: string,
     method = "GET",
@@ -916,14 +876,16 @@ try {
       req.end(method === "POST" ? "{}" : undefined);
     });
   const session = await secure("/manage/session");
-  assert.match(session.body, /"boundOnly":true/);
+  assert.equal(session.code, 200);
+  assert.deepEqual(JSON.parse(session.body), { name: null, google: false });
   // Every response over TLS pins the registration host to HTTPS, errors included.
   assert.equal(session.headers["strict-transport-security"], "max-age=63072000");
   const steps = await Promise.all(
     ["preview", "challenge", "enroll"].map((step) => secure("/join/" + step, "POST")),
   );
   for (const step of steps) {
-    assert.equal(step.code, 401);
+    assert.equal(step.code, 404);
+    assert.deepEqual(JSON.parse(step.body), { error: "not-found" });
     assert.equal(step.headers["strict-transport-security"], "max-age=63072000");
   }
   const registration = await secure("/manage/auth/passkey/generate-register-options");
@@ -939,14 +901,14 @@ try {
   // on any port. Only a DNS name is pinned.
   app = await startOrganizer(join(dir, "loopback"), {
     ...hosted,
-    policy,
     tls: { ...hosted.tls, origin: "https://localhost" },
   });
   const loopback = await secure("/manage/session", "GET", "localhost");
-  assert.match(loopback.body, /"boundOnly":true/);
+  assert.equal(loopback.code, 200);
+  assert.deepEqual(JSON.parse(loopback.body), { name: null, google: false });
   assert.equal(loopback.headers["strict-transport-security"], undefined);
   console.log(
-    "Organizer route isolation, session, origin, passkey policy, sign-up, a sentence for every code, client address, rate limits, growth caps, HSTS and optional Google redirect checks passed.",
+    "Organizer route isolation, session, origin, passkey policy, sign-up, a sentence for every code, client address, rate limits, retired routes, HSTS and optional Google redirect checks passed.",
   );
 } finally {
   if (app?.server.listening) await stop();

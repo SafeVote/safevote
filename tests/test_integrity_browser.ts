@@ -67,7 +67,7 @@ async function checkSite(browser: Browser, site: (typeof sites)[number]): Promis
     if (directory === "organizer-review" && path === "/manage/session") {
       res
         .writeHead(200, { "Content-Type": "application/json" })
-        .end(JSON.stringify({ name: null, google: false, boundOnly: false }));
+        .end(JSON.stringify({ name: null, google: false }));
       return;
     }
     const body = altered?.path === path ? altered.bytes : files.get(path);

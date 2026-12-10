@@ -79,7 +79,7 @@ The default listener binds to 127.0.0.1. For a controlled multi-device test, the
 | `POST /cast` | Send a signed envelope. A hosted reservation awaiting archive confirmation returns HTTP 202 and `{"state":"pending"}`. Keep the exact packet and retry. Only HTTP 200 with a valid signed receipt confirms acceptance. |
 | `GET /record` | The verified final record once released. A voter can also check a separately saved record offline. |
 
-On HTTPS or localhost, a compatible browser can protect a local copy with a passkey after the first successful file unlock. Keep the original encrypted file and passphrase separately. See [key storage and loss](organizer.md#key-storage-and-loss) for shared devices and loss before and after roster lock.
+On HTTPS or localhost, a compatible browser can protect a local copy with a passkey after the first successful file unlock. Keep the original encrypted file and passphrase separately. The [Format 2 rehearsal](organizer.md#key-storage-and-loss) uses temporary signing devices and cannot import this backup.
 
 The voting window follows the local intake clock or the PostgreSQL primary’s clock. Once a reservation or freeze has latched the deadline, the displayed time is at least the cutoff, even after a clock rollback. Fetching the election is read-only. It neither sets the latch nor grants permission to vote. Older servers without the dedicated header use HTTP Date as a display estimate. The header is outside the pinned election bytes.
 

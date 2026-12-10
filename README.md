@@ -48,7 +48,7 @@ The table and screenshots below describe the older [Format 1 hosted workflow](do
 
 | Question | Evidence you can inspect |
 | --- | --- |
-| **Who may vote?** | In the signed workflow, a registrar approves the eligible group for a district and style. Each participant proves control of a voting key. A separate reviewer signs the exact package before the list is locked. [Registration and review](docs/organizer.md#signed-roster-rehearsal) |
+| **Who may vote?** | The legacy [registrar tests](tests/test_control.ts) check signed rosters and reviewer approval. The current [Format 2 organizer](docs/organizer.md#voter-lists-and-invitations) uses three synthetic registrations. Binding them to real voters remains open. |
 | **What leaves my phone?** | Your device encrypts the choices and proves that each contest has one valid selection, including the blank option. Open and discard a draft to check it. Casting uses a fresh preparation after a challenge. [Voter client](remote/client.tsx) |
 | **What happens if the connection drops?** | The device saves the signed encrypted return before sending it. A retry requests the same receipt. Hosted intake waits for independent archive confirmation before releasing a receipt. [Interruption and recovery tests](docs/recovery.md) |
 | **Which ballot counts?** | The verifier checks the voter signature, registration and consecutive revisions. For each key, the last accepted revision contributes to the total. [Lean recount and proofs](SafeVote/Box/Recount.lean) |
@@ -64,7 +64,16 @@ The fictional voter below first reviews a ballot for River Chen and Yes. They la
   <a href="docs/screenshots/counted.png"><img src="docs/screenshots/counted.png" width="31%" alt="Verify a counted receipt and see the final totals"></a>
 </p>
 
-[Desktop voter site](docs/screenshots/voter.png) · [Organizer workspace](docs/screenshots/organizer.png) · [Voter list and ballot preview](docs/screenshots/roster.png) · [Offline Format 2 practice ballot](ui/draft/README.md)
+[Legacy desktop voter](docs/screenshots/voter.png) · [Offline Format 2 practice ballot](ui/draft/README.md)
+
+### Set up a Format 2 election
+
+With [`make review-election`](docs/organizer.md#create-a-format-2-test-election), sign in with a passkey, enter a question and assign ballot styles. Before you approve the election, compare the dashboard’s three codes with the terminal. The local rehearsal runs both on one computer.
+
+<p align="center">
+  <a href="docs/screenshots/organizer.png"><img src="docs/screenshots/organizer.png" width="48%" alt="Format 2 organizer with a library proposal and three fictional voter assignments"></a>
+  <a href="docs/screenshots/roster.png"><img src="docs/screenshots/roster.png" width="48%" alt="Review the voter list, ballot styles and election codes before approval"></a>
+</p>
 
 ### Where trust remains
 
@@ -77,7 +86,7 @@ A voter needs an authentic election code and a trustworthy device. An issuer can
 | Diagnose a first build | `make doctor` and `make help` |
 | Run a complete Format 2 test election | [`make run-election`](docs/organizer.md#run-a-complete-format-2-test-election) takes two passkey accounts from setup through voting, key replacement, counting and offline receipt checks. Local SQLite and temporary test keys. |
 | Create a Format 2 election | [`make review-election`](docs/organizer.md#create-a-format-2-test-election) lets you write a question, approve three fictional voter assignments with a passkey session and verify the opening record. |
-| Run the legacy Format 1 organizer | `make organizer` and the [full voter journey](docs/organizer.md). The workspace persists in the ignored `organizer-data/` directory. |
+| Run the poll with PostgreSQL | Follow the [database setup](docs/organizer.md#run-the-poll-with-postgresql) or use the [disposable Linux Compose stack](deploy/container/README.md). |
 | Check a receipt offline | Run `make receipt`, then open `build/web/remote/offline.html` from disk. Enter the definition pin and election code, then select a receipt and the signed record. [Try both sample receipts](ui/receipt/README.md) or use downloads from `make dev`. |
 | Compare two signed records | `make wasm-compare comparison-examples` builds an [offline Format 2 verifier](ui/compare/README.md) and synthetic elections. Try two copies with identical totals but different signed decisions. |
 | Work on the web interfaces | `make web` builds the Format 2 [voter](ui/format2-voter/app.tsx), [organizer](remote/organizer/organizer.tsx), [rehearsal](scripts/dev/app.tsx) and [offline checker](ui/receipt/README.md) with [SolidJS, Tailwind and shadcn-solid](ui/components/README.md). |

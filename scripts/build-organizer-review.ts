@@ -1,7 +1,7 @@
 // Build the Format 2 organizer without a legacy voter, practice verifier,
 // device signer, or Wasm toolchain. Lean runs on the setup host.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { build } from "esbuild";
 import { solidPlugin } from "esbuild-plugin-solid";
@@ -17,11 +17,11 @@ const script = await build({
   legalComments: "inline",
   write: false,
   metafile: true,
-  define: { SV_REVIEW_ONLY: "true", "process.env.NODE_ENV": '"production"' },
+  define: { "process.env.NODE_ENV": '"production"' },
 });
 for (const path of Object.keys(script.metafile.inputs))
   if (
-    /^(tests|engine|wasm|ui\/web|remote\/(format2|platform|protocol|vault))/.test(path) ||
+    /^(tests|engine|wasm|ui\/web|remote\/(control|format2|platform|protocol|vault))/.test(path) ||
     /^ui\/i18n\/(?:locales\/[^/]+\/)?voter\.ts$/.test(path)
   )
     throw Error("Unexpected organizer dependency: " + path);
@@ -34,6 +34,7 @@ if (
   )
 )
   throw Error("Unexpected legacy code in the review workspace");
+rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, "organizer.js"), bundle.contents);
 const theme = execFileSync("node_modules/.bin/tailwindcss", ["-i", "ui/styles.css", "--minify"], {
@@ -52,10 +53,7 @@ copyFileSync("ui/web/fonts/stix-two-text.woff2", join(out, "serif.woff2"));
 for (const name of ["source-sans-3-LICENSE.txt", "stix-two-text-LICENSE.txt"])
   copyFileSync(join("ui/web/fonts", name), join(out, name));
 copyFileSync("ui/components/LICENSE.md", join(out, "shadcn-solid-LICENSE.md"));
-const html = readFileSync("remote/organizer/index.html", "utf8").replace(
-  /^[ \t]*<script src="\/(?:example|verifier|protocol)\.js" defer><\/script>\n/gm,
-  "",
-);
+const html = readFileSync("remote/organizer/index.html", "utf8");
 writeFileSync(
   join(out, "index.html"),
   withIntegrity(html, (address) => {

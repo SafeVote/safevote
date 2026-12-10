@@ -9,7 +9,12 @@ import { fromNodeHeaders } from "better-auth/node";
 import { passkey } from "@better-auth/passkey";
 import type { BetterAuthOptions } from "better-auth";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { Principal } from "../control/index.ts";
+
+/** The issuer and subject established by the verified server session. */
+export interface Principal {
+  issuer: string;
+  subject: string;
+}
 
 /** Both values come from the environment, so either may be missing until checked. */
 export interface GoogleConfig {

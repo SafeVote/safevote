@@ -58,9 +58,22 @@ try {
   const question = "Should the town open a second library?";
   await page.getByTestId("field.proposal.title").fill(title);
   await page.getByTestId("field.proposal.question").fill(question);
+  const screenshots = process.env["SV_SCREENSHOTS"];
+  async function capture(name: string) {
+    if (!screenshots) return;
+    assert(!(await page.locator("body").innerText()).includes(account));
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({
+      path: join(screenshots, name + ".png"),
+      fullPage: true,
+      animations: "disabled",
+    });
+  }
+  await capture("organizer");
   await page.getByTestId("review.propose").click();
   await page.getByTestId("review.approve").waitFor();
   await expectLine(/Election code/);
+  await capture("roster");
   child.stdin.write("\n");
   await expectLine(/Still waiting for dashboard approval/);
   await page.getByTestId("review.approve").click();
