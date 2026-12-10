@@ -158,6 +158,15 @@ The final module SHA-256 was
 These concurrent desktop runs quantify this particular synthetic record.
 The ballot count alone cannot predict cost for a different election.
 
+A [fresh profile](../wasm/README.md#profile-the-signed-recount-locally)
+at `ccee216` with `--tally-ballots 64` matched native Lean. The sampled
+run took 13,666 ms with 9,076 samples. Large-integer multiplication was
+on 78.9% of stacks, the public comb scan on 44.2%, combined subgroup and
+quarter-power calculation on 21.6%, and signature verification on 13.5%.
+These are overlapping inclusive measurements. The portable contest
+verifier accounted for 79.7%. Benchmark public multiplication and table
+reuse first. Keep secret inputs off these indexed lookup paths.
+
 ### Format 2 recording evidence
 
 The [native ABI](clients.md#format-2-recording-evidence), `verify-recorded` command and Wasm use [one bounded
