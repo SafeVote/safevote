@@ -1,4 +1,4 @@
-import SafeVote.Format2.CompleteDraft
+import SafeVote.Format2.FinishComplete
 
 /-! # One-shot, process-local review of a synthetic ballot
 
@@ -85,6 +85,14 @@ def cancel (token : Token) : BaseIO (Check Unit) := do
   | none => return .error "session.consumed"
   | some _ => return .ok ()
 
+/-- Rebuild the proof against the current snapshot without carrying the
+    original report in the session. Preserve the checker's refusal. -/
+private def recover (s : DraftBallot.Snapshot) (d : DraftBallot.Unsigned) :
+    Check (DraftBallot.Reviewed s Audit.work) :=
+  match checked : DraftBallot.checkParts s Audit.work d.header d.parts with
+  | .error e => .error e
+  | .ok () => .ok ⟨d, checked⟩
+
 private def complete (p : Pending) (v : AdmissionReport.Checked .test pin code x false)
     (signature : Bytes) : Check Completed := do
   if p.atReview ≠ identityOf v then throw "session.changed"
@@ -92,13 +100,10 @@ private def complete (p : Pending) (v : AdmissionReport.Checked .test pin code x
   -- report in the token would also keep the full public roll and log.
   let d := p.draft
   let a ← AuthenticatedDraft.authorize v d.header.handle p.credential
-  match checked : DraftBallot.checkParts a.snapshot Audit.work d.header d.parts with
-  | .error e => throw e
-  | .ok () =>
-    let reviewed : DraftBallot.Reviewed a.snapshot Audit.work := ⟨d, checked⟩
-    require (DraftBallot.signingInput reviewed == p.signingInput) "session.changed"
-    let candidate ← CompleteDraft.finish a reviewed signature
-    return ⟨candidate.entry, candidate.header, candidate.body⟩
+  let reviewed ← recover a.snapshot d
+  require (DraftBallot.signingInput reviewed == p.signingInput) "session.changed"
+  let candidate ← CompleteDraft.finish a reviewed signature
+  return ⟨candidate.entry, candidate.header, candidate.body⟩
 
 /-- Supply a freshly verified pre-close report. The caller is responsible
     for obtaining the latest prefix. A changed prefix or a bad signature
@@ -272,5 +277,72 @@ theorem replay_changed {pin' code' : Digest} {y : AdmissionWire.Input}
     (signature := signature) rfl changed
 
 end
+
+private theorem ok_bind {α β : Type} (a : α) (f : α → Check β) :
+    ((Except.ok a : Check α) >>= f) = f a := rfl
+
+private theorem map_ok {α : Type} (r : Check α) (f : α → Completed) (call : Check Completed)
+    (h : (r >>= fun p => pure (f p)) = call) :
+    (∃ c, call = .ok c) ↔ ∃ p, r = .ok p := by
+  subst call
+  cases r <;> simp [Bind.bind, Except.bind, pure, Except.pure]
+
+private theorem recover_ok {s : DraftBallot.Snapshot}
+    (d : DraftBallot.Reviewed s Audit.work) : recover s d.val = .ok d := by
+  unfold recover
+  split
+  · rename_i bad
+    exact nomatch d.property.symm.trans bad
+  · rfl
+
+/-- For the pending values stored by beginAuthorized, rechecking the same
+    verified history leaves exactly the signature check. This describes the
+    pure step after a successful take, not the runtime's atomic operation. -/
+private theorem complete_iff {v : AdmissionReport.Checked .test pin code x false}
+    {handle : Digest} {credentialBody signature : Bytes}
+    {a : AuthenticatedDraft.Authorized v handle credentialBody}
+    {d : DraftBallot.Reviewed a.snapshot Audit.work}
+    {seed : Nonce.Seed} {marks : List (List Nat)}
+    (authorized : AuthenticatedDraft.authorize v handle credentialBody = .ok a)
+    (prepared : AuthenticatedDraft.prepare a seed marks = .ok d) :
+    (∃ c, complete ⟨identityOf v, credentialBody, d.val, DraftBallot.signingInput d⟩
+      v signature = .ok c) ↔
+    Sig.verify (.composite SignedBallot.algorithm) a.credential.pub.val
+      (DraftBallot.signingInput d) signature SignedBallot.context = true := by
+  have result := CompleteDraft.finish_iff (a := a) (d := d) (signature := signature)
+    authorized prepared
+
+  suffices ∀ call, complete ⟨identityOf v, credentialBody, d.val, DraftBallot.signingInput d⟩
+      v signature = call → ((∃ c, call = .ok c) ↔ ∃ p, CompleteDraft.finish a d signature = .ok p) from
+    (this _ rfl).trans result
+  intro call hc
+  unfold complete at hc
+  dsimp only at hc
+  rewrite [ite_eq_right (fun h => h rfl)] at hc
+  rewrite [(a.positions d).1, authorized, ok_bind] at hc
+  rewrite [recover_ok d, ok_bind] at hc
+  rewrite [beq_self_eq_true] at hc
+  exact map_ok (CompleteDraft.finish a d signature) (fun p => ⟨p.entry, p.header, p.body⟩) call hc
+
+/-- The byte-oriented API has exactly the signature acceptance condition
+    when the taken review was authorized and prepared on the checked input. -/
+theorem replay_iff {t : Token} {w : Void IO.RealWorld}
+    {v : AdmissionReport.Checked .test pin code x false}
+    {handle : Digest} {credentialBody definition election evidence signature : Bytes}
+    {a : AuthenticatedDraft.Authorized v handle credentialBody}
+    {d : DraftBallot.Reviewed a.snapshot Audit.work}
+    {seed : Nonce.Seed} {marks : List (List Nat)}
+    (authorized : AuthenticatedDraft.authorize v handle credentialBody = .ok a)
+    (prepared : AuthenticatedDraft.prepare a seed marks = .ok d)
+    (taken : TookReview (a := a) t w d)
+    (pinned : DefinitionReport.digest definition = .ok pin)
+    (coded : DefinitionReport.digest election = .ok code)
+    (packet : AdmissionWire.read evidence = .ok x)
+    (verified : AdmissionReport.verify .test pin code x = .ok v) :
+    (∃ c, (finishFrom t definition election evidence signature w).val = .ok c) ↔
+    Sig.verify (.composite SignedBallot.algorithm) a.credential.pub.val
+      (DraftBallot.signingInput d) signature SignedBallot.context = true := by
+  rw [replay_checked taken pinned coded packet verified]
+  exact complete_iff (a := a) (d := d) (signature := signature) authorized prepared
 
 end SafeVote.Format2.DraftSession

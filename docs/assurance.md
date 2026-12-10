@@ -461,6 +461,15 @@ definition pin, election code, log origin, size or root yields
 checkpoint need not change those fields. Equality of the commitments
 does not establish freshness or rule out hash collisions.
 
+`replay_iff` follows the byte-oriented call all the way through
+reauthorization, reconstruction of the reviewed draft and the account
+transition. Assume the pins and evidence decode and verify to the same
+report used for authorization and preparation, both succeeded, and the
+runtime returned exactly that review. Then `finishFrom` returns a local
+candidate if and only if the composite signature verifier accepts the
+original signing input under the authorized key. Equal roots alone are
+insufficient for this statement. It assumes the same checked report.
+
 The proof does not model the heap. Lean exposes allocation and swap as
 opaque runtime primitives. Atomicity, the value seen by the next caller
 and the behavior of concurrent aliases still depend on that implementation.
