@@ -77,16 +77,24 @@ local instance : DecidableEq AdmissionWire.Input := by
 
 variable {pin code : Digest} {x : AdmissionWire.Input} {s : SubmissionWire.Input} {note : Bytes}
 
-structure Recorded (v : AdmissionReport.Checked .test pin code x false)
-    (s : SubmissionWire.Input) (note : Bytes) where
-  candidate : Submission.Candidate v s
+/-- A witnessed append checks the same packet that it returns to the host.
+    Ballots and credential changes supply different attachments but share
+    the exact same replay, origin and signed checkpoint checks. -/
+structure Witnessed (v : AdmissionReport.Checked .test pin code x false)
+    (entry : Bytes) (next : AdmissionWire.Input) where
+  extension : next.rules.entries = x.rules.entries ++ [entry]
   history : Bytes
-  exactBytes : AdmissionWire.read history = .ok (extend x s note)
-  replay : AdmissionReport.Checked .test pin code (extend x s note) false
+  exactBytes : AdmissionWire.read history = .ok next
+  replay : AdmissionReport.Checked .test pin code next false
   signed : Log.Note
-  parsed : Log.readNote note = some signed
-  proposed : Submission.proposal x s v.timeline.checkpoint.checkpoint = .ok signed.text
+  parsed : Log.readNote next.rules.note = some signed
+  proposed : Submission.proposalFor x entry v.timeline.checkpoint.checkpoint = .ok signed.text
   origin : replay.timeline.checkpoint.checkpoint.origin = v.timeline.checkpoint.checkpoint.origin
+
+structure Recorded (v : AdmissionReport.Checked .test pin code x false)
+    (s : SubmissionWire.Input) (note : Bytes)
+    extends Witnessed v s.entry (extend x s note) where
+  candidate : Submission.Candidate v s
 
 /-- The replayed root commits to exactly the prior entries followed by
     the submitted canonical entry at the prior witnessed size. -/
@@ -122,10 +130,10 @@ theorem Recorded.prefix {v : AdmissionReport.Checked .test pin code x false}
   rw [prior.entries] at root
   simp [extend, root]
 
-def record (v : AdmissionReport.Checked .test pin code x false)
-    (s : SubmissionWire.Input) (note : Bytes) : Check (Recorded v s note) := do
-  let candidate ← Submission.validate v s
-  let next := extend x s note
+def confirm (v : AdmissionReport.Checked .test pin code x false)
+    (entry : Bytes) (next : AdmissionWire.Input)
+    (extension : next.rules.entries = x.rules.entries ++ [entry]) :
+    Check (Witnessed v entry next) := do
   let history := encode next
   match parsed : AdmissionWire.read history with
   | .error e => throw e
@@ -134,15 +142,20 @@ def record (v : AdmissionReport.Checked .test pin code x false)
       let replay ← AdmissionReport.verify .test pin code next
       let old := v.timeline.checkpoint.checkpoint
       if origin : replay.timeline.checkpoint.checkpoint.origin = old.origin then
-        match read : Log.readNote note, proposed : Submission.proposal x s old with
+        match read : Log.readNote next.rules.note, proposed : Submission.proposalFor x entry old with
         | some signed, .ok text =>
           if exactText : text = signed.text then
-            return ⟨candidate, history, parsed.trans (congrArg Except.ok eq), replay, signed, read,
+            return ⟨extension, history, parsed.trans (congrArg Except.ok eq), replay, signed, read,
               proposed.trans (congrArg Except.ok exactText), origin⟩
           else throw "log.checkpoint"
         | _, _ => throw "log.checkpoint"
       else throw "log.origin"
     else throw "invalid-wire"
+
+def record (v : AdmissionReport.Checked .test pin code x false)
+    (s : SubmissionWire.Input) (note : Bytes) : Check (Recorded v s note) := do
+  let candidate ← Submission.validate v s
+  return ⟨← confirm v s.entry (extend x s note) rfl, candidate⟩
 
 def check (mode : UInt32) (definition election input : Bytes) : Check String := do
   require (mode == 0) "invalid-arguments"

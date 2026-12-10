@@ -101,6 +101,16 @@ private def refusal : Refusal → String
   | .wrongType | .wrongLength | .outOfRange | .unknownValue => "encoding.shape"
   | e => e.code
 
+/-- Construct the canonical entry from a bounded signed body. This does
+    not verify either signature or the credential. Pass it through verify. -/
+def entryFor (version : UInt64) (election : Digest) (raw : Bytes) : Check LogEntry := do
+  require (raw.size ≤ headerLimit) "row.oversize"
+  require (Cbor.withinNodes raw 9 1 0) "limits.exceeded"
+  let b ← (codec.decode ⟨16, headerLimit⟩ raw).mapError refusal
+  let digest (m : Bytes) : Digest := ⟨sha m, Log.sha_size _⟩
+  return ⟨.of "roll-amend", version, true, digest (signingInput version election b),
+    digest raw, publicFields b⟩
+
 /-- Bind all entry fields and the canonical body before doing signature work. -/
 def bind (version : UInt64) (election : Digest) (entry : LogEntry) (raw : Bytes) : Check Body :=
   if entry.critical = false then .error "encoding.shape"

@@ -28,6 +28,7 @@ test: proofs native archive remote-test engine-test sig-test signed-ballot-test
 	node tests/test_recorded.ts
 	node tests/test_submission.ts
 	node tests/test_recording.ts
+	node tests/test_reissue.ts
 	node tests/test_checkpoint_signing.ts
 	node tests/test_recording_store.ts
 	node tests/test_tally.ts
@@ -421,6 +422,7 @@ verify-amended-canvass: build
 check-submission: build
 	node tests/test_submission.ts
 	node tests/test_recording.ts
+	node tests/test_reissue.ts
 	node tests/test_checkpoint_signing.ts
 	node tests/test_recording_store.ts
 

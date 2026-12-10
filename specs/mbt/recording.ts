@@ -84,7 +84,7 @@ try {
   stores.push(await openRecordingStore(path, pins, evidence));
   stores.push(await openRecordingStore(path, pins));
   observer = new DatabaseSync(path, { readOnly: true });
-  const slots = observer.prepare("SELECT position, ballot, note FROM slots");
+  const slots = observer.prepare("SELECT position, payload AS ballot, note FROM slots");
   const heads = observer.prepare("SELECT history FROM history ORDER BY size");
   const prior = await item(stores, 0).head();
   const phase = new Map([

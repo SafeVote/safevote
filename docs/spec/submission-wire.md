@@ -31,15 +31,23 @@ The [reader](../../SafeVote/Format2/SubmissionWire.lean) requires exact EOF and 
 
 `check-recording test PIN CODE` takes a framed SVA1 history, a framed SVB1 return, then the raw signed note through EOF (at most 1 MiB). Lean reconstructs the entire next SVA1, checks its witness quorum and root, and compares the signed text with the proposal. It preserves prior attachments. The two pins must be obtained independently as before.
 
-On success the JSON includes `check` set to `recorded`, the position, revision and tracker, the new root and the new SVA1 bytes as base64 `history`. [Recorded.exactBytes and Recorded.appended](../../SafeVote/Format2/Recording.lean) relate those bytes to the submitted candidate and the new checkpoint. The [tests](../../tests/test_recording.ts) exercise two different positions and compare the entire packet against an independent encoding. This evidence establishes recording in that witnessed view. It cannot establish freshness, durable storage or final counting.
+On success the JSON includes `check` set to `recorded`, the position, revision and tracker, the new root and the new SVA1 bytes as base64 `history`. [Witnessed.exactBytes and Recorded.appended](../../SafeVote/Format2/Recording.lean) relate those bytes to the submitted candidate and the new checkpoint. The [tests](../../tests/test_recording.ts) exercise two different positions and compare the entire packet against an independent encoding. This evidence establishes recording in that witnessed view. It cannot establish freshness, durable storage or final counting.
+
+## One witnessed credential reissue
+
+`propose-reissue test PIN CODE` takes three frames, the current SVA1, the signed roll amendment body and the new credential. Each starts with a four-byte big-endian length. The history limit is 16 MiB and the two other limits are 1 MiB each. `check-reissue test PIN CODE` additionally requires a raw signed note through EOF (at most 1 MiB).
+
+[Lean](../../SafeVote/Format2/Reissue.lean) constructs the entry and checks the official signatures, current credential, new credential and account policy. The proposal returns `check` set to `reissue-candidate`, the prior root, the zero-based position, the handle, old and new credential digests, the effect and the base64 checkpoint. Confirmation returns `reissued`, the new root and base64 history in place of the checkpoint. Both paths use the original definition and election pins.
+
+`Candidate.transition` proves that the rotation preserves the number of ballots already submitted and leaves other accounts unchanged. `preserved` proves that decoding the witnessed result recovers the original ballot bodies and roll, plus the appended change. Under the reissue policy, only `void-earlier` frees an occupied slot. A replacement vote advances the revision even when the earlier vote is void. The earlier receipt remains evidence of recording.
 
 ## Local test storage
 
 [openRecordingStore](../../remote/format2/store.ts) creates a database exclusively when given an initial verified SVA1. Reopening requires the same definition pin and election code. The host snapshots the submitted bytes before doing asynchronous work.
 
 1. Look for an exact recorded return. Recheck its original signed extension and return the same witnessed bytes on retry, even after the current head changes.
-2. Otherwise check the expected size and root and ask Lean for a proposal. In a write transaction, recheck the head and reserve that one candidate. A different pending candidate blocks a competing writer.
-3. Give the proposed text to the signing callback outside the transaction. After any interruption, `resume` rechecks the reserved ballot against the prior history and requests the same checkpoint. A refusal or missing witness leaves the reservation in place.
+2. Otherwise check the expected size and root and ask Lean for a proposal. In a write transaction, recheck the head and reserve that one candidate. Ballots and reissues compete for the same position. An exact reissue retry must match both the signed body and the replacement credential. A different pending candidate blocks a competing writer.
+3. Give the proposed text to the signing callback outside the transaction. After any interruption, `resume` rechecks the reserved ballot or reissue against the prior history and requests the same checkpoint. A refusal or missing witness leaves the reservation in place.
 4. Lean checks the signed extension. One transaction stores the new SVA1 and the note for that slot. Concurrent identical requests return the first committed history even if another signature set was also valid.
 
 This small synthetic store keeps every complete history. It assumes a single durable database, without rollback or cloning. No voter receipt UI, external archive, election clock or independent witness service is implied. [The Quint model](../../specs/README.md#format-2-recording) states the safety assumptions.

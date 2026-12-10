@@ -53,14 +53,18 @@ def validate (v : AdmissionReport.Checked .test pin code x false) (s : Submissio
 
 /-- Signers receive the exact next checkpoint text. The prior root alone
     cannot identify the next entry or the election's origin. -/
-def proposal (history : AdmissionWire.Input) (ballot : SubmissionWire.Input)
+def proposalFor (history : AdmissionWire.Input) (raw : Bytes)
     (checkpoint : Log.Checkpoint) : Check Bytes := do
   require (checkpoint.extensions.isEmpty && checkpoint.size == history.rules.entries.length)
     "log.checkpoint"
-  let entries := history.rules.entries ++ [ballot.entry]
+  let entries := history.rules.entries ++ [raw]
   let some text := Log.printCheckpoint ⟨checkpoint.origin, entries.length, Log.mth entries, []⟩
     | throw "log.checkpoint"
   return text
+
+def proposal (history : AdmissionWire.Input) (ballot : SubmissionWire.Input)
+    (checkpoint : Log.Checkpoint) : Check Bytes :=
+  proposalFor history ballot.entry checkpoint
 
 def check (mode : UInt32) (definition election input : Bytes) (propose := false) : Check String := do
   require (mode == 0) "invalid-arguments"

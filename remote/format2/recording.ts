@@ -108,3 +108,61 @@ export async function checkRecording(
   );
   return { ...slot(r, "recorded"), history: bytes(r["history"], limit) };
 }
+
+interface Change {
+  position: number;
+  root: string;
+  handle: string;
+  oldCredential: string;
+  newCredential: string;
+  effect: "void-earlier" | "keep-earlier";
+}
+export interface Reissued extends Change {
+  history: Buffer;
+}
+export interface ReissueProposal extends Change {
+  checkpoint: Buffer;
+}
+function change(r: Fields, check: string): Change {
+  const { position, root, handle, oldCredential, newCredential, effect } = r;
+  if (
+    r["check"] !== check ||
+    !count(position) ||
+    position >= 256 ||
+    !digest(root) ||
+    !digest(handle) ||
+    !digest(oldCredential) ||
+    !digest(newCredential) ||
+    (effect !== "void-earlier" && effect !== "keep-earlier")
+  )
+    throw Error("verifier-failure");
+  return { position, root, handle, oldCredential, newCredential, effect };
+}
+function reissueInput(history: Buffer, body: Buffer, credential: Buffer) {
+  if (body.length > 1048576 || credential.length > 1048576) throw Error("limits.exceeded");
+  return Buffer.concat([frame(history), frame(body), frame(credential)]);
+}
+export async function proposeReissue(
+  pins: Pins,
+  history: Buffer,
+  body: Buffer,
+  credential: Buffer,
+): Promise<ReissueProposal> {
+  const r = await run(pins, "propose-reissue", reissueInput(history, body, credential));
+  return { ...change(r, "reissue-candidate"), checkpoint: bytes(r["checkpoint"], 305) };
+}
+export async function checkReissue(
+  pins: Pins,
+  history: Buffer,
+  body: Buffer,
+  credential: Buffer,
+  note: Buffer,
+): Promise<Reissued> {
+  if (!note.length || note.length > 1048576) throw Error("limits.exceeded");
+  const r = await run(
+    pins,
+    "check-reissue",
+    Buffer.concat([reissueInput(history, body, credential), note]),
+  );
+  return { ...change(r, "reissued"), history: bytes(r["history"], limit) };
+}
