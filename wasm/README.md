@@ -74,6 +74,13 @@ timeouts, malformed worker replies and edits to the original input buffers.
 Copies in the worker are cleared where practical. The runtime makes no
 secure erasure or constant-time guarantee. This module is for tests only.
 
+### Review an interactive test ballot
+
+Run [`make wasm-practice`](../ui/draft/README.md) and open
+`build/wasm/draft.html`. Choose, skip, review or edit on this device.
+Each preparation uses a fresh seed. Finishing discards the unsigned
+draft. The separate timing page below uses a fixed seed and signature.
+
 ### Time a private test ballot on a phone
 
 Run `make wasm-draft-device` and copy only `build/device/draft.html`

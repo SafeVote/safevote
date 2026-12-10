@@ -1,0 +1,156 @@
+// Trusted, synthetic local fixture only. Count unexpected activity without
+// recording browser messages, URLs, private selections or worker inputs.
+import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
+import { checkPage } from "../../tests/accessibility.ts";
+import { chosenEngine, launchBrowser } from "../../tests/browser.ts";
+import type { State } from "./session.ts";
+
+declare global {
+  interface Window {
+    practiceProbe: { started: number; stopped: number; draws: number; forbidden: number };
+  }
+}
+
+const browser = await launchBrowser(process.env["CHROMIUM"]);
+try {
+  const url = pathToFileURL("build/wasm/draft.html").href;
+  const context = await browser.newContext({
+    offline: true,
+    viewport: { width: 320, height: 700 },
+  });
+  let unexpected = 0;
+  context.on("request", (request) => {
+    if (
+      request.url() !== url &&
+      !request.url().startsWith("blob:") &&
+      !request.url().startsWith("data:font/")
+    )
+      unexpected++;
+  });
+  const page = await context.newPage();
+  page.on("console", () => unexpected++);
+  page.on("pageerror", () => unexpected++);
+  page.on("websocket", () => unexpected++);
+  await page.addInitScript(() => {
+    const probe = { started: 0, stopped: 0, draws: 0, forbidden: 0 };
+    window.practiceProbe = probe;
+    globalThis.Worker = class extends Worker {
+      constructor(path: URL | string, options?: WorkerOptions) {
+        super(path, options);
+        probe.started++;
+      }
+      override terminate() {
+        probe.stopped++;
+        super.terminate();
+      }
+    };
+    const draw = crypto.getRandomValues.bind(crypto);
+    crypto.getRandomValues = <T extends ArrayBufferView>(dest: T): T => {
+      if (dest?.byteLength === 32) probe.draws++;
+      return draw(dest);
+    };
+    for (const [target, keys] of [
+      [window, ["localStorage", "sessionStorage", "indexedDB", "caches"]],
+      [navigator, ["storage", "mediaDevices", "credentials"]],
+      [document, ["cookie"]],
+    ] as const) {
+      for (const key of keys)
+        Object.defineProperty(target, key, {
+          get() {
+            probe.forbidden++;
+            throw Error("unexpected API");
+          },
+        });
+    }
+  });
+  await page.goto(url);
+  const control = (name: string) => page.getByTestId(name);
+  async function phase(status: State["status"]) {
+    await page
+      .locator(`[data-status="${status}"], [data-status="error"]`)
+      .waitFor({ timeout: 130000 });
+    assert.equal(await page.locator("[data-status]").getAttribute("data-status"), status);
+    assert.equal(page.url(), url);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    if (status !== "opening")
+      assert(await page.evaluate(() => document.activeElement?.tagName === "H1"));
+    if (status !== "review" && status !== "choosing") {
+      assert.equal(await page.locator("input,[data-testid^='answer/']").count(), 0);
+    }
+  }
+  const counts = () => page.evaluate(() => window.practiceProbe);
+  await phase("opening");
+  await checkPage(page, "practice opening");
+  assert.deepEqual(await counts(), { started: 0, stopped: 0, draws: 0, forbidden: 0 });
+  await control("start").click();
+  await phase("loading");
+  await control("cancel").click();
+  await phase("opening");
+  await control("start").click();
+  await phase("choosing");
+  await checkPage(page, "practice choices");
+  assert(await control("prepare").isDisabled());
+  assert.equal(await page.locator("input:checked").count(), 0);
+  const ids = await page
+    .locator("input")
+    .evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-testid")));
+  assert.deepEqual(ids, ["toggle/city/no", "toggle/city/yes", "skip/city"]);
+  const yes = control("toggle/city/yes");
+  await yes.focus();
+  await page.keyboard.press("Space");
+  assert(await yes.isChecked());
+  assert(await control("prepare").isEnabled());
+  await control("prepare").click();
+  await phase("review");
+  await checkPage(page, "practice review");
+  const answer = control("answer/city");
+  assert.equal(await answer.locator("strong").count(), 1);
+  assert((await answer.locator("strong").textContent()) === "yes", "incorrect signed option label");
+  await control("edit").click();
+  await phase("choosing");
+  assert(await yes.isChecked());
+  await control("skip/city").check();
+  assert(!(await yes.isChecked()));
+  await control("prepare").click();
+  await phase("review");
+  assert.equal(await answer.locator("strong").count(), 0);
+  assert(await answer.locator("span").isVisible());
+  await control("confirm").click();
+  await phase("done");
+  await checkPage(page, "practice completed");
+  assert.deepEqual(await counts(), { started: 4, stopped: 4, draws: 2, forbidden: 0 });
+
+  await control("start").click();
+  await phase("choosing");
+  assert.equal(await page.locator("input:checked").count(), 0);
+  await control("toggle/city/no").check();
+  await control("prepare").click();
+  await phase("preparing");
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  await phase("opening");
+  await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+  await phase("opening");
+  assert.deepEqual(await counts(), { started: 6, stopped: 6, draws: 3, forbidden: 0 });
+
+  // A missing entropy source must not create a worker or offer review.
+  await control("start").click();
+  await phase("choosing");
+  await page.evaluate(() => {
+    crypto.getRandomValues = () => {
+      throw Error("entropy unavailable");
+    };
+  });
+  await yes.check();
+  await control("prepare").click();
+  await phase("error");
+  await checkPage(page, "practice failed");
+  assert.deepEqual(await counts(), { started: 7, stopped: 7, draws: 3, forbidden: 0 });
+  assert.equal(unexpected, 0);
+  console.log(
+    chosenEngine(),
+    "offline practice verified selection, edit, skip, retirement, foreground loss and entropy failure",
+  );
+} finally {
+  await browser.close();
+}

@@ -10,6 +10,11 @@ SafeVote has four interfaces: the voter site, the organizer site, the practice d
 
 The separate [offline comparison tool](../ui/compare/README.md) also follows this division. It ships as one file and uses an explicit English catalogue to avoid reading site storage.
 
+The [Format 2 practice page](../ui/draft/README.md) uses the same session,
+view and host split. It renders the authenticated presentation directly
+from a local worker. The practice session keeps selections in memory,
+retires the worker before editing and has no signing or submission port.
+
 ## The seam
 
 [ui/session.ts](../ui/session.ts) defines the seam between logic and view. The logic of an interface is a session with three functions.

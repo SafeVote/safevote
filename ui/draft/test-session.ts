@@ -1,0 +1,297 @@
+// Synthetic test data only. Worker lifetimes and refusals are controlled here
+// so that replies can be delivered after cancellation or restart.
+import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
+import { draftFixture } from "../../tests/draft-fixture.ts";
+import { createSession, type Ports, type Selection, type State } from "./session.ts";
+
+const original = new Uint8Array(draftFixture().presentation);
+const text = new TextDecoder().decode(original);
+const encode = (s: string) => new TextEncoder().encode(s);
+const yes = { type: "toggle", contest: "city", option: "yes" } as const;
+const skip = { type: "skip", contest: "city" } as const;
+
+function bench(overrides: Partial<Ports> = {}) {
+  const calls: { bytes: Uint8Array; selections: readonly Selection[]; signal: AbortSignal }[] = [];
+  const retired: number[] = [];
+  const states: State[] = [];
+  const session = createSession({
+    present: async () => original,
+    prepare: async (bytes, selections, signal) => {
+      const i = calls.push({ bytes: bytes.slice(), selections, signal });
+      bytes.fill(0); // A transfer or mutation must not corrupt the next draft.
+      return {
+        cancel: async () => {
+          retired.push(i);
+        },
+      };
+    },
+    ...overrides,
+  });
+  const initial = session.state();
+  const stop = session.subscribe((state) => {
+    assert.deepEqual(JSON.parse(JSON.stringify(state)), state);
+    assert(!JSON.stringify(state).includes("definitionPin"));
+    assert(Object.isFrozen(state) && Object.isFrozen(state.selections));
+    states.push(state);
+  });
+  async function choose() {
+    await session.send({ type: "start" });
+    await session.send(yes);
+    assert(session.state().ready);
+  }
+  return { ...session, initial, states, calls, retired, stop, choose };
+}
+
+{
+  const b = bench();
+  assert.equal(b.initial.status, "opening");
+  assert.equal(await b.send(yes), b.initial);
+  const loaded = await b.send({ type: "start" });
+  assert.equal(loaded.status, "choosing");
+  assert.equal(loaded.ballot?.title, "Example");
+  assert.equal(loaded.ballot?.contests[0]?.title, "Corrected measure");
+  assert.deepEqual(
+    loaded.ballot?.contests[0]?.options.map((o) => o.title),
+    ["no", "yes"],
+  );
+  assert.equal(await b.send({ type: "prepare" }), loaded);
+  assert.equal(await b.send({ ...yes, option: "other" }), loaded);
+  assert.equal(await b.send({ ...skip, contest: "other" }), loaded);
+  await b.send({ ...yes, option: "no" });
+  const picked = await b.send(yes);
+  assert.equal(await b.send(yes), picked);
+  const review = await b.send({ type: "prepare" });
+  assert.equal(review.status, "review");
+  assert.equal(review.ballot, loaded.ballot);
+  assert.deepEqual(review.selections, [["city", ["yes"]]]);
+  assert.equal(await b.send(skip), review);
+  assert.equal(await b.send({ type: "prepare" }), review);
+  assert.equal(b.calls.length, 1);
+  assert.deepEqual(b.calls[0]?.selections, review.selections);
+  assert.deepEqual(b.calls[0]?.bytes, original);
+  const edit = await b.send({ type: "edit" });
+  assert.deepEqual(edit, picked);
+  assert.deepEqual(b.retired, [1]);
+  assert(b.calls[0]?.signal.aborted);
+  await b.send(skip);
+  await b.send({ type: "prepare" });
+  assert.deepEqual(b.calls[1]?.selections, [["city", []]]);
+  assert.deepEqual(b.calls[1]?.bytes, original);
+  const done = await b.send({ type: "confirm" });
+  assert.deepEqual(done, { ...b.initial, status: "done" });
+  assert.equal(await b.send({ type: "confirm" }), done);
+  assert.deepEqual(b.retired, [1, 2]);
+  assert(b.calls[1]?.signal.aborted);
+  assert.deepEqual(await b.send({ type: "start" }), loaded);
+  assert.deepEqual(
+    b.states.map((s) => s.status),
+    [
+      "loading",
+      "choosing",
+      "choosing",
+      "choosing",
+      "preparing",
+      "review",
+      "retiring",
+      "choosing",
+      "choosing",
+      "preparing",
+      "review",
+      "retiring",
+      "done",
+      "loading",
+      "choosing",
+    ],
+  );
+  b.stop();
+  assert.equal(await b.send({ type: "background" }), b.initial);
+  assert.equal(b.states.at(-1)?.status, "choosing");
+}
+
+// Neither canonical indices nor click order determine the screen order.
+{
+  const contest = {
+    id: "city",
+    title: "Garden",
+    kind: "measure",
+    canonicalIndex: 1,
+    variation: "n-of-m",
+    votesAllowed: "2",
+    options: ["rose", "ash", "ivy"].map((id, i) => ({
+      id,
+      title: id,
+      kind: "choice",
+      candidateId: null,
+      canonicalIndex: (i + 2) % 3,
+    })),
+  };
+  const second = {
+    ...contest,
+    id: "mayor",
+    canonicalIndex: 0,
+    title: "Mayor",
+    kind: "candidate",
+    variation: "plurality",
+    votesAllowed: "1",
+    options: [
+      { id: "name", title: "Alex", kind: "candidate", candidateId: "alex", canonicalIndex: 0 },
+    ],
+  };
+  const template: unknown = JSON.parse(text);
+  assert(template && typeof template === "object");
+  const bytes = encode(
+    JSON.stringify({
+      ...template,
+      contests: [contest, second],
+    }),
+  );
+  const b = bench({ present: async () => bytes });
+  await b.send({ type: "start" });
+  await b.send({ ...skip, contest: "mayor" });
+  assert(!b.state().ready);
+  const toggle = (option: string) => b.send({ ...yes, option });
+  await toggle("ivy");
+  assert(!(await toggle("ivy")).ready);
+  await toggle("ash");
+  const full = await toggle("rose");
+  assert.equal(await toggle("ivy"), full);
+  assert.equal((await b.send({ type: "prepare" })).status, "review");
+  assert.deepEqual(b.calls[0]?.selections, [
+    ["city", ["rose", "ash"]],
+    ["mayor", []],
+  ]);
+  assert.equal(await b.send({ type: "background" }), b.initial);
+  assert.deepEqual(b.retired, [1]);
+  assert(b.calls[0]?.signal.aborted);
+}
+
+for (const [from, to] of [
+  ['"test"', '"live"'],
+  ['"version":1', '"version":2'],
+  ['"size":12', '"size":0'],
+  ['"revision":"2"', '"revision":"02"'],
+  ['"definitionPin":"', '"definitionPin":"X'],
+  ['"title":"Example"', '"title":" "'],
+  ['"Corrected measure"', '"Hidden\\nline"'],
+  ['"canonicalIndex":1', '"canonicalIndex":0'],
+  ['"id":"yes"', '"id":"no"'],
+  ['"votesAllowed":"1"', '"votesAllowed":"3"'],
+  ['"kind":"choice"', '"kind":"candidate"'],
+  ['"candidateId":null', '"candidateId":"bad"'],
+  ['"styleId":"west"', '"styleId":"bad id"'],
+  ['"version":1', '"version":1,"extra":true'],
+] as const) {
+  assert(text.includes(from));
+  const b = bench({ present: async () => encode(text.replace(from, to)) });
+  assert.deepEqual(await b.send({ type: "start" }), {
+    ...b.initial,
+    status: "error",
+    reason: "presentation",
+  });
+}
+for (const bytes of [
+  new Uint8Array(),
+  Uint8Array.of(255),
+  encode("refuse unavailable"),
+  new Uint8Array(16 * 1024 * 1024 + 1),
+]) {
+  const b = bench({ present: async () => bytes });
+  assert.equal((await b.send({ type: "start" })).reason, "presentation");
+}
+
+for (const reason of ["presentation", "preparation", "retirement"] as const) {
+  const fail = async (): Promise<never> => {
+    throw Error("private details of " + reason);
+  };
+  const b = bench(
+    reason === "presentation"
+      ? { present: fail }
+      : reason === "preparation"
+        ? { prepare: fail }
+        : { prepare: async () => ({ cancel: fail }) },
+  );
+  await b.send({ type: "start" });
+  await b.send(yes);
+  await b.send({ type: "prepare" });
+  await b.send({ type: "edit" });
+  assert.deepEqual(b.state(), { ...b.initial, status: "error", reason });
+  assert.equal(await b.send({ type: "reset" }), b.initial);
+}
+
+{
+  const late = Promise.withResolvers<Uint8Array>();
+  const signals: AbortSignal[] = [];
+  const b = bench({
+    present: async (signal) => (signals.push(signal) === 1 ? late.promise : original),
+  });
+  const pending = b.send({ type: "start" });
+  assert.equal(b.state().status, "loading");
+  await b.send({ type: "start" });
+  assert.equal(signals.length, 1);
+  await b.send({ type: "cancel" });
+  assert(signals[0]?.aborted);
+  assert.equal(await pending, b.initial);
+  await b.choose();
+  const fresh = b.state();
+  late.resolve(Uint8Array.of(255));
+  await setImmediate();
+  assert.equal(b.state(), fresh);
+}
+
+for (const type of ["cancel", "reset", "background"] as const) {
+  const late = Promise.withResolvers<Awaited<ReturnType<Ports["prepare"]>>>();
+  const signals: AbortSignal[] = [];
+  const b = bench({
+    prepare: async (_bytes, _selections, signal) => {
+      signals.push(signal);
+      return late.promise;
+    },
+  });
+  await b.choose();
+  const pending = b.send({ type: "prepare" });
+  assert.equal(b.state().status, "preparing");
+  await b.send({ type: "prepare" });
+  assert.equal(signals.length, 1);
+  await b.send({ type });
+  assert(signals[0]?.aborted);
+  assert.equal(await pending, b.initial);
+  await b.choose();
+  const fresh = b.state();
+  let discarded = 0;
+  late.resolve({
+    cancel: async () => {
+      discarded++;
+      throw Error("already detached");
+    },
+  });
+  await setImmediate();
+  assert.equal(discarded, 1);
+  assert.equal(b.state(), fresh);
+}
+
+for (const action of ["edit", "confirm"] as const) {
+  const late = Promise.withResolvers<void>();
+  let attempts = 0;
+  const b = bench({
+    prepare: async () => ({
+      cancel: async () => {
+        attempts++;
+        return late.promise;
+      },
+    }),
+  });
+  await b.choose();
+  await b.send({ type: "prepare" });
+  const pending = b.send({ type: action });
+  assert.deepEqual(b.state(), { ...b.initial, status: "retiring" });
+  await b.send({ type: "confirm" });
+  await b.send({ type: "background" });
+  assert.equal(await pending, b.initial);
+  assert.equal(attempts, 1);
+  const fresh = await b.send({ type: "start" });
+  if (action === "edit") late.resolve();
+  else late.reject(Error("stale"));
+  await setImmediate();
+  assert.equal(b.state(), fresh);
+}

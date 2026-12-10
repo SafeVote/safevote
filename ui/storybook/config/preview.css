@@ -1,3 +1,4 @@
 /* What every surface starts from, then the utilities the stories use in their own markup. */
 @import "../../styles.css";
 @source "../stories";
+@source "../../draft/*.tsx";
