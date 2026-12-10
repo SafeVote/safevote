@@ -1,12 +1,13 @@
 # Messages and locales
 
-Every string a person can read in the four browser surfaces lives in a catalogue under [locales](locales/). English is the source and the only shipped locale. The [message layer](index.ts) has no dependencies, is bundled into each classic script and works from `file://`.
+Every string a person can read in the browser surfaces lives in a catalogue under [locales](locales/). English is the source and the only shipped locale. The [message layer](index.ts) has no dependencies, is bundled into each classic script and works from `file://`.
 
 | Surface | Source catalogue | Registry | Used by |
 | --- | --- | --- | --- |
 | Voter site | [locales/en/voter.ts](locales/en/voter.ts) | [voter.ts](voter.ts) | [remote/client.tsx](../../remote/client.tsx) |
 | Organizer workspace | [locales/en/organizer.ts](locales/en/organizer.ts) | [organizer.ts](organizer.ts) | [remote/organizer/organizer.tsx](../../remote/organizer/organizer.tsx) |
 | Practice desk | [locales/en/desk.ts](locales/en/desk.ts) | [desk.ts](desk.ts) | [ui/web/desk.tsx](../web/desk.tsx) |
+| Offline comparison | [locales/en/compare.ts](locales/en/compare.ts) | [compare.ts](compare.ts) | [compare/view.tsx](../compare/view.tsx) |
 | Developer rehearsal | [locales/en/dev.ts](locales/en/dev.ts) | [dev.ts](dev.ts) | [scripts/dev/app.tsx](../../scripts/dev/app.tsx) |
 
 ## Write a message

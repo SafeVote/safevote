@@ -255,6 +255,13 @@ does not bound total process memory. Two large recounts can exceed the
 normal 30-second worker timeout. Treat cancellation and timeouts as
 incomplete checks. Never display them as a conflict or a successful count.
 
+### Compare public files offline
+
+`make wasm-compare comparison-examples` builds a self-contained
+[comparison page](../ui/compare/README.md) and writes public samples.
+Open `build/wasm/compare.html` locally. It includes the verifier, worker,
+fonts and notices. The separate benchmark below uses fixed synthetic inputs.
+
 ### Inspect signed times on both copies
 
 Use `verifyAgreementReport` for SVT1 or `verifyAmendedAgreementReport` for

@@ -27,6 +27,8 @@ on:
       - ui/*.ts
       - ui/*.css
       - ui/components/**
+      - ui/compare/**
+      - clients/typescript/**
       - ui/i18n/**
       - ui/web/**
       # The worker tests share fixtures, browser helpers and the voter journey.
@@ -38,10 +40,8 @@ on:
       - tests/helpers.ts
       - tests/fuzz/**
       - tests/log/**
-      - tests/fixtures/lock.txt
-      - tests/fixtures/ceremony.txt
-      - tests/fixtures/revision.txt
-      - tests/recorded-fixture.ts
+      - tests/fixtures/**
+      - tests/*-fixture.ts
       - tests/sig/**
       - engine/log.ts
       - tests/cbor/lines.ts
@@ -91,6 +91,12 @@ jobs:
           python3 wasm/build.py --format2
           SV_ENGINE=chromium node wasm/test-format2.ts
           SV_ENGINE=webkit node wasm/test-format2.ts
+      - name: Compare signed public records offline
+        run: |
+          node ui/compare/build.ts
+          node ui/compare/test-session.ts
+          SV_ENGINE=chromium node ui/compare/test-browser.ts
+          SV_ENGINE=webkit node ui/compare/test-browser.ts
       - name: Exercise the signed tally device page offline
         run: |
           node wasm/tally-device.ts 4

@@ -1,0 +1,315 @@
+import { For, Show, type JSX } from "solid-js";
+import { Button } from "../components/button.tsx";
+import { Panel } from "../components/card.tsx";
+import { Input } from "../components/input.tsx";
+import { Masthead } from "../components/masthead.tsx";
+import { i18n } from "../i18n/compare.ts";
+import type { Picked } from "../session.ts";
+import type { Checkpoint, Intent, Side, State } from "./session.ts";
+
+const { t, lookup } = i18n;
+type Props = { state: State; send: (intent: Intent) => void; pick: (file: File) => Picked };
+const sides = ["left", "right"] as const;
+const moment = (seconds: number) => {
+  const time = new Date(seconds * 1000);
+  return Number.isNaN(time.valueOf())
+    ? t("report.seconds", { seconds: String(seconds) })
+    : t("report.time", { time });
+};
+
+function Details(props: Props): JSX.Element {
+  return (
+    <Panel class="compare-panel">
+      <h2>{t("election.title")}</h2>
+      <p>{t("election.help")}</p>
+      <div class="compare-pair">
+        <label>
+          {t("election.format")}
+          <select
+            data-testid="format"
+            value={props.state.format ?? ""}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              if (value === "SVT1" || value === "SVX1") props.send({ type: "format", value });
+            }}
+          >
+            <option value="" disabled selected>
+              {t("election.choose")}
+            </option>
+            <option value="SVT1">SVT1</option>
+            <option value="SVX1">SVX1</option>
+          </select>
+        </label>
+        <label>
+          {t("election.mode")}
+          <select
+            data-testid="mode"
+            value={props.state.mode ?? ""}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              if (value === "test" || value === "live") props.send({ type: "mode", value });
+            }}
+          >
+            <option value="" disabled selected>
+              {t("election.choose")}
+            </option>
+            <option value="test">{t("election.test")}</option>
+            <option value="live">{t("election.live")}</option>
+          </select>
+        </label>
+      </div>
+      <For each={["pin", "code"] as const}>
+        {(key) => {
+          const invalid = () => (key === "pin" ? props.state.pinInvalid : props.state.codeInvalid);
+          return (
+            <label>
+              {t(key === "pin" ? "election.pin" : "election.code")}
+              <Input
+                data-testid={key}
+                value={props.state[key]}
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck={false}
+                aria-invalid={invalid()}
+                placeholder={t("election.hint")}
+                onInput={(event) => props.send({ type: key, value: event.currentTarget.value })}
+              />
+              <Show when={invalid()}>
+                <span class="comparison-error">{t("election.invalid")}</span>
+              </Show>
+            </label>
+          );
+        }}
+      </For>
+      <p class="compare-guide">{t("election.original")}</p>
+    </Panel>
+  );
+}
+
+function Records(props: Props): JSX.Element {
+  return (
+    <Panel class="compare-panel">
+      <h2>{t("source.title")}</h2>
+      <p>{t("source.help")}</p>
+      <For each={sides}>
+        {(side) => {
+          const source = () => props.state[side];
+          return (
+            <div class="source-block">
+              <label>
+                {t(side === "left" ? "source.left" : "source.right")}
+                <Input
+                  data-testid={side}
+                  type="file"
+                  aria-invalid={source().problem !== null}
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.item(0);
+                    props.send({ type: "file", side, file: file ? props.pick(file) : null });
+                  }}
+                />
+              </label>
+              <Show when={source().problem}>
+                {(problem) => (
+                  <span class="comparison-error">
+                    {t(problem() === "empty" ? "source.empty" : "source.oversize")}
+                  </span>
+                )}
+              </Show>
+              <label class="source-label">
+                {t(side === "left" ? "source.leftLabel" : "source.rightLabel")}
+                <Input
+                  data-testid={`label/${side}`}
+                  value={source().label}
+                  placeholder={t("source.placeholder")}
+                  autocomplete="off"
+                  onInput={(event) =>
+                    props.send({ type: "label", side, value: event.currentTarget.value })
+                  }
+                />
+              </label>
+            </div>
+          );
+        }}
+      </For>
+    </Panel>
+  );
+}
+
+function Stamp(props: {
+  side: Side;
+  stage: "throughCanvass" | "final";
+  entry: Checkpoint;
+}): JSX.Element {
+  const c = () => props.entry;
+  return (
+    <section
+      class="comparison-stamp"
+      data-testid={`${props.side}-${props.stage}`}
+      data-root={c().root}
+      data-size={c().size}
+    >
+      <h3>{t(props.stage === "final" ? "report.final" : "report.throughCanvass")}</h3>
+      <p>{t("report.entries", { count: c().size })}</p>
+      <dl>
+        <dt>{t("report.root")}</dt>
+        <dd>
+          <code>{c().root}</code>
+        </dd>
+        <dt>{t("report.intake")}</dt>
+        <dd>{moment(c().intakeSignedAt)}</dd>
+        <For each={c().witnesses}>
+          {(w) => (
+            <>
+              <dt>{t("report.witness", { number: w.index + 1 })}</dt>
+              <dd data-signed-at={w.signedAt}>{moment(w.signedAt)}</dd>
+            </>
+          )}
+        </For>
+      </dl>
+      <details>
+        <summary>{t("report.details")}</summary>
+        <p>{t("report.origin")}</p>
+        <code>{c().origin}</code>
+        <For each={c().witnesses}>
+          {(w) => (
+            <p>
+              <b>{w.index + 1}</b> <code>{w.name}</code>
+            </p>
+          )}
+        </For>
+      </details>
+    </section>
+  );
+}
+
+function Result(props: Props): JSX.Element {
+  const s = () => props.state;
+  return (
+    <section data-testid="result" class="comparison-result">
+      <div class="summary-band" data-verdict={s().status}>
+        <h2>{lookup("status." + s().status)}</h2>
+        <Show when={s().conflict}>
+          {(reason) => <strong>{lookup("conflict." + reason())}</strong>}
+        </Show>
+        <p>
+          {s().status === "incomplete"
+            ? (lookup("result." + s().reason) ?? t("result.incomplete"))
+            : lookup("result." + s().status)}
+        </p>
+        <Show when={s().reason}>
+          {(reason) => (
+            <p>
+              {t("result.reason")} <code>{reason()}</code>
+            </p>
+          )}
+        </Show>
+        <Show when={s().report}>
+          <p>{t("result.caution")}</p>
+        </Show>
+      </div>
+      <Show when={s().report}>
+        {(report) => (
+          <>
+            <p>{t("report.note")}</p>
+            <div class="compare-grid">
+              <For each={sides}>
+                {(side) => {
+                  const source = () => s()[side];
+                  return (
+                    <Panel class="compare-panel">
+                      <h2>
+                        {source().label || t(side === "left" ? "source.left" : "source.right")}
+                      </h2>
+                      <p>
+                        <bdi>{source().file?.name}</bdi>
+                      </p>
+                      <Show when={source().selectedAt !== null}>
+                        <p>
+                          {t("source.local", { time: new Date((source().selectedAt ?? 0) * 1000) })}
+                        </p>
+                      </Show>
+                      <Stamp
+                        side={side}
+                        stage="throughCanvass"
+                        entry={report()[side].throughCanvass}
+                      />
+                      <Stamp side={side} stage="final" entry={report()[side].final} />
+                    </Panel>
+                  );
+                }}
+              </For>
+            </div>
+          </>
+        )}
+      </Show>
+    </section>
+  );
+}
+
+export function View(props: Props): JSX.Element {
+  const busy = () => props.state.status === "checking";
+  const stage = () => {
+    const status = props.state.status;
+    if (status === "checking") return "running";
+    if (status === "editing" || status === "cancelled") return "idle";
+    return status;
+  };
+  return (
+    <>
+      <Masthead name={t("brand.name")} badge={t("brand.badge")} class="compare-width" />
+      <main class="compare-width">
+        <div class="compare-intro">
+          <p>{t("intro.scope")}</p>
+          <h1>{t("intro.title")}</h1>
+          <p>{t("intro.body")}</p>
+        </div>
+        <form
+          autocomplete="off"
+          onSubmit={(e) => {
+            e.preventDefault();
+            props.send({ type: "compare" });
+          }}
+          onReset={() => props.send({ type: "reset" })}
+        >
+          <fieldset class="compare-grid" disabled={busy()}>
+            <Details {...props} />
+            <Records {...props} />
+          </fieldset>
+          <div class="compare-actions">
+            <Show
+              when={busy()}
+              fallback={
+                <Button type="submit" data-testid="compare" disabled={!props.state.ready}>
+                  {t("action.compare")}
+                </Button>
+              }
+            >
+              <Button
+                data-testid="cancel"
+                variant="outline"
+                onClick={() => props.send({ type: "cancel" })}
+              >
+                {t("action.cancel")}
+              </Button>
+            </Show>
+            <Button type="reset" variant="ghost" disabled={busy()} data-testid="reset">
+              {t("action.reset")}
+            </Button>
+            <output
+              data-testid="status"
+              data-state={stage()}
+              data-reason={props.state.reason ?? undefined}
+            >
+              {props.state.status === "editing" && props.state.ready
+                ? t("status.ready")
+                : lookup("status." + props.state.status)}
+            </output>
+          </div>
+        </form>
+        <Show when={stage() !== "idle" && !busy()}>
+          <Result {...props} />
+        </Show>
+      </main>
+    </>
+  );
+}

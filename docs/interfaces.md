@@ -8,6 +8,8 @@ SafeVote has four interfaces: the voter site, the organizer site, the practice d
 | View | What is on screen for one state. It sends an intent when the person acts. | Read or write anything but the state it is given. No network, storage, keys or files. |
 | Host | The thin shell for one platform. It supplies the ports, starts the logic and mounts the view. | Decide anything. |
 
+The separate [offline comparison tool](../ui/compare/README.md) also follows this division. It ships as one file and uses an explicit English catalogue to avoid reading site storage.
+
 ## The seam
 
 [ui/session.ts](../ui/session.ts) defines the seam between logic and view. The logic of an interface is a session with three functions.

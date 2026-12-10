@@ -316,6 +316,7 @@ help:
 	  'make wasm-seal-benchmark  Time browser ballot preparation and proof checking' \
 	  'make wasm-fixed-device  Test experimental sealing on two offline synthetic ballots' \
 	  'make wasm-seal-device  Build the offline ballot preparation test' \
+	  'make wasm-compare  Build a standalone offline Format 2 record comparison page' \
 	  'make wasm-tally-device  Build an offline signed format 2 test for a phone' \
 	  'make wasm-device  Build a portable, offline recount test for a phone' \
 	  'make wasm-recount-benchmark  Measure streaming, memory and cancellation' \
@@ -476,6 +477,17 @@ wasm-device: wasm build node_modules/.safevote-stamp browser-install
 wasm-device-test: wasm-device
 	node wasm/test-device.ts $(RECOUNT_FIXTURE)
 	SV_ENGINE=webkit node wasm/test-device.ts $(RECOUNT_FIXTURE)
+
+# Standalone public record verifier. No route in the running voter app.
+.PHONY: wasm-compare wasm-compare-test
+wasm-compare: node_modules/.safevote-stamp
+	python3 wasm/build.py --fetch --format2
+	node ui/compare/build.ts
+
+wasm-compare-test: wasm-compare browser-install
+	node ui/compare/test-session.ts
+	SV_ENGINE=chromium node ui/compare/test-browser.ts
+	SV_ENGINE=webkit node ui/compare/test-browser.ts
 
 # Signed, synthetic SVT1 evidence. This page is never installed in build/web.
 TALLY_BALLOTS ?= 4
