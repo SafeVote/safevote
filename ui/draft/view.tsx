@@ -302,14 +302,53 @@ export function DraftView(props: Props): JSX.Element {
                 <Button
                   variant="outline"
                   data-testid="start-update"
-                  aria-describedby="correction-help"
                   onClick={() => props.send({ type: "startUpdate" })}
                 >
                   {t("startUpdate")}
                 </Button>
-                <p id="correction-help">{t("correction")}</p>
+                <Button
+                  variant="outline"
+                  data-testid="start-reissue"
+                  onClick={() => props.send({ type: "startReissue" })}
+                >
+                  {t("startReissue")}
+                </Button>
               </div>
               <p class="draft-privacy">{t("privacy")}</p>
+            </div>
+          </Match>
+          <Match when={status() === "reissued"}>
+            <div class="draft-message">
+              <svg aria-hidden="true" class="draft-key" viewBox="0 0 80 80" fill="none">
+                <circle cx="40" cy="40" r="39" class="fill-secondary" />
+                <g stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                  <path
+                    d="M38 34a14 14 0 1 1 9 9l-5 5h-6v6h-6v6H20V51Z"
+                    class="fill-inverse-accent"
+                    stroke-width="2.5"
+                  />
+                  <circle cx="54" cy="26" r="4" class="fill-background" stroke-width="2.5" />
+                  <path d="M19 27h10m-5-5v10m29 24h12m-6-6v12" stroke-width="2" />
+                </g>
+              </svg>
+              <h1 tabindex="-1" aria-describedby="replacement-help">
+                {t("reissued")}
+              </h1>
+              <p id="replacement-help">{t("replacementHelp")}</p>
+              <Button
+                size="lg"
+                data-testid="use-replacement"
+                onClick={() => props.send({ type: "useReplacement" })}
+              >
+                {t("useReplacement")} <Arrow />
+              </Button>
+              <Button
+                variant="ghost"
+                data-testid="reset"
+                onClick={() => props.send({ type: "reset" })}
+              >
+                {t("back")}
+              </Button>
             </div>
           </Match>
           <Match when={status() === "done" || status() === "error"}>

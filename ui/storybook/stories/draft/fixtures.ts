@@ -69,6 +69,7 @@ export const samples: Record<
   | "reviewSkipped"
   | "reviewMultiple"
   | "refreshing"
+  | "reissued"
   | "corrected"
   | "correctedReview"
   | "refreshError"
@@ -91,6 +92,7 @@ export const samples: Record<
   reviewSkipped: { ...skipped, status: "review", ready: false },
   reviewMultiple: { ...multiple, status: "review", ready: false },
   refreshing: { ...blank, status: "refreshing" },
+  reissued: { ...blank, status: "reissued" },
   corrected: { ...choosing, updated: true },
   correctedReview: { ...marked, status: "review", ready: false, updated: true },
   refreshError: { ...blank, status: "error", reason: "refresh" },

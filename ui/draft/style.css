@@ -20,7 +20,7 @@
     padding-block: clamp(2rem, 9svh, 6rem) 1rem;
   }
   .draft-art {
-    width: min(100%, 17rem);
+    width: min(100%, clamp(9rem, 44svh - 8rem, 17rem));
     margin-bottom: 0.5rem;
   }
   .draft-message p {
@@ -41,9 +41,12 @@
   .draft-exercises [data-slot="button"] {
     margin-top: 0;
   }
-  .draft-exercises p {
-    font-size: var(--text-sm);
-    text-wrap: balance;
+  .draft-key {
+    width: 5rem;
+    color: var(--color-primary);
+  }
+  [data-status="opening"] .draft-message {
+    padding-top: clamp(0.75rem, 44svh - 17rem, 5rem);
   }
   .draft-update {
     padding: 0.75rem 1rem;
@@ -168,10 +171,10 @@
   }
   @media (max-height: 38rem) {
     .draft-message {
-      padding-block: 1.25rem;
+      padding-block: 1.25rem 0.5rem;
     }
-    .draft-art {
-      width: 11rem;
+    [data-status="opening"] .draft-message {
+      gap: 0.55rem;
     }
   }
 }

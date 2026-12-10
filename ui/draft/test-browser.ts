@@ -161,6 +161,31 @@ try {
   await phase("done");
   assert.deepEqual(await counts(), { started: 12, stopped: 12, draws: 5, forbidden: 0 });
 
+  // A new key requires explicit confirmation and a fresh, unmarked ballot.
+  await control("reset").click();
+  await phase("opening");
+  await control("start-reissue").click();
+  await phase("choosing");
+  await yes.check();
+  await control("prepare").click();
+  await phase("review");
+  await control("confirm").click();
+  await phase("reissued");
+  await checkPage(page, "practice key replaced");
+  assert.deepEqual(await counts(), { started: 15, stopped: 15, draws: 6, forbidden: 0 });
+  assert.equal(await control("confirm").count(), 0);
+  await control("use-replacement").click();
+  await phase("choosing");
+  assert.equal(await page.locator("input:checked").count(), 0);
+  assert(await control("prepare").isDisabled());
+  await control("toggle/city/no").check();
+  await control("prepare").click();
+  await phase("review");
+  assert.equal(await answer.locator("strong").textContent(), "no");
+  await control("confirm").click();
+  await phase("done");
+  assert.deepEqual(await counts(), { started: 18, stopped: 18, draws: 7, forbidden: 0 });
+
   // A missing entropy source must not create a worker or offer review.
   await control("start").click();
   await phase("choosing");
@@ -173,11 +198,11 @@ try {
   await control("prepare").click();
   await phase("error");
   await checkPage(page, "practice failed");
-  assert.deepEqual(await counts(), { started: 13, stopped: 13, draws: 5, forbidden: 0 });
+  assert.deepEqual(await counts(), { started: 19, stopped: 19, draws: 7, forbidden: 0 });
   assert.equal(unexpected, 0);
   console.log(
     chosenEngine(),
-    "offline practice verified selection, edit, skip, amendment, renewed review, retirement, foreground loss and entropy failure",
+    "offline practice verified selection, edit, skip, amendment, credential replacement, renewed review, retirement, foreground loss and entropy failure",
   );
 } finally {
   await browser.close();

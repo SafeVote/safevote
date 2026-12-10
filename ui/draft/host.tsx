@@ -3,6 +3,7 @@ import { render } from "solid-js/web";
 import { onBackground } from "../../wasm/draft-lifecycle.ts";
 import {
   beginSelection,
+  checkReissue,
   presentDraft,
   refreshDraft,
   type PresentationInput,
@@ -16,6 +17,13 @@ declare const AMEND_HANDLE: string;
 declare const AMEND_CREDENTIAL: string;
 declare const AMEND_EVIDENCE: string;
 declare const AMEND_NEXT: string;
+declare const KEY_PIN: string;
+declare const KEY_CODE: string;
+declare const KEY_HANDLE: string;
+declare const KEY_OLDCREDENTIAL: string;
+declare const KEY_NEWCREDENTIAL: string;
+declare const KEY_EVIDENCE: string;
+declare const KEY_NEXTEVIDENCE: string;
 declare const SAMPLE_PIN: string;
 declare const SAMPLE_CODE: string;
 declare const SAMPLE_HANDLE: string;
@@ -42,6 +50,28 @@ const amendment = {
   credential: decode(AMEND_CREDENTIAL),
   evidence: decode(AMEND_EVIDENCE),
 };
+const reissue = {
+  pin: decode(KEY_PIN),
+  code: decode(KEY_CODE),
+  handle: decode(KEY_HANDLE),
+  credential: decode(KEY_OLDCREDENTIAL),
+  evidence: decode(KEY_EVIDENCE),
+};
+const replacement = {
+  ...reissue,
+  credential: decode(KEY_NEWCREDENTIAL),
+  evidence: decode(KEY_NEXTEVIDENCE),
+};
+const exercises = {
+  standard: { account: standard, nextEvidence: standard.evidence },
+  amendment: { account: amendment, nextEvidence: decode(AMEND_NEXT) },
+  reissue: { account: reissue, nextEvidence: replacement.evidence },
+  replacement: { account: replacement, nextEvidence: replacement.evidence },
+};
+let confirmedView: Uint8Array | undefined;
+function same(a: Uint8Array, b: Uint8Array) {
+  return a.length === b.length && a.every((value, i) => value === b[i]);
+}
 // Only public fixture data lives here. The next packet is supplied locally
 // so this exercises continuity without assuming a live freshness service.
 let current:
@@ -52,27 +82,41 @@ let current:
     }
   | undefined;
 function displayed(bytes: Uint8Array) {
-  if (
-    !current ||
-    current.presentation.length !== bytes.length ||
-    !current.presentation.every((b, i) => bytes[i] === b)
-  )
-    throw Error("presentation");
+  if (!current || !same(current.presentation, bytes)) throw Error("presentation");
   return current;
 }
 const ports: Ports = {
   async present(signal, scenario) {
     current = undefined;
-    const account = scenario === "amendment" ? amendment : standard;
-    const nextEvidence = scenario === "amendment" ? decode(AMEND_NEXT) : standard.evidence;
+    const { account, nextEvidence } = exercises[scenario];
+    const required = confirmedView;
+    confirmedView = undefined;
+    if (scenario === "replacement" && !required) throw Error("missing-reissue");
     const shown = await presentDraft(binary, FORMAT2_THREAD, account, { signal });
     signal.throwIfAborted();
-    if (!shown.ok) throw Error("presentation");
+    if (!shown.ok || (required && !same(required, shown.presentation))) throw Error("presentation");
     current = { account, nextEvidence, presentation: shown.presentation.slice() };
     return shown.presentation;
   },
   async refresh(presentation, signal) {
     const { account, nextEvidence } = displayed(presentation);
+    if (account === reissue) {
+      const checked = await checkReissue(
+        binary,
+        FORMAT2_THREAD,
+        {
+          ...account,
+          nextEvidence,
+          replacement: replacement.credential,
+        },
+        { signal },
+      );
+      signal.throwIfAborted();
+      if (!checked.ok) throw Error("reissue");
+      current = undefined;
+      confirmedView = checked.presentation.slice();
+      return "reissued";
+    }
     const shown = await refreshDraft(
       binary,
       FORMAT2_THREAD,
@@ -117,7 +161,10 @@ render(() => {
   const [state, setState] = createSignal(session.state());
   onCleanup(
     session.subscribe((next) => {
-      if (["opening", "done", "error"].includes(next.status)) current = undefined;
+      if (["opening", "done", "error"].includes(next.status)) {
+        current = undefined;
+        confirmedView = undefined;
+      }
       setState(next);
     }),
   );

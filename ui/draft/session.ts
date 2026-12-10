@@ -29,6 +29,7 @@ export interface State {
     | "review"
     | "retiring"
     | "refreshing"
+    | "reissued"
     | "done"
     | "error";
   readonly ballot: Ballot | null;
@@ -42,6 +43,8 @@ export type Intent =
       type:
         | "start"
         | "startUpdate"
+        | "startReissue"
+        | "useReplacement"
         | "prepare"
         | "edit"
         | "confirm"
@@ -54,9 +57,17 @@ export type Intent =
 interface Draft {
   cancel(): Promise<void>;
 }
+const scenarios = {
+  start: "standard",
+  startUpdate: "amendment",
+  startReissue: "reissue",
+  useReplacement: "replacement",
+} as const;
+export type Scenario = (typeof scenarios)[keyof typeof scenarios];
 export interface Ports {
-  present(signal: AbortSignal, scenario: "standard" | "amendment"): Promise<Uint8Array>;
-  refresh(presentation: Uint8Array, signal: AbortSignal): Promise<Uint8Array>;
+  present(signal: AbortSignal, scenario: Scenario): Promise<Uint8Array>;
+  // Only the host's verified transition between credentials can return this marker.
+  refresh(presentation: Uint8Array, signal: AbortSignal): Promise<Uint8Array | "reissued">;
   prepare(
     presentation: Uint8Array,
     selections: readonly Selection[],
@@ -215,6 +226,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
   const listeners = new Set<(state: State) => void>();
   let current = blank;
   let presentation: Uint8Array | null = null;
+  let expectsReissue = false;
   let draft: Draft | null = null;
   let active: AbortController | null = null;
   function publish(next: State) {
@@ -238,6 +250,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
     active = null;
     draft = null;
     presentation = null;
+    expectsReissue = false;
     previous?.abort();
     if (old) void discard(old);
     return publish(reason ? { ...blank, status: "error", reason } : blank);
@@ -276,19 +289,22 @@ export function createSession(ports: Ports): Session<State, Intent> {
       case "reset":
         return clear();
       case "cancel":
-        return active ? clear() : current;
+        return active || current.status === "reissued" ? clear() : current;
       case "start":
-      case "startUpdate": {
-        if (!["opening", "error", "done"].includes(current.status)) return current;
+      case "startUpdate":
+      case "startReissue":
+      case "useReplacement": {
+        if (intent.type === "useReplacement") {
+          if (current.status !== "reissued") return current;
+        } else if (!["opening", "error", "done"].includes(current.status)) return current;
+        const scenario = scenarios[intent.type];
         const op = new AbortController();
         return run(op, "loading", "presentation", async () => {
-          const bytes = await ports.present(
-            op.signal,
-            intent.type === "startUpdate" ? "amendment" : "standard",
-          );
+          const bytes = await ports.present(op.signal, scenario);
           if (active !== op) return;
           presentation = snapshot(bytes);
           const ballot = readBallot(presentation);
+          expectsReissue = scenario === "reissue";
           active = null;
           publish({ ...blank, status: "choosing", ballot });
         });
@@ -331,6 +347,16 @@ export function createSession(ports: Ports): Session<State, Intent> {
         return run(refresh, "refreshing", "refresh", async () => {
           const bytes = await ports.refresh(shown.slice(), refresh.signal);
           if (active !== refresh) return;
+          if (bytes === "reissued") {
+            check(expectsReissue);
+            expectsReissue = false;
+            active = null;
+            // Never carry a ballot or answers across credentials. Only an
+            // explicit request may load the independently authorized ballot.
+            publish({ ...blank, status: "reissued" });
+            return;
+          }
+          check(!expectsReissue);
           const next = snapshot(bytes);
           if (shown.length === next.length && shown.every((byte, i) => byte === next[i])) {
             active = null;

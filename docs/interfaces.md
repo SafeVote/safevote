@@ -17,7 +17,11 @@ retires the worker before editing and has no signing or submission port.
 At finish, the host supplies a second bundled history to a new Lean worker.
 The session compares the returned bytes with its original presentation.
 Any change clears every answer and requires a new review. A failed refresh
-stops practice. The view never supplies the account or either history.
+stops practice. For a replacement credential, the session pauses with
+no answers and waits for the voter to choose **Use new practice key**.
+The host checks the fresh presentation against the exact bytes returned
+by the Lean replacement check before showing a blank ballot. The view
+never supplies the account or either history.
 
 ## The seam
 

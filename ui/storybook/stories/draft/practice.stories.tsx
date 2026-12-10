@@ -49,6 +49,7 @@ export const ReviewSkipped: Story = { args: sample(samples.reviewSkipped) };
 export const ReviewMultiple: Story = { args: sample(samples.reviewMultiple) };
 export const Closing: Story = { args: sample(samples.retiring) };
 export const CheckingForUpdates: Story = { args: sample(samples.refreshing) };
+export const VotingKeyReplaced: Story = { args: sample(samples.reissued) };
 export const CorrectedBallot: Story = { args: sample(samples.corrected) };
 export const CorrectedReview: Story = { args: sample(samples.correctedReview) };
 export const UpdateCheckFailed: Story = { args: sample(samples.refreshError) };

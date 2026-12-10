@@ -427,3 +427,141 @@ for (const type of ["cancel", "reset", "background"] as const) {
   await setImmediate();
   assert.equal(b.state(), fresh);
 }
+
+const acceptReissue: Ports["refresh"] = async () => "reissued";
+const useReplacement = { type: "useReplacement" } as const;
+
+async function reviewReissue(b: ReturnType<typeof bench>) {
+  await b.send({ type: "startReissue" });
+  await b.send(yes);
+  assert.equal((await b.send({ type: "prepare" })).status, "review");
+}
+
+// Credential changes end the old review. Loading the replacement is a new
+// request, even if the same contests and options appear on both ballots.
+{
+  const replacement = encode(text.replace('"revision":"2"', '"revision":"3"'));
+  const scenarios: string[] = [];
+  const checked: Uint8Array[] = [];
+  const b = bench({
+    present: async (_, scenario) => {
+      scenarios.push(scenario);
+      return scenario === "replacement" ? replacement : original;
+    },
+    refresh: async (shown) => {
+      checked.push(shown);
+      return checked.length === 1 ? "reissued" : shown;
+    },
+  });
+  assert.equal(await b.send(useReplacement), b.initial);
+  await reviewReissue(b);
+  const notice = await b.send({ type: "confirm" });
+  assert.deepEqual(notice, { ...b.initial, status: "reissued" });
+  assert.deepEqual(b.retired, [1]);
+  assert(b.calls[0]?.signal.aborted);
+  for (const type of [
+    "start",
+    "startUpdate",
+    "startReissue",
+    "prepare",
+    "edit",
+    "confirm",
+  ] as const) {
+    assert.equal(await b.send({ type }), notice);
+  }
+  assert.equal(await b.send(yes), notice);
+  assert.deepEqual(scenarios, ["reissue"]);
+  const next = await b.send(useReplacement);
+  assert.equal(next.status, "choosing");
+  assert.equal(next.ballot?.revision, "3");
+  assert.deepEqual(next.selections, []);
+  assert(!next.ready);
+  assert.equal(await b.send(useReplacement), next);
+  assert.equal(await b.send({ type: "prepare" }), next);
+  await b.send(skip);
+  await b.send({ type: "prepare" });
+  assert.deepEqual(b.calls[1]?.bytes, replacement);
+  assert.deepEqual(b.calls[1]?.selections, [["city", []]]);
+  const done = await b.send({ type: "confirm" });
+  assert.deepEqual(done, { ...b.initial, status: "done" });
+  assert.deepEqual(checked, [original, replacement]);
+  assert.equal(await b.send(useReplacement), done);
+  assert.deepEqual(scenarios, ["reissue", "replacement"]);
+}
+
+// No ordinary refresh can authorize a replacement, and no byte reply
+// (including an unchanged ballot) can stand in for a verified reissue.
+for (const type of ["start", "startUpdate", "startReissue", "useReplacement"] as const) {
+  const b = bench({ refresh: type === "startReissue" ? async (bytes) => bytes : acceptReissue });
+  if (type === "useReplacement") {
+    await reviewReissue(b);
+    await b.send({ type: "confirm" });
+  }
+  await b.send({ type });
+  await b.send(yes);
+  await b.send({ type: "prepare" });
+  const failed = await b.send({ type: "confirm" });
+  assert.deepEqual(failed, { ...b.initial, status: "error", reason: "refresh" });
+  assert.equal(await b.send(useReplacement), failed);
+}
+
+for (const type of ["cancel", "reset", "background"] as const) {
+  const b = bench({ refresh: acceptReissue });
+  await reviewReissue(b);
+  await b.send({ type: "confirm" });
+  assert.equal(await b.send({ type }), b.initial);
+  assert.equal(await b.send(useReplacement), b.initial);
+}
+
+{
+  const b = bench({
+    refresh: acceptReissue,
+    present: async (_, scenario) => {
+      if (scenario === "replacement") throw Error("private credential details");
+      return original;
+    },
+  });
+  await reviewReissue(b);
+  await b.send({ type: "confirm" });
+  const failed = await b.send(useReplacement);
+  assert.deepEqual(failed, { ...b.initial, status: "error", reason: "presentation" });
+  assert.equal(await b.send(useReplacement), failed);
+}
+
+// A late response from either side of the handoff cannot reopen the old
+// session, authorize the replacement or overwrite choices in another run.
+for (const stage of ["refresh", "present"] as const) {
+  const late = Promise.withResolvers<Uint8Array>();
+  const started = Promise.withResolvers<AbortSignal>();
+  const b = bench({
+    refresh: async (_, signal) => {
+      if (stage === "refresh") {
+        started.resolve(signal);
+        await late.promise;
+      }
+      return "reissued";
+    },
+    present: async (signal, scenario) => {
+      if (scenario !== "replacement") return original;
+      started.resolve(signal);
+      return late.promise;
+    },
+  });
+  await reviewReissue(b);
+  const confirm = b.send({ type: "confirm" });
+  if (stage === "present") await confirm;
+  const pending = stage === "present" ? b.send(useReplacement) : confirm;
+  const signal = await started.promise;
+  const busy = b.state();
+  assert.equal(busy.status, stage === "present" ? "loading" : "refreshing");
+  assert.equal(await b.send(useReplacement), busy);
+  await b.send({ type: stage === "present" ? "cancel" : "background" });
+  assert(signal.aborted);
+  assert.equal(await pending, b.initial);
+  await b.choose();
+  const fresh = b.state();
+  late.resolve(original);
+  await setImmediate();
+  assert.equal(b.state(), fresh);
+  assert.equal(await b.send(useReplacement), fresh);
+}
