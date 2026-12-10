@@ -1,5 +1,5 @@
 // Shared transport checks run before copying into either the worker or Wasm.
-import type { Entry } from "./format2.ts";
+import type { Entry, CheckpointTrust, CheckpointResult } from "./format2.ts";
 
 const entries: readonly Entry[] = ["item", "prefix", "token", "text", "log-entry"];
 export const maxBytes: number = 1048576;
@@ -50,4 +50,79 @@ export function proofInputs(
     hashes.push(hash);
   }
   return hashes;
+}
+
+// Copy just the observed range. A growable shared buffer can change between
+// validation and copying. Never post the caller’s original backing store.
+export function snapshot(input: Uint8Array, limit: number): Uint8Array<ArrayBuffer> {
+  if (!(input instanceof Uint8Array)) throw RangeError("invalid-format2-input");
+  const length = input.byteLength;
+  if (length > limit) throw RangeError("invalid-format2-input");
+  return new Uint8Array(new Uint8Array(input.buffer, input.byteOffset, length));
+}
+
+// A policy comes from independent trust configuration. Pass bounded fields
+// through unchanged, including unknown keys for Lean to refuse.
+export function checkpointInput(
+  { origin, intake, witnesses, threshold }: CheckpointTrust,
+  signed: Uint8Array,
+): { trust: CheckpointTrust; note: Uint8Array<ArrayBuffer> } {
+  if (!Array.isArray(witnesses) || witnesses.length > 256 || !bounded(threshold, 256))
+    throw RangeError("invalid-format2-input");
+  const note = snapshot(signed, maxBytes);
+  const pinned = [];
+  const count = witnesses.length;
+  for (let i = 0; i < count; i++) {
+    const w: unknown = witnesses[i];
+    if (
+      !w ||
+      typeof w !== "object" ||
+      !("name" in w) ||
+      !(w.name instanceof Uint8Array) ||
+      !("key" in w) ||
+      !(w.key instanceof Uint8Array)
+    )
+      throw RangeError("invalid-format2-input");
+    pinned.push({ name: snapshot(w.name, 255), key: snapshot(w.key, 4096) });
+  }
+  return {
+    trust: {
+      origin: snapshot(origin, 255),
+      intake: snapshot(intake, 4096),
+      witnesses: pinned,
+      threshold,
+    },
+    note,
+  };
+}
+
+// Check the bounded shape of Lean’s success reply at both interop boundaries.
+// Indices are in policy order. Lean alone decides whether quorum was reached.
+export function checkpointResult(
+  size: unknown,
+  root: unknown,
+  indices: unknown,
+  count: number,
+  threshold: number,
+): CheckpointResult {
+  if (
+    typeof size !== "number" ||
+    !bounded(size, Number.MAX_SAFE_INTEGER) ||
+    !(root instanceof Uint8Array) ||
+    root.byteLength !== 32 ||
+    !Array.isArray(indices) ||
+    threshold === 0 ||
+    indices.length < threshold ||
+    indices.length > count
+  )
+    throw Error("wasm-reply");
+  const cosigners: number[] = [];
+  let previous = -1;
+  for (const index of indices) {
+    if (typeof index !== "number" || !bounded(index, count - 1) || index <= previous)
+      throw Error("wasm-reply");
+    cosigners.push(index);
+    previous = index;
+  }
+  return { ok: true, size, root: snapshot(root, 32), cosigners };
 }

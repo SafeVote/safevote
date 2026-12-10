@@ -8,6 +8,7 @@ import { askLean, unhex } from "../tests/cbor/lines.ts";
 import { fieldsOf, item, itemsOf, textOf } from "../tests/helpers.ts";
 import type * as Client from "./format2.ts";
 import type * as WorkerClient from "./format2-worker.ts";
+import { testCheckpoints } from "./test-checkpoint.ts";
 import { testWorkerLifecycle } from "./test-format2-worker.ts";
 import { expected, requests, vectors } from "./format2-fixtures.ts";
 
@@ -73,6 +74,7 @@ try {
   await page.addScriptTag({ content: await bundle("format2", "SafeVoteFormat2") });
   await page.addScriptTag({ content: await bundle("format2-worker", "Format2Worker") });
   await testWorkerLifecycle(page, wasm, thread);
+  await testCheckpoints(page, wasm, thread);
   const answers = await page.evaluate(
     async ({ wasm: encoded, inputs: encoding, cases: checks, thread: source }) => {
       const { createFormat2 } = SafeVoteFormat2;

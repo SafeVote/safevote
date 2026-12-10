@@ -8,7 +8,7 @@ The voter should run the definitions we prove things about. Implement each proto
 | Swift, Kotlin via JNI, Rust, Python | [Native C ABI](clients.md) by default | Manage buffers and threads. Test on each target OS and architecture. Use the same Wasm module where isolation or packaging makes it preferable. |
 | Node TypeScript | Local Lean executable with a streaming reader | Pass the independent election pin and original record. The service can transport evidence but cannot supply the voter's verdict. |
 
-The [experimental binary format 2 client](../wasm/README.md#use-the-experimental-format-2-verifier) accepts raw bytes and invokes Lean for CBOR and log-entry validation, inclusion and consistency. The separate module contains no vector command parser. Both engines matched native Lean on 483 encoding and entry cases and 206 proof decisions. The caller must authenticate the module and roots. Keep the client in a disposable worker until memory and cancellation budgets are established.
+The [experimental binary format 2 client](../wasm/README.md#use-the-experimental-format-2-verifier) accepts raw bytes and invokes Lean for CBOR and log-entry validation, inclusion, consistency and signed checkpoints. The separate module contains no vector command parser. Both engines matched native Lean on 483 encoding and entry cases and 206 proof decisions. The caller authenticates the module and checkpoint policy. Use the root returned by a successful checkpoint verification. Keep the client in a disposable worker until memory and cancellation budgets are established.
 
 The classic web build still uses TypeScript for the running format. Treat those algorithms and the existing TypeScript CBOR and log checks as migration references. Freeze new ports. Keep independent specification vectors, adversarial fixtures and differential tests after migration. Native and Wasm agreement tests compiler and adapter differences. They share protocol bugs. Independent reviewers must be able to implement the public specification without trusting either binary.
 
@@ -28,7 +28,17 @@ We also tried the [matching Lean VIR interpreter](https://github.com/leanprover/
 
 Run [the pinned build](../wasm/README.md) with `make wasm-test`. The voter bundle embeds the module inside its integrity-checked script and works from disk. A fresh Lean worker checks the actual unsigned ballot before review and again on challenge. On challenge Lean also checks the ciphertexts against the private openings and marks. The platform handles configuration display, tracker authorization and credential operations. The Wasm rehearsal compares two builds of the same algorithm. The classic rehearsal compares different implementations.
 
-The separate [format 2 worker](../wasm/README.md#use-the-experimental-format-2-verifier) accepts public binary records only. It keeps one Lean instance per session and accepts one request at a time. Aborting, timing out or receiving a malformed reply ends the session. In both Chromium and WebKit the direct and worker clients matched native Lean on 483 encoding and log-entry checks and 206 Merkle decisions. The host must authenticate roots and supply trusted worker and module bytes.
+The separate [format 2 worker](../wasm/README.md#use-the-experimental-format-2-verifier) accepts public binary records only. It keeps one Lean instance per session and accepts one request at a time. Aborting, timing out or receiving a malformed reply ends the session. In both Chromium and WebKit the direct and worker clients matched native Lean on 483 encoding and log-entry checks and 206 Merkle decisions. The same paths agree on 11 checkpoint cases with real composite signatures and check the signed two-entry and three-entry views of the [native lock fixture](../tests/fixtures/lock.txt). The host supplies trusted worker and module bytes and an independently authenticated origin, intake key, witness list and threshold. A verified checkpoint still needs freshness and consistency checks.
+
+The checkpoint vectors exposed a wasm32 compiler configuration error. The
+pinned Lean header writes an eight-byte scalar literal into one pointer
+unless its 32-bit layout is selected. That truncated SHA-512 constants and
+could shorten the storage for a Keccak state. The [build](../wasm/build.py)
+selects Lean’s two-word layout in all generated C modules, including the
+standard library. The C++ runtime remains WASI. A [compile-time
+assertion](../wasm/lean-layout.h) rejects a one-word layout. Rebuild any
+older experimental modules before using them. No production cutover follows
+from this fix.
 
 For the streaming module, the 86,276-byte sample with three admissions gave these wall times. Each case ran once per engine with a new worker. This is a development baseline on the same Mac. Browser timings include worker startup and exclude download.
 

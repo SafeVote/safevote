@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { build as bundle } from "esbuild";
 import * as log from "../engine/log.ts";
 import { recordSigner } from "./sig/composite.ts";
+import { makeComposite, checkpointContext } from "./log/checkpoint.ts";
 import { rngFor } from "./fuzz/prng.ts";
 import { answer, canonical, hex, isFields, unhex, type Reply } from "./log/answer.ts";
 import { leanExecutable, leanReplies } from "./log/lean.ts";
@@ -673,30 +674,10 @@ const assignedChecks: [unknown, Reply][] = [
   [generic(logLine, postQuantumLine, changeByte(classicalLine, 8)), refused("close.cosignature")],
   [generic(logLine, postQuantumLine), refused("close.quorum")],
 ];
-// Use the signature suite's independent RFC 10073 signer. Derive the key ID
-// directly from the specification, without asking the verifier for it.
-const tag = Buffer.concat([Uint8Array.of(255), utf8("sv2/subtree/v1/mldsa65-p384\0")]);
-const checkpointContext = "sv2/mldsa65-p384/checkpoint";
-const makeComposite = (
-  name: string,
-  signTest: ReturnType<typeof recordSigner>,
-  context = checkpointContext,
-  over = name,
-) => {
-  const msg = log.signedMessage("subtree/v1", over, time, head);
-  const { pk, sig } = signTest(msg, utf8(context));
-  const stamp = Buffer.alloc(8);
-  stamp.writeBigUInt64BE(BigInt(time));
-  const id = new Uint8Array(digest(utf8(name + "\n"), tag, pk).subarray(0, 4));
-  const line: log.NoteLine = { name, id, signature: new Uint8Array(Buffer.concat([stamp, sig])) };
-  assert.equal(pk.length, 2049);
-  assert.equal(line.signature.length, 3413);
-  return { line, pk: hex(pk) };
-};
-const intake = makeComposite(origin, recordSigner());
+const intake = makeComposite(head, time, origin, recordSigner());
 const witnessName = "witness.example/hybrid";
 const signWitness = recordSigner();
-const witness = makeComposite(witnessName, signWitness);
+const witness = makeComposite(head, time, witnessName, signWitness);
 const trustKeys = (key = witness.pk, threshold = "1", name = witnessName): unknown => [
   text(origin),
   intake.pk,
@@ -733,13 +714,16 @@ const checks: [unknown, Reply][] = [
   [verifyNote(intake.line, witness.line, spoiled), success],
   [verifyNote(changeByte(intake.line, 8), witness.line), refused("log.signature")],
   [
-    verifyNote(intake.line, makeComposite(witnessName, signWitness, "sv2/mldsa65-p384/lock").line),
+    verifyNote(
+      intake.line,
+      makeComposite(head, time, witnessName, signWitness, "sv2/mldsa65-p384/lock").line,
+    ),
     refused("log.signature"),
   ],
   [
     verifyNote(
       intake.line,
-      makeComposite(witnessName, signWitness, checkpointContext, origin).line,
+      makeComposite(head, time, witnessName, signWitness, checkpointContext, origin).line,
     ),
     refused("log.signature"),
   ],
@@ -765,7 +749,7 @@ for (const badPolicy of [
   checks.push([["checkpoint-sv2", badPolicy, hex(bothLines)], refused("definition.invalid")]);
 // A bad line from a known second witness remains fatal after quorum.
 // The same line from an unknown key was deliberately ignored above.
-const second = makeComposite("witness.example/other", recordSigner());
+const second = makeComposite(head, time, "witness.example/other", recordSigner());
 const twoWitnesses = [
   text(origin),
   intake.pk,

@@ -32,6 +32,13 @@ For an existing installation, set `LEAN4_SRC` and `LEAN_VIR_SRC` to clean source
 
 The result is `build/wasm/safevote.wasm` with license files beside it. The script prints the SHA-256 of the result. To compare builds, run the build twice from clean checkouts at the same SafeVote commit with the same toolchain and compare the reported digests. Files are compiled into a fresh temporary directory each time. A failed compile or link leaves the previous binary in place.
 
+The generated Lean C files use `LEAN_EMSCRIPTEN` solely for the pinned
+header’s wasm32 scalar layout. The runtime and link target remain WASI.
+[The layout guard](lean-layout.h) fails compilation if eight bytes would
+occupy only one four-byte slot. Rebuild both experimental modules after
+updating from an older checkout. Signed checkpoint tests exercise SHA-512
+and Keccak constants that the original Merkle-only tests did not cover.
+
 ## Use the experimental format 2 verifier
 
 Run `python3 wasm/build.py --fetch --format2` to create `build/wasm/format2.wasm`. This is a separate module for public data. It does not include the vector readers, replace the voter module or switch the site to format 2.
@@ -44,8 +51,9 @@ import { createFormat2Worker } from "./wasm/format2-worker.ts";
 const verifier = await createFormat2Worker(moduleBytes, workerSource, { signal });
 try {
   const entry = await verifier.check("log-entry", { depth: 16, size: 65536 }, entryBytes);
-  const included = entry.ok && entry.leaf !== undefined &&
-    await verifier.verifyInclusion(index, treeSize, entry.leaf, path, trustedRoot);
+  const checkpoint = await verifier.verifyCheckpoint(pinnedTrust, signedNote);
+  const included = checkpoint.ok && entry.ok && entry.leaf !== undefined &&
+    await verifier.verifyInclusion(index, checkpoint.size, entry.leaf, path, checkpoint.root);
   // Use the decision here while the caller still has the trusted root.
 } finally {
   verifier.close();
@@ -57,6 +65,8 @@ One worker reuses one Lean instance. Await each request before the next. A concu
 Aborting the session signal rejects outstanding work with `AbortError`, including startup. Closing the session, a timeout, a runtime fault or an invalid reply also terminates the worker. Start a fresh session to continue. An ordinary Lean refusal or an invalid proof leaves the worker usable. The [direct host](format2.ts) remains available for callers that already own an isolated thread. Its checks run synchronously.
 
 - `check` accepts `item`, `prefix`, `token`, `text` or `log-entry`. Lean returns the consumed byte count or a refusal code. Only `prefix` permits trailing bytes. A valid log entry also returns its leaf hash. An entry passing the codec still needs row-type, version, criticality and body checks.
+- `verifyCheckpoint(trust, note)` invokes Lean’s [checkpoint policy](../SafeVote/Log/Policy.lean). Supply the independently authenticated origin, intake public key, ordered witness names and public keys as byte arrays, plus the numeric threshold. The signed note cannot supply its own policy. Success returns the tree size, root and zero-based cosigner indices in policy order. Refusal returns the Lean error code. Checkpoints alone do not establish freshness or consistency with an earlier observation.
+- The transport allows up to 256 witnesses, names through 255 bytes, public keys through 4,096 bytes, a threshold from 0 to 256 and a note through 1 MiB. Lean enforces the actual key lengths, a positive threshold, key separation within the policy and the composite signatures. The caller remains responsible for the rest of the election definition and separation from other roles.
 - `verifyInclusion` and `verifyConsistency(oldSize, newSize, oldRoot, newRoot, path)` check Merkle proofs against supplied roots. Neither establishes signature validity, witness agreement or root trust. Invalid proofs and malformed proof arguments return false.
 - The host accepts at most 1 MiB per input and size limit, depth through 64, nonnegative safe integer tree sizes and indices, and at most 64 proof steps of 32 bytes each. Unsupported encoding operations and out-of-range host inputs throw. These resource bounds do not change the draft. The Lean log-entry wire limit remains 65,535 bytes.
 
@@ -76,6 +86,11 @@ Add `--fetch` on the first build if the pinned inputs are missing. The [disposab
 
 - For the [encoding vectors](../examples/sv2/encoding/vectors.txt), both browsers and native Lean must give the recorded answer exactly, including consumed lengths and refusal codes.
 - For the [witnessed-log vectors](../tests/log/vectors.json), native Lean must give the recorded JSON value for every request, including invalid inputs. Each browser must then match the native reply byte for byte. This covers tree proofs, signed checkpoints, witness policies, receipts, tiles and bundles.
+
+The [checkpoint test](test-checkpoint.ts) signs synthetic notes in Node and sends only public inputs to the page. It compares both client paths with native Lean on valid quorums, changes to either signature component, missing witnesses, malformed notes and invalid policies. The same test then loads the [public recording fixture](../tests/fixtures/lock.txt)
+also checked by native Lean. Using the two verified roots, it checks the
+append-only proof and ballot inclusion, including a refusal at the wrong
+position. The reported elapsed times are diagnostic samples.
 
 The [binary client test](test-format2.ts) checks the direct and worker clients in the same offline engines. Only local Blob worker scripts may load. [Lifecycle tests](test-format2-worker.ts) exercise cancellation, timeouts, stale replies and termination. It compares the encoding vectors, additional log-entry checks and all inclusion and consistency decisions with native Lean. It also checks unsupported operations, out-of-range arguments and a module with the wrong ABI.
 

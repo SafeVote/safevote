@@ -1,13 +1,29 @@
 // Experimental, synchronous public-data checks. Supply authenticated module
 // bytes and run in a dedicated worker for isolation and cancellation.
-import { bounded, checkOperation, proofInputs } from "./format2-input.ts";
+import {
+  bounded,
+  checkOperation,
+  proofInputs,
+  checkpointInput,
+  checkpointResult,
+} from "./format2-input.ts";
 import { instantiate } from "./reactor.ts";
 
 export type Entry = "item" | "prefix" | "token" | "text" | "log-entry";
 export type Check =
   | { ok: false; error: string }
   | { ok: true; consumed: number; leaf?: Uint8Array };
+export type CheckpointTrust = {
+  origin: Uint8Array;
+  intake: Uint8Array;
+  witnesses: readonly { name: Uint8Array; key: Uint8Array }[];
+  threshold: number;
+};
+export type CheckpointResult =
+  | { ok: false; error: string }
+  | { ok: true; size: number; root: Uint8Array; cosigners: number[] };
 export type Format2 = {
+  verifyCheckpoint(trust: CheckpointTrust, note: Uint8Array): CheckpointResult;
   check(
     this: void,
     entry: Entry,
@@ -44,6 +60,13 @@ type Reactor = {
     address: number,
     length: number,
   ): number;
+  verify_checkpoint(
+    this: void,
+    count: number,
+    threshold: number,
+    address: number,
+    length: number,
+  ): number;
   verify_proof(
     this: void,
     op: number,
@@ -55,11 +78,41 @@ type Reactor = {
 };
 
 function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
-  const functions = ["_initialize", "start", "malloc", "free", "check_cbor", "verify_proof"];
+  const functions = [
+    "_initialize",
+    "start",
+    "malloc",
+    "free",
+    "check_cbor",
+    "verify_proof",
+    "verify_checkpoint",
+  ];
   return (
     e["memory"] instanceof WebAssembly.Memory &&
     Object.keys(e).length === functions.length + 1 &&
     functions.every((name) => typeof e[name] === "function")
+  );
+}
+
+function digest(hex: string): Uint8Array {
+  const bytes = new Uint8Array(32);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return bytes;
+}
+function parseCheckpoint(reply: string, count: number, threshold: number): CheckpointResult {
+  const refusal = /^refuse ([a-z][a-z0-9.-]{0,127})$/.exec(reply);
+  if (refusal?.[1]) return { ok: false, error: refusal[1] };
+  const match =
+    /^accept (0|[1-9][0-9]*) ([0-9a-f]{64}) ((?:0|[1-9][0-9]*)(?:,(?:0|[1-9][0-9]*))*)$/.exec(
+      reply,
+    );
+  if (!match?.[2] || !match[3]) throw Error("wasm-reply");
+  return checkpointResult(
+    Number(match[1]),
+    digest(match[2]),
+    match[3].split(",").map(Number),
+    count,
+    threshold,
   );
 }
 
@@ -76,19 +129,25 @@ function parseReply(entry: Entry, size: number, reply: string): Check {
   )
     throw Error("wasm-reply");
   if (hex === undefined) return { ok: true, consumed };
-  const leaf = new Uint8Array(32);
-  for (let i = 0; i < leaf.length; i++) leaf[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return { ok: true, consumed, leaf };
+  return { ok: true, consumed, leaf: digest(hex) };
 }
 
-/** Checks encoding and Merkle proofs only. Callers must establish root trust separately. */
+/** Supply checkpoint trust independently of the note. Merkle proof methods
+ * alone cannot authenticate a supplied root. */
 export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Format2> {
   const reactor = await instantiate(binary);
   if (!isReactor(reactor)) throw Error("wasm-abi");
-  const { memory, _initialize, start, malloc, free, check_cbor, verify_proof } = reactor;
+  const { memory, _initialize, start, malloc, free, check_cbor, verify_proof, verify_checkpoint } =
+    reactor;
   _initialize();
   if (start() !== 1) throw Error("wasm-init");
   const decoder = new TextDecoder("utf-8", { fatal: true });
+  function read(result: number, bound: number): string {
+    const view = new Uint8Array(memory.buffer).subarray(result, result + bound);
+    const end = view.indexOf(0);
+    if (result <= 0 || end < 0) throw Error("wasm-reply");
+    return decoder.decode(view.subarray(0, end));
+  }
   let usable = true;
   function withInput<T>(bytes: Uint8Array, run: (address: number, length: number) => T): T {
     if (!usable) throw Error("wasm-unavailable");
@@ -126,10 +185,29 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
       const op = checkOperation(entry, depth, size, input);
       return withInput(input, (address, length) => {
         const result = check_cbor(op, depth, size, address, length);
-        const view = new Uint8Array(memory.buffer).subarray(result, result + 256);
-        const end = view.indexOf(0);
-        if (result <= 0 || end < 0) throw Error("wasm-reply");
-        return parseReply(entry, length, decoder.decode(view.subarray(0, end)));
+        return parseReply(entry, length, read(result, 256));
+      });
+    },
+    verifyCheckpoint(policy, signed) {
+      const { trust, note } = checkpointInput(policy, signed);
+      const fields = [
+        trust.origin,
+        trust.intake,
+        ...trust.witnesses.flatMap((w) => [w.name, w.key]),
+      ];
+      const bytes = new Uint8Array(fields.reduce((n, f) => n + 2 + f.length, note.length));
+      const view = new DataView(bytes.buffer);
+      let offset = 0;
+      for (const field of fields) {
+        view.setUint16(offset, field.length, false);
+        bytes.set(field, offset + 2);
+        offset += field.length + 2;
+      }
+      bytes.set(note, offset);
+      const count = trust.witnesses.length;
+      return withInput(bytes, (address, length) => {
+        const result = verify_checkpoint(count, trust.threshold, address, length);
+        return parseCheckpoint(read(result, 1200), count, trust.threshold);
       });
     },
     verifyInclusion: (index, size, leaf, path, root) => proof(0, index, size, leaf, root, path),

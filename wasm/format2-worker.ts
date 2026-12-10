@@ -1,13 +1,22 @@
 // Async host for a trusted, bundled format2-thread.ts. No network, implicit
 // fallback to the caller thread, or queue of pending public records.
-import type { Check, Entry, Format2 } from "./format2.ts";
-import { bounded, checkOperation, maxBytes, proofInputs } from "./format2-input.ts";
+import type { Check, Entry, Format2, CheckpointTrust, CheckpointResult } from "./format2.ts";
+import {
+  bounded,
+  checkOperation,
+  maxBytes,
+  proofInputs,
+  snapshot,
+  checkpointInput,
+  checkpointResult,
+} from "./format2-input.ts";
 
 export type WorkerFormat2 = {
   [K in keyof Format2]: (...args: Parameters<Format2[K]>) => Promise<ReturnType<Format2[K]>>;
 } & { close(): void };
 
 export type Job =
+  | { kind: "checkpoint"; trust: CheckpointTrust; note: Uint8Array }
   | { kind: "init"; binary: Uint8Array<ArrayBuffer> }
   | { kind: "check"; entry: Entry; depth: number; size: number; bytes: Uint8Array<ArrayBuffer> }
   | {
@@ -19,12 +28,19 @@ export type Job =
       path: Uint8Array[];
     };
 
-// Copy just the observed range. A growable shared buffer can change between
-// validation and copying. Never post the caller’s original backing store.
-function snapshot(input: Uint8Array, limit: number): Uint8Array<ArrayBuffer> {
-  const length = input.byteLength;
-  if (length > limit) throw RangeError("invalid-format2-input");
-  return new Uint8Array(new Uint8Array(input.buffer, input.byteOffset, length));
+function checkpointReply(value: unknown, count: number, threshold: number): CheckpointResult {
+  if (value && typeof value === "object" && "ok" in value) {
+    if (
+      value.ok === false &&
+      "error" in value &&
+      typeof value.error === "string" &&
+      /^[a-z][a-z0-9.-]{0,127}$/.test(value.error)
+    )
+      return { ok: false, error: value.error };
+    if (value.ok === true && "root" in value && "size" in value && "cosigners" in value)
+      return checkpointResult(value.size, value.root, value.cosigners, count, threshold);
+  }
+  throw Error("wasm-reply");
 }
 
 function checkReply(entry: Entry, length: number, value: unknown): Check {
@@ -205,6 +221,15 @@ export async function createFormat2Worker(
         { kind: "check", entry, depth, size, bytes },
         (value) => checkReply(entry, length, value),
         [bytes.buffer],
+      );
+    },
+    async verifyCheckpoint(policy, signed) {
+      available();
+      const { trust, note } = checkpointInput(policy, signed);
+      return request(
+        { kind: "checkpoint", trust, note },
+        (value) => checkpointReply(value, trust.witnesses.length, trust.threshold),
+        [note.buffer],
       );
     },
     verifyInclusion: (i, n, leaf, path, root) => proof("inclusion", i, n, leaf, root, path),

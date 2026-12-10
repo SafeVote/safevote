@@ -1,7 +1,8 @@
 import SafeVote.Format2.LogEntry
+import SafeVote.Log.Policy
 
 /-! Binary inputs for the experimental browser verifier. No diagnostic
-    renderers, example schemas, JSON commands or checkpoint trust policy. -/
+    renderers, example schemas or JSON commands. Trust comes from the caller. -/
 namespace SafeVote.BrowserFormat2
 open Cbor
 
@@ -43,5 +44,43 @@ def proof (op : UInt32) (a b : UInt64) (input : ByteArray) : Bool := Id.run do
   | 0 => return Log.verifyInclusion a.toNat b.toNat first path second
   | 1 => return Log.verifyConsistency a.toNat b.toNat first second path
   | _ => return false
+
+/- Host framing only. Each name and public key has a two-byte big-endian
+   length. The complete signed note occupies the rest of the input. -/
+private def field (input : ByteArray) (pos bound : Nat) : Option (ByteArray × Nat) := do
+  guard (pos + 2 ≤ input.size)
+  let start := pos + 2
+  let n := Profile.num (input.extract pos start)
+  guard (n ≤ bound && start + n ≤ input.size)
+  return (input.extract start (start + n), start + n)
+
+private def unpack (count threshold : Nat) (input : ByteArray) :
+    Option (Log.CheckpointTrust × ByteArray) := do
+  guard (count ≤ 256 && threshold ≤ 256)
+  let (origin, p) ← field input 0 255
+  let (intake, start) ← field input p 4096
+  let mut pos := start
+  let mut witnesses := #[]
+  for _ in [:count] do
+    let (name, q) ← field input pos 255
+    let (key, next) ← field input q 4096
+    witnesses := witnesses.push (name, key)
+    pos := next
+  guard (input.size - pos ≤ Log.maxNoteBytes)
+  return (⟨origin, intake, witnesses.toList, threshold⟩, input.extract pos input.size)
+
+/-- Lean alone decides policy validity, signature checks and quorum. Signer
+    positions refer to the supplied list, never to the order of note lines. -/
+@[export sv_format2_checkpoint]
+def checkpoint (count threshold : UInt32) (input : ByteArray) : String :=
+  match unpack count.toNat threshold.toNat input with
+  | none => "refuse invalid-wire"
+  | some (trust, note) =>
+    match trust.verify note with
+    | .error code => "refuse " ++ code
+    | .ok v =>
+      let root := Hash.Sha256.Hex.encode v.checkpoint.root
+      let ids := String.intercalate "," (v.cosigners.map toString)
+      s!"accept {v.checkpoint.size} {root} {ids}"
 
 end SafeVote.BrowserFormat2

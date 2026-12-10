@@ -37,7 +37,10 @@ on:
       - tests/browser.ts
       - tests/helpers.ts
       - tests/fuzz/**
-      - tests/log/vectors.json
+      - tests/log/**
+      - tests/fixtures/lock.txt
+      - tests/sig/**
+      - engine/log.ts
       - tests/cbor/lines.ts
       - engine/cbor.ts
       - tests/Seal.lean
