@@ -2,6 +2,7 @@ import SafeVote.Sig.Scheme
 import SafeVote.Sig.Keccak
 import SafeVote.Sig.Sha512
 import SafeVote.Sig.MlDsa
+import SafeVote.Sig.Ecdsa
 
 /-!
 # Signature verification
@@ -23,10 +24,23 @@ def mlDsa (p : MlDsa.Params) (ctx : Bytes) : Scheme where
   signatureSize := MlDsa.signatureLength p
   verify pk M σ := MlDsa.Verify p pk M σ ctx
 
+/-- ECDSA with the signature as fixed-width `r ‖ s` (FIPS 186-5, §6.4.2). It has no
+    context. -/
+def ecdsa (algorithm : Ecdsa.Algorithm) : Scheme where
+  name := algorithm.name
+  keySize := algorithm.curve.publicKeyLength
+  signatureSize := algorithm.curve.fixedLength
+  verify pk M signature :=
+    Ecdsa.verifyBytes algorithm.curve algorithm.Hash algorithm.curve.decodeFixed pk M signature
+
 /-- A signature type. -/
 inductive SigType where
   /-- ML-DSA in pure mode; `ctx` is its context string. -/
   | mlDsa (p : MlDsa.Params)
+  /-- ECDSA, the signature as fixed-width `r ‖ s`; `ctx` must be empty. -/
+  | ecdsa (algorithm : Ecdsa.Algorithm)
+  /-- ECDSA, the signature as DER `Ecdsa-Sig-Value`; `ctx` must be empty. -/
+  | ecdsaDer (algorithm : Ecdsa.Algorithm)
 
 /-- Whether `signature` is a signature of type `type` on the message `M` under the public key
     `pk`, with the context `ctx`. A type without a context refuses every context but the empty
@@ -34,11 +48,18 @@ inductive SigType where
 def verify (type : SigType) (pk M signature ctx : Bytes) : Bool :=
   match type with
   | .mlDsa p => MlDsa.Verify p pk M signature ctx
+  | .ecdsa algorithm =>
+    ctx.isEmpty &&
+    Ecdsa.verifyBytes algorithm.curve algorithm.Hash algorithm.curve.decodeFixed pk M signature
+  | .ecdsaDer algorithm =>
+    ctx.isEmpty && Ecdsa.verifyBytes algorithm.curve algorithm.Hash Ecdsa.decodeDer pk M signature
 
 /-- A type whose keys and signatures have fixed lengths, as a scheme with its context fixed. -/
 def SigType.scheme (type : SigType) (ctx : Bytes) : Option Scheme :=
   match type with
   | .mlDsa p => some (Sig.mlDsa p ctx)
+  | .ecdsa algorithm => if ctx.isEmpty then some (Sig.ecdsa algorithm) else none
+  | .ecdsaDer _ => none
 
 /-- A scheme made from a type is the entry with the context fixed. -/
 theorem verify_of_scheme {type : SigType} {ctx : Bytes} {scheme : Scheme}
@@ -46,5 +67,10 @@ theorem verify_of_scheme {type : SigType} {ctx : Bytes} {scheme : Scheme}
     scheme.verify pk M signature = verify type pk M signature ctx := by
   cases type <;> simp only [SigType.scheme] at made
   case mlDsa p => cases made; rfl
+  case ecdsa algorithm =>
+    split at made
+    · next empty => cases made; simp [verify, Sig.ecdsa, empty]
+    · cases made
+  all_goals cases made
 
 end SafeVote.Sig

@@ -92,10 +92,29 @@ def monteSha2 (Hash : ByteArray → ByteArray) (seed : ByteArray) : Array ByteAr
 def mlDsa? (name : String) : Option MlDsa.Params :=
   [MlDsa.mlDsa44, MlDsa.mlDsa65, MlDsa.mlDsa87].find? (·.name == name)
 
+def curve? (name : String) : Option Ecdsa.Curve :=
+  match name with
+  | "p256" => some Ecdsa.P256
+  | "p384" => some Ecdsa.P384
+  | "p521" => some Ecdsa.P521
+  | _ => none
+
+/-- ECDSA over a curve with any of the hash functions, for the published vectors that pair a
+    curve with a hash function of another size. -/
+def ecdsa? (c h : String) : Option Ecdsa.Algorithm := do
+  let Hash ← match h with
+    | "sha256" => some Ecdsa.sha256
+    | "sha384" => some Sha512.sha384
+    | "sha512" => some Sha512.sha512
+    | _ => none
+  return ⟨s!"ecdsa-{c}-{h}", ← curve? c, Hash⟩
+
 /-- The signature type that a request names. -/
 def sigType? (kind : List String) (second : List ByteArray) : Option SigType :=
   match kind, second with
   | [name], [] => (mlDsa? name).map .mlDsa
+  | ["ecdsa", c, h], [] => (ecdsa? c h).map .ecdsa
+  | ["ecdsa-der", c, h], [] => (ecdsa? c h).map .ecdsaDer
   | _, _ => none
 
 /-- The verdict of one verification request, or `none` for a request that is not understood.
