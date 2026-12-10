@@ -94,7 +94,8 @@
     {
       "files": [
         "**/logic/**",
-        "ui/*/session.ts"
+        "ui/*/session.ts",
+        "scripts/dev/session.ts"
       ],
       "rules": {
         "no-restricted-imports": [
@@ -118,6 +119,17 @@
                   "**/i18n/**"
                 ],
                 "message": "Logic holds codes. The view turns a code into words. See docs/interfaces.md."
+              },
+              {
+                "group": [
+                  "**/journey.ts",
+                  "**/wasm/**",
+                  "**/transport.ts",
+                  "**/retry.ts",
+                  "**/local-files.ts"
+                ],
+                "allowTypeImports": true,
+                "message": "Sessions receive platform operations through ports. See docs/interfaces.md."
               }
             ]
           }
@@ -227,7 +239,8 @@
       "files": [
         "**/view/**",
         "ui/*/view.tsx",
-        "remote/organizer/operation.tsx"
+        "remote/organizer/operation.tsx",
+        "scripts/dev/view.tsx"
       ],
       "rules": {
         "no-restricted-imports": [
@@ -245,7 +258,17 @@
                 "message": "A view is given its state. It may import the types of the logic and nothing else from it. See docs/interfaces.md."
               },
               {
-                "group": ["**/host.tsx", "**/app.tsx", "**/wasm/**", "**/transport.ts", "**/retry.ts", "**/local-files.ts", "**/operation-host.tsx"],
+                "group": [
+                  "**/host.tsx",
+                  "**/app.tsx",
+                  "**/wasm/**",
+                  "**/transport.ts",
+                  "**/retry.ts",
+                  "**/local-files.ts",
+                  "**/operation-host.tsx",
+                  "**/journey.ts",
+                  "**/ballot.ts"
+                ],
                 "message": "A view sends intents. Its host supplies the platform and Lean adapters. See docs/interfaces.md."
               }
             ]

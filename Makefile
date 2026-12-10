@@ -529,6 +529,7 @@ benchmark: build build/wasm/format2.wasm browser-install node_modules/.safevote-
 	node wasm/benchmark-tally.ts $(TALLY_SIZES)
 
 dev-test: build dev-web browser-install
+	node tests/test_dev_session.ts
 	node tests/test_dev_server.ts
 	node tests/test_dev.ts
 

@@ -8,6 +8,8 @@ Keep views, session logic and platform operations separate. A screen should be p
 | View | What is on screen for one state. It sends an intent when the person acts. | Read or write anything but the state it is given. No network, storage, keys or files. |
 | Host | The thin shell for one platform. It supplies the ports, starts the logic and mounts the view. | Decide anything. |
 
+In the [developer rehearsal](../scripts/dev/app.tsx), the host reads the link, connects the journey to the service and downloads files on request. The [session](../scripts/dev/session.ts) owns progress, retry decisions and the current step. A lost reply locks the exact pending choice, including option zero. Only the session can request the next cast. The [view](../scripts/dev/view.tsx) receives display fields and sends intents. The record bytes and link stay outside the rendered state. Run `node tests/test_dev_session.ts` to exercise the transitions without a browser.
+
 The [organizer action panel](../remote/organizer/operation.tsx) renders the assigned action, confirmation and result. Its [session](../remote/organizer/logic/operation.ts) invalidates the snapshot on account changes. Only the [host](../remote/organizer/operation-host.tsx) makes requests and downloads evidence.
 
 The [hosted Format 2 voter](../ui/format2-voter/README.md) keeps the current screen and choices in plain data. Its host passes selected files to the assignment and signature readers. The view never sees the assignment contents, retry key or pending packet. The session provides the request and receipt only to the download port.
@@ -101,7 +103,7 @@ An interface that follows this structure looks like the voter site will:
 
 These folders describe the older Format 1 client. Its running page still uses `remote/client.tsx`. Retire it with the old service. Use the [Format 2 voter](../ui/format2-voter/README.md) for new work.
 
-The linter holds the line, so `make check` fails when it is crossed.
+The import and global access rules below apply to the rehearsal’s `session.ts` and `view.tsx` as well. Run `make check` to enforce them.
 
 - A file under a `logic/` folder or a standalone `ui/*/session.ts` may not import SolidJS, a `.tsx` file, a component, the catalogue or a view. It may not name `document`, `window`, `fetch`, site storage, `crypto`, `Date` or a timer.
 - A file under a `view/` folder, a standalone `ui/*/view.tsx` or the organizer operation panel can import session types. Runtime imports of the session, worker, host and transport are forbidden. It may not name `fetch`, site storage, `crypto`, `location`, `history` or `navigator`.
