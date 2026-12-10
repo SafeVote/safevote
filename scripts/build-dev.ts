@@ -57,7 +57,7 @@ async function bundle(entry: string, define: Record<string, string> = {}) {
 }
 export async function buildDev(theme: string): Promise<void> {
   // Inspect the real service graph without emitting or serving a Node bundle.
-  // The only remaining protocol dependency outside format2 is the note writer.
+  // Neither the server nor a worker may import the independent test oracles.
   const server = await build({
     ...options,
     entryPoints: ["scripts/dev/server.ts"],
@@ -65,11 +65,7 @@ export async function buildDev(theme: string): Promise<void> {
     format: "esm",
   });
   for (const path of Object.keys(server.metafile.inputs))
-    if (
-      !/^(scripts\/dev\/|remote\/format2\/|remote\/(results|sqlite)\.ts$|engine\/log\.ts$)/.test(
-        path,
-      )
-    )
+    if (!/^(scripts\/dev\/|remote\/format2\/|remote\/(results|sqlite)\.ts$)/.test(path))
       throw Error("Unexpected rehearsal server dependency: " + path);
   const folder = "build/web/scripts/dev";
   mkdirSync(folder, { recursive: true });

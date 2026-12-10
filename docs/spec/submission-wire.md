@@ -59,3 +59,25 @@ Call `store.freeze(expected)` with the size and root the operator intends to clo
 After a successful freeze, a new ballot or credential change fails with `recording-frozen`. An exact committed retry can still retrieve its original evidence. Freezing the same head again returns the same verified history, even after reopening SQLite. Send those bytes to the [close commands](tally-wire.md#from-witnessed-admissions-to-a-final-packet).
 
 The [Quint model](../../specs/freeze.qnt) treats SQLite write transactions as atomic. The [store tests](../../tests/test_recording_store.ts) check a pending signature, a stale head, a competing signature after freeze, reopening and a valid new ballot after a zero-turnout freeze. This local stop does not enforce election time, protect against restoring an older database or persist the subsequent signatures.
+
+## Sign a test checkpoint
+
+The local [signing adapter](../../remote/format2/checkpoint.ts) sends only
+public bytes to [Lean](../../SafeVote/Format2/TestCheckpoint.lean). Both
+commands take `test` as their only argument after the operation name.
+
+1. `prepare-checkpoint` takes a frame of canonical checkpoint text and a
+   32-bit signer count. Intake comes first, followed by the witnesses. Each
+   signer contributes three frames containing the name, public key and
+   eight-byte big-endian timestamp. Lean validates the roster, log origin
+   and extension-free text and returns the exact signing inputs as base64
+   strings in `messages`.
+2. The local process signs each message using its ephemeral private key.
+   `finish-checkpoint` takes the same input followed by one framed signature
+   per signer in the original order. Lean constructs the note and checks it
+   against the intake and every requested witness. A successful response
+   contains the base64 `note`. Neither operation accepts trailing bytes.
+
+The caller must independently bind the proposed history and signer roster
+to the election. The check cannot establish clock accuracy, independent
+witness operation or persistent protection against rollback.

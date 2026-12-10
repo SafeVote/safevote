@@ -1,13 +1,15 @@
 // Every private key is ephemeral. Only public requests enter the Lean driver.
 import assert from "node:assert/strict";
 import { createPublicKey, generateKeyPairSync } from "node:crypto";
-import { printNote, readNote, treeHash } from "../engine/log.ts";
+import { printNote, readNote, signedMessage, treeHash } from "../engine/log.ts";
 import {
   generateTestKey,
   signCheckpoint,
   testPublicKey,
   type TestCheckpoint,
 } from "../remote/format2/checkpoint.ts";
+import { frame, setupReport } from "../remote/format2/recording.ts";
+import { makeComposite } from "./log/checkpoint.ts";
 import { hex, unhex } from "./log/answer.ts";
 import { leanReplies } from "./log/lean.ts";
 
@@ -43,6 +45,44 @@ assert.deepEqual(
   parsed.lines.map((l) => l.name),
   [origin, east.name, west.name],
 );
+// The independent C2SP test implementation supplies the public keys, key IDs,
+// signatures and exact final note. Compare preimages as well as signed bytes.
+const roster = [
+  { name: origin, time: 0 },
+  { name: east.name, time: Number.MAX_SAFE_INTEGER },
+].map(({ name, time }) => {
+  const { line, pk } = makeComposite(text, time, name);
+  return { name, time, line, pk };
+});
+const header = Buffer.concat([
+  frame(text),
+  Buffer.from([0, 0, 0, roster.length]),
+  ...roster.flatMap(({ name, time, pk }) => {
+    const stamp = Buffer.alloc(8);
+    stamp.writeBigUInt64BE(BigInt(time));
+    return [frame(Buffer.from(name)), frame(unhex(pk)), frame(stamp)];
+  }),
+]);
+const prepare = (data: Buffer) => setupReport(undefined, "prepare-checkpoint", data);
+const finish = (data: Buffer) => setupReport(undefined, "finish-checkpoint", data);
+assert.deepEqual(await prepare(header), {
+  messages: roster.map(({ name, time }) =>
+    Buffer.from(signedMessage("subtree/v1", name, time, text)).toString("base64"),
+  ),
+});
+const sigs = roster.map(({ line }) => frame(line.signature.slice(8)));
+const complete = Buffer.concat([header, ...sigs]);
+assert.deepEqual(await finish(complete), {
+  note: Buffer.from(printNote({ text, lines: roster.map(({ line }) => line) })).toString("base64"),
+});
+await assert.rejects(prepare(complete), /invalid-wire/);
+await assert.rejects(finish(header), /invalid-wire/);
+await assert.rejects(finish(complete.subarray(0, -1)), /invalid-wire/);
+await assert.rejects(finish(Buffer.concat([complete, Buffer.from([0])])), /invalid-wire/);
+await assert.rejects(finish(Buffer.concat([header, ...sigs.toReversed()])), /log.signature/);
+const corrupted = Buffer.from(complete);
+corrupted[corrupted.length - 1] = (corrupted.at(-1) ?? 0) ^ 1;
+await assert.rejects(finish(corrupted), /log.signature/);
 const verify = (bytes: Uint8Array) => ["checkpoint-sv2", trust, hex(bytes)];
 const tamper = (index: number, at: number) => {
   const changed = readNote(note);
@@ -92,6 +132,9 @@ for (const change of [
   { witnesses: [east, east] },
   { witnesses: [{ ...east, name: origin }] },
   { witnesses: [{ ...east, name: "bad name" }] },
+  { witnesses: [{ ...east, name: "á".repeat(128) }] },
+  { witnesses: [{ ...east, name: "unpaired-\ud800" }] },
+  { witnesses: [{ ...east, signedAt: 1.5 }] },
   { witnesses: [{ ...east, signedAt: -1 }] },
   { witnesses: [{ ...east, signedAt: Number.MAX_SAFE_INTEGER + 1 }] },
   { witnesses: [{ ...east, key: { ...east.key, p384: intake.key.p384 } }] },

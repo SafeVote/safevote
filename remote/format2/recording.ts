@@ -44,7 +44,10 @@ export function frame(data: Uint8Array, maximum: number = limit): Buffer {
   return Buffer.concat([n, data]);
 }
 async function run(pins: Pins | undefined, operation: string, input: Buffer): Promise<Fields> {
-  if (operation !== "prepare-test" && (!pins || !digest(pins.definition) || !digest(pins.election)))
+  if (
+    !["prepare-test", "prepare-checkpoint", "finish-checkpoint"].includes(operation) &&
+    (!pins || !digest(pins.definition) || !digest(pins.election))
+  )
     throw Error("invalid-pin");
   const args = pins ? [operation, "test", pins.definition, pins.election] : [operation, "test"];
   return new Promise((resolve, reject) => {
@@ -212,7 +215,14 @@ export async function checkReissue(
 
 export function setupReport(
   pins: Pins | undefined,
-  operation: "prepare-record" | "attach-record" | "prepare-test" | "propose-test" | "finish-test",
+  operation:
+    | "prepare-checkpoint"
+    | "finish-checkpoint"
+    | "prepare-record"
+    | "attach-record"
+    | "prepare-test"
+    | "propose-test"
+    | "finish-test",
   input: Buffer,
 ): Promise<Fields> {
   return run(pins, operation, input);
