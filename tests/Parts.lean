@@ -30,7 +30,33 @@ private def expect (h : BallotHeader) (bs : List ByteArray) (code : String) : IO
     | .error e => e
   unless actual == code do throw (IO.userError s!"expected {code}, got {actual}")
 
+-- Separate §3.2 example. H_A = 02 × 32, ["public", 03 × 32],
+-- credentialId = 04 × 32, revision 42 and style "west".
+def ballotInputHex : String := String.join [
+  "7376322f62616c6c6f740085582002020202020202020202020202020202020202020202020202020202020202028266",
+  "7075626c6963582003030303030303030303030303030303030303030303030303030303030303035820040404040404",
+  "0404040404040404040404040404040404040404040404040404182a6477657374"]
+
+def ballotDigest : String := "e59f371ca82899cd611aecf87dab799dc5b5f0ba74f7c2198b7fcee94ce72aa3"
+
+private def repeated (n : UInt8) : Digest := ⟨⟨Array.replicate 32 n⟩, by change (Array.replicate 32 n).size = 32; simp⟩
+
+private def bindingExample : IO Unit := do
+  let h := {header a b with handle := repeated 3, credentialId := repeated 4, revision := 42}
+  let ctx := BallotHeader.binding (repeated 2) h
+  unless Hash.Sha256.Hex.encode ctx.input == ballotInputHex &&
+      Hash.Sha256.Hex.encode ctx.digest.val == ballotDigest do
+    throw (IO.userError "wrong public ballot binding")
+  for changed in [{ctx with handle := repeated 4}, {ctx with amendment := repeated 5},
+      {ctx with credentialId := repeated 5}, {ctx with revision := 43},
+      {ctx with styleId := .of "east"}] do
+    unless changed.input != ctx.input do throw (IO.userError "omitted binding field")
+  let after := {h with parts := (header b a).parts, signature := ⟨⟨#[1]⟩, by decide⟩}
+  unless (BallotHeader.binding (repeated 2) after).input == ctx.input do
+    throw (IO.userError "circular dependency on a sealed ballot")
+
 def main : IO Unit := do
+  bindingExample
   let h := header a b
   expect h [a, b] "ok"
   expect { h with styleId := Token.of "east" } [a, b] "ballot.style"

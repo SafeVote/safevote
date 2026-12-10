@@ -170,6 +170,16 @@ The [differential fuzzer](../tests/fuzz_recount.ts) gives the Lean recount and t
 
 The [offline dispute checker](disputes.md) streams a private receipt to Lean via `recount-with-receipt`, outside the public file digest and process arguments. [Evidence tests](../tests/test_evidence.ts) distinguish a bad signature, an omitted receipt, a conflicting slot and two valid but conflicting closes. Different decryption proofs for the same close can produce different file digests. A conflict requires independent review.
 
+## Format 2 ballot context
+
+[BallotHeader.Binding.input_injective](../SafeVote/Format2/BallotHeader.lean)
+proves that equal preimages fix the supplied amendment digest, public handle,
+credential ID, revision and style under the CBOR size bound. [A fixed example](../tests/Parts.lean)
+checks the bytes and SHA-256 digest independently. The verifier must still
+authenticate the amendment digest at the header's state and check the
+voter's eligibility. Part digests and signatures become available only
+after sealing and cannot enter this preimage.
+
 ## Format 2 nonce derivation
 
 [Nonce.input_injective](../SafeVote/Format2/Nonce.lean) proves that equal

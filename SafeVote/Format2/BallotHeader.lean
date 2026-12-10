@@ -50,6 +50,44 @@ private def voterTag : Codec Digest :=
   (fixed 2 (.field (Codec.enumeration [()] (fun _ => "public"))
     (.field (Codec.bytes 32) .nil))).iso (fun t => t.2.1) (fun h => ((), h, ()))
 
+/-- The fields available before a public-tag ballot is sealed. The caller
+    obtains H_A at the checked amendment index independently of the header.
+    Neither the part digests nor the signature can enter this preimage. -/
+structure Binding where
+  amendment : Digest
+  handle : Digest
+  credentialId : Digest
+  revision : UInt64
+  styleId : Token
+
+def binding (amendment : Digest) (h : BallotHeader) : Binding :=
+  ⟨amendment, h.handle, h.credentialId, h.revision, h.styleId⟩
+
+def Binding.fields (b : Binding) : Value :=
+  .array [.bytes b.amendment.val, voterTag.enc b.handle, .bytes b.credentialId.val,
+    .uint b.revision, .text b.styleId.val]
+
+def Binding.input (b : Binding) : ByteArray :=
+  "sv2/ballot".toUTF8.push 0 ++ Cbor.encode b.fields
+
+/-- H_B from §3.2. The caller checks the amendment index and eligibility. -/
+def Binding.digest (b : Binding) : Digest :=
+  ⟨Profile.sha b.input, Log.sha_size _⟩
+
+theorem Binding.input_injective {x y : Binding} (bound : (Cbor.encode x.fields).size < 2^64)
+    (same : x.input = y.input) : x = y := by
+  unfold input at same
+  have eq := Cbor.encode_injective bound ((ByteArray.append_right_inj _).mp same)
+  change Value.array [.bytes x.amendment.val, .array [.text "public", .bytes x.handle.val],
+    .bytes x.credentialId.val, .uint x.revision, .text x.styleId.val] =
+    .array [.bytes y.amendment.val, .array [.text "public", .bytes y.handle.val],
+    .bytes y.credentialId.val, .uint y.revision, .text y.styleId.val] at eq
+  cases x
+  cases y
+  simp only [Value.array.injEq, List.cons.injEq, Value.bytes.injEq, Value.uint.injEq,
+    Value.text.injEq, and_true, true_and, Binding.mk.injEq, Subtype.ext_iff] at eq ⊢
+  exact eq
+
 private def part : Codec (Token × Digest) :=
   (fixed 2 (.field Codec.token (.field (Codec.bytes 32) .nil))).iso
     (fun t => (t.1, t.2.1)) (fun p => (p.1, p.2, ()))
