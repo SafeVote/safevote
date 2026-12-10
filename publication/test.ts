@@ -388,6 +388,25 @@ try {
   writeFileSync(file("edited-report.json"), run.stdout.replace(anchorOf(final), anchorOf(other)));
   assert.equal(cli("verify", ...approved, file("edited-report.json"), ...targets).status, 1);
 
+  // Malformed reports must stop before even the successful receipts are checked.
+  function rejectReport(
+    reportText: string,
+    field: string | RegExp,
+    replacement: string,
+    ...specs: string[]
+  ) {
+    const badReport = reportText.replace(field, replacement);
+    assert.notEqual(badReport, reportText);
+    const path = file("invalid-report.json");
+    writeFileSync(path, badReport);
+    const refusal = cli("verify", ...approved, path, ...specs);
+    assert.equal(refusal.status, 1);
+    assert.equal(refusal.stdout, "");
+    assert.match(refusal.stderr, /invalid-report/);
+  }
+  rejectReport(run.stdout, '"published":2', '"published":1', ...targets);
+  rejectReport(run.stdout, '"failed":0', '"failed":1', ...targets);
+
   // Treat receipt locations as labels. Only the two explicit paths can select files.
   const movedReport = run.stdout
     .replaceAll(file("cli-site"), file("absent-site"))
@@ -460,6 +479,8 @@ try {
   const partialCheck = cli("verify", ...approved, file("partial.json"), partialSite);
   assert.equal(partialCheck.status, 1);
   assert.deepEqual(found(partialCheck.stdout, /"ok":(\w+)/g), ["true"]);
+  rejectReport(partial.stdout, '"ok":false', '"ok":false,"receipt":{}', partialSite);
+  rejectReport(partial.stdout, /"reason":"[^"]+"/, '"reason":""', partialSite);
 
   assert.equal(cli("publish", ...approved).status, 1);
   assert.equal(cli("unknown").status, 1);
