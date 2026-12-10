@@ -758,6 +758,15 @@ assumptions about plaintext openings or honest guardian factors.
 and an empty contest. Validly witnessed variants include a false total,
 a copied proof, a wrong root, missing or reversed guardians, an unauthorized
 signer, a wrong fingerprint, a duplicate row and totals outside the bounds.
+The [district fixture](../tests/districts-fixture.ts) adds two units.
+Only one style includes the library contest. Both voters participate
+in the city contest, in different groups. Either contest may be published
+first if all fingerprints and signatures match that order. The two
+versions share one canvass and have different final log roots. They are
+alternative histories. The verifier rejects a copied group proof, reversed
+group order, a stale second fingerprint and a duplicate city count in
+place of the library result. These single-voter groups are synthetic
+tests of the grouping rule and would disclose individual selections.
 The [generator](../tests/generate-views.ts) uses public test secrets.
 This bounded, unamended integer profile establishes neither freshness nor
 private eligibility. A complete proof from bytes to results remains open.

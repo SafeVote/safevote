@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { treeHash } from "../engine/log.ts";
+import { districtsFixture } from "./districts-fixture.ts";
 import { item } from "./helpers.ts";
 import { tallyFixture } from "./tally-fixture.ts";
 
@@ -67,4 +68,42 @@ assert.equal(run(Buffer.alloc(0), 1, ["test", pin.slice(2), election]), "refuse 
 assert.equal(run(Buffer.alloc(0), 1, ["other", pin, election]), "refuse invalid-arguments");
 console.log(
   "Tally CLI matched both roots and totals and rejected altered evidence, pins and framing.",
+);
+
+// The two published orders are alternatives, not extensions of one another.
+// Derive their roots from the original entries rather than either signed note.
+const districts = districtsFixture();
+const trusted = ["test", districts.pin, districts.election];
+const entries = readFileSync("tests/fixtures/districts.txt", "utf8").trim().split(/\r?\n/);
+const prior = [...Array.from({ length: 11 }, (_, i) => i + 9), 38];
+const rootOf = (indices: number[]) =>
+  Buffer.from(treeHash(indices.map((i) => Buffer.from(item(entries, i), "base64")))).toString(
+    "hex",
+  );
+const group = (unit: string, totals: number[]) => ({
+  cells: [{ unit, category: "voter" }],
+  ballots: 1,
+  totals,
+});
+const city = { id: "city", unknown: [], groups: [group("ward", [0, 1]), group("annex", [1, 0])] };
+const library = { id: "library", unknown: [], groups: [group("ward", [1, 0])] };
+for (const [input, suffix, contests] of [
+  [districts.valid, [44, 46], [city, library]],
+  [districts.reordered, [48, 50], [library, city]],
+] as const) {
+  const final = [...prior, 40, ...suffix];
+  assert.deepEqual(JSON.parse(run(input, 0, trusted)), {
+    root: rootOf(final),
+    size: final.length,
+    canvassRoot: rootOf(prior),
+    counted: 2,
+    votingUnknown: [],
+    canvassUnknown: [],
+    contests,
+  });
+}
+for (const [label, packet, reason] of districts.refusals)
+  assert.equal(run(packet, 1, trusted), "refuse " + reason, label);
+console.log(
+  "Both contest orders matched the signed district election. Cross-group and history substitutions refused.",
 );

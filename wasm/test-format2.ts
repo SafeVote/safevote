@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { build } from "esbuild";
+import { districtsFixture } from "../tests/districts-fixture.ts";
 import { tallyFixture } from "../tests/tally-fixture.ts";
 import { type Page, chosenEngine, launchBrowser } from "../tests/browser.ts";
 import { askLean, unhex } from "../tests/cbor/lines.ts";
@@ -22,10 +23,11 @@ declare global {
 
 async function testTally(page: Page, wasm: string, thread: string): Promise<void> {
   const { pin: definition, election, valid, wrongTotal } = tallyFixture();
-  const oracle = (input: Buffer, refusal?: string) => {
+  const districts = districtsFixture();
+  const oracle = (input: Buffer, refusal?: string, pin = definition, code = election) => {
     const { status, stdout, stderr } = spawnSync(
       ".lake/build/bin/safevote",
-      ["verify-tally", "test", definition, election],
+      ["verify-tally", "test", pin, code],
       { input },
     );
     assert.equal(status, refusal ? 1 : 0, stderr.toString());
@@ -43,9 +45,16 @@ async function testTally(page: Page, wasm: string, thread: string): Promise<void
     oracle(wrongTotal, "tally.combine"),
     oracle(valid.subarray(0, -1), "invalid-wire"),
   ];
+  const districtCases: [Buffer, string | undefined][] = [
+    [districts.valid, undefined],
+    [districts.reordered, undefined],
+    ...districts.refusals.map(([, bytes, reason]): [Buffer, string] => [bytes, reason]),
+  ];
+  for (const [input, reason] of districtCases)
+    expectedReplies.push(oracle(input, reason, districts.pin, districts.election));
   const results = await page.evaluate(
     async (data) => {
-      const bytes = (key: keyof typeof data) =>
+      const bytes = (key: Exclude<keyof typeof data, "districtCases">) =>
         Uint8Array.from(atob(data[key]), (c) => c.charCodeAt(0));
       const binary = bytes("wasm");
       const direct = await SafeVoteFormat2.createFormat2(binary);
@@ -96,6 +105,17 @@ async function testTally(page: Page, wasm: string, thread: string): Promise<void
             if (!(result instanceof Uint8Array)) throw Error("expected raw tally reply");
             replies.push(result);
           }
+          const districtPin = bytes("districtPin");
+          const districtCode = bytes("districtCode");
+          for (const packet of data.districtCases)
+            replies.push(
+              await client.verifyTally(
+                "test",
+                districtPin,
+                districtCode,
+                Uint8Array.from(atob(packet), (c) => c.charCodeAt(0)),
+              ),
+            );
           // Subsequent calls must not overwrite an earlier caller-owned reply.
           answers.push(replies.map((reply) => Array.from(reply)));
         }
@@ -111,6 +131,9 @@ async function testTally(page: Page, wasm: string, thread: string): Promise<void
       code: Buffer.from(election, "hex").toString("base64"),
       valid: valid.toString("base64"),
       wrong: wrongTotal.toString("base64"),
+      districtPin: Buffer.from(districts.pin, "hex").toString("base64"),
+      districtCode: Buffer.from(districts.election, "hex").toString("base64"),
+      districtCases: districtCases.map(([input]) => input.toString("base64")),
     },
   );
   assert.deepEqual(results.answers, [expectedReplies, expectedReplies]);

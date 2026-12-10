@@ -10,6 +10,73 @@ function word(n: number): Buffer {
   return result;
 }
 
+// Both generated elections share the same three registrations, amendment
+// position and ballot order. The additional West parts follow city.
+export function frameElection(
+  raw: (index: number) => Buffer,
+  {
+    canvass,
+    checkpoint,
+    end,
+    bodies,
+    counts,
+    first = [],
+    second = [],
+  }: {
+    canvass: number;
+    checkpoint: number;
+    end: number[];
+    bodies: number[];
+    counts: number[];
+    first?: number[];
+    second?: number[];
+  },
+): Buffer {
+  const frame = (index: number) => {
+    const bytes = raw(index);
+    return Buffer.concat([word(bytes.length), bytes]);
+  };
+  const entries = Array.from({ length: 11 }, (_, i) => i + 9);
+  const ceremony = [20, 21, 22, 23, 24, 25];
+  const roll = [4, 29, 31, 32, 33, 34]; // three leaf/credential pairs
+  const prefix = [...entries, ...end];
+  return Buffer.concat([
+    Buffer.from("SVT1"),
+    ...[
+      prefix.length,
+      ceremony.length,
+      roll.length / 2,
+      1,
+      3,
+      bodies.length,
+      counts.length / 2,
+    ].map(word),
+    ...[0, canvass, 7, 3, checkpoint].map(frame),
+    ...prefix.map(frame),
+    ...ceremony.map(frame),
+    ...roll.map(frame),
+    word(8),
+    frame(27),
+    frame(5), // indexed replacement
+    frame(28),
+    frame(29),
+    word(1 + first.length),
+    frame(30),
+    ...first.map(frame), // West revision 1
+    frame(35),
+    frame(34),
+    word(1),
+    frame(36), // East revision 1
+    frame(8),
+    frame(5),
+    word(1 + second.length),
+    frame(26),
+    ...second.map(frame), // West revision 2
+    ...bodies.map(frame),
+    ...counts.map(frame),
+  ]);
+}
+
 export function tallyFixture(): {
   pin: string;
   election: string;
@@ -24,52 +91,12 @@ export function tallyFixture(): {
   const fields = readFileSync("tests/fixtures/tally.txt", "utf8").trim().split(/\r?\n/);
   assert.equal(fields.length, 143);
   const raw = (index: number) => Buffer.from(item(fields, index), "base64");
-  const frame = (index: number) => {
-    const bytes = raw(index);
-    return Buffer.concat([word(bytes.length), bytes]);
-  };
-  const entries = Array.from({ length: 11 }, (_, i) => i + 9);
-  const ceremony = [20, 21, 22, 23, 24, 25];
-  const roll = [4, 29, 31, 32, 33, 34]; // three leaf/credential pairs
   const packet = (checkpoint: number) => {
     const empty = checkpoint === 140;
     const end = empty ? [38, 41, 136, 138] : [38, 96];
     const bodies = empty ? [43, 46, 137, 139] : [43, 97];
     const counts = checkpoint === 123 ? [103, 104, 124, 125] : [checkpoint + 1, checkpoint + 2];
-    const prefix = [...entries, ...end];
-    return Buffer.concat([
-      Buffer.from("SVT1"),
-      ...[
-        prefix.length,
-        ceremony.length,
-        roll.length / 2,
-        1,
-        3,
-        bodies.length,
-        counts.length / 2,
-      ].map(word),
-      ...[0, empty ? 135 : 95, 7, 3, checkpoint].map(frame),
-      ...prefix.map(frame),
-      ...ceremony.map(frame),
-      ...roll.map(frame),
-      word(8),
-      frame(27),
-      frame(5), // indexed replacement
-      frame(28),
-      frame(29),
-      word(1),
-      frame(30), // West revision 1
-      frame(35),
-      frame(34),
-      word(1),
-      frame(36), // East revision 1
-      frame(8),
-      frame(5),
-      word(1),
-      frame(26), // West revision 2
-      ...bodies.map(frame),
-      ...counts.map(frame),
-    ]);
+    return frameElection(raw, { canvass: empty ? 135 : 95, checkpoint, end, bodies, counts });
   };
   const indices = [102, 105, 108, 111, 114, 117, 120, 123, 126, 129, 132, 140];
   const cases: [number, Buffer][] = indices.map((i) => [i, packet(i)]);

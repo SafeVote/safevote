@@ -184,7 +184,9 @@ The [offline test](test-format2.ts) times one public fixture on each path,
 excluding module initialization. It compares bytes against the native CLI,
 changes the pins, mode, framing and signed total, then checks that later
 calls leave earlier replies intact. The worker terminates on a malformed
-reply. The fixture has three registrations and two counted ballots. Use larger records and physical phones to estimate capacity.
+reply. The timed fixture has three registrations and two counted ballots.
+The same test replays both valid orders and four refusals from the
+[two-contest fixture](../tests/districts-fixture.ts) in each browser API. Use larger records and physical phones to estimate capacity.
 
 ### Profile the signed recount locally
 

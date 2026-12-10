@@ -3,6 +3,7 @@
 // node tests/generate-views.ts --multi > build/multi.txt
 // node tests/generate-views.ts --closed > build/closed.txt
 // node tests/generate-views.ts --tally > build/tally.txt
+// node tests/generate-views.ts --districts > build/districts.txt
 // Review the generated evidence with the matching compiled Lean tests before replacing a fixture.
 // Every run creates a new test election. No signing key is serialized.
 import assert from "node:assert/strict";
@@ -17,10 +18,14 @@ import { makeComposite } from "./log/checkpoint.ts";
 import { fixtureKey } from "./sig/composite.ts";
 
 const options = process.argv.slice(2);
+const districts = options.length === 1 && options[0] === "--districts";
 const tally = options.length === 1 && options[0] === "--tally";
-const closed = tally || (options.length === 1 && options[0] === "--closed");
+const closed = districts || tally || (options.length === 1 && options[0] === "--closed");
 const multi = closed || (options.length === 1 && options[0] === "--multi");
-assert(options.length === 0 || multi, "expected --multi, --closed, --tally or no flag");
+assert(
+  options.length === 0 || multi,
+  "expected --multi, --closed, --tally, --districts or no flag",
+);
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
   const encoded = encode(limits, value);
@@ -66,6 +71,29 @@ if (multi) {
   assert(isArray(caps) && caps[3] === 1n);
   definition[11] = policy.with(11, caps.with(3, 3n));
 }
+if (districts) {
+  // Deliberately nonlexical unit order. Only West sees the library measure,
+  // displayed before city but encrypted second in definition order.
+  const city = arrayAt(definition, 8, 0);
+  const library = city.with(0, "library").with(2, [["en", "Library levy"]]);
+  definition[5] = [...arrayAt(definition, 5), ["annex", "district", [["en", "Annex"]], [], []]];
+  definition[8] = [city, library];
+  definition[9] = [
+    [
+      "west",
+      ["ward"],
+      [],
+      ["en"],
+      [
+        ["library", ["yes", "no"]],
+        ["city", ["no", "yes"]],
+      ],
+      [],
+    ],
+    ["east", ["annex"], [], ["en"], [["city", ["yes", "no"]]], []],
+  ];
+  definition[11] = arrayAt(definition, 11).with(11, [2n, 2n, 4n, 3n, 0n]);
+}
 definition[10] = [
   keys(issuer),
   keys(reviewer),
@@ -94,7 +122,8 @@ const oldId = sha256(oldKey),
 function registration(n: bigint, style: string, id: Uint8Array) {
   const handle = scalar(n);
   const tag = ["public", handle];
-  const leaf = bytes([handle, id, style, "ward", "voter", digest("reg-commit", scalar(n), "test")]);
+  const unit = districts && style === "east" ? "annex" : "ward";
+  const leaf = bytes([handle, id, style, unit, "voter", digest("reg-commit", scalar(n), "test")]);
   return { handle, tag, style, leaf };
 }
 function additional(n: bigint, style: string) {
@@ -110,7 +139,13 @@ const extra = multi
   : undefined;
 const leaves = extra ? [leaf, extra.quiet.leaf, extra.active.leaf] : [leaf];
 const size = BigInt(leaves.length);
-const head = bytes([size, treeHash(leaves), [["ward", 0n, size]], scalar(54n)]);
+const ranges = districts
+  ? [
+      ["ward", 0n, 2n],
+      ["annex", 2n, 1n],
+    ]
+  : [["ward", 0n, size]];
+const head = bytes([size, treeHash(leaves), ranges, scalar(54n)]);
 function row(
   kind: string,
   statement: Value[],
@@ -163,32 +198,47 @@ const hk = digest("keys", digest("roll", hd, sha256(head)), ch, point(7n), [
 const lock = row("lock", [pin, sha256(head), hk], [hk], [issuer.record, reviewer.record]);
 
 // The third part either belongs to the other voter or opens a fork at
-// the primary voter's second revision. Lean uses a distinct seed per part.
+// the primary voter's second revision. Lean uses one public seed per ballot.
 const ballotHash = (account: typeof primary, id: Uint8Array, revision: bigint) =>
   W.hex(digest("ballot", hk, account.tag, id, revision, account.style));
 const hashes = [ballotHash(primary, oldId, 1n), ballotHash(primary, newId, 2n)];
 if (extra) hashes.push(ballotHash(extra.active, extra.active.id, 1n));
-const parts = execFileSync("lake", ["env", "lean", "--run", "tests/ViewParts.lean", ...hashes], {
-  encoding: "utf8",
-})
+const parts = execFileSync(
+  "lake",
+  [
+    "env",
+    "lean",
+    "--run",
+    "tests/ViewParts.lean",
+    ...(districts ? ["--districts"] : []),
+    ...hashes,
+  ],
+  {
+    encoding: "utf8",
+  },
+)
   .trim()
   .split("\n")
   .map((s) => Buffer.from(s, "hex"));
-assert.equal(parts.length, 3);
+assert.equal(parts.length, districts ? 5 : 3);
 const ballot = (
   id: Uint8Array,
   revision: bigint,
   part: Uint8Array,
   owner: typeof voter,
   account = primary,
-) =>
-  row(
+) => {
+  const refs = [["city", sha256(part)]];
+  if (districts && account === primary)
+    refs.push(["library", sha256(item(parts, revision === 1n ? 3 : 4))]);
+  return row(
     "ballot-header",
-    [account.tag, id, 0n, revision, account.style, [["city", sha256(part)]]],
+    [account.tag, id, 0n, revision, account.style, refs],
     [account.handle, id, 0n, revision],
     owner,
     hk,
   );
+};
 const first = ballot(oldId, 1n, item(parts, 0), voter);
 const change = row(
   "roll-amend",
@@ -228,31 +278,32 @@ function arrayAt(root: Value, ...path: number[]) {
 // Independent known answers for this test election only. The public
 // fixture uses K = g^7, so each expected mark can be checked directly.
 // Keep definition order even though the two styles rotate the display.
+function columns(part: Uint8Array, marks: bigint[], contestId = "city") {
+  const decodedPart = decode(limits, part);
+  assert(decodedPart.ok);
+  const contest = arrayAt(decodedPart.value);
+  assert.equal(contest[0], contestId);
+  const ciphertexts = arrayAt(contest, 1);
+  assert.equal(ciphertexts.length, marks.length);
+  return ciphertexts.map((cipher, i) => {
+    const coords = arrayAt(cipher);
+    assert.equal(coords.length, 2);
+    const [alpha, beta] = coords.map((field) => {
+      assert(field instanceof Uint8Array && field.length === 512);
+      return BigInt("0x" + Buffer.from(field).toString("hex"));
+    });
+    assert(alpha && beta);
+    assert.equal(beta, (alpha ** 7n * W.G ** item(marks, i)) % W.P);
+    return { alpha, beta };
+  });
+}
+
 function products(westPart: Uint8Array, eastPart: Uint8Array) {
   const order = arrayAt(definition, 8, 0, 9).map((option) => item(arrayAt(option), 0));
   assert.deepEqual(order, ["yes", "no"]);
   assert.deepEqual(arrayAt(definition, 9, 0, 4), [["city", ["no", "yes"]]]);
   assert.deepEqual(arrayAt(definition, 9, 1, 4), [["city", ["yes", "no"]]]);
 
-  function columns(part: Uint8Array, marks: bigint[]) {
-    const decodedPart = decode(limits, part);
-    assert(decodedPart.ok);
-    const contest = arrayAt(decodedPart.value);
-    assert.equal(contest[0], "city");
-    const ciphertexts = arrayAt(contest, 1);
-    assert.equal(ciphertexts.length, order.length);
-    return ciphertexts.map((cipher, i) => {
-      const coords = arrayAt(cipher);
-      assert.equal(coords.length, 2);
-      const [alpha, beta] = coords.map((field) => {
-        assert(field instanceof Uint8Array && field.length === 512);
-        return BigInt("0x" + Buffer.from(field).toString("hex"));
-      });
-      assert(alpha && beta);
-      assert.equal(beta, (alpha ** 7n * W.G ** item(marks, i)) % W.P);
-      return { alpha, beta };
-    });
-  }
   const westVote = columns(westPart, [0n, 1n]);
   const eastVote = columns(eastPart, [1n, 0n]);
   return westVote.flatMap((w, i) => {
@@ -266,7 +317,13 @@ function products(westPart: Uint8Array, eastPart: Uint8Array) {
 
 // §10.1 public test secrets only. Use the independent BigInt products
 // and the two guardian shares s_i = 7 + 3i from the ceremony above.
-function sharesFor(aggregate: Uint8Array[], root: Uint8Array, nonceBase: bigint) {
+function sharesFor(
+  aggregate: Uint8Array[],
+  root: Uint8Array,
+  nonceBase: bigint,
+  contest = "city",
+  group = 0n,
+) {
   return [1n, 2n].map((i) => {
     const share = 7n + 3n * i;
     const factors = [0, 1].map((j) => {
@@ -281,7 +338,7 @@ function sharesFor(aggregate: Uint8Array[], root: Uint8Array, nonceBase: bigint)
             "share",
             hk,
             root,
-            ["sum", "city", 0n, BigInt(j)],
+            ["sum", contest, group, BigInt(j)],
             i,
             point(share),
             [A, B],
@@ -330,41 +387,111 @@ if (extra) {
     item(parts, 2),
   ];
   assert.equal(fields.length, 37);
-  if (closed) {
-    // §8.1 stream: no length frames, every named object follows the body
-    // that references it. The lock covers the *original* roll credentials.
-    type Signed = ReturnType<typeof row>;
-    const pairBytes = (r: Signed) => [r.entry, r.body];
-    const votingStream = [
-      ...ceremony.flatMap(pairBytes),
-      ...pairBytes(lock),
-      raw,
-      head,
-      leaf,
-      oldKey,
-      quiet.leaf,
-      quiet.credential,
-      active.leaf,
-      active.credential,
-      ...pairBytes(first),
-      item(parts, 0),
-      ...pairBytes(change),
-      newKey,
-      ...pairBytes(third),
-      item(parts, 2),
-      ...pairBytes(second),
-      item(parts, 1),
+  // §8.1 stream: no length frames, every named object follows the body
+  // that references it. The lock covers the *original* roll credentials.
+  type Signed = ReturnType<typeof row>;
+  const pairBytes = (r: Signed) => [r.entry, r.body];
+  const votingStream = [
+    ...ceremony.flatMap(pairBytes),
+    ...pairBytes(lock),
+    raw,
+    head,
+    leaf,
+    oldKey,
+    quiet.leaf,
+    quiet.credential,
+    active.leaf,
+    active.credential,
+    ...pairBytes(first),
+    item(parts, 0),
+    ...(districts ? [item(parts, 3)] : []),
+    ...pairBytes(change),
+    newKey,
+    ...pairBytes(third),
+    item(parts, 2),
+    ...pairBytes(second),
+    item(parts, 1),
+    ...(districts ? [item(parts, 4)] : []),
+  ];
+  function close(
+    kind: "voting" | "canvass",
+    entries: Uint8Array[],
+    additionalHashes: Value[],
+    signer = kind === "voting" ? witness.record : authority.record,
+    root = treeHash(entries),
+  ) {
+    const projection = [kind, BigInt(entries.length), root];
+    return row("close-row", [...projection, additionalHashes], projection, signer, hk);
+  }
+  if (districts) {
+    const voting = close("voting", after, fingerprints(votingStream));
+    const prior = [...after, voting.entry];
+    const root = treeHash(prior);
+    const priorStream = [...votingStream, ...pairBytes(voting)];
+    const canvass = close("canvass", prior, fingerprints(priorStream));
+    const entries = [...prior, canvass.entry];
+    const stream = [...priorStream, ...pairBytes(canvass)];
+    // 37–43: witnessed closes and the two additional West parts.
+    fields.push(
+      note(entries),
+      ...pairBytes(voting),
+      ...pairBytes(canvass),
+      item(parts, 3),
+      item(parts, 4),
+    );
+    const open = (part: number, marks: bigint[], id: string, index: bigint, nonce: bigint) => {
+      const aggregate = columns(item(parts, part), marks, id).flatMap(({ alpha, beta }) => [
+        W.point(alpha),
+        W.point(beta),
+      ]);
+      return sharesFor(aggregate, root, nonce, id, index);
+    };
+    const w = open(1, [0n, 1n], "city", 0n, 100n);
+    const e = open(2, [1n, 0n], "city", 1n, 200n);
+    const lib = open(4, [1n, 0n], "library", 0n, 300n);
+    const cityGroups = (annex = e) => [
+      [[["ward", "voter"]], 1n, [0n, 1n], w],
+      [[["annex", "voter"]], 1n, [1n, 0n], annex],
     ];
-    function close(
-      kind: "voting" | "canvass",
-      entries: Uint8Array[],
-      additionalHashes: Value[],
-      signer = kind === "voting" ? witness.record : authority.record,
-      root = treeHash(entries),
-    ) {
-      const projection = [kind, BigInt(entries.length), root];
-      return row("close-row", [...projection, additionalHashes], projection, signer, hk);
-    }
+    const libraryGroups = [[[["ward", "voter"]], 1n, [1n, 0n], lib]];
+    const count = (id: string, groups: Value[], previous?: Signed) =>
+      row(
+        "count-row",
+        [id, "sum", groups, fingerprints(previous ? [...stream, ...pairBytes(previous)] : stream)],
+        [id, "sum"],
+        authority.record,
+        hk,
+      );
+    const city = count("city", cityGroups());
+    const library = count("library", libraryGroups);
+    const librarySecond = count("library", libraryGroups, city);
+    const citySecond = count("city", cityGroups(), library);
+    // Keep the second group's original factor, replacing just its proof.
+    const [i, factors] = item(e, 0);
+    const proof = item(item(w, 0)[1], 0)[1];
+    const copied = e.with(0, [i, factors.with(0, [item(factors, 0)[0], proof])]);
+    const badProof = count("city", cityGroups(copied), library);
+    const badOrder = count("city", cityGroups().toReversed(), library);
+    const duplicate = count("city", cityGroups(), city);
+    // 44–57: signed entry/body pairs. Each position has its own prefix
+    // fingerprint. 58–63: independent final checkpoints, including a
+    // stale second fingerprint and two distinct rows for the same contest.
+    fields.push(
+      ...[city, librarySecond, library, citySecond, badProof, badOrder, duplicate].flatMap(
+        pairBytes,
+      ),
+    );
+    const finish = (a: Signed, b: Signed) => note([...entries, a.entry, b.entry]);
+    fields.push(
+      finish(city, librarySecond),
+      finish(library, citySecond),
+      finish(library, badProof),
+      finish(library, badOrder),
+      finish(city, library),
+      finish(city, duplicate),
+    );
+    assert.equal(fields.length, 64);
+  } else if (closed) {
     function decision(
       target: Uint8Array,
       tracker: Uint8Array[],
