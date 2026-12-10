@@ -38,6 +38,7 @@ ui-test: build web
 
 .PHONY: remote-test
 remote-test: build
+	node tests/test_seal.ts
 	node tests/test_box.ts
 	node tests/test_ceremony.ts
 	node tests/test_evidence.ts

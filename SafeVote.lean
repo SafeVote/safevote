@@ -15,6 +15,7 @@ import SafeVote.Box.Arithmetic
 import SafeVote.Profile.Int4096
 import SafeVote.Box.Soundness
 import SafeVote.Box.Completeness
+import SafeVote.Box.SealProofs
 import SafeVote.Box.Transcripts
 import SafeVote.Box.SoundTotals
 import SafeVote.Profile.Quorum

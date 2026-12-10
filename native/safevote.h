@@ -22,6 +22,14 @@ enum safevote_status_v1 {
    Each call is independent. The library owns a process-lifetime Lean runtime. */
 int safevote_eval_v1(const uint8_t *request, size_t request_len,
                      uint8_t **response, size_t *response_len);
+
+/* In-memory box-seal for synthetic elections. Same bounds, status and ownership
+   as safevote_eval_v1. The request contains private choices and fresh random
+   scalars. Never log it or send it to a service. Only the unsigned body or a
+   refusal is returned. No constant-time execution or memory erasure guarantee. */
+int safevote_seal_v1(const uint8_t *request, size_t request_len,
+                     uint8_t **response, size_t *response_len);
+
 void safevote_free_v1(uint8_t *response);
 
 #ifdef __cplusplus

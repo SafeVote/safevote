@@ -10,11 +10,19 @@ This produces `build/libsafevote.dylib` on macOS or `build/libsafevote.so` on Li
 
 ## Browser and device policy
 
-Use the [shared Lean core](shared-core.md) for both sealing and verification. Browser WebAssembly is the migration target. The existing native ABI currently exposes verification. Device sealing needs a separate bounded operation and platform randomness. A host may use Wasm where measured packaging or isolation benefits justify it.
+Use the [shared Lean core](shared-core.md) for both sealing and verification. Browser WebAssembly is the migration target. The native ABI exposes verification and a separate in-memory sealing operation. The platform supplies randomness. A host may use Wasm where measured packaging or isolation benefits justify it.
 
 ## Remote recount
 
 Each host can send `["safevote-1","box-recount",pin,[ticket,rows]]` using its existing byte adapter. Obtain the pin independently, parse the public rows in order and supply an empty array instead of a ticket for a result-only check. Inspect both the verified count and the receipt disposition. [All five host tests](../scripts/check-clients.sh) replay the [sample](../examples/box-1/) and require rejection after changing the claimed total. The 1 MiB request cap still applies. Use the [incremental CLI](box-wire.md#interfaces-and-claims) for larger archives. The new voting flow runs in a browser. The native mobile shells still package the separate practice election.
+
+## Private ballot preparation
+
+For synthetic elections only, call `safevote_seal_v1` in memory with the same buffer ownership and 1 MiB bound as `safevote_eval_v1`. The evidence verifier and CLI deliberately refuse the private operation. Never log its request or send it to an election service.
+
+The canonical compact JSON array is `["safevote-1","box-seal",[pin,config],[voter,revision,marks,draws]]`. Use the checked election configuration and independent pin. The voter is the public modulus. Revision is a decimal string in 1 through 4294967295. Marks are zero-based decimal strings in contest order, with the implicit blank last. For every choice including blank, draw four independent uniform nonzero scalars below q in order (encryption nonce, proof witness, simulated challenge, simulated response), then draw one extra witness per contest. Each is 32 bytes in lowercase hex. Use rejection sampling with the platform CSPRNG. Retain only the encryption nonces needed to challenge a discarded draft. The deterministic [test draws](../tests/Seal.lean) are public and predictable.
+
+Check `ok`, `check == "box-seal"`, the election pin and returned body before authorization. Only the unsigned public body is returned with the operation and pin. Keep the voting key under platform control. This operation supplies no constant-time or memory-erasure guarantees. [Proof scope](assurance.md#ballot-preparation)
 
 ## Native ownership and execution
 

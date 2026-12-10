@@ -23,6 +23,12 @@ The proof target runs `lake env leanchecker --fresh SafeVote` and then the [axio
 
 The hash proof ends at a human transcription of FIPS 180-4. `make proofs` replays the nine vendored SHA-256 modules under the project toolchain. Known-answer tests include the external five-guardian parameter hash and Python standard-library HMAC over raw manifests up to the supported limit. Context success identifies consistent data even if the entire input was fabricated. The remote model treats credentials as opaque test handles and assumes authorization, a complete log and its order. An issuer creating extra credentials or a host hiding a final submission lies outside its guarantee. [SHA-256 provenance](../third_party/README.md#sha-256-used-by-the-executable) · [Wire and trust boundaries](wire.md#electionguard-210-context)
 
+## Ballot preparation
+
+[Seal.contest_accepted](../SafeVote/Box/SealProofs.lean) assumes a group-member election key and successful preparation by [Seal.contest](../SafeVote/Box/Seal.lean). It connects the returned JSON value to a vector of the required width. Each ciphertext encrypts the indicator of the requested index under its supplied nonce. Each scoped bit proof verifies, the product encrypts one, and the contest proof binds that product to the encoded vector. It reuses `prepare_accepted`. The draft's limit proof belongs to a different protocol.
+
+[Deterministic tests](../tests/test_seal.ts) compare both contests byte for byte with an independent implementation, open the draft and reject a different choice or changed revision. [Native tests](../tests/test_core.py) exercise the dedicated sealing ABI and its input bound. The theorem covers one successfully generated contest. Parsing, serialization round trips, the user's intent, signing, randomness, constant-time behavior, memory erasure and compilation remain outside it. [Shared-core rollout](shared-core.md)
+
 ## Public remote ballot box
 
 [The public profile](remote-box.md) adds executable checks at a different boundary from the private binary prototype. The checker authenticates a supplied fingerprint, validates an ordered public roll and verifies each signed encrypted one-of-N ballot. It derives the final set, verifies the witness signatures and checks two partial decryption proofs per column against the product it computed. [Protocol](../SafeVote/Box/Protocol.lean) · [Recount](../SafeVote/Box/Recount.lean) · [Streaming reader](../SafeVote/Box/Stream.lean) · [Wire format](box-wire.md)

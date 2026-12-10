@@ -23,12 +23,12 @@ private def choice : Json → Decode Bool
   | .str "yes" => .ok true | .str "no" => .ok false | _ => .error "invalid-choice"
 def response : Json → Decode Response
   | .arr #[c,v] => return ⟨← small c, ← small v⟩ | _ => .error "invalid-wire"
-private def responseJson (s : Response) := Json.arr #[hex (scalar s.c), hex (scalar s.v)]
+def responseJson (s : Response) := Json.arr #[hex (scalar s.c), hex (scalar s.v)]
 private def cipher : Json → Decode Cipher
   | .arr #[a,b] => return ⟨← groupPoint a, ← groupPoint b⟩ | _ => .error "invalid-wire"
 def ballot : Json → Decode Ballot
   | .arr #[ct,z,o] => return ⟨← cipher ct, ← response z, ← response o⟩ | _ => .error "invalid-wire"
-private def ballotJson (b : Ballot) :=
+def ballotJson (b : Ballot) :=
   Json.arr #[.arr #[groupJson b.ct.a, groupJson b.ct.b], responseJson b.zero, responseJson b.one]
 def signer : Json → Decode Signature
   | .arr #[i,s] => return ⟨← decimal i, ← rsa s⟩ | _ => .error "invalid-wire"
