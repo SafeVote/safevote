@@ -10,7 +10,7 @@
 // A composite has two types here, as ECDSA has: `composite:` takes the curve part as
 // fixed-width r ‖ s, which is what a record carries, and `composite-der:` takes it as DER,
 // which is what the RFC carries.
-import { representative, signComposite } from "../../remote/format2/composite.ts";
+import { representative, signComposite } from "../reference/composite.ts";
 import type { Rng } from "../fuzz/prng.ts";
 import {
   curves,

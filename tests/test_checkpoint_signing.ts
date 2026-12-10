@@ -1,6 +1,7 @@
 // Every private key is ephemeral. Only public requests enter the Lean driver.
 import assert from "node:assert/strict";
 import { createPublicKey, generateKeyPairSync } from "node:crypto";
+import { checkSigningInput } from "./signing-input.ts";
 import { printNote, readNote, signedMessage, treeHash } from "./reference/log.ts";
 import {
   createCheckpointSigner,
@@ -13,7 +14,7 @@ import {
   type TestCheckpoint,
 } from "../remote/format2/checkpoint.ts";
 import { frame, setupReport } from "../remote/format2/recording.ts";
-import { makeComposite } from "./log/checkpoint.ts";
+import { checkpointContext, makeComposite } from "./log/checkpoint.ts";
 import { hex, unhex } from "./log/answer.ts";
 import { leanReplies } from "./log/lean.ts";
 
@@ -137,6 +138,41 @@ await assert.rejects(
   /log.signature/,
 );
 const isolated = createCheckpointSigner();
+// Check the detached signing command independently of the roster coordinator.
+// Checkpoint keys sign the composite representative only, with no SLH context.
+for (const { name, time } of roster) {
+  const message = signedMessage("subtree/v1", name, time, text);
+  checkSigningInput("checkpoint", "checkpoint", "-", message, { context: checkpointContext });
+}
+
+const detached = Buffer.from(signedMessage("subtree/v1", east.name, witnessRole.time, text));
+const nameLengthAt = Buffer.byteLength("subtree/v1\n\0");
+const timeAt = nameLengthAt + 1 + Buffer.byteLength(east.name);
+const originLengthAt = timeAt + 8;
+const startAt = originLengthAt + 1 + Buffer.byteLength(origin);
+function changeDetachedByte(at: number, byte: number) {
+  const copy = Buffer.from(detached);
+  copy.writeUInt8(byte, at);
+  return copy;
+}
+for (const malformed of [
+  changeDetachedByte(0, 0),
+  changeDetachedByte(nameLengthAt, 0),
+  changeDetachedByte(nameLengthAt + 1, 0x20),
+  changeDetachedByte(timeAt, 1), // Outside the safe integer range.
+  changeDetachedByte(originLengthAt, 255),
+  changeDetachedByte(originLengthAt + 1, 0x2b),
+  changeDetachedByte(startAt + 7, 1), // A checkpoint must start at zero.
+  changeDetachedByte(startAt + 8, 1), // Oversized tree.
+  detached.subarray(0, -1),
+  Buffer.concat([detached, Buffer.of(0)]),
+]) {
+  checkSigningInput("checkpoint", "checkpoint", "-", malformed, "refuse signing.input");
+  await assert.rejects(isolated.sign(malformed), /Invalid test checkpoint input/);
+}
+checkSigningInput("row", "checkpoint", "-", detached, "refuse signing.role");
+checkSigningInput("checkpoint", "checkpoint", "00".repeat(32), detached, "refuse signing.input");
+
 assert.deepEqual(new Set(Reflect.ownKeys(isolated)), new Set(["publicKey", "sign"]));
 const publicKey = isolated.publicKey;
 isolated.publicKey.fill(0);

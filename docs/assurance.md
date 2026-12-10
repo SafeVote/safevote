@@ -12,6 +12,12 @@ The [host](../remote/format2/enrollment-proof.ts) snapshots the scope and keys, 
 
 The [device tests](../tests/test_format2_device.ts) exercise one enrollment and one election binding per temporary voter process, signature scope, interrupted requests and shutdown. A process holds its own key and returns public bytes and signatures. This limits ordinary data sharing. Each process permits only the election code in its checked enrollment. The host still supplies the expected scope and asks for signatures. The rehearsal provides no hardware key protection, resistance to host compromise or evidence that the voter personally approved the ballot.
 
+## Format 2 signing inputs
+
+[SigningRow.valid_scoped](../SafeVote/Format2/SigningRow.lean) proves that an accepted row has exactly the canonical envelope with the requested role, version one and the expected 32-byte scope. [SigningInput.row_checked](../SafeVote/Format2/SigningInput.lean) connects that envelope to the caller’s pin and the exact composite representative and component contexts returned for a row or record. For all request kinds, `SigningInput.checked` requires the selected validator to accept the bounded message. The [independent oracle](../tests/reference/composite.ts) computes expected component inputs with Node. [Authority tests](../tests/test_authorities.ts) check the key assignments against archived statements and [signer tests](../tests/test_signing.ts) verify fresh signatures and reject changed inputs.
+
+These checks cover message construction. Eligibility, permission to sign, freshness of the history and custody of private keys require separate controls. The test keys remain ephemeral. The Lean proofs do not cover Node's cryptographic implementation or the process boundary.
+
 ## Format 2 candidate validation
 
 The [candidate reader](../SafeVote/Format2/SubmissionWire.lean) carries a proof that the log entry has its canonical bytes. Given a checked test-election history, [Candidate.transition](../SafeVote/Format2/Submission.lean) links the proposed change to the next revision, active credential and registered style, and preserves every other account. It reuses the account update checked by the public replay. The [session test](../tests/AuthenticatedDraft.lean) feeds completed ballot bytes into this check. [CLI tests](../tests/test_submission.ts) cover tampering and replay. These statements do not prove a row was durably appended or witnessed. See the [wire contract](spec/submission-wire.md).

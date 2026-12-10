@@ -60,7 +60,11 @@ function signer(pins: Pins, role: "voting" | "canvass" | "count", key: Authority
     const request = await setupReport(pins, "prepare-record", input);
     if (request["role"] !== role) throw Error("unexpected-role");
     const message = operatorBytes(request["message"], 16 * 1024 * 1024);
-    const signature = await key.sign(role === "count" ? "count-row" : "close-row", message);
+    const signature = await key.sign(
+      role === "count" ? "count-row" : "close-row",
+      message,
+      pins.election,
+    );
     const result = await setupReport(
       pins,
       "attach-record",
@@ -196,33 +200,33 @@ export async function provisionTestElection(
     west,
   } = await prepare(proposal, signers, evidence.keys, evidence.proof);
   requireEnrollmentScope(roll.scope, scope);
-  // Keep role assignment local. A response cannot ask a key to sign
-  // another row type or add an extra request.
+  // Bind each role to a reviewed pin independently of the requested message.
+  // Lean derives the ceremony and lock context from the definition pin.
   const roles = [
-    ["east-row", "ceremony-commit", east.row],
-    ["west-row", "ceremony-commit", west.row],
-    ["east-row", "ceremony-share", east.row],
-    ["west-row", "ceremony-share", west.row],
-    ["east-record", "ceremony-final", east.record],
-    ["west-record", "ceremony-final", west.record],
-    ["issuer-record", "lock", issuer.record],
-    ["reviewer-record", "lock", reviewer.record],
-    ["issuer-row", "roll-amend", issuer.row],
-    ["reviewer-row", "roll-amend", reviewer.row],
+    ["east-row", "ceremony-commit", east.row, pins.definition],
+    ["west-row", "ceremony-commit", west.row, pins.definition],
+    ["east-row", "ceremony-share", east.row, pins.definition],
+    ["west-row", "ceremony-share", west.row, pins.definition],
+    ["east-record", "ceremony-final", east.record, pins.definition],
+    ["west-record", "ceremony-final", west.record, pins.definition],
+    ["issuer-record", "lock", issuer.record, pins.definition],
+    ["reviewer-record", "lock", reviewer.record, pins.definition],
+    ["issuer-row", "roll-amend", issuer.row, pins.election],
+    ["reviewer-row", "roll-amend", reviewer.row, pins.election],
   ] as const;
   const requests = plan["requests"];
   if (!Array.isArray(requests) || requests.length !== roles.length) throw Error("verifier-failure");
-  const jobs = roles.map(([role, kind, key], index) => {
+  const jobs = roles.map(([role, kind, key, pin], index) => {
     const request: unknown = requests[index];
     if (!isFields(request) || request["role"] !== role || request["kind"] !== kind)
       throw Error("unexpected-role");
-    return { key, kind, message: operatorBytes(request["message"], 1048576) };
+    return { key, kind, pin, message: operatorBytes(request["message"], 1048576) };
   });
   // A signer can be a single serialized device. Never overlap two
   // operations on it or start another request after a refusal.
   const signatures: Buffer[] = [];
-  for (const { key, kind, message } of jobs)
-    signatures.push(frame(await key.sign(kind, message), 19629));
+  for (const { key, kind, pin, message } of jobs)
+    signatures.push(frame(await key.sign(kind, message, pin), 19629));
   const signed = Buffer.concat([keys, ...signatures]);
   const checkpointProposal = await setupReport(pins, "propose-test", signed);
   const attest = async (text: Uint8Array) => {

@@ -187,14 +187,23 @@ assert.deepEqual(calls, ["ceremony-commit"]);
 
 // Replace one callback's public key after the call, and change its function
 // on the input object. Neither change may affect an in-flight ceremony.
-const original = authorities.issuer.record;
-const mutable = { publicKey: Buffer.from(original.publicKey), sign: original.sign.bind(original) };
 const roll = await nextRoll();
+function checkedIssuer(port: "row" | "record", expected: string) {
+  const original = authorities.issuer[port];
+  return {
+    publicKey: Buffer.from(original.publicKey),
+    async sign(kind: string, message: Uint8Array, scope: string) {
+      assert.equal(scope, expected);
+      return original.sign(kind, message, scope);
+    },
+  };
+}
+const mutable = checkedIssuer("record", roll.scope.definition);
 const result = provisionTestElection(
   roll,
   {
     ...authorities,
-    issuer: { ...authorities.issuer, record: mutable },
+    issuer: { row: checkedIssuer("row", roll.scope.code), record: mutable },
   },
   proposal,
 );

@@ -39,6 +39,23 @@ The host retains the scope, challenge and ordered keys through verification. The
 
 `propose-test test PIN CODE` takes the same input followed by the ten framed authority signatures in request order. It returns the checkpoint text. `finish-test test PIN CODE` additionally takes the framed signed checkpoint note and returns the witnessed history, public credential assignments and a separate signed replacement. Both commands recheck enrollment. The synthetic host still arranges the replacement in advance. No registration in this exercise establishes real voter eligibility.
 
+## Prepare component signatures
+
+The synthetic key holder calls `safevote signing-input test KIND ROLE PIN` with the exact public message on stdin. [Lean](../../SafeVote/Format2/SigningInput.lean) selects the verification context. A caller cannot supply a context or an already hashed representative.
+
+| Kind | Role | Pin supplied independently of the message |
+| --- | --- | --- |
+| `row` | `ceremony-commit`, `ceremony-share` | Definition digest |
+| `record` | `ceremony-final`, `lock` | Definition digest |
+| `row` | `ballot-header`, `roll-amend`, `decision` | Election code |
+| `record` | `definition-amend`, `close-row`, `count-row` | Election code |
+| `row` | `enrollment` | `-` after the device checks the three pins and its own key |
+| `checkpoint` | `checkpoint` | `-` after the coordinator checks the proposed checkpoint and roster |
+
+A digest or code is 64 lowercase hex digits. For the first two rows Lean derives the definition context from the digest. [Row validation](../../SafeVote/Format2/SigningRow.lean) checks the exact domain, scope, role, version and canonical statement shape up to 16 MiB. Enrollment and checkpoint messages have separate 8,500 and 600 byte limits.
+
+Success prints one LF-terminated line `ok REPRESENTATIVE ML_CONTEXT SLH_CONTEXT`. Each field is lowercase hex except that the last is `-` for a two-component signature. Every component signs the same representative. The [host](../../remote/format2/composite.ts) uses the returned contexts for ML-DSA and, for records, SLH-DSA. P-384 uses SHA-384 and fixed-width signatures. A refusal or a malformed reply stops signing. The host still restricts each individual key to its assigned operations. Acceptance of a well-formed statement alone gives no authority to sign it.
+
 ## SVB1
 
 Integers are unsigned 32-bit big-endian. A frame is a length followed by exactly that many bytes. The signed candidate contains, in order,

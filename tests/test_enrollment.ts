@@ -14,6 +14,7 @@ import {
 import { frame } from "../remote/format2/recording.ts";
 import { item } from "./helpers.ts";
 import { encode } from "./reference/cbor.ts";
+import { checkSigningInput } from "./signing-input.ts";
 
 const signers = Array.from({ length: 4 }, () => createTestSigner("row"));
 const keys = signers.map((key) => key.publicKey);
@@ -29,17 +30,37 @@ const messages = await prepareEnrollment(scope, challenge, keys);
 function sign(inputs: readonly Buffer[]) {
   return signers.map((device, i) => device.sign("enrollment", item(inputs, i)));
 }
-for (const [slot, message] of messages.entries()) {
+function transcript(slot: number, roster: readonly Buffer[]): Uint8Array {
   const oracle = encode({ depth: 4, size: 8500 }, [
     "sv2/test-enrollment/v2",
     ...digests,
     challenge,
     BigInt(slot),
-    keys,
+    roster,
   ]);
-  assert(oracle.ok && message.equals(oracle.bytes));
+  assert(oracle.ok);
+  return oracle.bytes;
+}
+for (const [slot, message] of messages.entries()) {
+  assert(message.equals(transcript(slot, keys)));
+  checkSigningInput("row", "enrollment", "-", message, {
+    context: "sv2/mldsa65-p384/test-enrollment",
+  });
   await checkEnrollment(scope, item(keys, slot), message);
 }
+const first = item(messages, 0);
+const refusal = "refuse signing.input";
+checkSigningInput("row", "ballot-header", scope.code, first, refusal);
+checkSigningInput("row", "enrollment", scope.code, first, refusal);
+for (const malformed of [
+  Buffer.concat([first, Buffer.of(0)]),
+  Buffer.alloc(8501),
+  transcript(4, keys),
+  transcript(0, keys.slice(0, 3)),
+  transcript(0, keys.with(3, item(keys, 0))),
+  transcript(0, keys.with(3, item(keys, 3).subarray(1))),
+])
+  checkSigningInput("row", "enrollment", "-", malformed, refusal);
 const legacy = encode({ depth: 4, size: 8500 }, ["sv2/test-enrollment/v1", challenge, 0n, keys]);
 assert(legacy.ok);
 await assert.rejects(checkEnrollment(scope, item(keys, 0), legacy.bytes), /invalid-wire/);

@@ -412,6 +412,8 @@ wasm-draft-test: wasm-draft browser-install
 # sequence since their compiler scratch directory is shared.
 .PHONY: format2-operator-test
 format2-operator-test: poll-cli
+	"$(LAKE)" build safevote-sig
+	node tests/test_signing_inputs.ts
 	node tests/test_signing.ts
 	node tests/test_enrollment.ts
 	node tests/test_format2_device.ts

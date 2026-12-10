@@ -1,4 +1,5 @@
 import SafeVote.BoundedInput
+import SafeVote.Format2.SigningInput
 import SafeVote.Format2.Recording
 import SafeVote.Format2.Reissue
 import SafeVote.Format2.Recorded
@@ -94,6 +95,15 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
 /-- Reject unknown commands before reading any request bytes. -/
 def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let op :: rest := args then
+    if op == "signing-input" then
+      let ["test", kind, role, pin] := rest
+        | IO.println "refuse invalid-arguments"; return 1
+      match SigningInput.request kind role pin with
+      | .error reason => IO.println ("refuse " ++ reason); return 1
+      | .ok r =>
+        match SigningInput.check r (← readRequest input r.limit) with
+        | .ok message => IO.println message; return 0
+        | .error reason => IO.println ("refuse " ++ reason); return 1
     let enrollment : Option SafeVote.Format2.TestEnrollment.Op := match op with
       | "prepare-enrollment" => some .prepare
       | "verify-enrollment" => some .verify

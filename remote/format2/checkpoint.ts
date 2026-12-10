@@ -3,7 +3,7 @@
 // This in-process signer models neither independent witnesses nor durable state.
 import { createPublicKey, generateKeyPairSync, type KeyObject } from "node:crypto";
 import { signWithCheckpointPorts, type CheckpointSigner } from "./checkpoint-ports.ts";
-import { rowAlgorithm, signComposite } from "./composite.ts";
+import { signComposite } from "./composite.ts";
 
 export {
   signWithCheckpointPorts,
@@ -75,15 +75,7 @@ function localSigner({ mlDsa, p384 }: TestKey): CheckpointSigner {
       return key.slice();
     },
     async sign(message: Uint8Array) {
-      if (!(message instanceof Uint8Array) || !message.length || message.length > 600)
-        throw Error("Invalid test checkpoint input");
-      return signComposite(
-        rowAlgorithm,
-        mlDsa,
-        p384,
-        message,
-        Buffer.from("sv2/mldsa65-p384/checkpoint"),
-      );
+      return signComposite("checkpoint", "checkpoint", message, { mlDsa, p384 });
     },
   });
 }

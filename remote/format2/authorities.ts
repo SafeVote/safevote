@@ -6,7 +6,7 @@ import { createTestSigner } from "./signing.ts";
 
 export interface AuthoritySigner {
   readonly publicKey: Uint8Array;
-  sign(kind: string, message: Uint8Array): Promise<Uint8Array>;
+  sign(kind: string, message: Uint8Array, scope: string): Promise<Uint8Array>;
 }
 
 interface Pair {
@@ -31,9 +31,9 @@ function scoped(type: "row" | "record", ...allowed: string[]): AuthoritySigner {
     get publicKey() {
       return key.publicKey;
     },
-    async sign(kind: string, message: Uint8Array) {
+    async sign(kind: string, message: Uint8Array, scope: string) {
       if (!allowed.includes(kind)) throw Error("unexpected-role");
-      return key.sign(kind, message);
+      return key.sign(kind, message, scope);
     },
   });
 }
