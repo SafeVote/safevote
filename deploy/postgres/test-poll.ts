@@ -6,6 +6,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Pool } from "pg";
 import { openPostgresRecordingStore } from "./format2.ts";
+import { replayPoll } from "./replay.ts";
 
 const socket = process.argv[2] ?? "";
 assert.match(socket, /^\/tmp\/safevote-pg-[a-zA-Z0-9]+$/);
@@ -107,6 +108,27 @@ try {
     );
   } finally {
     store.close();
+  }
+  // Simulate storage damage only in the disposable cluster, once all
+  // legitimate readers have finished. The ordinary login cannot write rows.
+  const fixture = pool("sv_poll_owner");
+  try {
+    const damaged = await fixture.query(
+      "UPDATE sv_format2.journal SET response=decode('00','hex') WHERE stage='freeze'",
+    );
+    assert.equal(damaged.rowCount, 1);
+    await assert.rejects(replayPoll(writer, pins), /journal-corrupt/);
+    await fixture.query("UPDATE sv_format2.journal SET request=response WHERE stage='freeze'");
+    await assert.rejects(replayPoll(writer, pins), /journal-conflict/);
+    await fixture.query("DELETE FROM sv_format2.journal WHERE stage='freeze'");
+    await assert.rejects(replayPoll(writer, pins), /journal-incomplete/);
+    // A valid earlier checkpoint is still the wrong frozen head.
+    await fixture.query(
+      "UPDATE sv_format2.frozen SET size=10,root=(SELECT root FROM sv_format2.history WHERE size=10)",
+    );
+    await assert.rejects(replayPoll(writer, pins), /not-frozen/);
+  } finally {
+    await fixture.end();
   }
   console.log(
     "PostgreSQL retained all four witnessed changes and the frozen head. Replay without signers reproduced the downloaded tally byte for byte.",

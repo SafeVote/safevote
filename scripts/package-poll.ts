@@ -163,8 +163,15 @@ From a private writable working directory, run
 
   node /absolute/path/to/package/scripts/dev/organizer-review.ts --vote --postgres
 
-Follow the terminal prompts. Keep this process running until both the
-record and receipts have been saved. The current directory holds local
+Follow the terminal prompts. Save the approved definition pin and election
+code independently. Keep the process running through closing and receipt
+export. To recover the final record after shutdown with the same writer,
+use the saved pins and redirect to a new file.
+
+  node /absolute/path/to/package/deploy/postgres/replay-poll.ts "$PIN" "$CODE" > recovered.svt
+
+Check the exit status before using the file. Only a completed poll with a
+verified journal can be replayed. The current directory holds local
 organizer accounts and private test assignments. Never serve it as a site.
 `;
 
@@ -174,7 +181,7 @@ function packagePoll(destination: string): void {
   try {
     copyPollFiles(destination);
     copy(destination, executable);
-    for (const name of ["poll-config", "poll-store", "format2"])
+    for (const name of ["poll-config", "poll-store", "format2", "replay", "replay-poll"])
       copy(destination, "deploy/postgres/" + name + ".ts");
     install(destination, "deploy");
     install(destination, "remote/organizer");

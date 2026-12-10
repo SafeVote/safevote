@@ -6,6 +6,7 @@ import type { RecordingStore } from "../../remote/format2/coordinator.ts";
 import type { Pins } from "../../remote/format2/recording.ts";
 import { openPostgresRecordingStore } from "./format2.ts";
 import { checkPollLogin, pollConfig } from "./poll-config.ts";
+import { replayPoll } from "./replay.ts";
 
 async function checkWriter(client: ClientBase, user: string, database: string): Promise<void> {
   await checkPollLogin(client, user, database);
@@ -38,6 +39,7 @@ async function checkWriter(client: ClientBase, user: string, database: string): 
 
 export async function connectPollStore(): Promise<{
   open: (pins: Pins, history: Buffer) => Promise<RecordingStore>;
+  replay: (pins: Pins) => Promise<Buffer>;
   close: () => Promise<void>;
 }> {
   const config = pollConfig();
@@ -63,6 +65,10 @@ export async function connectPollStore(): Promise<{
       if (closing) throw Error("store-closed");
       if (!Buffer.isBuffer(history)) throw Error("missing-history");
       return openPostgresRecordingStore(pool, pins, history);
+    },
+    async replay(pins) {
+      if (closing) throw Error("store-closed");
+      return replayPoll(pool, pins);
     },
     close,
   };

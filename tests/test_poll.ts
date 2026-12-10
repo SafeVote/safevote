@@ -1,7 +1,7 @@
 // Exercise the terminal, both organizer accounts and the voter using only
 // their public interfaces. Private rehearsal files stay in a disposable cwd.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -267,6 +267,18 @@ try {
   assert.equal((await exit)[0], 0);
   if (postgres) {
     assert(ballotDatabase && !existsSync(ballotDatabase));
+    // Reopen from the packaged entry point after the host and signers exit.
+    const replay = join(root, "deploy/postgres/replay-poll.ts");
+    const recovered = execFileSync(process.execPath, [replay, definition, election], {
+      cwd,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    assert(recovered.equals(tally));
+    for (const args of [[definition], [definition, "00".repeat(32)], [election, definition]]) {
+      const invalid = spawnSync(process.execPath, [replay, ...args], { cwd });
+      assert.equal(invalid.status, 1);
+      assert.equal(invalid.stdout.length, 0);
+    }
     // Hand only the verified public dashboard record and its independently
     // approved pins to the post-shutdown replay.
     writeFileSync(join(socket, "browser-pins.txt"), definition + "\n" + election + "\n", {

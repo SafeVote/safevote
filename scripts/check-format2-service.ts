@@ -13,6 +13,7 @@ const entries = [
   "remote/organizer/proposal.ts",
   "deploy/postgres/format2.ts",
   "deploy/postgres/poll-store.ts",
+  "deploy/postgres/replay-poll.ts",
   "remote/format2/service.ts",
   "remote/format2/routes.ts",
 ];
@@ -42,8 +43,15 @@ const allowed = new Map<string, readonly string[]>([
   ["deploy/postgres/format2.ts", [coordinator, recording]],
   [
     "deploy/postgres/poll-store.ts",
-    ["pg", "deploy/postgres/poll-config.ts", "deploy/postgres/format2.ts"],
+    [
+      "pg",
+      "deploy/postgres/poll-config.ts",
+      "deploy/postgres/format2.ts",
+      "deploy/postgres/replay.ts",
+    ],
   ],
+  ["deploy/postgres/replay.ts", [finalize]],
+  ["deploy/postgres/replay-poll.ts", ["deploy/postgres/poll-store.ts"]],
   ["deploy/postgres/poll-config.ts", ["node:fs", "node:path"]],
   ["remote/format2/service.ts", []],
   ["remote/format2/routes.ts", [fields]],

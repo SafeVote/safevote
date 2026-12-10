@@ -52,6 +52,18 @@ Run the [setup command](../deploy/postgres/provision-poll.ts) once. It installs 
 
 Follow the [same two-account steps](#run-a-complete-format-2-test-election). PostgreSQL stores the election history, reservations, frozen head and close journal. The organizer still uses private local SQLite for accounts and approvals. The test assignment and signature files stay on the host. Each invocation starts a new election. The database can replay a completed result, but restarting the poll does not recover devices or role assignments. Both web servers stay on loopback and the test guardians use public coefficients. Use fictional data only.
 
+### Recover the signed record after closing
+
+Keep the approved definition pin (`PIN`) and election code (`CODE`) separately from the database. After closing, use the same PostgreSQL writer configuration and both saved values to export a fresh copy. In a checkout, first run `make poll-cli` and `make hosted-install`. In the package, run the command from its root.
+
+```sh
+node deploy/postgres/replay-poll.ts "$PIN" "$CODE" > recovered.svt
+```
+
+Choose a new filename. Check for a successful exit before opening the file in the [offline receipt checker](../ui/receipt/README.md). Shell redirection can leave an empty file on failure.
+
+[Replay](../deploy/postgres/replay.ts) reads a consistent, read-only snapshot. The frozen checkpoint must match the latest stored history. Lean rechecks the history and the evidence behind each saved step. A missing step, changed request or invalid result stops the export. This recovers a completed synthetic election. An interrupted vote still depends on temporary devices and assignments.
+
 ### Package the PostgreSQL poll
 
 Run `make package-poll` to create `build/postgres-poll`. To choose another location, set `POLL_PACKAGE` to a new absolute path under an existing directory. The builder refuses to overwrite a directory. It includes both sites, their runtime dependencies and a Format 2-only Lean executable. Provision the database separately as above.
