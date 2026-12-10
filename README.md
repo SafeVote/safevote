@@ -10,51 +10,65 @@
 
 **You voted. Was your vote counted?**
 
-**SafeVote is an open-source voting prototype.** Try a fictional election, save a receipt and check the count yourself.
+**SafeVote is an open-source voting prototype.** Imagine your library is considering opening on Sundays. You vote Yes, then change your mind and vote No. How can you tell that both ballots arrived and only your second vote counted?
 
 https://github.com/user-attachments/assets/dd598447-97bb-4034-9284-2815b684b33f
 
-- **Encrypted ballots.** Your browser encrypts your choice before sending the ballot. The rehearsal uses public test secrets, so anyone can decrypt it. Use fictional choices only.
-- **Verifiable results.** Check your receipt against the signed election record to see whether your ballot was recorded and whether it counted. Anyone with the record, definition pin and election code can verify the totals.
-- **Mathematically proven.** Lean 4 proves [what an accepted record tells you about the count](docs/assurance.md). The kernel rechecks those proofs in CI.
-- **Open source.** You can inspect the voting and verification code. SafeVote’s own code uses the [MIT license](LICENSE). [Third-party components](third_party/README.md) retain their own licenses.
+*The film shows the intended phone experience.*
 
-**[See how it works, step by step](docs/how-it-works.md)**
+Your browser encrypts your answer and a voting device signs the encrypted ballot. The voting service checks the signature and adds the ballot to the election record. Once your browser checks that the record includes your ballot, you can save a receipt with a tracker for that ballot. If you replace your ballot, you get a second receipt.
+
+When voting closes, open the signed election record in the offline checker and check each receipt in turn. Both ballots appear in the record. Only the second contributes to the count. Anyone with the record, definition pin and election code can check the count independently.
 
 > [!IMPORTANT]
-> **Research software for synthetic elections.** Use fictional voters and choices. SafeVote is under development and has no approval for binding elections. [Technical readiness and open risks](docs/technical-readiness.md)
+> **Use fictional voters and choices only.** The rehearsal uses public test secrets, so anyone can decrypt its ballots. One computer controls the voting service and the temporary signing devices. SafeVote is research software and has no approval for binding elections. See [technical readiness and open risks](docs/technical-readiness.md).
 
 ## Try it locally
 
-Install [Elan for Lean](https://lean-lang.org/install/) and [Node.js](https://nodejs.org/) 24.12 or newer with npm. Use macOS or Linux with Make and a C compiler. From a fresh checkout, run
+The guided rehearsal runs on macOS or Linux without an account, cloud credentials or a database server. Install [Elan for Lean](https://lean-lang.org/install/) and [Node.js](https://nodejs.org/) 24.12 or newer with npm. You’ll also need Make and a C compiler. From a fresh checkout, run
 
 ```sh
 make dev
 ```
 
-Open the full private link printed by the terminal. Choose **Start rehearsal**, cast a ballot, replace it and select **Close and verify**. Try voting Yes and then No. You should see two receipts, one counted vote and a rejected copy of the result with one byte changed.
+The first run builds the native Lean verifier and two Format 2 WebAssembly modules, then bundles the browser app. Each voter key stays in a separate local process. See the [developer guide](docs/development.md) for build prerequisites.
 
-The first run builds the native Lean verifier and two Format 2 WebAssembly modules, then bundles the browser app. See the [developer guide](docs/development.md) for build prerequisites. No account, cloud credentials, database server or real voter data are needed. Each voter key stays in a separate local process. This computer still controls the whole rehearsal. The test guardian secrets are public, so use fictional choices only. **Ctrl-C** stops the service and removes the temporary election. Download the examples you want to keep first.
+1. Open the full private link printed by the terminal and choose **Start rehearsal**.
+2. Vote **Yes**, then replace your ballot with **No**. Save both receipts.
+3. Select **Close and verify**. You should see one counted vote. The verifier also checks a copy of the result with one byte changed and rejects it.
 
 [![The running developer rehearsal shows a superseded receipt, a counted replacement and the rejected change.](docs/screenshots/dev-result.png)](docs/screenshots/dev-result.png)
 
-**Prefer the command line?** Run `make verify` with Lean and Node installed. Native Lean replays a [signed Format 2 example](examples/sv2/rehearsal/) offline. The first receipt matches a superseded ballot. The replacement counts, giving the library measure zero Yes votes and one No vote. For your own run, download the original record and use the command shown on the results screen.
+Download any files you want to keep before pressing **Ctrl-C**. Stopping the service removes the temporary election.
+
+**Prefer the command line?** Run `make verify` with Lean and Node installed. Native Lean replays a [signed Format 2 example](examples/sv2/rehearsal/) offline. The library measure gets zero Yes votes and one No vote. To check your own run, download the original record and use the command shown on the results screen.
 
 ## What can you check?
 
-**Recorded** means the verifier found your ballot in the election record. **Counted** means it contributed to the final tally. In the [sample election](examples/sv2/rehearsal/), both ballots were recorded and only the replacement counted.
+**Recorded** means the verifier found your ballot in the election record. **Counted** means it contributed to the final tally. [Try the two-receipt example](docs/how-it-works.md#6-check-your-own-receipt-offline) to see both outcomes in the [sample election](examples/sv2/rehearsal/).
 
 | Question | Evidence you can inspect |
 | --- | --- |
-| **Who may vote?** | The [organizer](docs/organizer.md#voter-lists-and-invitations) approves three fictional registrations and their ballot styles. Establishing a real person’s eligibility and delivering the right assignment remain open work. |
+| **Who may vote?** | The [organizer](docs/organizer.md#voter-lists-and-invitations) approves three fictional registrations and their ballot styles. |
 | **What leaves my browser?** | The [voter site](ui/format2-voter/README.md) sends a signed, encrypted ballot. Your assignment file, assignment code, retry key and plaintext answer stay out of the requests to the voting service. |
-| **What if I lose the connection?** | The browser saves the signed return before submitting it. At the same address in the same browser profile, reenter the assignment code, reopen the original file and choose **Retry the same ballot**. The [retry store](ui/format2-voter/retry.ts) preserves the original signed bytes. Clearing site data can prevent recovery. |
+| **What if I lose the connection?** | In the [hosted poll](docs/organizer.md#run-a-complete-format-2-test-election), the browser saves the signed return before submitting it. At the same address in the same browser profile, reenter the assignment code, reopen the original file and choose **Retry the same ballot**. The [retry store](ui/format2-voter/retry.ts) preserves the original signed bytes. Clearing site data can prevent recovery. |
 | **Which ballot counts?** | The [offline checker](ui/receipt/README.md) matches the tracker and revision on your receipt against the signed record. In the [two-account poll](docs/organizer.md#run-a-complete-format-2-test-election), replacing the primary voter’s key excludes the original ballot. |
 | **Could someone change a total?** | [Lean checks the tally](SafeVote/Format2/Tally.lean) against the verified ballots. Try the changed record in `make dev`. The [browser tests](tests/record-fresh.ts) also check a signed but incorrect total. |
 
+### Set up a Format 2 election
+
+For a hands-on poll, start with [`make run-election`](docs/organizer.md#run-a-complete-format-2-test-election). Two passkey accounts divide the work. The registrar approves the question and voter list and can replace a voting key. The operator closes the poll and downloads the count.
+
+To practice just the setup with one account, use [`make review-election`](docs/organizer.md#create-a-format-2-test-election). Each command starts a fresh election. In either exercise, enter a question, assign ballot styles and compare the dashboard’s three codes with the terminal before approving. Both displays run on the same computer.
+
+<p align="center">
+  <a href="docs/screenshots/organizer.png"><img src="docs/screenshots/organizer.png" width="48%" alt="Format 2 organizer with a library proposal and three fictional voter assignments"></a>
+  <a href="docs/screenshots/roster.png"><img src="docs/screenshots/roster.png" width="48%" alt="Review the voter list, ballot styles and election codes before approval"></a>
+</p>
+
 ### From marking a ballot to saving a receipt
 
-In [`make run-election`](docs/organizer.md#run-a-complete-format-2-test-election), paste the 64 lowercase hexadecimal digits from the trusted terminal into **Assignment code (SHA-256)** on the voter site. Select **Open assignment file** and choose the matching private file. Choose **Yes**, **No** or **Leave blank**, then select **Review answer**. The example below shows a vote against opening the library on Sundays.
+In the full poll, paste the 64 lowercase hexadecimal digits from the trusted terminal into **Assignment code (SHA-256)** on the voter site. Select **Open assignment file** and choose the matching private file. Choose **Yes**, **No** or **Leave blank**, then select **Review answer**. The example below shows a vote against opening the library on Sundays.
 
 <p align="center">
   <a href="docs/screenshots/voter-ballot.png"><img src="docs/screenshots/voter-ballot.png" width="31%" alt="Library ballot with Yes, No and Leave blank options, none selected"></a>
@@ -62,24 +76,23 @@ In [`make run-election`](docs/organizer.md#run-a-complete-format-2-test-election
   <a href="docs/screenshots/voter-recorded.png"><img src="docs/screenshots/voter-recorded.png" width="31%" alt="Ballot recorded, with a sample tracker and a Save receipt button"></a>
 </p>
 
-Choose **Seal ballot for signing** and download the request. Compare its full digest with the one in the terminal before signing. Import the signature file to submit the ballot. When **Ballot recorded** appears, select **Save receipt** and keep the file private.
+Choose **Seal ballot for signing** and download the request. Keep the voter page visible while signing so the browser retains your draft. Compare its full digest with the one in the terminal before signing. Import the signature file to submit the ballot. When **Ballot recorded** appears, select **Save receipt** and keep the file private.
 
 After the election closes, open the [offline checker](ui/receipt/README.md). Enter the definition pin and election code you saved at setup, then select the receipt and final signed record. You can also [practice marking a ballot offline](ui/draft/README.md).
 
-### Set up a Format 2 election
-
-With [`make review-election`](docs/organizer.md#create-a-format-2-test-election), sign in with a passkey, enter a question and assign ballot styles. Before you approve the election, compare the dashboard’s three codes with the terminal. The local rehearsal runs both on one computer.
-
-<p align="center">
-  <a href="docs/screenshots/organizer.png"><img src="docs/screenshots/organizer.png" width="48%" alt="Format 2 organizer with a library proposal and three fictional voter assignments"></a>
-  <a href="docs/screenshots/roster.png"><img src="docs/screenshots/roster.png" width="48%" alt="Review the voter list, ballot styles and election codes before approval"></a>
-</p>
-
 ### Where trust remains
 
-A voter needs a trustworthy device and a way to authenticate the assignment, definition pin and election code independently. An issuer can misidentify an eligible person. The local host controls the temporary signers. Public identifiers and revisions can reveal participation and replacements. Even a correct total can reveal an individual choice in a one-voter election. Independent operation, [private replacement](docs/private-replacement.md), coercion resistance and secure recovery of lost keys remain open work. The [assurance notes](docs/assurance.md) separate machine-checked statements from tested behavior and assumptions.
+**Eligibility and devices.** The issuer must identify eligible voters and deliver the right assignment to each one. Voters need a trustworthy device and an independent way to authenticate the assignment, definition pin and election code. Real-world eligibility checks, independent operation and secure recovery of lost keys remain open problems.
+
+**Privacy.** Public identifiers and revisions can reveal who participated or replaced a ballot. Even a correct total can reveal the choice of a lone voter. [Private replacement](docs/private-replacement.md) and resistance to coercion remain research questions.
+
+The [assurance notes](docs/assurance.md) distinguish machine-checked proofs from behavior covered by tests and assumptions about the people and devices involved.
 
 ## Build with SafeVote
+
+You can inspect the voting and verification code, including the Lean 4 proofs of [what an accepted record tells you about the count](docs/assurance.md). The Lean kernel rechecks these proofs in CI.
+
+SafeVote’s own code uses the [MIT license](LICENSE). [Third-party components](third_party/README.md) retain their own licenses.
 
 | Goal | Start here |
 | --- | --- |
@@ -92,12 +105,12 @@ A voter needs a trustworthy device and a way to authenticate the assignment, def
 | Work on the web interfaces | `make web` builds the Format 2 [voter](ui/format2-voter/app.tsx), [organizer](remote/organizer/organizer.tsx), [rehearsal](scripts/dev/app.tsx) and [offline checker](ui/receipt/README.md) with [SolidJS, Tailwind and shadcn-solid](ui/components/README.md). |
 | Integrate a client | [Swift, Kotlin/JNI, Rust, TypeScript and Python](docs/clients.md) · [Swift and Android hosts](ui/README.md) |
 | Check changes | `make check` runs the format check, type-aware lint and strict types. `make test` replays Lean proofs and adversarial tests. `make wasm-practice-test` checks offline practice in Chromium and WebKit. `make ui-test` checks Format 2 voter sessions, transport, translations and browser asset integrity. See [contributor setup](docs/development.md) for prerequisites and browser tests, and [CONTRIBUTING](CONTRIBUTING.md) for the standard a change must meet. |
-| Run Lean in the browser | `make dev` uses [Lean WebAssembly](wasm/README.md) for ballot preparation and recounting. `make poll-test` exercises the Format 2 election in Chromium. `make wasm-test` checks the rehearsal and offline receipt checker in Chromium and WebKit and compares portable and HACL* Wasm results with native Lean. |
+| Run Lean in the browser | `make dev` uses [Lean WebAssembly](wasm/README.md) for ballot preparation and recounting. `make poll-test` exercises the Format 2 election in Chromium. `make wasm-test` checks the rehearsal and offline receipt checker in Chromium and WebKit and runs the historical Format 1 checks with both portable and HACL* Wasm. |
 | Measure a Format 2 recount | [`make benchmark`](docs/benchmark.md) times browser verification of four synthetic ballots and checks the result against native Lean. |
 | Work on the explainer film | `make video-preview` plays it and redraws as you edit. `make video` renders it. [Storyboard, shots and sound](video/README.md) |
-| Evaluate hosting | [AWS and PostgreSQL design](docs/hosting.md) · [Controlled writer handoff](docs/recovery.md) · [Login.gov sandbox boundary](docs/login-gov.md) |
+| Evaluate hosting | [AWS and PostgreSQL design](docs/hosting.md) · [Format 2 writer handoff](docs/hosting.md#format-2-writer-handoff) · [Login.gov sandbox boundary](docs/login-gov.md) |
 
-The [pure Lean core](SafeVote/) has no network, cloud or ledger dependencies. The default verifier implements the [Format 2 integer profile](docs/spec/README.md). The [ElectionGuard context check](SafeVote/ElectionGuard/Context.lean) is a separate interoperability test. The [private cross-channel model](docs/reconciliation.md) checks competing returns and credential rotation separately from the public count.
+The [pure Lean core](SafeVote/) has no network, cloud or ledger dependencies. The default verifier implements the [Format 2 integer profile](docs/spec/README.md). `make build` adds diagnostics and a signature test driver. `make reference-test` builds the historical readers for regression tests. The [ElectionGuard context check](SafeVote/ElectionGuard/Context.lean) is a separate interoperability test. The [private cross-channel model](docs/reconciliation.md) checks competing returns and credential rotation separately from the public count.
 
 ### Research library
 

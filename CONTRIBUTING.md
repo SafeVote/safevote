@@ -25,9 +25,9 @@ Implement protocol decisions, ballot construction and verification in [the share
 Run the checks for the kind of change you made. The table in the [developer guide](docs/development.md#edit-and-test) lists them by area. At a minimum run `make test` for core, wire or Lean changes and `make ui-test` for TypeScript that touches verification.
 
 - Add a test with every behavior change. For a verification rule, add a negative case that must be rejected.
-- Implement voting rules once in Lean. Keep TypeScript focused on host integration. Run `make wasm-test` for the [browser core](wasm/README.md). `make test` compares native and portable Wasm on edited records. Run `make fuzz` for longer campaigns and retain independent known answers.
+- Implement voting rules once in Lean. Keep TypeScript focused on host integration. Run `make wasm-test` for the [browser core](wasm/README.md). Use `make format2-recording-test` to check fresh Format 2 ballots and totals in native Lean and browser Wasm. The edited-record comparison in `make test` exercises the Format 1 reference reader. Run `make fuzz` for longer campaigns and retain independent known answers.
 - The [protocol models](specs/README.md) transcribe the checks of intake, retention, witnessing and writer handoff. Change the model in the same commit as the check. `make spec` must pass, and `make spec-test` after a change to the local intake.
-- Keep the counterexample in [tests/test_box.ts](tests/test_box.ts) in which both verifiers reject a valid decryption of the wrong set of ballots.
+- Keep the Format 1 counterexample in [tests/test_box.ts](tests/test_box.ts) in which both verifiers reject a valid decryption of the wrong set of ballots.
 
 ## Lean
 
@@ -43,13 +43,13 @@ Run the checks for the kind of change you made. The table in the [developer guid
 
 ## User-visible text
 
-- Put every string a voter or organizer can read in the translation catalogue under [ui/i18n](ui/i18n/). Do not hard-code text in components.
+- Use the [catalogue for each interface](ui/i18n/README.md). The hosted voter and organizer action panel define their catalogues in the view. Use message keys in the markup.
 - Write plain, short sentences. Use the public terms in the [glossary](docs/glossary.md), such as "election code".
 - Never tell a voter more than the evidence supports. Accepted, pending, counted and superseded are different states.
 
 ## Interfaces
 
-- Keep what an interface does apart from what draws it. Logic goes under a `logic/` folder and views under a `view/` folder, and the linter refuses a file that crosses the line. Read [how the interfaces are built](docs/interfaces.md) before changing one.
+- Keep what an interface does apart from what draws it. Follow the existing `logic/` and `view/` folders or the standalone `session.ts` and `view.tsx` layout. The linter checks imports and access to browser APIs. Read [how the interfaces are built](docs/interfaces.md) before changing one.
 - Give every component, every screen and every condition of a screen worth looking at a story under [ui/storybook](ui/storybook/). `make screens-test` checks each story and writes its pictures to `build/screens/`.
 - A test of an interface asserts behaviour, security or accessibility. Do not assert wording, layout or colour, and do not find a control by its wording. Test behaviour on the logic, without a browser, wherever that is possible.
 - Show an interface change with pictures from before and after. `make screens-test AGAINST=<folder of an earlier run>` writes them side by side.
@@ -69,10 +69,12 @@ Run the checks for the kind of change you made. The table in the [developer guid
 
 ## Wire formats
 
-- The [public record format](docs/box-wire.md) and the [request contract](docs/wire.md) are stable. Existing records, receipts and examples must keep verifying.
-- A change to bytes, hash inputs or the meaning of a status needs a new version identifier, new examples and updates to both verifiers and every [host client](docs/clients.md).
+- Use the [Format 2 specification](docs/spec/README.md) for the current integer profile. Preserve the historical [Format 1 record](docs/box-wire.md) and [request contract](docs/wire.md) for reference tests. Existing records, receipts and examples must keep verifying.
+- A change to bytes, hash inputs or the meaning of a status needs a new version identifier, new examples and updates to the shared Lean verifier, independent test vectors and every affected [host client](docs/clients.md).
 
 ## Claims and documentation
+
+Give readers a complete picture of the process before discussing its limits. For example, follow a sealed ballot from submission to a saved tracker, then show how the voter finds that tracker in the final count. Once readers know what each check does, explain which assumptions it depends on. Group related caveats where readers can act on them. Put any warning needed to use a tool safely before its first instruction.
 
 - Record any change to what is proved, tested or assumed in the [assurance notes](docs/assurance.md): the implementation path, proof names, tests and remaining trust assumptions.
 - Update the milestone table in the [master plan](MASTER_PLAN.md) when a capability or boundary changes.
