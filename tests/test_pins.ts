@@ -102,7 +102,7 @@ assert(stages.size > 0);
 const compose = read("deploy/container/compose.yaml");
 let pulled = 0;
 for (const [, image = ""] of compose.matchAll(/^\s+image:\s*(\S+)$/gm)) {
-  if (image === "safevote-rehearsal:local") continue;
+  if (image === "safevote-poll:local") continue;
   assert.match(image, digest, `compose.yaml: ${image} is pinned by digest`);
   pulled++;
 }

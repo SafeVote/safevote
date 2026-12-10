@@ -15,6 +15,8 @@ A build is reproducible when anyone can build the published source and get the s
 
 `make manifest` runs `make web` to build the [four Format 2 interfaces](development.md#pick-a-starting-point). The rehearsal and standalone receipt checker share `build/web/`. The voter and organizer review sites each have their own directory. The separate legacy browser build and the portable `make wasm-web` comparison build are outside this manifest.
 
+The [Format 2 Compose rehearsal](../deploy/container/README.md) uses the poll image and an isolated PostgreSQL 17 database. `make stack-test` exercises the two sites in Chromium. The manifest excludes container images and the temporary election files.
+
 The [rebuild workflow](../.github/workflows/reproduce.yml) runs two clean Linux builds on toolchain and packaging changes or on demand. A macOS job builds the web files from the same commit and compares their paths and hashes to the Linux manifest. Both jobs retain their manifests. Check the results for the exact commit before claiming a match.
 
 ## Current packaging
@@ -123,7 +125,7 @@ Limits:
 | Lean | Version | [lean-toolchain](../lean-toolchain). CI and container builds also pin release hashes. |
 | CI runner image | Release | `ubuntu-26.04` and `macos-26` |
 | CI actions | Commit | The workflows |
-| Container base images and the Dockerfile frontend | Release and digest | [Dockerfile](../deploy/container/Dockerfile) and [compose.yaml](../deploy/container/compose.yaml) |
+| Poll base images, PostgreSQL 17 and the Dockerfile frontend | Release and digest | [Dockerfile](../deploy/container/Dockerfile) and [compose.yaml](../deploy/container/compose.yaml) |
 
 `make reproduce-test` fails when one of the pins on Node, a workflow or an image is loosened. It needs Node only.
 
@@ -140,7 +142,7 @@ On Linux the default compiler and linker come from the pinned Lean release and u
 | Other platforms | A pass covers only the runner and commit identified by the manifest. |
 | The static libraries between two Macs | Lake compiles each Lean module for the macOS version of the build machine, and the two static libraries keep that version. The verifier and the host library linked from them do not: built from modules compiled for another version, both came out the same bytes. |
 | The macOS practice app across machines | The Swift compiler and the macOS SDK come with Xcode and are not pinned. The manifest names both versions. A release signed with a developer identity will differ in its signature. |
-| The container image | Its Debian packages are not pinned and its layers carry build times. It has never been built twice and compared. |
+| The [Format 2 poll image](../deploy/container/README.md) | Its Debian packages are not pinned and its layers carry build times. Comparing two clean image builds remains open. |
 | The iOS and Android apps | They are not part of the check. |
 | A choice of compiler made in the environment | Both builds run in the environment of the shell that started them. `LEAN_CC` or `CC` changes both alike, so the check cannot see it. |
 | File modes and times | The manifest holds content hashes only. |

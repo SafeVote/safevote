@@ -3,7 +3,7 @@
 **Status — partially implemented draft.** The developer rehearsal (`make dev`),
 [local test elections](../organizer.md#run-a-complete-format-2-test-election)
 and default `safevote` executable use the Format 2 integer profile.
-The older hosted service and container still use [`sv-box-1`](../box-wire.md)
+The older hosted service still uses [`sv-box-1`](../box-wire.md)
 through `safevote-reference`. See the [cutover plan](../open-work.md#replace-format-1).
 
 | Draft capability | Current boundary |

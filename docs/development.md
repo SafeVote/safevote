@@ -26,7 +26,13 @@ Use `make hosted-format2-test` for the service and HTTP role checks. Set `PG_BIN
 
 Run `make hosted-format2-browser-test` for two PostgreSQL journeys. The [separate sites](../tests/format2-origins.ts) use the real organizer sign-up page and two Chromium virtual passkeys. One organizer enters a custom question and ballot styles on a phone-sized dashboard, reviews the election and approves it. The test restarts the organizer service and reopens the approval journal before enrolling. The voter uses a separate browser, downloads signing requests and imports signatures from temporary test devices. The registrar replaces a key. The operator must review the new record after a stale close. Native Lean checks both receipts and the dashboard totals against the downloaded tally. Use `SV_ENGINE=webkit make hosted-format2-browser-test` for a WebKit voter. Both runs need Chromium for organizer passkeys. The second journey uses the guided rehearsal, shuts the service down, opens a new pool, disables every signing callback and compares both signed artifacts byte for byte. This tests recovery of a completed election. It does not recover a browser draft or the private keys of an unfinished election.
 
-Use [`make poll-image-test`](../deploy/container/README.md#format-2-poll-image) on Linux with a local Docker Engine to exercise the poll image. The standard PostgreSQL poll test runs directly on the host.
+### Run the poll with Docker Compose
+
+On Linux with a local Docker Engine and Compose v2, run [`make stack`](../deploy/container/README.md) for an interactive Format 2 election. Compose starts an isolated PostgreSQL 17 database. An owner provisions the schema and grants before the poll image starts with a restricted writer.
+
+Keep the terminal open. Use the two loopback addresses it prints and follow the [two-account passkey steps](organizer.md#run-a-complete-format-2-test-election). Use fictional data. Save the receipts and final record outside the private working directory under `/tmp` before typing `quit`. The launcher removes that directory and the containers on exit.
+
+Run `make stack-test` for the end-to-end Chromium check with Compose. To test the poll image against a temporary PostgreSQL cluster on the host, use `make poll-image-test`.
 
 ## Which executable to use
 
@@ -39,6 +45,7 @@ Use `make build` for the full development suite. It adds the signature driver, t
 | Command | What it does | What it stores |
 | --- | --- | --- |
 | `make dev` | Build native Lean and the format 2 browser workers, then start the [guided rehearsal](../scripts/dev/) on a random loopback port. Use the complete URL printed in the terminal. | Fresh roles and SQLite files under the OS temporary directory. Stop with Ctrl-C to clean up. |
+| [`make stack`](#run-the-poll-with-docker-compose) | Run the Format 2 organizer and voter sites with PostgreSQL 17 on Linux. | Temporary containers and a private directory under `/tmp`, removed on exit. |
 | `make verify` | Run native Lean on the [format 2 example](../examples/sv2/rehearsal/) and match both saved receipts. Requires Node, with no service or npm packages. | Lean artifacts under `.lake/`. |
 | `make web` | Build all four Format 2 interfaces without starting a service. Run the individual targets below for faster iteration. | The [builder](../scripts/build-current-web.ts) clears `build/web/`, `build/format2-voter/` and `build/organizer-review/` first. |
 | `make dev-web` | Build the guided rehearsal. | `build/web/scripts/dev/` |
@@ -61,7 +68,7 @@ Use `make build` for the full development suite. It adds the signature driver, t
 | `make format` | Rewrite TypeScript and CSS in the project style with oxfmt. | Changes tracked source files in place. |
 | `make lint` | Run type-aware oxlint with warnings treated as errors. | Nothing. |
 
-On first use each Make target installs its own pinned npm dependencies with install scripts disabled. Subsequent runs reuse them until the manifest or lock changes. For a clean reinstall remove only the applicable `node_modules/.safevote-stamp` and rerun the target. Use `make help` to list common commands. A [container stack and development container](../deploy/container/README.md) package the same toolchain. CI builds the image and rehearses the default services. The rehearsal includes the hosted profile. The development container still needs its own build check.
+On first use each Make target installs its own pinned npm dependencies with install scripts disabled. Subsequent runs reuse them until the manifest or lock changes. For a clean reinstall remove only the applicable `node_modules/.safevote-stamp` and rerun the target. Use `make help` to list common commands.
 
 The developer service gives its link holder control of one temporary election. Never expose the port, share the URL or supply personal data. Start a new rehearsal to generate fresh keys. A forced termination can leave temporary data behind. The development clock and co-located role keys are deliberately isolated from normal intake.
 

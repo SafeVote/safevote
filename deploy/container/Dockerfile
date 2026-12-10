@@ -2,14 +2,12 @@
 #
 # SafeVote local rehearsal image. SYNTHETIC DATA ONLY.
 #
-# The runtime stage is built and rehearsed by .github/workflows/container.yml
-# on Linux x86-64. The dev stage has never been built. Every command mirrors
-# the Makefile, scripts/doctor.sh and .github/workflows/ci.yml. See README.md
-# in this directory.
+# The poll uses the ordinary writer login. The one-shot provision target
+# installs the schema and grants from a separate owner connection.
 #
 # Build from the repository root:
 #   docker build --target poll -f deploy/container/Dockerfile -t safevote-poll:local .
-#   docker build --target runtime -f deploy/container/Dockerfile -t safevote-rehearsal:local .
+#   docker build --target provision -f deploy/container/Dockerfile -t safevote-provision:local .
 #
 # The browser and verifier use the same pinned Lean sources. Compiler
 # checkouts and the WASI SDK stay out of the rehearsal runtime.
@@ -87,6 +85,29 @@ RUN --mount=type=bind,from=reactors,source=/src/build/wasm,target=/app/build/was
  && node scripts/package-poll.ts /poll \
  && chmod -R a+rX,go-w /poll
 
+# --- One-shot schema setup with the same locked pg dependency as the poll ----
+FROM nodebase AS provision
+LABEL org.opencontainers.image.title="SafeVote local Format 2 PostgreSQL setup" \
+      org.opencontainers.image.description="Research prototype. Synthetic data only. Not for a real election." \
+      org.safevote.data="synthetic-only"
+WORKDIR /app
+COPY --from=pollpackage /poll/LICENSE /poll/package.json ./
+COPY --from=pollpackage /poll/deploy/package.json ./deploy/
+COPY --from=pollpackage /poll/deploy/node_modules ./deploy/node_modules
+COPY --from=pollpackage /poll/deploy/postgres/format2.ts /poll/deploy/postgres/poll-config.ts ./deploy/postgres/
+# The PostgreSQL adapter imports the recording coordinator at module load.
+COPY --from=pollpackage /poll/remote/fields.ts ./remote/
+COPY --from=pollpackage /poll/remote/format2/coordinator.ts /poll/remote/format2/recording.ts \
+    /poll/remote/format2/finalize.ts /poll/remote/format2/close.ts /poll/remote/format2/sum.ts ./remote/format2/
+# Only this image receives the owner command and migration.
+COPY --from=pollpackage /app/deploy/postgres/002_format2.sql /app/deploy/postgres/provision-poll.ts ./deploy/postgres/
+USER node
+RUN test ! -w /app && test -r deploy/postgres/002_format2.sql \
+ && test -r deploy/postgres/provision-poll.ts \
+ && cd deploy && node --input-type=module -e 'import { Pool } from "pg"; import "./postgres/format2.ts"; import "./postgres/poll-config.ts"'
+CMD ["node", "/app/deploy/postgres/provision-poll.ts"]
+
+# --- Interactive poll with a private working directory -----------------------
 FROM nodebase AS poll
 LABEL org.opencontainers.image.title="SafeVote local Format 2 PostgreSQL poll" \
       org.opencontainers.image.description="Research prototype. Synthetic data only. Not for a real election." \
@@ -105,62 +126,6 @@ RUN --mount=type=bind,from=lean,source=/src/examples/sv2/rehearsal,target=/examp
       "$(cat /example/definition.txt)" "$(cat /example/election.txt)" \
       < /example/record.svt > /dev/null
 CMD ["node", "/app/scripts/dev/organizer-review.ts", "--vote", "--postgres"]
-
-# --- Only the older Compose runtime needs the reference CLI and HACL* --------
-FROM reactors AS browser
-COPY ReferenceMain.lean ReconcileMain.lean SafeVote.lean ./
-RUN lake build SafeVote safevote-reference
-COPY --from=nodebase /usr/local/bin/node /usr/local/bin/node
-COPY package.json ./
-COPY tests/helpers.ts ./tests/helpers.ts
-RUN python3 wasm/build.py --fetch --hacl-web
-
-# --- Browser assets and service packages: `make legacy-web hosted-install` ----------
-FROM webtools AS web
-COPY remote/organizer/package.json remote/organizer/package-lock.json remote/organizer/
-RUN npm ci --prefix remote/organizer --ignore-scripts --no-audit --no-fund
-COPY remote/federation/package.json remote/federation/package-lock.json remote/federation/
-RUN npm ci --prefix remote/federation --ignore-scripts --no-audit --no-fund
-COPY deploy/package.json deploy/package-lock.json deploy/
-RUN npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
-COPY . .
-# Mount only this build's checked reactor and notices. No SDK or compiler
-# checkout is copied into the web stage or shipped in the runtime image.
-RUN --mount=type=bind,from=browser,source=/src/build/wasm-hacl,target=/reactor \
-    --mount=type=bind,from=browser,source=/src/build/wasm,target=/app/build/wasm \
-    node scripts/build-web.ts --wasm-hacl /reactor/safevote.wasm \
-      --sha256 "$(cat /reactor/safevote.wasm.sha256)" \
- && node tests/test_integrity.ts --legacy
-# Build tools are not needed to run a service. The three service package trees stay.
-RUN rm -rf node_modules
-
-# --- Runtime -----------------------------------------------------------------
-FROM ${NODE_IMAGE} AS runtime
-LABEL org.opencontainers.image.title="SafeVote local rehearsal" \
-      org.opencontainers.image.description="Research prototype. Synthetic data only. Not for a real election." \
-      org.safevote.data="synthetic-only"
-# OpenSSL creates throwaway certificates for the optional hosted profile.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates openssl \
- && rm -rf /var/lib/apt/lists/*
-WORKDIR /app
-COPY --from=web /app /app
-COPY --from=lean /src/.lake/build/bin/safevote /app/.lake/build/bin/safevote
-# Only the old Compose routes still need this separate executable.
-COPY --from=browser /src/.lake/build/bin/safevote-reference /app/.lake/build/bin/safevote-reference
-# Exercise the runtime executable and Node client against both receipts.
-RUN node scripts/verify-example.ts \
- && mkdir -p /data /public /archive && chown node:node /data /public /archive
-# Application files stay owned by root and read-only to the service user.
-# All state goes to /data. The hosted profile also uses /public for its public
-# inputs and /archive for the ballots its stand-in archive retains.
-# Run with a read-only root filesystem and a tmpfs /tmp.
-USER node
-VOLUME ["/data"]
-# Checks nothing and succeeds unless SV_HEALTH_PORT names a loopback HTTP port.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD ["node", "deploy/container/healthcheck.ts"]
-CMD ["node", "-e", "console.log('SafeVote rehearsal image. Synthetic data only. See deploy/container/README.md.')"]
 
 # --- Contributor toolchain for .devcontainer ---------------------------------
 FROM ${NODE_IMAGE} AS dev

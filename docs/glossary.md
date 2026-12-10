@@ -40,7 +40,7 @@ Plain definitions of the words used across SafeVote. The first three sections de
 
 | Term | Meaning |
 | --- | --- |
-| **Public ballot box** (`sv-box-1`, "the box") | The older profile used by the hosted service and container. Replacement is publicly checkable: anyone can recompute which revision counted for each key. The cost is that revisions and timing for each pseudonymous key are public. [Remote ballot box](remote-box.md) |
+| **Public ballot box** (`sv-box-1`, "the box") | The original profile used by the legacy hosted service. Replacement is publicly checkable: anyone can recompute which revision counted for each key. The cost is that revisions and timing for each pseudonymous key are public. [Remote ballot box](remote-box.md) |
 | **Format 2** (`sv2`) | The developer rehearsal, local test elections and default `safevote` verifier implement the integer sum path of the [draft specification](spec/README.md). [Sample election and receipts](../examples/sv2/rehearsal/) |
 
 ## Format 2 draft terms

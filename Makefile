@@ -159,6 +159,7 @@ hosted-install: remote/organizer/node_modules/.safevote-stamp remote/federation/
 .PHONY: hosted-format2-test
 hosted-format2-test: poll-cli hosted-install
 	node tests/test_poll_options.ts
+	./deploy/test-postgres.sh deploy/postgres/test-bootstrap.ts
 	./deploy/test-postgres.sh deploy/postgres/test-provision-poll.ts
 	./deploy/test-postgres.sh deploy/postgres/test-poll-store.ts
 	node tests/test_format2_assignments.ts
@@ -185,7 +186,6 @@ hosted-test: build legacy-web hosted-install hosted-format2-test
 	node tests/test_organizer.ts
 	node tests/test_federation.ts
 	node deploy/test-aws.ts
-	node deploy/container/test.ts
 	./deploy/test-postgres.sh
 	./deploy/test-postgres.sh deploy/postgres/test-admission.ts
 	./deploy/test-postgres.sh deploy/test-ingress.ts
@@ -361,7 +361,7 @@ help:
 	  'make organizer  Start the older Format 1 practice workspace' \
 	  'make poll-image       Build the standalone Format 2 PostgreSQL image' \
 	  'make poll-image-test  Run the packaged election end to end in Docker on Linux' \
-	  'make stack      Start the Format 1 container rehearsal' \
+	  'make stack      Run a disposable Format 2 poll in Compose' \
 	  'make wasm-dev   Run the rehearsal with Lean WebAssembly in the browser' \
 	  'make wasm-test  Check browser Lean in Chromium and WebKit' \
 	  'make wasm-profile  Attribute core time on a fixed public example' \
@@ -551,7 +551,7 @@ review-election: poll-cli review-web remote/organizer/node_modules/.safevote-sta
 organizer: doctor legacy-web remote/organizer/node_modules/.safevote-stamp
 	node remote/organizer/start.ts
 
-.PHONY: publish-test stack stack-down
+.PHONY: publish-test stack stack-test
 publish-test:
 	node publication/test.ts
 
@@ -564,12 +564,12 @@ poll-image:
 poll-image-test: poll-image poll-cli receipt browser-install deploy/node_modules/.safevote-stamp
 	./deploy/test-postgres.sh deploy/postgres/test-poll.ts --container
 
-# Container rehearsal. CI runs the default services. See deploy/container/README.md.
+# Docker Compose runs the same poll against its own isolated PostgreSQL service.
 stack:
-	docker compose -f deploy/container/compose.yaml up --build
+	./deploy/container/stack.sh
 
-stack-down:
-	docker compose -f deploy/container/compose.yaml --profile hosted --profile hosted-aws --profile hosted-cast --profile hosted-close --profile cast --profile close down -v
+stack-test: poll-cli receipt browser-install
+	./deploy/container/stack.sh --test
 
 .PHONY: benchmark dev-test
 TALLY_SIZES ?= 4

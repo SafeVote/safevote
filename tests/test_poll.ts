@@ -24,14 +24,17 @@ import { copyPollFiles } from "../scripts/package-poll.ts";
 import { launchChromium, type Page } from "./browser.ts";
 import { checkReceipts } from "./format2-browser-voter.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
+import { pollCompose } from "./poll-compose.ts";
 import { pollContainer } from "./poll-container.ts";
 import { virtualPasskey } from "./virtual-passkey.ts";
 
 const postgres = process.argv[2] === "--postgres";
-const container = process.argv[3] === "--container";
+const mode = process.argv[3];
+const launch =
+  mode === "--compose" ? pollCompose : mode === "--container" ? pollContainer : undefined;
 assert.deepEqual(
   process.argv.slice(2),
-  container ? ["--postgres", "--container"] : postgres ? ["--postgres"] : [],
+  launch ? ["--postgres", mode] : postgres ? ["--postgres"] : [],
 );
 const socket = process.env["SV_POLL_SOCKET"] ?? "";
 if (postgres) {
@@ -42,7 +45,7 @@ if (postgres) {
 const cwd = mkdtempSync(join(postgres ? socket : tmpdir(), "sv-poll-"));
 // Exercise the same PostgreSQL package as the standalone poll. Only
 // the SQLite control run may link to the checkout's build and dependencies.
-const image = container ? pollContainer(socket, cwd) : undefined;
+const image = launch?.(socket, cwd);
 const root = image?.root ?? join(cwd, "app");
 const runner = image ? "docker" : process.execPath;
 if (postgres) {
@@ -200,6 +203,19 @@ try {
   assert.match(site, /^http:\/\/127\.0\.0\.1:\d+$/);
   const voter = await browser.newPage();
   voter.setDefaultTimeout(90000);
+  // Reach the published listeners with the other site's Host or Origin.
+  // Playwright's request context can set headers that page scripts cannot.
+  for (const [target, other, path, error] of [
+    [origin, site, "/manage/api/finish", "wrong-origin"],
+    [site, origin, "/api/head", "unauthorized"],
+  ] as const) {
+    const wrongHost = await voter.request.get(target, { headers: { host: new URL(other).host } });
+    assert.equal(wrongHost.status(), 403);
+    assert.deepEqual(parse(await wrongHost.text()), { error: "wrong-host" });
+    const crossOrigin = await voter.request.post(target + path, { headers: { origin: other } });
+    assert.equal(crossOrigin.status(), 403);
+    assert.deepEqual(parse(await crossOrigin.text()), { error });
+  }
   async function restart() {
     send("restart");
     assert.equal(await valueAfter("Poll reopened"), site);

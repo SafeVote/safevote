@@ -7,6 +7,19 @@ import { basename, join } from "node:path";
 
 const image = "safevote-poll:local";
 
+export function copyPollImage(socket: string): string {
+  // Inspect the actual package and run its verifier on the host, outside
+  // the mounted working directory. The poll itself runs from the image.
+  const root = join(socket, "app");
+  const id = execFileSync("docker", ["create", "--pull=never", image], { encoding: "utf8" }).trim();
+  try {
+    execFileSync("docker", ["cp", id + ":/app", root]);
+  } finally {
+    execFileSync("docker", ["rm", "-v", id]);
+  }
+  return root;
+}
+
 export function pollContainer(
   socket: string,
   cwd: string,
@@ -23,16 +36,7 @@ export function pollContainer(
   const file = join(socket, ".s.PGSQL.5432");
   assert(lstatSync(file).isSocket());
 
-  // Inspect the actual package and run its verifier on the host, outside
-  // the mounted working directory. The poll itself runs from the image.
-  const root = join(socket, "app");
-  const id = execFileSync("docker", ["create", "--pull=never", image], { encoding: "utf8" }).trim();
-  try {
-    execFileSync("docker", ["cp", id + ":/app", root]);
-  } finally {
-    execFileSync("docker", ["rm", "-v", id]);
-  }
-
+  const root = copyPollImage(socket);
   const name = "safevote-" + basename(cwd);
   const run = [
     "run",

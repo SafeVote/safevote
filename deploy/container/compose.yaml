@@ -1,441 +1,84 @@
-# SafeVote local rehearsal stack. SYNTHETIC DATA ONLY. Not for a real election.
-#
-# The default services and the "hosted" profile are rehearsed by
-# .github/workflows/container.yml. The "hosted-aws" profile has never been
-# started. Read README.md in this directory before relying on any part of it.
-#
-#   docker compose -f deploy/container/compose.yaml up --build
-#
-# Default services: a synthetic election, the organizer portal on
-# http://localhost:9090 and the local voter service on http://localhost:8080.
-# The optional "hosted" profile adds two PostgreSQL servers, the hosted
-# ingress on https://localhost:8443 and a stand-in for the signer and archive
-# that the hosted design keeps in AWS. See README.md.
-#
-# Every published port binds the host's loopback address. The host ports must
-# stay equal to the container ports because the services check the Host header.
-# All secrets are generated into named volumes at first start. None is in the
-# image, in this file or in the repository.
-
-name: safevote-rehearsal
-
-x-safevote: &safevote
-  image: safevote-rehearsal:local
-  build:
-    context: ../..
-    dockerfile: deploy/container/Dockerfile
-    target: runtime
-  init: true
+# Use make stack. The wrapper chooses fresh names and one-use credentials.
+x-service: &service
   read_only: true
-  tmpfs:
-    - /tmp
-  cap_drop:
-    - ALL
-  security_opt:
-    - no-new-privileges:true
-  labels:
-    org.safevote.data: synthetic-only
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: [/tmp]
+  volumes:
+    - socket:/var/run/postgresql:ro
+  entrypoint:
+    - /bin/sh
+    - -ec
+    - |
+      PGPASSWORD=$$(cat /run/secrets/password)
+      export PGPASSWORD
+      exec "$$@"
+    - safevote
 
-x-hosted-environment: &hosted-environment
-  SV_CA_FILE: /secrets/ca.pem
-  SV_AUTHORITY_CA_FILE: /secrets/ca.pem
-  SV_WRITER_TOKEN_FILE: /secrets/writer-token
+x-connection: &connection
+  SV_POLL_DATABASE: sv_poll_db
+  SV_POLL_SOCKET: /var/run/postgresql
+  SV_POLL_USER: sv_poll
 
 services:
-  # One-shot. Creates a co-located synthetic election with three practice
-  # voters, as `node remote/cli.ts init` does. All role keys share one volume.
-  election:
-    <<: *safevote
-    restart: "no"
+  postgres:
+    image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    network_mode: none
+    command: ["postgres", "-c", "listen_addresses=", "-c", "password_encryption=scram-sha-256"]
     environment:
-      SV_REHEARSAL_SECONDS: ${SV_REHEARSAL_SECONDS:-3600}
-    command:
-      - sh
-      - -c
-      - >-
-        test -e /data/rehearsal/public/fingerprint.txt
-        || node remote/cli.ts init /data/rehearsal "$$SV_REHEARSAL_SECONDS"
+      POSTGRES_PASSWORD_FILE: /run/secrets/bootstrap
+    secrets: [bootstrap, owner, writer]
     volumes:
-      - rehearsal:/data
+      - socket:/var/run/postgresql
+      - database:/var/lib/postgresql/data
+      - ./init-poll.sh:/docker-entrypoint-initdb.d/init-poll.sh:ro
+    healthcheck:
+      # pg_isready alone also succeeds during the image's temporary init server.
+      test: ["CMD-SHELL", "test \"$$(head -1 /var/lib/postgresql/data/postmaster.pid)\" = 1 && pg_isready -q -h /var/run/postgresql -U sv_poll -d sv_poll_db"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
 
-  # Organizer and voter registration portal: `make organizer`.
-  organizer:
-    <<: *safevote
-    restart: unless-stopped
-    environment:
-      SV_HEALTH_PORT: "9090"
-    command:
-      - node
-      - deploy/container/expose.ts
-      - "9090"
-      - --
-      - node
-      - remote/organizer/start.ts
-      - /data/organizer
-      - "9090"
-    ports:
-      - "127.0.0.1:9090:9090"
-    volumes:
-      - organizer:/data
-
-  # Local voter service on SQLite: `node remote/cli.ts serve`.
-  voter:
-    <<: *safevote
-    restart: unless-stopped
-    depends_on:
-      election:
-        condition: service_completed_successfully
-    environment:
-      SV_HEALTH_PORT: "8080"
-      SAFEVOTE_ORGANIZER_URL: http://localhost:9090
-    command:
-      - node
-      - deploy/container/expose.ts
-      - "8080"
-      - --
-      - node
-      - remote/cli.ts
-      - serve
-      - /data/rehearsal/intake
-      - "8080"
-    ports:
-      - "127.0.0.1:8080:8080"
-    volumes:
-      - rehearsal:/data
-
-  # Run after the voting window: docker compose ... run --rm finish
-  # Freezes, witnesses, seals, decrypts, tallies and publishes the local record.
-  finish:
-    <<: *safevote
-    profiles:
-      - close
-    restart: "no"
-    command:
-      - node
-      - remote/cli.ts
-      - finish
-      - /data/rehearsal
-    volumes:
-      - rehearsal:/data
-
-  # One practice ballot from the command line, cast the way a voter's browser
-  # casts it. Shares the voter service's network, so http://localhost:8080 is
-  # the origin that service expects. Add a voter number to the command to cast
-  # for another practice voter.
-  cast:
-    <<: *safevote
-    profiles:
-      - cast
-    restart: "no"
-    network_mode: service:voter
-    command:
-      - node
-      - deploy/container/cast.ts
-      - /data/rehearsal
-      - http://localhost:8080
-    volumes:
-      - rehearsal:/data:ro
-
-  # ---- Optional hosted profile: docker compose ... --profile hosted up ------
-
-  # One-shot, as root. Generates passwords, a throwaway CA, server certificates
-  # and the writer token, then hands each service only its own files.
-  hosted-secrets:
-    image: safevote-rehearsal:local
+  provision:
+    <<: *service
     build:
       context: ../..
       dockerfile: deploy/container/Dockerfile
-      target: runtime
-    profiles:
-      - hosted
-    restart: "no"
-    user: "0:0"
-    read_only: true
-    tmpfs:
-      - /tmp
-    security_opt:
-      - no-new-privileges:true
-    labels:
-      org.safevote.data: synthetic-only
-    command:
-      - sh
-      - deploy/container/hosted-init.sh
-    volumes:
-      - secrets-admin:/secrets/admin
-      - secrets-ingress:/secrets/ingress
-      - secrets-worker:/secrets/worker
-      - secrets-primary:/secrets/primary
-      - secrets-authority:/secrets/authority
-
-  # Ballot writer. Reachable only on the stack's private network.
-  postgres:
-    image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
-    profiles:
-      - hosted
-    restart: unless-stopped
-    depends_on:
-      hosted-secrets:
-        condition: service_completed_successfully
+      target: provision
+    network_mode: none
     environment:
-      POSTGRES_USER: sv_owner
-      POSTGRES_DB: safevote
-      POSTGRES_PASSWORD_FILE: /tls/owner-password
-    command:
-      - postgres
-      - -c
-      - ssl=on
-      - -c
-      - ssl_cert_file=/tls/server.pem
-      - -c
-      - ssl_key_file=/tls/server-key.pem
-      # Statement text only, never a parameter. Off unless SV_REHEARSAL_SQL_LOG is set.
-      - -c
-      - log_statement=${SV_REHEARSAL_SQL_LOG:-none}
-      - -c
-      - log_parameter_max_length=0
-    healthcheck:
-      test: ["CMD", "pg_isready", "-U", "sv_owner", "-d", "safevote"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-    volumes:
-      - secrets-primary:/tls:ro
-      - postgres-primary:/var/lib/postgresql/data
+      <<: *connection
+      SV_POLL_OWNER: sv_poll_owner
+    secrets:
+      - source: owner
+        target: password
+    command: ["node", "/app/deploy/postgres/provision-poll.ts"]
 
-  # Separate writer authority. A second server, never a replica of the first.
-  authority:
-    image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
-    profiles:
-      - hosted
-    restart: unless-stopped
-    depends_on:
-      hosted-secrets:
-        condition: service_completed_successfully
-    environment:
-      POSTGRES_USER: sv_gate_owner
-      POSTGRES_DB: authority
-      POSTGRES_PASSWORD_FILE: /tls/owner-password
-    command:
-      - postgres
-      - -c
-      - ssl=on
-      - -c
-      - ssl_cert_file=/tls/server.pem
-      - -c
-      - ssl_key_file=/tls/server-key.pem
-      # Statement text only, never a parameter. Off unless SV_REHEARSAL_SQL_LOG is set.
-      - -c
-      - log_statement=${SV_REHEARSAL_SQL_LOG:-none}
-      - -c
-      - log_parameter_max_length=0
-    healthcheck:
-      test: ["CMD", "pg_isready", "-U", "sv_gate_owner", "-d", "authority"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-    volumes:
-      - secrets-authority:/tls:ro
-      - postgres-authority:/var/lib/postgresql/data
-
-  # One-shot, as root so it can read the admin secrets. Installs both schemas,
-  # creates the six service logins and applies the grant files.
-  hosted-schema:
-    image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
-    profiles:
-      - hosted
-    restart: "no"
-    user: "0:0"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      authority:
-        condition: service_healthy
-    entrypoint:
-      - sh
-      - /scripts/hosted-schema.sh
-    volumes:
-      - secrets-admin:/secrets:ro
-      - ../postgres:/sql:ro
-      - ./hosted-schema.sh:/scripts/hosted-schema.sh:ro
-
-  # One-shot, with both owner logins. Binds the writer in the authority, loads
-  # the election and roll, and copies the public inputs to their own volume.
-  hosted-provision:
-    <<: *safevote
-    profiles:
-      - hosted
-    restart: "no"
-    depends_on:
-      election:
-        condition: service_completed_successfully
-      hosted-schema:
-        condition: service_completed_successfully
-    environment:
-      <<: *hosted-environment
-    command:
-      - sh
-      - -ec
-      - |
-        test -e /public/provisioned && exit 0
-        SV_ELECTION_PIN="$$(cat /data/rehearsal/public/fingerprint.txt)"
-        export SV_ELECTION_PIN
-        test -e /public/election.json || cp /data/rehearsal/intake/election.json /public/election.json
-        test -e /public/roll.json || cp /data/rehearsal/intake/roll.json /public/roll.json
-        test -e /public/fingerprint.txt || cp /data/rehearsal/public/fingerprint.txt /public/fingerprint.txt
-        test -e /public/ca.pem || cp /secrets/ca.pem /public/ca.pem
-        SV_AUTHORITY_DATABASE_URL_FILE=/secrets/url-sv_gate_owner node deploy/recovery.ts init /public
-        SV_DATABASE_URL_FILE=/secrets/url-sv_owner node deploy/worker.ts provision /public
-        touch /public/provisioned
-    volumes:
-      - rehearsal:/data:ro
-      - hosted-public:/public
-      - secrets-admin:/secrets:ro
-
-  # Hosted voter ingress with the restricted intake login: deploy/serve.ts.
-  # Returns "pending" for a return until the archive service has retained it.
-  ingress:
-    <<: *safevote
-    profiles:
-      - hosted
-    restart: unless-stopped
-    depends_on:
-      hosted-provision:
-        condition: service_completed_successfully
-    environment:
-      <<: *hosted-environment
-      SV_DATABASE_URL_FILE: /secrets/url-sv_in
-      SV_AUTHORITY_DATABASE_URL_FILE: /secrets/url-sv_gate_in
-      PORT: "8443"
-      SAFEVOTE_ORGANIZER_URL: http://localhost:9090
-    command:
-      - sh
-      - -ec
-      - |
-        SV_ELECTION_PIN="$$(cat /public/fingerprint.txt)"
-        export SV_ELECTION_PIN
-        exec node deploy/serve.ts /public /secrets/tls.json
-    healthcheck:
-      disable: true
-    ports:
-      - "127.0.0.1:8443:8443"
-    volumes:
-      - hosted-public:/public:ro
-      - secrets-ingress:/secrets:ro
-
-  # Stand-in for the KMS signer and the S3 archive: deploy/container/hosted.ts.
-  # Signs each reserved ballot's receipt with the rehearsal's intake key file
-  # and retains the ballot in a directory. Rehearsal only. See README.md.
-  archive:
-    <<: *safevote
-    profiles:
-      - hosted
-    restart: unless-stopped
-    depends_on:
-      hosted-provision:
-        condition: service_completed_successfully
-    environment:
-      <<: *hosted-environment
-      SV_DATABASE_URL_FILE: /secrets/url-sv_archive
-      SV_AUTHORITY_DATABASE_URL_FILE: /secrets/url-sv_gate_archive
-    command:
-      - sh
-      - -ec
-      - |
-        SV_ELECTION_PIN="$$(cat /public/fingerprint.txt)"
-        export SV_ELECTION_PIN
-        exec node deploy/container/hosted.ts retain /public /data/rehearsal/intake/key.json /archive
-    healthcheck:
-      disable: true
-    volumes:
-      - hosted-public:/public:ro
-      - secrets-worker:/secrets:ro
-      - rehearsal:/data:ro
-      - hosted-archive:/archive
-
-  # The same practice ballot, sent to the hosted ingress over TLS. Waits up to
-  # a minute for the archive service to retain it, then verifies the receipt.
-  cast-hosted:
-    <<: *safevote
-    profiles:
-      - hosted-cast
-    restart: "no"
-    network_mode: service:ingress
-    environment:
-      NODE_EXTRA_CA_CERTS: /public/ca.pem
-    command:
-      - node
-      - deploy/container/cast.ts
-      - /data/rehearsal
-      - https://localhost:8443
-      - "1"
-      - "60"
-    volumes:
-      - rehearsal:/data:ro
-      - hosted-public:/public:ro
-
-  # One-shot close of the hosted rehearsal, after the deadline:
-  # deploy/container/hosted-finish.sh. Holds the close login and every role's
-  # key at once, which no real election may do.
-  hosted-finish:
-    <<: *safevote
-    profiles:
-      - hosted-close
-    restart: "no"
-    environment:
-      <<: *hosted-environment
-      SV_DATABASE_URL_FILE: /secrets/url-sv_close
-      SV_AUTHORITY_DATABASE_URL_FILE: /gate/url-sv_gate_in
-    command:
-      - sh
-      - deploy/container/hosted-finish.sh
-    volumes:
-      - rehearsal:/data
-      - hosted-public:/public
-      - hosted-archive:/archive:ro
-      - secrets-admin:/secrets:ro
-      - secrets-ingress:/gate:ro
-
-  # ---- Not runnable locally: docker compose ... --profile hosted-aws --------
-
-  # The production archive and signing worker: one bounded
-  # `deploy/worker.ts drain` batch. It signs with AWS KMS and retains to S3
-  # Object Lock only. It needs real AWS settings and an election whose intake
-  # key is that KMS key, so it cannot serve the synthetic election created
-  # above. The archive service stands in for it here. See README.md.
-  worker:
-    <<: *safevote
-    profiles:
-      - hosted-aws
-    restart: "no"
-    environment:
-      <<: *hosted-environment
-      SV_DATABASE_URL_FILE: /secrets/url-sv_archive
-      SV_AUTHORITY_DATABASE_URL_FILE: /secrets/url-sv_gate_archive
-      AWS_REGION: ${AWS_REGION:-}
-      SV_KEY_ARN: ${SV_KEY_ARN:-}
-      SV_ARCHIVE_BUCKET: ${SV_ARCHIVE_BUCKET:-}
-      SV_ARCHIVE_OWNER: ${SV_ARCHIVE_OWNER:-}
-      SV_RETAIN_UNTIL: ${SV_RETAIN_UNTIL:-}
-    command:
-      - sh
-      - -ec
-      - |
-        SV_ELECTION_PIN="$$(cat /public/fingerprint.txt)"
-        export SV_ELECTION_PIN
-        exec node deploy/worker.ts drain /public
-    volumes:
-      - hosted-public:/public:ro
-      - secrets-worker:/secrets:ro
+  poll:
+    <<: *service
+    image: safevote-poll:local
+    pull_policy: never
+    build:
+      context: ../..
+      dockerfile: deploy/container/Dockerfile
+      target: poll
+    # The organizer and voter listen only on Linux host loopback.
+    network_mode: host
+    user: "${SV_STACK_UID:?use make stack}:${SV_STACK_GID:?use make stack}"
+    environment: *connection
+    secrets:
+      - source: writer
+        target: password
+    command: ["node", "/app/scripts/dev/organizer-review.ts", "--vote", "--postgres"]
 
 volumes:
-  rehearsal:
-  organizer:
-  hosted-public:
-  hosted-archive:
-  postgres-primary:
-  postgres-authority:
-  secrets-admin:
-  secrets-ingress:
-  secrets-worker:
-  secrets-primary:
-  secrets-authority:
+  database:
+  socket:
+
+secrets:
+  bootstrap:
+    file: ${SV_STACK_DIR:?use make stack}/bootstrap
+  owner:
+    file: ${SV_STACK_DIR:?use make stack}/owner
+  writer:
+    file: ${SV_STACK_DIR:?use make stack}/writer
