@@ -653,4 +653,27 @@ theorem verify_sealed {shape : ContestShape} {budget : Budget} {ballot : Digest}
     rw [pre]
     exact accepted.check (preflight_member pre)
 
+
+/-- The constructor itself enforces the physical part limit and the
+    dimensions needed by the structural reader. No prior validation of
+    the supplied shape is assumed. -/
+theorem sealPart_bounds {shape : ContestShape} {budget : Budget} {ballot : Digest}
+    {key : Nat} {seed : Nonce.Seed} {marks : List Nat} {raw : Bytes}
+    (ok : sealPart shape budget ballot key seed marks = .ok raw) :
+    raw.size ≤ BallotPart.maxBytes ∧ 0 < shape.columns ∧ 0 < shape.bound ∧
+    0 < shape.votesAllowed ∧ shape.textCiphertexts = 0 := by
+  unfold sealPart at ok
+  obtain ⟨u, pre, ok⟩ := step_ok ok
+  unfold preflight at pre
+  obtain ⟨_, text, pre⟩ := step_ok pre
+  obtain ⟨_, dims, _⟩ := step_ok pre
+  simp [require] at text dims
+  split at ok
+  · obtain ⟨part, _, ok⟩ := step_ok ok
+    obtain ⟨_, size, ok⟩ := step_ok ok
+    cases ok
+    simp [require] at size
+    exact ⟨size, dims.1, dims.2.1, dims.2.2.1, text⟩
+  · cases ok
+
 end SafeVote.Format2.ContestProof

@@ -351,6 +351,10 @@ The caller supplies the verified group key, ballot context and contest shape.
   If binding succeeds, all group and proof checks succeed. If it fails,
   verification returns the same refusal. The proof uses injectivity of
   canonical CBOR on bounded values, without assuming injectivity of SHA-256.
+- [`withinNodes_encode`](../SafeVote/Cbor/NodeBounds.lean) proves the
+  allocation guard has enough fuel for every canonical value smaller than
+  2⁶⁴ bytes when given at least one node per array and leaf. Passing that
+  guard alone says nothing about validity. The decoder still runs.
 - `verify_bound` connects a successful part verification to canonical bytes,
   the committed digest, shape checks and the proof checker.
 
