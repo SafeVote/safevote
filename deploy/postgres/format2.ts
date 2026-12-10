@@ -33,17 +33,21 @@ async function transaction<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>
 /** Migration owner only. Grant access to one ordinary application login,
  * never all roles or all future functions in the schema. */
 export async function grantFormat2(owner: Pool, role: string): Promise<void> {
-  await transaction(owner, async (client) => {
-    const { rows } = await client.query<{ login: unknown }>(
-      `
+  await transaction(owner, (client) => grantFormat2InTransaction(client, role));
+}
+
+/** Use only on an owner connection inside the migration transaction. */
+export async function grantFormat2InTransaction(client: PoolClient, role: string): Promise<void> {
+  const { rows } = await client.query<{ login: unknown }>(
+    `
       SELECT pg_catalog.quote_ident(rolname) AS login FROM pg_catalog.pg_roles
       WHERE rolname::text=$1 AND rolcanlogin AND NOT rolsuper AND NOT rolbypassrls
         AND NOT pg_catalog.pg_has_role(oid, (SELECT nspowner FROM pg_catalog.pg_namespace WHERE nspname='sv_format2'), 'MEMBER')`,
-      [role],
-    );
-    const login = rows[0]?.login;
-    if (typeof login !== "string") throw Error("invalid-tenant");
-    await client.query(`
+    [role],
+  );
+  const login = rows[0]?.login;
+  if (typeof login !== "string") throw Error("invalid-tenant");
+  await client.query(`
       GRANT USAGE ON SCHEMA sv_format2 TO ${login};
       GRANT SELECT ON sv_format2.election,sv_format2.history,sv_format2.slots,
         sv_format2.frozen,sv_format2.journal TO ${login};
@@ -54,7 +58,6 @@ export async function grantFormat2(owner: Pool, role: string): Promise<void> {
         sv_format2.complete(text,text,integer,bytea,bytea,bytea,text,bytea),
         sv_format2.freeze(text,text,integer,text),
         sv_format2.save(text,text,text,bytea,bytea) TO ${login}`);
-  });
 }
 
 type Row = Record<string, unknown>;
