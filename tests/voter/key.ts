@@ -133,6 +133,10 @@ export const key: readonly Case[] = [
     // The service refuses, in words the catalogue has.
     await refusedWith((world) => world.refusal(403, "unknown-key"), "unknown-key");
     await refusedWith((world) => world.refusal(403, "status-expired"), "status-expired");
+    await refusedWith(
+      (world) => world.refusal(403, "invalid-status-proof"),
+      "invalid-status-proof",
+    );
     await refusedWith((world) => world.refusal(503, "busy"), "busy");
     await refusedWith(() => Error("connection"), "connection");
     // An answer that is neither a ballot with its receipt nor nothing.
@@ -155,7 +159,7 @@ export const key: readonly Case[] = [
       return world.reply(200, [[body, signature + "0"], receipt]);
     }, "invalid-status");
     // A refusal the catalogue has no words for falls back to the words for a key that did not open.
-    await refusedWith((world) => world.refusal(403, "invalid-status-proof"), "bad-key", 1);
+    await refusedWith((world) => world.refusal(403, "unrecognized-status-error"), "bad-key", 1);
   }),
 
   test("a receipt that does not belong to the voter's ballot is not shown when the key is opened", async (t) => {

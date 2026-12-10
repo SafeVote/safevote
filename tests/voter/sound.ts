@@ -60,6 +60,7 @@ const illFormed: readonly (readonly [State, RegExp])[] = [
   [{ ...samples.receipt, savedAs: "receipt.json" }, /a receipt that is saved/],
   [{ ...samples.receipt, markNew: true }, /only a returning voter/],
   [{ ...samples.resultCounted, saveReceipt: true }, /does not dispute/],
+  [{ ...samples.resultCounted, savedAs: "receipt.json" }, /unavailable receipt/],
   [{ ...samples.backup, unsaved: "files" }, /does not fit the files/],
   [Object.assign({}, samples.home, { extra: 1 }), /extra is no field/],
 ];
@@ -256,6 +257,10 @@ const arises: Readonly<Record<ErrorCode, Arises>> = {
       await run.send({ type: "result.check", code: cedar.pin, receipt: null, record: null });
       return run;
     },
+  },
+  "invalid-status-proof": {
+    where: { as: "failure", screen: "unlock", intent: "key.open" },
+    bring: statusAnswers((world) => world.refusal(403, "invalid-status-proof")),
   },
   "status-expired": {
     where: { as: "failure", screen: "unlock", intent: "key.open" },

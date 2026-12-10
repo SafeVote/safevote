@@ -4,7 +4,7 @@ import { i18n } from "../../../ui/i18n/voter.ts";
 import { choiceName } from "../format.ts";
 import type { On, Tally } from "../logic/state.ts";
 import { Callout, CodeText, Totals } from "../parts.tsx";
-import { Actions, Desk, Do } from "./desk.tsx";
+import { Actions, Desk, Do, SavedAs } from "./desk.tsx";
 
 const { t } = i18n;
 
@@ -29,9 +29,14 @@ export function Result(props: { state: On<"result"> }): JSX.Element {
         <Show when={props.state.saveReceipt}>
           <Actions>
             <Do kind="secondary" intent={{ type: "receipt.save" }}>
-              {t("result.saveReceipt")}
+              {props.state.savedAs === null ? t("result.saveReceipt") : t("receipt.saveAgain")}
             </Do>
           </Actions>
+          <output id="saved" class="saved">
+            <Show when={props.state.savedAs} keyed>
+              {(file) => <SavedAs words={t("receipt.saved", { file })} />}
+            </Show>
+          </output>
         </Show>
       </Show>
       <h2>{props.state.election}</h2>

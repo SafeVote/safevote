@@ -399,6 +399,7 @@ export const count: readonly Case[] = [
       run.world.disputes.set(receipts[1][3], outcome);
       await check(run, { receipt: receiptFile(run.world, receipts[1]) });
       const disputed = run.on("result");
+      assert.equal(disputed.savedAs, null);
       assert.deepEqual(
         { outcome: disputed.outcome, saveReceipt: disputed.saveReceipt },
         { outcome, saveReceipt: true },
@@ -412,7 +413,12 @@ export const count: readonly Case[] = [
         { outcome: again.outcome, saveReceipt: again.saveReceipt, visit: again.visit },
         { outcome, saveReceipt: true, visit: disputed.visit + 2 },
       );
+      assert.equal(again.savedAs, null);
       await run.send({ type: "receipt.save" });
+      assert.equal(run.on("result").savedAs, "receipt-1.saved");
+      assert.equal(run.on("result").visit, again.visit);
+      await run.send({ type: "receipt.save" });
+      assert.equal(run.on("result").savedAs, "receipt-2.saved");
       assert.deepEqual(run.world.handed.at(-1)?.file, {
         kind: "receipt",
         election: cedar.title,

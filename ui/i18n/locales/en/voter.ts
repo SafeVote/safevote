@@ -93,7 +93,10 @@ export const en = {
     "This browser can’t keep a copy of your ballot to send again. Allow site storage or use another browser before you vote.",
   "error.record":
     "The election record failed a check. We can’t confirm this count. Keep your receipt and the original record and contact the organizer.",
-  "error.status-expired": "Check the time on your device, then open your ballot again.",
+  "error.status-expired":
+    "The request to check your ballot expired. Check the date and time on your device, then try again.",
+  "error.invalid-status-proof":
+    "The election service couldn’t verify the request to check your ballot. Try again. If this keeps happening, contact the organizer.",
   "error.invalid-status":
     "We couldn’t confirm the ballot this voting key sent before. Keep any receipt you saved and contact the organizer.",
   "error.key-file":

@@ -517,6 +517,7 @@ export const resultCounted: On<"result"> = {
   step: null,
   outcome: "counted",
   saveReceipt: false,
+  savedAs: null,
   election,
   voters: 3,
   ballots: 4,
@@ -541,6 +542,9 @@ export const resultOutsideClose: On<"result"> = {
   outcome: "outside-close",
   saveReceipt: true,
 };
+
+/** The voter downloaded the disputed receipt to keep for the organizer. */
+export const resultSaved: On<"result"> = { ...resultOutsideClose, savedAs: receiptFile };
 
 /** The record holds a different ballot in the place the receipt names. */
 export const resultSlotConflict: On<"result"> = {

@@ -9,6 +9,7 @@ import type { Browser, Page, Route } from "playwright-core";
 import { choiceName } from "../remote/client/format.ts";
 import { setup, witness, seal, decrypt, tally, publish } from "../remote/operations.ts";
 import { serve } from "../remote/server.ts";
+import { B, read, signature } from "../remote/shared.ts";
 import type { Served } from "../remote/server.ts";
 import { createI18n, pseudoLocale } from "../ui/i18n/index.ts";
 import { en as voterMessages } from "../ui/i18n/locales/en/voter.ts";
@@ -426,6 +427,30 @@ try {
   assert.equal(await page.locator("#problems").count(), 0);
   await shot("unlock");
   await page.fill("#pass", passphrase);
+  // The key opened. Sign a stale request once, then a request whose nonce changes in transit.
+  // The real service distinguishes these refusals. Neither means the passphrase was wrong.
+  await page.evaluate(() => {
+    const sign = SafeVoteBox.statusRequest;
+    SafeVoteBox.statusRequest = (e, credential) => {
+      SafeVoteBox.statusRequest = async (vote, key) => {
+        SafeVoteBox.statusRequest = sign;
+        const proof = await sign(vote, key);
+        proof[2] = "00".repeat(32);
+        return proof;
+      };
+      return sign(e, credential, Math.floor(Date.now() / 1000) - 300);
+    };
+  });
+  for (const reason of [
+    "Check the date and time on your device",
+    "The election service couldn’t verify the request to check your ballot",
+  ]) {
+    await click("Open ballot");
+    await page.locator("#error").getByText(reason).waitFor();
+    assert.equal(await focusedId(), "error");
+    assert.equal(await page.getAttribute("#pass", "aria-invalid"), null);
+    assert.equal(await page.inputValue("#pass"), passphrase);
+  }
   await click("Open ballot");
 
   // Step 3: a skipped contest is marked on its group.
@@ -785,6 +810,43 @@ try {
   // Back from a result returns to the form it came from.
   await page.goBack();
   await heading("Check a receipt");
+  // Sign two conflicting claims with the rehearsal intake key. A result reached with Back
+  // must save the receipt it checked, even after the selection changed.
+  const intake = textOf(read(root + "/intake/key.json"));
+  const election = localBox(srv).e;
+  const tracker = "02".repeat(32);
+  const disputed = async (slot: number, title: string) => {
+    const message = await B.message(election, slot, start, tracker);
+    const claim = [pin, String(slot), String(start), tracker, signature(intake, message)];
+    await page.setInputFiles("#receipt", {
+      name: "dispute.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(claim)),
+    });
+    await click("Check result");
+    await heading(title);
+    assert.equal(await page.locator("#saved").textContent(), "");
+    return claim;
+  };
+  const missing = "Your receipt is missing from the count";
+  const firstClaim = await disputed(2, missing);
+  await click("Check another receipt");
+  await heading("Check a receipt");
+  const conflict = await disputed(0, "Your receipt conflicts with the count");
+  const keep = async (claim: string[]) => {
+    const [file] = await Promise.all([page.waitForEvent("download"), click("Save receipt")]);
+    await page.locator("#saved").getByText(`Saved as ${file.suggestedFilename()}.`).waitFor();
+    assert.equal(await buttons("Save again"), 1);
+    assert.deepEqual(read(await file.path()), claim);
+    await checkPage(page, "saved disputed receipt");
+  };
+  await keep(conflict);
+  await page.goBack();
+  await heading("Check a receipt");
+  await page.goBack();
+  await heading(missing);
+  await keep(firstClaim);
+
   // In another language the totals name the blank choice in that language as well.
   const counted = await translated.newPage();
   watch(counted);

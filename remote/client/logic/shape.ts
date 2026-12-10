@@ -226,6 +226,7 @@ export const shapes: Shapes = {
     own: [
       "outcome",
       "saveReceipt",
+      "savedAs",
       "election",
       "voters",
       "ballots",
@@ -325,6 +326,7 @@ const errorCodes: Readonly<Record<ErrorCode, true>> = {
   "local-storage": true,
   record: true,
   "status-expired": true,
+  "invalid-status-proof": true,
   "invalid-status": true,
   "key-file": true,
   "receipt-file": true,
@@ -474,6 +476,7 @@ function own(state: State): string[] {
           state.outcome === "slot-conflict",
         "it offers to save a receipt that the record does not dispute",
       );
+      no(state.savedAs === null || state.saveReceipt, "it confirms saving an unavailable receipt");
       no(count(state.voters) && count(state.ballots), "it counts less than nothing");
       for (const contest of state.contests)
         no(

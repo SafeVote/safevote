@@ -1454,31 +1454,36 @@ export function createSession(ports: Ports): Session<State, Intent> {
       ...contestOf(race),
       votes: race.choices.map(() => held(result.totals[offset++], "total")),
     }));
-    show(
-      {
-        screen: "result",
-        task: "verify",
-        step: null,
-        outcome,
-        saveReceipt: dispute && checked !== undefined,
-        election: ballot.title,
-        voters: result.turnout,
-        ballots: result.admissions,
-        contests,
-        closing: result.close,
-        record: !fromFile && !offline ? "/record" : null,
-      },
-      [
-        ...(dispute && checked
-          ? [offer("receipt.save", () => void saveReceipt(ballot, checked))]
-          : []),
-        offer("result.another", () => {
-          ticket = undefined;
-          forward(places.verify());
-          verify();
-        }),
-      ],
-    );
+    let savedAs: string | null = null;
+    const scene = (): Scene => ({
+      screen: "result",
+      savedAs,
+      task: "verify",
+      step: null,
+      outcome,
+      saveReceipt: dispute && checked !== undefined,
+      election: ballot.title,
+      voters: result.turnout,
+      ballots: result.admissions,
+      contests,
+      closing: result.close,
+      record: !fromFile && !offline ? "/record" : null,
+    });
+    show(scene(), [
+      ...(dispute && checked
+        ? [
+            offer("receipt.save", () => {
+              savedAs = saveReceipt(ballot, checked);
+              redraw(scene());
+            }),
+          ]
+        : []),
+      offer("result.another", () => {
+        ticket = undefined;
+        forward(places.verify());
+        verify();
+      }),
+    ]);
   }
 
   /* A new key. */

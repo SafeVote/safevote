@@ -103,6 +103,7 @@ export type ErrorCode =
   | "local-storage"
   | "record"
   | "status-expired"
+  | "invalid-status-proof"
   | "invalid-status"
   | "key-file"
   | "receipt-file"
@@ -383,6 +384,8 @@ export interface ResultScreen {
   readonly outcome: "counted" | "superseded" | "outside-close" | "slot-conflict" | "not-requested";
   /** True while a receipt that the record disputes is at hand and can be saved from here. */
   readonly saveReceipt: boolean;
+  /** Name offered for the last download of this disputed receipt on this visit. */
+  readonly savedAs: string | null;
   readonly election: string;
   /** Voters counted, and ballots received from them. */
   readonly voters: number;

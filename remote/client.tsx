@@ -1926,9 +1926,12 @@ async function checkResult() {
   const result = await C.recount(expected, lines(), r);
   const ballot = await B.election(expected, config);
   fingerprint = expected;
-  ticket = isReceipt(r) ? r : undefined;
-  forward(place("check", () => showResult(result, ballot, !!file)));
-  showResult(result, ballot, !!file);
+  // A later check can change the selection. Back must offer the receipt checked on this visit.
+  const checked = isReceipt(r) ? r : undefined;
+  ticket = checked;
+  const display = () => showResult(result, ballot, !!file, checked);
+  forward(place("check", display));
+  display();
 }
 function verify() {
   clear();
@@ -1987,7 +1990,13 @@ function verify() {
     ),
   });
 }
-function showResult(result: Result, ballot: Election, fromFile: boolean) {
+function showResult(
+  result: Result,
+  ballot: Election,
+  fromFile: boolean,
+  checked: Receipt | undefined,
+) {
+  const [savedAs, setSavedAs] = createSignal<string>();
   const outcome = held(
     outcomes.find((status) => status === result.receipt),
     "outcome",
@@ -2009,13 +2018,23 @@ function showResult(result: Result, ballot: Election, fromFile: boolean) {
       <>
         <Show when={dispute}>
           <Callout kind="warning">{t("result.problem")}</Callout>
-          <Show when={ticket} keyed>
+          <Show when={checked} keyed>
             {(disputed) => (
-              <Actions>
-                <Do kind="secondary" action={() => void saveReceipt(ballot, disputed)}>
-                  {t("result.saveReceipt")}
-                </Do>
-              </Actions>
+              <>
+                <Actions>
+                  <Do
+                    kind="secondary"
+                    action={() => void setSavedAs(saveReceipt(ballot, disputed))}
+                  >
+                    {savedAs() === undefined ? t("result.saveReceipt") : t("receipt.saveAgain")}
+                  </Do>
+                </Actions>
+                <output id="saved" class="saved">
+                  <Show when={savedAs()} keyed>
+                    {(file) => <SavedAs words={t("receipt.saved", { file })} />}
+                  </Show>
+                </output>
+              </>
             )}
           </Show>
         </Show>
