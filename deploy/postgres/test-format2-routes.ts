@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { Pool } from "pg";
 import { electionService } from "../../remote/format2/service.ts";
 import { format2Routes, type Grant } from "../../remote/format2/routes.ts";
-import { setupTestElection } from "../../remote/format2/setup.ts";
+import { setupTestElection } from "../../tests/setup-election.ts";
 import { amendedFixture } from "../../tests/amended-fixture.ts";
 import { draftFixture } from "../../tests/draft-fixture.ts";
 import { readNote } from "../../tests/reference/log.ts";

@@ -34,7 +34,7 @@ make dev
 
 Open the full private link printed by the terminal. Choose **Start rehearsal**, cast a ballot, replace it and select **Close and verify**. Try voting Yes and then No. You should see two receipts, one counted vote and a rejected copy of the result with one byte changed.
 
-The first run builds the native Lean verifier and two format 2 WebAssembly modules, then bundles the browser app. See the [developer guide](docs/development.md) for build prerequisites. No account, cloud credentials, database server or real voter data are needed. One process simulates all signers. The test guardian secrets are public, so use fictional choices only. **Ctrl-C** stops the service and removes the temporary election. Download the examples you want to keep first.
+The first run builds the native Lean verifier and two format 2 WebAssembly modules, then bundles the browser app. See the [developer guide](docs/development.md) for build prerequisites. No account, cloud credentials, database server or real voter data are needed. Each voter key stays in a separate local process. This computer still controls the whole rehearsal. The test guardian secrets are public, so use fictional choices only. **Ctrl-C** stops the service and removes the temporary election. Download the examples you want to keep first.
 
 [![The running developer rehearsal shows a superseded receipt, a counted replacement and the rejected change.](docs/screenshots/dev-result.png)](docs/screenshots/dev-result.png)
 

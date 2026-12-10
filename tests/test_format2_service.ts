@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { electionService } from "../remote/format2/service.ts";
-import { setupTestElection } from "../remote/format2/setup.ts";
+import { setupTestElection } from "./setup-election.ts";
 import { openRecordingStore } from "../remote/format2/store.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";

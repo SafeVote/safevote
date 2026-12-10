@@ -8,6 +8,8 @@ The original plaintext tally starts with an externally supplied manifest and a b
 
 The [host](../remote/format2/enrollment-proof.ts) chooses a fresh challenge and consumes an enrollment attempt once, including on failure. The [test](../tests/test_enrollment.ts) compares every transcript to an independent encoder and exercises replay and substitution refusals. See [the local contract](spec/submission-wire.md#enroll-test-public-keys).
 
+The [device tests](../tests/test_format2_device.ts) exercise one enrollment and one election binding per temporary voter process, signature scope, interrupted requests and shutdown. A process holds its own key and returns public bytes and signatures. This limits ordinary data sharing. The host still controls both the initial code binding and requests for signatures. The rehearsal provides no hardware key protection, resistance to host compromise or evidence that the voter personally approved the ballot.
+
 ## Format 2 candidate validation
 
 The [candidate reader](../SafeVote/Format2/SubmissionWire.lean) carries a proof that the log entry has its canonical bytes. Given a checked test-election history, [Candidate.transition](../SafeVote/Format2/Submission.lean) links the proposed change to the next revision, active credential and registered style, and preserves every other account. It reuses the account update checked by the public replay. The [session test](../tests/AuthenticatedDraft.lean) feeds completed ballot bytes into this check. [CLI tests](../tests/test_submission.ts) cover tampering and replay. These statements do not prove a row was durably appended or witnessed. See the [wire contract](spec/submission-wire.md).

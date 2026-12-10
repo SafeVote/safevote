@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { frame, proposeReissue } from "../../remote/format2/recording.ts";
 import type { Witness, RecordingStore } from "../../remote/format2/coordinator.ts";
-import { setupTestElection } from "../../remote/format2/setup.ts";
+import { setupTestElection } from "../../tests/setup-election.ts";
 import { runPublicVerifier } from "../../clients/typescript/public-input.ts";
 import { amendedFixture } from "../../tests/amended-fixture.ts";
 import { definitionLines } from "../../tests/definition-fixture.ts";

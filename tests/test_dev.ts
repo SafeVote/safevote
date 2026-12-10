@@ -335,7 +335,7 @@ export async function runDevBrowser(options: DevOptions = {}): Promise<void> {
       await banner.getByText(text, { exact: true }).waitFor();
     await page
       .getByRole("contentinfo")
-      .getByText(/^Synthetic election · One local process/)
+      .getByText(/^Synthetic election · This computer simulates/)
       .waitFor();
     await progress(page, [], "Set up");
     await explains(

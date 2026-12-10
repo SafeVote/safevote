@@ -1,23 +1,23 @@
-// One local rehearsal controls every role. Only public key material crosses
-// into Lean. Secret keys stay in the process and never enter the public log.
+// Test election authority. Voter devices supply an already verified roll.
+// No voter signing capability is passed in or returned by this module.
+import { consumeEnrollment, type VoterKeys } from "./enrollment-proof.ts";
 import { generateTestKey, testPublicKey, signCheckpoint } from "./checkpoint.ts";
 import { createTestSigner, type TestSigner } from "./signing.ts";
 import { frame, operatorBytes, setupReport, type Pins } from "./recording.ts";
 import { isFields } from "../results.ts";
 import type { Operators } from "./operator.ts";
 
-export interface TestAccount {
+export interface PublicAccount {
   readonly handle: Buffer;
   readonly credential: Buffer;
-  sign(message: Uint8Array): Buffer;
 }
-export interface TestElection {
+export interface PublicElection {
   readonly pins: Pins;
   readonly history: Buffer;
   readonly reissue: Buffer;
-  readonly primary: TestAccount;
-  readonly second: TestAccount;
-  readonly replacement: TestAccount;
+  readonly primary: PublicAccount;
+  readonly second: PublicAccount;
+  readonly replacement: PublicAccount;
   readonly operators: Operators;
 }
 
@@ -28,14 +28,13 @@ function digest(s: unknown) {
   if (typeof s !== "string" || !/^[0-9a-f]{64}$/.test(s)) throw Error("verifier-failure");
   return s;
 }
-function account(item: unknown, key: TestSigner, pins: Pins): TestAccount {
+function account(item: unknown): PublicAccount {
   if (!isFields(item)) throw Error("verifier-failure");
   const handle = operatorBytes(item["handle"], 32);
   if (handle.length !== 32) throw Error("verifier-failure");
   return {
     handle,
     credential: operatorBytes(item["credential"], 1048576),
-    sign: (message) => key.sign("ballot-header", message, pins.election),
   };
 }
 function signer(pins: Pins, role: "voting" | "canvass" | "count", key: TestSigner) {
@@ -59,7 +58,8 @@ function signer(pins: Pins, role: "voting" | "canvass" | "count", key: TestSigne
 
 /** Entirely synthetic. The test guardians use publicly known exponents.
  * Every invocation creates distinct signing keys and a new definition pin. */
-export async function setupTestElection(): Promise<TestElection> {
+export async function provisionTestElection(roll: VoterKeys): Promise<PublicElection> {
+  const voterKeys = consumeEnrollment(roll);
   const issuer = pair(),
     reviewer = pair(),
     intake = generateTestKey(),
@@ -68,10 +68,6 @@ export async function setupTestElection(): Promise<TestElection> {
     authority = pair(),
     east = pair(),
     west = pair();
-  const first = createTestSigner("row"),
-    quiet = createTestSigner("row"),
-    second = createTestSigner("row"),
-    replacement = createTestSigner("row");
   const keys = Buffer.concat(
     [
       issuer.row.publicKey,
@@ -87,10 +83,7 @@ export async function setupTestElection(): Promise<TestElection> {
       east.record.publicKey,
       west.row.publicKey,
       west.record.publicKey,
-      first.publicKey,
-      quiet.publicKey,
-      second.publicKey,
-      replacement.publicKey,
+      ...voterKeys,
     ].map((k) => frame(k, 2097)),
   );
   const plan = await setupReport(undefined, "prepare-test", keys);
@@ -142,9 +135,9 @@ export async function setupTestElection(): Promise<TestElection> {
     pins,
     history: operatorBytes(final["history"], 16 * 1024 * 1024),
     reissue: operatorBytes(final["reissue"], 1048576),
-    primary: account(voters[0], first, pins),
-    second: account(voters[2], second, pins),
-    replacement: account(voters[3], replacement, pins),
+    primary: account(voters[0]),
+    second: account(voters[2]),
+    replacement: account(voters[3]),
     operators: {
       voting: signer(pins, "voting", witnessRecord),
       canvass: signer(pins, "canvass", authority.record),

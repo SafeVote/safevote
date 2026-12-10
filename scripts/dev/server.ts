@@ -55,10 +55,10 @@ type Run = {
   second: boolean;
   signature?: { revision: number; message: Buffer; signature: string };
 };
-function dispose(run: Run | undefined) {
+async function dispose(run: Run | undefined) {
   if (!run) return;
   try {
-    run.election.close();
+    await run.election.close();
   } finally {
     rmSync(run.dir, { recursive: true, force: true });
   }
@@ -98,7 +98,7 @@ export async function startDev({ port = 0, createStore }: DevOptions = {}): Prom
       }
       const prior = active;
       active = { dir, election, second: false };
-      dispose(prior);
+      await dispose(prior);
       return { pins: election.pins, view: view(election.initial), voter: voter(election.voter) };
     }
     const run = active;
@@ -117,7 +117,7 @@ export async function startDev({ port = 0, createStore }: DevOptions = {}): Prom
       const prior = run.signature;
       if (prior && prior.revision === revision && prior.message.equals(message))
         return { signature: prior.signature };
-      const signature = election.sign(revision, message).toString("base64");
+      const signature = (await election.sign(revision, message)).toString("base64");
       run.signature = { revision, message, signature };
       return { signature };
     }
@@ -211,7 +211,7 @@ export async function startDev({ port = 0, createStore }: DevOptions = {}): Prom
       server.closeAllConnections();
       await Promise.allSettled([stopped, running]);
       try {
-        dispose(active);
+        await dispose(active);
         active = undefined;
       } finally {
         rmSync(root, { recursive: true, force: true });

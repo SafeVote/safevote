@@ -1,11 +1,10 @@
-// Test-only voter origin. Signers and registrar access stay in the host.
+// Test-only voter origin. Each voter key stays in a separate device process.
 // The page can only read public election evidence and submit signed ballots.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { build } from "esbuild";
 import type { Browser } from "playwright-core";
-import type { Head } from "../remote/format2/recording.ts";
-import type { TestElection } from "../remote/format2/setup.ts";
+import type { Head, Pins } from "../remote/format2/recording.ts";
 import type { createBallotClient } from "../scripts/dev/ballot.ts";
 import { item } from "./helpers.ts";
 
@@ -41,11 +40,18 @@ export async function voterAssets(): Promise<
   ]);
 }
 
+type Sign = (message: Uint8Array) => Promise<Uint8Array>;
+interface VoterView {
+  readonly history: Buffer;
+  readonly credential: Buffer;
+}
+
 export async function voteTwice(
   browser: Browser,
   origin: string,
-  election: TestElection,
-  replace: (expected: Head) => Promise<Buffer>,
+  election: VoterView & { pins: Pins; handle: Buffer },
+  primary: Sign,
+  replace: (expected: Head) => Promise<VoterView & { sign: Sign }>,
 ): Promise<{ head: Head; trackers: string[] }> {
   const page = await browser.newPage();
   try {
@@ -66,12 +72,12 @@ export async function voteTwice(
     assert(response?.ok() && page.url() === origin + "/");
     // Permit one signature per explicit host action. The page never selects
     // an identity, obtains a signing key or calls an approval HTTP route.
-    let signer: TestElection["primary"] | undefined = election.primary;
-    await page.exposeFunction("signPracticeReturn", (message: number[]) => {
-      const account = signer;
-      assert(account, "unexpected signing request");
+    let signer: Sign | undefined = primary;
+    await page.exposeFunction("signPracticeReturn", async (message: number[]) => {
+      const sign = signer;
+      assert(sign, "unexpected signing request");
       signer = undefined;
-      return [...account.sign(Uint8Array.from(message))];
+      return [...(await sign(Uint8Array.from(message)))];
     });
     const cast = await page.evaluateHandle(
       (data) => {
@@ -173,8 +179,8 @@ export async function voteTwice(
         pin: Buffer.from(election.pins.definition, "hex").toString("base64"),
         code: Buffer.from(election.pins.election, "hex").toString("base64"),
         history: election.history.toString("base64"),
-        credential: election.primary.credential.toString("base64"),
-        handle: election.primary.handle.toString("base64"),
+        credential: election.credential.toString("base64"),
+        handle: election.handle.toString("base64"),
         draft: readFileSync("build/wasm/draft.wasm").toString("base64"),
         publicCore: readFileSync("build/wasm/format2.wasm").toString("base64"),
         draftThread: await bundle("wasm/draft-thread.ts", "DraftThread"),
@@ -185,10 +191,10 @@ export async function voteTwice(
     assert.equal(signer, undefined);
     const next = await replace(first.head);
     await page.bringToFront();
-    signer = election.replacement;
+    signer = next.sign;
     const second = await cast.evaluate((run, change) => run(change), {
-      credential: election.replacement.credential.toString("base64"),
-      history: next.toString("base64"),
+      credential: next.credential.toString("base64"),
+      history: next.history.toString("base64"),
     });
     assert.equal(signer, undefined);
     assert.notEqual(first.tracker, second.tracker);

@@ -5,7 +5,7 @@ SafeVote lets you vote from your own phone and then check for yourself that your
 > [!IMPORTANT]
 > **Research software for synthetic elections.** Everything below describes a design and a working rehearsal with fictional voters. Nothing here is approved for a binding election. The [assurance notes](assurance.md) separate what is machine-checked, what is tested and what is assumed. The [readiness review](technical-readiness.md) lists the open risks.
 
-Terms in **bold** are defined in the [glossary](glossary.md). The [local format 2 rehearsal](../README.md#try-it-locally) demonstrates casting, replacing and checking a ballot. One process simulates the signers and the test guardian secrets are public. The separate hosted voter described below still uses the earlier record format.
+Terms in **bold** are defined in the [glossary](glossary.md). The [local format 2 rehearsal](../README.md#try-it-locally) demonstrates casting, replacing and checking a ballot. One computer simulates all the roles. The test guardian secrets are public. The separate hosted voter described below still uses the earlier record format.
 
 ## The journey at a glance
 

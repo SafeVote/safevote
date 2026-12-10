@@ -66,7 +66,7 @@ assumptions, Lean proofs and checks on the compiled code. The legacy browser vot
 
 ## Browser rollout
 
-`make dev` builds the format 2 rehearsal independently. The [builder](../scripts/build-dev.ts) checks the dependency graphs for the service, page and workers. The browser receives the private and public Lean modules inside one integrity-checked script. The [journey](../scripts/dev/journey.ts) saves the initial pins, retries the exact signed return and matches both trackers against [Lean’s final report](spec/tally-wire.md#check-which-ballots-counted). A local process simulates every signer. Test guardian secrets are public.
+`make dev` builds the format 2 rehearsal independently. The [builder](../scripts/build-dev.ts) checks the dependency graphs for the service, page and workers. The browser receives the private and public Lean modules inside one integrity-checked script. The [journey](../scripts/dev/journey.ts) saves the initial pins, retries the exact signed return and matches both trackers against [Lean’s final report](spec/tally-wire.md#check-which-ballots-counted). Each [test voter signer](../remote/format2/device-child.ts) generates its key in a separate local process. The host still controls the exercise. Test guardian secrets are public.
 
 `make web` builds this rehearsal alongside the remaining format 1 interfaces. `make wasm-web` changes the arithmetic backend of the older voter for diagnosis. The next two paragraphs describe that voter.
 

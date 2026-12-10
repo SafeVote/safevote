@@ -1,16 +1,18 @@
-// Local synthetic rehearsal only. A single process models independent
-// actors. The public ceremony coefficients give this demo no secrecy.
-import { setupTestElection, type TestAccount } from "../../remote/format2/setup.ts";
+// Local synthetic rehearsal. Each voter key lives in a separate child.
+// The public ceremony coefficients still give this demo no secrecy.
+import {
+  provisionTestElection,
+  type PublicAccount,
+  type PublicElection,
+} from "../../remote/format2/setup.ts";
+import { openTestRoll, type TestRoll } from "../../remote/format2/enrollment.ts";
+export type { PublicAccount } from "../../remote/format2/setup.ts";
 import { electionService } from "../../remote/format2/service.ts";
 import type { RecordingStore } from "../../remote/format2/coordinator.ts";
 import { openRecordingStore } from "../../remote/format2/store.ts";
 import type { Head, Pins, Recording } from "../../remote/format2/recording.ts";
 import type { Outcome } from "../../remote/format2/operator.ts";
 
-export interface PublicAccount {
-  readonly handle: Buffer;
-  readonly credential: Buffer;
-}
 export interface View extends Head {
   readonly history: Buffer;
 }
@@ -19,13 +21,13 @@ export interface Rehearsal {
   readonly initial: View;
   readonly voter: PublicAccount;
   /** This port is the synthetic device signer, separate from intake. */
-  sign(revision: 1 | 2, message: Uint8Array): Buffer;
+  sign(revision: 1 | 2, message: Uint8Array): Promise<Buffer>;
   cast(expected: Head, submission: Uint8Array): Promise<Recording>;
   replace(expected: Head): Promise<{ view: View; voter: PublicAccount }>;
   finish(expected: Head): Promise<Outcome>;
-  close(): void;
+  close(): Promise<void>;
 }
-function account(v: TestAccount): PublicAccount {
+function account(v: PublicAccount): PublicAccount {
   return { handle: Buffer.from(v.handle), credential: Buffer.from(v.credential) };
 }
 function same(a: Head, b: Head) {
@@ -37,7 +39,22 @@ export type CreateStore = (pins: Pins, initial: Buffer) => Promise<RecordingStor
 /** Start a fresh election. The path or store must be new. All operations use the
  * original independently retained pins, including exact retries. */
 export async function openRehearsal(storage: string | CreateStore): Promise<Rehearsal> {
-  const election = await setupTestElection();
+  const roll = await openTestRoll();
+  try {
+    const election = await provisionTestElection(roll.keys);
+    await roll.bind(election.pins.election);
+    return await session(storage, roll, election);
+  } catch (error) {
+    await roll.close();
+    throw error;
+  }
+}
+
+async function session(
+  storage: string | CreateStore,
+  roll: TestRoll,
+  election: PublicElection,
+): Promise<Rehearsal> {
   const { pins, operators } = election;
   const store =
     typeof storage === "string"
@@ -60,10 +77,10 @@ export async function openRehearsal(storage: string | CreateStore): Promise<Rehe
     pins,
     initial,
     voter: account(election.primary),
-    sign(revision, message) {
+    async sign(revision, message) {
       if (closing) throw Error("recording-frozen");
-      if (revision === 1 && !first) return election.primary.sign(message);
-      if (revision === 2 && replacement) return election.replacement.sign(message);
+      if (revision === 1 && !first) return roll.primary.sign(message);
+      if (revision === 2 && replacement) return roll.replacement.sign(message);
       throw Error("unexpected-revision");
     },
     async cast(expected, submission) {
@@ -90,8 +107,12 @@ export async function openRehearsal(storage: string | CreateStore): Promise<Rehe
       closing = true;
       return operator.finish(target, operators, "rehearsal");
     },
-    close() {
-      store.close();
+    async close() {
+      try {
+        store.close();
+      } finally {
+        await roll.close();
+      }
     },
   };
 }

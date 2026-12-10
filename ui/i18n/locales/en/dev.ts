@@ -6,7 +6,7 @@ export const en = {
   "brand.workspace": "Developer rehearsal",
   "brand.badge": "Local only",
   "footer.note":
-    "Synthetic election · One local process plays all signing roles. The test guardian keys are public. Use fictional choices only.",
+    "Synthetic election · This computer simulates every signing role. The test guardian keys are public. Use fictional choices only.",
 
   "intro.title": "See which vote counts.",
   "intro.lead":
@@ -109,7 +109,7 @@ export const en = {
   "start.proves.roll": "The voter list includes the test registration used in this tab.",
   "start.proves.guardians": "Lean checks the guardians’ proofs before the ballot is prepared.",
   "start.limits":
-    "Voter identity or ballot secrecy. One local process simulates the voter’s signer, election officials, witnesses and guardians.",
+    "Voter identity or ballot secrecy. This computer controls the test voter, election officials, witnesses and guardians.",
 
   "ballot.first": "Step 2 of 4 · First ballot",
   "ballot.replacement": "Step 3 of 4 · Replacement ballot",

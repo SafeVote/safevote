@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { setupTestElection } from "../remote/format2/setup.ts";
+import { setupTestElection } from "./setup-election.ts";
 import { openRecordingStore } from "../remote/format2/store.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "sv2-final-"));

@@ -10,7 +10,7 @@ import { encode } from "./reference/cbor.ts";
 import { prepareVotingClose } from "../remote/format2/close.ts";
 import { operate, rehearse } from "../remote/format2/operator.ts";
 import { checkReissue, proposeReissue, type Pins } from "../remote/format2/recording.ts";
-import { setupTestElection } from "../remote/format2/setup.ts";
+import { setupTestElection } from "./setup-election.ts";
 import { fieldsOf, parse } from "./helpers.ts";
 
 const cli = fileURLToPath(new URL("../.lake/build/bin/safevote", import.meta.url));

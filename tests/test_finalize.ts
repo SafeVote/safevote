@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { finalize, type Journal } from "../remote/format2/finalize.ts";
 import type { Operators, Guardians } from "../remote/format2/operator.ts";
 import { verifyHead } from "../remote/format2/recording.ts";
-import { setupTestElection } from "../remote/format2/setup.ts";
+import { setupTestElection } from "./setup-election.ts";
 import { encode } from "./reference/cbor.ts";
 
 type Saved = Map<string, { request: Buffer; response: Buffer }>;

@@ -1,5 +1,5 @@
 // Real organizer sessions and an independent voter origin. The composition
-// root has synthetic keys. No origin has an HTTP signing endpoint.
+// root enrolls public keys. No origin has an HTTP signing endpoint.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,7 +11,8 @@ import { startVoterServer } from "../remote/format2/voter-server.ts";
 import { electionService } from "../remote/format2/service.ts";
 import type { RecordingStore } from "../remote/format2/coordinator.ts";
 import type { Head, Pins } from "../remote/format2/recording.ts";
-import { setupTestElection } from "../remote/format2/setup.ts";
+import { provisionTestElection } from "../remote/format2/setup.ts";
+import { openTestRoll } from "../remote/format2/enrollment.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { launchBrowser, launchChromium, type Page } from "./browser.ts";
 import { fieldsOf, itemsOf, item, parse, textOf } from "./helpers.ts";
@@ -64,14 +65,18 @@ export async function runOrigins(
     // The virtual passkey authenticator is available in Chromium. Exercise
     // the separate voter site with whichever engine this run selects.
     const organizers = await launchChromium(process.env["CHROMIUM"]);
+    let closeRoll: (() => Promise<void>) | undefined;
     try {
       const registrar = await organizers.newPage();
       const operator = await organizers.newPage();
       const registerRef = await register(registrar, admin.origin);
       const closeRef = await register(operator, admin.origin);
       assert.notEqual(registerRef, closeRef);
-      const election = await setupTestElection();
+      const roll = await openTestRoll();
+      closeRoll = () => roll.close();
+      const election = await provisionTestElection(roll.keys);
       const { pins, operators } = election;
+      await roll.bind(pins.election);
       const store = await createStore(pins, election.history);
       try {
         const service = electionService(store, async (note) => operators.witness(note));
@@ -116,11 +121,21 @@ export async function runOrigins(
             const { head, trackers } = await voteTwice(
               voters,
               site.origin,
-              election,
+              {
+                pins,
+                history: election.history,
+                handle: election.primary.handle,
+                credential: election.primary.credential,
+              },
+              (message) => roll.primary.sign(message),
               async (expected) => {
                 const result = await manage(registrar, "replace", pins, expected);
                 assert.deepEqual(await manage(registrar, "replace", pins, expected), result);
-                return Buffer.from(textOf(result["history"]), "base64");
+                return {
+                  history: Buffer.from(textOf(result["history"]), "base64"),
+                  credential: election.replacement.credential,
+                  sign: (message) => roll.replacement.sign(message),
+                };
               },
             );
             await manage(operator, "finish", pins, initial, 409);
@@ -162,7 +177,7 @@ export async function runOrigins(
         store.close();
       }
     } finally {
-      await organizers.close();
+      await Promise.all([organizers.close(), closeRoll?.()]);
     }
   } finally {
     await new Promise<void>((resolve) => admin.server.close(() => resolve()));

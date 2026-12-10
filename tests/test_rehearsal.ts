@@ -51,9 +51,9 @@ try {
     await page.goto(url);
     await page.addScriptTag({ content: await bundle("scripts/dev/ballot.ts", "DeskBallot") });
     const calls: number[] = [];
-    await page.exposeFunction("approveLocal", (revision: 1 | 2, bytes: number[]) => {
+    await page.exposeFunction("approveLocal", async (revision: 1 | 2, bytes: number[]) => {
       calls.push(revision);
-      return [...session.sign(revision, Uint8Array.from(bytes))];
+      return [...(await session.sign(revision, Uint8Array.from(bytes)))];
     });
     await page.evaluate(
       (data) => {
@@ -202,7 +202,7 @@ try {
       "fresh setup, both signed submissions, reissue and final tracker dispositions matched native Lean.",
     );
   } finally {
-    session.close();
+    await session.close();
   }
 } finally {
   await browser.close();

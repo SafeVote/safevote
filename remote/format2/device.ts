@@ -1,0 +1,115 @@
+// Ephemeral rehearsal device. Each key has its own child and a single
+// ordered IPC channel. The caller receives public bytes and signatures only.
+// This does not protect against a compromised host or provide durable keys.
+import { fork } from "node:child_process";
+
+export interface TestDevice {
+  readonly publicKey: Buffer;
+  enroll(message: Uint8Array): Promise<Buffer>;
+  bind(electionCode: string): Promise<void>;
+  sign(message: Uint8Array): Promise<Buffer>;
+  close(): Promise<void>;
+}
+
+const limits = { open: 0, enroll: 8300, bind: 32, sign: 1048576 };
+type Op = keyof typeof limits;
+function refusal(op: Op) {
+  return Error(op === "sign" ? "Invalid test signing input" : "device-refused");
+}
+interface Pending {
+  op: Op;
+  length: number;
+  timer: NodeJS.Timeout;
+  resolve: (reply: Buffer) => void;
+  reject: (reason: Error) => void;
+}
+
+export async function openTestDevice(): Promise<TestDevice> {
+  const child = fork(new URL("./device-child.ts", import.meta.url), [], {
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
+    serialization: "advanced",
+    execArgv: [],
+    env: {},
+  });
+  let pending: Pending | undefined;
+  let closed = false;
+  let sequence = 0;
+  const stopped = new Promise<void>((resolve) => child.once("close", () => resolve()));
+
+  function shutdown() {
+    if (closed) return;
+    closed = true;
+    if (pending) {
+      clearTimeout(pending.timer);
+      pending.reject(Error("device-closed"));
+      pending = undefined;
+    }
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  }
+  child.on("error", shutdown);
+  child.on("disconnect", shutdown);
+  child.on("exit", shutdown);
+  child.on("message", (reply: unknown) => {
+    if (!pending || !Array.isArray(reply) || reply.length !== 2 || reply[0] !== sequence)
+      return shutdown();
+    const bytes: unknown = reply[1];
+    if (bytes !== null && (!Buffer.isBuffer(bytes) || bytes.length !== pending.length))
+      return shutdown();
+    const { op, timer, resolve, reject } = pending;
+    pending = undefined;
+    clearTimeout(timer);
+    if (bytes === null) reject(refusal(op));
+    else resolve(bytes);
+  });
+
+  function send(op: Op, input: Uint8Array): Promise<Buffer> {
+    if (closed) return Promise.reject(Error("device-closed"));
+    if (pending) return Promise.reject(Error("device-busy"));
+    if (
+      !(input instanceof Uint8Array) ||
+      input.byteLength > limits[op] ||
+      (!input.length && op !== "open")
+    )
+      return Promise.reject(refusal(op));
+    const bytes = Buffer.from(input);
+    return new Promise((resolve, reject) => {
+      pending = {
+        op,
+        length: op === "open" ? 2049 : op === "bind" ? 0 : 3405,
+        timer: setTimeout(shutdown, 120000),
+        resolve,
+        reject,
+      };
+      try {
+        child.send([++sequence, op, bytes], (error) => {
+          if (error) shutdown();
+        });
+      } catch {
+        shutdown();
+      }
+    });
+  }
+
+  try {
+    const publicKey = await send("open", Buffer.alloc(0));
+    return Object.freeze({
+      get publicKey() {
+        return Buffer.from(publicKey);
+      },
+      enroll: (message: Uint8Array) => send("enroll", message),
+      async bind(code: string) {
+        if (typeof code !== "string" || !/^[a-f0-9]{64}$/.test(code)) throw Error("device-refused");
+        await send("bind", Buffer.from(code, "hex"));
+      },
+      sign: (message: Uint8Array) => send("sign", message),
+      close() {
+        shutdown();
+        return stopped;
+      },
+    });
+  } catch (error) {
+    shutdown();
+    await stopped;
+    throw error;
+  }
+}

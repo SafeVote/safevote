@@ -392,6 +392,7 @@ wasm-draft-test: wasm-draft browser-install
 format2-operator-test: build
 	node tests/test_signing.ts
 	node tests/test_enrollment.ts
+	node tests/test_format2_device.ts
 	node tests/test_election_operator.ts
 	node tests/test_finalize.ts
 	node tests/test_finalization_store.ts
