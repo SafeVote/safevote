@@ -361,6 +361,47 @@ The attachment test uses a dummy signature. The separate signed-ballot test
 below uses a real signature over synthetic data. The private
 preparer remains variable-time and is absent from the voter application.
 
+### Preparing against a witnessed prefix
+
+The test-only Lean path starts with a successful pre-close
+`AdmissionReport.verify` under independently supplied pins. It works on
+the bounded integer profile and public voter handles.
+
+1. [AuthenticatedDraft.authorize](../SafeVote/Format2/AuthenticatedDraft.lean)
+   resolves the handle in the replayed accounts. The registration must
+   still belong to the witnessed roll. The active definition assigns its
+   style and unit. The credential body must match the current credential
+   after replacements and satisfy the active signing policy. Admission
+   must permit the next revision, including earlier voided ballots in the
+   revision number. No marks or random seed are needed for this step.
+2. `AuthenticatedDraft.prepare` uses that authorization, a fresh seed and
+   ordered marks. The proofs `registered`, `authority`, `bound` and
+   `positions` connect the registration, ceremony key, election code,
+   ordered amendments, credential and permitted revision to the draft.
+   The platform authorizes the full signing input after review.
+3. [CompleteDraft.finish](../SafeVote/Format2/CompleteDraft.lean) takes the
+   authorization, its reviewed draft and a signature. It rebuilds the
+   canonical header and proposed log entry and checks the same ballot
+   transition used in public replay. The temporary table is discarded.
+   `Candidate.bound` preserves the parts, credential bytes, tracker and
+   signing input. `Candidate.admissible` establishes the next revision,
+   credential and style against that table. `signed` ties the executable
+   hybrid signature check to the authorized key and exact reviewed bytes.
+
+Run `make signed-ballot-test drivers=AuthenticatedDraft`. The
+[reissue test](../tests/AuthenticatedDraft.lean) uses three witnessed
+prefixes. An occupied slot refuses preparation. A signed reissue permits
+revision two with the new key. The resulting header, entry and encrypted
+part match the signed fixture byte for byte. After recording that ballot,
+the slot is occupied again. Altered signatures, marks and resealing with
+another seed cannot reuse the original signature.
+
+The prefix can become outdated. Successful completion neither reserves
+a slot nor demonstrates publication, inclusion or counting. These
+functions remain in Lean only. The public verifier takes no secret inputs.
+A private client still needs a secure signer, fresh entropy, draft
+retirement, memory handling and audited secret arithmetic.
+
 ### Signed hybrid ballots
 
 [Credential.read](../SafeVote/Format2/Credential.lean) pins the canonical

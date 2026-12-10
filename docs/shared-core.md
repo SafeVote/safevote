@@ -10,6 +10,14 @@ The voter should run the definitions we prove things about. Implement each proto
 
 The [experimental binary format 2 client](../wasm/README.md#use-the-experimental-format-2-verifier) accepts raw bytes and invokes Lean for CBOR and log-entry validation, inclusion, consistency, signed checkpoints, recorded-entry receipts, a [bounded recorded-ballot replay](../wasm/README.md#recorded-ballot-evidence), [two-view comparison](../wasm/README.md#compare-two-witnessed-recordings), the [signed integer recount](../wasm/README.md#recount-a-signed-integer-election) and [agreement between completed records](../wasm/README.md#compare-two-completed-elections). The native clients and browser call the same Lean checks. The separate module contains no vector command parser. Both engines matched native Lean on 483 encoding and entry cases and 206 proof decisions. The caller authenticates the module and checkpoint policy. Use the root returned by a successful checkpoint verification. Keep the client in a disposable worker until memory and cancellation budgets are established.
 
+The [Format 2 private draft](assurance.md#preparing-against-a-witnessed-prefix)
+runs in Lean tests only. Keep the public evidence module free of seeds,
+marks and signing keys. A future private adapter must hold the authorized
+draft across review and accept only a signature at completion. The host
+must never rebuild the signed statement from display fields. Retire the
+draft if the authenticated prefix changes. After completion persist only
+the exact submission needed for a retry under the existing privacy rules.
+
 The classic web build still uses TypeScript for the running format. Treat those algorithms and the existing TypeScript CBOR and log checks as migration references. Freeze new ports. Keep independent specification vectors, adversarial fixtures and differential tests after migration. Native and Wasm agreement tests compiler and adapter differences. They share protocol bugs. Independent reviewers must be able to implement the public specification without trusting either binary.
 
 ## Browser rollout

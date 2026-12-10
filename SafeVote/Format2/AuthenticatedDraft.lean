@@ -1,0 +1,149 @@
+import SafeVote.Format2.AdmissionReport
+
+/-! # Preparing a synthetic ballot against a witnessed pre-close prefix
+
+First authenticate the public account, active style, credential and next
+revision. Only then provide a fresh private seed and marks in canonical
+column order. Authorization is relative to this prefix. It establishes
+neither signing-key possession nor that intake will still accept the draft. -/
+
+namespace SafeVote.Format2.AuthenticatedDraft
+open Profile
+
+variable {pin code : Digest} {x : AdmissionWire.Input}
+
+/-- Preserve the exact configuration and roster indices of the replayed table. -/
+abbrev AccountAt {c styles} (_ : Audit.Accounts c styles) := Audit.Account c styles
+
+def current (v : AdmissionReport.Checked .test pin code x false) : Definition.Election :=
+  v.timeline.view.current.checked.election
+
+structure Authorized (v : AdmissionReport.Checked .test pin code x false)
+    (handle : Digest) (credentialBody : Bytes) where
+  old : AccountAt v.final
+  found : v.final[handle.val]? = some old
+  named : old.registration.leaf.handle = handle
+  style : Definition.Style
+  listed : style ∈ (current v).styles
+  styled : style.ballot.id = old.registration.leaf.styleId
+  assigned : style.units.contains old.registration.leaf.unitId.val = true
+  credential : Credential
+  read : Credential.read (current v).policy.allowed (current v).authorities.authorities
+    old.current.id credentialBody = .ok credential
+  fits : v.timeline.view.ids.length < 2^64
+  revision : UInt64
+  consecutive : revision.toNat = old.admission.ballots + 1
+  next : Admission.State
+  admitted : Admission.step (current v).policy.replacement old.admission (.ballot revision) = .ok next
+
+def authorize (v : AdmissionReport.Checked .test pin code x false)
+    (handle : Digest) (credentialBody : Bytes) : Check (Authorized v handle credentialBody) := do
+  match found : v.final[handle.val]? with
+  | none => throw "ballot.handle"
+  | some old =>
+    let leaf := old.registration.leaf
+    if named : leaf.handle = handle then
+      match listed : (current v).styles.find? (fun s => s.ballot.id == leaf.styleId) with
+      | none => throw "ballot.style"
+      | some style =>
+        if assigned : style.units.contains leaf.unitId.val = true then
+          have styled := eq_of_beq (List.find?_some
+            (p := fun s : Definition.Style => s.ballot.id == leaf.styleId) listed)
+          match read : Credential.read (current v).policy.allowed (current v).authorities.authorities
+              old.current.id credentialBody with
+          | .error e => throw e
+          | .ok credential =>
+            if fits : v.timeline.view.ids.length < 2^64 then
+              if bounded : old.admission.ballots + 1 < 2^64 then
+                let rev := (old.admission.ballots + 1).toUInt64
+                have consecutive : rev.toNat = old.admission.ballots + 1 := by
+                  unfold rev; rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt bounded]
+                match admitted : Admission.step (current v).policy.replacement old.admission
+                    (.ballot rev) with
+                | .error e => throw e
+                | .ok next =>
+                  return ⟨old, found, named, style, List.mem_of_find?_eq_some listed, styled,
+                    assigned, credential, read, fits, rev, consecutive, next, admitted⟩
+              else throw "ballot.revision"
+            else throw "ballot.state"
+        else throw "ballot.style"
+    else throw "ballot.handle"
+
+variable {v : AdmissionReport.Checked .test pin code x false}
+  {handle : Digest} {credentialBody : Bytes}
+
+def Authorized.policy (_ : Authorized v handle credentialBody) : SignedBallot.Policy :=
+  DefinitionBallot.policy (current v)
+
+def Authorized.request (a : Authorized v handle credentialBody) : BallotContext.Request :=
+  let history : BallotContext.History := ⟨v.timeline.start.pin, ContestProof.digest x.rules.head,
+    v.timeline.ceremony.digest, v.timeline.ceremony.keys, v.timeline.view.ids, a.fits⟩
+  ⟨history, 1, a.style.ballot, handle, a.old.current.id, a.revision⟩
+
+def Authorized.snapshot (a : Authorized v handle credentialBody) : DraftBallot.Snapshot :=
+  a.request.snapshot
+
+def prepare (a : Authorized v handle credentialBody) (seed : Nonce.Seed)
+    (marks : List (List Nat)) : Check (DraftBallot.Reviewed a.snapshot Audit.work) :=
+  DraftBallot.prepare a.snapshot Audit.work seed marks
+
+/-- The account still has its original registration in the checked public
+    roll, even if the voter now uses a different credential. -/
+theorem Authorized.registered (a : Authorized v handle credentialBody) :
+    a.old.registration ∈ v.index.roster ∧ a.old.registration.pair ∈ x.roll := by
+  have kept := v.trace.registration_eq handle.val
+  rw [a.found, Option.map_some] at kept
+  obtain ⟨initial, found, same⟩ := Option.map_eq_some_iff.mp kept.symm
+  obtain ⟨r, listed, _, rfl⟩ := (v.index.lookup _ _).mp found
+  change r = a.old.registration at same
+  rw [← same]
+  exact ⟨listed, v.index.ordered ▸ List.mem_map_of_mem listed⟩
+
+theorem Authorized.authority (a : Authorized v handle credentialBody) :
+    sha credentialBody = a.snapshot.binding.credentialId.val ∧
+    credentialBody = Credential.codec.encode a.credential ∧
+    Credential.Authorized a.policy.allowed a.policy.authorities a.credential :=
+  Credential.read_ok a.read
+
+/-- Both the amendment index and its digest use the ordered IDs from the
+    witnessed rows. The revision counts even ballots voided by reissue. -/
+theorem Authorized.bound (a : Authorized v handle credentialBody) :
+    a.snapshot.election = code ∧ a.snapshot.key = v.timeline.ceremony.keys.joint ∧
+    a.snapshot.state.toNat = v.timeline.view.ids.length ∧
+    a.snapshot.binding.amendment = ElectionContext.state code
+      (DefinitionTimeline.amendmentIds x.rules.entries) ∧
+    a.snapshot.binding.handle = handle ∧ a.snapshot.binding.credentialId = a.old.current.id ∧
+    a.snapshot.binding.styleId = a.old.registration.leaf.styleId ∧
+    a.snapshot.binding.revision.toNat = a.old.admission.ballots + 1 ∧
+    Admission.step (current v).policy.replacement a.old.admission
+      (.ballot a.snapshot.binding.revision) = .ok a.next := by
+  have pinned : a.request.history.code = code := (DefinitionTimeline.verifyRows_pins v.replayed).code
+  have ids : v.timeline.view.ids = DefinitionTimeline.amendmentIds x.rules.entries :=
+    v.trace.consumed.2.2.2.2
+  exact ⟨pinned, rfl, a.request.state_eq, congr (congrArg ElectionContext.state pinned) ids,
+    rfl, rfl, a.styled, a.consecutive, a.admitted⟩
+
+/-- The public self-check of any returned draft pins its actual unsigned
+    header to the same registered account and allowed admission step. -/
+theorem Authorized.positions (a : Authorized v handle credentialBody)
+    (d : DraftBallot.Reviewed a.snapshot Audit.work) :
+    d.val.header.handle = handle ∧ d.val.header.credentialId = a.old.current.id ∧
+    d.val.header.styleId = a.old.registration.leaf.styleId ∧
+    d.val.header.state.toNat = v.timeline.view.ids.length ∧
+    d.val.header.revision.toNat = a.old.admission.ballots + 1 ∧
+    Admission.step (current v).policy.replacement a.old.admission
+      (.ballot d.val.header.revision) = .ok a.next := by
+  have ok := d.property
+  unfold DraftBallot.checkParts at ok
+  iterate 2 obtain ⟨_, _, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, tag, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, state, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, credential, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨_, revision, ok⟩ := Box.bind_ok.mp ok
+  obtain ⟨u, style, _⟩ := Box.bind_ok.mp ok
+  cases u
+  rw [beq_iff_eq.mp (Box.require_ok.mp state), beq_iff_eq.mp (Box.require_ok.mp revision)]
+  exact ⟨beq_iff_eq.mp (Box.require_ok.mp tag), beq_iff_eq.mp (Box.require_ok.mp credential),
+    (BallotPart.checkStyle_ok style).1.trans a.styled, a.request.state_eq, a.consecutive, a.admitted⟩
+
+end SafeVote.Format2.AuthenticatedDraft
