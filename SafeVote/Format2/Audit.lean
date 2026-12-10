@@ -53,9 +53,12 @@ def subject (e : LogEntry) : Bytes :=
 
 /-- Keep every header in order. The verifier for this leaf receives full
     evidence for its own ballots and only the bound body for other handles. -/
-def Input.forHandle (x : Input) (handle : Digest) : List LockedLog.Earlier :=
-  x.headers.zipWith (fun e b =>
+private def project (x : Input) (headers : List LogEntry) (handle : Digest) :
+    List LockedLog.Earlier :=
+  headers.zipWith (fun e b =>
     if subject e == handle.val then b else {header := b.header}) x.ballots
+
+def Input.forHandle (x : Input) := project x x.headers
 
 def work : ContestRandomness.Budget := ⟨2048, 16384⟩
 
@@ -81,8 +84,9 @@ structure Replayed (c : LockedLog.Config) (styles : List Definition.Style)
   last : Admission.State
   admitted : Admission.run c.replacement Admission.initial events = .ok last
 
-def replay (c : LockedLog.Config) (styles : List Definition.Style) (x : Input)
-    (changes : List Roll.Change) (pair : Bytes × Bytes) :
+private def replayWith (c : LockedLog.Config) (styles : List Definition.Style) (x : Input)
+    (changes : List Roll.Change) (headers : List LogEntry) (same : headers = x.headers)
+    (pair : Bytes × Bytes) :
     Check (Replayed c styles x changes pair) := do
   match read : Roll.readLeaf pair.1 with
   | .error e => throw e
@@ -98,7 +102,7 @@ def replay (c : LockedLog.Config) (styles : List Definition.Style) (x : Input)
           let config := {c with style := style.ballot}
           let chain ← Roll.replay (config.context x.rows.length 1) leaf.handle (Roll.initial leaf) cs
           match traced : LockedLog.events config leaf work x.rows
-              (x.forHandle leaf.handle) cs with
+              (project x headers leaf.handle) cs with
           | .error e => throw e
           | .ok events =>
             match admitted : Admission.run c.replacement Admission.initial events with
@@ -108,8 +112,12 @@ def replay (c : LockedLog.Config) (styles : List Definition.Style) (x : Input)
                 eq_of_beq (List.find?_some
                   (p := fun s : Definition.Style => s.ballot.id == leaf.styleId) listed),
                 assigned, chain.val, chain.property,
-                events, LockedLog.events_ok traced, last, admitted⟩
+                events, LockedLog.events_ok (by rw [same] at traced; exact traced),
+                last, admitted⟩
         else throw "ballot.style"
+
+def replay (c : LockedLog.Config) (styles : List Definition.Style) (x : Input)
+    (changes : List Roll.Change) := replayWith c styles x changes x.headers rfl
 
 private def every {α : Type} {β : α → Type} (check : (a : α) → Check (β a)) :
     (xs : List α) → Check (PLift (∀ a ∈ xs, Nonempty (β a)))
@@ -128,6 +136,23 @@ def Input.knows (x : Input) (tag : Bytes) : Bool :=
     match Roll.readLeaf pair.1 with
     | .error _ => false
     | .ok leaf => leaf.handle.val == tag
+
+/-- Decode once for the coverage check. A malformed leaf supplies no handle,
+    even for an empty tag. Each account still checks its own leaf in full. -/
+private def handles (x : Input) : List (Option Bytes) :=
+  x.roll.map fun pair =>
+    match Roll.readLeaf pair.1 with
+    | .error _ => none
+    | .ok leaf => some leaf.handle.val
+
+private theorem knows_eq (x : Input) (tag : Bytes) :
+    (handles x).any (fun t => t == some tag) = x.knows tag := by
+  unfold handles Input.knows
+  rw [List.any_map]
+  congr 1
+  funext pair
+  simp only [Function.comp_apply]
+  cases Roll.readLeaf pair.1 <;> simp
 
 structure Complete (c : LockedLog.Config) (styles : List Definition.Style)
     (x : Input) (changes : List Roll.Change) : Prop where
@@ -208,14 +233,18 @@ theorem Complete.change_checked (a : Complete c styles x changes) {change : Roll
 def checkAccounts (c : LockedLog.Config) (styles : List Definition.Style)
     (x : Input) (changes : List Roll.Change) : Check (PLift (Complete c styles x changes)) := do
   require (fits x && (changes.take 257).length ≤ 256) "limits.exceeded"
-  if length : x.headers.length = x.ballots.length then
-    if ballots : x.headers.all (fun e => x.knows (subject e)) = true then
-      if replacements : changes.all (fun change => x.knows change.handle.val) = true then
-        let all ← every (replay c styles x changes) x.roll
-        return ⟨length, ballots, replacements, all.down⟩
+  let headers := x.headers
+  if length : headers.length = x.ballots.length then
+    let roster := handles x
+    if ballots : headers.all (fun e => roster.any (fun t => t == some (subject e))) = true then
+      if replacements : changes.all (fun change =>
+          roster.any (fun t => t == some change.handle.val)) = true then
+        let all ← every (replayWith c styles x changes headers rfl) x.roll
+        return ⟨length, by simpa only [roster, knows_eq] using ballots,
+          by simpa only [roster, knows_eq] using replacements, all.down⟩
       else throw "amend.credential"
     else throw "ballot.handle"
-  else throw (if x.headers.length > x.ballots.length then "row.missing" else "encoding.shape")
+  else throw (if headers.length > x.ballots.length then "row.missing" else "encoding.shape")
 
 variable {caps : Definition.Caps} {mode : Definition.Mode} {pin : Digest} {raw : Bytes}
 

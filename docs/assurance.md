@@ -527,6 +527,8 @@ needs to process these events once for all handles.
 
 Run `make signed-ballot-test`. The [test](../tests/Audit.lean) uses the ten-entry signed reissue fixture. Separate admission-stage tests cover unknown handles, a replacement with no later ballot and invalid credentials for nonvoters. Those isolated cases do not claim fresh signatures on the modified histories.
 
+The admission stage extracts the public header list once and decodes each roll entry once for ownership checks. The private `knows_eq` lemma shows that this lookup agrees with reading the original entries, including malformed leaves. The per-account replay still reads the complete leaf and checks its initial credential. [`SignedBallot.verifyBound_eq_verify`](../SafeVote/Format2/SignedBallot.lean) proves the exact same result, including refusal codes, when the log scan supplies its proof of binding for this specific election, version, entry and header body.
+
 This reference implementation rescans the log for each leaf. It caps the roll at 64 leaves, the log and ceremony at 256 entries each, encrypted parts at 4,096 and evidence beyond the separately bounded definition at 4 MiB. It cannot establish registration eligibility, freshness, decisions, closing or counting. A production audit needs bounded single-pass processing.
 
 ### Pinned definition and rules

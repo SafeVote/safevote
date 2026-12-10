@@ -49,6 +49,11 @@ def main : IO Unit := do
   let stage := Audit.checkAccounts c d.election.styles
   let other := {r.leaf with handle := ContestProof.digest "other".toUTF8}
   let stranger := (other.encode, original)
+  -- The owner can be at either end of the roll. A malformed leaf cannot
+  -- stand in for an owner or conceal a missing credential.
+  let _ ← unwrap (stage {x with roll := stranger :: x.roll} [change])
+  let _ ← unwrap (stage {x with roll := x.roll ++ [stranger]} [change])
+  refused (stage {x with roll := [(.empty, original)]} [change]) "ballot.handle"
   refused (stage {x with roll := [stranger]} [change]) "ballot.handle"
   refused (stage x [{change with handle := other.handle}]) "amend.credential"
   refused (stage {x with roll := x.roll ++ [(other.encode, key)]} [change]) "row.body-digest"

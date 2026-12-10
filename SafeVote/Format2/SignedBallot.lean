@@ -44,29 +44,48 @@ structure Checked (s : DraftBallot.Snapshot) (policy : Policy)
   signed : signatureOK s credential header = true
   verified : DraftBallot.checkParts s budget header e.parts = .ok ()
 
-/-- Refuse a substituted credential before trying its signature. Never try
-    another key or signature algorithm on failure. -/
+/-- Reuse a header only with a successful binding for this version,
+    election, entry and body. Refuse a substituted credential before signature work. -/
+def verifyBound (s : DraftBallot.Snapshot) (policy : Policy) (budget : ContestRandomness.Budget)
+    (e : Evidence) (h : BallotHeader)
+    (bound : BallotHeader.bind s.version s.election e.entry e.headerBody = .ok h) :
+    Check (Checked s policy budget e) := do
+  require (h.handle == s.binding.handle) "ballot.handle"
+  require (h.state == s.state) "ballot.state"
+  if current : h.credentialId = s.binding.credentialId then
+    match used : Credential.read policy.allowed policy.authorities
+        s.binding.credentialId e.credentialBody with
+    | .error code => throw code
+    | .ok credential =>
+      if signed : signatureOK s credential h = true then
+        match parts : DraftBallot.checkParts s budget h e.parts with
+        | .error code => throw code
+        | .ok () => return ⟨h, credential, bound, current, used, signed, parts⟩
+      else throw "ballot.signature"
+  else throw "ballot.credential"
+
 def verify (s : DraftBallot.Snapshot) (policy : Policy) (budget : ContestRandomness.Budget)
-    (e : Evidence) : Check (Checked s policy budget e) := do
+    (e : Evidence) : Check (Checked s policy budget e) :=
   match bound : BallotHeader.bind s.version s.election e.entry e.headerBody with
-  | .error code => throw code
-  | .ok h =>
-    require (h.handle == s.binding.handle) "ballot.handle"
-    require (h.state == s.state) "ballot.state"
-    if current : h.credentialId = s.binding.credentialId then
-      match used : Credential.read policy.allowed policy.authorities
-          s.binding.credentialId e.credentialBody with
-      | .error code => throw code
-      | .ok credential =>
-        if signed : signatureOK s credential h = true then
-          match parts : DraftBallot.checkParts s budget h e.parts with
-          | .error code => throw code
-          | .ok () => return ⟨h, credential, bound, current, used, signed, parts⟩
-        else throw "ballot.signature"
-    else throw "ballot.credential"
+  | .error code => .error code
+  | .ok h => verifyBound s policy budget e h bound
 
 variable {s : DraftBallot.Snapshot} {policy : Policy} {budget : ContestRandomness.Budget}
   {e : Evidence}
+
+/-- Reusing a successful binding preserves the entire result, including
+    the precise refusal if any later check fails. -/
+theorem verifyBound_eq_verify {h : BallotHeader}
+    (bound : BallotHeader.bind s.version s.election e.entry e.headerBody = .ok h) :
+    verifyBound s policy budget e h bound = verify s policy budget e := by
+  unfold verify
+  split
+  · rename_i failed
+    rw [bound] at failed
+    contradiction
+  · rename_i found
+    cases Except.ok.inj (found.symm.trans bound)
+    rfl
 
 /-- The signature verifier consumed the full signing input whose hash is
     the tracker. Neither a signature nor a tracker alone signs a ballot. -/

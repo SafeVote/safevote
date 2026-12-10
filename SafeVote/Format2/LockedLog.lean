@@ -173,19 +173,22 @@ private def scan (c : Config) (leaf : Roll.Leaf) (budget : ContestRandomness.Bud
           match bound : BallotHeader.bind c.version code entry item.header with
           | .error e => .error e
           | .ok h =>
+            have pinned : BallotHeader.bind c.version c.history.code entry item.header = .ok h :=
+              pin ▸ bound
             if state : h.state = 0 then
               if mine : h.handle = leaf.handle then
-                match SignedBallot.verify (earlierSnapshot c leaf current h.revision) c.policy
-                    budget ⟨item.credential, entry, item.header, item.parts⟩ with
+                match SignedBallot.verifyBound (earlierSnapshot c leaf current h.revision)
+                    c.policy budget ⟨item.credential, entry, item.header, item.parts⟩ h
+                    pinned with
                 | .error e => .error e
                 | .ok checked =>
                   scan c leaf budget code pin goal (i + 1) current (.ballot h.revision :: acc)
                     rest tail changes fun es later => by
                       rw [List.reverse_cons, List.append_assoc, List.singleton_append]
-                      exact extend _ (.ballot decoded (pin ▸ bound) state mine checked later)
+                      exact extend _ (.ballot decoded pinned state mine checked later)
               else if empty : item.credential.size = 0 ∧ item.parts = [] then
                 scan c leaf budget code pin goal (i + 1) current acc rest tail changes fun es later =>
-                  extend es (.foreign decoded (pin ▸ bound) state mine empty later)
+                  extend es (.foreign decoded pinned state mine empty later)
               else .error "encoding.shape"
             else .error "ballot.state"
       else match changes with
