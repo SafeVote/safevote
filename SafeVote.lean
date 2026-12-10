@@ -71,3 +71,4 @@ import SafeVote.Format2.Tally
 import SafeVote.Format2.TallyReport
 import SafeVote.Format2.TallySound
 import SafeVote.Format2.CountedSource
+import SafeVote.Format2.MatrixSource

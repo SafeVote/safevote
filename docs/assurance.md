@@ -735,7 +735,11 @@ registered cell and unique contest slot.
 [Schedule alignment](../SafeVote/Format2/ScheduleSource.lean) establishes
 the entry position and the number of preceding ballot headers by induction
 over the schedule reader. Decisions and amendments advance the log position
-without consuming ballot evidence. [Admission at that position](../SafeVote/Format2/AdmissionSource.lean)
+without consuming ballot evidence. Scheduled ballot positions are strictly
+increasing and precede the voting close. `Checked.counted_iff_greatest`
+characterizes the selected ballot by its greatest eligible log position
+for that voter. The selected list across voters still follows roster order.
+[Admission at that position](../SafeVote/Format2/AdmissionSource.lean)
 recovers the credential and signature checks under the account at that step.
 The [part proof](../SafeVote/Format2/PartSource.lean) follows the three lists
 of contest shapes, signed references and encrypted parts through the actual
@@ -748,6 +752,12 @@ comes from a selected ballot at the same position in the final witnessed
 log. [Group partition](../SafeVote/Format2/GroupPartition.lean) proves the
 groups collectively permute the collected contributions without duplicate
 handles. Identical encrypted parts keep their original multiplicity.
+
+[Matrix correspondence](../SafeVote/Format2/MatrixSource.lean) carries the
+same indices into the matrix used for the encrypted product. `row_iff` and
+`input_row` work in both directions, including repeated ciphertexts.
+`signed_ciphertext` locates each decoded ciphertext at its column in the
+original signed part of a selected ballot for the returned contest.
 
 `Tally.Checked.turnout` connects that subsequence to the final public result.
 Adding the group sizes of any returned contest gives exactly its number
