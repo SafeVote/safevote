@@ -11,9 +11,10 @@ open Profile PacketReader
 open Lean (Json toJson)
 
 inductive Operation where
-  | voting | enrolledVoting | canvass | enrolledCanvass | propose | confirm | countPrefix | proposeCount | confirmCount
+  | witnessRoster | voting | enrolledVoting | canvass | enrolledCanvass | propose | confirm | countPrefix | proposeCount | confirmCount
 
 def limit : Operation → Nat
+  | .witnessRoster => 4 + TallyWire.maxBytes
   | .enrolledVoting => 32 + 4 + TallyWire.maxBytes
   | .enrolledCanvass => 32 + 12 + TallyWire.maxBytes + Log.maxEntryBytes + headerLimit
   | .countPrefix => 4 + 2 * TallyWire.maxBytes
@@ -123,6 +124,25 @@ private def enrolled (pin code : Digest) (stage : Reader Stage) : Reader (String
   let v ← liftM (AdmissionReport.verify .test pin code x)
   return ("statement", ← liftM (enrolledClose (← stage) v expected))
 
+/-- The supervised poll has one intake key and one required witness.
+    Return their ordered names and public keys from the authenticated history. -/
+def witnessRoster (t : Log.CheckpointTrust) : Check Bytes := do
+  let [(name, key)] := t.witnesses | throw "log.definition"
+  require (t.threshold == 1) "log.definition"
+  return join ([t.origin, t.intake, name, key].flatMap fun b => [fixed 4 b.size, b])
+
+theorem witnessRoster_ok (t : Log.CheckpointTrust) {raw : Bytes}
+    (ok : witnessRoster t = .ok raw) :
+    t.threshold = 1 ∧ ∃ name key, t.witnesses = [(name, key)] ∧
+      raw = join ([t.origin, t.intake, name, key].flatMap fun b => [fixed 4 b.size, b]) := by
+  unfold witnessRoster at ok
+  split at ok
+  next name key h =>
+    by_cases ht : t.threshold = 1
+    · exact ⟨ht, name, key, h, by simpa [require, ht, pure, bind, Except.bind, Except.pure] using ok.symm⟩
+    · simp [require, ht, bind, Except.bind] at ok
+  next => contradiction
+
 private def run (op : Operation) (pin code : Digest) : Reader (String × Bytes) := do
   if let .enrolledVoting := op then return ← enrolled pin code (pure .voting)
   if let .enrolledCanvass := op then return ← enrolled pin code (.canvass <$> pair)
@@ -137,6 +157,7 @@ private def run (op : Operation) (pin code : Digest) : Reader (String × Bytes) 
     let x ← liftM (AdmissionWire.read input)
     let v ← liftM (AdmissionReport.verify .test pin code x)
     match op with
+    | .witnessRoster => return ("roster", ← liftM (witnessRoster v.timeline.start.checked.election.authorities.trust))
     | .voting => return ("statement", ← liftM (CloseProducer.voting v))
     | .canvass => return ("statement", ← liftM (CloseProducer.canvass v (← pair)))
     | .propose | .confirm =>

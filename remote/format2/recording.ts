@@ -50,6 +50,7 @@ async function run(pins: Pins | undefined, operation: string, input: Buffer): Pr
       "review-test",
       "prepare-test",
       "prepare-checkpoint",
+      "verify-checkpoint-part",
       "finish-checkpoint",
       "prepare-enrollment",
       "verify-enrollment",
@@ -124,6 +125,7 @@ export async function matchSignedRow(
 export async function operatorField(
   pins: Pins,
   operation:
+    | "checkpoint-roster"
     | "prepare-voting-close"
     | "prepare-enrolled-voting-close"
     | "prepare-enrolled-canvass-close"
@@ -134,7 +136,7 @@ export async function operatorField(
     | "propose-count"
     | "check-count",
   input: Buffer,
-  field: "statement" | "statements" | "checkpoint" | "closed" | "tally",
+  field: "roster" | "statement" | "statements" | "checkpoint" | "closed" | "tally",
   maximum: number,
 ): Promise<Buffer> {
   const result = await run(pins, operation, input);
@@ -365,6 +367,7 @@ export function setupReport(
     | "verify-enrollment"
     | "check-enrollment"
     | "prepare-checkpoint"
+    | "verify-checkpoint-part"
     | "finish-checkpoint"
     | "prepare-record"
     | "attach-record"

@@ -34,6 +34,7 @@ test: proofs native archive verify research-test publication-test engine-test si
 	node tests/test_pending.ts
 	node tests/test_reissue.ts
 	node tests/test_checkpoint_signing.ts
+	node tests/test_checkpoint_roster.ts
 	node tests/test_admission_prefix.ts
 	node tests/test_opening.ts
 	node tests/test_opening_client.ts
@@ -90,7 +91,7 @@ test: proofs native archive verify research-test publication-test engine-test si
 test-archives:
 	"$(LAKE)" build SafeVote:static Hash:static
 
-signed-ballot-test: drivers := SignedBallot ChoiceWire AuthenticatedDraft CheckpointTimes Recency RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyPairs CeremonyShare OpenedShare CeremonyFinal Ceremony CeremonyThree CeremonyFour CeremonyFive GuardianSubsets RecipientShares Audit AccountScan MultiAudit RecordedViews Decision Close ZeroReport Readiness ReadinessRow OpeningEvidence WitnessedOpening CloseProducer TestSetup Lifecycle CountRow SumShares TestGuardian Tally PendingRecovery WitnessedSelection
+signed-ballot-test: drivers := SignedBallot ChoiceWire AuthenticatedDraft CheckpointPart CheckpointTimes Recency RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyPairs CeremonyShare OpenedShare CeremonyFinal Ceremony CeremonyThree CeremonyFour CeremonyFive GuardianSubsets RecipientShares Audit AccountScan MultiAudit RecordedViews Decision Close ZeroReport Readiness ReadinessRow OpeningEvidence WitnessedOpening CloseProducer TestSetup Lifecycle CountRow SumShares TestGuardian Tally PendingRecovery WitnessedSelection
 verify-canvass: drivers := Lifecycle
 signed-ballot-test verify-canvass: test-archives
 	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
@@ -653,6 +654,7 @@ check-submission: poll-cli diagnostics
 	node tests/test_pending.ts
 	node tests/test_reissue.ts
 	node tests/test_checkpoint_signing.ts
+	node tests/test_checkpoint_roster.ts
 	node tests/test_recording_store.ts
 
 .PHONY: verify-opening

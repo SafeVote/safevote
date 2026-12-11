@@ -1,6 +1,6 @@
 // Every private key is ephemeral. Only public requests enter the Lean driver.
 import assert from "node:assert/strict";
-import { createPublicKey, generateKeyPairSync } from "node:crypto";
+import { createPublicKey, generateKeyPairSync, hash } from "node:crypto";
 import { checkSigningInput } from "./signing-input.ts";
 import { printNote, readNote, signedMessage, treeHash } from "./reference/log.ts";
 import {
@@ -13,6 +13,7 @@ import {
   type CheckpointSigner,
   type TestCheckpoint,
 } from "../remote/format2/checkpoint.ts";
+import { prepareCheckpointPorts } from "../remote/format2/checkpoint-ports.ts";
 import { frame, setupReport } from "../remote/format2/recording.ts";
 import { checkpointContext, makeComposite } from "./log/checkpoint.ts";
 import { hex, unhex } from "./log/answer.ts";
@@ -88,8 +89,26 @@ const ports: CheckpointPorts = {
     { name: witnessRole.name, signer: roleSigner(witnessRole), signedAt: witnessRole.time },
   ],
 };
+// The one-shot path still starts both callbacks before awaiting either.
+let dispatched = 0;
+function parallel(signer: CheckpointSigner): CheckpointSigner {
+  return {
+    publicKey: signer.publicKey,
+    async sign(message) {
+      dispatched++;
+      await Promise.resolve();
+      assert.equal(dispatched, 2);
+      return signer.sign(message);
+    },
+  };
+}
 const supplied = Buffer.from(text);
-const waiting = signWithCheckpointPorts({ ...ports, text: supplied });
+const waiting = signWithCheckpointPorts({
+  ...ports,
+  text: supplied,
+  intake: { ...ports.intake, signer: parallel(ports.intake.signer) },
+  witnesses: ports.witnesses.map((w) => ({ ...w, signer: parallel(w.signer) })),
+});
 supplied.fill(0);
 assert.deepEqual(await waiting, printNote({ text, lines: roster.map(({ line }) => line) }));
 assert.equal(invoked, 2);
@@ -226,6 +245,99 @@ await assert.rejects(finish(Buffer.concat([header, ...sigs.toReversed()])), /log
 const corrupted = Buffer.from(complete);
 corrupted[corrupted.length - 1] = (corrupted.at(-1) ?? 0) ^ 1;
 await assert.rejects(finish(corrupted), /log.signature/);
+// Resume at the witness without reusing the intake key. The independent
+// transcript fixes the request digest, per-role signatures and final note.
+const start = invoked;
+const snapshot = {
+  ...ports,
+  text: Buffer.from(text),
+  intake: { ...ports.intake, signer: roleSigner(logRole) },
+  witnesses: [...ports.witnesses],
+};
+const preparing = prepareCheckpointPorts(snapshot);
+snapshot.text.fill(0);
+snapshot.intake.signer.publicKey.fill(0);
+snapshot.witnesses.length = 0;
+const prepared = await preparing;
+assert.equal(prepared.length, 2);
+assert.equal(prepared.digest, hash("sha256", header));
+const raw0 = Buffer.from(logRole.line.signature.subarray(8));
+const raw1 = Buffer.from(witnessRole.line.signature.subarray(8));
+for (const index of [-1, 0.5, 2, 2 ** 32, NaN]) {
+  await assert.rejects(prepared.sign(index), /invalid-wire/);
+  await assert.rejects(prepared.verify(index, raw0), /invalid-wire/);
+}
+assert.equal(invoked, start);
+const saved = await prepared.sign(0);
+assert.deepEqual(saved, raw0);
+assert.equal(saved.buffer.byteLength, saved.length);
+const checking = prepared.verify(0, saved);
+saved.fill(0);
+await checking;
+const resumed = await prepareCheckpointPorts(ports);
+assert.equal(resumed.digest, prepared.digest);
+await resumed.verify(0, raw0);
+assert.equal(invoked, start + 1);
+const second = await resumed.sign(1);
+assert.deepEqual(second, raw1);
+await resumed.verify(1, second);
+const signingParts = [Buffer.from(raw0), second];
+const assembling = resumed.finish(signingParts);
+for (const bytes of signingParts) bytes.fill(0);
+signingParts.length = 0;
+assert.deepEqual(
+  await assembling,
+  Buffer.from(printNote({ text, lines: roster.map(({ line }) => line) })),
+);
+await assert.rejects(resumed.finish([raw0]), /invalid-wire/);
+await assert.rejects(resumed.finish([raw0, raw1, raw1]), /invalid-wire/);
+await assert.rejects(resumed.finish([raw1, raw0]), /log.signature/);
+await assert.rejects(resumed.verify(0, raw1), /log.signature/);
+const retimed = await prepareCheckpointPorts({
+  ...ports,
+  intake: { ...ports.intake, signedAt: 1 },
+});
+assert.notEqual(retimed.digest, prepared.digest);
+await assert.rejects(retimed.verify(0, raw0), /log.signature/);
+await retimed.verify(1, raw1);
+assert.equal(invoked, start + 2);
+
+// Bypass the TypeScript bounds checks and independently exercise the wire
+// format, including an exact-width signature for the wrong roster index.
+function partPacket(index: number, raw: Uint8Array) {
+  const slot = Buffer.alloc(4);
+  slot.writeUInt32BE(index);
+  return Buffer.concat([header, slot, frame(raw)]);
+}
+const checkPart = (data: Buffer) => setupReport(undefined, "verify-checkpoint-part", data);
+assert.deepEqual(await checkPart(partPacket(0, raw0)), { verified: true });
+assert.deepEqual(await checkPart(partPacket(1, raw1)), { verified: true });
+await assert.rejects(checkPart(partPacket(1, raw0)), /log.signature/);
+await assert.rejects(checkPart(partPacket(2, raw1)), /invalid-wire/);
+await assert.rejects(checkPart(Buffer.concat([partPacket(0, raw0), Buffer.of(0)])), /invalid-wire/);
+for (const [width, refusal] of [
+  [3404, /invalid-wire/],
+  [3406, /limits.exceeded/],
+] as const) {
+  const malformed = Buffer.alloc(width);
+  await assert.rejects(checkPart(partPacket(0, malformed)), refusal);
+  const faulty = await prepareCheckpointPorts({
+    ...ports,
+    intake: {
+      signedAt: 0,
+      signer: {
+        publicKey: ports.intake.signer.publicKey,
+        async sign() {
+          return malformed;
+        },
+      },
+    },
+  });
+  await assert.rejects(faulty.sign(0), refusal);
+  await assert.rejects(prepared.verify(0, malformed), refusal);
+  await assert.rejects(prepared.finish([malformed, raw1]), refusal);
+}
+
 const verify = (bytes: Uint8Array) => ["checkpoint-sv2", trust, hex(bytes)];
 const tamper = (index: number, at: number) => {
   const changed = readNote(note);

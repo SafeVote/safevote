@@ -152,12 +152,15 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
       match SafeVote.Format2.TestEnrollment.check step bytes with
       | .ok message => IO.println message; return 0
       | .error reason => IO.println ("refuse " ++ reason); return 1
-    if op == "prepare-checkpoint" || op == "finish-checkpoint" then
+    if op == "prepare-checkpoint" || op == "finish-checkpoint" || op == "verify-checkpoint-part" then
       if rest != ["test"] then
         IO.println "refuse invalid-arguments"
         return 1
-      let bytes ← readRequest input SafeVote.Format2.TestCheckpoint.maxBytes
-      match SafeVote.Format2.TestCheckpoint.check (op == "finish-checkpoint") bytes with
+      let part := op == "verify-checkpoint-part"
+      let bytes ← readRequest input (if part then TestCheckpoint.partLimit else TestCheckpoint.maxBytes)
+      let result := if part then TestCheckpoint.checkPart bytes
+        else TestCheckpoint.check (op == "finish-checkpoint") bytes
+      match result with
       | .ok message => IO.println message; return 0
       | .error reason => IO.println ("refuse " ++ reason); return 1
     if op == "prepare-test" || op == "review-test" then
@@ -175,6 +178,7 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "attach-record" :: rest := args then return ← verify input rest (.record .attach)
   if let "check-count-key" :: rest := args then return ← verify input rest .countKey
   if let "check-signed-row" :: rest := args then return ← verify input rest (.record .compare)
+  if let "checkpoint-roster" :: rest := args then return ← verify input rest (.close .witnessRoster)
   if let "prepare-enrolled-voting-close" :: rest := args then return ← verify input rest (.close .enrolledVoting)
   if let "prepare-enrolled-canvass-close" :: rest := args then return ← verify input rest (.close .enrolledCanvass)
   if let "prepare-voting-close" :: rest := args then return ← verify input rest (.close .voting)

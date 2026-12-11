@@ -18,7 +18,16 @@ export interface PublicAccount {
   readonly handle: Buffer;
   readonly credential: Buffer;
 }
+/** The two independently callable checkpoint keys for this test election. */
+export interface CheckpointKeys {
+  readonly origin: string;
+  readonly name: string;
+  readonly intake: CheckpointSigner;
+  readonly witness: CheckpointSigner;
+  now(): number;
+}
 export interface PublicElection {
+  readonly checkpointKeys: CheckpointKeys;
   readonly pins: Pins;
   readonly history: Buffer;
   readonly reissue: Buffer;
@@ -249,15 +258,22 @@ export async function provisionTestElection(
     signatures.push(frame(await key.sign(kind, message, pin), 19629));
   const signed = Buffer.concat([keys, ...signatures]);
   const checkpointProposal = await setupReport(pins, "propose-test", signed);
+  const checkpointKeys: CheckpointKeys = {
+    origin: "log.example/lock",
+    name: "witness.example/review",
+    intake: checkpoint(intake),
+    witness: checkpoint(witness),
+    now: () => Math.floor(Date.now() / 1000),
+  };
   const attest = async (text: Uint8Array) => {
-    const signedAt = Math.floor(Date.now() / 1000);
+    const signedAt = checkpointKeys.now();
     return Buffer.from(
       await signWithCheckpointPorts({
         mode: "test",
-        origin: "log.example/lock",
+        origin: checkpointKeys.origin,
         text,
         intake: { signer: intake, signedAt },
-        witnesses: [{ signer: witness, name: "witness.example/review", signedAt }],
+        witnesses: [{ signer: witness, name: checkpointKeys.name, signedAt }],
       }),
     );
   };
@@ -267,6 +283,7 @@ export async function provisionTestElection(
   if (!Array.isArray(voters) || voters.length !== 4) throw Error("verifier-failure");
   return {
     pins,
+    checkpointKeys,
     history: operatorBytes(final["history"], 16 * 1024 * 1024),
     reissue: operatorBytes(final["reissue"], 1048576),
     primary: account(voters[0]),

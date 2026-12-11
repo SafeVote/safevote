@@ -86,7 +86,7 @@ const allowed = new Map<string, readonly string[]>([
     ],
   ],
   ["remote/format2/enrollment-proof.ts", ["node:crypto", recording]],
-  ["remote/format2/checkpoint-ports.ts", [recording]],
+  ["remote/format2/checkpoint-ports.ts", ["node:crypto", recording]],
   ["remote/format2/voter-server.ts", ["node:http", "remote/format2/routes.ts"]],
   [
     "remote/organizer/server.ts",

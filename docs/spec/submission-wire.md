@@ -274,8 +274,15 @@ requires the final signed record and an independently kept summary.
 ## Sign a test checkpoint
 
 The [checkpoint coordinator](../../remote/format2/checkpoint-ports.ts) sends only
-public bytes to [Lean](../../SafeVote/Format2/TestCheckpoint.lean). Both
-commands take `test` as their only argument after the operation name.
+public bytes to [Lean](../../SafeVote/Format2/TestCheckpoint.lean). For the
+supervised poll, first run `checkpoint-roster test PIN CODE` on one framed
+SVA1 history. Lean verifies the history under both pins and requires exactly
+one witness with threshold one. The base64 `roster` field contains four
+frames in order, the log origin, intake public key, witness name and
+witness public key. Compare all four with the independently supplied
+[setup ports](../../remote/format2/setup.ts).
+
+The following operations take `test` as their only argument after the name.
 
 1. `prepare-checkpoint` takes a frame of canonical checkpoint text and a
    32-bit signer count. Intake comes first, followed by the witnesses. Each
@@ -286,10 +293,16 @@ commands take `test` as their only argument after the operation name.
 2. Each intake or witness callback receives a copy of its own message.
    It returns a signature without exporting its private key. The local
    [test adapter](../../remote/format2/checkpoint.ts) uses ephemeral keys.
-   `finish-checkpoint` takes the same input followed by one framed signature
+3. To check one reply, `verify-checkpoint-part` takes the prepared input
+   followed by a four-byte, big-endian signer index and one framed 3,405-byte
+   signature. Intake has index zero. A successful response is
+   `{"verified":true}`. This checks only that participant’s signature over
+   the exact checkpoint and its own name and time. Keep the full roster
+   and times fixed when collecting the rest.
+4. `finish-checkpoint` takes the prepared input followed by one framed signature
    per signer in the original order. Lean constructs the note and checks it
    against the intake and every requested witness. A successful response
-   contains the base64 `note`. Neither operation accepts trailing bytes.
+   contains the base64 `note`. All operations reject trailing bytes.
 
 The caller must independently bind the proposed history and signer roster
 to the election. The check cannot establish clock accuracy, independent
