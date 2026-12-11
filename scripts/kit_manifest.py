@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import stat
 import tarfile
-from typing import Optional
+from typing import NamedTuple, Optional
 
 MAX_BYTES = 1024 * 1024
 INSTALL_POLICY = "safevote-posix-1"
@@ -105,7 +105,12 @@ def _tools(root, kit, target, tools):
         raise ValueError("Invalid Apple build tool versions")
 
 
-def _hash(path):
+class NativeInputs(NamedTuple):
+    clang: str
+    runtime_sha256: str
+
+
+def hash_file(path: Path) -> str:
     if not stat.S_ISREG(path.lstat().st_mode):
         raise ValueError(f"Expected a regular release artifact: {path}")
     digest = hashlib.sha256()
@@ -159,7 +164,7 @@ def verify_installed(directory: Path, files: dict, owner_uid: int) -> int:
                     raise ValueError(f"expected a single-link regular artifact: {name}")
                 kind = "program" if name in programs else "library" if name in libraries else "data"
                 _permissions(info, owner_uid, name, kind)
-                if _hash(directory / name) != expected.pop(name):
+                if hash_file(directory / name) != expected.pop(name):
                     raise ValueError(f"installed artifact SHA-256 mismatch: {name}")
     if expected:
         raise ValueError(f"missing installed artifact: {min(expected)}")
@@ -188,12 +193,12 @@ def _artifacts(built, files):
             if actual != set(entries):
                 raise ValueError(f"Unexpected {part} release files")
         for name, digest in entries.items():
-            if _hash(built / name) != digest:
+            if hash_file(built / name) != digest:
                 raise ValueError(f"Release artifact SHA-256 mismatch: {name}")
 
 
 def verify(root: Path, kit: Path, manifest: bytes, commit: str,
-           built: Optional[Path] = None) -> None:
+           built: Optional[Path] = None, native: Optional[NativeInputs] = None) -> None:
     """Validate the exact manifest bytes, optionally rehashing the local build."""
     if not isinstance(manifest, bytes) or not 0 < len(manifest) <= MAX_BYTES:
         raise ValueError("Invalid release manifest size")
@@ -216,6 +221,14 @@ def verify(root: Path, kit: Path, manifest: bytes, commit: str,
                         for v in entries.values())):
                 raise ValueError(f"Invalid {part} release files")
         _tools(root, kit, target, tools)
+        # Only the isolated builder has a freshly extracted, authenticated
+        # toolchain. Attestation review must never execute a supplied compiler.
+        if native is not None:
+            suffix = "dylib" if system == "darwin" else "so"
+            if tools["lean clang"] != native.clang:
+                raise ValueError("Lean compiler version differs from the prepared toolchain")
+            if files["native"][f"build/libleanshared.{suffix}"] != native.runtime_sha256:
+                raise ValueError("Lean runtime SHA-256 differs from the prepared toolchain")
         # Reconstruct the exact key order and UTF-8 encoding of manifest.ts.
         # This rejects duplicate keys, extra fields and alternative spellings.
         canonical = dict(format="safevote-build-1", commit=commit, platform=target,

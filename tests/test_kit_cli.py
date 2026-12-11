@@ -197,6 +197,9 @@ class KitCliTests(unittest.TestCase):
             enter(patch.object(component, "verify"))
             enter(patch.object(component, "prepare", return_value={}))
 
+        cli.kit_toolchain.prepare.return_value = {"LAKE": str(self.output / "lean/bin/lake")}
+        enter(patch.object(worker, "native_inputs"))
+
         def edit(command, *, cwd, check):
             self.assertEqual(command[0], "make")
             (cwd / "Makefile").write_text("edited:\n")
@@ -236,6 +239,16 @@ class KitCliTests(unittest.TestCase):
             enter(patch.object(component, "verify"))
             enter(patch.object(component, "prepare", return_value={"FIRST_BUILD_ONLY": "set"}))
 
+        cli.kit_toolchain.prepare.side_effect = lambda root, kit, work: {"LAKE": str(work / "lean/bin/lake")}
+        captures = []
+
+        def capture(prefix):
+            self.assertEqual(prefix, trees[-1].parent / "lean")
+            self.assertFalse((trees[-1] / "build").exists())
+            captures.append(worker.kit_manifest.NativeInputs("clang version 1.0", str(len(trees)) * 64))
+            return captures[-1]
+
+        enter(patch.object(worker, "native_inputs", side_effect=capture))
         check_android = enter(patch.object(cli.kit_android, "verify"))
         stage_android = enter(patch.object(cli.kit_android, "prepare", return_value={}))
 
@@ -265,9 +278,10 @@ class KitCliTests(unittest.TestCase):
         self.assertEqual([call.kwargs["built"] for call in source_checks.call_args_list
                           if "built" in call.kwargs], trees)
         self.assertEqual(validate.call_count, 2)
-        for tree, call in zip(trees, validate.call_args_list):
+        self.assertEqual(len(captures), 2)
+        for tree, call, native in zip(trees, validate.call_args_list, captures):
             self.assertEqual(call.args, (tree, self.kit, (tree / "build/manifest.json").read_bytes(), COMMIT))
-            self.assertEqual(call.kwargs, {"built": tree})
+            self.assertEqual(call.kwargs, {"built": tree, "native": native})
         self.assertEqual((self.output / "manifest.json").read_bytes(),
                          (trees[0] / "build/manifest.json").read_bytes())
 

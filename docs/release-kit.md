@@ -146,6 +146,8 @@ python3 -IB scripts/release-kit.py reproduce "$KIT" \
 
 Each build runs `make manifest verify`. The native verifier checks the [public rehearsal record](../examples/sv2/rehearsal/), both saved receipts and the expected tally. The manifest covers the Format 2 web files, the `safevote` executable, the native library and Lean runtime, plus the practice desk app on macOS.
 
+Before Make runs, the worker hashes `libleanshared` and reads the first version line from Clang in the freshly unpacked, verified Lean toolchain. The manifest must match both values, and the shipped runtime must match the manifest byte for byte. This checks the runtime copy and reported compiler version. It cannot establish which compiler ran each build command. Attestation review alone does not run a compiler or repeat this check.
+
 After Make finishes, the worker compares every tracked path in the build’s `source/` directory with the approved Git archive. A missing file, changed bytes, a changed Git executable bit, a different symbolic link target or a directory replaced by a link stops the build. Generated files can coexist with the tracked inputs. Keep the build directory private and stop other processes from editing it during the checks.
 
 `--checks` adds `make proofs spec` to a single build or **only the first build** of a comparison. This adds the Lean import and axiom checks, kernel replay, and Quint type checks, tests and bounded simulations. It omits the separate Veil verification, model-based integration tests, browser and database suites, and the rest of `make check`.

@@ -34,6 +34,15 @@ def verify(kit: Path, digest: str) -> str:
         return check(kit, digest, Path(work))[1]
 
 
+def native_inputs(prefix: Path) -> kit_manifest.NativeInputs:
+    # Mirror scripts/manifest.ts (first version line) and build-native.sh
+    # (unmodified runtime copy). Never select a compiler from the host PATH.
+    suffix = "dylib" if platform.system() == "Darwin" else "so"
+    runtime = kit_manifest.hash_file(prefix / "lib/lean" / f"libleanshared.{suffix}")
+    clang = subprocess.check_output([prefix / "bin/clang", "--version"], text=True)
+    return kit_manifest.NativeInputs(clang.strip().partition("\n")[0], runtime)
+
+
 def build(kit: Path, digest: str, output: Path, checks: bool, second: bool):
     output.mkdir(mode=0o700, parents=True)
     home, tmp = output / "home", output / "tmp"
@@ -51,7 +60,10 @@ def build(kit: Path, digest: str, output: Path, checks: bool, second: bool):
                       npm_config_globalconfig=str(home / "global-npmrc"))
     tempfile.tempdir = str(tmp)
     source, commit = check(kit, digest, output)
-    for component in (kit_toolchain, kit_npm, kit_wasm, kit_android):
+    tools = kit_toolchain.prepare(source, kit, output)
+    os.environ.update(tools)
+    native = native_inputs(Path(tools["LAKE"]).parent.parent)
+    for component in (kit_npm, kit_wasm, kit_android):
         os.environ.update(component.prepare(source, kit, output))
     print(f"Building {commit} offline in {source}", flush=True)
     targets = ["manifest", "verify"]
@@ -61,7 +73,7 @@ def build(kit: Path, digest: str, output: Path, checks: bool, second: bool):
     if kit_source.verify(output, kit, built=source) != commit:
         raise ValueError("source commit changed during build")
     manifest = source / "build/manifest.json"
-    kit_manifest.verify(source, kit, manifest.read_bytes(), commit, built=source)
+    kit_manifest.verify(source, kit, manifest.read_bytes(), commit, built=source, native=native)
     if kit_inventory.verify(kit, digest) != commit:
         raise ValueError("release kit changed during build")
     return manifest

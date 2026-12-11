@@ -7,9 +7,11 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+import kit_build
 import kit_manifest
 
 
@@ -105,6 +107,40 @@ class ReleaseManifestTests(unittest.TestCase):
                         del files["desk"][binary]
                         with self.assertRaises(ValueError):
                             kit_manifest.verify(root, kit, encode({**json.loads(raw), "files": files}), sha1)
+
+    def test_native_inputs_captured_before_build(self):
+        for system, suffix in (("Linux", "so"), ("Darwin", "dylib")):
+            with self.subTest(system=system), patch("platform.system", return_value=system):
+                base = self.built.parent / system
+                root, kit, built = base / "root", base / "kit", base / "source"
+                raw = fixture(root, kit, built, self.commit, system)
+                lean = base / "prepared lean"
+                name = f"libleanshared.{suffix}"
+                runtime = lean / "lib/lean" / name
+                runtime.parent.mkdir(parents=True)
+                runtime.write_bytes((built / "build" / name).read_bytes())
+                clang = lean / "bin/clang"
+                clang.parent.mkdir()
+                clang.write_text('#!/bin/sh\n[ "$1" = --version ] || exit 1\necho "clang version 23.1.1"\necho Target\n')
+                clang.chmod(0o755)
+                native = kit_build.native_inputs(lean)
+                kit_manifest.verify(root, kit, raw, self.commit, built, native)
+                wrong = raw.replace(b"clang version 23.1.1", b"clang version 23.1.2")
+                with self.assertRaisesRegex(ValueError, "compiler version differs"):
+                    kit_manifest.verify(root, kit, wrong, self.commit, built, native)
+
+                # Even a matching replacement in the extracted tree, artifact
+                # and manifest must fail against the pre-build snapshot.
+                runtime.write_bytes(b"replacement")
+                (built / "build" / name).write_bytes(runtime.read_bytes())
+                report = json.loads(raw)
+                report["files"]["native"]["build/" + name] = hashlib.sha256(b"replacement").hexdigest()
+                with self.assertRaisesRegex(ValueError, "runtime SHA-256 differs"):
+                    kit_manifest.verify(root, kit, encode(report), self.commit, built, native)
+                runtime.unlink()
+                runtime.symlink_to(built / "build" / name)
+                with self.assertRaisesRegex(ValueError, "regular release artifact"):
+                    kit_build.native_inputs(lean)
 
     def test_canonical_bytes(self):
         duplicate = self.raw.replace(b'{\n', b'{\n  "format": "safevote-build-1",\n', 1)
