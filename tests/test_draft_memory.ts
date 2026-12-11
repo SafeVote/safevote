@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mock } from "node:test";
 import type * as DraftThread from "../wasm/draft-thread.ts";
-import type { Job } from "../wasm/draft-worker.ts";
+import { checkReissue, type DraftPort, type Job } from "../wasm/draft-worker.ts";
 import { draftFixture } from "./draft-fixture.ts";
 
 const binary = new Uint8Array(readFileSync("build/wasm/draft.wasm"));
@@ -52,7 +52,9 @@ function checkThread(value: unknown): asserts value is typeof DraftThread {
 }
 
 let serial = 0;
-async function worker(inject?: (memory: WebAssembly.Memory) => WebAssembly.Exports) {
+async function worker(
+  inject?: (memory: WebAssembly.Memory, api: WebAssembly.Exports) => WebAssembly.Exports,
+) {
   // A fresh worker has its own one-use module state. Keep only an observation
   // handle on its linear memory, with optional faults at the Wasm boundary.
   const thread: unknown = await import(`../wasm/draft-thread.ts?worker=${serial++}`);
@@ -68,7 +70,9 @@ async function worker(inject?: (memory: WebAssembly.Memory) => WebAssembly.Expor
       const mem = instance.exports["memory"];
       assert(mem instanceof WebAssembly.Memory);
       memory = mem;
-      return inject ? { exports: { ...instance.exports, ...inject(mem) } } : instance;
+      return inject
+        ? { exports: { ...instance.exports, ...inject(mem, instance.exports) } }
+        : instance;
     },
   );
   async function run(job: Job) {
@@ -95,6 +99,93 @@ async function worker(inject?: (memory: WebAssembly.Memory) => WebAssembly.Expor
   return { run, cleared, spent, dispose: disposeDraft };
 }
 
+const mib = 1024 * 1024;
+const stackBytes = 8 * mib;
+const linearCap = 256 * mib;
+
+type Allocator = WebAssembly.Exports & {
+  start(): number;
+  malloc(size: number): number;
+  free(address: number): void;
+};
+function checkAllocator(api: WebAssembly.Exports): asserts api is Allocator {
+  for (const key of ["start", "malloc", "free"]) assert.equal(typeof api[key], "function");
+}
+
+// Only the test wraps the external ABI. Internal Lean and C allocations still use
+// the module's own allocator. Linear memory never shrinks, even after free().
+async function budgetWorker(exhaust = false) {
+  let linear = 0;
+  let initial = 0;
+  let changedDepth = 0;
+  let rejected = false;
+  let staged = 0;
+  let peak = 0;
+  const live = new Map<number, number>();
+  const w = await worker((memory, api) => {
+    checkAllocator(api);
+    initial = memory.buffer.byteLength;
+    assert.throws(() => memory.grow((linearCap - initial) / 65536 + 1), RangeError);
+    const stack = () => new Uint8Array(memory.buffer, 65536, stackBytes - 65536);
+    return {
+      start() {
+        const result = api.start();
+        // The pinned stack-first layout is checked at link. After start returns,
+        // no Wasm frame is executing. Leave the first page (including zero) alone.
+        stack().fill(0xa5);
+        return result;
+      },
+      malloc(size: number) {
+        if (exhaust && size === 16 * mib) {
+          const held = [];
+          for (;;) {
+            const p = api.malloc(size);
+            if (!p) break;
+            held.push(p);
+            assert(held.length < linearCap / size);
+          }
+          // The bridge receives the allocator's actual failure, after earlier
+          // fields were allocated. Release the test-only blocks before cleanup.
+          const denied = api.malloc(size);
+          assert.equal(denied, 0);
+          assert(held.length && live.size);
+          for (const p of held) api.free(p);
+          rejected = true;
+          return denied;
+        }
+        const p = api.malloc(size);
+        assert(p >= stackBytes && !live.has(p));
+        live.set(p, size);
+        staged += size;
+        peak = Math.max(peak, staged);
+        return p;
+      },
+      free(address: number) {
+        const n = live.get(address);
+        assert(n !== undefined);
+        staged -= n;
+        live.delete(address);
+        api.free(address);
+        linear = memory.buffer.byteLength;
+        if (!live.size) {
+          const changed = stack().findIndex((b) => b !== 0xa5);
+          assert.notEqual(changed, 0, "stack watermark reached the first observed byte");
+          if (changed >= 0) changedDepth = Math.max(changedDepth, stack().length - changed);
+        }
+      },
+    };
+  });
+  function report(label: string, expectedPeak: number) {
+    assert.equal(staged, 0);
+    assert.equal(live.size, 0);
+    assert.equal(peak, expectedPeak);
+    assert.equal(rejected, exhaust);
+    assert(initial <= linear && linear <= linearCap);
+    console.log(label, { initial, linear, peakStaged: peak, changedStackBytes: changedDepth });
+  }
+  return { ...w, report };
+}
+
 {
   const w = await worker();
   const { pin, code, handle, credential, evidence } = sample;
@@ -106,16 +197,22 @@ async function worker(inject?: (memory: WebAssembly.Memory) => WebAssembly.Expor
   await w.spent();
   assert(sample.presentation.equals(presentation));
 }
+
 {
-  const w = await worker();
-  const review = await w.run(begin());
+  const w = await budgetWorker();
+  const job = begin();
+  const sum = job.fields.reduce((n, f) => n + f.length, 0);
+  const review = await w.run(job);
   assert(sample.review.equals(review));
   assert(!w.cleared());
-  const submission = await w.run(finish());
+  const last = finish();
+  const other = last.fields.reduce((n, f) => n + f.length, 0);
+  assert(sample.submission.equals(await w.run(last)));
   await w.spent();
-  assert(sample.submission.equals(submission));
   assert(sample.review.equals(review));
+  w.report("signed begin/finish", Math.max(sum, other));
 }
+
 {
   const w = await worker();
   const review = await w.run(selection());
@@ -210,4 +307,66 @@ for (const action of ["trap", "short", "dispose", "reenter", "finish", "cancel"]
     else await assert.rejects(w.run(begin()), /wasm-order/);
   }
   await w.spent();
+}
+
+for (const exhaust of [false, true]) {
+  const w = await budgetWorker(exhaust);
+  const job: Job = {
+    kind: "reissue",
+    binary,
+    fields: [
+      copy(sample.pin),
+      copy(sample.code),
+      copy(sample.handle),
+      new Uint8Array(mib),
+      new Uint8Array(16 * mib),
+      new Uint8Array(16 * mib),
+      new Uint8Array(mib),
+    ],
+  };
+  if (exhaust) await assert.rejects(w.run(job), /wasm-memory/);
+  else {
+    const [pin, code, handle, credential, evidence, nextEvidence, replacement] = job.fields;
+    let accept: (data: unknown) => void;
+    let fail: () => void;
+    const port: DraftPort = {
+      subscribe(reply, failure) {
+        accept = reply;
+        fail = failure;
+      },
+      postMessage(message, transfer) {
+        assert.equal(message.kind, "reissue");
+        const buffers = [...message.fields.map((f) => f.buffer), message.binary.buffer];
+        assert(transfer.length === buffers.length && transfer.every((b, i) => b === buffers[i]));
+        assert.equal(new Set(transfer).size, transfer.length);
+        for (const [i, field] of message.fields.entries()) {
+          assert.notEqual(field.buffer, job.fields[i]?.buffer);
+          assert.equal(field.byteLength, job.fields[i]?.byteLength);
+        }
+        const received = structuredClone(message, { transfer });
+        assert(
+          transfer.every((b) => b.byteLength === 0),
+          "sender retained a transferred buffer",
+        );
+        void w.run(received).then((reply) => accept({ kind: received.kind, reply }), fail);
+      },
+      terminate() {},
+    };
+    const result = await checkReissue(binary, () => port, {
+      pin,
+      code,
+      handle,
+      credential,
+      evidence,
+      nextEvidence,
+      replacement,
+    });
+    assert.deepEqual(result, { ok: false, error: "invalid-wire" });
+    assert.equal(evidence.byteLength, 16 * mib);
+  }
+  await w.spent();
+  w.report(
+    exhaust ? "allocator exhaustion" : "maximum reissue framing",
+    (exhaust ? 1 : 34) * mib + 96,
+  );
 }

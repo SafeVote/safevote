@@ -21,6 +21,32 @@ def inspect(name, *calls, extra=""):
 
 
 class DraftRoutingTests(unittest.TestCase):
+    def test_compiled_memory_bounds(self):
+        memory = bytes.fromhex("05 06 01 01 85 01 80 20")
+        globals_ = bytes.fromhex("06 09 01 7f 01 41 80 80 80 04 0b")
+        data = bytes.fromhex("0b 0a 01 00 41 80 80 80 04 0b 01 2a")
+        symbols = " - 0 8 MEMORY\n - 8 b GLOBAL\n - 13 c DATA\n"
+        check = audit["check_memory"]
+        check(memory + globals_ + data, symbols)
+        for index, value in [(2, 2), (3, 0), (3, 3), (4, 0x80), (7, 0x21), (12, 0), (17, 3), (27, 3)]:
+            changed = bytearray(memory + globals_ + data)
+            changed[index] = value
+            with self.subTest(index=index, value=value), self.assertRaises(ValueError):
+                check(changed, symbols)
+
+    def test_context_allocations(self):
+        check = audit["check_context"]
+        name = HACL + "mont_ctx_init"
+        ops = ["i32.const 128", "i32.const 4", "call calloc"] * 2 + ["i32.const 16", "call malloc"]
+        check(name, ops)
+        for index in (0, 1, 3, 4, 6):
+            changed = ops.copy()
+            changed[index] = "i32.const 32"
+            with self.subTest(index=index), self.assertRaises(ValueError):
+                check(name, changed)
+        with self.assertRaises(ValueError):
+            check(name, ops + ["i32.const 16", "call malloc"])
+
     def test_stripped_indices(self):
         # One imported function, then the caller (1) and the target (2).
         # The CODE payload starts two bytes after the section's offset.

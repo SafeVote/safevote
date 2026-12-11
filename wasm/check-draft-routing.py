@@ -44,6 +44,32 @@ def section(module, link_map, name, tag):
     return start - offset, start, start + length
 
 
+def check_memory(module, link_map):
+    """One unshared wasm32 memory. Global zero is the stack pointer used by the checked frames."""
+    _, pos, end = section(module, link_map, "MEMORY", 5)
+    require(module[pos:pos+2] == b"\x01\x01", "Expected one bounded wasm32 memory")
+    initial, pos = uint(module, pos + 2)
+    maximum, pos = uint(module, pos)
+    require(pos == end and 128 < initial <= maximum == 4096, "Unexpected draft linear memory bounds")
+    _, pos, end = section(module, link_map, "GLOBAL", 6)
+    count, pos = uint(module, pos)
+    # mutable i32, i32.const 8388608 (positive signed LEB), end
+    require(count and module[pos:end].startswith(bytes.fromhex("7f 01 41 80 80 80 04 0b")),
+            "Unexpected draft stack pointer initializer")
+    _, pos, end = section(module, link_map, "DATA", 11)
+    count, pos = uint(module, pos)
+    require(count > 0, "Missing static data")
+    for _ in range(count):
+        require(module[pos:pos+2] == b"\x00\x41", "Expected active data in memory zero")
+        address, pos = uint(module, pos + 2)
+        require(module[pos:pos+1] == b"\x0b", "Expected a constant data address")
+        size, pos = uint(module, pos + 1)
+        require(8388608 <= address and address + size <= initial * 65536 and pos + size <= end,
+                "Static data overlaps draft stack or exceeds initial memory")
+        pos += size
+    require(pos == end, "Unexpected draft data segment extent")
+
+
 def index(module, link_map):
     require(module[:8] == b"\0asm\x01\0\0\0", "Expected a core Wasm module")
     # LLD's CODE section offset includes the section header, but individual
@@ -198,6 +224,14 @@ FRAMES = {
     EXP: 0, EQ: 0, KMUL: 0, KSQR: 0, SQUARE: 16, "exp_consttime_precomp": 14336,
     "reduction": 512, "areduction": 512, HACL + "mul": 2048, HACL + "mod_precomp": 4608,
 }
+
+
+def check_context(name, ops):
+    if name == HACL + "mont_ctx_init":
+        requests = [ops[max(0, i - (2 if op == "call calloc" else 1)):i+1]
+                    for i, op in enumerate(ops) if op in ("call calloc", "call malloc")]
+        require(requests == [["i32.const 128", "i32.const 4", "call calloc"]] * 2 +
+                [["i32.const 16", "call malloc"]], "Changed private Montgomery context size")
 
 
 def check_frame(name, ops):
@@ -362,6 +396,7 @@ def check(module, link_map, disassembly):
             end = labels[i + 1].start() if i + 1 < len(labels) else len(disassembly)
             ops = check_body(name, disassembly[label.end():end], names)
             check_selector(name, ops, module, link_map, names)
+            check_context(name, ops)
             check_frame(name, ops)
             check_cleanup(name, ops)
 
@@ -393,6 +428,7 @@ def main():
     tool = args.objdump or objdump_path(root)
     try:
         symbols = read_map(link_map, digest)
+        check_memory(module, symbols)
         text = subprocess.check_output([tool, "-d", "--no-show-raw-insn", "-"], input=module)
         check(module, symbols, text.decode())
     except ValueError as error:

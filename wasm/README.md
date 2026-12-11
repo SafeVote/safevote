@@ -132,6 +132,64 @@ its reach. This test module offers no secure erasure or timing guarantee.
 `make holder-test` also runs the [Node worker journey](../tests/test_holder_draft.ts),
 including cancellation while a signature is in flight.
 
+### Private draft memory budget
+
+The [linked-image check](check-draft-routing.py) reads the stripped HACL*
+`draft.wasm` and its digest-bound link map. The artifact declares one unshared
+32-bit linear memory, maximum 4,096 pages (256 MiB). The descending stack
+starts at 8 MiB, with static data above it. At most 248 MiB remain for **all**
+static data, the allocator and its metadata, staged arguments, Lean objects,
+the review token and results together. This ceiling does not guarantee that an
+allocation will succeed. The compiled private Montgomery initializer requests
+512 + 512 + 16 bytes. The link check inspects all three allocator call sites. A
+[separate HACL* probe](test-hacl-alloc.c) checks the same sizes at runtime
+and verifies that a subsequent power, multiplication and reduction make no
+more HACL* heap requests. Its context survives between calls in the same module. The
+1,040 bytes are inside the linear-memory budget. The measured HACL* stack
+write depths are 14,848, 2,048 and 5,120 bytes for those three calls.
+
+The table gives the maximum field payload copied into Wasm for **one call** of
+the [host bridge](draft-worker.ts). Each successful copy has one transferable
+JS buffer and, while the C adapter is copying, one Wasm argument buffer and
+one Lean byte array. The two Wasm copies share the linear-memory ceiling.
+Empty fields request a one-byte argument allocation. A fresh worker also takes
+one transferable module buffer of up to 16 MiB.
+
+| Operation | Maximum field payload staged together | Other transferred input |
+| --- | --- | --- |
+| Present | 17 MiB + 96 bytes | Module |
+| Refresh | 33 MiB + 96 bytes | Module |
+| Reissue | 34 MiB + 96 bytes | Module |
+| Begin | 17 MiB + 160 KiB + 128 bytes | Module |
+| Select | 17 MiB + 160 KiB + 128 bytes | Module and up to 16 MiB of presentation bytes for WebCrypto |
+| Finish | 16 MiB + 3,405 + 64 bytes | None |
+| Cancel | 0 | None |
+
+The worker copies a reply of at most 16 MiB out of linear memory and transfers
+it. The receiver makes one owned copy before clearing the transferred bytes.
+For a review it then separates the tracker and signing input, whose total length
+is at most 1 MiB + 32 bytes. Independent workers each have their own envelope.
+JS object and string representations (including selection JSON and presentation
+decoding), browser compiler and WebCrypto copies, WASI/engine overhead, caller
+buffers and process RSS require separate accounting.
+
+`node tests/test_draft_memory.ts` runs in `make wasm-test`. On Node 24.24.0,
+for module SHA-256 `1bac5bf0e8452650b1d4e4070aa226c003d47fbec38be536ad88d8a7310ec113`,
+the signed two-choice begin/finish reached 10,354,688 bytes of linear capacity
+from 8,716,288 initial bytes, with 307,822 staged bytes at peak. The deepest
+observed changed stack byte was 19,504 bytes below the stack top. The largest
+reissue field shape staged 35,651,680 bytes, reached 80,216,064 linear bytes
+and refused the synthetic malformed histories. A separate run held real 16 MiB
+allocator blocks until another would not fit. The worker then refused the job,
+freed its earlier arguments and cleared all its linear pages. Reports contain
+only byte counts and operation names.
+
+Those workload samples measure allocated pages and bytes *written* in the
+canaried stack range. They do not measure live heap, unwritten stack
+reservations, engine call stacks or all valid election shapes. Process-wide
+bounds for arbitrarily many workers, shared-memory or memory64 builds, native
+SDKs and devices with insufficient memory are outside this budget.
+
 ### Review an interactive test ballot
 
 Run [`make wasm-practice`](../ui/draft/README.md) and open

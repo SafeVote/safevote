@@ -4,15 +4,27 @@
 #include "hacl-words.h"
 
 static unsigned failure, calls;
+#ifdef __wasm__
+static size_t requested[3];
+static void record_size(size_t n) {
+    if (calls < 3) requested[calls] = n;
+}
+#endif
 static int fail_now(void) {
     return ++calls == failure;
 }
 
 void *probe_calloc(size_t n, size_t size) {
+#ifdef __wasm__
+    record_size(n * size);
+#endif
     return fail_now() ? NULL : calloc(n, size);
 }
 
 void *probe_malloc(size_t size) {
+#ifdef __wasm__
+    record_size(size);
+#endif
     return fail_now() ? NULL : malloc(size);
 }
 
@@ -24,6 +36,15 @@ int probe(unsigned fail) {
     mont_context *ctx = init_context(m);
     if (!ctx || calls != 3) return 1;
     group_power(ctx, a, 256, e, out);
+#ifdef __wasm__
+    limb wide[2 * BASE_WORDS], reduced[BASE_WORDS];
+    group_mul(out, out, wide);
+    group_reduce(ctx, wide, reduced);
+    if (reduced[0] != 8) return 4; /* 5² mod 17 */
+    /* Private 32-bit Montgomery context, including its two retained arrays.
+       These are requested payload sizes, excluding malloc metadata. */
+    if (calls != 3 || requested[0] != 512 || requested[1] != 512 || requested[2] != 16) return 4;
+#endif
     free_context(ctx);
     if (out[0] != 5) return 2;
     for (unsigned i = 1; i < BASE_WORDS; ++i) if (out[i]) return 3;
