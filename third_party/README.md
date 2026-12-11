@@ -155,3 +155,7 @@ The voter demonstration and organizer ship local Latin variable WOFF2 files. The
 | STIX Two Text | [Fontsource 5.3.1](https://registry.npmjs.org/@fontsource-variable/stix-two-text/-/stix-two-text-5.3.1.tgz) · `e2921b2ba798c391845e249d0dee0c262b96d53b7f1ce599517bcbdb2cbc8228` | [Google Fonts v18](https://fonts.gstatic.com/s/stixtwotext/v18/YA9Vr02F12Xkf5whdwKf11l0p76Miw.woff2) · `204888e44da6eecf702a33dc8324b367fb7548f1f6750a64d5860ea859715f83` |
 
 For each family, compare `package/files/<family>-latin-wght-normal.woff2` from the pinned archive with the corresponding [vendored font](../ui/web/fonts). Each distributed notice contains the upstream SIL Open Font License and the package’s own `package/LICENSE`. The upstream Source Sans notice identifies Adobe and the reserved font name “Source”. [Source Sans upstream notice](https://raw.githubusercontent.com/google/fonts/4013637d2e1a67ceb8b0a50957bbbff41a27d0f6/ofl/sourcesans3/OFL.txt) · [STIX upstream notice](https://raw.githubusercontent.com/google/fonts/d6423c1d9417ba5b703f475d9425ab4e52bd7ff9/ofl/stixtwotext/OFL.txt)
+
+## Verificatum public shuffle vectors
+
+The [shuffle tests](../tests/shuffle/README.md) use the public numbers from two Verificatum proofs archived in ShuffleProofs.jl at `5b483bea39e073f8c9ca197b155e367a6f6a000a`. The fixture directory records both source trees, each mixer version, the deterministic extraction and the resulting SHA-256 hashes. It includes Jānis Erdmanis's [MIT license](../tests/shuffle/vectors/LICENSE).
