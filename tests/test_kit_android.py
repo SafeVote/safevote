@@ -17,6 +17,9 @@ import kit_android as android
 GRADLE = "gradle-8.10.2-bin.zip"
 URL = "https://services.gradle.org/distributions/" + GRADLE
 JAR = "org/example/sample/1/sample-1.jar"
+POM = "org/example/sample/1/sample-1.pom"
+PROJECT = (b"<project><groupId>org.example</groupId><artifactId>sample</artifactId>"
+           b"<version>1</version></project>")
 CENTRAL = "https://repo.maven.apache.org/maven2/"
 REFUSAL = (OSError, ValueError)
 
@@ -42,6 +45,7 @@ class AndroidKitTests(unittest.TestCase):
         self.maven = self.base / "offline Maven"
         (self.maven / JAR).parent.mkdir(parents=True)
         (self.maven / JAR).write_bytes(b"synthetic Maven bytes")
+        (self.maven / POM).write_bytes(PROJECT)
         self.cache.mkdir()
         with ZipFile(self.cache / GRADLE, "w") as archive:
             archive.writestr("gradle-8.10.2/bin/gradle", b"must remain zipped")
@@ -50,13 +54,82 @@ class AndroidKitTests(unittest.TestCase):
         self.gradle_pin = pins / "gradle.sha256"
         self.maven_pin = pins / "maven.sha256"
         self.gradle_pin.write_bytes(pin(self.cache / GRADLE, URL))
-        self.maven_pin.write_bytes(pin(self.maven / JAR, CENTRAL + JAR))
+        self.pin_maven(self.maven)
         stack.enter_context(patch.dict(os.environ, {
             "SAFEVOTE_KIT_ANDROID_MAVEN": str(self.maven),
             "SAFEVOTE_KIT_DOWNLOADS": str(self.cache),
         }))
         stack.enter_context(patch("socket.getaddrinfo", side_effect=AssertionError("unexpected network")))
         stack.enter_context(patch("subprocess.run", side_effect=AssertionError("unexpected tool")))
+
+    def pin_maven(self, repo):
+        paths = sorted(p for p in repo.rglob("*") if p.is_file())
+        self.maven_pin.write_bytes(b"".join(pin(p, CENTRAL + p.relative_to(repo).as_posix())
+                                            for p in paths))
+
+    def test_classifier_and_inherited_coordinates(self):
+        (self.maven / POM).write_bytes(
+            b'<project xmlns="http://maven.apache.org/POM/4.0.0"><parent>'
+            b'<groupId>org.example</groupId><artifactId>parent</artifactId><version>1</version>'
+            b'</parent><artifactId>sample</artifactId></project>')
+        classifier = JAR.removesuffix(".jar") + "-gradle85.jar"
+        (self.maven / classifier).write_bytes(b"variant")
+        (self.maven / JAR).with_suffix(".module").write_bytes(b"{}")
+        self.pin_maven(self.maven)
+        android.acquire(self.source, self.kit)
+        android.verify(self.source, self.kit)
+        android.prepare(self.source, self.kit, self.work)
+        self.assertEqual((self.staged / classifier).read_bytes(), b"variant")
+
+    def test_inconsistent_coordinates_with_matching_pins(self):
+        android.acquire(self.source, self.kit)
+        repo = self.component / "maven"
+        # A matching checksum alone cannot bind an artifact to its location.
+        for name, data in (
+            ("group", PROJECT.replace(b"org.example", b"elsewhere")),
+            ("artifact", PROJECT.replace(b"sample", b"unrelated")),
+            ("version", PROJECT.replace(b">1<", b">2<")),
+            ("duplicate", PROJECT.replace(b"<project>", b"<project><version>1</version>")),
+            ("missing", PROJECT.replace(b"<artifactId>sample</artifactId>", b"")),
+            ("nested", PROJECT.replace(b">sample<", b">sample<extra/><")),
+            ("wrong namespace", PROJECT.replace(b"<project>", b'<project xmlns="other">')),
+            ("doctype", b'<!DOCTYPE project SYSTEM "https://example.invalid/unused">' + PROJECT),
+            ("xml", b"<project>"),
+            ("oversized", PROJECT + b" " * android.MAX_POM),
+        ):
+            with self.subTest(name=name):
+                (repo / POM).write_bytes(data)
+                self.pin_maven(repo)
+                self.refused_before_staging()
+
+    def test_collection_requires_the_correct_pom_and_artifact_name(self):
+        jar, pom = self.maven / JAR, self.maven / POM
+        for case in ("orphan jar", "orphan module", "wrong artifact", "wrong pom"):
+            with self.subTest(case=case):
+                path = jar
+                if case == "orphan module":
+                    path = jar.with_suffix(".module")
+                elif case == "wrong artifact":
+                    path = jar.with_name("another-1.jar")
+                if case.startswith("orphan"):
+                    pom.unlink()
+                if case == "wrong pom":
+                    pom.write_bytes(PROJECT.replace(b"sample", b"wrong"))
+                if path != jar:
+                    jar.rename(path)
+                self.pin_maven(self.maven)
+                with self.assertRaisesRegex(ValueError, "Maven"):
+                    android.acquire(self.source, self.base / case)
+                if path != jar:
+                    path.rename(jar)
+                pom.write_bytes(PROJECT)
+
+    def test_group_uses_one_directory_per_component(self):
+        (self.maven / "org/example").rename(self.maven / "org.example")
+        (self.maven / "org").rmdir()
+        self.pin_maven(self.maven)
+        with self.assertRaisesRegex(ValueError, "Maven group path"):
+            android.acquire(self.source, self.kit)
 
     def test_offline_build_needs_no_original_cache(self):
         android.acquire(self.source, self.kit)
@@ -79,8 +152,9 @@ class AndroidKitTests(unittest.TestCase):
 
     def test_uncached_download_uses_archived_pins_and_https(self):
         def download(url, path):
-            self.assertEqual(url, android.android_maven.MIRROR + JAR)
-            shutil.copyfile(self.maven / JAR, path)
+            relative = url.removeprefix(android.android_maven.MIRROR)
+            self.assertIn(relative, (JAR, POM))
+            shutil.copyfile(self.maven / relative, path)
             return hashlib.sha256(path.read_bytes()).hexdigest()
 
         def curl(command, *, check):
@@ -95,7 +169,7 @@ class AndroidKitTests(unittest.TestCase):
                 patch.object(android.android_maven, "download", side_effect=download) as fetch, \
                 patch("subprocess.run", side_effect=curl) as transfer:
             android.acquire(self.source, self.kit)
-            fetch.assert_called_once()
+            self.assertEqual(fetch.call_count, 2)
             transfer.assert_called_once()
             android.verify(self.source, self.kit)
             (self.cache / GRADLE).write_bytes(b"wrong reply")

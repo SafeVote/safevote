@@ -47,6 +47,10 @@ The collector allows 64 MiB of uncompressed tar data, 8,192 entries per archive 
 
 The [Android collector](../scripts/kit_android.py) reads [Gradle](../ui/kotlin/gradle.sha256) and [Maven](../ui/kotlin/maven.sha256) pins from the archived commit. Each build checks the original files and stages an independent copy of the Maven directory at `source/build/android-maven`. A missing, substituted or extra file stops verification. The Gradle ZIP remains in the kit. To inspect an older kit, use the trusted tools for its original revision.
 
+During collection, verification and staging, the kit checks each Maven project file (POM) against its pinned repository path. Its group, artifact name and version must match. The group and version may come from the parent declaration in that same file. Each JAR and Gradle module needs a matching POM, including JARs with a variant suffix such as `-gradle85`. The [tests](../tests/test_kit_android.py) include incorrect identities paired with matching checksums.
+
+The checker accepts POMs up to 1 MiB and rejects document type declarations. It never follows links in the XML or fetches parent projects. These checks cover the retained metadata and file names. They do not authenticate the publisher, inspect classes inside a JAR or resolve the complete dependency graph.
+
 The kit rebuilds the core and web manifest. Android packaging is a [separate check](../.github/workflows/android.yml) that needs the JDK and Android SDK on the host. Keep those installations and their license records under separate control. The debug signature and device behavior are outside the manifest comparison.
 
 ## Transfer and verify
