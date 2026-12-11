@@ -2,11 +2,13 @@
 // distinguishes close from count, binds the frozen journals and fixes both keys.
 // The orchestrator authenticates the request and verifies each signature in Lean.
 import { createHash, randomBytes } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
 import { statement } from "../sqlite.ts";
 import {
   digest,
   privateFile,
   sameAnchor,
+  signerSchema,
   type CountSignerCheckpoint,
   type SignerAnchor,
 } from "./count-signer-checkpoint.ts";
@@ -26,6 +28,7 @@ export interface WitnessStore {
   close(): void;
 }
 
+const application = 0x53565753; // SVWS
 const width = 3405;
 const schema = `CREATE TABLE witness(
   id INTEGER PRIMARY KEY CHECK(id=1), identity TEXT NOT NULL,
@@ -69,6 +72,43 @@ function decode(row: Row): WitnessState | null {
   };
 }
 
+function witnessRow(db: DatabaseSync) {
+  return statement<Row>(
+    db,
+    `SELECT identity,revision,request_digest,signed_at,signatures FROM witness
+       WHERE id=1 AND (SELECT count(*) FROM witness)=1 AND length(CAST(identity AS BLOB))=64
+         AND revision BETWEEN 0 AND 5 AND length(signatures)<=${2 * width}
+         AND (request_digest IS NULL OR length(CAST(request_digest AS BLOB))=64)
+         AND (signed_at IS NULL OR signed_at BETWEEN 0 AND 9007199254740991)`,
+  );
+}
+
+function anchor(scopeDigest: string, row: Row): SignerAnchor {
+  const { identity, revision, request_digest, signed_at, signatures } = row;
+  match(digest(identity));
+  const hash = createHash("sha256")
+    .update("SafeVote/witness-signer/v1\0")
+    .update(JSON.stringify([scopeDigest, identity, revision, request_digest, signed_at]))
+    .update(signatures)
+    .digest("hex");
+  return { identity, revision, digest: hash };
+}
+
+/** Decode a stopped, immutable copy without opening a live signer handle.
+ * Undefined means a different checkpoint, null the matching revision zero. */
+export function readStoppedWitness(
+  db: DatabaseSync,
+  scopeDigest: string,
+  expected: SignerAnchor,
+): WitnessState | null | undefined {
+  match(digest(scopeDigest));
+  signerSchema(db, application, schema)();
+  const row = witnessRow(db).get();
+  match(row);
+  const state = decode(row);
+  return sameAnchor(anchor(scopeDigest, row), expected) ? state : undefined;
+}
+
 export function openWitnessStore(
   path: string,
   checkpoint: CountSignerCheckpoint,
@@ -77,33 +117,16 @@ export function openWitnessStore(
 ): WitnessStore {
   match(digest(scopeDigest));
   if (create) match(checkpoint.snapshot() === null);
-  const { db, atomic } = privateFile(path, create, 0x53565753, schema); // SVWS
+  const { db, atomic } = privateFile(path, create, application, schema);
   try {
-    const read = statement<Row>(
-      db,
-      `SELECT identity,revision,request_digest,signed_at,signatures FROM witness
-       WHERE id=1 AND (SELECT count(*) FROM witness)=1 AND length(CAST(identity AS BLOB))=64
-         AND revision BETWEEN 0 AND 5 AND length(signatures)<=${2 * width}
-         AND (request_digest IS NULL OR length(CAST(request_digest AS BLOB))=64)
-         AND (signed_at IS NULL OR signed_at BETWEEN 0 AND 9007199254740991)`,
-    );
+    const read = witnessRow(db);
     const write = db.prepare("INSERT OR REPLACE INTO witness VALUES(1,?,?,?,?,?)");
-    function anchor(row: Row): SignerAnchor {
-      const { identity, revision, request_digest, signed_at, signatures } = row;
-      match(digest(identity));
-      const hash = createHash("sha256")
-        .update("SafeVote/witness-signer/v1\0")
-        .update(JSON.stringify([scopeDigest, identity, revision, request_digest, signed_at]))
-        .update(signatures)
-        .digest("hex");
-      return { identity, revision, digest: hash };
-    }
     let seen: SignerAnchor | null = null;
     function current() {
       const row = read.get();
       match(row);
       const state = decode(row);
-      const saved = anchor(row);
+      const saved = anchor(scopeDigest, row);
       match(sameAnchor(saved, checkpoint.snapshot()));
       if (seen) {
         match(seen.identity === saved.identity && seen.revision <= saved.revision);
@@ -121,10 +144,10 @@ export function openWitnessStore(
         signed_at: state?.signedAt ?? null,
         signatures: Buffer.concat(state?.signatures ?? []),
       };
-      const next = anchor(row);
+      const next = anchor(scopeDigest, row);
       write.run(row.identity, row.revision, row.request_digest, row.signed_at, row.signatures);
       const installed = read.get();
-      match(installed && sameAnchor(anchor(installed), next));
+      match(installed && sameAnchor(anchor(scopeDigest, installed), next));
       // A crash between the independent CAS and SQLite commit leaves a
       // disagreement. Never complete or repair it by trusting either side.
       checkpoint.change(prior, next);

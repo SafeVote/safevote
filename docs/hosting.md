@@ -239,8 +239,12 @@ The extra `reservation` object can show a missing slot even when the histories a
 ```
 
 * `primary` compares the slot position, request bytes and replacement credential with the journal. It reports `exact`, `different` or `missing`. Lean checks the journal’s proposal and any selected witness note against the verified history. The report omits all request and signature bytes.
-* `checkpoint` describes the [last signing step](../specs/README.md#signing-a-supervised-admission) recorded in this journal. It may show `none`, `provisioned`, `time-fixed`, `intake-granted`, `intake-saved`, `witness-granted` or `both-saved`. **Stop at either grant.** The key may already have run. The command does not open the signer file or check whether it agrees.
+* `checkpoint` describes the [last signing step](../specs/README.md#signing-a-supervised-admission) recorded in this journal. It may show `none`, `provisioned`, `time-fixed`, `intake-granted`, `intake-saved`, `witness-granted` or `both-saved`. **Stop at either grant.** The key may already have run. The reservation journal alone cannot establish whether the signer file agrees.
 * `winner` says whether the journal has selected a verified note. `fenced` records whether this copy blocks that writer from issuing new requests. Neither field establishes the current writer’s authority.
+
+If the journal records a signing step, you can also check a stopped copy of the signer file. After `--reservation JOURNAL`, append `--signer "$REVIEW/private/admission-9-signer.sqlite"`, replacing `9` with the zero-based pending position. Use a private file with no sidecars or extra hard links. The command reads public keys from the approved opening, checks the signer identity and checkpoint digest, and uses Lean to verify saved signatures at their original time. It compares a complete note with any winner already selected by the journal. No signing keys are required.
+
+The new `reservation.signer` field reports `missing` for an absent file and `different` for a different checkpoint or signed request. A matching copy reports `unresolved` if a grant lacks a saved reply and `matching` otherwise. Matching only describes the reported step. For example, `provisioned` has no signatures yet. A malformed file, invalid signature or absent journal checkpoint stops the comparison without a report.
 
 Even an exact match cannot establish that the copies are current or that another writer has stopped. Keep signing paused and follow the [admission recovery rules](recovery.md#resume-an-admission-signature). The report still says `"authority":"unknown"`.
 

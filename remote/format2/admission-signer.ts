@@ -24,6 +24,7 @@ import {
   guardSigning,
   sameCustody,
   sameWinner,
+  type CustodyState,
 } from "./reservation-custody.ts";
 import type { CheckpointKeys } from "./setup.ts";
 import type { SQLiteCustody } from "./sqlite-custody.ts";
@@ -36,6 +37,52 @@ function match(ok: unknown): asserts ok {
 
 function digest(bytes: Uint8Array | string) {
   return hash("sha256", bytes);
+}
+
+/** Scope of the original pending grant. A subsequent fence advances the
+ * serial once and leaves the signer checkpoint unchanged. */
+export function admissionScope(
+  id: string,
+  expected: CustodyState,
+  beforeDigest: string,
+  text: Buffer,
+  keys: {
+    origin: string;
+    name: string;
+    intake: { publicKey: Uint8Array };
+    witness: { publicKey: Uint8Array };
+  },
+): string {
+  const { head, pins, writer, pending } = expected;
+  match(pending);
+  const { position, payload, credential } = pending;
+  const { origin, name, intake, witness } = keys;
+  return digest(
+    JSON.stringify([
+      "SafeVote/admission-signer/v1",
+      id,
+      writer,
+      expected.serial - Number(expected.fenced),
+      expected.retired,
+      pins.definition,
+      pins.election,
+      head.size,
+      head.root,
+      beforeDigest,
+      position,
+      digest(payload),
+      digest(credential),
+      digest(text),
+      origin,
+      digest(intake.publicKey),
+      name,
+      digest(witness.publicKey),
+    ]),
+  );
+}
+
+export function admissionRequestDigest(scope: string, planDigest: string): string {
+  return digest(JSON.stringify([scope, planDigest]));
 }
 
 function admission(
@@ -116,28 +163,7 @@ function admission(
     match(proposal.position === position && proposal.root === head.root);
     if (input) match(input.equals(text));
 
-    const scope = digest(
-      JSON.stringify([
-        "SafeVote/admission-signer/v1",
-        id,
-        writer,
-        expected.serial,
-        expected.retired,
-        pins.definition,
-        pins.election,
-        head.size,
-        head.root,
-        beforeDigest,
-        position,
-        digest(payload),
-        digest(credential),
-        digest(text),
-        origin,
-        digest(intake.publicKey),
-        name,
-        digest(witness.publicKey),
-      ]),
-    );
+    const scope = admissionScope(id, expected, beforeDigest, text, captured);
     const create = current().signer === null;
     match(!!lstatSync(path, { throwIfNoEntry: false }) === !create);
     if (create) {
@@ -161,7 +187,7 @@ function admission(
           witnesses: [{ signer: witness, name, signedAt }],
         }),
       );
-      const requestDigest = digest(JSON.stringify([scope, plan.digest]));
+      const requestDigest = admissionRequestDigest(scope, plan.digest);
       if (input) {
         return await signWitnessRound(
           store,

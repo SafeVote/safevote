@@ -1,18 +1,34 @@
 // Real guarded admissions, with independently reopened primary, prefix,
 // reservation and per-position signer records. Only the test retains keys.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { hash } from "node:crypto";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkAdmissionSigner, createAdmissionSigner } from "../remote/format2/admission-signer.ts";
+import { DatabaseSync } from "node:sqlite";
+import {
+  admissionScope,
+  checkAdmissionSigner,
+  createAdmissionSigner,
+} from "../remote/format2/admission-signer.ts";
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
 import { freshTestProposal, openTestRoll } from "../remote/format2/enrollment.ts";
 import { openPrefix } from "../remote/format2/prefix.ts";
-import { verifyHead, type Reissued } from "../remote/format2/recording.ts";
+import { proposeReissue, verifyHead, type Reissued } from "../remote/format2/recording.ts";
 import { withRetention } from "../remote/format2/retained-store.ts";
 import { provisionTestElection, type CheckpointKeys } from "../remote/format2/setup.ts";
 import { openSqliteCustody, type SQLiteCustody } from "../remote/format2/sqlite-custody.ts";
 import { openRecordingStore } from "../remote/format2/store.ts";
+import { openWitnessStore } from "../remote/format2/witness-store.ts";
 import { checkedCheckpointKeys } from "../remote/format2/witness-signer.ts";
 import { item } from "./helpers.ts";
 import { unexpected } from "./recorder-crash.ts";
@@ -68,7 +84,12 @@ async function instrument(after?: (role: Role) => Promise<void>) {
   return { keys, samples, calls, signatures };
 }
 
-async function open(folder: string, keys: CheckpointKeys, create = false, pause = false) {
+async function open(
+  folder: string,
+  keys: CheckpointKeys,
+  create = false,
+  pause?: 1 | 2 | 4 | "winner",
+) {
   if (create) mkdirSync(folder);
   const opened = create ? history : undefined;
   const authority = openSqliteCustody(
@@ -77,22 +98,25 @@ async function open(folder: string, keys: CheckpointKeys, create = false, pause 
     create ? { writer, head } : undefined,
   );
   const prefix = await openPrefix(join(folder, "prefix.sqlite"), pins, opened);
-  const raw = await openRecordingStore(join(folder, "primary.sqlite"), pins, opened, unexpected, {
-    writer,
-    authority,
-  });
-  const store = withRetention(raw, pins, prefix);
   const bound: SQLiteCustody = pause
     ? {
         ...authority,
         change(prior, action) {
-          // Roll back grant two, after both copies committed signature one.
-          if (action.kind === "checkpoint" && action.next.revision === 4)
-            throw Error("before-witness");
+          if (action.kind === "checkpoint" && action.next.revision === pause)
+            throw Error("before-checkpoint");
+          if (action.kind === "retain" && pause === "winner") {
+            authority.change(prior, action);
+            throw Error("after-winner");
+          }
           return authority.change(prior, action);
         },
       }
     : authority;
+  const raw = await openRecordingStore(join(folder, "primary.sqlite"), pins, opened, unexpected, {
+    writer,
+    authority: bound,
+  });
+  const store = withRetention(raw, pins, prefix);
   const args = [folder, pins, writer, bound, prefix, keys] as const;
   const signer = createAdmissionSigner(...args);
   return {
@@ -145,20 +169,156 @@ function checkNote(authority: SQLiteCustody, signatures: Buffer[], round: number
   }
 }
 
+function compare(
+  folder: string,
+  file: string,
+  checkpoint: string,
+  signer: "matching" | "different" | "refused" = "matching",
+  fenced = false,
+) {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--no-warnings",
+      "scripts/dev/compare-poll.ts",
+      pins.definition,
+      pins.election,
+      join(dir, "opening.sva"),
+      join(folder, "primary.sqlite"),
+      join(folder, "prefix.sqlite"),
+      "--reservation",
+      join(folder, "reservation.sqlite"),
+      "--signer",
+      file,
+    ],
+    { encoding: "utf8", timeout: 30000 },
+  );
+  assert.ifError(result.error);
+  if (signer === "refused") {
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.equal(
+      result.stderr,
+      "Comparison failed. Check the pins, opening and stopped copies. Authority unknown.\n",
+    );
+    return;
+  }
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, "");
+  assert(
+    result.stdout ===
+      JSON.stringify({
+        history: "identical",
+        clock: "manual",
+        freeze: "equal",
+        pending: true,
+        stages: [],
+        authority: "unknown",
+        reservation: {
+          primary: "exact",
+          checkpoint,
+          winner: checkpoint === "both-saved",
+          fenced,
+          signer,
+        },
+      }) +
+        "\n",
+    "unexpected signer report",
+  );
+}
+
+// A storage-level writer could commit identical digests in both files
+// without checking a signature. The stopped reader must still require Lean.
+async function invalidIntake(folder: string, path: string) {
+  const { checkpoint } = await proposeReissue(pins, history, reissue, replacement.credential);
+  const a = openSqliteCustody(join(folder, "reservation.sqlite"), pins);
+  try {
+    const state = a.snapshot();
+    const reservation = state.pending;
+    assert(reservation);
+    const scope = admissionScope(a.id, state, hash("sha256", history), checkpoint, checkpointKeys);
+    const store = openWitnessStore(
+      path,
+      {
+        snapshot: () => a.snapshot().signer,
+        change(prior, next) {
+          const current = a.snapshot();
+          assert.deepEqual(current.signer, prior);
+          a.change(current, { kind: "checkpoint", reservation, next });
+        },
+      },
+      scope,
+    );
+    try {
+      const saved = store.snapshot();
+      assert(saved);
+      store.begin(saved.requestDigest, saved.signedAt);
+      store.grant(0, () => {});
+      store.retain(0, Buffer.alloc(3405));
+    } finally {
+      store.close();
+    }
+  } finally {
+    a.close();
+  }
+  compare(folder, path, "intake-saved", "refused");
+}
+
+async function stopped() {
+  for (const pause of [1, 2, "winner"] as const) {
+    const folder = join(dir, "stopped-" + pause);
+    const { keys, calls } = await instrument();
+    const recorder = await open(folder, keys, true, pause);
+    try {
+      await assert.rejects(
+        recorder.request(),
+        pause === "winner" ? /after-winner/ : /before-checkpoint/,
+      );
+      if (pause === "winner") {
+        const a = recorder.authority;
+        a.change(a.snapshot(), { kind: "fence" });
+      }
+    } finally {
+      recorder.close();
+    }
+    const path = join(folder, `admission-${head.size}-signer.sqlite`);
+    if (pause === "winner") {
+      compare(folder, path, "both-saved", "matching", true);
+      const changed = path + ".changed";
+      copyFileSync(path, changed);
+      const db = new DatabaseSync(changed);
+      try {
+        db.exec("UPDATE witness SET signed_at=signed_at+1");
+      } finally {
+        db.close();
+      }
+      compare(folder, changed, "both-saved", "different", true);
+      writeFileSync(changed + "-wal", "unfinished");
+      compare(folder, changed, "both-saved", "refused");
+    } else {
+      compare(folder, path, pause === 1 ? "provisioned" : "time-fixed");
+      if (pause === 2) await invalidIntake(folder, path);
+    }
+    assert.deepEqual(calls, pause === "winner" ? ["intake", "witness"] : []);
+  }
+}
+
 async function resumePartial(otherFile: string) {
   const folder = join(dir, "partial");
   const { keys, calls, samples, signatures } = await instrument();
-  const first = await open(folder, keys, true, true);
+  const first = await open(folder, keys, true, 4);
   const file = join(folder, `admission-${head.size}-signer.sqlite`);
   try {
     await first.check();
     assert(!existsSync(file));
-    await assert.rejects(first.request(), /before-witness/);
+    await assert.rejects(first.request(), /before-checkpoint/);
     assert.equal(first.authority.snapshot().signer?.revision, 3);
     assert.deepEqual(calls, ["intake"]);
   } finally {
     first.close();
   }
+  compare(folder, file, "intake-saved");
+  compare(folder, otherFile, "intake-saved", "different");
   // A missing file or a real signer from another reservation cannot be
   // replaced or adopted by either startup inspection or live replay.
   renameSync(file, file + ".saved");
@@ -264,6 +424,8 @@ async function concurrent() {
 }
 
 try {
+  writeFileSync(join(dir, "opening.sva"), history, { flag: "wx", mode: 0o600 });
+  await stopped();
   const other = await lostReply("intake");
   await lostReply("witness");
   await resumePartial(other);

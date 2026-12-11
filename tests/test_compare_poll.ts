@@ -34,7 +34,7 @@ const primary = "private #1.sqlite";
 const retained = "private #2.sqlite";
 const args = [definition, election, opening, primary, retained];
 const usage =
-  "Usage: node scripts/dev/compare-poll.ts DEFINITION ELECTION OPENING PRIMARY RETAINED [--reservation JOURNAL]\n" +
+  "Usage: node scripts/dev/compare-poll.ts DEFINITION ELECTION OPENING PRIMARY RETAINED [--reservation JOURNAL [--signer SIGNER]]\n" +
   "Read-only comparison of stopped copies. Authority unknown. No restore.\n";
 const failed =
   "Comparison failed. Check the pins, opening and stopped copies. Authority unknown.\n";
@@ -163,6 +163,9 @@ try {
   compare(altered, "different");
   check([...args, "--reservation", journal], failed);
   check([...args, "--reservation"], usage);
+  check([...args, "--signer", "no-journal"], usage);
+  check([...guarded, "--signer"], usage);
+  check([...guarded, "--signer", "no-anchor"], failed);
   check(guarded.with(guarded.length - 1, "absent"), failed);
   check(guarded.with(guarded.length - 1, invalid), failed);
   const other = join(cwd, "wrong.sqlite");

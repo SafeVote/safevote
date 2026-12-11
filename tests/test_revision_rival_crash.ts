@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { hash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
@@ -49,6 +49,19 @@ async function writer(folder: string, cut: Cut, backend: PollBackend) {
         // The grant is durable, the key ran, but the signer has no reply.
         writeSync(1, role + "\n");
         if (role === cut) stop();
+        if (role === "witness" && cut === "assembled") {
+          // A genuine prior copy of this signer, before the witness reply is saved.
+          const db = new DatabaseSync(join(folder, `admission-${head.size}-signer.sqlite`), {
+            readOnly: true,
+          });
+          const older = join(folder, "older.sqlite");
+          try {
+            await backup(db, older);
+            chmodSync(older, 0o600);
+          } finally {
+            db.close();
+          }
+        }
         return signature;
       },
     };
@@ -165,47 +178,60 @@ async function restart(folder: string, cut: Cut, backend: Primary, trace: string
   }
   const opening = join(folder, "opening.sva");
   writeFileSync(opening, initial, { mode: 0o600, flag: "wx" });
-  const report = spawnSync(
-    process.execPath,
-    [
-      sqlite ? "scripts/dev/compare-poll.ts" : "deploy/postgres/compare-poll.ts",
-      pins.definition,
-      pins.election,
-      opening,
-      ...(sqlite ? [candidate] : []),
-      join(folder, "prefix.sqlite"),
-      "--reservation",
-      join(folder, "reservation.sqlite"),
-    ],
-    { encoding: "utf8", timeout: 30000 },
-  );
-  assert.ifError(report.error);
-  assert.equal(report.status, 0, report.stderr);
-  assert.equal(report.stderr, "");
-  assert(
-    report.stdout ===
-      JSON.stringify({
-        history: "identical",
-        clock: "manual",
-        freeze: "equal",
-        pending: true,
-        stages: [],
-        authority: "unknown",
-        reservation: {
-          primary: "exact",
-          checkpoint:
-            cut === "assembled"
-              ? "both-saved"
-              : cut === "intake"
-                ? "intake-granted"
-                : "witness-granted",
-          winner: false,
-          fenced: false,
-        },
-      }) +
-        "\n",
-    "unexpected stopped reservation report",
-  );
+  const signer = join(folder, `admission-${head.size}-signer.sqlite`);
+  const original = readFileSync(signer);
+  function compare(path: string, expected: "unresolved" | "matching" | "different" | "missing") {
+    const report = spawnSync(
+      process.execPath,
+      [
+        sqlite ? "scripts/dev/compare-poll.ts" : "deploy/postgres/compare-poll.ts",
+        pins.definition,
+        pins.election,
+        opening,
+        ...(sqlite ? [candidate] : []),
+        join(folder, "prefix.sqlite"),
+        "--reservation",
+        join(folder, "reservation.sqlite"),
+        "--signer",
+        path,
+      ],
+      { encoding: "utf8", timeout: 30000 },
+    );
+    assert.ifError(report.error);
+    assert.equal(report.status, 0, report.stderr);
+    assert.equal(report.stderr, "");
+    assert(
+      report.stdout ===
+        JSON.stringify({
+          history: "identical",
+          clock: "manual",
+          freeze: "equal",
+          pending: true,
+          stages: [],
+          authority: "unknown",
+          reservation: {
+            primary: "exact",
+            checkpoint:
+              cut === "assembled"
+                ? "both-saved"
+                : cut === "intake"
+                  ? "intake-granted"
+                  : "witness-granted",
+            winner: false,
+            fenced: false,
+            signer: expected,
+          },
+        }) +
+          "\n",
+      "unexpected stopped reservation report",
+    );
+  }
+  compare(signer, cut === "assembled" ? "matching" : "unresolved");
+  if (cut === "assembled") {
+    compare(join(folder, "older.sqlite"), "different");
+    compare(join(folder, "missing.sqlite"), "missing");
+  }
+  assert(original.equals(readFileSync(signer)));
   assert.deepEqual(snapshot(), prior);
   assert.deepEqual(prior.head, head);
   assert.deepEqual(prior.pending, {

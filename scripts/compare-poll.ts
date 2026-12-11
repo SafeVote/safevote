@@ -33,9 +33,10 @@ export async function comparePoll(
   const retained = args[needsPath ? 4 : 3];
   const count = needsPath ? 5 : 4;
   const journal = args[count] === "--reservation" ? args[count + 1] : undefined;
+  const signer = journal && args[count + 2] === "--signer" ? args[count + 3] : undefined;
   const pin = /^[0-9a-f]{64}$/;
   if (
-    args.length !== count + (journal ? 2 : 0) ||
+    args.length !== count + (journal ? 2 : 0) + (signer ? 2 : 0) ||
     !definition ||
     !pin.test(definition) ||
     !election ||
@@ -45,7 +46,7 @@ export async function comparePoll(
     (needsPath && !primary) ||
     !retained
   ) {
-    console.error("Usage: " + usage + " [--reservation JOURNAL]");
+    console.error("Usage: " + usage + " [--reservation JOURNAL [--signer SIGNER]]");
     console.error("Read-only comparison of stopped copies. Authority unknown. No restore.");
     process.exitCode = 1;
     return;
@@ -69,7 +70,13 @@ export async function comparePoll(
     if (journal) {
       if (!copy || report.history !== "identical" || current.frozen || kept.frozen)
         throw Error("custody-mismatch");
-      const reservation = await compareReservation(journal, pins, current, copy);
+      const reservation = await compareReservation(
+        journal,
+        pins,
+        current,
+        copy,
+        signer ? { path: signer, opening: initial } : undefined,
+      );
       Object.assign(report, { reservation });
     }
     process.stdout.once("error", fail);

@@ -15,6 +15,7 @@ import {
 import { completed, sameWinner } from "../remote/format2/reservation-custody.ts";
 import { readStoppedReservation } from "../remote/format2/sqlite-custody.ts";
 import { stoppedSQLite } from "../remote/format2/stopped-sqlite.ts";
+import { compareAdmissionSigner, type SignerComparison } from "./compare-admission-signer.ts";
 
 const checkpoints = [
   "provisioned",
@@ -45,11 +46,13 @@ export async function compareReservation(
   pins: Pins,
   primary: PrimarySnapshot,
   copy: PendingCopy,
+  inspect?: { path: string; opening: Buffer },
 ): Promise<{
   primary: "missing" | "different" | "exact";
   checkpoint: (typeof checkpoints)[number] | "none";
   winner: boolean;
   fenced: boolean;
+  signer?: SignerComparison;
 }> {
   const file = stoppedSQLite(path);
   const info = lstatSync(file.file);
@@ -89,11 +92,22 @@ export async function compareReservation(
           }),
         ),
     );
-  } else {
+  }
+  let result: SignerComparison | undefined;
+  if (!winner || inspect) {
     const proposal = credential.length
       ? await proposeReissue(pins, history, payload, credential)
       : await propose(pins, history, payload);
     match(proposal.position === position && proposal.root === root);
+    if (inspect)
+      result = await compareAdmissionSigner(
+        inspect.path,
+        inspect.opening,
+        copy.id,
+        state,
+        history,
+        proposal.checkpoint,
+      );
   }
   const { slot } = copy;
   const checkpoint = signer ? checkpoints[signer.revision] : "none";
@@ -110,5 +124,6 @@ export async function compareReservation(
     checkpoint,
     winner: !!winner,
     fenced: state.fenced,
+    ...(result && { signer: result }),
   };
 }
