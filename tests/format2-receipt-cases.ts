@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { amendedTallyFixture, amendedTicket } from "./amended-tally-fixture.ts";
-import { verifyDisposition, verifyAmendedReceipt } from "../clients/typescript/safevote.ts";
+import { verifyReceiptLookup, verifyAmendedReceipt } from "../clients/typescript/safevote.ts";
 import { createSession, type Status } from "../ui/receipt/session.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
@@ -77,8 +77,8 @@ async function check(
         assert.deepEqual(Buffer.from(input.subarray(36)), record);
         return verifyAmendedReceipt(".lake/build/bin/safevote", "test", pin, code, input);
       }
-      assert.deepEqual(input, record);
-      return verifyDisposition(".lake/build/bin/safevote", "test", pin, code, input);
+      assert.deepEqual(Buffer.from(input.subarray(36)), record);
+      return verifyReceiptLookup(".lake/build/bin/safevote", "test", pin, code, input);
     },
   });
   await session.send({ type: "pin", value: trusted.pin });

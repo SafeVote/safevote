@@ -1,10 +1,11 @@
 // The receipt is a local reference, never an authority for either pin.
 // Only a successful Lean replay may supply counting decisions.
 import { isAmendedReceipt } from "../../clients/typescript/amended-receipt-response.ts";
+import { isReceiptLookup } from "../../clients/typescript/receipt-lookup-response.ts";
 import { receiptRequest } from "./request.ts";
-import { receiptRow, savedReceipt } from "./saved.ts";
+import { savedReceipt } from "./saved.ts";
 import type { Picked, Session } from "../session.ts";
-import { digest, object } from "../../clients/typescript/admission-response.ts";
+import { digest } from "../../clients/typescript/admission-response.ts";
 import { tallyLimit } from "../../clients/typescript/tally-response.ts";
 
 export type Status =
@@ -143,20 +144,14 @@ export function createSession(ports: Ports): Session<State, Intent> {
       if (ticket.pin !== pin || ticket.code !== code) return done("mismatch");
       const bytes = await ports.read(record, work.signal);
       work.signal.throwIfAborted();
-      const request = receiptRequest(bytes, ticket);
-      const reply = await ports.verify(
-        hex(pin),
-        hex(code),
-        request.input,
-        work.signal,
-        request.amended,
-      );
+      const { amended, input } = receiptRequest(bytes, ticket);
+      const reply = await ports.verify(hex(pin), hex(code), input, work.signal, amended);
       work.signal.throwIfAborted();
       const text = new TextDecoder("utf-8", { fatal: true }).decode(reply);
       if (/^refuse [a-z][a-z0-9.-]{0,127}$/.test(text)) return done("invalidRecord", text.slice(7));
       // The worker validates the full response shape before returning bytes.
       const result = parse(reply);
-      if (request.amended) {
+      if (amended) {
         if (!isAmendedReceipt(result)) return done("unavailable");
         for (const id of result.unchecked) unchecked.add(id);
         return done(result.status, "", ticket.tracker, ticket.revision, {
@@ -164,25 +159,11 @@ export function createSession(ports: Ports): Session<State, Intent> {
           finalHead: { root: result.root, size: result.size },
         });
       }
-      if (!object(result) || !Array.isArray(result["ballots"])) return done("unavailable");
-      if (!Array.isArray(result["contests"])) return done("unavailable");
-      const contests: unknown[] = result["contests"];
-      for (const group of [
-        result["votingUnknown"],
-        result["canvassUnknown"],
-        ...contests.map((c) => (object(c) ? c["unknown"] : null)),
-      ]) {
-        if (!Array.isArray(group)) return done("unavailable");
-        for (const name of group) {
-          if (typeof name !== "string") return done("unavailable");
-          unchecked.add(name);
-        }
-      }
-      const rows: unknown[] = result["ballots"];
-      const row = receiptRow(rows, ticket);
-      if (row === "missing") return done("missing", "", ticket.tracker, ticket.revision);
-      if (row === "mismatch" || typeof row["counted"] !== "boolean") return done("mismatch");
-      return done(row["counted"] ? "counted" : "excluded", "", ticket.tracker, ticket.revision);
+      if (!isReceiptLookup(result)) return done("unavailable");
+      for (const id of result.unchecked) unchecked.add(id);
+      const head = { finalHead: { root: result.root, size: result.size } };
+      if (result.status === "mismatch") return done("mismatch", "", "", 0, head);
+      return done(result.status, "", ticket.tracker, ticket.revision, head);
     } catch {
       return done("unavailable");
     }

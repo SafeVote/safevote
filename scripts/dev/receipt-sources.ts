@@ -2,7 +2,8 @@
 import { fileURLToPath } from "node:url";
 import {
   verifyAdmissions,
-  verifyDisposition,
+  verifyReceiptLookup,
+  verifyAdmissionReceipt,
   verifyAmendedReceipt,
   verifyObserverApproval,
   assessObserverHistory,
@@ -17,7 +18,9 @@ import {
   observerFutureSkew,
   trustedObserverClock,
 } from "../../ui/format2-voter/signing-freshness.ts";
-import { savedReceipt, receiptRow, type SavedReceipt } from "../../ui/receipt/saved.ts";
+import { savedReceipt, type SavedReceipt } from "../../ui/receipt/saved.ts";
+import { receiptEvidence } from "../../ui/receipt/request.ts";
+import { isAdmissionReceipt } from "../../clients/typescript/receipt-lookup-response.ts";
 import { createSession } from "../../ui/receipt/session.ts";
 import { tallyLimit } from "../../clients/typescript/tally-response.ts";
 
@@ -71,19 +74,34 @@ async function authenticate(
   const proof = await verifyObserverHistory(executable, "test", pin, code, packet);
   if (Buffer.from(proof).toString() !== '{"check":"authenticated"}') return undefined;
   checkObserverLabels(packet, expected);
-  const checked: unknown = JSON.parse(
-    Buffer.from(verifyAdmissions(executable, "test", pin, code, history)).toString(),
-  );
-  if (!object(checked) || !Array.isArray(checked["ballots"]) || typeof checked["size"] !== "number")
-    return undefined;
-  const row = saved && receiptRow(checked["ballots"], saved);
+  let size: number,
+    receipt: Inclusion = "unknown";
+  if (saved) {
+    const lookup = await verifyAdmissionReceipt(
+      executable,
+      "test",
+      pin,
+      code,
+      receiptEvidence(history, saved),
+    );
+    const checked: unknown = JSON.parse(Buffer.from(lookup).toString());
+    if (!isAdmissionReceipt(checked)) return undefined;
+    size = checked.size;
+    receipt = checked.status;
+  } else {
+    const checked: unknown = JSON.parse(
+      Buffer.from(verifyAdmissions(executable, "test", pin, code, history)).toString(),
+    );
+    if (!object(checked) || typeof checked["size"] !== "number") return undefined;
+    size = checked["size"];
+  }
   return {
     ...expected,
     key: notice["observerKey"],
     history: Buffer.from(history),
-    size: checked["size"],
+    size,
     packet,
-    receipt: !row ? "unknown" : typeof row === "string" ? row : "present",
+    receipt,
   };
 }
 
@@ -125,7 +143,7 @@ async function count(
   const session = createSession({
     read: async (file) => (file.id === "receipt" ? receipt : record),
     verify: async (pin, code, bytes, _signal, amended) =>
-      (amended ? verifyAmendedReceipt : verifyDisposition)(executable, "test", pin, code, bytes),
+      (amended ? verifyAmendedReceipt : verifyReceiptLookup)(executable, "test", pin, code, bytes),
   });
   await session.send({ type: "pin", value: pins.definition });
   await session.send({ type: "code", value: pins.election });

@@ -80,6 +80,12 @@ const wrong = await checked(same, undefined, wrongReceipt);
 assert.equal(wrong.checkpoints, "agreement");
 assert.equal(wrong.first.receipt, "unknown");
 
+const wrongRevision = Buffer.from(receipt.toString().replace('"revision":1', '"revision":2'));
+const mismatch = await checked(same, undefined, wrongRevision);
+assert.equal(mismatch.first.receipt, "mismatch");
+assert.equal(mismatch.second.receipt, "mismatch");
+assert.equal(mismatch.checkpoints, "agreement");
+
 // A valid final record can separately exclude a superseded receipt.
 const rehearsal = (file: string) => readFileSync(join("examples/sv2/rehearsal", file));
 const excluded = await checkReceiptSources(

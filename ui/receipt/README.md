@@ -36,7 +36,7 @@ Check `receipt-1.json` first. The original ballot was recorded but left out of t
 
 ## What the checker verifies
 
-The [checker](session.ts) compares both codes, [verifies the signed record and tally](../../SafeVote/Format2/Disposition.lean), then matches the tracker and ballot revision. The [result](view.tsx) cannot explain an exclusion or missing tracker, identify the receipt owner or tell you whether a newer record exists.
+The checker opens both files on your device and compares the election codes. Lean verifies the complete signed record and tally, then looks up your tracker and revision. The result shows your ballot’s status and the signed checkpoint it was checked against. [Receipt checker](session.ts).
 
 The [browser](host.tsx) runs Lean locally and accepts ordinary SVT1 and amended SVX1 final records up to 16 MiB, with receipts up to 4 KiB. For an amended record, enter the **original** definition pin and election code. The [amended receipt lookup](../../SafeVote/Format2/AmendedReceipt.lean) checks the complete count under those pins before looking up your tracker and revision. The screen shows which contests retained your part and the signed final checkpoint. Selection alone can leave a ballot with no surviving parts.
 

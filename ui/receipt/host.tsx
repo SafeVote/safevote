@@ -27,7 +27,7 @@ render(() => {
       try {
         return amended
           ? await worker.verifyAmendedReceipt("test", pin, code, record)
-          : await worker.verifyDisposition("test", pin, code, record);
+          : await worker.verifyReceiptLookup("test", pin, code, record);
       } finally {
         worker.close();
       }

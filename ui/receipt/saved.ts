@@ -27,16 +27,3 @@ export function savedReceipt(bytes: Uint8Array): SavedReceipt | undefined {
     return undefined;
   }
 }
-
-/** Match a local receipt only against rows from a checked Lean report. */
-export function receiptRow(
-  rows: unknown[],
-  ticket: SavedReceipt,
-): Record<string, unknown> | "missing" | "mismatch" {
-  const matches = rows.filter((row) => object(row) && row["tracker"] === ticket.tracker);
-  if (!matches.length) return "missing";
-  const [row] = matches;
-  return matches.length === 1 && object(row) && row["revision"] === ticket.revision
-    ? row
-    : "mismatch";
-}

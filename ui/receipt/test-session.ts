@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import { amendedReceiptResponse } from "../../clients/typescript/amended-receipt-response.ts";
+import {
+  receiptLookupResponse,
+  admissionReceiptResponse,
+} from "../../clients/typescript/receipt-lookup-response.ts";
+import { receiptEvidence } from "./request.ts";
 import { createSession, type Ports } from "./session.ts";
 const pin = "a".repeat(64),
   code = "b".repeat(64),
@@ -7,18 +12,17 @@ const pin = "a".repeat(64),
 const ticket = Buffer.from(JSON.stringify({ pin, code, tracker, revision: 1 }));
 const record = { id: "1", name: "record", size: 32 };
 const receipt = { id: "2", name: "receipt", size: ticket.length };
-const row = { tracker, revision: 1, counted: true };
-const data = (ballots: unknown[]) =>
+const data = (status: string) =>
   Buffer.from(
     JSON.stringify({
-      ballots,
-      votingUnknown: ["one"],
-      canvassUnknown: [],
-      contests: [{ unknown: ["two", "one"] }],
+      status,
+      root: pin,
+      size: 17,
+      unchecked: ["one", "two"],
     }),
   );
 let count = 0;
-let verify: Ports["verify"] = async () => data([row]);
+let verify: Ports["verify"] = async () => data("counted");
 let read: Ports["read"] = async (file) => (file === record ? Buffer.alloc(32) : ticket);
 const { state, send } = createSession({
   read: (...args) => read(...args),
@@ -38,7 +42,8 @@ await send({ type: "record", file: record });
 assert.equal(count, 0);
 assert.equal((await check()).status, "counted");
 assert.deepEqual(state().unchecked, ["one", "two"]);
-verify = async () => data([row, row]);
+assert.deepEqual(state().finalHead, { root: pin, size: 17 });
+verify = async () => data("mismatch");
 assert.equal((await check()).status, "mismatch");
 verify = async () => {
   throw Error("worker");
@@ -55,7 +60,7 @@ verify = async () => {
 const pending = check();
 await started.promise;
 await send({ type: "pin", value: code });
-stale.resolve(data([row]));
+stale.resolve(data("counted"));
 await pending;
 assert.equal(state().status, "editing");
 assert.equal(state().tracker, "");
@@ -91,11 +96,12 @@ const repeated = createSession({
   async verify(p, c, bytes) {
     assert.equal(Buffer.from(p).toString("hex"), pin);
     assert.equal(Buffer.from(c).toString("hex"), code);
-    reads.push("verify-" + String(bytes[0]));
-    return data([
-      { ...row, counted: false },
-      { tracker: otherTracker, revision: 2, counted: bytes[0] === 2 },
-    ]);
+    const packet = Buffer.from(bytes);
+    assert.equal(packet.subarray(0, 32).toString("hex"), version === 1 ? tracker : otherTracker);
+    assert.equal(packet.readUInt32BE(32), version);
+    assert.deepEqual(packet.subarray(36), Buffer.alloc(record.size, version));
+    reads.push("verify-" + String(version));
+    return data(version === 1 ? "excluded" : "counted");
   },
 });
 const again = () => repeated.send({ type: "check" });
@@ -145,3 +151,39 @@ for (const bad of [
 ])
   assert.throws(() => amendedReceiptResponse(reply(bad), 17));
 assert.throws(() => amendedReceiptResponse(Buffer.from("refuse"), 17));
+
+const ordinary = { root: pin, size: 17, status: "counted", unchecked: ["demo"] };
+for (const status of ["counted", "excluded", "missing", "mismatch"]) {
+  const bytes = reply({ ...ordinary, status });
+  assert.equal(receiptLookupResponse(bytes, 17, 0), bytes);
+}
+const admission = { root: pin, size: 16, status: "present" };
+for (const status of ["present", "missing", "mismatch"]) {
+  const bytes = reply({ ...admission, status });
+  assert.equal(admissionReceiptResponse(bytes, 16, 0), bytes);
+}
+for (const bad of [
+  { ...ordinary, status: "present" },
+  { ...ordinary, tracker },
+  { ...ordinary, root: 3 },
+  { ...ordinary, unchecked: [null] },
+  { ...ordinary, size: 16 },
+  { ...ordinary, ballots: [] },
+])
+  assert.throws(() => receiptLookupResponse(reply(bad), 17));
+for (const bad of [
+  { ...admission, status: "counted" },
+  { ...admission, unchecked: [] },
+  { ...admission, size: 17 },
+])
+  assert.throws(() => admissionReceiptResponse(reply(bad), 16));
+for (const validate of [receiptLookupResponse, admissionReceiptResponse]) {
+  const refusal = Buffer.from("refuse lock.code");
+  assert.equal(validate(refusal, -1, 1), refusal);
+  assert.throws(() => validate(refusal, -1, 0));
+}
+
+for (const revision of [-1, 0, 1.5, 257]) {
+  assert.throws(() => receiptEvidence(Buffer.alloc(1), { tracker, revision }));
+}
+assert.throws(() => receiptEvidence(Buffer.alloc(1), { tracker: "zz".repeat(32), revision: 1 }));
