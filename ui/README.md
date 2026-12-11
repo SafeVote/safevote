@@ -45,6 +45,36 @@ To build from a separately retained Maven copy, run `python3 -IB scripts/android
 
 Both the SwiftUI and Kotlin builds run `make wasm-practice`. They bundle the page as `web/index.html` on Apple platforms and `assets/index.html` on Android. Lean runs in a WebAssembly worker inside the page. The native apps display it in a WebView without a native voting bridge.
 
+### Compare two unsigned Android builds
+
+Start with two unsigned APKs from separate clean builds of the same commit,
+variant and toolchain. Keep each original file. The workflow above produces
+a **signed debug APK**. For this comparison, request the unsigned release
+variant before distribution signing. Availability of every release-only
+Gradle dependency in the pinned debug inventory still needs verification.
+
+On each builder, inspect its own unsigned APK against the page from that
+checkout. Pass the actual APK path in place of `practice-unsigned.apk`.
+
+```sh
+python3 -IB tests/check_android.py practice-unsigned.apk "$ANDROID_HOME/build-tools/35.0.0/aapt2"
+```
+
+After both inspections pass, compare the two original files offline. Only
+Python 3 is needed for this step.
+
+```sh
+python3 -IB tests/check_android.py --compare-unsigned first.apk second.apk
+```
+
+The [comparison](../tests/check_android.py) requires matching SHA-256
+digests of the complete files. It reports added, removed and changed entries
+and flags packaging differences even when the extracted contents match.
+It refuses duplicate entries and recognized APK signing blocks or JAR
+signatures. It cannot establish who built a file or authenticate a signed
+distribution. The [Android workflow](../.github/workflows/android.yml)
+tests the comparison on fixtures and builds one signed debug APK.
+
 ## Check opening evidence
 
 The [offline opening checker](opening/README.md) shows which guardians proved they held their shares and which entries the canvass team certified as ballot-free.

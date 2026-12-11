@@ -12,6 +12,7 @@ on:
       - package.json
       - package-lock.json
       - tests/check_android.py
+      - tests/test_android_compare.py
       - tests/test_android_maven.py
       - scripts/android_maven.py
       - scripts/kit_mirror.py
@@ -75,6 +76,8 @@ jobs:
           curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$url" -o gradle.zip
           printf '%s  gradle.zip\n' "$digest" | sha256sum --check
           unzip -q gradle.zip
+      - name: Test offline comparison of unsigned packages
+        run: python3 -IB tests/test_android_compare.py
       - name: Verify the Maven inventory and acquire pinned dependencies
         run: |
           python3 -IB tests/test_android_maven.py
