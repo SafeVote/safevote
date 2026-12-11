@@ -2,8 +2,10 @@
 // disposable PostgreSQL cluster on the same machine as the Docker daemon.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, join, normalize } from "node:path";
+import { checkApplication } from "../deploy/container/image-files.ts";
 import { itemsOf, parse } from "./helpers.ts";
 
 const image = "safevote-poll:local";
@@ -12,13 +14,31 @@ export function copyPollImage(socket: string): string {
   // Inspect the actual package and run its verifier on the host, outside
   // the mounted working directory. The poll itself runs from the image.
   const root = join(socket, "app");
-  const id = execFileSync("docker", ["create", "--pull=never", image], { encoding: "utf8" }).trim();
+  copyImage(image, root, "poll");
+  return root;
+}
+
+function copyImage(tag: string, root: string, target: "poll" | "provision") {
+  assert.match(tag, /^[a-z0-9][a-z0-9_.:/-]*$/);
+  const id = execFileSync("docker", ["create", "--pull=never", tag], { encoding: "utf8" }).trim();
   try {
     execFileSync("docker", ["cp", id + ":/app", root]);
   } finally {
     execFileSync("docker", ["rm", "-v", id]);
   }
-  return root;
+  checkApplication(root, target);
+  console.log("Checked the complete /app file inventory for", target);
+}
+
+if (import.meta.main) {
+  const [flag, tag] = process.argv.slice(2);
+  assert(flag === "--provision" && tag && process.argv.length === 4);
+  const temp = mkdtempSync(join(tmpdir(), "sv-provision-image-"));
+  try {
+    copyImage(tag, join(temp, "app"), "provision");
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
 }
 
 // Read on the Docker host. Running a sampler inside the poll would charge

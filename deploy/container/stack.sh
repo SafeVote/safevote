@@ -36,6 +36,11 @@ for role in bootstrap owner writer; do
   chmod 0444 "$SV_STACK_DIR/$role"
 done
 compose build poll provision
+if [ "${1-}" = --test ]; then
+  # Inspect the provision image without starting it or mounting credentials.
+  provision_image=$(compose config --images provision)
+  node tests/poll-container.ts --provision "$provision_image"
+fi
 compose up --wait --no-build postgres
 compose run --rm --no-deps -T provision
 if [ "${1-}" = --test ]; then

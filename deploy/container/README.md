@@ -87,6 +87,23 @@ Both runs recorded zero memory limit events, out-of-memory events, OOM kills and
 
 `make poll-image-test` runs the same browser test with a disposable host PostgreSQL cluster. Install the PostgreSQL server binaries and Chromium first. The standalone test mounts the socket file and uses local trust authentication for that temporary cluster. The Compose test instead exercises the container's own initialization and password checks.
 
+## Inspect the application files
+
+`make poll-image-test` and `make stack-test` copy `/app` from a stopped
+poll container and compare every path with the expected package.
+The stack also checks the provisioning image before its first database
+connection. The [inventory](image-files.ts) rejects empty directories,
+links, special files and unexpected or missing paths, including hidden
+files in npm packages. It checks names and file types. The [rebuild
+comparison](#compare-clean-image-builds) separately checks image bytes.
+
+For a dependency update, review the package tarballs against the lock.
+In a clean copy run `npm ci --omit=dev --ignore-scripts` in `deploy`
+and `remote/organizer`. Review the changed file lists before updating
+their digests. Each digest covers the sorted paths relative to that
+`node_modules` directory, separated by NUL bytes with no trailing NUL.
+The inventory includes npm’s hidden lock file.
+
 ## Compare clean image builds
 
 Use a Linux x86-64 host with Python 3.9+, Git, Docker Engine, Buildx and network access. From the repository root run

@@ -2,9 +2,21 @@
 // With no argument use installed deploy dependencies and source modules.
 // An optional poll package exercises the actual /poll input to that stage.
 import assert from "node:assert/strict";
+import { checkApplication } from "../deploy/container/image-files.ts";
 import { pollFiles } from "../scripts/package-poll.ts";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+  renameSync,
+  mkdirSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
@@ -45,10 +57,47 @@ try {
       const [, base, name] = /^\/(app|poll)\/(.+)$/.exec(source) ?? [];
       assert(base && name && !name.includes(".."), "unsupported provision COPY");
       const target = destination.endsWith("/") ? join(destination, basename(name)) : destination;
-      cpSync(join(base === "poll" ? poll : root, name), join(app, target), { recursive: true });
+      cpSync(join(base === "poll" ? poll : root, name), join(app, target), {
+        recursive: true,
+        // make hosted-install marks local installs. A packaged tree gets no exemption.
+        filter: (src) => poll !== root || src !== join(root, "deploy/node_modules/.safevote-stamp"),
+      });
     }
   }
-  assert(statSync(join(app, "deploy/postgres/002_format2.sql")).isFile());
+  if (poll !== root) checkApplication(poll, "poll");
+  checkApplication(app, "provision");
+  const inspect = () => checkApplication(app, "provision");
+  const migration = join(app, "deploy/postgres/002_format2.sql");
+  const hidden = join(app, ".unexpected");
+  const extra = join(app, "deploy/node_modules/pg/.unexpected");
+  writeFileSync(extra, "");
+  assert.throws(inspect, /dependency inventory/);
+  unlinkSync(extra);
+  writeFileSync(hidden, "");
+  assert.throws(inspect, /application inventory/);
+  unlinkSync(hidden);
+  mkdirSync(hidden);
+  assert.throws(inspect, /empty application directory/);
+  rmSync(hidden, { recursive: true });
+  const npmLock = join(app, "deploy/node_modules/.package-lock.json");
+  renameSync(npmLock, hidden);
+  assert.throws(inspect, /dependency inventory/);
+  renameSync(hidden, npmLock);
+  const bytes = readFileSync(migration);
+  unlinkSync(migration);
+  assert.throws(inspect, /application inventory/);
+  symlinkSync(join(app, "LICENSE"), migration);
+  assert.throws(inspect, /application file type/);
+  unlinkSync(migration);
+  writeFileSync(migration, bytes);
+  const modules = join(app, "deploy/node_modules");
+  renameSync(modules, hidden);
+  symlinkSync(hidden, modules, "dir");
+  assert.throws(inspect, /application file type/);
+  unlinkSync(modules);
+  renameSync(hidden, modules);
+  checkApplication(app, "provision");
+  assert(statSync(migration).isFile());
   // Static imports must all load before the command can refuse the absent
   // local socket configuration. Never give this child a database or credentials.
   const run = spawnSync(
