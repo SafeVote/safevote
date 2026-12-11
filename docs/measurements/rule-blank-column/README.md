@@ -19,3 +19,7 @@ node tests/test_rule_matrix.ts --blank-column --reconcile blank-column-results.j
 ```
 
 Ranges such as `--blank-column 0 72` use an exclusive end. Pass all resulting files to the same reconciliation command. `make verify-tally` runs the final profile and the four refusal controls as routine regressions. The full run generates fresh keys and signatures for each election. The result summaries retain only the rule choices, selected revisions, decrypted totals or refusal.
+
+## Recorded results
+
+On 11 December 2026 the native Lean verifier on macOS arm64 accepted all 144 positive cases and returned the specified refusal in each of the four controls. Reconciliation found all 148 [recorded identifiers and outcomes](results.jsonl) exactly once. The accepted histories contained 216 counted ballots. Each ordinary option received 96 marks and the explicit blank received 72. The [earlier matrix](../rule-combinations-1530983e/README.md) retains its own 144 results and integer case identifiers.
