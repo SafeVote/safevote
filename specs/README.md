@@ -1361,7 +1361,10 @@ The [pause replay](mbt/observer-pause.ts) runs with
 four durable stop flags and command outcomes across 85 states in 13
 traces, sharing observations for common prefixes. A [test driver](../tests/observer-pause-crash.py)
 exits before the interlock, after syncing it but before the database
-commit, after the authority commit and after the reviewer’s commit. Fresh readers check the exact disagreement in each
+commit, after the authority commit and after the reviewer’s commit.
+At each exit and after an exact retry finishes the stop, the replay compares
+the read-only `check-pause` report with the model’s four flags and checks
+that no file changed. Fresh readers check the exact disagreement in each
 paused file. Restoring both registers still blocks distribution and advance.
 
 The model’s ghost history and cached answer stay symbolic. The real command

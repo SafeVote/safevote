@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fieldsOf, item, parse } from "../../tests/helpers.ts";
 import { trace } from "./trace.ts";
 
+type Cut = "verified" | "stopped" | "filed" | "copied";
 type Run = (args: string[], output?: string, message?: string) => string;
 
 export function replayPause(cwd: string, old: string[], current: string[], run: Run): void {
@@ -139,7 +140,31 @@ export function replayPause(cwd: string, old: string[], current: string[], run: 
     restore(true);
     assert.deepEqual(loseInterlock(), open);
   }
-  function interrupt(phase: "verified" | "stopped" | "filed" | "copied", status: number) {
+  // All four cuts share the prefix of this trace. Derive the expected
+  // report from its durable flags, independently of the direct file reads.
+  const restored = trace(cwd, "observer-pause", "observerPause", "restoredTest");
+  function inspect(phase: Cut | "complete") {
+    const state = restored.find((s) =>
+      phase === "complete" ? s["desk"] === true : s["phase"] === phase,
+    );
+    assert(state);
+    const flags = [state["interlock"], state["authority"], state["reviewer"], state["desk"]];
+    const recordedBy = ["interlock", "pause-store", "reviewer", "register"].filter(
+      (_, i) => flags[i],
+    );
+    const status = flags.every(Boolean)
+      ? "complete"
+      : flags.some(Boolean)
+        ? "partial"
+        : "no-record";
+    // run() also checks that no file changed, including any leftover journal.
+    run(
+      pause.with(0, "check-pause"),
+      undefined,
+      JSON.stringify({ recordedBy, revision: decision.revision, status }),
+    );
+  }
+  function interrupt(phase: Cut, status: number) {
     const driver = join(import.meta.dirname, "..", "..", "tests", "observer-pause-crash.py");
     const result = spawnSync("python3", ["-IB", driver, phase, ...pause], {
       cwd,
@@ -151,6 +176,7 @@ export function replayPause(cwd: string, old: string[], current: string[], run: 
     assert.equal(result.status, status, result.stderr);
     assert.equal(result.stdout, "");
     assert.equal(result.stderr, "");
+    inspect(phase);
     return observe(phase);
   }
   const refuse = (args: string[]) => {
@@ -166,7 +192,9 @@ export function replayPause(cwd: string, old: string[], current: string[], run: 
   // Ghost history and a publisher's remembered answer are not stored fields.
   let states = 0;
   function compare(name: string, actual: ReturnType<typeof observe>[]) {
-    const expected = trace(cwd, "observer-pause", "observerPause", name + "Test").map((state) => ({
+    const steps =
+      name === "restored" ? restored : trace(cwd, "observer-pause", "observerPause", name + "Test");
+    const expected = steps.map((state) => ({
       phase: state["phase"],
       event: state["event"],
       evidence: state["evidence"],
@@ -244,6 +272,7 @@ export function replayPause(cwd: string, old: string[], current: string[], run: 
   );
   const different = refuse(alternative);
   run(pause, desk, JSON.stringify(decision));
+  inspect("complete");
   compare("resumed", [...interrupted, different, filed, copied, observe()]);
 
   reset();
