@@ -99,6 +99,8 @@ comparison](#compare-clean-image-builds) separately checks image bytes.
 
 The [whole-image check](image_contents.py) reads the saved OCI layers on the host. It compares the inherited layers with the pinned Node image and the added files with the separately built poll package. It also checks the PostgreSQL image ID against the Compose pin. The [container workflow](../../.github/workflows/container.yml) prepares both references and sets `SV_CHECK_IMAGE_CONTENTS=1` for the standalone and Compose rehearsals. The [offline tests](test_image_contents.py) cover unexpected paths, file metadata and content changes.
 
+On [Linux at `0798432d`](https://github.com/SafeVote/safevote/actions/runs/48843157366/job/150188303586), both poll images inherited five pinned Node layers and matched all 5,013 expected paths across their four added layers. The Compose provisioner matched 199 paths across nine added layers. The running PostgreSQL container matched the pinned `17.12-bookworm` image. These counts apply to that revision.
+
 For a dependency update, review the package tarballs against the lock.
 In a clean copy run `npm ci --omit=dev --ignore-scripts` in `deploy`
 and `remote/organizer`. Review the changed file lists before updating
