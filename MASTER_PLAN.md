@@ -215,7 +215,7 @@ The [Format 2 desktop measurements](docs/shared-core.md#paired-backend-measureme
 
 **Format 2 ballot display.** Before collecting marks, [Lean](SafeVote/Format2/DraftPresentation.lean) derives the English ballot from the current signed definition, the registered style and the witnessed account. Swift, Kotlin, Python, Rust and a separate Wasm worker expose the [same presentation](docs/spec/private-choices.md#ballot-presentation). The signed replacement fixture checks the amended title and every output byte.
 
-**Ballot secrecy.** [SECRECY-01](docs/open-work.md#secrecy-01) compares the implemented seal and the four proposed designs, including what a future reader of a published record could learn.
+**Ballot secrecy.** [SECRECY-01](docs/open-work.md#secrecy-01) compares the implemented seal and the four proposed designs, including what a future reader of a published record could learn. [SECRECY-06](docs/private-opening-store.md) assesses the private-opening design for whole ballots. Both named suites lack its pairing operation. Moving forward would require a dedicated suite and independent custody of the encrypted inputs.
 
 **Write-in layout.** [SHARED-10](docs/open-work.md#shared-10) fixes how each encrypted write-in chunk belongs to a slot and how a final shuffled row can be reconstructed from authenticated openings. The running sum profile accepts zero text ciphertexts.
 

@@ -172,7 +172,7 @@ disclose a vote, for example when only one person voted in a reported group.
    least one mixer must keep its permutation secret. Correct counting depends
    on the commitments binding each voter during voting and on the shuffle
    proof remaining sound during the count.
-   [Cuvelier, Pereira and Peters, §6.2](https://eprint.iacr.org/2013/216.pdf#page=15)
+   [Cuvelier, Pereira and Peters, §6.2](https://eprint.iacr.org/2013/216.pdf#page=15) · [Fit to Format 2 and custody requirements](../private-opening-store.md)
 4. **Split the seal between two kinds of encryption (`dl-lattice`, reserved).**
    The public would keep both encrypted parts. The intended rule is that your
    mark stays hidden while either family of encryption holds and the keys
