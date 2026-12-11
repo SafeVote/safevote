@@ -126,6 +126,8 @@ Work in this order when goals compete.
 
 **Guardian share transport.** The [two-recipient rehearsal](clients/go/guardiantransport/README.md) uses separate recipient-held keys to open signed ceremony shares. Lean checks the resulting shares against the signed polynomial commitments. The [work register](docs/open-work.md#group-02) tracks the transport result separately from independent guardian custody and review of a final standard.
 
+**Authenticated mix stages.** For [SIG-02](docs/open-work.md#sig-02), the [integer reader](SafeVote/Format2/MixRow.lean) checks each mixing guardian’s signature, stage link, chunk order and ciphertext layout. Its proof field remains opaque. Open tally verification requires the [shuffle proof](docs/open-work.md#shuffle-03) and witnessed placement.
+
 **Encrypted write-ins.** [WIRE-02](docs/open-work.md#wire-02) now includes a verified [integer opening](SafeVote/Format2/WriteInOpening.lean) for one slot in a supplied final shuffled row. The [opening-row checker](SafeVote/Format2/OpenRow.lean) verifies the guardian signatures, ordered factor chunks and share challenges at the supplied final-stage ID and ciphertext positions. Deriving that ID, unit, layout and ciphertext row from a verified shuffle of the counted ballots remains open.
 
 **Guardians and count records.** [GROUP-06](docs/open-work.md#group-06) specifies group membership for received elements and derived sums, and proves every accepted integer quorum has distinct positive indices below the group order. [CODEC-03](docs/open-work.md#codec-03) now has disjoint sum and open encodings. Authenticating the curve profile remains open.

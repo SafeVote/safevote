@@ -1,4 +1,4 @@
-import SafeVote.Format2.OpenRow
+import SafeVote.Format2.MixRow
 
 /-! Fresh signed two-of-three ceremony and guardian open-rows. The actual final
     ciphertexts are supplied, with one mark and one single-word slot per row. -/
@@ -29,11 +29,52 @@ private def ctRow (r : Nat) : WriteInOpening.Row :=
     let x := if t = 0 then 1 else (65+r)*256
     (point (power g nonce),point (power g (12*nonce+x)))
 
-def main : IO Unit := do
-  let generated ← IO.Process.run {cmd := "node", args := #["tests/generate-ceremony.ts","--open-rows"]}
-  let raw :: pin :: _ :: _ :: rest ← (generated.trimAscii.toString.splitOn "\n").mapM (fun line => do
+private def generate (flag : String) : IO (List Bytes) := do
+  let generated ← IO.Process.run {cmd := "node", args := #["tests/generate-ceremony.ts",flag]}
+  (generated.trimAscii.toString.splitOn "\n").mapM fun line => do
     let some b := Log.readBase64 line.toUTF8 | throw (IO.userError "bad base64")
-    pure b) | throw (IO.userError "missing definition")
+    pure b
+
+private def checkMix : IO Unit := do
+  let raw :: pin :: _ :: _ :: rest ← generate "--mix-rows" | throw (IO.userError "missing definition")
+  let d ← unpack (Definition.read ⟨1,2,2,1,0,17⟩ .test (← digest pin) raw)
+  let (entries, tail) := rest.splitAt 12
+  let (bodies, evidence) := tail.splitAt 12
+  let roll :: expected :: attachments := evidence | throw (IO.userError "missing mix pins")
+  let ceremony ← unpack (Ceremony.replay d ⟨12,6⟩ (entries.map fun e => ⟨e,none⟩) bodies)
+  let code := ElectionContext.election (← digest pin) (← digest roll) ceremony.digest ceremony.keys
+  unless code.val == expected do throw (IO.userError "wrong mix code")
+  let [first,last,wrongKey,damaged,wrongPublic,wrongInput,short,repeated,unlinked,badElement] ← fixtures attachments
+    | throw (IO.userError "missing signed mix rows")
+  let trackers : List Digest := [fixed 5,fixed 6,fixed 7]
+  let run := MixRow.readSignedStages d.election.authorities code
+  let check := run (fixed 3) trackers 2
+  let stages ← unpack (check [first,last])
+  let [s,t] := stages.toList | throw (IO.userError "missing stage")
+  let chunks := #[#[ctRow 0],#[ctRow 1,ctRow 2]]
+  unless s.mixer == 1 && t.mixer == 2 && s.output.chunks == chunks && t.output.chunks == chunks &&
+      s.proof == ⟨#[0xf0,0]⟩ && t.proof == ⟨#[0xf0,1]⟩ do
+    throw (IO.userError "changed mix attachment")
+  refuse (check [first]) "tally.mixers"
+  refuse (check [first,repeated]) "tally.mixers"
+  refuse (check [last,first]) "tally.input"
+  refuse (check [first,unlinked]) "tally.input"
+  refuse (check [first,badElement]) "suite.element"
+  refuse (MixRow.authenticate d.election.authorities (fixed 9) first) "row.id"
+  refuse (check [wrongInput,last]) "tally.input"
+  refuse (check [short,last]) "tally.input"
+  refuse (check [wrongPublic,last]) "row.public"
+  for invalid in [wrongKey,damaged] do refuse (check [invalid,last]) "row.signature"
+  refuse (run (fixed 9) trackers 2 [first,last]) "tally.unit"
+  refuse (run (fixed 3) trackers.reverse 2 [first,last]) "tally.input"
+  refuse (check [first,{last with chunks := last.chunks.reverse}]) "row.body-digest"
+  refuse (check [{first with chunks := first.chunks.pop},last]) "row.missing"
+  refuse (check [{first with body := last.body},last]) "row.body-digest"
+  IO.println "Checked signed mix attachments, stage links, distinct mixers and ciphertext order."
+
+def main : IO Unit := do
+  checkMix
+  let raw :: pin :: _ :: _ :: rest ← generate "--open-rows" | throw (IO.userError "missing definition")
   let d ← unpack (Definition.read ⟨1,2,2,1,0,17⟩ .test (← digest pin) raw)
   let (entries, tail) := rest.splitAt 12
   let (bodies, evidence) := tail.splitAt 12

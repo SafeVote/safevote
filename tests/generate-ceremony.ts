@@ -32,10 +32,12 @@ const args = process.argv.slice(2);
 const four = args.length === 1 && args[0] === "--four";
 const five = args.length === 1 && args[0] === "--five";
 const opening = args.length === 1 && args[0] === "--open-rows";
+const mixing = args.length === 1 && args[0] === "--mix-rows";
 const readiness = args.length === 1 && args[0] === "--readiness";
+const needsElectionCode = readiness || opening || mixing;
 assert(
-  args.length === 0 || four || five || readiness || opening,
-  "expected --four, --five, --readiness, --open-rows or no flag",
+  args.length === 0 || four || five || needsElectionCode,
+  "expected --four, --five, --readiness, --open-rows, --mix-rows or no flag",
 );
 const quadratic = four || five;
 const names = ["east", "west", "north"];
@@ -146,7 +148,7 @@ for (const field of [
   ceremony,
   ...rows.map((r) => r.entry),
   ...rows.map((r) => r.body),
-  ...(readiness || opening ? [] : [wrong.entry, wrong.body]),
+  ...(needsElectionCode ? [] : [wrong.entry, wrong.body]),
   ...(short ? [short.entry, short.body] : []),
   ...(alternate ? [alternate.entry, alternate.body] : []),
   ...(otherSigner ? [otherSigner.entry, otherSigner.body] : []),
@@ -154,7 +156,7 @@ for (const field of [
 ])
   console.log(Buffer.from(field).toString("base64"));
 
-if (readiness || opening) {
+if (needsElectionCode) {
   const rollHead = Buffer.alloc(32, 7);
   const shareKeys = guardians.map(({ i }) => point(polynomial(i)));
   const code = digest(
@@ -164,9 +166,12 @@ if (readiness || opening) {
     point(polynomial(0n)),
     shareKeys,
   );
-  const makeVectors = opening
-    ? (await import("./open-row-vectors.ts")).openRowVectors
-    : (await import("./readiness-vectors.ts")).readinessVectors;
+  async function generator() {
+    if (mixing) return (await import("./mix-row-vectors.ts")).mixRowVectors;
+    if (opening) return (await import("./open-row-vectors.ts")).openRowVectors;
+    return (await import("./readiness-vectors.ts")).readinessVectors;
+  }
+  const makeVectors = await generator();
   const vectors = makeVectors(
     code,
     guardians.map(({ row }) => row),

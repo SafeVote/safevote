@@ -142,6 +142,10 @@ MUST have at least k stages, and no guardian mixes two stages of one unit
 (`tally.mixers`): with fewer than k guardians colluding, at least one stage's
 permutation stays unknown to them.
 
+The [integer attachment reader](../../SafeVote/Format2/MixRow.lean) accepts a pinned authority roster, election code, unit, counted trackers in order and row width. It authenticates each critical version-one log entry and signed body, checks the public projection, stage number and predecessor, and requires at least k distinct mixing guardians. It reads the output chunks in signed order, checking the digests, row count, width and both group elements of every ciphertext. The local reader bounds a complete unit’s attachments at 64 MiB and the roster at 64 guardians.
+
+The [compiled vectors](../../tests/OpenRow.lean) use opaque proof bytes to isolate these checks. A caller still needs to derive the unit and ordered input from the counted ballots, check witnessed placement and verify the shuffle relation before using an output for decryption. [SHUFFLE-02](../open-work.md#shuffle-02) covers the proof transcript and [SHUFFLE-03](../open-work.md#shuffle-03) covers the verifier.
+
 **Opening.** Exactly k guardians each sign one row per unit (`tally.quorum`):
 
 ```
