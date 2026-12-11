@@ -444,6 +444,7 @@ lint: node_modules/.safevote-stamp hosted-install browser-install screens-instal
 	npm run lint
 
 check: format-check lint typecheck
+	python3 -IB tests/test_android_maven.py
 	node scripts/check-format2-service.ts
 	node tests/test_provision_modules.ts
 
@@ -478,6 +479,7 @@ help:
 	  'make wasm-test  Check browser Lean in Chromium and WebKit' \
 	  'make wasm-profile  Profile a signed Format 2 tally' \
 	  'make wasm-hacl  Compare the HACL* and portable Format 2 modules' \
+	  'make android-apk  Build and inspect the offline practice APK with the local Android SDK' \
 	  'make wasm-practice  Build the offline interactive Format 2 practice ballot' \
 	  'make format2-recording-test  Record, replace and recount votes in both browsers' \
 	  'make wasm-draft-device  Build the offline Format 2 private session test' \
@@ -564,6 +566,25 @@ $(RECORDING_GROUPS): build wasm browser-install
 	  echo "Checking $$marks"; \
 	  SV_MARKS=$$marks node tests/generate-views.ts --fresh-recording; \
 	done
+
+# Acquisition is separate from Gradle. A stale or partial repository must
+# fail verification, never be repaired in place during a build.
+GRADLE ?= gradle
+.PHONY: android-deps android-apk
+android-deps:
+	@if test -e build/android-maven || test -L build/android-maven; then \
+	  python3 -IB scripts/android_maven.py verify build/android-maven; \
+	else \
+	  python3 -IB scripts/android_maven.py fetch build/android-maven; \
+	fi
+
+android-apk: android-deps
+	@set -eu; tools="$${ANDROID_HOME:?Set ANDROID_HOME to an Android SDK with API 35}/build-tools/35.0.0"; \
+	test -x "$$tools/aapt2" && test -x "$$tools/apksigner" || { echo "Install Android build-tools 35.0.0" >&2; exit 1; }; \
+	"$(GRADLE)" -p ui/kotlin --offline --no-daemon --no-build-cache --no-configuration-cache \
+	  -Pandroid.builder.sdkDownload=false "-Pandroid.aapt2FromMavenOverride=$$tools/aapt2" assembleDebug; \
+	set -- ui/kotlin/build/outputs/apk/debug/*.apk; test "$$#" -eq 1; \
+	"$$tools/apksigner" verify "$$1"; python3 tests/check_android.py "$$1" "$$tools/aapt2"
 
 .PHONY: wasm-practice wasm-practice-test
 wasm-practice: node_modules/.safevote-stamp build/wasm/draft.wasm

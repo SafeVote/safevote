@@ -11,6 +11,10 @@ on:
       - package.json
       - package-lock.json
       - tests/check_android.py
+      - tests/test_android_maven.py
+      - scripts/android_maven.py
+      - scripts/kit_mirror.py
+      - scripts/kit_inventory.py
       - ui/**
       - scripts/install-lean.sh
       - lean-toolchain
@@ -65,38 +69,21 @@ jobs:
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
-          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
-            https://services.gradle.org/distributions/gradle-8.10.2-bin.zip -o gradle.zip
-          echo '31c55713e40233a8303827ceb42ca48a47267a0ad4bab9177123121e71524c26  gradle.zip' | sha256sum --check
+          read -r digest url < "$GITHUB_WORKSPACE/ui/kotlin/gradle.sha256"
+          test "$url" = https://services.gradle.org/distributions/gradle-8.10.2-bin.zip
+          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$url" -o gradle.zip
+          printf '%s  gradle.zip\n' "$digest" | sha256sum --check
           unzip -q gradle.zip
-      - name: Build the offline Format 2 practice ballot and check the APK
+      - name: Verify the Maven inventory and acquire pinned dependencies
         run: |
-          set -o pipefail
+          python3 -IB tests/test_android_maven.py
+          make android-deps
+      - name: Prepare the offline practice ballot
+        run: make wasm-practice
+      - name: Build and inspect the practice APK with an empty Gradle home
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/safevote-gradle
+        run: |
+          mkdir "$GRADLE_USER_HOME"
           java -version
-          # Keep already downloaded dependencies on this runner. Retry only
-          # Maven Central throttling, never a build failure or a mixed HTTP error.
-          for delay in 60 180 0; do
-            log="$RUNNER_TEMP/assemble-debug-$delay.log"
-            if "$RUNNER_TEMP/gradle-8.10.2/bin/gradle" -p ui/kotlin --no-daemon \
-              --no-build-cache -Pandroid.builder.sdkDownload=false assembleDebug 2>&1 | tee "$log"; then
-              break
-            fi
-            if [ "$delay" -eq 0 ] || ! awk '
-              /Could not resolve all artifacts for configuration / { resolving = 1 }
-              /Could not (GET|HEAD) / {
-                if (/https:\/\/repo[.]maven[.]apache[.]org\/.*Received status code 429 /) limited = 1
-                else other = 1
-              }
-              END { exit !(resolving && limited && !other) }
-            ' "$log"; then
-              exit 1
-            fi
-            echo "::warning::Maven Central rate limit reached. Retrying in $delay seconds."
-            sleep "$delay"
-          done
-          apk=ui/kotlin/build/outputs/apk/debug
-          tools="$ANDROID_HOME/build-tools/35.0.0"
-          set -- "$apk"/*.apk
-          test "$#" -eq 1
-          "$tools/apksigner" verify "$1"
-          python3 tests/check_android.py "$1" "$tools/aapt2"
+          make android-apk GRADLE="$RUNNER_TEMP/gradle-8.10.2/bin/gradle"

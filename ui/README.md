@@ -37,7 +37,11 @@ xcrun simctl install booted "build/ios-simulator/SafeVote Desk.app"
 xcrun simctl launch booted org.safevote.practice
 ```
 
-**Android.** Use JDK 17, Android SDK 35 and Gradle 8.10.2. Run `gradle -p ui/kotlin assembleDebug` and install the APK from `ui/kotlin/build/outputs/apk/debug/` on a device or emulator with a current Android WebView.
+**Android.** Set `ANDROID_HOME` to an SDK with API 35 and build-tools 35.0.0. Use JDK 17 and [Gradle 8.10.2](kotlin/gradle.sha256). Run `make android-apk` from the repository root. If Gradle is outside your path, append `GRADLE=/absolute/path/to/gradle`. This builds the page, assembles the app, checks the debug signature and compares the embedded page with the original. Install the APK from `ui/kotlin/build/outputs/apk/debug/` on a device or emulator with a current Android WebView.
+
+On first use, `make android-deps` downloads about 204 MB into `build/android-maven/`. The APK target calls it for you. [The inventory](kotlin/maven.sha256) pins every plugin, library and metadata file. For Maven Central artifacts the [collector](../scripts/android_maven.py) tries [Google’s mirror](https://docs.cloud.google.com/docs/buildpacks/java#google_cloud_hosted_maven_central_mirror) first. A digest mismatch stops collection. Gradle verifies the complete directory before loading plugins and resolves dependencies offline. A changed inventory needs a fresh directory. Move the old one aside before collecting again.
+
+To build from a separately retained Maven copy, run `python3 -IB scripts/android_maven.py stage /path/to/maven build/android-maven` before the first build. The SDK, JDK, Gradle and inputs for `make wasm-practice` must also be available. The [Android workflow](../.github/workflows/android.yml) prepares the page before launching Gradle with an empty home.
 
 Both the SwiftUI and Kotlin builds run `make wasm-practice`. They bundle the page as `web/index.html` on Apple platforms and `assets/index.html` on Android. Lean runs in a WebAssembly worker inside the page. The native apps display it in a WebView without a native voting bridge.
 
