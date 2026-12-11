@@ -1,7 +1,7 @@
 # Arithmetic in the Format 2 poll
 
-**Keep ordinary GMP for bounded public verification on the measured native
-host.** The poll needs no private decryption exponent to admit a ballot
+**Keep ordinary GMP for bounded public verification on macOS arm64
+and Linux x86-64.** The poll needs no private decryption exponent to admit a ballot
 or verify a count. Node handles signing keys separately. Keep
 private ballot preparation and guardian arithmetic restricted to synthetic
 data until the complete secret path has been reviewed on each target.
@@ -231,10 +231,30 @@ returned the same 596 bytes with exit status 0. Each HACL* build counted
 and exit status 1 with 82 calls. These timings cover this record and one
 refusal. They give no timing guarantee for private inputs.
 
+### Public verification on Linux
+
+Keep ordinary GMP for bounded public verification on Linux x86-64. The
+[Linux core job at `87f3b06c`](https://github.com/SafeVote/safevote/actions/runs/48838742603/job/150172660703)
+ran the same two signed-fixture cases on Ubuntu 26.04.1. Four process pairs
+per case and HACL* limb width alternated backend order. These are median
+elapsed milliseconds including startup, with the observed range in parentheses.
+
+| Signed rehearsal input | HACL* limb bits | Lean with GMP | Lean with HACL* |
+| --- | ---: | ---: | ---: |
+| Valid disposition | 64 | 466.6 (464.2–474.4) | 690.8 (687.4–692.3) |
+| Changed final count | 64 | 399.1 (398.2–399.7) | 563.0 (561.3–565.6) |
+| Valid disposition | 32 | 465.3 (463.5–467.4) | 915.3 (914.0–916.1) |
+| Changed final count | 32 | 402.1 (397.9–407.3) | 726.3 (724.8–735.6) |
+
+All pairs returned identical bytes and exit statuses. At each limb width
+HACL* ran 112 powers for the 596-byte success and 82 for the 23-byte
+refusal. Even the slowest GMP sample beat the fastest HACL* sample in
+each comparison. This supports the public backend choice for these
+inputs and says nothing about timing safety for private exponents.
+
 Repeat with `make native-hacl-test NATIVE_HACL_PUBLIC_TRIALS=4`. The
 [Linux job](../.github/workflows/ci.yml) requests four public pairs per
-width on non-push runs. Keep [ARITH-12](open-work.md#arith-12) open until
-the Linux measurements support a choice on that target.
+width on non-push runs.
 
 ## Resource and release checks
 
