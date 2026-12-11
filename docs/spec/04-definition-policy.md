@@ -10,6 +10,20 @@ and after it is in §4.8 to §4.10. The grammar is `definition` in
 validity rules. Names follow the NIST common data formats (SP 1500-100,
 SP 1500-20) so officials' exports load without retyping.
 
+### Import an election catalog for review
+
+Run the offline importer on a single pre-election report from NIST Election Results Reporting v2.
+
+```sh
+python3 -IB scripts/import_nist_catalog.py examples/sv2/exchange/pre-election.json
+```
+
+The JSON output gives the election scope, reporting units and their parents, ballot-measure contests and options, and each style’s units, contest order and option order. Titles and option names retain their language tags. In the [two-ward example](../../examples/sv2/exchange/pre-election.json), East votes on two measures and sees No first on the library question. West votes only on the parks measure and sees No first on that question. The source digest identifies the exact report used. [Importer](../../scripts/import_nist_catalog.py) · [Expected catalog and refusal cases](../../tests/test_nist_catalog.py)
+
+This profile reads one complete report containing ballot measures with explicit orders and a local-level identifier for each style. The source supplies the ballot title, vote variation, selection names and reporting-unit names. References must resolve within the correct contest or unit catalog. A candidate contest, party-specific ballot or ordered header requires another mapping. The output is a catalog for the organizer’s review. The signed definition also requires SafeVote’s election rules, times, authorities and cryptographic profile. The issuer and reviewer approve the resulting definition.
+
+The example passed the upstream JSON Schema for version 2.0.3. Its SHA-256 is `1c23c6ebc78e8467961b55a308c7a2b75aabeeab5e049ed7fa41257e97b336cb`. The schema file’s SHA-256 is `55c1c6382bf5ba369ae05d58c3f4bab6b487a2e8c01720ee87209b9a85e5d3db`. Independent schema validation and the offline importer’s reference checks can be repeated separately. [NIST schema at the tested revision](https://github.com/usnistgov/ElectionResultsReporting/blob/6f0586c023096e710be46ebadbf4a7f493e74bef/NIST_V2_election_results_reporting.json) · [NIST SP 1500-100 Revision 2](https://pages.nist.gov/ElectionResultsReporting/)
+
 ## 4.1 Top level
 
 | field | meaning |

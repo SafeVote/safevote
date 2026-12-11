@@ -1,0 +1,284 @@
+{
+  "@type": "ElectionResults.ElectionReport",
+  "Format": "precinct-level",
+  "GeneratedDate": "2026-09-01T12:00:00Z",
+  "Issuer": "Example Elections Office",
+  "IssuerAbbreviation": "EEO",
+  "SequenceStart": 1,
+  "SequenceEnd": 1,
+  "Status": "pre-election",
+  "VendorApplicationId": "SafeVote test fixture",
+  "IsTest": true,
+  "GpUnit": [
+    {
+      "@type": "ElectionResults.ReportingUnit",
+      "@id": "town",
+      "Name": {
+        "@type": "ElectionResults.InternationalizedText",
+        "Text": [
+          {
+            "@type": "ElectionResults.LanguageString",
+            "Language": "en",
+            "Content": "Town"
+          },
+          {
+            "@type": "ElectionResults.LanguageString",
+            "Language": "es",
+            "Content": "Municipio"
+          }
+        ]
+      },
+      "Type": "town",
+      "ComposingGpUnitIds": [
+        "east",
+        "west"
+      ]
+    },
+    {
+      "@type": "ElectionResults.ReportingUnit",
+      "@id": "east",
+      "Name": {
+        "@type": "ElectionResults.InternationalizedText",
+        "Text": [
+          {
+            "@type": "ElectionResults.LanguageString",
+            "Language": "en",
+            "Content": "East"
+          },
+          {
+            "@type": "ElectionResults.LanguageString",
+            "Language": "es",
+            "Content": "Este"
+          }
+        ]
+      },
+      "Type": "ward"
+    },
+    {
+      "@type": "ElectionResults.ReportingUnit",
+      "@id": "west",
+      "Name": {
+        "@type": "ElectionResults.InternationalizedText",
+        "Text": [
+          {
+            "@type": "ElectionResults.LanguageString",
+            "Language": "en",
+            "Content": "West"
+          },
+          {
+            "@type": "ElectionResults.LanguageString",
+            "Language": "es",
+            "Content": "Oeste"
+          }
+        ]
+      },
+      "Type": "ward"
+    }
+  ],
+  "Election": [
+    {
+      "@type": "ElectionResults.Election",
+      "ElectionScopeId": "town",
+      "StartDate": "2026-11-03",
+      "EndDate": "2026-11-03",
+      "Name": {
+        "@type": "ElectionResults.InternationalizedText",
+        "Text": [
+          {
+            "@type": "ElectionResults.LanguageString",
+            "Language": "en",
+            "Content": "Local measures"
+          },
+          {
+            "@type": "ElectionResults.LanguageString",
+            "Language": "es",
+            "Content": "Propuestas locales"
+          }
+        ]
+      },
+      "Type": "general",
+      "Contest": [
+        {
+          "@type": "ElectionResults.BallotMeasureContest",
+          "@id": "parks",
+          "Name": "Park hours",
+          "BallotTitle": {
+            "@type": "ElectionResults.InternationalizedText",
+            "Text": [
+              {
+                "@type": "ElectionResults.LanguageString",
+                "Language": "en",
+                "Content": "Park hours"
+              },
+              {
+                "@type": "ElectionResults.LanguageString",
+                "Language": "es",
+                "Content": "Horario del parque"
+              }
+            ]
+          },
+          "VoteVariation": "plurality",
+          "ElectionDistrictId": "town",
+          "ContestSelection": [
+            {
+              "@type": "ElectionResults.BallotMeasureSelection",
+              "@id": "parks-yes",
+              "Selection": {
+                "@type": "ElectionResults.InternationalizedText",
+                "Text": [
+                  {
+                    "@type": "ElectionResults.LanguageString",
+                    "Language": "en",
+                    "Content": "Yes"
+                  },
+                  {
+                    "@type": "ElectionResults.LanguageString",
+                    "Language": "es",
+                    "Content": "Sí"
+                  }
+                ]
+              }
+            },
+            {
+              "@type": "ElectionResults.BallotMeasureSelection",
+              "@id": "parks-no",
+              "Selection": {
+                "@type": "ElectionResults.InternationalizedText",
+                "Text": [
+                  {
+                    "@type": "ElectionResults.LanguageString",
+                    "Language": "en",
+                    "Content": "No"
+                  },
+                  {
+                    "@type": "ElectionResults.LanguageString",
+                    "Language": "es",
+                    "Content": "No"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "@type": "ElectionResults.BallotMeasureContest",
+          "@id": "library",
+          "Name": "Library hours",
+          "BallotTitle": {
+            "@type": "ElectionResults.InternationalizedText",
+            "Text": [
+              {
+                "@type": "ElectionResults.LanguageString",
+                "Language": "en",
+                "Content": "Library hours"
+              },
+              {
+                "@type": "ElectionResults.LanguageString",
+                "Language": "es",
+                "Content": "Horario de la biblioteca"
+              }
+            ]
+          },
+          "VoteVariation": "plurality",
+          "ElectionDistrictId": "east",
+          "ContestSelection": [
+            {
+              "@type": "ElectionResults.BallotMeasureSelection",
+              "@id": "library-yes",
+              "Selection": {
+                "@type": "ElectionResults.InternationalizedText",
+                "Text": [
+                  {
+                    "@type": "ElectionResults.LanguageString",
+                    "Language": "en",
+                    "Content": "Yes"
+                  },
+                  {
+                    "@type": "ElectionResults.LanguageString",
+                    "Language": "es",
+                    "Content": "Sí"
+                  }
+                ]
+              }
+            },
+            {
+              "@type": "ElectionResults.BallotMeasureSelection",
+              "@id": "library-no",
+              "Selection": {
+                "@type": "ElectionResults.InternationalizedText",
+                "Text": [
+                  {
+                    "@type": "ElectionResults.LanguageString",
+                    "Language": "en",
+                    "Content": "No"
+                  },
+                  {
+                    "@type": "ElectionResults.LanguageString",
+                    "Language": "es",
+                    "Content": "No"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "BallotStyle": [
+        {
+          "@type": "ElectionResults.BallotStyle",
+          "ExternalIdentifier": [
+            {
+              "@type": "ElectionResults.ExternalIdentifier",
+              "Type": "local-level",
+              "Value": "east-paper"
+            }
+          ],
+          "GpUnitIds": [
+            "east"
+          ],
+          "OrderedContent": [
+            {
+              "@type": "ElectionResults.OrderedContest",
+              "ContestId": "library",
+              "OrderedContestSelectionIds": [
+                "library-no",
+                "library-yes"
+              ]
+            },
+            {
+              "@type": "ElectionResults.OrderedContest",
+              "ContestId": "parks",
+              "OrderedContestSelectionIds": [
+                "parks-yes",
+                "parks-no"
+              ]
+            }
+          ]
+        },
+        {
+          "@type": "ElectionResults.BallotStyle",
+          "ExternalIdentifier": [
+            {
+              "@type": "ElectionResults.ExternalIdentifier",
+              "Type": "local-level",
+              "Value": "west-paper"
+            }
+          ],
+          "GpUnitIds": [
+            "west"
+          ],
+          "OrderedContent": [
+            {
+              "@type": "ElectionResults.OrderedContest",
+              "ContestId": "parks",
+              "OrderedContestSelectionIds": [
+                "parks-no",
+                "parks-yes"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
