@@ -4,7 +4,7 @@
 import { createHash, hash, randomBytes } from "node:crypto";
 import { isFields } from "../fields.ts";
 import { digest, privateFile } from "../format2/count-signer-checkpoint.ts";
-import type { RosterPolicy } from "../format2/roster-approval.ts";
+import { replayRosterApproval, type RosterPolicy } from "../format2/roster-approval.ts";
 import {
   advanceRosterSnapshot,
   initialRosterSnapshot,
@@ -88,6 +88,8 @@ function snapshot(x: unknown): x is RosterSnapshot {
         isFields(entry) &&
         stage(entry) &&
         digest(entry["challenge"]) &&
+        Number.isSafeInteger(entry["issued"]) &&
+        Number.isSafeInteger(entry["claimed"]) &&
         typeof entry["statement"] === "string" &&
         typeof entry["signature"] === "string",
     )
@@ -164,17 +166,17 @@ function decode(body: Buffer, floor: Group): Group {
 // The portable checkpoint is exactly the input to the stored checksum.
 function header(id: string) {
   if (!digest(id)) mismatch();
-  return Buffer.from("SafeVote/roster-group/v1\0" + id);
+  return Buffer.from("SafeVote/roster-group/v2\0" + id);
 }
 
 // The reviewer authenticates the current digest and ID independently.
-// This only sets a minimum history on reopen. It cannot rebuild a missing
+// A review pins the exact checkpoint on reopen. It cannot rebuild a missing
 // custodian, establish freshness by itself or grant permission to dispatch.
-export function importRosterCheckpoint(
+export async function importRosterCheckpoint(
   bytes: Uint8Array,
   plans: readonly Plan[],
   expected: { id: string; digest: string; prior?: Group },
-): { readonly id: string; readonly prior: Group } {
+): Promise<{ readonly id: string; readonly prior: Group; readonly reviewedDigest: string }> {
   const { id, digest: pin, prior } = expected;
   const tag = header(id);
   if (
@@ -186,10 +188,17 @@ export function importRosterCheckpoint(
     mismatch();
   const packet = Buffer.from(bytes);
   if (!packet.subarray(0, tag.length).equals(tag) || hash("sha256", packet) !== pin) mismatch();
-  return Object.freeze({
-    id,
-    prior: decode(packet.subarray(tag.length), reviewed(plans, prior).floor),
-  });
+  // Finish canonical decoding and freeze the entire snapshot before the first
+  // await. Recheck even withdrawn keys and previously observed claims. Serial
+  // calls bound native verifier concurrency independently of group size.
+  const heads = decode(packet.subarray(tag.length), reviewed(plans, prior).floor);
+  try {
+    for (const head of heads)
+      for (const claim of head.log) await replayRosterApproval(claim.policy, claim.scope, claim);
+  } catch {
+    mismatch();
+  }
+  return Object.freeze({ id, prior: heads, reviewedDigest: pin });
 }
 
 // All references sharing challenges must use this one independently held
@@ -197,7 +206,7 @@ export function importRosterCheckpoint(
 export function openRosterGroup(
   path: string,
   plans: readonly Plan[],
-  mode: "create" | { id: string; prior?: Group },
+  mode: "create" | { id: string; prior?: Group; reviewedDigest?: string },
 ): Custodian {
   const { initial, opening, floor } = reviewed(plans, mode === "create" ? undefined : mode.prior);
   let observed = floor;
@@ -253,7 +262,15 @@ export function openRosterGroup(
       return result;
     }
     const checkpoint = () => transaction((heads) => heads);
-    checkpoint();
+    // A prior alone sets a floor for normal operation. A stopped restore
+    // must match the exact snapshot whose signatures the reviewer checked.
+    const openingHeads = checkpoint();
+    if (
+      mode !== "create" &&
+      "reviewedDigest" in mode &&
+      checksum(Buffer.from(JSON.stringify(openingHeads))) !== mode.reviewedDigest
+    )
+      mismatch();
     return {
       id,
       checkpoint,

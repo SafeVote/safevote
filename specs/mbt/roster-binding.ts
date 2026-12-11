@@ -49,7 +49,7 @@ async function replay(dir: string, name: string) {
   access.Y.initialize(polls.Y);
   copyFileSync(path, path + ".local");
   copyFileSync(independent, path + ".prior");
-  let pin: ReturnType<typeof importRosterCheckpoint> | undefined;
+  let pin: Awaited<ReturnType<typeof importRosterCheckpoint>> | undefined;
   let requested = "";
   let index = 0;
   const labels = new Map<string, Poll>();
@@ -105,7 +105,7 @@ async function replay(dir: string, name: string) {
 
   // Open fresh handles each time. The prior is mandatory on all operations
   // once the reviewer has retained it, including after a paired restore.
-  function attempt(
+  async function attempt(
     action: "bind" | "read" | "before" | "correct" | "withdraw" | "pin",
     target: Poll = "X",
     mode: "match" | "wrong" | "stop" | "revoke" = "match",
@@ -120,7 +120,7 @@ async function replay(dir: string, name: string) {
         switch (action) {
           case "pin": {
             const { bytes, digest } = group.exportCheckpoint();
-            pin = importRosterCheckpoint(bytes, plans, { id, digest });
+            pin = await importRosterCheckpoint(bytes, plans, { id, digest });
             break;
           }
           case "before":
@@ -182,22 +182,22 @@ async function replay(dir: string, name: string) {
   try {
     compare("start");
     if (name === "accessTest") {
-      attempt("bind", "X", "wrong");
-      attempt("bind", "X", "revoke");
+      await attempt("bind", "X", "wrong");
+      await attempt("bind", "X", "revoke");
     } else if (name === "staleClaimTest") {
-      attempt("correct");
-      attempt("bind");
+      await attempt("correct");
+      await attempt("bind");
     } else {
-      attempt("bind", "X", name === "interruptedTest" ? "stop" : "match");
+      await attempt("bind", "X", name === "interruptedTest" ? "stop" : "match");
       if (name === "inspectionTest" || name === "interruptedTest") {
         compare("restart");
-        attempt("bind");
-        if (name === "interruptedTest") attempt("before");
-        attempt("read");
-        if (name === "inspectionTest") attempt("read", "Y");
+        await attempt("bind");
+        if (name === "interruptedTest") await attempt("before");
+        await attempt("read");
+        if (name === "inspectionTest") await attempt("read", "Y");
       } else if (name === "withdrawnTest") {
-        attempt("withdraw");
-        attempt("read");
+        await attempt("withdraw");
+        await attempt("read");
       } else if (name === "restoreTest" || name === "localOnlyTest") {
         if (name === "restoreTest") {
           const db = new DatabaseSync(path);
@@ -207,17 +207,17 @@ async function replay(dir: string, name: string) {
             db.close();
           }
           compare("marker");
-          attempt("before");
+          await attempt("before");
         }
         copyFileSync(path + ".local", path);
         compare("local");
-        attempt("before");
+        await attempt("before");
         if (name === "restoreTest") {
-          attempt("correct");
-          attempt("bind", "Y");
+          await attempt("correct");
+          await attempt("bind", "Y");
         }
       } else {
-        attempt("pin");
+        await attempt("pin");
         assert(pin);
         copyFileSync(path + ".local", path);
         copyFileSync(path + ".prior", independent);
@@ -228,8 +228,8 @@ async function replay(dir: string, name: string) {
         // The weakened trace also loses the independently retained review.
         if (name === "fullRollbackTest") pin = undefined;
         compare("pair");
-        attempt("before");
-        attempt("bind", "Y", "stop");
+        await attempt("before");
+        await attempt("bind", "Y", "stop");
       }
     }
     assert.equal(index, states.length, name);

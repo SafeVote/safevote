@@ -154,7 +154,7 @@ function reviewFiles(folder: string) {
 
 // A fresh process gets a packet on disk and separately supplied public pins.
 // Reconstruct the reviewed plans without any objects from the claiming process.
-function reviewCheckpoint() {
+async function reviewCheckpoint() {
   const [, , , folder, identity, issuerA, issuerB, pin] = process.argv;
   assert(folder && identity && issuerA && issuerB && pin);
   const { path, earlier, copy } = reviewFiles(folder);
@@ -162,7 +162,7 @@ function reviewCheckpoint() {
   const b = stage(issuerB, "b", 2, digest("other"));
   const plans = pair(a, b);
   const bytes = readFileSync(copy);
-  const checked = importRosterCheckpoint(bytes, plans, { id: identity, digest: pin });
+  const checked = await importRosterCheckpoint(bytes, plans, { id: identity, digest: pin });
   assert.throws(() => openRosterGroup(earlier, plans, checked), denied);
   const current = openRosterGroup(path, plans, checked);
   try {
@@ -181,7 +181,7 @@ function reviewCheckpoint() {
 
 // The reviewer keeps the digest separately and uses independently staged
 // plans. Neither the SQLite file nor an embedded issuer identifies the custodian.
-function portable(
+async function portable(
   folder: string,
   a: Awaited<ReturnType<typeof approval>>,
   b: Awaited<ReturnType<typeof approval>>,
@@ -194,7 +194,7 @@ function portable(
   const first = start.exportCheckpoint();
   start.close();
   copyFileSync(path, earlier);
-  const saved = importRosterCheckpoint(first.bytes, plans, { id, digest: first.digest });
+  const saved = await importRosterCheckpoint(first.bytes, plans, { id, digest: first.digest });
   const next = openRosterGroup(path, plans, saved);
   const retired = next.authority(a.proposal.policy.reference);
   retired.change(retired.latest(), null);
@@ -220,15 +220,18 @@ function portable(
   assert.ifError(child.error);
   assert.equal(child.status, 0, child.stderr);
   assert.equal(child.stdout, packet.digest);
+  // Even a valid later extension must be reviewed before reopening a stopped copy.
+  assert.throws(() => openRosterGroup(path, plans, saved), denied);
   const expected = { id, digest: packet.digest };
   const bytes = readFileSync(copy);
-  const checked = importRosterCheckpoint(bytes, plans.toReversed(), {
+  const checking = importRosterCheckpoint(bytes, plans.toReversed(), {
     ...expected,
     prior: saved.prior,
   });
+  bytes.fill(0);
+  const checked = await checking;
   assert.deepEqual(checked.prior, heads);
   assert(Object.isFrozen(checked) && Object.isFrozen(checked.prior));
-  bytes.fill(0);
   assert.throws(() => openRosterGroup(earlier, plans, checked), denied);
   const reopened = openRosterGroup(path, plans, checked);
   try {
@@ -240,7 +243,7 @@ function portable(
   } finally {
     reopened.close();
   }
-  assert.throws(
+  await assert.rejects(
     () =>
       importRosterCheckpoint(first.bytes, plans, {
         id,
@@ -249,24 +252,27 @@ function portable(
       }),
     denied,
   );
-  assert.throws(
+  await assert.rejects(
     () =>
       importRosterCheckpoint(packet.bytes, plans, { ...expected, id: digest("other authority") }),
     denied,
   );
-  assert.throws(
+  await assert.rejects(
     () => importRosterCheckpoint(packet.bytes, plans, { id, digest: first.digest }),
     denied,
   );
-  assert.throws(() => importRosterCheckpoint(packet.bytes, plans.slice(1), expected), denied);
+  await assert.rejects(
+    () => importRosterCheckpoint(packet.bytes, plans.slice(1), expected),
+    denied,
+  );
   const changed = { ...b.proposal, scope: { ...b.proposal.scope, roll: digest("changed roll") } };
-  assert.throws(
+  await assert.rejects(
     () => importRosterCheckpoint(packet.bytes, pair(a.proposal, changed), expected),
     denied,
   );
   // Even a correctly pinned packet cannot replace an earlier claim at the same serial.
   const fork = first.bytes.toString().replace(digest("original"), digest("rival"));
-  assert.throws(
+  await assert.rejects(
     () =>
       importRosterCheckpoint(Buffer.from(fork), plans, {
         id,
@@ -276,22 +282,36 @@ function portable(
     denied,
   );
   // Supply matching digests so each case reaches the actual format or replay check.
-  const tag = "SafeVote/roster-group/v1\0" + id;
+  const tag = "SafeVote/roster-group/v2\0" + id;
   const text = tag + JSON.stringify(heads);
   assert(packet.bytes.equals(Buffer.from(text)));
+  // The custodian attests to its own observation. A sample just inside the
+  // signed window passes even after expiry. The boundary itself fails below.
+  const lastSecond = text.replace('"claimed":1800000007', '"claimed":1800000906');
+  assert.notEqual(lastSecond, text);
+  await importRosterCheckpoint(Buffer.from(lastSecond), plans, { id, digest: digest(lastSecond) });
   for (const bad of [
-    text.replace("/v1", "/v2"),
+    text.replace("/v2", "/v1"),
     text.slice(0, -1),
     text + "\n",
     text.replace('"serial":', '"serial":1,"serial":'),
     text.replace('"serial":', '"extra":1,"serial":'),
     text.replace('"term":1', '"term":2'),
     text.replace(b.signature, "00"),
+    // Even an authenticated packet must contain each actual registrar's
+    // signature and canonical statement, including the withdrawn registrar.
+    text.replace(a.signature, b.signature),
+    text.replace(b.signature, a.signature),
+    text.replace(b.statement, a.statement),
+    text.replace('"issued":1800000007', '"issued":1800000006'),
+    text.replace('"claimed":1800000007', '"claimed":1800000006'),
+    text.replace('"claimed":1800000007', '"claimed":1800000907'),
+    text.replace('"claimed":1800000007,', ""),
     text.replace(digest("different"), digest("original")),
     tag + " ".repeat((1 << 20) + 1),
   ]) {
     assert.notEqual(text, bad);
-    assert.throws(
+    await assert.rejects(
       () => importRosterCheckpoint(Buffer.from(bad), plans, { id, digest: digest(bad) }),
       denied,
     );
@@ -301,7 +321,7 @@ function portable(
 async function crossElection(folder: string) {
   const a = await approval("a", 1);
   const b = await approval("b", 2, digest("other"));
-  portable(folder, a, b);
+  await portable(folder, a, b);
   const plans = pair(a.proposal, b.proposal);
   const path = join(folder, "group.sqlite");
   const backup = join(folder, "old-group.sqlite");
@@ -333,6 +353,8 @@ async function crossElection(folder: string) {
         {
           ...winner.proposal,
           challenge: nonce.toString("hex"),
+          issued: 1_800_000_007,
+          claimed: 1_800_000_007,
           statement: winner.statement,
           signature: winner.signature,
         },
@@ -419,6 +441,8 @@ async function exercise(folder: string) {
           {
             ...a.proposal,
             challenge: nonce.toString("hex"),
+            issued: 1_800_000_007,
+            claimed: 1_800_000_007,
             statement: a.statement,
             signature: a.signature,
           },
@@ -499,7 +523,7 @@ const [, , path, id, original, successor, signature, phase, otherSignature] = pr
 // Review well after the original 15-minute grant expired.
 mock.method(Date, "now", () => (path === "--review" ? 1_800_086_407_000 : 1_800_000_007_000));
 if (path === "--review") {
-  reviewCheckpoint();
+  await reviewCheckpoint();
 } else if (path) {
   assert(id && original && successor && signature && phase);
   await claimant(path, id, original, successor, signature, phase, otherSignature);

@@ -200,7 +200,7 @@ async function bindingGap(path: string) {
 function checkRestores(
   path: string,
   plans: Parameters<typeof openRosterGroup>[1],
-  checked: ReturnType<typeof importRosterCheckpoint>,
+  checked: Awaited<ReturnType<typeof importRosterCheckpoint>>,
   stage: RosterStage,
   poll: PollBinding,
 ) {
@@ -326,7 +326,7 @@ async function lostDevice(path: string) {
     const reviewer = openRosterGroup(path + ".authority", plans, { id: original.id });
     const prior = reviewer.exportCheckpoint();
     reviewer.close();
-    const pinned = importRosterCheckpoint(prior.bytes, plans, {
+    const pinned = await importRosterCheckpoint(prior.bytes, plans, {
       id: original.id,
       digest: prior.digest,
     });
@@ -370,6 +370,12 @@ async function lostDevice(path: string) {
           credential: opening.replacement.credential,
         };
         copyFileSync(path, path + ".before-binding");
+        const preceding = group.exportCheckpoint();
+        const preBindingReview = await importRosterCheckpoint(preceding.bytes, plans, {
+          id: original.id,
+          digest: preceding.digest,
+          prior: pinned.prior,
+        });
         copyFileSync(path + ".authority", path + ".prior-authority");
         const access = openAccessCheckpoint(path + ".access", true);
         try {
@@ -417,7 +423,8 @@ async function lostDevice(path: string) {
         const partial = openApprovalStore(path + ".partial", false, b.policy);
         // Even without the latest checkpoint the leftover binding row
         // independently rules out a pre-poll recovery.
-        const older = openRosterGroup(path + ".prior-authority", plans, pinned);
+        assert.throws(() => openRosterGroup(path + ".prior-authority", plans, pinned), denied);
+        const older = openRosterGroup(path + ".prior-authority", plans, preBindingReview);
         try {
           assert.throws(
             () => inspectRosterEnrollment(partial, account, older.authority(reference)),
@@ -440,7 +447,7 @@ async function lostDevice(path: string) {
       group.close();
       reopened.close();
     }
-    const verified = importRosterCheckpoint(retained.bytes, plans, {
+    const verified = await importRosterCheckpoint(retained.bytes, plans, {
       id: original.id,
       digest: retained.digest,
       prior: pinned.prior,

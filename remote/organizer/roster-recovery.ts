@@ -21,6 +21,8 @@ export interface RosterStage {
 // outside the signature. Nothing returned to a caller aliases mutable bytes.
 interface Claim extends RosterStage {
   readonly challenge: string;
+  readonly issued: number;
+  readonly claimed: number;
   readonly statement: string;
   readonly signature: string;
 }
@@ -150,13 +152,17 @@ function reviewed(state: RosterSnapshot, id: string): RosterStage {
 
 function append(state: RosterSnapshot, evidence: Claim): RosterSnapshot {
   const stage = reviewed(state, evidence.id);
-  const { challenge, statement, signature } = evidence;
+  const { challenge, issued, claimed, statement, signature } = evidence;
   const { scope, policy } = stage;
   requireCurrent(
     state.pollDigest === undefined &&
       current(state, policy) &&
       typeof challenge === "string" &&
       /^[a-f0-9]{64}$/.test(challenge) &&
+      Number.isSafeInteger(issued) &&
+      issued >= 0 &&
+      Number.isSafeInteger(claimed) &&
+      claimed >= 0 &&
       typeof statement === "string" &&
       /^(?:[a-f0-9]{2}){1,1024}$/.test(statement) &&
       typeof signature === "string" &&
@@ -168,7 +174,7 @@ function append(state: RosterSnapshot, evidence: Claim): RosterSnapshot {
           c.policy.revision < policy.revision,
       ),
   );
-  const claim = Object.freeze({ ...stage, challenge, statement, signature });
+  const claim = Object.freeze({ ...stage, challenge, issued, claimed, statement, signature });
   return Object.freeze({
     ...state,
     path: Object.freeze([...state.path, "claim"] as const),
@@ -198,8 +204,8 @@ function bind(state: RosterSnapshot, pollDigest: string | undefined): RosterSnap
 }
 
 // Replay only a possible extension of the last independently observed state.
-// The custodian attests to the original verified claims and claim times. Never
-// treat saved bytes as a new grant or recheck historical approvals at today's time.
+// This synchronous step replays the custodian's decisions. Checkpoint import
+// also verifies each signature and signed window in Lean at the recorded time.
 export function advanceRosterSnapshot(prior: RosterSnapshot, head: RosterSnapshot): RosterSnapshot {
   requireCurrent(
     !!head &&
@@ -312,10 +318,16 @@ export function openRosterRecovery(
         requireCurrent(disk === state && !pending);
         const stage = reviewed(state, id);
         // A real Lean-verified capability is required at the original claim.
-        const { statement, signature } = rosterEvidence(grant, stage.policy, stage.scope);
+        const { statement, signature, issued, claimed } = rosterEvidence(
+          grant,
+          stage.policy,
+          stage.scope,
+        );
         const next = append(state, {
           ...stage,
           challenge: nonce,
+          issued,
+          claimed,
           statement: statement.toString("hex"),
           signature: signature.toString("hex"),
         });

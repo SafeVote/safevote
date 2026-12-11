@@ -21,8 +21,9 @@ and public election record stay unchanged.
   It binds the stable election reference, the sequence of withdrawals and
   appointments, the active public key or vacancy, and the current roster revision
   and digest. It preserves the exact ordered claims, including the signed
-  statement, detached signature and enrollment challenge. The challenge is
-  recorded with the approval but is outside the registrar’s signature. The
+  statement, detached signature, issue time, claim time and enrollment challenge.
+  The registrar signs the issue time. The custodian records the challenge and
+  samples the claim time while holding the writer lock. The
   custodian attests to acceptance while the key and approval were current.
   The signed statement alone cannot prove when a claim committed.
 - The reviewer independently confirms the custodian ID, approved election
@@ -163,7 +164,7 @@ challenge before committing a claim. Separate files cannot enforce that rule.
 After a decision, call `group.exportCheckpoint()`. Keep the returned `bytes`
 privately with the reviewer. Protect the latest `digest` and `group.id`
 independently of both the packet and database. The rehearsal packet contains
-the UTF-8 string `SafeVote/roster-group/v1`, a zero byte, the 64 lowercase hex
+the UTF-8 string `SafeVote/roster-group/v2`, a zero byte, the 64 lowercase hex
 characters of the ID and up to 1 MiB of canonical JSON in election-reference
 order. The digest is SHA-256 over the whole packet. It does not authenticate
 its sender or tell the reviewer which copy is current.
@@ -173,14 +174,32 @@ ID and digest. If the reviewer already holds a trusted snapshot, pass it as
 `prior` to require an exact extension of every history. Otherwise omit that field.
 
 ```ts
-const checked = importRosterCheckpoint(bytes, plans, { id, digest, prior });
+const checked = await importRosterCheckpoint(bytes, plans, { id, digest, prior });
 const group = openRosterGroup(path, plans, checked);
 ```
 
-Import checks the packet and replays the decisions. It trusts the custodian’s
-attestation of the original signature and time checks. Reopening requires the
-existing file to match or extend every imported history. Stop on disagreement,
-even if only a different election changed. A retained packet cannot detect
+Import takes one snapshot of the packet, verifies its digest and replays every
+decision against the approved plans. For each claim the [reviewer](../../remote/organizer/roster-authority.ts)
+asks [Lean](../../SafeVote/Format2/RosterApproval.lean) to reconstruct the exact
+signed statement and verify the registrar’s signature at the recorded claim
+time. This includes earlier registrars who have since lost the role. The
+reviewer compares the reconstructed bytes with the saved statement. This
+check can run after expiry. It never creates a new grant.
+
+Keep the custodian stopped during review. Passing the complete import result
+to `openRosterGroup` requires the first read to match the reviewed digest
+exactly. Even a valid extension needs a new export and independently confirmed
+digest. A running writer opening with only `{ id, prior }` uses that history as a
+minimum and can accept later entries. Its local read checks structure and
+ordering. Only the portable import repeats the signature checks.
+
+The claim time is the custodian’s observation under lock. It cannot prove
+when the database committed or whether the clock was correct. The v2
+checksum domain covers both the private database and exported packet.
+Earlier rehearsal databases and packets lack these observations and fail
+review. Start a new rehearsal for v2. The public election format is unchanged.
+
+Stop on disagreement, even if only a different election changed. A retained packet cannot detect
 the loss of a later decision that the reviewer never learned about.
 It cannot replace a missing custodian or restore permission to contact a
 device. For a single election,
@@ -192,6 +211,8 @@ Run `node tests/test_roster_authority.ts` with the poll CLI built. The
 and kills the claimant on each side of commit. A fresh reviewer process
 checks the packet with its clock advanced one day, rejects a backup from
 before withdrawal and confirms that copying a claim cannot authorize dispatch.
+With matching packet digests it also rejects substituted statements, switched
+signatures and claim times before issue or at expiry.
 
 The [bounded model](../../specs/README.md#proposed-registrar-rotation-and-journal-recovery)
 covers one reference, one successor, two revisions and at most two claims.

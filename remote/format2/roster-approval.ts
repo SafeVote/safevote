@@ -47,11 +47,11 @@ export interface RosterGrant {
   readonly expires: number;
 }
 
-interface Evidence {
+interface SignedApproval {
   statement: Buffer;
   signature: Buffer;
 }
-const verified = new WeakMap<RosterGrant, Evidence & { expected: Buffer; issued: number }>();
+const verified = new WeakMap<RosterGrant, SignedApproval & { expected: Buffer; issued: number }>();
 
 export interface RosterRequest {
   readonly statement: Buffer;
@@ -59,6 +59,40 @@ export interface RosterRequest {
 }
 
 const now = () => Math.floor(Date.now() / 1000);
+
+// Both paths require Lean to reconstruct the statement from the pinned
+// policy and scope. A replay compares evidence without creating a grant.
+async function checkApproval(
+  input: Buffer,
+  time: number,
+  { statement, signature }: SignedApproval,
+) {
+  if (signature.length !== 64) throw Error("roster.signature");
+  const checked = await setupReport(
+    undefined,
+    "verify-roster-approval",
+    Buffer.concat([input, number(time), signature]),
+  );
+  if (!operatorBytes(checked["statement"], 1024).equals(statement)) throw Error("verifier-failure");
+  return checked["expires"];
+}
+
+export async function replayRosterApproval(
+  policy: RosterPolicy,
+  scope: EnrollmentScope,
+  evidence: { issued: number; claimed: number; statement: string; signature: string },
+): Promise<void> {
+  if (
+    !/^(?:[a-f0-9]{2}){1,1024}$/.test(evidence.statement) ||
+    !/^[a-f0-9]{128}$/.test(evidence.signature)
+  )
+    throw Error("roster.unavailable");
+  const input = Buffer.concat([binding(rosterPolicy(policy), scope), number(evidence.issued)]);
+  await checkApproval(input, evidence.claimed, {
+    statement: Buffer.from(evidence.statement, "hex"),
+    signature: Buffer.from(evidence.signature, "hex"),
+  });
+}
 
 export async function requestRosterApproval(
   policy: RosterPolicy,
@@ -77,15 +111,7 @@ export async function requestRosterApproval(
     async verify(bytes: Uint8Array): Promise<RosterGrant> {
       if (!(bytes instanceof Uint8Array) || bytes.length !== 64) throw Error("roster.signature");
       const signature = Buffer.from(bytes);
-      const checked = await setupReport(
-        undefined,
-        "verify-roster-approval",
-        Buffer.concat([input, number(now()), signature]),
-      );
-      if (
-        checked["expires"] !== expires ||
-        !operatorBytes(checked["statement"], 1024).equals(statement)
-      )
+      if ((await checkApproval(input, now(), { statement, signature })) !== expires)
         throw Error("verifier-failure");
       const grant = Object.freeze({ expires });
       verified.set(grant, { expected, issued, signature, statement });
@@ -100,7 +126,7 @@ export function rosterEvidence(
   grant: RosterGrant,
   policy: RosterPolicy,
   scope: EnrollmentScope,
-): Evidence {
+): SignedApproval & { issued: number; claimed: number } {
   const stored = verified.get(grant);
   const time = now();
   if (
@@ -111,5 +137,10 @@ export function rosterEvidence(
     !stored.expected.equals(binding(policy, scope))
   )
     throw Error("roster.unavailable");
-  return { statement: Buffer.from(stored.statement), signature: Buffer.from(stored.signature) };
+  return {
+    issued: stored.issued,
+    claimed: time,
+    statement: Buffer.from(stored.statement),
+    signature: Buffer.from(stored.signature),
+  };
 }

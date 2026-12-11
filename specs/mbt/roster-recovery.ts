@@ -60,6 +60,8 @@ async function offer(
   const evidence = {
     ...stage,
     challenge: challenge.toString("hex"),
+    issued,
+    claimed: issued,
     signature: signature.toString("hex"),
     statement: request.statement.toString("hex"),
   };
