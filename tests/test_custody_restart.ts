@@ -154,7 +154,12 @@ async function ordinary() {
     assert.deepEqual(authority.snapshot(), before);
     db.exec("UPDATE election SET custody_id='ordinary'");
     assert.deepEqual((await store.freeze(head)).history, evidence);
-    db.exec("PRAGMA user_version=0; ALTER TABLE election DROP COLUMN custody_id");
+    // Neither the mode column nor the schema version alone marks a writable database.
+    db.exec("PRAGMA user_version=0");
+    await assert.rejects(reopen(file), mismatch);
+    db.exec("PRAGMA user_version=1; ALTER TABLE election DROP COLUMN custody_id");
+    await assert.rejects(reopen(file), mismatch);
+    db.exec("PRAGMA user_version=0");
     await assert.rejects(reopen(file), mismatch);
     await assert.rejects(reopen(file, { writer, authority }), mismatch);
     assert.deepEqual(authority.snapshot(), before);
