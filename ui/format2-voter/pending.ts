@@ -4,6 +4,35 @@ export interface Pending {
   tracker: Uint8Array;
 }
 
+export interface PendingReport {
+  root: string;
+  size: number;
+  position: number;
+  revision: number;
+  status: "pending" | "exact" | "occupied";
+  resolution: "unresolved" | "seen" | "changed" | "displaced";
+}
+
+// Lean checks the packet and its saved head. A cast must return that
+// immediate append. Only a separate history read may include later entries.
+export function confirmedTracker(
+  item: Pending,
+  revision: number,
+  report: PendingReport,
+  source: "cast" | "history",
+): string | undefined {
+  if (
+    report.status !== "exact" ||
+    report.resolution !== "seen" ||
+    report.position !== item.head.size ||
+    report.revision !== revision ||
+    !(report.size > report.position) ||
+    (source === "cast" && report.size !== report.position + 1)
+  )
+    return undefined;
+  return Array.from(item.tracker, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 const header = 4 + 32 + 32;
 const limit = 16 * 1024 * 1024;
 const digest = /^[0-9a-f]{64}$/;

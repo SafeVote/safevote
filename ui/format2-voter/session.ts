@@ -2,6 +2,7 @@
 // handoff. Only the authenticated presentation may determine the ballot.
 import type { BallotClient, BallotInput } from "../../scripts/dev/ballot.ts";
 import type { Head, Pins } from "./transport.ts";
+import { confirmedTracker } from "./pending.ts";
 import type { Retry, Pending } from "./retry.ts";
 import { readPresentation } from "../draft/session.ts";
 
@@ -145,22 +146,16 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
       check(length > 0 && length <= 16 * 1024 * 1024);
       const evidence = new Uint8Array(response.buffer, response.byteOffset, length).slice();
       const { pin, code } = assignment.input;
-      const {
-        position,
-        size,
-        root,
-        revision: recordedRevision,
-        status,
-        resolution,
-      } = await ports.client.checkPending(
+      const report = await ports.client.checkPending(
         { pin, code, evidence: evidence.slice() },
         structuredClone(item),
       );
       if (epoch !== generation) return;
-      check(position === item.head.size && recordedRevision === revision);
+      const { position, size, root, status, resolution } = report;
       if (observed) {
         check(size === observed.size && root === observed.root);
         if (status === "pending" || status === "occupied") {
+          check(position === item.head.size && report.revision === revision);
           check(
             status === "pending" ? size === position && root === item.head.root : size > position,
           );
@@ -181,13 +176,9 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
           });
           return;
         }
-      } else {
-        // A cast must return the original witnessed append. Only a separate
-        // head read can supply a longer history containing that same entry.
-        check(size === position + 1);
       }
-      check(status === "exact" && resolution === "seen" && size > position);
-      const tracker = Array.from(item.tracker, (b) => b.toString(16).padStart(2, "0")).join("");
+      const tracker = confirmedTracker(item, revision, report, observed ? "history" : "cast");
+      check(tracker !== undefined);
       await assignment.retry.clear(item);
       if (epoch !== generation) return;
       discard();

@@ -6,7 +6,7 @@ The first `make dev` or `make web` needs Python 3, Git, curl and tar. Both fetch
 
 ## Follow a replacement ballot
 
-Run `make dev`. Cast Yes, then No, then close. The browser checks the signed reissue before preparing the second ballot. The first tracker remains recorded. Only the second contributes to the count. An interrupted submission can be retried in the same tab with identical signed bytes. Reloading loses that state.
+Run `make dev`. Cast Yes, then No, then close. Before showing each receipt, the browser asks Lean to match the signed packet to the election history at the position it expected. The [rehearsal tests](../tests/test_rehearsal.ts) swap the packets and change the saved root to check that both mistakes are caught. The browser checks the signed reissue before preparing the second ballot. The first tracker remains recorded. Only the second contributes to the count. An interrupted submission can be retried in the same tab with identical signed bytes. Reloading loses that state.
 
 Save both receipts and the original and changed records. Expand **Run the Lean verifier** to get the native command with this election’s pins. The original reports both trackers and their counted status. The one-byte change fails with `row.body-digest`. These pins came from the same local service, so this exercise assumes a trusted setup. Each [voter key](../remote/format2/device.ts) lives in a separate temporary Node process. The host still selects the election and requests signatures. The public guardian secrets give this election no secrecy.
 

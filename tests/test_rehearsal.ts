@@ -158,6 +158,7 @@ try {
     const second = await prepare(change.view, change.voter, 2);
     now = schedule.closes - 1;
     const latest = await session.cast(change.view, Buffer.from(second.packet));
+    assert.equal(latest.tracker, Buffer.from(second.tracker).toString("hex"));
     const head = { size: latest.position + 1, root: latest.root };
     assert.deepEqual(calls, [1, 2]);
     await assert.rejects(session.finish(before), /stale-head/);
@@ -172,16 +173,34 @@ try {
         const bytes = (key: "pin" | "code" | "history" | "tally") =>
           Uint8Array.from(atob(data[key]), (c) => c.charCodeAt(0));
         const common = { pin: bytes("pin"), code: bytes("code") };
-        const recorded = [];
-        for (const tracker of data.trackers)
-          recorded.push(
-            await exercise.verifyRecording(
-              { ...common, evidence: bytes("history") },
-              Uint8Array.from(tracker),
-            ),
-          );
+        const history = { ...common, evidence: bytes("history") };
+        const [original, replacement] = data.packets.map(({ head: prior, packet, tracker }) => ({
+          head: prior,
+          submission: Uint8Array.from(packet),
+          tracker: Uint8Array.from(tracker),
+        }));
+        if (!original || !replacement) throw Error("missing-packet");
+        const recorded = [
+          await exercise.checkPending(history, original),
+          await exercise.checkPending(history, replacement),
+        ];
+        // Both trackers are in this real witnessed history. Swapping in the
+        // other signed packet or a different saved root must still fail.
+        const refusals = [];
+        for (const invalid of [
+          { ...original, submission: replacement.submission },
+          { ...original, head: { ...original.head, root: replacement.head.root } },
+        ]) {
+          try {
+            await exercise.checkPending(history, invalid);
+            refusals.push("accepted");
+          } catch (error) {
+            refusals.push(error instanceof Error ? error.message : "unknown");
+          }
+        }
         return {
           recorded,
+          refusals,
           report: await exercise.verifyDisposition({ ...common, evidence: bytes("tally") }),
         };
       },
@@ -190,7 +209,10 @@ try {
         code: encode(trusted.code),
         history: encode(latest.history),
         tally: encode(tally),
-        trackers: [first.tracker, second.tracker],
+        packets: [
+          { ...first, head: { size: initial.size, root: initial.root } },
+          { ...second, head: { size: change.view.size, root: change.view.root } },
+        ],
       },
     );
     const native = runPublicVerifier(
@@ -212,9 +234,17 @@ try {
       })),
     );
     assert.deepEqual(
-      outcome.recorded.map((r) => r.tracker),
-      [saved.tracker, latest.tracker],
+      outcome.recorded,
+      [saved, latest].map(({ position, revision }) => ({
+        root: head.root,
+        size: head.size,
+        position,
+        revision,
+        status: "exact",
+        resolution: "seen",
+      })),
     );
+    assert.deepEqual(outcome.refusals, ["row.id", "log.consistency"]);
     assert.deepEqual(
       item(item(outcome.report.contests, 0).groups, 0).totals,
       chosenEngine() === "chromium" ? [0, 1] : [0, 0],

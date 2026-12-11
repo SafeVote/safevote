@@ -161,9 +161,6 @@ function harness(pause?: Step) {
           await step("finish");
           return { submission: sample.submission, tracker };
         },
-        async verifyRecording() {
-          throw Error("unexpected tracker-only check");
-        },
         async checkPending({ pin, code, evidence }, expected) {
           assert.deepEqual(pin, input.pin);
           assert.deepEqual(code, input.code);
@@ -571,6 +568,7 @@ for (const revision of [1, 2]) {
 for (const status of ["pending", "occupied"] as const) {
   const run = harness();
   run.host.status = status;
+  if (status === "occupied") run.host.resolution = "seen";
   await run.begin();
   await run.submit();
   assert.equal(run.current().phase, "retry");

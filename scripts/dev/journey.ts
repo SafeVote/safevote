@@ -1,6 +1,7 @@
 // One synthetic contest. Lean supplies the presentation and checks all
 // cryptographic evidence. The host retains pins, signed retries and receipts.
 import { createBallotClient, type BallotInput } from "./ballot.ts";
+import { confirmedTracker, type Pending } from "../../ui/format2-voter/pending.ts";
 import { readPresentation } from "../../ui/draft/session.ts";
 import { presentDraft } from "../../wasm/draft-worker.ts";
 
@@ -134,7 +135,7 @@ export function createJourney(request: Request) {
   type Enrollment = Awaited<ReturnType<typeof enroll>>;
   type Saved = { receipt: Receipt; position: number; mark: number };
   let current: { enrollment: Enrollment; head: Head; saved: Saved[] } | undefined;
-  let pending: { mark: number; submission: Uint8Array; tracker: Uint8Array } | undefined;
+  let pending: (Pending & { mark: number }) | undefined;
   return {
     pending: (): number | undefined => pending?.mark,
     async start(): Promise<Election> {
@@ -177,24 +178,23 @@ export function createJourney(request: Request) {
             return decode(signed["signature"], 3405);
           }),
         );
-        pending = { ...prepared, mark };
+        pending = { ...prepared, mark, head: { ...run.head } };
       }
-      const { submission, tracker } = pending;
+      const item = pending;
       const reply = await request("cast", {
         definition,
-        head: run.head,
-        submission: base64(submission),
+        head: { ...item.head },
+        submission: base64(item.submission),
       });
       fields(reply);
       const evidence = decode(reply["history"]);
-      const recorded = await verify(() => client.verifyRecording({ ...input, evidence }, tracker));
-      check(
-        recorded.revision === revision &&
-          recorded.position === run.head.size &&
-          recorded.size === recorded.position + 1,
-        "receipt-position",
+      const { pin, code: election } = input;
+      const recorded = await verify(() =>
+        client.checkPending({ pin, code: election, evidence }, item),
       );
-      const receipt = { tracker: recorded.tracker, revision };
+      const tracker = confirmedTracker(item, revision, recorded, "cast");
+      check(tracker !== undefined, "receipt-position");
+      const receipt = { tracker, revision };
       run.saved.push({ receipt, position: recorded.position, mark });
       run.head = { size: recorded.size, root: recorded.root };
       pending = undefined;

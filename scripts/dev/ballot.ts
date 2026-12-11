@@ -6,7 +6,11 @@ import {
   presentDraft,
   type PresentationInput,
 } from "../../wasm/draft-worker.ts";
-import { pendingEvidence, type Pending } from "../../ui/format2-voter/pending.ts";
+import {
+  pendingEvidence,
+  type Pending,
+  type PendingReport,
+} from "../../ui/format2-voter/pending.ts";
 import { snapshot } from "../../wasm/format2-input.ts";
 import { createFormat2Worker } from "../../wasm/format2-worker.ts";
 
@@ -18,13 +22,6 @@ export interface BallotAssets {
 }
 export type BallotInput = PresentationInput;
 export type Evidence = Pick<BallotInput, "pin" | "code" | "evidence">;
-export interface Recording {
-  root: string;
-  size: number;
-  position: number;
-  tracker: string;
-  revision: number;
-}
 export interface TallyReport {
   root: string;
   size: number;
@@ -39,19 +36,11 @@ export interface TallyReport {
   }[];
 }
 export interface DispositionReport extends TallyReport {
-  ballots: (Pick<Recording, "position" | "tracker" | "revision"> & { counted: boolean })[];
+  ballots: { position: number; tracker: string; revision: number; counted: boolean }[];
 }
 interface Reports {
-  checkPending: Omit<Recording, "tracker"> & {
-    status: "pending" | "exact" | "occupied";
-    resolution: "unresolved" | "seen" | "changed" | "displaced";
-  };
+  checkPending: PendingReport;
   verifyDisposition: DispositionReport;
-  verifyAdmissions: {
-    root: string;
-    size: number;
-    ballots: Pick<Recording, "position" | "revision" | "tracker">[];
-  };
   verifyTally: TallyReport;
 }
 export interface BallotClient {
@@ -64,7 +53,6 @@ export interface BallotClient {
     input: BallotInput & { nextEvidence: Uint8Array; replacement: Uint8Array },
   ): Promise<Uint8Array>;
   checkPending(input: Evidence, saved: Pending): Promise<Reports["checkPending"]>;
-  verifyRecording(input: Evidence, tracker: Uint8Array): Promise<Recording>;
   verifyDisposition(input: Evidence): Promise<DispositionReport>;
   verifyTally(input: Evidence): Promise<TallyReport>;
 }
@@ -149,23 +137,6 @@ export function createBallotClient(assets: BallotAssets): BallotClient {
       } finally {
         evidence.fill(0);
       }
-    },
-    async verifyRecording(input, tracker) {
-      if (!(tracker instanceof Uint8Array) || tracker.byteLength !== 32)
-        throw RangeError("invalid-format2-input");
-      const expected = Array.from(tracker, (b) => b.toString(16).padStart(2, "0")).join("");
-      const report = await replay("verifyAdmissions", input);
-      // Matching a saved tracker shows admission in this witnessed view.
-      // Later replacements and the final count are separate checks.
-      const ballot = report.ballots.find((b) => b.tracker === expected);
-      if (!ballot) throw Error("host.tracker-mismatch");
-      return {
-        root: report.root,
-        size: report.size,
-        position: ballot.position,
-        tracker: ballot.tracker,
-        revision: ballot.revision,
-      };
     },
     async verifyDisposition(input) {
       return replay("verifyDisposition", input);
