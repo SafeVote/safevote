@@ -15,13 +15,48 @@ interface Props {
 export function View(props: Props): JSX.Element {
   const busy = () => props.state.status === "checking";
   const outcome = () => {
-    const s = props.state.status;
-    return s === "editing" || s === "checking" || s === "cancelled" ? null : s;
+    const { status, next } = props.state;
+    // A repeat submission of the same problem must refocus the result.
+    return status === "editing" || status === "checking" || status === "cancelled" || !next
+      ? null
+      : { status, next };
   };
   let form: HTMLFormElement | undefined, submit: HTMLButtonElement | undefined;
   createEffect(() => {
     if (props.state.status === "cancelled") queueMicrotask(() => submit?.focus());
   });
+  function Clear() {
+    return (
+      <Button
+        id="clear"
+        variant="outline"
+        onClick={() => {
+          form?.reset();
+          props.send({ type: "reset" });
+          form?.querySelector("input")?.focus();
+        }}
+      >
+        {t("reset")}
+      </Button>
+    );
+  }
+  function follow(next: NonNullable<State["next"]>) {
+    if (next === "check") return props.send({ type: "check" });
+    const input = form?.querySelector<HTMLInputElement>("#" + next);
+    if (!input) return;
+    if (next === "record" || next === "receipt") {
+      // Clear the old result even if the new chooser is dismissed.
+      input.value = "";
+      props.send({ type: next, file: null });
+      input.focus();
+      input.click();
+    } else {
+      input.focus();
+      input.select();
+      // WebKit can leave a selected, nonempty field above the viewport.
+      input.scrollIntoView({ block: "center" });
+    }
+  }
   return (
     <>
       <Masthead name={t("brand")} badge={t("badge")} class="receipt-width" />
@@ -29,6 +64,7 @@ export function View(props: Props): JSX.Element {
         <h1>{t("title")}</h1>
         <p class="lead">{t("lead")}</p>
         <form
+          autocomplete="off"
           ref={(el) => {
             form = el;
           }}
@@ -51,7 +87,10 @@ export function View(props: Props): JSX.Element {
                       spellcheck={false}
                       autocomplete="off"
                       autocapitalize="none"
-                      aria-describedby="codes"
+                      aria-invalid={props.state.next === key || undefined}
+                      aria-describedby={
+                        props.state.next === key ? "outcome-message codes" : "codes"
+                      }
                       value={props.state[key]}
                       onInput={(e) => props.send({ type: key, value: e.currentTarget.value })}
                     />
@@ -64,8 +103,8 @@ export function View(props: Props): JSX.Element {
             </Panel>
             <Panel class="receipt-group">
               <h2>{t("files")}</h2>
-              <p>{t("help")}</p>
-              <For each={["receipt", "record"] as const}>
+              <p id="file-help">{t("help")}</p>
+              <For each={["record", "receipt"] as const}>
                 {(key) => (
                   <label>
                     {t(key)}
@@ -73,6 +112,12 @@ export function View(props: Props): JSX.Element {
                       id={key}
                       disabled={busy()}
                       type="file"
+                      aria-describedby="file-help"
+                      aria-invalid={
+                        (props.state.status === "invalidReceipt" && key === "receipt") ||
+                        (props.state.status === "invalidRecord" && key === "record") ||
+                        undefined
+                      }
                       accept={key === "receipt" ? ".json" : ".svt"}
                       onChange={(e) => {
                         const file = e.currentTarget.files?.[0];
@@ -95,22 +140,16 @@ export function View(props: Props): JSX.Element {
             >
               {t("check")}
             </Button>
-            <Show
-              when={busy()}
-              fallback={
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    form?.reset();
-                    props.send({ type: "reset" });
-                    form?.querySelector("input")?.focus();
-                  }}
-                >
-                  {t("reset")}
-                </Button>
-              }
-            >
-              <Button variant="outline" onClick={() => props.send({ type: "cancel" })}>
+            <Show when={!busy() && !outcome()}>
+              <Clear />
+            </Show>
+            <Show when={busy()}>
+              <Button
+                id="cancel"
+                ref={(el) => queueMicrotask(() => el.focus())}
+                variant="outline"
+                onClick={() => props.send({ type: "cancel" })}
+              >
                 {t("cancel")}
               </Button>
             </Show>
@@ -120,12 +159,17 @@ export function View(props: Props): JSX.Element {
           </div>
         </form>
         <Show when={outcome()} keyed>
-          {(status) => (
+          {({ status, next }) => (
             <section data-status={status} class="receipt-result" aria-labelledby="verdict">
-              <h2 id="verdict" tabIndex={-1} ref={(el) => queueMicrotask(() => el.focus())}>
+              <h2
+                id="verdict"
+                tabIndex={-1}
+                aria-describedby="outcome-message"
+                ref={(el) => queueMicrotask(() => el.focus())}
+              >
                 {t(status)}
               </h2>
-              <p>{t(`body.${status}` as const)}</p>
+              <p id="outcome-message">{t(`body.${status}` as const)}</p>
               <Show when={props.state.tracker}>
                 <p>
                   {t("revision")} <strong>{props.state.revision}</strong>
@@ -144,6 +188,14 @@ export function View(props: Props): JSX.Element {
                   {t("reason")} <code>{props.state.reason}</code>
                 </p>
               </Show>
+              <div class="receipt-actions">
+                <Button id="next" onClick={() => follow(next)}>
+                  {next === "receipt" && props.state.tracker
+                    ? t("another")
+                    : t(`next.${next}` as const)}
+                </Button>
+                <Clear />
+              </div>
             </section>
           )}
         </Show>

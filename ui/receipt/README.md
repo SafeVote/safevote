@@ -6,8 +6,12 @@ Check your saved receipt against the final election record offline. Both files s
 
 1. Open `offline.html` in Chromium or WebKit. If you need a copy, [build the checker](#build-and-test-the-checker).
 2. Enter the **Definition pin** and **Election code** you saved at setup or got separately from a trusted source. Each has 64 characters, using digits 0–9 and lowercase letters a–f.
-3. Choose **Your receipt (.json)** and the signed **Final record (.svt)** from the same election.
-4. Select **Check my receipt**. You can check another receipt without reloading the record.
+3. Choose the signed **Final record (.svt)** and **Your receipt (.json)** from the same election.
+4. Select **Check my receipt**. When the check finishes, focus moves to the result.
+
+To check a later ballot, select **Check another receipt** below the result. The old receipt and tracker clear before the file picker opens. Choose your later receipt and select **Check my receipt**. Both election codes and the final record stay selected. The checker reads and verifies the record again.
+
+Use **Clear all** before leaving a shared computer. This clears the form and result. Your files stay on disk.
 
 ## What does the result mean?
 
@@ -22,7 +26,7 @@ Check your saved receipt against the final election record offline. Both files s
 
 Open the [example files](../../examples/sv2/rehearsal/). Copy the contents of `definition.txt` and `election.txt` into the two code fields, in that order. Choose `record.svt` as the final record.
 
-Check `receipt-1.json` first. The original ballot was recorded but left out of the count. Now check `receipt-2.json`. The replacement counted.
+Check `receipt-1.json` first. The original ballot was recorded but left out of the count. From the result, press Tab to reach **Check another receipt** and press Enter. Choose `receipt-2.json`, then press Tab and Enter to check it. The replacement counted. If Tab skips buttons in Safari on a Mac, use Option-Tab.
 
 ## What the checker verifies
 

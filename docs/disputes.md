@@ -16,7 +16,7 @@ Keep the original receipts, signed record and election notice. Work on copies. K
 
 1. Run `make receipt` from a trusted copy of SafeVote. Open the [offline checker](../ui/receipt/README.md) at `build/web/remote/offline.html` from disk. You can copy that one file to another computer.
 2. Enter the **Definition pin** and **Election code** you saved at setup or confirmed through a separate trusted source. Codes copied from the disputed files alone can’t confirm you have the right election.
-3. Choose your receipt (`.json`) and the complete final record (`.svt`). Select **Check my receipt**. To check another receipt, leave the record in place, choose the next receipt and select **Check my receipt** again.
+3. Choose the final record (`.svt`) and your receipt (`.json`). Select **Check my receipt**. If you voted again, select **Check another receipt** from the result and choose the later receipt. The checker keeps both codes and verifies the same record again.
 
 The checker recounts the election and looks for your tracking code and ballot revision in the signed record.
 

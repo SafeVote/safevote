@@ -24,6 +24,7 @@ interface Inputs {
 }
 export interface State extends Inputs {
   status: Status;
+  next: keyof Inputs | "check" | null;
   tracker: string;
   revision: number;
   reason: string;
@@ -48,6 +49,7 @@ const blank: State = {
   record: null,
   receipt: null,
   status: "editing",
+  next: null,
   tracker: "",
   revision: 0,
   reason: "",
@@ -78,12 +80,22 @@ function saved(bytes: Uint8Array) {
     return undefined;
   }
 }
+// The next useful control depends on what the check established. A new
+// receipt uses the same two trusted codes and replays the selected record.
+function nextControl({ status, pin }: State): State["next"] {
+  if (status === "editing" || status === "checking" || status === "cancelled") return null;
+  if (status === "invalid") return digest(pin) ? "code" : "pin";
+  if (status === "invalidRecord") return "record";
+  if (status === "unavailable") return "check";
+  return "receipt";
+}
+
 export function createSession(ports: Ports): Session<State, Intent> {
   let state = blank;
   let task: AbortController | undefined;
   const listeners = new Set<(state: State) => void>();
   function update(next: State) {
-    state = Object.freeze(next);
+    state = Object.freeze({ ...next, next: nextControl(next) });
     for (const fn of listeners) fn(state);
     return state;
   }

@@ -56,6 +56,9 @@
     gap: 0.6rem;
     overflow-wrap: anywhere;
   }
+  .receipt-result .receipt-actions {
+    margin-block: 0.4rem 0;
+  }
   .receipt-result[data-status="counted"] {
     border-color: var(--color-primary);
     background: var(--color-secondary);

@@ -74,6 +74,57 @@ slow.resolve(ticket);
 await blocked;
 assert.equal(state().status, "cancelled");
 assert.equal(count, 4);
+// A later receipt keeps the public inputs. Verification must read the
+// selected record again and match the new receipt against that new replay.
+const otherTracker = "d".repeat(64);
+const replacement = Buffer.from(JSON.stringify({ pin, code, tracker: otherTracker, revision: 2 }));
+const later = { id: "3", name: "replacement.json", size: replacement.length };
+const reads: string[] = [];
+let version = 1;
+const repeated = createSession({
+  async read(file) {
+    reads.push(file.id);
+    if (file === record) return Buffer.alloc(record.size, version);
+    return file === later ? replacement : ticket;
+  },
+  async verify(p, c, bytes) {
+    assert.equal(Buffer.from(p).toString("hex"), pin);
+    assert.equal(Buffer.from(c).toString("hex"), code);
+    reads.push("verify-" + String(bytes[0]));
+    return data([
+      { ...row, counted: false },
+      { tracker: otherTracker, revision: 2, counted: bytes[0] === 2 },
+    ]);
+  },
+});
+const again = () => repeated.send({ type: "check" });
+assert.equal((await again()).next, "pin");
+await repeated.send({ type: "pin", value: pin });
+assert.equal((await again()).next, "code");
+await repeated.send({ type: "code", value: code });
+await repeated.send({ type: "receipt", file: receipt });
+assert.equal((await again()).next, "record");
+await repeated.send({ type: "record", file: record });
+const excluded = await again();
+assert.equal(excluded.status, "excluded");
+assert.equal(excluded.next, "receipt");
+assert.equal(excluded.tracker, tracker);
+const editing = await repeated.send({ type: "receipt", file: null });
+assert.equal(editing.receipt, null);
+assert.equal(editing.tracker, "");
+assert.equal(editing.revision, 0);
+assert.equal(editing.record, record);
+assert.deepEqual(editing.unchecked, []);
+assert.equal((await again()).status, "invalidReceipt");
+version = 2;
+await repeated.send({ type: "receipt", file: later });
+const counted = await again();
+assert.equal(counted.status, "counted");
+assert.equal(counted.tracker, otherTracker);
+assert.equal(counted.revision, 2);
+assert.deepEqual(reads, ["2", "1", "verify-1", "3", "1", "verify-2"]);
+assert.deepEqual(await repeated.send({ type: "reset" }), createSession({ read, verify }).state());
+
 console.log(
-  "Receipt limits, ambiguous trackers, unchecked signatures, unavailable verifier and stale results checked",
+  "Receipt limits, ambiguity, cancellation, stale replies and fresh replacement checks passed",
 );

@@ -13,37 +13,126 @@ const example = "examples/sv2/rehearsal/";
 const read = (name: string) => readFileSync(example + name, "utf8").trim();
 const browser = await launchBrowser(process.env["CHROMIUM"]);
 try {
-  const page = await browser.newPage({ offline: true, viewport: { width: 320, height: 800 } });
+  const page = await browser.newPage({ offline: true, viewport: { width: 320, height: 600 } });
   const diagnostics: string[] = [];
   page.on("pageerror", (error) => diagnostics.push(error.name));
   page.on("request", (req) => {
     if (req.url() !== url && !req.url().startsWith("blob:")) diagnostics.push("unexpected request");
   });
   page.on("websocket", () => diagnostics.push("unexpected socket"));
+  let workers = 0;
+  let choosers = 0;
+  page.on("worker", () => {
+    workers++;
+  });
+  // Keep chooser interception active before any keyboard activation.
+  page.on("filechooser", () => {
+    choosers++;
+  });
   await page.goto(url);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  const check = async (status: string) => {
-    await button("Check my receipt").click();
+  const tab = chosenEngine() === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+  async function focused(id: string) {
+    // WebKit can finish scrolling a newly focused control on a later frame.
+    // Observe the browser's own focus and scroll, without moving either.
+    await page.waitForFunction(
+      (expected) => {
+        const element = document.activeElement;
+        if (element?.id !== expected) return false;
+        const { left, right, top, bottom } = element.getBoundingClientRect();
+        return (
+          left >= 0 &&
+          right <= innerWidth &&
+          Math.ceil(top) >= 0 &&
+          Math.floor(bottom) <= innerHeight
+        );
+      },
+      id,
+      { timeout: 3000 },
+    );
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), id);
+  }
+  async function tabTo(id: string) {
+    await page.keyboard.press(tab);
+    await focused(id);
+  }
+  async function verdict(status: string) {
     await page.locator('[data-status="' + status + '"]').waitFor({ timeout: 60000 });
-    assert(await page.evaluate(() => document.activeElement?.id === "verdict"));
-    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  };
+    await focused("verdict");
+  }
+  async function check(status: string) {
+    await button("Check my receipt").click();
+    await verdict(status);
+  }
+  async function choose(key: "receipt" | "record", name: string) {
+    const before = choosers;
+    const [picker] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.keyboard.press("Enter"),
+    ]);
+    assert.equal(choosers, before + 1);
+    assert.equal(await picker.element().getAttribute("id"), key);
+    assert.equal(picker.isMultiple(), false);
+    assert.equal(await page.locator("#verdict").count(), 0);
+    assert.equal(await page.inputValue("#" + key), "");
+    await picker.setFiles(example + name);
+    await focused(key);
+  }
   await checkPage(page, "offline receipt form");
   await check("invalid");
-  await page.fill("#pin", read("definition.txt"));
-  await page.fill("#code", read("election.txt"));
-  await page.setInputFiles("#record", example + "record.svt");
-  await page.setInputFiles("#receipt", example + "receipt-1.json");
-  await check("excluded");
+  await check("invalid");
+  await tabTo("next");
+  await page.keyboard.press("Enter");
+  await focused("pin");
+  const pin = read("definition.txt");
+  const code = read("election.txt");
+  await page.keyboard.insertText(pin);
+  await tabTo("code");
+  await page.keyboard.insertText(code.slice(0, -1));
+  await page.keyboard.press("Enter");
+  await verdict("invalid");
+  await tabTo("next");
+  await page.keyboard.press("Enter");
+  await focused("code");
+  await page.keyboard.insertText(code);
+  await tabTo("record");
+  await choose("record", "record.svt");
+  const record = await page.inputValue("#record");
+  await tabTo("receipt");
+  await choose("receipt", "receipt-1.json");
+  await tabTo("check");
+  await page.keyboard.press("Enter");
+  await verdict("excluded");
+  assert.equal(workers, 1);
+  const firstTracker = await page.locator(".receipt-result code").first().innerText();
+  assert(read("receipt-1.json").includes(firstTracker));
   await checkPage(page, "recorded but not counted");
-  await page.setInputFiles("#receipt", example + "receipt-2.json");
-  assert.equal(await page.locator("#verdict").count(), 0);
+
+  // Start at the first verdict. The action clears the old receipt and
+  // result before the chooser opens, and keeps the original public inputs.
+  await tabTo("next");
+  assert(await button("Check another receipt").isVisible());
+  await choose("receipt", "receipt-2.json");
+  assert.equal(await page.inputValue("#record"), record);
+  assert.equal(await page.inputValue("#pin"), pin);
+  assert.equal(await page.inputValue("#code"), code);
+  assert.equal(await page.getByText(firstTracker, { exact: true }).count(), 0);
+  await tabTo("check");
   const worker = page.waitForEvent("worker");
-  await button("Check my receipt").click();
+  await page.keyboard.press("Enter");
   await worker;
-  await button("Cancel check").click();
+  await focused("cancel");
+  await page.keyboard.press("Enter");
   await page.locator("output").getByText("Check cancelled.", { exact: false }).waitFor();
-  await check("counted");
+  await focused("check");
+  await page.keyboard.press("Enter");
+  await verdict("counted");
+  assert.equal(workers, 3);
+  assert.equal(choosers, 3);
+  assert.equal(await page.inputValue("#record"), record);
+  const secondTracker = await page.locator(".receipt-result code").first().innerText();
+  assert(read("receipt-2.json").includes(secondTracker));
+  assert.notEqual(firstTracker, secondTracker);
   await checkPage(page, "counted ballot");
   const change = async (name: string, content: Buffer) =>
     page.setInputFiles("#" + name, {
@@ -64,15 +153,27 @@ try {
   await check("mismatch");
   await change("receipt", Buffer.from("null"));
   await check("invalidReceipt");
-  await page.setInputFiles("#receipt", example + "receipt-2.json");
+  assert.equal(await page.locator("#receipt").getAttribute("aria-invalid"), "true");
+  await checkPage(page, "invalid receipt");
+  await tabTo("next");
+  await choose("receipt", "receipt-2.json");
   const bytes = readFileSync(example + "record.svt");
   bytes.writeUInt8(bytes.readUInt8(bytes.length - 1) ^ 1, bytes.length - 1);
   await change("record", bytes);
   await check("invalidRecord");
   await page.getByText("row.body-digest", { exact: true }).waitFor();
+  await checkPage(page, "unverified final record");
+  const currentReceipt = await page.inputValue("#receipt");
+  await tabTo("next");
+  await choose("record", "record.svt");
+  assert.equal(await page.inputValue("#receipt"), currentReceipt);
   await page.fill("#code", "a".repeat(64));
   await check("mismatch");
-  await button("Clear all").click();
+  await tabTo("next");
+  await tabTo("clear");
+  await page.keyboard.press("Enter");
+  await focused("pin");
+  assert.equal(await page.getByText(secondTracker, { exact: true }).count(), 0);
   for (const field of ["pin", "code", "record", "receipt"])
     assert.equal(await page.inputValue("#" + field), "");
   assert.equal(await page.locator("#verdict").count(), 0);
@@ -82,7 +183,7 @@ try {
   );
   console.log(
     chosenEngine(),
-    "standalone receipt checks, cancellation, mismatch and altered evidence passed",
+    "offline keyboard receipt replacement, fresh verification, cancellation and error recovery passed",
   );
 } finally {
   await browser.close();
