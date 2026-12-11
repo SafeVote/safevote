@@ -47,14 +47,15 @@ def check(text):
         counts[state] += 1
         if finish.strip(" .").lower() in ("todo", "tbd", "-", outcome.lower()):
             errors.append(f"{number}: {key} needs a concrete finish condition")
+        links = re.findall(r"\[[^]]+\]\(([^)\s]+)\)", finish)
+        for link in links:
+            if re.fullmatch(r"#[a-z]+-\d+", link, re.IGNORECASE):
+                related.append((number, key, link[1:]))
         if state == "Done":
-            links = re.findall(r"\[[^]]+\]\(([^)\s]+)\)", finish)
-            if not any(not link.startswith("#") for link in links):
+            evidence = [link for link in links if not link.startswith("#")]
+            if not evidence:
                 errors.append(f"{number}: {key} needs an evidence link")
-            for link in links:
-                if link.startswith("#"):
-                    related.append((number, key, link[1:]))
-                    continue
+            for link in evidence:
                 path = link.split("#")[0]
                 if not path.startswith("https://") and not (path and (REGISTER.parent / path).is_file()):
                     errors.append(f"{number}: {key} missing evidence file {link}")
