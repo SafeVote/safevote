@@ -100,6 +100,8 @@ You should find **all three ballots** in the record. The first is excluded. The 
 
 **Keep the private files separate from the result.** Each assignment contains a private retry key. Open it only on the printed voter site and keep the original for retries. Never publish `build/reviews/<id>/private/`. It holds assignments, signatures, the SQLite ballot database (`test.sqlite`), the organizer role checkpoint (`access.sqlite`) and a separate copy of the witnessed ballot history (`prefix.sqlite`).
 
+For a second opinion on an interrupted submission, a custodian can [export a verified voting history](hosting.md#export-a-retained-voting-history) from a stopped copy of the retained journal. Give the voter the history file through a separately authenticated channel. Keep the database, assignments and keys private. The rehearsal’s two stores share one operator.
+
 ### Withdraw organizer access
 
 In the poll terminal, enter `revoke registrar` to stop key replacements or `revoke operator` to stop closing and tally downloads. Repeat the command to confirm, or type `cancel` to keep access.

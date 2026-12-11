@@ -8,7 +8,7 @@ The supervised poll writes witnessed histories to [a separate SQLite file](organ
 
 A new retention database stores the opening packet literally. For each later observation the [storage codec](../remote/format2/prefix-delta.ts) copies at most 32 spans from the prior packet and stores the intervening bytes. When matching would exceed the work limit, it stores a literal. The [reader](../remote/format2/prefix.ts) reconstructs the exact bytes and calls Lean to check every link on reopen. Older manual polls keep their existing encoding. A scheduled poll requires a clock record from creation. Both formats cap reconstructed histories at 16 MiB and aggregate stored history payloads at 64 MiB. Metadata, SQLite pages and journals require additional space. Reaching the cap stops acknowledgement. Preserve both databases and suspend the poll for review if retention cannot catch up. Never prune a row to free space.
 
-The freeze marker and its required-presence flag commit together. The marker records the size, root and exact packet digest. It blocks further retained extensions even when the primary has been restored to an open snapshot with identical ballots. A supervised restart can finish a missing marker from a verified frozen primary. An offline export requires both existing freeze records.
+The freeze marker and its required-presence flag commit together. The marker records the size, root and exact packet digest. It blocks further retained extensions even when the primary has been restored to an open snapshot with identical ballots. A supervised restart can finish a missing marker from a verified frozen primary. Offline replay of the closed poll requires both existing freeze records.
 
 Install the [current PostgreSQL schema and grants](../deploy/postgres/README.md) under a dedicated owner. Give each writer a separate login and connection pool on one writable primary. Row policies use `session_user`. Do not switch roles on a shared connection or reuse login names while records remain. The service still needs an independently administered role directory, independent signer custody, a trustworthy clock and independent rollback detection. The synthetic setup keeps public guardian secrets.
 
@@ -87,6 +87,22 @@ Run `./deploy/test-postgres.sh deploy/postgres/test-primary-loss.ts` in a checko
 **Keep admissions paused after a database restore.** The [separate clock check](#retaining-the-clock) detects a lost cutoff observation when the other copy survives. Even a matching clock and history cannot establish whether a reservation was pending. The retained file cannot rebuild the primary, its pending work or the close journal. If both copies are lost or restored to the same older state, this mechanism cannot recover the latest observation or detect that rollback.
 
 The tests check that recovery refuses missing and stale state without calling a signer. The [recovery model](../specs/primary-loss.qnt) asks what evidence a future successor would need. An independent authority must stop the former writer and its signers, establish the latest history and freeze state, and attest the exact reservation or its absence. Today the supervisor can transfer a writer only on a reachable primary.
+
+### Export a retained voting history
+
+A custodian can give a reviewer the signed voting history without handing over the database. The [export command](../scripts/export-history.ts) runs offline from the checkout. It needs the definition digest and election code obtained at approval, the original opening file and a stopped copy of the retained journal. It works for either poll backend. It needs no primary database, signing key, voter assignment or receipt.
+
+Stop writers to the copy and keep the journal and any sidecars intact. Use the original `admissions.sva` as `OPENING` and the separately held `prefix.sqlite` as `RETAINED`. Put the output in a new private directory on a filesystem with hard links.
+
+```sh
+make poll-cli
+OUT=$(mktemp -d)
+node scripts/export-history.ts "$DEFINITION" "$ELECTION" "$OPENING" "$RETAINED" "$OUT/history.sva"
+```
+
+The [read-only replay](../remote/format2/prefix.ts) checks the exact first packet, including its witness note, against the approved opening. Lean authenticates the opening and each extension. The command writes the last verified SVA1 packet to a new owner-only file. It refuses a changed opening, an invalid chain, pending SQLite sidecars or an existing output. Keep the original journal for investigation if a check fails.
+
+Provide only `history.sva` through a separately authenticated channel. Record where the copy came from and when it was obtained. A voter can [compare it on their device](../ui/format2-voter/README.md#compare-another-record). This export covers voting entries and can be made before the count. It does not certify the latest checkpoint, the freeze or a tally. Running it on the same operator’s copy exercises the file exchange. Independent corroboration requires separate custody.
 
 ### Compare stopped copies
 

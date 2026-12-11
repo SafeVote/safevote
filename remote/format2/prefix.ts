@@ -62,9 +62,14 @@ export async function readFrozenPrefix(path: string, pins: Pins): Promise<Prefix
   }
 }
 
-/** Inspect a stopped copy without creating SQLite sidecars or updating the journal. */
-export function readRetainedSnapshot(path: string, pins: Pins): Promise<RetainedSnapshot> {
-  return connect(path, pins, undefined, "snapshot");
+/** Inspect a stopped copy without creating SQLite sidecars or updating the journal.
+ * A supplied opening pins the exact first packet, including its witness note. */
+export function readRetainedSnapshot(
+  path: string,
+  pins: Pins,
+  expectedOpening?: Buffer,
+): Promise<RetainedSnapshot> {
+  return connect(path, pins, undefined, "snapshot", expectedOpening);
 }
 
 function digest(history: Buffer) {
@@ -76,6 +81,7 @@ function connect(
   pins: Pins,
   opening: undefined,
   mode: "snapshot",
+  expectedOpening?: Buffer,
 ): Promise<RetainedSnapshot>;
 function connect(
   path: string,
@@ -88,9 +94,11 @@ async function connect(
   pins: Pins,
   opening: Buffer | undefined,
   mode: "read" | "write" | "snapshot",
+  expectedOpening?: Buffer,
 ): Promise<PrefixStore | RetainedSnapshot> {
   if (!path || path === ":memory:" || /^file:/i.test(path)) throw Error("invalid-prefix");
   const trusted = { definition: pins.definition, election: pins.election };
+  const approved = expectedOpening === undefined ? undefined : copy(expectedOpening);
   const initial = opening === undefined ? undefined : copy(opening);
   const first = initial && (await verifiedWindowHead(trusted, initial));
   const guard = mode === "snapshot" ? stoppedSQLite(path, "invalid-prefix") : undefined;
@@ -252,6 +260,7 @@ async function connect(
           )
             throw Error("invalid-prefix");
           const history = decodeDelta(format !== 0 ? prior?.history : undefined, row.history);
+          if (!prior && approved && !history.equals(approved)) throw Error("wrong-opening");
           const checked = await (
             prior
               ? verifyAdmissionPrefix(trusted, prior.history, history)
