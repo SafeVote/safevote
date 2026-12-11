@@ -15,6 +15,7 @@
 // --witnessed-shuffle-opening also proves both shuffles and emits the original ciphertext rows.
 // --open-unit shuffles the two actually counted city ballots and signs both sum and open counts.
 // --open-empty closes the same contest without a cast and signs both zero-turnout count rows.
+// --open-districts 1|2 signs different voting styles with two separate mix units or a merged unit.
 // --open-unit-substituted signs the same tracker list but mixes the superseded West ballot.
 // --open-plaintext tests independently signed sparse text, mark, certificate and fingerprint claims.
 // node tests/generate-views.ts --tally > build/tally.txt
@@ -206,9 +207,13 @@ if (options[0] === "--many-contest")
     "expected 1 through 256 contests",
   );
 const externalKeys = twoContest || (manyCount > 0 && !populated);
+const openDistricts = options[0] === "--open-districts" ? Number(options[1]) : undefined;
+if (openDistricts !== undefined)
+  assert(options.length === 2 && (options[1] === "1" || options[1] === "2"));
 const groupMinimum = options[0] === "--group-minimum" ? BigInt(options[1] ?? -1) : undefined;
 if (groupMinimum !== undefined) assert(options.length === 2 && [1n, 2n, 3n].includes(groupMinimum));
 const districts =
+  openDistricts !== undefined ||
   groupMinimum !== undefined ||
   twoContest ||
   (options.length === 1 && options[0] === "--districts");
@@ -414,6 +419,12 @@ if (districts) {
     ["east", ["annex"], [], ["en"], [["city", ["yes", "no"]]], []],
   ];
   definition[11] = arrayAt(definition, 11).with(11, [2n, 2n, 4n, 3n, 0n]);
+}
+if (openDistricts !== undefined) {
+  definition[8] = arrayAt(definition, 8).map((c) =>
+    arrayAt(c).with(12, "open").with(13, ["district-mix"]).with(14, ["tw-rows"]),
+  );
+  definition[11] = arrayAt(definition, 11).with(9, BigInt(openDistricts));
 }
 if (groupMinimum !== undefined) definition[11] = arrayAt(definition, 11).with(9, groupMinimum);
 if (manyCount) {
@@ -2947,6 +2958,70 @@ if (extra) {
       const librarySecond = count("library", libraryGroups, city);
       const finish = (a: Signed, b: Signed) => note([...entries, a.entry, b.entry]);
       const closes = [note(entries), ...pairBytes(voting), ...pairBytes(canvass)];
+      if (openDistricts !== undefined) {
+        assert(openDistricts === 1 || openDistricts === 2);
+        const { openDistrictsFixture } = await import("./open-districts-fixture.ts");
+        const pieces = [...fields, ...closes, item(parts, 3), item(parts, 4)];
+        const closedPacket = frameElection((i) => Buffer.from(item(pieces, i)), {
+          canvass: 37,
+          checkpoint: 37,
+          end: [38, 40],
+          bodies: [39, 41],
+          first: [42],
+          second: [43],
+          counts: [],
+        });
+        const aggregateCity = () => [
+          [
+            [
+              ["ward", "voter"],
+              ["annex", "voter"],
+            ],
+            2n,
+            [1n, 1n],
+            sharesFor(products(item(parts, 1), item(parts, 2)), root, 900n),
+          ],
+        ];
+        const citySum = openDistricts === 1 ? city : count("city", aggregateCity());
+        const librarySum =
+          openDistricts === 1 ? librarySecond : count("library", libraryGroups, citySum);
+        const fromPart = (i: number, marks: bigint[], id: string) =>
+          columns(item(parts, i), marks, id).map(({ alpha, beta }): readonly [bigint, bigint] => [
+            alpha,
+            beta,
+          ]);
+        const generated = await openDistrictsFixture({
+          code: hk,
+          root,
+          minimum: openDistricts,
+          signers: guardians.map((g) => g.keys.row),
+          polynomial: (i) =>
+            guardians.reduce((total, g) => total + item(g.coeff, 0) + i * item(g.coeff, 1), 0n),
+          east: { tracker: third.id, city: fromPart(2, [1n, 0n], "city") },
+          west: {
+            tracker: second.id,
+            city: fromPart(1, [0n, 1n], "city"),
+            library: fromPart(4, [1n, 0n], "library"),
+          },
+          entries,
+          stream,
+          sums: [citySum, librarySum],
+          report: (kind, statement, projection) =>
+            row(
+              kind,
+              statement,
+              projection,
+              kind === "ballots-row" ? authority.row : authority.record,
+              hk,
+            ),
+          hash: digest,
+          bytes,
+          fingerprints,
+          note,
+        });
+        await emitFields([pin, hk, closedPacket, ...generated]);
+        process.exit(0);
+      }
       if (groupMinimum !== undefined) {
         // Count the same ballots under one or two public groups. Each layout
         // has fresh proofs for its own group index, count rows and witnessed end.

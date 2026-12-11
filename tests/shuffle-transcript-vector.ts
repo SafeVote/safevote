@@ -65,11 +65,9 @@ type StageContext = {
   input: Uint8Array;
 };
 
-const cols = [0, 1];
-
 export function shuffleInputs(key: bigint): Row<bigint>[] {
   return [0, 1, 2].map((i) =>
-    cols.map((j) => {
+    [0, 1].map((j) => {
       const nonce = h2s("test-shuffle-mask", "encrypt", BigInt(i), BigInt(j));
       const mark = j === 0 ? 1n : BigInt(65 + i) * 256n;
       return [pow(G, nonce), multiply(pow(key, nonce), pow(G, mark))];
@@ -92,6 +90,8 @@ export async function shuffleVector(
   const coin = (kind: string, ...indices: number[]) =>
     h2s("test-shuffle-mask", ...maskScope, kind, ...indices.map(BigInt));
   const context = [code, canvassRoot, unit, stage, mixer];
+  const cols = item(inputs, 0).map((_, i) => i);
+  assert(cols.length > 0 && inputs.every((row) => row.length === cols.length));
   const order = inputs.map((_, i) => (i + inputs.length - 1) % inputs.length);
   const bases = Array.from({ length: order.length + 1 }, (_, i) =>
     h2g(hash("mix-generator", ...context, BigInt(i))),

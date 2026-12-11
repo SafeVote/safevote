@@ -64,10 +64,13 @@ export function openRowVectors(
   function row(index: number, variant: Variant = "good"): Uint8Array[] {
     const i = BigInt(index);
     const rows = Array.from({ length: anchor?.finalRows?.length ?? 3 }, (_, r) =>
-      [0, 1].map((t) => factors(i, r, t, variant === "proof" && r === 2 && t === 1)),
+      Array.from(
+        { length: anchor?.finalRows ? item(anchor.finalRows, r).length : 2 },
+        (_column, t) => factors(i, r, t, variant === "proof" && r === 2 && t === 1),
+      ),
     );
     if (variant === "short") item(rows, 1).pop();
-    const chunks = [bytes(rows.slice(0, 1)), bytes(rows.slice(1))];
+    const chunks = [rows.slice(0, 1), rows.slice(1)].filter((chunk) => chunk.length > 0).map(bytes);
     const statement = [unit, i, final, chunks.map((b) => sha256(b))];
     const input = message("id", [code, "open-row", 1n, statement]);
     const signature = Buffer.from(

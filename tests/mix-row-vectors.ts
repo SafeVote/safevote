@@ -129,6 +129,7 @@ export async function signedShuffleChain(
   original: Uint8Array;
   stages: Uint8Array[];
   finalRows: Row<bigint>[];
+  finalId: Uint8Array;
   substituteProof(): Uint8Array[];
 }> {
   const { encodeRows, shuffleInputs, shuffleVector } =
@@ -145,7 +146,9 @@ export async function signedShuffleChain(
       [code, BigInt(index), input],
     );
     const encoded = encodeRows(outputs);
-    const chunks = [bytes(encoded.slice(0, 1)), bytes(encoded.slice(1))];
+    const chunks = [encoded.slice(0, 1), encoded.slice(1)]
+      .filter((chunk) => chunk.length > 0)
+      .map(bytes);
     const stage = { code, unit, index, mixer, input, chunks, proof: proofBytes };
     const signed = signedStage(stage, item(signers, index));
     return { outputs, stage, signed };
@@ -156,6 +159,7 @@ export async function signedShuffleChain(
     original: bytes(encodeRows(original)),
     stages: [...first.signed.attachment, ...last.signed.attachment],
     finalRows: last.outputs,
+    finalId: last.signed.id,
     substituteProof: () =>
       signedStage({ ...last.stage, proof: first.stage.proof }, item(signers, 1)).attachment,
   };
