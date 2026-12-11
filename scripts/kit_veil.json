@@ -1,0 +1,59 @@
+{
+  "lean": "leanprover/lean4:v4.35.0",
+  "quint": "0.35.0",
+  "sha256": {
+    "dist/src/lean/lake-manifest.json": "162da0fef8411374e62a584ff76f7e29a51bec8a152324daa6f44dc3aebf76ba",
+    "dist/src/lean/lakefile.lean": "8123d0f0084c2570b2e5302ec2f4ab7a0a65f2ed63c000b03e3242037dad006d",
+    "dist/src/lean/lean-toolchain": "ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c"
+  },
+  "sources": {
+    "Lasso": {
+      "commit": "342cf40c1934ada5a6eec3a0163a8a16fe0ac7d6",
+      "url": "https://github.com/verse-lab/Lasso.git"
+    },
+    "Loom": {
+      "commit": "f0ea9100bec2e48afad7193053d6a89db3d57335",
+      "url": "https://github.com/verse-lab/loom.git"
+    },
+    "Qq": {
+      "commit": "dce0ad79c486cb1fb504af04f953c3466b0c6db8",
+      "url": "https://github.com/leanprover-community/quote4"
+    },
+    "VerifiedHAMT": {
+      "commit": "244601f8deb02c0d6d8f855bebc4bbe368ad0c98",
+      "url": "https://github.com/verse-lab/VerifiedHAMT.git"
+    },
+    "aesop": {
+      "commit": "4a174c490d8707121c4a9290800489f105d85e07",
+      "url": "https://github.com/leanprover-community/aesop"
+    },
+    "auto": {
+      "commit": "30f46ddb9a68d6878f5a1337eb2565ba4e70126b",
+      "url": "https://github.com/leanprover-community/lean-auto.git"
+    },
+    "batteries": {
+      "commit": "66e469188fe07963e5cf666c7d4433f45b8131c5",
+      "url": "https://github.com/leanprover-community/batteries"
+    },
+    "cvc5": {
+      "commit": "d19a134c237ec7f0cb86c2027062eedeb577a9a9",
+      "url": "https://github.com/abdoo8080/lean-cvc5.git"
+    },
+    "lentil": {
+      "commit": "1ddf1fc16138371cae6687db2698770533c4058a",
+      "url": "https://github.com/verse-lab/Lentil.git"
+    },
+    "proofwidgets": {
+      "commit": "df72b022e558978a1c50264cfc4d7fec86fa8e04",
+      "url": "https://github.com/leanprover-community/ProofWidgets4"
+    },
+    "smt": {
+      "commit": "293dab6cf91febf02d952a37b8268ea9953bb07c",
+      "url": "https://github.com/verse-lab/lean-smt.git"
+    },
+    "veil": {
+      "commit": "57447722e7f25f06c75cff8735d10d41697afc14",
+      "url": "https://github.com/verse-lab/veil"
+    }
+  }
+}

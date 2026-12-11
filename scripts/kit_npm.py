@@ -96,10 +96,43 @@ def _locked_packages(root: Path, tree: str, lock: bytes) -> dict:
     return packages
 
 
+# Quint keys a Veil workspace on these three files in its published package.
+VEIL_FILES = {"dist/src/lean/" + name for name in
+              ("lean-toolchain", "lakefile.lean", "lake-manifest.json")}
+
+
+def _veil_workspace(files: dict[str, bytes], version: str) -> dict:
+    if files.keys() != VEIL_FILES:
+        raise ValueError("Missing Veil workspace input")
+    lean = files["dist/src/lean/lean-toolchain"].decode("ascii")
+    if not re.fullmatch(r"leanprover/lean4:v[0-9]+[.][0-9]+[.][0-9]+\n", lean):
+        raise ValueError("Expected exact Veil toolchain")
+    manifest = "dist/src/lean/lake-manifest.json"
+    packages = _project_json(files[manifest], Path(manifest)).get("packages")
+    if not isinstance(packages, list):
+        raise ValueError("Missing Veil workspace packages")
+    sources = {}
+    for package in packages:
+        if not isinstance(package, dict) or package.get("type") != "git":
+            raise ValueError("Expected Veil Git dependency")
+        name, url, rev = (package.get(key) for key in ("name", "url", "rev"))
+        if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", name)
+                or name in sources or not isinstance(url, str)
+                or not re.fullmatch(r"https://github[.]com/[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", url)
+                or not isinstance(rev, str) or not re.fullmatch("[0-9a-f]{40}", rev)):
+            raise ValueError("Invalid or duplicate Veil dependency")
+        sources[name] = {"url": url, "commit": rev}
+    if "veil" not in sources:
+        raise ValueError("Missing Veil dependency")
+    return {"quint": version, "lean": lean.strip(), "sources": sources,
+            "sha256": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}
+
+
 class _Archive(NamedTuple):
     url: str
     # Paths within the npm archive after stripping its top-level directory.
     manifests: dict[str, tuple[str, str]]
+    veil: Optional[dict] = None
 
 
 def _inventory(root: Path) -> tuple[bytes, dict[str, _Archive]]:
@@ -107,6 +140,7 @@ def _inventory(root: Path) -> tuple[bytes, dict[str, _Archive]]:
     locks = {}
     entries = []
     blobs = {}
+    veil = None
     for tree in TREES:
         lock = (root / tree / "package-lock.json").read_bytes()
         packages = _locked_packages(root, tree, lock)
@@ -142,6 +176,13 @@ def _inventory(root: Path) -> tuple[bytes, dict[str, _Archive]]:
             archive = blobs.setdefault(digest, _Archive(url, {}))
             if archive.manifests.setdefault(manifest, (name, version)) != (name, version):
                 raise ValueError(f"Conflicting npm identities for {tree}/{path}")
+            if tree == "specs" and path == "node_modules/@informalsystems/quint":
+                pins = root / "scripts/kit_veil.json"
+                if pins.is_symlink() or not pins.is_file():
+                    raise ValueError("Expected regular scripts/kit_veil.json in the source. "
+                                     "Check older kits with trusted tools from their original revision.")
+                veil = _project_json(pins.read_bytes(), pins)
+                blobs[digest] = archive._replace(veil=veil)
             entries.append({
                 "tree": tree, "path": path,
                 "name": name, "version": version, "license": license_name,
@@ -149,6 +190,8 @@ def _inventory(root: Path) -> tuple[bytes, dict[str, _Archive]]:
                 "blob": digest + ".tgz",
             })
     inventory = {"lockSha256": locks, "packages": entries}
+    if veil is not None:
+        inventory["veil"] = veil
     return (json.dumps(inventory, sort_keys=True, indent=2) + "\n").encode(), blobs
 
 
@@ -165,6 +208,8 @@ def _check(data: bytes, digest: str, archive: _Archive) -> None:
     # or run package code. A digest alone cannot tell which package was pinned.
     limit = 64 * 1024 * 1024
     seen = set()
+    workspace = {}
+    inputs = VEIL_FILES if archive.veil is not None else set()
     try:
         with gzip.GzipFile(fileobj=io.BytesIO(data)) as compressed:
             raw = compressed.read(limit + 1)
@@ -179,18 +224,25 @@ def _check(data: bytes, digest: str, archive: _Archive) -> None:
                 _, _, path = member.name.partition("/")
                 if "\\" in member.name or any(p in ("", ".", "..") for p in member.name.split("/")):
                     raise ValueError(f"Ambiguous npm archive path in {archive.url}")
-                if path not in archive.manifests:
+                if path not in archive.manifests and path not in inputs:
                     continue
                 if path in seen or not member.isfile() or not 0 < member.size <= 1024 * 1024:
                     raise ValueError(f"Invalid npm manifest {path} in {archive.url}")
                 seen.add(path)
                 with tar.extractfile(member) as stream:
-                    package = _project_json(stream.read(), Path(path))
+                    content = stream.read()
+                if path in inputs:
+                    workspace[path] = content
+                    continue
+                package = _project_json(content, Path(path))
                 if (package.get("name"), package.get("version")) != archive.manifests[path]:
                     raise ValueError(f"Wrong npm identity for {path} in {archive.url}")
     except (tarfile.TarError, OSError, EOFError, zlib.error) as exc:
         raise ValueError(f"Invalid npm archive for {archive.url}") from exc
-    if seen != archive.manifests.keys():
+    if archive.veil is not None:
+        if _veil_workspace(workspace, archive.manifests["package.json"][1]) != archive.veil:
+            raise ValueError("Veil workspace differs from reviewed pins")
+    if seen != archive.manifests.keys() | inputs:
         raise ValueError(f"Missing npm manifest in {archive.url}")
 
 

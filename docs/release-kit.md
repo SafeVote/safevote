@@ -31,7 +31,7 @@ The inventory names the platform and commit, lists directories and hashes the fi
 | --- | --- |
 | `source/` | The commit ID, raw commit object in `commit.raw` and `source.tar` made directly from tracked blobs |
 | `toolchain/` | Host Node and Lean releases, the Elan bootstrap archive for Veil and their pinned SHA-256 sums |
-| `npm/` | An inventory covering all seven npm lockfiles and the registry tarballs checked against their SHA-512 values |
+| `npm/` | An inventory of all seven npm lockfiles, Veil workspace pins and registry tarballs checked against their SHA-512 values |
 | `android/` | Pinned Gradle 8.10.2 distribution and the exact local Maven repository, including plugin and dependency metadata |
 | `wasm/` | Lean and Lean VIR Git packs, archives for the host WASI SDK, shared WASI sysroot and HACL* source, and an inventory of the pins |
 
@@ -55,7 +55,9 @@ The collector allows 64 MiB of uncompressed tar data, 8,192 entries per archive 
 
 [Quint 0.35.0](../specs/package.json) uses Elan 4.2.4 to install the Lean toolchain for its optional Veil checker. For a local collection, choose the host archive from the [Elan pins](../scripts/kit_elan.sha256), for example `elan-aarch64-apple-darwin.tar.gz` on Apple silicon. The [collector](../scripts/kit_toolchain.py) checks its SHA-256 during collection, offline verification and build preparation. A missing or changed archive stops preparation before extraction.
 
-Keep this download separate from the Elan archive used by [the Lean installer](../scripts/install-lean.sh). Their filenames match even when the versions differ. The kit keeps Elan compressed. The core build and `--checks` use the kit’s Lean release directly. Offline `make spec-verify` still needs Veil’s separate Lean toolchain and workspace dependencies. When changing Quint, review the installer version, target names and digests in the locked package’s `dist/src/veil.js` and `dist/src/download.js` before updating the pins and [tests](../tests/test_kit_toolchain.py).
+In `npm/inventory.json`, the `veil` entry lists the separate Lean 4.35.0 toolchain and all 12 Git dependencies by name, repository and exact commit. The [npm collector](../scripts/kit_npm.py) reads the three files Quint uses to identify the workspace from the locked tarball under `dist/src/lean/`. It checks the SHA-256 of `lean-toolchain`, `lakefile.lean` and `lake-manifest.json` and compares the toolchain and each resolved revision against the [reviewed workspace pins](../scripts/kit_veil.json). Collection, offline verification and cache preparation all repeat the comparison without running Quint. For kits made before the `veil` entry was added, use trusted tools from the original revision. Editing a retained inventory changes its approved digest.
+
+Keep the Elan 4.2.4 download separate from the archive used by [the Lean installer](../scripts/install-lean.sh). Their filenames match even when the versions differ. The kit keeps Elan compressed. The core build and `--checks` use the kit’s Lean release directly. Offline `make spec-verify` still needs the Lean 4.35.0 archive, the 12 source trees and any additional downloads their builds require. When changing Quint, review those three files along with the installer version, target names and digests in `dist/src/veil.js` and `dist/src/download.js`. Update the pins and the [bootstrap](../tests/test_kit_toolchain.py) and [workspace](../tests/test_kit_npm.py) tests.
 
 ### Android inputs
 

@@ -184,15 +184,100 @@ class NpmKit(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "npm project"):
             kit_npm.verify(self.root, self.kit)
 
+    def test_veil_workspace_checked_against_pinned_tarball(self):
+        name = "@informalsystems/quint"
+        path = self.root / "specs/package-lock.json"
+        lock = json.loads(path.read_bytes())
+        package = lock["packages"][""]
+        package["devDependencies"] = {name: "0.35.0"}
+        (path.parent / "package.json").write_text(json.dumps(package))
+        source = {"name": "veil", "type": "git", "url": "https://github.com/verse-lab/veil",
+                  "rev": "a" * 40}
+        files = {"dist/src/lean/lean-toolchain": b"leanprover/lean4:v4.35.0\n",
+                 "dist/src/lean/lakefile.lean": b"import Lake\n",
+                 "dist/src/lean/lake-manifest.json": json.dumps({"packages": [source]}).encode()}
+        pins = {"quint": "0.35.0", "lean": "leanprover/lean4:v4.35.0",
+                "sources": {"veil": {"url": source["url"], "commit": source["rev"]}},
+                "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in files.items()}}
+        review = self.root / "scripts/kit_veil.json"
+        review.parent.mkdir()
+        review.write_text(json.dumps(pins))
+
+        def publish(extra):
+            data = tarball(name, version="0.35.0", extra=extra)
+            lock["packages"]["node_modules/" + name] = {
+                **locked(name, data), "version": "0.35.0",
+                "resolved": "https://registry.npmjs.org/@informalsystems/quint/-/quint-0.35.0.tgz",
+            }
+            path.write_text(json.dumps(lock))
+            cache = kit_npm._content(Path(os.environ["npm_config_cache"]), hashlib.sha512(data).hexdigest())
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_bytes(data)
+
+        publish(files.items())
+        self.collect()
+        self.assertEqual(json.loads(self.inventory.read_bytes())["veil"], pins)
+        kit_npm.verify(self.root, self.kit)
+        current = self.inventory.read_bytes()
+        legacy = json.loads(current)
+        del legacy["veil"]
+        self.inventory.write_text(json.dumps(legacy, sort_keys=True, indent=2) + "\n")
+        with self.assertRaisesRegex(ValueError, "inventory differs"):
+            kit_npm.verify(self.root, self.kit)
+        review.unlink()
+        with self.assertRaisesRegex(ValueError, "older kits"):
+            kit_npm.verify(self.root, self.kit)
+        self.inventory.write_bytes(current)
+        copy = review.with_suffix(".copy")
+        copy.write_text(json.dumps(pins))
+        review.symlink_to(copy.name)
+        with self.assertRaisesRegex(ValueError, "Expected regular"):
+            kit_npm.verify(self.root, self.kit)
+        review.unlink()
+        # Even a recomputed inventory cannot substitute a different source
+        # revision for the actual Lake manifest inside the locked tarball.
+        pins["sources"]["veil"]["commit"] = "b" * 40
+        review.write_text(json.dumps(pins))
+        self.inventory.write_bytes(kit_npm._inventory(self.root)[0])
+        with patch("subprocess.run", side_effect=AssertionError("unexpected fetch")):
+            with self.assertRaisesRegex(ValueError, "Veil workspace differs"):
+                kit_npm.verify(self.root, self.kit)
+            with self.assertRaisesRegex(ValueError, "Veil workspace differs"):
+                kit_npm.prepare(self.root, self.kit, self.work)
+        pins["sources"]["veil"]["commit"] = source["rev"]
+        review.write_text(json.dumps(pins))
+        # Each bad tarball has a matching lockfile digest and package identity.
+        lean, lake, manifest = files
+        for i, (reason, extra) in enumerate([
+            ("Missing Veil", [(lean, files[lean]), (lake, files[lake])]),
+            ("Invalid npm manifest", [*files.items(), (lean, files[lean])]),
+            ("Invalid npm manifest", {**files, lake: None}.items()),
+            ("Veil workspace differs", {**files, lean: b"leanprover/lean4:v4.36.0\n"}.items()),
+            ("Veil workspace differs", {**files, lake: b"changed"}.items()),
+            ("Veil dependency", {**files, manifest: files[manifest].replace(b"a" * 40, b"main")}.items()),
+        ]):
+            publish(extra)
+            target = self.kit / str(i)
+            with self.subTest(index=i), patch("subprocess.run") as fetch:
+                fetch.return_value.stdout = self.optional
+                with self.assertRaisesRegex(ValueError, reason):
+                    kit_npm.acquire(self.root, target)
+                self.assertFalse((target / "npm/inventory.json").exists())
+
     def test_repository_direct_pins(self):
         # Exercise all seven actual manifests, including scoped build tools.
         # Never enumerate a developer's generated trees or read a registry.
+        (self.root / "scripts").mkdir()
+        shutil.copyfile(ROOT / "scripts/kit_veil.json", self.root / "scripts/kit_veil.json")
         for tree in kit_npm.TREES:
             for name in ("package.json", "package-lock.json"):
                 shutil.copyfile(ROOT / tree / name, self.root / tree / name)
         with patch.object(subprocess, "run", side_effect=AssertionError("unexpected fetch")):
             inventory, _ = kit_npm._inventory(self.root)
-        self.assertEqual(set(json.loads(inventory)["lockSha256"]), set(kit_npm.TREES))
+        data = json.loads(inventory)
+        self.assertEqual(set(data["lockSha256"]), set(kit_npm.TREES))
+        self.assertEqual(data["veil"]["lean"], "leanprover/lean4:v4.35.0")
+        self.assertEqual(len(data["veil"]["sources"]), 12)
 
     def test_manifest_drift_before_acquisition_and_offline_use(self):
         self.collect()
