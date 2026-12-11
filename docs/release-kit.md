@@ -272,6 +272,8 @@ Two isolated builds on one macOS arm64 host reproduced the 44-file release manif
 | Ordinary manifest | `d97d8a183e7d96b3c4ca6f39f21a3a99734f9506772c3865aa655d30bee43c3d` |
 | Private library | `f993c42fb38cd1f750dc2e0791143445cf1edbec3f936e0b71cf662ca8a657ef` |
 
+To exercise this check on Linux, open [Reproducible Linux and web builds](../.github/workflows/reproduce.yml) in GitHub Actions, choose **Run workflow** and enable **Also check the private HACL* desktop library in the offline Linux build**. Only the Ubuntu 24.04 job adds `--private-hacl` to its single build from the isolated mirror. Its log records the library and runtime SHA-256 values and the signed session result. The ordinary manifest comparison and activation rehearsal stay the same. The workflow does not upload the candidate or compare two private builds. Scheduled and manual **Full CI** runs leave this option off.
+
 ### Rehearse the activation check
 
 After comparing the Linux builds, [CI](../.github/workflows/reproduce.yml) uses the reference manifest to select files from the offline build. It copies them to a temporary directory, checks [two reviews and a signed installation observation](change-management.md#recheck-the-accepted-installation-before-activation), then changes the copied offline page. The same accepted observation must now fail the activation check with a file digest mismatch.

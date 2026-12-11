@@ -3,6 +3,11 @@ name: Reproducible Linux and web builds
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      private_hacl:
+        description: Also check the private HACL* desktop library in the offline Linux build
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -67,6 +72,7 @@ jobs:
         shell: bash
         env:
           DIGEST: ${{ steps.kit.outputs.digest }}
+          PRIVATE_HACL: ${{ github.event_name == 'workflow_dispatch' && inputs.private_hacl == true }}
         run: |
           kit="${RUNNER_TEMP:?}/kit"
           mirror="$RUNNER_TEMP/mirror"
@@ -86,7 +92,12 @@ jobs:
           test ! -e "$kit"
           df -h "$RUNNER_TEMP"
           offline="$RUNNER_TEMP/offline"
-          run_offline python3 -IB scripts/release-kit.py build "$mirror" --digest "$DIGEST" --output "$offline"
+          options=()
+          if [[ "$PRIVATE_HACL" == true ]]; then
+            options+=(--private-hacl)
+          fi
+          run_offline python3 -IB scripts/release-kit.py build "$mirror" \
+            --digest "$DIGEST" --output "$offline" "${options[@]}"
           # The test uses the extracted compiler to check for embedded paths.
           # Its fresh Python child sees only the relocated pair and OS tools.
           cd "$offline/source"
