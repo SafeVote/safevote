@@ -79,6 +79,7 @@ import SafeVote.Format2.RollAmendment
 import SafeVote.Format2.RollPrefix
 import SafeVote.Format2.Admission
 import SafeVote.Format2.AdmissionWindow
+import SafeVote.Format2.ClockRepair
 import SafeVote.Format2.VerifiedWindow
 import SafeVote.Format2.ElectionLock
 import SafeVote.Format2.LockedLog
