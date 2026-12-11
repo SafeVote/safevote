@@ -66,29 +66,100 @@ def readSaved (raw : Bytes) : Option Saved := do
   guard (savedText result == text)
   return result
 
-def review (current : Approval) (saved : Option Bytes) : String := Id.run do
-  let some raw := saved | return "first"
-  let some prior := readSaved raw | return "storage"
-  if prior.revision > current.revision then return "older"
-  if prior.officeHash != (remember current).officeHash then return "conflict"
-  if prior.revision == current.revision then
-    return if current.fingerprint == prior.fingerprint then "same" else "conflict"
-  if current.revision != prior.revision + 1 then return "gap"
-  return if current.previous == prior.fingerprint then "next" else "conflict"
+def review (current : Approval) : Option Bytes → String
+  | none => "first"
+  | some raw =>
+    match readSaved raw with
+    | none => "storage"
+    | some prior =>
+      if prior.revision > current.revision then "older"
+      else if prior.officeHash != (remember current).officeHash then "conflict"
+      else if prior.revision == current.revision then
+        if current.fingerprint == prior.fingerprint then "same" else "conflict"
+      else if current.revision != prior.revision + 1 then "gap"
+      else if current.previous == prior.fingerprint then "next" else "conflict"
 
-def rotation (current : Approval) (last : Option Approval) : String := Id.run do
-  let some prior := last | return "first"
-  if current.fingerprint == prior.fingerprint then return "same"
-  if current.officeKey == prior.officeKey && current.identity == prior.identity &&
-      current.source == prior.source && current.revision == prior.revision + 1 &&
-      current.previous == prior.fingerprint then return "next"
-  return "conflict"
+def rotation (current : Approval) : Option Approval → String
+  | none => "first"
+  | some prior =>
+    if current.fingerprint == prior.fingerprint then "same"
+    else if current.officeKey == prior.officeKey && current.identity == prior.identity &&
+        current.source == prior.source && current.revision == prior.revision + 1 &&
+        current.previous == prior.fingerprint then "next"
+    else "conflict"
+
+/-- A stored successor retains the remembered office key, advances one revision
+and names the exact fingerprint of the previous approval. -/
+theorem review_next {a : Approval} {raw : Bytes} (ok : review a (some raw) = "next") :
+    ∃ old, readSaved raw = some old ∧ old.officeHash = (remember a).officeHash ∧
+      a.revision = old.revision + 1 ∧ a.previous = old.fingerprint := by
+  cases h : readSaved raw with
+  | none => simp [review,h] at ok
+  | some old =>
+    refine ⟨old,rfl,?_⟩
+    simp only [review,h] at ok
+    split at ok
+    · simp at ok
+    split at ok
+    · simp at ok
+    next sameKey =>
+      split at ok
+      · split at ok <;> simp at ok
+      split at ok
+      · simp at ok
+      next nextRevision =>
+        split at ok
+        next linked =>
+          simp only [bne, Bool.not_eq_true', Bool.not_eq_false, beq_iff_eq] at sameKey nextRevision linked
+          exact ⟨sameKey,nextRevision,linked⟩
+        next => simp at ok
+
+/-- Across a signing-session rotation both labels and the office key stay
+fixed, while the successor names the previously observed fingerprint. -/
+theorem rotation_next {a old : Approval} (ok : rotation a (some old) = "next") :
+    a.fingerprint ≠ old.fingerprint ∧ a.officeKey = old.officeKey ∧
+      a.identity = old.identity ∧ a.source = old.source ∧
+      a.revision = old.revision+1 ∧ a.previous = old.fingerprint := by
+  by_cases same : a.fingerprint = old.fingerprint
+  · simp [rotation,same] at ok
+  simp [rotation,same] at ok
+  exact ⟨same,ok⟩
 
 /-- Compare the expected labels with the same attestation metadata read by
 the history authenticator. The caller passes its authenticated bytes. -/
 def labels (identity source : String) (envelope : Bytes) : Check String := do
   let some m := ObserverHistory.metadata envelope | throw "observer.attestation"
+  -- The signed envelope is a flat JSON object. Bound nesting before parsing
+  -- so an unrelated input cannot drive a deeply recursive JSON decoder.
+  require (envelope.data.count 123 == 1 && envelope.data.count 125 == 1 &&
+    !envelope.data.contains 91 && !envelope.data.contains 93) "observer.attestation"
+  let some text := String.fromUTF8? envelope | throw "observer.attestation"
+  let .ok json := Json.parse text | throw "observer.attestation"
+  require (json.compress ++ "\n" == text &&
+    (json.getObjValAs? String "format").toOption == some "safevote-observer-history-v1" &&
+    (json.getObjValAs? String "identity").toOption == some m.identity &&
+    (json.getObjValAs? String "source").toOption == some m.source) "observer.attestation"
   return if m.identity == identity && m.source == source then "match" else "conflict"
+
+/-- A match uses both labels read by the history authenticator from this
+same envelope. Authentication of that envelope is the caller's prior step. -/
+theorem labels_match {who source : String} {bytes : Bytes} (ok : labels who source bytes = .ok "match") :
+    ∃ m, ObserverHistory.metadata bytes = some m ∧ m.identity = who ∧ m.source = source := by
+  unfold labels at ok
+  split at ok
+  next m parsed =>
+    obtain ⟨_,_,rest⟩ := Checked.bind_ok.mp ok
+    split at rest
+    next =>
+      split at rest
+      next =>
+        obtain ⟨_,_,result⟩ := Checked.bind_ok.mp rest
+        by_cases same : m.identity = who ∧ m.source = source
+        · exact ⟨m,parsed,same⟩
+        · simp [same,Checked.pure_ok] at result
+      next => cases rest
+    next => cases rest
+  next => cases ok
 
 private def byte : Reader UInt8 := do
   let c ← get
