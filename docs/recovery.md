@@ -85,6 +85,8 @@ Each [supervised close signer](../remote/format2/close-signer.ts) keeps its own 
 
 **A missing response can mean two things.** If the signer saved the row, an authorized retry can recover those exact bytes. If only the pending operation survives, nobody can tell whether the key ran. Leave the poll paused. A missing file or a discrepancy between the checkpoint and signer also blocks restart, including an interruption between their initial creation. Preserve both files for investigation. The [model](../specs/README.md#recovering-a-voting-close-signature) starts with both stores provisioned.
 
+**Interrupted setup.** The [supervisor test](../tests/test_poll_witness.ts) kills the process after each of four commits before any signature is requested. An empty checkpoint alone, two empty schemas and a checkpoint ahead of the signer all prevent restart. Retrying leaves those files and the reservation and close journals unchanged. When both files contain the same initial state, the authorized writer can reopen them. A fenced writer cannot. Preserve a partial pair. Recreating a signer would require [independent evidence that no signer was issued](../specs/README.md#provisioning-a-signer-before-its-first-request).
+
 The [SQLite test](../tests/test_recorder_signature_crash.ts) signs once and terminates four successive processes with `SIGKILL`. Recovery runs without the voting key.
 
 | When the child stops | What survives and how the next process proceeds |

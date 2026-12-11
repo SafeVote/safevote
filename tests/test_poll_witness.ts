@@ -1,12 +1,21 @@
-// The keys stay with the parent. Kill the real supervised recorder after
-// SQLite commits an intake signature, before dispatching to the witness.
+// The keys stay with the parent. Kill the real supervised recorder during
+// initial signer provisioning and between the two checkpoint signatures.
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { SignedRow } from "../remote/format2/close.ts";
+import { openCountSignerCheckpoint } from "../remote/format2/count-signer-checkpoint.ts";
 import type { CheckpointKeys, PublicElection } from "../remote/format2/setup.ts";
 import { openSqliteCloseCustody } from "../remote/format2/sqlite-close-custody.ts";
 import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
@@ -18,6 +27,8 @@ import { readNote, signedMessage } from "./reference/log.ts";
 
 const times = { "close-witness": 1800000001, "count-witness": 1800000002 };
 type Stage = keyof typeof times;
+const boundaries = ["empty", "shell", "anchored", "installed"] as const;
+type Boundary = (typeof boundaries)[number];
 type Election = Pick<PublicElection, "pins" | "history" | "votingKeyDigest" | "canvassKeyDigest">;
 type Init = Election & {
   origin: string;
@@ -44,7 +55,8 @@ function receive<T>(): Promise<T> {
   return new Promise((resolve) => process.once("message", resolve));
 }
 
-async function interrupt(folder: string, stage: Stage, revision: number) {
+async function interrupt(folder: string, stage: Stage | "voting", point: string) {
+  const revision = Number(point);
   const init = await receive<Init>();
   function request<T>(role: string, message: Uint8Array): Promise<T> {
     const result = receive<T>();
@@ -57,7 +69,7 @@ async function interrupt(folder: string, stage: Stage, revision: number) {
     sign: (message: Uint8Array) => request<Uint8Array>(role, message),
   });
   let samples = 0;
-  const fresh = stage === "close-witness" && revision === 3;
+  const fresh = stage === "voting" || (stage === "close-witness" && revision === 3);
   const recording = await open(
     folder,
     init,
@@ -68,6 +80,7 @@ async function interrupt(folder: string, stage: Stage, revision: number) {
       witness: signer("witness"),
       now() {
         // Only a new stage can take a clock sample.
+        assert(stage !== "voting");
         assert.equal(revision, 3);
         assert.equal(++samples, 1);
         return times[stage];
@@ -79,6 +92,18 @@ async function interrupt(folder: string, stage: Stage, revision: number) {
   if (fresh) await recording.store.freeze(head);
   const path = join(folder, stage + "-signer.sqlite");
   killAtCommit(stage, (db) => {
+    if (stage === "voting") {
+      // privateFile validates each new schema in an empty transaction.
+      // The independent checkpoint then commits before the local signer.
+      const checkpoint = point === "empty" || point === "anchored";
+      if (db.location() !== (checkpoint ? join(folder, "voting-checkpoint.sqlite") : path))
+        return undefined;
+      const row = db
+        .prepare(checkpoint ? "SELECT revision FROM checkpoint" : "SELECT revision FROM voting")
+        .get();
+      if (point === "empty" || point === "shell") return row ? undefined : "after";
+      return row?.["revision"] === 0 ? "after" : undefined;
+    }
     if (db.location() !== path) return undefined;
     if (db.prepare("SELECT 1 FROM witness WHERE revision=?").get(revision)) {
       assert.equal(samples, revision === 3 ? 1 : 0);
@@ -95,7 +120,12 @@ async function interrupt(folder: string, stage: Stage, revision: number) {
 }
 
 type Signature = { message: Buffer; bytes: Buffer };
-async function crash(folder: string, election: PublicElection, stage: Stage, revision: 3 | 4) {
+async function crash(
+  folder: string,
+  election: PublicElection,
+  stage: Stage | "voting",
+  revision: 3 | 4 | Boundary,
+) {
   const { pins, history, votingKeyDigest, canvassKeyDigest, checkpointKeys, operators } = election;
   const { origin, name, intake, witness } = checkpointKeys;
   const child = fork(new URL(import.meta.url), [folder, stage, String(revision)], {
@@ -106,7 +136,7 @@ async function crash(folder: string, election: PublicElection, stage: Stage, rev
     timeout: 90000,
   });
   const expected =
-    revision === 4
+    stage === "voting" || revision === 4
       ? []
       : stage === "close-witness"
         ? ["voting", "canvass", "intake"]
@@ -171,20 +201,28 @@ function checkSaved(folder: string, stage: Stage, revision: number, signatures: 
   }
 }
 
-function slot(folder: string, election: PublicElection, stage: Stage) {
+function journals(folder: string, election: PublicElection) {
   const authority = openSqliteCustody(join(folder, "reservation.sqlite"), election.pins);
   try {
     const ledger = openSqliteCloseCustody(join(folder, "close.sqlite"), election.pins, authority);
     try {
-      const saved = ledger.snapshot()[stage];
-      assert(saved);
-      return saved;
+      return {
+        state: authority.snapshot(),
+        binding: authority.closeBinding(),
+        ledger: ledger.snapshot(),
+      };
     } finally {
       ledger.close();
     }
   } finally {
     authority.close();
   }
+}
+
+function slot(folder: string, election: PublicElection, stage: Stage) {
+  const saved = journals(folder, election).ledger[stage];
+  assert(saved);
+  return saved;
 }
 
 function silent(keys: CheckpointKeys): CheckpointKeys {
@@ -194,6 +232,68 @@ function silent(keys: CheckpointKeys): CheckpointKeys {
     intake: { publicKey: keys.intake.publicKey, sign: unexpected },
     witness: { publicKey: keys.witness.publicKey, sign: unexpected },
   };
+}
+
+// The provisioning proposal needs independent evidence that no signer has
+// been issued. The supervisor has no such authority. Even an authentic empty
+// checkpoint alone must block restart before the first voting request.
+async function checkProvisioning(folder: string, election: PublicElection, point: Boundary) {
+  mkdirSync(folder);
+  await crash(folder, election, "voting", point);
+  const keys = silent(election.checkpointKeys);
+  const signer = join(folder, "voting-signer.sqlite");
+  const checkpoint = join(folder, "voting-checkpoint.sqlite");
+  const before = journals(folder, election);
+  assert(before.binding?.acknowledged);
+  assert.equal(before.state.freeze, "frozen");
+  assert.equal(before.ledger.serial, 0);
+  assert.equal(before.ledger.voting, null);
+  const saved = openCountSignerCheckpoint(checkpoint);
+  try {
+    const anchor = saved.snapshot();
+    if (point === "empty" || point === "shell") assert.equal(anchor, null);
+    else assert.equal(anchor?.revision, 0);
+    assert.equal(existsSync(signer), point !== "empty");
+    if (point !== "empty") {
+      // Open read/write so SQLite can roll back the interrupted transaction.
+      const db = new DatabaseSync(signer);
+      try {
+        const row = db.prepare("SELECT identity,revision FROM voting").get();
+        if (point === "installed") {
+          assert.equal(row?.["identity"], anchor?.identity);
+          assert.equal(row?.["revision"], 0);
+        } else assert.equal(row, undefined);
+      } finally {
+        db.close();
+      }
+    }
+  } finally {
+    saved.close();
+  }
+
+  const pair = () => [readFileSync(checkpoint), existsSync(signer) ? readFileSync(signer) : null];
+  const original = pair();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (point === "installed") (await open(folder, election, keys)).close();
+    else
+      await assert.rejects(
+        open(folder, election, keys),
+        point === "empty" ? { code: "ENOENT" } : { message: "voting-signer-mismatch" },
+      );
+    assert.deepEqual(pair(), original);
+    assert.deepEqual(journals(folder, election), before);
+  }
+  if (point === "installed") {
+    const authority = openSqliteCustody(join(folder, "reservation.sqlite"), election.pins);
+    try {
+      const fenced = authority.change(before.state, { kind: "fence" });
+      await assert.rejects(open(folder, election, keys), { message: "custody-mismatch" });
+      assert.deepEqual(authority.snapshot(), fenced);
+      assert.deepEqual(pair(), original);
+    } finally {
+      authority.close();
+    }
+  }
 }
 
 async function checkInterrupted(
@@ -253,6 +353,7 @@ function checkComplete(
 
 async function exercise(folder: string) {
   const election = await scheduledElection();
+  for (const point of boundaries) await checkProvisioning(folder + "-" + point, election, point);
   const close = await crash(folder, election, "close-witness", 3);
   assert(close.intake);
   await checkInterrupted(folder, election, "close-witness", close.intake);
@@ -293,8 +394,12 @@ async function exercise(folder: string) {
 }
 
 const [, , folder, stage, revision] = process.argv;
-if (folder && (stage === "close-witness" || stage === "count-witness")) {
-  await interrupt(folder, stage, Number(revision));
+if (
+  folder &&
+  revision &&
+  (stage === "voting" || stage === "close-witness" || stage === "count-witness")
+) {
+  await interrupt(folder, stage, revision);
 } else {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "sv-poll-witness-")));
   try {
@@ -302,7 +407,7 @@ if (folder && (stage === "close-witness" || stage === "count-witness")) {
     mkdirSync(original);
     await exercise(original);
     console.log(
-      "Both supervised checkpoint stages reused the exact timed intake signature and refused unresolved grants.",
+      "Supervised restart required an intact signer pair and active writer. Both checkpoints reused the timed intake signature and refused unresolved grants.",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
