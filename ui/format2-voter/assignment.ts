@@ -78,6 +78,19 @@ export function readAssignment(file: File, expected: string): Promise<Assignment
   }));
 }
 
+function originalInput({ pins, input, prior }: Omit<Assignment, "retry">) {
+  if (prior) throw Error("assignment");
+  return { pins, input };
+}
+
+/** Check the original handoff before binding a device or opening retry storage. */
+export function readOriginalAssignmentInput(
+  file: File,
+  expected: string,
+): Promise<Pick<Assignment, "pins" | "input">> {
+  return withAssignment(file, expected, originalInput);
+}
+
 /** An original-key holder cannot use a replacement assignment or its retry slot. */
 export function readOriginalAssignment(
   file: File,
@@ -85,20 +98,11 @@ export function readOriginalAssignment(
   storage: OpenRetryStorage,
 ): Promise<Assignment> {
   return withAssignment(file, expected, async (assignment, scope, key) => {
-    if (assignment.prior || typeof storage !== "function") throw Error("assignment");
-    return { ...assignment, retry: await openRetry(scope, key, storage) };
-  });
-}
-
-/** Check the complete assignment without opening storage. The original-key
- * terminal must reject a replacement before its one-time device binding. */
-export function readAssignmentIdentity(
-  file: File,
-  expected: string,
-  kind: "any" | "original" = "any",
-): Promise<{ pins: Assignment["pins"]; handle: Uint8Array }> {
-  return withAssignment(file, expected, ({ pins, input, prior }) => {
-    if (kind === "original" && prior) throw Error("assignment");
-    return { pins, handle: input.handle };
+    if (typeof storage !== "function") throw Error("assignment");
+    return {
+      ...originalInput(assignment),
+      prior: null,
+      retry: await openRetry(scope, key, storage),
+    };
   });
 }

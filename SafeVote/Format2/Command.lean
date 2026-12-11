@@ -1,6 +1,7 @@
 import SafeVote.BoundedInput
 import SafeVote.Format2.ClockCommand
 import SafeVote.Format2.SigningInput
+import SafeVote.Format2.DeviceAssignment
 import SafeVote.Format2.Recording
 import SafeVote.Format2.Pending
 import SafeVote.Format2.Reissue
@@ -35,7 +36,7 @@ private def digest (hex : String) : Option ByteArray := do
 private inductive Evidence where
   | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | amendedTally
   | setup (op : SafeVote.Format2.SetupCommand.Op)
-  | disposition | operation | window | opening | countKey | pending | pendingPair
+  | disposition | operation | window | opening | countKey | deviceAssignment | pending | pendingPair
   | record (op : SafeVote.Format2.RecordCommand.Op)
   | close (op : SafeVote.Format2.CloseCommand.Operation)
   | sum (op : SafeVote.Format2.SumCommand.Operation)
@@ -54,6 +55,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | IO.println "refuse invalid-arguments"; return 1
   let limit := match kind with
     | .setup _ => SetupCommand.maxBytes
+    | .deviceAssignment => DeviceAssignment.maxBytes
     | .countKey => CountKey.maxBytes
     | .record _ => RecordCommand.maxBytes
     | .close op => CloseCommand.limit op
@@ -73,6 +75,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
   let evidence ← readRequest input limit
   let result := match kind with
     | .setup op => SetupCommand.check op mode definitionPin electionCode evidence
+    | .deviceAssignment => DeviceAssignment.check mode definitionPin electionCode evidence
     | .countKey => CountKey.check mode definitionPin electionCode evidence
     | .record op => RecordCommand.check op mode electionCode evidence
     | .close op => CloseCommand.check op mode definitionPin electionCode evidence
@@ -124,6 +127,10 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
       match ClockCommand.decideTime (← readRequest input ClockCommand.limit) with
       | .ok message => IO.println message; return 0
       | .error reason => IO.println ("refuse " ++ reason); return 1
+    if op == "check-device-assignment" then
+      let ["test", _, _] := rest
+        | IO.println "refuse invalid-arguments"; return 1
+      return ← verify input rest .deviceAssignment
     if op == "device-signing-input" then
       let ["test", pin] := rest
         | IO.println "refuse invalid-arguments"; return 1

@@ -5,22 +5,141 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
 import { openTestDevice } from "../remote/format2/device.ts";
 import {
   freshTestProposal,
   prepareTestRoll,
   type ExternalEnrollment,
+  type TestRoll,
 } from "../remote/format2/enrollment.ts";
 import { prepareEnrollment } from "../remote/format2/enrollment-proof.ts";
 import { createProposalSlot } from "../remote/format2/proposal.ts";
-import { verifyHead } from "../remote/format2/recording.ts";
-import { provisionTestElection } from "../remote/format2/setup.ts";
+import {
+  checkDeviceAssignment,
+  checkReissue,
+  frame,
+  proposeReissue,
+  verifyHead,
+} from "../remote/format2/recording.ts";
+import { provisionTestElection, type PublicElection } from "../remote/format2/setup.ts";
 import { createTestSigner } from "../remote/format2/signing.ts";
 import { openApprovalStore } from "../remote/organizer/approval-store.ts";
 import { bindProposal } from "../remote/organizer/proposal.ts";
 import { item } from "./helpers.ts";
+import { badWitness } from "./pending-fixture.ts";
 import { encode } from "./reference/cbor.ts";
+
+async function checkAssignments(election: PublicElection, roll: TestRoll) {
+  const { pins, history, primary, second, replacement, reissue, operators } = election;
+  const { handle, credential } = second;
+  const key = roll.second.publicKey;
+  const check = (evidence: Buffer, account: typeof second, deviceKey: Buffer) =>
+    checkDeviceAssignment(pins, evidence, account.handle, account.credential, deviceKey);
+  await check(history, primary, roll.primary.publicKey);
+  await check(history, second, key);
+  await assert.rejects(check(history, second, roll.primary.publicKey), {
+    message: "ballot.credential",
+  });
+  await assert.rejects(check(history, { ...primary, credential }, key), {
+    message: "row.body-digest",
+  });
+  await assert.rejects(check(history, { ...second, handle: Buffer.alloc(32) }, key), {
+    message: "ballot.handle",
+  });
+  await assert.rejects(check(badWitness(history), second, key), { message: "log.signature" });
+  await assert.rejects(
+    checkDeviceAssignment({ ...pins, definition: pins.election }, history, handle, credential, key),
+    { message: "row.body-digest" },
+  );
+  await assert.rejects(
+    checkDeviceAssignment({ ...pins, election: pins.definition }, history, handle, credential, key),
+    { message: "lock.code" },
+  );
+
+  // A genuine witnessed reissue makes the new key current. It still cannot
+  // be presented as the original key, even before the first ballot.
+  const proposal = await proposeReissue(pins, history, reissue, replacement.credential);
+  const note = Buffer.from(await operators.witness(proposal.checkpoint));
+  const changed = await checkReissue(pins, history, reissue, replacement.credential, note);
+  assert.equal(changed.handle, primary.handle.toString("hex"));
+  assert.deepEqual(replacement.handle, primary.handle);
+  await check(changed.history, second, key);
+  await assert.rejects(check(changed.history, replacement, roll.replacement.publicKey), {
+    message: "ballot.replacement",
+  });
+  await assert.rejects(check(changed.history, primary, roll.primary.publicKey), {
+    message: "row.body-digest",
+  });
+
+  // Sign the reverse change with the same two authorities. The original
+  // bytes now match the current credential again, but the history is A→B→A.
+  const statement = [
+    primary.handle,
+    Buffer.from(changed.newCredential, "hex"),
+    Buffer.from(changed.oldCredential, "hex"),
+    "void-earlier",
+    "lost",
+  ];
+  const limits = { depth: 16, size: 1 << 20 };
+  const request = encode(limits, [Buffer.from(pins.election, "hex"), "roll-amend", 1n, statement]);
+  assert(request.ok);
+  const message = Buffer.concat([Buffer.from("sv2/id\0"), request.bytes]);
+  const signatures = await Promise.all(
+    [authorities.issuer, authorities.reviewer].map(({ row }) =>
+      row.sign("roll-amend", message, pins.election),
+    ),
+  );
+  const body = encode(limits, [...statement, signatures]);
+  assert(body.ok);
+  const reverse = Buffer.from(body.bytes);
+  const restore = await proposeReissue(pins, changed.history, reverse, primary.credential);
+  const restored = await checkReissue(
+    pins,
+    changed.history,
+    reverse,
+    primary.credential,
+    Buffer.from(await operators.witness(restore.checkpoint)),
+  );
+  assert.equal(restored.newCredential, changed.oldCredential);
+  await assert.rejects(check(restored.history, primary, roll.primary.publicKey), {
+    message: "ballot.replacement",
+  });
+  await check(restored.history, second, key);
+
+  // Exercise the native framing directly, including checks the host can
+  // reject before launching the verifier.
+  function cli(input: Buffer, refusal?: string, mode = "test") {
+    const reply = runPublicVerifier(
+      ".lake/build/bin/safevote",
+      ["check-device-assignment", mode, pins.definition, pins.election],
+      input,
+    );
+    assert.ifError(reply.error);
+    assert.equal(reply.signal, null);
+    assert.equal(reply.stderr.length, 0);
+    assert.equal(reply.status, refusal ? 1 : 0);
+    assert.equal(
+      reply.stdout.toString(),
+      refusal ? "refuse " + refusal + "\n" : '{"check":"assigned"}\n',
+    );
+  }
+  const fields = [history, handle, credential, key].map((part) => frame(part));
+  const packet = Buffer.concat(fields);
+  cli(packet);
+  cli(packet, "invalid-arguments", "live");
+  cli(packet.subarray(0, -1), "invalid-wire");
+  cli(Buffer.concat([packet, Buffer.of(0)]), "invalid-wire");
+  for (const [i, limit] of [16 * 1024 * 1024, 32, 1024 * 1024, 2049].entries()) {
+    cli(Buffer.concat(fields.with(i, Buffer.alloc(4))), "invalid-wire");
+    const tooLong = Buffer.alloc(4);
+    tooLong.writeUInt32BE(limit + 1);
+    cli(Buffer.concat(fields.with(i, tooLong)), "limits.exceeded");
+  }
+  cli(Buffer.concat(fields.with(1, frame(handle.subarray(1)))), "invalid-wire");
+  cli(Buffer.concat(fields.with(3, frame(key.subarray(1)))), "invalid-wire");
+}
 
 const authorities = createTestAuthorities();
 const issuer = "https://organizer.example";
@@ -96,6 +215,7 @@ try {
       ]);
       assert(credential.ok && second.credential.equals(credential.bytes));
       assert(roll.second.publicKey.equals(holder.publicKey));
+      await checkAssignments(election, roll);
       await assert.rejects(roll.second.bind(approved.code, second.handle), /external-device/);
       await assert.rejects(roll.second.sign(Buffer.of(1)), /external-device/);
       await assert.rejects(roll.second.enroll(approved, Buffer.of(1)), /external-device/);

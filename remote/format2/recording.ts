@@ -43,7 +43,7 @@ export function frame(data: Uint8Array, maximum: number = limit): Buffer {
   n.writeUInt32BE(data.length);
   return Buffer.concat([n, data]);
 }
-async function run(pins: Pins | undefined, operation: string, input: Buffer): Promise<Fields> {
+async function runLine(pins: Pins | undefined, operation: string, input: Buffer): Promise<string> {
   if (
     ![
       "clock-decision",
@@ -74,13 +74,7 @@ async function run(pins: Pins | undefined, operation: string, input: Buffer): Pr
           else failed();
           return;
         }
-        try {
-          const result: unknown = JSON.parse(stdout);
-          if (isFields(result)) resolve(result);
-          else failed();
-        } catch {
-          failed();
-        }
+        resolve(stdout);
       },
     );
     if (!proc.stdin) return failed();
@@ -88,6 +82,43 @@ async function run(pins: Pins | undefined, operation: string, input: Buffer): Pr
     proc.stdin.end(input);
   });
 }
+async function run(pins: Pins | undefined, operation: string, input: Buffer): Promise<Fields> {
+  const line = await runLine(pins, operation, input);
+  let result: unknown;
+  try {
+    result = JSON.parse(line);
+  } catch {
+    throw Error("verifier-failure");
+  }
+  if (!isFields(result)) throw Error("verifier-failure");
+  return result;
+}
+
+/** Lean checks the private assignment against the witnessed history and this device's key. */
+export async function checkDeviceAssignment(
+  pins: Pins,
+  evidence: Uint8Array,
+  handle: Uint8Array,
+  credential: Uint8Array,
+  publicKey: Uint8Array,
+): Promise<void> {
+  if (
+    !(handle instanceof Uint8Array) ||
+    handle.length !== 32 ||
+    !(publicKey instanceof Uint8Array) ||
+    publicKey.length !== 2049
+  )
+    throw Error("invalid-wire");
+  const input = Buffer.concat([
+    frame(evidence),
+    frame(handle),
+    frame(credential, 1048576),
+    frame(publicKey),
+  ]);
+  const line = await runLine(pins, "check-device-assignment", input);
+  if (line !== '{"check":"assigned"}\n') throw Error("verifier-failure");
+}
+
 /** Only public test-election evidence enters these operator commands. */
 export function sumReport(
   pins: Pins,

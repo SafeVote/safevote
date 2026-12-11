@@ -1,10 +1,10 @@
-// Identity lookup checks even the private fields it discards. It must work
-// without the browser retry store and return no credential or retry material.
+// The device needs the original credential and history before binding.
+// Verify the whole file without opening a retry slot or exposing its key.
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
 import { mock } from "node:test";
 import { privateAssignment } from "../scripts/dev/assignment.ts";
-import { readAssignmentIdentity } from "../ui/format2-voter/assignment.ts";
+import { readOriginalAssignmentInput } from "../ui/format2-voter/assignment.ts";
 import { itemsOf, parse } from "./helpers.ts";
 
 const pins = { definition: "01".repeat(32), election: "ab".repeat(32) };
@@ -14,11 +14,8 @@ const prior = { credential: Buffer.of(3), history: Buffer.of(4) };
 const initial = privateAssignment(pins, handle, current);
 const replacement = privateAssignment(pins, handle, current, prior);
 const code = (raw: Buffer) => hash("sha256", raw);
-function file(raw: Buffer) {
-  return new File([Uint8Array.from(raw)], "assignment.json");
-}
 function read(raw: Buffer, expected = code(raw)) {
-  return readAssignmentIdentity(file(raw), expected);
+  return readOriginalAssignmentInput(new File([Uint8Array.from(raw)], "assignment.json"), expected);
 }
 
 const original = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
@@ -33,31 +30,33 @@ Object.defineProperty(globalThis, "indexedDB", {
 const imported = mock.method(crypto.subtle, "importKey");
 const cleared = mock.method(Uint8Array.prototype, "fill");
 try {
-  const expected = { pins, handle: Uint8Array.from(handle) };
-  for (const raw of [initial, replacement]) assert.deepEqual(await read(raw), expected);
   // The pins and handle match, and each code authenticates its own file.
   // The original device must still decline the replacement before binding.
-  await assert.rejects(readAssignmentIdentity(file(replacement), code(replacement), "original"), {
-    message: "assignment",
+  await assert.rejects(read(replacement), { message: "assignment" });
+  assert.deepEqual(await read(initial), {
+    pins,
+    input: {
+      pin: Uint8Array.from(Buffer.from(pins.definition, "hex")),
+      code: Uint8Array.from(Buffer.from(pins.election, "hex")),
+      handle: Uint8Array.from(handle),
+      credential: Uint8Array.from(current.credential),
+      evidence: Uint8Array.from(current.history),
+    },
   });
-  assert.deepEqual(
-    await readAssignmentIdentity(file(initial), code(initial), "original"),
-    expected,
-  );
   await assert.rejects(read(replacement, code(initial)), /assignment-mismatch/);
   await assert.rejects(read(initial, "F".repeat(64)), /assignment-mismatch/);
 
   // Supply a matching digest for each malformed file to exercise the shared
   // parser, including the previous credential and the discarded retry key.
-  const fields = itemsOf(parse(replacement.toString()));
+  const fields = itemsOf(parse(initial.toString()));
   for (const values of [
     fields.with(1, "A".repeat(64)),
     fields.with(2, ""),
     fields.with(3, "ff"),
     fields.with(4, ""),
     fields.with(5, "::::"),
-    fields.with(6, null),
-    fields.with(7, null),
+    fields.with(6, "AQ=="),
+    fields.with(7, "Ag=="),
     fields.with(8, Buffer.alloc(31, 7).toString("base64")),
     fields.slice(0, 8),
   ])
@@ -67,13 +66,12 @@ try {
   assert.equal(imported.mock.callCount(), 0);
   assert.equal(accesses, 0);
   const erased = cleared.mock.calls.map((call) => call.result);
-  assert.deepEqual(
-    erased,
-    [32, 32, 32, 32, 31].map((length) => new Uint8Array(length)),
-  );
+  assert.deepEqual(erased, [new Uint8Array(32), new Uint8Array(32), new Uint8Array(31)]);
 } finally {
   mock.restoreAll();
   if (original) Object.defineProperty(globalThis, "indexedDB", original);
   else Reflect.deleteProperty(globalThis, "indexedDB");
 }
-console.log("Assignment identity checked the complete file without a retry key import or storage.");
+console.log(
+  "Original assignment supplied only the checked pins and ballot input without retry storage.",
+);

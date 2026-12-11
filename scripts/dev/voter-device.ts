@@ -5,7 +5,8 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { openTestDevice, type TestDevice } from "../../remote/format2/device.ts";
 import type { EnrollmentScope } from "../../remote/format2/enrollment-proof.ts";
-import { readAssignmentIdentity } from "../../ui/format2-voter/assignment.ts";
+import { checkDeviceAssignment } from "../../remote/format2/recording.ts";
+import { readOriginalAssignmentInput } from "../../ui/format2-voter/assignment.ts";
 import { answerEnrollment, enrollmentKey } from "./enrollment-files.ts";
 import { privateFolder, readRequestFile } from "./file-signer.ts";
 import { runHolderVote } from "./holder-vote.ts";
@@ -40,23 +41,28 @@ async function handoff(prompt: Prompt) {
   return { file, expected };
 }
 
-async function assignment(prompt: Prompt, scope: EnrollmentScope) {
+async function assignment(prompt: Prompt, scope: EnrollmentScope, publicKey: Uint8Array) {
   const { file, expected } = await handoff(prompt);
-  const { pins, handle } = await readAssignmentIdentity(file, expected, "original");
+  const { pins, input } = await readOriginalAssignmentInput(file, expected);
   if (pins.definition !== scope.definition || pins.election !== scope.code) throw Error();
-  return { file, expected, handle };
+  // Binding is permanent for this key. Authenticate its roster entry before
+  // asking for approval so a misdelivered file can be corrected in place.
+  await checkDeviceAssignment(pins, input.evidence, input.handle, input.credential, publicKey);
+  return { file, expected, handle: input.handle };
 }
 
 async function bind(device: TestDevice, scope: EnrollmentScope, prompt: Prompt) {
   for (;;) {
     try {
-      const { file, expected, handle } = await assignment(prompt, scope);
+      const { file, expected, handle } = await assignment(prompt, scope, device.publicKey);
       if ((await prompt("Type bind to approve")) !== "bind") continue;
       await device.bind(scope.code, handle);
       return { file, expected };
     } catch (error) {
       if (error === quit) throw error;
-      console.log("Assignment refused. Check the file, its separate code and the election.");
+      console.log(
+        "Assignment refused. Check that the file and its separate code belong to this key and election.",
+      );
     }
   }
 }

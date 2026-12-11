@@ -551,6 +551,14 @@ try {
     assert.deepEqual(ticket, { pin: definition, code: election, tracker, revision });
     return { tracker, receipt };
   }
+  // The organizer must decline even a real, readable ballot request.
+  async function refuseSecondSignature(path: string) {
+    send("second " + path);
+    assert.equal(
+      await expectLine(/^(The second voter signs|SHA-256|That device is not active)/),
+      "The second voter signs on their own device.",
+    );
+  }
   async function vote(role: "primary" | "replacement" | "second") {
     if (role !== "primary") send(role);
     const assignment =
@@ -574,13 +582,8 @@ try {
     assert.equal(dirname(assignment.path), folder);
     assert.equal(existsSync(ballotDatabase), !postgres);
     if (role === "second" && holder) {
-      // The organizer must decline even a real, readable ballot request.
-      // The second voter supplies the assignment only to their own terminal.
-      send("second " + join(cwd, "replacement request.bin"));
-      assert.equal(
-        await expectLine(/^(The second voter signs|SHA-256|That device is not active)/),
-        "The second voter signs on their own device.",
-      );
+      await refuseSecondSignature(join(cwd, "replacement request.bin"));
+      assert(assignment.code !== primaryAssignment.code);
       await holder.answer("Private assignment file", assignment.path);
       await holder.answer("Assignment code", assignment.code);
       await holder.answer("Type bind to approve", "bind");
@@ -596,7 +599,14 @@ try {
       await holder.expectExit();
       await expectRetained(11);
       const recorded = checkReceipt(receipt, 1);
-      holder.expectPrivate(definition, roll, election, assignment.code, recorded.tracker);
+      holder.expectPrivate(
+        definition,
+        roll,
+        election,
+        primaryAssignment.code,
+        assignment.code,
+        recorded.tracker,
+      );
       return recorded;
     }
     await voter.bringToFront();
@@ -610,6 +620,19 @@ try {
     const path = join(cwd, role + " request.bin");
     await (await download(voter, "request")).saveAs(path);
     const digest = createHash("sha256").update(readFileSync(path)).digest("hex");
+    if (role === "primary" && holder) {
+      // This exact file and code just opened the ballot in the browser.
+      // The credential is still current and unused, but belongs to someone
+      // else. Refuse before asking to use the holder's one-time binding.
+      await refuseSecondSignature(path);
+      await holder.answer("Private assignment file", assignment.path);
+      await holder.answer("Assignment code", assignment.code);
+      const reply = await holder.lines.next();
+      assert(
+        !reply.done && reply.value.startsWith("Assignment refused."),
+        "another voter's assignment must be refused before bind approval",
+      );
+    }
     send(role + " " + path);
     assert.equal(await valueAfter("SHA-256"), digest);
     await expectLine(/type sign to approve/i);

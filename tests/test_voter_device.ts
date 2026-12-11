@@ -18,11 +18,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { prepareEnrollment, verifyEnrollment } from "../remote/format2/enrollment-proof.ts";
+import { createTestAuthorities } from "../remote/format2/authorities.ts";
+import { freshTestProposal } from "../remote/format2/enrollment.ts";
+import { beginEnrollment } from "../remote/format2/enrollment-proof.ts";
+import { checkReissue, proposeReissue } from "../remote/format2/recording.ts";
+import { enrollmentScope, provisionTestElection } from "../remote/format2/setup.ts";
 import { createTestSigner } from "../remote/format2/signing.ts";
 import { privateAssignment } from "../scripts/dev/assignment.ts";
 import { holderTerminal, type HolderBallot } from "../scripts/dev/holder-terminal.ts";
 import { item } from "./helpers.ts";
+
 const script = fileURLToPath(new URL("../scripts/dev/voter-device.ts", import.meta.url));
 const root = mkdtempSync(join(tmpdir(), "sv-holder-"));
 const folder = join(root, "out");
@@ -82,12 +87,18 @@ async function exercise(mode: "cancel" | "invalid" | "recover") {
     await prompt("Public key SHA-256 " + hash("sha256", pk));
     assert.match(await read(), /^Use independently confirmed codes/);
 
-    const scope = { definition: pin(), roll: pin(), code: pin() };
-    const challenge = randomBytes(32);
+    const authorities = createTestAuthorities();
+    const proposal = freshTestProposal();
     const others = Array.from({ length: 4 }, () => createTestSigner("row"));
     const keys = others.map((key, i) => (i === 2 ? pk : key.publicKey));
-    const messages = await prepareEnrollment(scope, challenge, keys);
-    const digest = hash("sha256", item(messages, 2));
+    const scope = await enrollmentScope(proposal, authorities, keys);
+    let challenge: Buffer | undefined;
+    const enrollment = await beginEnrollment(scope, keys, (_, bytes) => {
+      challenge = bytes;
+      return true;
+    });
+    assert(challenge);
+    const digest = hash("sha256", item(enrollment.messages, 2));
     const requestBytes = Buffer.concat([challenge, ...keys]);
     writeFileSync(path, requestBytes);
     async function enroll(expected: string, approval: string) {
@@ -107,18 +118,16 @@ async function exercise(mode: "cancel" | "invalid" | "recover") {
     const proof = readFileSync(proofPath);
     assert.equal(proof.length, 3437);
     assert.equal(proof.toString("hex", 0, 32), digest);
-    await verifyEnrollment(
-      scope,
-      challenge,
-      keys,
+    const roll = await enrollment.complete(
       others.map((key, i) =>
-        i === 2 ? proof.subarray(32) : key.sign("enrollment", item(messages, i)),
+        i === 2 ? proof.subarray(32) : key.sign("enrollment", item(enrollment.messages, i)),
       ),
     );
 
-    const pins = { definition: scope.definition, election: scope.code };
-    const handle = randomBytes(32);
-    const current = { credential: Buffer.of(2), history: Buffer.of(1) };
+    const { pins, history, primary, second, replacement, reissue, operators } =
+      await provisionTestElection(roll, authorities, proposal);
+    const { handle } = second;
+    const current = { credential: second.credential, history };
     const valid = privateAssignment(pins, handle, current);
     async function assign(bytes: Buffer, code = hash("sha256", bytes)) {
       writeFileSync(path, bytes);
@@ -130,6 +139,28 @@ async function exercise(mode: "cancel" | "invalid" | "recover") {
     for (const field of ["definition", "election"]) {
       await assign(privateAssignment({ ...pins, [field]: pin() }, handle, current));
       assert.match(await read(), /^Assignment refused\./);
+    }
+    // All these files have the approved pins and their own correct code.
+    // Even a valid registration for another voter cannot consume this key's
+    // one binding. The real second-voter file must still work afterwards.
+    const first = { credential: primary.credential, history };
+    const change = await proposeReissue(pins, history, reissue, replacement.credential);
+    const note = Buffer.from(await operators.witness(change.checkpoint));
+    const updated = await checkReissue(pins, history, reissue, replacement.credential, note);
+    const rejected = {
+      dummy: privateAssignment(pins, handle, { credential: Buffer.of(2), history: Buffer.of(1) }),
+      otherDevice: privateAssignment(pins, primary.handle, first),
+      wrongHandle: privateAssignment(pins, primary.handle, current),
+      replacement: privateAssignment(
+        pins,
+        primary.handle,
+        { credential: replacement.credential, history: updated.history },
+        first,
+      ),
+    };
+    for (const [kind, other] of Object.entries(rejected)) {
+      await assign(other);
+      assert.match(await read(), /^Assignment refused\./, kind);
     }
     await assign(valid);
     await prompt("Type bind to approve", "no");

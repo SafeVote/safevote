@@ -68,6 +68,21 @@ A digest or code is 64 lowercase hex digits. For the first two rows Lean derives
 
 Success prints one LF-terminated line `ok REPRESENTATIVE ML_CONTEXT SLH_CONTEXT`. Each field is lowercase hex except that the last is `-` for a two-component signature. Every component signs the same representative. The [host](../../remote/format2/composite.ts) uses the returned contexts for ML-DSA and, for records, SLH-DSA. P-384 uses SHA-384 and fixed-width signatures. A refusal or a malformed reply stops signing. The host still restricts each individual key to its assigned operations. Acceptance of a well-formed statement alone gives no authority to sign it.
 
+## Check an original device assignment
+
+The [voter terminal](../organizer.md#let-the-second-voter-hold-the-signing-key) checks the complete assignment against its separate digest and the approved election before it commits the device to a handle. It passes four length-prefixed frames to `safevote check-device-assignment test PIN CODE` on standard input. Each length is an unsigned 32-bit big-endian byte count.
+
+| Frame in order | Size |
+| --- | --- |
+| [Witnessed voting history](admission-wire.md) | Up to 16 MiB |
+| Voter handle | 32 bytes |
+| Credential body | Up to 1 MiB |
+| Local device public key | 2,049 bytes |
+
+Lean verifies the history under both pins and checks [authorization](../../SafeVote/Format2/AuthenticatedDraft.lean) for this handle and credential at that point. It requires the original registration, an unchanged credential for that voter and the device’s own key. Changes to another voter’s credential may appear in the history. Success returns `{"check":"assigned"}`. A refusal leaves the device available for another attempt with the correct assignment.
+
+This check applies to enrollment. Before signing, the voter terminal checks the history again against the ballot the voter reviewed. Independent evidence of the latest checkpoint remains an [open requirement](../open-work.md#interfaces).
+
 ## Prepare a test device ballot signature
 
 After enrollment the [test roll](../../remote/format2/enrollment.ts) activates each signing device once with the enrolled election code and a 32-byte handle from the approved proposal. The primary device and its replacement use the first registration’s handle with different keys. The other participating device uses the third registration’s handle. The nonvoting device closes after enrollment.
