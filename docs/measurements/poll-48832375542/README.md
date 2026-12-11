@@ -21,11 +21,9 @@ The separately scheduled runners used different binaries. The repeat recorded
 These aggregate samples cannot attribute the memory increase to a particular
 journal wait.
 
-**PostgreSQL remains open.** During the scheduled arrivals, the service
-returned HTTP 500 where the driver expected a conflict response. The driver
-stopped and retained no complete PostgreSQL measurement. The status alone
-does not establish the cause. Repeat both stores under the same quota after
-resolving the error. Keep the original failure visible in [ARITH-10](../../open-work.md#arith-10).
+**PostgreSQL.** The cast scheduled in the last of 24 slots returned HTTP 500. The job log identifies the failing cast by its index in the [arrival schedule](https://github.com/SafeVote/safevote/blob/74ae1a0eb59ed9bfd3113975c8a4fc6fcedaf651ba53f540b03b859518213180/tests/measure-poll.ts#L204-L208). The job retained only the SQLite report. Its log does not identify the underlying PostgreSQL or service exception.
+
+On that same source revision, two valid ballots submitted against one head reproduce the 500. A second cast can obtain the database connection after the winner commits but before its independent acknowledgement. It then sees two different heads and reports a custody mismatch. The writer now finishes the acknowledgement before checking the waiting cast. The regression observes `409 stale-head`, verifies the winner's tracker and reads back the acknowledged history. Run `./deploy/test-postgres.sh deploy/postgres/test-custody-dispatch.ts` to check both the race and the separate case where a genuinely interrupted acknowledgement must block voting. [Regression](../../../deploy/postgres/test-custody-dispatch.ts) · [Matched Linux runs](../poll-48846617756/README.md)
 
 To check the retained artifact, run
 `node tests/check-poll-load.ts sqlite 24-arrivals-2s < docs/measurements/poll-48832375542/sqlite.json`.

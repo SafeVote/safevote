@@ -333,6 +333,24 @@ export function custodyDispatch(
   const { writer, authority } = binding;
   const bound = { writer, authority };
 
+  // A winner commits the primary, then takes the same row lock again to
+  // acknowledge it in custody. Queue the writer's short storage operations
+  // across that pair. Ballot checking and signing still run outside the queue.
+  let nextStorage = Promise.resolve();
+  function ordered(store: Persistence): Persistence {
+    return {
+      atomic(fn, retainClock) {
+        const result = nextStorage.then(() => store.atomic(fn, retainClock));
+        nextStorage = result.then(
+          () => undefined,
+          () => undefined,
+        );
+        return result;
+      },
+      close: () => store.close(),
+    };
+  }
+
   function snapshot() {
     checkCustodyId(id, bound);
     const state = authority.snapshot();
@@ -475,7 +493,7 @@ export function custodyDispatch(
   // record under the primary lock. A stopped or frozen poll needs a separate
   // recovery procedure. Scheduled polls also need the existing clock copy.
   function protect(db: Persistence, clockReady: boolean): Persistence {
-    return {
+    return ordered({
       async atomic<T>(fn: (tx: Transaction) => Promise<T>): Promise<T> {
         if (!clockReady) throw Error("custody-unsupported");
         const outcome = await db.atomic(async (tx) => {
@@ -549,7 +567,7 @@ export function custodyDispatch(
         return outcome.value;
       },
       close: () => db.close(),
-    };
+    });
   }
 
   // Replaying a receipt never writes custody. For an older receipt prove
@@ -576,8 +594,8 @@ export function custodyDispatch(
     reservationId: id,
     binding: bound,
     protect,
-    inspect,
-    freeze,
+    inspect: (db, prefix) => inspect(ordered(db), prefix),
+    freeze: (db, expected, prefix, retain) => freeze(ordered(db), expected, prefix, retain),
     retainedNote,
     signing,
     replay,

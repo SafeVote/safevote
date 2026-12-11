@@ -39,7 +39,7 @@ The following cells show sample count and min–max poll cgroup memory in MiB. E
 | Retained winner to acknowledgment | 2 (74.21–74.59) | 1 (64.02) | 3 (58.47–65.95) | 5 (69.67–80.73) |
 | Read crossed a phase boundary | 2 (67.96–107.64) | 0 | 1 (68.39) | 0 |
 
-The lifetime cgroup peak rose by 20.44 MiB on SQLite and 39.47 MiB on PostgreSQL with parallel preparation. The sampled maximum while the reservation waited for the note fell on both stores. The lifetime peak has no journal timestamp. Discrete samples can miss brief peaks, and child RSS can include shared pages. These observations do not identify the incremental memory charged to a single child or how much memory it used at every instant of its wait. This is one pair per store, with fresh election keys and ballots in each arm. The earlier PostgreSQL HTTP 500 still has no established cause or targeted regression. [Earlier run](../poll-48832375542/README.md)
+The lifetime cgroup peak rose by 20.44 MiB on SQLite and 39.47 MiB on PostgreSQL with parallel preparation. The sampled maximum while the reservation waited for the note fell on both stores. The lifetime peak has no journal timestamp. Discrete samples can miss brief peaks, and child RSS can include shared pages. These observations do not identify the incremental memory charged to a single child or how much memory it used at every instant of its wait. This is one pair per store, with fresh election keys and ballots in each arm. A [later regression](../poll-48832375542/README.md) reproduced a PostgreSQL HTTP 500 on the earlier revision when a second cast arrived during acknowledgement.
 
 ## Environment and recheck
 

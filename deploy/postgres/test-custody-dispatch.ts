@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { failure } from "../../remote/format2/routes.ts";
 import { verifyHead } from "../../remote/format2/recording.ts";
 import {
   checkCustody,
@@ -13,6 +14,8 @@ import { withRetention } from "../../remote/format2/retained-store.ts";
 import { openPrefix } from "../../remote/format2/prefix.ts";
 import { encodeDelta } from "../../remote/format2/prefix-delta.ts";
 import { openSqliteCustody } from "../../remote/format2/sqlite-custody.ts";
+import { revisionInputs, revisionPackets } from "../../specs/mbt/revision-rival-runner.ts";
+import { item } from "../../tests/helpers.ts";
 import { checkWinnerRestart } from "../../tests/custody-winner.ts";
 import { grantFormat2, openPostgresRecordingStore as open } from "./format2.ts";
 import {
@@ -35,6 +38,55 @@ import {
 const initial = { ...(await verifyHead(pins, before)), history: before };
 const owner = connect("sv_owner");
 const mismatch = /custody-mismatch/;
+
+async function concurrentCast() {
+  const writer = "sv_during_ack";
+  const fields = revisionInputs();
+  const { pins: scope, initial: opening, a, b } = revisionPackets(fields, item(fields, 35));
+  const head = { ...(await verifyHead(scope, opening)), history: opening };
+  const pool = connect(writer);
+  const path = join(socket, writer);
+  const prefix = await openPrefix(path + "-prefix.sqlite", scope, opening);
+  const authority = openSqliteCustody(path + "-custody.sqlite", scope, { writer, head });
+  let startRival: (() => void) | undefined;
+  const raw = await open(pool, scope, opening, {
+    writer,
+    authority: {
+      ...authority,
+      change(prior, action) {
+        const saved = authority.change(prior, action);
+        if (action.kind === "retain") startRival?.();
+        return saved;
+      },
+    },
+  });
+  const store = withRetention(raw, scope, prefix);
+  try {
+    let rival: Promise<string> | undefined;
+    startRival = () => {
+      // Both signed packets are valid at the same head. Queue the rival cast
+      // while the winner holds the single PostgreSQL connection for COMMIT.
+      rival = store.record(head, b.submission, unexpected).then(
+        () => "accepted",
+        (error: unknown) => {
+          const result = failure("/api/cast", error);
+          return `${result.status} ${result.message}`;
+        },
+      );
+    };
+    const winner = await store.record(head, a.submission, signed(item(fields, 6)));
+    assert.equal(winner.tracker, a.tracker);
+    assert(rival);
+    assert.equal(await rival, "409 stale-head");
+    assert.equal(authority.snapshot().pending, null);
+    assert((await store.head()).history.equals(winner.history));
+  } finally {
+    store.close();
+    prefix.close();
+    authority.close();
+    await pool.end();
+  }
+}
 
 async function exercise(mode: "interrupted" | "fenced" | "unacknowledged") {
   const writer = "sv_" + mode;
@@ -262,6 +314,9 @@ async function ordinary() {
 
 try {
   await install(owner, "sv_interrupted", "sv_fenced", "sv_unacknowledged", "sv_ordinary");
+  await owner.query("CREATE ROLE sv_during_ack LOGIN");
+  await grantFormat2(owner, "sv_during_ack", "guarded");
+  await concurrentCast();
   await exercise("interrupted");
   await exercise("fenced");
   await exercise("unacknowledged");
