@@ -51,6 +51,12 @@ class VeilRunTests(unittest.TestCase):
         kit_veil_run.run(self.source, self.kit, self.work, self.env)
 
     def test_isolated_install_then_check(self):
+        self.exercise(full=False)
+
+    def test_full_suite_uses_the_unfiltered_driver(self):
+        self.exercise(full=True)
+
+    def exercise(self, full):
         calls = []
 
         def launch(argv, *, cwd, env, check):
@@ -88,12 +94,13 @@ class VeilRunTests(unittest.TestCase):
                     self.marker.write_bytes(b"b0f604950251c79d")
                 else:
                     self.assertEqual(cwd, self.source)
-                    self.assertEqual(argv[1:], [self.specs / "check.ts", "verify", "clock-retention", "step"])
+                    tail = [] if full else ["clock-retention", "step"]
+                    self.assertEqual(argv[1:], [self.specs / "check.ts", "verify", *tail])
             calls.append(argv)
 
         before = self.env.copy()
         with patch("subprocess.run", side_effect=launch):
-            self.start()
+            kit_veil_run.run(self.source, self.kit, self.work, self.env, full=full)
         self.assertEqual(len(calls), 3)
         self.assertEqual(self.env, before)
 

@@ -65,7 +65,10 @@ def arguments(argv):
         if name in ("mirror", "build", "reproduce"):
             cmd.add_argument("--output", type=Path, required=True)
         if name in ("build", "reproduce"):
-            cmd.add_argument("--checks", action="store_true", help="also replay Lean proofs, Quint simulations and the clock model when Veil is included")
+            cmd.add_argument("--checks", action="store_true",
+                             help="also replay Lean proofs, Quint simulations and the clock model when Veil is included")
+            cmd.add_argument("--models", action="store_true",
+                             help="include --checks, independent kernel replay and all model checks (requires a Veil kit)")
     args = parser.parse_args(argv)
     if getattr(args, "digest", None) is not None and not re.fullmatch("[0-9a-f]{64}", args.digest):
         parser.error("--digest must be a lowercase SHA-256 digest")
@@ -105,7 +108,8 @@ def main(argv):
     else:
         if os.path.lexists(args.output):
             raise ValueError("the output directory must not already exist")
-        kit_build.run(kit, digest, args.output.resolve(), args.checks, args.command == "reproduce")
+        kit_build.run(kit, digest, args.output.resolve(), args.checks, args.command == "reproduce",
+                      models=args.models)
 
 
 if __name__ == "__main__":

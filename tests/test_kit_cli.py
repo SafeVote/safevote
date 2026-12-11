@@ -168,6 +168,29 @@ class KitCliTests(unittest.TestCase):
         self.assertEqual(options["cwd"], "/")
         self.assertTrue(options["check"])
 
+    def test_full_model_selection_crosses_the_sandbox(self):
+        for action in ("build", "reproduce"):
+            with self.subTest(command=action), patch("shutil.which", return_value=sys.executable), \
+                    patch.object(worker, "isolated_command", return_value=["isolate"]), \
+                    patch.object(subprocess, "run") as launch:
+                self.invoke(action, "--digest", self.pin, "--output", self.output, "--models")
+                self.assertEqual(launch.call_args.args[0][-2:], ["models", str(int(action == "reproduce"))])
+
+    def test_full_models_reject_core_only_kit_before_bootstrap(self):
+        with patch.dict(os.environ), patch.object(tempfile, "tempdir", None), \
+                patch.object(os, "umask"), patch.object(worker, "check", return_value=(self.root, COMMIT)), \
+                patch.object(cli.kit_toolchain, "prepare") as prepare:
+            with self.assertRaisesRegex(ValueError, "SAFEVOTE_KIT_VEIL_PACKAGES"):
+                worker.build(self.kit, self.pin, self.output, False, False, models=True)
+            prepare.assert_not_called()
+
+    def test_unknown_worker_mode_cannot_skip_checks(self):
+        argv = [str(SCRIPT), str(self.kit), self.pin, str(self.output), "model", "0"]
+        with patch.object(sys, "argv", argv), patch.object(worker, "build") as build:
+            with self.assertRaisesRegex(ValueError, "worker mode"):
+                worker.main()
+            build.assert_not_called()
+
     def test_linux_worker_refuses_nonisolated_start(self):
         argv = [str(SCRIPT), str(self.kit), self.pin, str(self.output), "0", "0"]
         with patch.object(sys, "argv", argv), patch("platform.system", return_value="Linux"), \
@@ -178,7 +201,7 @@ class KitCliTests(unittest.TestCase):
             self.assertFalse(self.output.exists())
 
     def test_failed_comparison_does_not_publish(self):
-        def fixture(kit, digest, folder, checks, second):
+        def fixture(kit, digest, folder, checks, second, *, models=False):
             folder.mkdir(parents=True)
             manifest = folder / "manifest.json"
             manifest.write_text("second" if second else "first")
@@ -227,6 +250,12 @@ class KitCliTests(unittest.TestCase):
         validate.assert_not_called()
 
     def test_reproduce_uses_two_fresh_trees_and_compares_before_publication(self):
+        self.reproduce("1")
+
+    def test_full_models_run_only_on_first_build(self):
+        self.reproduce("models")
+
+    def reproduce(self, mode):
         # Run the child entry point in this process, restoring every process-wide change.
         enter = self.stack.enter_context
         enter(patch.dict(os.environ, {"PATH": "/bootstrap"}, clear=True))
@@ -236,7 +265,7 @@ class KitCliTests(unittest.TestCase):
         self.kit = self.root / "kit-with-veil"
         (self.kit / "veil").mkdir(parents=True)
         self.pin = cli.kit_inventory.write(self.kit, COMMIT)
-        enter(patch.object(sys, "argv", [str(SCRIPT), str(self.kit), self.pin, str(self.output), "1", "1"]))
+        enter(patch.object(sys, "argv", [str(SCRIPT), str(self.kit), self.pin, str(self.output), mode, "1"]))
         source_checks = enter(patch.object(cli.kit_source, "verify", return_value=COMMIT))
         enter(redirect_stdout(io.StringIO()))
         validate = enter(patch.object(worker.kit_manifest, "verify"))
@@ -293,6 +322,7 @@ class KitCliTests(unittest.TestCase):
                 self.assertIn("verify", command)
                 self.assertEqual("proofs" in command, len(trees) == 1)
                 self.assertEqual("spec" in command, len(trees) == 1)
+                self.assertEqual("independent-kernel" in command, mode == "models" and len(trees) == 1)
                 report = {"commit": COMMIT, "files": {"web": [], "native": [], "verifier": []}}
                 (cwd / "build").mkdir()
                 (cwd / "build/manifest.json").write_text(json.dumps(report))
@@ -304,7 +334,8 @@ class KitCliTests(unittest.TestCase):
         worker.main()
         self.assertEqual(run.call_count, 3)
         model.assert_called_once_with(trees[0], self.kit, trees[0].parent,
-                                      {"CURL": "pinned-adapter", "npm_config_cache": "model-cache"})
+                                      {"CURL": "pinned-adapter", "npm_config_cache": "model-cache"},
+                                      full=mode == "models")
         self.assertEqual(len(set(trees)), 2)
         self.assertEqual([call.kwargs["built"] for call in source_checks.call_args_list
                           if "built" in call.kwargs], trees)

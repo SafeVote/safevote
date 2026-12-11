@@ -47,7 +47,7 @@ def native_inputs(prefix: Path) -> kit_manifest.NativeInputs:
     return kit_manifest.NativeInputs(clang.strip().partition("\n")[0], runtime)
 
 
-def build(kit: Path, digest: str, output: Path, checks: bool, second: bool):
+def build(kit: Path, digest: str, output: Path, checks: bool, second: bool, *, models: bool = False):
     output.mkdir(mode=0o700, parents=True)
     home, tmp = output / "home", output / "tmp"
     home.mkdir()
@@ -64,6 +64,8 @@ def build(kit: Path, digest: str, output: Path, checks: bool, second: bool):
                       npm_config_globalconfig=str(home / "global-npmrc"))
     tempfile.tempdir = str(tmp)
     source, commit = check(kit, digest, output)
+    if models and not (kit / "veil").is_dir():
+        raise ValueError("--models requires a release kit collected with SAFEVOTE_KIT_VEIL_PACKAGES")
     tools = kit_toolchain.prepare(source, kit, output)
     os.environ.update(tools)
     native = native_inputs(Path(tools["LAKE"]).parent.parent)
@@ -74,11 +76,13 @@ def build(kit: Path, digest: str, output: Path, checks: bool, second: bool):
     model_env.update(kit_widgets.prepare(source, kit, output))
     print(f"Building {commit} offline in {source}", flush=True)
     targets = ["manifest", "verify"]
-    if checks:
+    if checks or models:
         targets.extend(["proofs", "spec"])
+    if models:
+        targets.append("independent-kernel")
     subprocess.run(["make", *targets, "COMMIT=" + commit], cwd=source, check=True)
-    if checks and (kit / "veil").is_dir():
-        kit_veil_run.run(source, kit, output, model_env)
+    if (checks or models) and (kit / "veil").is_dir():
+        kit_veil_run.run(source, kit, output, model_env, full=models)
     if kit_source.verify(output, kit, built=source) != commit:
         raise ValueError("source commit changed during build")
     manifest = source / "build/manifest.json"
@@ -103,7 +107,7 @@ def isolated_linux():
     return {line.split(":", 1)[0].strip() for line in interfaces} == {"lo"}
 
 
-def run(kit: Path, digest: str, output: Path, checks: bool, twice: bool):
+def run(kit: Path, digest: str, output: Path, checks: bool, twice: bool, *, models: bool = False):
     if output.is_relative_to(kit) or any(p.exists() and p.samefile(kit) for p in output.parents):
         raise ValueError("choose a fresh output directory outside the kit")
     zstd = shutil.which("zstd")
@@ -115,21 +119,24 @@ def run(kit: Path, digest: str, output: Path, checks: bool, twice: bool):
         (Path(tools) / "zstd").symlink_to(Path(zstd).resolve())
         env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin:" + tools}
         command = isolated_command() + [sys.executable, "-IB", str(Path(__file__).resolve()),
-                                        str(kit), digest, str(output), str(int(checks)), str(int(twice))]
+                                        str(kit), digest, str(output), "models" if models else str(int(checks)), str(int(twice))]
         subprocess.run(command, cwd="/", env=env, check=True)
 
 
 def main():
-    kit, digest, output, checks, twice = sys.argv[1:]
+    kit, digest, output, mode, twice = sys.argv[1:]
+    if mode not in ("0", "1", "models") or twice not in ("0", "1"):
+        raise ValueError("invalid offline worker mode")
     if platform.system() == "Linux" and not isolated_linux():
         raise ValueError("expected an isolated network namespace with loopback only")
     bootstrap_path = os.environ["PATH"]
     folder = Path(output)
+    if twice == "1":
+        folder.mkdir(mode=0o700, parents=True)
+    first = build(Path(kit), digest, folder / "first" if twice == "1" else folder,
+                  mode != "0", False, models=mode == "models")
     if twice == "0":
-        build(Path(kit), digest, folder, checks == "1", False)
         return
-    folder.mkdir(mode=0o700, parents=True)
-    first = build(Path(kit), digest, folder / "first", checks == "1", False)
     # Each build gets a fresh toolchain, Git object stores and npm cache.
     os.environ.clear()
     os.environ["PATH"] = bootstrap_path

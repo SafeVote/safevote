@@ -1,4 +1,4 @@
-"""Run one real Quint/Veil check inside the already network-isolated kit worker."""
+"""Run the Quint/Veil checks inside the network-isolated kit worker."""
 import hashlib
 import os
 from pathlib import Path
@@ -14,7 +14,7 @@ def _digest(workspace, names):
     return digest.hexdigest()
 
 
-def run(source: Path, kit: Path, work: Path, env: dict[str, str]) -> None:
+def run(source: Path, kit: Path, work: Path, env: dict[str, str], *, full: bool = False) -> None:
     source, work = source.resolve(strict=True), work.resolve(strict=True)
     workspace = work / "veil"
     tools = work / "toolchain"
@@ -83,5 +83,7 @@ def run(source: Path, kit: Path, work: Path, env: dict[str, str]) -> None:
                    cwd=specs, env=child, check=True)
     if marker.is_symlink() or not marker.is_file() or marker.read_bytes() != expected[:16].encode():
         raise ValueError("Quint did not finish the expected Veil build")
-    subprocess.run([node / "node", specs / "check.ts", "verify", "clock-retention", "step"],
+    # The unfiltered driver includes all groups and the general witness proof.
+    selection = [] if full else ["clock-retention", "step"]
+    subprocess.run([node / "node", specs / "check.ts", "verify", *selection],
                    cwd=source, env=child, check=True)

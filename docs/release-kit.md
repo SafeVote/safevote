@@ -80,7 +80,7 @@ The optional profile installs [Lean 4.35.0](../scripts/kit_veil_lean.sha256) in 
 
 The [widget collector](../scripts/kit_widgets.py) reads both npm lockfiles from the pinned Git trees. It checks package identities and integrity, then seeds the isolated offline cache. Preserve the tracked Lake traces for the lockfiles. Collection and offline verification check all 436 distinct archives, including optional platform packages. Three pinned Rollup archives repeat a member with a redundant path component. Both copies must agree byte for byte. One pinned OpenBSD binary has its own size allowance. These exceptions apply only to the exact reviewed archives.
 
-With this profile, `--checks` also [builds the Veil library](../scripts/kit_veil_run.py) and runs `node specs/check.ts verify clock-retention step`. Quint writes its own completion marker after Lake succeeds. The runner checks the marker against the restored library before compiling the checker. Expect six invariants over 25 states. This exercises a single model. The [full verification suite](../specs/README.md) remains a separate run.
+With this profile, `--checks` also [builds the Veil library](../scripts/kit_veil_run.py) and runs `node specs/check.ts verify clock-retention step`. Quint writes its own completion marker after Lake succeeds. The runner checks the marker against the restored library before compiling the checker. Expect six invariants over 25 states. This exercises a single model. Choose `--models` for the [full verification suite](../specs/README.md#how-to-run).
 
 ### Android inputs
 
@@ -191,7 +191,26 @@ Before Make runs, the worker hashes `libleanshared` and reads the first version 
 
 After Make finishes, the worker compares every tracked path in the build’s `source/` directory with the approved Git archive. A missing file, changed bytes, a changed Git executable bit, a different symbolic link target or a directory replaced by a link stops the build. Generated files can coexist with the tracked inputs. Keep the build directory private and stop other processes from editing it during the checks.
 
-`--checks` adds `make proofs spec` to a single build or **only the first build** of a comparison. This adds the Lean import and axiom checks, kernel replay, and Quint type checks, tests and bounded simulations. Kits with the [optional Veil inputs](#include-the-veil-workspace) add the clock-retention check. Run the other Veil groups, model-based integration tests, browser and database suites and the rest of `make check` separately.
+`--checks` adds `make proofs spec` to a single build or **only the first build** of a comparison. This adds the Lean import and axiom checks, kernel replay, and Quint type checks, tests and bounded simulations. Kits with the [optional Veil inputs](#include-the-veil-workspace) add the clock-retention check. To include all the Veil groups, use the following command with a fresh output path.
+
+```sh
+python3 -IB scripts/release-kit.py build "$KIT" \
+  --digest "$DIGEST" --output "$HOME/safevote-models" --models
+```
+
+`--models` includes `--checks`, replays the exported Lean proofs with
+[Nanoda](independent-kernel.md), then uses the unfiltered [model driver](../specs/check.ts)
+in place of the single clock check. It runs each bounded instance, checks
+the expected counterexamples and verifies the general witness proof. A kit
+missing the Veil profile stops before compiler extraction. A failed check
+stops the build before the final inventory comparison. A partial output
+directory can contain a manifest from an earlier step. Require a successful
+exit before using any result.
+
+With `reproduce --models`, only the first build runs these checks. Both
+builds still produce and compare the release artifacts. Run model-based
+integration tests, browser and database suites and the rest of `make check`
+separately.
 
 | Command | Manifest paths relative to its output directory |
 | --- | --- |
