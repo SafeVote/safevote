@@ -180,10 +180,11 @@ Use [Full CI](https://github.com/SafeVote/safevote/actions/workflows/full.yml) â
 
 At 09:17 UTC each day, GitHub checks the tip of the default branch against the last completed Full CI run on that branch. If the commit is unchanged, only the small history check runs. Open its summary to distinguish a skipped night from a tested commit. A failed suite counts as an attempt. Use **Run workflow** to try again on the same commit. A failed history check, a canceled attempt or unavailable history allows a fresh run.
 
-The [CI workflow](../.github/workflows/ci.yml) runs on every pull request and on pushes to `main`. Separate jobs run `make check` and `make spec`. Three more jobs install the pinned Lean toolchain and run `make doctor` and `make build` before testing their part of the system.
+The [CI workflow](../.github/workflows/ci.yml) runs on every pull request and on pushes to `main`. Separate jobs run `make check` and `make spec`. Four more jobs install the pinned Lean toolchain and run `make doctor` and `make build` before testing their part of the system.
 
 - **Core** links the client library before building the proof archive. Pull requests and Full CI also inspect the [private HACL* build](shared-core.md#try-the-private-arithmetic-in-the-desktop-library) and run a signed session against its relocated files at that point. The job runs `make test`, including the signed schedule and SQLite checks, then the independent kernel and `make ui-test served-test`. Pull requests and Full CI also check both HACL* word sizes against Lean.
-- **Service** runs `make spec-test` and `make hosted-test`. Together they check the rival submissions on SQLite and PostgreSQL, along with cutoff and recovery on disposable PostgreSQL clusters.
+- **Store models** runs `make spec-test` against the local stores, including competing submissions and recovery after a crash.
+- **Service** runs `make hosted-test` on disposable PostgreSQL clusters, including cutoff, signing and recovery checks.
 - **Browsers** runs the local and PostgreSQL journeys, integrity and accessibility checks, `make screens-test` and `make engines-test`. Download the `screens` artifact to inspect every story.
 
 The [Wasm workflow](../.github/workflows/wasm.yml) runs the fresh ballot tests on selected pushes to `main` and on demand. Run the native client tests locally for the changes listed above. Full CI includes the [reproduction workflow](../.github/workflows/reproduce.yml) and [exhaustive checks](../.github/workflows/models.yml). You can also start either one separately on demand. [Reproducible builds](reproducible-builds.md#open-work) lists what is open.
