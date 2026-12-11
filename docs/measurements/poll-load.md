@@ -2,8 +2,9 @@
 
 With both SQLite and PostgreSQL, the voter service recovered after eight
 stalled uploads disconnected. An exact retry returned the original signed
-history without a new signature. Each desktop run measured one new ballot
-and repeated requests against a small record.
+history without a new signature. The mixed workload repeats requests
+against one accepted ballot. The [growing-history workload](#distinct-ballots-and-a-growing-history)
+adds a new voter’s ballot at each step.
 
 ## Reproduce the run
 
@@ -29,8 +30,9 @@ The [wrapper](../../deploy/test-postgres.sh) starts a temporary cluster on
 a private Unix socket and removes it on exit. The [launcher](../../deploy/postgres/measure-poll.ts)
 provisions a new database with a separate owner. The poll uses the
 [restricted writer](../../deploy/postgres/poll-store.ts). After shutdown,
-a fresh read-only session checks for a guarded election, two histories
-and one witnessed ballot slot. The custody journals remain in SQLite.
+a fresh read-only session checks for a guarded election, one witnessed
+slot per accepted ballot and one history for each step including the
+opening. The custody journals remain in SQLite.
 
 By default the [driver](../../tests/measure-poll.ts) takes a client count (1–8)
 and the number of requests of each kind (1–100). Defaults are 4 and 8.
@@ -38,7 +40,7 @@ Each client needs at least one request. The driver accepts no external
 address or voter data. It prints aggregate JSON and removes its private
 temporary databases on shutdown.
 
-The [service process](../../tests/measure-poll-service.ts) creates a fresh
+For the mixed workload the [service process](../../tests/measure-poll-service.ts) creates a fresh
 three-registration test election. Two separate voter devices sign ballots
 prepared by Lean/Wasm. The driver uses the normal loopback
 [voter listener](../../remote/format2/voter-server.ts) and the
