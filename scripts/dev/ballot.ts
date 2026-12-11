@@ -70,16 +70,6 @@ export interface BallotClient {
 
 const mib = 1024 * 1024;
 
-// A caller can change its buffers while a worker starts or a signer awaits a
-// gesture. Bind every step to the same bounded snapshot.
-function capture({ pin, code, evidence }: Evidence): Evidence {
-  return {
-    pin: snapshot(pin, 32),
-    code: snapshot(code, 32),
-    evidence: snapshot(evidence, 16 * mib),
-  };
-}
-
 /** Both hosts prepare the synthetic city ballot with the same one-shot review. */
 export function prepareCity(
   draft: Uint8Array,
@@ -89,47 +79,91 @@ export function prepareCity(
   const options = signal && { signal };
   return async (input, choice, sign, presentation) => {
     if (choice !== null && choice !== "yes" && choice !== "no") throw RangeError("invalid-choice");
-    const saved = {
-      ...capture(input),
-      handle: snapshot(input.handle, 32),
-      credential: snapshot(input.credential, mib),
-    };
-    // Lean checks the digest of the exact bytes displayed before signing.
-    let view: Uint8Array;
-    if (presentation === undefined) {
-      const shown = await presentDraft(draft, draftThread, saved, options);
-      if (!shown.ok) throw Error(shown.error);
-      view = shown.presentation;
-    } else {
-      view = snapshot(presentation, 16 * mib);
+    // Bind every step to one snapshot, even if the caller edits its inputs.
+    // A signer borrows its statement until it settles and owns its signature.
+    const owned = new Set<Uint8Array>();
+    function keep(bytes: Uint8Array) {
+      owned.add(bytes);
+      return bytes;
     }
-    const seed = crypto.getRandomValues(new Uint8Array(32));
-    const review = await beginSelection(
-      draft,
-      draftThread,
-      {
-        ...saved,
-        presentation: view,
-        seed,
-        selections: [["city", choice === null ? [] : [choice]]],
-      },
-      options,
-    ).finally(() => seed.fill(0));
-    if (!review.ok) throw Error(review.error);
-    let signature: Uint8Array;
+    function discard(bytes: Uint8Array) {
+      if (owned.delete(bytes) && bytes.byteLength) bytes.fill(0);
+    }
+    function clear() {
+      owned.forEach(discard);
+    }
+    signal?.throwIfAborted();
+    signal?.addEventListener("abort", clear, { once: true });
     try {
-      // An abort can arrive after the worker reply, before this continuation.
+      const saved = {
+        pin: keep(snapshot(input.pin, 32)),
+        code: keep(snapshot(input.code, 32)),
+        evidence: keep(snapshot(input.evidence, 16 * mib)),
+        handle: keep(snapshot(input.handle, 32)),
+        credential: keep(snapshot(input.credential, mib)),
+      };
+      // Lean checks the digest of the exact bytes displayed before signing.
+      let view: Uint8Array;
+      if (presentation === undefined) {
+        const shown = await presentDraft(draft, draftThread, saved, options);
+        if (!shown.ok) throw Error(shown.error);
+        view = keep(shown.presentation);
+      } else {
+        view = keep(snapshot(presentation, 16 * mib));
+      }
+      const seed = keep(new Uint8Array(32));
+      crypto.getRandomValues(seed);
+      const preparing = beginSelection(
+        draft,
+        draftThread,
+        {
+          ...saved,
+          presentation: view,
+          seed,
+          selections: [["city", choice === null ? [] : [choice]]],
+        },
+        options,
+      );
+      // beginSelection snapshots synchronously. Finish needs only the pins
+      // and history, never the original seed, credential or presentation.
+      discard(seed);
+      discard(saved.handle);
+      discard(saved.credential);
+      discard(view);
+      const review = await preparing;
+      if (!review.ok) throw Error(review.error);
+      keep(review.tracker);
+      let signature: Uint8Array;
+      try {
+        try {
+          signal?.throwIfAborted();
+          signature = await sign(review.signingInput);
+        } finally {
+          if (review.signingInput.byteLength) review.signingInput.fill(0);
+        }
+        signal?.throwIfAborted();
+      } catch (error) {
+        clear();
+        // Visibility loss may already have consumed the one-shot worker.
+        await review.cancel().catch(() => undefined);
+        throw error;
+      }
+      const finishing = review.finish({ ...saved, signature });
+      discard(saved.pin);
+      discard(saved.code);
+      discard(saved.evidence);
+      const completed = await finishing;
+      if (!completed.ok) throw Error(completed.error);
+      keep(completed.submission);
       signal?.throwIfAborted();
-      signature = await sign(review.signingInput);
-      signal?.throwIfAborted();
-    } catch (error) {
-      // Visibility loss may already have consumed the one-shot worker.
-      await review.cancel().catch(() => undefined);
-      throw error;
+      // Ownership transfers to the caller only on a successful completion.
+      owned.delete(completed.submission);
+      owned.delete(review.tracker);
+      return { submission: completed.submission, tracker: review.tracker };
+    } finally {
+      signal?.removeEventListener("abort", clear);
+      clear();
     }
-    const completed = await review.finish({ ...saved, signature });
-    if (!completed.ok) throw Error(completed.error);
-    return { submission: completed.submission, tracker: review.tracker };
   };
 }
 

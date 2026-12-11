@@ -724,6 +724,10 @@ functions are available through a separate [private test API](clients.md#private
 A private client still needs a secure signer, fresh entropy, draft
 retirement, memory handling and audited secret arithmetic.
 
+### Private draft cleanup
+
+A worker keeps one live review until the voter signs or cancels. The [release tests](../tests/test_draft_memory.ts) inspect linear memory after normal and interrupted calls. The [host tests](../tests/test_draft_host.ts) check that an invalid or late response cannot revive a discarded draft. The [native test](../tests/test_native_clear.c) inspects the bridge’s owned buffers immediately before release and checks that borrowed or shared storage stays intact. These are tests of specific allocations. [Browser](../wasm/README.md#private-draft-cleanup) and [native](clients.md#what-gets-cleared) callers can retain additional copies, and forced termination may interrupt cleanup.
+
 ### Named choices and encryption order
 
 The [private choice contract](spec/private-choices.md) binds the style

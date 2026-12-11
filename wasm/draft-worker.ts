@@ -54,18 +54,46 @@ export interface Review {
   cancel(): Promise<void>;
 }
 const mib = 1024 * 1024;
-function copy(input: Uint8Array, max: number, exact = false): Bytes {
-  if (
-    !(input instanceof Uint8Array) ||
-    !(input.buffer instanceof ArrayBuffer) ||
-    input.byteLength > max ||
-    (exact && input.byteLength !== max)
-  )
-    throw RangeError("invalid-draft-input");
-  return new Uint8Array(input);
+function clear(bytes: Uint8Array | undefined) {
+  // Transferred buffers have already detached. The receiving thread owns them.
+  if (bytes?.byteLength) bytes.fill(0);
 }
-function pin(input: Uint8Array) {
-  return copy(input, 32, true);
+
+// Construct and post synchronously. Even if validation, worker setup or
+// postMessage throws, clear every private allocation still owned by this side.
+interface Inputs {
+  copy: (input: Uint8Array, max: number, exact?: boolean) => Bytes;
+  pin: (input: Uint8Array) => Bytes;
+  own: (bytes: Bytes) => Bytes;
+}
+function dispatch<T>(post: (inputs: Inputs) => Promise<T>): Promise<T> {
+  const owned: Bytes[] = [];
+  function own(bytes: Bytes) {
+    owned.push(bytes);
+    return bytes;
+  }
+  function copy(input: Uint8Array, max: number, exact = false) {
+    if (
+      !(input instanceof Uint8Array) ||
+      !(input.buffer instanceof ArrayBuffer) ||
+      input.byteLength > max ||
+      (exact && input.byteLength !== max)
+    )
+      throw RangeError("invalid-draft-input");
+    return own(new Uint8Array(input));
+  }
+  try {
+    return post({ copy, pin: (input) => copy(input, 32, true), own });
+  } finally {
+    for (const bytes of owned) clear(bytes);
+  }
+}
+export function isReviewReply(b: Uint8Array): boolean {
+  return (
+    b.length > 36 &&
+    b.length <= mib + 36 &&
+    new DataView(b.buffer, b.byteOffset, b.length).getUint32(0) === 0x53565031
+  );
 }
 function refusal(b: Bytes): Refusal | undefined {
   if (b.length > 135) return undefined;
@@ -97,7 +125,8 @@ function checkSubmission(b: Bytes) {
   if (offset !== b.length) throw Error("wasm-reply");
 }
 
-/** Trusted host transport. Each factory call must start a fresh, isolated worker. */
+/** Trusted host transport. Each factory starts a fresh, isolated worker.
+ * postMessage transfers synchronously and replies give the host ownership. */
 export interface DraftPort {
   subscribe(reply: (data: unknown) => void, fail: () => void): void;
   postMessage(job: Job, transfer: ArrayBuffer[]): void;
@@ -131,7 +160,7 @@ function browserPort(source: string): DraftPort {
 function channel(source: DraftSource, signal: AbortSignal | undefined, timeoutMs: number) {
   const browser = typeof source === "string";
   const worker = browser ? browserPort(source) : source();
-  let closed = false;
+  let closed: Error | undefined;
   let pending:
     | {
         kind: Job["kind"];
@@ -142,7 +171,7 @@ function channel(source: DraftSource, signal: AbortSignal | undefined, timeoutMs
     | undefined;
   function stop(error: Error = Error("session.consumed")) {
     if (closed) return;
-    closed = true;
+    closed = error;
     unsubscribe?.();
     worker.terminate();
     signal?.removeEventListener("abort", abort);
@@ -157,8 +186,20 @@ function channel(source: DraftSource, signal: AbortSignal | undefined, timeoutMs
   }
   const unsubscribe = browser ? onBackground(abort) : undefined;
   signal?.addEventListener("abort", abort, { once: true });
-  worker.subscribe(
-    (data) => {
+  function checkActive() {
+    if (signal?.aborted || (browser && document.hidden)) abort();
+    if (closed) throw closed;
+  }
+  function receive(data: unknown) {
+    const reply =
+      data &&
+      typeof data === "object" &&
+      "reply" in data &&
+      data.reply instanceof Uint8Array &&
+      data.reply.buffer instanceof ArrayBuffer
+        ? data.reply
+        : undefined;
+    try {
       if (browser && document.hidden) {
         abort();
         return;
@@ -169,23 +210,29 @@ function channel(source: DraftSource, signal: AbortSignal | undefined, timeoutMs
         typeof data !== "object" ||
         !("kind" in data) ||
         data.kind !== pending.kind ||
-        !("reply" in data) ||
-        !(data.reply instanceof Uint8Array) ||
-        !(data.reply.buffer instanceof ArrayBuffer) ||
-        !data.reply.length ||
-        data.reply.length > 16 * mib
+        !reply?.length ||
+        reply.length > 16 * mib
       ) {
         stop(Error("wasm-reply"));
         return;
       }
       clearTimeout(pending.timer);
-      pending.resolve(new Uint8Array(data.reply));
+      pending.resolve(new Uint8Array(reply));
       pending = undefined;
-    },
-    () => stop(Error("wasm-worker")),
-  );
+    } finally {
+      clear(reply);
+    }
+  }
+  try {
+    worker.subscribe(receive, () => stop(Error("wasm-worker")));
+    checkActive();
+  } catch (error) {
+    stop();
+    throw error;
+  }
   function send(job: Job): Promise<Bytes> {
-    if (closed || pending) throw Error("session.consumed");
+    checkActive();
+    if (pending) throw Error("session.consumed");
     return new Promise((resolve, reject) => {
       pending = {
         kind: job.kind,
@@ -211,35 +258,45 @@ function channel(source: DraftSource, signal: AbortSignal | undefined, timeoutMs
   }
   async function finish(request: Refresh): ReturnType<Review["finish"]> {
     take();
+    let bytes: Bytes | undefined;
     try {
-      const bytes = await send({
-        kind: "finish",
-        fields: [
-          pin(request.pin),
-          pin(request.code),
-          copy(request.evidence, 16 * mib),
-          copy(request.signature, 3405),
-        ],
-      });
+      bytes = await dispatch(({ copy, pin }) =>
+        send({
+          kind: "finish",
+          fields: [
+            pin(request.pin),
+            pin(request.code),
+            copy(request.evidence, 16 * mib),
+            copy(request.signature, 3405),
+          ],
+        }),
+      );
+      checkActive();
       const error = refusal(bytes);
       if (error) return error;
       checkSubmission(bytes);
-      return { ok: true, submission: bytes };
+      const submission = bytes;
+      bytes = undefined;
+      return { ok: true, submission };
     } finally {
+      clear(bytes);
       stop();
     }
   }
   async function cancel() {
     take();
+    let bytes: Bytes | undefined;
     try {
-      const bytes = await send({ kind: "cancel", fields: [] });
+      bytes = await send({ kind: "cancel", fields: [] });
+      checkActive();
       if (new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes) !== "cancelled")
         throw Error("wasm-reply");
     } finally {
+      clear(bytes);
       stop();
     }
   }
-  return { send, stop, finish, cancel };
+  return { send, stop, finish, cancel, checkActive };
 }
 
 type Options = { signal?: AbortSignal; timeoutMs?: number };
@@ -258,7 +315,7 @@ function checkWorker(source: DraftSource, signal: AbortSignal | undefined, timeo
     throw RangeError("invalid-draft-worker");
 }
 
-function presentationFields(input: PresentationInput): PresentationFields {
+function presentationFields(input: PresentationInput, { copy, pin }: Inputs): PresentationFields {
   return [
     pin(input.pin),
     pin(input.code),
@@ -277,11 +334,13 @@ export async function presentDraft(
   { signal, timeoutMs = 120000 }: Options = {},
 ): Promise<Refusal | { ok: true; presentation: Bytes }> {
   checkWorker(source, signal, timeoutMs);
-  return readPresentation(source, signal, timeoutMs, {
-    kind: "present",
-    binary: copy(binary, 16 * mib),
-    fields: presentationFields(input),
-  });
+  return dispatch((inputs) =>
+    readPresentation(source, signal, timeoutMs, {
+      kind: "present",
+      binary: inputs.copy(binary, 16 * mib),
+      fields: presentationFields(input, inputs),
+    }),
+  );
 }
 
 /** Replay both supplied prefixes in Lean before replacing a presentation.
@@ -293,11 +352,13 @@ export async function refreshDraft(
   { signal, timeoutMs = 120000 }: Options = {},
 ): Promise<Refusal | { ok: true; presentation: Bytes }> {
   checkWorker(source, signal, timeoutMs);
-  return readPresentation(source, signal, timeoutMs, {
-    kind: "refresh",
-    binary: copy(binary, 16 * mib),
-    fields: [...presentationFields(input), copy(input.nextEvidence, 16 * mib)],
-  });
+  return dispatch((inputs) =>
+    readPresentation(source, signal, timeoutMs, {
+      kind: "refresh",
+      binary: inputs.copy(binary, 16 * mib),
+      fields: [...presentationFields(input, inputs), inputs.copy(input.nextEvidence, 16 * mib)],
+    }),
+  );
 }
 
 /** Verify a signed credential change in a fresh worker. This never resumes
@@ -309,15 +370,17 @@ export async function checkReissue(
   { signal, timeoutMs = 120000 }: Options = {},
 ): Promise<Refusal | { ok: true; presentation: Bytes }> {
   checkWorker(source, signal, timeoutMs);
-  return readPresentation(source, signal, timeoutMs, {
-    kind: "reissue",
-    binary: copy(binary, 16 * mib),
-    fields: [
-      ...presentationFields(input),
-      copy(input.nextEvidence, 16 * mib),
-      copy(input.replacement, mib),
-    ],
-  });
+  return dispatch((inputs) =>
+    readPresentation(source, signal, timeoutMs, {
+      kind: "reissue",
+      binary: inputs.copy(binary, 16 * mib),
+      fields: [
+        ...presentationFields(input, inputs),
+        inputs.copy(input.nextEvidence, 16 * mib),
+        inputs.copy(input.replacement, mib),
+      ],
+    }),
+  );
 }
 
 async function readPresentation(
@@ -327,8 +390,10 @@ async function readPresentation(
   job: Extract<Job, { kind: "present" | "refresh" | "reissue" }>,
 ): Promise<Refusal | { ok: true; presentation: Bytes }> {
   const worker = channel(source, signal, timeoutMs);
+  let presentation: Bytes | undefined;
   try {
-    const presentation = await worker.send(job);
+    presentation = await worker.send(job);
+    worker.checkActive();
     const error = refusal(presentation);
     if (error) return error;
     let value: unknown;
@@ -348,8 +413,11 @@ async function readPresentation(
       value.mode !== "test"
     )
       throw Error("wasm-reply");
-    return { ok: true, presentation };
+    const result = presentation;
+    presentation = undefined;
+    return { ok: true, presentation: result };
   } finally {
+    clear(presentation);
     worker.stop();
   }
 }
@@ -363,25 +431,26 @@ export async function beginDraft(
   { signal, timeoutMs = 120000 }: Options = {},
 ): Promise<Review | Refusal> {
   checkWorker(source, signal, timeoutMs);
-  const job: Job = {
-    kind: "begin",
-    binary: copy(binary, 16 * mib),
-    fields: [
-      pin(input.pin),
-      pin(input.code),
-      pin(input.handle),
-      copy(input.credential, mib),
-      pin(input.seed),
-      copy(input.choices, 160 * 1024),
-      copy(input.evidence, 16 * mib),
-    ],
-  };
-  return openReview(source, signal, timeoutMs, job);
+  return dispatch(({ copy, pin }) =>
+    openReview(source, signal, timeoutMs, {
+      kind: "begin",
+      binary: copy(binary, 16 * mib),
+      fields: [
+        pin(input.pin),
+        pin(input.code),
+        pin(input.handle),
+        copy(input.credential, mib),
+        pin(input.seed),
+        copy(input.choices, 160 * 1024),
+        copy(input.evidence, 16 * mib),
+      ],
+    }),
+  );
 }
 
 // Check the transport shape and a lower bound on encoded length before
 // allocating JSON. Only Lean interprets identifiers, ordering and vote limits.
-function selectionBytes(rows: SelectionInput["selections"]) {
+function selectionBytes(rows: SelectionInput["selections"], own: Inputs["own"]) {
   const cap = 160 * 1024;
   let budget = cap;
   function name(value: unknown) {
@@ -401,8 +470,8 @@ function selectionBytes(rows: SelectionInput["selections"]) {
   }
   // Reserve exactly 64 ASCII bytes. The worker fills these before entering Lean.
   const prefix = '["sv2/select/1","';
-  const packet = new TextEncoder().encode(
-    prefix + "0".repeat(64) + '",' + JSON.stringify(snapshot) + "]",
+  const packet = own(
+    new TextEncoder().encode(prefix + "0".repeat(64) + '",' + JSON.stringify(snapshot) + "]"),
   );
   if (packet.length > cap) throw RangeError("invalid-draft-input");
   return { packet, digestOffset: prefix.length };
@@ -417,23 +486,25 @@ export async function beginSelection(
   { signal, timeoutMs = 120000 }: Options = {},
 ): Promise<Review | Refusal> {
   checkWorker(source, signal, timeoutMs);
-  const { packet, digestOffset } = selectionBytes(input.selections);
-  const job: Job = {
-    kind: "select",
-    binary: copy(binary, 16 * mib),
-    presentation: copy(input.presentation, 16 * mib),
-    digestOffset,
-    fields: [
-      pin(input.pin),
-      pin(input.code),
-      pin(input.handle),
-      copy(input.credential, mib),
-      pin(input.seed),
-      packet,
-      copy(input.evidence, 16 * mib),
-    ],
-  };
-  return openReview(source, signal, timeoutMs, job);
+  return dispatch(({ copy, pin, own }) => {
+    const { packet, digestOffset } = selectionBytes(input.selections, own);
+    const job: Job = {
+      kind: "select",
+      binary: copy(binary, 16 * mib),
+      presentation: copy(input.presentation, 16 * mib),
+      digestOffset,
+      fields: [
+        pin(input.pin),
+        pin(input.code),
+        pin(input.handle),
+        copy(input.credential, mib),
+        pin(input.seed),
+        packet,
+        copy(input.evidence, 16 * mib),
+      ],
+    };
+    return openReview(source, signal, timeoutMs, job);
+  });
 }
 
 async function openReview(
@@ -443,15 +514,16 @@ async function openReview(
   job: Extract<Job, { kind: "select" | "begin" }>,
 ): Promise<Review | Refusal> {
   const worker = channel(source, signal, timeoutMs);
+  let b: Bytes | undefined;
   try {
-    const b = await worker.send(job);
+    b = await worker.send(job);
+    worker.checkActive();
     const error = refusal(b);
     if (error) {
       worker.stop();
       return error;
     }
-    if (b.length <= 36 || b.length > mib + 36 || new DataView(b.buffer).getUint32(0) !== 0x53565031)
-      throw Error("wasm-reply");
+    if (!isReviewReply(b)) throw Error("wasm-reply");
     return {
       ok: true,
       tracker: b.slice(4, 36),
@@ -462,5 +534,7 @@ async function openReview(
   } catch (error) {
     worker.stop();
     throw error;
+  } finally {
+    clear(b);
   }
 }

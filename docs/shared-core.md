@@ -6,18 +6,27 @@ The voter should run the definitions we prove things about. Implement each proto
 | --- | --- | --- |
 | Browser | Lean-generated C compiled to WebAssembly in a dedicated worker | Provide fresh randomness, keep choices and seeds private, request a signature over the reviewed ballot header, move bytes and show progress. Terminate the worker on cancellation or error. |
 | Swift, Kotlin via JNI, Rust, Python | [Native C ABI](clients.md) by default | Manage buffers and threads. Test on each target OS and architecture. Use the same Wasm module where isolation or packaging makes it preferable. |
-| Node TypeScript | Local Lean executable with bounded Format 2 requests | Pass the expected mode, independent definition and election pins and original record. The service can transport evidence but cannot supply the voter's verdict. |
+| Node TypeScript | Local Lean executable for bounded Format 2 checks, isolated Wasm worker for terminal ballot preparation | Pass the expected mode, independent definition and election pins and original record. The service can transport evidence but cannot supply the voter's verdict. |
 
 The [binary format 2 client](../wasm/README.md#use-the-experimental-format-2-verifier) accepts raw bytes and invokes Lean for CBOR and log-entry validation, inclusion, consistency, signed checkpoints, recorded-entry receipts, a [bounded recorded-ballot replay](../wasm/README.md#recorded-ballot-evidence), [two-view comparison](../wasm/README.md#compare-two-witnessed-recordings), the [signed integer recount](../wasm/README.md#recount-a-signed-integer-election) and [agreement between completed records](../wasm/README.md#compare-two-completed-elections). The native clients and browser call the same Lean checks. The separate module contains no vector command parser. Both engines matched native Lean on 483 encoding and entry cases and 206 proof decisions. The caller authenticates the module and checkpoint policy. Use the root returned by a successful checkpoint verification. Keep the client in a disposable worker until memory and cancellation budgets are established.
 
 The [Format 2 private draft](assurance.md#preparing-against-a-witnessed-prefix)
-runs in the [native test adapter](clients.md#private-format-2-test-sessions) and [isolated browser worker](../wasm/README.md#private-format-2-review). Keep the public evidence module free of seeds,
-marks and signing keys. The [one-shot session](assurance.md#one-shot-review-session) holds the
+runs in the [native test adapter](clients.md#private-format-2-test-sessions)
+and in [isolated Wasm workers](../wasm/README.md#private-format-2-review)
+in browsers and the Node voter terminal. Keep the public evidence module
+free of seeds, marks and signing keys. The [one-shot session](assurance.md#one-shot-review-session) holds the
 draft across review. Completion takes the token, a freshly checked
 public prefix and the platform signature. The host
 must never rebuild the signed statement from display fields. Retire the
 draft if the authenticated prefix changes. After completion persist only
 the exact submission needed for a retry under the existing privacy rules.
+
+The [shared draft bridge](../wasm/draft-worker.ts) transfers private input
+copies and leaves the caller’s buffers intact. The worker clears its visible
+linear memory when the one-shot session ends normally or it handles a fault.
+[Cleanup tests](../wasm/README.md#private-draft-cleanup) inspect that memory
+and check ownership across cancellation. Forced termination can interrupt
+cleanup. Callers and signing platforms remain responsible for their own copies.
 
 The running format has one Lean ballot and recount implementation. No host can select an alternative ballot or recount algorithm. Keep independent specification vectors and expected results. Native and Wasm parity tests cover adapters, compilation and arithmetic differences. A shared protocol error can pass both.
 
@@ -98,7 +107,7 @@ Run [the browser checks](../wasm/README.md#try-it) with `make wasm-test` to exer
 
 Run `make wasm-draft-device-test` and `make wasm-tally-device-test` to check the standalone [ballot](../wasm/README.md#time-a-private-test-ballot-on-a-phone) and [tally](../wasm/README.md#test-a-signed-tally-on-a-phone) pages in desktop browsers. Measure them on the intended devices before drawing conclusions about phone performance.
 
-The separate [format 2 worker](../wasm/README.md#use-the-experimental-format-2-verifier) accepts public binary records only. It keeps one Lean instance per session and accepts one request at a time. Aborting, timing out or receiving a malformed reply ends the session. In both Chromium and WebKit the direct and worker clients matched native Lean on 483 encoding and log-entry checks and 206 Merkle decisions. The same paths agree on 11 checkpoint cases with real composite signatures and check the signed two-entry and three-entry views of the [native lock fixture](../tests/fixtures/lock.txt). The host supplies trusted worker and module bytes and an independently authenticated origin, intake key, witness list and threshold. The [13 receipt cases](../wasm/test-receipt.ts) exercise the signed entry at index two, substitutions and an authenticated leaf that fails entry decoding. Lean checks the canonical entry, path, position, note and quorum together. This establishes inclusion at that checkpoint. Freshness, consistency, ballot verification and counting remain separate.
+The separate [Format 2 worker](../wasm/README.md#use-the-experimental-format-2-verifier) checks public records. [Interrupted submission checks](../wasm/README.md#check-an-interrupted-submission) also take a private saved packet. It keeps one Lean instance per session and accepts one request at a time. Aborting, timing out or receiving a malformed reply ends the session. In both Chromium and WebKit the direct and worker clients matched native Lean on 483 encoding and log-entry checks and 206 Merkle decisions. The same paths agree on 11 checkpoint cases with real composite signatures and check the signed two-entry and three-entry views of the [native lock fixture](../tests/fixtures/lock.txt). The host supplies trusted worker and module bytes and an independently authenticated origin, intake key, witness list and threshold. The [13 receipt cases](../wasm/test-receipt.ts) exercise the signed entry at index two, substitutions and an authenticated leaf that fails entry decoding. Lean checks the canonical entry, path, position, note and quorum together. This establishes inclusion at that checkpoint. Freshness, consistency, ballot verification and counting remain separate.
 
 ### Format 2 private review on desktop
 

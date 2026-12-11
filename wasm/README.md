@@ -26,7 +26,8 @@ Lake emits C and the WASI SDK compiles it with the Lean runtime and single-threa
 
 Use `make wasm-draft-test` for a separate synthetic ballot session. This
 builds `build/wasm/draft.wasm` and exercises it in offline Chromium and
-WebKit. The public Format 2 verifier runs independently of this module. Its operations are present, refresh, reissue check, begin, select, finish and cancel.
+WebKit. The draft operations are present, refresh, reissue check, begin,
+select, finish and cancel. The public Format 2 verifier runs separately.
 
 Call [presentDraft](draft-worker.ts) with the trusted binary, bundled
 worker source and `{pin, code, handle, credential, evidence}`. It opens
@@ -47,7 +48,7 @@ and returns the new presentation. Start a fresh review only after explicit
 confirmation. The check neither issues a key nor transfers a review.
 
 For interactive selection, use [beginSelection](draft-worker.ts) with
-the same worker and module, the original five input fields, `seed`,
+the same trusted worker source and module, the original five fields, `seed`,
 the exact `presentation` bytes and `selections` in display order.
 [Lean checks the presentation and constructs the choice packet](../docs/spec/private-choices.md#interactive-selection).
 A secure browser context with WebCrypto in blob workers is required.
@@ -79,12 +80,43 @@ review. Clear any host-side copy of the ballot and disregard a late
 platform signature. Real platform prompts that hide the browser would
 require a new review under this test policy.
 
-The [test](test-draft.ts) compares the tracker, signing bytes and full
-candidate with the independently signed fixture. It exercises changed
-and malformed prefixes, a bad signature, concurrent calls, cancellation,
-timeouts, malformed worker replies and edits to the original input buffers.
-Copies in the worker are cleared where practical. The runtime makes no
-secure erasure or constant-time guarantee. This module is for tests only.
+### Private draft cleanup
+
+The browser and [Node terminal](../scripts/dev/holder-draft.ts) use the
+same [host bridge](draft-worker.ts). It copies inputs synchronously and
+transfers those copies to a fresh worker. It clears copies left behind if
+validation, startup or transfer fails, and discards malformed or late
+replies. Callers own their original buffers and successful results, including
+the tracker and signing input returned by a direct review.
+
+The shared [ballot helper](../scripts/dev/ballot.ts) clears its seed,
+credential, handle and presentation copies as soon as selection is posted.
+It lends the signing input to the signer until the callback settles, then
+clears it. The signer owns its returned signature.
+
+The [worker](draft-thread.ts) clears the transferred private fields and
+Wasm argument buffers after each call. Only a well-framed `SVP1` review
+keeps the instance for finish or cancel. On retirement the worker overwrites
+the entire current linear memory, including pages added during the call.
+
+**Cleanup is best effort.** An abort, timeout or page exit can terminate
+the worker before cleanup runs. Memory unavailable after failed instantiation,
+immutable strings, engine or OS copies and copies kept by a signer are outside
+its reach. This test module offers no secure erasure or timing guarantee.
+
+`make wasm-draft-test` runs three checks.
+
+- [Host faults](../tests/test_draft_host.ts) cover failed transfers, late
+  replies, abort races and caller ownership.
+- [Memory inspection](../tests/test_draft_memory.ts) checks each visible
+  page after completion, cancellation, refusal and injected faults including
+  a trap after memory growth. It also checks that the returned bytes survive.
+- [Browser tests](test-draft.ts) compare the tracker, signing bytes and
+  candidate with an independently signed fixture. They exercise invalid
+  prefixes and signatures, concurrent calls, lifecycle events and timeouts.
+
+`make holder-test` also runs the [Node worker journey](../tests/test_holder_draft.ts),
+including cancellation while a signature is in flight.
 
 ### Review an interactive test ballot
 

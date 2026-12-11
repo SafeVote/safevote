@@ -560,6 +560,8 @@ comparison-examples: build
 wasm-draft: build/wasm/draft.wasm node_modules/.safevote-stamp
 
 wasm-draft-test: wasm-draft browser-install
+	node tests/test_draft_host.ts
+	node tests/test_draft_memory.ts
 	SV_ENGINE=chromium node wasm/test-draft.ts
 	SV_ENGINE=webkit node wasm/test-draft.ts
 
@@ -866,6 +868,8 @@ wasm-hacl-pairs: wasm build browser-install
 wasm-dev: dev
 
 wasm-test: wasm build integrity-test browser-install
+	node tests/test_draft_host.ts
+	node tests/test_draft_memory.ts
 	node tests/fuzz_format2.ts --cases 300
 	node ui/receipt/test-session.ts
 	node tests/test_dev_server.ts

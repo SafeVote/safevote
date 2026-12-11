@@ -1,0 +1,236 @@
+// Exercise the shared draft channel without depending on worker timing.
+// A failed post leaves all input copies attached and visible to this port.
+import assert from "node:assert/strict";
+import { mock } from "node:test";
+import { prepareCity } from "../scripts/dev/ballot.ts";
+import { beginSelection, presentDraft, type DraftPort, type Job } from "../wasm/draft-worker.ts";
+import { draftFixture } from "./draft-fixture.ts";
+
+const original = draftFixture();
+const input = { ...structuredClone(original), selections: [["city", ["yes"]]] as const };
+const binary = Uint8Array.of(17);
+const aborted = { name: "AbortError" };
+
+function cleared(bytes: Uint8Array) {
+  assert(bytes.byteLength > 0 && bytes.every((value) => value === 0), "uncleared host copy");
+}
+
+const missingSubscription = () => assert.fail("missing worker subscription");
+function transport(post: (job: Job, reply: (data: unknown) => void) => void) {
+  let deliver: (data: unknown) => void = missingSubscription;
+  let fail: () => void = missingSubscription;
+  let stopped = 0;
+  const port: DraftPort = {
+    subscribe(reply, onFailure) {
+      deliver = reply;
+      fail = onFailure;
+    },
+    postMessage(job) {
+      post(job, deliver);
+    },
+    terminate() {
+      stopped++;
+    },
+  };
+  return {
+    source: () => port,
+    stopped: () => stopped,
+    reply: (data: unknown) => deliver(data),
+    fail: () => fail(),
+  };
+}
+
+// A selection packet exists before the seed is validated, and a short
+// string can encode to more bytes than the packet cap permits.
+for (const fields of [
+  { seed: new Uint8Array(31) },
+  { selections: [["city", ["å".repeat(90000)]]] as const },
+]) {
+  const encode = mock.method(TextEncoder.prototype, "encode");
+  try {
+    await assert.rejects(
+      beginSelection(binary, () => assert.fail("unexpected worker"), { ...input, ...fields }),
+      /invalid-draft-input/,
+    );
+    const packet = encode.mock.calls[0]?.result;
+    assert(packet instanceof Uint8Array);
+    cleared(packet);
+  } finally {
+    mock.reset();
+  }
+}
+
+for (const fail of ["select", "finish"] as const) {
+  const attached: Uint8Array[] = [];
+  const host = transport((job, deliver) => {
+    if (job.kind === fail) {
+      attached.push(...job.fields);
+      if (job.kind === "select") attached.push(job.presentation);
+      throw Error("transfer failed");
+    }
+    deliver({ kind: "select", reply: new Uint8Array(original.review) });
+  });
+  const beginning = beginSelection(binary, host.source, input);
+  if (fail === "select") await assert.rejects(beginning, /wasm-worker/);
+  else {
+    const review = await beginning;
+    assert(review.ok);
+    await assert.rejects(review.finish(input), /wasm-worker/);
+    assert.deepEqual(review.tracker, input.review.slice(4, 36));
+    assert.deepEqual(review.signingInput, input.review.slice(36));
+  }
+  assert.equal(host.stopped(), 1);
+  assert.equal(attached.length, fail === "select" ? 8 : 4);
+  attached.forEach(cleared);
+}
+
+// Abort between receipt and dispatch to the awaiting caller, or immediately
+// before delivery. A late worker reply still belongs to the host.
+for (const late of [false, true]) {
+  const controller = new AbortController();
+  const reply = new Uint8Array(original.review);
+  const host = transport(() => undefined);
+  const beginning = beginSelection(binary, host.source, input, { signal: controller.signal });
+  if (!late) host.reply({ kind: "select", reply });
+  controller.abort();
+  if (late) host.reply({ kind: "select", reply });
+  await assert.rejects(beginning, aborted);
+  cleared(reply);
+  assert.equal(host.stopped(), 1);
+}
+
+// Once finish has posted, a valid but cancelled submission must also be discarded.
+{
+  const controller = new AbortController();
+  const host = transport((job, deliver) => {
+    if (job.kind === "select") deliver({ kind: "select", reply: new Uint8Array(original.review) });
+  });
+  const review = await beginSelection(binary, host.source, input, { signal: controller.signal });
+  assert(review.ok);
+  const finishing = review.finish(input);
+  const reply = new Uint8Array(original.submission);
+  host.reply({ kind: "finish", reply });
+  controller.abort();
+  await assert.rejects(finishing, aborted);
+  cleared(reply);
+  assert.equal(host.stopped(), 1);
+}
+
+for (const malformed of [false, true]) {
+  const reply = new Uint8Array(original.presentation);
+  const host = transport((_job, deliver) =>
+    deliver({ kind: malformed ? "begin" : "present", reply }),
+  );
+  const result = presentDraft(binary, host.source, input);
+  if (malformed) await assert.rejects(result, /wasm-reply/);
+  else {
+    const shown = await result;
+    assert(shown.ok);
+    assert.deepEqual(shown.presentation, input.presentation);
+  }
+  cleared(reply);
+  assert.equal(host.stopped(), 1);
+}
+
+// Cancelling consumes the review immediately, even if the acknowledgment
+// is malformed or arrives after the channel was retired.
+for (const fault of ["abort", "worker", "malformed"] as const) {
+  const controller = new AbortController();
+  const sent: Job["kind"][] = [];
+  const host = transport((job, deliver) => {
+    sent.push(job.kind);
+    if (job.kind === "select") deliver({ kind: job.kind, reply: new Uint8Array(original.review) });
+  });
+  const review = await beginSelection(binary, host.source, input, { signal: controller.signal });
+  assert(review.ok);
+  const cancelling = review.cancel();
+  await assert.rejects(review.finish(input), /session.consumed/);
+  if (fault === "abort") controller.abort();
+  if (fault === "worker") host.fail();
+  const reply = new TextEncoder().encode(fault === "malformed" ? "cancelled!" : "cancelled");
+  host.reply({ kind: "cancel", reply });
+  await assert.rejects(
+    cancelling,
+    fault === "abort" ? aborted : fault === "worker" ? /wasm-worker/ : /wasm-reply/,
+  );
+  cleared(reply);
+  await assert.rejects(review.cancel(), /session.consumed/);
+  assert.deepEqual(sent, ["select", "cancel"]);
+  assert.equal(host.stopped(), 1);
+}
+
+// A delayed worker must not extend the host seed's lifetime. A decline
+// releases the statement before the asynchronous cancellation completes.
+{
+  const cancelling = Promise.withResolvers<void>();
+  const host = transport((job) => {
+    if (job.kind === "cancel") cancelling.resolve();
+  });
+  const prepare = prepareCity(binary, host.source);
+  const random = mock.method(crypto, "getRandomValues");
+  const declined = Error("declined");
+  const statement = Promise.withResolvers<Uint8Array>();
+  const pending = prepare(
+    input,
+    "yes",
+    async (message) => {
+      statement.resolve(message);
+      throw declined;
+    },
+    input.presentation,
+  );
+  try {
+    const seed = random.mock.calls[0]?.result;
+    assert(seed instanceof Uint8Array);
+    cleared(seed);
+  } finally {
+    mock.reset();
+  }
+  host.reply({ kind: "select", reply: new Uint8Array(original.review) });
+  const borrowed = await statement.promise;
+  await cancelling.promise;
+  cleared(borrowed);
+  host.reply({ kind: "cancel", reply: new TextEncoder().encode("cancelled") });
+  await assert.rejects(pending, (error) => error === declined);
+  assert.equal(host.stopped(), 1);
+}
+
+// The application owns the statement until its signer settles. The signer
+// owns its returned signature, even when its reply arrives after cancellation.
+for (const abort of [true, false]) {
+  const controller = new AbortController();
+  const host = transport((job, deliver) => {
+    assert(job.kind === "select" || (!abort && job.kind === "finish"));
+    const reply = new Uint8Array(job.kind === "select" ? original.review : original.submission);
+    deliver({ kind: job.kind, reply });
+    cleared(reply);
+  });
+  const prepare = prepareCity(binary, host.source, controller.signal);
+  let borrowed: Uint8Array | undefined;
+  const pending = prepare(
+    input,
+    "yes",
+    async (statement) => {
+      borrowed = statement;
+      if (abort) controller.abort();
+      await Promise.resolve();
+      assert.deepEqual(statement, input.review.slice(36));
+      return input.signature;
+    },
+    input.presentation,
+  );
+  if (abort) await assert.rejects(pending, aborted);
+  else {
+    const result = await pending;
+    assert.deepEqual(result.submission, input.submission);
+    assert.deepEqual(result.tracker, input.review.slice(4, 36));
+  }
+  assert(borrowed);
+  cleared(borrowed);
+  assert.equal(host.stopped(), 1);
+}
+assert.deepEqual(binary, Uint8Array.of(17));
+assert.deepEqual(input, { ...structuredClone(original), selections: [["city", ["yes"]]] });
+console.log(
+  "Draft host private snapshots, transfer failures, abort races and caller ownership passed",
+);
