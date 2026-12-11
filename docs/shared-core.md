@@ -440,8 +440,8 @@ Public verification still uses Lean with GMP. The output includes the
 HACL* and KaRaMeL notices. `make native` and the release manifest continue
 to use the ordinary library in `build/`.
 
-On macOS arm64 the four bindings passed with the same candidate. Three
-local links produced SHA-256
+Before the native stack clear, all four macOS arm64 bindings passed with
+the same candidate. Three local links produced SHA-256
 `a8db5dc536b838abb2fe0b5ffa5011b86f888d3008a365d3f7df512aee92998f`.
 The ordinary library and runtime kept their previous hashes. This checks
 the desktop integration. Phone latency, memory use, native scratch
@@ -456,7 +456,8 @@ python3 -IB scripts/check-desktop-draft-routing.py build/native-hacl/libsafevote
 The [check](../scripts/check-desktop-draft-routing.py) follows direct
 calls and tail branches into the private power and product wrappers. It
 also identifies the ordinary power import stub used for public work.
-The candidate above passed. The default library failed because it lacks
+The build with the new stack clear passed the same four signed client sessions
+and the current routing check. The default library failed because it lacks
 the private HACL* routines. [Portable tests](../tests/test_desktop_draft_routing.py)
 exercise the instruction checks without Xcode. They cannot establish
 runtime binding, timing or memory erasure.
@@ -473,7 +474,7 @@ the ordinary power import through its relocation slot and separately checks
 the GMP path inside the sibling Lean runtime. The cross-linked x86-64 library
 passed with GNU binutils 2.47. The ordinary library, a redirected proof
 product and a shifted import slot failed. Use the [signed session test](../tests/test_native_selection.py)
-on Linux to check the loaded files as well.
+on Linux to check the loaded files as well. The [cross-release builds](reproducible-builds.md#moving-the-host-library) passed both checks with identical private libraries.
 
 ### Native drafts with fixed-width scalar operations
 
