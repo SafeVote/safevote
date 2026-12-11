@@ -27,6 +27,7 @@ const provision = [
     "custody-dispatch",
     "reservation-custody",
     "recover-ack",
+    "recover-clock",
     "finalize",
     "count-stream",
     "close",

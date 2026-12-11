@@ -123,6 +123,17 @@ async function recoverReplacement() {
 
   assert.deepEqual(boundary(primary), { high: now, pending: 1 });
   assert.deepEqual(boundary(primary + ".earlier"), { high: now, pending: 0 });
+  // Restoring both databases can hide the interrupted reservation while
+  // leaving independent evidence at the next signing position.
+  for (const path of [primary, reservation]) {
+    renameSync(path, path + ".saved");
+    copyFileSync(path + ".earlier", path);
+  }
+  try {
+    await assert.rejects(open(true, disabled), { message: "witness-signer-mismatch" });
+  } finally {
+    for (const path of [primary, reservation]) renameSync(path + ".saved", path);
+  }
   await refuseRollback(primary);
   await refuseRollback(reservation);
   const signer = join(folder, `admission-${initial.size}-signer.sqlite`);

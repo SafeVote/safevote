@@ -96,7 +96,7 @@ COPY --from=pollpackage /poll/remote/fields.ts ./remote/
 COPY --from=pollpackage /poll/remote/format2/coordinator.ts /poll/remote/format2/recording.ts /poll/remote/format2/recording-attempt.ts \
     /poll/remote/format2/close-custody.ts /poll/remote/format2/close-dispatch.ts /poll/remote/format2/recorder-close.ts \
     /poll/remote/format2/retained-store.ts /poll/remote/format2/count-signer-client.ts \
-    /poll/remote/format2/custody-dispatch.ts /poll/remote/format2/reservation-custody.ts /poll/remote/format2/recover-ack.ts \
+    /poll/remote/format2/custody-dispatch.ts /poll/remote/format2/reservation-custody.ts /poll/remote/format2/recover-ack.ts /poll/remote/format2/recover-clock.ts \
     /poll/remote/format2/finalize.ts /poll/remote/format2/count-stream.ts \
     /poll/remote/format2/close.ts /poll/remote/format2/sum.ts ./remote/format2/
 # Only this image receives the owner command and migration.
@@ -119,7 +119,7 @@ USER node
 # Exercise the packaged CLI as the service user without shipping test records.
 RUN --mount=type=bind,from=lean,source=/src/examples/sv2/rehearsal,target=/example \
     test -w /data && test ! -w /app \
- && test -r /app/scripts/dev/organizer-review.ts && test -r /app/deploy/postgres/replay-poll.ts && test -r /app/deploy/postgres/acknowledge-recording.ts \
+ && test -r /app/scripts/dev/organizer-review.ts && test -r /app/deploy/postgres/replay-poll.ts && test -r /app/deploy/postgres/acknowledge-recording.ts && test -r /app/deploy/postgres/repair-clock.ts \
  && test ! -e /app/remote/format2/device-retained-child.ts && test ! -e /app/remote/format2/device-vault.ts \
  && test ! -e /app/remote/format2/store.ts && test ! -e /app/scripts/dev/sqlite-poll.ts \
  && node --input-type=module -e 'import "/app/scripts/dev/poll.ts"; import "/app/deploy/postgres/poll-store.ts"; import "/app/scripts/replay-poll.ts"' \

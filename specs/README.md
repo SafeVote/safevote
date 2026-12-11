@@ -38,6 +38,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [retention.qnt](retention.qnt) | [Checking replies and recovery](../remote/format2/retained-store.ts) against a [separate history and freeze marker](../remote/format2/prefix.ts) | One reply in flight. The retained copy can be unavailable but never rolls back. Lean verification and primary commits are atomic. |
 | [admission-window.qnt](admission-window.qnt) | [Voting window](#format-2-voting-window) for a signed Format 2 definition. Two locked checks, retries, restart and freeze. | One slot, two candidate packets, four clock readings. The model assumes an authenticated schedule and intact storage. |
 | [clock-retention.qnt](clock-retention.qnt) | [Keeping a cutoff across a restore](#retaining-the-clock-across-a-restore) when the witnessed ballot history stays the same | One scheduled poll, one writer transaction at a time and a retained clock that cannot roll back. |
+| [clock-repair.qnt](clock-repair.qnt) | [Moving a stopped primary clock forward](#repairing-a-stopped-clock) after an interrupted write | One original writer, independently reviewed evidence, zero or one acknowledged append and atomic per-store commits. |
 | [reservation-journal.qnt](reservation-journal.qnt) | [Keeping an unsigned reservation](#retaining-a-reservation-across-a-restore) independently of the signed history and checking which writer may finish it | Experimental policy. One slot, two possible packets and one writer change. The journal cannot roll back. |
 | [guarded-freeze.qnt](guarded-freeze.qnt) | [Extending custody through freeze](#extending-custody-through-freeze) to the first permitted close-signing request | One writer, one freeze target and at most one new ballot. The independent journal and retained copy survive a primary restore. |
 | [close-binding.qnt](close-binding.qnt) | [Binding one close ledger](#binding-one-close-ledger) to a frozen recorder before signing | One writer and two competing ledger identities at the same frozen head. The independent authority survives primary rollback. |
@@ -83,6 +84,7 @@ Each file describes its assumptions. The models include the following failures.
 | recording | Two workers competing for the same head, identical and rival submissions, stale requests, lost or malformed witness replies, restart and a lost answer after commit. |
 | retention | Retention fails after a commit or freeze, a reply is lost, or a restored primary has different history or lacks the freeze at the same head. |
 | clockRetention | A retained write can fail, a transaction can stop between the two commits, or an older primary can return with exactly the same witnessed ballots. |
+| clockRepair | A newer retained reading survives an interrupted repair. A stale review cannot authorize another write. A lost reply permits a checked retry without a new sample. |
 | reservationJournal | A backup at the same signed head lacks a pending reservation, the journal goes offline, or a reply arrives after a writer change. |
 | guardedFreeze | A reservation can win the race to freeze. Either independent store can become unavailable. The writer can be fenced or lose its transaction, and an older primary can return at the same head. |
 | closeBinding | A rival ledger can be offered, a writer can lose its transaction or be fenced, and a same-head backup can lack the binding before or after acknowledgment. |
@@ -866,6 +868,14 @@ The model tracks the greatest durable observation in `peak` only to test the inv
 
 Run `node specs/check.ts clock-retention` for the scenarios and simulation. Run `node specs/check.ts verify clock-retention` to enumerate the three bounded relations and find both [expected violations](#expected-violations).
 
+### Repairing a stopped clock
+
+The [repair model](clock-repair.qnt) starts with a separate operator review. On the original stopped primary, the poll has recorded 150 and the retained copy has recorded 200. The reviewer also identifies the opening, exact tip and independent reservation journal. A current, unfenced writer must still have the same evidence under lock. The model admits the opening or one fully acknowledged append. A different valid witness note at the same root, a missing slot, a pending request or signer, unknown custody, a changed writer, a manual poll or a close in progress all stop repair.
+
+A fresh reading of 199 is too low. At 205 the retained store commits first. If the process stops there, the surviving pair is 150 and 205. Repair now needs a new independent review. If both commits survived, the original request can recheck equal floors at or above its approved retained value without sampling the clock or changing either store. There is no automatic restart, authority transfer, signing or ballot admission in the model.
+
+The six invariants check exact evidence, the approved pair before sampling, the highest durable observation, commit order, equal floors on return and preservation of an observed cutoff. Equality of symbolic records stands for full verification of the history, signatures, pins and journal. The model assumes a trustworthy time source, independent custody, exclusive stopped access and atomic commits. It cannot detect a joint rollback of all evidence. Run `node specs/check.ts verify clock-repair` for the 19 scenarios, four bounded relations and four expected observations.
+
 ### Freezing the recording store
 
 The [freeze model](freeze.qnt) adds one coordinator to the two recording workers. The coordinator checks the expected head before acquiring the write lock. A worker may reserve a slot or commit in the meantime. The coordinator must check the same head again under lock and refuse a pending slot. A repeated freeze of the same head succeeds. An exact retry still gets the original signed result, even if its proposal started before the freeze. The [SQLite tests](../tests/test_recording_store.ts) exercise these boundaries.
@@ -927,6 +937,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `retention` | `step` | 1000 | 40 | 6 |
 | `admissionWindow` | `step` | 1000 | 30 | 7 |
 | `clockRetention` | `step` | 1000 | 30 | 6 |
+| `clockRepair` | `step` | 1000 | 30 | 6 |
 | `reservationJournal` | `step` | 1000 | 30 | 6 |
 | `guardedFreeze` | `step` | 1000 | 30 | 9 |
 | `closeBinding` | `step` | 1000 | 30 | 6 |
@@ -1035,6 +1046,10 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `clockRetention` | `step` | 25 | All 6 |
 | `clockRetention` | `stepPrimaryFirst` | 47 | `boundedClocks`, `matchedRecovery`, `exactCommit` |
 | `clockRetention` | `stepHeadOnly` | 30 | `boundedClocks`, `retainedCoversPrimary`, `durableFloor` |
+| `clockRepair` | `step` | 152 | All 6 |
+| `clockRepair` | `stepHistory` | 243 | All except `exactEvidence` |
+| `clockRepair` | `stepStale` | 159 | All except `approvedPair` |
+| `clockRepair` | `stepRewind` | 224 | `exactEvidence`, `approvedPair`, `retainedFirst` |
 | `reservationJournal` | `step` | 351 | All 6 |
 | `reservationJournal` | `stepHeadOnly` | 707 | All except `intentPreserved` and `noRivalRequest` |
 | `reservationJournal` | `stepUnfenced` | 355 | All except `currentWriter` |
@@ -1177,6 +1192,9 @@ These are searched for, and the check fails if one is not found.
 | A refusal persists its deadline observation | `stepLostLatch` of admissionWindow | `reopenedAfterRollback` reserves after seeing the deadline and rolling the clock back. |
 | The retained clock commits first | `stepPrimaryFirst` of clockRetention | In `lostCutoff`, only the primary saves the cutoff observation. A crash and restore erase that observation and allow a new reservation at 100. |
 | Recovery compares both clock values | `stepHeadOnly` of clockRetention | `ignoredCutoff` accepts the restored ballot history and authorizes a new reservation at 100 even though the retained clock still says 200. |
+| The independent journal must agree | `stepHistory` of clockRepair | `missingSlot` ignores a pending reservation absent from the primary. `otherSignature` accepts the same root with a different signed note in custody. |
+| A reviewed gap names both values | `stepStale` of clockRepair | `reusedReview` takes another sample after an interrupted repair raised just the retained floor. |
+| The sample must cover the retained floor | `stepRewind` of clockRepair | `erasedCutoff` brings both copies below a closing time they had already observed. |
 | Promotion checks the pending packet as well as the signed head | `stepHeadOnly` of reservationJournal | `rivalAfterRestore` requests signatures for two different packets at one position after the backup loses the first reservation. |
 | The writer is still authorized when a witness replies | `stepUnfenced` of reservationJournal | In `retiredCommit`, the former writer commits its delayed reply after the successor takes over. |
 | Signing requires a fresh journal check | `stepOffline` of reservationJournal | `offlineSignature` sends a request to the witness while the authority is unavailable. |
@@ -1250,6 +1268,7 @@ python3 -IB specs/mbt/device-grants.py # local grants and independent checkpoint
 make poll-cli                  # Format 2 verifier for retention and writer transfer
 node specs/mbt/retention.ts    # SQLite primary
 node specs/mbt/clock-retention.ts  # scheduled poll, separate SQLite clock record
+node specs/mbt/clock-repair.ts     # two stopped SQLite process cuts and independently signed evidence
 make hosted-install            # PostgreSQL driver
 ./deploy/test-postgres.sh deploy/postgres/test-retention-traces.ts
 ./deploy/test-postgres.sh deploy/postgres/test-transfer-traces.ts
@@ -1279,7 +1298,7 @@ node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 151 exhaustive checks and 154 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 155 exhaustive checks and 158 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
 
 The [exhaustive workflow](../.github/workflows/models.yml) runs during [Full CI](../docs/development.md#continuous-integration) or on demand. It assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 
@@ -1402,6 +1421,8 @@ The [clock retention replay](mbt/clock-retention.ts) compares 16 states across t
 | `retryTest` | 7 | An unavailable retained file leaves both clocks unchanged. Recovery succeeds, a retry records the cutoff and the writer still refuses a fresh request when the clock returns to 100. |
 
 For each of the two seven-state counterexamples, `primaryFirstTest` and `headOnlyTest`, the replay checks the first difference from SQLite and the complete expected Quint trace. Only Quint runs the weaker rules. The test injects failures at the storage boundary and supplies clock readings. It does not simulate a power loss or run PostgreSQL. Run `make spec-test` for the replay.
+
+The [stopped repair replay](mbt/clock-repair.ts) compares 28 events and durable clock pairs across six SQLite traces, starting at inspection. It kills a child after the retained commit and, separately, after the primary commit before reporting success. Reopening distinguishes a stale review from a completed repair. Other traces check a clock rollback, a pending journal without a primary slot, a signed reissue and a rival journal with the same root and reordered valid signatures. The replay checks where all four weakened traces first disagree with the real refusals. It supplies clock samples and simulates the independent review. The cuts test process death on SQLite, without simulating disk failure or running PostgreSQL.
 
 The [reservation replay](mbt/reservation-journal.ts) uses a real SQLite journal with a symbolic primary and witness. It follows 37 states across four normal scenarios. `sameHeadTest` refuses promotion after a restore loses the pending packet. `interruptedTest` stops between reserving in the journal and committing in the primary. `outageRetryTest` retries after outages before signing and before acknowledgement. `fencedSignerTest` refuses a delayed reply and lets the new writer finish the same reservation. The replay also checks the first unsafe step of each weakened scenario. Only Quint continues along those unsafe paths.
 

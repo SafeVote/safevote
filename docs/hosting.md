@@ -58,7 +58,7 @@ A refused request can change the highest observed second (`high`) without adding
 
 1. The [retention adapter](../remote/format2/retained-store.ts) locks the primary election first. Before each transaction’s work, including reads and exact retries, the two saved values must match.
 2. When the value advances, the [SQLite](../remote/format2/store.ts) or [PostgreSQL](../deploy/postgres/format2.ts) adapter commits the new second in `prefix.sqlite` **before the primary commits**. This includes ordinary policy refusals. If saving the clock value fails, the primary transaction rolls back.
-3. An [interruption between commits](../tests/test_clock_interruption.ts) can leave the retained value ahead. Restoring either database can also leave one value behind. The next supervised check stops on any difference, even if the witnessed bytes match. Preserve both stores and suspend signing. There is no automatic clock repair.
+3. An [interruption between commits](../tests/test_clock_interruption.ts) can leave the retained value ahead. Restoring either database can also leave one value behind. The next supervised check stops on any difference, even if the witnessed bytes match. Preserve both stores and suspend signing. For one interrupted write, an operator can [review and repair the clock](#repair-an-interrupted-clock-write) with the original writer.
 
 The reservation journal also saves the verified note before the primary commits the entry. The full witnessed history and freeze marker reach `prefix.sqlite` after their respective primary commits. A freeze retry also has to pass the clock check. Direct SQL calls and unwrapped storage adapters do not maintain the second copy. Don’t mix them with supervised writes. Both clock records reflect the same time source and can be lost or rolled back together.
 
@@ -247,6 +247,71 @@ private. Run the separate reservation check below if a request is pending.
 This review leaves `authority` at `unknown`. It cannot establish that the
 reservation journal is current, that all work is settled or that the
 writer may resume.
+
+#### Repair an interrupted clock write
+
+Use this only for a scheduled rehearsal where the retained clock advanced
+and the original primary transaction failed. **Keep voting and signing
+stopped throughout.** A matching backup can omit a same-second reservation.
+If you cannot independently account for the original writer, latest signed
+history, reservation journal and signing work, leave the poll stopped.
+
+1. Preserve the original stores, including any SQLite sidecars. Stop all
+   writers and let the database finish its normal recovery before using
+   the command. The SQLite files must be cleanly closed in the original
+   private directory. Never delete journal files to pass the check.
+2. [Review the gap](#review-a-clock-discrepancy) on stopped copies. Set
+   `PRIMARY_HIGH` and `RETAINED_HIGH` to the reported decimal seconds.
+   Confirm the writer is active, no request or signer is outstanding and
+   closing has never started. This procedure cannot change writers.
+   Repair and restart also check for signing files ahead of the journal.
+   If one survives a restore, preserve it and investigate the missing
+   history before proceeding.
+3. Use the original approved opening and pins. Set `RESERVATION_ID` to
+   the value retained separately at startup. Set `HISTORY_SHA256` to the
+   independently confirmed digest of the exact latest witnessed SVA1
+   file, including its signed note. Both are 64 lowercase hex characters.
+   A digest computed from the files being repaired cannot establish
+   freshness. An observer can [retain a signed copy](#export-a-retained-voting-history)
+   before an interruption.
+4. With the original poll still stopped, choose the command for its storage.
+   For PostgreSQL use the original tenant settings and guarded writer login.
+
+```sh
+OPENING="$REVIEW/admissions.sva"
+PREFIX="$REVIEW/private/prefix.sqlite"
+
+# SQLite
+node scripts/dev/repair-clock.ts "$DEFINITION" "$ELECTION" "$OPENING" "$PREFIX" \
+  "$RESERVATION_ID" "$HISTORY_SHA256" "$PRIMARY_HIGH" "$RETAINED_HIGH" --confirm
+
+# PostgreSQL
+node deploy/postgres/repair-clock.ts "$DEFINITION" "$ELECTION" "$OPENING" "$PREFIX" \
+  "$RESERVATION_ID" "$HISTORY_SHA256" "$PRIMARY_HIGH" "$RETAINED_HIGH" --confirm
+```
+
+The [repair](../remote/format2/recover-clock.ts) locks the original
+primary, compares the full history chain and replays each committed ballot
+or credential replacement with its witness note through Lean. It checks
+the reservation count, latest acknowledgment and journal identity.
+The normal recorder samples time under the lock. That observation must
+reach the retained value. The reviewed numbers cannot set the clock.
+The retained store advances first, followed by the primary. The operation
+never requests a signature, creates a reservation or reopens service.
+
+After success run the ordinary comparison again. The clocks should agree.
+If the reply was lost, rerun with the original arguments. Equal clocks
+at or above the reviewed retained value trigger a read-only check of the
+result. If only the retained clock advanced again, repeat the review
+before another attempt. Exit code 2 means invalid arguments. Exit code 1
+leaves the outcome unconfirmed. Keep the poll stopped until the operator
+can establish current custody and all normal restart checks pass.
+
+The [Quint model](../specs/README.md#repairing-a-stopped-clock) covers
+separate writes, changed evidence, stale approvals and lost replies.
+The [SQLite replay](../specs/mbt/clock-repair.ts) stops a process after
+each commit. The [packaged tests](../tests/test_repair_clock_command.ts)
+exercise the two command paths, including the restricted PostgreSQL writer.
 
 #### Check a pending reservation
 

@@ -49,10 +49,12 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
       "canvass-signer",
       "close-signer",
       "admission-signer",
+      "admission-files",
       "witness-signer",
       "witness-store",
       "custody-dispatch",
       "recover-ack",
+      "recover-clock",
       "reservation-custody",
       "sqlite-custody",
       "sqlite-close-custody",
@@ -107,6 +109,8 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
     "scripts/poll-archive.ts",
     "scripts/replay-poll.ts",
     "scripts/acknowledge-recording.ts",
+    "scripts/stopped-poll.ts",
+    "scripts/repair-clock.ts",
     "scripts/read-bounded-file.ts",
     ...[
       "organizer-review",
@@ -137,7 +141,7 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
   if (backend === "sqlite") {
     for (const name of ["store", "sqlite-snapshot", "sqlite-replay"])
       files.push("remote/format2/" + name + ".ts");
-    for (const name of ["sqlite-poll", "replay-poll", "acknowledge-recording"])
+    for (const name of ["sqlite-poll", "replay-poll", "acknowledge-recording", "repair-clock"])
       files.push("scripts/dev/" + name + ".ts");
   } else {
     for (const name of [
@@ -148,6 +152,7 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
       "replay",
       "replay-poll",
       "acknowledge-recording",
+      "repair-clock",
     ])
       files.push("deploy/postgres/" + name + ".ts");
   }
@@ -269,6 +274,15 @@ Once the operator has confirmed this exact interruption, run
 This finishes one pending acknowledgment. It cannot restore a backup,
 choose between conflicting copies, reconstruct lost signers or restart
 the poll. If it fails, keep voting stopped and inspect all three stores.
+
+If the retained clock alone advanced before an interrupted commit, follow
+the stopped clock review in docs/hosting.md from the matching source.
+Keep the original Reservation journal ID and an independently confirmed
+SHA-256 of the latest signed history. The command requires the original
+guarded writer and no pending request or closing work. Use the reported
+prior clock values. Keep the poll stopped after repair for verification.
+
+  node /absolute/path/to/package/deploy/postgres/repair-clock.ts "$PIN" "$CODE" "$OPENING" "$PREFIX" "$RESERVATION_ID" "$HISTORY_SHA256" "$PRIMARY_HIGH" "$RETAINED_HIGH" --confirm
 
 To recover the final record after shutdown, use the same database writer.
 Set PIN and CODE to the saved definition pin and election code. Set PREFIX

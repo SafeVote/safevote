@@ -22,6 +22,8 @@ type Tip = Stored & { frozen: boolean; previous: Stored | undefined };
 export interface PrefixStore {
   read(): Promise<Prefix>;
   state(): Promise<Prefix & { frozen: boolean }>;
+  /** Recheck all rows of the original stopped open copy in order. */
+  reviewOpen?(opening: Buffer, visit: Visit): Promise<RetainedSnapshot>;
   /** Recheck the verified open predecessor synchronously before a signer grant. */
   confirmOpen?(expected: Prefix): void;
   /** Under a primary lock, confirm a frozen tip already verified by state().
@@ -33,7 +35,7 @@ export interface PrefixStore {
   freeze(expected: Prefix): Promise<void>;
   retain(history: Buffer): Promise<Head>;
   /** Scheduled polls only. Passing the same value twice compares without advancing. */
-  retainClock?(prior: number, next: number): Promise<void>;
+  retainClock?(prior: number, next: number, expected?: Prefix): Promise<void>;
   close(): void;
 }
 
@@ -272,13 +274,22 @@ async function connect(
     }
     // The primary election lock is already held. Never wait on a verifier
     // or acquire the primary lock from inside this short SQLite transaction.
-    async function retainClock(prior: number, high: number): Promise<void> {
+    async function retainClock(prior: number, high: number, expected?: Prefix): Promise<void> {
       if (!Number.isSafeInteger(prior) || prior < 0 || !Number.isSafeInteger(high) || high < prior)
         throw Error("stale-prefix");
       if (!db.isOpen) throw Error("prefix-closed");
       db.exec("BEGIN IMMEDIATE");
       try {
-        revision();
+        const observedVersion = revision();
+        if (
+          expected &&
+          (!cached ||
+            cached.frozen ||
+            !exact(cached, expected) ||
+            observedVersion !== verifiedVersion ||
+            db.prepare("SELECT 1 FROM sqlite_schema WHERE type='trigger'").get())
+        )
+          throw Error("stale-prefix");
         checkClock();
         if (prior !== seenHigh) throw Error("stale-prefix");
         if (high !== prior) {
@@ -409,6 +420,19 @@ async function connect(
       async state() {
         const { size, root, history, frozen } = await tip();
         return { size, root, history: Buffer.from(history), frozen };
+      },
+      async reviewOpen(original, visit) {
+        const before = await tip();
+        if (before.frozen) throw Error("stale-prefix");
+        const saved = await readRetainedSnapshot(path, trusted, original, visit);
+        if (
+          revision() !== verifiedVersion ||
+          cached !== before ||
+          saved.frozen ||
+          !exact(before, saved)
+        )
+          throw Error("stale-prefix");
+        return saved;
       },
       confirmOpen(expected) {
         if (!cached || cached.frozen || !exact(cached, expected) || revision() !== verifiedVersion)

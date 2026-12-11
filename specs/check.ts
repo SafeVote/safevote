@@ -73,6 +73,14 @@ const clockSafety = [
   "exactCommit",
   "noLateAdmission",
 ];
+const repairSafety = [
+  "exactEvidence",
+  "approvedPair",
+  "durableFloor",
+  "retainedFirst",
+  "checkedReturn",
+  "cutoffPreserved",
+];
 const deviceGrantSafety = ["orderedSpends", "gapBlocks", "bothRequired"];
 const deviceCheckpointSafety = [...deviceGrantSafety, "checkpointOrder"];
 const voterSigningSafety = [
@@ -979,6 +987,34 @@ const relations: Relation[] = [
     enumerate: ["clockRetention"],
   },
   {
+    file: "clock-repair",
+    step: "step",
+    holds: repairSafety,
+    simulate: ["clockRepair", 1000, 30],
+    enumerate: ["clockRepair"],
+  },
+  {
+    file: "clock-repair",
+    step: "stepHistory",
+    holds: without(repairSafety, "exactEvidence"),
+    reaches: ["missingSlot", "otherSignature"],
+    enumerate: ["clockRepair"],
+  },
+  {
+    file: "clock-repair",
+    step: "stepStale",
+    holds: without(repairSafety, "approvedPair"),
+    reaches: ["reusedReview"],
+    enumerate: ["clockRepair"],
+  },
+  {
+    file: "clock-repair",
+    step: "stepRewind",
+    holds: without(repairSafety, "durableFloor", "checkedReturn", "cutoffPreserved"),
+    reaches: ["erasedCutoff"],
+    enumerate: ["clockRepair"],
+  },
+  {
     // Proposed signed voting window. The counterexamples each weaken one lock decision.
     file: "admission-window",
     step: "step",
@@ -1450,6 +1486,7 @@ const tests = [
   ["reservation-journal", "reservationJournal"],
   ["guardian-exchange", "guardianExchange"],
   ["clock-retention", "clockRetention"],
+  ["clock-repair", "clockRepair"],
   ["admission-window", "admissionWindow"],
   ["primary-loss", "primaryLoss"],
   ["writer-transfer", "writerTransfer"],
@@ -1491,6 +1528,7 @@ const groups: [string[], string[], string[]] = [
     "guarded-close",
     "guardian-exchange",
     "clock-retention",
+    "clock-repair",
     "reissue",
     "roster-approval",
     "roster-recovery",

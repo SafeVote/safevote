@@ -1,0 +1,12 @@
+import { repairClockCommand } from "../../scripts/repair-clock.ts";
+import { recoverPostgresClock } from "./format2.ts";
+import { pollWriterPool } from "./poll-store.ts";
+
+await repairClockCommand("postgres", async (pins, authority, prefix, expected) => {
+  const { writer, pool } = pollWriterPool();
+  try {
+    await recoverPostgresClock(pool, pins, { writer, authority }, prefix, expected);
+  } finally {
+    await pool.end();
+  }
+});

@@ -73,6 +73,16 @@ If interrupted after retention, repeat the command only while the original reser
 
 The [command test](../tests/test_acknowledge_recording.ts) interrupts both backends after the primary commit. It checks that an ordinary restart refuses the mismatch and that the original receipt can be recovered after acknowledgment without a second witness signature.
 
+### Interrupted clock write
+
+The [stopped repair procedure](hosting.md#repair-an-interrupted-clock-write)
+covers one specific gap. The retained clock advanced, the original primary
+transaction rolled back and every reservation has a verified outcome.
+Use the original writer and an independent record of the latest signed
+history. Keep the supervisor and signing devices stopped. If a reservation
+is outstanding, investigate that request first. A clock repair cannot
+acknowledge a ballot or resolve an uncertain signature.
+
 ### Guarded restarts
 
 Each new primary stores either `ordinary` or the independent journal’s random 32-byte identifier. Guarded setup requires a fresh journal with the same writer, verified opening and election pins. The recorder checks the identifier at open and under the primary lock. It compares the current writer, head and pending request with the journal before resuming. A different journal for the same election fails even when its contents otherwise match.

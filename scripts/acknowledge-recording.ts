@@ -1,13 +1,10 @@
 // Stopped test polls only. An operator must authenticate the current copies
 // and choose the original backend before running.
-import { lstatSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
 import { openPrefix, type PrefixStore } from "../remote/format2/prefix.ts";
 import type { Pins } from "../remote/format2/recording.ts";
 import type { CustodyState } from "../remote/format2/reservation-custody.ts";
 import { openSqliteCustody, type SQLiteCustody } from "../remote/format2/sqlite-custody.ts";
-import { stoppedSQLite } from "../remote/format2/stopped-sqlite.ts";
-import { privateFolderSync } from "../remote/private-folder.ts";
+import { stoppedPollFiles } from "./stopped-poll.ts";
 
 type Recover = (
   pins: Pins,
@@ -50,21 +47,7 @@ export async function acknowledgeRecordingCommand(
   process.umask(0o077);
   try {
     const pins = { definition, election };
-    const folder = dirname(path);
-    const owner = privateFolderSync(folder);
-    const primary = join(folder, "test.sqlite");
-    const journal = join(folder, "reservation.sqlite");
-    if (
-      basename(path) !== "prefix.sqlite" ||
-      lstatSync(join(folder, "close.sqlite"), { throwIfNoEntry: false })
-    )
-      throw Error();
-    // Check the entire set before opening any writable SQLite handle.
-    for (const file of backend === "sqlite" ? [primary, journal, path] : [journal, path]) {
-      stoppedSQLite(file);
-      const info = lstatSync(file, { bigint: true });
-      if (info.uid !== owner.uid || info.nlink !== 1n || info.mode & 0o077n) throw Error();
-    }
+    const { primary, journal } = stoppedPollFiles(backend, path);
     const authority = openSqliteCustody(journal, pins);
     try {
       const expected = authority.snapshot();

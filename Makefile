@@ -192,6 +192,7 @@ spec-test: build guardian-replay specs/node_modules/.safevote-stamp
 	"$(LAKE)" build SafeVote.Format2.AdmissionWindow
 	LAKE="$(LAKE)" node specs/mbt/admission-window.ts
 	node specs/mbt/clock-retention.ts
+	node specs/mbt/clock-repair.ts
 	node specs/mbt/intake-format2.ts
 	node tests/test_revision_rival.ts
 	node tests/test_revision_rival_crash.ts
@@ -261,6 +262,8 @@ retention-test: poll-cli
 	node tests/test_displacement_window.ts
 	node tests/test_custody_crash.ts
 	node tests/test_custody_dispatch.ts
+	node tests/test_recover_clock.ts
+	node tests/test_repair_clock_command.ts
 	node tests/test_recover_ack.ts
 	node tests/test_acknowledge_recording.ts
 	node tests/test_custody_window.ts
@@ -332,6 +335,8 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	./deploy/test-postgres.sh deploy/postgres/test-recovery-snapshot.ts
 	./deploy/test-postgres.sh deploy/postgres/test-custody.ts
 	./deploy/test-postgres.sh deploy/postgres/test-custody-dispatch.ts
+	./deploy/test-postgres.sh deploy/postgres/test-recover-clock.ts
+	./deploy/test-postgres.sh tests/test_repair_clock_command.ts
 	./deploy/test-postgres.sh deploy/postgres/test-recover-ack.ts
 	./deploy/test-postgres.sh tests/test_acknowledge_recording.ts
 	./deploy/test-postgres.sh deploy/postgres/test-custody-restart.ts

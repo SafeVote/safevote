@@ -21,6 +21,7 @@ import {
   type ClosePrimary,
 } from "./close-custody.ts";
 import { copyCustody, guardFreeze, type CustodyState } from "./reservation-custody.ts";
+import { recoverClock, type ClockRepair } from "./recover-clock.ts";
 import { recoverAcknowledgment } from "./recover-ack.ts";
 import { inspectPrimary } from "./sqlite-snapshot.ts";
 import type { PrefixStore } from "./prefix.ts";
@@ -471,6 +472,68 @@ export async function recoverSQLiteAcknowledgment(
   const binding = { ...custody };
   const id = binding.authority.id;
   const prior = copyCustody(expected);
+  await stoppedPrimary(path, pins, binding, id, async (db, guard, { first, high }) => {
+    const opening = await verifiedWindowHead(pins, first.history);
+    match(opening.size === first.size && opening.root === first.root);
+    if (opening.window) {
+      if (typeof high !== "number" || high < opening.window.opens || !prefix.retainClock)
+        throw Error("stale-prefix");
+    } else if (high !== 0 || prefix.retainClock) throw Error("stale-prefix");
+    const primary = sqlite(
+      db,
+      opening.window,
+      () => {
+        throw Error("custody-unsupported");
+      },
+      guard,
+      binding,
+    );
+    await recoverAcknowledgment(primary, pins, binding, prefix, prior);
+  });
+}
+
+export function recoverSQLiteClock(
+  path: string,
+  trusted: Pins,
+  custody: CustodyBinding,
+  prefix: PrefixStore,
+  expected: ClockRepair,
+): Promise<void> {
+  return recoverClock(trusted, custody, prefix, expected, (pins, binding, window, run) =>
+    stoppedPrimary(path, pins, binding, binding.authority.id, async (db, guard) => {
+      match(
+        guard.supportsClose &&
+          !db.prepare("SELECT 1 FROM sqlite_schema WHERE type='trigger'").get(),
+      );
+      const primary = sqlite(db, window, () => Math.floor(Date.now() / 1000), guard, binding);
+      const clock = statement<{ high: number }>(db, "SELECT high FROM election WHERE id=1");
+      const slots = statement<Slot>(db, "SELECT * FROM slots WHERE position=?");
+      await primary.atomic((tx) =>
+        run({
+          tx,
+          high: async () => {
+            const row = clock.get();
+            match(!!row && Number.isSafeInteger(row.high) && row.high >= 0);
+            return row.high;
+          },
+          slot: async (position) => slots.get(position),
+        }),
+      );
+    }),
+  );
+}
+
+async function stoppedPrimary(
+  path: string,
+  pins: Pins,
+  binding: CustodyBinding,
+  id: string,
+  work: (
+    db: DatabaseSync,
+    guard: ReturnType<typeof electionGuard>,
+    inspected: ReturnType<typeof inspectPrimary>,
+  ) => Promise<void>,
+): Promise<void> {
   match(!!path && path !== ":memory:" && !/^file:/i.test(path));
   const url = pathToFileURL(path);
   const name = fileURLToPath(url);
@@ -488,7 +551,9 @@ export async function recoverSQLiteAcknowledgment(
   checkFile();
   const db = new DatabaseSync(url.href + "?mode=rw");
   try {
-    db.exec("PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON");
+    db.exec(
+      "PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON",
+    );
     const guard = electionGuard(db, pins, binding);
     // No primary writes are allowed between the bounded physical inspection
     // and the later locked evidence checks, even while Lean runs elsewhere.
@@ -500,7 +565,7 @@ export async function recoverSQLiteAcknowledgment(
       checkCustodyId(id, binding);
       match(revision !== undefined && version.get()?.data_version === revision);
     }
-    const { first, high } = await atomic(
+    const inspected = await atomic(
       db,
       async () => {
         const rows = inspectPrimary(db, pins);
@@ -518,22 +583,7 @@ export async function recoverSQLiteAcknowledgment(
       },
       check,
     );
-    const opening = await verifiedWindowHead(pins, first.history);
-    match(opening.size === first.size && opening.root === first.root);
-    if (opening.window) {
-      if (typeof high !== "number" || high < opening.window.opens || !prefix.retainClock)
-        throw Error("stale-prefix");
-    } else if (high !== 0 || prefix.retainClock) throw Error("stale-prefix");
-    const primary = sqlite(
-      db,
-      opening.window,
-      () => {
-        throw Error("custody-unsupported");
-      },
-      { ...guard, check },
-      binding,
-    );
-    await recoverAcknowledgment(primary, pins, binding, prefix, prior);
+    await work(db, { ...guard, check }, inspected);
   } finally {
     db.close();
   }

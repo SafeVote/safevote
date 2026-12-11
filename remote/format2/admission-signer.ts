@@ -2,7 +2,7 @@
 // public keys and names to the authenticated opening with checkedCheckpointKeys.
 import { hash } from "node:crypto";
 import { lstatSync } from "node:fs";
-import { join } from "node:path";
+import { admissionSignerPath, requireNoLaterSigner } from "./admission-files.ts";
 import { prepareCheckpointPorts } from "./checkpoint-ports.ts";
 import type { Witness } from "./coordinator.ts";
 import { sameAnchor, type CountSignerCheckpoint } from "./count-signer-checkpoint.ts";
@@ -120,13 +120,16 @@ function admission(
   return async (input?: Buffer) => {
     let expected = snapshot();
     const reservation = expected.pending;
-    if (!reservation && !input) return undefined;
+    if (!input) {
+      requireNoLaterSigner(folder, expected.head.size + Number(!!reservation));
+      if (!reservation) return undefined;
+    }
     match(reservation);
     const { position, payload, credential } = reservation;
     const { head } = expected;
     guardCandidate(expected, pins, writer, head, reservation);
     if (input) guardSigning(expected, pins, writer, head, reservation);
-    const path = join(folder, "admission-" + position + "-signer.sqlite");
+    const path = admissionSignerPath(folder, position);
     const confirm = prefix.confirmOpen?.bind(prefix);
     const before = await prefix.state();
     match(confirm && !before.frozen && before.size === head.size && before.root === head.root);
