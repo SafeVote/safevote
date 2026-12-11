@@ -1,0 +1,234 @@
+{
+  "binarySha256": "52800898d95ad34da4ddc59695efbb882308677294865d75b811eae1c47141a5",
+  "measurementRevision": "6e8d1f3df63c18292064834a609dced74c2997896ceed9551a166e320944412b",
+  "host": {
+    "os": "linux",
+    "arch": "x64",
+    "release": "7.0.0-1020-azure",
+    "node": "v24.24.0",
+    "parallelism": 4
+  },
+  "backend": "postgres",
+  "postgres": {
+    "version": "18.7 (Ubuntu 18.7-1.pgdg26.04+5)",
+    "idle": {
+      "bytes": 133255168,
+      "processes": 10
+    },
+    "peak": {
+      "bytes": 185208832,
+      "processes": 10
+    },
+    "combinedPeakBytes": 558682112
+  },
+  "pollCgroupBeforeShutdown": {
+    "cpuUsec": 80212629,
+    "periods": 614,
+    "throttledPeriods": 35,
+    "throttledUsec": 15568,
+    "peakMemoryBytes": 303763456,
+    "memoryMaxEvents": 0,
+    "oomEvents": 0,
+    "oomKills": 0,
+    "taskMaxEvents": 0
+  },
+  "admissionSignerStorage": {
+    "files": 24,
+    "logicalBytes": 294912,
+    "fileChanges": 168
+  },
+  "pendingSlots": {
+    "proposalChild": {
+      "mode": "parallel",
+      "observations": 22,
+      "minRssBytes": 77537280,
+      "maxRssBytes": 85905408,
+      "readyToReserveMs": 1304.66
+    },
+    "memory": {
+      "outsideReservation": {
+        "samples": 720,
+        "minBytes": 58896384,
+        "maxBytes": 131022848
+      },
+      "waitingForNote": {
+        "samples": 170,
+        "minBytes": 88494080,
+        "maxBytes": 128475136
+      },
+      "confirmationToWinner": {
+        "samples": 20,
+        "minBytes": 72695808,
+        "maxBytes": 107782144
+      },
+      "winnerToAck": {
+        "samples": 5,
+        "minBytes": 73056256,
+        "maxBytes": 84647936
+      },
+      "crossedBoundary": {
+        "samples": 0,
+        "minBytes": null,
+        "maxBytes": null
+      }
+    },
+    "scheduled": {
+      "beforeWinnerMs": {
+        "proposal-stream-finish": 1166.38,
+        "prepare-checkpoint": 1038.16,
+        "intake": 1112.97,
+        "verify-checkpoint-part": 2332.91,
+        "witness": 1113.06,
+        "finish-checkpoint": 1492.56,
+        "recording-stream-confirm": 662.96,
+        "other": 1263.66
+      },
+      "count": 22,
+      "totalMs": 10595.96,
+      "reserveToWinnerMs": 10182.65,
+      "winnerToAckMs": 413.31,
+      "p50Ms": 483.24,
+      "p95Ms": 501.52,
+      "maxMs": 502.76
+    },
+    "serial": {
+      "beforeWinnerMs": {
+        "proposal-stream-finish": 106.63,
+        "prepare-checkpoint": 100.88,
+        "intake": 102.41,
+        "verify-checkpoint-part": 207.96,
+        "witness": 109.76,
+        "finish-checkpoint": 125.46,
+        "recording-stream-confirm": 66.19,
+        "other": 117.62
+      },
+      "count": 2,
+      "totalMs": 975.78,
+      "reserveToWinnerMs": 936.91,
+      "winnerToAckMs": 38.86,
+      "p50Ms": 476.06,
+      "p95Ms": 499.72,
+      "maxMs": 499.72
+    }
+  },
+  "sampledTreeRss": {
+    "idle": {
+      "bytes": 114446336,
+      "processes": 1
+    },
+    "mixedPeakBytes": 314523648,
+    "peak": {
+      "bytes": 421998592,
+      "processes": 3
+    },
+    "samples": 1193
+  },
+  "lifetimeCpuSeconds": 80.21,
+  "openingBytes": 190374,
+  "committedBytes": 388735,
+  "newBallots": {
+    "accepted": 24,
+    "verifiedReceipts": 24,
+    "pollCgroup": {
+      "cpuUsec": 59273555,
+      "periods": 407,
+      "throttledPeriods": 35,
+      "throttledUsec": 15568,
+      "memoryMaxEvents": 0,
+      "oomEvents": 0,
+      "oomKills": 0,
+      "taskMaxEvents": 0
+    },
+    "arrivals": {
+      "offeredPerSecond": 0.5,
+      "offered": 24,
+      "skippedLate": 0,
+      "skippedFull": 0,
+      "sent": 24,
+      "completed": 22,
+      "completedInWindow": 22,
+      "busy503": 0,
+      "conflicts409": 2,
+      "peakInFlight": 2,
+      "maxDispatchLagMs": 2.16,
+      "windowMs": 48000,
+      "drainMs": 1.18,
+      "intervalMs": 2000,
+      "limit": 3,
+      "pending409": 0,
+      "stale409": 2,
+      "receiptCheckMs": 70874.62,
+      "receiptWasm": {
+        "firstSetupMs": 114.26,
+        "scheduled": {
+          "count": 22,
+          "setupMs": 1231.16,
+          "verifyMs": 69635.69
+        },
+        "serial": {
+          "count": 2,
+          "setupMs": 157.38,
+          "verifyMs": 11141.06
+        }
+      },
+      "serialCasts": 2,
+      "serialMs": 4262.81,
+      "postBatchSampleMs": 0.77,
+      "serialReceiptCheckMs": 11298.87,
+      "finalReplayMs": 1466.84,
+      "endToEndMs": 135905.09
+    },
+    "elapsedMs": 123138.61,
+    "ballotsPerSecond": 0.19,
+    "cast": {
+      "completed": 24,
+      "p50Ms": 1474.77,
+      "p95Ms": 2052.93,
+      "maxMs": 2168.16
+    },
+    "head": {
+      "completed": 24,
+      "p50Ms": 7.84,
+      "p95Ms": 12.31,
+      "maxMs": 18.21
+    },
+    "firstHalfCast": {
+      "completed": 12,
+      "p50Ms": 1173.41,
+      "p95Ms": 1474.77,
+      "maxMs": 1474.77
+    },
+    "secondHalfCast": {
+      "completed": 12,
+      "p50Ms": 1792.41,
+      "p95Ms": 2168.16,
+      "maxMs": 2168.16
+    }
+  },
+  "probes": {
+    "exactDuplicates": 2,
+    "refused409": 1,
+    "refused422": 2,
+    "busy503": 3,
+    "altered422Ms": 369.31,
+    "stale409Ms": 35.24,
+    "historicalDuplicateMs": 3960.5
+  },
+  "byteLimit": {
+    "wireBytes": 22369892,
+    "busyMs": 1.43,
+    "headMs": 10.26,
+    "refusalMs": 344.87
+  },
+  "activeLimit": {
+    "disconnected": 8,
+    "castBusyMs": 0.74,
+    "headBusyMs": 0.56
+  },
+  "recovery": {
+    "refused": 0,
+    "retryMs": 4022.54,
+    "headMs": 9.82,
+    "elapsedMs": 4032.96
+  }
+}

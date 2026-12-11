@@ -887,7 +887,7 @@ The two schedules used the same native executable on separate runners.
 serial and parallel independent checks. Median cast time fell in every
 pair. Poll CPU rose in three. In the [Linux repeat](poll-48832375542/README.md), SQLite retries fell
 from seven to one. PostgreSQL returned HTTP 500 during the scheduled
-arrivals, leaving that comparison open.
+arrivals. A [subsequent paired Linux trial](poll-48846617756/README.md) completed all four arms and recorded child RSS and journal waits. The cause of the earlier refusal remains open.
 
 ### One recorder process per ballot
 
