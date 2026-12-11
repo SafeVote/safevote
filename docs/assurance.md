@@ -153,7 +153,7 @@ The original plaintext tally starts with an externally supplied manifest and a b
 
 The proof target runs `lake env leanchecker --fresh SafeVote` and then the [axiom check](../scripts/check-axioms.lean). That check walks everything each SafeVote declaration depends on and fails unless it rests only on `propext`, `Classical.choice` and `Quot.sound`, the three axioms of Lean's own library. A new `axiom`, a `sorry` or a `native_decide` anywhere beneath a SafeVote declaration stops the build. The [library entry point](../SafeVote.lean) imports the Format 2 checks, private reconciliation, research models and SHA-256 library. Fresh mode replays this dependency graph in an empty kernel environment. Keep new proof modules reachable from that entry point. The pinned Lean 4.36.0 checker's per-module mode intermittently exited with signal 11 during import on macOS arm64. Fresh replay succeeded for both `SafeVote.Reconcile` and the complete library. The cause of the import crash remains undetermined.
 
-The [independent replay](independent-kernel.md) covers all 3,167 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 125 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
+The [independent replay](independent-kernel.md) covers all 3,187 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 134 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
 
 The hash proof ends at a human transcription of FIPS 180-4. `make proofs` replays the nine vendored SHA-256 modules under the project toolchain. The ElectionGuard tests check the [five-guardian parameter hash](protocol-review.md#electionguard--what-the-verifier-can-establish) and compare both context hashes with [independent Python HMAC calculations](../tests/research_vectors.py) for manifests up to 65,536 bytes. Context success identifies consistent data even if the entire input was fabricated. The remote model treats credentials as opaque test handles and assumes authorization, a complete log and its order. An issuer creating extra credentials or a host hiding a final submission lies outside its guarantee. [SHA-256 provenance](../third_party/README.md#sha-256-used-by-the-executable) · [Research models](development.md#research-models)
 
@@ -413,9 +413,27 @@ Given the completed entry and body as typed submission inputs, a fresh
 replay of the returned history under both pins recovers the signed header,
 tracker and ballot body. The receipt position counts every log entry,
 including amendments. The body index counts earlier ballots only. The
-original root remains the root of the prefix. This establishes what that
-witnessed history contains. The wire input, eventual count, source of
-randomness and compiled timing need separate evidence.
+original root remains the root of the prefix.
+
+The [submission reader](../SafeVote/Format2/SubmissionReadback.lean)
+recovers that entry and body from the private worker’s successful SVB1
+reply. [`Position.recorded_response`](../SafeVote/Format2/RecordedResponse.lean)
+takes the exact reply as the submission inside a successful test-mode
+recording command. It identifies the JSON tracker, position, root, revision,
+window report and encoded history. Replaying those history bytes recovers
+the option’s encrypted bit, proof responses and receipt.
+
+[Review continuity](../SafeVote/Format2/ReviewContinuity.lean) adds the
+link back to the log the voter reviewed. For immediate submission the
+recorder must use the same history as the worker’s final refresh. For a
+retry the checked saved position and root must match the review and the
+pending check must classify the ballot as exact. The latter case allows
+later entries. In each case the result gives the original sequence of log
+entries followed by this ballot, or exhibits a SHA-256 collision in the
+two Merkle computations. This says nothing about equality of earlier
+attachments. The proofs assume delivery of the stated bytes. Durability,
+eventual selection for counting, randomness and compiled timing need
+separate evidence.
 
 The integer suite adds the column nonces with `Scalar256.add`, starting
 from zero and keeping every partial sum in 32 bytes. Intermediate sums
@@ -1687,6 +1705,13 @@ include two separately valid histories that diverge. Both signatures can
 verify while the comparison refuses the pair. Freshness still needs a
 trusted checkpoint. The proof covers entry continuity. Storage transactions,
 signer custody and the restart procedure are tested separately.
+
+[`Recording.check_prefix`](../SafeVote/Format2/RecordingPrefix.lean)
+links two actual verifier calls. When the test recording command accepts,
+the prefix command must also accept the same initial bytes and the exact
+history returned in that reply under the same pins. It recovers both
+authenticated heads and the size rises by one. A replacement packet with
+the same log root still requires independent verification.
 
 ### Pinned definition and rules
 

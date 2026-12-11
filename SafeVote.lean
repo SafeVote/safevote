@@ -40,6 +40,10 @@ import SafeVote.Format2.ResponseBinding
 import SafeVote.Format2.ResponseWire
 import SafeVote.Format2.SubmittedResponse
 import SafeVote.Format2.WitnessedResponse
+import SafeVote.Format2.SubmissionReadback
+import SafeVote.Format2.RecordedResponse
+import SafeVote.Format2.ReviewContinuity
+import SafeVote.Format2.RecordingPrefix
 import SafeVote.Format2.SealComplete
 import SafeVote.Format2.DraftBallot
 import SafeVote.Format2.PrepareComplete
