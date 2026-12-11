@@ -15,7 +15,7 @@ requirements.
 
 ## 10.1 The sum path (in full)
 
-As in `sv-box-1`, generalised to k of n, to selection limits and to subtotals.
+The sum path supports k of n guardians, selection limits and subtotals.
 For each contest on the sum path — and, as the cross-check of §10.3, for each
 contest on the open path — the canvass quorum signs one row:
 

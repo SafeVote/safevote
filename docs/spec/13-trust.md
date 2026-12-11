@@ -22,13 +22,7 @@ The threat model names two adversaries, and the format defends against both:
 
 ## 13.2 What the proof checks establish without number-theoretic assumptions
 
-The [Format 1 proofs](../../SafeVote/Box/SoundTotals.lean) concern binary
-marks. Under their opening and share hypotheses, `Box.recount_sound`
-identifies each total with the number of counted ballots that encrypt one.
-`Box.recount_forced` describes the alternative in which a hash takes a
-forced value.
-
-The running Format 2 integer verifier also handles non-binary marks.
+The integer verifier handles both binary and non-binary marks.
 [Aggregation](../../SafeVote/Format2/SumAggregate.lean) preserves the sum of
 the supplied openings. The [column theorem](../../SafeVote/Format2/SumShares.lean)
 `Checked.honest_total` identifies the reported total given an aggregate

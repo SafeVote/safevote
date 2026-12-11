@@ -20,9 +20,8 @@ counts; after the close of canvass the log takes only tally rows, exports
 and reports.
 
 Two quorums of t out of m members share at least 2t − m of them, so two
-differing closes of one kind need that many members to have signed both;
-the [Format 1 close theorem](../../SafeVote/Box/Framing.lean) covers three
-of four. The [Format 2 checkpoint theorems](../../SafeVote/Log/Quorum.lean)
+differing closes of one kind need that many members to have signed both.
+The [checkpoint theorems](../../SafeVote/Log/Quorum.lean)
 cover general thresholds for signed checkpoints. The [close reader](../../SafeVote/Format2/Close.lean)
 checks the declared quorum for each kind of close. A threshold at or below
 half the members gives no positive intersection bound

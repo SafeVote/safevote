@@ -100,7 +100,7 @@ def main : IO Unit := do
     if line.isEmpty then break
     let [p, i, d, body] := line.splitOn " " | throw (IO.userError "bad test row")
     let result := SafeVote.Reconcile.Codec.evaluate ["check", p, i, d] body.trimAsciiEnd.toString.toUTF8
-    IO.println (SafeVote.Wire.render result)
+    IO.println (SafeVote.Reconcile.Codec.render result)
 """
 
 

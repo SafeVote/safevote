@@ -128,8 +128,7 @@ theorem q_fermat {x : Nat} (h0 : 0 < x) (hx : x < q) : x ^ (q - 1) % q = 1 :=
   q_lucas.fermat h0 hx
 
 /-- `Nat.powMod x (q - 2) q` inverts every nonzero residue `x` of `q`.
-    `Box.weight` divides this way, and `Box.weight_recombines` takes the
-    inverse from here. It is the law `inverse` of the suite `int4096`, which
+    This gives the law `inverse` of the suite `int4096`, which
     special soundness uses to invert a difference of two challenges. -/
 theorem q_inverse : ∀ x, 0 < x → x < q → x * Nat.powMod x (q - 2) q % q = 1 := by
   intro x h0 hx
@@ -263,9 +262,8 @@ theorem g_member : member g = true := member_iff.mpr ⟨g_pos, g_lt_p, g_order�
 theorem g_power_eq_iff (x y : Nat) : power g x = power g y ↔ x % q = y % q :=
   member_power_eq_power_iff g_member g_ne_one x y
 
-/-- Exponents of `g` below `q` are determined by the power. This is how a total
-    below `q` is read off a power of `g`, in `Box.column_check_iff` and
-    `Box.honest_column`. -/
+/-- Exponents of `g` below `q` are determined by the power. This gives
+    uniqueness for a tally total bounded strictly below `q`. -/
 theorem g_log : ∀ x y, x < q → y < q → power g x = power g y → x = y := by
   intro x y hx hy h
   have hmod := (g_power_eq_iff x y).mp h

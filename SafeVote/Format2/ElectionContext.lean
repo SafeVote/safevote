@@ -1,4 +1,4 @@
-import SafeVote.Box.PublicProof
+import SafeVote.Profile.PublicProof
 import SafeVote.Format2.BallotHeader
 import SafeVote.Format2.Suite
 
@@ -43,11 +43,11 @@ def Keys.read (expected : UInt64) (joint : Bytes) (shares : List Bytes) : Check 
   if enough : 2 ≤ expected.toNat then
     if length : shares.length = expected.toNat then
       if width : joint.size = 512 then
-        if member : Box.PublicProof.publicMember (num joint) = true then
+        if member : Profile.PublicProof.publicMember (num joint) = true then
           if trivial : num joint = 1 then .error "ceremony.incomplete"
-          else if ok : shares.all (fun b => b.size == 512 && Box.PublicProof.publicMember (num b)) = true then
+          else if ok : shares.all (fun b => b.size == 512 && Profile.PublicProof.publicMember (num b)) = true then
             .ok ⟨joint, shares, expected, width, member, trivial, length, enough, by
-              simpa only [Box.PublicProof.publicMember, List.all_eq_true, Bool.and_eq_true, beq_iff_eq] using ok⟩
+              simpa only [Profile.PublicProof.publicMember, List.all_eq_true, Bool.and_eq_true, beq_iff_eq] using ok⟩
           else .error "suite.element"
         else .error "suite.element"
       else .error "suite.element"

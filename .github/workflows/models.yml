@@ -38,16 +38,14 @@ jobs:
           node-version-file: .node-version
       - name: Install Quint
         run: make specs/node_modules/.safevote-stamp
-      - name: Write the TLA+ exports of the models
+      - name: Export the witness model to TLA+
         working-directory: specs
         run: |
           mkdir -p "$RUNNER_TEMP/tla"
-          for model in intake hosted witness handoff; do
-            npx quint compile --target tlaplus "$model.qnt" --main "$model" \
-              | awk '/^-+ MODULE /{on=1} on' > "$RUNNER_TEMP/tla/$model.tla"
-          done
-      # A contributor without Java takes the exports from here and commits them.
-      - name: Keep the exports
+          npx quint compile --target tlaplus witness.qnt --main witness \
+            | awk '/^-+ MODULE /{on=1} on' > "$RUNNER_TEMP/tla/witness.tla"
+      # A contributor without Java takes the export from here and commits it.
+      - name: Keep the export
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -64,12 +62,8 @@ jobs:
       - name: Visit every state, find each expected violation and check the proof
         if: ${{ !cancelled() }}
         run: make spec-verify
-      - name: The TLA+ exports are those of the models
+      - name: Check the witness model export
         if: ${{ !cancelled() }}
         working-directory: specs
         run: |
-          status=0
-          for model in intake hosted witness handoff; do
-            diff -u "tla/$model.tla" "$RUNNER_TEMP/tla/$model.tla" || status=1
-          done
-          exit "$status"
+          diff -u tla/witness.tla "$RUNNER_TEMP/tla/witness.tla"

@@ -2,7 +2,7 @@
 
 **Status — disabled and offline.** The [verifier](../remote/federation/login-gov.ts) checks the ID token returned by a future server-side authorization-code exchange. No sign-in route calls it. No provider account, live discovery, token exchange or production issuer is configured. [Tests](../tests/test_federation.ts) use synthetic users and locally generated signing keys.
 
-A successful check returns only `{ actor: { issuer, subject }, acr }`. It grants no organizer permission, voter eligibility or voting credential. Never merge accounts by email. A future registration service can compare the authenticated principal to the intended recipient of a [bound invitation](../tests/reference/control/README.md). Separately establish the person's eligibility and prevent duplicate registrations across providers and return channels.
+A successful check returns only `{ actor: { issuer, subject }, acr }`. It grants no organizer permission, voter eligibility or voting credential. Never merge accounts by email. A future registration service can compare the authenticated principal to the intended recipient of a bound invitation. Separately establish the person's eligibility and prevent duplicate registrations across providers and return channels.
 
 ## Contract for the identity adapter
 

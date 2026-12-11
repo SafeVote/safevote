@@ -1,9 +1,9 @@
-import SafeVote.Box.PublicProof
+import SafeVote.Profile.PublicProof
 import SafeVote.Profile.Group
 
 /-! Four-way comb for public 256-bit responses. Never use a secret
     exponent as an index. The portable verifier shares the key table across a ballot. -/
-namespace SafeVote.Box.PublicProof.Comb
+namespace SafeVote.Profile.PublicProof.Comb
 open SafeVote.Profile
 
 private def pair (x y : Nat) := #[1, x, y, reducedMul x y]
@@ -138,31 +138,6 @@ def Prepared.combine {x y : Nat} (l : Prepared x) (r : Prepared y) : Prepared (r
   ⟨Array.zipWith reducedMul l.entries r.entries,
     by rw [l.same, r.same, table_mul, shifted_eq]; rfl⟩
 
-private def pick {a : Nat} (cached : Prepared a) (x : Nat) : Prepared x :=
-  if same : a = x then same ▸ cached else prepare x (quarters x) rfl
-
-private def reconstruct {key a b : Nat} (gen : Prepared g) (k : Prepared key)
-    (alpha : Prepared a) (beta : Prepared b) (other : Prepared (mul b (power g (q-1))))
-    (x y z w : Nat) (s : Response) :=
-  let last := if b = w then pick beta w else pick other w
-  point (evaluate (pick gen x) (pick alpha z) s) ++ point (evaluate (pick k y) last s)
-
-private theorem reconstruct_eq {key a b : Nat} (gen : Prepared g) (k : Prepared key)
-    (alpha : Prepared a) (beta : Prepared b) (other : Prepared (mul b (power g (q-1)))) :
-    reconstruct gen k alpha beta other = Profile.commitments := by
-  funext x y z w s
-  simp only [reconstruct, evaluate_eq]
-  rfl
-
-private def cached {x : Nat} (checked : Nat) (_ : checked = power x q) (n : Nat) :=
-  0 < n && n < p && (if n = x then checked else power n q) == 1
-
-private theorem cached_eq {x value : Nat} (h : value = power x q) :
-    cached value h = member := by
-  funext n
-  unfold cached member
-  split <;> simp_all
-
 -- Keep the compiler's once cells lazy. A worker that only seals a ballot
 -- or refuses its input before the first selection needs neither table.
 def generator (_ : Unit) := prepare g (shifts g) (shifts_eq g)
@@ -171,50 +146,7 @@ private def inverse (_ : Unit) := shifts (power g (q-1))
 def inverseTable (_ : Unit) : Prepared (power g (q-1)) :=
   prepare _ (inverse ()) (shifts_eq _)
 
-private theorem valid_eq {a b u v : Nat} (ha : u = power a q) (hb : v = power b q) :
-    (fun ct : Cipher => ct.a != 1 && cached u ha ct.a && cached v hb ct.b) = Cipher.valid := by
-  rw [cached_eq, cached_eq]
-  rfl
-
-private def adjust {b : Nat} (qs : Quarters) (eq : qs = quarters b) :
-    Prepared (mul b (power g (q-1))) :=
-  prepare _ (shifted qs (inverse ())) (by rw [eq, inverse, shifts_eq]; exact shifted_eq b (power g (q-1)))
-
 @[noinline] def keyTable (key : Nat) : Prepared key :=
   prepare key (shifts key) (shifts_eq key)
 
-private def useTables (pin : Bytes) (key : Nat) (k : Prepared key) (ballot : Ballot)
-    (a b : Nat) (l r : Nat × Quarters) (hl : l = (power a q, quarters a))
-    (hr : r = (power b q, quarters b)) : Bool :=
-    let isValid := fun ct : Cipher => ct.a != 1 &&
-      cached (x := a) l.1 (congrArg Prod.fst hl) ct.a && cached (x := b) r.1 (congrArg Prod.fst hr) ct.b
-    let alpha := prepare a l.2 (congrArg Prod.snd hl)
-    let beta := prepare b r.2 (congrArg Prod.snd hr)
-    let other := adjust (b := b) r.2 (congrArg Prod.snd hr)
-    bitOKUsing isValid (valid_eq (a := a) (b := b) (congrArg Prod.fst hl) (congrArg Prod.fst hr))
-      (reconstruct (generator ()) k alpha beta other)
-      (reconstruct_eq (generator ()) k alpha beta other) pin key ballot
-
-@[noinline] def checkWith (pin : Bytes) (key : Nat) (k : Prepared key) (ballot : Ballot) : Bool :=
-  let a := ballot.ct.a
-  let b := ballot.ct.b
-  if a = 1 ∨ a = 0 ∨ a ≥ p ∨ b = 0 ∨ b ≥ p then PublicProof.bitOK pin key ballot
-  else useTables pin key k ballot a b (splitPower a) (splitPower b)
-    (splitPower_eq a) (splitPower_eq b)
-
-theorem checkWith_eq (pin : Bytes) (key : Nat) (k : Prepared key) (ballot : Ballot) :
-    checkWith pin key k ballot = PublicProof.bitOK pin key ballot := by
-  unfold checkWith
-  dsimp only
-  split
-  · rfl
-  · simp only [useTables, cached_eq, reconstruct_eq]
-    rfl
-
-def check (pin : Bytes) (key : Nat) := checkWith pin key (keyTable key)
-
-theorem check_eq : check = PublicProof.bitOK := by
-  funext pin key ballot
-  exact checkWith_eq _ _ _ _
-
-end SafeVote.Box.PublicProof.Comb
+end SafeVote.Profile.PublicProof.Comb

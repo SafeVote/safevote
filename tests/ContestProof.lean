@@ -191,7 +191,7 @@ private def checkTranscript (j : Nat) (ct : Cipher) (v : Value) : IO Unit := do
   expect (!check rs.reverse) "portable branch order"
   expect (!check (rs.drop 1)) "portable missing response"
   expect (!check (⟨q, 0⟩ :: rs.drop 1)) "portable invalid scalar"
-  let table := SafeVote.Box.PublicProof.Comb.keyTable
+  let table := SafeVote.Profile.PublicProof.Comb.keyTable
   let prepared := CombLimit.check scope.challenge key (table key) ct (table ct.a) (table ct.b) bound
   expect (prepared rs) "prepared range proof"
   expect (!prepared rs.reverse) "prepared branch order"

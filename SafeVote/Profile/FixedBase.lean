@@ -1,11 +1,10 @@
-import SafeVote.Box.Joint
-import SafeVote.Box.Simulated
+import SafeVote.Profile.Joint
 
-/-! Fixed-base powers for the native ballot preparation equivalence tests.
+/-! Fixed-base powers for the arithmetic equivalence tests.
     Build the rows from a public base. Every scalar consumes every row in
     order, without a scalar-indexed lookup. Lean Nat arithmetic, including
     reduction and normalization, still has variable timing. -/
-namespace SafeVote.Box.FixedBase
+namespace SafeVote.Profile.FixedBase
 open SafeVote.Profile
 
 private structure Row where
@@ -75,31 +74,9 @@ private theorem powers_eq (a : Nat) : applyRows a (build (a % p) 128) = power a 
   · rw [eval_eq _ _ _ ‹_›, power, Nat.powMod_def]
   · rfl
 
-private def simulate (key : Nat) (left right : Nat → Nat) (nonce : Nat)
-    (yes : Bool) (sim : Response) (_ : { x // x = encryption key nonce yes }) : Bytes :=
-  let w := (sim.v + nonce * sim.c) % q
-  let delta := if yes then sim.c else ((q - 1) * sim.c) % q
-  point (left w) ++ point (mul (right w) (left delta))
+/-- Prepare the table once for repeated exponentiation with this base. -/
+def powers (a : Nat) : Nat → Nat := applyRows a (build (a % p) 128)
 
-private theorem simulate_eq {key : Nat} (hkey : power key q = 1)
-    {left right : Nat → Nat} (l : left = power g) (r : right = power key) :
-    simulate key left right = simulated key := by
-  subst left right
-  funext nonce yes sim ct
-  obtain ⟨_, rfl⟩ := ct
-  exact (simulated_commitments hkey nonce yes sim).symm
+theorem powers_correct (a : Nat) : powers a = power a := powers_eq a
 
-/-- Capture the tables outside the scalar functions. A partial application
-    of a curried power function would instead rebuild the table per scalar.
-    Wider exponents preserve the usual operation on the entire Nat. -/
-def bases (key : Nat) : Bases key :=
-  let generator := build (g % p) 128
-  let election := build (key % p) 128
-  let left := applyRows g generator
-  let right := applyRows key election
-  if h : power key q = 1 then
-    ⟨left, right, simulate key left right, powers_eq g, powers_eq key,
-      simulate_eq h (powers_eq g) (powers_eq key)⟩
-  else .standard key
-
-end SafeVote.Box.FixedBase
+end SafeVote.Profile.FixedBase

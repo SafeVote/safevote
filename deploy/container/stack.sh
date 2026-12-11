@@ -51,8 +51,10 @@ if [ "${1-}" = --test ]; then
     test ! -e /app/deploy/postgres/002_format2.sql
     test ! -e /app/deploy/postgres/provision-poll.ts
     test ! -e /app/build/web
-    test ! -e /app/remote/cli.ts
-    test ! -e /app/.lake/build/bin/safevote-reference
+    set -- /app/.lake/build/bin/*
+    test "$#" = 1
+    test "$1" = /app/.lake/build/bin/safevote
+    test -x "$1"
   '
   SV_POLL_SOCKET=$SV_STACK_DIR node tests/test_poll.ts --postgres --compose
 else

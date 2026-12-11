@@ -17,7 +17,7 @@ proofs: build
 archive:
 	python3 scripts/verify-archive.py
 
-test: proofs native archive verify research-test publication-test reference-test engine-test sig-test signed-ballot-test format2-operator-test
+test: proofs native archive verify research-test publication-test engine-test sig-test signed-ballot-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -119,25 +119,11 @@ voter-session-test: node_modules/.safevote-stamp
 	node tests/test_assignment_code.ts
 	node tests/test_hosted_voter_session.ts
 
-# The historical JSON readers are only needed for reference checks.
-.PHONY: research-test reference-cli reference-test
+.PHONY: research-test
 research-test:
 	"$(LAKE)" build SafeVote.Core SafeVote.Helios SafeVote.ElectionGuard.Context SafeVote.Remote SafeVote.JsonDecode
 	"$(LAKE)" env lean --run tests/TallyModel.lean
 	"$(LAKE)" env lean --run tests/ResearchModels.lean
-
-reference-cli:
-	"$(LAKE)" build safevote-reference
-
-reference-test: build reference-cli node_modules/.safevote-stamp
-	"$(LAKE)" env lean tests/RecountLimits.lean
-	node tests/test_reference_limits.ts
-	python3 tests/test_reference_cli.py
-	node tests/test_seal.ts
-	node tests/test_box.ts
-	node tests/test_ceremony.ts
-	node tests/test_evidence.ts
-	node tests/test_control.ts
 
 # The engine's own tests. The shuffle's is a plain Node script. The codecs and the log of format 2
 # need the build: the Lean executable and the TypeScript get the same input and must reply alike.
@@ -308,15 +294,9 @@ hosted-format2-browser-test: organizer-session-test voter-session-test poll-cli 
 served-test: poll-cli integrity-test remote/organizer/node_modules/.safevote-stamp
 	node tests/test_served.ts
 
-hosted-test: build reference-cli review-web hosted-install hosted-format2-test
-	node tests/test_control.ts
+hosted-test: build review-web hosted-install hosted-format2-test
 	node tests/test_organizer.ts
 	node tests/test_federation.ts
-	node deploy/test-aws.ts
-	./deploy/test-postgres.sh
-	./deploy/test-postgres.sh deploy/test-ingress.ts
-	./deploy/test-postgres.sh deploy/postgres/test-recovery.ts
-	./deploy/test-postgres.sh specs/mbt/handoff.ts
 
 hosted-browser-test: poll-test
 	node tests/test_organizer_review.ts
@@ -506,8 +486,6 @@ help:
 	  'make format     Rewrite TypeScript and CSS in the project style' \
 	  'make test       Replay Lean proofs and core adversarial tests' \
 	  'make spec-test  Replay current protocol models against local stores' \
-	  'make reference-cli   Build the Format 1 reference checker' \
-	  'make reference-test  Check the Format 1 reference protocol' \
 	  'make spec       Check the protocol models: types, scenarios and simulation' \
 	  'make fuzz       Compare the Lean and browser recounts on edited records' \
 	  'make ui-test    Check Format 2 voter sessions and browser assets' \
@@ -733,15 +711,13 @@ dev-test: poll-cli dev-web browser-install
 	node tests/test_dev.ts
 
 # The public verifier and private ballot preparation run as separate Lean
-# modules. Neither includes the historical record reader.
+# modules. Each build follows the imports of its own entry point.
 .PHONY: wasm wasm-hacl wasm-hacl-pairs wasm-test wasm-dev
 WASM_BASE := wasm/build.py wasm/host.cpp wasm/lean-layout.h lean-toolchain lakefile.toml \
 	lake-manifest.json LICENSE third_party/lean4-hash/LICENSE \
 	$(shell find third_party/lean4-hash -name '*.lean')
 WASM_LEAN := $(shell find SafeVote -name '*.lean')
-WASM_CURRENT := $(WASM_BASE) $(filter-out SafeVote/Wire% SafeVote/Box/% \
-	SafeVote/Profile/Board.lean SafeVote/Profile/Wire.lean,$(WASM_LEAN)) \
-	$(addprefix SafeVote/Box/,Comb.lean Joint.lean PublicProof.lean)
+WASM_CURRENT := $(WASM_BASE) $(WASM_LEAN)
 
 .PHONY: receipt receipt-test
 receipt: node_modules/.safevote-stamp build/wasm/format2.wasm

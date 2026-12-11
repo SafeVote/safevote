@@ -216,7 +216,7 @@ The assignment code checks the exact file. Both come from one computer, so anyon
 
 An organizer passkey signs the account in. A separate voting key signs the encrypted ballot. The local host can ask the [temporary device](../remote/format2/device-child.ts) to sign while the poll is running. The assignment file, receipt and approval journal cannot restore that key.
 
-A [supervised restart](#restart-the-voter-site-during-a-poll) keeps the devices alive. Closing the terminal ends them. If that happens during voting, start a new election. Persistent voter-controlled keys, authenticated delivery and recovery after losing a device remain [open work](open-work.md#replace-format-1).
+A [supervised restart](#restart-the-voter-site-during-a-poll) keeps the devices alive. Closing the terminal ends them. If that happens during voting, start a new election. Persistent voter-controlled keys, authenticated delivery and recovery after losing a device remain [open work](open-work.md#one-record-format).
 
 ## Authentication and deployment
 

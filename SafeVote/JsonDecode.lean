@@ -1,7 +1,7 @@
 import Lean.Data.Json
 import Hash.Sha256.Api
 
-/-! Basic JSON values shared by the log diagnostics and the reference reader. -/
+/-! Basic JSON values shared by the log diagnostics and private reconciliation. -/
 namespace SafeVote.JsonDecode
 open Lean
 

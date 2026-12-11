@@ -43,4 +43,4 @@ Look for the tracking codes in `ballots`. Positions start at zero. The first bal
 
 The files here came from a [Chromium rehearsal](../../../tests/test_rehearsal.ts). Each new run generates fresh keys and tracking codes. One process runs all the roles, and the test decryption keys are public. Anyone can read these sample ballots.
 
-The `safevote` executable accepts Format 2 commands. The older research commands live in `safevote-reference`.
+The `safevote` executable accepts Format 2 commands.

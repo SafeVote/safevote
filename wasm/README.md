@@ -533,7 +533,7 @@ python3 -B wasm/test-native-hacl.py "$HACL" --bits 32 --trials 4
 python3 -B wasm/test-native-hacl.py "$HACL" --bits 64 --trials 4
 ```
 
-See the [allocation tests and limits of the timing claims](../docs/shared-core.md#hacl-context-and-buffer-review). [Historical Format 1 measurements](../docs/shared-core.md#historical-format-1-measurements) used a different reader and ballot format. Use the current Format 2 device tests to assess performance on a target phone.
+See the [allocation tests and limits of the timing claims](../docs/shared-core.md#hacl-context-and-buffer-review). Use the current Format 2 device tests to assess performance on a target phone.
 
 ## Pinned inputs and attribution
 

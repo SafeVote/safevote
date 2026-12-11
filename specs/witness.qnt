@@ -2,22 +2,14 @@
 
 /// Witnesses: live prefix attestations, one terminal close each, and quorums.
 ///
-/// Code modelled: `withWitness` and `requirePrefix` in remote/witness-state.ts (the
-/// cursor file `KEY.prefix` and the immutable close file `KEY.close`), `witness` in
-/// remote/operations.ts (the terminal close), `attest` and `certify` in
-/// deploy/postgres/recovery.ts (live checkpoints), and `quorum` in
-/// tests/reference/box/primitives.ts with `Board.step` in SafeVote/Box/Recount.lean (three of at
-/// most four distinct valid signatures).
+/// This standalone study compares witness quorums. Each board names a prefix
+/// of a log. PREFIXES records which earlier boards it extends. A live statement
+/// attests to one board and a terminal close commits to every row of its board.
+/// A faulty witness can sign every board. The board operator can present any
+/// board to any witness.
 ///
-/// Abstraction. A board is named, and `PREFIXES` says which boards it extends. The
-/// close digest commits to every row, so a close is identified with its board. A
-/// live statement is identified with the board it attests: the writer generation
-/// in the request is modelled in handoff.qnt. A faulty witness is one whose
-/// signature exists on every board, which is the most a forger can do with its
-/// key. Whoever runs the intake can show any board to any witness.
-///
-/// The constants are arbitrary. `witness` below fixes the deployed shape: four
-/// witnesses and every set of three as a quorum.
+/// The constants are arbitrary. The example below uses four witnesses and
+/// every set of three as a quorum.
 module witnessProtocol {
   /// The witness keys of the election.
   const WITNESSES: Set[str]
@@ -281,7 +273,7 @@ module witnessGeneral {
   invariant noCloseBeforeTheEnd = protocol::noCloseBeforeTheEnd
 }
 
-/// The deployed shape: four witnesses, every three of them a quorum, and a
+/// An example: four witnesses, every three of them a quorum, and a
 /// small tree of boards. "g" is the empty board. "a" and "b" are two different
 /// first rows. "aa" and "ab" are two different second rows after "a".
 module witnessShape {

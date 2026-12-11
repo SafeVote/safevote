@@ -45,16 +45,6 @@ The ordinary Format 2 final shows the order of ballot admissions. Each ballot’
 
 A reader who saves public admission histories as the poll progresses can learn more. In a second fixture the [privacy regression](../tests/test_receipt_privacy.ts) verifies six snapshots, covering 8 through 13 entries. At sizes 8, 10 and 13 the last entry is a ballot. The reader can associate each of those ballots with the intake and witness signing times for the tree that ends with it. At size 9 a rule change advances the checkpoint while the latest ballot stays the same. Changing either signer’s time by one second invalidates its signature. These signatures authenticate the signers’ statements about a whole tree. They cannot establish clock accuracy or the moment a voter pressed a button. [Admission evidence](spec/admission-wire.md) · [Public history access](hosting.md)
 
-#### Format 1 comparison
-
-Run `make reference-cli && node tests/test_evidence.ts`. The [synthetic test](../tests/test_evidence.ts) starts two histories with the same two signed returns. One voter replaces a return in each history. The voter doing so changes between histories. Lean verifies each history separately. Both have two voters, three admissions, the same slots, times and revision numbers, and a 1–1 tally with no blanks. Each observer needs only one history. The controlled Format 2 experiment above reproduces the receipt and registration joins. Format 1 also compares the individually signed admission times and inspects a particular encrypted backup file.
-
-| Observer | What distinguishes the histories |
-| --- | --- |
-| Earlier receipt holder | Find the tracker in a public admission, then look for that voting key in later rows. The same receipt is counted in one history and superseded in the other. Hiding the status label leaves this link intact. |
-| Issuer working with intake | The test supplies a known voter’s public key from their unlocked credential and finds their public revisions. An issuer would need a retained person-to-key mapping for this lookup. |
-| Compromised recovery service | Anyone who holds the encrypted Format 1 backup and knows whose it is can link revisions using the public modulus without the passphrase. |
-
 The tracker links activity under a key. By itself it gives neither a civil identity nor a decryption key. Hiding the link would address only one part of coercion resistance. The test compares alternative histories. Two different witnessed closes actually presented for one election would be a conflict.
 
 ## Relation the proof must establish
@@ -78,4 +68,4 @@ This is a private check with explicit inputs. The checker sees the links. A defi
 
 Next compare candidate proof systems on proof size, verifier memory, trusted setup, proving time, threshold operation and the information revealed to each participant. No proof system or corruption threshold for private selection has been chosen. A single prover seeing all person-to-return links is a privacy risk even with a zero-knowledge public transcript. Evaluate distributed proving and the effects of retained enrollment logs, traffic timing, rare ballot styles and small groups.
 
-Repeat the [two-history test](#what-the-current-public-record-reveals) for each proposed public transcript. Reject a proposal if an earlier receipt and public data alone reveal a replacement. Distinguish hiding a public revision link from coercion resistance. Two colluding decryption guardians in the Format 1 experiment can still read individual ciphertexts. The Format 2 rehearsal uses public test coefficients and offers no ballot secrecy. A ledger commitment cannot repair that trust boundary.
+Repeat the [two-history test](#what-the-current-public-record-reveals) for each proposed public transcript. Reject a proposal if an earlier receipt and public data alone reveal a replacement. Distinguish hiding a public revision link from coercion resistance. The Format 2 rehearsal uses public test coefficients and offers no ballot secrecy. A ledger commitment cannot repair that trust boundary.

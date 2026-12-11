@@ -1,8 +1,8 @@
 import Lean
 
 /-! Check the shipped Format 2 entry points, private selection and signature
-    driver separately from the diagnostic CLI. Importing the umbrella SafeVote
-    library would bring the legacy record reader into both checks. -/
+    driver separately from the diagnostic CLI. Check the full proof library separately
+    because it also includes the diagnostic modules. -/
 
 open Lean
 
@@ -10,8 +10,8 @@ private def forbidden (m : Name) : Bool :=
   (`SafeVote.Wire).isPrefixOf m ||
   (`SafeVote.Profile.Wire).isPrefixOf m ||
   (`SafeVote.Profile.Board).isPrefixOf m ||
-  ((`SafeVote.Box).isPrefixOf m &&
-    ![`SafeVote.Box.Comb, `SafeVote.Box.PublicProof, `SafeVote.Box.Joint].contains m)
+  (`SafeVote.Profile.Quorum).isPrefixOf m ||
+  (`SafeVote.Box).isPrefixOf m
 
 /-- Native entry modules are named by the generated Lean initializers called
     by the C bridge. The current module components are all alphanumeric. -/
@@ -57,6 +57,7 @@ private def checkedImports (label : String) (roots : List Name)
   return modules
 
 private def checkAll (native : List Name) : IO Unit := do
+  let _ ← checkedImports "proof library" [`SafeVote] (allowDiagnostics := true)
   let poll ← headerRoots "Main.lean"
   let publicRoots ← headerRoots "wasm/BrowserFormat2.lean"
   let draftRoots ← headerRoots "wasm/BrowserDraft.lean"

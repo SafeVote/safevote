@@ -1,8 +1,8 @@
-import SafeVote.Box.Joint
+import SafeVote.Profile.Joint
 
 /-! # Select the public response check without changing the proof statement -/
 
-namespace SafeVote.Box.PublicProof
+namespace SafeVote.Profile.PublicProof
 open SafeVote.Profile
 
 /-- The portable browser runtime uses binary modular exponentiation. Keep
@@ -41,10 +41,4 @@ def selectedMember :=
   · exact chainMember_eq.symm
   · rfl
 
-def valid (ct : Cipher) := ct.a != 1 && publicMember ct.a && publicMember ct.b
-
-def bitOK := bitOKUsing valid rfl commitments commitments_eq
-
-theorem bitOK_eq : bitOK = Profile.bitOK := rfl
-
-end SafeVote.Box.PublicProof
+end SafeVote.Profile.PublicProof

@@ -8,92 +8,6 @@ After storage loss, [compare stopped copies](hosting.md#compare-stopped-copies) 
 
 For the **Format 2 custody rehearsal**, see [independent reservation journal](#independent-reservation-journal), [recovering an interrupted freeze](#recovering-an-interrupted-freeze), [the voting signature rehearsal](#voting-signature-rehearsal) and [handing off a frozen count](#hand-off-a-frozen-count). These tests cover a recording store that was explicitly bound to a separate authority when it was created. The organizer poll does not use this binding.
 
-The following sections describe a separate **Format 1 library regression test**. Its central question is whether a voter who retries an accepted ballot after a database change gets the **same signed receipt**. The [handoff rehearsal](../deploy/postgres/test-recovery.ts) preserves a contiguous prefix of encrypted returns, including superseded revisions, and checks that the original deadline survives the switch. The Format 1 HTTP listener and operator commands have been retired. The tests call the libraries directly.
-
-## Run the rehearsal
-
-Use the [local PostgreSQL prerequisites](hosting.md#reproduce-without-a-cloud-account) and run as an ordinary user. `make hosted-test` includes the storage and handoff tests. To run just the relevant PostgreSQL cases from a checkout with the pinned Lean toolchain and Node installed, use
-
-```sh
-make reference-cli hosted-install
-./deploy/test-postgres.sh deploy/postgres/test-recovery.ts
-./deploy/test-postgres.sh specs/mbt/handoff.ts
-./deploy/test-postgres.sh deploy/postgres/test.ts
-```
-
-The [test harness](../deploy/test-postgres.sh) creates a disposable cluster for each invocation. It uses a private Unix socket and takes no database URL. Set `PG_BINDIR` to the directory containing `initdb` and `pg_ctl` if `pg_config` cannot find them. The handoff test uses separate databases in one cluster, synthetic voters and an in-memory archive. It exercises no cloud service.
-
-| Test | What it checks |
-| --- | --- |
-| [Writer handoff](../deploy/postgres/test-recovery.ts) | Lost confirmation, interrupted upload, a conflicting archive, witness rollback, competing replacements, exact receipt retry and the final witness signatures. |
-| [Model replay](../specs/mbt/handoff.ts) | A lost commit between the two halves of a stop, a worker trying to retain another row, a repeated stop and a slower replacement clock. It compares the outcomes with scenarios from the [Quint model](../specs/handoff.qnt). |
-| [Frozen board recovery](../deploy/postgres/test.ts) | Database privileges, a race at the cutoff and byte-for-byte reconstruction of a frozen board without a live ballot database. |
-| [Operator ceremony](../tests/test_ceremony.ts) | Separate role files, witness signatures, threshold decryption and recount of the published record. This test runs under `make reference-test`. |
-
-## Database roles in the rehearsal
-
-The harness uses `sv_owner` for setup and privileged transitions. It installs the [ballot schema](../deploy/postgres/001_intake.sql) and [grants](../deploy/postgres/grants.sql) in the primary and each candidate, and the [authority schema](../deploy/postgres/authority.sql) and [grants](../deploy/postgres/authority-grants.sql) in the authority database. These are the restricted login pairs for a bound poll.
-
-| Operation | Ballot login | Authority login |
-| --- | --- | --- |
-| Direct intake calls | `sv_in` | `sv_gate_in` |
-| Archive retention and confirmation | `sv_archive` | `sv_gate_archive` |
-| Freeze and frozen export | `sv_close` | `sv_gate_in` |
-| Witness observation | None | `sv_gate_observer` |
-
-The [intake library](../deploy/postgres/intake.ts) checks the pinned configuration and reconstructs the sorted public roll before `provision` binds the primary to the SHA-256 digest of a fresh 32-byte writer token. The [coordinator](../deploy/postgres/recovery.ts) initializes the authority with `initializeGate`. A bound poll rejects a missing or mismatched writer gate. Other storage tests can use unbound polls.
-
-## What has to survive
-
-- **Election operators** retain the authenticated pin, configuration and sorted public roll independently of the ballot database.
-- **The archive** keeps a protected version of each exact signed cast row in slot order. The version and the row hash both matter. Signing the same return again can produce different bytes.
-- **The authority** records the current writer binding and instance, generation, retained count, hash chain, handoff history and at most one outstanding signed row per election. That row contains the whole encrypted return. The observer can read hashes and versions and needs separate archive access to inspect the rows.
-- **Four witnesses** each keep a signing key and a durable record of the last prefix they signed. A certificate needs three distinct pinned witness signatures on the same statement.
-
-For a new slot, `retainNext` checks the reserved ballot and offers the signed row to the authority before conditionally creating the archive object. It reads back the stored version and bytes, verifies the receipt, then records the version and hash in the authority before confirming the receipt in the primary. Retrying a lost response reuses the original signed row.
-
-`writerGate` holds a shared authority lock while checking the primary’s count and chain head before and after a protected operation. A worker may confirm the one row the primary still lacks if its existing prefix matches the authority’s previous head. Other callers in that state release the lock and retry after 10, 30 and 90 milliseconds. Other disagreements fail immediately. An unavailable authority blocks confirmation.
-
-## Take a checkpoint
-
-The [checkpoint functions](../deploy/postgres/recovery.ts) separate four responsibilities.
-
-1. An observer calls `challenge` and keeps the original request. A live request names a specific prefix and carries a fresh nonce. New rows may arrive during inspection.
-2. Each witness calls `attest` with its own key, the request, the authority observer connection and an archive reader. It reconstructs the board through the requested slot count, checks the version chain and compares the board with its previous signed prefix.
-3. The collector calls `certify` with the request and matching attestations. The test rejects a set of two signatures and a set of three with a repeated signer.
-4. A verifier calls `verifyCheckpoint` with the trusted configuration, original request and certificate. This checks the signatures against that request. It cannot establish that an old certificate describes the latest state. Independent observers must compare their evidence to detect omissions or forks.
-
-### Signed bytes
-
-The initial chain head is SHA-256 of the raw 32-byte pin. Each row replaces it with SHA-256 over the preceding 32-byte head, zero-based slot encoded as an unsigned 64-bit big-endian integer, SHA-256 of the exact row bytes including the LF, then SHA-256 of the UTF-8 version identifier. Every digest inside the hash is binary.
-
-```text
-request     = ["sv-live-1", pin, generation, phase, retained, head, nonce, successor]
-statement   = [request, proposedClose, boardHash, turnout]
-attestation = [statement, [witnessIndex, signature]]
-certificate = [statement, [[witnessIndex, signature], ...]]
-```
-
-All numbers in these arrays are canonical decimal strings. Hashes, 32-byte nonces and signatures use lowercase hex. A `live` request has a fresh observer nonce and an empty successor. A `handoff` binds the authority's one-use nonce, the stopped generation, its exact settled prefix and the next writer's public binding. An attestation signs SHA-256 of the UTF-8 domain `SafeVote/live-1`, a single zero byte and compact UTF-8 JSON of the statement, using RSA-PSS SHA-256 with 32-byte salt over that digest. The board hash includes the header, sorted key rows and each cast row with LF endings. Lean verifies the election transcript and computes the proposed close. The TypeScript layer checks the chain, quorum and handoff. A live certificate gives no authorization to close or decrypt.
-
-## Witness continuity through close
-
-The [shared signer](../remote/witness-state.ts) takes one exclusive lock for both live observations and terminal signatures. It checks the saved statement and signature in `KEY.prefix`. An unsigned cursor, an invalid signature, a shorter history or a different prefix stops signing. At close, the [witness operation](../remote/operations.ts) checks the earlier prefix against the same private board snapshot that Lean inspects. The hash covers the header, all eligible key rows and the previously acknowledged cast rows. It catches even a different valid receipt signature that leaves the logical close digest unchanged.
-
-A valid extension can close. The signer persists `KEY.close` before releasing its signature, permits a repeat for that digest and refuses further live endorsements. The exclusive lock and synchronized writes cannot prevent a privileged operator from rolling back the entire directory. A leftover lock requires an independent check of custody and the last signed state.
-
-## Change writers while voting is open
-
-The [recovery library](../deploy/postgres/recovery.ts) implements this sequence with a trusted coordinator. The source must still be reachable. The original election pin and cutoff stay fixed.
-
-1. **Drain outstanding work.** The test creates a fresh successor token and passes its public binding to the old side. The authority refuses a reused binding. Unprotected reservations block retirement.
-2. **Stop the old writer.** `halt` locks the authority, checks the exact source instance and verifies its retained prefix against the authority. It commits retirement in the primary before committing the authority fence. A pending slot can remain only if it matches the authority’s signed intent. A frozen primary cannot hand off to an open replacement.
-3. **Finish any outstanding write.** `settle` completes the exact signed intent, if present. A conflicting object or uncertain read stops progress. The witnesses then check the entire stopped history, including absence of a next slot. The handoff certificate binds the stopped generation, settled prefix, one-use challenge and successor binding. A live certificate cannot authorize promotion.
-4. **Reconstruct a disabled candidate.** `stagePromotion` verifies the certificate, roll and archive. It rebuilds admissions, revision indices, times and exact receipts in one target transaction. Only after that commit can the authority consume the challenge and bind one candidate instance to the next generation. The test races two candidates using the same token.
-5. **Enable the winner.** `finishPromotion` checks the transition, winning instance, roll, row hashes, version chain and indexed fields before activating the target. The test retries the original ballot, compares the full signed receipt, checks that a spent status nonce remains spent and accepts another revision. The nonce check exercises the database’s replay protection. Direct lookup trusts its caller and does not authenticate a voter.
-
-For an election already frozen, [`recoverBoard`](../deploy/postgres/intake.ts) reconstructs the board from the authenticated configuration, roll, archive and independently retained freeze summary. It rejects an unexpected next slot and compares the resulting election pin, admission count, turnout, proposed close and board hash. The proposed close still needs witness signatures.
-
 ## Independent reservation journal
 
 In Format 2, two copies of the same signed history can disagree about an unfinished ballot or whether voting has stopped. The [reservation journal](../remote/format2/reservation-custody.ts) holds the election pins, active writer, prior writers, last acknowledged size and root, freeze phase and any exact pending request. The credential and payload are separate byte strings. Treat this as private voting material.
@@ -287,13 +201,3 @@ Keep the count paused if the primary is lost, a key operation is unresolved, the
 The authority must authenticate writers and protect the journal independently of the primary. A copied journal retains its identifier. Its checksum detects damage, but only independent evidence can reveal a consistent rollback of all the stores. There is no automatic recovery from primary loss. The current recording adapters check the binding under lock. An operator with direct database or file access can bypass application checks. Checking a callback before dispatch cannot revoke an independent signer's keys or cancel an operation already in flight.
 
 The guarded rehearsal requires the retained view and the original ledger for `prepareTally`. Both guarded stores refuse ordinary `finalize` with `custody-unsupported`. A successful freeze alone grants no permission to decrypt. The local count signer enforces the writer and freeze binding for count rows. Other key holders need their own enforcement across restarts. Keep the poll paused if custody or the latest signed history is uncertain.
-
-## Stop conditions and remaining work
-
-The following conditions apply to the Format 1 writer handoff rehearsal described above.
-
-- **Interrupted stop.** If the primary commits retirement and the authority commit fails, the primary stays disabled. A worker cannot advance retention past the retired source. Retrying the same `halt` can complete the fence. A committed stop has no automatic timeout.
-- **Interrupted promotion.** A failed candidate stays disabled. After the authority claims one instance, only that instance can finish. Missing authority state, an unreachable source, a lost winning instance or a contradictory archive require separate incident handling.
-- **Cutoff.** A database that has observed the deadline during preflight, reservation or freeze stops taking new reservations even if its clock moves backward. Exact retries remain possible. `halt` carries that decision into `sv_guard.writer.ended`, and `finishPromotion` applies it atomically with activation. A fast clock can end voting early. The witnessed prefix alone cannot recover a cutoff decision lost before handoff.
-- **Unconfirmed returns.** A reservation lost before the authority has the signed row can disappear in a primary disaster. No signed success was released for it. The rehearsal cannot recover missing encrypted submissions.
-- **Trust and proof boundary.** The model assumes one trusted primary per binding, durable independent authority state, uncompromised application paths and independently held witness state, plus an archive that keeps its retained versions. Lean checks election evidence. The TypeScript coordinator, PostgreSQL transactions, archive retention and key custody remain outside those proofs. The [assurance notes](assurance.md) distinguish model results from runtime tests. The local rehearsal establishes neither independent administration nor regional failover performance.

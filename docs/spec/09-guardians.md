@@ -159,9 +159,9 @@ wrappedDigest = SHA-256(wrapped)
 
 No pre-shared key and no sender authentication mode is used; the sender is
 authenticated by its signature on the `ceremony-share` row. A transport key is
-generated for one ceremony and used for nothing else. RSA-OAEP, which
-`sv-box-1` uses, is dropped ([§5.2](05-roll-credentials.md)), and no transport
-is built in the suite group.
+generated for one ceremony and used for nothing else. The protocol excludes
+RSA-OAEP ([§5.2](05-roll-credentials.md)) and does not build a transport
+in the suite group.
 
 **What the transport protects, and what it does not.** The transport keeps a
 share from anyone who records the ceremony's traffic or reads its archive, for

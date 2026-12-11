@@ -6,7 +6,7 @@ Only the verifier uses this routine. It branches on both exponents. Never
 pass a nonce, a secret share, or the prover's simulated response here.
 The prover continues to call `Profile.commitments` directly. -/
 
-namespace SafeVote.Box.PublicProof
+namespace SafeVote.Profile.PublicProof
 open SafeVote.Profile
 
 /- Estimate the quotient using leading digits and a precomputed reciprocal.
@@ -258,4 +258,4 @@ theorem product_eq_joint : product = joint := by
   rw [joint, scan_eq]
   simp only [product, mul, power, Nat.powMod_def, Nat.mod_mul_mod, Nat.mul_mod_mod]
 
-end SafeVote.Box.PublicProof
+end SafeVote.Profile.PublicProof

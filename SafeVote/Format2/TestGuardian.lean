@@ -64,7 +64,7 @@ private def preflight (shape : ContestShape) (group : Nat) (keys : ElectionConte
     columns.length == shape.columns) "tally.group"
   require (nonceBase + 4 + shape.columns ≤ q) "invalid-randomness"
   require (columns.all fun ct =>
-    Box.PublicProof.publicMember ct.a && Box.PublicProof.publicMember ct.b) "suite.element"
+    Profile.PublicProof.publicMember ct.a && Profile.PublicProof.publicMember ct.b) "suite.element"
 
 /-- Generate only the two known fixture shares. The caller supplies the
     authenticated canvass root and reconstructed aggregate. Group membership,

@@ -17,10 +17,6 @@ name = "safevote"
 root = "Main"
 
 [[lean_exe]]
-name = "safevote-reference"
-root = "ReferenceMain"
-
-[[lean_exe]]
 name = "safevote-sig"
 srcDir = "tests/sig"
 root = "SigDriver"

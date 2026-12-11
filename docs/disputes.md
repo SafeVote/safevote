@@ -93,9 +93,9 @@ Read the two `sources` in order. Each verified source tells you how its voting h
 
 A structured report exits 0 even when neither copy verifies or the two verified finals conflict. A bad shared input exits 1. The report leaves out the tracker, log position, revision and file paths. Even a ballot status can identify someone in a small group. For a confidential incident report, append `--private` after `--two-sources`. A verified source then includes its exact final-file hash and first difference, and the report includes the admission hash when at least one final verifies. These details can help someone link the submission to a voter. Keep the report, provenance notes and copies with the authorized reviewer. [Wire format and report fields](spec/tally-wire.md#compare-a-witnessed-admission-with-two-final-sources)
 
-## Which older dispute checks does Format 2 cover?
+## Which questions can the evidence answer?
 
-| Question from the historical [signed-ticket cases](../tests/test_box.ts) | What Format 2 checks today |
+| Your question | What the checks establish |
 | --- | --- |
 | Did this ballot count? Was it replaced? | The [receipt cases](../tests/format2-receipt-cases.ts) check both revisions against a signed tally, a canvass that counted neither, an unknown tracker, mismatched revisions and invalid records. The [disposition test](../tests/test_disposition.ts) also checks log positions. An excluded ballot alone gives no reason for its exclusion. |
 | Did the recorder accept a ballot at a particular position? | The [admission comparison](#compare-a-witnessed-admission-with-the-voting-close) authenticates a retained SVA1 and distinguishes a ballot outside the final voting close from a different entry at the same position. The [recording and extension checks](../tests/test_recorded.ts) verify continuity between two recording histories. |
@@ -103,9 +103,3 @@ A structured report exits 0 even when neither copy verifies or the two verified 
 | Can I identify the exact file or share a private incident report? | The [admission report](#read-the-report) can include hashes of both verified packets for a private reviewer. The [poll archive test](../tests/test_poll_archive.ts) separately checks an exact final record against a retained summary. |
 
 The [two-source comparison](#check-final-copies-from-two-sources) preserves a verified contradiction alongside an invalid or unavailable second copy. For incident review, retain the signed originals, election notice, source notes, verifier version and time of the check. Share them through a confidential channel with an independent reviewer who can repeat the check.
-
-## Historical Format 1 tickets
-
-Each `sv-box-1` intake ticket carried an intake signature over its election, position, time and tracker. The [reference recount cases](../tests/test_box.ts) check those tickets against the historical record and distinguish a later revision, a position beyond close and a conflicting slot. The [signature and privacy cases](../tests/test_evidence.ts) check a forged claimant ticket separately from a forged signature inside the record. They also show what the signed intake times and an encrypted Format 1 backup reveal. The [Format 2 voter session](../tests/test_hosted_voter_session.ts) checks what someone watching the review screen can see during a replacement and retry. The test uses simulated device and service responses. [Privacy experiment](private-replacement.md#what-the-current-public-record-reveals)
-
-A current Format 2 receipt JSON supplies a tracker and revision for the [offline receipt checker](#check-a-format-2-receipt). To establish that a ballot occupied a particular position before close, use the separately retained [witnessed admission](#compare-a-witnessed-admission-with-the-voting-close). Its signed history supplies that evidence.

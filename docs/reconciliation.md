@@ -6,7 +6,7 @@ The experiment below asks which return should reach the count when one person us
 
 The [Lean model](../SafeVote/Reconcile.lean) takes a frozen policy and synthetic private registry, a complete inventory of returns, and a separate provisional review file. It gives every return a disposition and identifies at most one effective return per person. It consumes no selections, ciphertexts, names, login identifiers or private keys. The example uses invented handles throughout.
 
-**Keep these files private.** Even an opaque return ID can identify a voter when joined to other records. The private `sv-reconcile-1` report feeds neither the Format 2 tally nor the historical [Format 1 recount](box-wire.md). Never drop a ciphertext from a public record on the strength of this report.
+**Keep these files private.** Even an opaque return ID can identify a voter when joined to other records. The private `sv-reconcile-1` report does not feed the public tally. Never drop a ciphertext from a public record on the strength of this report.
 
 ## Replay the synthetic case
 
@@ -35,7 +35,7 @@ Run `python3 tests/test_reconcile.py` to replay the case and [adversarial tests]
 
 ## Private input and commitments
 
-The [codec](../SafeVote/Reconcile/Codec.lean) accepts the restricted arrays and unescaped ASCII strings of the [wire grammar](wire.md). Times and serials are canonical unsigned decimal strings below 2³². Serials begin at one. Grant `since` also serves as its generation and must match the return’s `epoch`. A remote token identifies the verified election key. Other tokens refer to separately authenticated physical-channel authorization records.
+The [codec](../SafeVote/Reconcile/Codec.lean) accepts restricted arrays and unescaped ASCII strings. Times and serials are canonical unsigned decimal strings below 2³². Serials begin at one. Grant `since` also serves as its generation and must match the return’s `epoch`. A remote token identifies the verified election key. Other tokens refer to separately authenticated physical-channel authorization records.
 
 ```text
 ["sv-reconcile-1", plan, returns, reviews]

@@ -193,7 +193,7 @@ await honest(integers, 4, 3);
 }
 
 {
-  // `shuffleWith` does what its witness says, and the integer group encodes as the recount does.
+  // `shuffleWith` does what its witness says, and the public key uses 512-byte big-endian encoding.
   const group = integers;
   const { mix, secret } = await election(group, 3);
   const input = ballots(group, mix.key, 3, 2);

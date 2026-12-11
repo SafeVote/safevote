@@ -70,10 +70,10 @@ function disabled(): never {
 }
 const writer = pool(login);
 try {
-  assert.equal(
-    (await writer.query("SELECT 1 FROM pg_namespace WHERE nspname='sv_box'")).rowCount,
-    0,
+  const schemas = await writer.query(
+    "SELECT nspname FROM pg_namespace WHERE left(nspname, 3) = 'sv_'",
   );
+  assert.deepEqual(schemas.rows, [{ nspname: "sv_format2" }]);
   const elections = await writer.query<{ definition: string; election: string }>(
     "SELECT definition,code AS election FROM sv_format2.election WHERE tenant=session_user",
   );

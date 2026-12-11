@@ -2,15 +2,15 @@
 // child processes. Production types stay strict: a test narrows what it reads.
 import assert from "node:assert/strict";
 
-export type Guard<T> = (value: unknown) => value is T;
+type Guard<T> = (value: unknown) => value is T;
 
-export const isList: Guard<unknown[]> = (value): value is unknown[] => Array.isArray(value);
+const isList: Guard<unknown[]> = (value): value is unknown[] => Array.isArray(value);
 const isFields: Guard<Record<string, unknown>> = (value): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-export const isText: Guard<string> = (value): value is string => typeof value === "string";
+const isText: Guard<string> = (value): value is string => typeof value === "string";
 
 // The same value under the type its guard accepts. Any other shape fails the test.
-export function narrow<T>(value: unknown, guard: Guard<T>, name: string): T {
+function narrow<T>(value: unknown, guard: Guard<T>, name: string): T {
   assert(guard(value), "expected " + name);
   return value;
 }
@@ -28,8 +28,4 @@ export function item<Item>(items: readonly Item[], index: number): Item {
   const found = items.at(index);
   assert(found !== undefined, "expected an item at " + index);
   return found;
-}
-/** The value at a path of indexes through nested JSON arrays. */
-export function at(value: unknown, ...path: number[]): unknown {
-  return path.reduce((found, index) => item(itemsOf(found), index), value);
 }

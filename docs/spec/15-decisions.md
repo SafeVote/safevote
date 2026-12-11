@@ -10,8 +10,8 @@ end.
 
 ## D1. No fixed group sizes; curve size open
 
-**Options.** Assume 256-bit curves and 32-byte scalars (as `sv-box-1`'s box-wire
-does for its proofs); or make all group sizes suite parameters.
+**Options.** Assume 256-bit curves and 32-byte scalars or make all group
+sizes suite parameters.
 
 **Evidence.** The threat model of [chapter 13](13-trust.md) names classical
 erosion of RSA-2048 and of 256-bit curves, and discrete logarithm and factoring
@@ -103,8 +103,8 @@ them an election admits, and in which order, is declared in
 `policy.credentialTypes`; the format sets no default.
 
 **Where the key lives.** (1) Generate the key, wrap it under a key derived
-from the `prf` output and keep the wrapped copy in the browser's storage,
-as in the retired Format 1 browser vault. (2) Derive the key
+from the `prf` output and keep the wrapped copy in the browser's storage.
+(2) Derive the key
 itself from the `prf` output, so that nothing is stored.
 
 *Is the `prf` output the same wherever the passkey is?*
@@ -239,9 +239,8 @@ disallow their use under NIST standards and guidelines after 2035" (IR 8547).
 The threat model names RSA-2048 as first to fall.
 
 **Choice.** No RSA signature or transport type in `sv2`. Every role this
-specification controls signs with a hybrid. The [Format 1 reference
-protocol](../box-wire.md) used RSA-PSS-2048 for signatures and RSA-OAEP
-for share transport.
+specification controls signs with a hybrid. The retired protocol used
+RSA-PSS-2048 for signatures and RSA-OAEP for share transport.
 
 <a id="d8-signatures"></a>
 

@@ -11,10 +11,7 @@ credentials, replacement by reissue and a sum tally. The guardian secrets
 are public test material. Use fictional data only.
 
 The chapters specify a wider protocol than the running software implements.
-The [Format 1 reference checker](../remote-box.md#recount-the-format-1-sample)
-is built separately for historical [`sv-box-1`](../box-wire.md) examples and
-regression tests. The draft does not require wire compatibility with Format 1.
-See the [cutover plan](../open-work.md#replace-format-1).
+The tools use [one record format](../open-work.md#one-record-format).
 
 | Draft capability | Current boundary |
 | --- | --- |
@@ -118,9 +115,9 @@ ballots from the public is excluded
 ([§4.15](04-definition-policy.md#415-what-no-definition-can-switch-off)). A
 record cannot both fix each vote unconditionally and hide it unconditionally,
 so a type with lasting secrecy has a count whose soundness is computational.
-The Format 1 theorem `Box.recount_sound` speaks of ciphertexts that determine what
-they encrypt; a type that hides the vote needs a soundness statement of its
-own.
+A type with lasting secrecy needs its own soundness statement. The
+[current tally theorems](13-trust.md#132-what-the-proof-checks-establish-without-number-theoretic-assumptions)
+assume specific openings and share properties.
 
 **Options.** `commit`: a commitment per option in the public record, with
 proofs that it is well formed, and its opening carried to the guardians under
@@ -236,7 +233,7 @@ output on two devices of each passkey provider.
 a laptop slowed sixfold, a stand-in for a low-end phone and not a phone:
 `sv2-p384-sha512` meets the bound for the typical reference ballot and
 exceeds it by up to half for the longest; the integer suite is outside both.
-The measurements used the column layout of `sv-box-1`.
+The measurements used an earlier layout with one extra column per contest.
 
 **Options to shorten the wait.** Seal and check each contest in the
 background as the voter leaves it; combine the multiplications of the

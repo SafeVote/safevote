@@ -115,6 +115,6 @@ The [draft specification](spec/README.md) covers the current poll and proposed f
 | **Tally path** | The implemented **sum** path combines encrypted selections and opens the totals. The proposed **open** path would shuffle ballots before opening them individually for tasks such as counting rankings. |
 | **Draft check** or **challenge** | A [proposed check](spec/11-cast-as-intended.md#111-draft-check) that opens a sealed draft for comparison with the marks, discards it and requires fresh encryption. The current voter page offers answer review before sealing. |
 
-## Two protocol profiles
+## Record format
 
-**Format 2** (`sv2`) is the current rehearsal and default verifier. **Format 1** (`sv-box-1`) is a [historical reference](remote-box.md). It used one election fingerprint, a browser **vault** for an encrypted key backup and a signed **ticket** with a position and acceptance time. Its receipt outcomes included **superseded**, **outside-close** and **slot-conflict**. The [reference recount](remote-box.md#recount-the-format-1-sample) still checks those records.
+**Format 2** (`sv2`) is the [record format](spec/README.md) used by the rehearsal and verifier. Use both the definition pin and the election code to identify the expected election. The receipt identifies a ballot within it.

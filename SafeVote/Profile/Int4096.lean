@@ -46,7 +46,7 @@ theorem q_le_scalar : q ≤ 256 ^ 32 := by
 /-! ## The suite -/
 
 /-- The fixed group of this profile as a suite. The inverse of the generator
-    is `g ^ (q - 1)`, which is what `bitOK` multiplies by. A challenge is the
+    is `g ^ (q - 1)`. A challenge is the
     SHA-256 digest of the hashed bytes, read as a number and reduced modulo
     `q`. The domain prefix of a proof is part of the hashed bytes. -/
 @[reducible] def int4096 : Suite Nat where
@@ -103,11 +103,5 @@ theorem int4096_cipherBytes (ct : Cipher) : int4096.cipherBytes ct = ct.bytes :=
 theorem int4096_commitments (left right publicLeft publicRight : Nat) (s : Response) :
     int4096.commitments left right publicLeft publicRight s =
       commitments left right publicLeft publicRight s := rfl
-
-/-- The challenge of the selection proof of this profile is the challenge of
-    the suite on the bytes that `domain` hashes. -/
-theorem int4096_domain (label : String) (payload : Bytes) :
-    num (domain label payload) % q =
-      int4096.challenge (("SafeVote/remote-1/" ++ label).toUTF8.push 0 ++ payload) := rfl
 
 end SafeVote.Profile

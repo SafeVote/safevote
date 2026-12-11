@@ -73,7 +73,7 @@ def _areas(path):
     if path.startswith(("SafeVote/", "docs/spec/", "remote/format2/", "engine/")):
         areas.append("protocol")
     if path.startswith(("SafeVote/Format2/", "SafeVote/Sig", "SafeVote/Profile/",
-                        "SafeVote/Box/", "remote/format2/", "engine/")):
+                        "remote/format2/", "engine/")):
         areas.append("cryptography")
     if path.startswith(("SafeVote/Format2/", "SafeVote/Core.lean", "SafeVote/Reconcile", "docs/spec/")):
         areas.append("election-rules")

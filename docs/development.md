@@ -49,13 +49,11 @@ Run `make stack-test` for the end-to-end Chromium check with Compose. To test th
 
 ## Which executable to use
 
-Run `lake build` for the Format 2 verifier, `.lake/build/bin/safevote`. The rehearsal, both local polls and the offline example use that same executable. It refuses legacy and diagnostic commands before reading stdin.
+Run `lake build` for the Format 2 verifier, `.lake/build/bin/safevote`. The rehearsal, both local polls and the offline example use that same executable. It refuses unsupported commands before reading stdin.
 
 The three executables built by `make build` are `safevote`, the test-only batch driver `safevote-diagnostics` and the signature driver `safevote-sig`. The poll package ships only `safevote`. Use `make diagnostics` for the CBOR, log and ballot-header batch tests. Run `make proofs` to build the full `SafeVote` library and replay its declarations in the Lean kernel.
 
-Run `make research-test` for the [plaintext tally](../tests/TallyModel.lean) and the [Helios, ElectionGuard and ballot replacement models](../tests/ResearchModels.lean). These tests call Lean directly.
-
-For [Format 1 records](wire.md), `make reference-cli` builds `.lake/build/bin/safevote-reference`. `make reference-test` builds that checker automatically.
+Run `make research-test` for the [four research models](#research-models). The tests call Lean directly.
 
 ## Pick a starting point
 
@@ -97,7 +95,7 @@ All project-owned Node scripts use erasable TypeScript run directly by Node. Inc
 | Change | Check from the repository root |
 | --- | --- |
 | Any TypeScript, TSX or CSS | `make check` must pass. It checks formatting with oxfmt, runs type-aware oxlint and checks strict types, including `isolatedDeclarations`. Run `make format` to fix formatting. |
-| Core or wire | `make test` requires Python 3 and OpenSSL 3 in addition to the build tools. It includes the compiler, Lean kernel replay, archive hashes, host ABI, eligibility, private reconciliation and ballot-box tests. |
+| Core or wire | `make test` requires Python 3 in addition to the build tools. It checks Lean kernel replay, archive hashes, the native interface, signed admissions, tally evidence, disputes and private reconciliation. |
 | [Lean WebAssembly](../wasm/README.md) | Set `CHROMIUM` and install WebKit with `make browser-engines`. Run `make wasm-test` to check private ballot preparation, public verification, the offline receipt checker and the guided rehearsal. It also runs 300 Format 2 recount cases in Node. The first build downloads pinned dependencies. |
 | Edited election records | Run `make fuzz` for 2,000 [native and Wasm comparisons](../tests/fuzz_format2.ts) on signed Format 2 tallies (SVT1) and mutations. Use `make fuzz FUZZ="--seeds 1,2,3 --cases 5000"` to extend the campaign. Replay one case with `node tests/fuzz_format2.ts --seed 3 --case 117`. |
 | Fresh ballots and replacements | `make format2-recording-test` exercises Chromium and WebKit. Run `make -j3 recording-matrix` for [all 27 mark combinations](../tests/fuzz/README.md#fresh-elections) in Chromium. |
@@ -112,7 +110,7 @@ All project-owned Node scripts use erasable TypeScript run directly by Node. Inc
 | Hosted rehearsal | With the same browser, run `make hosted-browser-test` for passkeys, proposal approval and the two-site poll or `make accessibility-test` to run browser flows with axe enabled. The authenticators are virtual. |
 | Safari and iPhone browsers | `make browser-engines` downloads Playwright's WebKit build into your user cache. `make engines-test` exercises retry storage and the developer rehearsal. Use `SV_ENGINE=webkit make hosted-format2-browser-test` for the PostgreSQL voter journey. Organizer passkey checks use a virtual authenticator in Chromium. |
 | Intake, retention, witnessing or handoff | `make spec` typechecks the [protocol models](../specs/README.md), runs their scenario tests and simulates them. It needs Node only. `make spec-test` replays current protocol traces against local stores. For the same-revision race, run `node tests/test_revision_rival.ts` on SQLite and `./deploy/test-postgres.sh deploy/postgres/test-revision-rival.ts` on PostgreSQL. Both run the same [signed submissions](../specs/mbt/revision-rival-runner.ts). `make spec-verify` visits every state of the small instances and checks the witness proof. Run `npx quint veil install` in `specs/` once before it. That puts a second Lean toolchain and a model checker in your home directory, about 5.5 GB. Change a model in the same commit as the checks it transcribes. |
-| Storage or recovery | Set `PG_BINDIR` to the PostgreSQL directory containing `initdb` and `pg_ctl`. Run `make hosted-test` as a regular user. It creates disposable local clusters. See [hosting](hosting.md) for details. |
+| Storage or recovery | Set `PG_BINDIR` to the PostgreSQL directory containing `initdb` and `pg_ctl`. Run `make hosted-test` as a regular user. It creates disposable local clusters and uses OpenSSL for the organizer tests. See [hosting](hosting.md) for details. |
 | Private Format 2 test sessions | `make draft-native-test` checks the C boundary. `make draft-clients` compares four language bindings. `make wasm-draft-test` checks the isolated browser worker. `make wasm-practice-test` checks the interactive session and both offline browser engines. `make wasm-draft-device` produces a single offline HTML file for device testing. See the [private test contract](clients.md#private-format-2-test-sessions). |
 | Format 2 client bindings | `make clients` requires all five host toolchains. Use `make build native` and `scripts/check-clients.sh python swift` to run just the named clients. [Prerequisites](clients.md) |
 
@@ -132,4 +130,30 @@ The formatting commit that introduced oxfmt is listed in [.git-blame-ignore-revs
 
 ## How to read a result
 
-If a return is uncertain, retry the saved signed bytes. A Format 2 receipt identifies a tracker and revision. Verify the [final record](../ui/receipt/README.md) against independent pins to learn whether that ballot counted. For older signed acceptance tickets, use the [offline Format 1 recount](remote-box.md#recount-the-format-1-sample). See the [master plan](../MASTER_PLAN.md) for open engineering work and [assurance notes](assurance.md) for the scope of each claim.
+If a return is uncertain, retry the saved signed bytes. A Format 2 receipt identifies a tracker and revision. Verify the [final record](../ui/receipt/README.md) against independent pins to learn whether that ballot counted. See the [master plan](../MASTER_PLAN.md) for open engineering work and [assurance notes](assurance.md) for the scope of each claim.
+
+## Research models
+
+Run `make research-test` to exercise four models directly in Lean. The tests call the model functions with typed values. A [Python helper](../tests/research_vectors.py) supplies independent examples and expected answers for the arithmetic, context and replacement checks. These are test inputs only. The public verifier does not expose these models as commands. See the [proofs and assumptions](assurance.md#earlier-tally-and-interoperability-models) for what each check establishes.
+
+### Tally
+
+The [plaintext tally test](../tests/TallyModel.lean) supplies two cast ballots and one challenged ballot. Only the cast ballots contribute to the totals. The result includes every option in manifest order, even those with zero votes.
+
+The [model](../SafeVote/Core.lean) accepts up to 1,024 records with distinct IDs for one election. A manifest has 1–32 contests, each with 1–64 options and a selection limit. Every record must answer each contest in order. An empty answer is an abstention. The host supplies the dispositions and the complete batch.
+
+### Helios encrypted product
+
+The [arithmetic check](../SafeVote/Helios.lean) multiplies up to 1,024 public ciphertext pairs for one selection. It checks subgroup membership and compares both components of the claimed product with the computed values. An empty list gives the identity pair. The caller remains responsible for the election context, the validity of the choices and which ballots belong in the product.
+
+### ElectionGuard 2.1.0 context
+
+The [context check](../SafeVote/ElectionGuard/Context.lean) verifies the standard group, the guardian count and quorum, and the parameter and base hashes. It hashes up to 65,536 manifest bytes exactly as supplied, including a trailing newline. The [reference data](../examples/eg-context.json) preserves the group and an example with five guardians and a quorum of three.
+
+Matching hashes establish consistency with the supplied bytes. They do not authenticate the election or verify its ballots, joint key or tally. See [ElectionGuard §5.5.1](../references/protocols/electionguard-2.1.pdf) and the [research tests](../tests/ResearchModels.lean).
+
+### Remote ballot replacement model
+
+The [private model](../SafeVote/Remote.lean) takes up to 1,024 already-authorized submissions in oldest-first order. It rejects repeated ballot IDs and keeps the last submission for each credential. For example, if Alice submits A1, Bob submits B1 and Alice submits A2, the effective list is B1 followed by A2.
+
+The model trusts the supplied authorization, order and completeness. Keep the link between credentials and ballots private. The [public evidence design](publication-evidence.md) explores how to check the selection without exposing that link.

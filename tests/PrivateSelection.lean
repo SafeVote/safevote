@@ -1,4 +1,5 @@
 import SafeVote.Reconcile.Selection
+import SafeVote.Profile.Int4096
 
 /-! All keys, marks and identifiers are synthetic. No tally is released. -/
 open SafeVote.Profile SafeVote.Reconcile SafeVote.Reconcile.Selection
@@ -12,7 +13,7 @@ private def plan : Plan :=
 private def ballot (token person : String) (channel : Channel) (epoch time nonce : Nat)
     (yes : Bool) : Submission :=
   ⟨⟨"trial", token, person, "ward", "style", channel, token, epoch, 1, time⟩,
-    [encryption (power g 7) nonce yes, encryption (power g 7) (nonce+1) (!yes)]⟩
+    [int4096.lifted (power g 7) nonce yes.toNat, int4096.lifted (power g 7) (nonce+1) (!yes).toNat]⟩
 
 private def expect (s : Snapshot) (claim : Claim) (error : String := "") : IO Unit := do
   match verify s claim with
@@ -61,7 +62,7 @@ def main : IO Unit := do
   unless opensAs same [1,1] do throw (IO.userError "unexpected same-total subset")
   expect s {claim with aggregate := same} "wrong-aggregate"
   -- A fresh encryption of the right counts is also the wrong product.
-  let fresh := [encryption (power g 7) 41 true, encryption (power g 7) 43 true]
+  let fresh := [int4096.lifted (power g 7) 41 1, int4096.lifted (power g 7) 43 1]
   unless opensAs fresh [1,1] do throw (IO.userError "unexpected fresh encryption")
   expect s {claim with aggregate := fresh} "wrong-aggregate"
   let empty := {s with submissions := [], reviews := []}

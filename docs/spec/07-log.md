@@ -1,7 +1,7 @@
 # 7. The log
 
 The record is a **tiled Merkle log** with witness-cosigned checkpoints, served
-as static files. It replaces the NDJSON hash chain of `sv-box-1`. The
+as static files. The
 formats are the C2SP transparency-log formats, so standard tools read the
 tiles and the checkpoints, and a receipt verifies offline in logarithmic time.
 
@@ -165,8 +165,8 @@ A **receipt** is an entry, its index, an inclusion proof to a cosigned
 checkpoint, and that checkpoint. It verifies offline: recompute the leaf hash
 from the entry, follow the inclusion proof to the checkpoint root, check the
 log signature and the witness cosignatures. The cosignature timestamps are
-independent evidence of the time. The four `sv-box-1` receipt answers become
-the richer status set of [chapter 8](08-lifecycle.md).
+evidence of the times claimed by the signers. See
+[chapter 8](08-lifecycle.md) for receipt outcomes.
 
 **`received`: a promise before the entry.** The intake answers a submission it
 admits with

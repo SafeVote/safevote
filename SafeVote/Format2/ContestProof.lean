@@ -125,7 +125,7 @@ def readColumn : Value → Check Cipher
   | .array [.bytes a, .bytes b] => do
     require (a.size == 512 && b.size == 512) "suite.element"
     let ct : Cipher := ⟨num a, num b⟩
-    require (Box.PublicProof.publicMember ct.a && Box.PublicProof.publicMember ct.b) "suite.element"
+    require (Profile.PublicProof.publicMember ct.a && Profile.PublicProof.publicMember ct.b) "suite.element"
     require (ct.a != 1) "ballot.shape"
     return ct
   | _ => .error "ballot.shape"
@@ -151,7 +151,7 @@ private def preflight (shape : ContestShape) (budget : Budget) (key : Nat) : Che
   require (shape.columns ≤ budget.maxColumns.toNat && shape.bound < 2^64 &&
     shape.votesAllowed < 2^64 && ContestRandomness.cost shape ≤ budget.maxDerivations.toNat &&
     ContestRandomness.payloadFloor .int4096 shape ≤ BallotPart.maxBytes) "limits.exceeded"
-  require (key != 1 && Box.PublicProof.publicMember key) "suite.element"
+  require (key != 1 && Profile.PublicProof.publicMember key) "suite.element"
 
 private def checkValue (shape : ContestShape) (ballot : Digest) (key : Nat) :
     Value → Check Unit
@@ -177,7 +177,7 @@ def verify (shape : ContestShape) (budget : Budget) (ballot : Digest) (key : Nat
   let part ← BallotPart.bind shape expected raw
   checkValue shape ballot key part
 
-open Box.PublicProof
+open Profile.PublicProof
 
 /-- Keep just the four bases per coordinate while decoding. Expand a
     coordinate's table only when the corresponding proof is reached. -/
@@ -396,7 +396,7 @@ private theorem preflight_member {shape : ContestShape} {budget : Budget} {key :
     (ok : preflight shape budget key = .ok ()) : member key = true := by
   unfold preflight at ok
   iterate 3 obtain ⟨_, _, ok⟩ := step_ok ok
-  simp [require, Box.PublicProof.publicMember] at ok
+  simp [require, Profile.PublicProof.publicMember] at ok
   exact ok.2
 
 /-- Each entry of a successful checked traversal has a corresponding
@@ -545,7 +545,7 @@ theorem read_lifted
       (Nat.lt_trans d.nonce_pos d.nonce.property) (eq.trans (power_zero g).symm))
   change readColumn (ciphertext ct) = .ok ct
   simp only [ciphertext, pair, readColumn, point, fixed_size, point_ok group.1,
-    point_ok group.2, Box.PublicProof.publicMember, group.1, group.2, first]
+    point_ok group.2, Profile.PublicProof.publicMember, group.1, group.2, first]
   rfl
 
 private theorem allM {α β : Type} {f : α → Check β} {xs : List α}
@@ -801,7 +801,7 @@ theorem sealPart_exists {s : ContestShape} {b : Budget} {ballot : Digest}
     ∃ raw, sealPart s b ballot key seed marks = .ok raw := by
   have pre : preflight s b key = .ok () := by
     simp only [preflight, require, f.text, f.cols, f.bound, f.votes, f.rank, f.within, f.bounded.1,
-      f.votesFit, f.work, f.bounded.2.2, Box.PublicProof.publicMember, hk, bne_iff_ne.mpr key_ne,
+      f.votesFit, f.work, f.bounded.2.2, Profile.PublicProof.publicMember, hk, bne_iff_ne.mpr key_ne,
       beq_self_eq_true, decide_true, Bool.true_and, ite_true, Bind.bind, Except.bind]
   obtain ⟨draws, prepared⟩ := ContestRandomness.prepare_exists f rfl safe length valid total
   obtain ⟨value, built, small⟩ := built_bytes f ballot hk draws

@@ -1,12 +1,12 @@
 # PostgreSQL for a Format 2 test poll
 
-To run a poll locally, follow the [organizer guide](../../docs/organizer.md#run-the-poll-with-postgresql). To exercise the storage layer, follow the [PostgreSQL prerequisites](../../docs/development.md#check-the-postgresql-path) and run `make hosted-format2-test`. The tests create disposable, socket-only clusters.
+To run a poll locally, follow the [organizer guide](../../docs/organizer.md#run-the-poll-with-postgresql). To exercise the storage layer, follow the [PostgreSQL prerequisites](../../docs/development.md#check-the-postgresql-path) and run `make hosted-format2-test`. The tests create disposable, socket-only clusters. To rerun just the [recording store tests](test-format2.ts) after setup, use `./deploy/test-postgres.sh` from the repository root.
 
 ## Install a fresh test database
 
 Each election stores its custody mode. The ordinary poll uses `ordinary`. The [guarded tests](test-custody-restart.ts) pin a separate journal identifier at creation and require it on reopen. The previous schema remains available for offline inspection. Writable access requires a fresh installation. The [guarded freeze rehearsal](#freeze-a-guarded-election) stops intake at a verified head. The [guarded close rehearsal](#prepare-a-guarded-canvass) can continue through a [witnessed tally](#prepare-a-guarded-tally). Guarded polls still refuse writer transfer and ordinary `finalize`.
 
-The [owner setup](provision-poll.ts) installs [002_format2.sql](002_format2.sql) and the writer grants together in an empty database. This is a fresh installation script. There is no in-place upgrade from the earlier schema. Preserve any existing database and its independent evidence before setting up another rehearsal. The older `001_intake.sql` belongs to the separate Format 1 storage tests.
+The [owner setup](provision-poll.ts) installs [002_format2.sql](002_format2.sql) and the writer grants together in an empty database. This is a fresh installation script. There is no in-place upgrade from the earlier schema. Preserve any existing database and its independent evidence before setting up another rehearsal.
 
 The [poll connection](poll-store.ts) checks each writer login and its [grants](poll-config.ts). Use one pool per login. Row security scopes reads to the authenticated login. Writers can read five tables and execute exactly ten functions in `sv_format2`, without permission to grant them to anyone else. These are `provision`, `lock_election`, `observe_window`, `reserve`, `complete`, `freeze`, `freeze_guarded`, `save`, `bind_guarded` and `save_guarded`. They cannot update the tables directly or replace the clock. Keep owner credentials out of the poll process.
 

@@ -131,12 +131,11 @@ c_0 + … + c_B  ≡  h2s("selection", H_B, contestId, j, B,
                        [α, β], [[R_0, T_0], …, [R_B, T_B]])     (mod order)
 ```
 
-The prover simulates the false branches and runs the true branch honestly, as
-in the [shared binary proof](../../SafeVote/Profile/Crypto.lean). For B = 1
-this uses the same two-branch construction with the `sv2` hash input. The
-[box proofs](../../SafeVote/Box/Soundness.lean) establish statement binding
-(`bit_input_fixes`) and special soundness (`bitOK_sound`) for the `sv-box-1`
-transcript. Those theorems alone do not cover the `sv2` encoding or larger B.
+The prover simulates the false branches and runs the true branch honestly.
+For B = 1 there are two branches. For the integer suite, the
+[contest proof theorems](../assurance.md#integer-contest-proofs) specify
+what the challenge binds and the conditions under which the verifier
+accepts a proof produced by the sealer.
 
 ## 6.5 Selection limit (0 to L)
 
@@ -169,8 +168,7 @@ sum to at most L", proven as `bitOK` is. Consequences:
 - **Undervotes** are reported as votes not used: per group, the total is
   `L × (counted ballots of styles with the contest) − votes cast`
   ([chapter 10](10-tally.md)).
-- **Blank / abstain**: an option of kind `blank` is a column like any other;
-  L = 1 with a `blank` option reproduces the Format 1 “Leave blank” column.
+- **Blank / abstain**: an option of kind `blank` is a column like any other.
   The two-option Format 2 rehearsal represents an abstention with two zeros.
 
 ## 6.6 Ranked contests
@@ -264,10 +262,10 @@ voters' devices only with its times on this profile stated.
 
 *(measured: 9 December 2026; Chromium 158 at a sixfold slowdown on an Apple M5
 Max laptop, one thread, arithmetic on the script engine's big integers;
-synthetic ballots in the column layout of `sv-box-1`, which has one column
-more per contest than `sv2`; the two figures for the integer suite are a
-table-based implementation and the code of `sv-box-1`. The bytes per column
-are arithmetic: two elements and four scalars.)*
+synthetic ballots in an earlier layout with one extra column per contest.
+The integer range compares two earlier JavaScript implementations.
+Use the [device tests](../../wasm/README.md#time-a-private-test-ballot-on-a-phone)
+to measure the current Lean/Wasm build. Each column has two elements and four scalars.)*
 
 Two limits follow and are stated, not hidden:
 

@@ -21,7 +21,7 @@ Use synthetic data only. Never send a real voting key, passphrase, receipt or vo
 
 - A verifier accepting a record it should reject: a changed total, an omitted or substituted ballot, a wrong final set, a forged signature or proof, or a conflicting close.
 - Native and browser builds of Lean disagreeing about the same record or receipt.
-- A flaw in the [Format 2 protocol](docs/spec/README.md) that breaks ballot secrecy or eligibility under the stated trust assumptions, or allows more than one ballot to count for a voter handle, including after a key change. Reports about the [Format 1 reference checker](docs/box-wire.md) are also welcome.
+- A flaw in the [Format 2 protocol](docs/spec/README.md) that breaks ballot secrecy or eligibility under the stated trust assumptions, or allows more than one ballot to count for a voter handle, including after a key change.
 - The voter client leaking choices, keys or ballot openings, or showing a status the evidence does not support.
 - Intake releasing a receipt before the required checks and retention, accepting an unauthorized, late or out-of-sequence ballot, recording a retry twice or allowing a new reservation after voting freezes.
 - Enrollment, roster or organizer flaws that let one account enroll for another or bypass the reviewer's approval.

@@ -72,7 +72,7 @@ assumptions, Lean proofs and checks on the compiled code. The format 2 developer
 
 The [browser file reader](../ui/format2-voter/assignment.ts) checks the exact assignment bytes against a separately supplied SHA-256 code. The [voter session](../ui/format2-voter/session.ts) then uses Lean to check the assignment against the witnessed history before showing the ballot. The [browser host](../ui/format2-voter/app.tsx) hands the voter a request for a separate signing device. Once the signature has been checked, the session saves an [encrypted copy](../ui/format2-voter/retry.ts) of the exact signed submission before sending it. A retry reuses those bytes.
 
-The running service uses Lean for the Format 2 codec, log and election rules. The [independent TypeScript test oracles](../tests/reference/README.md) supply vectors and expected results for differential checks. They are excluded from the deployed clients. The [Format 1 tabulator](../SafeVote/Box/Tabulate.lean) remains available to reference tests through `safevote-reference`.
+The running service uses Lean for the Format 2 codec, log and election rules. The [independent TypeScript test oracles](../tests/reference/README.md) supply vectors and expected results for differential checks. They are excluded from the deployed clients.
 
 ### Checking a saved receipt
 
@@ -89,8 +89,6 @@ Run `make receipt-test` for [session checks](../ui/receipt/test-session.ts) and 
 ## Why compile ahead of time
 
 The [Lean FFI](https://lean-lang.org/doc/reference/latest/Run-Time-Code/Foreign-Function-Interface/) exposes generated C functions with explicit ownership. Pin the compiler, matching runtime, standard library and target SDK together. The [upstream Emscripten configuration](https://github.com/leanprover/lean4/blob/v4.36.0/src/CMakeLists.txt) uses threads. [Emscripten's browser requirements](https://emscripten.org/docs/porting/pthreads.html) include cross-origin isolation for shared memory. SafeVote must also work from a local file. A single-threaded WASI reactor in a worker avoids shared memory and a server requirement. Restrict imports and expose only the operations the page needs.
-
-An earlier Format 1 experiment used the [matching Lean VIR interpreter](https://github.com/leanprover/lean-vir/releases/tag/v4.36.0). It needed a proved substitution for modular exponentiation and extra source preparation. On an Apple M5 Max, three runs per engine on the [sample election](../examples/box-1/) took 11.3–11.8 seconds in WebKit 27.2 and 13.5–14.2 seconds in Chromium 158. The retired TypeScript implementation took 0.93–0.94 and 1.42–1.43 seconds respectively. Native Lean took about 0.35 seconds including startup. Cases were counted, superseded and one altered total. These local measurements exclude browser download time. They justify testing direct compilation before committing to an interpreter.
 
 ## Measured browser prototype
 
@@ -302,15 +300,11 @@ assertion](../wasm/lean-layout.h) rejects a one-word layout. Rebuild any
 older experimental modules before using them. No production cutover follows
 from this fix.
 
-## Historical Format 1 measurements
+## Fixed public subgroup checks
 
-The [original measurements](https://github.com/SafeVote/safevote/blob/cb9424f844a48f80bf861db0d9fa43cf3c085d1c0437a4c8b214289be0e2be17/docs/shared-core.md#historical-format-1-measurements) cover the retired streaming reader, sealer and TypeScript comparison. For current performance, [measure a signed Format 2 record](benchmark.md).
+The [public arithmetic](../SafeVote/Profile/Joint.lean) speeds up verification. A fixed addition chain computes the power for the subgroup order 2²⁵⁶ − 189 with 255 squarings and 12 other modular products. Lean proves equality to the original power for every base. The [four-way check](../SafeVote/Profile/Comb.lean) also shares work across public responses. See the [shared arithmetic proofs](assurance.md#shared-arithmetic).
 
-### Fixed public subgroup checks
-
-Format 2 still uses the [public arithmetic](../SafeVote/Box/Joint.lean) developed during those experiments. A fixed addition chain computes the power for the subgroup order 2²⁵⁶ − 189 with 255 squarings and 12 other modular products. Lean proves equality to the original power for every base. The [four-way check](../SafeVote/Box/Comb.lean) also shares work across public responses. Preserve the proofs when retiring the remaining historical modules.
-
-## Arithmetic experiments across formats
+## Arithmetic experiments
 
 ### Fixed-width powers
 
@@ -336,33 +330,7 @@ uses base 3 to exercise exponent words, since powers of −1 only check
 parity. These tests supplement the model. Review the adapter's C calls,
 memory, and the path from the verified source to each binary separately.
 
-An earlier Format 1 experiment called [HACL*'s 4096-bit operation](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/dist/portable-gcc-compatible/Hacl_Bignum4096_32.h)
-for standalone powers modulo the group prime. The [adapter](../wasm/benchmark-hacl.c)
-checks the base and uses a fixed 256-bit exponent bound. The portable Lean
-joint products and subgroup chain handled public proofs in that experiment. The two builds
-agreed with native ballot bytes on the same synthetic inputs on an M5 Max.
-Each cell is one uninstrumented run in milliseconds. The builds ran separately.
-
-| Browser | Contests | Portable seal + check | Experimental seal + check | Experimental total |
-| --- | ---: | ---: | ---: | ---: |
-| Chromium 158 | 5 | 4,181 + 1,868 | 1,563 + 2,042 | 3,605 |
-| WebKit 27.2 | 5 | 3,659 + 1,880 | 1,285 + 1,805 | 3,090 |
-| Chromium 158 | 16 | 12,165 + 5,307 | 3,492 + 5,377 | 8,869 |
-| WebKit 27.2 | 16 | 9,984 + 5,229 | 3,230 + 5,426 | 8,656 |
-
-Most of the saving came from sealing. In a separate instrumented two-contest
-run all 64 standalone sealing powers used the adapter. Joint products took
-66% of the local check and the subgroup chain another 25%. The experimental
-module was 2,894,022 bytes (SHA-256 prefix `04be4ad9`).
-
-In a separate Format 1 build that also used HACL* for public powers, the profiler counted 82 adapter calls for sealing,
-101 for checking, 115 for challenge and 362 for recount. Eleven non-group
-powers remained on Lean in the recount. The uninstrumented 16-contest
-times were 13.405 seconds in Chromium and 7.284 in WebKit. Five contests
-took 2.938 and 4.749 seconds respectively. Concurrent builds also slowed
-the controls. These runs do not establish which variant was faster.
-
-The upstream constant-time scope covers the exponent in that primitive.
+The [HACL* operation](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/dist/portable-gcc-compatible/Hacl_Bignum4096_32.h) has a constant-time guarantee for the exponent.
 It does not cover conversion from Lean integers, proof construction, the
 compiler, the browser or the complete secret path. The C implementation still needs
 to be linked to the mathematical model above. Review those boundaries and
@@ -381,27 +349,6 @@ On 10 December 2026 both Format 2 workers passed the HACL* and portable comparis
 
 HACL* was faster in 14 of 16 pairs. Other builds ran concurrently. The largest spread was in Chromium tally verification, where the portable trial times ranged from 2,503 to 3,714 ms. Repeat [the paired run](../wasm/README.md#test-the-hacl-power-operation) on idle machines and physical phones before estimating voter wait times.
 
-#### Historical comparisons
-
-On 10 December 2026 an Apple M5 Max ran the historical Format 1 browser comparison.
-Each pair alternated which implementation ran first. Both used the
-same synthetic box-1 marks and draws, fresh pages and workers. Every
-unsigned ballot matched the native reference bytes. The portable module
-digest starts with `577348836ed9`, the HACL* module with `250c7f94040e`.
-The latter retains the Lean public verification optimizations.
-
-| Browser | Contests | Pairs | Seal only, portable → HACL* | Seal plus self-check, portable → HACL* |
-| --- | ---: | ---: | ---: | ---: |
-| Chromium 158 | 2 | 4 | 1.86 → 0.75 s | 2.62 → 1.48 s |
-| WebKit 27.2 | 2 | 4 | 1.47 → 0.63 s | 2.19 → 1.32 s |
-| Chromium 158 | 16 | 2 | 14.36 → 4.61 s | 19.38 → 9.60 s |
-| WebKit 27.2 | 16 | 2 | 14.39 → 4.61 s | 19.25 → 10.12 s |
-
-These are medians for two named choices plus a blank per contest.
-Concurrent tests affected timing. Individual 16-contest HACL* totals
-ranged from 7.06 to 12.14 seconds across the two engines. Repeat on
-idle physical phones before deciding whether the 10-second budget holds.
-
 The [current native comparison](../wasm/test-native-hacl.py) exercises Format 2 drafts, tallies and the signed rehearsal, including a changed count. The older measurements below timed whole fixture
 programs including startup, checks and refusals. These times cannot be
 compared to one browser ballot. Each row gives the median of four pairs.
@@ -410,8 +357,6 @@ counts and identical stdout and exit status for each pair.
 
 | Native fixture | HACL* word size | Lean with GMP | Lean with HACL* |
 | --- | ---: | ---: | ---: |
-| Box-1 sealing and checks | 32 bits | 1.39 s | 9.06 s |
-| Box-1 sealing and checks | 64 bits | 1.31 s | 4.46 s |
 | Format 2 authenticated draft | 32 bits | 3.44 s | 13.76 s |
 | Format 2 authenticated draft | 64 bits | 3.90 s | 8.02 s |
 

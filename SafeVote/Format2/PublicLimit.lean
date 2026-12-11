@@ -1,5 +1,5 @@
 import SafeVote.Profile.Int4096
-import SafeVote.Box.PublicProof
+import SafeVote.Profile.PublicProof
 
 /-! # Public integer range verification on the portable browser target
 
@@ -14,8 +14,8 @@ open Profile
 private def rebuild (key a b : Nat) (acc : List Bytes) : List Response → List Bytes
   | [] => acc.reverse
   | s :: rest =>
-    let pair := Box.PublicProof.commitments g key a b s
-    rebuild key a (Box.PublicProof.reducedMul b int4096.gInv) (pair :: acc) rest
+    let pair := Profile.PublicProof.commitments g key a b s
+    rebuild key a (Profile.PublicProof.reducedMul b int4096.gInv) (pair :: acc) rest
 
 private theorem rebuild_eq (key a b : Nat) (acc : List Bytes) (rs : List Response) :
     rebuild key a b acc rs = acc.reverse ++ int4096.branchCommits key a b rs := by

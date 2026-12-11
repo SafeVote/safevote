@@ -34,7 +34,7 @@ theorem input_fixes {code code' : Digest} {i j : UInt64} {y y' a a' f f' u u' : 
   exact ⟨Subtype.ext pin, index, key, base, factor, by rw [← rebuild u, left, right, rebuild]⟩
 
 def challenge (code : Digest) (index : UInt64) (key base factor c v : Bytes) : Nat :=
-  let commits := Box.PublicProof.commitments g (num base) (num key) (num factor) ⟨num c, num v⟩
+  let commits := Profile.PublicProof.commitments g (num base) (num key) (num factor) ⟨num c, num v⟩
   int4096.challenge (input code index key base factor commits)
 
 theorem challenge_eq (code : Digest) (index : UInt64) (key base factor c v : Bytes) :
@@ -60,8 +60,8 @@ def verify (code : Digest) (keys : ElectionContext.Keys) (index : UInt64)
     | none => .error "proof.ready"
     | some key =>
       if canonical : GuardianProof.validScalar c ∧ GuardianProof.validScalar v then
-        if baseOK : base.size = 512 ∧ Box.PublicProof.publicMember (num base) = true ∧ num base ≠ 1 then
-          if factorOK : factor.size = 512 ∧ Box.PublicProof.publicMember (num factor) = true then
+        if baseOK : base.size = 512 ∧ Profile.PublicProof.publicMember (num base) = true ∧ num base ≠ 1 then
+          if factorOK : factor.size = 512 ∧ Profile.PublicProof.publicMember (num factor) = true then
             if equation : num c = challenge code index key base factor c v then
               .ok ⟨key, guardian, selected, baseOK, factorOK, canonical, equation⟩
             else .error "proof.ready"

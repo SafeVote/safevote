@@ -133,7 +133,7 @@ CMD ["node", "/app/scripts/dev/organizer-review.ts", "--vote", "--postgres"]
 # --- Contributor toolchain for .devcontainer ---------------------------------
 FROM ${NODE_IMAGE} AS dev
 # Make, a C compiler, Python 3 and OpenSSL 3 for `make test`. Chromium for the
-# browser tests. PostgreSQL server binaries for `make hosted-test`.
+# browser tests. PostgreSQL server binaries for `make hosted-format2-test`.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl git make build-essential python3 openssl chromium postgresql \

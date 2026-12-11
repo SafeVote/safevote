@@ -1,6 +1,6 @@
 import SafeVote.Format2.ContestProof
 import SafeVote.Format2.ElectionContext
-import SafeVote.Box.PublicProof
+import SafeVote.Profile.PublicProof
 
 /-! # Integer sum-group openings (§§3.3 and 10.1)
 
@@ -24,7 +24,7 @@ def response (f : Factor) : Response := ⟨num f.2.1, num f.2.2⟩
 
 def valid (f : Factor) : Bool :=
   f.1.size == 512 && f.2.1.size == 32 && f.2.2.size == 32 &&
-    (response f).valid && Box.PublicProof.publicMember (num f.1)
+    (response f).valid && Profile.PublicProof.publicMember (num f.1)
 
 /-- Both position indices start at zero. Guardian indices start at one. -/
 structure Scope where
@@ -69,7 +69,7 @@ theorem Scope.input_fixes {s t : Scope} {key key' f f' u u' : Bytes} {ct ct' : C
   · rw [← rebuild u, left, right, rebuild]
 
 def Scope.challenge (s : Scope) (key : Bytes) (ct : Cipher) (f : Factor) : Nat :=
-  let commits := Box.PublicProof.commitments g ct.a (num key) (num f.1) (response f)
+  let commits := Profile.PublicProof.commitments g ct.a (num key) (num f.1) (response f)
   int4096.challenge (s.input key ct f.1 commits)
 
 /-- Public joint powers reconstruct the same two points in the same order
@@ -152,7 +152,7 @@ private def openings (code canvassRoot : Digest) (shape : ContestShape) (groupIn
     (keys : ElectionContext.Keys) (columns : List Cipher) (shares : List Share) :
     Check (PLift (Openings code canvassRoot shape groupIndex keys columns shares)) := do
   let members ← ensure (∀ ct ∈ columns,
-    Box.PublicProof.publicMember ct.a = true ∧ Box.PublicProof.publicMember ct.b = true)
+    Profile.PublicProof.publicMember ct.a = true ∧ Profile.PublicProof.publicMember ct.b = true)
     "suite.element"
   let elements ← ensure (∀ s ∈ shares, ∀ f ∈ s.2, valid f = true) "suite.element"
   let checked ← ensure (∀ s ∈ shares,

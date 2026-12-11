@@ -27,7 +27,7 @@ Run the checks for the kind of change you made. The table in the [developer guid
 - Add a test with every behavior change. For a verification rule, add a negative case that must be rejected.
 - Implement voting rules once in Lean. Keep TypeScript focused on host integration. Run `make wasm-test` for the [browser core](wasm/README.md). Use `make format2-recording-test` to check fresh Format 2 ballots and totals in native Lean and browser Wasm. Run `make fuzz` to compare edited Format 2 tallies across native Lean and Wasm and check receipt outcomes. For changes to ballot selection or counting, run the [fresh elections](tests/fuzz/README.md#fresh-elections) too. Retain independent known answers.
 - The [protocol models](specs/README.md) transcribe the checks of intake, retention, witnessing and writer handoff. Change the model in the same commit as the check and run `make spec`. For a change to recording, run `make spec-test` on SQLite and `make hosted-format2-test` on disposable PostgreSQL. Both exercise the [race between two valid submissions for the same revision](specs/mbt/revision-rival-runner.ts).
-- Keep the Format 1 counterexample in [tests/test_box.ts](tests/test_box.ts) in which both verifiers reject a valid decryption of the wrong set of ballots.
+- Keep the [signed counterexample](tests/generate-views.ts) in which the guardians correctly decrypt the wrong set of ballots. They use East’s voided contest part in place of West’s surviving part. The [native](tests/test_amended_tally.ts) and [Wasm](wasm/test-admissions.ts) tally tests must both reject `substituted` with `proof.share`.
 
 ## Lean
 
@@ -69,7 +69,7 @@ Run the checks for the kind of change you made. The table in the [developer guid
 
 ## Wire formats
 
-- Use the [Format 2 specification](docs/spec/README.md) for the current integer profile. Preserve the historical [Format 1 record](docs/box-wire.md) and [request contract](docs/wire.md) for reference tests. Existing records, receipts and examples must keep verifying.
+- Use the [Format 2 specification](docs/spec/README.md) for the current integer profile. Existing Format 2 records, receipts and examples must keep verifying.
 - A change to bytes, hash inputs or the meaning of a status needs a new version identifier, new examples and updates to the shared Lean verifier, independent test vectors and every affected [host client](docs/clients.md).
 
 ## Claims and documentation

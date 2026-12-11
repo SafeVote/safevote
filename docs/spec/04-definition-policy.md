@@ -1,8 +1,7 @@
 # 4. Election definition and policy
 
-The definition is one named, versioned body. It replaces the ten positional
-fields of `sv-box-1`. It is content-addressed like every body, its digest
-enters the election code through `H_D`
+The definition is one named, versioned body. Like every body it is
+content-addressed. Its digest enters the election code through `H_D`
 ([§3.2](03-context-hashing.md#32-the-context-chain)), and the issuer and the
 reviewer sign that code in the `lock` row ([§7.1](07-log.md)); the verifier
 enforces what the definition says. How a definition changes before the lock
@@ -87,9 +86,9 @@ type's parts in every ciphertext of the contest.
 
 An `option` carries `kind` (`candidate`, `choice`, `write-in`, `party`, `list`,
 `list-candidate`, `blank`), `candidateIds`, `endorsementPartyIds`, `name` and
-external ids. The reserved final option of `sv-box-1` ("Leave blank") becomes an
-explicit option of kind `blank` where the policy or law wants an abstention
-choice. The [test election](../../SafeVote/Format2/TestDefinition.lean) has
+external ids. Where policy or law calls for an explicit abstention
+choice, use an option of kind `blank`.
+The [test election](../../SafeVote/Format2/TestDefinition.lean) has
 only Yes and No columns. Leaving it blank records an undervote.
 
 The encrypted ballot has one column per option **in the definition's canonical

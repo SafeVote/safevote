@@ -33,55 +33,6 @@ type Relation = {
 const without = (all: readonly string[], ...gone: string[]): string[] =>
   all.filter((name) => !gone.includes(name));
 
-const intake = [
-  "slotsContiguous",
-  "revisionsInOrder",
-  "onlyTheRoll",
-  "verifierAccepts",
-  "retryReturnsTheReceipt",
-  "usedRevisionRefused",
-  "insideTheWindow",
-  "frozenBoardFixed",
-  "receiptOnlyForAdmittedSlot",
-  "everyRowHasItsReceipt",
-  "receiptsVerify",
-  "statusIsAdmitted",
-  "nothingAfterTheDeadline",
-];
-const hosted = [
-  "slotsContiguous",
-  "revisionsInOrder",
-  "insideTheWindow",
-  "verifierAccepts",
-  "reservesWhatLocalAdmits",
-  "adaptersAgree",
-  "nothingAfterTheDeadline",
-  "evidenceIsArchived",
-  "archiveHoldsReservedRows",
-  "releasedIsRetained",
-  "pendingIsNotAccepted",
-  "oneReceiptPerSlot",
-  "receiptsVerify",
-  "frozenBoardIsComplete",
-  "recoveryReproducesTheBoard",
-  "recoveryNeverInvents",
-  "exportKeepsReleased",
-];
-/** What still holds of the hosted intake when the primary or the archive loses state. A restored
-    primary loses the latch with its rows: `nothingAfterTheDeadline` holds here because the clock
-    of these relations does not go back. */
-const reserving = [
-  "slotsContiguous",
-  "revisionsInOrder",
-  "insideTheWindow",
-  "verifierAccepts",
-  "reservesWhatLocalAdmits",
-  "adaptersAgree",
-  "nothingAfterTheDeadline",
-  "oneReceiptPerSlot",
-  "pendingIsNotAccepted",
-  "recoveryNeverInvents",
-];
 const witness = [
   "oneCertifiedClose",
   "certifiedPrefixesOrdered",
@@ -94,36 +45,6 @@ const witness = [
   "closeExtendsCursor",
   "noCloseBeforeTheEnd",
 ];
-const handoff = [
-  "oneReleasingWriter",
-  "fencedWriterIsIdle",
-  "staleDatabasesAreRetired",
-  "successorStartsFromCertificate",
-  "releasedIsRecorded",
-  "recordsAreArchived",
-  "servingKeepsReleased",
-  "reservedIsKept",
-  "certificateCoversReservations",
-  "witnessedIsKept",
-  "certificateKeepsReleased",
-  "certificateKeepsWitnessed",
-  "generationsAreCounted",
-  "retainedOnce",
-  "sourceNeverStranded",
-];
-
-/** What a fault leaves standing in handoff.qnt, written as what it breaks. */
-const standing = (...gone: string[]): string[] => without(handoff, ...gone);
-/** What fails once the authority is restored along with the ballot database. */
-const restored = [
-  "reservedIsKept",
-  "certificateCoversReservations",
-  "successorStartsFromCertificate",
-  "witnessedIsKept",
-  "releasedIsRecorded",
-  "servingKeepsReleased",
-];
-
 const recording = [
   "pendingIsCurrent",
   "durableReservation",
@@ -719,75 +640,6 @@ const relations: Relation[] = [
     enumerate: ["recording"],
   },
   {
-    file: "intake",
-    step: "step",
-    holds: intake,
-    simulate: ["intake", 5000, 30],
-    enumerate: ["intakeSmall"],
-  },
-  {
-    // The clock may step back. The deadline is a latch, so nothing is admitted after it was read.
-    file: "intake",
-    step: "stepSkew",
-    holds: intake,
-    simulate: ["intake", 3000, 30],
-    enumerate: ["intakeSmall"],
-  },
-  {
-    // The database file is restored to an earlier state: too many states to visit them all.
-    file: "intake",
-    step: "stepRollback",
-    holds: [],
-    reaches: ["receiptOutsideRecord", "receiptSlotConflict"],
-    enumerate: ["intakeSmall"],
-  },
-  {
-    file: "hosted",
-    step: "step",
-    holds: hosted,
-    simulate: ["hosted", 2000, 40],
-    enumerate: ["hostedSmall", "hostedPair"],
-  },
-  {
-    file: "hosted",
-    step: "stepSkew",
-    holds: hosted,
-    simulate: ["hosted", 300, 40],
-    enumerate: ["hostedSmall"],
-  },
-  {
-    file: "hosted",
-    step: "stepInterleaved",
-    holds: hosted,
-    simulate: ["hosted", 300, 40],
-    enumerate: ["hostedRace"],
-  },
-  {
-    // The primary is restored without rows it had.
-    file: "hosted",
-    step: "stepRollback",
-    holds: [...reserving, "exportKeepsReleased"],
-    reaches: ["receiptMissingFromPrimary"],
-    simulate: ["hosted", 300, 40],
-    enumerate: ["hostedSmall"],
-  },
-  {
-    // The archive loses objects.
-    file: "hosted",
-    step: "stepLoss",
-    holds: [...reserving, "exportKeepsReleased", "releasedIsRetained"],
-    simulate: ["hosted", 300, 40],
-    enumerate: ["hostedSmall"],
-  },
-  {
-    // Both at once: a board can then lack a released receipt, and a slot can be signed again.
-    file: "hosted",
-    step: "stepBoth",
-    holds: without(reserving, "oneReceiptPerSlot"),
-    reaches: ["exportDropsReceipt", "slotSignedTwice"],
-    enumerate: ["hostedSmall"],
-  },
-  {
     file: "witness",
     step: "step",
     holds: [...witness, "shapeIsThreeOfFour"],
@@ -810,118 +662,6 @@ const relations: Relation[] = [
     holds: [],
     reaches: ["twoClosesCertified", "forkedPrefixesCertified", "reopenedAfterClose"],
     enumerate: ["witness"],
-  },
-  {
-    file: "handoff",
-    step: "step",
-    holds: [...handoff, "cutoffSurvivesHandoff"],
-    reaches: ["handoffCompleted"],
-    simulate: ["handoff", 200, 40],
-    enumerate: ["handoffSmall", "handoffSpare", "handoffTwice", "handoff"],
-  },
-  {
-    // A copy of the primary takes traffic with the same token. It carries the instance too, so
-    // a worker's retention and `halt` both accept it in place of the source.
-    file: "handoff",
-    step: "stepClone",
-    holds: standing(
-      "oneReleasingWriter",
-      "staleDatabasesAreRetired",
-      "reservedIsKept",
-      "certificateCoversReservations",
-      "sourceNeverStranded",
-    ),
-    reaches: [
-      "twoServers",
-      "reservationDiscarded",
-      "certificateOmitsReservation",
-      "sourceStranded",
-      "sourceNotRetired",
-    ],
-    simulate: ["handoff", 40, 40],
-    enumerate: ["handoffSpare"],
-  },
-  {
-    // The primary is restored to an earlier state of its own. A restored source is in service
-    // again, whatever `halt` did to it.
-    file: "handoff",
-    step: "stepPrimaryRollback",
-    holds: standing("reservedIsKept", "certificateCoversReservations", "staleDatabasesAreRetired"),
-    reaches: ["reservationDiscarded", "certificateOmitsReservation", "sourceNotRetired"],
-    simulate: ["handoff", 40, 40],
-    enumerate: ["handoffSmall", "handoffTwice"],
-  },
-  {
-    // The authority loses retained rows. A source that a lost `halt` retired can then lead it.
-    file: "handoff",
-    step: "stepAuthorityRollback",
-    holds: standing(
-      "successorStartsFromCertificate",
-      "witnessedIsKept",
-      "releasedIsRecorded",
-      "sourceNeverStranded",
-    ),
-    reaches: ["receiptUnknownToAuthority", "sourceStranded"],
-    simulate: ["handoff", 40, 40],
-    enumerate: ["handoffSmall", "handoffTwice"],
-  },
-  {
-    // A process signs and releases a receipt beside the gate.
-    file: "handoff",
-    step: "stepDirect",
-    holds: standing("releasedIsRecorded"),
-    reaches: ["receiptUnknownToAuthority"],
-    simulate: ["handoff", 40, 40],
-    enumerate: ["handoffSmall", "handoffTwice"],
-  },
-  {
-    // The witnesses lose their cursors and nothing else fails.
-    file: "handoff",
-    step: "stepWitnessRollback",
-    holds: standing("witnessedIsKept"),
-    simulate: ["handoff", 40, 40],
-    enumerate: ["handoffSmall", "handoffTwice"],
-  },
-  {
-    // The archive loses objects.
-    file: "handoff",
-    step: "stepArchiveLoss",
-    holds: standing("recordsAreArchived"),
-    reaches: ["recordMissingFromArchive"],
-    simulate: ["handoff", 40, 40],
-    enumerate: ["handoffSmall", "handoffTwice"],
-  },
-  {
-    // The authority is restored along with the ballot database.
-    file: "handoff",
-    step: "stepRestore",
-    holds: standing(...restored),
-    reaches: ["acknowledgedReturnLost", "receiptUnknownToAuthority"],
-    simulate: ["handoff", 40, 40],
-    enumerate: ["handoffSmall", "handoffTwice"],
-  },
-  {
-    // The same, and the archive loses objects. The witnesses still hold their cursors.
-    file: "handoff",
-    step: "stepRestoreAndLoss",
-    holds: standing(...restored, "recordsAreArchived", "certificateKeepsReleased", "retainedOnce"),
-    reaches: ["certificateDropsReceipt", "returnRetainedTwice"],
-    enumerate: ["handoffSmall"],
-  },
-  {
-    // The same, and the witnesses lose their cursors too. With two returns there are too many
-    // states to visit, so this one is enumerated with one.
-    file: "handoff",
-    step: "stepRestoreUnwitnessed",
-    holds: standing(
-      ...restored,
-      "recordsAreArchived",
-      "certificateKeepsReleased",
-      "retainedOnce",
-      "certificateKeepsWitnessed",
-    ),
-    reaches: ["certificateDropsWitnessed"],
-    enumerate: ["handoffTwice"],
   },
 ];
 const tests = [
@@ -946,11 +686,8 @@ const tests = [
   ["recording", "recording"],
   ["freeze", "freeze"],
   ["reissue", "reissue"],
-  ["intake", "intake"],
-  ["hosted", "hosted"],
   ["witness", "witness"],
   ["witness", "witnessTwoFaulty"],
-  ["handoff", "handoff"],
 ] as const;
 const files = [
   "frozen-count-handoff",
@@ -971,12 +708,7 @@ const files = [
   "assignment-recovery",
   "release",
   "management",
-  "verifier",
-  "admission",
-  "intake",
-  "hosted",
   "witness",
-  "handoff",
   "recording",
   "freeze",
   "reissue",

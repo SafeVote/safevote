@@ -1,4 +1,4 @@
-import SafeVote.Box.Comb
+import SafeVote.Profile.Comb
 import SafeVote.Format2.PublicLimit
 
 /-! # Prepared public integer range proofs
@@ -9,7 +9,7 @@ second component each step multiplies the prepared base by a cached table
 for the inverse generator. No shifts are repeated between branches. -/
 
 namespace SafeVote.Format2.CombLimit
-open Profile Box.PublicProof Box.PublicProof.Comb
+open Profile Profile.PublicProof Profile.PublicProof.Comb
 
 /-- Keep the final reversal and avoid preparing an unused next branch. -/
 private def rebuild {key a : Nat} (gen : Prepared g) (inv : Prepared int4096.gInv)

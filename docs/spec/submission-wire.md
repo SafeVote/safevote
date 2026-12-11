@@ -99,7 +99,7 @@ The [reader](../../SafeVote/Format2/SubmissionWire.lean) requires exact EOF and 
 
 [Lean](../../SafeVote/Format2/Submission.lean) authenticates the history and uses the same account transition as the public audit. The response names `check` as `candidate`, the prior checkpoint `root`, the proposed zero-based `position`, the ballot `revision` and its `tracker`. A refusal returns `refuse CODE` and exits with status 1.
 
-**This is not a receipt.** The check establishes validity relative to the supplied history. It does not establish freshness, authorize a write, enforce the election clock, collect witness signatures or count a vote. An intake service must compare the expected head during the write, handle duplicate delivery and obtain verifiable evidence of recording. See the [cutover checklist](../open-work.md#replace-format-1).
+**This is not a receipt.** The check establishes validity relative to the supplied history. It does not establish freshness, authorize a write, enforce the election clock, collect witness signatures or count a vote. An intake service must compare the expected head during the write, handle duplicate delivery and obtain verifiable evidence of recording. See [recording and retry](../hosting.md#the-receipt-contract) and [remaining work](../open-work.md#one-record-format).
 
 ## One witnessed append
 

@@ -57,8 +57,7 @@ remark without leaving the log formats it consumes: the closes and the count
 rows carry a second fingerprint of the record under a function of another
 design ([§8.1](08-lifecycle.md)).
 
-The single prefix `sv2/` and the label replace the several domain prefixes of
-`sv-box-1`. No other prefix is used.
+Every domain uses the prefix `sv2/` followed by its label.
 
 ## 3.2 The context chain
 
@@ -148,10 +147,9 @@ from the responses and the challenges and feeds them in. Field order is exact.
   commitments and `U_j = g^{v_j} · C_j^c` the recomputed commitments, one per
   coefficient ([§9.2](09-guardians.md)).
 - The selection, limit and share proofs are "strong Fiat–Shamir": the statement
-  and the context are inside the hash. The Format 1 proofs establish this
-  for their own transcripts (`bit_input_fixes`, `share_input_fixes`). The
+  and the context are inside the hash. The
   [integer selection and limit proofs](../assurance.md#integer-contest-proofs)
-  now have their own `Scope.input_fixes` theorem. They bind `H_B`, which
+  have a `Scope.input_fixes` theorem. They bind `H_B`, which
   commits to the handle, credential, revision and style. The key binding
   follows the context chain and has an explicit collision alternative.
 
