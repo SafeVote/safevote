@@ -64,7 +64,17 @@ The [Lean experiment](../SafeVote/Reconcile/Selection.lean) compares a private p
 
 Run `lake build SafeVote.Reconcile.Selection && lake env lean --run tests/PrivateSelection.lean`. If you already ran `make proofs`, the full library is built and you can run just the second command. The [test](../tests/PrivateSelection.lean) changes those inputs independently, including a losing row. It rejects a correctly decrypted 0–2 subset when the correct tally is 1–1. It also rejects a 1–1 subset containing both returns from one voter, and fresh encryptions of the correct totals. All three claims carry the correct winner IDs.
 
-This is a private check with explicit inputs. The checker sees the links. A definition label is only a fixture identifier. The snapshot is assumed to contain the complete authenticated inventory and preverified ballots for one key, district and style. Group membership checks alone cannot establish the ballot proofs or key. There is no public proof, decryption service, format 2 wire change or tally integration.
+This first check assumes a complete authenticated snapshot and preverified ballots. A fixture label identifies the definition. Group membership checks alone cannot establish the ballot proofs or key.
+
+### Can a private inventory omit a losing ballot?
+
+The [witnessed inventory check](../SafeVote/Reconcile/WitnessedSelection.lean) takes a verified Format 2 test election, an independently retained checkpoint through the canvass entry, and the private snapshot and proposal. It checks the checkpoint size and root, the definition pin and election code. It requires a single unit, one contest, one style across all returns, automatic acceptance and no adjudications or unchecked fingerprint algorithms at either close.
+
+Every remote admission must appear in log order, including superseded ballots. The private return ID must equal the tracker. The person, token and serial must match the public handle, credential digest and revision. Lean connects each encrypted vector to the exact signed header, part digest and ballot proof under the verified joint key. It proves that filtering those admissions by the privately checked winner IDs gives the claimed encrypted product.
+
+Run `make signed-ballot-test` for the [compiled rehearsal](../tests/WitnessedSelection.lean). A voter returns at positions 7 and 9 with a credential change at 8. Dropping the first ballot from both private inputs leaves the winning product unchanged and passes the first check. The witnessed check rejects it. It also rejects reordering, substituting the winning ciphertexts for the losing ones, and changing a credential together with its private grant. Altering the original ballot part to match the substitution fails admission replay.
+
+The checker sees every link. A handle stands in for a person. The private roll, policy, grant intervals and receipt times still need independent evidence. This experiment does not establish civil identity, cross-channel completeness or agreement between private and public winner rules. It adds no public proof, wire change, decryption or release path.
 
 Next compare candidate proof systems on proof size, verifier memory, trusted setup, proving time, threshold operation and the information revealed to each participant. No proof system or corruption threshold for private selection has been chosen. A single prover seeing all person-to-return links is a privacy risk even with a zero-knowledge public transcript. Evaluate distributed proving and the effects of retained enrollment logs, traffic timing, rare ballot styles and small groups.
 

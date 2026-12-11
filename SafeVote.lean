@@ -14,6 +14,7 @@ import SafeVote.Profile.FixedWords
 import SafeVote.Reconcile
 import SafeVote.Reconcile.Codec
 import SafeVote.Reconcile.Selection
+import SafeVote.Reconcile.WitnessedSelection
 import SafeVote.Cbor
 import SafeVote.Cbor.Theorems
 import SafeVote.Cbor.Codec
