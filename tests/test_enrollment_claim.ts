@@ -89,11 +89,21 @@ function exercise(path: string) {
   }
 }
 
-function upgrade(path: string) {
-  // Recreate the version 3 schema before staging either historical row.
-  openApprovalStore(path).close();
+function restoreLegacySchema(path: string, version: 3 | 4) {
   const legacy = new DatabaseSync(path);
   try {
+    legacy.exec(`
+      DROP INDEX enrollment_roster;
+      ALTER TABLE approvals DROP COLUMN roster_signature;
+      ALTER TABLE approvals DROP COLUMN roster_statement;
+      ALTER TABLE approvals DROP COLUMN roster_revision;
+      ALTER TABLE approvals DROP COLUMN roster_digest;
+      ALTER TABLE approvals DROP COLUMN roster_reference;
+      ALTER TABLE approvals DROP COLUMN roster_issuer;
+      ALTER TABLE approvals DROP COLUMN roster_signed;
+      PRAGMA user_version=4;
+    `);
+    if (version === 4) return;
     legacy.exec(`
       DROP INDEX enrollment_challenge;
       DROP INDEX enrollment_code;
@@ -109,6 +119,12 @@ function upgrade(path: string) {
   } finally {
     legacy.close();
   }
+}
+
+function upgrade(path: string) {
+  // Version 3 lacks an enrollment journal. Historical rows must stay spent.
+  openApprovalStore(path).close();
+  restoreLegacySchema(path, 3);
   const db = openApprovalStore(path, false);
   try {
     const pending = { ...scope, code: "02".repeat(32) };
@@ -124,6 +140,28 @@ function upgrade(path: string) {
     }
     approve(db, "fresh", fresh);
     assert.equal(db.claimEnrollment("fresh", registrar, fresh, challenge), true);
+  } finally {
+    db.close();
+  }
+}
+
+function upgradeClaims(path: string) {
+  // Version 4 already knows which challenges were spent. Preserve both
+  // that record and the eligibility of an approved, unclaimed proposal.
+  const old = openApprovalStore(path);
+  try {
+    approve(old, "spent");
+    approve(old, "ready", fresh);
+    assert.equal(old.claimEnrollment("spent", registrar, scope, challenge), true);
+  } finally {
+    old.close();
+  }
+  restoreLegacySchema(path, 4);
+  const db = openApprovalStore(path, false);
+  try {
+    assert.throws(() => db.claimEnrollment("spent", registrar, scope, next), unavailable);
+    assert.throws(() => db.claimEnrollment("ready", registrar, fresh, challenge), unavailable);
+    assert.equal(db.claimEnrollment("ready", registrar, fresh, next), true);
   } finally {
     db.close();
   }
@@ -192,6 +230,7 @@ if (channel) {
   try {
     exercise(join(dir, "journal.sqlite"));
     upgrade(join(dir, "legacy.sqlite"));
+    upgradeClaims(join(dir, "claims.sqlite"));
     await race(join(dir, "approval.sqlite"), "town", scope, next);
     await race(join(dir, "alias.sqlite"), "alias", scope, next);
     await race(join(dir, "challenge.sqlite"), "fresh", fresh, challenge);

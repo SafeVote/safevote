@@ -118,6 +118,7 @@ const allowed = new Map<string, readonly string[]>([
     ],
   ],
   ["remote/format2/roster.ts", ["node:crypto"]],
+  ["remote/format2/roster-approval.ts", [recording]],
   [
     "remote/format2/proposal.ts",
     [
@@ -161,7 +162,7 @@ const allowed = new Map<string, readonly string[]>([
   ],
   [
     "remote/organizer/approval-store.ts",
-    ["node:fs", "node:sqlite", "remote/sqlite.ts", succession],
+    ["node:fs", "node:sqlite", "remote/sqlite.ts", succession, "remote/format2/roster-approval.ts"],
   ],
   [
     "remote/organizer/access-checkpoint.ts",

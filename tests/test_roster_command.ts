@@ -62,9 +62,10 @@ function run(
   stderr = refused,
   stdout = prompts,
   status = 1,
+  mode = "--roster",
 ) {
   const before = snapshot();
-  const result = spawnSync(process.execPath, ["--import", noServer, command, "--roster", ...args], {
+  const result = spawnSync(process.execPath, ["--import", noServer, command, mode, ...args], {
     cwd: root,
     env: {},
     encoding: "utf8",
@@ -92,7 +93,7 @@ try {
     "duplicate option",
     "",
     ["--roster"],
-    "Use --vote for a poll, optionally with --postgres or --external-second. Use --roster for an approved voter list and --ephemeral for a free port.\n",
+    "Use --vote for a poll, optionally with --postgres or --external-second. Choose --roster for a list or --signed-roster for registrar approval. Use --ephemeral for a free port.\n",
     "",
     2,
   );
@@ -109,6 +110,24 @@ try {
   writeFileSync(join(archive, "pins.json"), "{}\n");
   writeFileSync(join(root, "organizer-data", "session-secret"), "unchanged", { mode: 0o600 });
   writeFileSync(source, approved, { mode: 0o600 });
+  const signedPrompts =
+    prompts +
+    "Registrar Ed25519 public key (64 lowercase hex digits)\nElection reference (64 lowercase hex digits)\nCurrent roster revision\n";
+  for (const [key, election, revision] of [
+    [digest.toUpperCase(), digest, "1"],
+    [digest, digest.slice(1), "1"],
+    ...["0", "01", " 1", "1.5", "9007199254740992"].map((r) => [digest, digest, r]),
+  ]) {
+    run(
+      "invalid registrar inputs",
+      answers(source, digest) + [key, election, revision, ""].join("\n"),
+      ["--vote", "--postgres"],
+      "Could not confirm registrar approval. Check the key, election, current revision and signature, then start a new review.\n",
+      signedPrompts,
+      1,
+      "--signed-roster",
+    );
+  }
   run("empty digest", answers(source, ""));
   run("malformed digest", answers(source, digest.toUpperCase()));
   run("wrong digest", answers(source, hash("sha256", approved.replace("west", "east"))), [

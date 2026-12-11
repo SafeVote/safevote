@@ -22,6 +22,7 @@ import SafeVote.Format2.CountStream
 import SafeVote.Format2.CountKey
 import SafeVote.Format2.RecordCommand
 import SafeVote.Format2.Disposition
+import SafeVote.Format2.RosterApproval
 import SafeVote.Format2.SetupCommand
 import SafeVote.Format2.TestCheckpoint
 import SafeVote.Format2.TestEnrollment
@@ -126,6 +127,14 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
       let ["test", _, _] := rest
         | IO.println "refuse invalid-arguments"; return 1
       return ← verify input rest .window
+    if op == "prepare-roster-approval" || op == "verify-roster-approval" then
+      let ["test"] := rest
+        | IO.println "refuse invalid-arguments"; return 1
+      let checking := op == "verify-roster-approval"
+      let raw ← readRequest input (RosterApproval.limit checking)
+      match RosterApproval.run checking raw with
+      | .ok message => IO.println message; return 0
+      | .error reason => IO.println ("refuse " ++ reason); return 1
     if op == "clock-decision" then
       let ["test"] := rest
         | IO.println "refuse invalid-arguments"; return 1

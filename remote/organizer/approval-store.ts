@@ -3,6 +3,12 @@
 import { closeSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { EnrollmentScope } from "../format2/enrollment-proof.ts";
+import {
+  rosterEvidence,
+  rosterPolicy,
+  type RosterGrant,
+  type RosterPolicy,
+} from "../format2/roster-approval.ts";
 import { statement } from "../sqlite.ts";
 import {
   advanceSuccession,
@@ -32,6 +38,7 @@ interface EnrollmentJournal {
     reference: string,
     scope: EnrollmentScope,
     challenge: Uint8Array,
+    grant?: RosterGrant,
   ): true;
 }
 
@@ -110,6 +117,21 @@ function transaction<T>(db: DatabaseSync, write: boolean, action: () => T): T {
   }
 }
 
+// Signed proposals carry all four pins from the start. A consumed one
+// must still carry its exact signed statement beside the original challenge.
+const rosterShape = `
+  (roster_signed=0 AND roster_issuer IS NULL AND roster_reference IS NULL AND
+   roster_digest IS NULL AND roster_revision IS NULL AND roster_statement IS NULL AND
+   roster_signature IS NULL)
+  OR (roster_signed=1 AND
+    length(CAST(roster_issuer AS BLOB))=64 AND roster_issuer NOT GLOB '*[^a-f0-9]*' AND
+    length(CAST(roster_reference AS BLOB))=64 AND roster_reference NOT GLOB '*[^a-f0-9]*' AND
+    length(CAST(roster_digest AS BLOB))=64 AND roster_digest NOT GLOB '*[^a-f0-9]*' AND
+    roster_revision BETWEEN 1 AND 9007199254740991 AND
+    ((enrollment_open=1 AND challenge IS NULL AND roster_statement IS NULL AND roster_signature IS NULL)
+     OR (enrollment_open=0 AND length(challenge)=32 AND length(roster_statement) BETWEEN 1 AND 1024
+         AND length(roster_signature)=64)))`;
+
 const application = 0x53564150; // SVAP
 function initialize(db: DatabaseSync, create: boolean): void {
   db.exec("PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL");
@@ -137,7 +159,11 @@ function initialize(db: DatabaseSync, create: boolean): void {
       `);
     } else if (
       app !== application ||
-      (version !== 4 && version !== 3 && version !== 2 && !(create && version === 1))
+      (version !== 5 &&
+        version !== 4 &&
+        version !== 3 &&
+        version !== 2 &&
+        !(create && version === 1))
     )
       throw Error("wrong-approval-store");
     // Upgrade an approval-only journal once. Never replace missing poll state
@@ -176,9 +202,26 @@ function initialize(db: DatabaseSync, create: boolean): void {
         ALTER TABLE approvals ADD COLUMN challenge BLOB CHECK(challenge IS NULL OR (length(challenge)=32 AND enrollment_open=0));
         CREATE UNIQUE INDEX enrollment_challenge ON approvals(challenge) WHERE challenge IS NOT NULL;
         CREATE INDEX enrollment_code ON approvals(code);
-        PRAGMA user_version=4;
       `);
     }
+    if (version < 5) {
+      // Existing journals retain their exact eligibility and spent challenges.
+      // No later stage may change an ordinary proposal into a signed one.
+      db.exec(`
+        ALTER TABLE approvals ADD COLUMN roster_signed INTEGER NOT NULL DEFAULT 0 CHECK(roster_signed IN (0,1));
+        ALTER TABLE approvals ADD COLUMN roster_issuer TEXT;
+        ALTER TABLE approvals ADD COLUMN roster_reference TEXT;
+        ALTER TABLE approvals ADD COLUMN roster_digest TEXT;
+        ALTER TABLE approvals ADD COLUMN roster_revision INTEGER;
+        ALTER TABLE approvals ADD COLUMN roster_statement BLOB;
+        ALTER TABLE approvals ADD COLUMN roster_signature BLOB CHECK((${rosterShape}) IS TRUE);
+        CREATE UNIQUE INDEX enrollment_roster ON approvals(roster_issuer,roster_reference,roster_revision)
+          WHERE roster_signed=1 AND enrollment_open=0;
+        PRAGMA user_version=5;
+      `);
+    }
+    if (db.prepare(`SELECT 1 FROM approvals WHERE (${rosterShape}) IS NOT TRUE LIMIT 1`).get())
+      throw Error("wrong-approval-store");
   });
 }
 
@@ -187,21 +230,38 @@ function initialize(db: DatabaseSync, create: boolean): void {
 export function openApprovalStore(
   path: string,
   create: boolean = true,
+  requestedPolicy?: RosterPolicy,
 ): ApprovalStore & PollDirectory & EnrollmentJournal {
   if (!path || path === ":memory:") throw Error("wrong-approval-store");
+  const policy = requestedPolicy === undefined ? undefined : rosterPolicy(requestedPolicy);
+  const pins = policy
+    ? [1, policy.issuer, policy.reference, policy.roster, policy.revision]
+    : [0, null, null, null, null];
   closeSync(openSync(path, create ? "a" : "r+", 0o600));
   const db = new DatabaseSync(path);
   try {
     initialize(db, create);
     const exact = "id=? AND reference=? AND definition=? AND roll=? AND code=?";
-    const insert = db.prepare(
-      "INSERT INTO approvals(id,reference,definition,roll,code,enrollment_open) VALUES(?,?,?,?,?,1) ON CONFLICT(id) DO NOTHING",
-    );
-    const claim = db.prepare(`
-      UPDATE approvals SET challenge=?,enrollment_open=0
-      WHERE ${exact} AND approved=1 AND poll_bound=0 AND enrollment_open=1 AND challenge IS NULL
+    const sameRoster = `roster_signed=? AND roster_issuer IS ? AND roster_reference IS ?
+      AND roster_digest IS ? AND roster_revision IS ?`;
+    const insert = db.prepare(`
+      INSERT INTO approvals(id,reference,definition,roll,code,enrollment_open,
+        roster_signed,roster_issuer,roster_reference,roster_digest,roster_revision)
+      VALUES(?,?,?,?,?,1,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`);
+    const conflict = db.prepare(`
+      SELECT 1 FROM approvals WHERE code=? AND NOT (${sameRoster}) LIMIT 1`);
+    const available = db.prepare(`
+      SELECT 1 FROM approvals AS staged
+      WHERE ${exact} AND ${sameRoster} AND approved=1 AND poll_bound=0 AND enrollment_open=1 AND challenge IS NULL
         AND NOT EXISTS (SELECT 1 FROM approvals WHERE code=? AND (enrollment_open=0 OR poll_bound=1))
         AND NOT EXISTS (SELECT 1 FROM approvals WHERE challenge=?)
+        AND NOT EXISTS (SELECT 1 FROM approvals WHERE roster_signed=1 AND enrollment_open=0
+          AND roster_issuer=staged.roster_issuer AND roster_reference=staged.roster_reference
+          AND roster_revision>=staged.roster_revision)
+    `);
+    const claim = db.prepare(`
+      UPDATE approvals SET challenge=?,enrollment_open=0,roster_statement=?,roster_signature=?
+      WHERE ${exact} AND ${sameRoster} AND approved=1 AND poll_bound=0 AND enrollment_open=1 AND challenge IS NULL
     `);
     const lookup = statement<{ approved: number; poll_bound: number }>(
       db,
@@ -267,15 +327,36 @@ export function openApprovalStore(
       });
     }
     return {
-      claimEnrollment(id, reference, scope, challenge) {
+      claimEnrollment(id, reference, scope, challenge, grant) {
         const values = binding(id, reference, scope);
         if (!(challenge instanceof Uint8Array) || challenge.length !== 32)
           throw Error("invalid-challenge");
         const bytes = Buffer.from(challenge);
-        // The single statement commits under synchronous=FULL before the
-        // caller receives permission to release any signing request.
-        if (claim.run(bytes, ...values, values[4], bytes).changes !== 1)
-          throw Error("enrollment-unavailable");
+        const [, , definition, roll, code] = values;
+        // Take the writer lock before checking freshness. The revision,
+        // evidence and one-use challenge commit together before dispatch.
+        transaction(db, true, () => {
+          if (
+            (policy === undefined) !== (grant === undefined) ||
+            conflict.get(code, ...pins) ||
+            !available.get(...values, ...pins, code, bytes)
+          )
+            throw Error("enrollment-unavailable");
+          const evidence =
+            policy && grant !== undefined
+              ? rosterEvidence(grant, policy, { definition, roll, code })
+              : undefined;
+          if (
+            claim.run(
+              bytes,
+              evidence?.statement ?? null,
+              evidence?.signature ?? null,
+              ...values,
+              ...pins,
+            ).changes !== 1
+          )
+            throw Error("enrollment-unavailable");
+        });
         return true;
       },
       bindPoll(b) {
@@ -302,9 +383,13 @@ export function openApprovalStore(
       },
       stage(id, reference, scope) {
         const values = binding(id, reference, scope);
-        // The primary key arbitrates concurrent first writes. An existing
-        // binding never changes, even if approval races this read-back.
-        if (!insert.run(...values).changes) status(values);
+        // Serialize the first insert and its readback. A second ID for
+        // the same election must never bypass an existing roster policy.
+        transaction(db, true, () => {
+          insert.run(...values, ...pins);
+          status(values);
+          if (conflict.get(values[4], ...pins)) throw Error("approval-mismatch");
+        });
       },
       approved(id, reference, scope) {
         return status(binding(id, reference, scope));

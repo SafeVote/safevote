@@ -6,6 +6,7 @@ Should the library open on Sundays? Put your own yes/no question on the ballot, 
 | --- | --- |
 | Open voting, replace a key and check the count with two organizer accounts | [`make run-election`](#run-a-complete-format-2-test-election) |
 | Use three public voter IDs and ballot styles from an approved file | [`make run-election-with-roster`](#use-an-approved-voter-list) |
+| Require a separate registrar signature before enrollment | [`make run-election-with-signed-roster`](#sign-the-voter-list-and-election-together) |
 | Practice approving the question and voter list with one account | [`make review-election`](#create-a-format-2-test-election) |
 | Run the full poll with PostgreSQL and recover the count after shutdown | [`make run-postgres-election`](#run-the-poll-with-postgresql) |
 
@@ -22,7 +23,7 @@ Run `make review-election` to practice setup. If you want to cast ballots, [star
 3. **Choose the timing.** Leave **Set voting and retention times (UTC)** unchecked to practice at your own pace. To use a schedule, check the box and [enter all four times](#schedule-voting-and-retention).
 4. **Review the election.** Select **Review election and voter list**. Check the wording, each public voter ID and its ballot style. Compare **Manual timing** or all four UTC times with the terminal. Compare the three codes labeled **Election definition**, **Voter list** and **Election code**. Stop if anything differs or a time is missing.
 5. **Save the two codes you’ll need later.** The offline receipt checker calls the **Election definition** value the *definition pin*. Save it and the **Election code** separately from the result.
-6. Choose **Approve election and voter list** or **Approve election, schedule and voter list**, then press Enter in the terminal. SafeVote enrolls the devices, runs the key ceremony and checks the opening record.
+6. Choose **Approve election and voter list** or **Approve election, schedule and voter list**, then press Enter in the terminal. If you requested a [signed voter list](#sign-the-voter-list-and-election-together), supply the registrar’s signature next. SafeVote enrolls the devices, runs the key ceremony and checks the opening record.
 
 If the dashboard can’t confirm approval, choose **Reload review**. Check the saved details before deciding whether to approve again. Pressing Enter in the terminal before approval prints the comparison again.
 
@@ -122,12 +123,60 @@ The file digest covers only the roster text. The dashboard’s **Voter list** co
 
 To use another test list, choose a regular file with no symbolic links in its path. Save plain ASCII with `safevote-test-roster-v1` on the first line. Add exactly three rows, each a 64-digit lowercase hexadecimal ID, one space and `east` or `west`. Sort by ID in strictly increasing order. End every line with a single LF, including the last.
 
-To combine the list with a [voter-held key](#let-the-second-voter-hold-the-signing-key), start the organizer with the commands below. Then follow the voter steps in the next section. Confirm the voter’s public key digest directly with them, separately from the roster digest.
+To combine the list with a [voter-held key](#let-the-second-voter-hold-the-signing-key), start the organizer with the commands below. Then follow the voter steps below. Confirm the voter’s public key digest directly with them, separately from the roster digest.
 
 ```sh
 make poll-assets
 node scripts/dev/organizer-review.ts --vote --roster --external-second
 ```
+
+### Sign the voter list and election together
+
+Use two terminals to practice a second approval. The registrar signs the exact roster digest and the three election codes **after dashboard approval and before enrollment**. This Ed25519 key is separate from the passkey used to sign in.
+
+**Registrar terminal.** Run this once for a new test election. It creates a private temporary folder for the signature and keeps a throwaway private key in memory. Leave it running at **Request path**.
+
+```sh
+node --input-type=module -e '
+import { generateKeyPairSync, randomBytes, sign } from "node:crypto"
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { createInterface } from "node:readline/promises"
+
+const dir = mkdtempSync(join(realpathSync(tmpdir()), "sv-registrar-"))
+const { privateKey, publicKey } = generateKeyPairSync("ed25519")
+const raw = Buffer.from(publicKey.export({ format: "jwk" }).x, "base64url")
+console.log("Registrar public key", raw.toString("hex"))
+console.log("Election reference", randomBytes(32).toString("hex"))
+console.log("Current roster revision", 1)
+const tty = createInterface({ input: process.stdin, output: process.stdout })
+const request = readFileSync(await tty.question("Request path: "))
+if (!/^safevote-test-roster-approval-v1\n[ -~\n]+\n$/.test(request.toString("latin1")))
+  throw Error("Unexpected approval request")
+process.stdout.write(request)
+console.log("Current Unix seconds", Math.floor(Date.now() / 1000))
+if (await tty.question("Type sign after checking every line: ") === "sign") {
+  const file = join(dir, "approval.sig")
+  writeFileSync(file, sign(null, request, privateKey), { flag: "wx", mode: 0o600 })
+  console.log("Signature file", file)
+}
+tty.close()
+'
+```
+
+**Organizer terminal.** From the repository root run the following command. If you invoke the script directly, use `--signed-roster` in place of `--roster`.
+
+```sh
+make run-election-with-signed-roster
+```
+
+1. Enter the [sample file and its confirmed SHA-256](#use-an-approved-voter-list). Then enter the registrar’s public key, election reference and current roster revision in that order. The first two are each 64 lowercase hexadecimal digits. For this fresh example the revision is `1`.
+2. [Review and approve the election](#create-a-format-2-test-election) as usual, including all three IDs and their styles. Press Enter in the organizer terminal. Copy just the path after **Registrar approval request file** to **Request path** in the registrar terminal.
+3. **Check every line before signing.** Expect `safevote-test-roster-approval-v1`, then the correct `issuer`, `reference`, `revision` and `roster` digest. Compare `definition`, `roll` and `election` with **Election definition**, **Voter list** and **Election code** on the reviewed dashboard. Compare `issued` with **Current Unix seconds** and check that `expires` is 900 seconds after `issued`. Stop on any mismatch or extra line.
+4. Type `sign` in the registrar terminal. It signs the exact bytes you just saw, including the final line break. At **Detached registrar signature file** in the organizer terminal, enter the printed signature path. Use the original 64-byte binary file with no symlinks in its path. SafeVote must accept the signature and claim enrollment within 15 minutes of issue. The expiry second is already too late. If approval fails, check the inputs and clock, then start a new review. Otherwise, [continue voting](#run-a-complete-format-2-test-election).
+
+**Keep the trust inputs separate.** In a real separation of duties, the registrar would control the key on another device. Confirm the public key, stable election reference, current positive revision and roster digest independently of the request. Keep the same reference across revisions of one election. The local SQLite journal in `organizer-data/approvals.sqlite` records the revision when it claims enrollment, even if setup later stops. It rejects revisions at or below the highest one consumed for that issuer and reference. It cannot tell you whether a newer list exists elsewhere or detect restoration of an older journal. The rehearsal has no authoritative voter feed.
 
 ### Let the second voter hold the signing key
 
@@ -355,7 +404,7 @@ Keep the process running through receipt export and close. The working directory
 
 The registrar chooses a ballot style for each of three test registrations. With an [approved voter list](#use-an-approved-voter-list), those choices must match the file. By default the host creates temporary signing devices for three original keys and one replacement. In the [two-terminal rehearsal](#let-the-second-voter-hold-the-signing-key), the second voter supplies one original public key and controls its signer. The devices prove possession of their keys during [enrollment](spec/submission-wire.md#enroll-test-public-keys). The approval covers this specific proposal and voter list.
 
-The terminal checks the supplied file digest. It does not verify a signature on the roster. The dashboard has no eligibility checks, one-use invitations tied to voter accounts or voter withdrawal. Withdrawing an organizer affects only that role. The poll supports one prearranged key replacement.
+Both file-based options check the supplied digest. Only the [signed option](#sign-the-voter-list-and-election-together) also requires the registrar’s signature on the list and election codes. The dashboard has no eligibility checks, one-use invitations tied to voter accounts or voter withdrawal. Withdrawing an organizer affects only that role. The poll supports one prearranged key replacement.
 
 The assignment code checks the exact file. Both come from one computer, so anyone who replaces both can pass the check. You still need a trusted delivery channel and independent checks of identity and eligibility.
 

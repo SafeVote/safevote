@@ -2,11 +2,18 @@
 // Keep all identity, enrollment and journal data inside a disposable workspace.
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
-import { hash } from "node:crypto";
+import { generateKeyPairSync, hash, sign } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { openApprovalStore } from "../remote/organizer/approval-store.ts";
@@ -29,12 +36,18 @@ const roster =
   "safevote-test-roster-v1\n" +
   voters.map(({ handle, style }) => handle + " " + style + "\n").join("");
 const rosterDigest = hash("sha256", roster);
+const registrar = generateKeyPairSync("ed25519");
+const { x } = registrar.publicKey.export({ format: "jwk" });
+assert(x);
+const issuer = Buffer.from(x, "base64url").toString("hex");
+const reference = hash("sha256", "Brookside election reference");
+const revision = 37;
 const browser = await launchBrowser(process.env["CHROMIUM"]);
 
 function startReview(supplied: boolean) {
   const cwd = mkdtempSync(join(tmpdir(), "sv-organizer-review-"));
   const args = [resolve("scripts/dev/organizer-review.ts"), "--ephemeral"];
-  if (supplied) args.push("--roster");
+  if (supplied) args.push("--signed-roster");
   const child = spawn(process.execPath, args, {
     cwd,
     timeout: 90000,
@@ -64,6 +77,12 @@ async function review(run: ReturnType<typeof startReview>) {
     child.stdin.write(file + "\n");
     await expectLine(/^Approved roster SHA-256$/);
     child.stdin.write(rosterDigest + "\n");
+    await expectLine(/^Registrar Ed25519 public key \(64 lowercase hex digits\)$/);
+    child.stdin.write(issuer + "\n");
+    await expectLine(/^Election reference \(64 lowercase hex digits\)$/);
+    child.stdin.write(reference + "\n");
+    await expectLine(/^Current roster revision$/);
+    child.stdin.write(revision + "\n");
   }
   const opening = await expectLine(/http:\/\/localhost:\d+\/register/);
   const origin = /http:\/\/localhost:\d+/.exec(opening)?.[0];
@@ -228,23 +247,87 @@ async function review(run: ReturnType<typeof startReview>) {
     ["/manage/propose", "/manage/approve"],
   );
   const display = await panel.innerText();
-  child.stdin.write("\n");
-  await expectLine(/verify-admissions test/);
-  assert.equal((await exit)[0], 0);
-  const emitted = Buffer.concat(terminal);
-  if (supplied) assert(!emitted.includes(file));
-  const data = join(cwd, "organizer-data");
-  assert(!readdirSync(data).includes("roll.sqlite"));
-  const root = join(cwd, "build", "reviews");
-  const id = item(readdirSync(root), 0);
-  const directory = join(root, id);
-  assert.deepEqual(readdirSync(directory).toSorted(), ["admissions.sva", "pins.json"]);
-  const publicPins = readFileSync(join(directory, "pins.json"));
   const scope = {
     definition: item(reviewed, 0),
     roll: item(reviewed, 1),
     code: item(reviewed, 2),
   };
+  const data = join(cwd, "organizer-data");
+  const journal = join(data, "approvals.sqlite");
+  // The registrar knows the approved file, current revision and public key.
+  // Take the other digests from the dashboard, never from the file to sign.
+  async function approveRoster(earliest: number) {
+    const line = await expectLine(/^Registrar approval request file /);
+    const path = line.slice("Registrar approval request file ".length);
+    assert(isAbsolute(path));
+    const statement = readFileSync(path);
+    const issued = Number(/^issued ([0-9]+)$/m.exec(statement.toString())?.[1]);
+    assert(earliest <= issued && issued <= Math.floor(Date.now() / 1000));
+    assert.deepEqual(
+      statement,
+      Buffer.from(
+        [
+          "safevote-test-roster-approval-v1",
+          "issuer " + issuer,
+          "reference " + reference,
+          "revision " + revision,
+          "roster " + rosterDigest,
+          "definition " + scope.definition,
+          "roll " + scope.roll,
+          "election " + scope.code,
+          "issued " + issued,
+          "expires " + (issued + 900),
+          "",
+        ].join("\n"),
+        "ascii",
+      ),
+    );
+    // Losing and reloading the dashboard reply did not spend the challenge.
+    // The registrar's detached approval is still outstanding.
+    const db = new DatabaseSync(journal, { readOnly: true });
+    try {
+      assert(
+        db
+          .prepare(`SELECT 1 FROM approvals
+        WHERE reference=? AND definition=? AND roll=? AND code=? AND approved=1
+          AND roster_signed=1 AND roster_issuer=? AND roster_reference=? AND roster_digest=?
+          AND roster_revision=? AND enrollment_open=1 AND challenge IS NULL
+          AND roster_statement IS NULL AND roster_signature IS NULL`)
+          .get(
+            account,
+            scope.definition,
+            scope.roll,
+            scope.code,
+            issuer,
+            reference,
+            rosterDigest,
+            revision,
+          ),
+      );
+    } finally {
+      db.close();
+    }
+    const signature = sign(null, statement, registrar.privateKey);
+    const detached = "detached registrar signature.bin";
+    writeFileSync(join(cwd, detached), signature, { flag: "wx", mode: 0o600 });
+    await expectLine(/^Detached registrar signature file$/);
+    child.stdin.write(detached + "\n");
+    return { statement, signature, path };
+  }
+  const earliest = Math.floor(Date.now() / 1000);
+  child.stdin.write("\n");
+  const signed = supplied ? await approveRoster(earliest) : undefined;
+  await expectLine(/verify-admissions test/);
+  assert.equal((await exit)[0], 0);
+  const emitted = Buffer.concat(terminal);
+  if (supplied) assert(!emitted.includes(file));
+  assert(!readdirSync(data).includes("roll.sqlite"));
+  const root = join(cwd, "build", "reviews");
+  const id = item(readdirSync(root), 0);
+  const directory = join(root, id);
+  if (signed) assert.equal(realpathSync(signed.path), join(realpathSync(data), `roster-${id}.txt`));
+  assert.deepEqual(readdirSync(directory).toSorted(), ["admissions.sva", "pins.json"]);
+  const publicPins = readFileSync(join(directory, "pins.json"));
   assert.deepEqual(parse(publicPins.toString()), scope);
   const history = readFileSync(join(directory, "admissions.sva"));
   assert(history.includes(title) && history.includes(question));
@@ -253,16 +336,25 @@ async function review(run: ReturnType<typeof startReview>) {
   // Check the durable claim after the enrolling process has released its
   // connection. This review never starts a poll, so no poll binding can
   // independently block a second enrollment.
-  const path = join(data, "approvals.sqlite");
   function committedChallenge() {
-    const db = new DatabaseSync(path, { readOnly: true });
+    const db = new DatabaseSync(journal, { readOnly: true });
     try {
+      assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 5);
       const row = db
-        .prepare(`SELECT challenge FROM approvals
+        .prepare(`SELECT challenge, roster_signed, roster_issuer, roster_reference, roster_digest,
+          roster_revision, roster_statement, roster_signature FROM approvals
         WHERE id=? AND reference=? AND definition=? AND roll=? AND code=?
           AND approved=1 AND enrollment_open=0 AND poll_bound=0`)
         .get(id, account, scope.definition, scope.roll, scope.code);
-      const bytes = row?.["challenge"];
+      assert(row);
+      assert.equal(row["roster_signed"], signed ? 1 : 0);
+      assert.equal(row["roster_issuer"], signed ? issuer : null);
+      assert.equal(row["roster_reference"], signed ? reference : null);
+      assert.equal(row["roster_digest"], signed ? rosterDigest : null);
+      assert.equal(row["roster_revision"], signed ? revision : null);
+      assert.deepEqual(row["roster_statement"], signed ? new Uint8Array(signed.statement) : null);
+      assert.deepEqual(row["roster_signature"], signed ? new Uint8Array(signed.signature) : null);
+      const bytes = row["challenge"];
       assert(bytes instanceof Uint8Array && bytes.length === 32);
       return Buffer.from(bytes);
     } finally {
@@ -270,7 +362,7 @@ async function review(run: ReturnType<typeof startReview>) {
     }
   }
   const challenge = committedChallenge();
-  const reopened = openApprovalStore(path, false);
+  const reopened = openApprovalStore(journal, false);
   try {
     assert(reopened.approved(id, account, scope));
     const next = challenge.map((byte) => byte ^ 0xff);
@@ -328,7 +420,7 @@ try {
     }
   }
   console.log(
-    "Organizer CLI: generated and supplied rosters approved separately, enrollment claims persisted and signed registrations verified.",
+    "Organizer CLI: generated and registrar-signed rosters approved separately, enrollment claims persisted and signed registrations verified.",
   );
 } finally {
   await browser.close();

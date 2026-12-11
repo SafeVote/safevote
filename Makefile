@@ -507,6 +507,7 @@ help:
 	  'make verify-canvass  Check signed closes, selection and encrypted products' \
 	  'make benchmark  Time a signed Format 2 browser recount against native Lean' \
 	  'make run-election  Run a local Format 2 election with two passkeys and test devices' \
+	  'make run-election-with-signed-roster  Require a registrar signature for enrollment' \
 	  'make run-election-with-roster  Check a supplied list of three voters before enrollment' \
 	  'make package-poll           Package the local PostgreSQL poll with its Format 2 CLI' \
 	  'make run-postgres-election  Run the two-site test poll with a provisioned PostgreSQL writer' \
@@ -581,6 +582,8 @@ format2-operator-test: poll-cli
 	node tests/test_voter_device.ts
 	node tests/test_pending_roll.ts
 	node tests/test_roster.ts
+	node tests/test_roster_approval_cli.ts
+	node tests/test_roster_grant.ts
 	node tests/test_proposal.ts
 	node tests/test_authorities.ts
 	node tests/test_authority_setup.ts
@@ -749,7 +752,10 @@ postgres-poll-test: poll-assets deploy/node_modules/.safevote-stamp browser-inst
 run-election: poll-assets
 	node scripts/dev/organizer-review.ts --vote
 
-.PHONY: run-election-with-roster
+.PHONY: run-election-with-roster run-election-with-signed-roster
+run-election-with-signed-roster: poll-assets
+	node scripts/dev/organizer-review.ts --vote --signed-roster
+
 run-election-with-roster: poll-assets
 	node scripts/dev/organizer-review.ts --vote --roster
 

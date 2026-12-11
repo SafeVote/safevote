@@ -69,6 +69,7 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
       "poll-archive",
       "proposal",
       "roster",
+      "roster-approval",
       "recording",
       "retained-store",
       "routes",
@@ -212,6 +213,11 @@ From a private writable working directory, run
 To start with three approved test registrations, add --roster. Supply the
 file path and its SHA-256 from the person who approved the list through a
 separate channel. Compare the three handles and styles with that list.
+Use --signed-roster in place of --roster to require the registrar's detached
+approval of this exact election and roll. Obtain the Ed25519 public key,
+stable election reference and current revision independently. After dashboard
+approval, have the registrar check the request before signing its exact bytes.
+The terminal accepts the 64-byte signature within 15 minutes.
 
 Follow the terminal prompts. Save the approved definition pin and election
 code independently. Type restart at the poll prompt to reopen the voter

@@ -47,6 +47,8 @@ async function runLine(pins: Pins | undefined, operation: string, input: Buffer)
   if (
     ![
       "clock-decision",
+      "prepare-roster-approval",
+      "verify-roster-approval",
       "review-test",
       "prepare-test",
       "prepare-checkpoint",
@@ -402,6 +404,8 @@ export function setupReport(
     | "finish-checkpoint"
     | "prepare-record"
     | "attach-record"
+    | "prepare-roster-approval"
+    | "verify-roster-approval"
     | "review-test"
     | "prepare-test"
     | "propose-test"

@@ -10,6 +10,11 @@ import type { EnrollmentScope } from "../../remote/format2/enrollment-proof.ts";
 import { createProposalSlot, type ProposalSlot } from "../../remote/format2/proposal.ts";
 import { verifyHead } from "../../remote/format2/recording.ts";
 import { parseRoster, rosterBytes, type ApprovedRoster } from "../../remote/format2/roster.ts";
+import {
+  requestRosterApproval,
+  rosterPolicy,
+  type RosterPolicy,
+} from "../../remote/format2/roster-approval.ts";
 import { provisionTestElection } from "../../remote/format2/setup.ts";
 import { recentAccounts } from "../../remote/organizer/recent-accounts.ts";
 import { validReference } from "../../remote/organizer/succession.ts";
@@ -139,7 +144,23 @@ async function secondVoter() {
   });
 }
 
-async function run(backend: PollBackend, roster?: ApprovedRoster) {
+async function confirmRoster(policy: RosterPolicy, scope: EnrollmentScope) {
+  const request = await requestRosterApproval(policy, scope);
+  stop.signal.throwIfAborted();
+  const path = resolvePath(directory, "roster-" + id + ".txt");
+  writeFileSync(path, request.statement, { flag: "wx", mode: 0o600 });
+  console.log("Registrar approval request file " + path);
+  const response = await prompt("Detached registrar signature file");
+  try {
+    const signature = await readRequestFile(response, 64);
+    return await request.verify(signature);
+  } catch {
+    throw Error("roster-approval");
+  }
+}
+
+async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: RosterPolicy) {
+  if (policy && policy.roster !== roster?.code) throw Error("roster-approval");
   let binding: ProposalBinding | undefined;
   let management: ManageFormat2 | undefined;
   const accounts = recentAccounts(() => Math.floor(Date.now() / 1000));
@@ -186,7 +207,7 @@ async function run(backend: PollBackend, roster?: ApprovedRoster) {
     const participant = externalSecond ? await secondVoter() : undefined;
     slot = createProposalSlot(admin.origin, reference, authorities, participant, roster);
     const journal = join(directory, "approvals.sqlite");
-    const store = openApprovalStore(journal);
+    const store = openApprovalStore(journal, true, policy);
     try {
       binding = bindProposal(slot, store, id, admin.origin, reference);
       console.log(
@@ -211,9 +232,11 @@ async function run(backend: PollBackend, roster?: ApprovedRoster) {
           continue;
         }
         binding = undefined;
+        const rosterGrant = policy ? await confirmRoster(policy, approved) : undefined;
+        stop.signal.throwIfAborted();
         console.log("Enrolling synthetic voters and checking the witnessed history…");
         const roll = await pending.enroll(approved, (scope, challenge) =>
-          store.claimEnrollment(id, reference, scope, challenge),
+          store.claimEnrollment(id, reference, scope, challenge, rosterGrant),
         );
         try {
           stop.signal.throwIfAborted();
@@ -274,20 +297,29 @@ async function run(backend: PollBackend, roster?: ApprovedRoster) {
 async function start() {
   if (
     ((postgres || externalSecond) && !voting) ||
+    (args.has("--roster") && args.has("--signed-roster")) ||
     args.size !== process.argv.length - 2 ||
     [...args].some(
       (arg) =>
-        !["--ephemeral", "--vote", "--postgres", "--external-second", "--roster"].includes(arg),
+        ![
+          "--ephemeral",
+          "--vote",
+          "--postgres",
+          "--external-second",
+          "--roster",
+          "--signed-roster",
+        ].includes(arg),
     )
   ) {
     console.error(
-      "Use --vote for a poll, optionally with --postgres or --external-second. Use --roster for an approved voter list and --ephemeral for a free port.",
+      "Use --vote for a poll, optionally with --postgres or --external-second. Choose --roster for a list or --signed-roster for registrar approval. Use --ephemeral for a free port.",
     );
     process.exitCode = 2;
     return;
   }
   let roster: ApprovedRoster | undefined;
-  if (args.has("--roster")) {
+  let policy: RosterPolicy | undefined;
+  if (args.has("--roster") || args.has("--signed-roster")) {
     const path = await prompt("Approved roster file");
     const code = await prompt("Approved roster SHA-256");
     try {
@@ -299,11 +331,31 @@ async function start() {
       process.exitCode = 1;
       return;
     }
+    if (args.has("--signed-roster")) {
+      const issuer = await prompt("Registrar Ed25519 public key (64 lowercase hex digits)");
+      const reference = await prompt("Election reference (64 lowercase hex digits)");
+      const revision = await prompt("Current roster revision");
+      try {
+        if (!/^[1-9][0-9]{0,15}$/.test(revision)) throw Error();
+        policy = rosterPolicy({
+          issuer,
+          reference,
+          roster: roster.code,
+          revision: Number(revision),
+        });
+      } catch {
+        throw Error("roster-approval");
+      }
+    }
     stop.signal.throwIfAborted();
   }
   if (!postgres) {
     const { sqlitePollBackend } = await import("./sqlite-poll.ts");
-    await run(sqlitePollBackend(join("build", "reviews", id, "private", "test.sqlite")), roster);
+    await run(
+      sqlitePollBackend(join("build", "reviews", id, "private", "test.sqlite")),
+      roster,
+      policy,
+    );
     return;
   }
   const { connectPollStore } = await import("../../deploy/postgres/poll-store.ts");
@@ -311,7 +363,7 @@ async function start() {
   try {
     stop.signal.throwIfAborted();
     console.log("Recording synthetic ballots in PostgreSQL. Organizer accounts stay on this host.");
-    await run(writer, roster);
+    await run(writer, roster, policy);
   } finally {
     await writer.close();
   }
@@ -321,6 +373,19 @@ try {
   await start();
 } catch (error) {
   if (stop.signal.aborted) console.error("Review cancelled.");
+  else if (
+    args.has("--signed-roster") &&
+    error instanceof Error &&
+    [
+      "roster-approval",
+      "enrollment-unavailable",
+      "roster.unavailable",
+      "approval-mismatch",
+    ].includes(error.message)
+  )
+    console.error(
+      "Could not confirm registrar approval. Check the key, election, current revision and signature, then start a new review.",
+    );
   else if (error instanceof Error && "code" in error && error.code === "EADDRINUSE")
     console.error("Port 9090 is already in use. Stop the other organizer first.");
   else
