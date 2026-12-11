@@ -131,6 +131,22 @@ try {
   assert.throws(() => parse(text.replace(`"${hex(voter)}"`, "7")), /no text/);
 
   // A difference is named: the file, and what each build has.
+  const wasm = {
+    draft: { sha256: hex("draft"), link: ["draft-link"] },
+    format2: { sha256: hex("format2"), link: ["public-link"] },
+  };
+  const linked = { ...manifest, reactors: wasm };
+  assert.deepEqual(parse(serialize(linked)), linked);
+  const otherLink = {
+    ...manifest,
+    reactors: { ...wasm, draft: { ...wasm.draft, link: ["changed"] } },
+  };
+  assert.match(differences(linked, otherLink, ["web"]).join("\n"), /draft Wasm link/);
+  assert.deepEqual(
+    differences(linked, otherLink, ["native"]).filter((d) => d.includes("Wasm")),
+    [],
+  );
+  assert.throws(() => parse(serialize(linked).replace('"format2": {', '"wrong": {')), /Wasm/);
   assert.deepEqual(differences(manifest, parse(text)), []);
   put(cli, "Verifier");
   const rebuilt = {

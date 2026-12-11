@@ -6,6 +6,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import kit_reactors
 from kit_manifest import hash_file
 from kit_toolchain import _pin
 
@@ -65,11 +66,13 @@ def inputs(source, kit, report, built=None):
         raise ValueError("native verifier link differs from the reviewed module inventory")
     paths = [("third_party/lean4-hash/" if name.startswith("Hash.") else "")
              + name.replace(".", "/") + ".lean" for name in modules]
+    compiler_files = {"source/source.tar": files["source/source.tar"], archive: files[archive]}
     return {
         "artifact": ARTIFACT, "sha256": report["files"]["verifier"][ARTIFACT],
-        "kitFiles": {"source/source.tar": files["source/source.tar"], archive: files[archive]},
+        "kitFiles": compiler_files,
         "recipe": {path: hash_file(source / path) for path in RECIPE},
         "linkedSources": {path: hash_file(source / path) for path in paths},
+        "wasm": kit_reactors.inputs(source, kit, report, built, compiler_files),
     }
 
 

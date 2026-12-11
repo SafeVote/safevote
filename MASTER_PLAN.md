@@ -26,7 +26,7 @@ Work in this order when goals compete.
 
 **Private worker memory.** [DEVICE-11](docs/open-work.md#device-11) bounds memory for one private operation in the shipped Wasm module. The [budget](wasm/README.md#private-draft-memory-budget) records the 8 MiB stack reservation, 256 MiB linear-memory ceiling and simultaneous copies. The compiled worker clears its memory after an allocation refusal.
 
-**Native release inventory.** The [release kit](docs/release-kit.md) checks the native verifier against the pinned compiler, its build recipe and every project module listed by the linker. Both builders sign that evidence. [KIT-02](docs/open-work.md#kit-02) remains open for the rest of the release artifacts.
+**Native release inventory.** The [release kit](docs/release-kit.md) checks the native verifier against the pinned compiler, its build recipe and every project module listed by the linker. Both builders sign that evidence. The browser release also binds the actual public and private Wasm modules, linked sources and math providers to the independently approved candidate and checks the embedded bytes. [KIT-02](docs/open-work.md#kit-02) remains open for the rest of the release artifacts.
 
 **Mixed-style recount.** [TALLY-03](docs/open-work.md#tally-03) finished the paired Chromium and WebKit comparison on the same signed record with replacement ballots. All sixteen workers matched native Lean and the expected results. [Workload and medians](wasm/README.md#mixed-styles-and-replacement-ballots)
 

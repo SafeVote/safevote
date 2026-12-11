@@ -55,7 +55,7 @@ def _json(fields):
 def _statement(digest, identity, manifest, inputs):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9@._+-]{0,254}", identity):
         raise ValueError("invalid builder identity")
-    return dict(format="safevote-build-attestation-v2", kit=digest, identity=identity, verifierInputs=inputs,
+    return dict(format="safevote-build-attestation-v3", kit=digest, identity=identity, verifierInputs=inputs,
                 manifest=base64.b64encode(manifest).decode("ascii"))
 
 
@@ -151,7 +151,7 @@ def signed_pair(kit: Path, digest: str, first: Authority, second: Authority, *, 
     if validated_inputs is None:
         validated_inputs = _validate(kit, digest, left, graph=True)
     if left_inputs != validated_inputs or right_inputs != validated_inputs:
-        raise ValueError("signed native verifier inputs differ from the approved kit or manifest")
+        raise ValueError("signed verifier inputs differ from the approved kit or manifest")
     return left, (key, other)
 
 

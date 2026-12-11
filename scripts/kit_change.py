@@ -229,7 +229,8 @@ def _review_statement(args, root, data):
             peer.get("commit") != args.candidate or
             peer.get("platform") not in {peer_system + "-x64", peer_system + "-arm64"} or
             not isinstance(peer.get("files"), dict) or
-            peer["files"].get("web") != report["files"]["web"]):
+            peer["files"].get("web") != report["files"]["web"] or
+            peer.get("reactors") != report.get("reactors")):
         raise ValueError("peer build differs in candidate, platform or web inventory")
     statement = dict(format="safevote-change-review-v2", baseline=baseline, tag_object=oid,
                      base=args.base, candidate=args.candidate,

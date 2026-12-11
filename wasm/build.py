@@ -5,6 +5,7 @@ import argparse
 import fcntl
 import hashlib
 import io
+import json
 import os
 import platform
 import re
@@ -316,6 +317,33 @@ def bind_draft_map(target, link_map):
     link_map.write_bytes(f"# SafeVote draft v1 {module} {symbols}\n".encode("ascii") + raw)
 
 
+def link_evidence(link, objects, sources, adapter, lean, vir, sdk, sysroot, dist, target, link_map):
+    """Record actual ordered linker inputs using stable origin names in place of temporary paths."""
+    argv = {str(sdk / "bin/clang++"): "sdk/bin/clang++", str(target): target.name,
+            f"--sysroot={sysroot}": "--sysroot=wasi-sysroot", f"-Map={link_map}": "-Map=reactor.map"}
+    roots = ((IR, "project-ir"), (dist, "hacl/dist"), (lean, "lean4"), (vir, "lean-vir"), (ROOT, "source"))
+    if len(objects) != len(sources):
+        raise SystemExit("Incomplete reactor object map")
+    for obj, path in zip(objects, sources):
+        if path == adapter:
+            name = "entry/" + adapter.name
+        else:
+            name = next((prefix + "/" + path.relative_to(root).as_posix()
+                         for root, prefix in roots if path.is_relative_to(root)), None)
+        if not name:
+            raise SystemExit("Unrecognized reactor object source")
+        argv[str(obj)] = "object:" + name
+    result = []
+    for arg in map(str, link):
+        if arg in argv:
+            result.append(argv[arg])
+        elif not arg.startswith("-") or "/" in arg or "\\" in arg:
+            raise SystemExit("Unrecognized reactor linker argument")
+        else:
+            result.append(arg)
+    return {"sha256": hashlib.sha256(target.read_bytes()).hexdigest(), "link": result}
+
+
 def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False, measure_only=False,
           benchmark=False, profile_tally=False, tally_ballots=None, keep_link_map=False, device_pair=False):
     if (kind not in ("draft", "format2", "cbor", "choices") or (measure_only and not compare)
@@ -568,6 +596,13 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
         return
     for name, content in notices(lean, vir, dist).items():
         (BUILD / name).write_bytes(content)
+    evidence = link_evidence(link, objects, sources + arithmetic, adapter, lean, vir, sdk, sysroot, dist,
+                             target, link_map)
+    # Publish the successful link record before its module. A reader checks
+    # the embedded digest, so an interrupted or concurrent install fails closed.
+    record = work / (target.name + ".json")
+    record.write_text(json.dumps(evidence, separators=(",", ":")) + "\n", encoding="ascii")
+    record.replace(BUILD / record.name)
     install(BUILD, target, link_map if keep_link_map else None)
 
 

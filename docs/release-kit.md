@@ -327,12 +327,16 @@ On macOS arm64, two separate local builds of `3a5da748` produced the same 44-fil
 
 ## Compare signed results from two builders
 
-Each builder’s v2 attestation binds the native `.lake/build/bin/safevote` SHA-256 to the kit’s source and host Lean toolchain archives. It records the SHA-256 of each linked project module, including vendored SHA-256 sources, and the build and manifest recipes. The pinned Lean archive supplies Lean, Lake, the C compiler and runtime. The signer checks Lake’s linker response file in the original built source tree against the [reviewed module list](../scripts/kit_verifier_modules.txt). After a deliberate change to the executable’s imports, build it and inspect the new list before approving a kit.
+Each builder’s v3 attestation binds the native `.lake/build/bin/safevote` SHA-256 to the kit’s source and host Lean toolchain archives. It records the SHA-256 of each linked project module, including vendored SHA-256 sources, and the build and manifest recipes. The pinned Lean archive supplies Lean, Lake, the C compiler and runtime. The signer checks Lake’s linker response file in the original built source tree against the [reviewed module list](../scripts/kit_verifier_modules.txt). After a deliberate change to the executable’s imports, build it and inspect the new list before approving a kit.
 
 ```sh
 lake build safevote
 python3 -IB scripts/kit_verifier.py . | diff -u scripts/kit_verifier_modules.txt -
 ```
+
+For the browser release, the manifest’s `reactors` field identifies the exact public verifier and private draft module. Each successful link records its ordered arguments. Temporary object names are replaced by their compiler input paths, relative to the project, Lean, VIR or HACL* source. The kit verifier checks the distinct arithmetic providers, source files and host compiler, WASI SDK, sysroot and upstream archive identities. Before signing, it checks both standalone module hashes, the saved link records and which module bytes appear in each shipped application, including the macOS desk page when present. The signed graph includes the SHA-256 of each normalized link and each carrier asset.
+
+The election authority and reviewer approve a particular release manifest digest. Even two matching builder signatures for a substituted module fail against that approved digest. Historical digest-only manifests remain readable. They need fresh build evidence for a new election release. The link records describe build inputs and observed embedded bytes. They do not authenticate the builders' machines or establish upstream signature and license decisions.
 
 Both the offline builder comparison and the election release check reconstruct these edges from the approved kit and release manifest. An older builder statement lacks the required edges. Use the trusted tools for that revision to examine historical evidence. Digest-only development checks continue to use the ordinary manifest. This graph covers the verifier’s project module inputs. The host SDK, system linker inputs, other release artifacts and evidence of independent builder operation require separate review.
 

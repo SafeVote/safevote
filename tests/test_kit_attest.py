@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import kit_attest as attest
 import kit_inventory
 import kit_source
+from kit_reactor_fixture import fixture as reactor_fixture
 from test_kit_manifest import encode, fixture, verifier_fixture
 
 
@@ -31,6 +32,7 @@ class AttestationTests(unittest.TestCase):
         self.manifest = self.built / "build/manifest.json"
         raw = fixture(self.source, self.kit, self.built, "0" * 40, *kit_inventory._host())
         verifier_fixture(self.source, self.kit, self.built)
+        raw = reactor_fixture(self.source, self.kit, self.built, raw)
         shutil.copytree(self.source, self.built, dirs_exist_ok=True)
         env = {"PATH": os.environ["PATH"], "GIT_CONFIG_NOSYSTEM": "1",
                "GIT_CONFIG_GLOBAL": os.devnull}
@@ -103,6 +105,41 @@ class AttestationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "verify"):
             self.compare()
 
+    def test_swapped_reactor_content_and_wrong_provider(self):
+        module = self.built / "build/wasm/draft.wasm"
+        original = module.read_bytes()
+        module.write_bytes((self.built / "build/wasm/format2.wasm").read_bytes())
+        with self.assertRaisesRegex(ValueError, "Wasm module differs"):
+            self.sign(self.first)
+        module.write_bytes(original)
+        sidecar = self.built / "build/wasm/draft.wasm.json"
+        original = sidecar.read_bytes()
+        sidecar.write_bytes(original + b" ")
+        with self.assertRaisesRegex(ValueError, "Wasm link differs"):
+            self.sign(self.first)
+        sidecar.write_bytes(original)
+        report = json.loads(self.data)
+        links = report["reactors"]["format2"]["link"]
+        links.remove(next(arg for arg in links if arg.endswith("/Hacl_GenericField32.c")))
+        self.manifest.write_bytes(encode(report))
+        with self.assertRaisesRegex(ValueError, "arithmetic provider"):
+            self.sign(self.first)
+        del report["reactors"]
+        self.manifest.write_bytes(encode(report))
+        with self.assertRaisesRegex(ValueError, "both Wasm link records"):
+            self.sign(self.first)
+        self.assertFalse(self.first.attestation.exists())
+
+    def test_carrier_checked_even_with_matching_file_hash(self):
+        name = "build/web/remote/offline.html"
+        path = self.built / name
+        path.write_bytes(b"other public verifier")
+        report = json.loads(self.data)
+        report["files"]["web"][name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.manifest.write_bytes(encode(report))
+        with self.assertRaisesRegex(ValueError, "wrong embedded format2"):
+            self.sign(self.first)
+
     def test_native_link_inputs_checked_before_signing(self):
         rsp = self.built / ".lake/build/bin/safevote.rsp"
         original = rsp.read_text()
@@ -124,7 +161,7 @@ class AttestationTests(unittest.TestCase):
         self.sign(self.first)
         self.sign(self.second)
         originals = [json.loads(w.attestation.read_bytes()) for w in (self.first, self.second)]
-        for label in ("all", "module", "compiler", "recipe", "output"):
+        for label in ("all", "module", "compiler", "recipe", "provider", "wasm-sdk", "output"):
             for who, original in zip((self.first, self.second), originals):
                 statement = json.loads(json.dumps(original))
                 del statement["signature"]
@@ -136,6 +173,11 @@ class AttestationTests(unittest.TestCase):
                 elif label == "compiler":
                     archive = next(k for k in graph["kitFiles"] if k.startswith("toolchain/"))
                     graph["kitFiles"][archive] = graph["kitFiles"]["source/source.tar"]
+                elif label == "provider":
+                    del graph["wasm"]["modules"]["draft"]["providerFiles"]["Hacl_Bignum.c"]
+                elif label == "wasm-sdk":
+                    archive = next(k for k in graph["wasm"]["kitFiles"] if "wasi-sdk" in k)
+                    del graph["wasm"]["kitFiles"][archive]
                 elif label == "recipe":
                     del graph["recipe"]["lakefile.toml"]
                 else:

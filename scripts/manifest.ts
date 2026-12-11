@@ -28,6 +28,8 @@ import { webInventoryError } from "./web-inventory.ts";
 /** What a build ships, in the order of the build. The macOS app embeds the standalone Format 2 practice page. */
 export const parts = ["web", "verifier", "native", "desk"] as const;
 export type Part = (typeof parts)[number];
+type Reactor = { sha256: string; link: string[] };
+type Reactors = Record<"draft" | "format2", Reactor>;
 export type Manifest = {
   format: "safevote-build-1";
   /** The commit the source came from. */
@@ -38,6 +40,7 @@ export type Manifest = {
   tools: Record<string, string>;
   /** For each part, the SHA-256 of every file, by its path from the top of the checkout. */
   files: Partial<Record<Part, Record<string, string>>>;
+  reactors?: Reactors;
 };
 const format = "safevote-build-1";
 const isPart = (name: string): name is Part => parts.some((part) => part === name);
@@ -132,6 +135,7 @@ export function serialize(manifest: Manifest): string {
     tools: sorted(manifest.tools),
     files,
   };
+  if (manifest.reactors) ordered.reactors = reactors(manifest.reactors);
   return JSON.stringify(ordered, null, 2) + "\n";
 }
 
@@ -146,6 +150,31 @@ function strings(value: unknown, what: string): Record<string, string> {
     record[name] = item;
   }
   return record;
+}
+
+function reactor(value: unknown): Reactor {
+  if (typeof value !== "object" || value === null) throw Error("Invalid Wasm link evidence.");
+  const entries = new Map<string, unknown>(Object.entries(value));
+  const digest = entries.get("sha256");
+  const link = entries.get("link");
+  if (
+    entries.size !== 2 ||
+    typeof digest !== "string" ||
+    !/^[0-9a-f]{64}$/.test(digest) ||
+    !Array.isArray(link) ||
+    !link.length ||
+    link.length > 8192 ||
+    !link.every((arg): arg is string => typeof arg === "string" && /^[!-~]{1,512}$/.test(arg))
+  )
+    throw Error("Invalid Wasm link evidence.");
+  return { sha256: digest, link };
+}
+
+function reactors(value: unknown): Reactors {
+  if (typeof value !== "object" || value === null) throw Error("Missing Wasm link evidence.");
+  const entries = new Map<string, unknown>(Object.entries(value));
+  if (entries.size !== 2) throw Error("Expected both Wasm link records.");
+  return { draft: reactor(entries.get("draft")), format2: reactor(entries.get("format2")) };
 }
 
 /** Reads a manifest file and refuses one that is not in this format. */
@@ -165,7 +194,14 @@ export function parse(text: string): Manifest {
     if (!isPart(name)) throw Error(`The manifest has an unknown part: ${name}`);
     files[name] = strings(hashes, `part ${name}`);
   }
-  return { format, commit, platform, tools: strings(fields.get("tools"), "tools"), files };
+  return {
+    format,
+    commit,
+    platform,
+    tools: strings(fields.get("tools"), "tools"),
+    files,
+    ...(fields.has("reactors") ? { reactors: reactors(fields.get("reactors")) } : {}),
+  };
 }
 
 /**
@@ -199,6 +235,16 @@ export function differences(
     else if (a) found.push(`only in the first build: part ${part}`);
     else if (b) found.push(`only in the second build: part ${part}`);
     else if (only.length > 0) found.push(`in neither build: part ${part}`);
+  }
+  if (only.length === 0 || only.includes("web")) {
+    for (const kind of ["draft", "format2"] as const) {
+      const a = first.reactors?.[kind];
+      const b = second.reactors?.[kind];
+      note(kind + " Wasm", a?.sha256, b?.sha256);
+      const plan = (entry: Reactor | undefined): string | undefined =>
+        entry && createHash("sha256").update(JSON.stringify(entry.link)).digest("hex");
+      note(kind + " Wasm link", plan(a), plan(b));
+    }
   }
   // Once the two web maps agree, the same inventory check applies to both.
   if (!found.length && (only.length === 0 || only.includes("web")) && first.files.web) {
@@ -281,6 +327,18 @@ function write(file: string, commit: string | undefined, named: Part[]): void {
     files: hashParts(root, wanted, platform),
   };
   if (manifest.files.web) {
+    const read = (kind: "draft" | "format2"): Reactor => {
+      const path = join(root, "build", "wasm", kind + ".wasm");
+      const record = reactor(JSON.parse(readFileSync(path + ".json", "utf8")));
+      if (sha256(path) !== record.sha256) throw Error("Stale Wasm link evidence for " + kind);
+      return record;
+    };
+    if (
+      ["draft", "format2"].some((kind) =>
+        existsSync(join(root, "build", "wasm", kind + ".wasm.json")),
+      )
+    )
+      manifest.reactors = { draft: read("draft"), format2: read("format2") };
     const issue = webInventoryError(manifest.files.web);
     if (issue) throw Error(issue);
   }

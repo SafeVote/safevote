@@ -234,6 +234,9 @@ def verify(root: Path, kit: Path, manifest: bytes, commit: str,
         canonical = dict(format="safevote-build-1", commit=commit, platform=target,
                          tools=dict(sorted(tools.items())),
                          files={k: dict(sorted(files[k].items())) for k in expected})
+        if "reactors" in report:
+            import kit_reactors
+            canonical["reactors"] = kit_reactors.records(report["reactors"])
         if manifest != (json.dumps(canonical, indent=2) + "\n").encode():
             raise ValueError("Release manifest differs from the expected target or canonical format")
     except (KeyError, TypeError, RecursionError, tarfile.TarError) as error:

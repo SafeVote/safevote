@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import kit_attest
 import kit_inventory
 import kit_source
+from kit_reactor_fixture import fixture as reactor_fixture
 from test_kit_manifest import encode, fixture, verifier_fixture
 
 DETAILS = dict(rationale="Check the approved history", requirements=["history continuity"],
@@ -177,6 +178,7 @@ class ChangeTests(unittest.TestCase):
         built = self.root / "built"
         raw = fixture(self.repo, self.kit, built, self.candidate, *kit_inventory._host())
         verifier_fixture(self.repo, self.kit)
+        raw = reactor_fixture(self.repo, self.kit, built, raw, keep_modules=False)
         self.candidate = self.commit("track the release inputs")
         self.assertEqual(kit_source.acquire(self.repo, self.kit), self.candidate)
         self.inventory = self.kit / "inventory.json"
@@ -460,7 +462,7 @@ class ChangeTests(unittest.TestCase):
                               self.inputs["inventory_sha256"], identity, key, attestation)
             key.unlink()
         else:
-            inputs = kit_attest.kit_verifier.inputs(self.repo, self.kit, json.loads(self.manifest.read_bytes()))
+            inputs = kit_attest.kit_verifier.inputs(self.repo, self.kit, json.loads(manifest or self.manifest.read_bytes()))
             if omit_module:
                 del inputs["linkedSources"]["Main.lean"]
             statement = kit_attest._statement(digest or self.inputs["inventory_sha256"], identity,
@@ -494,9 +496,16 @@ class ChangeTests(unittest.TestCase):
                      error="unexpected attestation")
         self.observe(**{k: v for k, v in check.items() if k != "second_attestation"},
                      error="--second-attestation")
+        # Two authorized builders can sign the same replacement public module
+        # and matching edges. Only the independently reviewed baseline excludes it.
+        changed = json.loads(self.manifest.read_bytes())
+        changed["reactors"]["format2"]["sha256"] = "e" * 64
+        for side in ("first", "second"):
+            self.build_evidence(side, manifest=encode(changed))
+        self.observe(**check, error="verifier inputs differ")
         for side in ("first", "second"):
             self.build_evidence(side, omit_module=True)
-        self.observe(**check, error="native verifier inputs differ")
+        self.observe(**check, error="verifier inputs differ")
         self.build_evidence("second")
         self.build_evidence("first", digest="0" * 64)
         self.observe(**check, error="unexpected attestation")
