@@ -108,7 +108,7 @@ All project-owned Node scripts use erasable TypeScript run directly by Node. Inc
 | Change | Check from the repository root |
 | --- | --- |
 | Any TypeScript, TSX or CSS | `make check` must pass. It checks formatting with oxfmt, runs type-aware oxlint and checks strict types, including `isolatedDeclarations`. Run `make format` to fix formatting. |
-| Independent proof replay | Run [`make independent-kernel`](independent-kernel.md) to replay public SafeVote theorems with the pinned Rust checker. The guide identifies the one outstanding SHA-256 dependency. |
+| Independent proof replay | Run [`make independent-kernel`](independent-kernel.md) to replay all public SafeVote theorem roots and their dependencies with the pinned Rust checker. |
 | Core or wire | `make test` needs [Python and OpenSSH](#observer-test-prerequisites) in addition to the build tools. It checks Lean kernel replay, archive hashes, the native interface, signed admissions, tally evidence, disputes and private reconciliation. |
 | [Lean WebAssembly](../wasm/README.md) | Set `CHROMIUM` and install WebKit with `make browser-engines`. Run `make wasm-test` to check private ballot preparation, [observer signatures](#observer-test-prerequisites), public verification, the offline receipt checker and the guided rehearsal. It also runs 300 Format 2 recount cases in Node. The first build downloads pinned dependencies. |
 | Edited election records | Run `make fuzz` for 2,000 [native and Wasm comparisons](../tests/fuzz_format2.ts) on signed Format 2 tallies (SVT1) and mutations. Use `make fuzz FUZZ="--seeds 1,2,3 --cases 5000"` to extend the campaign. Replay one case with `node tests/fuzz_format2.ts --seed 3 --case 117`. |

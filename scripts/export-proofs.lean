@@ -5,6 +5,7 @@ import LeanExport.Basic
 open Lean LeanExport
 
 private def required : List Name := [
+  `SafeVote.ElectionGuard.electionHash_spec,
   `SafeVote.Profile.q_prime,
   `SafeVote.Profile.g_order,
   `SafeVote.Format2.Tally.GroupEvidence.honest_total,
@@ -61,24 +62,18 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 50 && required.eraseDups == required do
+  unless required.length ≥ 51 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with
     | .thmInfo _ =>
       if (`SafeVote).isPrefixOf n && !isPrivateName n && !n.isInternal then acc.push n else acc
     | _ => acc
-  -- Upstream Hash.Sha256.Fast.round_abs exhausts nanoda 0.4.17's stack.
-  -- Keep checking this refinement under Lean. Never admit it as an axiom.
-  let omitted := `SafeVote.ElectionGuard.electionHash_spec
-  unless publicTheorems.contains omitted do
-    throw (IO.userError s!"Revisit obsolete exclusion {omitted}")
-  let roots := (publicTheorems.filter (· != omitted)).qsort Name.lt
-  unless roots.size ≥ 3002 && roots.size + 1 == publicTheorems.size do
-    throw (IO.userError s!"Unexpected independent root count {roots.size} of {publicTheorems.size}")
+  let roots := publicTheorems.qsort Name.lt
+  unless roots.size ≥ 3003 do
+    throw (IO.userError s!"Unexpected independent root count {roots.size}")
   for n in required do
     unless roots.contains n do throw (IO.userError s!"Missing required theorem {n}")
-  IO.eprintln s!"Lean alone checks {omitted} because nanoda overflows on Hash.Sha256.Fast.round_abs"
   -- As in LeanExport.dumpEnv, with an independent count at end of export.
   LeanExport.M.run env do
     initState env

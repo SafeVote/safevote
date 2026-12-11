@@ -225,12 +225,35 @@ private theorem map_v8 (x0 x1 x2 x3 x4 x5 x6 x7 : Word) :
   | 6, _ => rfl
   | 7, _ => rfl
 
+/- Prove the word equations before specializing to vector lookups. This keeps
+the independent checker from reducing the whole round under each lookup. -/
+private theorem round_congr {a b c d e f g h k w : Word}
+    {a' b' c' d' e' f' g' h' k' w' : Spec.Word}
+    (aeq : a' = a.toBitVec) (beq : b' = b.toBitVec)
+    (ceq : c' = c.toBitVec) (deq : d' = d.toBitVec)
+    (eeq : e' = e.toBitVec) (feq : f' = f.toBitVec)
+    (geq : g' = g.toBitVec) (heq : h' = h.toBitVec)
+    (keq : k' = k.toBitVec) (weq : w' = w.toBitVec) :
+    let T1 := h + «Σ1» e + Ch e f g + k + w
+    let T2 := «Σ0» a + Maj a b c
+    let V1 := h' + Spec.«Σ1» e' + Spec.Ch e' f' g' + k' + w'
+    let V2 := Spec.«Σ0» a' + Spec.Maj a' b' c'
+    (#v[T1 + T2, a, b, c, d + T1, e, f, g] : St).map UInt32.toBitVec =
+      #v[V1 + V2, a', b', c', d' + V1, e', f', g'] := by
+  subst_vars
+  dsimp only
+  rw [map_v8]
+  simp only [UInt32.toBitVec_add, Ch_abs, Maj_abs, Sigma0_abs, Sigma1_abs]
+
 theorem round_abs (sched : Vector Word 64) (t : Nat) (ht : t < 64) (st : St) :
     (round sched t ht st).map UInt32.toBitVec
       = Spec.round (sched.map UInt32.toBitVec) t ht (st.map UInt32.toBitVec) := by
-  rw [round, Spec.round, map_v8]
-  simp only [UInt32.toBitVec_add, Ch_abs, Maj_abs, Sigma0_abs, Sigma1_abs,
-    Vector.getElem_map (f := UInt32.toBitVec), K_eq t ht]
+  have get (i : Nat) (hi : i < 8) : (st.map UInt32.toBitVec)[i] = st[i].toBitVec :=
+    Vector.getElem_map _ hi
+  exact round_congr
+    (get 0 (by decide)) (get 1 (by decide)) (get 2 (by decide)) (get 3 (by decide))
+    (get 4 (by decide)) (get 5 (by decide)) (get 6 (by decide)) (get 7 (by decide))
+    (K_eq t ht).symm (Vector.getElem_map (xs := sched) UInt32.toBitVec ht)
 
 theorem compress_abs (H : St) (w : Vector Word 16) :
     abs (compress H w) = Impl.compress (abs H) (w.map UInt32.toBitVec) := by

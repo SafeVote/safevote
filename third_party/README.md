@@ -24,7 +24,37 @@ Run `python3 scripts/verify-archive.py` from the SafeVote root to verify the sna
 
 ## SHA-256 used by the executable
 
-[lean4-hash](lean4-hash/) contains the nine unchanged Lean modules needed by `Hash.Sha256.Api` and their MIT license, from revision `ab7eda433f0390fde7aa240189761540c9744c79`. They are compiled as a local Lake library so a verifier build can run offline. The upstream theorem `Hash.Sha256.sha256_spec` relates the executable digest to the authors’ bit-level transcription of FIPS 180-4. We replay it under SafeVote’s pinned Lean toolchain. The library-scoped deprecation setting allows theorem names from the upstream Lean 4.33.1 toolchain. [Pinned sources](https://github.com/pure-algebra/lean4-hash/tree/ab7eda433f0390fde7aa240189761540c9744c79/Hash/Sha256) · [MIT notice](lean4-hash/LICENSE) · [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final)
+[lean4-hash](lean4-hash/) contains the nine Lean modules needed by `Hash.Sha256.Api` and their MIT license, based on revision `ab7eda433f0390fde7aa240189761540c9744c79`. They are compiled as a local Lake library so a verifier build can run offline. The upstream theorem `Hash.Sha256.sha256_spec` relates the executable digest to the authors’ bit-level transcription of FIPS 180-4. We replay it under SafeVote’s pinned Lean toolchain. The library-scoped deprecation setting allows theorem names from the upstream Lean 4.33.1 toolchain. [Pinned sources](https://github.com/pure-algebra/lean4-hash/tree/ab7eda433f0390fde7aa240189761540c9744c79/Hash/Sha256) · [MIT notice](lean4-hash/LICENSE) · [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final)
+
+SafeVote changes one proof in [Fast.lean](lean4-hash/Hash/Sha256/Fast.lean#L228). The local lemma `round_congr` proves the word equations before `round_abs` applies them to vector entries. This lets the [independent checker](../docs/independent-kernel.md) replay the proof within its stack limit. The theorem statement, executable definitions, other eight modules and license are unchanged.
+
+Run `make archive` to check the exact [vendored tree and file hashes](../scripts/verify-archive.py) offline. The build uses these files directly. Each tree below covers just the nine modules and `LICENSE`, including their Git modes.
+
+| Input | Git tree (SHA-1) | SHA-256 of `Hash/Sha256/Fast.lean` |
+| --- | --- | --- |
+| Upstream subset | `8dd5ee56aef3f5084bcf3dc3a6ca19c4abfa6098` | `0bf4f491b7ec80988c617c7db309f64e915dcfad3ea2b18addd144c83eab4dcc` |
+| SafeVote subset | `f3a8fc6e8b2c1be5892e3285a6e572321831657b` | `d2ba49179473880661185737c0d1d29a2a586b8bd86385e2701f3deafefb4efb` |
+
+Both carry [The Fold Lab’s 2026 MIT notice](https://github.com/pure-algebra/lean4-hash/blob/ab7eda433f0390fde7aa240189761540c9744c79/LICENSE), SHA-256 `c51d370d20b9c1b2906d5583a1e9c519eaaf5d2033010eecfc7788e399d8eecf`. Keep it with redistributed copies.
+
+To review the change, run the following in Bash from the SafeVote root with `UPSTREAM` set to an existing lean4-hash checkout. It extracts the pinned subset into a new temporary directory. Compare the printed hashes with the upstream row and notice above. Expect a diff only in `Fast.lean` and exit status 1 from `diff`.
+
+```bash
+rev=ab7eda433f0390fde7aa240189761540c9744c79
+original="$(mktemp -d)"
+git -C "$UPSTREAM" archive "$rev" -- LICENSE \
+  Hash/Sha256/{Api,Bridge,Digest,Fast,Hex,Impl,Lengths,Spec,Vec}.lean | tar -xf - -C "$original"
+python3 -B - "$original" <<'PYTHON'
+import hashlib, pathlib, runpy, sys
+base = pathlib.Path(sys.argv[1])
+tools = runpy.run_path("scripts/verify-archive.py")
+tree = tools["git_tree"]
+print(tree(base).hex())
+for name in ("Hash/Sha256/Fast.lean", "LICENSE"):
+    print(hashlib.sha256((base / name).read_bytes()).hexdigest(), name)
+PYTHON
+diff -ru "$original" third_party/lean4-hash
+```
 
 ## Test data for the Merkle log
 
