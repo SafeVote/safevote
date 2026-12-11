@@ -153,6 +153,11 @@ class ChangeTests(unittest.TestCase):
         if installed:
             self.installed = self.root / "installed"
             built.rename(self.installed)
+            # Do not let the caller's umask choose this installation policy.
+            self.installed.chmod(0o755)
+            for path in self.installed.rglob("*"):
+                program = path.name in ("safevote", "SafeVoteDesk")
+                path.chmod(0o755 if path.is_dir() or program else 0o644)
         else:
             shutil.rmtree(built)  # Independent review needs no builder working tree.
         self.git("tag", "poll-1")
@@ -192,14 +197,15 @@ class ChangeTests(unittest.TestCase):
     def verify(self, error=None):
         return self.cli("verify-reviews", *self.names, *self.options, error=error)
 
-    def inspect_installation(self, error=None):
+    def inspect_installation(self, error=None, uid=None):
         return self.cli("verify-installed", *self.names, *self.options, "--installed", self.installed,
-                        error=error)
+                        "--owner-uid", str(os.getuid() if uid is None else uid), error=error)
 
     def test_installed_files_after_review(self):
         self.review_fixture(installed=True)
         self.assertEqual(json.loads(self.inspect_installation()), dict(
-            format="safevote-installed-1", manifest_sha256=self.inputs["manifest_sha256"],
+            format="safevote-installed-2", policy="safevote-posix-1", owner_uid=os.getuid(),
+            manifest_sha256=self.inputs["manifest_sha256"],
             statement_sha256=hashlib.sha256(self.statement).hexdigest(),
             files=sum(len(part) for part in json.loads(self.manifest.read_bytes())["files"].values())))
         for group in json.loads(self.manifest.read_bytes())["files"].values():
@@ -215,6 +221,46 @@ class ChangeTests(unittest.TestCase):
         self.assertEqual(self.verify(), hashlib.sha256(self.statement).hexdigest())
         (self.root / "reviewer.sig").unlink()
         self.inspect_installation("invalid approval file")
+
+    def test_installed_posix_policy(self):
+        self.review_fixture(installed=True)
+        binary = self.installed / ".lake/build/bin/safevote"
+        web = self.installed / "build/web"
+        page = web / "remote/offline.html"
+        library = self.installed / next(iter(json.loads(self.manifest.read_bytes())["files"]["native"]))
+        library.chmod(0o755)  # The real kit can include both 0644 and 0755 libraries.
+        binary.chmod(0o500)
+        web.chmod(0o700)
+        self.inspect_installation()
+        self.inspect_installation("unexpected installed owner", uid=os.getuid() + 1)
+        for uid in ("-1", "root", "000", "4294967295"):
+            self.inspect_installation("decimal POSIX owner UID", uid=uid)
+        cases = [
+            (self.installed, 0o775, "unsafe installed permissions"),
+            (web, 0o757, "unsafe installed permissions"),
+            (web, 0o600, "missing owner execute"),
+            (web, 0o1755, "unsafe installed permissions"),
+            (binary, 0o644, "missing owner execute"),
+            (binary, 0o4755, "unsafe installed permissions"),
+            (library, 0o664, "unsafe installed permissions"),
+            (page, 0o646, "unsafe installed permissions"),
+            (page, 0o2444, "unsafe installed permissions"),
+            (page, 0o200, "unsafe installed permissions"),
+            (page, 0o645, "unexpected executable data"),
+        ]
+        desk = self.installed / "build/SafeVote Desk.app/Contents"
+        if desk.exists():
+            cases.extend([(desk / "MacOS/SafeVoteDesk", 0o644, "missing owner execute"),
+                          (desk / "Info.plist", 0o755, "unexpected executable data")])
+        for path, mode, error in cases:
+            with self.subTest(path=path, mode=oct(mode)):
+                original = path.stat().st_mode & 0o777
+                path.chmod(mode)
+                try:
+                    self.inspect_installation(error)
+                finally:
+                    path.chmod(original)
+        self.inspect_installation()
 
     def test_installed_tree_must_be_exact(self):
         self.review_fixture(installed=True)

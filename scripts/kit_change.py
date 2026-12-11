@@ -233,6 +233,12 @@ def _verify_reviews(args, root, message):
         raise ValueError("the two reviews used the same key")
 
 
+def _owner_uid(value):
+    if not re.fullmatch(r"(?:0|[1-9][0-9]{0,9})", value) or int(value) >= 0xffffffff:
+        raise argparse.ArgumentTypeError("expected a decimal POSIX owner UID")
+    return int(value)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -257,6 +263,8 @@ def main():
             if name == "verify-installed":
                 cmd.add_argument("--installed", type=Path, required=True,
                                  help="stopped installation containing only the manifest artifacts")
+                cmd.add_argument("--owner-uid", type=_owner_uid, required=True,
+                                 help="expected POSIX owner UID from the installation policy")
     args = parser.parse_args()
     try:
         data = request(args.base, args.candidate, args.details)
@@ -283,8 +291,9 @@ def main():
             _verify_reviews(args, root, data)
             if args.command == "verify-installed":
                 # Use the exact in-memory file set authenticated above.
-                count = kit_manifest.verify_installed(args.installed, files)
-                result = dict(format="safevote-installed-1", files=count,
+                count = kit_manifest.verify_installed(args.installed, files, args.owner_uid)
+                result = dict(format="safevote-installed-2", files=count,
+                              policy=kit_manifest.INSTALL_POLICY, owner_uid=args.owner_uid,
                               manifest_sha256=statement["baseline"]["manifest_sha256"],
                               statement_sha256=hashlib.sha256(data).hexdigest())
                 sys.stdout.buffer.write(_canonical(result))

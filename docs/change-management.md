@@ -113,6 +113,16 @@ Use `verify-installed` when the operator has prepared the files but has **not st
 
 Set `INSTALLED` to the root of a tree containing only the files named by the agreed manifest, with their exact relative paths. The verifier belongs at `$INSTALLED/.lake/build/bin/safevote`. The native libraries, web bundles and, on macOS, the practice desk app belong under `$INSTALLED/build/`. Keep the manifest, configuration, policies, signatures and logs outside this directory. A full build tree contains additional files and will fail this check.
 
+On Linux or macOS, set `OWNER_UID` to the expected numeric user ID from the installation policy for that host. Obtain it independently. Reading it from the files under inspection would defeat this check. The signed reviews bind file names and bytes. The expected owner and the following `safevote-posix-1` rules are **local installation requirements**.
+
+| What the checker inspects | Required POSIX permissions |
+| --- | --- |
+| Installation root, every subdirectory and every file | Owned by `OWNER_UID` and readable by the owner. No group or other write bits. No set-user-ID, set-group-ID or sticky bit. |
+| All directories, including the root | The owner can search the directory. |
+| `safevote` and, on macOS, the `SafeVoteDesk` executable | The owner execute bit must be set. |
+| Native shared libraries and Lean runtime libraries | Execute bits are optional. |
+| All remaining files, including web assets and app metadata | No execute bits for anyone. |
+
 ```sh
 python3 -IB scripts/kit_change.py verify-installed "$BASE" "$CANDIDATE" \
   "$REVIEW/details.json" "$REVIEW/request.json" --baseline "$REVIEW/baseline.json" \
@@ -120,12 +130,12 @@ python3 -IB scripts/kit_change.py verify-installed "$BASE" "$CANDIDATE" \
   --authority-identity "$AUTHORITY" --reviewer-identity "$REVIEWER" \
   --authority-allowed-signers "$POLICY/authority.allowed" --authority-signature "$REVIEW/authority.sig" \
   --reviewer-allowed-signers "$POLICY/reviewer.allowed" --reviewer-signature "$REVIEW/reviewer.sig" \
-  --installed "$INSTALLED"
+  --installed "$INSTALLED" --owner-uid "$OWNER_UID"
 ```
 
-The command repeats the review checks, including both signatures, before inspecting the installation. It hashes each regular file and rejects missing or changed bytes, extra files or directories, symbolic links, hard-linked files and special files. A mismatch stops the check without a success report. On success, save the JSON report with the number of files, `manifest_sha256` and `statement_sha256` alongside the independent deployment observations.
+The command repeats the review checks, including both signatures, before inspecting the installation. It hashes each regular file and rejects missing or changed bytes, extra files or directories, symbolic links, hard-linked files and special files. A mismatch stops the check without a success report. On success, save the `safevote-installed-2` JSON report alongside the independent deployment observations. It records the checked `owner_uid`, the policy name, the file count, `manifest_sha256` and `statement_sha256`.
 
-The manifest binds file names and bytes. Check ownership, permissions (including executable bits), access controls and other metadata separately. The report cannot show which files a process later loaded, what a browser received or whether the supplied configuration captured every active setting. After installation repeat the [served-file check](reproducible-builds.md#check-a-running-service) from an independent machine.
+Check the mapping from UID to account, access control lists, extended attributes, mount options and the service account’s actual access separately. Protect the directories above the installation root. The checker examines POSIX mode bits within the tree and leaves files unchanged. The report cannot show which files a process later loaded, what a browser received or whether the supplied configuration captured every active setting. After installation repeat the [served-file check](reproducible-builds.md#check-a-running-service) from an independent machine.
 
 ## Proposed approval and release freeze
 

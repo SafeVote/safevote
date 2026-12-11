@@ -13,6 +13,7 @@ import tarfile
 from typing import Optional
 
 MAX_BYTES = 1024 * 1024
+INSTALL_POLICY = "safevote-posix-1"
 PACKAGES = ("@tailwindcss/cli", "esbuild", "esbuild-plugin-solid", "solid-js")
 DESK = "build/SafeVote Desk.app"
 WEB = ("build/web", "build/format2-voter", "build/organizer-review")
@@ -114,21 +115,37 @@ def _hash(path):
     return digest.hexdigest()
 
 
-def verify_installed(directory: Path, files: dict) -> int:
-    """Compare a stopped, artifact-only tree with an already verified manifest.
+def _permissions(info, owner_uid, name, kind):
+    # Local pre-activation requirements. The build manifest records file hashes,
+    # so do not infer an owner or a mode from the build machine.
+    if info.st_uid != owner_uid:
+        raise ValueError(f"unexpected installed owner: {name}")
+    mode = stat.S_IMODE(info.st_mode)
+    if mode & 0o7022 or not mode & stat.S_IRUSR:
+        raise ValueError(f"unsafe installed permissions: {name}")
+    if kind in ("directory", "program") and not mode & stat.S_IXUSR:
+        raise ValueError(f"missing owner execute or search permission: {name}")
+    if kind == "data" and mode & 0o111:
+        raise ValueError(f"unexpected executable data: {name}")
 
-    Discover paths on disk rather than opening names supplied in the report.
-    The build tree may contain unrelated products. An installation may not.
-    """
+
+def verify_installed(directory: Path, files: dict, owner_uid: int) -> int:
+    """Compare a stopped, artifact-only POSIX tree with a verified manifest."""
+    if os.name != "posix" or type(owner_uid) is not int or not 0 <= owner_uid < 0xffffffff:
+        raise ValueError("expected a POSIX installation and numeric owner UID")
     expected = {Path(name): digest for part in files.values() for name, digest in part.items()}
     folders = {parent for name in expected for parent in name.parents}
+    programs = {Path(".lake/build/bin/safevote"), Path(DESK) / "Contents/MacOS/SafeVoteDesk"}
+    libraries = {Path(name) for name in files["native"]}
     count = len(expected)
     pending = [Path(".")]
     while pending:
         relative = pending.pop()
         folder = directory / relative
-        if not stat.S_ISDIR(folder.lstat().st_mode):
+        info = folder.lstat()
+        if not stat.S_ISDIR(info.st_mode):
             raise ValueError("expected a real installation directory")
+        _permissions(info, owner_uid, relative, "directory")
         with os.scandir(folder) as entries:
             for entry in entries:
                 name = relative / entry.name
@@ -140,6 +157,8 @@ def verify_installed(directory: Path, files: dict) -> int:
                 info = entry.stat(follow_symlinks=False)
                 if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                     raise ValueError(f"expected a single-link regular artifact: {name}")
+                kind = "program" if name in programs else "library" if name in libraries else "data"
+                _permissions(info, owner_uid, name, kind)
                 if _hash(directory / name) != expected.pop(name):
                     raise ValueError(f"installed artifact SHA-256 mismatch: {name}")
     if expected:
