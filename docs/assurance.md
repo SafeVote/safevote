@@ -743,8 +743,13 @@ also establishes that the supplied signature verifies under the original
 credential’s public key. A refreshed witness envelope may differ.
 
 The runtime still has to return the right draft for the token, and the
-host has to deliver the complete bytes. Recording and inclusion require
-separate checks.
+host has to deliver the complete bytes. The [browser test](../wasm/test-draft.ts)
+opens two different choices at once, transfers the first review’s buffers
+and submits the same signature to both workers. With the witness signatures
+reordered, the first returns the expected signed ballot byte for byte.
+The other refuses the signature. Both refuse a second finish or cancellation,
+including while the first call is still pending. Recording and inclusion
+require separate checks.
 
 `select_order` covers every input to the interactive Lean entry point.
 The first failing stage decides the refusal. Lean checks choice size,

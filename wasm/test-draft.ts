@@ -5,8 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { amendedFixture } from "../tests/amended-fixture.ts";
+import { definitionLines } from "../tests/definition-fixture.ts";
 import { amendmentPractice, draftFixture, reissuePractice } from "../tests/draft-fixture.ts";
 import { item } from "../tests/helpers.ts";
+import { printNote, readNote } from "../tests/reference/log.ts";
 import { readPresentation } from "../ui/draft/session.ts";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
 import { suiteBinary } from "./test-binary.ts";
@@ -57,6 +60,15 @@ try {
   await page.addScriptTag({ content: await bundle("worker") });
   await page.addScriptTag({ content: await bundle("reactor") });
   const f = draftFixture();
+  // Change only the order of signatures on the size-12 checkpoint. The
+  // independently signed header, ballot parts and tracker stay unchanged.
+  const amended = definitionLines("tests/fixtures/amended-audit.txt");
+  const checkpoint = readNote(item(amended, 47));
+  const note = Buffer.from(
+    printNote({ text: checkpoint.text, lines: checkpoint.lines.toReversed() }),
+  );
+  const renewed = item(amendedFixture(amended.with(47, note)).prefixes, 4);
+  assert(!renewed.equals(f.evidence));
   const reissue = reissuePractice();
   const amendment = amendmentPractice();
   const { reissued, ...result } = await page.evaluate(
@@ -301,8 +313,50 @@ try {
         same(selected.signingInput, changed.signingInput)
       )
         throw Error("unchanged named review");
-      await changed.cancel();
+      const cancelling = changed.cancel();
       await rejects(changed.finish(refresh()), "session.consumed");
+      await cancelling;
+      await rejects(changed.finish(refresh()), "session.consumed");
+
+      // Only the named choice differs in these two synthetic reviews.
+      // Detach both caller-owned fields before sending either worker finish.
+      const [yes, no] = await Promise.all([select(selection()), select(selection(["no"]))]);
+      if (
+        !yes.ok ||
+        !no.ok ||
+        same(yes.tracker, no.tracker) ||
+        same(yes.signingInput, no.signingInput)
+      )
+        throw Error("named sessions not distinct");
+      const sent = structuredClone(
+        { tracker: yes.tracker, signingInput: yes.signingInput },
+        { transfer: [yes.tracker.buffer, yes.signingInput.buffer] },
+      );
+      if (
+        yes.tracker.byteLength ||
+        yes.signingInput.byteLength ||
+        !same(sent.tracker, expected.slice(4, 36)) ||
+        !same(sent.signingInput, expected.slice(36))
+      )
+        throw Error("transferred review mismatch");
+      // Both receive the original yes signature. Finish consumes each token
+      // immediately, even while its worker is still checking that signature.
+      const approved = yes.finish({ ...refresh(), evidence: decode(data.renewed) });
+      const crossed = no.finish(refresh());
+      await Promise.all([
+        rejects(yes.cancel(), "session.consumed"),
+        rejects(no.finish(refresh()), "session.consumed"),
+      ]);
+      const [signed, wrongChoice] = await Promise.all([approved, crossed]);
+      if (
+        !signed.ok ||
+        !same(signed.submission, decode(data.submission)) ||
+        wrongChoice.ok ||
+        wrongChoice.error !== "ballot.signature"
+      )
+        throw Error("named review and finish mismatch");
+      await rejects(yes.finish(refresh()), "session.consumed");
+      await rejects(no.cancel(), "session.consumed");
       const stale = selection();
       stale.presentation[0] = (stale.presentation[0] ?? 0) ^ 1;
       const changedEvidence = decode(data.changedEvidence);
@@ -520,6 +574,7 @@ try {
       review: b64(f.review),
       submission: b64(f.submission),
       changedEvidence: b64(f.changedEvidence),
+      renewed: b64(renewed),
       reissue: {
         pin: b64(reissue.pin),
         code: b64(reissue.code),
