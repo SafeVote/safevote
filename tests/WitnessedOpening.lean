@@ -25,7 +25,7 @@ def main : IO Unit := do
   let [raw,pin,code,head,leaf,credential,note,lockBody,
        c1,c2,s12,s21,f1,f2,lock,r1,z,r2,bc1,bc2,bs12,bs21,bf1,bf2,b1,bz,b2,note7,note8] := fields
     | throw (IO.userError "bad fixture fields")
-  let d ← unwrap (Definition.read ⟨256,1024,2048,4294967295,0,16384⟩ .test (← digest pin) raw)
+  let d ← unwrap (Definition.read Definition.profileCaps .test (← digest pin) raw)
   let expected ← digest code
   let snapshot := fun (suffix : List Bytes) (checkpoint : Bytes) =>
     let rows := ([c1,c2,s12,s21,f1,f2,lock] ++ suffix).map fun b => RollPrefix.Row.mk b none

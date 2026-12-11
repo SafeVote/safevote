@@ -30,7 +30,7 @@ def main : IO Unit := do
   let vectors ← IO.Process.run {cmd := "node",args := #["tests/opening-evidence-vectors.ts"]}
   let raw :: pin :: election :: pk :: rk :: rest ← (vectors.trimAscii.toString.splitOn "\n").mapM read
     | throw (IO.userError "missing authorities")
-  let d ← unwrap (Definition.read ⟨1,2,2,1,0,11⟩ .test (← digest pin) raw)
+  let d ← unwrap (Definition.read ⟨1,2,2,1,0,17⟩ .test (← digest pin) raw)
   let a := {d.election.authorities with canvass := [signer pk rk], canvassThreshold := 1}
   let keys ← unwrap (ElectionContext.Keys.read 3 (point (power g 12))
     ([18,24,30].map fun x => point (power g x)))

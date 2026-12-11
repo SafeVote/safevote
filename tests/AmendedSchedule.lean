@@ -25,7 +25,7 @@ def main : IO Unit := do
   unless fields.size ≥ 79 do throw (IO.userError "missing close evidence")
   let f := fun i : Nat => fields[i]!
   let bytes := fun indices : List Nat => indices.map f
-  let d ← unwrap (Definition.read ⟨256,1024,2048,4294967295,0,16384⟩ .test (← digest (f 1)) (f 0))
+  let d ← unwrap (Definition.read Definition.profileCaps .test (← digest (f 1)) (f 0))
   let code ← digest (f 2)
   let a := d.election.authorities
   let roll := [(f 4,f 31),(f 33,f 34),(f 35,f 36)]

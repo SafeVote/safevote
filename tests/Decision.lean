@@ -18,7 +18,7 @@ private def digest (b : Bytes) : IO Digest := do
   if h : b.size = 32 then return ⟨b, h⟩
   throw (IO.userError "invalid digest")
 
-private def caps : Definition.Caps := ⟨256,1024,2048,3,0,16384⟩
+private def caps : Definition.Caps := {Definition.profileCaps with roll := 3}
 
 -- Change only acceptance in the definition. These new test pins have no
 -- accompanying ceremony or lock, so exercise the definition reader alone.

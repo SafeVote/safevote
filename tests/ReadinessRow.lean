@@ -33,7 +33,7 @@ def main : IO Unit := do
   let vectors ← IO.Process.run {cmd := "node", args := #["tests/generate-ceremony.ts","--readiness"]}
   let raw :: pin :: record :: hash :: rest ← (vectors.trimAscii.toString.splitOn "\n").mapM read
     | throw (IO.userError "missing ceremony")
-  let d ← unwrap (Definition.read ⟨1,2,2,1,0,11⟩ .test (← digest pin) raw)
+  let d ← unwrap (Definition.read ⟨1,2,2,1,0,17⟩ .test (← digest pin) raw)
   let a := d.election.authorities
   let (entries, tail) := rest.splitAt 12
   let (bodies, evidence) := tail.splitAt 12

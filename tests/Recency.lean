@@ -62,7 +62,7 @@ def main : IO Unit := do
     pure raw
   let pin ← get 1
   if h : pin.size = 32 then
-    let d ← unwrap (Definition.read ⟨256,1024,2048,3,0,16384⟩ .test ⟨pin,h⟩ (← get 0))
+    let d ← unwrap (Definition.read {Definition.profileCaps with roll := 3} .test ⟨pin,h⟩ (← get 0))
     checkSourceRoles d.election.authorities
     exercise d.election.authorities.trust (← get 58) 1800000016
     exercise d.election.authorities.trust (← get 74) 1800000017

@@ -85,7 +85,7 @@ def ballot (mode : UInt32) (definitionPin electionCode input : Bytes) : Check St
     for (i, row) in r.view.headers do
       let .bytes handle :: _ := row.publicFields | throw "row.public"
       require (i == position || handle != member.leaf.handle.val) "ballot.revision"
-    let _ ← DefinitionBallot.verify current history member 1 ⟨2048,16384⟩
+    let _ ← DefinitionBallot.verify current history member 1 ContestRandomness.profileBudget
       ⟨credential,entry,header,parts⟩
     let root := Hash.Sha256.Hex.encode r.checkpoint.checkpoint.root
     return s!"recorded {hex entry.id} {root} {position}"

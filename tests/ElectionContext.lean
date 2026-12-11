@@ -28,7 +28,7 @@ private def checkBallot (d r c a b code : Digest) (keys rev changed : Keys) : IO
   let history : BallotContext.History := ⟨d, r, c, keys, [a, b], by change 2 < 2^64; decide⟩
   let request : BallotContext.Request := ⟨history, 1, style, sample 160, sample 192, 1⟩
   let s := request.snapshot
-  let cap : ContestRandomness.Budget := ⟨2, 11⟩
+  let cap : ContestRandomness.Budget := ⟨2, 17⟩
   unless s.election == code && s.key == keys.joint && s.binding.amendment == state code [a, b] &&
       s.state == 2 do throw (IO.userError "wrong snapshot")
   let .ok draft := DraftBallot.prepare s cap ⟨zeros 32, by decide⟩ [[1,0]]

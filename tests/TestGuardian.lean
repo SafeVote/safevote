@@ -25,7 +25,7 @@ def main : IO Unit := do
     let some bytes := Log.readBase64 line.toUTF8 | throw (IO.userError "bad fixture encoding")
     pure bytes
   unless fields.size == 143 do throw (IO.userError "bad tally fixture")
-  let d ← unwrap (Definition.read ⟨256,1024,2048,3,0,16384⟩ .test (← digest fields[1]!) fields[0]!)
+  let d ← unwrap (Definition.read {Definition.profileCaps with roll := 3} .test (← digest fields[1]!) fields[0]!)
   let code ← digest fields[2]!
   let entry ← unwrap (LogEntry.decode ⟨16, Log.maxEntryBytes⟩ fields[103]!)
   let row ← unwrap (CountRow.verify d.election.authorities 1 code entry fields[104]!)

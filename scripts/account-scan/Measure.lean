@@ -26,7 +26,7 @@ def main (args : List String) : IO Unit := do
         let some bytes := Log.readBase64 s.toUTF8 | throw (IO.userError "bad fixture encoding")
         pure bytes
     | throw (IO.userError "bad fixture fields")
-  let d ← unwrap (Definition.read ⟨256,1024,2048,4294967295,0,16384⟩ .test (← digest pin) raw)
+  let d ← unwrap (Definition.read Definition.profileCaps .test (← digest pin) raw)
   let expected ← digest code
   let before := [c1,c2,s12,s21,f1,f2,lock,h1].map fun b => RollPrefix.Row.mk b none
   let rows := before ++ [⟨amend,some (amendBody,key)⟩, ⟨h2,none⟩]

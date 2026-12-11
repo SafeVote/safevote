@@ -32,7 +32,7 @@ def main : IO Unit := do
   let lines ← IO.FS.lines "tests/fixtures/closed.txt"
   let fields ← (lines.toList.take 18).mapM read
   let raw :: pin :: election :: _ := fields | throw (IO.userError "missing election")
-  let d ← unwrap (Definition.read ⟨256,1024,2048,3,0,16384⟩ .test (← digest pin) raw)
+  let d ← unwrap (Definition.read {Definition.profileCaps with roll := 3} .test (← digest pin) raw)
   let code ← digest election
   let vectors ← IO.Process.run {cmd := "node", args := #["tests/zero-report-vectors.ts"]}
   let [pk,rk,pk',rk',emptyRow,emptyBody,row,body,ballotRow,ballotBody,shortRow,shortBody,

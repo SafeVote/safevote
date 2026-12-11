@@ -28,7 +28,7 @@ def main : IO Unit := do
         pure bytes
     | throw (IO.userError "invalid fixture fields")
   let expected ← digest code
-  let d ← unwrap (Definition.read ⟨1,2,2,1,0,11⟩ .test (← digest pin) raw)
+  let d ← unwrap (Definition.read ⟨1,2,2,1,0,17⟩ .test (← digest pin) raw)
   let entries := [c1,c2,s12,s21,f1,f2,lock,entry]
   let logged := fun (xs : List Bytes) => xs.map fun x => RollPrefix.Row.mk x none
   let rows := logged entries
@@ -38,7 +38,7 @@ def main : IO Unit := do
     ← unwrap (LogEntry.decode ⟨16, Log.maxEntryBytes⟩ entry), header, [part]⟩
   let budget : Ceremony.Budget := ⟨6,4⟩
   let verified ← unwrap (Ceremony.verify d budget rows bodies expected note lockBody
-    (.recorded 7) [] path ⟨2,11⟩ ballot)
+    (.recorded 7) [] path ⟨2,17⟩ ballot)
   let r := verified.ceremony
   unless r.guardianRecord.val == record && r.digest.val == ceremonyHash &&
       r.keys.joint == power g 7 && r.keys.shares == [power g 10, power g 13] &&
@@ -55,5 +55,5 @@ def main : IO Unit := do
     refused (Ceremony.replay d budget (logged (swap entries)) (swap bodies)) "ceremony.incomplete"
   refused (Ceremony.replay d budget rows (bodies.set 2 bs21)) "row.body-digest"
   refused (Ceremony.verify d budget rows bodies (← digest pin) note lockBody
-    (.recorded 7) [] path ⟨2,11⟩ ballot) "lock.code"
+    (.recorded 7) [] path ⟨2,17⟩ ballot) "lock.code"
   IO.println "Signed ceremony, derived election code, lock, witnessed ballot and refusal cases passed"

@@ -157,7 +157,7 @@ open SafeVote SafeVote.Format2 SafeVote.Format2.ContestProof SafeVote.Cbor SafeV
 open ContestProofVectors
 
 private def city : ContestShape := ⟨.of "city", 3, 2, 3, false, 0⟩
-private def caps : ContestRandomness.Budget := ⟨3, 25⟩
+private def caps : ContestRandomness.Budget := ⟨3, 33⟩
 private def hb : Digest := ⟨⟨Array.replicate 32 1⟩, by decide⟩
 private def seed : Nonce.Seed := ⟨zeros 32, by decide⟩
 private def key := power g 7
@@ -190,12 +190,17 @@ private def carryDraw (d : ContestRandomness.Draw .int4096 3) :
     ContestRandomness.Draw .int4096 3 :=
   let edge := Nonce.Scalar.ofNat .int4096 (q - 1) (by rw [Nonce.Suite.order, q_value]; decide)
   have pos : 0 < edge.val := by rw [Nonce.Scalar.ofNat_val, q_value]; decide
+  let scalar := fun n => Nonce.Scalar.ofNat .int4096 (n % q) (Nat.mod_lt n q_pos)
+  let pairs := [(edge, scalar 0), (scalar 190, edge), (scalar (q - 190), scalar (2^255))]
+  -- The ignored candidate must leave the three carry cases in order.
   { d with
     nonce := edge, nonce_pos := pos
     witness := edge, positive := pos
-    sims := [⟨q - 1, 0⟩, ⟨190, q - 1⟩, ⟨q - 190, 2^255⟩]
-    count := rfl
-    valid := by simp [Nonce.Suite.order, q_value] }
+    raw := pairs.take d.mark ++ (edge, edge) :: pairs.drop d.mark
+    rawCount := by
+      simp only [List.length_append, List.length_take, List.length_cons, List.length_drop]
+      have : pairs.length = 3 := rfl
+      omega }
 
 private def compareProvers : IO Unit := do
   -- Exercise each possible honest branch in the three-way selection proofs
@@ -252,7 +257,7 @@ private def checkVerifier
   refused (check city caps hb (power g 8) (digest raw) raw) "proof.selection"
   refused (check city caps hb 1 (digest raw) raw) "suite.element"
   refused (check city caps hb key changed raw) "ballot.part"
-  refused (check city ⟨3,24⟩ hb key (digest raw) raw) "limits.exceeded"
+  refused (check city ⟨3,32⟩ hb key (digest raw) raw) "limits.exceeded"
   refused (sealPart city caps hb key seed [1,1,2]) "invalid-preparation"
   refused (sealPart {city with textCiphertexts := 1} caps hb key seed [0,1,2]) "class.unsupported"
   -- Recompute each digest to reach the proof checks rather than a hash mismatch.

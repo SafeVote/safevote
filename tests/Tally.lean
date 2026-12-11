@@ -28,7 +28,7 @@ def main : IO Unit := do
   let [bc1,bc2,bs12,bs21,bf1,bf2,part2,amendBody,first,oldKey,part1,
        quiet,quietKey,east,eastKey,third,part3] := (fields.drop 20).take 17
     | throw (IO.userError "bad fixture bodies")
-  let d ← unwrap (Definition.read ⟨256,1024,2048,3,0,16384⟩ .test (← digest pin) raw)
+  let d ← unwrap (Definition.read {Definition.profileCaps with roll := 3} .test (← digest pin) raw)
   let expected ← digest code
   let before := [c1,c2,s12,s21,f1,f2,lock,h1].map fun b => RollPrefix.Row.mk b none
   let rows := before ++ [⟨amend,some (amendBody,newKey)⟩, ⟨other,none⟩, ⟨h2,none⟩]

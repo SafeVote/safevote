@@ -154,11 +154,17 @@ collection. Both installed reactors wrap `lean_nat_powmod`. Only the
 installed draft also wraps [`Scalar256.power` and `powerProduct`](../SafeVote/Profile/ScalarPower.lean).
 Both functions stay out of line and borrow all their inputs. The
 [adapter](benchmark-hacl.c) reads each exponent directly from 32 bytes
-and reduces the product modulo `p` before returning the second ciphertext
-component. For each call, the linker map must show only the wrapper
+and reduces each product modulo `p` before returning it to Lean. This
+covers the second ciphertext component and both commitment elements at
+every proof branch. For each call, the linker map must show only the wrapper
 in the installed draft and only the Lean definition in the portable
-draft. The public verifier must omit both pairs. See [private draft powers](../docs/shared-core.md#private-draft-powers)
-for the remaining variable-time operations.
+draft. The public verifier must omit both pairs.
+
+Both draft builds use the same [proof assembly](../docs/assurance.md#integer-contest-proofs).
+They derive a candidate pair at every public branch and scan all pairs
+twice, masking in the honest commitment inputs and then the final response.
+The SHA-256 transcript challenge stays in a 32-byte scalar. This schedule
+alone gives no timing guarantee for the [complete draft](../docs/shared-core.md#private-draft-powers).
 
 The generated Lean C files use `LEAN_EMSCRIPTEN` solely for the pinned
 header’s wasm32 scalar layout. The runtime and link target remain WASI.
@@ -272,7 +278,7 @@ The local cap is 4 MiB, 4,096 entries,
 256 ceremony rows and commitment cells, 64 siblings and 256 parts.
 The [definition profile](../docs/assurance.md#pinned-definition-and-rules)
 is further capped at 256 contests, 1,024 options per contest, 2,048 columns,
-2³²−1 roll rows, zero write-in bytes and 16,384 derivations. Definition amendments
+2³²−1 roll rows, zero write-in bytes and 16,640 derivations. Definition amendments
 are still unsupported. This framing is independent of the public
 record format.
 

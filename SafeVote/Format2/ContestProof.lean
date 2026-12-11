@@ -1,3 +1,4 @@
+import SafeVote.Format2.ProofAssembly
 import SafeVote.Cbor.SizeBounds
 import SafeVote.Profile.FixedDecode
 import SafeVote.Profile.ScalarPower
@@ -334,18 +335,13 @@ theorem verify_bound {shape : ContestShape} {budget : Budget} {ballot : Digest}
       obtain ⟨sz, hash, bytes, inspected⟩ := BallotPart.bind_ok read
       exact ⟨sz, hash, part, bytes, inspected, by simpa [pre, read, Bind.bind, Except.bind] using ok⟩
 
-/-- The public bound selects the mark encoding. All supported contest shapes
-    use a 64-bit mark padded to the exponent width. -/
+/-- Each prepared draw carries the bound needed for a fixed-width encoding. -/
 private def markScalar {bound : Nat} (d : ContestRandomness.Draw .int4096 bound) : Scalar256 :=
-  if h : bound < 2^64 then Scalar256.ofMark d.mark (Nat.lt_of_le_of_lt d.mark_le h)
-  else Scalar256.ofNat d.mark (Nat.lt_of_le_of_lt d.mark_le d.bound_lt)
+  Scalar256.ofMark d.mark (Nat.lt_of_le_of_lt d.mark_le d.fits)
 
 private theorem markScalar_val {bound : Nat} (d : ContestRandomness.Draw .int4096 bound) :
-    (markScalar d).val = d.mark := by
-  unfold markScalar
-  split
-  · apply Scalar256.ofMark_val
-  · apply Scalar256.ofNat_val
+    (markScalar d).val = d.mark :=
+  Scalar256.ofMark_val _ _
 
 private def liftedDraw {bound : Nat} (key : Nat)
     (d : ContestRandomness.Draw .int4096 bound) : Cipher :=
@@ -356,45 +352,31 @@ theorem liftedDraw_eq {bound : Nat} (key : Nat) (d : ContestRandomness.Draw .int
   rw [liftedDraw, Scalar256.powerProduct_eq key d.nonce g (markScalar d), markScalar_val]
   rfl
 
-/-- The proof discloses c and v. Keep the unreleased nonce, witness and
-    intermediate product in 32 bytes until the response is complete. -/
-private def honestResponse (nonce witness : Scalar256) (c : Nat) (hc : c < q) : Response :=
-  ⟨c, (witness.sub ((Scalar256.ofNat c hc).mul nonce)).val⟩
+/-- The exact existing CBOR transcript, reduced directly into a scalar. -/
+def Scope.fixedChallenge (scope : Scope) (ct : Cipher) (bound : Nat)
+    (commits : List Bytes) : Scalar256 :=
+  let msg := scope.input ct bound.toUInt64 commits
+  Scalar256.fromDigest (sha msg) (Hash.Sha256.sha256 msg).size_eq
 
-theorem honestResponse_eq (nonce witness : Scalar256) (c : Nat) (hc : c < q) :
-    honestResponse nonce witness c hc = ⟨c, (witness.val + q - c * nonce.val % q) % q⟩ := by
-  rw [honestResponse, Scalar256.sub_val, Scalar256.mul_val, Scalar256.ofNat_val]
+theorem Scope.fixedChallenge_val (scope : Scope) (key : Nat) (ct : Cipher)
+    (bound : Nat) (commits : List Bytes) :
+    (scope.fixedChallenge ct bound commits).val = scope.challenge key ct bound commits :=
+  Scalar256.fromDigest_val _ (Hash.Sha256.sha256 (scope.input ct bound.toUInt64 commits)).size_eq
 
-/-- Use the same ordered simulated commitments and transcript as the suite
-    prover. Draws already carry the public bounds and validity proofs. -/
+/-- Scan every public branch twice. The first scan constructs the
+    commitments and the second substitutes the completed response. -/
 def prove {bound : Nat} (scope : Scope) (key : Nat)
     (d : ContestRandomness.Draw .int4096 bound) : Check (List Response) :=
-  let ct := liftedDraw key d
-  let before := d.sims.take d.mark
-  let after := d.sims.drop d.mark
-  let commits := int4096.branchCommits key ct.a ct.b before ++
-    (point (Scalar256.power g d.witness) ++ point (Scalar256.power key d.witness)) ::
-    int4096.branchCommits key ct.a (int4096.lowered ct.b (d.mark + 1)) after
-  let total := scope.challenge key ct bound commits
-  let c := (total + q - (d.sims.map (·.c)).sum % q) % q
-  .ok (before ++ honestResponse d.nonce d.witness c (Nat.mod_lt _ q_pos) :: after)
+  proveFixed scope.fixedChallenge key (liftedDraw key d) bound d.mark d.nonce d.witness d.raw
 
 /-- Every prepared draw gives the exact response list of the generic prover. -/
 theorem prove_eq_reference {bound : Nat} (scope : Scope) (key : Nat)
     (d : ContestRandomness.Draw .int4096 bound) :
     prove scope key d =
-      int4096.limitProveWith scope.challenge key bound d.nonce.val d.mark d.witness.val d.sims := by
-  have all : d.sims.all int4096.validResponse = true := by
-    apply List.all_eq_true.mpr
-    intro r hr
-    exact Profile.Suite.validResponse_iff.mpr (d.valid r hr)
-  have small : bound < int4096.q := d.bound_lt
-  have fits : d.witness.val < int4096.q := d.witness.property
-  simp only [prove, liftedDraw_eq, Profile.Suite.limitProveWith,
-    small, fits, d.positive, d.mark_le, d.count, all, decide_true, beq_self_eq_true,
-    Bool.and_true, ↓reduceIte]
-  rw [honestResponse_eq d.nonce d.witness]
-  rfl
+      int4096.limitProveWith scope.challenge key bound d.nonce.val d.mark d.witness.val d.sims :=
+  proveFixed_eq_reference scope.fixedChallenge scope.challenge key (liftedDraw key d) bound
+    d.mark d.nonce d.witness d.raw (liftedDraw_eq key d)
+    (scope.fixedChallenge_val key _ bound) d.fits d.mark_le d.positive d.rawCount
 
 /-- Completeness for the actual draft challenge, including the aggregate
     when supplied with its summed nonce and mark. This is a statement about
@@ -843,7 +825,7 @@ private theorem built_bytes {s : ContestShape} {b : Budget} (f : Fits s b)
     have := head_bound 4 proofs.length
     have := head_bound 4 ls.length
     have := head_bound 4 0
-    have cap := Nat.le_trans f.work f.cap
+    have cap : ContestRandomness.cost s ≤ 16640 := Nat.le_trans f.work f.cap
     rw [List.length_zipIdx, draws.count] at small
     rw [draws.count] at cs
     unfold ContestRandomness.cost at cap

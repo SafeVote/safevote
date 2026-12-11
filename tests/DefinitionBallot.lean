@@ -55,7 +55,7 @@ def main : IO Unit := do
   let path : Roll.Path := ⟨input.head, ← get 44, 0, []⟩
   let member ← unwrap (Roll.checkPath current.units history.rollHeadDigest path)
   let e : SignedBallot.Evidence := ⟨← get 43, entry, ← get 38, [← get 39]⟩
-  let budget : ContestRandomness.Budget := ⟨2048,16384⟩
+  let budget : ContestRandomness.Budget := ContestRandomness.profileBudget
   let checked ← unwrap (verify current history member 1 budget e)
   let derived ← unwrap (derive current history member 1)
   unless derived.snapshot.binding.amendment.val == (← get 54) &&

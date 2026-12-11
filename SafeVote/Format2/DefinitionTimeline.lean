@@ -16,7 +16,7 @@ This is a rules audit, not a check of all the ballots or of a count. -/
 namespace SafeVote.Format2.DefinitionTimeline
 open Profile Cbor
 
-def limits : Definition.Caps := ⟨256,1024,2048,4294967295,0,16384⟩
+def limits : Definition.Caps := Definition.profileCaps
 
 structure Epoch (mode : Definition.Mode) where
   pin : Digest

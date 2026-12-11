@@ -9,7 +9,7 @@ private def part (name : Cbor.Token) (hex : String) (draw : UInt8) (marks : List
   if h : b.size = 32 then
     let shape : ContestShape := ⟨name, 2, 1, 1, false, 0⟩
     let seed : Nonce.Seed := ⟨⟨Array.replicate 32 draw⟩, by simp [ByteArray.size]⟩
-    match ContestProof.sealPart shape ⟨2,11⟩ ⟨b,h⟩ (power g 7) seed marks with
+    match ContestProof.sealPart shape ⟨2,17⟩ ⟨b,h⟩ (power g 7) seed marks with
     | .ok raw => IO.println (Hash.Sha256.Hex.encode raw)
     | .error reason => throw (IO.userError reason)
   else throw (IO.userError "incorrect digest length")

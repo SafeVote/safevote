@@ -34,7 +34,7 @@ def main : IO Unit := do
   let (bodies, _) := rest.splitAt 12
   let digest := ContestProof.digest raw
   unless digest.val == pin do throw (IO.userError "wrong definition pin")
-  let d ← checked (Definition.read ⟨1,2,2,1,0,11⟩ .test digest raw)
+  let d ← checked (Definition.read ⟨1,2,2,1,0,17⟩ .test digest raw)
   let a := d.election.authorities
   unless a.threshold == 2 && a.guardians.length == 3 do throw (IO.userError "wrong roster")
   let rows := entries.map fun raw => RollPrefix.Row.mk raw none

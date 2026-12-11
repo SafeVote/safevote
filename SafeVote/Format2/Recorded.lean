@@ -39,7 +39,7 @@ def readView (mode : UInt32) (input : ByteArray) : Profile.Check View := do
   let definition :: head :: leaf :: credential :: note :: lock :: header :: rest := values
     | throw "invalid-wire"
   let history ← HistoryWire.read input pos entries index
-  let d ← Format2.Definition.read ⟨256,1024,2048,4294967295,0,16384⟩
+  let d ← Format2.Definition.read Definition.profileCaps
     (if mode == 0 then .test else .live) definitionPin definition
   let (raw, rest) := rest.splitAt entries
   let (ceremony, rest) := rest.splitAt bodies
@@ -48,7 +48,7 @@ def readView (mode : UInt32) (input : ByteArray) : Profile.Check View := do
   let entry ← Format2.LogEntry.decode ⟨16, Log.maxEntryBytes⟩ bytes
   let rows ← Attachments.attach raw history.changes
   let verified ← Format2.Ceremony.verify d ⟨256,256⟩ rows ceremony expected note lock
-    (.recorded index) history.earlier ⟨head, leaf, voter.toUInt64, proof⟩ ⟨2048,16384⟩
+    (.recorded index) history.earlier ⟨head, leaf, voter.toUInt64, proof⟩ ContestRandomness.profileBudget
     ⟨credential, entry, header, ballotParts⟩
   have recorded := verified.checked.ballot.recorded
   return ⟨rows.map RollPrefix.Row.raw, lock, verified.checked.view.witnessed.log.checkpoint.root,

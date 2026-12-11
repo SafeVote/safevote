@@ -23,7 +23,7 @@ private def fixture (name : String) : IO (Authorities.Block × Digest × List By
     let some bytes := Log.readBase64 s.toUTF8 | throw (IO.userError "bad fixture encoding")
     pure bytes
   let raw :: pin :: code :: _ := fields | throw (IO.userError "missing pins")
-  let d ← unwrap (Definition.read ⟨256,1024,2048,3,0,16384⟩ .test (← digest pin) raw)
+  let d ← unwrap (Definition.read {Definition.profileCaps with roll := 3} .test (← digest pin) raw)
   return (d.election.authorities, ← digest code, fields)
 
 private def entry (raw : Bytes) := unwrap (LogEntry.decode ⟨16, Log.maxEntryBytes⟩ raw)

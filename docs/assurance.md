@@ -147,7 +147,7 @@ The original plaintext tally starts with an externally supplied manifest and a b
 
 The proof target runs `lake env leanchecker --fresh SafeVote` and then the [axiom check](../scripts/check-axioms.lean). That check walks everything each SafeVote declaration depends on and fails unless it rests only on `propext`, `Classical.choice` and `Quot.sound`, the three axioms of Lean's own library. A new `axiom`, a `sorry` or a `native_decide` anywhere beneath a SafeVote declaration stops the build. The [library entry point](../SafeVote.lean) imports the Format 2 checks, private reconciliation, research models and SHA-256 library. Fresh mode replays this dependency graph in an empty kernel environment. Keep new proof modules reachable from that entry point. The pinned Lean 4.36.0 checker's per-module mode intermittently exited with signal 11 during import on macOS arm64. Fresh replay succeeded for both `SafeVote.Reconcile` and the complete library. The cause of the import crash remains undetermined.
 
-The [independent replay](independent-kernel.md) covers all 3,081 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 77 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
+The [independent replay](independent-kernel.md) covers all 3,097 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 83 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
 
 The hash proof ends at a human transcription of FIPS 180-4. `make proofs` replays the nine vendored SHA-256 modules under the project toolchain. The ElectionGuard tests check the [five-guardian parameter hash](protocol-review.md#electionguard--what-the-verifier-can-establish) and compare both context hashes with [independent Python HMAC calculations](../tests/research_vectors.py) for manifests up to 65,536 bytes. Context success identifies consistent data even if the entire input was fabricated. The remote model treats credentials as opaque test handles and assumes authorization, a complete log and its order. An issuer creating extra credentials or a host hiding a final submission lies outside its guarantee. [SHA-256 provenance](../third_party/README.md#sha-256-used-by-the-executable) · [Research models](development.md#research-models)
 
@@ -181,7 +181,8 @@ bytes `4i` through `4i + 3` form word `7 − i` for each of the eight words.
 scalar’s numerical value. Under the same `PowerContract`, `assemble_power`
 recovers Lean’s group power for every reduced base and canonical scalar.
 
-The draft’s second ciphertext component is a product of two powers.
+The draft uses a product of two powers for the second ciphertext
+component and for each of the two group elements in every proof branch.
 [`ScalarProduct.product_fits`](../SafeVote/Profile/ScalarProduct.lean)
 proves that the full product of two residues below `p` fits in 256
 32-bit words. For reduced bases and canonical scalars, including zero,
@@ -313,14 +314,20 @@ does not establish hash collision resistance or uniqueness after reduction.
 
 ### Fixed-width integer scalars
 
-The integer suite stores each encryption nonce and honest proof blinder as
-a [`Scalar256`](../SafeVote/Profile/Scalar256.lean). Its only data field holds
-32 big-endian bytes. Lean proves the width and the bound below `q`. The
+The integer draft stores encryption nonces, proof blinders, candidate
+pairs and transcript challenges as [`Scalar256`](../SafeVote/Profile/Scalar256.lean)
+values. Each scalar’s only data field holds 32 big-endian bytes. Lean proves the width and the bound below `q`. The
 function `val` decodes the bytes when a caller needs a natural number.
 `ofNat_val` proves the round trip for inputs below `q`. The zero test ORs
 all 32 bytes together. `isZero_iff` proves it detects exactly zero, and
 `select_val` proves that a one-bit mask selects the first scalar for one
 and the second for zero.
+
+[`selectEq_eq`](../SafeVote/Profile/ScalarSelect.lean) proves that comparing
+two 64-bit indices and masking all 32 bytes gives exactly the first scalar
+when the indices match and the second otherwise. [Tests](../tests/ScalarSelect.lean)
+compare the complete encodings at every differing bit position, unsigned
+boundaries and seeded inputs.
 
 Since `q = 2²⁵⁶ − 189`, adding 189 to a 32-byte SHA-256 digest carries out
 of the top byte exactly when the digest is at least `q`. A mask selects
@@ -356,7 +363,10 @@ draw. [Vectors](../tests/Format2Nonce.lean) test both suites.
 
 [ContestRandomness.prepare](../SafeVote/Format2/ContestRandomness.lean)
 checks the number of columns and scalar derivations against caller budgets.
-Each column costs `2 + 2B` derivations. A required limit proof adds `1 + 2L`.
+Both suites derive a challenge and response for every public branch,
+including the honest position. For a column bounded by `B`, the encryption
+nonce, blinder and `B + 1` pairs cost `4 + 2B` derivations. A required limit
+proof reuses the aggregate nonce and adds `3 + 2L` derivations for limit `L`.
 It rejects text ciphertexts pending a slot map. The payload floor can rule
 out impossible sizes but cannot certify the final encoded length.
 
@@ -365,10 +375,8 @@ from zero and keeping every partial sum in 32 bytes. Intermediate sums
 may be zero. The final sum must be nonzero even without a limit proof.
 `aggregate_eq_reference` proves agreement with summing the natural numbers,
 reducing once and refusing zero in either suite. `aggregate_ok` gives the
-value and positivity of each accepted sum. The simulated challenge and
-response values in `Profile.Response` are still natural numbers. These
-proofs leave seed generation, context authentication and side channels
-outside their scope.
+value and positivity of each accepted sum. These proofs leave seed
+generation, context authentication and side channels outside their scope.
 
 `Draw.prover_ready` establishes the range prover's input conditions for a
 group of the same order. `Draw.prover_accepted` additionally assumes the
@@ -452,18 +460,30 @@ The caller supplies the verified group key, ballot context and contest shape.
   The key enters through the context chain.
 - [`Scalar256.ofMark_val`](../SafeVote/Profile/ScalarMark.lean) proves that
   encoding a mark below 2⁶⁴ as 24 zero bytes followed by two big-endian
-  32-bit words preserves its value. The public bound selects this encoding.
+  32-bit words preserves its value. Each prepared draw proves that the
+  mark fits this encoding.
   [`Scalar256.powerProduct_eq`](../SafeVote/Profile/ScalarPower.lean)
   expands the Lean definition of the second component into its two powers
   and modular product. `liftedDraw_eq` proves equality with the suite’s
   lifted encryption of the same mark with the same nonce.
-- `honestResponse_eq` proves that for a challenge `c < q`, the response is
-  exactly `(c, (witness − c × nonce) mod q)`. The multiplication and
-  subtraction use [fixed-width scalars](#fixed-width-integer-scalars).
-  `prove_eq_reference` proves equality with the entire ordered result of
-  `int4096.limitProveWith` for every prepared draw and the same challenge
-  function. [Tests](../tests/ContestProof.lean) compare the response lists
-  at every honest branch of a sample selection and aggregate proof.
+- [`SimulationScan.simulated_eq`](../SafeVote/Format2/SimulationScan.lean)
+  proves that removing the candidate at the mark leaves exactly the
+  reference prover’s simulation labels in order. This removal is for
+  comparison only. The draft scans the full list twice. `scan_eq` proves
+  that masking each pair replaces exactly the marked position.
+- [`proveFixed`](../SafeVote/Format2/ProofAssembly.lean) first substitutes
+  `(0, witness)`. This gives the honest commitment and contributes zero
+  to the challenge sum. `Scope.fixedChallenge_val` proves that reducing
+  the SHA-256 digest directly into a scalar gives the existing transcript
+  challenge. Subtracting the sum modulo `q` gives `c`. The second scan
+  substitutes `(c, (witness − c × nonce) mod q)` into the original list.
+  Only then are the completed pairs decoded into `Profile.Response` values.
+- `proveFixed_eq_reference` establishes the ordered result for matching
+  challenges and a lifted ciphertext. `prove_eq_reference` applies it to
+  every prepared integer draw and the draft challenge, giving exactly
+  the response list returned by `int4096.limitProveWith`. [Tests](../tests/ContestProof.lean)
+  compare every honest position in sample selection and aggregate proofs,
+  including challenge sums that exercise carry and modular borrow.
 - `prove_accepted` uses that equality and the member-key hypothesis to
   prove acceptance under the draft challenge. `ContestRandomness.prepare_fields`
   preserves the supplied mark order. `prepare_product` connects the summed
@@ -502,7 +522,7 @@ The caller supplies the verified group key, ballot context and contest shape.
   text slots.
 - [`sealPart_exists`](../SafeVote/Format2/ContestProof.lean) proves the
   construction step. Given a supported integer shape within the budget
-  of 16,384 derivations, a nonidentity member key, valid marks and
+  of 16,640 derivations, a nonidentity member key, valid marks and
   [`SafeDraws`](../SafeVote/Format2/ContestRandomness.lean), the prover
   produces an encoded part within 16 MiB. The proof bounds the actual
   ciphertext and response arrays, including their CBOR framing. It does
@@ -1587,10 +1607,18 @@ The reader supports English, flat units, unaffiliated candidates and
 measures with ordinary marks, sum tally, plurality counting, draft checks,
 automatic or reviewed acceptance and hybrid credentials. It refuses unsupported
 profiles, including presets, other languages, parties, ranked
-contests and write-ins. In addition to the 16 MiB bound, this profile
+contests and write-ins. In addition to the 16 MiB bound, the generic reader
 allows 262,144 CBOR nodes, 1,024 contests, 65,536 style–contest pairs and a
 maximum of 99 witnesses and 64 guardians. It refuses impossible
-minimum part sizes and sums derivation costs across the entire style. It checks maxColumns across a style.
+minimum part sizes and checks both column and derivation totals across the entire style.
+
+The shared recorder and verifier allow 256 contests per definition and
+2,048 binary columns per style. [`binary_style_cost`](../SafeVote/Format2/ContestRandomness.lean)
+bounds the work by eight derivations per column plus one per contest.
+A contest with `C` columns costs `6C` for its columns and at most `2C + 1`
+for its limit. This gives a ceiling of 16,640 derivations. The
+[definition test](../tests/Authorities.lean) reaches it with 256 contests
+of eight options and a limit of seven, then checks refusal one draw below it.
 
 `Checked.verify` selects the style by the roll leaf, checks its unit and
 roll size, derives the official keys and policy and calls the locked log

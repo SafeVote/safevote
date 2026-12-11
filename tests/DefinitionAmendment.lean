@@ -28,7 +28,7 @@ def main : IO Unit := do
   let entry (i : Nat) := do unwrap (LogEntry.decode ⟨16,Log.maxEntryBytes⟩ (← get i))
   let pin ← digest (← get 1)
   let code ← digest (← get 2)
-  let d ← unwrap (Definition.read ⟨256,1024,2048,3,0,16384⟩ .test pin (← get 0))
+  let d ← unwrap (Definition.read {Definition.profileCaps with roll := 3} .test pin (← get 0))
   let a := d.election.authorities
   let e ← entry 5
   let raw ← get 6

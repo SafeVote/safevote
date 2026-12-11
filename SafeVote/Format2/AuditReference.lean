@@ -61,7 +61,7 @@ private def project (x : Input) (headers : List LogEntry) (handle : Digest) :
 
 def Input.forHandle (x : Input) := project x x.headers
 
-def work : ContestRandomness.Budget := ⟨2048, 16384⟩
+def work : ContestRandomness.Budget := ContestRandomness.profileBudget
 
 def selected (changes : List Roll.Change) (leaf : Roll.Leaf) :=
   changes.filter fun change => change.handle == leaf.handle

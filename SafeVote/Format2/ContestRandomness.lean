@@ -1,3 +1,4 @@
+import SafeVote.Format2.SimulationScan
 import SafeVote.Format2.Nonce
 import SafeVote.Format2.BallotPart
 import SafeVote.Profile.ScalarAdd
@@ -22,11 +23,34 @@ structure Budget where
 def needsLimit (shape : ContestShape) : Bool :=
   !shape.ranked && shape.votesAllowed < shape.columns * shape.bound
 
-/-- One encryption and one witness per column plus two scalar draws per
-    simulated branch. A limit proof reuses the sum of encryption nonces. -/
+/-- Each column needs an encryption nonce, a blinder and one scalar pair
+    for each of the B + 1 public branches, including the honest one.
+    A limit proof reuses the sum of encryption nonces. -/
 def cost (shape : ContestShape) : Nat :=
-  shape.columns * (2 + 2 * shape.bound) +
-    if needsLimit shape then 1 + 2 * shape.votesAllowed else 0
+  shape.columns * (4 + 2 * shape.bound) +
+    if needsLimit shape then 3 + 2 * shape.votesAllowed else 0
+
+/-- In a binary contest with C columns, the columns cost 6C and a required
+    limit costs at most 3 + 2(C - 1). Sum across the whole style. -/
+theorem binary_style_cost (shapes : List ContestShape)
+    (binary : ∀ s ∈ shapes, s.bound = 1) :
+    (shapes.map cost).sum ≤ 8 * (shapes.map ContestShape.columns).sum + shapes.length := by
+  induction shapes with
+  | nil => simp
+  | cons s ss ih =>
+    have rest := ih (fun t ht => binary t (List.mem_cons_of_mem _ ht))
+    have single : cost s ≤ 8 * s.columns + 1 := by
+      simp only [cost, needsLimit, binary s (by simp), Nat.mul_one]
+      split
+      · rename_i h
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        omega
+      · omega
+    simp only [List.map_cons, List.sum_cons, List.length_cons]
+    omega
+
+/-- The audited binary profile allows 2,048 columns across 256 contests. -/
+def profileBudget : Budget := ⟨2048, 8 * 2048 + 256⟩
 
 /-- Even without framing, identifiers or text, a part must fit the 16 MiB
     wire cap. This lower bound does not replace checking the actual encoding. -/
@@ -35,19 +59,36 @@ def payloadFloor (s : Suite) (shape : ContestShape) : Nat :=
   shape.columns * (2 * s.spec.eltBytes.toNat + proofBytes shape.bound) +
     if needsLimit shape then proofBytes shape.votesAllowed else 0
 
-/-- Exact argument shape of `Profile.Suite.limitProve`, including the
-    honest branch position and only the simulated responses. -/
+/-- One pair of scalar candidates per public branch. The prover masks in
+    the actual answer at the mark after computing the transcript. -/
 structure Draw (s : Suite) (bound : Nat) where
   nonce : Scalar s
   mark : Nat
   witness : Scalar s
-  sims : List Profile.Response
+  raw : List (Scalar s × Scalar s)
+  fits : bound < 2^64
   bound_lt : bound < s.order
   mark_le : mark ≤ bound
   nonce_pos : 0 < nonce.val
   positive : 0 < witness.val
-  count : sims.length = bound
-  valid : ∀ r ∈ sims, r.c < s.order ∧ r.v < s.order
+  rawCount : raw.length = bound + 1
+
+/-- Compact specification for the generic range prover. The integer draft
+    instead scans the entire raw list for both commitments and responses. -/
+def Draw.sims {s : Suite} {bound : Nat} (d : Draw s bound) : List Profile.Response :=
+  (d.raw.take d.mark ++ d.raw.drop (d.mark + 1)).map fun r => ⟨r.1.val, r.2.val⟩
+
+theorem Draw.count {s : Suite} {bound : Nat} (d : Draw s bound) :
+    d.sims.length = bound := by
+  simp only [sims, List.length_map, List.length_append, List.length_take, List.length_drop, d.rawCount]
+  have := d.mark_le
+  omega
+
+theorem Draw.valid {s : Suite} {bound : Nat} (d : Draw s bound) :
+    ∀ r ∈ d.sims, r.c < s.order ∧ r.v < s.order := by
+  intro r hr
+  obtain ⟨pair, _, rfl⟩ := List.mem_map.mp hr
+  exact ⟨pair.1.property, pair.2.property⟩
 
 /-- Every draw clears all randomness checks in the existing range prover
     for any group with the same order. This is not a proof of the challenge. -/
@@ -107,7 +148,7 @@ theorem simulatedIndex_fits {shape : ContestShape} {budget : Budget} {i mark : N
     (cols : 0 < shape.columns) (work : cost shape ≤ budget.maxDerivations.toNat)
     (hi : i < shape.bound) :
     (simulatedIndex mark i).toUInt64.toNat = simulatedIndex mark i := by
-  have floor := Nat.mul_le_mul_right (2 + 2 * shape.bound) cols
+  have floor := Nat.mul_le_mul_right (4 + 2 * shape.bound) cols
   have small := budget.maxDerivations.toNat_lt
   have le := (simulatedIndex_ok (mark := mark) hi).1
   unfold cost at work
@@ -122,28 +163,24 @@ private def Purpose.blinder : Purpose → Use
   | .limit => .limU
 
 private def simulation (s : Suite) (ctx : Context) (purpose : Purpose) (t : UInt64) :
-    Profile.Response :=
+    Scalar s × Scalar s :=
   let (c, v) := match purpose with
     | .selection j => (Use.selC j t, Use.selV j t)
     | .limit => (Use.limC t, Use.limV t)
-  ⟨(derive s ctx c).val, (derive s ctx v).val⟩
+  (derive s ctx c, derive s ctx v)
 
 private theorem nonzero_iff {s : Suite} (x : Scalar s) : x.isZero ≠ true ↔ 0 < x.val :=
   (not_congr (Scalar.isZero_iff x)).trans Nat.pos_iff_ne_zero.symm
 
 private def draw (s : Suite) (ctx : Context) (purpose : Purpose)
     (bound mark : Nat) (nonce : Scalar s) : Option (Draw s bound) :=
-  if h : bound < s.order ∧ mark ≤ bound ∧ nonce.isZero ≠ true then
+  if h : bound < s.order ∧ mark ≤ bound ∧ nonce.isZero ≠ true ∧ bound < 2^64 then
     match ok : prepare? s ctx purpose.blinder with
     | none => none
     | some witness =>
-      let sims := (List.range bound).map fun i =>
-        simulation s ctx purpose (simulatedIndex mark i).toUInt64
-      some ⟨nonce, mark, witness, sims, h.1, h.2.1, (nonzero_iff nonce).mp h.2.2,
-        (prepare_iff.mp ok).2 (by cases purpose <;> rfl), by simp [sims], by
-          intro r hr
-          obtain ⟨i, _, rfl⟩ := List.mem_map.mp hr
-          cases purpose <;> exact ⟨(derive _ _ _).property, (derive _ _ _).property⟩⟩
+      let raw := SimulationScan.publicPairs (simulation s ctx purpose) bound
+      some ⟨nonce, mark, witness, raw, h.2.2.2, h.1, h.2.1, (nonzero_iff nonce).mp h.2.2.1,
+        (prepare_iff.mp ok).2 (by cases purpose <;> rfl), by simp [raw, SimulationScan.publicPairs]⟩
   else none
 
 /-- Keep every intermediate integer-suite sum at 32 bytes. Only the final
@@ -363,7 +400,7 @@ structure Fits (s : ContestShape) (b : Budget) : Prop where
   within : s.columns ≤ b.maxColumns.toNat
   votesFit : s.votesAllowed < 2^64
   work : cost s ≤ b.maxDerivations.toNat
-  cap : b.maxDerivations.toNat ≤ 16384
+  cap : b.maxDerivations.toNat ≤ profileBudget.maxDerivations.toNat
 
 /-- Exact exceptional draws refused by the local preparation policy. -/
 structure SafeDraws (ctx : Context) (shape : ContestShape) : Prop where
@@ -377,8 +414,8 @@ variable {s : ContestShape} {b : Budget}
 
 theorem Fits.bounded (f : Fits s b) : s.bound < 2^64 ∧
     s.columns ≤ 8192 ∧ payloadFloor .int4096 s ≤ BallotPart.maxBytes := by
-  have cap := Nat.le_trans f.work f.cap
-  have small := Nat.le_mul_of_pos_left (2 + 2 * s.bound) f.cols
+  have cap : cost s ≤ 16640 := Nat.le_trans f.work f.cap
+  have small := Nat.le_mul_of_pos_left (4 + 2 * s.bound) f.cols
   unfold cost at cap
   change _ ∧ _ ∧ s.columns * (2 * 512 + 2 * (s.bound + 1) * 32) +
     (if needsLimit s then 2 * (s.votesAllowed + 1) * 32 else 0) ≤ 16 * 1024 * 1024
@@ -394,7 +431,7 @@ private theorem make_draw {ctx : Context} {p : Purpose} {bound mark : Nat}
     prepare_iff.mpr ⟨rfl, fun _ => blind⟩
   unfold draw
   rw [dite_eq_left (And.intro (Nat.lt_of_lt_of_le fits order)
-    ⟨valid, (nonzero_iff nonce).mpr positive⟩)]
+    ⟨valid, (nonzero_iff nonce).mpr positive, fits⟩)]
   split
   · rename_i miss
     exact nomatch nonzero.symm.trans miss

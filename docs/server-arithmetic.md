@@ -56,9 +56,10 @@ admission journal.
   product. The [product theorem](../SafeVote/Profile/ScalarProduct.lean)
   depends on the numerical contracts for all three operations.
   The native and portable builds still decode exponents
-  for Lean’s `Nat.powMod`. The [prover](../SafeVote/Format2/ContestProof.lean)
-  still splits simulated answers at the secret mark. Check that path, the
-  group results and their memory use on each target.
+  for Lean’s `Nat.powMod`. The [integer prover](../SafeVote/Format2/ProofAssembly.lean)
+  computes commitments at every public position and masks in the honest
+  response. Review the compiled selection, group arithmetic and cleanup on
+  each target. Native exponentiation still needs a private implementation.
 
 ## Runtime evidence and backend limits
 

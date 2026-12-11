@@ -219,7 +219,7 @@ private def repeated (n : UInt8) : Digest :=
 private def city : ContestShape := ⟨.of "city", 3, 2, 3, false, 0⟩
 private def park : ContestShape := ⟨.of "park", 2, 1, 1, false, 0⟩
 private def west : BallotStyle := ⟨.of "west", [city, park], by decide⟩
-private def cap : ContestRandomness.Budget := ⟨5,36⟩
+private def cap : ContestRandomness.Budget := ⟨5,50⟩
 private def policy : Policy := ⟨[.of "voter-hybrid"], []⟩
 
 private def unhex (s : String) : IO Bytes := do

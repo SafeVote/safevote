@@ -17,6 +17,11 @@ structure Caps where
   writeInBytes : Nat
   derivations : Nat
 
+/-- Apply the same binary style budget in the definition reader and ballot checks. -/
+def profileCaps : Caps :=
+  ⟨256, 1024, ContestRandomness.profileBudget.maxColumns.toNat, 4294967295, 0,
+    ContestRandomness.profileBudget.maxDerivations.toNat⟩
+
 inductive Mode where
   | test | live
 

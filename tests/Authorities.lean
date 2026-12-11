@@ -175,7 +175,25 @@ private def rowTests (pin : Digest) (raw : Bytes) : IO Unit := do
     failWith (scan [extension, row name false 1]) "encoding.shape"
     failWith (scan [row name true 2]) "encoding.shape"
 
+-- 256 contests with 8 binary options and a limit of 7 attain the bound.
+private def fullStyle : IO Unit := do
+  let ids := (List.range 256).map fun i => "c" ++ toString i
+  let options := (List.range 8).map fun i => "o" ++ toString i
+  let contests := ids.map fun id => match race id 7 with
+    | .array xs => Value.array (xs.set 9 (.array (options.map choice)))
+    | other => other
+  let content := ids.map fun id => Value.array [.text id, .array (options.map Value.text)]
+  let display := Value.array [.text "all", .array [.text "ward"], .array [], .array [.text "en"],
+    .array content, .array []]
+  let policy := settings.set 11 (.array [.uint 256, .uint 8, .uint 2048, .uint 500, .uint 0])
+  let raw := Cbor.encode (.array (((fields.set 8 (.array contests)).set 9 (.array [display])).set
+    11 (.array policy)))
+  let read := fun limit => Definition.read limit .test (ContestProof.digest raw) raw
+  let .ok _ := read Definition.profileCaps | throw (IO.userError "full binary style refused")
+  failWith (read {Definition.profileCaps with derivations := 16639}) "limits.exceeded"
+
 def run : IO Unit := do
+  fullStyle
   historyTests
   let raw := Cbor.encode (.array fields)
   let pin := ContestProof.digest raw
@@ -220,9 +238,9 @@ def run : IO Unit := do
   failWith (Definition.read caps .test (ContestProof.digest (raw.push 0)) (raw.push 0))
     "encoding.trailing"
   for small in [{caps with contests := 3}, {caps with options := 7}, {caps with columns := 11},
-      {caps with roll := 499}, {caps with derivations := 10}, {caps with derivations := 18}] do
+      {caps with roll := 499}, {caps with derivations := 16}, {caps with derivations := 28}] do
     failWith (Definition.parse small .test (.array fields)) "limits.exceeded"
-  let .ok _ := Definition.parse {caps with derivations := 19} .test (.array fields)
+  let .ok _ := Definition.parse {caps with derivations := 29} .test (.array fields)
     | throw (IO.userError "exact derivation budget refused")
   let .array block := authorityValue | throw (IO.userError "fixture shape")
   changed 10 (.array (block.set 3 (.array [.array (List.replicate 100 (.array [])), .uint 1])))

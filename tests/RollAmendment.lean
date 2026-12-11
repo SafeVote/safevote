@@ -955,7 +955,7 @@ def main : IO Unit := do
     RollFixtures.pathHex.map raw⟩
   let m ← unwrap (Roll.checkPath ctx.units ctx.history.rollHeadDigest path)
   let r ← unwrap (Roll.resolveMember ctx m (p.forHandle m.leaf.handle))
-  let budget : ContestRandomness.Budget := ⟨5,36⟩
+  let budget : ContestRandomness.Budget := ⟨5,50⟩
   let draft ← unwrap (DraftBallot.prepare r.request.snapshot budget ⟨zeros 32, by decide⟩ [[0,1,2]])
   let header ← unwrap (DraftBallot.withSignature draft (raw RollSignedFixtures.signatureHex))
   let wire := BallotHeader.codec.encode header

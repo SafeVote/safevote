@@ -264,7 +264,7 @@ end SafeVote.Format2.RollSignedFixtures
 private def city : ContestShape := ⟨.of "city", 3, 2, 3, false, 0⟩
 private def park : ContestShape := ⟨.of "park", 2, 1, 1, false, 0⟩
 private def west : BallotStyle := ⟨.of "west", [city, park], by decide⟩
-private def cap : ContestRandomness.Budget := ⟨5,36⟩
+private def cap : ContestRandomness.Budget := ⟨5,50⟩
 
 private def checkBallot : IO Unit := do
   let raw ← unhex RollSignedFixtures.headHex

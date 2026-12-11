@@ -14,7 +14,7 @@ private def ballot : Snapshot :=
   ⟨SuiteSpec.int4096, 1, repeated 2, 0, power g 7, west,
     ⟨repeated 2, repeated 3, repeated 4, 42, west.id⟩⟩
 private def seed : Nonce.Seed := ⟨zeros 32, by decide⟩
-private def budget : ContestRandomness.Budget := ⟨5, 36⟩
+private def budget : ContestRandomness.Budget := ⟨5, 50⟩
 private def marks := [[0,1,2], [0,1]]
 
 private def signingInputHex : String := String.join [
@@ -72,7 +72,7 @@ def main : IO Unit := do
   refused (checkParts ballot budget {h with handle := repeated 0} parts) "ballot.handle"
   let amended := {ballot with state := 1, binding := {ballot.binding with amendment := repeated 5}}
   refused (checkParts amended budget {h with state := 1} parts) "proof.selection"
-  for cap in [ContestRandomness.Budget.mk 4 36, ⟨5, 35⟩] do
+  for cap in [ContestRandomness.Budget.mk 4 50, ⟨5, 49⟩] do
     refused (prepare ballot cap seed marks) "limits.exceeded"
     refused (checkParts ballot cap h parts) "limits.exceeded"
   for bad in [marks.take 1, marks ++ marks] do

@@ -119,10 +119,11 @@ host programs only. For physical native measurements, implement these steps.
 
 Before using real keys, review the compiled private path independently of
 speed. Follow [nonce derivation](../SafeVote/Format2/Nonce.lean) through
-fixed-width integer reduction and conversion back to Lean naturals,
-[encryption](../SafeVote/Profile/Suite/Encryption.lean) of zero and nonzero
-marks, and [proof construction](../SafeVote/Profile/Suite/Limit.lean), which splits
-the simulated responses at the secret mark.
+fixed-width integer reduction, [encryption](../SafeVote/Format2/ContestProof.lean)
+of zero and nonzero marks, and [proof construction](../SafeVote/Format2/ProofAssembly.lean).
+The integer prover visits every branch twice. Native [group powers](../SafeVote/Profile/ScalarPower.lean)
+still decode secret exponents into Lean natural numbers. In Wasm the
+adapter receives the fixed-width bytes directly.
 Check secret-dependent branches, indexing, allocation, scalar arithmetic
 and cleanup across Swift or JNI copies, Lean and the
 [power adapter](../wasm/benchmark-hacl.c), including errors and cancellation.

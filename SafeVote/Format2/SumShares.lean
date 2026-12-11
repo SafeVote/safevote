@@ -213,8 +213,8 @@ private def search (bound : Nat) (weights : List Nat) (columns : List Cipher)
 
 /-- Operator path for a single authenticated group. The caller pins the
     ceremony, the closed aggregate and group membership as for `verify`.
-    Check each share before searching. The work cap covers 64 registrations
-    and 16384 derivations per ballot (at least two per candidate per column).
+    Check each share before searching. The separate search cap of 524,288
+    candidates covers 64 registrations and 2,048 binary columns.
     The ordinary verifier has no such search cap and takes no search step. -/
 def recover (code canvassRoot : Digest) (shape : ContestShape) (groupIndex : Nat)
     (keys : ElectionContext.Keys) (threshold ballots : Nat) (columns : List Cipher)
@@ -224,7 +224,7 @@ def recover (code canvassRoot : Digest) (shape : ContestShape) (groupIndex : Nat
   | .error e => throw e
   | .ok l =>
     let bound := ballots * shape.bound
-    unless shape.columns * (bound + 1) ≤ 64 * (16384 / 2) do throw "limits.exceeded"
+    unless shape.columns * (bound + 1) ≤ 524288 do throw "limits.exceeded"
     match ho : openings code canvassRoot shape groupIndex keys columns shares with
     | .error e => throw e
     | .ok o =>

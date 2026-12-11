@@ -333,7 +333,7 @@ axiom and does not import an F* proof into Lean.
 
 #### Private draft powers
 
-The integer draft keeps nonces and honest blinders in
+The integer draft keeps nonces, blinders, challenges and response candidates in
 [32-byte scalars](assurance.md#fixed-width-integer-scalars).
 [`Scalar256.power` and `powerProduct`](../SafeVote/Profile/ScalarPower.lean)
 borrow one or two base and scalar pairs. Native and portable Wasm builds
@@ -345,17 +345,21 @@ shapes first, then packs each exponent into eight words without measuring
 its bit length.
 
 The [prover](../SafeVote/Format2/ContestProof.lean) uses a single power for
-the first ciphertext component and for each honest branch commitment.
-For the second component, `powerProduct` computes
-`(key^nonce × g^mark) mod p` inside the adapter. Both factors and their
-full product stay in fixed-width buffers. Only the reduced component
-returns to Lean as a natural number.
+the first ciphertext component. For the second, `powerProduct` computes
+`(key^nonce × g^mark) mod p` inside the adapter. Every prepared draw
+uses the padded 64-bit mark encoding. Both factors and
+their full product stay in fixed-width buffers. Only the reduced group
+element returns to Lean as a natural number.
 
-The public contest bound selects the padded 64-bit mark encoding for
-supported ballots. The mark still determines where the prover splits the
-simulated response list. Completed group elements and proof responses
-still use Lean natural numbers. [The equivalence proofs](assurance.md#integer-contest-proofs)
-establish the arithmetic and response order.
+[Proof assembly](../SafeVote/Format2/ProofAssembly.lean) uses two such
+products at every branch, including the honest one. The public bound
+determines the candidate labels and both scans visit every position.
+The mark supplies a mask for each pair. The first scan substitutes
+`(0, witness)` for the commitment calculation. The prover computes the
+transcript challenge and response in 32-byte scalars. The second scan
+inserts the completed response. The [equivalence proofs](assurance.md#integer-contest-proofs)
+establish the same ordered responses as the generic prover. Mark checks,
+group elements and the final response list still use Lean natural numbers.
 
 The [probe](../wasm/test-hacl.c) compares the compiled adapter to Lean
 at every base and exponent word position. It cubes sparse bases and
