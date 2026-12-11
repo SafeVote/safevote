@@ -23,6 +23,7 @@ assert.deepEqual(Object.keys(verifier).toSorted(), [
   "assessObserverHistory",
   "checkPending",
   "checkPendingPair",
+  "verifyObserverApproval",
 ]);
 const { pin, code, submission, review, presentation, evidence, changedEvidence } = draftFixture();
 const { size, root } = readPresentation(presentation);
