@@ -8,19 +8,20 @@ module signerProvisioning {
   type State = {
     // outside: "" unprovisioned, "planned" reserves this scope, "unused"
     // names the authenticated empty checkpoint, then the revision-zero
-    // identity. The outside decision never rolls back.
+    // identity. Only the rollback control can lose the outside decision.
     outside: str, gate: str, requested: bool,
-    // An empty checkpoint is an authenticated SQLite file with zero rows.
+    // An authenticated empty checkpoint has a custodian ID but no signer anchor.
     // A shell is a signer file without a committed revision-zero row.
     checkpoint: str, signer: str, candidate: str, phase: str, loaded: str,
     event: str,
-    // First committed local checkpoint identity. Observation only.
-    first: str,
+    // Observation only. Remember the first two outside claims independently
+    // of the first local anchor: a claim may survive without a local commit.
+    claims: List[str], first: str,
   }
   var s: State
   action init = s' = {
     outside: "", gate: "active", requested: false, checkpoint: "", signer: "",
-    candidate: "", phase: "", loaded: "", event: "init", first: "",
+    candidate: "", phase: "", loaded: "", event: "init", claims: [], first: "",
   }
   pure def identity(id: str): bool = id == "A" or id == "B"
   val current = s.gate == "active"
@@ -53,10 +54,13 @@ module signerProvisioning {
       else refused
   // Consume the independent decision before checkpoint.change(null, rev0).
   // This CAS, the checkpoint commit and the local signer commit are separate.
+  def remember(id: str): List[str] =
+    if (s.claims.length() < 2) s.claims.append(id) else s.claims
   action claim = all {
     s.phase == "opened",
     s' = if (authorized and s.outside == "unused")
-      { ...s, outside: s.candidate, phase: "claimed", event: "claim" } else refused,
+      { ...s, outside: s.candidate, phase: "claimed", claims: remember(s.candidate), event: "claim" }
+      else refused,
   }
   action anchor(weak: str): bool = all {
     s.phase == "claimed" or (s.phase == "opened" and
@@ -72,7 +76,7 @@ module signerProvisioning {
   }
   action claimLate = all {
     authorized, s.outside == "unused", identity(s.signer), s.signer == s.checkpoint,
-    s' = { ...s, outside: s.signer, event: "late" },
+    s' = { ...s, outside: s.signer, claims: remember(s.signer), event: "late" },
   }
 
   // Reopen an intact pair only. A role request can predate a reopen but
@@ -102,21 +106,32 @@ module signerProvisioning {
       else { ...stopped, checkpoint: which, event: "restore" },
   }
 
+  // Weak control only. After the local pair has been restored to its
+  // pre-issue state, restore the authority's genuine old unused decision too.
+  // No request, credential substitution or bypass of a normal check is needed.
+  action restoreAuthority = all {
+    authorized, empty, identity(s.outside),
+    s' = { ...stopped, outside: "unused", event: "authorityRestore" },
+  }
+
   action attempt(weak: str): bool = any {
     authorize, createCheckpoint, confirmEmpty, begin("A",weak == "empty"), begin("B",weak == "empty"),
     claim, anchor(weak), commit, all { weak == "late", claimLate },
     publish(weak == "cached"), request, admit(weak == "cached"),
     crash, withdraw("fenced"), withdraw("unavailable"), withdraw("wrongScope"),
-    restore("both"), restore("signer"), restore(""), restore("foreign"),
+    restore("both"), restore("signer"), restore(""), restore("empty"), restore("foreign"),
+    all { weak == "rollback", restoreAuthority },
   }
   action step = attempt("")
   action stepEmpty = attempt("empty")
   action stepLate = attempt("late")
   action stepCached = attempt("cached")
+  action stepRollback = attempt("rollback")
 
   invariant neverIssued = s.event == "begin" implies s.outside == "unused" and s.checkpoint == "empty"
   invariant beforeRequest = Set("authorize","checkpoint","confirm","begin","claim","anchor").contains(s.event)
     implies not(s.requested)
+  invariant singleClaim = s.claims.length() <= 1
   invariant claimFirst = s.event == "anchor" implies s.outside == s.checkpoint
   invariant sameIdentity = s.first == "" or
     ((identity(s.checkpoint) implies s.checkpoint == s.first) and
@@ -128,6 +143,8 @@ module signerProvisioning {
   invariant requestFirst = s.event == "admit" implies s.requested
 
   observation reusedEmpty = s.event == "begin" and s.outside == "A" and s.candidate == "B"
+  observation unanchoredRival = s.event == "claim" and s.claims == ["A","B"] and
+    s.first == "" and s.checkpoint == "empty"
   observation secondIdentity = s.event == "anchor" and s.first == "A" and s.checkpoint == "B"
   observation lateDecision = s.event == "commit" and s.outside == "unused"
   observation revokedPublication = s.event == "publish" and s.gate == "fenced"
@@ -153,6 +170,7 @@ module signerProvisioning {
     .expect(s.event == "refused" and s.signer == "shell")
   run claimCrashTest = claimed.then(crash).then(restore("signer")).then(begin("B",false))
     .expect(s.event == "refused" and s.outside == "A" and s.checkpoint == "empty")
+    .then(begin("A",false)).expect(s.event == "refused" and s.first == "" and s.claims == ["A"])
   run splitTest = anchored.then(crash).then(publish(false)).expect(s.event == "refused")
     .then(begin("B",false)).expect(s.event == "refused" and s.checkpoint == "A")
   run intactTest = requested.then(crash).then(publish(false)).then(admit(false))
@@ -164,6 +182,15 @@ module signerProvisioning {
   run wrongFileTest = prepared.then(restore("foreign")).then(begin("A",false)).expect(s.event == "refused")
   run rollbackTest = installed.then(restore("both")).then(begin("B",false))
     .expect(s.event == "refused" and s.outside == "A")
+  run checkpointRollbackTest = installed.then(restore("empty")).then(publish(false))
+    .expect(s.event == "refused" and s.signer == "A" and not(s.requested))
+    .then(restore("signer")).then(begin("B",false))
+    .expect(s.event == "refused" and s.claims == ["A"])
+  run authorityRollbackTest = claimed.then(crash).then(restore("signer"))
+    .then(begin("B",false)).expect(s.event == "refused")
+    .then(restoreAuthority).then(begin("B",false)).then(claim).expect(unanchoredRival)
+  run wholeRollbackTest = installed.then(restore("both")).then(restoreAuthority)
+    .then(begin("B",false)).then(claim).then(anchor("")).expect(secondIdentity)
   run priorRequestTest = requested.then(restore("both")).then(begin("B",true)).expect(s.event == "refused")
   run unavailableTest = prepared.then(crash).then(withdraw("unavailable")).then(begin("A",false))
     .expect(s.event == "refused")

@@ -155,6 +155,7 @@ const prefixAckSafety = [
 const provisioningSafety = [
   "neverIssued",
   "beforeRequest",
+  "singleClaim",
   "claimFirst",
   "sameIdentity",
   "activeWriter",
@@ -311,6 +312,13 @@ const relations: Relation[] = [
     step: "stepCached",
     holds: without(provisioningSafety, "activeWriter"),
     reaches: ["revokedPublication", "revokedUse"],
+    enumerate: ["signerProvisioning"],
+  },
+  {
+    file: "signer-provisioning",
+    step: "stepRollback",
+    holds: without(provisioningSafety, "singleClaim", "sameIdentity"),
+    reaches: ["unanchoredRival", "secondIdentity"],
     enumerate: ["signerProvisioning"],
   },
   {

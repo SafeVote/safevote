@@ -191,7 +191,10 @@ three durable copies after fencing the canvass signer. The [process test](../tes
 uses a real witness store with simulated authorization. It interrupts seven
 commits and starts two issuers together. Run these tests with
 `make retention-test`. The [Quint model](../specs/README.md#provisioning-a-signer-before-its-first-request)
-describes the assumptions.
+checks a single grant even if the process stops before the first
+local write. In the control run, restoring the custodian’s unused decision
+as well allows another grant. Keep that decision outside the local backup
+and verify its freshness before resuming.
 
 The role fence and issuance decisions share a transaction lock. The separate
 reservation authority is checked at each boundary. Its withdrawal and the
