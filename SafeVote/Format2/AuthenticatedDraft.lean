@@ -146,4 +146,33 @@ theorem Authorized.positions (a : Authorized v handle credentialBody)
   exact ⟨beq_iff_eq.mp (Profile.Checked.require_ok.mp tag), beq_iff_eq.mp (Profile.Checked.require_ok.mp credential),
     (BallotPart.checkStyle_ok style).1.trans a.styled, a.request.state_eq, a.consecutive, a.admitted⟩
 
+/-- Equal proof input at the same amendment index of two authenticated
+    histories binds the keys of their replayed ceremonies, up to a collision
+    in the named context inputs. The signed roots need not agree. -/
+theorem Authorized.proof_input_fixes_ceremony_key
+    {pin' code' : Digest} {y : AdmissionWire.Input}
+    {w : AdmissionReport.Checked .test pin' code' y false} {other : Digest} {body : Bytes}
+    (a : Authorized v handle credentialBody) (b : Authorized w other body)
+    {ix iy : Cbor.Token} {px py : ContestProof.Purpose} {c d : Cipher}
+    {n m : UInt64} {r t : List Bytes}
+    (index : (DefinitionTimeline.amendmentIds x.rules.entries).length =
+      (DefinitionTimeline.amendmentIds y.rules.entries).length)
+    (bound : (Cbor.encode a.request.binding.fields).size < 2^64)
+    (hc : c.a < p ∧ c.b < p) (hd : d.a < p ∧ d.b < p)
+    (size : (Cbor.encode ((a.request.scope ix px).fields c n r)).size < 2^64)
+    (same : (a.request.scope ix px).input c n r = (b.request.scope iy py).input d m t) :
+    DefinitionTimeline.Pins pin code x.rules x.rows v.timeline ∧
+    DefinitionTimeline.Pins pin' code' y.rules y.rows w.timeline ∧
+    Ceremony.replay v.timeline.start.checked ⟨256,256⟩ x.rows x.rules.ceremony = .ok v.timeline.ceremony ∧
+    Ceremony.replay w.timeline.start.checked ⟨256,256⟩ y.rows y.rules.ceremony = .ok w.timeline.ceremony ∧
+    (v.timeline.ceremony.keys.joint = w.timeline.ceremony.keys.joint ∨
+      Log.CollideIn a.request.inputs b.request.inputs) := by
+  refine ⟨DefinitionTimeline.verifyRows_pins v.replayed, DefinitionTimeline.verifyRows_pins w.replayed,
+    (DefinitionTimeline.replay_facts v.replayed).2.2.1, (DefinitionTimeline.replay_facts w.replayed).2.2.1,
+    BallotContext.proof_input_fixes_key (x := a.request) (y := b.request) ?_ bound hc hd size same⟩
+  apply UInt64.toNat_inj.mp
+  rw [a.request.state_eq, b.request.state_eq]
+  change v.timeline.view.ids.length = w.timeline.view.ids.length
+  rwa [v.trace.consumed.2.2.2.2, w.trace.consumed.2.2.2.2]
+
 end SafeVote.Format2.AuthenticatedDraft

@@ -1,4 +1,5 @@
 import SafeVote.Profile.Int4096
+import SafeVote.Profile.Suite.ExactContest
 
 /-! Executable tests of the suite checks with the 4096-bit group. All keys,
 nonces and proof coins are fixed public test values. These are algebra tests,
@@ -65,6 +66,36 @@ private def contests : IO Unit := do
   expect "aggregate with first component one"
     (accepts [a, opposite] (← prove context 2 0 1))
 
+-- This context is for the synthetic exact-mark rule only. Even the
+-- negative fixtures have valid option proofs and know the aggregate nonce.
+private def exactMarks : IO Unit := do
+  let challenge := int4096.defaultRangeChallenge "test/exact-marks".toUTF8
+  let makeProof := fun (options : List (Selection Nat)) (required : Nat) => do
+    let original := int4096.product (options.map (·.ct))
+    let .ok proof := int4096.limitProveWith (fun k _ _ => challenge k original required)
+      key 0 10 0 37 [] | throw (IO.userError "zero proof fixture failed")
+    pure proof
+  let a ← option "a" 2 1
+  let b ← option "b" 3 0
+  let c ← option "c" 5 1
+  let accepts := int4096.exactContestOK key challenge
+  let correct ← makeProof [a, b, c] 2
+  expect "exactly two" (accepts 2 [a, b, c] correct)
+  expect "too few options for exact count" (!accepts 4 [a, b, c] correct)
+  expect "nonmember key for exact rule" (!int4096.exactContestOK 0 challenge 2 [a, b, c] correct)
+  expect "changed exact count" (!accepts 1 [a, b, c] correct)
+  let skipA ← option "a" 2 0
+  let skipC ← option "c" 5 0
+  let markedB ← option "b" 3 1
+  for (actual, options) in [(0, [skipA, b, skipC]), (1, [a, b, skipC]), (3, [a, markedB, c])] do
+    expect s!"exactly two refuses {actual}" (!accepts 2 options (← makeProof options 2))
+    expect s!"honest exact {actual}" (accepts actual options (← makeProof options actual))
+    if actual < 2 then
+      expect s!"ordinary limit permits {actual}" (int4096.contestOK key context 2 options
+        (← prove context 2 10 actual))
+  expect "exact rule checks every bit" (!accepts 2 [a, {b with proof := c.proof}, c] correct)
+  expect "exact rule checks aggregate proof length" (!accepts 2 [a, b, c] (correct ++ correct))
+
 private def shares : IO Unit := do
   -- f(x) = 7 + 3x + 2x². Evaluate it independently of shareKey and use two
   -- different three-of-five quorums to open two columns at the turnout bounds.
@@ -93,5 +124,6 @@ private def shares : IO Unit := do
 def main : IO Unit := do
   limits
   contests
+  exactMarks
   shares
   IO.println "Suite limit, contest and threshold checks passed"

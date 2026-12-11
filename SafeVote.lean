@@ -8,6 +8,7 @@ import SafeVote.Remote
 import SafeVote.Profile.FixedBase
 import SafeVote.Profile.Comb
 import SafeVote.Profile.Int4096
+import SafeVote.Profile.Suite.ExactContest
 import SafeVote.Profile.Prime
 import SafeVote.Profile.Parameters
 import SafeVote.Profile.FixedWords
