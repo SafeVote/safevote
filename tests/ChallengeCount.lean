@@ -1,4 +1,4 @@
-import SafeVote.Format2.ChallengeCount
+import SafeVote.Format2.OracleExperiment
 
 open SafeVote SafeVote.Format2 SafeVote.Profile ChallengeCount
 
@@ -55,3 +55,30 @@ example : adaptiveHit nextTarget [fixed 32 188, fixed 32 0] = true ∧
 
 example : freshProbability 2 (adaptiveHit nextTarget) ≤ 4 / (2^256 : Nat) :=
   adaptive_probability 2 nextTarget _ (fun _ _ h => h)
+
+-- Using a longer query at each first assignment lets us test a cache lookup
+-- after a second query and a collision between the two distinct inputs.
+private def longer (past : List Bytes) := zeros past.length
+
+private theorem shorter {past : List Bytes} {x : Bytes}
+    (m : x ∈ (oracleEntries longer past).map Prod.fst) : x.size < past.length := by
+  induction past with
+  | nil => cases m
+  | cons d ds ih =>
+    rcases List.mem_cons.mp m with rfl | mem
+    · simp [longer, zeros, ByteArray.size]
+    · exact Nat.lt_trans (ih mem) (Nat.lt_succ_self _)
+
+private def schedule : FirstQueries := ⟨longer, fun ds mem => by
+  have bad := shorter mem
+  simp [longer, zeros, ByteArray.size] at bad⟩
+
+example (first second : Bytes) : oracle schedule [second,first] (longer []) = some first :=
+  oracle_preserves schedule (oracle_first schedule [] first) second
+
+example (d : Bytes) (key : Nat) : OracleBad key schedule [d,d] := by
+  refine .inr ⟨longer [], longer [d], d, ?_, oracle_preserves schedule (oracle_first schedule [] d) d,
+    oracle_first schedule [d] d⟩
+  intro h
+  have sizes := congrArg ByteArray.size h
+  simp [longer, zeros, ByteArray.size] at sizes
