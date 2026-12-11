@@ -11,16 +11,13 @@ namespace SafeVote.Format2.CountKey
 open Profile
 
 def enrolled (a : Authorities.Block) (expected : Digest) : Bool :=
-  Close.threshold a "canvass" == 1 &&
-    ((Close.recordKeys a "canvass")[RecordCommand.signerIndex.toNat]?).any
-      (fun key => sha key == expected.val)
+  RecordCommand.enrolled a "canvass" expected
 
 theorem enrolled_iff (a : Authorities.Block) (expected : Digest) :
     enrolled a expected = true ↔ Close.threshold a "canvass" = 1 ∧
       ∃ key, (Close.recordKeys a "canvass")[RecordCommand.signerIndex.toNat]? = some key ∧
-        sha key = expected.val := by
-  unfold enrolled
-  cases (Close.recordKeys a "canvass")[RecordCommand.signerIndex.toNat]? <;> simp
+        sha key = expected.val :=
+  RecordCommand.enrolled_iff a "canvass" expected
 
 /-- For a checked count row signed at the producer's index, the key whose
     signature the count quorum verified has the independently supplied digest. -/

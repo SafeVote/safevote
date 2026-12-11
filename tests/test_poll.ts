@@ -95,6 +95,8 @@ for (const name of [
   "close-dispatch.ts",
   "count-stream.ts",
   "count-signer-client.ts",
+  "count-signer-checkpoint.ts",
+  "voting-signer.ts",
   "recorder-close.ts",
 ])
   assert(lstatSync(join(root, "remote/format2", name)).isFile());
@@ -315,6 +317,9 @@ try {
   const prefixPath = join(folder, "prefix.sqlite");
   const reservationPath = join(folder, "reservation.sqlite");
   const closePath = join(folder, "close.sqlite");
+  const signerFiles = ["voting-signer.sqlite", "voting-checkpoint.sqlite"].map((file) =>
+    join(folder, file),
+  );
   const prefixFile = lstatSync(prefixPath);
   assert(prefixFile.isFile() && prefixFile.size > 0);
   if (process.platform !== "win32") assert.equal(prefixFile.mode & 0o077, 0);
@@ -351,7 +356,12 @@ try {
       if (!frozen) {
         assert.equal(authority.closeBinding(), null);
         assert(!existsSync(closePath));
+        for (const path of signerFiles) assert(!existsSync(path));
         return;
+      }
+      for (const path of signerFiles) {
+        const file = lstatSync(path);
+        assert(file.isFile() && file.size > 0 && !(file.mode & 0o077));
       }
       const ledger = openSqliteCloseCustody(closePath, pins, authority);
       try {

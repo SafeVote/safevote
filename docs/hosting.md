@@ -4,13 +4,15 @@
 
 **Current Format 2 rehearsal.** The [PostgreSQL store](../deploy/postgres/format2.ts) shares the [recording coordinator](../remote/format2/coordinator.ts) and [close journal](spec/tally-wire.md#resume-a-frozen-election) with SQLite. Run `make hosted-format2-test` with a local PostgreSQL server toolchain. The test uses a disposable, socket-only cluster. It exercises signed intake and reissue, process exits, rollback, competing writers, tenant separation, freeze and a zero-turnout count across reconnects. The [browser rehearsal](../deploy/postgres/test-format2-browser.ts) also records a populated election in PostgreSQL. The developer page uses a loopback session and simulated signers. After shutdown a new connection replays the signed close and tally without keys. Native Lean verifies that the second receipt counted and the first was superseded. The two-site poll accepts signed returns at a separate voter origin. The organizer site can authorize credential changes and closing through two distinct Better Auth accounts.
 
-**Keep the private poll directory.** With either SQLite or PostgreSQL as the primary, the [supervisor](../scripts/dev/poll-recording.ts) uses guarded custody. It keeps three SQLite files under `build/reviews/<id>/private/`. They serve different purposes.
+**Keep the private poll directory.** With either SQLite or PostgreSQL as the primary, the [supervisor](../scripts/dev/poll-recording.ts) uses guarded custody. It keeps the recorder and voting signer files under `build/reviews/<id>/private/`. They serve different purposes.
 
 | File | What survives a voter-site restart |
 | --- | --- |
 | `prefix.sqlite` | Witnessed history, the freeze marker after closing and the [highest observed second](#retaining-the-clock) for scheduled polls |
 | `reservation.sqlite` | The authorized writer, exact pending request or its absence, freeze progress and the binding to the close ledger |
 | `close.sqlite` | The verified replies and acknowledgements used to resume closing and counting. The host first creates it after freeze. |
+| `voting-signer.sqlite` | The pending voting-close operation or its saved, verified signature. |
+| `voting-checkpoint.sqlite` | The signer identity and state required for [safe recovery](recovery.md#voting-signature-rehearsal). |
 
 The primary pins the reservation journal’s identity. Matching signed histories alone cannot rule out a pending request. The [retention adapter](../remote/format2/retained-store.ts) checks history before signing and waits for the saved copy before acknowledging a vote. A [voter-site restart](organizer.md#restart-the-voter-site-during-a-poll) reuses existing files. Stop if a required file is missing or the copies disagree. Never seed a replacement from the primary. This rehearsal keeps the files and signing devices on one host, so they can still fail together.
 

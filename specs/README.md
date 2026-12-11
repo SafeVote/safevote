@@ -28,6 +28,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [guarded-freeze.qnt](guarded-freeze.qnt) | [Extending custody through freeze](#extending-custody-through-freeze) to the first permitted close-signing request | One writer, one freeze target and at most one new ballot. The independent journal and retained copy survive a primary restore. |
 | [close-binding.qnt](close-binding.qnt) | [Binding one close ledger](#binding-one-close-ledger) to a frozen recorder before signing | One writer and two competing ledger identities at the same frozen head. The independent authority survives primary rollback. |
 | [guarded-close.qnt](guarded-close.qnt) | [Choosing a voting close response](#choosing-a-voting-close-response) after an acknowledged freeze | One writer, one signer call at a time and two valid randomized replies. The model stops at the derived canvass request. |
+| [voting-signer.qnt](voting-signer.qnt) | [Recovering a voting close signature](#recovering-a-voting-close-signature) before the recorder saves it | One writer generation, one key operation and an independent signer checkpoint. |
 | [guarded-canvass.qnt](guarded-canvass.qnt) | [Releasing a verified close](#releasing-a-verified-close) after canvass and witness acknowledgment | One election, either voting winner and two valid replies per downstream request. |
 | [guarded-tally.qnt](guarded-tally.qnt) | [Signing a complete count batch](#signing-a-complete-count-batch) and witnessing the tally | One verified close, an external guardian response, two ordered count rows and competing signatures for the first. |
 | [count-signer-fence.qnt](count-signer-fence.qnt) | [Fencing an independent count signer](#fencing-an-independent-count-signer) through a crash or writer change | One fixed election and request, one signing slot and a trusted outside checkpoint. |
@@ -54,6 +55,7 @@ Each file describes its assumptions. The models include the following failures.
 | guardedFreeze | A reservation can win the race to freeze. Either independent store can become unavailable. The writer can be fenced or lose its transaction, and an older primary can return at the same head. |
 | closeBinding | A rival ledger can be offered, a writer can lose its transaction or be fenced, and a same-head backup can lack the binding before or after acknowledgment. |
 | guardedClose | A writer can stop after a request, a signature or a write. The primary can lose a row or hold a different valid response. An outage, a fence or a missing freeze can interrupt the signer. |
+| votingSigner | A writer can lose authority between the grant, the key call and the reply. A crash can lose the signature before the signer saves it or lose the reply before the recorder saves it. |
 | guardedCanvass | A competing response can win while a signer is working. A retry can lose its local verification result or discover an acknowledged row missing from the primary. |
 | guardedTally | A writer can be fenced during a callback. Two callers can sign the same row. A restart can interrupt either append or the replacement of both saved rows by their complete batch. |
 | countSignerFence | The writer can lose authority after its request was sent. The signer can lose contact or crash before retaining a result, and a restore can shorten the local prefix at the same serial or roll all local state back together. |
@@ -252,6 +254,23 @@ The model starts after an acknowledged freeze. The first journal stage, `freeze`
 
 Run `node specs/check.ts guarded-close` for thirteen scenarios and simulation, then `node specs/check.ts verify guarded-close` for four relations and five [expected violations](#expected-violations). The model assumes serialized authority writes, an effective fence and an independent check of response validity. The two valid signatures and an invalid reply stand in for actual cryptography. It ends before canvass signing and makes no claim about key custody, progress or rollback of the authority itself.
 
+### Recovering a voting close signature
+
+What if the key holder signs but the recorder never saves the reply? The [signer model](voting-signer.qnt) starts when the recorder’s close ledger is waiting for the exact voting request. It distinguishes two kinds of restart.
+
+- If the [signer](../remote/format2/voting-signer.ts) saved the verified row and its independent checkpoint, an authorized retry returns those same bytes. The recorder can then save the row without another key call.
+- If the signer only saved a pending grant, it cannot tell whether the key was used. Even a crash before the first key call blocks another grant. A missing or invalid signature also leaves the operation unresolved.
+
+The signer rechecks the writer before using the key and before returning a row. If the writer loses authority during the call, the signer retains a valid row and withholds it. The recorder also checks authority before accepting a delayed reply. Once its ledger has the row, signer replay stops.
+
+| Invariants | What the check requires |
+| --- | --- |
+| `currentWriter`, `exactStage` | The writer is active at each grant, call, release and recorder commit. Signer use requires matching local and checkpoint state while the ledger still needs the row. |
+| `durableGrant`, `unresolvedStops`, `atMostOneKeyCall` | A durable grant precedes the key call. An abandoned grant stays blocked. Even a retry producing identical bytes must never invoke the key twice. |
+| `retainedFirst` | The returned row and the recorder’s saved row each match the signer’s checkpointed winner. |
+
+Run `node specs/check.ts voting-signer` for fifteen scenarios and a seeded simulation, then `node specs/check.ts verify voting-signer` for four relations and five [expected violations](#expected-violations). The model fixes the signer identity, writer generation, journal identities, pins, frozen history, head, mode and voting statement. It assumes a surviving independent checkpoint and close ledger. It abstracts cryptographic checks and makes no claim about promotion, progress after an unresolved grant or recovery after loss of both signer copies.
+
 ### Releasing a verified close
 
 Suppose a canvass signer returns row `A`, but another caller has already saved a valid row `B`. The witness must see the checkpoint built with `B`. The [canvass model](guarded-canvass.qnt) checks this handoff in [finalization](../remote/format2/finalize.ts) through the return of the verified close.
@@ -427,7 +446,7 @@ Seven further invariants describe the state each honest witness preserves. Toget
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-The 22 files define 175 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
+The 23 files define 191 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
 
 ### Simulated
 
@@ -444,9 +463,10 @@ Random walks from a fixed seed. None violated an invariant.
 | `admissionWindow` | `step` | 1000 | 30 | 7 |
 | `clockRetention` | `step` | 1000 | 30 | 6 |
 | `reservationJournal` | `step` | 1000 | 30 | 6 |
-| `guardedFreeze` | `step` | 1000 | 30 | 8 |
+| `guardedFreeze` | `step` | 1000 | 30 | 9 |
 | `closeBinding` | `step` | 1000 | 30 | 6 |
 | `guardedClose` | `step` | 1000 | 30 | 7 |
+| `votingSigner` | `step` | 1000 | 40 | 6 |
 | `guardedCanvass` | `step` | 1000 | 30 | 6 |
 | `guardedTally` | `step` | 1000 | 40 | 7 |
 | `countSignerFence` | `step` | 1000 | 40 | 5 |
@@ -496,6 +516,10 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `guardedClose` | `stepNoIntent` | 419 | All except `exactIntent` |
 | `guardedClose` | `stepTrustReply` | 430 | All except `verifiedWinner` |
 | `guardedClose` | `stepHeadOnly` | 378 | All except `linkedCanvass` |
+| `votingSigner` | `step` | 238 | All 6 |
+| `votingSigner` | `stepRetry` | 638 | All except `unresolvedStops` and `atMostOneKeyCall` |
+| `votingSigner` | `stepCached` | 244 | All except `currentWriter` |
+| `votingSigner` | `stepEarly` | 320 | All except `retainedFirst` and `unresolvedStops` |
 | `guardedCanvass` | `step` | 829 | All 6 |
 | `guardedCanvass` | `stepRival` | 839 | All except `exactRequest` |
 | `guardedCanvass` | `stepCached` | 889 | All except `revalidated` |
@@ -563,6 +587,9 @@ These are searched for, and the check fails if one is not found.
 | Signers require the exact durable request | `stepNoIntent` of guardedClose | `missingIntent` releases a request before it is saved. `rivalRelease` releases a different request despite an existing intent. |
 | The authority validates a reply before retaining it | `stepTrustReply` of guardedClose | `badWinner` stores an invalid voting response. The subsequent independent check still blocks installation. |
 | Advancement compares the full acknowledged response | `stepHeadOnly` of guardedClose | `lostWinner` advances after primary rollback. `substitutedWinner` advances with a different valid signature in the primary. |
+| Stop on an unresolved grant | `stepRetry` of votingSigner | `reopenedGrant` admits a retry after a crash before key use. `doubleIssue` invokes the key twice after losing an unsaved result. |
+| Recheck the writer before key use and release | `stepCached` of votingSigner | `fencedCall` invokes the key after withdrawal. `fencedReply` returns the saved signature to the withdrawn writer. |
+| Retain the response before returning it | `stepEarly` of votingSigner | `unretainedReply` hands the recorder a row while the independent checkpoint still shows only a pending grant. |
 | Bind downstream requests to the winning rows | `stepRival` of guardedCanvass | `wrongVotingRow` asks for a canvass signature on the losing voting row. `wrongCanvassRow` asks the witness to cover the losing canvass row. |
 | Recheck the exact winner | `stepCached` of guardedCanvass | `lostRace` installs a different winner using the local candidate’s check. `uncheckedRetry` installs a response after restart without checking it again. |
 | Confirm every acknowledged predecessor | `stepSkip` of guardedCanvass | `absentCanvass` sends a witness request after the primary loses its acknowledged canvass row. |
@@ -617,7 +644,7 @@ node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 64 exhaustive checks and 55 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 68 exhaustive checks and 60 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
 
 The [exhaustive workflow](../.github/workflows/models.yml) assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 

@@ -95,7 +95,14 @@ export async function runPoll(options: Options): Promise<void> {
         const change = handover(access, directory, roles, options.recent, roleTerminal(prompt));
         for (const role of ["registrar", "operator"] as const)
           if (!bound.active(role)) console.log("Access remains revoked for " + role + ".");
-        const recording = await openPollRecording(folder, pins, history, options.backend, !!port);
+        const recording = await openPollRecording(
+          folder,
+          pins,
+          history,
+          options.backend,
+          !!port,
+          election.votingKeyDigest,
+        );
         try {
           const { store } = recording;
           const witness = async (note: Buffer) => operators.witness(note);

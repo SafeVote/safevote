@@ -11,7 +11,8 @@ import { openPollRecording } from "../scripts/dev/poll-recording.ts";
 import { sqlitePollBackend } from "../scripts/dev/sqlite-poll.ts";
 import { scheduledElection } from "./recording-window.ts";
 
-const { pins, history, operators, reissue, replacement } = await scheduledElection();
+const { pins, history, operators, reissue, replacement, votingKeyDigest } =
+  await scheduledElection();
 const key = replacement.credential;
 const folder = mkdtempSync(join(tmpdir(), "sv-poll-recording-"));
 const primary = join(folder, "primary.sqlite");
@@ -20,7 +21,8 @@ const ledger = join(folder, "close.sqlite");
 const mismatch = { message: "custody-mismatch" };
 let now = 150;
 const backend = sqlitePollBackend(primary, () => now);
-const open = (restart = true) => openPollRecording(folder, pins, history, backend, restart);
+const open = (restart = true) =>
+  openPollRecording(folder, pins, history, backend, restart, votingKeyDigest);
 
 function unexpected(): never {
   assert.fail("unexpected signature request");
@@ -149,6 +151,22 @@ try {
     }
   });
 
+  const signing = [
+    join(folder, "voting-signer.sqlite"),
+    join(folder, "voting-checkpoint.sqlite"),
+  ] as const;
+  for (const missing of [[signing[0]], [signing[1]], signing]) {
+    for (const path of missing) {
+      renameSync(path, path + ".missing");
+    }
+    await assert.rejects(open(), { code: "ENOENT" });
+    for (const path of missing) {
+      assert(!existsSync(path));
+      renameSync(path + ".missing", path);
+    }
+  }
+  const wrong = votingKeyDigest === "0".repeat(64) ? "1".repeat(64) : "0".repeat(64);
+  await assert.rejects(openPollRecording(folder, pins, history, backend, true, wrong));
   for (const path of [primary, ledger]) copyFileSync(path, path + ".earlier");
   const restart = await open();
   let outcome;

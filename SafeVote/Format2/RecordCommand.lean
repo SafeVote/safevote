@@ -15,6 +15,19 @@ inductive Op where
 /-- The local attach operation produces exactly one signature at this zero-based index. -/
 def signerIndex : UInt64 := 0
 
+/-- The local producer fills exactly one signature slot. The authority block
+    comes from the verified election definition, never from the signing port. -/
+def enrolled (a : Authorities.Block) (kind : String) (expected : Digest) : Bool :=
+  Close.threshold a kind == 1 &&
+    ((Close.recordKeys a kind)[signerIndex.toNat]?).any (fun key => sha key == expected.val)
+
+theorem enrolled_iff (a : Authorities.Block) (kind : String) (expected : Digest) :
+    enrolled a kind expected = true ↔ Close.threshold a kind = 1 ∧
+      ∃ key, (Close.recordKeys a kind)[signerIndex.toNat]? = some key ∧
+        sha key = expected.val := by
+  unfold enrolled
+  cases (Close.recordKeys a kind)[signerIndex.toNat]? <;> simp
+
 def maxBytes := 12 + 2 * TallyWire.maxBytes + Log.maxEntryBytes
 
 private def parse (op : Op) : Reader (Bytes × Bytes × Bytes) := do

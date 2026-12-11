@@ -96,6 +96,14 @@ const prefixAckSafety = [
   "ackHashes",
   "ackPhase",
 ];
+const votingSignerSafety = [
+  "currentWriter",
+  "exactStage",
+  "durableGrant",
+  "unresolvedStops",
+  "retainedFirst",
+  "atMostOneKeyCall",
+];
 const signerSafety = [
   "currentOnUse",
   "authorizedDispatch",
@@ -157,6 +165,34 @@ const reservationSafety = [
   "acknowledgedReply",
 ];
 const relations: Relation[] = [
+  {
+    file: "voting-signer",
+    step: "step",
+    holds: votingSignerSafety,
+    simulate: ["votingSigner", 1000, 40],
+    enumerate: ["votingSigner"],
+  },
+  {
+    file: "voting-signer",
+    step: "stepRetry",
+    holds: without(votingSignerSafety, "unresolvedStops", "atMostOneKeyCall"),
+    reaches: ["reopenedGrant", "doubleIssue"],
+    enumerate: ["votingSigner"],
+  },
+  {
+    file: "voting-signer",
+    step: "stepCached",
+    holds: without(votingSignerSafety, "currentWriter"),
+    reaches: ["fencedCall", "fencedReply"],
+    enumerate: ["votingSigner"],
+  },
+  {
+    file: "voting-signer",
+    step: "stepEarly",
+    holds: without(votingSignerSafety, "retainedFirst", "unresolvedStops"),
+    reaches: ["unretainedReply"],
+    enumerate: ["votingSigner"],
+  },
   {
     file: "frozen-count-handoff",
     step: "step",
@@ -683,6 +719,7 @@ const tests = [
   ["guarded-canvass", "guardedCanvass"],
   ["close-binding", "closeBinding"],
   ["guarded-close", "guardedClose"],
+  ["voting-signer", "votingSigner"],
   ["guarded-freeze", "guardedFreeze"],
   ["reservation-journal", "reservationJournal"],
   ["guardian-exchange", "guardianExchange"],
@@ -725,6 +762,7 @@ const groups: [string[], string[], string[]] = [
   [
     "witness",
     "guarded-canvass",
+    "voting-signer",
     "guarded-freeze",
     "reservation-journal",
     "freeze",

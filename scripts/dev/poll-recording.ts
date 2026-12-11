@@ -1,7 +1,9 @@
-// The supervisor keeps these three journals outside the recording backend.
+// The supervisor keeps the custody journals and signer state outside the recording backend.
 // Reopening a stopped poll never reconstructs one copy from another.
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
+import { openCountSignerCheckpoint } from "../../remote/format2/count-signer-checkpoint.ts";
+import { openVotingSigner } from "../../remote/format2/voting-signer.ts";
 import type { RecordingStore } from "../../remote/format2/coordinator.ts";
 import type { CustodyBinding } from "../../remote/format2/custody-dispatch.ts";
 import type { Operators, Outcome } from "../../remote/format2/operator.ts";
@@ -20,6 +22,10 @@ export interface PollBackend {
   reopen(pins: Pins, binding: CustodyBinding): Promise<RecordingStore>;
 }
 
+function exists(file: string) {
+  return !!lstatSync(file, { throwIfNoEntry: false });
+}
+
 interface PollRecording {
   store: RecordingStore;
   finish(head: Head, operators: Operators): Promise<Outcome>;
@@ -32,6 +38,7 @@ export async function openPollRecording(
   history: Buffer,
   backend: PollBackend,
   restart: boolean,
+  votingKeyDigest: string,
 ): Promise<PollRecording> {
   const trusted = Object.freeze({ ...pins });
   const { writer } = backend;
@@ -75,15 +82,71 @@ export async function openPollRecording(
     const { bindClose, prepareTally } = store;
     if (!bindClose || !prepareTally) throw Error("custody-unsupported");
 
+    const signerPath = join(folder, "voting-signer.sqlite");
+    const checkpointPath = join(folder, "voting-checkpoint.sqlite");
+    // Both files predate the first voting request. Once a request exists
+    // even loss of both files together must stop a retry before dispatch.
+    async function withSigner<T>(
+      frozen: Head & { history: Buffer },
+      book: SQLiteCloseCustody,
+      key: Operators["voting"],
+      run: (sign: Operators["voting"]) => Promise<T>,
+      provision: boolean,
+    ): Promise<T> {
+      const create =
+        provision && !book.snapshot().voting && !exists(signerPath) && !exists(checkpointPath);
+      const checkpoint = openCountSignerCheckpoint(checkpointPath, create);
+      try {
+        const signer = await openVotingSigner(
+          signerPath,
+          checkpoint,
+          {
+            authority,
+            ledger: book,
+            writer,
+            pins: trusted,
+            frozen,
+            mode: "rehearsal",
+            keyDigest: votingKeyDigest,
+          },
+          key,
+          create,
+        );
+        try {
+          return await run(signer.sign);
+        } finally {
+          signer.close();
+        }
+      } finally {
+        checkpoint.close();
+      }
+    }
+
     let ledger: SQLiteCloseCustody | undefined;
     const pin = authority.closeBinding();
-    if (pin || lstatSync(path, { throwIfNoEntry: false })) {
+    if (pin || exists(path)) {
       ledger = own(openSqliteCloseCustody(path, trusted, authority));
       if (pin && pin.binding.id !== ledger.id) throw Error("custody-mismatch");
       // An acknowledged binding must still match the primary and every
       // journal row. Before acknowledgment only an empty ledger can exist.
       if (pin?.acknowledged) await bindClose(pin.binding.head, ledger);
       else if (ledger.snapshot().serial !== 0) throw Error("custody-mismatch");
+    }
+
+    if (ledger?.snapshot().voting || exists(signerPath) || exists(checkpointPath)) {
+      if (!ledger || !pin?.acknowledged) throw Error("custody-mismatch");
+      const current = await store.state();
+      if (!current.frozen) throw Error("custody-mismatch");
+      // Validate restart without requesting a signature or creating a file.
+      await withSigner(
+        current,
+        ledger,
+        () => {
+          throw Error("custody-mismatch");
+        },
+        async () => undefined,
+        false,
+      );
     }
 
     return {
@@ -97,11 +160,19 @@ export async function openPollRecording(
         // Only the first explicit finish may provision the ledger. A lost
         // reply retries the same binding, including an interrupted intent.
         if (!ledger) {
-          const create = !authority.closeBinding() && !lstatSync(path, { throwIfNoEntry: false });
+          const create = !authority.closeBinding() && !exists(path);
           ledger = own(openSqliteCloseCustody(path, trusted, authority, create));
         }
         await bindClose(target, ledger);
-        return prepareTally(target, ledger, "rehearsal", { voting, canvass, count, witness });
+        const book = ledger;
+        return withSigner(
+          current,
+          book,
+          voting,
+          (sign) =>
+            prepareTally(target, book, "rehearsal", { voting: sign, canvass, count, witness }),
+          true,
+        );
       },
       close,
     };

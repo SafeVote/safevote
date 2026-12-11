@@ -1,5 +1,6 @@
 // Test election authority. Voter devices supply an already verified roll.
 // No voter signing capability is passed in or returned by this module.
+import { createHash } from "node:crypto";
 import {
   consumeEnrollment,
   requireEnrollmentScope,
@@ -24,6 +25,7 @@ export interface PublicElection {
   readonly primary: PublicAccount;
   readonly second: PublicAccount;
   readonly replacement: PublicAccount;
+  readonly votingKeyDigest: string;
   readonly operators: Operators;
 }
 
@@ -269,6 +271,7 @@ export async function provisionTestElection(
     primary: account(voters[0]),
     second: account(voters[2]),
     replacement: account(voters[3]),
+    votingKeyDigest: createHash("sha256").update(witnessRecord.publicKey).digest("hex"),
     operators: {
       voting: signer(pins, "voting", witnessRecord),
       canvass: signer(pins, "canvass", authority.record),

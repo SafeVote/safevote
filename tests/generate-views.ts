@@ -12,6 +12,7 @@
 // --two-contest and --many-contest N receive four public keys on stdin.
 // --populated-count N is used by the optional one-ballot count benchmark.
 // --count-key-roster 1|2 emits a signed close with two canvass authorities.
+// --voting-key-roster 1|2 emits a witnessed admission and voting-close signatures.
 // node tests/generate-views.ts --witness-quorums > build/witness-quorums.txt
 // node tests/generate-views.ts --scale 16  # optional last argument is a new output directory
 // node tests/generate-views.ts --scale-v2 2  # same workload, lock the second version
@@ -84,8 +85,10 @@ const amendments =
 const scaledRun = options[0] === "--scale" || laterLock;
 const quorums = options.length === 1 && options[0] === "--witness-quorums";
 const keyRoster = options[0] === "--count-key-roster";
-if (keyRoster) assert(options.length === 2 && (options[1] === "1" || options[1] === "2"));
-const scale = quorums || keyRoster ? 1 : scaledRun ? Number(options[1]) : 0;
+const votingRoster = options[0] === "--voting-key-roster";
+if (keyRoster || votingRoster)
+  assert(options.length === 2 && (options[1] === "1" || options[1] === "2"));
+const scale = quorums || keyRoster || votingRoster ? 1 : scaledRun ? Number(options[1]) : 0;
 if (
   scaledRun &&
   !(
@@ -131,7 +134,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -166,12 +169,8 @@ const origin = "log.example/lock",
 
 const panel = [
   { name: witnessName, ...witness },
-  ...(quorums
-    ? [
-        { name: "witness.example/south", ...pair() },
-        { name: "witness.example/west", ...pair() },
-      ]
-    : []),
+  ...(quorums || votingRoster ? [{ name: "witness.example/south", ...pair() }] : []),
+  ...(quorums ? [{ name: "witness.example/west", ...pair() }] : []),
 ];
 
 // Keep revision.txt's public contest and replace every authority. The
@@ -269,7 +268,7 @@ definition[10] = [
     freshLog
       ? [[witnessName, [rowType, freshLog.witnessKey], named(witness.record)]]
       : panel.map((member) => [member.name, ...keys(member)]),
-    quorums ? 2n : 1n,
+    votingRoster ? BigInt(item(options, 1)) : quorums ? 2n : 1n,
   ],
   [
     otherCanvass ? [keys(authority), keys(otherCanvass)] : [keys(authority)],
@@ -1514,6 +1513,51 @@ if (scale) {
     return { signed: ballot(x.id, 1n, part, x.owner, x), part, credential: x.credential };
   });
   const entries = [...ceremony, lock, ...votes.map((x) => x.signed)].map((r) => r.entry);
+  if (votingRoster) {
+    const account = item(scaled, 0);
+    const vote = item(votes, 0);
+    const history = frameAdmissions({
+      rules: {
+        locked: Buffer.from(raw),
+        head: Buffer.from(head),
+        lock: Buffer.from(lock.body),
+        note: Buffer.from(note(entries)),
+        prior: [],
+        entries: entries.map((entry) => Buffer.from(entry)),
+        ceremony: ceremony.map((r) => Buffer.from(r.body)),
+        changes: [],
+      },
+      leaves: [[Buffer.from(account.leaf), Buffer.from(account.credential)]],
+      replacements: [],
+      ballots: [[Buffer.from(vote.signed.body), Buffer.from(vote.credential), [vote.part]]],
+    });
+    // The general verifier accepts a quorum at any increasing set of enrolled
+    // indices. The local producer can only attach one signature at index 0.
+    const projection = ["voting", BigInt(entries.length), treeHash(entries)];
+    const statement = [...projection, []];
+    const message = preimage("id", [hk, "close-row", 1n, statement]);
+    const signatures = panel.map((member, i) => [
+      BigInt(i),
+      member.record.sign(message, Buffer.from("sv2/" + recordType + "/close-row")).sig,
+    ]);
+    const signed = (indices: number[]) => {
+      const body = bytes([...statement, indices.map((i) => item(signatures, i))]);
+      return [bytes(["close-row", 1n, 1n, sha256(message), sha256(body), projection]), body];
+    };
+    await emitFields([
+      pin,
+      hk,
+      history,
+      witness.record.pk,
+      item(panel, 1).record.pk,
+      witness.row.pk,
+      authority.record.pk,
+      ...signed([0]),
+      ...signed([1]),
+      ...signed([0, 1]),
+    ]);
+    process.exit(0);
+  }
   const stream = [
     ...ceremony.flatMap(pairBytes),
     ...pairBytes(lock),

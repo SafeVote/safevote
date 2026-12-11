@@ -21,6 +21,18 @@ export async function prepareVotingClose(pins: Pins, history: Uint8Array): Promi
   return operatorField(pins, "prepare-voting-close", frame(history), "statement", headerLimit);
 }
 
+/** Authenticate the test voting key against the exact frozen history before dispatch. */
+export async function prepareEnrolledVotingClose(
+  pins: Pins,
+  history: Uint8Array,
+  keyDigest: string,
+): Promise<Buffer> {
+  if (typeof keyDigest !== "string" || !/^[a-f0-9]{64}$/.test(keyDigest))
+    throw Error("invalid-pin");
+  const input = Buffer.concat([Buffer.from(keyDigest, "hex"), frame(history)]);
+  return operatorField(pins, "prepare-enrolled-voting-close", input, "statement", headerLimit);
+}
+
 export async function prepareCanvassClose(
   pins: Pins,
   history: Uint8Array,

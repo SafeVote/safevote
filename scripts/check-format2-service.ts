@@ -77,6 +77,7 @@ const allowed = new Map<string, readonly string[]>([
   [
     "remote/format2/setup.ts",
     [
+      "node:crypto",
       "remote/format2/enrollment-proof.ts",
       "remote/format2/checkpoint-ports.ts",
       recording,
@@ -220,8 +221,27 @@ const allowed = new Map<string, readonly string[]>([
       "node:path",
       "remote/format2/prefix.ts",
       "remote/format2/retained-store.ts",
+      "remote/format2/count-signer-checkpoint.ts",
+      "remote/format2/voting-signer.ts",
       reservation,
       ledger,
+    ],
+  ],
+  [
+    "remote/format2/count-signer-checkpoint.ts",
+    ["node:fs", "node:sqlite", "node:url", "remote/sqlite.ts"],
+  ],
+  [
+    "remote/format2/voting-signer.ts",
+    [
+      "node:crypto",
+      "remote/sqlite.ts",
+      "remote/format2/reservation-custody.ts",
+      "remote/format2/count-signer-checkpoint.ts",
+      "remote/format2/close-custody.ts",
+      close,
+      finalize,
+      recording,
     ],
   ],
   [reservation, custodyImports],
