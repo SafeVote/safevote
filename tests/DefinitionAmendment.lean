@@ -72,6 +72,9 @@ def main : IO Unit := do
     "encoding.shape"
   refused (change 4 (.array [.array [.text "statute",.text "bad\nline",.array []]]))
     "encoding.control-char"
+  let reviewer := b.reviewerSig.val
+  refused (change 5 (.array [.bytes b.issuerSig.val,.bytes (reviewer.set! 0 (reviewer[0]! ^^^ 1))]))
+    "amend.signature"
   refused (change 5 (.array [.bytes b.reviewerSig.val,.bytes b.issuerSig.val])) "amend.signature"
   refused (change 5 (.array [.bytes b.issuerSig.val,.bytes (b.reviewerSig.val.extract 0 3405)]))
     "amend.signature"

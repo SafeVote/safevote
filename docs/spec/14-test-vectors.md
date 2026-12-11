@@ -17,6 +17,8 @@ hybrid credential and rejects a signature under the wrong context.
 The [lock fixture](../../tests/fixtures/lock.txt) includes the issuer and reviewer
 record signatures and two successive checkpoints.
 
+The [signed-row coverage table](signed-row-coverage.md) maps the draft registry to the running record checks and their wrong-key and changed-signature controls.
+
 Run `make signed-ballot-test` for the [roll](../../tests/RollEvidence.lean),
 [signed amendment](../../tests/RollAmendment.lean), [ceremony replay](../../tests/Ceremony.lean),
 [closes](../../tests/Lifecycle.lean) and [integer tally](../../tests/Tally.lean).

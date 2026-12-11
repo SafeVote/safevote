@@ -1,6 +1,7 @@
 // Independently signed checkpoints of the same test election. The middle
 // checkpoint has a ready guardian, and the last also has a canvass report.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { parse } from "./helpers.ts";
 import { openingFixture } from "./opening-fixture.ts";
@@ -76,4 +77,7 @@ run(f.full.subarray(0, -1), "invalid-wire");
 run(Buffer.concat([f.full, Buffer.of(0)]), "invalid-wire");
 run(Buffer.alloc(limit), "invalid-wire");
 run(Buffer.alloc(limit + 1), "limits.exceeded");
+execFileSync(process.execPath, ["tests/generate-views.ts", "--opening-signatures"], {
+  stdio: "inherit",
+});
 console.log("Verified witnessed opening reports before readiness, below threshold and at quorum.");

@@ -79,7 +79,9 @@ const revisionRivals =
   displacementCases ||
   guardedRivals ||
   (options.length === 1 && options[0] === "--revision-rivals");
-const witnessedOpening = options.length === 1 && options[0] === "--witnessed-opening";
+const openingSignatures = options.length === 1 && options[0] === "--opening-signatures";
+const witnessedOpening =
+  openingSignatures || (options.length === 1 && options[0] === "--witnessed-opening");
 const laterLock = options[0] === "--scale-v2";
 const disputes =
   options.length === 2 && options[0] === "--restored-amended-tally" && options[1] === "--disputes";
@@ -163,7 +165,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
+  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --opening-signatures, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -517,7 +519,7 @@ if (witnessedOpening) {
   const body = bytes([...statement, [[0n, sig]]]);
   const report = bytes(["zero-report", 1n, 0n, sha256(input), sha256(body), [reportSize]]);
   const entries = [...prior, report, second];
-  await emitFields([
+  const fields = [
     raw,
     pin,
     hk,
@@ -533,7 +535,16 @@ if (witnessedOpening) {
     secondBody,
     note(locked),
     note(prior),
-  ]);
+  ];
+  if (openingSignatures) {
+    const { verifySignatureControls } = await import("./opening-signatures.ts");
+    verifySignatureControls(
+      fields.map((v) => Buffer.from(v)),
+      hd,
+      { row: reviewer.row, record: authority.record },
+      note,
+    );
+  } else await emitFields(fields);
   process.exit(0);
 }
 

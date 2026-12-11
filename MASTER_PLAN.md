@@ -82,6 +82,8 @@ Work in this order when goals compete.
 
 **Connected signing and receipts.** [SHARED-09](docs/open-work.md#shared-09) enforces the [office freshness policy](docs/open-work.md#voter-05) in the opt-in browser and terminal rehearsal. Its [native receipt checker](ui/receipt/README.md#compare-two-witnessed-voting-histories-in-a-terminal) reports each source’s tracker evidence independently. The operator confirms the office fingerprint through a separate channel and supplies a trusted clock.
 
+**Signed rows.** The [signature coverage table](docs/spec/signed-row-coverage.md) records authentic, altered and wrong-signer cases for the 12 supported row types. [SIG-02](docs/open-work.md#sig-02) remains open for the other signed records, off-log replies and platform ES256 assertions.
+
 **Signature encoding.** [SIG-03](docs/open-work.md#sig-03) checks uncompressed and hybrid EC keys, small-order Ed25519 keys and signature points, and the identity of two valid ECDSA signatures for one statement. The native clients and both browser engines use the same acceptance cases.
 
 **Client codecs.** All five client bindings and the browser worker expose the [Lean log-entry decoder](docs/spec/02-encoding.md#reading-a-compact-log-entry-in-a-client). Fourteen shared vectors cover the fields, canonical bytes, refusals and size and nesting limits.

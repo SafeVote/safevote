@@ -68,6 +68,18 @@ def main : IO Unit := do
     let pairs := ss.map fun (i,sig) => Cbor.Value.array [.uint i, .bytes sig]
     let raw := Cbor.encode (.array (Close.statement first.body ++ [.array pairs]))
     Close.verify roster 1 code "voting" prior {voting with bodyDigest := ContestProof.digest raw} raw
+  -- Keep the signed statement and its id fixed. The changed body is
+  -- anchored to its own digest so both roles reach signature verification.
+  for (kind,priorEntries,e,b) in [("voting",prior,voting,first.body),
+      ("canvass",prior ++ [v,r,c,e],← entry k,last.body)] do
+    let [(0,original)] := b.signatures | throw (IO.userError "missing close signature")
+    let altered := original.set! 0 (original[0]! ^^^ 1)
+    let raw := Cbor.encode (.array (Close.statement b ++ [.array [.array [.uint 0,.bytes altered]]]))
+    refused (verify kind priorEntries {e with bodyDigest := ContestProof.digest raw} raw) "close.quorum"
+  let [w] := a.witnesses | throw (IO.userError "expected one witness")
+  let swapped := {a with witnesses := [{w with recordKey := extra.recordKey}],
+                         canvass := [{extra with recordKey := w.recordKey}]}
+  refused (Close.verify swapped 1 code "canvass" (prior ++ [v,r,c,e]) (← entry k) kb) "close.quorum"
   let _ ← unwrap (check two [(0,s),(1,t)])
   refused (check two [(0,s)]) "close.quorum"
   refused (check two [(0,s),(0,s)]) "close.quorum"

@@ -115,7 +115,10 @@ def main : IO Unit := do
       [cells,n,totals,.array []],[cells,n,totals,.array [.array [.uint 1,.array []]]],
       [cells,n,totals,.array [.array [.uint 1,.array [.array [.bytes .empty,.array []]]]]]] do
     refused (replay (packet group [sig])) "encoding.shape"
+  let .array [.uint member,.bytes signature] := sig | throw (IO.userError "missing member signature")
+  let changed := signature.set! 0 (signature[0]! ^^^ 1)
   let group := [cells,n,totals,shares]
+  refused (replay (packet group [.array [.uint member,.bytes changed]])) "row.signature"
   refused (replay (packet group [])) "encoding.shape"
   refused (replay (packet group [sig,sig])) "row.signature"
   refused (replay (packet group [.array [.uint 1,.bytes .empty]])) "row.signature"

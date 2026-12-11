@@ -6,9 +6,10 @@ import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { sha256, treeHash } from "./reference/log.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
+import { fixtureKey } from "./sig/composite.ts";
 import { item, parse } from "./helpers.ts";
 
-const { pin, code, evidence, submission, changedEvidence, review } = draftFixture();
+const { pin, code, evidence, submission, changedEvidence, review, signature } = draftFixture();
 const { view, prefixes } = amendedFixture();
 const args = ["test", pin.toString("hex"), code.toString("hex")];
 const max = 16 * 1024 * 1024;
@@ -85,6 +86,17 @@ const start = submission.indexOf(header);
 assert(digestOffset >= 0 && digestOffset + 32 <= start);
 changedHeader.set(sha256(changedHeader.subarray(start, start + header.length)), digestOffset);
 run(packet(evidence, changedHeader), "ballot.signature");
+
+// A different voter's complete hybrid signature over precisely the same
+// statement and context. Keep the authorized credential and its ID in place.
+const wrong = fixtureKey().sign(review.subarray(36), Buffer.from("sv2/mldsa65-p384/ballot-header"));
+const sigOffset = header.indexOf(signature);
+assert(sigOffset >= 0 && sigOffset + signature.length === header.length);
+assert.equal(wrong.sig.length, signature.length);
+const otherHeader = Buffer.from(submission);
+otherHeader.set(wrong.sig, start + sigOffset);
+otherHeader.set(sha256(otherHeader.subarray(start, start + header.length)), digestOffset);
+run(packet(evidence, otherHeader), "ballot.signature");
 
 run(valid.subarray(0, 3), "invalid-wire");
 run(packet(Buffer.alloc(0), submission), "invalid-wire");

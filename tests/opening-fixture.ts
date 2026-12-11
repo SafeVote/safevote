@@ -22,7 +22,9 @@ function opening(admissions: Buffer, bodies: Buffer[]) {
   ]);
 }
 
-export function openingFixture(): {
+export function openingFixture(
+  fields: Buffer[] = definitionLines("tests/fixtures/witnessed-opening.txt"),
+): {
   pin: Buffer;
   code: Buffer;
   admissions: Buffer;
@@ -37,7 +39,6 @@ export function openingFixture(): {
   swapped: Buffer;
   wrongNote: Buffer;
 } {
-  const fields = definitionLines("tests/fixtures/witnessed-opening.txt");
   assert.equal(fields.length, 29);
   const raw = (i: number) => item(fields, i);
   const entries = fields.slice(8, 18);
