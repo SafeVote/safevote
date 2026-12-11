@@ -152,7 +152,7 @@ The [offline comparison at `b99a5d2`](https://github.com/SafeVote/safevote/actio
 
 On `13eb4d0`, [two clean Linux builds](https://github.com/SafeVote/safevote/actions/runs/48745012985/job/149846392163) and a [separate offline kit replay](https://github.com/SafeVote/safevote/actions/runs/48745012985/job/149855243736) produced identical manifests for all 40 files. Both jobs used Ubuntu 26.04 image `20261129.15.1`. Repeat across different runner images and run the library there.
 
-The library uses `$ORIGIN` to find `libleanshared.so`. The [relocation test](../tests/test_core.py) moves the pair into a fresh directory and verifies a Format 2 ballot disposition through the Python binding without loader search paths. On Linux it also checks the loaded runtime in the new process's memory map. Ship both files in a directory protected against modification.
+The library uses `$ORIGIN` to find `libleanshared.so`. The [relocation test](../tests/test_core.py) moves the pair into a fresh directory and verifies a Format 2 ballot disposition through the Python binding without loader search paths. On macOS and Linux, `dladdr` checks that the relocated host library supplies the verifier entry point and the relocated Lean runtime supplies both `lean_nat_powmod` and `__gmpz_powm`. On Linux the test also checks the new process’s memory map. Ship both files in a directory protected against modification.
 
 ## Not yet reproducible
 
@@ -162,7 +162,7 @@ The library uses `$ORIGIN` to find `libleanshared.so`. The [relocation test](../
 | Intermediate Lean objects and archives across Macs | Lake can record the build machine’s macOS version in these files. They are outside the manifest. Compare the final verifier, host library and runtime on each target platform. |
 | The macOS practice app across machines | The Swift compiler and the macOS SDK come with Xcode and are not pinned. The manifest names both versions. A release signed with a developer identity will differ in its signature. |
 | The [Format 2 poll image](../deploy/container/README.md) | The [separate image comparison](../deploy/container/README.md#compare-clean-image-builds) fixes layer timestamps for two clean exports. The [first matching pair](https://github.com/SafeVote/safevote/actions/runs/48759026385/job/149893855142) predates the [Debian snapshot pins](../deploy/container/README.md#debian-build-packages). Repeat with those pins on independently administered hosts. |
-| The iOS and Android apps | They are not part of the check. |
+| The iOS and Android apps | Both are outside `make reproduce`. A [separate Android comparison](../ui/README.md#compare-two-unsigned-android-builds) checks two unsigned APKs. |
 | A choice of compiler made in the environment | Both builds run in the environment of the shell that started them. `LEAN_CC` or `CC` changes both alike, so the check cannot see it. |
 | File modes and times | The manifest holds content hashes only. |
 | A published, signed manifest | No release publishes one yet, so today the comparison is between two builders. |
@@ -173,7 +173,7 @@ This is the detail behind the entry for builds in the project's list of [open wo
 
 | Work | What is known | Where to start | Size |
 | --- | --- | --- | --- |
-| Check the Linux build | The workflow retains the matching manifest or both differing manifests. No private keys or executables are uploaded. | Check the [reproduction runs](https://github.com/SafeVote/safevote/actions/workflows/reproduce.yml). Compare the web part to a macOS build of the exact same commit. | One run |
+| Check the Linux build | The workflow retains the matching manifest or both differing manifests. No private keys or executables are uploaded. | Check the [reproduction runs](https://github.com/SafeVote/safevote/actions/workflows/reproduce.yml). Repeat the macOS and Linux web comparison on the exact release candidate. | One run |
 | One macOS version in every compiled Lean module | Lake compiles for the macOS version of the build machine. Setting `MACOSX_DEPLOYMENT_TARGET` for the whole build is not the fix: two libraries that come with the Lean toolchain are built for macOS 15, and the linker then reports every object in them. | A compiler option for macOS only in the Lake configuration, which needs the Lean form of the lakefile. | Half a day |
-| Publish a manifest with each release, and sign it | The manifest of `make reproduce` is the file to publish. Nothing signs it or publishes it. | A release job that runs `make reproduce` on the reference platform and attaches `build/reproduce/manifest.json`. | Two days |
+| Publish a manifest with each release, and sign it | The manifest of `make reproduce` is the file to publish. We can already [compare signed builder results](release-kit.md#compare-signed-results-from-two-builders). There is no automated release signature or publication yet. | A release job that runs `make reproduce` on the reference platform and attaches `build/reproduce/manifest.json`. | Two days |
 | A reproducible container image | The base images, comparison builder and Dockerfile frontend are pinned by digest. | Retain the snapshot packages offline and repeat the image comparison on independent hosts. | Several days |

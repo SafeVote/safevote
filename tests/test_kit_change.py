@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import shutil
+import socket
 from pathlib import Path
 import subprocess
 import sys
@@ -21,6 +22,27 @@ from test_kit_manifest import encode, fixture
 DETAILS = dict(rationale="Check the approved history", requirements=["history continuity"],
                risk="A stale checkpoint can hide rollback", compatibility="No wire or storage change",
                tests=["Replay passed"], recovery="Restore the prior build and check the retained head")
+
+
+# Pause each isolated CLI at its actual exclusive create until its peer has
+# also finished verification. The audit hook observes the call without
+# replacing the filesystem operation or changing production code.
+RACE_CLI = """
+import os, runpy, socket, sys
+peer = socket.socket(fileno=int(sys.argv[1]))
+peer.settimeout(30)
+sys.argv = sys.argv[2:]
+
+def rendezvous(event, args):
+    if event == "open" and str(args[0]).endswith(".accepted") and args[2] & os.O_EXCL:
+        peer.sendall(b"!")
+        if peer.recv(1) != b"!":
+            raise RuntimeError("examiner peer disconnected")
+        print("both examiners ready", file=sys.stderr)
+
+sys.addaudithook(rendezvous)
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
 
 
 def canonical(value):
@@ -67,10 +89,15 @@ class ChangeTests(unittest.TestCase):
         (self.repo / "package-lock.json").write_text("{}")
         self.candidate = self.commit("candidate")
 
-    def cli(self, command="check", *options, base=None, candidate=None, record=None, error=None, raw=False):
-        result = subprocess.run([sys.executable, "-IB", str(SCRIPT), command, base or self.base,
+    def cli(self, command="check", *options, base=None, candidate=None, record=None, error=None,
+            raw=False, peer=None):
+        launch = [sys.executable, "-IB"]
+        if peer is not None:
+            launch.extend(["-c", RACE_CLI, str(peer.fileno())])
+        result = subprocess.run([*launch, str(SCRIPT), command, base or self.base,
                                  candidate or self.candidate, self.details, record or self.record, *options],
-                                cwd=self.repo, capture_output=True, text=True)
+                                cwd=self.repo, capture_output=True, text=True,
+                                pass_fds=() if peer is None else (peer.fileno(),))
         if raw:
             return result
         if error is None:
@@ -216,7 +243,7 @@ class ChangeTests(unittest.TestCase):
                                self.operator.with_suffix(".pub").read_text())
         self.challenge = "ab" * 32
 
-    def observe(self, *, sign=False, action=None, error=None, raw=False, **changes):
+    def observe(self, *, sign=False, action=None, error=None, raw=False, peer=None, **changes):
         params = dict(site="district-a", challenge=self.challenge, owner_uid=str(os.getuid()),
                       operator_identity="carol", operator_allowed_signers=self.policy,
                       observation=self.observation)
@@ -229,7 +256,7 @@ class ChangeTests(unittest.TestCase):
         params.update(changes)
         options = [arg for k, v in params.items() for arg in ("--" + k.replace("_", "-"), v)]
         return self.cli(action or ("attest-installed" if sign else "verify-observation"),
-                        *self.names, *self.options, *options, error=error, raw=raw)
+                        *self.names, *self.options, *options, error=error, raw=raw, peer=peer)
 
     def test_examiner_records_exactly_one_acceptance(self):
         self.observation_fixture()
@@ -319,11 +346,17 @@ class ChangeTests(unittest.TestCase):
         digest = self.observe(sign=True)
         decision = store / (self.challenge + ".accepted")
         recover = dict(action="recover-observation", challenge_store=store)
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        issued = store / (self.challenge + ".issued")
+        request = issued.read_bytes()
+        actions = ("accept-observation", "retire-challenge")
+        first, second = socket.socketpair()
+        with first, second, ThreadPoolExecutor(max_workers=2) as pool:
             accepted, retired = pool.map(
-                lambda action: self.observe(action=action, challenge_store=store, raw=True),
-                ("accept-observation", "retire-challenge"),
+                lambda action, peer: self.observe(action=action, challenge_store=store, raw=True, peer=peer),
+                actions, (first, second),
             )
+        for result in (accepted, retired):
+            self.assertIn("both examiners ready", result.stderr)
         winner, loser = sorted((accepted, retired), key=lambda r: r.returncode)
         self.assertEqual(winner.returncode, 0, winner.stderr)
         self.assertNotEqual(loser.returncode, 0)
@@ -331,11 +364,23 @@ class ChangeTests(unittest.TestCase):
         self.assertIn("already recorded", loser.stderr)
         if winner is accepted:
             self.assertEqual(winner.stdout.strip(), digest)
-            self.assertEqual(decision.read_bytes(), self.observation.read_bytes())
-            self.assertEqual(self.observe(**recover), digest)
+            expected = self.observation.read_bytes()
         else:
             self.assertEqual(winner.stdout.strip(), "retired " + self.challenge)
+            expected = canonical(dict(format="safevote-retired-challenge-v1", challenge=self.challenge,
+                                      issued_sha256=hashlib.sha256(request).hexdigest()))
+        self.assertEqual(decision.read_bytes(), expected)
+
+        # Both writers have exited. Fresh invocations must see exactly one
+        # immutable outcome, including after the transport copy disappears.
+        for action in actions:
+            self.observe(action=action, challenge_store=store, error="already recorded")
+        self.observation.unlink()
+        if winner is accepted:
+            self.assertEqual(self.observe(**recover), digest)
+        else:
             self.observe(**recover, error="retired without acceptance")
+        self.assertEqual({p: p.read_bytes() for p in store.iterdir()}, {issued: request, decision: expected})
 
     def test_examiner_recovers_only_the_complete_accepted_reply(self):
         self.observation_fixture()

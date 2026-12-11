@@ -169,18 +169,18 @@ Issue a challenge for the agreed site, owner, operator policy and reviewed build
 CHALLENGE=$(check_installation_observation issue-challenge --challenge-store "$CHALLENGE_STORE")
 ```
 
-The operator supplies the private key file and stopped installation. This command repeats both reviews and checks the actual tree before signing. Use a new observation file outside the installation, checkout and kit.
+The operator supplies the private key file and stopped installation. This command repeats both reviews and checks the actual tree before signing. Use the challenge in the filename so a delayed reply and a new inspection have distinct files. Keep both outside the installation, checkout and kit.
 
 ```sh
 check_installation_observation attest-installed --installed "$INSTALLED" --operator-key "$OPERATOR_KEY" \
-  --challenge "$CHALLENGE" --observation "$REVIEW/observation.json"
+  --challenge "$CHALLENGE" --observation "$REVIEW/$CHALLENGE.observation.json"
 ```
 
-The examiner receives `observation.json` and uses the original challenge. Acceptance requires the same reviewed proposal, owner, site, operator, review keys and operator policy. The examiner can complete this step offline with public keys after the installation is gone.
+The examiner receives `$CHALLENGE.observation.json` and uses the original challenge. Acceptance requires the same reviewed proposal, owner, site, operator, review keys and operator policy. The examiner can complete this step offline with public keys after the installation is gone.
 
 ```sh
 check_installation_observation accept-observation --challenge-store "$CHALLENGE_STORE" \
-  --challenge "$CHALLENGE" --observation "$REVIEW/observation.json"
+  --challenge "$CHALLENGE" --observation "$REVIEW/$CHALLENGE.observation.json"
 ```
 
 Compare the printed SHA-256 with the operator’s copy. The examiner retains the issued request and the exact signed reply. Only one concurrent acceptance can create the reply file. Both acceptance and recovery check the operator signature with the same policy bytes they match against the issued request.
@@ -205,7 +205,7 @@ Acceptance and retirement compete for the same `$CHALLENGE.accepted` file. Only 
 
 If either command stops before printing its result, try recovery with the original challenge. If there is no saved reply and you want to abandon the request, run retirement. If a delayed acceptance wins, recover that result. An incomplete or damaged file blocks both operations. Preserve it for investigation. Never delete or overwrite it to retry. Protect the directory against deletion and rollback, since a stale copy can lose evidence of earlier use.
 
-For a later audit, `verify-observation` checks the signature and reconstructs the claim without recording an acceptance or establishing freshness.
+Use the following audit command only for an accepted observation. A retired challenge has an unsigned retirement marker at the same path. For an acceptance, `verify-observation` checks the signature and reconstructs the claim. It leaves the decision untouched and makes no freshness check.
 
 ```sh
 check_installation_observation verify-observation --challenge "$CHALLENGE" \
