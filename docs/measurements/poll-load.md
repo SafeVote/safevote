@@ -237,8 +237,28 @@ This run captured only the cumulative cgroup report. It includes
 fixture generation, overload and recovery. Both runs recorded zero
 memory-limit, out-of-memory and task-limit events. Neither peak includes
 the external PostgreSQL server. Cast times increased in both second
-halves. Profile admission replay as the history grows and repeat the
-workload before drawing a capacity estimate.
+halves. The following profile breaks down the extra work.
+
+### Eight-voter admission profile under Linux limits
+
+The [profile run](https://github.com/SafeVote/safevote/actions/runs/48777621591/job/149957491699)
+at `f61e9f3` verified all eight receipts and the final order on both stores.
+After [clock report reuse](../spec/submission-wire.md#reuse-a-confirmation-report),
+neither store made a separate `verify-window` call during a timed cast.
+Each cast still made two `propose-recording` calls, one `check-recording`
+and one `verify-admission-prefix`.
+
+| Store | Casts and head reads | Service time, first four casts | Service time, last four casts | Share of service time in those three commands |
+| --- | ---: | ---: | ---: | ---: |
+| [SQLite](poll-48777621591/sqlite.json) | 27.507 s | 11.085 s | 16.293 s | 88.5% |
+| [PostgreSQL 18.7](poll-48777621591/postgres.json) | 28.370 s | 11.529 s | 16.651 s | 86.8% |
+
+Together the three commands took 5.232 s longer on SQLite and 5.183 s
+longer on PostgreSQL in the second half, accounting for nearly all the
+growth. Neither poll saw CPU throttling during admission. This run predates
+separate supervisor peak readings. The verifier binary differed from the
+earlier eight-voter run, so elapsed times alone cannot isolate the effect
+of clock report reuse.
 
 ### Sixteen sequential voters under Linux limits
 

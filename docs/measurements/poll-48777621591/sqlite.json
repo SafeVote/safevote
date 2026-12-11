@@ -1,0 +1,205 @@
+{
+  "binarySha256": "791871706744ab7a1eab403c177965224f4412feb30ec38a9cd835ba7ec76dac",
+  "host": {
+    "os": "linux",
+    "arch": "x64",
+    "release": "7.0.0-1020-azure",
+    "node": "v24.24.0",
+    "parallelism": 4
+  },
+  "backend": "sqlite",
+  "pollCgroupBeforeShutdown": {
+    "cpuUsec": 42233578,
+    "periods": 424,
+    "throttledPeriods": 0,
+    "throttledUsec": 0,
+    "peakMemoryBytes": 270311424,
+    "memoryMaxEvents": 0,
+    "oomEvents": 0,
+    "oomKills": 0,
+    "taskMaxEvents": 0
+  },
+  "admissionProfile": {
+    "firstHalf": {
+      "verify-window": {
+        "calls": 0,
+        "wallMs": 0
+      },
+      "verify-admissions": {
+        "calls": 0,
+        "wallMs": 0
+      },
+      "verify-admission-prefix": {
+        "calls": 4,
+        "wallMs": 2955.9
+      },
+      "propose-recording": {
+        "calls": 8,
+        "wallMs": 3354.01
+      },
+      "check-recording": {
+        "calls": 4,
+        "wallMs": 3190.92
+      },
+      "prepare-checkpoint": {
+        "calls": 4,
+        "wallMs": 204.17
+      },
+      "verify-checkpoint-part": {
+        "calls": 8,
+        "wallMs": 452.18
+      },
+      "finish-checkpoint": {
+        "calls": 4,
+        "wallMs": 291.43
+      },
+      "intake": {
+        "calls": 4,
+        "wallMs": 197.34
+      },
+      "witness": {
+        "calls": 4,
+        "wallMs": 197
+      },
+      "cast": {
+        "calls": 4,
+        "wallMs": 11085.11
+      },
+      "other": {
+        "calls": 4,
+        "wallMs": 242.16
+      }
+    },
+    "secondHalf": {
+      "verify-window": {
+        "calls": 0,
+        "wallMs": 0
+      },
+      "verify-admissions": {
+        "calls": 0,
+        "wallMs": 0
+      },
+      "verify-admission-prefix": {
+        "calls": 4,
+        "wallMs": 4674.1
+      },
+      "propose-recording": {
+        "calls": 8,
+        "wallMs": 5108.07
+      },
+      "check-recording": {
+        "calls": 4,
+        "wallMs": 4950.37
+      },
+      "prepare-checkpoint": {
+        "calls": 4,
+        "wallMs": 201.62
+      },
+      "verify-checkpoint-part": {
+        "calls": 8,
+        "wallMs": 466.46
+      },
+      "finish-checkpoint": {
+        "calls": 4,
+        "wallMs": 269.75
+      },
+      "intake": {
+        "calls": 4,
+        "wallMs": 199.93
+      },
+      "witness": {
+        "calls": 4,
+        "wallMs": 213.79
+      },
+      "cast": {
+        "calls": 4,
+        "wallMs": 16293.33
+      },
+      "other": {
+        "calls": 4,
+        "wallMs": 209.24
+      }
+    }
+  },
+  "sampledTreeRss": {
+    "idle": {
+      "bytes": 114618368,
+      "processes": 1
+    },
+    "mixedPeakBytes": 218267648,
+    "peak": {
+      "bytes": 325488640,
+      "processes": 2
+    },
+    "samples": 718
+  },
+  "lifetimeCpuSeconds": 42.24,
+  "openingBytes": 155267,
+  "committedBytes": 221388,
+  "newBallots": {
+    "accepted": 8,
+    "verifiedReceipts": 8,
+    "pollCgroup": {
+      "cpuUsec": 27737210,
+      "periods": 275,
+      "throttledPeriods": 0,
+      "throttledUsec": 0,
+      "memoryMaxEvents": 0,
+      "oomEvents": 0,
+      "oomKills": 0,
+      "taskMaxEvents": 0
+    },
+    "elapsedMs": 27507.39,
+    "ballotsPerSecond": 0.29,
+    "cast": {
+      "completed": 8,
+      "p50Ms": 3247.1,
+      "p95Ms": 4587.28,
+      "maxMs": 4587.28
+    },
+    "head": {
+      "completed": 8,
+      "p50Ms": 4.43,
+      "p95Ms": 7.32,
+      "maxMs": 7.32
+    },
+    "firstHalfCast": {
+      "completed": 4,
+      "p50Ms": 2595.77,
+      "p95Ms": 3247.1,
+      "maxMs": 3247.1
+    },
+    "secondHalfCast": {
+      "completed": 4,
+      "p50Ms": 3875.81,
+      "p95Ms": 4587.28,
+      "maxMs": 4587.28
+    }
+  },
+  "probes": {
+    "exactDuplicates": 2,
+    "refused409": 1,
+    "refused422": 2,
+    "busy503": 3,
+    "altered422Ms": 297.19,
+    "stale409Ms": 18.3,
+    "historicalDuplicateMs": 2668.45
+  },
+  "byteLimit": {
+    "wireBytes": 22369892,
+    "busyMs": 1.98,
+    "headMs": 4.15,
+    "refusalMs": 285.66
+  },
+  "activeLimit": {
+    "disconnected": 8,
+    "castBusyMs": 0.95,
+    "headBusyMs": 0.73
+  },
+  "recovery": {
+    "refused": 0,
+    "retryMs": 2673.71,
+    "headMs": 3.72,
+    "elapsedMs": 2677.9
+  }
+}
