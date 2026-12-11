@@ -144,18 +144,22 @@ retain SDK files in the release kit or cover the JDK and other host tools.
 
 ### Check the Android JDK inputs
 
-Set `JAVA_HOME` to the absolute path of a JDK 17 installation. On macOS use
-the bundle’s `Contents/Home` directory. Record a trusted installation for
-review without running Java.
+Start with `JAVA_HOME` pointing to a JDK 17 installation. On macOS use the
+bundle’s `Contents/Home` directory. Resolve any Homebrew or tool-cache
+links before checking the installation. The inventory requires a physical
+path and runs without launching Java.
 
 ```sh
-export PATH="$JAVA_HOME/bin:$PATH"
+JAVA_HOME=$(cd "$JAVA_HOME" && pwd -P) || exit 1
+export JAVA_HOME PATH="$JAVA_HOME/bin:$PATH"
 mkdir -p build
 python3 -IB scripts/android_jdk.py inventory > build/android-jdk.json
 shasum -a 256 build/android-jdk.json
 ```
 
-Get the approved digest for that platform from a separate trusted source.
+Get the approved digest for that platform and installation from a separate
+trusted source. Runner images can change executable flags after installation,
+so a digest from the original package can differ from the runner’s digest.
 Keep the JDK unchanged during the build.
 
 ```sh

@@ -322,14 +322,18 @@ class ChangeTests(unittest.TestCase):
         digest = self.observe(sign=True)
         original = self.policy.read_bytes()
         # Rotate the operator policy exactly when OpenSSH starts checking it.
-        shim = self.root / "ssh-keygen"
+        build = SCRIPT.parents[1] / "build"
+        build.mkdir(exist_ok=True)
+        tools = tempfile.TemporaryDirectory(dir=build)  # TMPDIR may be mounted noexec.
+        self.addCleanup(tools.cleanup)
+        shim = Path(tools.name) / "ssh-keygen"
         shim.write_text('#!/bin/sh\n'
                         'if [ "$3" = verify ] && [ "$5" = safevote-installation-observation-v1 ]; then\n'
                         '  echo "# rotated" > "$ROTATE_POLICY"\n'
                         'fi\nexec "$REAL_KEYGEN" "$@"\n')
         shim.chmod(0o700)
         env = dict(REAL_KEYGEN=shutil.which("ssh-keygen"), ROTATE_POLICY=str(self.policy),
-                   PATH=str(self.root) + os.pathsep + os.environ["PATH"])
+                   PATH=str(shim.parent) + os.pathsep + os.environ["PATH"])
         for action in ("accept-observation", "recover-observation"):
             self.policy.write_bytes(original)
             with patch.dict(os.environ, env):
