@@ -16,6 +16,12 @@ on:
       - tests/test_android_maven.py
       - tests/test_android_gradle.py
       - tests/test_android_jdk.py
+      - tests/test_android_jni.py
+      - scripts/check-android-jni.py
+      - tests/clients/JniCleanup.kt
+      - tests/clients/jni-cleanup.c
+      - tests/clients/draft-benchmark.ts
+      - clients/kotlin/**
       - scripts/android_jdk.py
       - scripts/android_gradle.py
       - scripts/dev/draft-seed.ts
@@ -91,6 +97,10 @@ jobs:
           python3 -IB tests/test_android_gradle.py
           python3 -IB tests/test_android_jdk.py
           make android-deps
+      - name: Compile the standalone JNI cleanup probe offline
+        run: |
+          python3 -IB tests/test_android_jni.py
+          python3 -IB scripts/check-android-jni.py --dex-only
       - name: Prepare the offline practice ballot
         run: make wasm-practice
       - name: Build and inspect both APKs starting with an empty Gradle home

@@ -1,4 +1,4 @@
-// A serial host JVM replay of the signed Swift benchmark packet. Only the
+// A serial JVM or Android replay of the signed Swift benchmark packet. Only the
 // disposable JNI build contains the observer and allocation failure switch.
 import java.io.DataInputStream
 import org.safevote.SyntheticDraft
@@ -55,6 +55,25 @@ fun main() {
     boundary(7)
     check(select(selection) { it.cancel() }.decodeToString() == "cancelled")
     boundary(0)
+    // Dropping the session must not invalidate the caller's review, even
+    // on a throwing callback. No additional inputs may reach the bridge.
+    lateinit var escaped: SyntheticDraft
+    lateinit var retained: ByteArray
+    class Interrupted : Exception()
+    expectFailure<Interrupted> {
+        SyntheticDraft.withSelection(pin, code, handle, credential, seed, selection, evidence) { raw, draft ->
+            boundary(7)
+            escaped = draft
+            retained = raw
+            throw Interrupted()
+        }
+    }
+    expectFailure<IllegalStateException> { escaped.cancel() }
+    expectFailure<IllegalStateException> { escaped.submit() }
+    boundary(0)
+    check(retained.contentEquals(review))
+    retained.fill(0)
+
     // Even a failure while copying the final signature consumes the draft.
     for (i in 1..4) {
         select(selection) { draft ->
@@ -68,4 +87,5 @@ fun main() {
     check(select(selection) { it.submit() }.contentEquals(submission))
     boundary(4)
     check(inputs.indices.all { inputs[it].contentEquals(original[it]) })
+    println("JNI cleanup checked")
 }

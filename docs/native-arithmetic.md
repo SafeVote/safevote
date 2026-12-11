@@ -230,6 +230,44 @@ Start physical phone trials with both HACL* routes enabled alongside the
 portable baseline. These results cover one synthetic ballot on a shared
 Mac. Device signing, memory use and performance on real phones remain open.
 
+## Prepare the Android JNI cleanup probe
+
+The [standalone runner](../scripts/check-android-jni.py) builds the same
+[Kotlin test](../tests/clients/JniCleanup.kt) as the host. It uses the
+pinned Kotlin compiler and D8 from the local Maven inputs. With Node,
+`JAVA_HOME` and `ANDROID_HOME` (platform 35) set, acquire those inputs once
+with `make android-deps`. The following steps work offline.
+
+```sh
+python3 -IB scripts/check-android-jni.py --dex-only
+```
+
+This checks compilation and reports the DEX archive and synthetic packet
+hashes. It runs no native code. The next steps require **a separate
+Android arm64 build of libsafevote.so** and all its non-system dependencies.
+The desktop libraries cannot be used. Producing that target build remains
+open. Set `CC_ANDROID` to the NDK's `aarch64-linux-android28-clang` driver.
+List any needed shared runtimes after the library in both commands.
+
+```sh
+python3 -IB scripts/check-android-jni.py --build-only --cc "$CC_ANDROID" "$LIB/libsafevote.so"
+python3 -IB scripts/check-android-jni.py --serial "$SERIAL" --cc "$CC_ANDROID" "$LIB/libsafevote.so"
+```
+
+Use a disposable arm64 test phone with API 28 or later, USB debugging,
+`adb` on the host and permission to run `app_process64` as the shell user.
+The runner stages a read-only DEX archive and temporary libraries in a
+fresh directory under `/data/local/tmp`. It pipes the fixed signed sample
+to two fresh ART processes and removes the directory on exit. It neither
+installs an APK nor changes the practice desk.
+
+The [observer](../tests/clients/jni-cleanup.c) checks JNI input buffers
+just before release. The test covers allocation failures, cancellation,
+a throwing review callback, caller-owned arrays and a successful finish.
+A second build must detect a deliberately shortened wipe with exit 87.
+Only a successful device run checks those paths on Android. This cannot
+establish erasure of ART or Lean copies, or cover an app's lifecycle.
+
 ## Establish a native comparison
 
 The `make wasm-draft-device-test`, `make wasm-draft-device-pair-test` and `make wasm-tally-device-test` gates
