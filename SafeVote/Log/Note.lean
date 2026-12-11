@@ -48,23 +48,29 @@ private def readLine (row : Bytes) : Option Line := do
   guard (blob.size ≥ 5)
   return ⟨name, blob.extract 0 4, blob.extract 4 blob.size⟩
 
+/-- One or more newline-terminated signed-note signature lines. This is also
+the success response body of a witness's add-checkpoint call. -/
+def readLines (b : Bytes) : Option (List Line) := do
+  guard (b.size ≤ maxNoteBytes && b.data.back? == some 10)
+  let rows := (splitBytes b 10).dropLast
+  guard (rows.length ≤ maxSignatures)
+  rows.mapM readLine
+
 /-- Read a signed note. The text is everything up to the last empty line, and
     every line after it must be a signature line. -/
 def readNote (b : Bytes) : Option Note := do
   guard (b.size ≤ maxNoteBytes && noteText b)
   let split ← lastBlank b
-  let signatures := b.extract (split + 2) b.size
-  guard (!signatures.isEmpty && signatures[signatures.size - 1]! == 0x0a)
-  let rows := (splitBytes signatures 0x0a).dropLast
-  guard (rows.length ≤ maxSignatures)
-  let lines ← rows.mapM readLine
+  let lines ← readLines (b.extract (split + 2) b.size)
   return ⟨b.extract 0 (split + 1), lines⟩
 
-private def writeNote (n : Note) : Bytes :=
-  n.lines.foldl
-    (fun out l =>
-      ((out ++ linePrefix ++ l.name).push 0x20 ++ base64 (l.id ++ l.signature)).push 0x0a)
-    (n.text.push 0x0a)
+def writeLines (lines : List Line) (out : Bytes := .empty) : Bytes :=
+  lines.foldl
+    (fun acc l =>
+      ((acc ++ linePrefix ++ l.name).push 0x20 ++ base64 (l.id ++ l.signature)).push 0x0a)
+    out
+
+private def writeNote (n : Note) : Bytes := writeLines n.lines (n.text.push 0x0a)
 
 /-- Print a signed note, or `none` if a reader would not read these parts back. -/
 def printNote (n : Note) : Option Bytes :=
