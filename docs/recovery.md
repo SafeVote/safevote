@@ -316,6 +316,7 @@ A changed prefix reaches the signer in full. A refusal, completed compaction or 
 | The recorder saved a row or batch but lost the signer’s confirmation | Reopen the original stores and repeat `prepareTally`. The signer can confirm the same progress again. A failed confirmation stops further work. |
 | Both signer files still show only a grant | Keep signing and fence acknowledgment paused. Even a verified signature can disappear if the process stops before the result checkpoint commits. The grant alone cannot tell you whether the key ran. |
 | The result checkpoint committed before a crash, but the local signer write did not | Reopening fails. Preserve both files and stop. The checkpoint digest cannot reconstruct the signed bytes. Do not roll back the checkpoint or sign again. [Crash test](../tests/test_count_signer_crash.ts) |
+| The signer checkpoint is missing or still records separate rows after the batch was confirmed | Stop. Preserve the files. Even an exact copy of the signed batch cannot replace the current signer checkpoint. |
 | The ledger lost an already confirmed row or reverted from the confirmed batch to separate rows | Stop and preserve all copies. The signer detects the rollback even when all row bytes survived compaction or the ledger serial stayed the same. |
 | The signer store fell behind its checkpoint, or a nonempty older store lacks a record of confirmed progress | Preserve the original store and checkpoint for investigation. Creating replacements would discard evidence. |
 

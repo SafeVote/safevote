@@ -331,7 +331,7 @@ The [Lean transition](../SafeVote/Format2/Recording.lean) establishes the conten
 
 The `exactNoteReuseTest` scenario lets two workers obtain different valid notes for the same proposal. Only the worker that commits the exact note can reuse its confirmation report. A retry after restart reads the saved result.
 
-Run `node specs/check.ts verify recording step` after installing Veil. Run `make check-submission` to exercise [the SQLite implementation](../tests/test_recording_store.ts) with actual signed evidence. There is no timeout that silently abandons a reservation. A missing witness can stall recording. Safety and progress are separate questions.
+Run `node specs/check.ts verify recording` after installing Veil. Run `make check-submission` to exercise [the SQLite implementation](../tests/test_recording_store.ts) with actual signed evidence. There is no timeout that silently abandons a reservation. A missing witness can stall recording. Safety and progress are separate questions.
 
 ### Retaining witnessed histories
 

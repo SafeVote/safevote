@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SignedRow } from "../remote/format2/close.ts";
 import type { CountSignRequest } from "../remote/format2/count-signer.ts";
@@ -177,6 +177,8 @@ export async function recoverCounts({
   });
   const ledger = join(dir, "ledger");
   const loose = readFileSync(ledger);
+  const checkpoint = join(dir, "checkpoint");
+  const looseCheckpoint = readFileSync(checkpoint);
   await refuseFork(false);
   assert.equal(await backend.read(pins), undefined);
 
@@ -233,6 +235,48 @@ export async function recoverCounts({
       assert.equal(resumedLoose, Number(!deliver));
       assert.equal(current.ledger.snapshot()["count-witness"], null);
     });
+  }
+  // The recorder already has the exact acknowledged batch. Lose only the
+  // independent checkpoint, or give the new signer process its own checkpoint
+  // for those same two rows just before compaction. Neither permits release.
+  const signer = join(dir, "signer");
+  const stopped = readFileSync(signer);
+  assert(!readFileSync(checkpoint).equals(looseCheckpoint));
+  for (const stale of [false, true]) {
+    const held = checkpoint + ".held";
+    renameSync(checkpoint, held);
+    try {
+      if (stale) writeFileSync(checkpoint, looseCheckpoint, { mode: 0o600, flag: "wx" });
+      const current = await session();
+      const child = startTestCountSignerEndpoint(config, keyDigest);
+      try {
+        let observations = 0;
+        await assert.rejects(
+          current.tally({
+            keyDigest,
+            sign: forbidden,
+            async observe(update) {
+              observations++;
+              assert.deepEqual(update, packed);
+              await child.client.observe(update);
+            },
+          }),
+          { message: "count-signer-pipe" },
+        );
+        assert.equal(observations, 1);
+        assert.equal(current.ledger.snapshot().serial, 18);
+        assert.equal(current.ledger.snapshot()["count-witness"], null);
+        assert.deepEqual(await backend.read(pins), batch);
+      } finally {
+        current.close();
+        await assert.rejects(child.close(), { message: "count-endpoint-closed (1)" });
+      }
+      assert(readFileSync(signer).equals(stopped));
+      if (stale) assert(readFileSync(checkpoint).equals(looseCheckpoint));
+      else assert(!existsSync(checkpoint));
+    } finally {
+      renameSync(held, checkpoint);
+    }
   }
   // Same ordered pairs, earlier durable phase. Restore a matching stopped
   // primary and ledger so the key holder independently sees this rollback.
