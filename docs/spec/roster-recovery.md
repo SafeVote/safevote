@@ -61,17 +61,18 @@ the role vacant.
 | Lost reply or restart after commit | Keep the claim spent, even if no device signed. Copying the evidence cannot restore permission to dispatch. |
 | Custodian unavailable, uncertain commit, or conflicting evidence | Stop enrollment and preserve the original evidence for review. Never infer an unused approval from an empty file or a revision number. |
 
-The checkpoint covers roster decisions for a fixed group of elections.
-It omits account approvals and poll bindings. It cannot rebuild the
-organizer’s database or [resume device enrollment](../../remote/format2/enrollment-proof.ts).
+The private rehearsal retains roster decisions and a commitment to the
+original poll binding for each election in a fixed group. It omits account
+approvals and later role changes. It cannot rebuild the organizer’s database
+or [resume device enrollment](../../remote/format2/enrollment-proof.ts).
 
 ### Rehearse a restart
 
 The [local guard](../../remote/organizer/roster-recovery.ts) takes a reviewed
 registrar policy and the approved election stages. Provision the first
 checkpoint once with `initialRosterSnapshot`. On restart, `openRosterRecovery`
-reads the current checkpoint from a separate custodian. It replays up to six
-changes, roster updates and approval claims. A previously trusted checkpoint
+reads the current checkpoint from a separate custodian. It replays up to seven
+decisions including key changes, a roster update, claims and a poll binding. A previously trusted checkpoint
 can also require the returned history to extend that exact sequence.
 
 The custodian serializes decisions, authenticates the history and attests
@@ -99,9 +100,9 @@ and call `inspectRosterEnrollment(journal, account, authority)`. A match
 confirms the saved evidence only. It cannot issue another signing request,
 establish delivery or recover a device key. A missing claim, conflicting
 evidence or a bound poll stops this pre-poll procedure. The check reads
-the binding rows as well as the approval marker. If a complete older
-backup predates both records, the custodian’s claim history alone cannot
-establish that a poll was bound. Confirm that separately before recovery.
+the binding rows as well as the approval marker. For a poll bound through
+the procedure below, the independent checkpoint still stops enrollment if
+a complete older backup predates both local records.
 
 Run `node tests/test_roster_enrollment.ts` with the poll CLI built. The
 [test](../../tests/test_roster_enrollment.ts) interrupts both sides of the
@@ -110,6 +111,44 @@ the voter loses the device after signing but before returning its proof.
 A second, separately reviewed stage in the original plan uses a new device,
 corrected roster revision, new election code and fresh approval. Who may
 approve that correction and how to authenticate the voter remain open.
+
+### Can a restored journal reopen enrollment after a poll was bound?
+
+In the private rehearsal, start with a fresh election and use
+`bindRosterPoll(journal, account, authority, access, poll)` once. The
+supervisor supplies the actual post-enrollment poll and an independently
+held [access checkpoint](../../remote/organizer/access-checkpoint.ts)
+initialized for it. The supervisor still has to establish that enrollment
+succeeded and that the account and assignments are authentic.
+
+1. Under the journal’s writer lock, compare every spent claim. Require the
+   latest claim’s proposal and scope, current roster and registrar key, the
+   authenticated account and the two original active roles.
+2. The custodian commits the binding first. This permanently ends enrollment
+   and roster corrections for that reference. A later key withdrawal preserves
+   the binding. The journal then commits the binding row and approval marker.
+3. Check both stores and access again. Export the group checkpoint and retain
+   the latest digest independently. After a restart use only
+   `inspectRosterPoll(journal, account, authority, access, poll)`. It checks
+   the original handoff and grants no access. A missing row, different poll,
+   role change or interruption between commits requires review. Never write
+   the missing row from a retry.
+
+The private `pollDigest` is SHA-256 over `SafeVote/roster-poll/v1`, a zero
+byte and a compact UTF-8 JSON array of strings in this order — proposal ID,
+registrar account, definition, roll, election code, issuer origin, operator
+account, then lowercase SHA-256 hex of the exact replacement body and
+credential respectively. Neither replacement bytes nor account references
+are added to the exported packet.
+
+The [test](../../tests/test_roster_enrollment.ts) restores the complete
+journal from just before binding, with every earlier approval intact. It
+also substitutes an operator in both local copies and retires a successor.
+The access file is checked separately and can change between checks.
+Restoring both role copies together can hide a later withdrawal. The live
+service and polls bound outside this rehearsal have no independent roster
+binding decision. Do not infer that an older unbound checkpoint permits a
+correction for such a poll.
 
 ### How does a reviewer check a restored custodian?
 

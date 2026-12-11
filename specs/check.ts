@@ -251,6 +251,14 @@ const reservationSafety = [
   "noRivalRequest",
   "acknowledgedReply",
 ];
+const rosterBindingSafety = [
+  "singleBinding",
+  "terminal",
+  "priorRequired",
+  "exactCommit",
+  "checkedRead",
+  "currentRoles",
+];
 const enrollmentSafety = [
   "independentFirst",
   "bothBeforeDispatch",
@@ -270,6 +278,27 @@ const recoverySafety = [
 ];
 const rosterSafety = ["durable", "signedPolicy", "timely", "oneUse", "increasing"];
 const relations: Relation[] = [
+  {
+    file: "roster-binding",
+    step: "step",
+    holds: rosterBindingSafety,
+    simulate: ["rosterBinding", 1000, 30],
+    enumerate: ["rosterBinding"],
+  },
+  {
+    file: "roster-binding",
+    step: "stepLocal",
+    holds: without(rosterBindingSafety, "terminal"),
+    reaches: ["reopened"],
+    enumerate: ["rosterBinding"],
+  },
+  {
+    file: "roster-binding",
+    step: "stepRollback",
+    holds: without(rosterBindingSafety, "singleBinding", "terminal"),
+    reaches: ["replaced"],
+    enumerate: ["rosterBinding"],
+  },
   {
     file: "roster-enrollment",
     step: "step",
@@ -1324,6 +1353,7 @@ const tests = [
   ["release", "release"],
   ["roster-approval", "rosterApproval"],
   ["roster-enrollment", "rosterEnrollment"],
+  ["roster-binding", "rosterBinding"],
   ["roster-recovery", "rosterRecovery"],
   ["management", "management"],
   ["recording", "recording"],
@@ -1349,6 +1379,7 @@ const groups: [string[], string[], string[]] = [
     "roster-approval",
     "roster-recovery",
     "roster-enrollment",
+    "roster-binding",
     "release",
   ],
   [

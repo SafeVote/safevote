@@ -68,8 +68,12 @@ function snapshot(x: unknown): x is RosterSnapshot {
     reviews.every(stage) &&
     Number.isSafeInteger(serial) &&
     Array.isArray(path) &&
-    path.length <= 6 &&
-    path.every((step: unknown) => step === "change" || step === "update" || step === "claim") &&
+    path.length <= 7 &&
+    path.every(
+      (step: unknown) =>
+        step === "change" || step === "update" || step === "claim" || step === "bind",
+    ) &&
+    (x["pollDigest"] === undefined || digest(x["pollDigest"])) &&
     Number.isSafeInteger(term) &&
     digest(original) &&
     (successor === null || digest(successor)) &&
@@ -135,7 +139,7 @@ function reviewed(plans: readonly Plan[], prior?: Group) {
     }
   }
   // Reserve space per reference for two claims including hex statements,
-  // six decisions and the successor key. A later withdrawal must always fit.
+  // seven decisions, a binding digest and the successor key. A later withdrawal must always fit.
   const opening = Buffer.from(JSON.stringify(initial));
   if (opening.length > limit - 16 * 1024 * initial.length) mismatch();
   if (prior !== undefined && !Array.isArray(prior)) mismatch();

@@ -25,6 +25,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [displacement-approval.qnt](displacement-approval.qnt) | Proposed [one-time approval of a key change](../docs/spec/interrupted-recovery.md#approve-a-key-change-once) after a different ballot used the voter’s revision | One case, one handle and two callers in a scheduled or manual poll. The model assumes verified evidence, consent, independent review and a retained reservation that survives journal rollback. |
 | [assignment-recovery.qnt](assignment-recovery.qnt) | Proposed recovery of registrar and operator assignments from an independent checkpoint | Authentication, how the authority keeps its checkpoint durable and the implementation of the proposed service |
 | [roster-approval.qnt](roster-approval.qnt) | [Consuming a signed roster approval](#consuming-a-signed-roster-approval) at enrollment | Two callers, two possible commits and a current local journal. Staging, cryptography and device delivery are outside the model. |
+| [roster-binding.qnt](roster-binding.qnt) | [Closing enrollment for a poll](#when-is-enrollment-closed-for-a-poll) across a crash or restore | One spent claim, two candidate polls and up to two decisions. Paired restores assume a reviewer has retained the binding. |
 | [roster-enrollment.qnt](roster-enrollment.qnt) | [Releasing enrollment requests](#when-can-the-organizer-contact-the-devices) after two separate commits | One account, one registrar key and two approved scopes. The custodian stays current. Device delivery is outside the model. |
 | [roster-recovery.qnt](roster-recovery.qnt) | [Proposed registrar rotation and journal recovery](#proposed-registrar-rotation-and-journal-recovery) for one stable election reference | Two authenticated keys, two roster versions and at most two claims. Independent custody, voter eligibility and delivery are assumed or out of scope. |
 | [management.qnt](management.qnt) | [Organizer access](../remote/organizer/management.ts) during role withdrawal and supervised restart | Account authentication, durable storage failures and the contents of a signed operation |
@@ -64,6 +65,7 @@ Each file describes its assumptions. The models include the following failures.
 | displacementApproval | Two callers race to use one approval. The reviewed head, writer, credential, pending work or freeze state can change. A restart can expose an older decision journal. |
 | displacementHandoff | An older journal still shows the exact reservation and spent approval. It can omit a signer checkpoint, a retained note or the successor’s authorization. |
 | assignmentRecovery | A local copy can lag behind the authority, disappear or return with stale or conflicting assignments. A caller can try a retained grant after a restart. |
+| rosterBinding | A crash can separate the two commits. Access or the issuer can be withdrawn. The organizer can lose the marker or restore its entire journal. |
 | rosterEnrollment | The process can stop between commits or before dispatch. A roster correction, key withdrawal or restored local journal can block the caller. |
 | rosterRecovery | A signed approval may outlive a key or roster change. The local journal may lag or return to its initial state. A control also rolls back the independent checkpoint. |
 | rosterApproval | Two callers see an unused approval. Either can reach the lock first, a grant can expire and either reply can be lost. |
@@ -331,6 +333,35 @@ protected custodian. It does not establish voter identity or recover a key.
 Run `node specs/check.ts roster-enrollment` for eight scenarios and
 simulation, then `node specs/check.ts verify roster-enrollment` to check
 every reachable state at this bound and both weaker rules.
+
+### When is enrollment closed for a poll?
+
+The [binding model](roster-binding.qnt) starts with the same spent claim
+in both enrollment logs. The custodian commits a digest of the whole poll
+before the organizer saves the binding and marker together. An interruption
+in between stops progress. Even an identical retry cannot complete the
+missing write. A successful inspection is read-only.
+
+- `singleBinding` and `terminal` allow only one decision and rule out a
+  return to pre-poll inspection or correction after that decision.
+- `exactCommit` and `checkedRead` require matching durable evidence at
+  local commit and agreement with the requested poll on inspection.
+- `currentRoles` checks the issuer and roster at binding and readback.
+  Each check requires the matching access checkpoint with both original
+  roles active. Withdrawal between checks can prevent a successful reply.
+- `priorRequired` checks any binding the reviewer has independently retained.
+  The model permits a paired restore only after the reviewer learned the
+  decision. Losing that evidence too can make a replacement possible.
+
+X and Y stand for two complete candidate polls for one registrar account,
+each with its own matching access evidence. The supervisor supplies genuine
+post-enrollment data. The model does not prove device delivery, authenticate
+the reviewer or detect a coordinated restore before the reviewer learns
+the binding.
+
+Run `node specs/check.ts roster-binding` for nine scenarios and simulation,
+then `node specs/check.ts verify roster-binding` for exhaustive checks and
+both weaker rules.
 
 ### Organizer access
 
@@ -765,6 +796,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `displacementApproval` | `step` | 1000 | 40 | 13 |
 | `displacementHandoff` | `stepReplacement` | 1000 | 25 | 7 |
 | `assignmentRecovery` | `step` | 1000 | 40 | 7 |
+| `rosterBinding` | `step` | 1000 | 30 | 6 |
 | `rosterEnrollment` | `step` | 1000 | 30 | 5 |
 | `rosterRecovery` | `step` | 1000 | 30 | 8 |
 | `rosterApproval` | `step` | 1000 | 30 | 5 |
@@ -841,6 +873,9 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `displacementHandoff` | `stepTrustBackup` | 228 | All except `cleanTransfer` |
 | `displacementHandoff` | `stepIgnoreSuccessor` | 181 | All except `successorRecorded` |
 | `assignmentRecovery` | `step` | 9,064 | All 7 |
+| `rosterBinding` | `step` | 347 | All 6 |
+| `rosterBinding` | `stepLocal` | 363 | All except `terminal` |
+| `rosterBinding` | `stepRollback` | 1,119 | All except `singleBinding` and `terminal` |
 | `rosterEnrollment` | `step` | 241 | All 5 |
 | `rosterEnrollment` | `stepLocalFirst` | 252 | All except `independentFirst` |
 | `rosterEnrollment` | `stepEarly` | 255 | All except `bothBeforeDispatch` |
@@ -980,6 +1015,8 @@ These are searched for, and the check fails if one is not found.
 | Require exact evidence after restart | `stepUncheckedAck` of displacementApproval | `uncheckedRecovery` accepts a result without checking the extension. |
 | Compare the restored journal with independent evidence before promotion | `stepTrustBackup` of displacementHandoff | `lostSignerTransfer` promotes despite a signer checkpoint. `lostNoteTransfer` promotes despite a retained witness note. |
 | Check the separate successor authorization at commit | `stepIgnoreSuccessor` of displacementHandoff | `missingSuccessorCommit` lets the current writer finish from a backup that predates its authorization. |
+| Consult the independent poll binding | `stepLocal` of rosterBinding | `reopened` allows pre-poll inspection with a missing local binding despite a committed decision. |
+| Protect the reviewer’s latest copy | `stepRollback` of rosterBinding | `replaced` accepts Y after X when both stores and the reviewer’s evidence roll back. |
 | Spend the grant independently first | `stepLocalFirst` of rosterEnrollment | `orphanedLocal` finds a local claim after restart that the custodian never committed. |
 | Wait for the local commit | `stepEarly` of rosterEnrollment | `unrecordedDispatch` releases device requests while the organizer’s journal is still empty. |
 | Check the current registrar before dispatch | `stepCached` of rosterRecovery | `oldDispatch` contacts a device after the registrar’s key was withdrawn. |
@@ -1083,6 +1120,7 @@ node specs/check.ts verify admission-signer # supervised grants through acknowle
 node specs/check.ts verify append-winner # save a verified note before primary commit
 node specs/check.ts verify append-ack    # explicit acknowledgment after interruption
 node specs/check.ts verify displacement-approval # proposed one-time approval
+node specs/check.ts verify roster-binding # independent binding and restored enrollment logs
 node specs/check.ts verify roster-enrollment # independent and local enrollment commits
 node specs/check.ts verify roster-recovery # proposed registrar rotation and recovery
 node specs/check.ts verify assignment-recovery # proposed design only
@@ -1091,7 +1129,7 @@ node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 134 exhaustive checks and 137 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 137 exhaustive checks and 139 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
 
 The [exhaustive workflow](../.github/workflows/models.yml) runs during [Full CI](../docs/development.md#continuous-integration) or on demand. It assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 

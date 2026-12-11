@@ -44,6 +44,12 @@ interface EnrollmentJournal {
   ): true;
   /** Supervisor only. Keep the journal fixed through the independent decision. */
   checkRosterClaims(account: string, head: RosterSnapshot, confirm: () => true): true;
+  checkRosterPoll(
+    poll: PollBinding,
+    head: RosterSnapshot,
+    action: "bind" | "read",
+    confirm: () => true,
+  ): void;
 }
 
 export interface PollBinding {
@@ -270,10 +276,12 @@ export function openApprovalStore(
     // One authenticated organizer account throughout this bounded rehearsal.
     // The custodian may rotate the roster signing key. Compare each historical
     // row with its own policy, including claims under withdrawn keys.
-    function checkClaims(account: string, head: RosterSnapshot) {
+    function checkClaims(account: string, head: RosterSnapshot, boundId?: string) {
       const { log, reference } = head;
       // A mixed restore can lose the marker while keeping a binding.
-      const bound = db.prepare("SELECT 1 FROM poll_bindings WHERE id=? OR code=? LIMIT 1");
+      const bound = db.prepare(
+        "SELECT 1 FROM poll_bindings WHERE (id=? OR code=?) AND id IS NOT ? LIMIT 1",
+      );
       const rows = db.prepare(`SELECT count(*) AS n FROM approvals WHERE roster_signed=1
         AND roster_reference=? AND (enrollment_open=0 OR poll_bound=1)`);
       if (
@@ -281,11 +289,12 @@ export function openApprovalStore(
         policy.reference !== reference ||
         !validReference(account) ||
         rows.get(reference)?.["n"] !== log.length ||
-        head.reviews.some((stage) => bound.get(stage.id, stage.scope.code))
+        (head.pollDigest === undefined) !== (boundId === undefined) ||
+        head.reviews.some((stage) => bound.get(stage.id, stage.scope.code, boundId ?? null))
       )
         throw Error("roster.unavailable");
       const matches = db.prepare(`SELECT 1 FROM approvals WHERE ${exact} AND ${sameRoster}
-        AND approved=1 AND poll_bound=0 AND enrollment_open=0
+        AND approved=1 AND poll_bound=? AND enrollment_open=0
         AND challenge=? AND roster_statement=? AND roster_signature=?`);
       for (const entry of log) {
         const p = entry.policy;
@@ -297,6 +306,7 @@ export function openApprovalStore(
             p.reference,
             p.roster,
             p.revision,
+            Number(entry.id === boundId),
             Buffer.from(entry.challenge, "hex"),
             Buffer.from(entry.statement, "hex"),
             Buffer.from(entry.signature, "hex"),
@@ -339,12 +349,19 @@ export function openApprovalStore(
     function access(
       b: PollBinding,
       action: "bind" | "read" | ((current: Succession) => Succession),
+      independent?: { head: RosterSnapshot; confirm(): true },
     ): Succession {
       const values = pollValues(b);
       const approved = values.slice(0, 5);
-      return transaction(db, action !== "read", () => {
+      return transaction(db, action !== "read" || !!independent, () => {
         const row = lookup.get(...approved);
         if (row?.approved !== 1) throw Error("approval-mismatch");
+        if (independent) {
+          checkClaims(b.registrar, independent.head, action === "read" ? b.id : undefined);
+          // The custodian records binding before the local marker and row.
+          const confirmed: unknown = independent.confirm();
+          if (confirmed !== true) throw Error("roster.unavailable");
+        }
         // The marker and first binding commit together. A missing binding
         // after that commit must never turn a retry into a new grant.
         if (action === "bind" && row.poll_bound === 0) {
@@ -359,6 +376,7 @@ export function openApprovalStore(
         } catch {
           throw Error("approval-mismatch");
         }
+        if (independent && current.serial !== 0) throw Error("roster.unavailable");
         if (typeof action !== "function") return current;
         // BEGIN IMMEDIATE keeps the checked approval and both roles fixed
         // between the comparison and the write, even across connections.
@@ -369,6 +387,9 @@ export function openApprovalStore(
       });
     }
     return {
+      checkRosterPoll(b, head, action, confirm) {
+        access(b, action, { head, confirm });
+      },
       checkRosterClaims(account, head, confirm) {
         return transaction(db, true, () => {
           checkClaims(account, head);

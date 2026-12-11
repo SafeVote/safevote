@@ -29,7 +29,8 @@ export interface RosterSnapshot {
   readonly initial: RosterPolicy;
   readonly reviews: readonly RosterStage[];
   // Ordering matters even when two paths end at the same key and roster.
-  readonly path: readonly ("change" | "update" | "claim")[];
+  readonly path: readonly ("change" | "update" | "claim" | "bind")[];
+  readonly pollDigest?: string;
   readonly serial: number;
   readonly term: number;
   readonly original: string;
@@ -59,6 +60,7 @@ export interface RosterRecovery {
   change(prior: RosterSnapshot, issuer: string | null): void;
   update(prior: RosterSnapshot, revision: number, roster: string): void;
   claim(id: string, grant: RosterGrant, challenge: Uint8Array): Permission;
+  bind(prior: RosterSnapshot, pollDigest: string): void;
   copy(evidence: RosterSnapshot): void;
   dispatch(permission: Permission): Claim;
   restart(): void;
@@ -124,7 +126,8 @@ function change(state: RosterSnapshot, issuer: string | null): RosterSnapshot {
 
 function update(state: RosterSnapshot, revision: number, roster: string): RosterSnapshot {
   requireCurrent(
-    state.revision === state.initial.revision &&
+    state.pollDigest === undefined &&
+      state.revision === state.initial.revision &&
       Number.isSafeInteger(revision) &&
       revision > state.revision &&
       typeof roster === "string" &&
@@ -150,7 +153,8 @@ function append(state: RosterSnapshot, evidence: Claim): RosterSnapshot {
   const { challenge, statement, signature } = evidence;
   const { scope, policy } = stage;
   requireCurrent(
-    current(state, policy) &&
+    state.pollDigest === undefined &&
+      current(state, policy) &&
       typeof challenge === "string" &&
       /^[a-f0-9]{64}$/.test(challenge) &&
       typeof statement === "string" &&
@@ -173,6 +177,26 @@ function append(state: RosterSnapshot, evidence: Claim): RosterSnapshot {
   });
 }
 
+// Binding permanently closes this reference to enrollment. A later key
+// withdrawal must remain possible and cannot remove the binding.
+function bind(state: RosterSnapshot, pollDigest: string | undefined): RosterSnapshot {
+  const last = state.log.at(-1);
+  if (
+    !last ||
+    !current(state, last.policy) ||
+    state.pollDigest !== undefined ||
+    typeof pollDigest !== "string" ||
+    !/^[a-f0-9]{64}$/.test(pollDigest)
+  )
+    throw Error("roster.unavailable");
+  return Object.freeze({
+    ...state,
+    path: Object.freeze([...state.path, "bind"] as const),
+    serial: state.serial + 1,
+    pollDigest,
+  });
+}
+
 // Replay only a possible extension of the last independently observed state.
 // The custodian attests to the original verified claims and claim times. Never
 // treat saved bytes as a new grant or recheck historical approvals at today's time.
@@ -180,13 +204,14 @@ export function advanceRosterSnapshot(prior: RosterSnapshot, head: RosterSnapsho
   requireCurrent(
     !!head &&
       Array.isArray(head.path) &&
-      head.path.length <= 6 &&
+      head.path.length <= 7 &&
       Array.isArray(head.log) &&
       head.log.length <= 2,
   );
   let state = prior;
   for (const step of head.path.slice(prior.serial)) {
     if (step === "change") state = change(state, state.term === 1 ? head.successor : null);
+    else if (step === "bind") state = bind(state, head.pollDigest);
     else if (step === "update") state = update(state, head.revision, head.roster);
     else {
       const entry = head.log[state.log.length];
@@ -299,6 +324,12 @@ export function openRosterRecovery(
       });
       return pending;
     },
+    bind(before, pollDigest) {
+      atomic((state, save) => {
+        requireCurrent(isDeepStrictEqual(before, state));
+        save(bind(state, pollDigest));
+      });
+    },
     copy(evidence) {
       disk = atomic((state) => {
         requireCurrent(isDeepStrictEqual(evidence, state));
@@ -309,6 +340,7 @@ export function openRosterRecovery(
       return atomic((state) => {
         const last = state.log.at(-1);
         if (
+          state.pollDigest !== undefined ||
           !pending ||
           permission !== pending ||
           !last ||
