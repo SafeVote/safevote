@@ -1,3 +1,5 @@
+import { admissionReceiptResponse, receiptLookupResponse } from "./receipt-lookup-response.ts";
+import { continuityInputLimit, continuityReplyLimit, continuityResponse, continuityShape } from "./observer-continuity.ts";
 import { amendedReceiptResponse, selectorBytes } from "./amended-receipt-response.ts";
 import {
   observerCodeBytes, observerLimit, observerReplyLimit, observerShape, observerResponse,
@@ -97,6 +99,24 @@ export function verifyDisposition(
   return checkViews(executable, mode, definitionPin, electionCode, "verify-disposition", evidence);
 }
 
+/** Replay the ordinary final record for a tracker and revision supplied privately. */
+export async function verifyReceiptLookup(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, input: Uint8Array,
+): Promise<Uint8Array> {
+  return framedCheck(executable, mode, definitionPin, electionCode, input, "verify-receipt-lookup",
+    tallyLimit + selectorBytes, tallyLimit, (_mode, bytes) => tallyShape(bytes.subarray(selectorBytes)).size,
+    (value, size, status) => receiptLookupResponse(value, size ?? -1, status));
+}
+/** Replay the admission history for a tracker and revision supplied privately. */
+export async function verifyAdmissionReceipt(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, input: Uint8Array,
+): Promise<Uint8Array> {
+  return framedCheck(executable, mode, definitionPin, electionCode, input, "verify-admission-receipt",
+    tallyLimit + selectorBytes, tallyLimit, (_mode, bytes) => admissionShape(bytes.subarray(selectorBytes)).size,
+    (value, size, status) => admissionReceiptResponse(value, size ?? -1, status));
+}
 /** Replay the amended final record for a tracker and revision supplied privately. */
 export async function verifyAmendedReceipt(
   executable: string, mode: "test" | "live", definitionPin: Uint8Array,
@@ -269,15 +289,24 @@ export async function verifyObserverApproval(
     32 + approvalFileLimit, approvalReplyLimit, approvalShape, approvalResponse);
 }
 
+/** Check the relation between an authenticated office handout and local trust state. */
+export async function observerContinuity(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, input: Uint8Array,
+): Promise<Uint8Array> {
+  return framedCheck(executable, mode, definitionPin, electionCode, input, "observer-continuity",
+    continuityInputLimit, continuityReplyLimit, continuityShape, continuityResponse);
+}
+
 async function framedCheck<S>(
   executable: string, mode: "test" | "live", definitionPin: Uint8Array, electionCode: Uint8Array,
-  input: Uint8Array, command: "verify-amended-receipt" | "check-pending" | "check-pending-pair" | "verify-observer-history" | "assess-observer-history" | "verify-observer-approval",
+  input: Uint8Array, command: "verify-receipt-lookup" | "verify-admission-receipt" | "verify-amended-receipt" | "check-pending" | "check-pending-pair" | "verify-observer-history" | "assess-observer-history" | "verify-observer-approval" | "observer-continuity",
   limit: number, replyLimit: number,
   describe: (mode: "test" | "live", packet: Uint8Array) => S | undefined,
   validate: (value: unknown, shape: S | undefined, status: number) => Uint8Array,
 ): Promise<Uint8Array> {
-  const observer = command === "verify-observer-approval" || command === "verify-observer-history" || command === "assess-observer-history";
-  const family = observer ? "observer" : command === "verify-amended-receipt" ? "receipt" : "pending";
+  const observer = command === "observer-continuity" || command === "verify-observer-approval" || command === "verify-observer-history" || command === "assess-observer-history";
+  const family = observer ? "observer" : command.startsWith("verify-") ? "receipt" : "pending";
   if ((mode !== "test" && mode !== "live") ||
       !(definitionPin instanceof Uint8Array) || definitionPin.byteLength !== 32 ||
       !(electionCode instanceof Uint8Array) || electionCode.byteLength !== 32 ||

@@ -8,6 +8,7 @@ import { observerRotation } from "../tests/observer-fixture.ts";
 import { observerApprovalCases } from "../tests/test_observer_approval.ts";
 import { observerCases } from "../tests/test_observer_native.ts";
 import { observerRecencyCases } from "../tests/test_observer_recency.ts";
+import { continuityCases, receiptCases } from "./selector-cases.ts";
 import type * as Client from "./format2.ts";
 import type * as WorkerClient from "./format2-worker.ts";
 
@@ -33,7 +34,11 @@ const historical = observerCases(true, rotation);
 const recency = observerRecencyCases(rotation);
 const approvals = observerApprovalCases(rotation);
 const historyLimit = 32 + 8 + 8192 + 16 * 1024 * 1024;
+const continuity = await continuityCases(approvals);
+const receipts = await receiptCases();
 const checks = [
+  { method: "observerContinuity", cases: continuity, limit: 9216 },
+  { method: "verifyReceiptLookup", cases: receipts, limit: 36 + 16 * 1024 * 1024 },
   { method: "verifyObserverHistory", cases: historical, limit: historyLimit },
   { method: "assessObserverHistory", cases: recency, limit: historyLimit + 24 },
   { method: "verifyObserverApproval", cases: approvals, limit: 32 + 8192 },
@@ -126,7 +131,11 @@ try {
       recency.length +
       " recency and " +
       approvals.length +
-      " office approval cases, direct and worker.",
+      " office approvals, " +
+      continuity.length +
+      " continuity and " +
+      receipts.length +
+      " receipt cases, direct and worker.",
   );
 } finally {
   await browser.close();

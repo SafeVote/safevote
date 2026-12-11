@@ -26,6 +26,7 @@ SafeVote.Format2.AccountScan
 SafeVote.Format2.Admission
 SafeVote.Format2.AdmissionAppend
 SafeVote.Format2.AdmissionPrefix
+SafeVote.Format2.AdmissionReceipt
 SafeVote.Format2.AdmissionReplay
 SafeVote.Format2.AdmissionReport
 SafeVote.Format2.AdmissionSource
@@ -109,7 +110,11 @@ SafeVote.Format2.LogRow
 SafeVote.Format2.LogStream
 SafeVote.Format2.Nonce
 SafeVote.Format2.ObserverApproval
+SafeVote.Format2.ObserverApprovalCommand
+SafeVote.Format2.ObserverContinuity
 SafeVote.Format2.ObserverHistory
+SafeVote.Format2.ObserverHistoryCommand
+SafeVote.Format2.ObserverNotice
 SafeVote.Format2.ObserverSignature
 SafeVote.Format2.ObserverTime
 SafeVote.Format2.OpeningEvidence
@@ -125,6 +130,7 @@ SafeVote.Format2.Readiness
 SafeVote.Format2.ReadinessQuorum
 SafeVote.Format2.ReadinessRow
 SafeVote.Format2.ReadyBase
+SafeVote.Format2.Receipt
 SafeVote.Format2.RecordCommand
 SafeVote.Format2.Recorded
 SafeVote.Format2.Recording

@@ -65,9 +65,11 @@ async function execute(job: Job): Promise<unknown> {
         ? verifier.verifyAgreement(...args)
         : verifier.verifyExtension(...args);
     }
+    case "receipt-lookup":
     case "amended-receipt":
     case "amended-tally":
     case "amended-canvass":
+    case "observer-continuity":
     case "observer-approval":
     case "observer-history":
     case "observer-recency":
@@ -84,10 +86,12 @@ async function execute(job: Job): Promise<unknown> {
         job.bytes.subarray(32, 64),
         job.bytes.subarray(64),
       ] as const;
+      if (job.kind === "receipt-lookup") return verifier.verifyReceiptLookup(...args);
       if (job.kind === "amended-receipt") return verifier.verifyAmendedReceipt(...args);
       if (job.kind === "amended-tally") return verifier.verifyAmendedTally(...args);
       if (job.kind === "amended-canvass") return verifier.verifyAmendedCanvass(...args);
       if (job.kind === "observer-recency") return verifier.assessObserverHistory(...args);
+      if (job.kind === "observer-continuity") return verifier.observerContinuity(...args);
       if (job.kind === "observer-approval") return verifier.verifyObserverApproval(...args);
       if (job.kind === "observer-history") return verifier.verifyObserverHistory(...args);
       if (job.kind === "opening") return verifier.verifyOpening(...args);

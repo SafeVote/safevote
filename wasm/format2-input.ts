@@ -1,3 +1,9 @@
+import {
+  continuityInputLimit,
+  continuityReplyLimit,
+  continuityShape,
+  continuityResponse as checkedContinuity,
+} from "../clients/typescript/observer-continuity.ts";
 // Shared transport checks run before copying into either the worker or Wasm.
 import {
   reviewShape,
@@ -300,6 +306,15 @@ export const pendingPairResponse: FramedResponse<PendingPairShape> = framedRespo
 
 // Reject a success for the wrong mode or framing at either boundary. Lean
 // alone authenticates the observer statement and the enclosed voting history.
+export const continuityInput: FramedInput<number> = framedInput(
+  continuityInputLimit,
+  continuityShape,
+);
+export const continuityResponse: FramedResponse<number> = framedResponse(
+  continuityReplyLimit,
+  checkedContinuity,
+);
+export { continuityReplyLimit };
 export const approvalInput: FramedInput<string> = framedInput(
   32 + approvalFileLimit,
   approvalShape,

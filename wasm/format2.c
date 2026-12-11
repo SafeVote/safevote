@@ -132,6 +132,8 @@ extern lean_object *sv_format2_tally(uint32_t, lean_object *);
 extern lean_object *safevote_lean_disposition_v1(uint32_t, lean_object *);
 
 extern lean_object *safevote_lean_definition_v1(uint32_t, lean_object *);
+extern lean_object *safevote_lean_receipt_lookup_v1(uint32_t, lean_object *);
+extern lean_object *safevote_lean_observer_continuity_v1(uint32_t, lean_object *);
 extern lean_object *safevote_lean_amended_receipt_v1(uint32_t, lean_object *);
 extern lean_object *safevote_lean_amended_tally_v1(uint32_t, lean_object *);
 extern lean_object *safevote_lean_amended_canvass_v1(uint32_t, lean_object *);
@@ -152,6 +154,14 @@ static const char *verify_bounded_packet(uint32_t mode, const uint8_t *raw, size
 static const char *verify_packet(uint32_t mode, const uint8_t *raw, size_t length,
                                  lean_object *(*check)(uint32_t, lean_object *)) {
     return verify_bounded_packet(mode, raw, length, 16 * 1024 * 1024, check);
+}
+
+const char *verify_receipt_lookup(uint32_t mode, const uint8_t *raw, size_t length) {
+    return verify_bounded_packet(mode, raw, length, 36 + 16 * 1024 * 1024, safevote_lean_receipt_lookup_v1);
+}
+
+const char *observer_continuity(uint32_t mode, const uint8_t *raw, size_t length) {
+    return verify_bounded_packet(mode, raw, length, 9216, safevote_lean_observer_continuity_v1);
 }
 
 const char *verify_amended_receipt(uint32_t mode, const uint8_t *raw, size_t length) {

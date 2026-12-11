@@ -7,6 +7,8 @@ import SafeVote.Format2.SigningInput
 import SafeVote.Format2.ApprovedRoster
 import SafeVote.Format2.DeviceAssignment
 import SafeVote.Format2.Recording
+import SafeVote.Format2.ObserverApprovalCommand
+import SafeVote.Format2.ObserverHistoryCommand
 import SafeVote.Format2.ObserverApproval
 import SafeVote.Format2.Pending
 import SafeVote.Format2.Reissue
@@ -14,6 +16,9 @@ import SafeVote.Format2.Recorded
 import SafeVote.Format2.AmendedAgreement
 import SafeVote.Format2.AgreementReport
 import SafeVote.Format2.Review
+import SafeVote.Format2.Receipt
+import SafeVote.Format2.AdmissionReceipt
+import SafeVote.Format2.ObserverContinuity
 import SafeVote.Format2.AmendedReceipt
 import SafeVote.Format2.AmendedCanvass
 import SafeVote.Format2.Affidavit
@@ -52,6 +57,9 @@ private inductive Evidence where
   | scheduleAppend (propose : Bool)
   | reissue (propose : Bool)
   | review (policy : ByteArray)
+  | receiptLookup
+  | admissionReceipt
+  | observerContinuity
   | amendedReceipt | amendedAgreement | agreementReport | amendedAgreementReport
 
 private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence) : IO UInt32 := do
@@ -80,6 +88,9 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .pending => Pending.maxBytes
     | .pendingPair => Pending.maxPairBytes
     | .appendBallot => Recording.maxBytes
+    | .receiptLookup => Receipt.maxBytes
+    | .admissionReceipt => AdmissionReceipt.maxBytes
+    | .observerContinuity => ObserverContinuity.maxBytes
     | .amendedReceipt => AmendedReceipt.maxBytes
     | .submission | .proposal => 4 + 2 * DefinitionWire.maxBytes
     | .review _ => Review.maxPair
@@ -115,6 +126,9 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .agreementReport => AgreementReport.check mode definitionPin electionCode evidence
     | .amendedAgreementReport => AgreementReport.checkAmended mode definitionPin electionCode evidence
     | .amendedAgreement => AmendedAgreement.check mode definitionPin electionCode evidence
+    | .receiptLookup => Receipt.check mode definitionPin electionCode evidence
+    | .admissionReceipt => AdmissionReceipt.check mode definitionPin electionCode evidence
+    | .observerContinuity => ObserverContinuity.check mode definitionPin electionCode evidence
     | .amendedReceipt => AmendedReceipt.check mode definitionPin electionCode evidence
     | .amendedTally => AmendedTally.check mode definitionPin electionCode evidence
     | .amendedCanvass => AmendedCanvass.check mode definitionPin electionCode evidence
@@ -184,6 +198,8 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
       match ClockCommand.decideTime (← readRequest input ClockCommand.limit) with
       | .ok message => IO.println message; return 0
       | .error reason => IO.println ("refuse " ++ reason); return 1
+    if op == "office-approval" then return ← ObserverApprovalCommand.command input rest
+    if op == "observer-handoff" then return ← ObserverHistoryCommand.run input rest
     if op == "verify-observer-approval" then
       return ← verify input rest .observerApproval
     if op == "verify-observer-history" || op == "assess-observer-history" then
@@ -286,6 +302,9 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "verify-amended-agreement-report" :: rest := args then return ← verify input rest .amendedAgreementReport
   if let "verify-agreement" :: rest := args then return ← verify input rest .agreement
   if let "verify-amended-agreement" :: rest := args then return ← verify input rest .amendedAgreement
+  if let "verify-receipt-lookup" :: rest := args then return ← verify input rest .receiptLookup
+  if let "verify-admission-receipt" :: rest := args then return ← verify input rest .admissionReceipt
+  if let "observer-continuity" :: rest := args then return ← verify input rest .observerContinuity
   if let "verify-amended-receipt" :: rest := args then return ← verify input rest .amendedReceipt
   if let "verify-amended-tally" :: rest := args then return ← verify input rest .amendedTally
   if let "verify-amended-canvass" :: rest := args then return ← verify input rest .amendedCanvass

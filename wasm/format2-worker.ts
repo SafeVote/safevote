@@ -1,3 +1,4 @@
+import { receiptLookupResponse } from "../clients/typescript/receipt-lookup-response.ts";
 import {
   amendedReceiptResponse,
   selectorBytes,
@@ -48,6 +49,8 @@ import {
   agreementInput,
   reviewInput,
   packetInput,
+  continuityInput,
+  continuityResponse,
   approvalInput,
   approvalResponse,
   observerInput,
@@ -84,12 +87,14 @@ export type Job =
         | "amended-ballot"
         | "pending"
         | "pending-pair"
+        | "observer-continuity"
         | "observer-approval"
         | "observer-history"
         | "observer-recency"
         | "opening"
         | "admissions"
         | "amended-canvass"
+        | "receipt-lookup"
         | "amended-receipt"
         | "amended-tally";
       mode: "test" | "live";
@@ -388,6 +393,22 @@ export async function createFormat2Worker(
       );
     },
     verifyRecorded,
+    async verifyReceiptLookup(mode, definitionPin, electionCode, evidence) {
+      available();
+      const bytes = packetInput(
+        mode,
+        definitionPin,
+        electionCode,
+        evidence,
+        tallyLimit + selectorBytes,
+      );
+      const { size } = tallyShape(bytes.subarray(64 + selectorBytes));
+      return request(
+        { kind: "receipt-lookup", mode, bytes },
+        (value) => receiptLookupResponse(value, size),
+        [bytes.buffer],
+      );
+    },
     async verifyAmendedReceipt(mode, definitionPin, electionCode, evidence) {
       available();
       const bytes = packetInput(
@@ -437,6 +458,15 @@ export async function createFormat2Worker(
       return request(
         { kind: "pending-pair", mode, bytes },
         (value) => pendingPairResponse(value, shape),
+        [bytes.buffer],
+      );
+    },
+    async observerContinuity(mode, definitionPin, electionCode, input) {
+      available();
+      const { bytes, shape } = continuityInput(mode, definitionPin, electionCode, input);
+      return request(
+        { kind: "observer-continuity", mode, bytes },
+        (value) => continuityResponse(value, shape),
         [bytes.buffer],
       );
     },

@@ -1,3 +1,4 @@
+import { receiptLookupResponse } from "../clients/typescript/receipt-lookup-response.ts";
 import {
   amendedReceiptResponse,
   selectorBytes,
@@ -39,6 +40,9 @@ import {
   agreementInput,
   reviewInput,
   packetInput,
+  continuityInput,
+  continuityResponse,
+  continuityReplyLimit,
   approvalInput,
   approvalResponse,
   approvalReplyLimit,
@@ -112,6 +116,10 @@ export type Format2 = {
     evidence: Uint8Array,
     savedTracker: Uint8Array,
   ): MyRecordingResult;
+  /** Compare the current signed observer with locally stored trust. */
+  observerContinuity: Format2["verifyTally"];
+  /** Match the private selector in a fully recounted SVT1. */
+  verifyReceiptLookup: Format2["verifyTally"];
   /** Look up the receipt selector in a fully recounted test SVX1. */
   verifyAmendedReceipt: Format2["verifyTally"];
   /** Verify an SVX1 tally with amended rules. Retain the original Lean reply bytes. */
@@ -312,11 +320,13 @@ type Reactor = {
   check_pending(this: void, mode: number, address: number, length: number): number;
   check_pending_pair(this: void, mode: number, address: number, length: number): number;
   assess_observer_history(this: void, mode: number, address: number, length: number): number;
+  observer_continuity(this: void, mode: number, address: number, length: number): number;
   verify_observer_approval(this: void, mode: number, address: number, length: number): number;
   verify_observer_history(this: void, mode: number, address: number, length: number): number;
   verify_opening(this: void, mode: number, address: number, length: number): number;
   verify_admissions(this: void, mode: number, address: number, length: number): number;
   verify_amended_canvass(this: void, mode: number, address: number, length: number): number;
+  verify_receipt_lookup(this: void, mode: number, address: number, length: number): number;
   verify_amended_receipt(this: void, mode: number, address: number, length: number): number;
   verify_amended_tally(this: void, mode: number, address: number, length: number): number;
   verify_amended_ballot(this: void, mode: number, address: number, length: number): number;
@@ -372,12 +382,14 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_definition",
     "check_pending",
     "check_pending_pair",
+    "observer_continuity",
     "verify_observer_approval",
     "verify_observer_history",
     "assess_observer_history",
     "verify_opening",
     "verify_admissions",
     "verify_amended_canvass",
+    "verify_receipt_lookup",
     "verify_amended_receipt",
     "verify_amended_tally",
     "verify_amended_ballot",
@@ -482,12 +494,14 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_definition,
     check_pending,
     check_pending_pair,
+    observer_continuity,
     verify_observer_approval,
     verify_observer_history,
     assess_observer_history,
     verify_opening,
     verify_admissions,
     verify_amended_canvass,
+    verify_receipt_lookup,
     verify_amended_receipt,
     verify_amended_tally,
     verify_amended_ballot,
@@ -632,6 +646,20 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
       });
     },
     verifyRecorded,
+    verifyReceiptLookup(mode, definitionPin, electionCode, evidence) {
+      const bytes = packetInput(
+        mode,
+        definitionPin,
+        electionCode,
+        evidence,
+        tallyLimit + selectorBytes,
+      );
+      const { size } = tallyShape(bytes.subarray(64 + selectorBytes));
+      return withInput(bytes, (address, length) => {
+        const result = verify_receipt_lookup(mode === "test" ? 0 : 1, address, length);
+        return receiptLookupResponse(replyView(result, tallyLimit + 1).slice(), size);
+      });
+    },
     verifyAmendedReceipt(mode, definitionPin, electionCode, evidence) {
       const bytes = packetInput(
         mode,
@@ -677,6 +705,13 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
         MAX_PENDING_PAIR_RESPONSE_BYTES,
         (reply) => pendingPairResponse(reply, shape),
       );
+    },
+    observerContinuity(mode, definitionPin, electionCode, input) {
+      const { bytes, shape } = continuityInput(mode, definitionPin, electionCode, input);
+      return withInput(bytes, (address, length) => {
+        const result = observer_continuity(mode === "test" ? 0 : 1, address, length);
+        return continuityResponse(replyView(result, continuityReplyLimit + 1), shape);
+      });
     },
     verifyObserverApproval(mode, definitionPin, electionCode, input) {
       const { bytes, shape } = approvalInput(mode, definitionPin, electionCode, input);
