@@ -175,6 +175,28 @@ same ballot with two fresh workers. The reported interval ends when
 `terminate()` returns. Actual shutdown, erasure and phone timing require
 separate measurements.
 
+### Compare draft arithmetic on a phone
+
+Run `make wasm-draft-device-pair` and copy `build/device/draft-pair.html`
+to the [test device](../docs/native-arithmetic.md). The file contains the
+installed HACL* draft worker, a portable build of the same Lean code and
+one signed test ballot. It runs offline. The voting app keeps its usual
+single worker build.
+
+Choose **Run 2 pairs** for a quick check or **Run 4 pairs** to collect
+eight trials. Each pair reverses the previous order. Each trial starts
+fresh workers and checks the presentation, signing request, tracker and
+completed ballot against the same fixture. Cancel discards partial results.
+After a complete match, open **Test details**, choose **Select report**
+and copy the JSON. Save the phone model, OS and thermal conditions separately.
+
+The `safevote-draft-pairs-v1` report includes the two module hashes, fixture
+hash, browser product and version when recognized, order, individual times
+and medians. Display, prepare, finish and total are in milliseconds. The
+fixture supplies the signature. Measure phone signing, app startup and peak
+memory separately. `make wasm-draft-device-pair-test` checks the page in
+Chromium and WebKit.
+
 For the isolated cost of [mapping option names](../docs/benchmark.md#replay-the-mapping-benchmark-in-wasm),
 run `python3 -IB wasm/build.py --benchmark-choices --fetch`.
 

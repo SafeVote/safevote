@@ -541,6 +541,7 @@ help:
 	  'make android-unsigned-apk  Assemble and inspect the unsigned Android release before signing' \
 	  'make wasm-practice  Build the offline interactive Format 2 practice ballot' \
 	  'make format2-recording-test  Record, replace and recount votes in both browsers' \
+	  'make wasm-draft-device-pair  Compare HACL* and portable drafts offline on a phone' \
 	  'make wasm-draft-device  Build the offline Format 2 private session test' \
 	  'make wasm-opening opening-examples  Check signed opening evidence offline' \
 	  'make wasm-compare  Build a standalone offline Format 2 record comparison page' \
@@ -697,6 +698,14 @@ wasm-practice-test: wasm-practice browser-install
 	node ui/draft/test-session.ts
 	SV_A11Y=1 SV_ENGINE=chromium node ui/draft/test-browser.ts
 	SV_A11Y=1 SV_ENGINE=webkit node ui/draft/test-browser.ts
+
+.PHONY: wasm-draft-device-pair wasm-draft-device-pair-test
+wasm-draft-device-pair: wasm-draft
+	python3 -B wasm/build.py --fetch --draft-device-pair
+
+wasm-draft-device-pair-test: wasm-draft-device-pair browser-install
+	SV_ENGINE=chromium node wasm/test-draft-device.ts --paired
+	SV_ENGINE=webkit node wasm/test-draft-device.ts --paired
 
 .PHONY: wasm-draft-device wasm-draft-device-test
 wasm-draft-device: wasm-draft

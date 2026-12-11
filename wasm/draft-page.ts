@@ -1,6 +1,7 @@
 // Browser-only controller for the fixed offline test. No host files or network.
 import type { draftFixture } from "../tests/draft-fixture.ts";
 import { onBackground } from "./draft-lifecycle.ts";
+import { runPairs, type Timing } from "./draft-pairs.ts";
 import { beginDraft, presentDraft } from "./draft-worker.ts";
 
 export type Sample = Record<
@@ -13,13 +14,14 @@ export type Sample = Record<
   wasmSha256: string;
   wasm: string;
   thread: string;
+  pair?: { portable: string; portableSha256: string; fixtureSha256: string };
 };
 
 function field(source: unknown, key: string): unknown {
   if (!source || typeof source !== "object") throw Error("object");
   return Object.getOwnPropertyDescriptor(source, key)?.value;
 }
-function label(source: unknown, key: string) {
+function readLabel(source: unknown, key: string) {
   const value = field(source, key);
   if (typeof value !== "string") throw Error("label");
   return value;
@@ -29,7 +31,36 @@ function text(tag: string, value: string) {
   element.textContent = value;
   return element;
 }
-type Timing = { presentMs: number; beginMs: number; finishMs: number; totalMs: number };
+function binary(base64: string) {
+  const source = atob(base64);
+  const bytes = new Uint8Array(source.length);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = source.charCodeAt(i);
+  return bytes;
+}
+
+function renderMedians(
+  table: HTMLTableElement,
+  medians: Awaited<ReturnType<typeof runPairs>>["medians"],
+) {
+  const body = document.createElement("tbody");
+  for (const [key, title] of [
+    ["presentMs", "Display"],
+    ["beginMs", "Prepare"],
+    ["finishMs", "Finish"],
+    ["totalMs", "Total"],
+  ] as const) {
+    const row = body.insertRow();
+    const label = text("th", title);
+    label.setAttribute("scope", "row");
+    row.append(
+      label,
+      text("td", seconds(medians.portable[key])),
+      text("td", seconds(medians.hacl[key])),
+    );
+  }
+  table.querySelector("tbody")?.replaceWith(body);
+  table.hidden = false;
+}
 const seconds = (ms: number) => (ms / 1000).toFixed(2) + " s";
 
 function spread(timings: Timing[], phase: keyof Timing) {
@@ -41,6 +72,9 @@ function spread(timings: Timing[], phase: keyof Timing) {
 }
 
 export function install(data: Sample): void {
+  const select = document.querySelector<HTMLButtonElement>("#select-report");
+  const table = document.querySelector("table");
+  const timers = document.querySelector("section");
   const run = document.querySelector<HTMLButtonElement>("#run");
   const repeat = document.querySelector<HTMLButtonElement>("#repeat");
   const cancel = document.querySelector<HTMLButtonElement>("#cancel");
@@ -51,6 +85,7 @@ export function install(data: Sample): void {
   const beginTime = document.querySelector("#begin-time");
   const finishTime = document.querySelector("#finish-time");
   if (
+    (data.pair && (!timers || !table || !select)) ||
     !run ||
     !repeat ||
     !cancel ||
@@ -62,8 +97,9 @@ export function install(data: Sample): void {
     !finishTime
   )
     throw Error("missing-controls");
-  const decode = (key: keyof Sample) => Uint8Array.from(atob(data[key]), (ch) => ch.charCodeAt(0));
-  const moduleBytes = decode("wasm");
+  const decode = (key: Exclude<keyof Sample, "pair">) => binary(data[key]);
+  const installed = decode("wasm");
+  const portable = data.pair && binary(data.pair.portable);
   const review = decode("review");
   const expected = decode("submission");
   const matches = (actual: Uint8Array, reference: Uint8Array = expected) =>
@@ -73,6 +109,12 @@ export function install(data: Sample): void {
     status.textContent = message;
   };
   function clearDisplay() {
+    if (select) select.hidden = true;
+    if (timers) timers.hidden = false;
+    if (table) {
+      table.hidden = true;
+      table.querySelector("tbody")?.replaceChildren();
+    }
     ballot?.replaceChildren();
     ballot?.setAttribute("hidden", "");
     for (const timer of [presentTime, beginTime, finishTime]) {
@@ -85,25 +127,29 @@ export function install(data: Sample): void {
     if (!ballot || !matches(bytes, decode("presentation"))) throw Error("presentation");
     const view: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
     const fragment = document.createDocumentFragment();
-    fragment.append(text("span", "Sample ballot"), text("h2", label(view, "title")));
+    fragment.append(text("span", "Sample ballot"), text("h2", readLabel(view, "title")));
     const contests = field(view, "contests");
     if (!Array.isArray(contests)) throw Error("contests");
     for (const contest of contests) {
       fragment.append(
-        text("h3", label(contest, "title")),
-        text("p", "Choose up to " + label(contest, "votesAllowed")),
+        text("h3", readLabel(contest, "title")),
+        text("p", "Choose up to " + readLabel(contest, "votesAllowed")),
       );
       const options = field(contest, "options");
       if (!Array.isArray(options)) throw Error("options");
       const list = document.createElement("ul");
-      for (const option of options) list.append(text("li", label(option, "title")));
+      for (const option of options) list.append(text("li", readLabel(option, "title")));
       fragment.append(list);
     }
     ballot.replaceChildren(fragment);
     ballot.hidden = false;
   }
   let active: AbortController | undefined;
-  async function measure(controller: AbortController, progress: string): Promise<Timing> {
+  async function measure(
+    controller: AbortController,
+    progress: string,
+    moduleBytes = installed,
+  ): Promise<Timing> {
     if (!presentTime || !beginTime || !finishTime) throw Error("missing-controls");
     clearDisplay();
     show("presenting", progress + "Checking which ballot belongs to this test voter…");
@@ -172,7 +218,33 @@ export function install(data: Sample): void {
     try {
       // Timings belong to this click only. Each measurement repeats all
       // three independent byte comparisons and opens fresh workers.
-      if (count === 1) {
+      if (data.pair && portable && table && timers && select) {
+        const pairs = count === 1 ? 2 : 4;
+        const report = await runPairs(
+          pairs,
+          {
+            portableSha256: data.pair.portableSha256,
+            haclSha256: data.wasmSha256,
+            fixtureSha256: data.pair.fixtureSha256,
+          },
+          navigator.userAgent,
+          controller.signal,
+          (backend, i) => {
+            const label = backend === "portable" ? "Portable" : "HACL*";
+            const prefix = `Test ${i + 1} of ${pairs * 2} · ${label}. `;
+            return measure(controller, prefix, backend === "portable" ? portable : installed);
+          },
+        );
+        controller.signal.throwIfAborted();
+        result.textContent = JSON.stringify(report, null, 2);
+        timers.hidden = true;
+        renderMedians(table, report.medians);
+        select.hidden = false;
+        show(
+          "passed",
+          `All ${pairs} pairs matched the signed sample. Open Test details for the full report.`,
+        );
+      } else if (count === 1) {
         const { presentMs, beginMs, finishMs } = await measure(controller, "");
         controller.signal.throwIfAborted();
         finishTime.textContent = seconds(finishMs);
@@ -224,6 +296,10 @@ export function install(data: Sample): void {
       cancel.disabled = true;
     }
   }
+  select?.addEventListener("click", () => {
+    result.focus();
+    window.getSelection()?.selectAllChildren(result);
+  });
   run.addEventListener("click", () => void trial(1));
   repeat.addEventListener("click", () => void trial(3));
   cancel.addEventListener("click", () => active?.abort());

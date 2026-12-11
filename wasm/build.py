@@ -262,8 +262,9 @@ def notices(lean, vir, dist):
 
 
 def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False, measure_only=False,
-          benchmark=False, profile_tally=False, tally_ballots=None, keep_link_map=False):
+          benchmark=False, profile_tally=False, tally_ballots=None, keep_link_map=False, device_pair=False):
     if (kind not in ("draft", "format2", "cbor", "choices") or (measure_only and not compare)
+            or (device_pair and (not compare or kind != "draft"))
             or (compare and benchmark) or ((compare or benchmark) and not hacl)
             or bool(hacl) != (kind not in ("cbor", "choices") and not profile_tally)):
         raise SystemExit("Invalid reactor configuration")
@@ -424,6 +425,13 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
         run("node", "wasm/test-hacl.ts", probe)
         test_hacl_alloc(work, dist, sdk, sysroot=sysroot)
         binary = target.read_bytes()
+        # The full comparison already has the validated portable object.
+        # Reuse it to test the offline phone page without a second compilation.
+        paired_page = compare and kind == "draft" and not measure_only
+        if paired_page:
+            subprocess.run(["node", "wasm/draft-device.ts", "--paired"], cwd=ROOT, input=binary, check=True)
+            if device_pair:
+                return
         backend = "portable" if compare else "hacl"
         print(f"Disposable {backend} {kind} parity", hashlib.sha256(binary).hexdigest(), flush=True)
         for engine in ("chromium", "webkit"):
@@ -436,6 +444,9 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
                                check=True, env=env)
             if compare:
                 subprocess.run(["node", "wasm/test-hacl-pair.ts", kind], cwd=ROOT, input=binary,
+                               check=True, env=env)
+            if paired_page:
+                subprocess.run(["node", "wasm/test-draft-device.ts", "--paired"], cwd=ROOT,
                                check=True, env=env)
         return
     if kind == "cbor":
@@ -481,6 +492,8 @@ def main():
                          help="test the encoding and log vectors offline in both browsers")
     reactor.add_argument("--hacl-web", action="store_true",
                          help="compare both installed HACL* reactors with disposable portable builds")
+    reactor.add_argument("--draft-device-pair", action="store_true",
+                         help="build the offline phone comparison with a disposable portable draft")
     reactor.add_argument("--measure-hacl-pairs", action="store_true",
                          help="time both backends on signed fixtures only, without the full browser suite")
     for name in ("draft", "format2"):
@@ -493,14 +506,14 @@ def main():
     parser.add_argument("--tally-ballots", type=int, metavar="N", action="append",
                         help="profile 1–64 synthetic signed ballots with --profile-tally (repeatable)")
     args = parser.parse_args()
-    compare = args.hacl_web or args.measure_hacl_pairs
+    compare = args.hacl_web or args.measure_hacl_pairs or args.draft_device_pair
     benchmark = args.benchmark_hacl_draft or args.benchmark_hacl_format2
     portable_probe = args.test_cbor or args.profile_tally or args.benchmark_choices
     if args.keep_link_map and (compare or benchmark or portable_probe):
         parser.error("--keep-link-map requires an installed draft or Format 2 build")
     if args.measure_hacl_pairs:
         os.environ.setdefault("SV_HACL_PAIRS", "4")
-    if compare and os.environ.get("SV_HACL_PAIRS", "1") not in {str(i) for i in range(1, 11)}:
+    if compare and not args.draft_device_pair and os.environ.get("SV_HACL_PAIRS", "1") not in {str(i) for i in range(1, 11)}:
         parser.error("SV_HACL_PAIRS must be between 1 and 10")
     if args.tally_ballots and (not args.profile_tally or len(args.tally_ballots) > 8 or
                                any(n < 1 or n > 64 for n in args.tally_ballots)):
@@ -521,9 +534,11 @@ def main():
         target_archive = sysroot_archive(args.fetch)
     BUILD.mkdir(parents=True, exist_ok=True)
     if compare:
-        kinds = ("format2", "draft")
+        kinds = ("draft",) if args.draft_device_pair else ("format2", "draft")
         for kind in kinds:
             if not (BUILD / f"{kind}.wasm").is_file():
+                if args.draft_device_pair:
+                    raise SystemExit("Run make wasm-draft first")
                 raise SystemExit("Run make wasm to build both HACL* reactors")
     elif args.draft or args.benchmark_hacl_draft:
         kinds = ("draft",)
@@ -547,7 +562,7 @@ def main():
                 build(Path(tmp), lean, vir, sdk, jobs, kind, sysroot=sysroot, hacl=archive,
                       compare=compare, measure_only=args.measure_hacl_pairs, benchmark=bool(benchmark),
                       profile_tally=args.profile_tally, tally_ballots=args.tally_ballots,
-                      keep_link_map=args.keep_link_map)
+                      keep_link_map=args.keep_link_map, device_pair=args.draft_device_pair)
 
 
 if __name__ == "__main__":

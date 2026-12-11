@@ -21,11 +21,12 @@ trials so the signed elections stay the same.
 ```sh
 git rev-parse HEAD
 make wasm-draft-device
+make wasm-draft-device-pair
 for n in 4 16 64
 do
   make wasm-tally-device TALLY_BALLOTS="$n" || exit 1
 done
-shasum -a 256 build/wasm/{draft,format2}.wasm build/device/{draft,tally-4,tally-16,tally-64}.html
+shasum -a 256 build/wasm/{draft,format2}.wasm build/device/{draft,draft-pair,tally-4,tally-16,tally-64}.html
 ```
 
 Open one file from `build/device/` in a phone browser that runs workers
@@ -37,12 +38,12 @@ If the phone only previews local files, use one of these test setups.
   [ADB reverse forwarding](https://developer.android.com/develop/ui/views/layout/webapps/access-local-server)
   to serve just these files on loopback. Run the following on the host,
   open `http://127.0.0.1:8765/draft.html` on the device, then repeat with
-  each tally filename. Stop the server with Ctrl-C and run
+  `draft-pair.html` and each tally filename. Stop the server with Ctrl-C and run
   `adb reverse --remove tcp:8765` when done.
 
   ```sh
   pages=$(mktemp -d)
-  cp build/device/{draft,tally-4,tally-16,tally-64}.html "$pages/"
+  cp build/device/{draft,draft-pair,tally-4,tally-16,tally-64}.html "$pages/"
   adb reverse tcp:8765 tcp:8765
   python3 -m http.server 8765 --bind 127.0.0.1 --directory "$pages"
   ```
@@ -65,12 +66,16 @@ so time app launch to usable controls separately.
    reported ranges and medians for display, preparation, finish and total.
    Workers start afresh each trial. Finish checks an existing signature,
    so the measurement excludes device signing.
-2. On each [tally page](../wasm/README.md#test-a-signed-tally-on-a-phone),
+2. On the [paired draft page](../wasm/README.md#compare-draft-arithmetic-on-a-phone),
+   choose **Run 4 pairs**. Copy the complete report and check the HACL*
+   hash against `draft.wasm` above. Retain the order and individual trials
+   so a slow first launch or a hot device is visible.
+3. On each [tally page](../wasm/README.md#test-a-signed-tally-on-a-phone),
    enable agreement and run once plus three repeats. Require
    `nativeMatch: true`. Record evidence bytes, startup, recount and
    agreement times and the 30-second warning flags. Agreement replays
    the same record twice. Record any ten-minute timeout as a failed step.
-3. Separately, cancel during each operation and retry to a full match.
+4. Separately, cancel during each operation and retry to a full match.
    Record unsupported workers, crashes and mismatches even when retry
    succeeds. Repeat under a memory profiler. Report baseline, peak and
    post-cancel use for the app and web content processes, with the tool,
@@ -81,7 +86,7 @@ so time app launch to usable controls separately.
 
 ## Establish a native comparison
 
-The `make wasm-draft-device-test` and `make wasm-tally-device-test` gates
+The `make wasm-draft-device-test`, `make wasm-draft-device-pair-test` and `make wasm-tally-device-test` gates
 exercise the pages in desktop Chromium and WebKit. The [APK check](../tests/check_android.py) rejects
 native libraries and a voting bridge. Neither runs the phone bindings.
 

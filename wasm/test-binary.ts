@@ -12,6 +12,26 @@ export function testBinary(kind: Kind, source: "installed" | "stdin"): Buffer {
   return bytes;
 }
 
+const abi = (bytes: Buffer) =>
+  WebAssembly.Module.exports(new WebAssembly.Module(Uint8Array.from(bytes)))
+    .map((entry) => entry.name + ":" + entry.kind)
+    .toSorted();
+
+export function pairedBinaries(kind: Kind): {
+  hacl: Buffer;
+  portable: Buffer;
+  haclSha256: string;
+  portableSha256: string;
+} {
+  const hacl = testBinary(kind, "installed");
+  const portable = testBinary(kind, "stdin");
+  const haclSha256 = hash("sha256", hacl);
+  const portableSha256 = hash("sha256", portable);
+  assert.notEqual(portableSha256, haclSha256, "expected distinct Wasm modules");
+  assert.deepEqual(abi(hacl), abi(portable), "different Wasm exports");
+  return { hacl, portable, haclSha256, portableSha256 };
+}
+
 export function suiteBinary(kind: Kind): string {
   const flag = process.argv[2];
   assert(

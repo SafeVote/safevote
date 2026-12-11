@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
 import { fieldsOf, parse } from "../tests/helpers.ts";
+import { checkPairs } from "./test-draft-pairs.ts";
 
 declare global {
   interface Window {
@@ -42,10 +43,14 @@ function observeFinish(): void {
   });
 }
 
-const file = pathToFileURL("build/device/draft.html").href;
+const paired = process.argv[2] === "--paired";
+assert(process.argv.length === (paired ? 3 : 2));
+const file = pathToFileURL(
+  paired ? "build/device/draft-pair.html" : "build/device/draft.html",
+).href;
 const digest = createHash("sha256").update(readFileSync("build/wasm/draft.wasm")).digest("hex");
 const browser = await launchBrowser(process.env["CHROMIUM"]);
-try {
+async function check() {
   const context = await browser.newContext({
     offline: true,
     viewport: { width: 320, height: 720 },
@@ -147,6 +152,12 @@ try {
     await page.locator("input, form, textarea, select, a, [contenteditable]").count(),
     0,
   );
+  if (paired) {
+    await checkPairs(page, digest);
+    assert.equal(unexpected, 0);
+    console.log(chosenEngine(), "offline draft arithmetic pairs, cancellation and report passed");
+    return;
+  }
   // Presentation has a dedicated worker. Preparation and finish share
   // the second worker so the private draft stays inside its session.
   for (const [i, phase] of phases.entries()) {
@@ -312,6 +323,9 @@ try {
     "offline draft cancellation, exact retry and three-trial measurements passed",
     interrupted,
   );
+}
+try {
+  await check();
 } finally {
   await browser.close();
 }
