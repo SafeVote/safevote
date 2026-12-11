@@ -19,6 +19,13 @@ function harness(registration = false) {
       calls.push("session");
       return { signedIn: host.signedIn, google: host.google };
     },
+    async reference() {
+      if (!host.signedIn) throw Error("sign-in-required");
+      return host.account;
+    },
+    notify() {
+      calls.push("notify");
+    },
     async code() {
       calls.push("code");
       return host.account;
@@ -134,8 +141,8 @@ for (const response of [
 {
   const { session, host, latest } = harness();
   host.signedIn = true;
-  host.account = "";
   await session.home();
+  host.account = "";
   await assert.rejects(session.myCode(), /invalid-response/);
   assert.deepEqual(latest(), dashboard);
 }
@@ -274,6 +281,61 @@ for (const retire of ["dispose", "invalidate", "recover"] as const) {
   await delayed;
   assert.equal(events.length, count);
   assert.deepEqual(calls, ["session"]);
+}
+
+// A redirect flag is only a reason to notify once the server confirms
+// an active session with the provider configured.
+for (const registration of [false, true]) {
+  const { session, calls, host, latest, ports } = harness(registration);
+  await session.home(true);
+  host.google = false;
+  host.signedIn = true;
+  await session.home(true);
+  assert(!calls.includes("notify"));
+  host.google = true;
+  await session.home(true);
+  await session.home();
+  assert.equal(calls.filter((call) => call === "notify").length, 1);
+  const active = latest();
+  const retire = () => session.invalidate();
+  await session.recheck(retire);
+  assert.equal(latest(), active);
+  const read = ports.reference.bind(ports);
+  ports.reference = async () => {
+    throw Error("connection");
+  };
+  await session.recheck(retire);
+  assert.equal(latest(), active);
+  const delayed = Promise.withResolvers<string>();
+  let attempts = 0;
+  ports.reference = () => {
+    attempts++;
+    return delayed.promise;
+  };
+  const stale = session.recheck(retire);
+  await session.recheck(retire);
+  assert.equal(attempts, 1);
+  ports.reference = read;
+  host.account = "second";
+  await session.home();
+  delayed.resolve("third");
+  await stale;
+  assert.deepEqual(latest(), registration ? code("second") : dashboard);
+  host.account = "third";
+  await session.recheck(retire);
+  assert.deepEqual(latest(), welcome);
+  await session.home();
+  host.signedIn = false;
+  await session.recheck(retire);
+  assert.deepEqual(latest(), welcome);
+  ports.reference = async () => {
+    attempts++;
+    return "third";
+  };
+  await session.recheck(retire);
+  session.dispose();
+  await session.recheck(retire);
+  assert.equal(attempts, 1, "retired page made a background request");
 }
 
 console.log(

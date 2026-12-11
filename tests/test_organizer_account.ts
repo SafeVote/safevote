@@ -1,5 +1,6 @@
 // Real WebAuthn ceremonies against Better Auth, using Chromium's virtual
-// authenticators. Only the assigned review is a stand-in.
+// authenticators. The synthetic provider return and assigned review run
+// with the shipped dashboard on both Chromium and WebKit.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,7 +9,7 @@ import type { ElectionReview } from "../remote/organizer/review-port.ts";
 import { startOrganizer } from "../remote/organizer/server.ts";
 import { en } from "../ui/i18n/locales/en/organizer.ts";
 import { checkPage } from "./accessibility.ts";
-import { launchChromium, type Page } from "./browser.ts";
+import { chosenEngine, launchBrowser, type Page } from "./browser.ts";
 import { virtualPasskey } from "./virtual-passkey.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -40,7 +41,7 @@ async function accountCode(page: Page) {
 }
 
 const root = mkdtempSync(join(tmpdir(), "sv-organizer-account-"));
-const browser = await launchChromium(process.env["CHROMIUM"]);
+const browser = await launchBrowser(process.env["CHROMIUM"]);
 const failures: string[] = [];
 const requests: string[] = [];
 async function device() {
@@ -236,12 +237,125 @@ async function accounts() {
   }
 }
 
+// Drive the actual redirect request and landing page without contacting a
+// provider. The two windows see the same synthetic account at each read.
+async function externalReturn(origin: string, delivery: "normal" | "blocked" | "dropped") {
+  const context = await browser.newContext();
+  const first = "A".repeat(43);
+  const second = "B".repeat(43);
+  let owner: string | undefined;
+  let approvals = 0;
+  let callback: string | undefined;
+  try {
+    context.setDefaultTimeout(10000);
+    // Hold the timer still to distinguish immediate delivery from rechecking
+    // the visible page and to exercise a click before a missed notice is detected.
+    const start = new Date("2030-01-01T00:00:00Z");
+    await context.clock.install({ time: start });
+    await context.clock.pauseAt(new Date(start.getTime() + 60000));
+    await context.route("**/*", (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.origin === "https://accounts.google.com")
+        return route.fulfill({ contentType: "text/html", body: "<title>Test provider</title>" });
+      if (url.origin !== origin) return route.abort();
+      switch (url.pathname) {
+        case "/manage/session":
+          return route.fulfill({ json: { signedIn: !!owner, google: true } });
+        case "/manage/reference":
+        case "/manage/account-code":
+          return route.fulfill({ json: { reference: owner } });
+        case "/manage/operation":
+          return route.fulfill({ json: { operation: null } });
+        case "/manage/review":
+          return route.fulfill({ json: { review: owner === first ? review : null } });
+        case "/manage/approve":
+          approvals++;
+          return route.abort();
+        case "/manage/auth/sign-in/social": {
+          const body: unknown = req.postDataJSON();
+          assert(
+            body &&
+              typeof body === "object" &&
+              "callbackURL" in body &&
+              typeof body.callbackURL === "string",
+          );
+          callback = body.callbackURL;
+          break;
+        }
+      }
+      return route.continue();
+    });
+    const landing = await context.newPage();
+    const old = await context.newPage();
+    for (const tab of [old, landing]) tab.on("pageerror", (error) => failures.push(error.message));
+    await landing.addInitScript((drop) => {
+      const sent: unknown[] = [];
+      Object.defineProperty(window, "accountNotices", { value: sent });
+      globalThis.BroadcastChannel = class extends BroadcastChannel {
+        override postMessage(data: unknown) {
+          sent.push([this.name, data]);
+          if (drop) throw Error("notification denied");
+          const send = super.postMessage.bind(this);
+          send(data);
+        }
+      };
+    }, delivery === "dropped");
+    if (delivery === "blocked")
+      await old.addInitScript(() =>
+        Object.defineProperty(window, "BroadcastChannel", { value: undefined }),
+      );
+    await landing.goto(origin + "/register");
+    await button(landing, en["welcome.google"]).waitFor();
+    owner = first;
+    await old.goto(origin);
+    await old.getByTestId("review.approve").waitFor();
+    const events = await old.evaluateHandle(() => {
+      const seen: string[] = [];
+      window.addEventListener("focus", () => seen.push("focus"));
+      document.addEventListener("visibilitychange", () => seen.push(document.visibilityState));
+      return seen;
+    });
+    assert.equal(await old.evaluate(() => document.visibilityState), "visible");
+    await button(landing, en["welcome.google"]).click();
+    await landing.waitForURL("https://accounts.google.com/**");
+    assert.equal(callback, origin + "/register#signin=complete");
+    assert.equal(await old.getByTestId("review.approve").count(), 1);
+    owner = second;
+    await landing.goto(callback);
+    assert.equal(await accountCode(landing), second);
+    assert.equal(landing.url(), origin + "/register");
+    assert.deepEqual(await landing.evaluate((): unknown => Reflect.get(window, "accountNotices")), [
+      ["safevote-organizer-account", "invalidate"],
+    ]);
+    if (delivery !== "normal") {
+      assert.equal(await old.getByTestId("review.approve").count(), 1);
+      if (delivery === "dropped") {
+        await old.getByTestId("review.approve").click();
+        await old.getByText(en["error.review-forbidden"], { exact: true }).waitFor();
+      }
+      await context.clock.fastForward(5000);
+    }
+    await screen(old, en["welcome.organizer.title"]);
+    assert.deepEqual(await events.jsonValue(), []);
+    assert.equal(await old.getByTestId("review.panel").count(), 0);
+    assert.equal(await old.getByText(review.code, { exact: true }).count(), 0);
+    assert.equal(await button(old, en["account.myCode"]).count(), 0);
+    assert.equal(approvals, 0);
+  } finally {
+    await context.close();
+  }
+}
+
 async function google() {
   const { origin, server } = await startOrganizer(join(root, "social"), {
     port: 0,
     google: { clientId: "demo-client", clientSecret: "example-secret" },
   });
   try {
+    for (const delivery of ["normal", "blocked", "dropped"] as const)
+      await externalReturn(origin, delivery);
+    if (chosenEngine() === "webkit") return;
     const page = await device();
     const announced = (message: string) =>
       page.getByRole("alert").getByText(message, { exact: true }).waitFor({ state: "attached" });
@@ -278,11 +392,11 @@ async function google() {
 }
 
 try {
-  await accounts();
+  if (chosenEngine() === "chromium") await accounts();
   await google();
   assert.deepEqual(failures, []);
   console.log(
-    "Organizer passkeys, account isolation, visible-window sign-out and Google redirect checks passed.",
+    `Organizer cross-window sign-in and missed-notice checks passed in ${chosenEngine()}.`,
   );
 } finally {
   await browser.close();

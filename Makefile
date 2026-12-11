@@ -405,7 +405,7 @@ browser-engines: browser-install
 # Exercise the voter journeys and organizer approval with a virtual passkey.
 engines-test: poll-cli web review-web hosted-install browser-install
 	for engine in $(ENGINES); do \
-	  for journey in $(HOSTED_VOTER_JOURNEYS) test_dev test_organizer_review; do \
+	  for journey in $(HOSTED_VOTER_JOURNEYS) test_dev test_organizer_review test_organizer_account; do \
 	    SV_ENGINE=$$engine node tests/$$journey.ts || exit 1; \
 	  done; \
 	done

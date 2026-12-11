@@ -15,12 +15,15 @@ export type AccountState =
 export interface AccountPorts {
   session(): Promise<unknown>;
   code(): Promise<string>;
+  reference(): Promise<string>;
+  notify(): void;
   passkey(create: boolean, current: () => boolean): Promise<void>;
   signOut(): Promise<void>;
 }
 
 export interface AccountSession {
-  home(): Promise<void>;
+  home(externalReturn?: boolean): Promise<void>;
+  recheck(retire: () => void): Promise<void>;
   signIn(create: boolean): Promise<void>;
   signOut(): Promise<void>;
   myCode(): Promise<void>;
@@ -44,6 +47,8 @@ export function accountSession(
 ): AccountSession {
   let state: AccountState | undefined;
   let google = false;
+  let owner: string | undefined;
+  let checking = false;
   let generation = 0;
   let disposed = false;
   let pending: "signIn" | "signOut" | undefined;
@@ -53,6 +58,7 @@ export function accountSession(
     show(state);
   }
   function welcome() {
+    owner = undefined;
     display({ screen: "welcome", signedIn: false, google });
   }
   function invalidate() {
@@ -86,9 +92,10 @@ export function accountSession(
     const reference = await ports.code();
     if (!current()) return;
     if (typeof reference !== "string" || !reference) throw Error("invalid-response");
+    owner = reference;
     display({ screen: "code", signedIn: true, google, reference });
   }
-  async function home(current: Current) {
+  async function home(current: Current, externalReturn = false) {
     const active = sessionOf(await ports.session());
     if (!current()) return;
     google = active.google;
@@ -96,12 +103,35 @@ export function accountSession(
       if (pending !== "signOut" || state?.google !== google) welcome();
       return;
     }
+    // The redirect flag alone never establishes an account.
+    if (externalReturn && google) ports.notify();
     if (registration) return code(current);
+    const reference = await ports.reference();
+    if (!current()) return;
+    if (typeof reference !== "string" || !reference) throw Error("invalid-response");
+    owner = reference;
     display({ screen: "dashboard", signedIn: true, google });
   }
 
   return {
-    home: () => run(home),
+    home: (externalReturn) => run((current) => home(current, externalReturn)),
+    async recheck(retire) {
+      // A notification may be blocked at either end. A read can retire
+      // the current screen, never install a new account or repeat an action.
+      if (disposed || !owner || pending || checking) return;
+      const mine = generation;
+      checking = true;
+      try {
+        if ((await ports.reference()) === owner) return;
+      } catch (error) {
+        // A transient connection failure says nothing about the session.
+        // Each panel still checks ownership before and after an action.
+        if (!(error instanceof Error && error.message === "sign-in-required")) return;
+      } finally {
+        checking = false;
+      }
+      if (!disposed && mine === generation) retire();
+    },
     signIn(create) {
       return run(async (current) => {
         // A stale welcome page must reuse an account created in another tab.
@@ -140,6 +170,7 @@ export function accountSession(
     dispose() {
       disposed = true;
       generation++;
+      owner = undefined;
       state = undefined;
       pending = undefined;
     },

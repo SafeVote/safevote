@@ -36,6 +36,7 @@ async function failure(res: Response): Promise<string> {
 }
 async function send(path: string, body?: unknown): Promise<Response> {
   const init: RequestInit = { cache: "no-store", credentials: "same-origin" };
+  if (path === "/manage/reference") init.signal = AbortSignal.timeout(10000);
   if (body !== undefined)
     Object.assign(init, {
       method: "POST",
@@ -129,15 +130,18 @@ export function createAccountHost(
   reset: () => void,
 ): AccountSession & { googleSignIn(): Promise<void> } {
   let generation = 0;
-  const events = accountEvents(() => {
+  function retire() {
     generation++;
     reset();
     session.invalidate();
-  });
+  }
+  const events = accountEvents(retire);
   const session = accountSession(
     registration,
     {
       session: () => request("/manage/session"),
+      reference: accountReference,
+      notify: events.notify,
       code: () => readReference("/manage/account-code"),
       passkey: (create, current) => ceremony(create, current, events.notify),
       async signOut() {
@@ -148,11 +152,15 @@ export function createAccountHost(
     show,
   );
 
+  const timer = setInterval(() => {
+    if (!document.hidden) void session.recheck(retire);
+  }, 5000);
+
   async function googleSignIn() {
     const mine = generation;
     const response = await api("/manage/auth/sign-in/social", isRedirect, {
       provider: "google",
-      callbackURL: location.origin + location.pathname,
+      callbackURL: location.origin + location.pathname + "#signin=complete",
       errorCallbackURL: location.origin + "/manage/auth/error" + (registration ? "/register" : ""),
     });
     if (mine !== generation) return;
@@ -172,6 +180,7 @@ export function createAccountHost(
     googleSignIn,
     dispose() {
       generation++;
+      clearInterval(timer);
       session.dispose();
       events.close();
     },

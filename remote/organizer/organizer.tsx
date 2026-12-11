@@ -874,7 +874,9 @@ function Unopened(props: { text: string }) {
 /** Open the page. A failure here leaves nothing else on screen, so it gets a screen of its own. */
 async function open() {
   try {
-    await account.home();
+    const returned = fragment.get("signin") === "complete";
+    if (returned) fragment.delete("signin");
+    await account.home(returned);
   } catch (error) {
     const text = words(error);
     navigate(() => <Unopened text={text} />, t("open.problem.title"));
