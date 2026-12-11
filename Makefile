@@ -737,6 +737,7 @@ holder-test: poll-cli dev-cores node_modules/.safevote-stamp
 	node tests/test_holder_retry.ts
 	node tests/test_holder_verify.ts
 	node tests/test_holder_recovery.ts
+	node tests/test_holder_fork.ts
 	node tests/test_holder_draft.ts
 	node tests/test_holder_refresh.ts
 

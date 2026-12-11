@@ -26,6 +26,7 @@ import { openHolderAssignment } from "../scripts/dev/holder-retry.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
+import { badWitness } from "./pending-fixture.ts";
 import { decode } from "./reference/cbor.ts";
 import { readNote, treeHash } from "./reference/log.ts";
 
@@ -82,12 +83,13 @@ async function retrySlot(folder: string, create = false) {
   }
 }
 
+const checkedPending = "The checked history ends before the saved ballot.";
 type Interrupt = "queued" | "receipt" | { reading: Promise<void> };
 
 async function recover(
   folder: string,
   origin: string,
-  commands: ("check" | "retry" | "stop")[],
+  commands: ("check" | "retry" | "stop" | { compare: string })[],
   interrupt?: Interrupt,
 ) {
   // Fail if recovery starts a device or a draft worker. For the publication
@@ -139,13 +141,21 @@ async function recover(
     await answer("Assignment code", expected);
     await answer("Voter site", origin);
     const notices: string[] = [];
-    for (const choice of commands) {
-      notices.push(await line());
+    let comparing = false;
+    for (const action of commands) {
+      const notice = await line();
+      notices.push(notice);
+      if (comparing) assert.equal(await line(), "The second history could not be checked.");
       assert.match(await line(), /^Check the history, retry the exact saved ballot/);
+      const choice = typeof action === "string" ? action : "compare";
       await answer(
-        "Choose check, retry or stop",
+        notice === checkedPending
+          ? "Choose check, retry, compare or stop"
+          : "Choose check, retry or stop",
         interrupt === "queued" ? choice + "\nquit" : choice,
       );
+      comparing = typeof action === "object";
+      if (typeof action === "object") await answer("Second voting history file", action.compare);
     }
     if (typeof interrupt === "object") {
       await Promise.race([interrupt.reading, done]);
@@ -156,7 +166,9 @@ async function recover(
       assert.equal(await line(), "Interrupted before publication");
     else if (commands.at(-1) === "stop")
       assert.match(await line(), /^Stopped\. Keep the private folder/);
-    else if (!interrupt) assert.equal(await line(), "Receipt " + join(folder, "receipt.json"));
+    else if (comparing) {
+      for (let i = 0; i < 4; i++) notices.push(await line());
+    } else if (!interrupt) assert.equal(await line(), "Receipt " + join(folder, "receipt.json"));
     assert.equal(await done, 0, errors);
     assert.equal(errors, "");
     assert((await lines.next()).done);
@@ -206,10 +218,44 @@ async function exercise() {
   try {
     const folder = join(root, "holder");
     const pending = "Your saved ballot is still unconfirmed.";
+    // The server is still at size 9. A separate, genuinely witnessed file
+    // contains the exact ballot at position 9. Neither file authorizes a cast
+    // or a receipt. A bad witness must leave the original comparison available.
+    const review = join(root, "review");
+    const damaged = join(root, "damaged.sva");
+    const observer = join(root, "observer.sva");
+    writeFileSync(damaged, badWitness(recorded), { mode: 0o600, flag: "wx" });
+    writeFileSync(observer, recorded, { mode: 0o600, flag: "wx" });
+    await retrySlot(review, true);
+    assert.deepEqual(
+      await recover(review, site.origin, [
+        "check",
+        { compare: join(root, "missing.sva") },
+        { compare: damaged },
+        { compare: observer },
+      ]),
+      [
+        pending,
+        checkedPending,
+        checkedPending,
+        checkedPending,
+        "From the voting service — This record ends just before your ballot’s expected position.",
+        "From your file — Your signed ballot appears at the expected position. This check doesn’t issue a receipt or tell you whether your vote counted.",
+        "The second record adds entries after the end of the first.",
+        "Keep your private folder and contact the organizer for help. Do not send your private files.",
+      ],
+    );
+    assert.deepEqual(calls, ["/api/head"]);
+    assert.equal(notes, 0);
+    assert.deepEqual(await retrySlot(review), saved);
+    assert.deepEqual(readdirSync(review), ["retry.sqlite"]);
+    assert(readFileSync(observer).equals(recorded));
+    calls.length = 0;
+
     assert.deepEqual(await retrySlot(folder, true), saved);
     assert.deepEqual(await recover(folder, site.origin, ["check", "retry", "stop"]), [
       pending,
-      "The checked history ends before the saved ballot.",
+      checkedPending,
       pending,
     ]);
     assert.deepEqual(calls, ["/api/head", "/api/cast"]);
@@ -291,4 +337,6 @@ try {
 } finally {
   rmSync(root, { force: true, recursive: true });
 }
-console.log("Keyless holder recovery: lost reply, protected receipt, local check and exact retry");
+console.log(
+  "Keyless holder recovery: lost reply, protected receipt, local comparison and exact retry",
+);

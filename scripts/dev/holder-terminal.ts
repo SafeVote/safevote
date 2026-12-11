@@ -1,6 +1,7 @@
 // Only authenticated presentation fields reach this dialog. No files,
 // requests, identifiers, or signing capabilities are needed to choose.
 import type { State } from "../../ui/format2-voter/session.ts";
+import { en } from "../../ui/i18n/locales/en/voter.ts";
 
 export interface HolderBallot {
   readonly title: string;
@@ -12,10 +13,12 @@ interface HolderTerminal {
   choose(ballot: HolderBallot): Promise<Choice>;
   approve(ballot: HolderBallot, choice: Choice): Promise<boolean>;
   retry(
-    state: Pick<State, "outsideWindow" | "recordingCheck">,
-  ): Promise<"check" | "retry" | "stop">;
+    state: Pick<State, "outsideWindow" | "recordingCheck" | "comparison">,
+  ): Promise<"check" | "retry" | "compare" | "stop">;
   retryRead(): Promise<boolean>;
-  conflict(): void;
+  conflict(state: State): Promise<"compare" | "stop">;
+  secondHistory(): Promise<string>;
+  savedDispute(path: string): void;
   receipt(path: string): void;
   refreshed(): void;
   declined(): void;
@@ -63,7 +66,7 @@ export function holderTerminal(
       show("Your choice " + label);
       return (await prompt("Type cast to approve")) === "cast";
     },
-    async retry({ outsideWindow, recordingCheck }) {
+    async retry({ outsideWindow, recordingCheck, comparison }) {
       if (outsideWindow)
         show(
           "Voting is outside the scheduled window. Only a request already reserved can still finish.",
@@ -82,11 +85,20 @@ export function holderTerminal(
           show("Your saved ballot is still unconfirmed.");
           break;
       }
+      const compare =
+        (recordingCheck === "pending" || recordingCheck === "occupied") &&
+        (!comparison || comparison === "unavailable");
+      if (comparison === "unavailable") show("The second history could not be checked.");
       show(
-        "Check the history, retry the exact saved ballot, or stop and keep the private folder for recovery.",
+        compare
+          ? "Check the history, retry the exact saved ballot, compare a separate history on this device, or stop and keep the private folder for recovery."
+          : "Check the history, retry the exact saved ballot, or stop and keep the private folder for recovery.",
       );
       for (;;) {
-        const answer = await prompt("Choose check, retry or stop");
+        const answer = await prompt(
+          compare ? "Choose check, retry, compare or stop" : "Choose check, retry or stop",
+        );
+        if (compare && answer === "compare") return answer;
         if (answer === "check" || answer === "retry" || answer === "stop") return answer;
       }
     },
@@ -94,10 +106,36 @@ export function holderTerminal(
       show("The voter site didn’t respond. Your key is still here. Stopping now will discard it.");
       return (await prompt("Type retry to check the record again")) === "retry";
     },
-    conflict() {
+    async conflict({ conflict, recordingCheck, comparison }) {
+      const first = conflict
+        ? en[`conflict.${conflict}`]
+        : recordingCheck === "pending" || recordingCheck === "occupied"
+          ? en[`original.${recordingCheck}`]
+          : en["conflict.unresolved"];
+      show(en.compareFirst + " — " + first);
+      if (comparison && comparison !== "unavailable") {
+        show(en.compareSecond + " — " + en[`conflict.${comparison.second}`]);
+        show(en[`compared.${comparison.relation}`]);
+        const position = comparison.firstDifference;
+        if (comparison.relation === "fork" && position !== null && Number.isSafeInteger(position))
+          show(en.difference + " " + position + ". " + en.zeroBased);
+      }
       show(
-        "The checked history conflicts with your saved ballot. Keep your private folder and contact the organizer. Do not send your private files.",
+        "Keep your private folder and contact the organizer for help. Do not send your private files.",
       );
+      if (comparison && comparison !== "unavailable") return "stop";
+      if (comparison === "unavailable") show("The second history could not be checked.");
+      show(en.compareHelp);
+      for (;;) {
+        const answer = await prompt("Choose compare or stop");
+        if (answer === "compare" || answer === "stop") return answer;
+      }
+    },
+    async secondHistory() {
+      return prompt("Second voting history file");
+    },
+    savedDispute(path) {
+      show("First voting history " + printable(path));
     },
     receipt(path) {
       show("Receipt " + printable(path));

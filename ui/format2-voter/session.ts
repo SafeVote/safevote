@@ -69,13 +69,14 @@ export interface Assignment {
   retry: Retry;
 }
 interface CommonPorts {
+  client: Pick<BallotClient, "prepare" | "checkPending" | "checkPendingPair">;
+  history(file: File): Promise<Uint8Array>;
   present(input: BallotInput, nextEvidence?: Uint8Array): Promise<Uint8Array>;
   open(file: File, expected: string): Promise<Assignment>;
   current(pins: Pins): Promise<{ head: Head; history: Uint8Array }>;
   cast(pins: Pins, head: Head, submission: Uint8Array): Promise<Uint8Array>;
 }
 export interface HolderPorts extends CommonPorts {
-  client: Pick<BallotClient, "prepare" | "checkPending">;
   holder: {
     // Recovery has no signer and cannot create a new ballot.
     sign: ((statement: Uint8Array) => Promise<Uint8Array>) | undefined;
@@ -88,7 +89,6 @@ interface BrowserPorts extends CommonPorts {
   client: BallotClient;
   download(request: Uint8Array, name: string): void;
   digest(bytes: Uint8Array): Promise<string>;
-  history(file: File): Promise<Uint8Array>;
   signature(file: File): Promise<Uint8Array>;
 }
 
@@ -493,7 +493,6 @@ export function voterSession(
         );
     },
     compareHistory(file) {
-      if (ports.holder) return;
       const base = baseline;
       if (!base || (state.phase !== "retry" && state.phase !== "conflict")) return;
       const previous = state;

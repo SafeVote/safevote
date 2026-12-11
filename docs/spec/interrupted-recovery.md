@@ -54,7 +54,10 @@ recorded ballot counted in that result.
 
 After a verified non-exact service result, the voter can
 [compare a second file locally](submission-wire.md#compare-two-histories-after-an-interrupted-submission).
-Both checks use the same pins and saved packet. Every successful comparison
+The [voter terminal](../organizer.md#recover-a-saved-terminal-ballot)
+offers the same comparison after a verified service check. It automatically
+saves the first history in the private folder on a fork. The voter must
+keep the second file. Both checks use the same pins and saved packet. Every successful comparison
 keeps the packet and opens review without a receipt or retry, even if the
 second file shows the exact ballot.
 

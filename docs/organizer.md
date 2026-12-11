@@ -132,6 +132,10 @@ node scripts/dev/voter-device.ts "$VOTER_DIR"
 
 If the service stops responding before signing, type `retry` when prompted to check again. Before transmission the terminal saves the signed ballot in an encrypted local database. If the reply is lost, choose `check` to look for it in the signed voting record. Choose `retry` to resend the exact saved ballot, or `stop` to leave it in the folder. Preserve the original assignment and its code. You can type `quit` while a check is running. This stops local work and retires the temporary key. A ballot already sent may still be recorded.
 
+If `check` finds a signed history that leaves the ballot unconfirmed, choose `compare` to open another copy. For a [signed handoff](hosting.md#authenticate-an-observers-copy), use the verified history file from the recipient’s folder. The terminal checks the two voting records locally. It shows what each says about your ballot and keeps your saved ballot. A comparison ends without resending or issuing a receipt.
+
+If the histories disagree, keep the second file and the first history saved as `disputed-<id>.sva` in your private folder. Note the first differing position. Contact the organizer before taking further action. Keep the assignment and retry database private.
+
 After closing the terminal, use the same folder path to resume.
 
 ```sh

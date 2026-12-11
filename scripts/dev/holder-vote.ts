@@ -23,12 +23,12 @@ interface Options {
   show(this: void, line: string): void;
 }
 
-// Publish a complete private receipt before the session clears the retry
-// packet. A restart between those operations must find exactly the same bytes.
-async function receiptFile(folder: string, signal: AbortSignal) {
+// Publish only complete private evidence. A restart between saving a
+// receipt and clearing its retry packet must find exactly the same bytes.
+async function evidenceFiles(folder: string, signal: AbortSignal) {
   const initial = await privateFolder(folder);
-  const path = join(folder, "receipt.json");
-  async function save(bytes: Uint8Array) {
+  const receipt = join(folder, "receipt.json");
+  async function save(path: string, bytes: Uint8Array) {
     const current = await privateFolder(folder);
     signal.throwIfAborted();
     if (initial.dev !== current.dev || initial.ino !== current.ino) throw Error("folder-changed");
@@ -47,7 +47,7 @@ async function receiptFile(folder: string, signal: AbortSignal) {
           !info.isFile() ||
           info.uid !== initial.uid ||
           (info.mode & 0o077n) !== 0n ||
-          !(await readRequestFile(path, 4096)).equals(bytes)
+          !(await readRequestFile(path, bytes.length)).equals(bytes)
         )
           throw Error("receipt-conflict", { cause: error });
       }
@@ -61,7 +61,15 @@ async function receiptFile(folder: string, signal: AbortSignal) {
       await directory.close();
     }
   }
-  return { path, save };
+  return {
+    receipt,
+    saveReceipt: (bytes: Uint8Array) => save(receipt, bytes),
+    async saveDispute(bytes: Uint8Array) {
+      const path = join(folder, "disputed-" + randomUUID() + ".sva");
+      await save(path, bytes);
+      return path;
+    },
+  };
 }
 
 async function moduleBytes(name: "draft" | "format2") {
@@ -74,13 +82,14 @@ async function moduleBytes(name: "draft" | "format2") {
 export async function runHolderVote(options: Options): Promise<void> {
   const { signal, device, file, expected, folder, origin, prompt, show } = options;
   const service = holderTransport(origin, signal);
-  const receipt = await receiptFile(folder, signal);
+  const files = await evidenceFiles(folder, signal);
   const terminal = holderTerminal(prompt, show);
   const verifier = holderVerify(await moduleBytes("format2"));
   // Recovery never loads the draft reactor, creates a key or makes a selection.
   const draft = device ? holderDraft(await moduleBytes("draft"), signal) : undefined;
   const ports: HolderPorts = {
     ...service,
+    history: async (copy) => new Uint8Array(await copy.arrayBuffer()),
     open: (source, code) => openHolderAssignment(source, code, folder, !!device),
     present: (input, nextEvidence) => {
       if (!draft) throw Error("recovery-only");
@@ -91,7 +100,7 @@ export async function runHolderVote(options: Options): Promise<void> {
         if (!draft) throw Error("recovery-only");
         return draft.prepare(...args);
       },
-      checkPending: (...args) => verifier.checkPending(...args),
+      ...verifier,
     },
     holder: {
       sign: device
@@ -101,7 +110,7 @@ export async function runHolderVote(options: Options): Promise<void> {
           }
         : undefined,
       retryRead: () => terminal.retryRead(),
-      saveReceipt: receipt.save,
+      saveReceipt: files.saveReceipt,
     },
   };
   let wake: ((state: State) => void) | undefined;
@@ -116,6 +125,15 @@ export async function runHolderVote(options: Options): Promise<void> {
     }).finally(() => {
       wake = undefined;
     });
+  }
+  async function compare() {
+    const path = await terminal.secondHistory();
+    signal.throwIfAborted();
+    // Give the session an empty file on a failed read. Its normal refusal
+    // path keeps the first finding available for a corrected file.
+    const bytes = await readRequestFile(path, 16 * 1024 * 1024).catch(() => new Uint8Array());
+    const copy = new File([Uint8Array.from(bytes)], "history.sva");
+    return next(() => session.compareHistory(copy));
   }
   function cancel() {
     session.reset();
@@ -140,15 +158,24 @@ export async function runHolderVote(options: Options): Promise<void> {
         case "retry": {
           const action = await terminal.retry(state);
           if (action === "stop") return terminal.declined();
-          state = await next(() =>
-            action === "check" ? session.checkRecording() : session.retry(),
-          );
+          state =
+            action === "compare"
+              ? await compare()
+              : await next(() => (action === "check" ? session.checkRecording() : session.retry()));
           break;
         }
         case "recorded":
-          return terminal.receipt(receipt.path);
-        case "conflict":
-          return terminal.conflict();
+          return terminal.receipt(files.receipt);
+        case "conflict": {
+          const action = await terminal.conflict(state);
+          if (action === "compare") {
+            state = await compare();
+            break;
+          }
+          const first = session.disputedHistory();
+          if (first) terminal.savedDispute(await files.saveDispute(first));
+          return;
+        }
         case "busy":
         case "error":
         case "mismatch":

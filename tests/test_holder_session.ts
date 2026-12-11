@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { voterSession, type State, type HolderPorts } from "../ui/format2-voter/session.ts";
-import type { Pending } from "../ui/format2-voter/retry.ts";
+import type { Pending, PendingPairReport } from "../ui/format2-voter/pending.ts";
 import { draftFixture } from "./draft-fixture.ts";
 import { fieldsOf, parse } from "./helpers.ts";
 
@@ -39,6 +39,7 @@ function run(
   const screens: State[] = [];
   const gate = Promise.withResolvers<void>();
   let pending: Pending | undefined;
+  let comparison: PendingPairReport | undefined;
   let observations = 0;
   let fail = failure;
   let expected = 1;
@@ -99,6 +100,10 @@ function run(
       }
       return { head: head(expected), history: history(expected) };
     },
+    async history(selected) {
+      events.push("file");
+      return new Uint8Array(await selected.arrayBuffer());
+    },
     async present(input, updated) {
       events.push("present");
       if (updated) {
@@ -120,9 +125,18 @@ function run(
         assert.deepEqual(Buffer.from(signature), fixture.signature);
         return { submission: Uint8Array.of(5), tracker: new Uint8Array(32) };
       },
+      async checkPendingPair(input, item, second) {
+        events.push("pair");
+        assert(comparison);
+        assert.deepEqual(input.evidence, history(expected));
+        assert.deepEqual(item, pending);
+        if (second[0] !== 3) throw Error("invalid-wire");
+        return comparison;
+      },
       async checkPending(_input, item) {
         events.push("verify");
         assert.deepEqual(item, pending);
+        if (comparison) return comparison.first;
         return {
           root: digest,
           size: item.head.size + 1,
@@ -185,7 +199,16 @@ function run(
     actions.prepare();
     await setImmediate();
   }
-  return { start, approve, actions, events, gate, state, pending: () => pending };
+  async function recover(pair: PendingPairReport) {
+    actions.reset();
+    ports.holder.sign = undefined;
+    comparison = pair;
+    expected = pair.first.status === "pending" ? 1 : 2;
+    actions.open(file, digest);
+    await setImmediate();
+    assert.equal(state()?.phase, "retry");
+  }
+  return { start, approve, recover, actions, events, gate, state, pending: () => pending };
 }
 
 const success = [
@@ -242,6 +265,67 @@ for (const failure of ["head", "signature", "rollback", "closed", "pause"] as co
   assert.equal(test.events.filter((e) => e === "sign").length, failure === "signature" ? 1 : 0);
   assert(!test.events.some((e) => ["cast", "save", "clear", "read-again"].includes(e)));
 }
+// Reopen the interrupted vote without a key. A local file may corroborate
+// or contradict the service, but cannot authorize a receipt or a new cast.
+for (const fork of [false, true]) {
+  const test = run("lost");
+  await test.start();
+  const saved = structuredClone(test.pending());
+  assert(saved);
+  const slot = { position: saved.head.size, revision: 1 };
+  await test.recover({
+    first: fork
+      ? { ...slot, ...head(2), status: "occupied", resolution: "changed" }
+      : { ...slot, ...head(1), status: "pending", resolution: "unresolved" },
+    second: { ...slot, size: slot.position + 1, root: digest, status: "exact", resolution: "seen" },
+    relation: fork ? "fork" : "first-shorter",
+    firstDifference: fork ? slot.position : null,
+  });
+  const start = test.events.length;
+  const other = new File([Uint8Array.of(3)], "observer.sva");
+  test.actions.compareHistory(other);
+  assert.equal(test.events.length, start);
+  test.actions.checkRecording();
+  await setImmediate();
+  const first = test.state();
+  assert(first);
+  if (fork) assert.equal(first.conflict, "changed");
+  else assert.equal(first.recordingCheck, "pending");
+  test.actions.compareHistory(new File([Uint8Array.of(4)], "invalid.sva"));
+  await setImmediate();
+  assert.deepEqual(test.state(), { ...first, comparison: "unavailable" });
+  assert.deepEqual(test.pending(), saved);
+  test.actions.compareHistory(other);
+  await setImmediate();
+  assert.deepEqual(test.state(), {
+    ...first,
+    phase: "conflict",
+    comparison: {
+      relation: fork ? "fork" : "first-shorter",
+      firstDifference: fork ? slot.position : null,
+      second: "exact",
+    },
+  });
+  assert.deepEqual(test.actions.disputedHistory(), fork ? history(2) : undefined);
+  if (fork) test.actions.compareHistory(other);
+  test.actions.retry();
+  test.actions.checkRecording();
+  test.actions.receipt();
+  test.actions.saveCheckpoints();
+  await setImmediate();
+  assert.equal(test.actions.admission(), undefined);
+  assert.deepEqual(test.pending(), saved);
+  assert.deepEqual(test.events.slice(start), [
+    "current",
+    "verify",
+    ...(fork ? ["close"] : []),
+    "file",
+    "pair",
+    "file",
+    "pair",
+    ...(fork ? [] : ["close"]),
+  ]);
+}
 console.log(
-  "Holder session rechecks the reviewed history, cancels stale choices, saves before cast and persists receipts before clearing.",
+  "Holder session checked fresh review, durable submission and receipts, and keyless comparisons that preserve the saved ballot.",
 );
