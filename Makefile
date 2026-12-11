@@ -525,6 +525,7 @@ check: format-check lint typecheck
 	python3 -IB tests/test_android_draft_object.py
 	python3 -IB tests/test_android_gradle.py
 	python3 -IB tests/test_android_jdk.py
+	python3 -IB tests/test_android_ndk.py
 	python3 -IB tests/test_android_maven.py
 	python3 -IB tests/test_android_jni.py
 	python3 -IB tests/test_append_profile.py

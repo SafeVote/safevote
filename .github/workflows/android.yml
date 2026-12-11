@@ -110,12 +110,24 @@ jobs:
         run: make wasm-practice
       - name: Cross-link the arm64 API 28 client against the NDK
         if: github.event_name == 'workflow_dispatch' && inputs.native_link
+        env:
+          APPROVED_NDK_SHA256: ${{ vars.SAFEVOTE_ANDROID_NDK_SHA256 }}
         run: |
           ndk="$ANDROID_HOME/ndk/27.3.13750724"
           grep -F '27.3.13750724' "$ndk/source.properties"
           export CC_ANDROID="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang"
           python3 -IB tests/test_android_draft_object.py
+          python3 -IB tests/test_android_ndk.py
+          python3 -IB scripts/android_ndk.py inventory > "$RUNNER_TEMP/ndk-before.json"
+          sha256sum "$RUNNER_TEMP/ndk-before.json"
+          if [ -n "$APPROVED_NDK_SHA256" ]; then
+            python3 -IB scripts/android_ndk.py verify "$APPROVED_NDK_SHA256"
+          else
+            echo "No approved NDK digest supplied. Checking stability only."
+          fi
           python3 -IB scripts/android_draft_object.py --link-ndk --jobs 3
+          python3 -IB scripts/android_ndk.py inventory > "$RUNNER_TEMP/ndk-after.json"
+          cmp "$RUNNER_TEMP/ndk-before.json" "$RUNNER_TEMP/ndk-after.json"
       - name: Build and inspect both APKs starting with an empty Gradle home
         env:
           APPROVED_JDK_SHA256: ${{ vars.SAFEVOTE_ANDROID_JDK_SHA256 }}

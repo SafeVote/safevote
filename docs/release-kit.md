@@ -90,6 +90,16 @@ During collection, verification and staging, the kit checks each Maven project f
 
 The checker accepts POMs up to 1 MiB and rejects document type declarations. It never follows links in the XML or fetches parent projects. These checks cover the retained metadata and file names. They do not authenticate the publisher, inspect classes inside a JAR or resolve the complete dependency graph.
 
+The [optional Android native link](native-arithmetic.md#link-the-android-probe-with-the-ndk) uses an externally supplied NDK. With `CC_ANDROID` set as in the link instructions, capture its inventory outside the installation.
+
+```sh
+python3 -IB scripts/android_ndk.py inventory > ndk.json
+shasum -a 256 ndk.json
+python3 -IB scripts/android_ndk.py verify "$APPROVED_NDK_SHA256"
+```
+
+Compare against a digest approved independently for that host. The [inventory](../scripts/android_ndk.py) covers package properties, the selected LLVM prebuilt tree, links, executability and the sysroot. The Android workflow checks the inventory before and after a requested native link. Set the repository variable `SAFEVOTE_ANDROID_NDK_SHA256` to require a reviewed Linux digest before running the toolchain. Without it, the comparison can only detect changes during the build. Store the reviewed inventory separately. The release kit still needs a retained copy of the NDK and an offline native build.
+
 The kit rebuilds the core and web manifest. Android packaging is a [separate check](../.github/workflows/android.yml) that needs the [JDK](../ui/README.md#check-the-android-jdk-inputs) and [Android SDK](../ui/README.md#check-the-android-sdk-inputs) on the host. Keep those installations and their license records under separate control. The debug signature and device behavior are outside the manifest comparison.
 
 ## Transfer and verify
