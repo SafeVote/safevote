@@ -135,7 +135,9 @@ In `stepCheckpoint` both local folders may roll back repeatedly. Two processes c
 
 Six more scenarios cover competition, stopping before the spend, losing the reply, stopping after the spend, restarting the same caller, and restoring the checkpoint itself. In `checkpointRollbackTest` the first process still holds its permission when the second wins the restored grant. Both can sign.
 
-`checkpointOrder` puts each checkpoint spend after both local commits and each call after a checkpoint spend. `oneSpend` and `oneCall` bound the independent spend and the call. `callerOnly` checks that any live permission belongs to the winner before a call. `lostBlocks` rules out a permission or call after an abandoned spend. These checks assume one correctly bound, atomic checkpoint shared by both processes, protected against rollback throughout. A third folder alone cannot establish that protection. The two-folder SQLite replay above does not exercise this extension.
+`checkpointOrder` puts each checkpoint spend after both local commits and each call after a checkpoint spend. `oneSpend` and `oneCall` bound the independent spend and the call. `callerOnly` checks that any live permission belongs to the winner before a call. `lostBlocks` rules out a permission or call after an abandoned spend. These checks assume one correctly bound, atomic checkpoint shared by both processes, protected against rollback throughout. A third folder alone cannot establish that protection.
+
+The [checkpoint replay](mbt/device-grants.py) compares 51 observations across five scenarios. After one Node process spends both local grants, the test restores those two files and starts another process. Both callers now hold the original checkpoint identifier. With the checkpoint intact, at most one process reaches dispatch. Killing that process after commit, either before or after its reply, leaves the other unable to sign. Restoring the original checkpoint as well lets both reach dispatch. The replay uses real SQLite spends and stops before calling a key.
 
 ### Restarting a voter’s terminal
 
@@ -1024,7 +1026,7 @@ node specs/mbt/assignment-recovery.ts  # four local assignment traces
 node specs/mbt/admission-signer.ts     # supervised intake and witness grants, restart and acknowledgment
 node specs/mbt/append-ack.ts           # committed reissue, interrupted retention and acknowledgment
 node specs/mbt/voter-signing.ts        # SQLite vault and encrypted retry slot
-python3 -IB specs/mbt/device-grants.py # paired SQLite grants across restores
+python3 -IB specs/mbt/device-grants.py # local grants and independent checkpoint across restores
 make poll-cli                  # Format 2 verifier for retention and writer transfer
 node specs/mbt/retention.ts    # SQLite primary
 node specs/mbt/clock-retention.ts  # scheduled poll, separate SQLite clock record
