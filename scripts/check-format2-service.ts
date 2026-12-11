@@ -180,6 +180,7 @@ const allowed = new Map<string, readonly string[]>([
   [
     "remote/format2/recorder-close.ts",
     [
+      "remote/format2/count-signer-client.ts",
       "node:crypto",
       "remote/format2/close-custody.ts",
       "remote/format2/close-dispatch.ts",
@@ -193,6 +194,7 @@ const allowed = new Map<string, readonly string[]>([
     ["node:crypto", "remote/format2/close-custody.ts", finalize, recording],
   ],
   ["remote/format2/close-custody.ts", ["remote/format2/reservation-custody.ts"]],
+  ["remote/format2/count-signer-client.ts", []],
   [finalize, [close, countStream, recording, sum]],
   [countStream, ["node:child_process", "node:url", recording]],
   [close, [recording]],

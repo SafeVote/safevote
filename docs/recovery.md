@@ -202,7 +202,7 @@ New SQLite recorder databases use schema version 2. Version 1 supports its earli
 
 ### Recovering the count
 
-Suppose an election has two contests and the recorder stops just after saving the first signature. When you reopen the original stores and repeat `prepareTally`, Lean checks the saved row against the witnessed close and the first guardian-derived statement. The signer receives only the second statement. If the recorder stopped before the first signature was saved, that request can repeat.
+Suppose an election has two contests and the recorder stops just after saving the first signature. When you reopen the original stores and repeat `prepareTally`, Lean checks the saved row against the witnessed close and the first guardian-derived statement. The signer receives only the second statement. If the recorder stopped before saving the first signature, the request can repeat. The [local count signer](#run-the-local-count-signer) checks its own durable slot before using the key again.
 
 The signing request covers the complete ordered list. The [independent ledger](../remote/format2/sqlite-close-custody.ts) keeps each verified entry and signed body until all contests are ready. Two callers can obtain different signatures for the same statement. Only one pair can occupy a position. The losing caller stops. Once the operator confirms that a race explains the mismatch, a fresh attempt rechecks the winning bytes. Investigate any unexplained mismatch before retrying.
 
@@ -219,11 +219,44 @@ The ledger permits up to 256 contiguous pairs and 16 MiB including framing. Its 
 
 The [Lean count session](spec/tally-wire.md#verify-successive-signed-contests) opens the witnessed close once per attempt. The host replays any saved rows in order, compares each returned statement with the guardian-derived request and then asks for the first missing signature. When a verifier fails, the host drains any external work already under way before returning. A new attempt uses a new verifier and the original ledger. The complete proposal and final witness checks still run separately. [Compare the timings](benchmark.md#count-recovery) before sizing a rehearsal.
 
+### Run the local count signer
+
+In this opt-in Format 2 rehearsal, the recorder can retry a lost count signature by asking the key holder for its saved result. Use fictional data and the repository’s pinned Node and Lean toolchains. Run the following commands from the repository root.
+
+```sh
+make poll-cli hosted-install
+node tests/test_count_key.ts
+node tests/test_count_signer_pipe.ts
+node tests/test_count_signer_recorder.ts
+node tests/test_count_signer_crash.ts
+./deploy/test-postgres.sh deploy/postgres/test-count-signer.ts
+```
+
+The key and pipe tests check role restrictions, request framing and failure handling. The SQLite and PostgreSQL recorder tests create a private directory and a two-contest election, start a signer child, interrupt the count, and check which exact signed bytes survive retry. They remove their test files afterward. SQLite uses rehearsal guardian responses. PostgreSQL exercises the external guardian callback in a disposable cluster created by an ordinary user. Set `PG_BINDIR` to the directory containing `initdb` and `pg_ctl` when needed. [Shared recorder rehearsal](../tests/count-signer-recorder.ts) · [PostgreSQL prerequisites](hosting.md#reproduce-without-a-cloud-account)
+
+**Provision the test key before creating the election.** In a private directory owned by the custodian (mode `0700`), call `provisionTestCountKey(keyPath)` with a fresh file path. It creates the secret file with mode `0600` and returns the public key. Use that public key in the definition for the canvass authority that signs count rows. Set `keyDigest` to the lowercase SHA-256 of its raw public bytes. The fixture gives the canvass operator a capability scoped to close rows. The count signer opens the key for count rows. [Key provisioning](../remote/format2/test-count-key.ts) · [Election fixture](../tests/two-contest-fixture.ts)
+
+**Bind the signer to the frozen election.** Freeze the retained recorder and bind its close ledger as described [above](#connecting-the-recorder-to-the-close-ledger). The signer binding contains `pins`, `head` (size and root), `historyDigest` (SHA-256 of the exact frozen SVA1), `reservationId`, `closeId` and `keyDigest`. Use the trusted, acknowledged binding. Create a fresh checkpoint with `openCountSignerCheckpoint(checkpointPath, true)`, then create the signer store with `openCountSignerStore(storePath, checkpoint, binding, writer)`. Its initial writer is at generation 0. On restart, reopen the original checkpoint and store with the same binding and omit their creation arguments. [Signer store](../remote/format2/count-signer-store.ts)
+
+**Launch the key holder from the trusted supervisor.** Write an owner-only JSON configuration file (mode `0600`) containing the binding, writer, generation and five absolute paths. Set `keyPath`, `storePath` and `checkpointPath` to the files above, `authorityPath` to reservation custody and `closePath` to the close ledger. Start a child using `startTestCountSignerEndpoint(configPath, keyDigest)` with the absolute configuration path. The supervisor keeps the endpoint handle for shutdown and passes only `endpoint.client` to the recorder. That client sends requests over private stdin/stdout pipes bound to the configured writer and generation. File paths, caller identity and fence commands stay outside the request protocol. [Endpoint](../remote/format2/test-count-endpoint.ts) · [Key holder](../remote/format2/test-count-key-host.ts)
+
+Call `retainedStore.prepareTally(head, ledger, guardians, { voting, canvass, witness, countSigner: endpoint.client })` and close the endpoint with `await endpoint.close()` when finished. Keep the original guardian mode on retries. The key holder reads its own authority and ledger handles and derives the expected count statements with Lean. It checks the next contest and every preceding signed row before invoking the key. [Recorder adapter](../remote/format2/count-signer-adapter.ts)
+
+| When work stops | Recovery in this rehearsal |
+| --- | --- |
+| A grant exists and the exact signed result has been retained, but the reply was lost | Reopen the original stores. An authorized exact retry receives the saved entry and signed body. |
+| A grant exists but its result was never retained | Keep the signer and fence acknowledgment paused. Even a crash just before key use leaves the same durable evidence as a crash just after it. A new randomized signature cannot resolve that uncertainty. |
+| The close ledger loses a predecessor the signer already observed, or the signer store falls behind its separate checkpoint | Stop and preserve all copies. A shorter prefix can have the same close serial. A new store or checkpoint would discard the evidence needed to investigate. |
+
+The signer checkpoint advances on signer operations. If the recorder appended the first row and then lost it before the signer saw the second request, an exact retry of the first row looks like a lost reply. The signer returns the same bytes without another key invocation. Independently checkpointing each recorder acknowledgment and the complete batch remains open.
+
+The tests run under one OS account. A process with that account’s file permissions can read the key or replace the local stores together. Deployment would require separate key custody, authenticated callers and a current checkpoint protected outside that rollback domain. The anonymous pipe provides a local process boundary. The [signer specification](spec/count-signer-fencing.md) describes what remains open for network deployment and successor authorization.
+
 ### Authority and signing limits
 
 The authority must authenticate writers and protect the journal independently of the primary. A copied journal retains its identifier. Its checksum detects damage, but only independent evidence can reveal a consistent rollback of all the stores. There is no automatic recovery from primary loss. The current recording adapters check the binding under lock. An operator with direct database or file access can bypass application checks. Checking a callback before dispatch cannot revoke an independent signer's keys or cancel an operation already in flight.
 
-The guarded rehearsal requires the retained view and the original ledger for `prepareTally`. Both guarded stores refuse ordinary `finalize` with `custody-unsupported`. A successful freeze alone grants no permission to decrypt. Independent signers still need to enforce the active writer and freeze decision across restarts. Keep the poll paused if custody or the latest signed history is uncertain.
+The guarded rehearsal requires the retained view and the original ledger for `prepareTally`. Both guarded stores refuse ordinary `finalize` with `custody-unsupported`. A successful freeze alone grants no permission to decrypt. The local count signer enforces the writer and freeze binding for count rows. Other key holders need their own enforcement across restarts. Keep the poll paused if custody or the latest signed history is uncertain.
 
 ## Stop conditions and remaining work
 

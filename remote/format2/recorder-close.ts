@@ -10,6 +10,7 @@ import {
   type CloseStage,
 } from "./close-custody.ts";
 import { guardedVotingJournal, type ClosePrimaryStore, type Ledger } from "./close-dispatch.ts";
+import { bindCountSigner, type CountSignerClient } from "./count-signer-client.ts";
 import type { CustodyBinding } from "./custody-dispatch.ts";
 import { prepareCanvass, prepareClosed, prepareGuardedTally, type Mode } from "./finalize.ts";
 import type { Guardians, Operators, Outcome } from "./operator.ts";
@@ -18,13 +19,19 @@ import type { PrefixStore } from "./prefix.ts";
 import { verifiedWindowHead, type Head, type Pins } from "./recording.ts";
 import { guardFreeze } from "./reservation-custody.ts";
 
+type RecorderTallyOperators = Omit<Operators, "count"> &
+  (
+    | { count: Operators["count"]; countSigner?: never }
+    | { countSigner: CountSignerClient; count?: never }
+  );
+
 export interface RecorderClose {
   bindClose(expected: Head, ledger: Ledger): Promise<void>;
   prepareTally(
     expected: Head,
     ledger: Ledger,
     guardians: Guardians | "rehearsal",
-    ops: Operators,
+    ops: RecorderTallyOperators,
   ): Promise<Outcome>;
   prepareClosed(
     expected: Head,
@@ -214,20 +221,27 @@ export function recorderClose(
         });
       },
     };
-    return { bind, primary, frozen };
+    return { bind, primary, frozen, binding };
   }
   return {
     async bindClose(expected, ledger) {
       await (await session(expected, ledger)).bind();
     },
     async prepareTally(expected, ledger, guardians, ops) {
-      const { voting, canvass, count, witness } = ops;
-      const { primary, frozen } = await session(expected, ledger);
+      const { voting, canvass, witness, count, countSigner } = ops;
+      if ("countSigner" in ops) match(!!countSigner && !("count" in ops));
+      else match(typeof count === "function");
+      const { primary, frozen, binding } = await session(expected, ledger);
       const journal = guardedVotingJournal(primary, authority, ledger);
       return prepareGuardedTally(
         pins,
         frozen,
-        { voting, canvass, count, witness },
+        {
+          voting,
+          canvass,
+          count: countSigner ? bindCountSigner(binding, countSigner) : count,
+          witness,
+        },
         journal,
         guardians,
       );

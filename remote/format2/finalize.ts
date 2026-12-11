@@ -9,6 +9,7 @@ import {
   proposeCount,
   type SignedRow,
 } from "./close.ts";
+import type { BoundCountSigner } from "./count-signer-client.ts";
 import { withCountStream } from "./count-stream.ts";
 import type { Guardians, Operators, Outcome } from "./operator.ts";
 import { frame, matchSignedRow, verifyHead, type Head, type Pins } from "./recording.ts";
@@ -61,6 +62,8 @@ function requireGuards(journal: VotingJournal) {
 
 const packet = 16 * 1024 * 1024;
 const header = 1024 * 1024;
+type TallyOperators = Omit<Operators, "count"> & { count: Operators["count"] | BoundCountSigner };
+
 type Dispatch = (
   call: () => Promise<Uint8Array> | Uint8Array,
   prior?: readonly Buffer[],
@@ -193,7 +196,7 @@ async function guardedCounts(
   pins: Pins,
   closed: Buffer,
   sum: SumResult,
-  count: Operators["count"],
+  count: TallyOperators["count"],
   hooks: Required<VotingJournal>,
   dispatch: Dispatch,
   key: () => Buffer,
@@ -216,7 +219,11 @@ async function guardedCounts(
         retained ??
         (await dispatch(() => {
           assertActive();
-          return signPair(count, message, packet, remaining);
+          const sign =
+            typeof count === "function"
+              ? count
+              : (statement: Buffer) => count.sign(key(), copyPairs(pairs), statement);
+          return signPair(sign, message, packet, remaining);
         }, pairs));
       const { entry, body, next } = pairAt(pair, 0, packet);
       if (next !== pair.length) throw Error("journal-corrupt");
@@ -371,7 +378,7 @@ export async function finalize(
 export async function prepareGuardedTally(
   pins: Pins,
   frozen: Head & { history: Uint8Array },
-  ops: Operators,
+  ops: TallyOperators,
   journal: VotingJournal,
   guardians: Guardians | "rehearsal",
 ): Promise<Outcome> {
@@ -388,7 +395,7 @@ function requireProgress(journal: VotingJournal): asserts journal is Required<Vo
 async function tallyStages(
   pins: Pins,
   frozen: Head & { history: Uint8Array },
-  ops: Operators,
+  ops: TallyOperators,
   journal: Journal<VotingStage>,
   guardians: Guardians | "rehearsal",
   hooks?: Required<VotingJournal>,
@@ -445,10 +452,11 @@ async function tallyStages(
   const { counts, countText } = await step(
     "counts",
     statements(sum),
-    (dispatch, key) =>
-      hooks
-        ? guardedCounts(trusted, closed, sum, count, hooks, dispatch, key)
-        : signRows(dispatch, count, sum.statements, packet),
+    (dispatch, key) => {
+      if (hooks) return guardedCounts(trusted, closed, sum, count, hooks, dispatch, key);
+      if (typeof count !== "function") throw Error("custody-unsupported");
+      return signRows(dispatch, count, sum.statements, packet);
+    },
     async (bytes) => {
       const batch = await rows(trusted, bytes, sum.statements, packet);
       return { counts: batch, countText: await proposeCount(trusted, closed, batch) };

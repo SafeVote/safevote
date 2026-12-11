@@ -236,6 +236,9 @@ retention-test: poll-cli
 	node tests/test_count_recovery.ts
 	node tests/test_count_crash.ts
 	node tests/test_count_key.ts
+	node tests/test_count_signer_pipe.ts
+	node tests/test_count_signer_recorder.ts
+	node tests/test_count_signer_crash.ts
 	node tests/test_recorder_close.ts
 	node tests/test_retained_store.ts
 	node tests/test_poll_archive.ts
@@ -268,6 +271,7 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	./deploy/test-postgres.sh deploy/postgres/test-recorder-close.ts
 	./deploy/test-postgres.sh deploy/postgres/test-guarded-canvass.ts
 	./deploy/test-postgres.sh deploy/postgres/test-count-recovery.ts
+	./deploy/test-postgres.sh deploy/postgres/test-count-signer.ts
 	./deploy/test-postgres.sh deploy/postgres/test-retention-traces.ts
 	./deploy/test-postgres.sh deploy/postgres/test-transfer.ts
 	./deploy/test-postgres.sh deploy/postgres/test-transfer-refusals.ts

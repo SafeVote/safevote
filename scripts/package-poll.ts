@@ -42,6 +42,7 @@ export function copyPollFiles(destination: string): void {
       "composite",
       "coordinator",
       "count-stream",
+      "count-signer-client",
       "custody-dispatch",
       "reservation-custody",
       "device-child",

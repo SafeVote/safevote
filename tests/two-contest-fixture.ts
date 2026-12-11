@@ -2,6 +2,7 @@
 // count row. Generate a fresh ceremony without exporting any private keys.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import type { AuthoritySigner } from "../remote/format2/authorities.ts";
 import type { Guardians, Operators } from "../remote/format2/operator.ts";
 import {
   frame,
@@ -24,11 +25,14 @@ interface EmptyElection {
   guardians: Guardians;
 }
 
-export function twoContestFixture(): Promise<EmptyElection> {
-  return emptyContestFixture();
+export function twoContestFixture(canvassKey?: AuthoritySigner): Promise<EmptyElection> {
+  return emptyContestFixture(undefined, canvassKey);
 }
 
-export async function emptyContestFixture(count?: number): Promise<EmptyElection> {
+export async function emptyContestFixture(
+  count?: number,
+  canvassKey?: AuthoritySigner,
+): Promise<EmptyElection> {
   if (count !== undefined)
     assert(
       Number.isInteger(count) && count >= 1 && count <= 256,
@@ -41,7 +45,7 @@ export async function emptyContestFixture(count?: number): Promise<EmptyElection
   const args = count === undefined ? ["--two-contest"] : ["--many-contest", String(count)];
   const log = freshCheckpoints("log.example/lock", "witness.example/review");
   const voting = createTestSigner("record");
-  const canvass = createTestSigner("record");
+  const canvass = canvassKey ?? createTestSigner("record");
   const fields = parseDefinitionLines(
     execFileSync(process.execPath, ["tests/generate-views.ts", ...args], {
       input: Buffer.concat([log.intakeKey, log.witnessKey, voting.publicKey, canvass.publicKey]),
@@ -78,7 +82,11 @@ export async function emptyContestFixture(count?: number): Promise<EmptyElection
       const prepared = await setupReport(pins, "prepare-record", input);
       assert.equal(prepared["role"], role);
       const message = operatorBytes(prepared["message"], 1048576);
-      const sig = key.sign(role === "count" ? "count-row" : "close-row", message, pins.election);
+      const sig = await key.sign(
+        role === "count" ? "count-row" : "close-row",
+        message,
+        pins.election,
+      );
       const row = await setupReport(pins, "attach-record", Buffer.concat([input, frame(sig)]));
       return {
         entry: operatorBytes(row["entry"], 65535),
