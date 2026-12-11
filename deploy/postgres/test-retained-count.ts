@@ -2,7 +2,7 @@
 // physical copy. Only the fixture owner can prepare damaged candidate rows.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Pool } from "pg";
 import {
@@ -10,6 +10,10 @@ import {
   openCountSignerStore,
 } from "../../remote/format2/count-signer-store.ts";
 import { frozenCountCustody } from "../../remote/format2/frozen-count-custody.ts";
+import type { CountSignerBinding } from "../../remote/format2/count-signer.ts";
+import { openFrozenDecision } from "../../remote/format2/frozen-decision.ts";
+import { transferFrozenCount } from "../../remote/format2/frozen-transfer.ts";
+import { readRetainedSnapshot } from "../../remote/format2/prefix.ts";
 import { frozenSigner } from "../../remote/format2/frozen-signer.ts";
 import { startTestCountSignerEndpoint } from "../../remote/format2/test-count-endpoint.ts";
 import {
@@ -18,27 +22,30 @@ import {
   writer,
 } from "../../tests/count-signer-recorder.ts";
 import { openPostgresRecordingStore } from "./format2.ts";
+import { checkFrozenReplacement, type ReplacementReaders } from "./frozen-recovery.ts";
+import { frozenPrimary } from "./transfer.ts";
 import { connect, install, socket } from "./transfer-fixture.ts";
 
+const destination = "sv_successor";
 const dir = mkdtempSync(join(socket, "paused-"));
 const path = (name: string) => join(dir, name);
 const admin = connect("sv_owner");
 function database(name: string, user: string) {
   return new Pool({ host: socket, port: 5432, database: name, user, ssl: false, maxUses: 1 });
 }
-const original = database("sv_original", writer);
+const sourcePool = database("sv_original", writer);
 const owner = database("sv_original", "sv_owner");
 const restored = database("sv_restored", "sv_owner");
 
 async function pause() {
   await admin.query("CREATE DATABASE sv_original");
-  await install(owner, writer);
+  await install(owner, writer, destination);
   const { session, keyDigest, pins } = await prepareSignerRecorder(
     dir,
     (scope, opening, binding) => {
       assert(opening);
       writeFileSync(path("opening"), opening, { mode: 0o400, flag: "wx" });
-      return openPostgresRecordingStore(original, scope, opening, binding);
+      return openPostgresRecordingStore(sourcePool, scope, opening, binding);
     },
     "rehearsal",
     "districts",
@@ -70,7 +77,7 @@ async function pause() {
     }
     const signer = frozenSigner(store, identity);
     signer.acknowledgeFence(signer.fence(signer.snapshot()));
-    const scope = { binding, source: writer, destination: "sv_unused" };
+    const scope = { binding, source: writer, destination };
     const custody = frozenCountCustody(
       path("authority"),
       path("ledger"),
@@ -96,6 +103,8 @@ async function pause() {
       ].join("\n"),
       { mode: 0o400, flag: "wx" },
     );
+    await loss(binding, identity, false);
+    await loss(binding, identity, true);
   } finally {
     store.close();
     checkpoint.close();
@@ -103,6 +112,131 @@ async function pause() {
   await admin.query("CREATE DATABASE sv_restored TEMPLATE sv_original");
   await admin.query("DROP DATABASE sv_original");
   await restored.query("REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA sv_format2 FROM " + writer);
+}
+
+// Two independent test timelines from the same stopped fixture. The
+// replacement is always the backup from before the attempted owner move.
+async function loss(binding: CountSignerBinding, identity: string, committed: boolean) {
+  const directory = mkdtempSync(join(dir, "loss-"));
+  const local = (name: string) => join(directory, name);
+  const stores = ["authority", "ledger", "signer", "checkpoint", "prefix"];
+  for (const name of stores) copyFileSync(path(name), local(name));
+  const old = database("sv_old", "sv_owner");
+  const copy = database("sv_backup", "sv_owner");
+  await admin.query("CREATE DATABASE sv_old TEMPLATE sv_original");
+  await admin.query("CREATE DATABASE sv_backup TEMPLATE sv_old");
+  async function site(name: string) {
+    const result = await admin.query<{ oid: string }>(
+      "SELECT oid::text FROM pg_database WHERE datname=$1",
+      [name],
+    );
+    const row = result.rows[0];
+    assert(row);
+    return { database: name, oid: row.oid };
+  }
+  const primary = frozenPrimary(old, writer, destination, binding.pins);
+  const original = await site("sv_old");
+  const replacement = await site("sv_backup");
+  const scope = {
+    source: writer,
+    destination,
+    binding,
+    original,
+    replacement,
+    primaryIdentity: (await primary.read()).identity,
+    signerIdentity: identity,
+  };
+  const decision = openFrozenDecision(local("decision"), true);
+  const checkpoint = openCountSignerCheckpoint(local("checkpoint"));
+  const store = openCountSignerStore(local("signer"), checkpoint, binding);
+  const { pins, head, historyDigest, reservationId, closeId } = binding;
+  const custody = frozenCountCustody(
+    local("authority"),
+    local("ledger"),
+    { pins, head, historyDigest, reservationId, id: closeId },
+    writer,
+    destination,
+  );
+  try {
+    const readers = {
+      custody,
+      decision,
+      signer: frozenSigner(store, identity),
+      retained: () => readRetainedSnapshot(local("prefix"), pins),
+      isolated: (id: string, oid: string, user: string) =>
+        id === scope.primaryIdentity &&
+        oid === original.oid &&
+        [writer, destination].includes(user),
+    };
+    await assert.rejects(
+      transferFrozenCount(scope, {
+        ...readers,
+        primary: {
+          read: () => primary.read(),
+          async move(expected, verify) {
+            if (committed) await primary.move(expected, verify);
+            throw Error("lost-move-reply");
+          },
+        },
+      }),
+      { message: "lost-move-reply" },
+    );
+    assert.equal((await primary.read()).writer, committed ? destination : writer);
+    assert(decision.read());
+    const inventory = () => [...stores, "decision"].map((name) => readFileSync(local(name)));
+    const saved = inventory();
+    const before = await versions(copy);
+    const review = (overrides: Partial<ReplacementReaders> = {}) =>
+      checkFrozenReplacement(copy, scope, { ...readers, ...overrides });
+    const refused = { message: "custody-mismatch" };
+    await admin.query("REVOKE CONNECT ON DATABASE sv_backup FROM PUBLIC");
+    await assert.rejects(review(), refused); // Even a positive attestation cannot mask an open original.
+    const session = database("sv_old", destination);
+    const live = await session.connect();
+    try {
+      await admin.query("ALTER DATABASE sv_old ALLOW_CONNECTIONS false");
+      await assert.rejects(review(), refused); // A previously connected B survives the catalog change.
+    } finally {
+      live.release();
+      await session.end();
+    }
+    for (const writerName of [writer, destination]) {
+      const blocked = database("sv_old", writerName);
+      try {
+        await assert.rejects(blocked.connect(), { code: "55000" });
+      } finally {
+        await blocked.end();
+      }
+    }
+    await assert.rejects(review({ isolated: (_id, _oid, user) => user === writer }), refused);
+    await assert.rejects(review({ decision: { read: () => null } }), refused);
+    await assert.rejects(review({ decision: { read: () => "0".repeat(64) } }), refused);
+    await assert.rejects(
+      checkFrozenReplacement(copy, { ...scope, replacement: original }, readers),
+      refused,
+    );
+    const result = await review();
+    assert.equal(result.authority, "unknown");
+    assert.match(result.proposal, /^[0-9a-f]{64}$/);
+    assert.notEqual(result.proposal, decision.read());
+    assert.deepEqual(await versions(copy), before);
+    if (committed) {
+      await copy.query("UPDATE sv_format2.journal SET response='\\x00' WHERE stage='guardians'");
+    } else {
+      await copy.query("DELETE FROM sv_format2.slots WHERE position=8");
+    }
+    const altered = await versions(copy);
+    await assert.rejects(review(), refused);
+    assert.deepEqual(await versions(copy), altered);
+    assert.deepEqual(inventory(), saved);
+  } finally {
+    store.close();
+    checkpoint.close();
+    decision.close();
+    await Promise.all([old.end(), copy.end()]);
+    await admin.query("DROP DATABASE sv_backup");
+    await admin.query("DROP DATABASE sv_old");
+  }
 }
 
 const files = ["scope", "opening", "prefix", "authority", "ledger", "signer", "checkpoint"].map(
@@ -191,5 +325,5 @@ try {
     "Compared four admissions and one retained count on a read-only PostgreSQL clone without the original.",
   );
 } finally {
-  await Promise.all([admin.end(), original.end(), owner.end(), restored.end()]);
+  await Promise.all([admin.end(), sourcePool.end(), owner.end(), restored.end()]);
 }

@@ -405,6 +405,43 @@ A successful comparison adds `"candidate":"matched"` to the report. Authority re
 
 This result cannot establish which database login controls the election, reconstruct the missing recorder slots or detect a coordinated rollback of every copy. It supplies no handoff approval. Keep the count paused until the original primary, writer access, independent transfer decision and current evidence can all be checked under the [handoff procedure](#hand-off-a-frozen-count).
 
+### Check a replacement after a lost move reply
+
+After the close ledger changes to B, the original database may still name A
+or it may already name B. **Keep both writers and the signer stopped.** The
+earlier inventory covers the pause before rebinding. For this later point,
+the [replacement rehearsal](../deploy/postgres/test-retained-count.ts) runs
+both outcomes with four admissions and one of two contest rows signed.
+
+Run `./deploy/test-postgres.sh deploy/postgres/test-retained-count.ts` with
+the test binaries built and `PG_BINDIR` set as in the PostgreSQL tests. It
+creates a disposable, socket-only local cluster. Only the fixture owner
+changes database access. Do not run the fixture against a poll.
+
+The [supervisor preflight](../deploy/postgres/frozen-recovery.ts) takes
+the original transfer scope and durable decision, the independently kept
+names and PostgreSQL object IDs of the original and replacement databases,
+and fresh custody, signer and retained-history readers. Its separate
+`isolated` callback must confirm continuing isolation of the original storage
+for **each** login. The fixture simulates this outside confirmation.
+PostgreSQL must also deny new connections to the original and deny both
+writers access to the replacement. Existing sessions or prepared transactions
+on either site stop the check.
+
+The candidate must be an A-owned backup on the same cluster, with the same
+owner and role IDs. Reservation custody and the original signer must still
+fence A, and the close ledger must name B. The check replays the admissions,
+close and partial count and compares the exact storage commitment under the
+original site identity with the earlier decision. It checks both sites and
+fresh copies again after replay. Disagreement or unavailable evidence stops
+the check.
+
+The result is a site-specific proposal digest with `authority: "unknown"`.
+It cannot grant access, move rows, promote the signer or resume counting.
+A permanent external fence, independent approval of this replacement and a
+checked installation procedure are still required. A catalog snapshot
+cannot establish that another copy will stay offline.
+
 ### Authority and signing limits
 
 The authority must authenticate writers and protect the journal independently of the primary. A copied journal retains its identifier. Its checksum detects damage, but only independent evidence can reveal a consistent rollback of all the stores. There is no automatic recovery from primary loss. The current recording adapters check the binding under lock. An operator with direct database or file access can bypass application checks. Checking a callback before dispatch cannot revoke an independent signer's keys or cancel an operation already in flight.

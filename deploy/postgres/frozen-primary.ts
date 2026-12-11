@@ -29,6 +29,10 @@ function match(ok: boolean): asserts ok {
   if (!ok) throw Error("custody-mismatch");
 }
 
+export function frozenSite(system: string, database: string): string {
+  return sha(JSON.stringify(["frozen-primary-1", system, database]));
+}
+
 async function roles(client: PoolClient, source: string, destination: string) {
   const { rows } = await client.query<{
     system: string;
@@ -46,7 +50,7 @@ async function roles(client: PoolClient, source: string, destination: string) {
   );
   const names = rows[0];
   match(!!names);
-  const identity = sha(JSON.stringify(["frozen-primary-1", names.system, names.database]));
+  const identity = frozenSite(names.system, names.database);
   return { identity, owners: [names.owner, source, names.original, destination, names.successor] };
 }
 
@@ -99,7 +103,7 @@ export async function inspectFrozen(
   destination: string,
   pins: Pins,
   lockedWindow?: Window,
-): Promise<{ snapshot: FrozenPrimary; window: Window }> {
+): Promise<{ snapshot: FrozenPrimary; window: Window; digestAt: (site: string) => string }> {
   const { identity, owners } = await roles(client, source, destination);
   const locked = lockedWindow !== undefined;
   async function election(user: string) {
@@ -179,26 +183,29 @@ export async function inspectFrozen(
     rows[stage] = { request, response };
     return [stage, sha(request), sha(response)];
   });
-  const digest = sha(
-    JSON.stringify([
-      "frozen-storage-1",
-      identity,
-      owners,
-      pins.definition,
-      pins.election,
-      original["opens"],
-      original["closes"],
-      high,
-      reservationId,
-      marker.close_id,
-      marker.history_digest,
-      heads,
-      commitments,
-    ]),
-  );
+  // Recovery can compare the unchanged row commitment at the original
+  // site against a prior decision. The snapshot always names the actual site.
+  const digestAt = (site: string) =>
+    sha(
+      JSON.stringify([
+        "frozen-storage-1",
+        site,
+        owners,
+        pins.definition,
+        pins.election,
+        original["opens"],
+        original["closes"],
+        high,
+        reservationId,
+        marker.close_id,
+        marker.history_digest,
+        heads,
+        commitments,
+      ]),
+    );
   const snapshot: FrozenPrimary = {
     identity,
-    digest,
+    digest: digestAt(identity),
     source,
     destination,
     writer,
@@ -212,7 +219,7 @@ export async function inspectFrozen(
     history: marker.history,
     rows: copyClosePrimary(rows),
   };
-  return { snapshot, window };
+  return { snapshot, window, digestAt };
 }
 
 export function compareFrozen(expected: FrozenPrimary, actual: FrozenPrimary): void {
