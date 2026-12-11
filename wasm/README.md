@@ -121,7 +121,10 @@ its reach. This test module offers no secure erasure or timing guarantee.
   replies, abort races and caller ownership.
 - [Memory inspection](../tests/test_draft_memory.ts) checks each visible
   page after completion, cancellation, refusal and injected faults including
-  a trap after memory growth. It also checks that the returned bytes survive.
+  a trap after memory growth. It calls the worker’s disposal hook directly
+  during a real review, checks the pages before a late signed finish, then
+  checks that the finish fails and the caller’s review bytes survive. This
+  check depends on the hook running. Forced termination can preempt it.
 - [Browser tests](test-draft.ts) compare the tracker, signing bytes and
   candidate with an independently signed fixture. They exercise invalid
   prefixes and signatures, concurrent calls, lifecycle events and timeouts.

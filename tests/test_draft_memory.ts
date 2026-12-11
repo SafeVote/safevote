@@ -125,6 +125,19 @@ async function worker(inject?: (memory: WebAssembly.Memory) => WebAssembly.Expor
   await w.spent();
 }
 {
+  // The transport can retire a live review before the signer answers.
+  // Inspect the actual reactor before any late job can trigger more cleanup.
+  const w = await worker();
+  const review = await w.run(selection());
+  assert(sample.review.equals(review));
+  assert(!w.cleared());
+  w.dispose();
+  assert(w.cleared(), "interrupted review left live Wasm pages");
+  await assert.rejects(w.run(finish()), /wasm-order/);
+  await w.spent();
+  assert(sample.review.equals(review));
+}
+{
   const w = await worker();
   const job = begin();
   job.fields[6] = new Uint8Array();
