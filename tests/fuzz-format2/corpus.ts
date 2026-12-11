@@ -6,7 +6,7 @@ import { districtsFixture } from "../districts-fixture.ts";
 import { rngFor } from "../fuzz/prng.ts";
 import { fieldsOf, item, parse, textOf } from "../helpers.ts";
 import { decode } from "../reference/cbor.ts";
-import { printNote, readNote } from "../reference/log.ts";
+import { printNote, readCheckpoint, readNote } from "../reference/log.ts";
 import { tallyFixture } from "../tally-fixture.ts";
 
 interface Pins {
@@ -222,6 +222,117 @@ add(tally, "empty input", Buffer.alloc(0), "invalid-wire");
   );
 }
 
+// SVT1 attachments are outside the witnessed entry tree. Omit one whole
+// item and correct the section count, leaving the original signed entries,
+// closings and both checkpoints intact. These are not truncated packets.
+{
+  const bytes = tally.valid;
+  const { ceremony, roll, changes, ballots, lifecycle, counts } = layout(bytes);
+  const omit = (label: string, field: number, start: number, end: number, reason: string) => {
+    const packet = Buffer.concat([bytes.subarray(0, start), bytes.subarray(end)]);
+    packet.writeUInt32BE(bytes.readUInt32BE(field) - 1, field);
+    add(tally, "missing " + label, packet, reason);
+  };
+  const amendment = item(changes, 0).body - 4; // Include the position word.
+  omit("guardian final", 8, item(ceremony, -1), item(roll, 0).leaf, "ceremony.incomplete");
+  omit("registration", 12, item(roll, -1).leaf, amendment, "roll.root");
+  omit("credential change", 16, amendment, item(ballots, 0).header, "row.missing");
+  omit("last ballot", 20, item(ballots, -1).header, item(lifecycle, 0), "row.missing");
+  omit("canvass body", 24, item(lifecycle, -1), item(counts, 0).entry, "row.missing");
+}
+
+// Chapter 12 checks one canonical CBOR item before the row schema. Keep
+// SVT1 framing valid, so its own invalid-wire errors cannot mask these.
+{
+  const { prefix, opening } = layout(tally.valid);
+  const at = item(prefix, 7);
+  const raw = payload(tally.valid, at);
+  assert.equal(raw[0], 0x86); // Six fields, starting with a 13-byte text string.
+  assert.equal(raw[1], 0x6d);
+  assert.equal(raw.toString("utf8", 2, 15), "ballot-header");
+  const replace = (label: string, entry: Uint8Array, reason: string) =>
+    add(tally, "ballot entry / " + label, substitute(tally.valid, at, entry), reason);
+  const fields = raw.subarray(1);
+  for (const [label, entry, reason] of [
+    ["map", Buffer.concat([Buffer.of(0xa3), fields]), "encoding.major-type"],
+    [
+      "nonminimal array length",
+      Buffer.concat([Buffer.of(0x98, 6), fields]),
+      "encoding.not-shortest",
+    ],
+    ["reserved length", Buffer.concat([Buffer.of(0x9c), fields]), "encoding.reserved"],
+    [
+      "indefinite array",
+      Buffer.concat([Buffer.of(0x9f), fields, Buffer.of(0xff)]),
+      "encoding.indefinite",
+    ],
+    [
+      "invalid UTF-8",
+      Buffer.concat([raw.subarray(0, 2), Buffer.of(0xff), raw.subarray(3)]),
+      "encoding.bad-utf8",
+    ],
+    ["short item", raw.subarray(0, -1), "encoding.truncated"],
+    ["trailing item", Buffer.concat([raw, Buffer.of(0)]), "encoding.trailing"],
+  ] as const) {
+    const oracle = decode({ depth: 16, size: 65535 }, entry);
+    assert(!oracle.ok && oracle.code === reason);
+    replace(label, entry, reason);
+  }
+  replace("duplicate ID", payload(tally.valid, item(prefix, 9)), "row.duplicate");
+  replace("second lock", payload(tally.valid, item(prefix, 6)), "lock.order");
+
+  // A genuine signature over the other checkpoint is from a declared
+  // signer, but binds a different size and root (§7.4). Keep the other
+  // line valid to distinguish a failed signature from a missing quorum.
+  for (const [which, index, other] of [
+    ["canvass", 1, 4],
+    ["final", 4, 1],
+  ] as const) {
+    const offset = item(opening, index);
+    const note = readNote(payload(tally.valid, offset));
+    const foreign = readNote(payload(tally.valid, item(opening, other)));
+    const local = readCheckpoint(note.text);
+    const remote = readCheckpoint(foreign.text);
+    assert.equal(local.origin, remote.origin);
+    assert.notEqual(local.size, remote.size);
+    assert.notDeepEqual(local.root, remote.root);
+    for (const i of [0, 1]) {
+      const line = item(foreign.lines, i);
+      assert.equal(line.name, item(note.lines, i).name);
+      assert.deepEqual(line.id, item(note.lines, i).id);
+      const edited = printNote({ text: note.text, lines: note.lines.with(i, line) });
+      add(
+        tally,
+        which + " / replayed " + line.name,
+        substitute(tally.valid, offset, edited),
+        "log.signature",
+      );
+    }
+  }
+}
+
+// For a random bit flip, classify the ORIGINAL byte by its containing
+// frame. A signed digest binds these opaque bytes before their contents
+// are interpreted. Framing words and other payloads still require parity.
+function bitRefusal(original: Buffer, offset: number): string {
+  const { opening, ceremony, roll, changes, ballots, lifecycle, counts } = layout(original);
+  const inside = (start: number) =>
+    start + 4 <= offset && offset < start + 4 + original.readUInt32BE(start);
+  if (ballots.some((b) => b.parts.some(inside))) return "ballot.part";
+  if (changes.some((c) => inside(c.key))) return "amend.credential";
+  const bound = [
+    item(opening, 0),
+    item(opening, 2),
+    ...ceremony,
+    ...roll.map((r) => r.key),
+    ...changes.map((c) => c.body),
+    ...ballots.flatMap((b) => [b.header, b.key]),
+    ...lifecycle,
+    ...counts.map((c) => c.body),
+  ];
+  return bound.some(inside) ? "row.body-digest" : "";
+}
+
 export function trial(seed: number, index: number): Trial {
   const control = controls[index];
   if (control) return control;
@@ -257,7 +368,7 @@ export function trial(seed: number, index: number): Trial {
     case 5: {
       const offset = rng.between(32, bytes.length - 1);
       flip(bytes, offset);
-      return edit("payload bit at " + offset);
+      return edit("payload bit at " + offset, bytes, bitRefusal(base.bytes, offset));
     }
     case 6: {
       const field = rng.pick(["pin", "election"] as const);
@@ -294,9 +405,15 @@ export function trial(seed: number, index: number): Trial {
     case 10: {
       const from = rng.below(prefix.length);
       const to = (from + rng.between(1, prefix.length - 1)) % prefix.length;
+      // A copy between two known ballot positions preserves both entry
+      // kinds and all attachments, but repeats an ID in the signed prefix.
+      const known = base.expected;
+      assert(typeof known !== "string");
+      const duplicate = [from, to].every((p) => known.some((b) => b.position === p));
       return edit(
         "replace entry " + to + " with " + from,
         substitute(bytes, item(prefix, to), payload(bytes, item(prefix, from))),
+        duplicate ? "row.duplicate" : "",
       );
     }
     case 11: {

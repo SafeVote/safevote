@@ -8,12 +8,15 @@ import {
   existsSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
   writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { openPrefix } from "../remote/format2/prefix.ts";
+import { withRetention } from "../remote/format2/retained-store.ts";
 import { authorizeCount } from "../remote/format2/count-signer-adapter.ts";
 import { openSqliteCloseCustody } from "../remote/format2/sqlite-close-custody.ts";
 import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
@@ -30,7 +33,7 @@ import { frame, operatorBytes, setupReport, type Pins } from "../remote/format2/
 import { openRecordingStore } from "../remote/format2/store.ts";
 import { openTestCountKey, provisionTestCountKey } from "../remote/format2/test-count-key.ts";
 import { signerFixture, signerSession, writer } from "./count-signer-recorder.ts";
-import { crash } from "./recorder-crash.ts";
+import { crash, killAtCommit, unexpected } from "./recorder-crash.ts";
 
 function stop(phase: string): never {
   writeSync(1, phase);
@@ -53,7 +56,7 @@ function counter(dir: string) {
   return existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8") : "";
 }
 async function interrupt(dir: string, phase: string, pins: Pins) {
-  assert(["afterGrant", "afterKey", "afterRetain"].includes(phase));
+  assert(["afterGrant", "afterKey", "afterRetain", "beforeAppend"].includes(phase));
   const key = probe(dir);
   const authority = openSqliteCustody(join(dir, "authority"), pins);
   const ledger = openSqliteCloseCustody(join(dir, "ledger"), pins, authority);
@@ -75,6 +78,37 @@ async function interrupt(dir: string, phase: string, pins: Pins) {
     prior: [],
     statement: readFileSync(join(dir, "statement")),
   };
+  if (phase === "beforeAppend") {
+    // The key holder has committed and returned its winner. Kill the caller
+    // with that exact row inserted in the ledger, just before SQLite COMMIT.
+    const service = signerSession(dir, first, key);
+    const prefix = await openPrefix(join(dir, "prefix"), pins);
+    const raw = await openRecordingStore(join(dir, "primary"), pins, undefined, unexpected, {
+      writer,
+      authority,
+    });
+    const store = withRetention(raw, pins, prefix);
+    assert(store.prepareTally);
+    killAtCommit(phase, (db) => {
+      if (db.location() !== join(dir, "ledger")) return undefined;
+      const pair = db.prepare("SELECT pair FROM count_prefix WHERE ordinal=0").get()?.["pair"];
+      if (!pair) return undefined;
+      assert(pair instanceof Uint8Array);
+      writeFileSync(join(dir, "uncommitted"), pair, { flag: "wx", flush: true });
+      return "before";
+    });
+    await store.prepareTally(approved.head, ledger, "rehearsal", {
+      voting: unexpected,
+      canvass: unexpected,
+      witness: unexpected,
+      countSigner: {
+        keyDigest: first.binding.keyDigest,
+        sign: service.signer.writer(writer, 0),
+        observe: service.signer.observer(writer, 0),
+      },
+    });
+    assert.fail("recorder survived the first ledger append");
+  }
   ledger.close();
   authority.close();
   const child = signerSession(dir, first, key, { [phase]: () => stop(phase) });
@@ -108,6 +142,55 @@ async function crashed(dir: string, first: CountSignRequest, phase: string) {
     assert.equal(counter(dir), calls);
   } finally {
     resumed.close();
+  }
+}
+async function interruptedAppend(dir: string, fixture: Awaited<ReturnType<typeof signerFixture>>) {
+  const { first, pins, keyDigest, session } = fixture;
+  crash(import.meta.url, dir, pins, "beforeAppend");
+  assert.equal(counter(dir), "1");
+  const original = readFileSync(join(dir, "uncommitted"));
+  const recorder = await session();
+  const key = openTestCountKey(join(dir, "count-key"));
+  let calls = 0;
+  const resumed = signerSession(dir, first, {
+    publicKey: key.publicKey,
+    sign(kind, message, scope) {
+      calls++;
+      return key.sign(kind, message, scope);
+    },
+  });
+  try {
+    const prior = recorder.ledger.snapshot();
+    assert.equal(prior.serial, 16);
+    assert.deepEqual(prior.countPrefix, []);
+    assert.equal(prior.counts?.response, null);
+    const pairs: Buffer[] = [];
+    const result = await recorder.tally({
+      keyDigest,
+      observe: resumed.signer.observer(writer, 0),
+      async sign(command) {
+        assert.equal(command.index, pairs.length);
+        assert.deepEqual(command.prior, pairs);
+        if (!command.index) assert.deepEqual(command, first);
+        const row = await resumed.dispatch(command);
+        const pair = Buffer.concat([frame(row.entry), frame(row.body)]);
+        if (!command.index) {
+          assert.equal(calls, 0);
+          assert.deepEqual(pair, original);
+        }
+        pairs.push(pair);
+        return row;
+      },
+    });
+    assert(result.tally.length);
+    assert.equal(pairs.length, 2);
+    assert.equal(calls, 1);
+    const complete = recorder.ledger.snapshot();
+    assert.equal(complete.serial, 21);
+    assert.deepEqual(complete.counts?.response, Buffer.concat(pairs));
+  } finally {
+    resumed.close();
+    recorder.close();
   }
 }
 async function fences(dir: string, first: CountSignRequest) {
@@ -219,12 +302,13 @@ async function badSignature(dir: string, first: CountSignRequest, wrongKey: bool
   }
 }
 async function run() {
-  const root = mkdtempSync(join(tmpdir(), "sv-signer-crash-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sv-signer-crash-")));
   const base = mkdtempSync(join(root, "initial-"));
   try {
-    const { first } = await signerFixture(base, (pins, initial, binding) =>
+    const fixture = await signerFixture(base, (pins, initial, binding) =>
       openRecordingStore(join(base, "primary"), pins, initial, undefined, binding),
     );
+    const { first } = fixture;
     writeFileSync(join(base, "statement"), first.statement);
     for (const kind of ["corrupt-signature", "wrong-key"]) {
       const dir = join(root, kind);
@@ -240,8 +324,9 @@ async function run() {
       if (phase === "fences") await fences(dir, first);
       else await crashed(dir, first, phase);
     }
+    await interruptedAppend(base, fixture);
     console.log(
-      "Three signer process deaths distinguished unresolved key use from a retained randomized signature. A draining fence waited for the winner and its authenticated successor reused it.",
+      "Three signer process deaths distinguished unresolved key use from a retained randomized signature. A killed recorder recovered the exact first row and signed only the second. A draining fence waited for the winner and its authenticated successor reused it.",
     );
   } finally {
     rmSync(root, { recursive: true, force: true });

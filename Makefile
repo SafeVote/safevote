@@ -199,6 +199,7 @@ retention-test: poll-cli
 	node tests/test_device_gate.ts
 	node tests/test_prefix_delta.ts
 	node tests/test_prefix.ts
+	node tests/test_prefix_capacity.ts
 	node tests/test_prefix_clock.ts
 	node tests/test_clock_interruption.ts
 	node tests/retained-window.ts

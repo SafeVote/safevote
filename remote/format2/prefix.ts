@@ -36,8 +36,15 @@ function same(a: Head, b: Head) {
   return a.size === b.size && a.root === b.root;
 }
 
-export function openPrefix(path: string, pins: Pins, opening?: Buffer): Promise<PrefixStore> {
-  return connect(path, pins, opening, "write");
+/** A smaller diagnostic budget limits new history bytes on this handle only.
+ * It cannot raise the hard cap, invalidate prior receipts or prune evidence. */
+export function openPrefix(
+  path: string,
+  pins: Pins,
+  opening?: Buffer,
+  maxBytes: number = storageLimit,
+): Promise<PrefixStore> {
+  return connect(path, pins, opening, "write", { maxBytes });
 }
 
 // Post-close recovery needs no write permission on either copy.
@@ -69,7 +76,7 @@ export function readRetainedSnapshot(
   pins: Pins,
   expectedOpening?: Buffer,
 ): Promise<RetainedSnapshot> {
-  return connect(path, pins, undefined, "snapshot", expectedOpening);
+  return connect(path, pins, undefined, "snapshot", { expectedOpening });
 }
 
 function digest(history: Buffer) {
@@ -81,25 +88,30 @@ function connect(
   pins: Pins,
   opening: undefined,
   mode: "snapshot",
-  expectedOpening?: Buffer,
+  options: { expectedOpening: Buffer | undefined },
 ): Promise<RetainedSnapshot>;
 function connect(
   path: string,
   pins: Pins,
   opening: Buffer | undefined,
   mode: "read" | "write",
+  options?: { maxBytes: number },
 ): Promise<PrefixStore>;
 async function connect(
   path: string,
   pins: Pins,
   opening: Buffer | undefined,
   mode: "read" | "write" | "snapshot",
-  expectedOpening?: Buffer,
+  options: { expectedOpening?: Buffer | undefined; maxBytes?: number } = {},
 ): Promise<PrefixStore | RetainedSnapshot> {
+  const { expectedOpening, maxBytes = storageLimit } = options;
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > storageLimit)
+    throw Error("limits.exceeded");
   if (!path || path === ":memory:" || /^file:/i.test(path)) throw Error("invalid-prefix");
   const trusted = { definition: pins.definition, election: pins.election };
   const approved = expectedOpening === undefined ? undefined : copy(expectedOpening);
   const initial = opening === undefined ? undefined : copy(opening);
+  if (initial && initial.length > maxBytes) throw Error("limits.exceeded");
   const first = initial && (await verifiedWindowHead(trusted, initial));
   const guard = mode === "snapshot" ? stoppedSQLite(path, "invalid-prefix") : undefined;
   const source = guard?.file ?? path;
@@ -413,7 +425,7 @@ async function connect(
               )
             )
               throw Error("invalid-prefix");
-            if (!fits.get(storageLimit - stored.length)) throw Error("limits.exceeded");
+            if (!fits.get(maxBytes - stored.length)) throw Error("limits.exceeded");
             write({ size, root }, stored, before.size);
             db.exec("COMMIT");
           } catch (error) {
