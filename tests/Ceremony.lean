@@ -49,10 +49,16 @@ def main : IO Unit := do
   refused (Ceremony.replay d budget (rows.take 5) bodies) "ceremony.incomplete"
   refused (Ceremony.replay d budget rows (bodies.take 5)) "ceremony.incomplete"
   refused (Ceremony.replay d budget rows (bodies ++ [bf1])) "ceremony.incomplete"
-  for i in [0,2,4] do
+  -- Swap complete signed rows and their bodies, including across the
+  -- commit/share and share/final boundaries. Every ID remains unique.
+  for i in [:5] do
     let swap := fun (xs : List Bytes) =>
       (xs.set i (xs[i+1]?.getD .empty)).set (i+1) (xs[i]?.getD .empty)
     refused (Ceremony.replay d budget (logged (swap entries)) (swap bodies)) "ceremony.incomplete"
+  let first ← unwrap (LogEntry.decode ⟨16, Log.maxEntryBytes⟩ c1)
+  for unknown in [{first with rowType := .of "unknown-critical"}, {first with version := 2}] do
+    refused (Ceremony.replay d budget (logged (entries.set 0 (LogEntry.codec.encode unknown))) bodies)
+      "row.unknown-critical"
   refused (Ceremony.replay d budget rows (bodies.set 2 bs21)) "row.body-digest"
   refused (Ceremony.verify d budget rows bodies (← digest pin) note lockBody
     (.recorded 7) [] path ⟨2,17⟩ ballot) "lock.code"

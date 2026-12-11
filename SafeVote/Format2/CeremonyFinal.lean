@@ -1,3 +1,4 @@
+import SafeVote.Format2.LogRow
 import SafeVote.Profile.PublicProof
 import SafeVote.Format2.Authorities
 
@@ -64,7 +65,7 @@ private def refusal : Refusal → String
     id under H_D. Check every entry field before signature verification. -/
 def bind (version : UInt64) (hd : Digest) (entry : LogEntry) (raw : Bytes) : Check Body :=
   if entry.critical = false then .error "encoding.shape"
-  else if entry.rowType.val ≠ "ceremony-final" ∨ entry.version ≠ version then .error "row.unknown-critical"
+  else if entry.rowType.val ≠ "ceremony-final" ∨ entry.version ≠ version then .error (entry.ceremonySlotError version)
   else if raw.size > headerLimit then .error "row.oversize"
   else if entry.bodyDigest.val ≠ sha raw then .error "row.body-digest"
   else if !Cbor.withinNodes raw 6 1 0 then .error "encoding.shape"

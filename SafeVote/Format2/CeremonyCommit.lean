@@ -1,3 +1,4 @@
+import SafeVote.Format2.LogRow
 import SafeVote.Format2.Authorities
 import SafeVote.Format2.GuardianProof
 
@@ -88,7 +89,7 @@ private def refusal : Refusal → String
 /-- Bind all entry fields and the canonical body before doing signature work. -/
 def bind (version k : UInt64) (hd : Digest) (entry : LogEntry) (raw : Bytes) : Check Body :=
   if entry.critical = false then .error "encoding.shape"
-  else if entry.rowType.val ≠ "ceremony-commit" ∨ entry.version ≠ version then .error "row.unknown-critical"
+  else if entry.rowType.val ≠ "ceremony-commit" ∨ entry.version ≠ version then .error (entry.ceremonySlotError version)
   else if raw.size > headerLimit then .error "row.oversize"
   else if entry.bodyDigest.val ≠ sha raw then .error "row.body-digest"
   else if !Cbor.withinNodes raw (8 + 2 * k.toNat) 1 0 then .error "limits.exceeded"

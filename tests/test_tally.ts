@@ -4,7 +4,7 @@ import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { treeHash } from "./reference/log.ts";
 import { districtsFixture, districtContestTotals } from "./districts-fixture.ts";
 import { item } from "./helpers.ts";
-import { tallyFixture } from "./tally-fixture.ts";
+import { frameElection, tallyFixture } from "./tally-fixture.ts";
 
 const fixture = tallyFixture();
 const { pin, election } = fixture;
@@ -54,6 +54,22 @@ for (const [index, input] of fixture.cases) {
     contests: [{ id: "city", unknown: [], groups }],
   });
 }
+// Move the first share and the first commitment together with their signed
+// bodies. Both are registered, and neither ID is duplicated.
+const swap = new Map([
+  [9, 11],
+  [11, 9],
+  [20, 22],
+  [22, 20],
+]);
+const wrongCeremony = frameElection((i) => raw(swap.get(i) ?? i), {
+  canvass: 95,
+  checkpoint: 102,
+  end: [38, 96],
+  bodies: [43, 97],
+  counts: [103, 104],
+});
+assert.equal(run(wrongCeremony, 1), "refuse ceremony.incomplete");
 for (const [label, input, reason] of fixture.refusals)
   assert.equal(run(input, 1), "refuse " + reason, label);
 assert.equal(run(Buffer.alloc(16 * 1024 * 1024 + 1), 1), "refuse limits.exceeded");

@@ -57,13 +57,6 @@ private def fits (limit : Nat) (items : List Bytes) : Bool :=
   (items.take (limit+1)).length ≤ limit &&
     items.foldl (fun n b => n + b.size) 0 ≤ 16 * 1024 * 1024
 
--- Other critical rows have their own verifiers. This collector cannot
--- silently pass an unknown critical type or a new critical version.
-private def knownCritical (e : LogEntry) : Bool :=
-  e.version == 1 && ["ceremony-commit", "ceremony-share", "ceremony-final", "lock",
-    "ballot-header", "roll-amend", "definition-amend", "decision", "close-row",
-    "mix-row", "open-row", "ballots-row", "count-row"].contains e.rowType.val
-
 private def scan (a : Authorities.Block) (code : Digest) (keys : ElectionContext.Keys)
     (all supplied : List Bytes) (i bytes zeroEntries zeroBytes : Nat) (seen : Std.TreeSet Nat)
     (zeros : List Nat) (ready : ReadinessQuorum.Rows) (entries bodies : List Bytes)
@@ -86,7 +79,7 @@ private def scan (a : Authorities.Block) (code : Digest) (keys : ElectionContext
       let total := bytes + raw.size
       if seen.contains id then .error "row.duplicate"
       else if skip : supported e = false then
-        if e.critical && !knownCritical e then .error "row.unknown-critical"
+        if e.critical && !e.knownCritical then .error "row.unknown-critical"
         else scan a code keys all supplied (i+1) total zeroEntries zeroBytes (seen.insert id)
           zeros ready es bodies fun zs rs tail => extend zs rs (.other decoded skip tail)
       else if flag : e.critical = false then

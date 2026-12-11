@@ -340,7 +340,7 @@ def main : IO Unit := do
   -- Change one entry coordinate or rehash malformed bytes to reach the decoder.
   let rehash := fun bytes => Evidence.mk {entry with bodyDigest := hashBytes bytes} bytes
   refused (run ⟨{entry with critical := false}, raw⟩) "encoding.shape"
-  refused (run ⟨{entry with rowType := .of "ceremony-commit"}, raw⟩) "row.unknown-critical"
+  refused (run ⟨{entry with rowType := .of "ceremony-commit"}, raw⟩) "ceremony.incomplete"
   refused (run ⟨{entry with version := 2}, raw⟩) "row.unknown-critical"
   refused (run ⟨entry, raw.push 0⟩) "row.body-digest"
   refused (run ⟨entry, ⟨Array.replicate (headerLimit + 1) 0⟩⟩) "row.oversize"

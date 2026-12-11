@@ -203,7 +203,7 @@ def main : IO Unit := do
   refuse (verify 2 pin keys 2 e) "row.unknown-critical"
   refuse (result {e with entry := {e.entry with publicFields := [.uint 1]}}) "row.public"
   refuse (result {e with entry := {e.entry with critical := false}}) "encoding.shape"
-  refuse (result {e with entry := {e.entry with rowType := .of "ceremony-final"}}) "row.unknown-critical"
+  refuse (result {e with entry := {e.entry with rowType := .of "ceremony-final"}}) "ceremony.incomplete"
   refuse (result {e with body := e.body.push 0}) "row.body-digest"
   let nonminimal := (⟨#[0x98, 5]⟩ : Bytes) ++ e.body.extract 1 e.body.size
   refuse (result ⟨{e.entry with bodyDigest := digest nonminimal}, nonminimal⟩) "encoding.not-shortest"

@@ -1,3 +1,4 @@
+import SafeVote.Format2.LogRow
 import SafeVote.Format2.Authorities
 
 /-! # Signed ceremony share (§§2.4–2.6, 3.2, 5.2, 9.2)
@@ -57,7 +58,7 @@ private def refusal : Refusal → String
 
 def bind (version : UInt64) (hd : Digest) (entry : LogEntry) (raw : Bytes) : Check Body :=
   if entry.critical = false then .error "encoding.shape"
-  else if entry.rowType.val ≠ "ceremony-share" ∨ entry.version ≠ version then .error "row.unknown-critical"
+  else if entry.rowType.val ≠ "ceremony-share" ∨ entry.version ≠ version then .error (entry.ceremonySlotError version)
   else if raw.size > headerLimit then .error "row.oversize"
   else if entry.bodyDigest.val ≠ sha raw then .error "row.body-digest"
   else if !Cbor.withinNodes raw 5 1 0 then .error "limits.exceeded"

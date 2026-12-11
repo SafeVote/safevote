@@ -84,7 +84,7 @@ def main : IO Unit := do
     "definition.registry"
   refused (bind 1 d entry wire) "row.id"
   refused (bind 2 hd entry wire) "row.unknown-critical"
-  refused (bind 1 hd {entry with rowType := .of "ceremony-commit"} wire) "row.unknown-critical"
+  refused (bind 1 hd {entry with rowType := .of "ceremony-commit"} wire) "ceremony.incomplete"
   refused (bind 1 hd {entry with critical := false} wire) "encoding.shape"
   refused (bind 1 hd {entry with publicFields := [.uint 1,.uint 2]} wire) "row.public"
   refused (bind 1 hd entry (wire.push 0)) "row.body-digest"
