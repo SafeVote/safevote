@@ -74,6 +74,7 @@ const clockSafety = [
   "noLateAdmission",
 ];
 const deviceGrantSafety = ["orderedSpends", "gapBlocks", "bothRequired"];
+const deviceCheckpointSafety = [...deviceGrantSafety, "checkpointOrder"];
 const voterSigningSafety = [
   "oneGrant",
   "oneSignature",
@@ -929,6 +930,20 @@ const relations: Relation[] = [
     file: "device-grants",
     step: "stepRestore",
     holds: deviceGrantSafety,
+    reaches: ["doubleUse"],
+    enumerate: ["deviceGrants"],
+  },
+  {
+    file: "device-grants",
+    step: "stepCheckpoint",
+    holds: [...deviceCheckpointSafety, "oneCall", "oneSpend", "callerOnly", "lostBlocks"],
+    simulate: ["deviceGrants", 1000, 40],
+    enumerate: ["deviceGrants"],
+  },
+  {
+    file: "device-grants",
+    step: "stepCheckpointRestore",
+    holds: deviceCheckpointSafety,
     reaches: ["doubleUse"],
     enumerate: ["deviceGrants"],
   },
