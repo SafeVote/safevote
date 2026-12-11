@@ -53,6 +53,8 @@ class CoreTests(unittest.TestCase):
                 self.assertFalse(source.is_symlink())
                 shutil.copyfile(source, moved / source.name)
             check = """
+import ctypes as c
+import os
 import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
@@ -62,6 +64,24 @@ if sys.platform.startswith("linux"):
     mapped = Path("/proc/self/maps").read_text().splitlines()
     if not any(line.endswith(" " + sys.argv[3]) for line in mapped):
         raise RuntimeError("the relocated Lean runtime was not loaded")
+
+# Resolve through the host handle only. Opening the runtime separately could
+# conceal a missing dependency. Check the host entry as a distinct control.
+class DlInfo(c.Structure):
+    _fields_ = [("file", c.c_char_p), ("base", c.c_void_p),
+                ("symbol", c.c_char_p), ("address", c.c_void_p)]
+
+dladdr = c.CDLL(None).dladdr
+dladdr.argtypes = [c.c_void_p, c.POINTER(DlInfo)]
+dladdr.restype = c.c_int
+for name, expected in (("safevote_verify_disposition_v1", sys.argv[2]),
+                       ("lean_nat_powmod", sys.argv[3]), ("__gmpz_powm", sys.argv[3])):
+    info = DlInfo()
+    if not dladdr(getattr(api._lib, name), c.byref(info)) or not info.file:
+        raise RuntimeError(f"cannot identify the loaded provider of {name}")
+    if not os.path.samefile(info.file, expected):
+        raise RuntimeError(f"unexpected provider of {name}: {os.fsdecode(info.file)}")
+
 sys.stdout.buffer.write(api.verify_disposition(
     "test", bytes.fromhex(sys.argv[4]), bytes.fromhex(sys.argv[5]), sys.stdin.buffer.read()))
 """
