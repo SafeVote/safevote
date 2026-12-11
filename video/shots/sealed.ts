@@ -1,4 +1,4 @@
-// Shot 5, step 1 of 3. Choices are marked on the phone, sealed and signed there, and sent to
+// Shot 5, step 1 of 5. Choices are marked on the phone, sealed and signed there, and sent to
 // a service that has no key to open them. One ballot counts per key: the inked finger.
 import { envelope, finger, key, machine, phone, put, text, tick } from "../art/kit.ts";
 import { palette } from "../art/palette.ts";

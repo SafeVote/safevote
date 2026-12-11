@@ -1,6 +1,6 @@
-// Shot 7, step 3 of 3. The public record is one file. Two verifiers in different languages
-// recount it and agree. When one number in the file is changed, both reject it. The rules
-// they count by are proven.
+// Shot 8, step 4 of 5. The public record is one file. Anyone can run the verifier on their
+// own copy: here a voter and an observer do, and agree. When one number in the file is
+// changed, the verifier rejects it wherever it runs. The rules it counts by are proven.
 import { pane, put, sheet, text, tick } from "../art/kit.ts";
 import { palette } from "../art/palette.ts";
 import type { Draw } from "../engine/stage.ts";
@@ -8,8 +8,8 @@ import { column, enter } from "./parts.ts";
 
 const file = { x: 1350, y: 235 };
 const panes = [
-  { name: "lean", x: 1105 },
-  { name: "typescript", x: 1595 },
+  { name: "mine", x: 1105 },
+  { name: "observer", x: 1595 },
 ] as const;
 const width = 460;
 const height = 350;
@@ -35,7 +35,7 @@ export const recount: Draw = (take) => {
     }) +
     `<rect data-p="${name}.alarm" x="0" y="-54" width="${width}" height="${height}" rx="18" fill="none" stroke="${palette.coral}" stroke-width="5"/>`;
   layer(
-    column(take, 3) +
+    column(take, 4) +
       art(
         panes
           .map(
@@ -70,7 +70,7 @@ export const recount: Draw = (take) => {
           ),
       ),
   );
-  enter(take, 3);
+  enter(take, 4);
 
   m.pop("file", cue("file"), 0.6).appear("fileName", cue("file") + 0.3, 0.5, 0);
   const copy = cue("copy");
@@ -88,7 +88,7 @@ export const recount: Draw = (take) => {
     );
     m.appear(`${name}.verified`, cue("verified") + lag, 0.4, 10);
 
-    // One number changes. The same checks now fail in both.
+    // One number changes. The same check now fails on every copy.
     m.to(`${name}.totals`, { opacity: 0.3 }, cue("tamper") + 0.4, 0.4);
     m.to(`${name}.verified`, { opacity: 0 }, cue("tamper") + 0.4, 0.4);
     m.appear(`${name}.rejected`, cue("rejected") + lag, 0.4, 10);

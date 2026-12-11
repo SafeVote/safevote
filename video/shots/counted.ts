@@ -1,4 +1,4 @@
-// Shot 6, step 2 of 3. The voter is handed a signed receipt with no choices on it. After the
+// Shot 9, step 5 of 5. The voter is handed a signed receipt with no choices on it. After the
 // close it is matched against the final record and the answer comes back: counted.
 import { put, slip, text, tick } from "../art/kit.ts";
 import { palette } from "../art/palette.ts";
@@ -29,7 +29,7 @@ export const counted: Draw = (take) => {
     rows;
   const receiptX = 1090;
   layer(
-    column(take, 2) +
+    column(take, 5) +
       art(
         `<path data-p="match" d="M${receiptX + 187} ${record.y + 58}C${receiptX + 250} ${record.y + 58} ${record.x - 260} ${record.y + 30} ${record.x - 198} ${record.y + 30}" fill="none" stroke="${palette.mint}" stroke-width="4" stroke-linecap="round"/>` +
           put(
@@ -51,7 +51,7 @@ export const counted: Draw = (take) => {
           put("answer", 1180, 850, text(plain("answer"), 0, 44, 132, "cream", { font: "serif" })),
       ),
   );
-  enter(take, 2);
+  enter(take, 5);
 
   // The receipt prints. The record is there only once voting has closed.
   m.set("receipt", { opacity: 0, y: -60 }).to("receipt", { opacity: 1, y: 0 }, cue("receipt"), 0.9);

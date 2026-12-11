@@ -5,8 +5,10 @@ import { counted } from "./counted.ts";
 import { hook } from "./hook.ts";
 import { mailShot } from "./mail.ts";
 import { outro } from "./outro.ts";
+import { proof } from "./proof.ts";
 import { recount } from "./recount.ts";
 import { sealed } from "./sealed.ts";
+import { sum } from "./sum.ts";
 import { title } from "./title.ts";
 
 /** The drawing for each shot id in video/storyboard.ts. */
@@ -16,7 +18,9 @@ export const draws: Readonly<Record<string, Draw>> = {
   mail: mailShot,
   title,
   sealed,
-  counted,
+  proof,
+  sum,
   recount,
+  counted,
   outro,
 };

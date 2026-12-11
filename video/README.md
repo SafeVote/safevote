@@ -1,6 +1,6 @@
 # The SafeVote film
 
-A motion-graphics explainer of about a minute and a half. It opens on a question, how do you know your vote was counted, and then makes one argument in three parts: a ballot cast in a polling booth is the standard, a ballot in the mail leaves that room, and SafeVote makes a ballot from home checkable in three steps. It ends by inviting developers to help. What is not solved yet is left to the repository. It is written for people who might join the project.
+A motion-graphics explainer of about a minute and forty seconds. It opens on a question, how do you know your vote was counted, and then makes one argument in three parts: a ballot cast in a polling booth is the standard, a ballot in the mail leaves that room, and SafeVote makes a ballot from home checkable in five steps, the same five as [SafeVote in short](../docs/in-short.md). It ends by inviting developers to help. What is not solved yet is left to the repository. It is written for people who might join the project.
 
 The film is code. Every frame is a web page drawn at an exact second, so a change to a word, a time or a drawing is a text edit, and the same sources always give the same picture. No video editor or extra package is needed: the preview and the renderer use the esbuild, browser and ffmpeg the rest of the repository already uses.
 
@@ -45,7 +45,7 @@ A full render takes a few minutes. Nothing under `build/` is kept in Git.
 
 The film at the top of the repository's [README](../README.md) is an upload, not a file in Git. GitHub plays a video in a README only from its own uploads. To replace it after a change:
 
-1. Run `make video`, then `make video-web`. The second writes `build/video/safevote-web.mp4`, a copy of about 6 MB. GitHub takes up to 10 MB on a free plan.
+1. Run `make video`, then `make video-web`. The second writes `build/video/safevote-web.mp4`, a copy of about 7 MB. GitHub takes up to 10 MB on a free plan.
 2. On github.com, drag that file into the text box of a new issue or of the README's editor. GitHub uploads it and writes an address that starts `https://github.com/user-attachments/assets/`. The issue need not be submitted.
 3. Put that address on a line of its own in the README, in place of the old one.
 
@@ -141,6 +141,8 @@ The preview plays these in time with the picture, and `make video` mixes them in
 | `make video-sound` | Makes the narration and the music. Only lines that changed since the last run are made again |
 | `make video-sound VIDEO="--voice --force"` | A new take of every line |
 | `make video-sound VIDEO="--adopt"` | Records sound files already in place as made from the storyboard as it is, ends each narration file just after its last word, and sends nothing. For sound made with Runway by another route, such as its connector |
+
+**The narration in the repository was made another way.** It is Runway's voice Jacqueline, which `make video-sound` cannot ask for: the command requests one of Runway's ElevenLabs preset voices. [The sound's guide](audio/README.md#where-this-sound-came-from) says how the narration was recorded and how to replace a line of it. To generate with the command instead, set `brief.voice` to a preset such as Elias and run it with `--voice --force`.
 
 The voice, its pace and the description of the music are `brief` at the top of the storyboard. After each run the script lists how long every line came out against the time the storyboard gives it. Where a line runs over, move the lines and cues after it later and lengthen the shot. A sound file you recorded yourself is never replaced: `video/audio/made.json` records which files the script made.
 

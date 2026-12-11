@@ -3,10 +3,10 @@ import type { Take } from "../engine/stage.ts";
 
 /**
  * The column of words on the left: the storyboard's `kicker`, `heading` and `lede`. A step
- * from 1 to 3 adds the rail that shows how far through "How it works" the film is.
+ * from 1 to 5 adds the rail that shows how far through "How it works" the film is.
  */
 export function column({ say }: Take, step = 0): string {
-  const dots = [1, 2, 3]
+  const dots = [1, 2, 3, 4, 5]
     .map((dot) => `<i class="${dot < step ? "done" : dot === step ? "now" : ""}"></i>`)
     .join("");
   return (

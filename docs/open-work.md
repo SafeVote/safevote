@@ -253,6 +253,7 @@ Read [how the interfaces are built](interfaces.md) first: what an interface does
 - **A second language.** The catalogues under [ui/i18n](../ui/i18n/README.md) hold English only. Adding a language tests every string, plural and date. Medium.
 - **Native views.** The Swift and Kotlin hosts are shells around the standalone Format 2 practice page. Native views on the shared logic are open, and so is a single interface toolkit for every platform. An evaluation of one such toolkit in December 2026 concluded that it is too early to move. The separation of logic from views is what a later move needs.
 - **People and devices.** Assess every flow with people who use assistive technology, and on physical phones. The automated checks do not replace this.
+- **The film's sound.** The [explainer film](../video/README.md) now shows five steps and has a new narrator. Its music is the earlier track slowed to fit: compose one for the present length. `make video-sound` cannot generate the present narrator's voice, so a changed line is recorded through Runway's connector as [the sound's guide](../video/audio/README.md#where-this-sound-came-from) describes: teach the command that voice, or keep the two routes documented. Small.
 
 ## Verifier and proofs
 
