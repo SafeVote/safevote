@@ -654,6 +654,33 @@ exit status and all output on 119 successes and 59 refusals. Both
 builds emitted 4,366,103 bytes on standard output and no diagnostics.
 The signer's separate proposal checks remain in place.
 
+### Checking one new timeline row
+
+A ballot or credential append preserves every previous entry and amendment
+body. [Lean proves](../../SafeVote/Format2/DefinitionTimeline.lean) that the
+old scan already consumed every body. Checking just the new row returns
+the same view or refusal. The command still checks the original history,
+new witnessed checkpoint, root, attachment positions and duplicate IDs.
+
+The same paired driver ran on a busy M5 Max on 11 December 2026. The
+[reissue samples](reissue-scan.json) and [recording samples](recording-scan.json)
+include individual timings and binary digests. Medians include process
+startup. Both versions already reuse the election lock.
+
+| Command and history | Before (ms) | After (ms) |
+| --- | ---: | ---: |
+| Record ballot 1 | 330.37 | 331.67 |
+| Record ballot 2 | 376.15 | 371.22 |
+| Record ballot 4 | 489.24 | 487.20 |
+| Record ballot 8 | 654.54 | 680.12 |
+| Reissue at lock | 319.98 | 309.85 |
+| Reissue after two ballots and two rule changes | 680.32 | 517.17 |
+
+Only the last case had amendments. It saved 163 ms in this run.
+The remaining cases showed no consistent improvement. All 60 timing
+replies matched. In an isolated comparison using the same two executables,
+all 119 successes and 59 refusals agreed on status and every output byte.
+
 ### 24 arrivals under Linux poll limits
 
 The [11 December 2026 run](https://github.com/SafeVote/safevote/actions/runs/48793877330/job/150013783945)

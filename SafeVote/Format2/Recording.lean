@@ -235,7 +235,7 @@ def afterBallot (v : AdmissionReport.Checked .test pin code x false)
     (prior : AdmissionReport.verify .test pin code x false = .ok v)
     (c : Submission.Candidate v s) (accepted : Submission.validate v s = .ok c) :
     Replay pin code (extend x s note) :=
-  withTimeline v ⟨rfl, rfl, rfl, rfl, _, rfl, rfl⟩ fun later bounded checked =>
+  withTimeline v ⟨rfl, rfl, rfl, rfl, rfl, _, rfl, rfl⟩ fun later bounded checked =>
     have stable := DefinitionTimeline.same_rules v s c note checked
     AdmissionAppend.reuse v s c note later prior accepted
       bounded checked stable.1 stable.2.1 stable.2.2

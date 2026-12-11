@@ -292,6 +292,151 @@ theorem scan_trace (ok : scan start code first entries changes withRoll throughC
     · intro final ids cs hs es trace
       exact trace
 
+/-- Raising the end of the scan by one leaves each earlier iteration
+    untouched. The loop does not hit the end of its range prematurely. -/
+private theorem extend_loop {β : Type} {f : Bytes → β → Check (ForInStep β)}
+    (grow : β → β) (aligned : Nat → β → Prop)
+    {rows : List Bytes} {initial out : β} (raw : Bytes)
+    (checked : forIn rows initial f = .ok out)
+    (begin : aligned rows.length initial)
+    (preserve : ∀ row s result n, aligned (n+1) s → f row s = .ok result →
+      ∃ next, result = .yield next ∧ aligned n next ∧
+        f row (grow s) = .ok (.yield (grow next))) :
+    aligned 0 out ∧ forIn (rows ++ [raw]) (grow initial) f = forIn [raw] (grow out) f := by
+  induction rows generalizing initial with
+  | nil =>
+    rw [List.forIn_nil, Profile.Checked.pure_ok] at checked
+    subst out
+    exact ⟨begin, rfl⟩
+  | cons head tail ih =>
+    rw [List.forIn_cons, Profile.Checked.bind_ok] at checked
+    obtain ⟨result, step, checked⟩ := checked
+    obtain ⟨next, rfl, align, replay⟩ := preserve head initial result tail.length begin step
+    rw [List.cons_append, List.forIn_cons, replay]
+    exact ih checked align
+
+private noncomputable def growRange (s : LoopState mode) : LoopState mode :=
+  let (current, ids, remaining, report, headers, successors, rg) := s
+  (current, ids, remaining, report, headers, successors, { rg with stop := rg.stop + 1 })
+
+private def alignedRange (stop n : Nat) (s : LoopState mode) : Prop :=
+  let rg := s.2.2.2.2.2.2
+  rg.start + n = stop ∧ rg.stop = stop ∧ rg.step = 1
+
+/-- Continue only the common scan whose amendment attachments have all
+    been consumed. A new definition change therefore lacks a body. -/
+private def scanLast (v : View mode) (pos : Nat) (raw : Bytes) : Check (View mode) := do
+  let entry ← LogEntry.decodeRow ⟨16, Log.maxEntryBytes⟩ raw
+  if entry.rowType.val == "definition-amend" then throw "row.missing"
+  if entry.rowType.val == "ballot-header" then
+    require entry.critical "encoding.shape"
+    require (entry.version == 1) "row.unknown-critical"
+    inspectHeader entry v.ids.length
+    return { v with headers := v.headers ++ [(pos,entry)] }
+  inspectOther true false entry
+  return v
+
+/-- Exact continuation of a successful pre-close scan. All prior
+    amendments and header positions are preserved, including on histories
+    with interleaved replacements. The new row can still be refused. -/
+theorem scan_append (ok : scan start code first entries changes true false = .ok view)
+    (raw : Bytes) :
+    scan start code first (entries ++ [raw]) changes true false =
+      scanLast view (first + entries.length) raw := by
+  unfold scan at ok ⊢
+  obtain ⟨_, supported, ok⟩ := Profile.Checked.bind_ok.mp ok
+  dsimp only at ok
+  split at ok
+  · cases ok
+  rename_i valid
+  obtain ⟨out, loop, finish⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, empty, done⟩ := Profile.Checked.bind_ok.mp finish
+  rw [← Profile.Checked.pure_ok.mp done]
+  have app := extend_loop growRange (alignedRange (first + entries.length)) raw loop
+    ⟨rfl, rfl, rfl⟩ (by
+      intro row s result n inv step
+      obtain ⟨current, ids, remaining, report, headers, successors, rg⟩ := s
+      dsimp only [alignedRange] at inv
+      obtain ⟨len, stop, stride⟩ := inv
+      have next : Std.Stream.next? rg = some (rg.start, { rg with start := rg.start + rg.step }) :=
+        ite_eq_left (by omega)
+      have later : Std.Stream.next? { rg with stop := rg.stop + 1 } =
+          some (rg.start, { rg with start := rg.start + rg.step, stop := rg.stop + 1 }) :=
+        ite_eq_left (by dsimp only; omega)
+      dsimp only [growRange] at step ⊢
+      rw [next] at step
+      rw [later]
+      dsimp only at step ⊢
+      obtain ⟨entry, decoded, step⟩ := Profile.Checked.bind_ok.mp step
+      rw [decoded]
+      have length : rg.start + rg.step + n = first + entries.length := by omega
+      split at step
+      next amend =>
+        split at step
+        next body definition rest =>
+          obtain ⟨link, advanced, step⟩ := Profile.Checked.bind_ok.mp step
+          rw [← Profile.Checked.pure_ok.mp step]
+          refine ⟨_, rfl, ⟨length, stop, stride⟩, ?_⟩
+          simp only [Bind.bind, Except.bind, amend, ↓reduceIte, advanced]
+          rfl
+        next => cases step
+      next other =>
+        split at step
+        next header =>
+          obtain ⟨_, critical, step⟩ := Profile.Checked.bind_ok.mp step
+          obtain ⟨_, version, step⟩ := Profile.Checked.bind_ok.mp step
+          obtain ⟨_, inspected, step⟩ := Profile.Checked.bind_ok.mp step
+          rw [← Profile.Checked.pure_ok.mp step]
+          refine ⟨_, rfl, ⟨length, stop, stride⟩, ?_⟩
+          simp only [Bind.bind, Except.bind, other, header, ↓reduceIte, critical, version, inspected]
+          rfl
+        next notHeader =>
+          obtain ⟨_, checked, step⟩ := Profile.Checked.bind_ok.mp step
+          rw [← Profile.Checked.pure_ok.mp step]
+          refine ⟨_, rfl, ⟨length, stop, stride⟩, ?_⟩
+          simp only [Bind.bind, Except.bind, other, notHeader, checked]
+          rfl)
+  obtain ⟨endAt, replay⟩ := app
+  rw [supported]
+  conv => lhs; whnf
+  split
+  · rename_i _ bad
+    cases valid.symm.trans bad
+  simp only [List.length_append, List.length_singleton, ← Nat.add_assoc] at replay ⊢
+  erw [replay]
+
+  obtain ⟨current, ids, remaining, report, headers, successors, rg⟩ := out
+  have none := List.isEmpty_iff.mp (Profile.Checked.require_ok.mp empty)
+  dsimp only at none
+  subst remaining
+  dsimp only [alignedRange, Nat.add_zero] at endAt
+  obtain ⟨last, stop, stride⟩ := endAt
+  have next : Std.Stream.next? { rg with stop := rg.stop + 1 } =
+      some (rg.start, { rg with start := rg.start + rg.step, stop := rg.stop + 1 }) :=
+    ite_eq_left (by dsimp only; omega)
+  rw [List.forIn_cons]
+  dsimp only [growRange]
+  rw [next]
+  cases h : LogEntry.decodeRow ⟨16, Log.maxEntryBytes⟩ raw with
+  | error => simp only [scanLast, h, Bind.bind, Except.bind]
+  | ok e =>
+    by_cases amend : (e.rowType.val == "definition-amend") = true
+    · simp only [scanLast, h, Bind.bind, Except.bind, amend, ↓reduceIte]
+      rfl
+    by_cases header : (e.rowType.val == "ballot-header") = true
+    · simp only [scanLast, h, Bind.bind, Except.bind, amend, header, ↓reduceIte]
+      cases require e.critical "encoding.shape" <;> simp only
+      · rfl
+      cases require (e.version == 1) "row.unknown-critical" <;> simp only
+      · rfl
+      cases inspectHeader e ids.length <;> simp only
+      · rfl
+      simp only [List.forIn_nil, Pure.pure, Except.pure, Bool.false_eq_true, ↓reduceIte,
+        List.reverse_cons, last]
+      rfl
+    · simp only [scanLast, h, Bind.bind, Except.bind, amend, header]
+      cases inspectOther true false e <;> rfl
+
 theorem Trace.projection {a code first} {start final : Epoch mode}
     {ids entries changes out report headers successors}
     (t : Trace a code first start ids entries changes final out report headers successors) :
@@ -386,10 +531,17 @@ private def checkLock (saved : Bool) (history : BallotContext.History) (code : D
   let _ ← ElectionLock.verify 1 history code keys e
   return ()
 
+/-- Only used at the checked one-row extension below. The new row is read
+    from the actual tail following the lock. -/
+private def continueScan (v : View mode) (first : Nat) (rest : List Bytes) : Check (View mode) :=
+  match rest.getLast? with
+  | none => .error "lock.order"
+  | some raw => scanLast v (first + (rest.length - 1)) raw
+
 private def verifyCore (mode : Definition.Mode) (pin code : Digest) (x : DefinitionWire.Input)
     (supplied : Option (List RollPrefix.Row)) (throughCanvass : Bool)
-    (saved : Option ({e : Epoch mode // e.raw = x.locked ∧ e.pin = pin} × Ceremony.Result) :=
-      none) : Check (Result mode) := do
+    (saved : Option ({e : Epoch mode // e.raw = x.locked ∧ e.pin = pin} × Ceremony.Result ×
+      View mode) := none) : Check (Result mode) := do
   require (x.entries.length ≤ 4096 && x.changes.length ≤ 64) "limits.exceeded"
   let rows ← match supplied with
     | none => pure (x.entries.map fun raw => RollPrefix.Row.mk raw none)
@@ -410,7 +562,7 @@ private def verifyCore (mode : Definition.Mode) (pin code : Digest) (x : Definit
   let projected ← RollPrefix.project rows
   let ceremony ← match saved with
     | none => Ceremony.replay d ⟨256,256⟩ rows x.ceremony
-    | some prior => pure prior.2
+    | some prior => pure prior.2.1
   let n := a.guardians.length
   require (ceremony.keys.count.toNat == n && ceremony.entries.length == n * (n+1))
     "ceremony.incomplete"
@@ -422,7 +574,9 @@ private def verifyCore (mode : Definition.Mode) (pin code : Digest) (x : Definit
   require (lock.rowType.val == "lock") "lock.order"
   let history : BallotContext.History := ⟨pin,headDigest,ceremony.digest,ceremony.keys,[],by decide⟩
   checkLock saved.isSome history code a.recordKeys ⟨lock, x.lock⟩
-  let view ← scan start code (ceremony.entries.length + 1) rest x.changes supplied.isSome throughCanvass
+  let view ← match saved with
+    | none => scan start code (ceremony.entries.length + 1) rest x.changes supplied.isSome throughCanvass
+    | some prior => continueScan prior.2.2 (ceremony.entries.length + 1) rest
   -- The roll remains locked even if a later version restores its limit.
   require (view.changes.all fun c => head.size.toNat ≤ c.rollLimit) "limits.exceeded"
   return ⟨start,drafts.oldest,view,log,ceremony,projected⟩
@@ -442,17 +596,19 @@ def verifyRows (mode : Definition.Mode) (pin code : Digest) (x : DefinitionWire.
 
 private theorem verifyCore_saved {pin code : Digest} {x : DefinitionWire.Input}
     {rows : List RollPrefix.Row} {start : {e : Epoch mode // e.raw = x.locked ∧ e.pin = pin}}
-    {ceremony : Ceremony.Result}
+    {ceremony : Ceremony.Result} {prior : View mode}
     (locked : epoch mode pin x.locked = .ok start)
     (replay : Ceremony.replay start.val.checked ⟨256,256⟩ rows x.ceremony = .ok ceremony)
     (lock : ∃ entry rest, x.entries.drop ceremony.entries.length =
         LogEntry.codec.encode entry :: rest ∧
-      ∃ checked, ElectionLock.verify 1
+      (∃ checked, ElectionLock.verify 1
         ⟨pin, ContestProof.digest x.head, ceremony.digest, ceremony.keys, [], by decide⟩
-        code start.val.checked.election.authorities.recordKeys ⟨entry, x.lock⟩ = .ok checked) :
-    verifyCore mode pin code x (some rows) false (some (start, ceremony)) =
+        code start.val.checked.election.authorities.recordKeys ⟨entry, x.lock⟩ = .ok checked) ∧
+      continueScan prior (ceremony.entries.length + 1) rest =
+        scan start.val code (ceremony.entries.length + 1) rest x.changes true false) :
+    verifyCore mode pin code x (some rows) false (some (start, ceremony, prior)) =
       verifyRows mode pin code x rows false := by
-  obtain ⟨entry, rest, position, checked, passed⟩ := lock
+  obtain ⟨entry, rest, position, ⟨checked, passed⟩, extended⟩ := lock
   unfold verifyRows verifyCore
   cases h : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ (LogEntry.codec.encode entry) with
   | error =>
@@ -461,7 +617,7 @@ private theorem verifyCore_saved {pin code : Digest} {x : DefinitionWire.Input}
     obtain ⟨bytes, fits⟩ := LogEntry.decode_ok h
     cases LogEntry.codec.encode_injective (Nat.lt_of_le_of_lt fits (by decide)) bytes
     simp only [locked, Bind.bind, Except.bind, Pure.pure, Except.pure, replay, position, h,
-      checkLock, Option.isSome, Bool.false_eq_true, ↓reduceIte, passed]
+      checkLock, Option.isSome, Bool.false_eq_true, ↓reduceIte, passed, extended]
 
 /-- The same locked authorities authenticate the supplied note and the
     actual lock slot. The election code recomputed from the original pin,
@@ -593,17 +749,18 @@ theorem ceremony_append {caps mode pin raw} {d : Definition.Checked caps mode pi
   exact ok
 
 /-- An append preserves the exact definition, ceremony inputs, roll head,
-    lock body and every row of the authenticated prefix. -/
+    lock body, amendment attachments and every row of the prefix. -/
 structure AppendInputs (old : DefinitionWire.Input) (prior : List RollPrefix.Row)
     (x : DefinitionWire.Input) (rows : List RollPrefix.Row) : Prop where
   locked : x.locked = old.locked
   bodies : x.ceremony = old.ceremony
+  changes : x.changes = old.changes
   head : x.head = old.head
   lock : x.lock = old.lock
   extension : ∃ row, rows = prior ++ [row] ∧ x.entries = old.entries ++ [row.raw]
 
-/-- Reuse only the locked definition, ceremony and lock verification of
-    this request's authenticated prefix. -/
+/-- Reuse the locked definition, ceremony, lock verification and timeline
+    scan of this request's authenticated prefix. Inspect the new row. -/
 def verifyAppend {pin code : Digest} {old : DefinitionWire.Input} {prior : List RollPrefix.Row}
     (r : Result .test) (x : DefinitionWire.Input) (rows : List RollPrefix.Row)
     (verified : verifyRows .test pin code old prior false = .ok r)
@@ -611,18 +768,18 @@ def verifyAppend {pin code : Digest} {old : DefinitionWire.Input} {prior : List 
   let pins := verifyRows_pins verified
   let start := (⟨r.start, pins.locked.trans append.locked.symm, pins.pin⟩ :
     {e : Epoch .test // e.raw = x.locked ∧ e.pin = pin})
-  verifyCore .test pin code x (some rows) false (some (start, r.ceremony))
+  verifyCore .test pin code x (some rows) false (some (start, r.ceremony, r.view))
 
 /-- Exact equality includes refusals. Bounds, prior definitions, note,
     root, quorum, duplicate IDs, attachment positions, lock slot and
-    the complete amendment scan are still checked on the new packet. -/
+    the effect of the new row are still checked on the new packet. -/
 theorem verifyAppend_eq {pin code : Digest} {old : DefinitionWire.Input}
     {prior : List RollPrefix.Row} (r : Result .test) (x : DefinitionWire.Input)
     (rows : List RollPrefix.Row) (verified : verifyRows .test pin code old prior false = .ok r)
     (append : AppendInputs old prior x rows) :
     verifyAppend r x rows verified append =
       verifyRows .test pin code x rows false := by
-  obtain ⟨⟨start, read, same⟩, _, ceremony, _⟩ := replay_facts verified
+  obtain ⟨⟨start, read, same⟩, _, ceremony, scanned⟩ := replay_facts verified
   unfold verifyAppend
   apply verifyCore_saved
   · have transport (raw : Bytes) (eq : raw = old.locked)
@@ -638,13 +795,17 @@ theorem verifyAppend_eq {pin code : Digest} {old : DefinitionWire.Input}
     obtain ⟨entry, atLock, checked⟩ := pins.lock
     rw [pins.entries] at atLock
     obtain ⟨row, _, appended⟩ := append.extension
-    have slot := List.getElem?_append_left (l₂ := [row.raw])
-      (List.getElem?_eq_some_iff.mp atLock).1
-    rw [atLock, ← appended, ← List.head?_drop] at slot
-    obtain ⟨rest, position⟩ := List.head?_eq_some_iff.mp slot
-    refine ⟨entry, rest, position, ?_⟩
-    rw [append.head, append.lock]
-    exact checked
+    have inside := (List.getElem?_eq_some_iff.mp atLock).1
+    rw [← List.head?_drop] at atLock
+    obtain ⟨rest, previous⟩ := List.head?_eq_some_iff.mp atLock
+    rw [appended, List.drop_append_of_le_length (Nat.le_of_lt inside), previous, List.cons_append]
+    refine ⟨entry, rest ++ [row.raw], rfl, ?_, ?_⟩
+    · rw [append.head, append.lock]
+      exact checked
+    · rw [previous, List.tail_cons] at scanned
+      rw [append.changes]
+      simpa only [continueScan, List.getLast?_concat, List.length_append,
+        List.length_singleton, Nat.add_sub_cancel] using (scan_append scanned row.raw).symm
 
 -- The last epoch and the lengths of the two scanned lists follow from
 -- the authenticated definition trace, including a lock at state zero.
