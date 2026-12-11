@@ -224,6 +224,29 @@ def test_hacl_alloc(work, dist, sdk=None, wide=False, *, sysroot=None):
         print("Native HACL* context passed and all three allocation failures trapped.", flush=True)
 
 
+def check_draft_calls(sdk, compiled, symbols, private_powers):
+    # A live wrapper alone cannot show that both commitments still use it.
+    # Inspect the two live callers' direct relocations before linker wrapping.
+    power, product = private_powers
+    profile = "lp_safevote_SafeVote_Profile_"
+    for module, function, expected in (
+        ("ContestProof", "liftedDraw___redArg", [power, profile + "Scalar256_ofMark___redArg", product]),
+        ("ProofAssembly", "encodeBranch", [product, profile + "point"] * 2),
+    ):
+        caller = (f"lp_safevote___private_SafeVote_Format2_{module}_0__"
+                  f"SafeVote_Format2_ContestProof_{function}")
+        obj = compiled.get(IR / "SafeVote/Format2" / f"{module}.c")
+        if not obj or caller not in symbols:
+            raise SystemExit(f"Missing live draft caller: {function}")
+        text = output(sdk / "bin/llvm-objdump", "-dr", f"--disassemble-symbols={caller}", obj)
+        calls = re.findall(r"R_WASM_FUNCTION_INDEX_LEB\s+(\S+)", text)
+        routed = [name.removesuffix("+0") for name in calls
+                  if name.startswith(("lp_safevote_", "lean_nat_powmod"))]
+        if (re.findall(r"<([^>]+)>:", text) != [caller] or "call_indirect" in text
+                or routed != expected):
+            raise SystemExit(f"Unexpected draft power calls: {function}")
+
+
 def notices(lean, vir, dist):
     return {
         "SafeVote-LICENSE": (ROOT / "LICENSE").read_bytes(),
@@ -376,6 +399,8 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
             raise SystemExit(f"Unexpected byte exponent adapter in {kind}: {name}")
         if (name in symbols) != (not use_hacl and kind == "draft"):
             raise SystemExit(f"Unexpected natural-number exponent fallback in {kind}: {name}")
+    if kind == "draft":
+        check_draft_calls(sdk, dict(zip(sources, objects)), symbols, private_powers)
     if kind == "choices":
         run("node", "wasm/benchmark-choices.ts", target)
         return

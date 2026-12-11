@@ -36,6 +36,38 @@ def scalar_edges(work, cc, leanc, injected, libraries):
     print("43 powers and 8 products agree with Lean, 9 invalid shapes trapped", flush=True)
 
 
+def contest_routes(work, cc, leanc, source, scalars, libraries, parts):
+    # Extra, untimed binaries. Observe calls from Profile.Crypto only.
+    # Neither the ordinary reference nor the timed mixed link uses this shim.
+    guard = work / "public-powers.o"
+    crypto = work / "checked-crypto.o"
+    run(*cc, "-c", SRC / "test-native-routing.c", "-o", guard)
+    run(*leanc, "-Dlean_nat_powmod=sv_checked_public_power", "-c",
+        IR / "SafeVote/Profile/Crypto.c", "-o", crypto)
+    routed = work / "NativeContest-routed"
+    control = work / "NativeContest-control"
+    run(*leanc, "-o", routed, source, guard, crypto, work / "scalar.o", *scalars, *libraries)
+    run(*leanc, "-o", control, source, guard, crypto, *libraries)
+
+    def check(program, mark, status, expected, trace):
+        child = subprocess.run([program, mark], cwd=work, capture_output=True, timeout=60)
+        if (child.returncode, child.stdout, child.stderr) != (status, expected, trace):
+            raise SystemExit(f"Unexpected power route for {program.name} {mark}")
+
+    init = b"ordinary inverse\n"
+    public = init + b"ordinary fixture key\nordinary membership\n"
+    private = b"SafeVote scalar calls: power=3 powerProduct=15\n"
+    check(routed, "invalid", 2, b"", init)
+    check(routed, "overvote", 1, b"refuse invalid-preparation\n", public)
+    for mark, encoded in parts.items():
+        check(routed, mark, 0, encoded, public + private)
+    # Without the fixed-width callbacks, the first encryption nonce would
+    # go through ordinary group power. Stop before evaluating it.
+    check(control, "left", 86, b"", public + b"unexpected ordinary power\n")
+    print("NativeContest Profile.Crypto calls matched inverse, fixture key and membership, "
+          "ordinary scalar fallback rejected", flush=True)
+
+
 def test(work, archive, trials, bits, draft_only):
     if LEAN not in output("lake", "env", "lean", "--version"):
         raise SystemExit("Use the pinned Lean toolchain")
@@ -130,17 +162,18 @@ def test(work, archive, trials, bits, draft_only):
             run(*leanc, "-o", work / f"{driver}-mixed", source, work / "scalar.o",
                 *scalars, *libraries)
         if driver == "NativeContest":
-            parts = set()
+            parts = {}
             for mark in ("empty", "left", "right"):
                 encoded = compare(f"NativeContest {mark}", driver, [mark], scalar_calls=(3, 15))
                 # The complete 2,489-byte two-column city part, in lowercase hex.
-                if not re.fullmatch(rb"[0-9a-f]{4978}\n", encoded) or encoded in parts:
+                if not re.fullmatch(rb"[0-9a-f]{4978}\n", encoded) or encoded in parts.values():
                     raise SystemExit(f"Missing or repeated contest encoding for {mark}")
-                parts.add(encoded)
+                parts[mark] = encoded
             refusal = compare("NativeContest overvote", driver, ["overvote"], status=1,
                               scalar_calls=(0, 0))
             if refusal != b"refuse invalid-preparation\n":
                 raise SystemExit("Unexpected overvote refusal")
+            contest_routes(work, cc, leanc, source, scalars, libraries, parts)
             continue
         if driver == "AuthenticatedDraft":
             compare("AuthenticatedDraft fixed scalars", driver, [], scalar_calls=(36, 180))

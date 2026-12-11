@@ -428,6 +428,15 @@ parts must be distinct and match all 2,489 bytes from ordinary Lean. An
 overvote must fail before either callback runs. Equal dispatch counts do
 not imply equal execution times.
 
+An [untimed routing check](../wasm/test-native-routing.c) observes calls
+from the generated `Profile.Crypto` module. The two-option fixture needs
+three ordinary public powers in order. Startup computes the generator
+inverse, the test sets up the election key, then Lean checks that the key
+belongs to the group. The check verifies the operands without logging
+them. A control linked without the fixed-width callbacks stops at the first
+unexpected power. Calls made directly by other modules are outside this
+check.
+
 On an Apple M5 Max running macOS arm64 with Lean 4.36.0, each row used four
 pairs with alternating order. Times include process startup and the full
 fixture. Other tests shared the host. Values give medians and ranges.

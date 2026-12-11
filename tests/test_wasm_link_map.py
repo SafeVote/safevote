@@ -1,4 +1,4 @@
-"""Local map selection when a reactor is rebuilt or installation stops."""
+"""Draft arithmetic dispatch and interruption-safe reactor map selection."""
 
 import hashlib
 from pathlib import Path
@@ -8,10 +8,44 @@ import unittest
 from unittest.mock import patch
 
 
-install = runpy.run_path(str(Path(__file__).resolve().parents[1] / "wasm/build.py"))["install"]
+build = runpy.run_path(str(Path(__file__).resolve().parents[1] / "wasm/build.py"))
+install = build["install"]
 
 
 class LinkMapTests(unittest.TestCase):
+    def test_draft_calls(self):
+        prefix = "lp_safevote___private_SafeVote_Format2_"
+        draw = prefix + "ContestProof_0__SafeVote_Format2_ContestProof_liftedDraw___redArg"
+        branch = prefix + "ProofAssembly_0__SafeVote_Format2_ContestProof_encodeBranch"
+        profile = "lp_safevote_SafeVote_Profile_"
+        power = profile + "Scalar256_power"
+        product = power + "Product"
+        point = profile + "point"
+        compiled = {build["IR"] / "SafeVote/Format2" / f"{module}.c": Path(f"{module}.o")
+                    for module in ("ContestProof", "ProofAssembly")}
+
+        def disassembly(caller, *targets):
+            return f"0000014e <{caller}>:\n" + "".join(
+                f"  {i:08x}:  R_WASM_FUNCTION_INDEX_LEB\t{name}+0\n"
+                for i, name in enumerate(targets))
+
+        def check(second, live=True):
+            # Both wrappers remain live if just one commitment regresses.
+            symbols = {draw, "__wrap_" + power, "__wrap_" + product}
+            if live:
+                symbols.add(branch)
+            output = [disassembly(draw, power, profile + "Scalar256_ofMark___redArg", product),
+                      disassembly(branch, product, point, "lean_dec_ref_cold", second, point)]
+            with patch("subprocess.check_output", side_effect=output):
+                build["check_draft_calls"](Path("sdk"), compiled, symbols, (power, product))
+
+        check(product)
+        for fallback in (profile + "power", "lean_nat_powmod", power):
+            with self.subTest(fallback=fallback), self.assertRaisesRegex(SystemExit, "encodeBranch"):
+                check(fallback)
+        with self.assertRaisesRegex(SystemExit, "Missing live draft caller"):
+            check(product, live=False)
+
     @patch("builtins.print")
     def test_rebuild(self, _output):
         with tempfile.TemporaryDirectory() as tmp:

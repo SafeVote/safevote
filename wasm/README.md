@@ -717,6 +717,10 @@ python3 -B wasm/test-native-hacl.py "$HACL" --bits 32 --trials 4
 python3 -B wasm/test-native-hacl.py "$HACL" --bits 64 --trials 4
 ```
 
+An untimed native test checks the [ordinary power calls](test-native-routing.c) from `Profile.Crypto` during the two-option contest. A control with the fixed-width callbacks removed must stop before evaluating the first unexpected power. This test does not inspect direct runtime calls in other modules.
+
+For a draft build the [builder](build.py) checks both live caller names in the linker map and reads their direct call targets in the Wasm objects with the pinned SDK’s `llvm-objdump`. It checks the single power and product in `liftedDraw` and both products in `encodeBranch`. A [negative test](../tests/test_wasm_link_map.py) changes only the second product while leaving both wrappers present. Review the object code when changing these Lean functions or the compiler. The check covers these two functions and the selected link mode.
+
 The guardian opening check uses the public cofactor `(p − 1) / q` to map a hash into the group. The adapter accepts that exact value at full width. The probe compares its result with Lean and checks that both neighboring exponents trap. Ballot scalars keep their fixed 256-bit width.
 
 See the [allocation tests and limits of the timing claims](../docs/shared-core.md#hacl-context-and-buffer-review). Use the current Format 2 device tests to assess performance on a target phone.
