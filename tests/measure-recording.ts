@@ -4,12 +4,12 @@
 import assert from "node:assert/strict";
 import { signWithCheckpointPorts } from "../remote/format2/checkpoint.ts";
 import { checkRecording, frame, propose, verifyHead } from "../remote/format2/recording.ts";
-import { measureAppend } from "./measure-append.ts";
+import { measureAppend, type AppendCase } from "./measure-append.ts";
 import { preparedRoll } from "./measure-poll-roll.ts";
 
 // Generate and sign once. These revision-one ballots use a single locked
 // definition and an eight-voter roll, without amendments or replacements.
-async function requests() {
+export async function recordingRequests(): Promise<AppendCase[]> {
   const { pins, history, ballots, checkpointKeys: keys } = await preparedRoll(8);
   const cases = [];
   let prior = history;
@@ -48,4 +48,4 @@ async function requests() {
   return cases;
 }
 
-await measureAppend("recording", requests);
+if (import.meta.main) await measureAppend("recording", recordingRequests);

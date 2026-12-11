@@ -596,6 +596,35 @@ from the recording and reissue suites, including refusal status and output.
 These short runs measure local commands. The service also waits for
 independent signers, storage and receipts.
 
+#### Measure each stage of an append
+
+Run `make poll-cli`, then `python3 -IB scripts/append-profile/build.py`
+from the repository root. The [builder](../../scripts/append-profile/build.py)
+adds timers to temporary copies of generated C. It uses the existing Lake
+link inputs and deletes the second executable on exit. The regular build
+contains no probes. Use this on a single synchronous native command.
+
+The [driver](../../tests/profile-append.ts) checks the reply against the
+expected history, compares all output bytes and checks the call count for
+each stage. The [11 December profile](append-phases.json) covered four
+cases with 20 paired calls including warm-ups. Each instrumented call
+verified the original timeline once, replayed the ceremony once, scanned
+the original accounts once and verified the extension once.
+
+| Mean ms per check | Ceremony | Prior ballot scan | Extended timeline |
+| --- | ---: | ---: | ---: |
+| Record ballot 1 | 95.9 | 0.1 | 70.6 |
+| Record ballot 8 | 97.3 | 216.0 | 69.9 |
+| Reissue at lock | 96.5 | 0.1 | 71.2 |
+| Reissue after two ballots and two rule changes | 95.9 | 62.1 | 182.6 |
+
+The table uses inclusive means over four timed calls per case. Nested
+stages overlap in the raw report. Exclusive times subtract only the
+instrumented children. The wall-time difference includes changes in
+compiler optimization, scheduling and I/O. Use the ordinary builds above
+for end-to-end comparisons. These measurements cover public verification
+and provide no evidence about the timing of secret operations.
+
 ### 24 arrivals under Linux poll limits
 
 The [11 December 2026 run](https://github.com/SafeVote/safevote/actions/runs/48793877330/job/150013783945)

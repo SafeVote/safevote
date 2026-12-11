@@ -10,7 +10,7 @@ import {
 import { amendedFixture } from "./amended-fixture.ts";
 import { reissuePractice } from "./draft-fixture.ts";
 import { item } from "./helpers.ts";
-import { measureAppend } from "./measure-append.ts";
+import { measureAppend, type AppendCase } from "./measure-append.ts";
 import { readNote } from "./reference/log.ts";
 
 // Each successor contains exactly one replacement. Extract its signed
@@ -57,7 +57,7 @@ async function signedCase(pins: Pins, prior: Buffer, next: Buffer) {
   };
 }
 
-await measureAppend("reissue", async () => {
+export async function reissueRequests(): Promise<AppendCase[]> {
   const short = reissuePractice();
   const longer = amendedFixture();
   return [
@@ -72,4 +72,6 @@ await measureAppend("reissue", async () => {
       item(longer.prefixes, 4),
     ),
   ];
-});
+}
+
+if (import.meta.main) await measureAppend("reissue", reissueRequests);
