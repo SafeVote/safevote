@@ -1,0 +1,155 @@
+// Disposable rehearsal only. Observe the committed slot at the existing
+// witness interruption point. Wiring custody into every production dispatch
+// and fencing the former writer and signers are separate work.
+import assert from "node:assert/strict";
+import { existsSync, renameSync } from "node:fs";
+import { join } from "node:path";
+import { Pool } from "pg";
+import { openPrefix, readRetainedSnapshot } from "../../remote/format2/prefix.ts";
+import { compareRecovery } from "../../remote/format2/recovery-snapshot.ts";
+import {
+  checkCustody,
+  guardRelease,
+  guardSigning,
+  sameCustody,
+  type CustodyState,
+  type Reservation,
+} from "../../remote/format2/reservation-custody.ts";
+import { openSqliteCustody } from "../../remote/format2/sqlite-custody.ts";
+import { withRetention } from "../../remote/format2/retained-store.ts";
+import { scheduledElection } from "../../tests/recording-window.ts";
+import { openPostgresRecordingStore as open } from "./format2.ts";
+import { readPrimary } from "./recovery-snapshot.ts";
+import { connect, install, socket } from "./transfer-fixture.ts";
+
+const tenant = "sv_custody";
+const admin = connect("sv_owner");
+function connectDatabase(database: string, user = tenant) {
+  // Detach after every operation so TEMPLATE and DROP need no forced disconnect.
+  return new Pool({ host: socket, port: 5432, database, ssl: false, user, maxUses: 1 });
+}
+const owner = connectDatabase("sv_current", "sv_owner");
+const current = connectDatabase("sv_current");
+const backup = connectDatabase("sv_backup");
+const retainedPath = join(socket, "retained.sqlite");
+const custodyPath = join(socket, "custody.sqlite");
+
+try {
+  await admin.query("CREATE DATABASE sv_current");
+  await install(owner, tenant);
+  await owner.query(`
+    CREATE OR REPLACE FUNCTION sv_format2.clock() RETURNS bigint LANGUAGE sql VOLATILE
+    SET search_path=pg_catalog,pg_temp AS $$ SELECT 150::bigint $$;
+  `);
+  const { pins, history, reissue, replacement } = await scheduledElection();
+  const { credential } = replacement;
+  const retained = await openPrefix(retainedPath, pins, history);
+  const store = withRetention(await open(current, pins, history), pins, retained);
+  const { size, root } = await store.head();
+  const head = { size, root };
+  const reservation: Reservation = { position: size, payload: reissue, credential };
+  const writer = "sv_current";
+  const custody = openSqliteCustody(custodyPath, pins, { writer, head });
+  try {
+    const initial = custody.snapshot();
+    checkCustody(initial, pins, writer, head, null);
+    // A refused early freeze gives the backup exactly the same retained
+    // second as the reservation that will be missing after restore.
+    await assert.rejects(store.freeze(head), /still-open/);
+    await admin.query("CREATE DATABASE sv_backup TEMPLATE sv_current");
+    await assert.rejects(
+      store.reissue(head, reissue, credential, async () => {
+        const { rows } = await current.query(
+          `SELECT position, payload=$3 AND credential=$4 AS exact, note IS NULL AS pending
+           FROM sv_format2.slots WHERE tenant=session_user AND definition=$1 AND code=$2`,
+          [pins.definition, pins.election, reissue, credential],
+        );
+        assert.deepEqual(rows, [{ position: head.size, exact: true, pending: true }]);
+        const saved = custody.change(initial, { kind: "reserve", reservation });
+        guardSigning(saved, pins, writer, head, reservation);
+        throw Error("witness-offline");
+      }),
+      /witness-offline/,
+    );
+  } finally {
+    custody.close();
+    store.close();
+    retained.close();
+  }
+
+  const kept = await readRetainedSnapshot(retainedPath, pins);
+  const original = await readPrimary(current, pins, history);
+  assert.deepEqual(original, { ...kept, high: 150, frozen: false, pending: true, stages: [] });
+  await admin.query("DROP DATABASE sv_current");
+  await assert.rejects(readPrimary(current, pins, history), { code: "3D000" });
+
+  const candidate = await readPrimary(backup, pins, history);
+  assert.deepEqual(candidate, { ...original, pending: false });
+  assert.deepEqual(await compareRecovery(pins, candidate, kept), {
+    history: "identical",
+    clock: "equal",
+    freeze: "equal",
+    pending: false,
+    stages: [],
+    authority: "unknown",
+  });
+
+  // After reopening and fencing, the gate must refuse the old writer
+  // even for the original packet. No real signer is invoked here.
+  const authority = openSqliteCustody(custodyPath, pins);
+  let fenced: CustodyState;
+  const restoredHead = { size: candidate.size, root: candidate.root };
+  try {
+    const saved = authority.snapshot();
+    checkCustody(saved, pins, writer, restoredHead, reservation);
+    assert.throws(() => checkCustody(saved, pins, writer, restoredHead, null), /custody-mismatch/);
+    assert.throws(() => guardRelease(saved, pins, writer, restoredHead), /custody-mismatch/);
+    fenced = authority.change(saved, { kind: "fence" });
+    assert.throws(() => guardSigning(fenced, pins, writer, head, reservation), /custody-mismatch/);
+  } finally {
+    authority.close();
+  }
+
+  // This backup was shown to contain no pending slot. Never fill the gap
+  // from a local request, recreate the authority or advance to a new writer.
+  function attemptPromotion() {
+    const gate = openSqliteCustody(custodyPath, pins);
+    try {
+      gate.change(gate.snapshot(), {
+        kind: "promote",
+        writer: "sv_backup",
+        head: restoredHead,
+        pending: null,
+      });
+    } finally {
+      gate.close();
+    }
+  }
+  assert.throws(attemptPromotion, /custody-mismatch/);
+  const offline = join(socket, "offline.sqlite");
+  renameSync(custodyPath, offline);
+  assert.throws(attemptPromotion, { code: "ENOENT" });
+  assert.equal(existsSync(custodyPath), false);
+  renameSync(offline, custodyPath);
+  assert.throws(attemptPromotion, /custody-mismatch/);
+  const final = openSqliteCustody(custodyPath, pins);
+  try {
+    const state = final.snapshot();
+    assert(sameCustody(state, fenced));
+    assert.equal(state.fenced, true);
+    assert.equal(state.writer, writer);
+    assert(state.pending);
+    assert.equal(state.pending.position, size);
+    assert(state.pending.payload.equals(reissue));
+    assert(state.pending.credential.equals(credential));
+  } finally {
+    final.close();
+  }
+  assert.deepEqual(await readPrimary(backup, pins, history), candidate);
+  assert.deepEqual(await readRetainedSnapshot(retainedPath, pins), kept);
+  console.log(
+    "PostgreSQL: missing reservation or unavailable custody kept a matching backup paused.",
+  );
+} finally {
+  await Promise.all([admin.end(), owner.end(), current.end(), backup.end()]);
+}

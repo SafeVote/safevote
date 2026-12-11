@@ -167,6 +167,7 @@ spec-test: build reference-cli guardian-replay specs/node_modules/.safevote-stam
 	"$(LAKE)" build SafeVote.Format2.AdmissionWindow
 	LAKE="$(LAKE)" node specs/mbt/admission-window.ts
 	node specs/mbt/clock-retention.ts
+	node specs/mbt/reservation-journal.ts
 	node specs/mbt/management.ts
 	node specs/mbt/assignment-recovery.ts
 	node specs/mbt/recording.ts
@@ -197,6 +198,8 @@ retention-test: poll-cli
 	node tests/retained-window.ts
 	node tests/test_recovery_snapshot.ts
 	node tests/test_compare_poll.ts
+	node tests/test_reservation_custody.ts
+	node tests/test_sqlite_custody.ts
 	node tests/test_retained_store.ts
 	node tests/test_poll_archive.ts
 	node tests/test_archive_command.ts
@@ -218,6 +221,7 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	./deploy/test-postgres.sh deploy/postgres/test-window.ts
 	./deploy/test-postgres.sh deploy/postgres/test-retained-window.ts
 	./deploy/test-postgres.sh deploy/postgres/test-recovery-snapshot.ts
+	./deploy/test-postgres.sh deploy/postgres/test-custody.ts
 	./deploy/test-postgres.sh deploy/postgres/test-retention-traces.ts
 	./deploy/test-postgres.sh deploy/postgres/test-transfer.ts
 	./deploy/test-postgres.sh deploy/postgres/test-transfer-refusals.ts

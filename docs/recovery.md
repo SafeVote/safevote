@@ -92,6 +92,16 @@ The [recovery library](../deploy/postgres/recovery.ts) implements this sequence 
 
 For an election already frozen, [`recoverBoard`](../deploy/postgres/intake.ts) reconstructs the board from the authenticated configuration, roll, archive and independently retained freeze summary. It rejects an unexpected next slot and compares the resulting election pin, admission count, turnout, proposed close and board hash. The proposed close still needs witness signatures.
 
+## Independent reservation journal
+
+Two copies of the same signed history can disagree about an unfinished ballot. The [reservation journal](../remote/format2/reservation-custody.ts) holds the election pins, active writer, prior writers, last acknowledged size and root, and the exact pending request. The credential and payload are separate byte strings. Treat this as private voting material.
+
+The [SQLite adapter](../remote/format2/sqlite-custody.ts) changes the journal in a transaction only if the entire previous state still matches. An explicit fence stops the old writer. A new writer must have a fresh identity and present the same head and pending bytes. A missing journal, an interrupted write that left unmatched copies or a missing pending request stops intake. A recovered copy cannot authorize its own promotion.
+
+The [Quint replay](../specs/mbt/reservation-journal.ts) checks the journal with a simulated primary and witness. The [PostgreSQL test](../deploy/postgres/test-custody.ts) saves the outstanding request at witness dispatch, loses the primary and tests a backup taken in the same second. Its signed head and clock match. The journal still refuses the backup.
+
+This rehearsal assumes an independently protected journal. Its checksum detects damage. A coherent rollback of the journal before a fresh process opens it requires independent evidence to detect. The authority must authenticate writers and control access to signing keys. A verified extension must include the exact reserved request before acknowledgement. The standard poll has no automatic recovery from loss of the primary.
+
 ## Stop conditions and remaining work
 
 - **Interrupted stop.** If the primary commits retirement and the authority commit fails, the primary stays disabled. A worker cannot advance retention past the retired source. Retrying the same `halt` can complete the fence. A committed stop has no automatic timeout.

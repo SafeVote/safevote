@@ -158,7 +158,43 @@ const exchangeSafety = [
   "checkedBeforeSigning",
   "lockAfterChecks",
 ];
+const reservationSafety = [
+  "intentPreserved",
+  "currentWriter",
+  "authorityRequired",
+  "matchingBeforeSign",
+  "noRivalRequest",
+  "acknowledgedReply",
+];
 const relations: Relation[] = [
+  {
+    file: "reservation-journal",
+    step: "step",
+    holds: reservationSafety,
+    simulate: ["reservationJournal", 1000, 30],
+    enumerate: ["reservationJournal"],
+  },
+  {
+    file: "reservation-journal",
+    step: "stepHeadOnly",
+    holds: without(reservationSafety, "intentPreserved", "noRivalRequest"),
+    reaches: ["rivalAfterRestore"],
+    enumerate: ["reservationJournal"],
+  },
+  {
+    file: "reservation-journal",
+    step: "stepUnfenced",
+    holds: without(reservationSafety, "currentWriter"),
+    reaches: ["retiredCommit"],
+    enumerate: ["reservationJournal"],
+  },
+  {
+    file: "reservation-journal",
+    step: "stepOffline",
+    holds: without(reservationSafety, "authorityRequired"),
+    reaches: ["offlineSignature"],
+    enumerate: ["reservationJournal"],
+  },
   {
     file: "guardian-exchange",
     step: "step",
@@ -558,6 +594,7 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["reservation-journal", "reservationJournal"],
   ["guardian-exchange", "guardianExchange"],
   ["clock-retention", "clockRetention"],
   ["admission-window", "admissionWindow"],
@@ -577,6 +614,7 @@ const tests = [
   ["handoff", "handoff"],
 ] as const;
 const files = [
+  "reservation-journal",
   "guardian-exchange",
   "clock-retention",
   "admission-window",
