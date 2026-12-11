@@ -22,7 +22,7 @@ def main : IO Unit := do
   let [f4, bf4, c1, bc1, s12, bs12] := rest | throw (IO.userError "missing signed alternatives")
   let digest := ContestProof.digest raw
   unless digest.val == pin do throw (IO.userError "wrong definition pin")
-  let d ← checked (Definition.read ⟨1,2,2,1,0,17⟩ .test digest raw)
+  let d ← checked (Definition.read ⟨1,2,2,1,0,17,false⟩ .test digest raw)
   let a := d.election.authorities
   unless a.threshold == 3 && a.guardians.map (·.index) == [1,2,3,4] do
     throw (IO.userError "expected three of four guardians")

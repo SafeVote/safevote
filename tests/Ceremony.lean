@@ -28,7 +28,7 @@ def main : IO Unit := do
         pure bytes
     | throw (IO.userError "invalid fixture fields")
   let expected ← digest code
-  let d ← unwrap (Definition.read ⟨1,2,2,1,0,17⟩ .test (← digest pin) raw)
+  let d ← unwrap (Definition.read ⟨1,2,2,1,0,17,false⟩ .test (← digest pin) raw)
   let entries := [c1,c2,s12,s21,f1,f2,lock,entry]
   let logged := fun (xs : List Bytes) => xs.map fun x => RollPrefix.Row.mk x none
   let rows := logged entries

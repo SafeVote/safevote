@@ -46,6 +46,7 @@ private def walk (v : AmendedCanvass.Checked mode pin code base) (state : Sig.Ke
       .cons ok rest.property⟩
 
 structure Candidate (v : AmendedCanvass.Checked mode pin code base) (rs : List TallyLog.Row) where
+  sumOnly : Definition.sumOnly v.audit.timeline.view.current.checked.election.contests = true
   results : List Tally.Result
   checked : Rows v (TallyLog.startWith v.schedule.canvass) rs results
   covered : TallyLog.Coverage (Tally.declared v.audit.timeline.view.current.checked)
@@ -54,10 +55,11 @@ structure Candidate (v : AmendedCanvass.Checked mode pin code base) (rs : List T
 def candidate (v : AmendedCanvass.Checked mode pin code base) (rs : List TallyLog.Row) :
     Check (Candidate v rs) := do
   let d := v.audit.timeline.view.current.checked
+  let supported ← Definition.requireSumOnly d.election.contests
   require (rs.length == d.election.contests.length) "tally.rows"
   let outputs ← walk v (TallyLog.startWith v.schedule.canvass) rs
   let complete ← TallyLog.coverage (Tally.declared d) (outputs.val.map Tally.Result.contest)
-  return ⟨outputs.val,outputs.property,complete.down⟩
+  return ⟨supported.down,outputs.val,outputs.property,complete.down⟩
 
 structure Checked (v : AmendedCanvass.Checked mode pin code base) (x : TallyLog.Input) where
   anchored : TallyLog.AnchoredWith v.audit.timeline.start.checked.election.authorities.trust

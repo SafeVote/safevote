@@ -32,7 +32,7 @@ def main (args : List String) : IO Unit := do
   let raw ← read
   let pin ← read
   let pin : Digest ← if h : pin.size = 32 then pure ⟨pin, h⟩ else throw (IO.userError "bad pin")
-  let d ← require (Definition.read ⟨1,2,2,1,0,17⟩ .test pin raw)
+  let d ← require (Definition.read ⟨1,2,2,1,0,17,false⟩ .test pin raw)
   if args == ["replay"] then
     let mut entries := []
     let mut bodies := []

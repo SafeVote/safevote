@@ -26,7 +26,7 @@ def main : IO Unit := do
   let (bodies, extra) := rest.splitAt 12
   let [otherEntry, otherBody] := extra | throw (IO.userError "invalid fixture length")
   let digest : Digest ← if h : pin.size = 32 then pure ⟨pin,h⟩ else throw (IO.userError "invalid pin")
-  let d ← unwrap (Definition.read ⟨1,2,2,1,0,17⟩ .test digest raw)
+  let d ← unwrap (Definition.read ⟨1,2,2,1,0,17,false⟩ .test digest raw)
   let a := d.election.authorities
   unless a.threshold == 2 && a.guardians.length == 3 do throw (IO.userError "wrong roster")
   let hd := ElectionContext.definition digest

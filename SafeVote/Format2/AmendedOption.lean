@@ -57,6 +57,7 @@ private theorem projected {caps units candidates} {raw : Value}
     iterate 8 obtain ⟨_, _, parsed⟩ := Profile.Checked.bind_ok.mp parsed
     obtain ⟨labels, decoded, parsed⟩ := Profile.Checked.bind_ok.mp parsed
     obtain ⟨_, _, parsed⟩ := Profile.Checked.bind_ok.mp parsed
+    obtain ⟨_, _, parsed⟩ := Profile.Checked.bind_ok.mp parsed
     cases Profile.Checked.pure_ok.mp parsed
     unfold contest at checked
     dsimp only at checked

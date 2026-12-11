@@ -50,7 +50,7 @@ private def signedChain : IO Unit := do
   let [roll,expected,initial,m0,b0,c0,c1,m1,b1,c2,c3,bad,body,c4,c5] := other
     | throw (IO.userError "missing signed stages")
   let pin ← asDigest pin
-  let d ← IO.ofExcept (Definition.read ⟨1,2,2,1,0,17⟩ .test pin raw)
+  let d ← IO.ofExcept (Definition.read ⟨1,2,2,1,0,17,false⟩ .test pin raw)
   let ceremony ← IO.ofExcept (Ceremony.replay d ⟨12,6⟩ (entries.map fun e => ⟨e,none⟩) bodies)
   let code := ElectionContext.election pin (← asDigest roll) ceremony.digest ceremony.keys
   unless code.val == expected && c2 == c4 && c3 == c5 do throw (IO.userError "changed output")

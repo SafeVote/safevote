@@ -70,7 +70,7 @@ def main : IO Unit := do
   let units := (∅ : Definition.Ids).insert "ward"
   let candidates := ((∅ : Definition.Ids).insert "alice").insert "bob"
   for v in [original, replaced, renamed, first, blank] do
-    let .ok _ := Definition.contest ⟨2,2,2,1,0,20⟩ units candidates v
+    let .ok _ := Definition.contest ⟨2,2,2,1,0,20,false⟩ units candidates v
       | throw (IO.userError "unsupported test contest")
   compareViews (view [original]) (view [renamed]) [keep]
   for (before, after) in [(original, replaced), (first, blank)] do

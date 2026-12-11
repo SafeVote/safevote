@@ -30,7 +30,7 @@ def main (args : List String) : IO Unit := do
   let pin ← readDigest
   let reviewed ← readDigest
   let publicKey ← readField
-  let d ← IO.ofExcept (Definition.read ⟨1,2,2,1,0,17⟩ .test pin (← readField))
+  let d ← IO.ofExcept (Definition.read ⟨1,2,2,1,0,17,false⟩ .test pin (← readField))
   let a := d.election.authorities
   unless a.guardians.length == 2 && a.threshold == 2 do throw (IO.userError "wrong roster")
   let some guardian := a.guardians[j-1]? | throw (IO.userError "missing guardian")

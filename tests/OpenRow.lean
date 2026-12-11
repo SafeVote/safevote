@@ -37,7 +37,7 @@ private def generate (flag : String) : IO (List Bytes) := do
 
 private def checkMix : IO Unit := do
   let raw :: pin :: _ :: _ :: rest ← generate "--mix-rows" | throw (IO.userError "missing definition")
-  let d ← unpack (Definition.read ⟨1,2,2,1,0,17⟩ .test (← digest pin) raw)
+  let d ← unpack (Definition.read ⟨1,2,2,1,0,17,false⟩ .test (← digest pin) raw)
   let (entries, tail) := rest.splitAt 12
   let (bodies, evidence) := tail.splitAt 12
   let roll :: expected :: attachments := evidence | throw (IO.userError "missing mix pins")
@@ -75,7 +75,7 @@ private def checkMix : IO Unit := do
 def main : IO Unit := do
   checkMix
   let raw :: pin :: _ :: _ :: rest ← generate "--open-rows" | throw (IO.userError "missing definition")
-  let d ← unpack (Definition.read ⟨1,2,2,1,0,17⟩ .test (← digest pin) raw)
+  let d ← unpack (Definition.read ⟨1,2,2,1,0,17,false⟩ .test (← digest pin) raw)
   let (entries, tail) := rest.splitAt 12
   let (bodies, evidence) := tail.splitAt 12
   let roll :: expected :: attachments := evidence | throw (IO.userError "missing pins")

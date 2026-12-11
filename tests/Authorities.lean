@@ -44,7 +44,7 @@ private def accept (b : Block) : IO Unit := do
 
 namespace DefinitionTests
 
-private def caps : Definition.Caps := ⟨4, 8, 12, 500, 0, 64⟩
+private def caps : Definition.Caps := ⟨4, 8, 12, 500, 0, 64, false⟩
 private def title (s : String) : Value := .array [.array [.text "en", .text s]]
 private def choice (id : String) : Value :=
   .array [.text id, .text "choice", .array [], .array [], title id, .array []]
@@ -80,6 +80,42 @@ private def failWith {α} (result : Check α) (wanted : String) : IO Unit := do
 
 private def changed (atIndex : Nat) (v : Value) (code := "definition.invalid") : IO Unit :=
   failWith (Definition.parse caps .test (.array (fields.set atIndex v))) code
+
+/-- The preview capability chooses which signed rules can be read. The
+    pinned bytes choose the tally path, group, shuffle and column order. -/
+private def openBinaryTests : IO Unit := do
+  let definition (tally : String) (group shuffle : Value) := match race "a" with
+    | .array xs => Cbor.encode (.array (fields.set 8 (.array [
+        .array (((xs.set 12 (.text tally)).set 13 group).set 14 shuffle), race "b" 3])))
+    | _ => ByteArray.empty
+  let group := Value.array [.text "city-mix"]
+  let shuffle := Value.array [.text "tw-rows"]
+  let preview := Definition.openPreviewCaps
+  let raw := definition "open" group shuffle
+  let pin := ContestProof.digest raw
+  failWith (Definition.read Definition.profileCaps .test pin raw) "class.unsupported"
+  let .ok d := Definition.read preview .test pin raw | throw (IO.userError "mixed definition refused")
+  let [a,b] := d.election.contests | throw (IO.userError "lost a declared contest")
+  unless a.mixGroup?.map Subtype.val == some "city-mix" && b.mixGroup?.isNone &&
+      !Definition.sumOnly d.election.contests && a.canonical.map Subtype.val == ["yes","no"] &&
+      d.election.policy.minimumGroupSize == 5 &&
+      Cbor.encode a.summary == Cbor.encode (Definition.rule "contest" [.text "a",.text "n-of-m",.uint 1,.uint 0,
+        .uint 0,.uint 1,.text "dl",.text "open",group,shuffle,.array [],
+        .array [.text "plurality",.array []],.array []]) do
+    throw (IO.userError "mixed profile changed the pinned contest rules")
+  failWith (Definition.requireSumOnly d.election.contests) "class.unsupported"
+  let sum := definition "sum" (.array []) (.array [])
+  let .ok plain := Definition.read preview .test (ContestProof.digest sum) sum
+    | throw (IO.userError "sum definition refused in preview")
+  unless Definition.sumOnly plain.election.contests do throw (IO.userError "lost sum routing")
+  failWith (Definition.read preview .test pin sum) "row.body-digest"
+  for bad in [definition "sum" group shuffle, definition "open" (.array []) shuffle,
+      definition "open" group (.array []), definition "open" group (.array [.text "hash-only"]),
+      definition "open" (.text "city-mix") shuffle, definition "other" group shuffle] do
+    failWith (Definition.read preview .test (ContestProof.digest bad) bad) "class.unsupported"
+  let invalid := definition "open" (.array [.text ""]) shuffle
+  if (Definition.read preview .test (ContestProof.digest invalid) invalid).isOk then
+    throw (IO.userError "accepted an empty group token")
 
 private def historyTests : IO Unit := do
   let link := fun (n : UInt64) (previous : Bytes) =>
@@ -194,6 +230,7 @@ private def fullStyle : IO Unit := do
 
 def run : IO Unit := do
   fullStyle
+  openBinaryTests
   historyTests
   let raw := Cbor.encode (.array fields)
   let pin := ContestProof.digest raw
@@ -249,7 +286,7 @@ def run : IO Unit := do
     "limits.exceeded"
   let .array fieldsA := race "a" | throw (IO.userError "fixture contest")
   let big := fieldsA.set 9 (.array (List.replicate 15000 (choice "yes")))
-  failWith (Definition.contest ⟨1,15000,15000,1,0,100000⟩ ((∅ : Definition.Ids).insert "ward") ∅ (.array big))
+  failWith (Definition.contest ⟨1,15000,15000,1,0,100000,false⟩ ((∅ : Definition.Ids).insert "ward") ∅ (.array big))
     "limits.exceeded"
   changed 1 (.text "unknown") "suite.unknown"
   changed 1 (.text "sv2-p384-sha512") "class.unsupported"

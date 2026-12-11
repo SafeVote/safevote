@@ -3,7 +3,7 @@ import SafeVote.Format2.LockedLog
 /-! # A bounded first profile of chapter 4
 
 English, flat units, unaffiliated candidates and measures, ordinary marks,
-sum tally. Display order never determines encryption order. The containing
+sum tally, with an opt-in reader for integer open-path marks. Display order never determines encryption order. The containing
 definition reader supplies the authority block and checks the raw digest. -/
 
 namespace SafeVote.Format2.Definition
@@ -16,11 +16,16 @@ structure Caps where
   roll : Nat
   writeInBytes : Nat
   derivations : Nat
+  openBinary : Bool := false
 
 /-- Apply the same binary style budget in the definition reader and ballot checks. -/
 def profileCaps : Caps :=
   ⟨256, 1024, ContestRandomness.profileBudget.maxColumns.toNat, 4294967295, 0,
-    ContestRandomness.profileBudget.maxDerivations.toNat⟩
+    ContestRandomness.profileBudget.maxDerivations.toNat, false⟩
+
+/-- Reuse the encrypted ordinary-mark profile for bounded integer shuffle
+    rehearsals. Public clients select the default sum-only reader. -/
+def openPreviewCaps : Caps := { profileCaps with openBinary := true }
 
 inductive Mode where
   | test | live
@@ -101,7 +106,7 @@ def policy (caps : Caps) (stop : UInt64) : Value → Check Policy
       "limits.exceeded"
     let limits := [Value.uint contests, .uint opts, .uint cols, .uint roll, .uint text]
     return ⟨replacement, acceptance, minimum.toNat, allowed,
-      ⟨contests.toNat, opts.toNat, cols.toNat, roll.toNat, text.toNat, caps.derivations⟩,
+      ⟨contests.toNat, opts.toNat, cols.toNat, roll.toNat, text.toNat, caps.derivations, caps.openBinary⟩,
       [rule "credential-types" [.array kinds], rule "replacement" [.text replace],
        rule "precedence" [.array []], rule "acceptance" [.text acceptance.label],
        rule "cure-deadline" [.array []], rule "cast-as-intended" [.array [.text "draft-check"]],
@@ -145,6 +150,18 @@ structure OptionLabel where
   kind : String
   candidate : Option Token
 
+inductive TallyPath where
+  | sum
+  | openRows (group : Token)
+  deriving DecidableEq
+
+private def tallyPath (caps : Caps) : String → Value → Value → Check TallyPath
+  | "sum", .array [], .array [] => pure .sum
+  | "open", .array [group], .array [.text "tw-rows"] => do
+    require caps.openBinary "class.unsupported"
+    return .openRows (← token group)
+  | _, _, _ => throw "class.unsupported"
+
 structure Contest where
   shape : ContestShape
   labels : List OptionLabel
@@ -153,6 +170,19 @@ structure Contest where
   variation : String
   options : Ids
   summary : Value
+  tally : TallyPath := .sum
+
+/-- The mix group declared by this contest in the pinned definition. -/
+def Contest.mixGroup? (c : Contest) : Option Token :=
+  match c.tally with
+  | .sum => none
+  | .openRows group => some group
+
+/-- A sum-only result can cover the election only when every signed contest uses sum. -/
+def sumOnly (contests : List Contest) : Bool := contests.all fun c => c.mixGroup?.isNone
+
+def requireSumOnly (contests : List Contest) : Check (PLift (sumOnly contests = true)) :=
+  if supported : sumOnly contests = true then pure ⟨supported⟩ else throw "class.unsupported"
 
 def Contest.canonical (c : Contest) := c.labels.map OptionLabel.id
 
@@ -175,8 +205,8 @@ private def optionLabel (kind : String) (candidates : Ids) : Value → Check Opt
 
 def contest (caps : Caps) (units candidates : Ids) : Value → Check Contest
   | .array [id, .text kind, title, district, .text variation, .uint votes, .uint seats,
-      .uint 0, .uint 1, .array options, .array [], .text cipher, .text "sum",
-      .array [], .array [], .array [.text counting, .array []], .array [], ext] => do
+      .uint 0, .uint 1, .array options, .array [], .text cipher, .text tally,
+      group, shuffle, .array [.text counting, .array []], .array [], ext] => do
     let key ← token id
     let label ← name title
     external ext
@@ -193,9 +223,10 @@ def contest (caps : Caps) (units candidates : Ids) : Value → Check Contest
       ContestRandomness.payloadFloor .int4096 shape ≤ BallotPart.maxBytes) "limits.exceeded"
     let labels ← options.mapM (optionLabel kind candidates)
     let ids ← uniqueIds (labels.map OptionLabel.id)
+    let path ← tallyPath caps tally group shuffle
     return ⟨shape, labels, label, kind, variation, ids, rule "contest" [id, .text variation, .uint votes,
-      .uint seats, .uint 0, .uint 1, .text cipher, .text "sum", .array [], .array [],
-      .array [], .array [.text counting, .array []], .array []]⟩
+      .uint seats, .uint 0, .uint 1, .text cipher, .text tally, group, shuffle,
+      .array [], .array [.text counting, .array []], .array []], path⟩
   | _ => throw "class.unsupported"
 
 structure Style where

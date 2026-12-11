@@ -39,7 +39,7 @@ def main : IO Unit := do
   let (bodies, alternatives) := rest.splitAt 30
   let digest := ContestProof.digest raw
   unless digest.val == pin do throw (IO.userError "wrong definition pin")
-  let d ← checked (Definition.read ⟨1,2,2,1,0,17⟩ .test digest raw)
+  let d ← checked (Definition.read ⟨1,2,2,1,0,17,false⟩ .test digest raw)
   let a := d.election.authorities
   unless a.threshold == 3 && a.guardians.map (·.index.toNat) == roster do
     throw (IO.userError "expected three of five guardians")

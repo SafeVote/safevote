@@ -128,16 +128,18 @@ structure Checked (v : Lifecycle.Checked d code base) (x : TallyLog.Input) where
 /-- Authenticate every row and its openings before asking witnesses to
     sign the new root. A candidate has no witness authorization. -/
 structure Candidate (v : Lifecycle.Checked d code base) (rows : List TallyLog.Row) where
+  sumOnly : Definition.sumOnly d.election.contests = true
   results : List Result
   checked : Rows v (TallyLog.start v) rows results
   covered : TallyLog.Coverage (declared d) (results.map Result.contest)
 
 def candidate (v : Lifecycle.Checked d code base) (rows : List TallyLog.Row) :
     Check (Candidate v rows) := do
+  let supported ← Definition.requireSumOnly d.election.contests
   require (rows.length == d.election.contests.length) "tally.rows"
   let outputs ← walk v (TallyLog.start v) rows
   let complete ← TallyLog.coverage (declared d) (outputs.val.map Result.contest)
-  return ⟨outputs.val,outputs.property,complete.down⟩
+  return ⟨supported.down,outputs.val,outputs.property,complete.down⟩
 
 /-- Recovery follows producer order. A partial prefix authenticates its own
     rows, without claiming coverage or a witnessed checkpoint. -/
@@ -203,8 +205,9 @@ theorem OrderedPrefix.coverage {v : Lifecycle.Checked d code base} {rows : List 
   rw [p.ordered, full, List.take_length]
 
 def OrderedPrefix.toCandidate {v : Lifecycle.Checked d code base} {rows : List TallyLog.Row}
-    (p : OrderedPrefix v rows) (full : rows.length = (declared d).length) : Candidate v rows :=
-  ⟨p.results, p.checked, p.coverage full⟩
+    (p : OrderedPrefix v rows) (full : rows.length = (declared d).length)
+    (sumOnly : Definition.sumOnly d.election.contests = true) : Candidate v rows :=
+  ⟨sumOnly, p.results, p.checked, p.coverage full⟩
 
 def verify (v : Lifecycle.Checked d code base) (x : TallyLog.Input) : Check (Checked v x) := do
   let anchored ← TallyLog.anchor v x

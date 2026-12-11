@@ -63,6 +63,7 @@ theorem contest_shape {caps : Caps} {units candidates : Ids} {v : Value} {c : Co
     obtain ⟨_, limits, ok⟩ := Profile.Checked.bind_ok.mp ok
     obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
     obtain ⟨_, unique, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
     cases Profile.Checked.pure_ok.mp ok
     have dims := Profile.Checked.require_ok.mp dimensions
     simp only [Bool.and_eq_true, decide_eq_true_eq] at dims

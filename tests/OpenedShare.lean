@@ -44,7 +44,7 @@ def main : IO Unit := do
       pure b
     | throw (IO.userError "bad opened share fixture")
   let pin : Digest ← if h : pin.size = 32 then pure ⟨pin,h⟩ else throw (IO.userError "bad pin")
-  let d ← unwrap (Definition.read ⟨1,2,2,1,0,17⟩ .test pin raw)
+  let d ← unwrap (Definition.read ⟨1,2,2,1,0,17,false⟩ .test pin raw)
   let a := d.election.authorities
   let hd := ElectionContext.definition pin
   let first : CeremonyCommit.Evidence := ⟨← entry c1, bc1⟩
