@@ -12,6 +12,12 @@ import { treeHash } from "./reference/log.ts";
 
 const binary = readFileSync("build/wasm/format2.wasm");
 const verifier = holderVerify(binary);
+let timedChecks = 0;
+const timed = holderVerify(binary, (...durations) => {
+  assert.equal(durations.length, 2);
+  assert(durations.every((ms) => Number.isFinite(ms) && ms >= 0));
+  timedChecks++;
+});
 binary.fill(0);
 assert.deepEqual(Object.keys(verifier).toSorted(), [
   "assessObserverHistory",
@@ -39,10 +45,11 @@ const exact = {
   status: "exact",
   resolution: "seen",
 };
-const first = await verifier.checkPending(prior, saved);
+const first = await timed.checkPending(prior, saved);
 assert.deepEqual(first, pending);
 assert.equal(confirmedTracker(saved, 2, first, "history"), undefined);
-const receipt = await verifier.checkPending(current, saved);
+const receipt = await timed.checkPending(current, saved);
+assert.equal(timedChecks, 2);
 assert.deepEqual(receipt, exact);
 assert.equal(confirmedTracker(saved, 2, receipt, "cast"), saved.tracker.toString("hex"));
 

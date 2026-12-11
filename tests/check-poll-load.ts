@@ -157,6 +157,21 @@ function checkSlots(raw: unknown, expected: number, budget: number) {
   if (expected < 20) assert.equal(tail, max);
 }
 
+// Setup and direct verification are subintervals of each receipt pass.
+// Each duration, including the enclosing timer, rounds independently.
+function checkReceiptTimes(raw: unknown, expected: number, limit: number) {
+  const row = fieldsOf(raw);
+  assert.equal(Object.keys(row).length, 3);
+  assert.equal(row["count"], expected);
+  const setup = row["setupMs"];
+  const verify = row["verifyMs"];
+  assert(typeof setup === "number" && Number.isFinite(setup));
+  assert(typeof verify === "number" && Number.isFinite(verify));
+  if (expected) assert(setup > 0 && verify > 0 && setup + verify <= limit + 0.011);
+  else assert(setup === 0 && verify === 0);
+  return setup;
+}
+
 // The published 24-voter schedule is fixed. A conflict, a missed slot and
 // a late completion are different outcomes. Only the serial drain retries.
 function checkArrivals(result: Record<string, unknown>, raw: unknown) {
@@ -171,7 +186,7 @@ function checkArrivals(result: Record<string, unknown>, raw: unknown) {
     assert(Number.isInteger(n) && n <= 24, name);
     return n;
   }
-  assert.equal(Object.keys(schedule).length, 24);
+  assert.equal(Object.keys(schedule).length, 25);
   assert.equal(count("offered"), 24);
   assert.equal(metric("intervalMs"), 4000);
   assert.equal(metric("offeredPerSecond"), 0.25);
@@ -202,6 +217,13 @@ function checkArrivals(result: Record<string, unknown>, raw: unknown) {
   assert(typeof elapsed === "number" && Number.isFinite(elapsed));
   assert(Math.abs(elapsed - accounted) <= 4 * 0.005 + 1e-8);
   const checks = metric("serialReceiptCheckMs");
+  const wasm = fieldsOf(schedule["receiptWasm"]);
+  assert.equal(Object.keys(wasm).length, 3);
+  const setup = checkReceiptTimes(wasm["scheduled"], accepted, metric("receiptCheckMs"));
+  checkReceiptTimes(wasm["serial"], serial, checks);
+  const first = wasm["firstSetupMs"];
+  assert(typeof first === "number" && first > 0 && first <= setup);
+  if (accepted === 1) assert.equal(first, setup);
   const replay = metric("finalReplayMs");
   assert(serial === 0 ? checks === 0 : checks > 0);
   assert(metric("receiptCheckMs") > 0 && replay > 0);

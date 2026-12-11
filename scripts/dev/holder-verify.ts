@@ -18,6 +18,8 @@ interface Reports {
 
 export function holderVerify(
   binary: Uint8Array,
+  // Optional load-test observation. Never expose a packet, report or reactor.
+  measured?: (setupMs: number, verifyMs: number) => void,
 ): Pick<BallotClient, keyof Reports | "assessObserverHistory"> {
   const wasm = snapshot(binary, 16 * 1024 * 1024);
   async function replay<K extends keyof Reports>(
@@ -30,8 +32,11 @@ export function holderVerify(
     const code = snapshot(input.code, 32);
     const packet = pendingEvidence(saved, input.evidence, second);
     try {
+      const start = measured ? performance.now() : 0;
       const core = await createFormat2(wasm);
+      const ready = measured ? performance.now() : 0;
       const reply = core[kind]("test", pin, code, packet);
+      measured?.(ready - start, performance.now() - ready);
       const text = new TextDecoder("utf-8", { fatal: true }).decode(reply);
       if (text.startsWith("refuse ")) throw Error(text.slice(7));
       const checked: unknown = JSON.parse(text);

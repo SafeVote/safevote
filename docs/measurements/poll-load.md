@@ -415,6 +415,16 @@ replaying the final history and checking tracker order (`finalReplayMs`).
 It excludes setup and the later probes. The full-batch rate includes
 serial completion and cannot measure the offered load alone.
 
+The Node driver loads the public Wasm file once before the schedule and
+starts a fresh reactor for each receipt. In `receiptWasm`, `scheduled` and
+`serial` each report the receipt count, total reactor setup (`setupMs`)
+and total direct `checkPending` time (`verifyMs`). Setup includes compilation,
+import and ABI checks, instantiation and startup. The engine may cache
+compiled code. `firstSetupMs` is part of scheduled setup. Both stages are
+already inside their receipt timers, which also cover packet preparation
+and matching the result to the expected tracker and head. This trial
+uses no browser worker.
+
 The supervisor measures the time a reservation stays pending in the
 independent journal. `pendingSlots.scheduled` covers winners from the
 scheduled requests, including late completions. `pendingSlots.serial`

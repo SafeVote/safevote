@@ -401,6 +401,11 @@ for (const backend of ["sqlite", "postgres"]) {
     serialCasts: 7,
     serialMs: 12000,
     receiptCheckMs: 8500,
+    receiptWasm: {
+      firstSetupMs: 50,
+      scheduled: { count: 17, setupMs: 100, verifyMs: 8399 },
+      serial: { count: 7, setupMs: 45, verifyMs: 6900 },
+    },
     postBatchSampleMs: 1,
     serialReceiptCheckMs: 7000,
     finalReplayMs: 1300,
@@ -441,11 +446,44 @@ for (const backend of ["sqlite", "postgres"]) {
     serialCasts: 0,
     serialMs: 0,
     receiptCheckMs: 20500,
+    receiptWasm: {
+      firstSetupMs: 50,
+      scheduled: { count: 24, setupMs: 185, verifyMs: 20120 },
+      serial: { count: 0, setupMs: 0, verifyMs: 0 },
+    },
     serialReceiptCheckMs: 0,
     endToEndMs: 118201,
   };
   const onlyScheduled = { scheduled: slots(24), serial: slots(0) };
   checkArrival(allScheduled, onlyScheduled);
+  const { receiptWasm } = arrivals;
+  const { scheduled, serial } = receiptWasm;
+  checkArrival({ receiptWasm: { ...receiptWasm, scheduled: { ...scheduled, verifyMs: 8400.01 } } });
+  for (const wrong of [
+    null,
+    { ...receiptWasm, detail: [] },
+    { ...receiptWasm, firstSetupMs: 101 },
+    { ...receiptWasm, firstSetupMs: NaN },
+    { ...receiptWasm, scheduled: { ...scheduled, count: 16 } },
+    { ...receiptWasm, scheduled: { ...scheduled, verifyMs: 8400.02 } },
+    { ...receiptWasm, scheduled: { ...scheduled, setupMs: 0 } },
+    { ...receiptWasm, serial: { ...serial, verifyMs: 0 } },
+    { ...receiptWasm, serial: { ...serial, setupMs: 101 } },
+    { ...receiptWasm, serial: { ...serial, payload: 0 } },
+  ])
+    assert.throws(() => checkArrival({ receiptWasm: wrong }));
+  assert.throws(() =>
+    checkArrival(
+      {
+        ...allScheduled,
+        receiptWasm: {
+          ...allScheduled.receiptWasm,
+          serial: { count: 0, setupMs: 0.01, verifyMs: 0 },
+        },
+      },
+      onlyScheduled,
+    ),
+  );
   assert.throws(() =>
     checkArrival(allScheduled, { ...onlyScheduled, serial: { ...slots(0), p50Ms: 0 } }),
   );

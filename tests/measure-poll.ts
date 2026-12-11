@@ -620,6 +620,16 @@ export async function raceWinner(
   return { winner, pending, stale };
 }
 
+type ReceiptTiming = { setupMs: number; verifyMs: number };
+
+function receiptTimes(rows: readonly ReceiptTiming[]) {
+  return {
+    count: rows.length,
+    setupMs: round(rows.reduce((sum, row) => sum + row.setupMs, 0)),
+    verifyMs: round(rows.reduce((sum, row) => sum + row.verifyMs, 0)),
+  };
+}
+
 async function growing(
   fixture: LoadFixture,
   count: number,
@@ -649,7 +659,13 @@ async function growing(
     ballot: LoadFixture["ballots"][number];
   };
   const receipts: Receipt[] = [];
-  const verifier = holderVerify(readFileSync("build/wasm/format2.wasm"));
+  // Only arrivals time the fresh reactor inside each existing holder check.
+  // The first setup is part of the scheduled total, never additional work.
+  const wasm: ReceiptTiming[] = [];
+  const verifier = holderVerify(
+    readFileSync("build/wasm/format2.wasm"),
+    intervalMs ? (setupMs, verifyMs) => wasm.push({ setupMs, verifyMs }) : undefined,
+  );
   const pin = Buffer.from(pins.definition, "hex"),
     code = Buffer.from(pins.election, "hex");
   async function check({ before, after, evidence, ballot }: Receipt) {
@@ -731,6 +747,7 @@ async function growing(
     // No retry before all in-flight results have settled and every winning
     // append has verified. Ambiguous outcomes abort the entire measurement.
     for (const receipt of receipts) await check(receipt);
+    assert.equal(wasm.length, scheduled);
   }
   const serialStart = performance.now();
   while (remaining.length) {
@@ -756,6 +773,7 @@ async function growing(
   const serialCheckStart = performance.now();
   if (width === 1) for (const receipt of receipts.slice(scheduled)) await check(receipt);
   const replayStart = scheduled === receipts.length ? serialCheckStart : performance.now();
+  if (schedule) assert.equal(wasm.length, count);
   const order = receipts.map(({ ballot }) => ballot.tracker.toString("hex"));
   assert.equal(conflicts.length, pending + staleHead);
   // Each wave fills all lanes until the final drain of width-1 ... 1.
@@ -809,6 +827,11 @@ async function growing(
           // Use a shared boundary so the timers account for the complete batch.
           drainMs: round(verifyStart - start - schedule.windowMs),
           receiptCheckMs: round(serialStart - verifyStart),
+          receiptWasm: {
+            firstSetupMs: round(item(wasm, 0).setupMs),
+            scheduled: receiptTimes(wasm.slice(0, scheduled)),
+            serial: receiptTimes(wasm.slice(scheduled)),
+          },
           serialCasts: count - scheduled,
           serialMs: round(start + elapsed - serialStart),
           // The batch timer and poll counters stop before these driver-side checks.
