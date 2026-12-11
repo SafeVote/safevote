@@ -291,10 +291,62 @@ The [vector helper](../third_party/lean4-hash/Hash/Sha256/Vec.lean)
 builds a list before making the array. The probe proves that Lean's
 `Vector.ofFn` gives the same vector for every length and element function.
 Constructing matching 16-, 64- and 8-word vectors took 185 requests through
-the helper and 97 directly. This suggests proposing the change upstream.
-A local `@[csimp]` rewrite affected newly compiled calls only. The generated
-hash module still called the original helper. The probe leaves that module
-unchanged and makes no speed or constant-time claim.
+the helper and 97 directly. A local `@[csimp]` rewrite affected newly compiled
+calls only. The generated hash module still called the original helper.
+
+### Direct vectors in the compiled SHA-256 module
+
+On 11 December 2026 [upstream](https://github.com/pure-algebra/lean4-hash/blob/ab7eda433f0390fde7aa240189761540c9744c79/Hash/Sha256/Vec.lean)
+still used the pinned list constructor. We tested a proposed change in a
+disposable copy at SafeVote `2b8ff045`. It substitutes `Vector.ofFn` in
+the three executable definitions in `Fast.lean` and changes the corresponding
+lookup step in each proof. The generated `Fast.c` then called `Array.ofFn`
+at all three sites. The specification and reference implementation still
+used the original helper.
+
+Both compiled Wasm builds on macOS arm64 (Lean 4.36.0, Node 24.24.0,
+WASI SDK 33) matched all three independent Python `hashlib.sha256` answers
+in the [stage probe](../tests/BenchmarkChoiceNames.lean). Direct construction
+cut wrapped `malloc` calls from **422 to 334 per padded block** (20.9%).
+Reading the words, initializing the schedule and adding the final state
+fell from 34, 130 and 18 calls to 18, 66 and 10. Expansion, rounds, padding
+and output conversion were unchanged.
+
+| Identifier bytes | Array bytes | Blocks | Pinned calls per digest | Direct calls per digest |
+| ---: | ---: | ---: | ---: | ---: |
+| 2 | 5,549 | 87 | 36,827 | 29,171 |
+| 12 | 6,189 | 97 | 41,044 | 32,508 |
+| 64 | 9,517 | 149 | 62,991 | 49,879 |
+
+**Retain the pin.** The direct lookup proof adds `Classical.choice` to
+`Hash.Sha256.sha256_spec`, which currently uses only `propext` and
+`Quot.sound`. SafeVote permits that axiom, but the [upstream SHA-256
+proof boundary](../third_party/lean4-hash/Hash/Sha256/Vec.lean) excludes it.
+The allocation counts establish neither a speedup nor a memory bound.
+
+Run the stage probe above for the pin. For the candidate, run this from
+the repository root with the same toolchain. The second substitution
+changes only the first lookup on each proof line, preserving the other
+side of the equality.
+
+```sh
+scratch=$(mktemp -d)
+git archive 2b8ff045 | tar -xf - -C "$scratch"
+(
+  set -eu
+  cd "$scratch"
+  cp -R third_party/lean4-hash candidate
+  sed 's|third_party/lean4-hash|candidate|' lakefile.toml > candidate.toml
+  mv candidate.toml lakefile.toml
+  file=Hash/Sha256/Fast.lean
+  sed -e 's/^  Vec\.ofFn /  Vector.ofFn /' \
+      -e 's/Vec\.getElem_ofFn/Vector.getElem_ofFn/' \
+      "third_party/lean4-hash/$file" > "candidate/$file"
+  SV_CHOICE_ALLOCATIONS=1 SV_CHOICE_SHA=1 python3 -IB wasm/build.py --benchmark-choices --fetch
+  printf 'import Hash.Sha256.Api\n#print axioms Hash.Sha256.sha256_spec\n' > Check.lean
+  lake env lean Check.lean
+)
+```
 
 ### Reusing a zero-filled name key
 
