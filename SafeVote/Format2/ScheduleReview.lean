@@ -13,15 +13,21 @@ private def hours (definition : Cbor.Value) : Check (UInt64 × UInt64) := do
   require (closes.toNat ≤ Log.maxNumber) "limits.exceeded"
   return (opens, closes)
 
-private def extension (change : DefinitionTimeline.Change) (raw : Bytes) : Check Json := do
-  let (opens, oldClose) ← hours change.before
-  let (_, newClose) ← hours change.after
-  let paths := DefinitionDiff.changed change.before change.after
+/-- The same extension policy is used for read-only notices and candidate admission. -/
+def closingExtension (before after : Cbor.Value) (evidence : Option DefinitionAmendment.Evidence) :
+    Check (UInt64 × UInt64 × UInt64 × DefinitionAmendment.Evidence) := do
+  let (opens, oldClose) ← hours before
+  let (_, newClose) ← hours after
+  let paths := DefinitionDiff.changed before after
   require (paths.all (fun p => p.head? == some 3 || p == [4,5]) && oldClose < newClose)
     "class.unsupported"
+  let some cited := evidence | throw "class.unsupported"
+  return (opens, oldClose, newClose, cited)
+
+private def extension (change : DefinitionTimeline.Change) (raw : Bytes) : Check Json := do
   -- AdmissionReport already authenticated this body in log order under the locked keys.
   let .ok body := DefinitionAmendment.codec.decode ⟨16, headerLimit⟩ raw | throw "invalid-wire"
-  let some evidence := body.evidence | throw "class.unsupported"
+  let (opens, oldClose, newClose, evidence) ← closingExtension change.before change.after body.evidence
   return Json.mkObj [("position",toJson change.position), ("state",toJson change.state),
     ("opens",toJson opens.toNat), ("oldCloses",toJson oldClose.toNat),
     ("closes",toJson newClose.toNat), ("kind",toJson evidence.kind.val),

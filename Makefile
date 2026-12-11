@@ -347,6 +347,7 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	./deploy/test-postgres.sh deploy/postgres/test-custody.ts
 	./deploy/test-postgres.sh deploy/postgres/test-custody-dispatch.ts
 	./deploy/test-postgres.sh deploy/postgres/test-recover-clock.ts
+	./deploy/test-postgres.sh tests/test_schedule_install.ts
 	./deploy/test-postgres.sh tests/test_repair_clock_command.ts
 	./deploy/test-postgres.sh deploy/postgres/test-recover-ack.ts
 	./deploy/test-postgres.sh tests/test_acknowledge_recording.ts
@@ -684,6 +685,7 @@ format2-operator-test: poll-cli
 	node tests/test_format2_service.ts
 	node tests/test_clock_command.ts
 	node tests/test_schedule_review.ts
+	node tests/test_schedule_install.ts
 	node tests/recording-window.ts
 	node tests/test_setup.ts
 

@@ -8,6 +8,7 @@ import { statement } from "../sqlite.ts";
 import {
   checkCustodyId,
   checkCustodyStartup,
+  checkGuardedTip,
   initialCustodyId,
   type CustodyBinding,
 } from "./custody-dispatch.ts";
@@ -317,6 +318,9 @@ function sqlite(
     async frozen() {
       return frozen.get();
     },
+    async slotAt(position) {
+      return statement<Slot>(db, "SELECT * FROM slots WHERE position=?").get(position);
+    },
     async existing(payload, credential) {
       return existing.get(payload, credential);
     },
@@ -442,14 +446,10 @@ export async function openRecordingStore(
     if (binding) {
       // A scheduled poll cannot use the coordinator until its retained clock
       // is attached. Authenticate the tip here without exposing a raw view.
-      const latest = await primary.atomic(async (tx) => {
+      await primary.atomic(async (tx) => {
         await checkCustodyStartup(pins, tx, binding);
-        return tx.latest();
+        if (!first) await checkGuardedTip(pins, tx, await tx.latest(), binding);
       });
-      if (!first) {
-        const tip = await verifiedWindowHead(pins, Buffer.from(latest.history));
-        if (tip.size !== latest.size || tip.root !== latest.root) throw Error("damaged-history");
-      }
     } else if (!first) await result.head();
     return result;
   } catch (error) {

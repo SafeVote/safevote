@@ -5,13 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { witnessWinner } from "../remote/format2/custody-dispatch.ts";
 import type { PendingCopy } from "../remote/format2/primary-snapshot.ts";
 import type { PrimarySnapshot } from "../remote/format2/recovery-snapshot.ts";
-import {
-  checkRecording,
-  checkReissue,
-  propose,
-  proposeReissue,
-  type Pins,
-} from "../remote/format2/recording.ts";
+import { checkReserved, proposeReserved, type Pins } from "../remote/format2/recording.ts";
 import { completed, sameWinner } from "../remote/format2/reservation-custody.ts";
 import { readStoppedReservation } from "../remote/format2/sqlite-custody.ts";
 import { stoppedSQLite } from "../remote/format2/stopped-sqlite.ts";
@@ -80,9 +74,7 @@ export async function compareReservation(
   const { payload, credential, position } = pending;
   const witness = evidence?.note;
   async function verifyNote(note: Buffer, packet?: Buffer) {
-    const next = credential.length
-      ? await checkReissue(pins, history, payload, credential, note)
-      : await checkRecording(pins, history, payload, note);
+    const next = await checkReserved(pins, history, payload, credential, note);
     match(next.position === position && (!packet || next.history.equals(packet)));
     return witnessWinner(primary, note, {
       size: position + 1,
@@ -97,9 +89,7 @@ export async function compareReservation(
     );
   let result: Awaited<ReturnType<typeof compareAdmissionSigner>> | undefined;
   if (!winner || inspect) {
-    const proposal = credential.length
-      ? await proposeReissue(pins, history, payload, credential)
-      : await propose(pins, history, payload);
+    const proposal = await proposeReserved(pins, history, payload, credential);
     match(proposal.position === position && proposal.root === root);
     if (inspect)
       result = await compareAdmissionSigner(

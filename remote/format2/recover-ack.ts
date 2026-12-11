@@ -5,8 +5,7 @@ import { checkCustodyId, witnessWinner, type CustodyBinding } from "./custody-di
 import type { Persistence, Snapshot, Transaction } from "./persistence.ts";
 import type { PrefixStore } from "./prefix.ts";
 import {
-  checkRecording,
-  checkReissue,
+  checkReserved,
   verifiedWindowHead,
   verifyAdmissionPrefix,
   type Head,
@@ -149,9 +148,7 @@ export async function recoverAcknowledgment(
     const link = await verifyAdmissionPrefix(pins, first.history, before.history);
     requireMatch(same(link.prior, first) && same(link, before));
   }
-  const result = credential.length
-    ? await checkReissue(pins, before.history, payload, credential, note)
-    : await checkRecording(pins, before.history, payload, note);
+  const result = await checkReserved(pins, before.history, payload, credential, note);
   requireMatch(
     result.position === position &&
       result.root === after.root &&

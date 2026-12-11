@@ -645,6 +645,111 @@ function reissueInput(history: Buffer, body: Buffer, credential: Buffer) {
   if (body.length > 1048576 || credential.length > 1048576) throw Error("limits.exceeded");
   return [...framed(history), ...framed(body), ...framed(credential)];
 }
+// Existing ballots carry an SVB1, while a credential replacement's signed
+// CBOR body begins with an array. This tag identifies the third reservation
+// unambiguously in both existing stores and the independent custody journal.
+const scheduleTag = Buffer.from("SVH1");
+export function schedulePayload(body: Uint8Array): Buffer {
+  if (!body.length || body.length + scheduleTag.length > 1048576) throw Error("limits.exceeded");
+  return Buffer.concat([scheduleTag, body]);
+}
+export function isSchedulePayload(payload: Buffer): boolean {
+  return payload.subarray(0, scheduleTag.length).equals(scheduleTag);
+}
+
+interface ScheduleChange {
+  position: number;
+  root: string;
+  opens: number;
+  oldCloses: number;
+  closes: number;
+}
+export type ScheduleProposal = ScheduleChange & { checkpoint: Buffer };
+export type Scheduled = ScheduleChange & { history: Buffer };
+
+async function scheduleStep(
+  pins: Pins,
+  prior: Buffer,
+  payload: Buffer,
+  definition: Buffer,
+  note?: Buffer,
+) {
+  if (!isSchedulePayload(payload) || payload.length > 1048576) throw Error("invalid-wire");
+  const parts = reissueInput(prior, payload.subarray(scheduleTag.length), definition);
+  if (note) {
+    if (!note.length || note.length > 1048576) throw Error("limits.exceeded");
+    parts.push(note);
+  }
+  const field = note ? "history" : "checkpoint";
+  const reply = await run(pins, note ? "check-schedule" : "propose-schedule", Buffer.concat(parts));
+  const { position, root, opens, oldCloses, closes } = reply;
+  if (
+    Object.keys(reply).length !== 6 ||
+    !count(position) ||
+    position >= 256 ||
+    !digest(root) ||
+    !count(opens) ||
+    !count(oldCloses) ||
+    !count(closes) ||
+    opens >= oldCloses ||
+    oldCloses >= closes
+  )
+    throw Error("verifier-failure");
+  return {
+    details: { position, root, opens, oldCloses, closes },
+    bytes: operatorBytes(reply[field], note ? limit : 318),
+  };
+}
+export async function proposeSchedule(
+  pins: Pins,
+  prior: Buffer,
+  payload: Buffer,
+  definition: Buffer,
+): Promise<ScheduleProposal> {
+  const { details, bytes } = await scheduleStep(pins, prior, payload, definition);
+  return { ...details, checkpoint: bytes };
+}
+export async function checkSchedule(
+  pins: Pins,
+  prior: Buffer,
+  payload: Buffer,
+  definition: Buffer,
+  note: Buffer,
+): Promise<Scheduled> {
+  const { details, bytes } = await scheduleStep(pins, prior, payload, definition, note);
+  return { ...details, history: bytes };
+}
+
+/** Re-propose exactly what the primary and custody journals reserved. */
+export function proposeReserved(
+  pins: Pins,
+  prior: Buffer,
+  payload: Buffer,
+  credential: Buffer,
+): Promise<Proposal | ReissueProposal | ScheduleProposal> {
+  if (!credential.length) return propose(pins, prior, payload);
+  return isSchedulePayload(payload)
+    ? proposeSchedule(pins, prior, payload, credential)
+    : proposeReissue(pins, prior, payload, credential);
+}
+
+/** Independently reconstruct an already reserved admission from its stored
+ * request and actual signed note. No grant or signing capability is used. */
+export function checkReserved(
+  pins: Pins,
+  prior: Buffer,
+  payload: Buffer,
+  credential: Buffer,
+  note: Buffer,
+  forRetention = false,
+): Promise<Recording | Reissued | Scheduled> {
+  if (credential.length && isSchedulePayload(payload))
+    return checkSchedule(pins, prior, payload, credential, note);
+  return credential.length
+    ? checkReissue(pins, prior, payload, credential, note)
+    : checkRecording(pins, prior, payload, note, forRetention);
+}
+
 export async function proposeReissue(
   pins: Pins,
   history: Buffer,

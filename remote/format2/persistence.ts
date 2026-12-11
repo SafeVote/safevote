@@ -20,6 +20,7 @@ export interface Transaction {
   first(): Promise<Snapshot>;
   latest(): Promise<Snapshot>;
   at(position: number): Promise<Snapshot | undefined>;
+  slotAt?(position: number): Promise<Slot | undefined>;
   existing(payload: Buffer, credential: Buffer): Promise<Slot | undefined>;
   pending(): Promise<Slot | undefined>;
   frozen(): Promise<Head | undefined>;

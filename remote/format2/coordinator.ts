@@ -7,21 +7,28 @@ import {
   type RecorderClose,
   type RecoveryRead,
 } from "./recorder-close.ts";
-import { custodyDispatch, type CustodyBinding, type CustodyDispatch } from "./custody-dispatch.ts";
+import {
+  requireAdmissionWitness,
+  custodyDispatch,
+  type CustodyBinding,
+  type CustodyDispatch,
+} from "./custody-dispatch.ts";
 import { finalize as finalizeElection, type Journal } from "./finalize.ts";
 import type { Operators, Guardians, Outcome } from "./operator.ts";
 import type { Persistence, RetainClock, Slot, Snapshot, Transaction } from "./persistence.ts";
 import type { PrefixStore } from "./prefix.ts";
 import { custodyRetention, type CustodyRetention } from "./retained-store.ts";
 import {
-  checkRecording,
-  checkReissue,
-  proposeReissue,
+  checkReserved,
+  schedulePayload,
+  isSchedulePayload,
+  proposeReserved,
+  type Scheduled,
+  type ScheduleProposal,
   type Reissued,
   type Proposal,
   type ReissueProposal,
   withRecordingAttempt,
-  propose,
   verifyAdmissionPrefix,
   verifiedWindowHead,
   type Pins,
@@ -40,6 +47,7 @@ export interface Witness {
     close(): Promise<void>;
   };
 }
+type Admission = Recording | Reissued | Scheduled;
 type VerifiedSnapshot = Head & { history: Buffer };
 export interface PollState {
   head: VerifiedSnapshot;
@@ -69,6 +77,14 @@ export interface RecordingStore extends CustodyRetention, Partial<RecorderClose>
     credential: Uint8Array,
     witness: Witness,
   ): Promise<Reissued>;
+  /** Install the first cited closing extension at the exact retained predecessor. */
+  installSchedule?(
+    this: void,
+    expected: Head,
+    body: Uint8Array,
+    definition: Uint8Array,
+    witness: Witness,
+  ): Promise<Scheduled>;
   resume(witness: Witness): Promise<Recording | Reissued | undefined>;
   close(): void;
 }
@@ -196,30 +212,18 @@ function openView(
     if (refusal) throw Error(refusal);
     return checked;
   }
-  // Empty credential denotes a ballot. A reissue is identified by both
-  // its signed body and its nonempty credential. Both compete for one slot.
-  function validate(
-    history: Buffer,
-    payload: Buffer,
-    credential: Buffer,
-    note: Buffer,
-    forRetention = false,
-  ) {
-    return credential.length
-      ? checkReissue(pins, history, payload, credential, note)
-      : checkRecording(pins, history, payload, note, forRetention);
-  }
   const readOpen: RecoveryRead = (fn) => db.atomic(fn);
   // Re-check the original signed extension even after later appends. An
   // identical retry returns the first witnessed bytes, never a new signature.
-  async function replay(row: Slot, recovery?: RecoveryRead): Promise<Recording | Reissued> {
+  async function replay(row: Slot, recovery?: RecoveryRead): Promise<Admission> {
     const read = recovery ?? readOpen;
     const { before, after } = await read(async (tx) => ({
       before: await tx.at(row.position),
       after: await tx.at(row.position + 1),
     }));
     if (!before || !after || !row.note) throw Error("damaged-history");
-    const result = await validate(
+    const result = await checkReserved(
+      pins,
       Buffer.from(before.history),
       Buffer.from(row.payload),
       Buffer.from(row.credential),
@@ -231,7 +235,15 @@ function openView(
       !result.history.equals(after.history)
     )
       throw Error("damaged-history");
-    if (custody && !recovery) await custody.replay(result, await head());
+    if (custody && !recovery) {
+      if ("oldCloses" in result) {
+        await db.atomic(async (tx) => {
+          const tip = await tx.latest();
+          if (!sameSnapshot(after, tip)) throw Error("stale-head");
+          custody.release(tip);
+        });
+      } else await custody.replay(result, await head());
+    }
     return result;
   }
   async function append(
@@ -240,15 +252,22 @@ function openView(
     credential: Buffer,
     witness: Witness,
     forRetention = false,
-  ): Promise<Recording | Reissued> {
+  ): Promise<Admission> {
     // Read the receipt, freeze and head in one snapshot. A commit between
     // separate reads could make an exact retry look like a stale proposal.
+    const schedule = credential.length > 0 && isSchedulePayload(payload);
     const target = { size: expected.size, root: expected.root };
     // Dispatch and reservation both observe the clock, even on a stale
     // request. An exact pending retry drains an existing slot at any time.
     async function inspect(tx: Transaction, checked?: Snapshot, active?: () => void) {
       const prior = await tx.existing(payload, credential);
-      if (prior?.note) return prior;
+      if (prior?.note) {
+        if (schedule) {
+          const predecessor = await tx.at(prior.position);
+          if (!predecessor || !same(target, predecessor)) throw Error("stale-head");
+        }
+        return prior;
+      }
       const row = await tx.latest();
       const pending = !!prior || !!(await tx.pending());
       let refusal: string | undefined;
@@ -270,6 +289,10 @@ function openView(
         // The stream can fail during the asynchronous snapshot reads.
         // Once reserve starts, let the transaction finish its custody writes.
         active?.();
+        if (schedule) {
+          if (!prefix?.confirmOpen) throw Error("custody-unsupported");
+          prefix.confirmOpen({ ...row, history: Buffer.from(row.history) });
+        }
         if (!(await tx.reserve(row.size, payload, credential))) return "outside-window";
       }
       return { snapshot: row, fresh: !prior };
@@ -307,19 +330,24 @@ function openView(
         await prepared?.close();
       }
     }
-    const standalone = credential.length
-      ? await proposeReissue(pins, history, payload, credential)
-      : await propose(pins, history, payload);
+    async function confirmSchedulePrefix() {
+      if (!prefix?.confirmOpen) throw Error("custody-unsupported");
+      const saved = await prefix.state();
+      if (saved.frozen || !sameSnapshot(before, saved)) throw Error("stale-prefix");
+      prefix.confirmOpen({ ...before, history });
+    }
+    if (schedule) await confirmSchedulePrefix();
+    const standalone = await proposeReserved(pins, history, payload, credential);
     return complete(standalone, (note) =>
-      validate(history, payload, credential, note, forRetention),
+      checkReserved(pins, history, payload, credential, note, forRetention),
     );
 
     async function complete(
-      proposal: Proposal | ReissueProposal,
-      confirm: (note: Buffer) => Promise<Recording | Reissued>,
+      proposal: Proposal | ReissueProposal | ScheduleProposal,
+      confirm: (note: Buffer) => Promise<Admission>,
       active?: () => void,
       sign: Witness = witness,
-    ): Promise<Recording | Reissued> {
+    ): Promise<Admission> {
       if (proposal.position !== before.size || proposal.root !== before.root)
         throw Error("damaged-history");
       active?.();
@@ -333,7 +361,8 @@ function openView(
         // pending bytes with custody, then we compare the proposed request.
         const latest = await db.atomic((tx) => tx.latest());
         if (!sameSnapshot(before, latest)) throw Error("custody-mismatch");
-        if (checkRetained && !sameSnapshot(before, await checkRetained(target)))
+        if (schedule) await confirmSchedulePrefix();
+        else if (checkRetained && !sameSnapshot(before, await checkRetained(target)))
           throw Error("stale-prefix");
         // No asynchronous retention work between this decision and dispatch.
         active?.();
@@ -362,11 +391,16 @@ function openView(
           ? "tracker" in proposal &&
             result.tracker === proposal.tracker &&
             result.revision === proposal.revision
-          : "handle" in proposal &&
-            result.handle === proposal.handle &&
-            result.effect === proposal.effect &&
-            result.oldCredential === proposal.oldCredential &&
-            result.newCredential === proposal.newCredential;
+          : "oldCloses" in result
+            ? "oldCloses" in proposal &&
+              result.opens === proposal.opens &&
+              result.oldCloses === proposal.oldCloses &&
+              result.closes === proposal.closes
+            : "handle" in proposal &&
+              result.handle === proposal.handle &&
+              result.effect === proposal.effect &&
+              result.oldCredential === proposal.oldCredential &&
+              result.newCredential === proposal.newCredential;
       if (result.position !== before.size || !matches) throw Error("verifier-failure");
       // Lean has already authenticated the schedule of these exact next bytes.
       // Keep the copy private before handing any buffers to persistence or callers.
@@ -391,7 +425,7 @@ function openView(
       if (winner) return replay(winner);
       // Never seed the cache from a proposal, a lost race or a failed commit.
       // checkedHistory still reads the store and compares every byte on each use.
-      verified = confirmed;
+      if (!("oldCloses" in result)) verified = confirmed;
       return result;
     }
   }
@@ -518,6 +552,50 @@ function openView(
       if (retainClock) throw Error("already-retained");
       return openView(pins, primary, true, retain, custody);
     },
+    ...(custody &&
+      prefix?.confirmPrevious &&
+      prefix.confirmOpen &&
+      checkRetained &&
+      scheduled && {
+        async installSchedule(
+          expected: Head,
+          body: Uint8Array,
+          definition: Uint8Array,
+          witness: Witness,
+        ) {
+          requireAdmissionWitness(witness, custody.binding, prefix);
+          const target = { size: expected.size, root: expected.root };
+          if (!definition.length || definition.length > 1048576) throw Error("limits.exceeded");
+          const result = await append(
+            target,
+            schedulePayload(body),
+            Buffer.from(definition),
+            witness,
+          );
+          if (!("oldCloses" in result)) throw Error("verifier-failure");
+          const after = { size: result.position + 1, root: result.root, history: result.history };
+          await db.atomic(async (tx) => {
+            const row = await tx.at(target.size);
+            if (
+              !row ||
+              !same(row, target) ||
+              !sameSnapshot(after, await tx.latest()) ||
+              (await tx.pending())
+            )
+              throw Error("stale-head");
+            const before = { ...row, history: Buffer.from(row.history) };
+            const saved = await prefix.state();
+            if (saved.frozen) throw Error("stale-prefix");
+            if (sameSnapshot(before, saved)) await prefix.retain(after.history);
+            else if (!sameSnapshot(after, saved)) throw Error("stale-prefix");
+            await prefix.state();
+            if (!prefix.confirmPrevious) throw Error("custody-unsupported");
+            prefix.confirmPrevious(before, after);
+            custody.release(after);
+          });
+          return result;
+        },
+      }),
     recoverPoll,
     state: readState,
     head,
@@ -558,6 +636,7 @@ function openView(
         credential.length > 1048576
       )
         throw Error("limits.exceeded");
+      if (isSchedulePayload(Buffer.from(body))) throw Error("invalid-wire");
       const result = await append(expected, Buffer.from(body), Buffer.from(credential), witness);
       if (!("handle" in result)) throw Error("verifier-failure");
       return result;
@@ -567,7 +646,15 @@ function openView(
       if (!row) return undefined;
       const before = await db.atomic((tx) => tx.at(row.position));
       if (!before) throw Error("damaged-history");
-      return append(before, Buffer.from(row.payload), Buffer.from(row.credential), witness);
+      if (isSchedulePayload(Buffer.from(row.payload))) throw Error("schedule-install-pending");
+      const result = await append(
+        before,
+        Buffer.from(row.payload),
+        Buffer.from(row.credential),
+        witness,
+      );
+      if ("oldCloses" in result) throw Error("damaged-history");
+      return result;
     },
     close: () => db.close(),
   };

@@ -1,6 +1,7 @@
 // Custody is a separate commit domain for the supervised poll. Never infer
 // a missing reservation or acknowledgement from the other database.
 import { createHash } from "node:crypto";
+import type { Witness } from "./coordinator.ts";
 import type { PrefixStore } from "./prefix.ts";
 import type {
   CloseBinding,
@@ -11,6 +12,8 @@ import type {
   Transaction,
 } from "./persistence.ts";
 import {
+  isSchedulePayload,
+  checkSchedule,
   verifyAdmissionPrefix,
   verifiedWindowHead,
   type Head,
@@ -45,6 +48,36 @@ export interface CustodyBinding {
     bindClose?(binding: CloseBinding, acknowledged: boolean): void;
     change(prior: CustodyState, action: CustodyAction): CustodyState;
   };
+}
+
+// Only the original supervised signer for this recorder and retained prefix
+// may supply an amendment note. A generic ballot/reissue witness can be
+// wrapped; its return value need not be the signer's journaled response.
+const admissionWitnesses = new WeakMap<
+  Witness,
+  { writer: string; authority: CustodyBinding["authority"]; prefix: PrefixStore }
+>();
+export function scopedAdmissionWitness(
+  sign: Witness,
+  binding: CustodyBinding,
+  prefix: PrefixStore,
+): Witness {
+  admissionWitnesses.set(sign, { writer: binding.writer, authority: binding.authority, prefix });
+  return sign;
+}
+export function requireAdmissionWitness(
+  sign: Witness,
+  binding: CustodyBinding,
+  prefix: PrefixStore,
+): void {
+  const scope = admissionWitnesses.get(sign);
+  if (
+    !scope ||
+    scope.writer !== binding.writer ||
+    scope.authority !== binding.authority ||
+    scope.prefix !== prefix
+  )
+    throw Error("witness-signer-mismatch");
 }
 
 function bindingId(binding: CustodyBinding): string {
@@ -144,6 +177,45 @@ export async function checkCustodyStartup(
   const id = bindingId(binding);
   await observed(pins, tx, binding);
   checkCustodyId(id, binding);
+}
+
+/** A completed amendment may reopen for its exact operator retry. Generic
+ * intake/freeze still verify their own active window before any new work. */
+export async function checkGuardedTip(
+  pins: Pins,
+  tx: Transaction,
+  latest: Snapshot,
+  binding: CustodyBinding,
+): Promise<void> {
+  const slot = await tx.slotAt?.(latest.size - 1);
+  if (slot && isSchedulePayload(Buffer.from(slot.payload))) {
+    const prior = await tx.at(slot.position);
+    if (!prior || !slot.note || slot.position + 1 !== latest.size) throw Error("damaged-history");
+    const signedPrior = await verifiedWindowHead(pins, Buffer.from(prior.history));
+    const retained = binding.authority.snapshot().winner;
+    if (
+      !same(prior, signedPrior) ||
+      !retained ||
+      !sameWinner(retained, witnessWinner(prior, slot.note, latest))
+    )
+      throw Error("custody-mismatch");
+    const result = await checkSchedule(
+      pins,
+      Buffer.from(prior.history),
+      Buffer.from(slot.payload),
+      Buffer.from(slot.credential),
+      Buffer.from(slot.note),
+    );
+    if (
+      result.position !== prior.size ||
+      result.root !== latest.root ||
+      !result.history.equals(latest.history)
+    )
+      throw Error("damaged-history");
+  } else {
+    const tip = await verifiedWindowHead(pins, Buffer.from(latest.history));
+    if (!same(tip, latest)) throw Error("damaged-history");
+  }
 }
 
 export interface CustodyDispatch {
@@ -327,6 +399,8 @@ export function custodyDispatch(pins: Pins, binding: CustodyBinding): CustodyDis
               // The coordinator checked this exact extension with Lean. Pin
               // its bytes independently while the primary is still pending.
               guardCandidate(prior, pins, writer, head, reservation);
+              if (isSchedulePayload(payload) && prior.signer?.revision !== 5)
+                throw Error("witness-signer-mismatch");
               const winner = witnessWinner(head, note, next);
               const chosen = prior.winner
                 ? prior

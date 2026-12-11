@@ -12,6 +12,7 @@ import { recordingStore, type RecordingStore } from "../../remote/format2/coordi
 import {
   checkCustodyId,
   checkCustodyStartup,
+  checkGuardedTip,
   initialCustodyId,
   type CustodyBinding,
 } from "../../remote/format2/custody-dispatch.ts";
@@ -251,6 +252,9 @@ function operations(
     async at(position) {
       const row = await query(history + " AND size=$3", position);
       return row && snapshot(row);
+    },
+    async slotAt(position) {
+      return slot(await query(slots + " AND position=$3", position));
     },
     async existing(payload, credential) {
       return slot(
@@ -574,13 +578,10 @@ export async function openPostgresRecordingStore(
     // Only this startup read may precede attaching the retained clock.
     // Check the full custody state under the same lock as the history read.
     if (binding) {
-      const latest = await primary.atomic(async (tx) => {
+      await primary.atomic(async (tx) => {
         await checkCustodyStartup(pins, tx, binding);
-        return tx.latest();
+        await checkGuardedTip(pins, tx, await tx.latest(), binding);
       });
-      const verified = await verifiedWindowHead(pins, Buffer.from(latest.history));
-      if (verified.size !== latest.size || verified.root !== latest.root)
-        throw Error("damaged-history");
     } else await store.head();
   }
   return store;

@@ -15,7 +15,7 @@ def maxBytes (propose : Bool) : Nat :=
   12 + DefinitionWire.maxBytes + 2 * headerLimit + (if propose then 0 else Log.maxNoteBytes)
 
 open PacketReader in
-private def parse (propose : Bool) : Reader (Bytes × Bytes × Bytes × Bytes) := do
+def parse (propose : Bool) : Reader (Bytes × Bytes × Bytes × Bytes) := do
   let prior ← frame DefinitionWire.maxBytes
   let body ← frame headerLimit
   let credential ← frame headerLimit

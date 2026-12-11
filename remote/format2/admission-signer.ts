@@ -6,15 +6,13 @@ import { admissionSignerPath, requireNoLaterSigner } from "./admission-files.ts"
 import { prepareCheckpointPorts } from "./checkpoint-ports.ts";
 import type { Witness } from "./coordinator.ts";
 import { sameAnchor, type CountSignerCheckpoint } from "./count-signer-checkpoint.ts";
-import { checkCustodyId, witnessWinner } from "./custody-dispatch.ts";
+import { checkCustodyId, witnessWinner, scopedAdmissionWitness } from "./custody-dispatch.ts";
 import type { PrefixStore } from "./prefix.ts";
 import {
-  checkRecording,
-  checkReissue,
+  checkReserved,
+  proposeReserved,
   frame,
   prepareProposal,
-  propose,
-  proposeReissue,
   type Pins,
   type PreparedProposal,
 } from "./recording.ts";
@@ -175,15 +173,13 @@ function admission(
     // own pins, exact retained history and current reservation. Recheck the
     // authority synchronously at the send, and again after verification.
     if (prepared) match(input && !credential.length);
-    const proposal = credential.length
-      ? await refreshed(proposeReissue(pins, history, payload, credential))
-      : await refreshed(
-          prepared
-            ? prepared.propose(pins, history, payload, () => {
-                authorize();
-              })
-            : propose(pins, history, payload),
-        );
+    const proposal = await refreshed(
+      prepared
+        ? prepared.propose(pins, history, payload, () => {
+            authorize();
+          })
+        : proposeReserved(pins, history, payload, credential),
+    );
     const text = proposal.checkpoint;
     match(proposal.position === position && proposal.root === head.root);
     if (input) match(input.equals(text));
@@ -234,9 +230,7 @@ function admission(
         const note = await plan.finish(saved.signatures);
         if (expected.winner) {
           match(expected.winner.note.equals(note));
-          const result = credential.length
-            ? await checkReissue(pins, history, payload, credential, note)
-            : await checkRecording(pins, history, payload, note);
+          const result = await checkReserved(pins, history, payload, credential, note);
           match(
             result.position === position &&
               sameWinner(
@@ -282,17 +276,21 @@ export function createAdmissionSigner(
       return note;
     };
   }
-  return Object.assign(witness(), {
-    prepareBallot(history: Buffer) {
-      const prepared = prepareProposal(trusted, history);
-      return {
-        ready: prepared.ready,
-        active: prepared.active,
-        witness: witness(prepared),
-        close: () => prepared.close(),
-      };
-    },
-  });
+  return scopedAdmissionWitness(
+    Object.assign(witness(), {
+      prepareBallot(history: Buffer) {
+        const prepared = prepareProposal(trusted, history);
+        return {
+          ready: prepared.ready,
+          active: prepared.active,
+          witness: witness(prepared),
+          close: () => prepared.close(),
+        };
+      },
+    }),
+    { writer, authority },
+    prefix,
+  );
 }
 
 export async function checkAdmissionSigner(

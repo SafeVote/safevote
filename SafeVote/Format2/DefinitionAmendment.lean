@@ -108,6 +108,16 @@ def bind (version : UInt64) (code : Digest) (entry : LogEntry) (raw : Bytes) : C
       else if projection b entry.publicFields then .ok b
       else .error "row.public"
 
+/-- Construct the proposed log entry from its signed body. Verification of its
+    signatures and version link still requires the authenticated predecessor. -/
+def entryFor (code : Digest) (raw : Bytes) : Check LogEntry := do
+  require (raw.size ≤ headerLimit) "row.oversize"
+  require (withinNodes raw (14 + 3 * 1024) 1 0) "limits.exceeded"
+  let b ← (codec.decode ⟨16, headerLimit⟩ raw).mapError refusal
+  let digest (m : Bytes) : Digest := ⟨sha m, Log.sha_size _⟩
+  return ⟨.of "definition-amend", 1, true, digest (signingInput 1 code b),
+    digest raw, publicFields b⟩
+
 theorem bind_ok {version : UInt64} {code : Digest} {entry : LogEntry} {raw : Bytes} {b : Body}
     (ok : bind version code entry raw = .ok b) :
     entry.critical = true ∧ entry.rowType.val = "definition-amend" ∧ entry.version = version ∧

@@ -95,7 +95,9 @@ const freshRecording = freshEmpty || (options.length === 1 && options[0] === "--
 const recordingStages = options.length === 1 && options[0] === "--recording-stages";
 const hoursExample = options.length === 2 && options[0] === "--schedule-example";
 if (hoursExample)
-  assert(["extension", "shortening", "uncited", "wrong-signer"].includes(options[1] ?? ""));
+  assert(
+    ["extension", "shortening", "uncited", "wrong-signer", "install"].includes(options[1] ?? ""),
+  );
 const amendedAudit =
   hoursExample ||
   recordingStages ||
@@ -616,7 +618,15 @@ function note(entries: Uint8Array[]) {
       makeComposite(text, time, origin, intake.sign).line,
       ...panel
         .slice(0, 2)
-        .map((w, i) => makeComposite(text, time + i + 1, w.name, w.row.sign).line),
+        .map(
+          (w, i) =>
+            makeComposite(
+              text,
+              hoursExample && options[1] === "install" ? time : time + i + 1,
+              w.name,
+              w.row.sign,
+            ).line,
+        ),
     ],
   });
 }

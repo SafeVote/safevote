@@ -161,6 +161,7 @@ export function withRetention(
     },
     head,
     state,
+    ...(attach && store.installSchedule && { installSchedule: store.installSchedule }),
     freeze,
     ...(attach &&
       store.bindClose &&

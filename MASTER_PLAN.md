@@ -74,7 +74,7 @@ Work in this order when goals compete.
 
 **Amendment boundaries.** Fourteen [signed replay cases](tests/test_amended_close.ts) cover the settled lock, voting close and canvass close rules. An election-ID change between closes yields `amend.field`; after canvass it yields `close.order`. [AMEND-04](docs/open-work.md#amend-04) still depends on the remaining jurisdiction-specific timing decisions.
 
-**Changes to closing time.** [CORE-05](docs/open-work.md#core-05) now includes a [signed schedule review](docs/spec/schedule-amendments.md) under the original election pins. The hosted poll still needs safe installation across restart and delivery of the revised hours to voters.
+**Changes to closing time.** [CORE-05](docs/open-work.md#core-05) now includes a [signed schedule review](docs/spec/schedule-amendments.md) under the original election pins. SQLite and PostgreSQL can install the witnessed successor and recover its exact result after a restart. The hosted poll still needs authority to use the effective window, amended closing records and delivery of the revised hours to voters.
 
 **Reservation at closing.** [CORE-04](docs/open-work.md#core-04) records which clock governs the preview and what the public signatures show. SQLite and PostgreSQL both completed a reservation made before the cutoff and refused a new submission after it.
 
@@ -82,7 +82,7 @@ Work in this order when goals compete.
 
 **Connected signing and receipts.** [SHARED-09](docs/open-work.md#shared-09) enforces the [office freshness policy](docs/open-work.md#voter-05) in the opt-in browser and terminal rehearsal. Its [native receipt checker](ui/receipt/README.md#compare-two-witnessed-voting-histories-in-a-terminal) reports each source’s tracker evidence independently. The operator confirms the office fingerprint through a separate channel and supplies a trusted clock.
 
-**Signed rows.** The [signature coverage table](docs/spec/signed-row-coverage.md) records authentic, altered and wrong-signer cases for the 12 supported row types. [SIG-02](docs/open-work.md#sig-02) remains open for the other signed records, off-log replies and platform ES256 assertions.
+**Signed rows.** The [signature coverage table](docs/spec/signed-row-coverage.md) records authentic, altered and wrong-signer cases for the 12 supported row types. [SIG-02](docs/open-work.md#sig-02) remains open for the other signed rows and platform ES256 assertions. The table also identifies off-log receipts separately.
 
 **Signature encoding.** [SIG-03](docs/open-work.md#sig-03) checks uncompressed and hybrid EC keys, small-order Ed25519 keys and signature points, and the identity of two valid ECDSA signatures for one statement. The native clients and both browser engines use the same acceptance cases.
 
