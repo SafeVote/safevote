@@ -52,8 +52,12 @@ const schema = `
     ${stages.map((name) => `${name}_request BLOB,${name}_response BLOB`).join(",")},
     checksum TEXT NOT NULL
   ) STRICT;
+  CREATE TABLE count_prefix (
+    ordinal INTEGER PRIMARY KEY CHECK(ordinal BETWEEN 0 AND 255),
+    pair BLOB NOT NULL CHECK(length(pair) BETWEEN 10 AND ${responseLimit("counts")})
+  ) STRICT;
   PRAGMA application_id=${application};
-  PRAGMA user_version=3`;
+  PRAGMA user_version=4`;
 
 type Row = Head & {
   authority_id: string;
@@ -92,11 +96,24 @@ function encode(state: CloseState, id: string, reservation: string) {
   ]);
   // Include the boundary of every byte string and distinguish NULL from empty.
   const hash = createHash("sha256")
-    .update("SVCC3\0")
+    .update("SVCC4\0")
     .update(JSON.stringify([id, reservation, header, bodies.map((b) => b?.length ?? null)]));
   for (const body of bodies) if (body) hash.update(body);
+  hash.update(
+    JSON.stringify([
+      state.countPrefix.length,
+      state.countPrefix.map((pair, ordinal) => [ordinal, pair.length]),
+    ]),
+  );
+  for (const pair of state.countPrefix) hash.update(pair);
   const checksum = hash.digest("hex");
   return { args: [...header, ...bodies, checksum], checksum };
+}
+
+// SQLite already returns a fresh array per BLOB. Only use this view
+// internally. copyClose validates and detaches the public snapshot.
+function view(bytes: Uint8Array): Buffer {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
 function slot(row: Row, stage: CloseStage) {
@@ -112,18 +129,19 @@ function slot(row: Row, stage: CloseStage) {
   )
     throw Error("invalid-custody");
   return {
-    request: Buffer.from(request),
-    response: response === null ? null : Buffer.from(response),
+    request: view(request),
+    response: response === null ? null : view(response),
     acknowledged: ack === 1,
   };
 }
 
-function decode(row: Row): CloseState {
+function decode(row: Row, countPrefix: Buffer[]): CloseState {
   const state = copyClose({
     pins: { definition: row.definition, election: row.code },
     writer: row.writer,
     head: { size: row.size, root: row.root },
     serial: row.serial,
+    countPrefix,
     freeze: slot(row, "freeze"),
     voting: slot(row, "voting"),
     canvass: slot(row, "canvass"),
@@ -215,7 +233,7 @@ export function openSqliteCloseCustody(
     const app = statement<{ application_id: number }>(db, "PRAGMA application_id");
     const version = statement<{ user_version: number }>(db, "PRAGMA user_version");
     function checkVersion() {
-      if (app.get()?.application_id !== application || version.get()?.user_version !== 3)
+      if (app.get()?.application_id !== application || version.get()?.user_version !== 4)
         throw Error("invalid-custody");
     }
     checkVersion();
@@ -224,12 +242,37 @@ export function openSqliteCloseCustody(
       FROM pragma_table_info('close_custody')`)
       .get()?.["names"];
     if (names !== "id,authority_id,reservation_id," + columns) throw Error("invalid-custody");
+    if (
+      !db
+        .prepare(`SELECT 1 FROM pragma_table_list WHERE schema='main' AND name='count_prefix'
+      AND type='table' AND strict=1 AND ncol=2 AND
+      (SELECT group_concat(name, ',' ORDER BY cid) FROM pragma_table_info('count_prefix'))='ordinal,pair'`)
+        .get()
+    )
+      throw Error("invalid-custody");
+    // Validate the whole sequence in the same snapshot before transferring
+    // any child BLOB. A short but contiguous prefix still needs its checksum.
+    const bounds = db.prepare(`SELECT 1 FROM (
+      SELECT count(*) AS n, min(ordinal) AS lo, max(ordinal) AS hi,
+        count(DISTINCT ordinal) AS unique_n, sum(length(pair)) AS total,
+        min(typeof(ordinal)='integer' AND typeof(pair)='blob' AND length(pair)>=10) AS valid
+      FROM (SELECT ordinal,pair FROM count_prefix LIMIT 257))
+      WHERE n=0 OR (?=16 AND n<=256 AND lo=0 AND hi=n-1 AND unique_n=n AND valid=1
+        AND total<=${responseLimit("counts")})`);
+    const children = statement<{ pair: Uint8Array }>(
+      db,
+      "SELECT pair FROM count_prefix ORDER BY ordinal",
+    );
+    function readPrefix(serial: number) {
+      if (!bounds.get(serial)) throw Error("invalid-custody");
+      return children.all().map(({ pair }) => view(pair));
+    }
     // Reject malformed sizes before bringing potentially large blobs into JS.
     const limits = closeStages.map((stage) => {
       const name = prefix[stage];
       return `AND ${name}_ack IN (0,1)
-        AND (${name}_request IS NULL OR length(${name}_request) BETWEEN 1 AND ${requestLimit(stage)})
-        AND (${name}_response IS NULL OR length(${name}_response) BETWEEN 1 AND ${responseLimit(stage)})`;
+        AND (${name}_request IS NULL OR (typeof(${name}_request)='blob' AND length(${name}_request) BETWEEN 1 AND ${requestLimit(stage)}))
+        AND (${name}_response IS NULL OR (typeof(${name}_response)='blob' AND length(${name}_response) BETWEEN 1 AND ${responseLimit(stage)}))`;
     });
     const read = statement<Row>(
       db,
@@ -243,8 +286,12 @@ export function openSqliteCloseCustody(
       AND size BETWEEN 1 AND 256 AND serial BETWEEN 0 AND ${3 * closeStages.length}
       ${limits.join("\n")}`,
     );
-    const write = db.prepare(`UPDATE close_custody SET (${columns})=(${params})
-      WHERE id=1 AND authority_id=? AND reservation_id=? AND serial=?`);
+    const compare =
+      "WHERE id=1 AND authority_id=? AND reservation_id=? AND serial=? AND checksum=?";
+    const write = db.prepare(`UPDATE close_custody SET (${columns})=(${params}) ${compare}`);
+    const revise = db.prepare(`UPDATE close_custody SET checksum=? ${compare}`);
+    const append = db.prepare("INSERT INTO count_prefix(ordinal,pair) VALUES(?,?)");
+    const compact = db.prepare("DELETE FROM count_prefix");
     const matches = db.prepare(`SELECT 1 FROM close_custody WHERE id=1 AND authority_id=?
       AND reservation_id=? AND (${columns}) IS (${params}) AND (SELECT count(*) FROM close_custody)=1`);
     const id = identifier(
@@ -253,59 +300,99 @@ export function openSqliteCloseCustody(
       WHERE id=1 AND length(CAST(authority_id AS BLOB))=64`)
         .get()?.["authority_id"],
     );
-    let seen: { serial: number; checksum: string } | undefined;
-    function observe() {
-      if (!db.isOpen) throw Error("custody-closed");
-      checkFile();
-      checkVersion();
-      const row = read.get();
-      if (!row) throw Error("invalid-custody");
-      const current = decode(row);
+    // Subrevisions share serial 16. A live reader must recognize its
+    // previous bytes even after another writer compacts them into the batch.
+    let seen:
+      | { serial: number; checksum: string; k: number; bytes: Buffer; request?: string }
+      | undefined;
+    function revision(state: CloseState, checksum: string) {
+      const { serial, countPrefix, counts } = state;
+      const k = countPrefix.length;
+      if (seen && seen.serial === serial && seen.k === k) {
+        if (seen.checksum !== checksum) throw Error("custody-mismatch");
+        return seen;
+      }
+      const bytes = counts?.response ? Buffer.from(counts.response) : Buffer.concat(countPrefix);
+      const request = counts && createHash("sha256").update(counts.request).digest("hex");
       if (
-        row.authority_id !== id ||
-        row.reservation_id !== reservation ||
-        current.pins.definition !== trusted.definition ||
-        current.pins.election !== trusted.election ||
-        (seen &&
-          (current.serial < seen.serial ||
-            (current.serial === seen.serial && row.checksum !== seen.checksum)))
+        seen &&
+        (serial < seen.serial ||
+          (serial === seen.serial && k < seen.k) ||
+          (seen.request && request !== seen.request) ||
+          !bytes.subarray(0, seen.bytes.length).equals(seen.bytes))
       )
         throw Error("custody-mismatch");
-      const frozen = active(current);
-      seen = { serial: current.serial, checksum: row.checksum };
-      return { current, frozen };
+      return { serial, checksum, k, bytes, ...(request && { request }) };
     }
-    observe();
+    function access(change?: { prior: CloseState; action: CloseAction }) {
+      if (!db.isOpen) throw Error("custody-closed");
+      checkFile();
+      db.exec(change ? "BEGIN IMMEDIATE" : "BEGIN");
+      try {
+        checkVersion();
+        const row = read.get();
+        if (!row) throw Error("invalid-custody");
+        const current = decode(row, readPrefix(row.serial));
+        if (
+          row.authority_id !== id ||
+          row.reservation_id !== reservation ||
+          current.pins.definition !== trusted.definition ||
+          current.pins.election !== trusted.election
+        )
+          throw Error("custody-mismatch");
+        let observed = revision(current, row.checksum);
+        const frozen = active(current);
+        let next = current;
+        if (change) {
+          if (!sameClose(current, change.prior)) throw Error("custody-mismatch");
+          next = advanceClose(current, frozen, change.action);
+          const k = current.countPrefix.length;
+          if (next.serial !== current.serial || next.countPrefix.length !== k) {
+            const data = encode(next, id, reservation);
+            const key = [id, reservation, current.serial, row.checksum];
+            if (next.serial === current.serial) {
+              const pair = next.countPrefix[k];
+              if (
+                !pair ||
+                append.run(k, pair).changes !== 1 ||
+                revise.run(data.checksum, ...key).changes !== 1
+              )
+                throw Error("invalid-custody");
+            } else {
+              if (
+                write.run(...data.args, ...key).changes !== 1 ||
+                (k && compact.run().changes !== k)
+              )
+                throw Error("invalid-custody");
+            }
+            const saved = readPrefix(next.serial);
+            if (
+              !matches.get(id, reservation, ...data.args) ||
+              saved.length !== next.countPrefix.length ||
+              !saved.every((pair, i) => next.countPrefix[i]?.equals(pair))
+            )
+              throw Error("invalid-custody");
+            observed = revision(next, data.checksum);
+          }
+          active(next);
+        }
+        checkFile();
+        checkVersion();
+        db.exec("COMMIT");
+        seen = observed;
+        return next;
+      } catch (error) {
+        if (db.isTransaction) db.exec("ROLLBACK");
+        throw error;
+      }
+    }
+    access();
     return Object.freeze<SQLiteCloseCustody>({
       id,
       reservationId: reservation,
-      snapshot: () => observe().current,
+      snapshot: () => access(),
       change(prior, action) {
-        if (!db.isOpen) throw Error("custody-closed");
-        const expected = copyClose(prior);
-        checkFile();
-        db.exec("BEGIN IMMEDIATE");
-        try {
-          const { current, frozen } = observe();
-          if (!sameClose(current, expected)) throw Error("custody-mismatch");
-          const next = advanceClose(current, frozen, action);
-          const data = encode(next, id, reservation);
-          if (
-            next.serial !== current.serial &&
-            (write.run(...data.args, id, reservation, current.serial).changes !== 1 ||
-              !matches.get(id, reservation, ...data.args))
-          )
-            throw Error("invalid-custody");
-          active(next);
-          checkFile();
-          checkVersion();
-          db.exec("COMMIT");
-          seen = { serial: next.serial, checksum: data.checksum };
-          return next;
-        } catch (error) {
-          if (db.isTransaction) db.exec("ROLLBACK");
-          throw error;
-        }
+        return access({ prior: copyClose(prior), action });
       },
       close() {
         if (db.isOpen) db.close();

@@ -65,7 +65,11 @@ After `bindClose`, call `prepareTally(head, ledger, guardians, ops)` on the reta
 
 The [count rehearsal](../../tests/guarded-canvass.ts) continues with three journal entries. The first retains the verified guardian response. The second retains every contest’s signed count in a single batch. The third retains the witness note for that batch. Lean checks the complete count before a witness is requested. The call returns `{ closed, tally }` only after the final note has been checked and acknowledged.
 
-**What happens after an interruption?** Retry `prepareTally` with the same head, ledger and mode. Ordinary `replay-poll.ts` refuses a guarded journal even when all seven rows are present. The coordinator checks authority before and after each count callback. An interruption before the batch is retained can repeat earlier signing requests. After retention, recovery rechecks and reuses the whole batch. A fence stops the next dispatch but cannot cancel a signature already in flight. Stop if either copy has lost acknowledged evidence.
+**What happens after an interruption?** Retry `prepareTally` with the same head, ledger and mode. Before requesting the next count signature, the coordinator verifies the signed rows in order and saves them in the independent close ledger. On restart, Lean checks those rows against the original statements. A signature interrupted before its ledger commit may be requested again. A committed signature is reused. The coordinator checks authority before and after each callback. Fencing stops the next request but cannot cancel a signature already in flight.
+
+The [two-contest recovery test](test-count-recovery.ts) checks that PostgreSQL receives only one complete `counts` row. No partial signatures, extra tables or new writer grants are needed there. Use a fresh version 4 close ledger for a new rehearsal. The earlier version 3 ledger cannot record individual signatures. Preserve it for inspection. Never replace an existing poll’s ledger with an empty file.
+
+Stop if either copy has lost acknowledged evidence. Ordinary `replay-poll.ts` refuses a guarded journal even when all seven rows are present.
 
 ## Transfer and recovery
 

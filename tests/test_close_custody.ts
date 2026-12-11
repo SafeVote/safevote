@@ -20,6 +20,7 @@ import {
   type CloseAction,
   type CloseState,
 } from "../remote/format2/close-custody.ts";
+import { frame } from "../remote/format2/recording.ts";
 import { advanceCustody, initialCustody } from "../remote/format2/reservation-custody.ts";
 
 const pins = { definition: "01".repeat(32), election: "02".repeat(32) };
@@ -35,7 +36,29 @@ const voting = { request: Buffer.of(3, 4), response: Buffer.of(5, 6) };
 const canvass = { request: Buffer.of(7, 8), response: Buffer.of(9, 10) };
 const witness = { request: Buffer.of(11, 12), response: Buffer.of(13, 14) };
 const guardians = { request: Buffer.of(15, 16), response: Buffer.of(17, 18) };
-const counts = { request: Buffer.of(19, 20), response: Buffer.of(21, 22) };
+function countRequest(statements: Buffer[], contextSize = 1) {
+  return Buffer.concat([
+    frame(Buffer.alloc(contextSize)),
+    frame(Buffer.from("counts")),
+    frame(Buffer.concat(statements.map((message) => frame(message)))),
+  ]);
+}
+function countPair(entry: Buffer, body: Buffer) {
+  return Buffer.concat([frame(entry), frame(body)]);
+}
+const city = countPair(Buffer.of(21), Buffer.of(22));
+const library = countPair(Buffer.of(23), Buffer.of(24));
+const competing = countPair(Buffer.of(25), Buffer.of(26));
+const counts = {
+  request: countRequest([Buffer.of(19), Buffer.of(20)]),
+  response: Buffer.concat([city, library]),
+};
+function append(index: number, response: Buffer, request = counts.request): CloseAction {
+  return { kind: "append", stage: "counts", request, index, response };
+}
+function alternateFor(stage: string) {
+  return stage === "counts" ? countRequest([Buffer.of(19), Buffer.of(99)]) : alternate;
+}
 const countWitness = { request: Buffer.of(23, 24), response: Buffer.of(25, 26) };
 const closed = { freeze, voting, canvass, "close-witness": witness };
 const full = { ...closed, guardians, counts, "count-witness": countWitness };
@@ -61,7 +84,12 @@ const states = [start];
 let current = start;
 for (const step of steps) {
   const before = copyClose(current);
-  const next = advanceClose(current, frozen, step);
+  let prior = current;
+  if (step.stage === "counts" && step.kind === "retain") {
+    prior = advanceClose(prior, frozen, append(0, city));
+    prior = advanceClose(prior, frozen, append(1, library));
+  }
+  const next = advanceClose(prior, frozen, step);
   assert.equal(next.serial, states.length);
   assert.deepEqual(current, before);
   assert(!sameClose(current, next));
@@ -85,6 +113,9 @@ assert.equal(start.serial, 0);
 
 // All 128 subsets of primary rows at all 22 ledger positions.
 // A retained winner can be missing until acknowledged. No holes are valid.
+const counting = at(16);
+const partial = advanceClose(counting, frozen, append(0, city));
+const filled = advanceClose(partial, frozen, append(1, library));
 const permitted = new Map<number, number[]>([
   [0, [0, 1, 2]],
   [1, [2, 3, 4, 5]],
@@ -103,7 +134,7 @@ for (let mask = 0; mask < 128; mask++) {
   const allowed = permitted.get(mask);
   if (allowed) assert.deepEqual(copyClosePrimary(primary), primary);
   else assert.throws(() => copyClosePrimary(primary), invalid);
-  for (const state of states) {
+  for (const state of [...states, partial, filled]) {
     const check = () => checkClosePrimary(state, frozen, primary);
     if (allowed?.includes(state.serial)) check();
     else assert.throws(check, mismatch);
@@ -118,7 +149,10 @@ for (const state of states) {
     if (index < state.serial) assert.deepEqual(apply(), state);
     if (index > state.serial) assert.throws(apply, mismatch);
     if (state[step.stage])
-      assert.throws(() => advanceClose(state, frozen, { ...step, request: alternate }), mismatch);
+      assert.throws(
+        () => advanceClose(state, frozen, { ...step, request: alternateFor(step.stage) }),
+        mismatch,
+      );
   }
   for (const [index, stage] of closeStages.entries()) {
     if (stage === "freeze") continue;
@@ -127,11 +161,11 @@ for (const state of states) {
     const candidate = () => guardCloseCandidate(state, frozen, request, stage);
     if (state.serial >= first) candidate();
     else assert.throws(candidate, mismatch);
-    assert.throws(() => guardCloseCandidate(state, frozen, alternate, stage), mismatch);
+    assert.throws(() => guardCloseCandidate(state, frozen, alternateFor(stage), stage), mismatch);
     const sign = () => guardCloseSigning(state, frozen, request, stage);
     if (state.serial === first) sign();
     else assert.throws(sign, mismatch);
-    assert.throws(() => guardCloseSigning(state, frozen, alternate, stage), mismatch);
+    assert.throws(() => guardCloseSigning(state, frozen, alternateFor(stage), stage), mismatch);
   }
   assert.deepEqual(state, before);
 }
@@ -142,17 +176,24 @@ assert.throws(() => guardCloseCandidate(freezeStarted, frozen, freeze.request, "
 
 for (const [index, stage] of closeStages.entries()) {
   const pair = full[stage];
-  const badRequest = { ...full, [stage]: { ...pair, request: alternate } };
+  const badRequest = { ...full, [stage]: { ...pair, request: alternateFor(stage) } };
   assert.throws(() => checkClosePrimary(complete, frozen, badRequest), mismatch);
   if (stage === "freeze") continue;
   const asking = at(3 * index + 1);
   const retained = at(3 * index + 2);
-  const rival = { ...pair, response: Buffer.of(99) };
+  const rival = {
+    ...pair,
+    response: stage === "counts" ? Buffer.concat([competing, library]) : Buffer.of(99),
+  };
   assert.throws(() => checkClosePrimary(complete, frozen, { ...full, [stage]: rival }), mismatch);
   // Two valid replies can be in flight. A delayed loser must use the
   // retained winner, even after later stages have already finished.
   const late = { kind: "retain", stage, ...rival } as const;
-  const fork = advanceClose(asking, frozen, late);
+  const alternative =
+    stage === "counts"
+      ? advanceClose(advanceClose(asking, frozen, append(0, competing)), frozen, append(1, library))
+      : asking;
+  const fork = advanceClose(alternative, frozen, late);
   assert.equal(fork.serial, retained.serial);
   assert(!sameClose(fork, retained));
   for (const state of states.slice(retained.serial)) {
@@ -256,6 +297,7 @@ assert.deepEqual(closeStages.map(responseLimit), [
 for (const [index, stage] of closeStages.entries()) {
   const state = at(3 * index);
   const limit = requestLimit(stage);
+  if (stage === "counts") continue;
   const exact = { kind: "begin", stage, request: Buffer.alloc(limit) } as const;
   assert.equal(advanceClose(state, frozen, exact)[stage]?.request.length, limit);
   reject(state, { ...exact, request: Buffer.alloc(0) });
@@ -272,6 +314,123 @@ for (const [index, stage] of closeStages.entries()) {
   reject(asking, { ...retain, response: Buffer.alloc(0) });
   reject(asking, { ...retain, response: Buffer.alloc(length + 1) });
 }
+// The stage serial advances only when the complete verified batch wins.
+// Different progress at the same serial must not compare equal for CAS.
+assert.equal(partial.serial, 16);
+assert.equal(filled.serial, 16);
+assert(!sameClose(counting, partial));
+assert(!sameClose(partial, filled));
+assert(!sameClose(partial, advanceClose(counting, frozen, append(0, competing))));
+assert.deepEqual(filled.countPrefix, [city, library]);
+assert.deepEqual(at(17).countPrefix, []);
+guardCloseSigning(partial, frozen, counts.request, "counts");
+assert.throws(() => guardCloseSigning(filled, frozen, counts.request, "counts"), mismatch);
+const retainBatch = { kind: "retain", stage: "counts", ...counts } as const;
+for (const state of [counting, partial])
+  assert.throws(() => advanceClose(state, frozen, retainBatch), mismatch);
+assert.throws(
+  () => advanceClose(filled, frozen, { ...retainBatch, response: Buffer.concat([library, city]) }),
+  mismatch,
+);
+assert.deepEqual(advanceClose(filled, frozen, retainBatch), at(17));
+assert.deepEqual(
+  advanceClose(partial, frozen, { kind: "begin", stage: "counts", request: counts.request }),
+  partial,
+);
+assert.throws(() => advanceClose(partial, fenced, append(1, library)), mismatch);
+for (const [state, index] of [
+  [at(15), 0],
+  [counting, 1],
+  [partial, 0],
+  [filled, 2],
+  [at(17), 0],
+  [complete, 0],
+] as const)
+  assert.throws(() => advanceClose(state, frozen, append(index, city)), mismatch);
+assert.throws(
+  () => advanceClose(partial, frozen, append(1, library, alternateFor("counts"))),
+  mismatch,
+);
+for (const index of [-1, 1.5, NaN]) reject(partial, append(index, library));
+const caller = Buffer.from(city);
+const firstPair = advanceClose(counting, frozen, append(0, caller));
+caller.fill(0);
+assert(sameClose(firstPair, partial));
+copyClose(firstPair).countPrefix[0]?.fill(0);
+assert.deepEqual(firstPair.countPrefix, [city]);
+for (const pair of [
+  Buffer.alloc(0),
+  Buffer.alloc(8),
+  city.subarray(0, -1),
+  Buffer.concat([city, Buffer.of(0)]),
+  counts.response,
+  countPair(Buffer.alloc(65536), Buffer.of(1)),
+]) {
+  reject(counting, append(0, pair));
+  assert.throws(() => copyClose({ ...counting, countPrefix: [pair] }), invalid);
+}
+for (const state of [at(15), at(17), complete])
+  assert.throws(() => copyClose({ ...state, countPrefix: [city] }), invalid);
+assert.throws(() => copyClose({ ...filled, countPrefix: [city, library, city] }), invalid);
+const sparse: Buffer[] = [];
+sparse.length = 1;
+assert.throws(() => copyClose({ ...filled, countPrefix: sparse }), invalid);
+assert.throws(() => copyClosePrimary({ ...full, counts: { ...counts, response: city } }), invalid);
+
+const beginCounts = { kind: "begin", stage: "counts" } as const;
+const prior = at(15);
+const emptyStatement = Buffer.concat([
+  frame(Buffer.of(1)),
+  frame(Buffer.from("counts")),
+  frame(Buffer.alloc(4)),
+]);
+const otherLabel = Buffer.from(counts.request);
+otherLabel.write("voting", 9);
+for (const bad of [
+  Buffer.alloc(0),
+  Buffer.alloc(requestLimit("counts") + 1),
+  counts.request.subarray(0, -1),
+  Buffer.concat([counts.request, Buffer.of(0)]),
+  emptyStatement,
+  otherLabel,
+  countRequest(Array<Buffer>(257).fill(Buffer.of(1))),
+])
+  reject(prior, { ...beginCounts, request: bad });
+const single = countRequest([Buffer.of(1)]);
+const one = advanceClose(prior, frozen, { ...beginCounts, request: single });
+const ready = advanceClose(one, frozen, append(0, city, single));
+assert.equal(
+  advanceClose(ready, frozen, { ...retainBatch, request: single, response: city }).serial,
+  17,
+);
+const many = countRequest(Array<Buffer>(256).fill(Buffer.of(1)));
+const maxState = advanceClose(prior, frozen, { ...beginCounts, request: many });
+const all = Array<Buffer>(256).fill(city);
+const last = advanceClose(
+  { ...maxState, countPrefix: all.slice(1) },
+  frozen,
+  append(255, city, many),
+);
+assert.deepEqual(
+  advanceClose(last, frozen, { ...retainBatch, request: many, response: Buffer.concat(all) })
+    .countPrefix,
+  [],
+);
+
+// Context frame, stage frame and outer size word occupy exactly 1024 bytes.
+const packet = 16 * 1024 * 1024;
+const maxRequest = countRequest([Buffer.alloc(packet - 4)], 1006);
+assert.equal(maxRequest.length, requestLimit("counts"));
+assert.equal(advanceClose(prior, frozen, { ...beginCounts, request: maxRequest }).serial, 16);
+reject(prior, { ...beginCounts, request: countRequest([Buffer.of(1)], 1007) });
+const maxPair = countPair(Buffer.alloc(65535), Buffer.alloc(packet - city.length - 8 - 65535));
+const exactFill = advanceClose(partial, frozen, append(1, maxPair));
+const exactBatch = Buffer.concat([city, maxPair]);
+assert.equal(exactBatch.length, packet);
+assert.equal(advanceClose(exactFill, frozen, { ...retainBatch, response: exactBatch }).serial, 17);
+reject(partial, append(1, countPair(Buffer.of(1), Buffer.alloc(packet - city.length - 8))));
+reject(filled, { ...retainBatch, response: Buffer.alloc(packet + 1) });
+reject(filled, { ...retainBatch, response: Buffer.alloc(0) });
 reject(freezeStarted, {
   kind: "retain",
   stage: "freeze",

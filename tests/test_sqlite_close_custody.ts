@@ -23,6 +23,7 @@ import {
   type CloseAction,
   type CloseState,
 } from "../remote/format2/close-custody.ts";
+import { frame } from "../remote/format2/recording.ts";
 import { advanceCustody, initialCustody } from "../remote/format2/reservation-custody.ts";
 import { openSqliteCustody, type SQLiteCustody } from "../remote/format2/sqlite-custody.ts";
 import { openSqliteCloseCustody as open } from "../remote/format2/sqlite-close-custody.ts";
@@ -37,6 +38,23 @@ const invalid = { message: "invalid-custody" };
 const freeze = { stage: "freeze", request: Buffer.of(0, 1, 0, 2) } as const;
 const voting = { stage: "voting", request: Buffer.of(3, 0, 4) } as const;
 const sentinel = Buffer.of(1);
+function countRequest(n: number) {
+  const statements = Array.from({ length: n }, (_, i) => frame(Buffer.of(i)));
+  return Buffer.concat([
+    frame(sentinel),
+    frame(Buffer.from("counts")),
+    n ? frame(Buffer.concat(statements)) : Buffer.alloc(4),
+  ]);
+}
+function pair(value: number) {
+  return Buffer.concat([frame(Buffer.of(value)), frame(Buffer.of(value + 1))]);
+}
+const counts = { stage: "counts", request: countRequest(2) } as const;
+function append(index: number, value: number) {
+  return { kind: "append", ...counts, index, response: pair(value) } as const;
+}
+const batch = Buffer.concat([pair(1), pair(2)]);
+const compact = { kind: "retain", ...counts, response: batch } as const;
 
 function edit(path: string, sql: string) {
   const db = new DatabaseSync(path);
@@ -47,9 +65,9 @@ function edit(path: string, sql: string) {
   }
 }
 
-// Two connections first read the same durable voting intent. Neither
+// Two connections first read the same voting or count intent. Neither
 // proposes a response until both have reported their prior serial.
-async function race(path: string) {
+async function race(path: string, serial = 4) {
   const peers = ["01", "02"].map(
     (id) => new Worker(new URL(import.meta.url), { argv: [path, id] }),
   );
@@ -61,7 +79,7 @@ async function race(path: string) {
           return value;
         }),
       );
-    assert.deepEqual(await messages(), [4, 4]);
+    assert.deepEqual(await messages(), [serial, serial]);
     const results = messages();
     for (const peer of peers) peer.postMessage("retain", []);
     const replies = await results;
@@ -79,6 +97,146 @@ function seed(path: string) {
   db.change(start, { kind: "begin-freeze", head });
   db.change(intent, { kind: "acknowledge-freeze", head });
   return db;
+}
+
+// Replace a live database with a coherent checkpoint without changing the inode.
+function restore(path: string, source: string) {
+  const sql = new DatabaseSync(path);
+  try {
+    sql.prepare("ATTACH DATABASE ? AS old").run(source);
+    sql.exec(`BEGIN IMMEDIATE; DELETE FROM close_custody; DELETE FROM count_prefix;
+      INSERT INTO close_custody SELECT * FROM old.close_custody;
+      INSERT INTO count_prefix SELECT * FROM old.count_prefix; COMMIT`);
+  } finally {
+    sql.close();
+  }
+}
+
+async function prefixChecks(path: string, authority: SQLiteCustody, pendingCounts: CloseState) {
+  const racePath = path + ".race";
+  copyFileSync(path, racePath);
+  const winner = await race(racePath, 16);
+  const view = open(racePath, pins, authority);
+  try {
+    const one = view.snapshot();
+    assert.deepEqual(one, { ...pendingCounts, countPrefix: [pair(Number(winner[0]))] });
+    assert.throws(() => view.change(pendingCounts, append(0, 3)), mismatch);
+    assert.throws(() => view.change({ ...one, countPrefix: [pair(3)] }, append(1, 2)), mismatch);
+    one.countPrefix[0]?.fill(0);
+    assert.deepEqual(view.snapshot().countPrefix, [pair(Number(winner[0]))]);
+  } finally {
+    view.close();
+  }
+  // An existing reader can follow committed appends and compaction from a peer.
+  const advance = path + ".advance";
+  copyFileSync(path, advance);
+  const reader = open(advance, pins, authority);
+  const writer = open(advance, pins, authority);
+  try {
+    const first = writer.change(pendingCounts, append(0, 1));
+    assert.deepEqual(reader.snapshot(), first);
+    const both = writer.change(first, append(1, 2));
+    assert.deepEqual(reader.snapshot(), both);
+    const compacted = writer.change(both, compact);
+    assert.deepEqual(reader.snapshot(), compacted);
+    assert.deepEqual(compacted.countPrefix, []);
+    assert.deepEqual(compacted.counts?.response, batch);
+  } finally {
+    reader.close();
+    writer.close();
+  }
+  const branch = path + ".fork";
+  copyFileSync(path, branch);
+  const alternate = open(branch, pins, authority);
+  try {
+    const first = alternate.change(pendingCounts, append(0, 3));
+    const second = alternate.change(first, append(1, 4));
+    alternate.change(second, { ...compact, response: Buffer.concat(second.countPrefix) });
+  } finally {
+    alternate.close();
+  }
+  const full = path + ".both";
+  copyFileSync(path, full);
+  const original = open(full, pins, authority);
+  try {
+    const first = original.change(pendingCounts, append(0, 1));
+    original.change(first, append(1, 2));
+  } finally {
+    original.close();
+  }
+  for (const sql of [
+    "DELETE FROM count_prefix WHERE ordinal=0",
+    "DELETE FROM count_prefix WHERE ordinal=1",
+    "UPDATE count_prefix SET ordinal=2 WHERE ordinal=1",
+    "UPDATE count_prefix SET pair=(SELECT pair FROM count_prefix WHERE ordinal=1) WHERE ordinal=0",
+    "INSERT INTO count_prefix SELECT 2,pair FROM count_prefix WHERE ordinal=1",
+    "UPDATE count_prefix SET pair=zeroblob(8388609)",
+    "PRAGMA ignore_check_constraints=ON; UPDATE count_prefix SET pair=zeroblob(16777217) WHERE ordinal=0",
+  ]) {
+    const damaged = path + ".damaged";
+    copyFileSync(full, damaged);
+    edit(damaged, sql);
+    assert.throws(() => open(damaged, pins, authority), invalid, sql);
+  }
+  // A prior revision, another same-length winner, a longer fork and a
+  // compacted fork are all internally consistent, with the same ledger ID.
+  for (const length of [0, 1, 2, 3]) {
+    const target = path + ".live";
+    copyFileSync(racePath, target);
+    const rival = path + ".rival";
+    copyFileSync(path, rival);
+    const other = open(rival, pins, authority);
+    try {
+      if (length > 0) {
+        const first = other.change(pendingCounts, append(0, 3));
+        if (length > 1) other.change(first, append(1, 4));
+      }
+    } finally {
+      other.close();
+    }
+    const live = open(target, pins, authority);
+    try {
+      restore(target, length === 3 ? branch : rival);
+      assert.throws(() => live.snapshot(), mismatch);
+    } finally {
+      live.close();
+    }
+  }
+}
+
+function countBounds(path: string, authority: SQLiteCustody, prior: CloseState) {
+  for (const n of [1, 256]) {
+    const copy = path + "." + n;
+    copyFileSync(path, copy);
+    const db = open(copy, pins, authority);
+    const request = countRequest(n);
+    try {
+      for (const invalidSize of [0, 257]) {
+        assert.throws(
+          () =>
+            db.change(prior, {
+              kind: "begin",
+              stage: "counts",
+              request: countRequest(invalidSize),
+            }),
+          invalid,
+        );
+      }
+      let state = db.change(prior, { kind: "begin", stage: "counts", request });
+      for (let index = 0; index < n; index++) {
+        state = db.change(state, { ...append(index, index), request });
+      }
+      assert.equal(state.serial, 16);
+      assert.equal(state.countPrefix.length, n);
+      const response = Buffer.concat(state.countPrefix);
+      const complete = db.change(state, { ...compact, request, response });
+      assert.equal(complete.serial, 17);
+      assert.deepEqual(complete.countPrefix, []);
+      assert.deepEqual(complete.counts?.response, response);
+    } finally {
+      db.close();
+    }
+  }
 }
 
 async function exercise(dir: string, authority: SQLiteCustody) {
@@ -99,7 +257,7 @@ async function exercise(dir: string, authority: SQLiteCustody) {
   try {
     const schema = new DatabaseSync(path, { readOnly: true });
     try {
-      assert.equal(schema.prepare("PRAGMA user_version").get()?.["user_version"], 3);
+      assert.equal(schema.prepare("PRAGMA user_version").get()?.["user_version"], 4);
     } finally {
       schema.close();
     }
@@ -147,17 +305,17 @@ async function exercise(dir: string, authority: SQLiteCustody) {
   }
   // Earlier ledgers cannot establish that the additional slots are empty.
   // Preserve their files even when explicit provisioning is attempted.
-  for (const version of [1, 2]) {
+  for (const version of [1, 2, 3]) {
     const legacy = join(dir, `legacy-${version}.sqlite`);
     copyFileSync(path, legacy);
-    const missing = ["guardians", "counts", "count_witness"];
+    const missing = version === 3 ? [] : ["guardians", "counts", "count_witness"];
     if (version === 1) missing.push("canvass", "close_witness");
     const drop = missing.flatMap((name) =>
       ["ack", "request", "response"].map(
         (field) => `ALTER TABLE close_custody DROP COLUMN ${name}_${field};`,
       ),
     );
-    edit(legacy, `PRAGMA user_version=${version}; ${drop.join(" ")}`);
+    edit(legacy, `PRAGMA user_version=${version}; DROP TABLE count_prefix; ${drop.join(" ")}`);
     const old = readFileSync(legacy);
     assert.throws(() => open(legacy, pins, authority), invalid);
     assert.throws(() => open(legacy, pins, authority, true), { code: "EEXIST" });
@@ -230,7 +388,10 @@ async function exercise(dir: string, authority: SQLiteCustody) {
     "PRAGMA user_version=0",
     "PRAGMA user_version=1",
     "PRAGMA user_version=2",
-    "PRAGMA user_version=4",
+    "PRAGMA user_version=3",
+    "PRAGMA user_version=5",
+    "DROP TABLE count_prefix",
+    "INSERT INTO count_prefix VALUES(0,zeroblob(10))",
     "UPDATE close_custody SET authority_id=lower(hex(randomblob(32)))",
     "UPDATE close_custody SET reservation_id=lower(hex(randomblob(32)))",
     "UPDATE close_custody SET writer='sv_other'",
@@ -264,14 +425,7 @@ async function exercise(dir: string, authority: SQLiteCustody) {
     copyFileSync(path, restored);
     const live = open(restored, pins, authority);
     try {
-      const sql = new DatabaseSync(restored);
-      try {
-        sql.prepare("ATTACH DATABASE ? AS old").run(source);
-        sql.exec(`BEGIN IMMEDIATE; DELETE FROM close_custody;
-          INSERT INTO close_custody SELECT * FROM old.close_custody; COMMIT`);
-      } finally {
-        sql.close();
-      }
+      restore(restored, source);
       assert.throws(() => live.snapshot(), mismatch);
       renameSync(source, restored);
       assert.throws(() => live.snapshot(), invalid);
@@ -291,7 +445,7 @@ async function exercise(dir: string, authority: SQLiteCustody) {
     { stage: "canvass", request: Buffer.of(5, 0, 6), response: Buffer.of(7, 8) },
     { stage: "close-witness", request: Buffer.of(9, 10), response: Buffer.of(0, 11, 12) },
     { stage: "guardians", request: Buffer.of(13, 14), response: Buffer.of(15, 16) },
-    { stage: "counts", request: Buffer.of(17, 18), response: Buffer.of(19, 20, 0, 21) },
+    { ...counts, response: batch },
     { stage: "count-witness", request: Buffer.of(22, 23), response: Buffer.of(24, 25) },
   ] as const;
   assert.throws(
@@ -303,6 +457,7 @@ async function exercise(dir: string, authority: SQLiteCustody) {
     const begin = { kind: "begin", stage, request } as const;
     const retained = { kind: "retain", stage, request, response } as const;
     const acknowledged = { kind: "acknowledge", stage, request, response } as const;
+    if (stage === "counts") countBounds(path, authority, current);
     const started = step(current, begin);
     assert.deepEqual(started, {
       ...current,
@@ -311,24 +466,42 @@ async function exercise(dir: string, authority: SQLiteCustody) {
     });
     assert.throws(() => step(current, retained, started), mismatch);
     assert.throws(() => step(started, acknowledged), mismatch);
+    let ready = started;
     if (stage === "counts") {
-      // A partial batch must roll back to the durable intent. A later
-      // attempt can retain the complete batch, never a prefix of it.
+      await prefixChecks(path, authority, started);
+      assert.throws(() => step(started, retained), mismatch);
+      const firstPair = step(started, append(0, 1));
+      assert.deepEqual(firstPair, { ...started, countPrefix: [pair(1)] });
+      assert.throws(() => step(firstPair, retained), mismatch);
+      edit(
+        path,
+        `CREATE TRIGGER replace_first AFTER INSERT ON count_prefix
+        BEGIN UPDATE count_prefix SET pair=NEW.pair WHERE ordinal=0; END`,
+      );
+      assert.throws(() => step(firstPair, append(1, 2)), invalid);
+      edit(path, "DROP TRIGGER replace_first");
+      ready = step(firstPair, append(1, 2));
+      assert.deepEqual(ready, { ...started, countPrefix: [pair(1), pair(2)] });
+      assert.throws(
+        () => step(ready, { ...compact, response: Buffer.concat([pair(2), pair(1)]) }),
+        mismatch,
+      );
+      // A failed compaction must leave both committed pairs intact.
       edit(
         path,
         `CREATE TRIGGER truncate_batch AFTER UPDATE ON close_custody
         BEGIN UPDATE close_custody SET counts_response=substr(NEW.counts_response,1,2); END`,
       );
-      assert.throws(() => step(started, retained), invalid);
+      assert.throws(() => step(ready, retained), invalid);
       edit(path, "DROP TRIGGER truncate_batch");
     }
-    const kept = step(started, retained);
+    const kept = step(ready, retained);
     assert.deepEqual(kept, {
       ...started,
       serial: serial + 2,
       [stage]: { request, response, acknowledged: false },
     });
-    const other = Buffer.of(255);
+    const other = stage === "counts" ? Buffer.concat([pair(3), pair(4)]) : Buffer.of(255);
     assert.deepEqual(step(kept, { ...retained, response: other }), kept);
     assert.throws(() => step(kept, { ...acknowledged, response: other }), mismatch);
     if (stage === "count-witness") {
@@ -397,7 +570,12 @@ if (channel) {
   const prior = db.snapshot();
   channel.once("message", () => {
     try {
-      db.change(prior, { kind: "retain", ...voting, response: Buffer.from(id, "hex") });
+      db.change(
+        prior,
+        prior.serial === 16
+          ? append(0, Number(id))
+          : { kind: "retain", ...voting, response: Buffer.from(id, "hex") },
+      );
       channel.postMessage(id, []);
     } catch (error) {
       assert(error instanceof Error && error.message === "custody-mismatch");
@@ -418,7 +596,7 @@ if (channel) {
       authority.close();
     }
     console.log(
-      "SQLite close custody checked seven stages, restarts, competing winners, bindings and corruption.",
+      "SQLite close custody checked seven stages, count prefixes, competing winners, restart and corruption.",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

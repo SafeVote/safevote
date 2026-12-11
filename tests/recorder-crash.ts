@@ -1,5 +1,6 @@
 // Only the disposable child intercepts SQLite. Restarting it takes the
-// recorder path and public pins alone, never a signing callback or key.
+// recorder path and public pins. A count crash can also replay a staged
+// public response. No signing key enters the child.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { writeSync } from "node:fs";
@@ -27,6 +28,8 @@ interface Recorder {
   prefix: PrefixStore;
   bind: RecorderClose["bindClose"];
   prepare: RecorderClose["prepareCanvass"];
+  closed: RecorderClose["prepareClosed"];
+  tally: RecorderClose["prepareTally"];
   close(): void;
 }
 
@@ -50,7 +53,7 @@ export async function recorder(
     { writer, authority },
   );
   const store = withRetention(raw, pins, prefix);
-  assert(store.bindClose && store.prepareCanvass);
+  assert(store.bindClose && store.prepareCanvass && store.prepareClosed && store.prepareTally);
   if (opening) await store.freeze(opening);
   const ledger = openSqliteCloseCustody(path + ".ledger", pins, authority, !!opening);
   return {
@@ -59,6 +62,8 @@ export async function recorder(
     prefix,
     bind: store.bindClose,
     prepare: store.prepareCanvass,
+    closed: store.prepareClosed,
+    tally: store.prepareTally,
     close() {
       store.close();
       prefix.close();

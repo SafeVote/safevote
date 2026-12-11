@@ -161,6 +161,7 @@ const exchangeSafety = [
 const tallySafety = [
   "eachCall",
   "currentReply",
+  "prefixPreserved",
   "wholeBatch",
   "exactCheckpoint",
   "checkedWrite",
@@ -222,6 +223,13 @@ const relations: Relation[] = [
     step: "stepOnce",
     holds: without(tallySafety, "eachCall"),
     reaches: ["fencedCall", "redundantCall"],
+    enumerate: ["guardedTally"],
+  },
+  {
+    file: "guarded-tally",
+    step: "stepOverwrite",
+    holds: without(tallySafety, "prefixPreserved"),
+    reaches: ["overwritten"],
     enumerate: ["guardedTally"],
   },
   {

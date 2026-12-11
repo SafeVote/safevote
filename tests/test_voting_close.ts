@@ -13,6 +13,7 @@ import {
   finalize,
   prepareCanvass,
   prepareClosed,
+  prepareGuardedTally,
   type VotingJournal,
   type VotingStage,
 } from "../remote/format2/finalize.ts";
@@ -72,6 +73,30 @@ await assert.rejects(
   finalize(pins, frozen, disabled, guarded, "rehearsal"),
   { message: "custody-unsupported" },
 );
+
+// Even one progress hook would be silently ignored by ordinary batch signing.
+for (const partial of [
+  { read: unexpected, save: unexpected, countProgress: unexpected },
+  { read: unexpected, save: unexpected, appendCount: unexpected },
+]) {
+  await assert.rejects(finalize(pins, frozen, disabled, partial, "rehearsal"), {
+    message: "custody-unsupported",
+  });
+}
+
+// A close-only journal supports both stopping points below. Tallying needs
+// both progress hooks before the first read can reserve even the freeze.
+for (const partial of [
+  guarded,
+  { ...guarded, countProgress: unexpected },
+  { ...guarded, appendCount: unexpected },
+]) {
+  for (const guardians of ["rehearsal", unexpected] as const) {
+    await assert.rejects(prepareGuardedTally(pins, frozen, disabled, partial, guardians), {
+      message: "custody-unsupported",
+    });
+  }
+}
 
 // A matching attachment can still have an invalid signature. The close
 // verifier must reject it before either saving or acknowledging a winner.

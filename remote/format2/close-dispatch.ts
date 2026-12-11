@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { frame, type Head, type Pins } from "./recording.ts";
 import {
   checkClosePrimary,
+  sameClose,
   guardCloseCandidate,
   guardCloseSigning,
   type ClosePair,
@@ -37,6 +38,17 @@ export interface Ledger {
 }
 function requireMatch(condition: boolean): asserts condition {
   if (!condition) throw Error("custody-mismatch");
+}
+
+// The ordinal alone cannot identify a winner. Two valid signatures over the
+// same statement can differ, and the next fingerprint depends on those bytes.
+function requirePrefix(state: CloseState, prior: readonly Buffer[] | undefined) {
+  requireMatch(
+    state.serial === 16 &&
+      Array.isArray(prior) &&
+      state.countPrefix.length === prior.length &&
+      state.countPrefix.every((pair, i) => Buffer.isBuffer(prior[i]) && pair.equals(prior[i])),
+  );
 }
 
 export function guardedVotingJournal(
@@ -115,11 +127,43 @@ export function guardedVotingJournal(
         return winner ? Buffer.from(winner) : undefined;
       });
     },
-    beforeSigning(request, stage) {
-      return locked((state, custody) => guardCloseSigning(state, custody, request, stage));
+    countProgress(request) {
+      return locked((state, custody) => {
+        // A full prefix can survive a crash immediately before compaction.
+        guardCloseCandidate(state, custody, request, "counts");
+        requireMatch(state.serial === 16);
+        return state.countPrefix.map((pair) => Buffer.from(pair));
+      });
     },
-    afterSigning(request, stage) {
-      return locked((state, custody) => guardCloseCandidate(state, custody, request, stage));
+    beforeSigning(request, stage, prior) {
+      return locked((state, custody) => {
+        if (stage === "counts") requirePrefix(state, prior);
+        guardCloseSigning(state, custody, request, stage);
+      });
+    },
+    afterSigning(request, stage, prior) {
+      return locked((state, custody) => {
+        if (stage === "counts") requirePrefix(state, prior);
+        guardCloseCandidate(state, custody, request, stage);
+      });
+    },
+    appendCount(request, prior, pair) {
+      return locked((state, custody, rows) => {
+        requirePrefix(state, prior);
+        guardCloseSigning(state, custody, request, "counts");
+        const saved = ledger.change(state, {
+          kind: "append",
+          stage: "counts",
+          request,
+          index: prior.length,
+          response: pair,
+        });
+        // Never issue the next signature on the strength of a write reply.
+        const confirmed = ledger.snapshot();
+        checkClosePrimary(confirmed, authority.snapshot(), rows);
+        requireMatch(sameClose(saved, confirmed) && !!confirmed.counts?.request.equals(request));
+        requirePrefix(confirmed, [...prior, pair]);
+      });
     },
     save(stage, request, response) {
       return locked((state) => {

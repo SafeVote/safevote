@@ -214,7 +214,7 @@ The operator checks the signatures, products and contest coverage before proposi
 
 ## Resume a frozen election
 
-For a [guarded recorder](../recovery.md#connecting-the-recorder-to-the-close-ledger), use `prepareTally` with its original independent ledger. The steps below describe an ordinary recorder.
+For a [guarded recorder](../recovery.md#connecting-the-recorder-to-the-close-ledger), use `prepareTally` with its original independent ledger. It [resumes after each verified contest](../recovery.md#recovering-the-count). The steps below describe an ordinary recorder.
 
 Call `store.finalize(expected, operators, guardians)` with the intended size and
 root. The [coordinator](../../remote/format2/coordinator.ts) freezes that exact

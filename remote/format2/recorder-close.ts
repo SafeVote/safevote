@@ -133,10 +133,14 @@ export function recorderClose(
       guard();
       return result;
     }
-    async function rows(tx: Transaction) {
+    async function loadRows(tx: Transaction) {
       if (!tx.closeRows) throw Error("custody-unsupported");
       const current = await tx.closeRows(binding);
       guard();
+      return current;
+    }
+    async function checkedRows(tx: Transaction) {
+      const current = await loadRows(tx);
       checkClosePrimary(ledger.snapshot(), authority.snapshot(), current);
       return current;
     }
@@ -152,12 +156,12 @@ export function recorderClose(
           await tx.bindClose(binding);
           await boundary(tx);
         }
-        await rows(tx);
+        await checkedRows(tx);
       });
       // A committed primary binding must be observed in a new transaction.
       // Once acknowledged, even explicit provisioning cannot repair a rollback.
       await locked(async (tx) => {
-        await rows(tx);
+        await checkedRows(tx);
         const status = bindingStatus();
         match(status !== "absent");
         if (status === "intent") pin(binding, true);
@@ -172,7 +176,10 @@ export function recorderClose(
       ) {
         return locked(async (tx) => {
           match(bindingStatus() === "acknowledged");
-          const current = await rows(tx);
+          // Only guardedVotingJournal calls this private port. Its synchronous
+          // callback checks these rows against a fresh ledger snapshot before
+          // doing any work. Binding and post-insert reads check independently.
+          const current = await loadRows(tx);
           let queued: { stage: CloseStage; pair: ClosePair } | undefined;
           let active = true;
           const insert = (stage: CloseStage, pair: ClosePair) => {
@@ -195,7 +202,7 @@ export function recorderClose(
             const { stage, pair } = queued;
             await tx.saveClose(binding, stage, pair);
             await boundary(tx);
-            const installed = (await rows(tx))[stage];
+            const installed = (await checkedRows(tx))[stage];
             match(
               !!installed &&
                 installed.request.equals(pair.request) &&

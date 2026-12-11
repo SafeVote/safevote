@@ -5,7 +5,12 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkCount, proposeCount, type SignedRow } from "../../remote/format2/close.ts";
+import {
+  checkCount,
+  checkCountPrefix,
+  proposeCount,
+  type SignedRow,
+} from "../../remote/format2/close.ts";
 import { emptyClosePrimary } from "../../remote/format2/close-custody.ts";
 import {
   guardedVotingJournal,
@@ -36,7 +41,7 @@ let compared = 0;
 const pack = (rows: SignedRow[]) =>
   Buffer.concat(rows.flatMap((row) => [frame(row.entry), frame(row.body)]));
 
-async function replay(name: "race" | "once" | "early" | "release") {
+async function replay(name: "race" | "once" | "early" | "release" | "interrupted") {
   const steps = trace(dir, "guarded-tally", "guardedTally", name + "Test");
   const path = join(dir, name);
   let custody = advanceCustody(intent, { kind: "acknowledge-freeze", head });
@@ -49,13 +54,20 @@ async function replay(name: "race" | "once" | "early" | "release") {
   let dropped = false;
   let statements: readonly Buffer[] = [];
   const candidates: SignedRow[] = [];
-  const rival: SignedRow[] = [];
+  const saved: SignedRow[] = [];
+  let choice = "";
+  let seen = "";
+  const prefix = () => (saved.length === 2 ? choice + "2" : choice);
+  const pairs = () => saved.map((row) => pack([row]));
   let checkpoint: Buffer;
   let closed: Buffer;
   let note: Buffer | undefined;
 
   function compare(event: string, state = ledger.snapshot()) {
-    const batch = rival.length ? "B" : "A";
+    const batch = choice;
+    const compacted = !!state.counts?.response;
+    assert.deepEqual(state.countPrefix, compacted ? [] : pairs());
+    if (compacted) assert.deepEqual(state.counts?.response, pack(saved));
     const stage = state.counts?.acknowledged
       ? "count-witness"
       : state.guardians?.acknowledged
@@ -80,6 +92,9 @@ async function replay(name: "race" | "once" | "early" | "release") {
     }
     assert.deepEqual(
       {
+        choice,
+        seen,
+        prefix: compacted ? "" : prefix(),
         guardians: !!state.guardians?.acknowledged,
         batch: state.counts?.acknowledged ? batch : "",
         intent: slot ? request : "",
@@ -118,6 +133,12 @@ async function replay(name: "race" | "once" | "early" | "release") {
       return result;
     },
   };
+  function resumed() {
+    if (saved.length && !seen) {
+      seen = prefix();
+      compare("verify");
+    }
+  }
   function execute() {
     const dispatch = guardedVotingJournal(store, authority, {
       ...ledger,
@@ -133,25 +154,48 @@ async function replay(name: "race" | "once" | "early" | "release") {
       ...dispatch,
       async read(stage, key) {
         const row = await dispatch.read(stage, key);
-        if (!row) compare("intent");
+        if (!row && !(stage === "counts" && saved.length)) compare("intent");
         return row;
       },
-      async afterSigning(key, stage) {
-        await dispatch.afterSigning(key, stage);
-        if (stage !== "counts" || local !== "first") return;
-        local = "one";
-        compare("received");
+      async beforeSigning(key, stage, prior) {
+        if (stage === "counts") {
+          assert.deepEqual(prior, pairs());
+          resumed();
+        }
+        await dispatch.beforeSigning(key, stage, prior);
+      },
+      async afterSigning(key, stage, prior) {
+        if (stage === "counts") assert.deepEqual(prior, pairs());
+        await dispatch.afterSigning(key, stage, prior);
+      },
+      async appendCount(key, prior, pair) {
+        assert(typeof dispatch.appendCount === "function");
+        assert.deepEqual(prior, pairs());
+        const candidate = item(candidates, saved.length);
+        assert.deepEqual(pair, pack([candidate]));
+        if (name === "race" && !saved.length) {
+          // Commit B at the same ordinal after A passed verification but
+          // before A can append. Both signatures cover the same statement.
+          const statement = item(statements, 0);
+          const rival = await operators.count(statement);
+          assert.notDeepEqual(rival, candidate);
+          assert.deepEqual(await checkCountPrefix(pins, closed, [rival]), frame(statement));
+          await dispatch.appendCount(key, prior, pack([rival]));
+          saved.push(rival);
+          choice = "B";
+          compare("race");
+        }
+        await dispatch.appendCount(key, prior, pair);
+        saved.push(candidate);
+        choice ||= "A";
+        seen = prefix();
+        local = "";
+        compare("append");
+        if (name === "interrupted") throw Error("lost-append");
         if (name === "once") {
           const before = ledger.snapshot();
           custody = advanceCustody(custody, { kind: "fence" });
           compare("stop", before);
-        } else if (name === "race") {
-          // A competing caller completes both rows before our next guard.
-          for (const statement of statements) rival.push(await operators.count(statement));
-          assert.notDeepEqual(rival[0], candidates[0]);
-          checkpoint = await proposeCount(pins, closed, rival);
-          assert.deepEqual(await dispatch.save(stage, key, pack(rival)), pack(rival));
-          compare("race");
         }
       },
       async save(stage, key, bytes) {
@@ -159,8 +203,11 @@ async function replay(name: "race" | "once" | "early" | "release") {
           statements = (await finishSum(pins, closed, bytes)).statements;
           assert.equal(statements.length, 2);
         } else if (stage === "counts") {
-          assert.deepEqual(bytes, pack(candidates));
-          checkpoint = await proposeCount(pins, closed, candidates);
+          resumed();
+          assert.equal(saved.length, 2);
+          assert.deepEqual(bytes, pack(saved));
+          checkpoint = await proposeCount(pins, closed, saved);
+          seen = "";
         } else {
           assert.equal(stage, "count-witness");
           assert.deepEqual(bytes, note);
@@ -174,12 +221,7 @@ async function replay(name: "race" | "once" | "early" | "release") {
       },
       async validated(stage, key, bytes) {
         if (ledger.snapshot()[stage]?.acknowledged) return dispatch.validated(stage, key, bytes);
-        if (!verified) {
-          assert.equal(stage, "counts");
-          assert.deepEqual(bytes, pack(rival));
-          verified = true;
-          compare("verify");
-        }
+        assert(verified);
         await dispatch.validated(stage, key, bytes);
         if (stage === "count-witness") compare("ack");
         else {
@@ -203,7 +245,7 @@ async function replay(name: "race" | "once" | "early" | "release") {
         },
         async witness(bytes) {
           assert.deepEqual(bytes, checkpoint);
-          local = rival.length ? "WB" : "WA";
+          local = "W" + choice;
           compare("call");
           note = Buffer.from(await operators.witness(bytes));
           return note;
@@ -226,14 +268,26 @@ async function replay(name: "race" | "once" | "early" | "release") {
       guardedVotingJournal(store, authority, ledger),
     );
     compare("init");
+    function restart() {
+      ledger.close();
+      ledger = openSqliteCloseCustody(path, pins, authority);
+      local = seen = "";
+      compare("restart");
+    }
+    if (name === "interrupted") {
+      for (const n of [1, 2]) {
+        await assert.rejects(execute(), /lost-append/);
+        assert.equal(candidates.length, n);
+        restart();
+      }
+    }
     if (name === "race" || name === "once") {
       await assert.rejects(execute(), mismatch);
       assert.equal(candidates.length, 1);
       if (name === "race") {
-        ledger.close();
-        ledger = openSqliteCloseCustody(path, pins, authority);
         local = "";
-        compare("restart");
+        compare("refused");
+        restart();
       } else {
         assert.throws(() => ledger.snapshot(), mismatch);
         assert.equal(item(steps, index++)["local"], "second");
@@ -247,8 +301,8 @@ async function replay(name: "race" | "once" | "early" | "release") {
       const result = await execute();
       assert.deepEqual(result.closed, closed);
       assert(note);
-      const rows = rival.length ? rival : candidates;
-      assert.deepEqual(result.tally, await checkCount(pins, closed, note, rows));
+      assert.equal(candidates.length, 2);
+      assert.deepEqual(result.tally, await checkCount(pins, closed, note, saved));
       compare("release");
     }
     assert.equal(index, steps.length);
@@ -257,7 +311,8 @@ async function replay(name: "race" | "once" | "early" | "release") {
   }
 }
 try {
-  for (const name of ["release", "race", "once", "early"] as const) await replay(name);
+  for (const name of ["interrupted", "race", "once", "early", "release"] as const)
+    await replay(name);
   console.log("Compared", compared, "guarded tally states and refused two unsafe transitions.");
 } finally {
   rmSync(dir, { recursive: true, force: true });

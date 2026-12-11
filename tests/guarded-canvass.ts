@@ -56,7 +56,11 @@ function signedBytes(row: SignedRow) {
 
 export const writers: readonly [string, string] = ["sv_canvass_race", "sv_canvass_restore"];
 
-export async function guardedCanvass(backend: string, dir: string, open: Open): Promise<void> {
+export async function guardedCanvass(
+  backend: "SQLite" | "PostgreSQL",
+  dir: string,
+  open: Open,
+): Promise<void> {
   const { pins, history, operators } = await scheduledElection();
   const head = await verifyHead(pins, history);
   const first = await prepareVotingClose(pins, history);
@@ -288,26 +292,31 @@ export async function guardedCanvass(backend: string, dir: string, open: Open): 
     const counting = await session();
     try {
       if (race) {
-        // The later valid batch loses to the batch already witnessed by its peer.
+        // The peer advances the verified prefix while the first signer is
+        // outstanding. Discard the delayed candidate and retry from custody.
         const peer = await session();
         try {
-          const late = await counting.tally({
-            ...blocked,
-            async count(message) {
-              tallyCalls.push("delayed");
-              assert.deepEqual(message, statement);
-              const loser = await operators.count(message);
-              const winner = await peer.tally({ ...blocked, count, witness });
-              assert(signed && tally && winner.tally.equals(tally));
-              assert.notDeepEqual(
-                await proposeCount(pins, source, [loser]),
-                await proposeCount(pins, source, [signed]),
-              );
-              await check(counting, true);
-              return loser;
-            },
-          });
-          assert(tally && late.closed.equals(source) && late.tally.equals(tally));
+          await assert.rejects(
+            counting.tally({
+              ...blocked,
+              async count(message) {
+                tallyCalls.push("delayed");
+                assert.deepEqual(message, statement);
+                const loser = await operators.count(message);
+                const winner = await peer.tally({ ...blocked, count, witness });
+                assert(signed && tally && winner.tally.equals(tally));
+                assert.notDeepEqual(
+                  await proposeCount(pins, source, [loser]),
+                  await proposeCount(pins, source, [signed]),
+                );
+                await check(counting, true);
+                return loser;
+              },
+            }),
+            mismatch,
+          );
+          const retry = await counting.tally();
+          assert(tally && retry.closed.equals(source) && retry.tally.equals(tally));
           assert.deepEqual(tallyCalls, ["delayed", "counts", "count-witness"]);
         } finally {
           await peer.close();
@@ -353,7 +362,11 @@ export async function guardedCanvass(backend: string, dir: string, open: Open): 
         await refuseMissing(pending, "guardians");
         await pending.corruptWrite("count-witness");
         try {
-          await assert.rejects(pending.tally({ ...blocked, witness }), mismatch);
+          // SQLite compares bytes at write time. PostgreSQL reaches the shared
+          // frame check, where the trigger’s single zero byte is an invalid batch.
+          await assert.rejects(pending.tally({ ...blocked, witness }), {
+            message: backend === "SQLite" ? "custody-mismatch" : "invalid-custody",
+          });
         } finally {
           await pending.corruptWrite();
         }

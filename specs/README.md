@@ -29,7 +29,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [close-binding.qnt](close-binding.qnt) | [Binding one close ledger](#binding-one-close-ledger) to a frozen recorder before signing | One writer and two competing ledger identities at the same frozen head. The independent authority survives primary rollback. |
 | [guarded-close.qnt](guarded-close.qnt) | [Choosing a voting close response](#choosing-a-voting-close-response) after an acknowledged freeze | One writer, one signer call at a time and two valid randomized replies. The model stops at the derived canvass request. |
 | [guarded-canvass.qnt](guarded-canvass.qnt) | [Releasing a verified close](#releasing-a-verified-close) after canvass and witness acknowledgment | One election, either voting winner and two valid replies per downstream request. |
-| [guarded-tally.qnt](guarded-tally.qnt) | [Signing a complete count batch](#signing-a-complete-count-batch) and witnessing the tally | One verified close, an external guardian response, two count callbacks and two possible winning batches. |
+| [guarded-tally.qnt](guarded-tally.qnt) | [Signing a complete count batch](#signing-a-complete-count-batch) and witnessing the tally | One verified close, an external guardian response, two ordered count rows and competing signatures for the first. |
 | [primary-loss.qnt](primary-loss.qnt) | Proposed rules for resuming Format 2 voting on a different primary after database loss | The independent fence and complete recovery evidence are assumptions. No implementation or availability claim. |
 | [writer-transfer.qnt](writer-transfer.qnt) | A [Format 2 writer change](../deploy/postgres/transfer.ts) between two logins in one PostgreSQL database | Authentication, signatures and the database lock are abstract. Freeze, the close journal, database rollback and progress are outside the model. |
 | [freeze.qnt](freeze.qnt) | [RecordingStore.freeze](../remote/format2/store.ts), the reservation check in the write transaction and retries across freeze | One coordinator. The verified head is an exact prefix. Storage rollback and publication are outside the model. |
@@ -57,7 +57,7 @@ Each file describes its assumptions. The models include the following failures.
 | closeBinding | A rival ledger can be offered, a writer can lose its transaction or be fenced, and a same-head backup can lack the binding before or after acknowledgment. |
 | guardedClose | A writer can stop after a request, a signature or a write. The primary can lose a row or hold a different valid response. An outage, a fence or a missing freeze can interrupt the signer. |
 | guardedCanvass | A competing response can win while a signer is working. A retry can lose its local verification result or discover an acknowledged row missing from the primary. |
-| guardedTally | A writer can be fenced while a callback is outstanding. Another caller may save both rows before the second call. Restart loses partial work, and rollback can remove an acknowledged row. |
+| guardedTally | A writer can be fenced during a callback. Two callers can sign the same row. A restart can interrupt either append or the replacement of both saved rows by their complete batch. |
 | primaryLoss | The old database disappears after a witnessed head, an unsigned reservation, a commit or a freeze. The retained copy may still describe the previous step. |
 | writerTransfer | A witness can reply after its writer retires, a transfer can present an old or conflicting copy, and a caller can retry a previously committed packet. |
 | freeze | The coordinator may stop or be overtaken by a reservation or commit after inspecting the head. Proposals can finish after freeze. A restart loses the pending head check but keeps the freeze. |
@@ -269,19 +269,21 @@ Run `node specs/check.ts guarded-canvass` for twelve scenarios and simulation, t
 
 ### Signing a complete count batch
 
-A two-contest election needs two signed count rows. If the recorder stops after signing the first row, a retry can ask for that signature again. The [tally model](guarded-tally.qnt) follows the last three stages of [finalization](../remote/format2/finalize.ts) from the verified close to the witnessed tally.
+When a recorder stops between two count signatures, the next caller can reuse the first row. The [tally model](guarded-tally.qnt) follows the last three stages of [finalization](../remote/format2/finalize.ts) from the verified close to the witnessed tally.
 
 1. Save the exact closed record as the guardian request. Verify the external response and acknowledge both copies before using the two statements derived by Lean.
-2. Reserve both statements in order as one request. Recheck the writer and the request before and after each callback. A fence or a competing winner between callbacks stops the second call. Only a complete verified batch can win.
-3. Derive the final checkpoint from that winner. Verify the witness note, copy it to the primary and confirm the committed bytes before acknowledging and releasing the tally.
+2. Reserve both statements in order. Check the writer and the exact saved rows around each signing call. Verify each new row with the earlier rows, then append it to the independent ledger. If a competing caller saves a different signature first, stop and retry from the winning bytes.
+3. Recheck saved rows on restart. With one row saved, sign only the second. With both saved, check full coverage and replace them atomically with their exact concatenation. The primary receives one complete batch.
+4. Derive the checkpoint from the acknowledged batch. Verify the witness note and confirm both copies before releasing the tally.
 
 | Invariants | What the check requires |
 | --- | --- |
-| `eachCall`, `currentReply` | Every callback requires the current writer, exact intent and no winner. Losing an acknowledged predecessor or fencing the writer also blocks a delayed reply. |
-| `wholeBatch`, `exactCheckpoint` | Retain both count rows together. The witness sees the checkpoint for the acknowledged batch, including when a rival wins. |
+| `eachCall`, `currentReply` | Call only the next missing signer under the current intent. Losing an acknowledged predecessor or fencing the writer also blocks a delayed reply. |
+| `prefixPreserved` | The winning first signature survives later appends, restarts and replacement by the complete batch. Only the independent ledger stores partial progress. |
+| `wholeBatch`, `exactCheckpoint` | Both rows must be present before the batch can win. Only that batch determines the witness request. |
 | `checkedWrite`, `finalNote` | Verify stored winners again on retry. The tally requires both copies of the checked final note and an independent acknowledgment. |
 
-Run `node specs/check.ts guarded-tally` for thirteen scenarios and simulation, then `node specs/check.ts verify guarded-tally` for five relations and five [expected violations](#expected-violations). The model fixes the election, freeze, binding and guardian mode. It assumes the independent authority survives rollback and abstracts Lean verification. The writer checks restrict dispatch and acceptance. A signer already running can still finish.
+Run `node specs/check.ts guarded-tally` for sixteen scenarios and simulation, then `node specs/check.ts verify guarded-tally` for six relations and six [expected violations](#expected-violations). The model fixes the election, freeze, binding and guardian mode. It assumes the independent ledger survives rollback and abstracts Lean verification. Signing can repeat if interrupted before the append commits. A signer already running can still finish.
 
 ### Format 2 primary loss
 
@@ -414,7 +416,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-All twenty-four files typecheck. The 193 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 6 for guardian exchange, 4 for recording, 8 for retention, 10 for the voting window, 5 for clock retention, 7 for reservation custody, 12 for guarded freeze, 10 for close binding, 13 for guarded close, 12 for guarded canvass, 13 for guarded tally, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All twenty-four files typecheck. The 196 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 6 for guardian exchange, 4 for recording, 8 for retention, 10 for the voting window, 5 for clock retention, 7 for reservation custody, 12 for guarded freeze, 10 for close binding, 13 for guarded close, 12 for guarded canvass, 16 for guarded tally, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -435,7 +437,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `closeBinding` | `step` | 1000 | 30 | 6 |
 | `guardedClose` | `step` | 1000 | 30 | 7 |
 | `guardedCanvass` | `step` | 1000 | 30 | 6 |
-| `guardedTally` | `step` | 1000 | 40 | 6 |
+| `guardedTally` | `step` | 1000 | 40 | 7 |
 | `primaryLoss` | `step` | 1000 | 20 | 6 |
 | `writerTransfer` | `step` | 1000 | 40 | 6 |
 | `freeze` | `stepFreeze` | 1000 | 40 | 11 |
@@ -491,11 +493,12 @@ Assignment recovery, management, guardian exchange, recording, retention, the vo
 | `guardedCanvass` | `stepCached` | 889 | All except `revalidated` |
 | `guardedCanvass` | `stepSkip` | 839 | All except `currentRows` |
 | `guardedCanvass` | `stepEarly` | 837 | All except `completeClose` |
-| `guardedTally` | `step` | 365 | All 6 |
-| `guardedTally` | `stepOnce` | 375 | All except `eachCall` |
-| `guardedTally` | `stepPartial` | 379 | All except `wholeBatch` |
-| `guardedTally` | `stepStale` | 371 | All except `exactCheckpoint` |
-| `guardedTally` | `stepEarly` | 367 | All except `finalNote` |
+| `guardedTally` | `step` | 425 | All 7 |
+| `guardedTally` | `stepOnce` | 440 | All except `eachCall` |
+| `guardedTally` | `stepOverwrite` | 593 | All except `prefixPreserved` |
+| `guardedTally` | `stepPartial` | 453 | All except `wholeBatch` |
+| `guardedTally` | `stepStale` | 431 | All except `exactCheckpoint` |
+| `guardedTally` | `stepEarly` | 427 | All except `finalNote` |
 | `primaryLoss` | `step` | 44 | All 6 |
 | `primaryLoss` | `stepPrefixOnly` | 48 | `fencedFirst`, `markerRespected` |
 | `writerTransfer` | `step` | 515 | All 6 |
@@ -557,7 +560,8 @@ These are searched for, and the check fails if one is not found.
 | Recheck the exact winner | `stepCached` of guardedCanvass | `lostRace` installs a different winner using the local candidate’s check. `uncheckedRetry` installs a response after restart without checking it again. |
 | Confirm every acknowledged predecessor | `stepSkip` of guardedCanvass | `absentCanvass` sends a witness request after the primary loses its acknowledged canvass row. |
 | Wait for witness acknowledgment | `stepEarly` of guardedCanvass | `prematureClose` releases the verified close after the primary write but before the independent acknowledgment. |
-| Guard both callbacks | `stepOnce` of guardedTally | `fencedCall` dispatches the second callback after a fence. `redundantCall` dispatches it after another complete batch wins. |
+| Guard both callbacks | `stepOnce` of guardedTally | `fencedCall` dispatches the second callback after a fence. `redundantCall` signs the first row again after a restart despite its saved signature. |
+| Compare the exact prior before every append | `stepOverwrite` of guardedTally | `overwritten` lets a delayed caller replace the first signature after its rival has committed. |
 | Validate and retain the whole batch | `stepPartial` of guardedTally | `partialWinner` accepts one row as the winner in a two-contest election. |
 | Derive the final checkpoint from the winning batch | `stepStale` of guardedTally | `losingCheckpoint` sends the witness a checkpoint for batch A after B won. |
 | Confirm the final note before release | `stepEarly` of guardedTally | `earlyTally` releases a tally before the authority acknowledges the note. |
@@ -628,7 +632,7 @@ node specs/check.ts verify handoff stepClone   # one step relation of one model
 ./deploy/test-postgres.sh specs/mbt/handoff.ts
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 77 exhaustive checks and 63 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 78 exhaustive checks and 64 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
 
 One check by hand, from `specs/`:
 
@@ -679,7 +683,7 @@ The [guarded close replay](mbt/guarded-close.ts) compares 125 states across elev
 
 The [canvass replay](mbt/guarded-canvass.ts) compares 43 states across three traces with `prepareClosed`, Lean, a SQLite close ledger and fresh test signatures. In the successful trace, a competing caller wins both rows and the witness note. After a lost witness reply, the replay reopens the ledger and checks the exact verified close against the winning rows and note. Losing an acknowledged canvass row stops a retry. Dropping the final acknowledgment blocks the early release allowed by the weaker model. The primary and frozen reservation are simulated, and callbacks control the races. Run `node specs/mbt/guarded-canvass.ts` to repeat it.
 
-The [tally replay](mbt/guarded-tally.ts) compares 66 states across four traces through `prepareGuardedTally`. It uses Lean, a SQLite ledger and a fresh [two-contest election](../tests/two-contest-fixture.ts) with zero turnout and an external guardian callback. A competing batch wins between count calls. After reopening the ledger, the recorder requests the checkpoint for that winner and returns the matching tally. A fence stops the second count call and a dropped witness acknowledgment blocks release. The primary and frozen reservation are simulated. Run `node specs/mbt/guarded-tally.ts` to repeat it.
+The [tally replay](mbt/guarded-tally.ts) compares 95 states across five traces through `prepareGuardedTally`. It uses Lean, a SQLite ledger and a fresh [two-contest election](../tests/two-contest-fixture.ts) with zero turnout and an external guardian callback. Reopening the ledger after each append still takes just two count calls in total. In a separate race, the stale append fails and the next caller completes the tally using the competing first signature. A fence stops the second call and a dropped witness acknowledgment blocks release. The primary and frozen reservation are simulated. Run `node specs/mbt/guarded-tally.ts` to repeat it.
 
 The [PostgreSQL writer transfer replay](../deploy/postgres/test-transfer-traces.ts) checks the ten states of `pendingSignerTest`. The first writer reserves a ballot and waits for a witness. After transfer the successor refuses a competing credential change and resumes the reserved ballot. The former writer’s witness reply arrives first but cannot commit. Two valid orderings of the signatures distinguish the writers’ replies. The test checks the successor’s commit, retention and exact retry separately.
 

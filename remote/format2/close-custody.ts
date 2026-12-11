@@ -26,6 +26,8 @@ export interface CloseState extends Record<CloseStage, CloseSlot | null> {
   writer: string;
   head: Head;
   serial: number;
+  /** Verified framed pairs retained while the counts request is pending. */
+  countPrefix: Buffer[];
 }
 export interface ClosePair {
   request: Buffer;
@@ -50,6 +52,7 @@ export function emptyClosePrimary(): ClosePrimary {
 }
 export type CloseAction =
   | { kind: "begin"; stage: CloseStage; request: Buffer }
+  | ({ kind: "append"; stage: "counts"; index: number } & ClosePair)
   | ({ kind: "retain" | "acknowledge"; stage: CloseStage } & ClosePair);
 
 // Stage requests include the framed finalization context. A voting reply
@@ -77,14 +80,59 @@ export function responseLimit(stage: CloseStage): number {
   if (stage === "guardians" || stage === "counts") return packetLimit;
   return stage === "close-witness" || stage === "count-witness" ? 1024 * 1024 : votingResponseLimit;
 }
+// Only validate framing here. Lean authenticates the ordered prefix and
+// returns its exact statements before the controller may append a pair.
+function frameEnd(data: Buffer, start: number, limit: number): number {
+  valid(start + 4 <= data.length);
+  const size = data.readUInt32BE(start);
+  const end = start + 4 + size;
+  valid(size > 0 && size <= limit && end <= data.length);
+  return end;
+}
+
+function statementCount(data: Buffer): number {
+  const context = frameEnd(data, 0, 1024);
+  const label = frameEnd(data, context, 6);
+  valid(data.subarray(context + 4, label).equals(Buffer.from("counts")));
+  valid(label + 4 <= 1024 && frameEnd(data, label, packetLimit) === data.length);
+  let count = 0;
+  for (let pos = label + 4; pos < data.length; pos = frameEnd(data, pos, packetLimit)) {
+    valid(++count <= 256);
+  }
+  return count;
+}
+
+function checkPairs(data: Buffer, count: number) {
+  let pos = 0;
+  for (let i = 0; i < count; i++) pos = frameEnd(data, frameEnd(data, pos, 65535), packetLimit);
+  valid(pos === data.length);
+}
+
+function copyPrefix(pairs: Buffer[], counts: CloseSlot | null): Buffer[] {
+  valid(Array.isArray(pairs) && pairs.length <= 256);
+  if (!pairs.length) return [];
+  valid(!!counts && counts.response === null && pairs.length <= statementCount(counts.request));
+  let remaining = packetLimit;
+  const copy: Buffer[] = [];
+  for (const pair of pairs) {
+    valid(Buffer.isBuffer(pair) && pair.length <= remaining);
+    checkPairs(pair, 1);
+    remaining -= pair.length;
+    copy.push(Buffer.from(pair));
+  }
+  return copy;
+}
+
 function request(stage: CloseStage, bytes: Buffer): Buffer {
   const limit = requestLimit(stage);
   valid(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= limit);
+  if (stage === "counts") statementCount(bytes);
   return Buffer.from(bytes);
 }
-function response(stage: CloseStage, bytes: Buffer): Buffer {
+function response(stage: CloseStage, bytes: Buffer, intent: Buffer): Buffer {
   valid(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= responseLimit(stage));
   if (stage === "freeze") valid(bytes[0] === 1);
+  if (stage === "counts") checkPairs(bytes, statementCount(intent));
   return Buffer.from(bytes);
 }
 function slot(stage: CloseStage, value: CloseSlot | null): CloseSlot | null {
@@ -93,7 +141,7 @@ function slot(stage: CloseStage, value: CloseSlot | null): CloseSlot | null {
   valid(!value.acknowledged || value.response !== null);
   return {
     request: request(stage, value.request),
-    response: value.response === null ? null : response(stage, value.response),
+    response: value.response === null ? null : response(stage, value.response, value.request),
     acknowledged: value.acknowledged,
   };
 }
@@ -105,7 +153,7 @@ function phase(value: CloseSlot | null) {
 export function copyClose(state: CloseState): CloseState {
   valid(!!state);
   const { pins, writer, head } = initialCustody(state.pins, state.writer, state.head);
-  const copy: CloseState = { pins, writer, head, serial: 0, ...emptySlots() };
+  const copy: CloseState = { pins, writer, head, serial: 0, countPrefix: [], ...emptySlots() };
   for (const [index, stage] of closeStages.entries()) {
     const saved = slot(stage, state[stage]);
     // Each predecessor needs all three transitions before a successor begins.
@@ -114,6 +162,7 @@ export function copyClose(state: CloseState): CloseState {
     copy.serial += phase(saved);
   }
   valid(state.serial === copy.serial);
+  copy.countPrefix = copyPrefix(state.countPrefix, copy.counts);
   return copy;
 }
 
@@ -121,7 +170,7 @@ export function initialClose(custody: CustodyState): CloseState {
   valid(!!custody);
   const { pins, writer, head } = custody;
   guardFreeze(custody, pins, writer, head, "frozen");
-  return copyClose({ pins, writer, head, serial: 0, ...emptySlots() });
+  return copyClose({ pins, writer, head, serial: 0, countPrefix: [], ...emptySlots() });
 }
 
 function sameSlot(a: CloseSlot | null, b: CloseSlot | null) {
@@ -143,6 +192,8 @@ export function sameClose(a: CloseState, b: CloseState): boolean {
     x.head.size === y.head.size &&
     x.head.root === y.head.root &&
     x.serial === y.serial &&
+    x.countPrefix.length === y.countPrefix.length &&
+    x.countPrefix.every((pair, i) => y.countPrefix[i]?.equals(pair)) &&
     closeStages.every((stage) => sameSlot(x[stage], y[stage]))
   );
 }
@@ -173,7 +224,7 @@ export function copyClosePrimary(primary: ClosePrimary): ClosePrimary {
       valid(!gap && !!row);
       copy[stage] = {
         request: request(stage, row.request),
-        response: response(stage, row.response),
+        response: response(stage, row.response, row.request),
       };
     }
   }
@@ -199,7 +250,7 @@ export function checkClosePrimary(
       match(
         !!saved?.response &&
           saved.request.equals(request(stage, row.request)) &&
-          saved.response.equals(response(stage, row.response)),
+          saved.response.equals(response(stage, row.response, row.request)),
       );
     }
   }
@@ -225,6 +276,7 @@ export function guardCloseSigning(
   stage: CloseStage = "voting",
 ): void {
   match(signingIntent(state, custody, bytes, stage).response === null);
+  if (stage === "counts") match(state.countPrefix.length < statementCount(bytes));
 }
 
 /** An in-flight signer can finish after another reply has already won. */
@@ -249,19 +301,41 @@ export function advanceClose(
   valid(!!action);
   const { kind, stage } = action;
   valid(closeStages.includes(stage));
-  valid(kind === "begin" || kind === "retain" || kind === "acknowledge");
+  valid(kind === "begin" || kind === "append" || kind === "retain" || kind === "acknowledge");
   const bytes = request(stage, action.request);
   const saved = next[stage];
   if (saved) match(saved.request.equals(bytes));
+  if (kind === "append") {
+    valid(stage === "counts" && Number.isSafeInteger(action.index) && action.index >= 0);
+    match(
+      !!saved &&
+        !saved.response &&
+        action.index === next.countPrefix.length &&
+        action.index < statementCount(bytes),
+    );
+    const pair = action.response;
+    const used = next.countPrefix.reduce((n, b) => n + b.length, 0);
+    valid(Buffer.isBuffer(pair) && pair.length <= packetLimit - used);
+    checkPairs(pair, 1);
+    next.countPrefix.push(Buffer.from(pair));
+    return next;
+  }
   if (kind === "begin") {
     if (saved) return next;
     match(next.serial === 3 * closeStages.indexOf(stage));
     next[stage] = { request: bytes, response: null, acknowledged: false };
   } else {
     match(!!saved);
-    const reply = response(stage, action.response);
+    const reply = response(stage, action.response, bytes);
     if (kind === "retain") {
       if (saved.response) return next;
+      if (stage === "counts") {
+        match(
+          next.countPrefix.length === statementCount(bytes) &&
+            Buffer.concat(next.countPrefix).equals(reply),
+        );
+        next.countPrefix = [];
+      }
       saved.response = reply;
     } else {
       match(!!saved.response && saved.response.equals(reply));
