@@ -7,7 +7,7 @@ export const MAX_OPENING_RESPONSE_BYTES: number = 8192;
 export function openingShape(bytes: Uint8Array): { size: number; count: number } {
   const invalid = { size: -1, count: -1 };
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.byteLength < 12 || view.getUint32(0) !== 0x53564f31) return invalid;
+  if (view.byteLength > 16 * 1024 * 1024 || view.byteLength < 12 || view.getUint32(0) !== 0x53564f31) return invalid;
   const count = view.getUint32(4);
   const end = 12 + view.getUint32(8);
   if (count > 128 || end > bytes.byteLength || end < 52 || view.getUint32(12) !== 0x53564131)
@@ -16,13 +16,24 @@ export function openingShape(bytes: Uint8Array): { size: number; count: number }
   let offset = end;
   for (let i = 0; i < count; i++) {
     if (offset + 4 > bytes.byteLength) return invalid;
-    offset += 4 + view.getUint32(offset);
+    const length = view.getUint32(offset);
+    if (length > 1024 * 1024) return invalid;
+    offset += 4 + length;
   }
   if (offset !== bytes.byteLength) return invalid;
   return { size: admissionShape(bytes.subarray(12, end)).size, count };
 }
 
-function report(x: unknown, { size, count }: ReturnType<typeof openingShape>): boolean {
+export interface OpeningReport {
+  readonly root: string;
+  readonly size: number;
+  readonly guardians: readonly number[];
+  readonly threshold: number;
+  readonly quorum: boolean;
+  readonly zeroReports: readonly { readonly position: number; readonly size: number }[];
+}
+
+function report(x: unknown, { size, count }: ReturnType<typeof openingShape>): x is OpeningReport {
   if (!object(x) || Object.keys(x).length !== 6 || !digest(x["root"]) ||
       !within(size, 256) || size === 0 || x["size"] !== size || !within(count, Math.min(128, size)))
     return false;
@@ -44,18 +55,30 @@ function report(x: unknown, { size, count }: ReturnType<typeof openingShape>): b
   return true;
 }
 
-export function openingResponse(value: unknown, shape: ReturnType<typeof openingShape>,
-  status?: number | null): Uint8Array {
+export function parseOpening(value: Uint8Array, shape: ReturnType<typeof openingShape>): OpeningReport | string {
   if (value instanceof Uint8Array && value.length > 0 && value.length <= MAX_OPENING_RESPONSE_BYTES) {
     try {
       const text = new TextDecoder("utf-8", { fatal: true }).decode(value);
-      if ((status === undefined || status === 1) && /^refuse [a-z][a-z0-9.-]{0,127}$/.test(text))
-        return value;
-      if ((status === undefined || status === 0) && !/[\r\n]/.test(text) && report(JSON.parse(text), shape))
-        return value;
+      if (/^refuse [a-z][a-z0-9.-]{0,127}$/.test(text)) return text.slice(7);
+      const parsed: unknown = JSON.parse(text);
+      if (!/[\r\n]/.test(text) && report(parsed, shape)) {
+        Object.freeze(parsed.guardians);
+        for (const row of parsed.zeroReports) Object.freeze(row);
+        Object.freeze(parsed.zeroReports);
+        return Object.freeze(parsed);
+      }
     } catch {
-      // Both invalid UTF-8 and invalid JSON are transport failures.
+      // Do not echo untrusted reply text to the caller.
     }
+  }
+  throw Error("invalid-opening-response");
+}
+
+export function openingResponse(value: unknown, shape: ReturnType<typeof openingShape>,
+  status?: number | null): Uint8Array {
+  if (value instanceof Uint8Array) {
+    const parsed = parseOpening(value, shape);
+    if (status === undefined || status === (typeof parsed === "string" ? 1 : 0)) return value;
   }
   throw Error("invalid-opening-response");
 }

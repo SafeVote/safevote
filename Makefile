@@ -450,6 +450,7 @@ help:
 	  'make wasm-practice  Build the offline interactive Format 2 practice ballot' \
 	  'make format2-recording-test  Record, replace and recount votes in both browsers' \
 	  'make wasm-draft-device  Build the offline Format 2 private session test' \
+	  'make wasm-opening opening-examples  Check signed opening evidence offline' \
 	  'make wasm-compare  Build a standalone offline Format 2 record comparison page' \
 	  'make wasm-compare-benchmark  Measure worker cancellation, retry and Wasm memory' \
 	  'make wasm-tally-device  Build an offline signed format 2 test for a phone' \
@@ -734,6 +735,18 @@ wasm-test: wasm build integrity-test browser-install
 	done
 
 # Standalone public record verifier. No route in the running voter app.
+.PHONY: wasm-opening wasm-opening-test opening-examples
+opening-examples:
+	node scripts/opening-examples.ts
+
+wasm-opening: build/wasm/format2.wasm node_modules/.safevote-stamp
+	node ui/opening/build.ts
+
+wasm-opening-test: wasm-opening browser-install
+	node ui/opening/test-session.ts
+	SV_A11Y=1 SV_ENGINE=chromium node ui/opening/test-browser.ts
+	SV_A11Y=1 SV_ENGINE=webkit node ui/opening/test-browser.ts
+
 .PHONY: wasm-compare wasm-compare-test wasm-compare-benchmark
 wasm-compare: build/wasm/format2.wasm node_modules/.safevote-stamp
 	node ui/compare/build.ts

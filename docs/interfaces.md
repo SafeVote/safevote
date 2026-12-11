@@ -34,6 +34,8 @@ The [operator terminal](../scripts/dev/role-terminal.ts) parses commands, presen
 
 The [hosted Format 2 voter](../ui/format2-voter/README.md) keeps the current screen and choices in plain data. The voter pastes the separately supplied SHA-256 code before selecting the assignment file. The view passes both to `open(file, expected)` and clears the field. The session checks for exactly 64 lowercase hexadecimal digits. The [file reader](../ui/format2-voter/assignment.ts) hashes the complete file with Web Crypto and decodes the same bytes only if the code matches. The assignment code, file contents, retry key and pending packet stay out of the session’s display state. The session provides the request and receipt only to the download port.
 
+The [offline opening checker](../ui/opening/README.md) runs from a single HTML file. The [host](../ui/opening/host.tsx) reads the selected file locally and runs the public Lean verifier in a new worker. The [session](../ui/opening/session.ts) requires an explicit mode and two independent codes, clears the result on edits and ignores cancelled replies. The [view](../ui/opening/view.tsx) receives the file reference and checked display fields. The evidence bytes stay out of display state. Run `make wasm-opening-test` for the session and both browser engines.
+
 The [offline receipt checker](../ui/receipt/README.md) accepts two trusted codes, a saved receipt and an SVT1 record. It shares the bounded file reader with the comparison tool. Only the public Lean verifier enters its worker.
 
 The separate [offline comparison tool](../ui/compare/README.md) also follows this division. It ships as one file and uses an explicit English catalogue to avoid reading site storage.

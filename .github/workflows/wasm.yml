@@ -36,6 +36,8 @@ on:
       - ui/web/fonts/**
       - ui/components/**
       - ui/compare/**
+      - ui/opening/**
+      - scripts/opening-examples.ts
       - ui/receipt/**
       - examples/sv2/rehearsal/**
       - ui/draft/**
@@ -113,6 +115,8 @@ jobs:
         run: make wasm-draft-device-test wasm-practice-test
       - name: Record fresh ballots and verify both trackers offline
         run: make format2-recording-run
+      - name: Check guardian statements and zero reports offline
+        run: make wasm-opening-test
       - name: Compare signed public records offline
         run: make wasm-compare-test
       - name: Exercise the signed tally device page and profile a Format 2 recount

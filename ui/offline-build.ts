@@ -14,7 +14,7 @@ function font(file: string, family: string, weight: string): string {
 const hash = (text: string) => createHash("sha256").update(text).digest("base64");
 
 interface OfflinePage {
-  page: "draft" | "compare" | "receipt";
+  page: "draft" | "compare" | "receipt" | "opening";
   module: "draft" | "format2";
   required: readonly string[];
   title: string;
@@ -22,7 +22,7 @@ interface OfflinePage {
   constants?: Record<string, string>;
 }
 
-// Package only trusted build-time inputs. Both pages must run from disk
+// Package only trusted build-time inputs. All pages must run from disk
 // with the same restrictive policy, bundled fonts and dependency notices.
 export async function buildOffline({
   page,

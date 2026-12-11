@@ -1,0 +1,189 @@
+@layer components {
+  .opening-width {
+    width: min(var(--page-width), 92%);
+    margin-inline: auto;
+  }
+  main.opening-width {
+    padding-block: clamp(1.5rem, 4vw, 3rem) 3rem;
+  }
+  .opening-intro {
+    display: grid;
+    gap: 0.55rem;
+    margin-bottom: 1.5rem;
+  }
+  .opening-intro p:first-child {
+    color: var(--color-primary);
+    font-size: var(--text-xs);
+    font-weight: var(--font-weight-bold);
+    letter-spacing: var(--tracking-caps);
+    text-transform: uppercase;
+  }
+  .opening-intro h1 {
+    font-size: clamp(2.1rem, 5vw, 3.4rem);
+  }
+  .opening-intro p:last-child {
+    max-width: 42rem;
+    font-size: var(--text-lg);
+  }
+  .opening-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    gap: 1rem;
+  }
+  .opening-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+  .opening-width h2 {
+    font-size: var(--text-2xl);
+  }
+  .opening-width h3 {
+    font-size: var(--text-lg);
+    margin-bottom: 0.4rem;
+  }
+  .opening-group h2 + p {
+    margin-top: -0.5rem;
+  }
+  .opening-group label {
+    display: grid;
+    min-width: 0;
+    gap: 0.35rem;
+    font-weight: var(--font-weight-semibold);
+  }
+  .opening-group input,
+  .opening-group select {
+    font-weight: var(--font-weight-normal);
+  }
+  .opening-group select {
+    min-height: var(--control-height);
+    width: 100%;
+    min-width: 0;
+    padding-inline: 0.5rem;
+    color: var(--color-foreground);
+    background: var(--color-background);
+    border: 1px solid var(--color-input);
+    border-radius: var(--radius-lg);
+  }
+  .opening-group select[aria-invalid="true"] {
+    border: 2px solid var(--color-destructive);
+  }
+  .opening-group label + .opening-note {
+    margin-top: -0.55rem;
+  }
+  .opening-note,
+  .opening-actions output {
+    font-size: var(--text-sm);
+    color: var(--color-muted-foreground);
+  }
+  .opening-guide {
+    margin-top: auto;
+    padding: 1rem;
+    border-radius: var(--radius-lg);
+    background: var(--color-secondary);
+    color: var(--color-secondary-foreground);
+    font-size: var(--text-sm);
+  }
+  .opening-guide h3 {
+    font-size: var(--text-base);
+  }
+  .opening-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    margin-block: 1.25rem;
+  }
+  .opening-result {
+    display: grid;
+    gap: 0.65rem;
+    overflow-wrap: anywhere;
+    padding: var(--panel-padding);
+    border-inline-start: 0.3rem solid var(--color-destructive);
+    border-radius: var(--radius-lg);
+    background: var(--color-card);
+  }
+  .opening-result[data-status="verified"] {
+    border-color: var(--color-primary);
+    gap: 1.25rem;
+  }
+  .opening-result dl,
+  .opening-result dd,
+  .opening-result ul {
+    margin: 0;
+  }
+  .opening-result ul {
+    padding-inline-start: 1.2rem;
+  }
+  .opening-result li + li,
+  .opening-result .opening-grid .opening-note {
+    margin-top: 0.65rem;
+  }
+  .opening-facts > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.25rem 0.75rem;
+    border-bottom: 1px solid var(--color-border);
+    padding-block: 0.35rem;
+  }
+  .opening-facts dd,
+  .opening-checkpoint dt {
+    font-weight: var(--font-weight-semibold);
+  }
+  .opening-facts [data-quorum] {
+    padding-inline: 0.45rem;
+    border-radius: var(--radius-sm);
+    color: var(--color-secondary-foreground);
+    background: var(--color-secondary);
+  }
+  .opening-facts [data-quorum="false"] {
+    color: var(--color-warning-ink);
+    background: var(--color-warning-surface);
+  }
+  .opening-checkpoint {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 1rem;
+    gap: 0.75rem 1.5rem;
+    font-size: var(--text-sm);
+    border-radius: var(--radius-lg);
+    background: var(--color-muted);
+  }
+  .opening-checkpoint > div:last-child {
+    flex: 1 1 24rem;
+    min-width: 0;
+  }
+  .opening-checkpoint code {
+    font-size: var(--text-xs);
+  }
+  @media (min-width: 56rem) and (max-height: 52rem) {
+    main.opening-width {
+      padding-block: 1.25rem;
+    }
+    .opening-intro {
+      gap: 0.3rem;
+      margin-bottom: 1rem;
+    }
+    .opening-intro h1 {
+      font-size: var(--text-4xl);
+    }
+    .opening-intro p:last-child {
+      max-width: none;
+    }
+    .opening-group {
+      --panel-padding: 1.25rem;
+      gap: 0.7rem;
+    }
+    .opening-actions {
+      margin-block: 1rem;
+    }
+  }
+  @media (max-width: 40rem) {
+    header .opening-width {
+      padding-bottom: 0.65rem;
+      row-gap: 0.5rem;
+    }
+  }
+}

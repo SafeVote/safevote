@@ -41,6 +41,12 @@ xcrun simctl launch booted org.safevote.practice
 
 Both the SwiftUI and Kotlin builds run `make wasm-practice`. They bundle the page as `web/index.html` on Apple platforms and `assets/index.html` on Android. Lean runs in a WebAssembly worker inside the page. The native apps display it in a WebView without a native voting bridge.
 
+## Check opening evidence
+
+The [offline opening checker](opening/README.md) shows which guardians proved they held their shares and which entries the canvass team certified as ballot-free.
+
+Run `make wasm-opening opening-examples` and open `build/wasm/opening.html`. Choose test mode and use the two codes and sample files in the folder printed by the command. The fourth file is deliberately incomplete. The checker should refuse it.
+
 ## Check a change
 
 On each native device, try editing an answer, handling a correction and accepting a new key. Switch away during review and check that the session clears. Test keyboard and screen reader navigation, visible focus, status announcements and reflow at 320 pixels. Each state should be clear from the text alone.
@@ -48,6 +54,7 @@ On each native device, try editing an answer, handling a correction and acceptin
 | Command | What it checks |
 | --- | --- |
 | `make wasm-practice-test` | Practice sessions and offline journeys in Chromium and WebKit |
+| `make wasm-opening-test` | Opening checks in the session and offline in Chromium and WebKit |
 | `make screens-test` | Shared components, practice screens and [hosted voter screens](storybook/stories/voter/ballot.stories.tsx) |
 | `make ui-test` | Hosted voter sessions, transport and asset integrity |
 
