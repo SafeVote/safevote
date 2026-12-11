@@ -2,19 +2,20 @@
 // observes committed slots with the same tenant permissions as the writers.
 import type { RecordingStore } from "../../remote/format2/coordinator.ts";
 import type { Slot } from "../../remote/format2/persistence.ts";
-import { replayRevisionRival } from "../../specs/mbt/revision-rival-runner.ts";
+import { replayRevisionRival, rivalCases } from "../../specs/mbt/revision-rival-runner.ts";
 import { openPostgresRecordingStore } from "./format2.ts";
 import { connect, install } from "./transfer-fixture.ts";
 
 const owner = connect("sv_owner");
-const role = "sv_revision_rival";
+const tenant = (id: string) => `sv_revision_rival_${id}`;
 try {
-  await install(owner, role);
+  await install(owner, ...rivalCases.map(({ id }) => tenant(id)));
 } finally {
   await owner.end();
 }
 
-await replayRevisionRival("PostgreSQL", async (pins, initial) => {
+await replayRevisionRival("PostgreSQL", async (pins, initial, id) => {
+  const role = tenant(id);
   const reader = connect(role);
   const writers: ReturnType<typeof connect>[] = [];
   const stores: RecordingStore[] = [];

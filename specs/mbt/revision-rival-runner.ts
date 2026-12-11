@@ -1,4 +1,4 @@
-// A directed recording trace shared by SQLite and PostgreSQL. Two valid
+// Directed recording traces shared by SQLite and PostgreSQL. Two valid
 // signed submissions compete for the same handle and revision. The only
 // public status observation here is an admission report over witnessed bytes.
 import assert from "node:assert/strict";
@@ -106,14 +106,21 @@ function unexpected(): never {
   throw Error("unexpected witness");
 }
 
-export async function replayRevisionRival(
-  backend: string,
-  open: (pins: Pins, initial: Buffer) => Promise<RevisionRivalDriver>,
-): Promise<void> {
+const schedules = ["held", "resumed", "interrupted"] as const;
+type Schedule = (typeof schedules)[number];
+export const rivalCases: readonly { id: string; schedule: Schedule; winner: "a" | "b" }[] =
+  schedules.flatMap((schedule) => [
+    { id: `a_${schedule}`, schedule, winner: "a" as const },
+    { id: `b_${schedule}`, schedule, winner: "b" as const },
+  ]);
+
+type Open = (pins: Pins, initial: Buffer, id: string) => Promise<RevisionRivalDriver>;
+
+export async function replayRevisionRival(backend: string, open: Open): Promise<void> {
   const { pins, initial, oldTracker, a, b } = fixture();
   const prior = { ...(await verifyHead(pins, initial)), history: initial };
   assert.equal(prior.size, 9);
-  const prepared = await propose(pins, initial, a.submission);
+
   const [left, right] = await Promise.all(
     [a, b].map((s) => checkRecording(pins, initial, s.submission, s.note)),
   );
@@ -126,13 +133,42 @@ export async function replayRevisionRival(
     assert.equal(record.position, 9);
     assert.equal(record.tracker, submission.tracker);
   }
-  assert.equal(prepared.root, prior.root);
   assert.notEqual(left.root, right.root);
   assert.notEqual(left.tracker, right.tracker);
+  const options = {
+    a: { ...a, checked: left, prepared: await propose(pins, initial, a.submission) },
+    b: { ...b, checked: right, prepared: await propose(pins, initial, b.submission) },
+  };
+  for (const { id, schedule, winner } of rivalCases) {
+    const chosen = options[winner];
+    assert.equal(chosen.prepared.root, prior.root);
+    const other = winner === "a" ? b : a;
+    const driver = await open(pins, initial, id);
+    try {
+      await replay(driver, schedule, pins, prior, oldTracker, chosen, other.submission);
+      console.log(backend, id, "kept one signed revision and replayed its exact receipt.");
+    } finally {
+      await driver.close();
+    }
+  }
+}
+
+async function replay(
+  driver: RevisionRivalDriver,
+  schedule: Schedule,
+  pins: Pins,
+  prior: Awaited<ReturnType<typeof verifyHead>> & { history: Buffer },
+  oldTracker: string,
+  chosen: ReturnType<typeof fixture>["a"] & {
+    checked: Awaited<ReturnType<typeof checkRecording>>;
+    prepared: Awaited<ReturnType<typeof propose>>;
+  },
+  rival: Buffer,
+) {
+  const { checked, prepared } = chosen;
   const earlier = [[7, 1, oldTracker]];
-  const withWinner = [...earlier, [9, 2, a.tracker]];
-  const winnerHead = { size: 10, root: left.root, history: left.history };
-  const driver = await open(pins, initial);
+  const withWinner = [...earlier, [9, 2, chosen.tracker]];
+  const winnerHead = { size: 10, root: checked.root, history: checked.history };
   const { first, second } = driver;
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
@@ -142,58 +178,74 @@ export async function replayRevisionRival(
     assert.equal(rows.length, 1);
     const row = item(rows, 0);
     assert.equal(row.position, prior.size);
-    assert(a.submission.equals(row.payload));
+    assert(chosen.submission.equals(row.payload));
     assert.equal(row.credential.byteLength, 0);
     if (note === null) assert.equal(row.note, null);
     else assert(row.note && note.equals(row.note));
   }
-  try {
-    assert.deepEqual(await driver.slots(), []);
-    assert.deepEqual(await second.head(), prior);
-    assert.deepEqual(visible(pins, prior), earlier);
-    const work = first.record(prior, a.submission, async (text) => {
-      assert.deepEqual(text, prepared.checkpoint);
-      assert.equal(++calls, 1);
-      entered.resolve();
-      await release.promise;
-      return a.note;
-    });
-    try {
-      await Promise.race([
-        entered.promise,
-        work.then(() => {
-          throw Error("record returned before witness");
-        }),
-      ]);
-      await slots(null);
-      const pending = await second.head();
-      assert.deepEqual(pending, prior);
-      assert.deepEqual(visible(pins, pending), earlier);
-      await assert.rejects(second.record(prior, b.submission, unexpected), {
-        message: "recording-pending",
-      });
-    } finally {
-      release.resolve();
-      assert.deepEqual(await work, left);
-    }
-    await slots(a.note);
-    assert.deepEqual(await second.head(), winnerHead);
-    assert.deepEqual(visible(pins, winnerHead), withWinner);
-    await assert.rejects(second.record(prior, b.submission, unexpected), { message: "stale-head" });
-    await assert.rejects(second.record(winnerHead, b.submission, unexpected), {
-      message: "ballot.revision",
-    });
-    const reopened = await driver.reopen();
-    assert.deepEqual(await reopened.record(prior, a.submission, unexpected), left);
-    assert.deepEqual(await reopened.state(), { ...winnerHead, frozen: false });
-    assert.equal(await reopened.resume(unexpected), undefined);
-    await slots(a.note);
-    assert.equal(calls, 1);
-    console.log(
-      backend,
-      "kept the first signed revision and returned its exact receipt after restart.",
-    );
-  } finally {
-    await driver.close();
+  function recover(text: Buffer) {
+    assert.deepEqual(text, prepared.checkpoint);
+    assert.equal(++calls, 2);
+    return Promise.resolve(chosen.note);
   }
+  let observer = second;
+  assert.deepEqual(await driver.slots(), []);
+  assert.deepEqual(await second.head(), prior);
+  assert.deepEqual(visible(pins, prior), earlier);
+  const work = first.record(prior, chosen.submission, async (text) => {
+    assert.deepEqual(text, prepared.checkpoint);
+    assert.equal(++calls, 1);
+    entered.resolve();
+    await release.promise;
+    if (schedule === "interrupted") throw Error("witness-interrupted");
+    return chosen.note;
+  });
+  try {
+    await Promise.race([
+      entered.promise,
+      work.then(() => {
+        throw Error("record returned before witness");
+      }),
+    ]);
+    await slots(null);
+    const pending = await second.head();
+    assert.deepEqual(pending, prior);
+    assert.deepEqual(visible(pins, pending), earlier);
+    await assert.rejects(second.record(prior, rival, unexpected), { message: "recording-pending" });
+    if (schedule === "resumed") {
+      // Finish on a second connection before the original response arrives.
+      assert.deepEqual(await second.resume(recover), checked);
+      await slots(chosen.note);
+      assert.deepEqual(await second.head(), winnerHead);
+    }
+  } finally {
+    release.resolve();
+    if (schedule === "interrupted") {
+      await assert.rejects(work, { message: "witness-interrupted" });
+    } else {
+      assert.deepEqual(await work, checked);
+    }
+  }
+  if (schedule === "interrupted") {
+    observer = await driver.reopen();
+    await slots(null);
+    assert.deepEqual(await observer.head(), prior);
+    await assert.rejects(observer.record(prior, rival, unexpected), {
+      message: "recording-pending",
+    });
+    assert.deepEqual(await observer.resume(recover), checked);
+  }
+  await slots(chosen.note);
+  assert.deepEqual(await observer.head(), winnerHead);
+  assert.deepEqual(visible(pins, winnerHead), withWinner);
+  await assert.rejects(observer.record(prior, rival, unexpected), { message: "stale-head" });
+  await assert.rejects(observer.record(winnerHead, rival, unexpected), {
+    message: "ballot.revision",
+  });
+  const reopened = await driver.reopen();
+  assert.deepEqual(await reopened.record(prior, chosen.submission, unexpected), checked);
+  assert.deepEqual(await reopened.state(), { ...winnerHead, frozen: false });
+  assert.equal(await reopened.resume(unexpected), undefined);
+  await slots(chosen.note);
+  assert.equal(calls, schedule === "held" ? 1 : 2);
 }

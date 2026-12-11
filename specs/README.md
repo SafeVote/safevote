@@ -966,7 +966,17 @@ A lost reply closes and reopens one connection, leaving the other caller's grant
 
 [mbt/recording.ts](mbt/recording.ts) asks Quint for the eleven states of `concurrentRetryTest`. Two connections to the real SQLite store pause at the signing callback. A third connection inspects the pending and committed bytes. Lean checks two valid line orders of the same signed note. Releasing the workers in model commit order must give the first committed history to both and to a stale-head retry. The test observes transaction boundaries and checks both signatures separately, without instrumenting the verifier. This is one concrete trace, not all 5,243 model states.
 
-The [Format 2 rival-revision test](mbt/revision-rival-runner.ts) runs one directed sequence on [SQLite](../tests/test_revision_rival.ts) and [PostgreSQL](../deploy/postgres/test-revision-rival.ts). Two valid ballots have the same handle, credential and revision 2, but different trackers. While the first ballot awaits its witness, the public history contains only the earlier revision 1. The rival receives `recording-pending`. After commit the public history contains the winning tracker. The rival receives `stale-head` at the old head and `ballot.revision` at the new one. Reopening and retrying the winner returns the original witnessed response with one stored addition and one witness call in total. These observations concern admission. The [receipt tests](../tests/format2-receipt-cases.ts) check final disposition at tally.
+The [Format 2 rival-revision test](mbt/revision-rival-runner.ts) runs six directed schedules on [SQLite](../tests/test_revision_rival.ts) and [PostgreSQL](../deploy/postgres/test-revision-rival.ts). Two valid signed ballots use the same handle, credential and revision 2 with different trackers. Each ballot takes the first reservation in a fresh database or tenant. A separate reader checks the stored request and note. Lean checks which trackers appear in the witnessed history.
+
+| Witness schedule | What the test checks |
+| --- | --- |
+| Hold the first response | The rival gets `recording-pending` and readers see only revision 1 until the witness replies. |
+| Finish on the other connection | The second connection resumes the original request while its response is delayed. The late reply returns the same result and adds no slot. |
+| Interrupt and reopen | Both writer connections close after the witness call fails. The reserved bytes survive, the rival still gets `recording-pending` and resumption requests exactly the original checkpoint. |
+
+After commit the rival receives `stale-head` at the old head and `ballot.revision` at the new one. Reopening and retrying the winner always returns the exact response without calling the witness again. The latter two schedules ask twice for the same checkpoint and replay a fixed signature. They exercise the ordinary recording store. A supervised signer with an uncertain key operation follows the [separate recovery procedure](../docs/recovery.md#resume-an-admission-signature).
+
+These observations concern admission. The [receipt tests](../tests/format2-receipt-cases.ts) check final disposition at tally.
 
 The [retention replay](mbt/retention-runner.ts) compares four traces, 27 states per backend, against [SQLite](mbt/retention.ts) and [PostgreSQL](../deploy/postgres/test-retention-traces.ts). Each uses a separate SQLite file for retained history and the freeze marker. Each PostgreSQL trace gets its own writer login. The replay steps inspect both stores directly so a service read cannot repair a missed update before the comparison.
 
