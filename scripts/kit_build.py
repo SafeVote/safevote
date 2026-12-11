@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import platform
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -45,6 +46,32 @@ def native_inputs(prefix: Path) -> kit_manifest.NativeInputs:
     runtime = kit_manifest.hash_file(prefix / "lib/lean" / f"libleanshared.{suffix}")
     clang = subprocess.check_output([prefix / "bin/clang", "--version"], text=True)
     return kit_manifest.NativeInputs(clang.strip().partition("\n")[0], runtime)
+
+
+def wasm_inputs(root: Path) -> dict[str, tuple]:
+    """Snapshot the unpacked SDK and both source trees, including ignored files."""
+    if not stat.S_ISDIR(root.lstat().st_mode):
+        raise ValueError("expected a prepared Wasm directory")
+    entries = {}
+    pending = [root]
+    while pending:
+        for path in pending.pop().iterdir():
+            name = path.relative_to(root).as_posix()
+            # git status can refresh the index. Only exclude the administrative
+            # directories of our two checkouts, never a similarly named SDK path.
+            if name in ("lean4/.git", "lean-vir/.git"):
+                continue
+            mode = path.lstat().st_mode
+            if stat.S_ISDIR(mode):
+                entries[name] = ("directory",)
+                pending.append(path)
+            elif stat.S_ISLNK(mode):
+                entries[name] = ("link", os.readlink(path))
+            elif stat.S_ISREG(mode):
+                entries[name] = ("file", mode & 0o111, kit_manifest.hash_file(path))
+            else:
+                raise ValueError(f"unexpected prepared Wasm input: {name}")
+    return entries
 
 
 def private_hashes(folder: Path, names) -> dict[str, str]:
@@ -113,7 +140,10 @@ def build(kit: Path, digest: str, output: Path, checks: bool, second: bool, *,
     tools = kit_toolchain.prepare(source, kit, output)
     os.environ.update(tools)
     native = native_inputs(Path(tools["LAKE"]).parent.parent)
-    for component in (kit_npm, kit_wasm, kit_android, kit_veil):
+    os.environ.update(kit_npm.prepare(source, kit, output))
+    os.environ.update(kit_wasm.prepare(source, kit, output))
+    wasm = wasm_inputs(output / "wasm")
+    for component in (kit_android, kit_veil):
         os.environ.update(component.prepare(source, kit, output))
     # Keep Lake's download adapter and widget policy out of the core environment.
     model_env = kit_veil_downloads.prepare(source, kit, output)
@@ -135,6 +165,8 @@ def build(kit: Path, digest: str, output: Path, checks: bool, second: bool, *,
         private = check_private(source, kit)
         if manifest.read_bytes() != ordinary:
             raise ValueError("release manifest changed during private HACL* check")
+    if wasm_inputs(output / "wasm") != wasm:
+        raise ValueError("prepared Wasm inputs changed during build")
     if kit_source.verify(output, kit, built=source) != commit:
         raise ValueError("source commit changed during build")
     kit_manifest.verify(source, kit, manifest.read_bytes(), commit, built=source, native=native)

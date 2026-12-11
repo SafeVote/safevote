@@ -19,6 +19,11 @@ worker = cli.kit_build
 COMMIT = "ab" * 32
 
 
+def stage_wasm(source, kit, work):
+    (work / "wasm").mkdir()
+    return {}
+
+
 class KitCliTests(unittest.TestCase):
     def setUp(self):
         self.stack = ExitStack()
@@ -269,6 +274,12 @@ class KitCliTests(unittest.TestCase):
             self.assertFalse((self.output / "manifest.json").exists())
 
     def test_build_rejects_an_edit_left_by_make(self):
+        self.reject_edited_build("source/Makefile", "Changed tracked build input: Makefile")
+
+    def test_build_rejects_an_extra_wasm_input_before_accepting_manifest(self):
+        self.reject_edited_build("wasm/extra.h", "prepared Wasm inputs changed")
+
+    def reject_edited_build(self, path, reason):
         # Use a real, tiny Git archive. Only replace the external build and tool inputs.
         repo = self.root / "checkout"
         repo.mkdir()
@@ -289,16 +300,17 @@ class KitCliTests(unittest.TestCase):
             enter(patch.object(component, "verify"))
             enter(patch.object(component, "prepare", return_value={}))
 
+        cli.kit_wasm.prepare.side_effect = stage_wasm
         cli.kit_toolchain.prepare.return_value = {"LAKE": str(self.output / "lean/bin/lake")}
         enter(patch.object(worker, "native_inputs"))
 
         def edit(command, *, cwd, check):
             self.assertEqual(command[0], "make")
-            (cwd / "Makefile").write_text("edited:\n")
+            (self.output / path).write_text("edited:\n")
 
         enter(patch.object(subprocess, "run", side_effect=edit))
         validate = enter(patch.object(worker.kit_manifest, "verify"))
-        with self.assertRaisesRegex(ValueError, "Changed tracked build input: Makefile"):
+        with self.assertRaisesRegex(ValueError, reason):
             worker.build(self.kit, pin, self.output, False, False)
         validate.assert_not_called()
 
@@ -341,6 +353,7 @@ class KitCliTests(unittest.TestCase):
             enter(patch.object(component, "verify"))
             enter(patch.object(component, "prepare", return_value={"FIRST_BUILD_ONLY": "set"}))
 
+        cli.kit_wasm.prepare.side_effect = stage_wasm
         cli.kit_toolchain.prepare.side_effect = lambda root, kit, work: {"LAKE": str(work / "lean/bin/lake")}
         cli.kit_veil_downloads.prepare.return_value = {"CURL": "pinned-adapter"}
         cli.kit_widgets.prepare.return_value = {"npm_config_cache": "model-cache"}

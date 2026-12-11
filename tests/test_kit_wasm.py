@@ -15,6 +15,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import kit_build
 import kit_wasm
 
 
@@ -142,6 +143,42 @@ class WasmTests(unittest.TestCase):
         self.assertEqual(self.retained_sysroot.read_bytes(), self.sysroot_bytes)
         self.assertEqual(Path(paths["HACL"]), self.packed)
         self.assertEqual(self.packed.read_bytes(), self.hacl_bytes)
+
+    def test_prepared_inputs_include_ignored_files_and_exact_links(self):
+        kit_wasm.acquire(self.root, self.kit)
+        paths = kit_wasm.prepare(self.root, self.kit, self.work)
+        root = self.work / "wasm"
+        lean, vir = Path(paths["LEAN4_SRC"]), Path(paths["LEAN_VIR_SRC"])
+        tool = Path(paths["WASI_SDK_PATH"]) / "bin/llvm-objdump"
+        (lean / ".git/info").mkdir(exist_ok=True)
+        (lean / ".git/info/exclude").write_text("extra.h\n")
+        before = kit_build.wasm_inputs(root)
+        extra = lean / "extra.h"
+        extra.touch()
+        self.assertFalse(git(lean, "status", "--porcelain"))
+        self.assertNotEqual(kit_build.wasm_inputs(root), before)
+        extra.unlink()
+        self.assertEqual(kit_build.wasm_inputs(root), before)
+
+        # The same bytes at the end of a different link must still fail.
+        link = vir / "link"
+        link.unlink()
+        link.symlink_to("./source")
+        self.assertNotEqual(kit_build.wasm_inputs(root), before)
+        link.unlink()
+        link.symlink_to("source")
+        mode = tool.stat().st_mode
+        tool.chmod(0o600)
+        self.assertNotEqual(kit_build.wasm_inputs(root), before)
+        tool.chmod(mode)
+        self.assertEqual(kit_build.wasm_inputs(root), before)
+        tool.write_bytes(b"SDK edit")
+        self.assertNotEqual(kit_build.wasm_inputs(root), before)
+        tool.unlink()
+        self.assertNotEqual(kit_build.wasm_inputs(root), before)
+        os.mkfifo(tool)
+        with self.assertRaisesRegex(ValueError, "unexpected prepared Wasm input"):
+            kit_build.wasm_inputs(root)
 
     def test_fetch_pinned_sysroot_and_hacl(self):
         run = subprocess.run

@@ -152,7 +152,7 @@ class ReleaseManifestTests(unittest.TestCase):
         for change, reason in (("manifest", "manifest changed"), ("default", "SHA-256 mismatch"),
                                ("private", "changed during checks"), ("runtime", "copy differs"),
                                ("notice", "copy differs"), ("substitute", "ordinary library"),
-                               ("missing", "retained HACL")):
+                               ("missing", "retained HACL"), ("wasm", "prepared Wasm inputs changed")):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, reason):
                 self.private_build("Linux", "x86_64", "so", "linux", change)
 
@@ -183,8 +183,12 @@ class ReleaseManifestTests(unittest.TestCase):
                               kit_build.kit_widgets, kit_build.kit_npm):
                 enter(patch.object(component, "prepare", return_value={}))
             enter(patch.object(kit_build.kit_toolchain, "prepare", return_value={"LAKE": "/kit/lake"}))
-            enter(patch.object(kit_build.kit_wasm, "prepare",
-                               return_value={} if change == "missing" else {"HACL": str(archive)}))
+
+            def stage_wasm(source, kit, work):
+                (work / "wasm").mkdir()
+                return {} if change == "missing" else {"HACL": str(archive)}
+
+            enter(patch.object(kit_build.kit_wasm, "prepare", side_effect=stage_wasm))
             for component in (kit_build.kit_source, kit_build.kit_inventory):
                 enter(patch.object(component, "verify", return_value=self.commit))
 
@@ -203,7 +207,8 @@ class ReleaseManifestTests(unittest.TestCase):
                         data = (build / "web/licenses" / name).read_bytes()
                         (pair / name).write_bytes(b"wrong" if change == "notice" else data)
                 elif command[-1] == "tests/test_native_selection.py":
-                    targets = {"default": build / lib, "manifest": manifest, "private": pair / lib}
+                    targets = {"default": build / lib, "manifest": manifest, "private": pair / lib,
+                               "wasm": root / "out/wasm/extra.h"}
                     if change in targets:
                         targets[change].write_bytes(b"changed")
                 else:
