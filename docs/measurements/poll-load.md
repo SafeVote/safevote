@@ -283,6 +283,62 @@ In profile mode, compare `supervisorMaxRssBytes.beforeUpload` and
 `afterUpload` to see if the 16 MiB probe set a new peak in the Node
 supervisor alone. The measurements overlap, so do not add them.
 
+### One valid cast alongside five damaged copies
+
+For a local eight-voter trial, run each command once without `--mixed`
+as a sequential control and once with it. The driver uses a fresh synthetic
+election each time and accepts no destination argument.
+
+```sh
+SV_LOAD_MEMORY=1 node tests/measure-poll.ts --new 8 --mixed
+SV_LOAD_MEMORY=1 sh deploy/test-postgres.sh deploy/postgres/measure-poll.ts --new 8 --mixed
+```
+
+After seven ordinary admissions, the driver holds two incomplete uploads
+and five differently damaged copies of the eighth ballot. A cast one byte
+over the remaining allowance must get 503 while a head read still succeeds.
+Staging the valid cast then fills all eight slots and exactly 32 MiB of
+declared request sizes. A head read must now get 503. Both refusals must
+request a one-second wait. The incomplete uploads send only one byte each.
+
+The driver releases the last byte of the six ballot requests together.
+It requires five 422s and one 200, then checks the independent signer
+preparations and samples the service tree before disconnecting the two
+held uploads. The normal receipt, final tracker order, exact retry, storage
+and disconnect checks still run. The extra refusals belong to
+`newBallots.mixedWave` and are excluded from `probes`.
+
+These 11 December 2026 samples used the service at `cfe5f403`, Node 24.24.0
+and PostgreSQL 17.12 on a shared 18-core Apple silicon Mac. The reports
+identify the same native verifier. Each run verified all eight receipts.
+
+| Store and reports | Ordinary cast median, ms | Eighth cast under pressure, ms | Refusal median, ms | Sampled poll tree peak, MiB | Whole-run poll CPU, s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [SQLite control](poll-mixed/sqlite-plain.json) | 585 | — | — | 209 | 16.74 |
+| [SQLite mixed](poll-mixed/sqlite-mixed.json) | 1,001 | 1,735 | 1,290 | 639 | 28.63 |
+| [PostgreSQL control](poll-mixed/postgres-plain.json) | 1,525 | — | — | 215 | 23.50 |
+| [PostgreSQL mixed](poll-mixed/postgres-mixed.json) | 1,447 | 2,861 | 2,125 | 627 | 29.44 |
+
+Control peaks cover eight sequential admissions. Mixed peaks cover only
+the six simultaneous requests, about three times the corresponding control
+peak. Mixed ordinary medians cover the first seven casts. CPU includes
+setup and later probes. The increases of 11.89 and 5.94 CPU seconds cannot
+be attributed solely to refusals from one run per case on a shared host.
+
+The [test counter](../../tests/measure-poll-mixed.ts) saw six preparations
+open together, one signing dispatch and six completed closes on each store.
+Six became ready on SQLite and five on PostgreSQL. Their overlapping
+lifetimes summed to 8.12 and 12.29 seconds respectively, including 11.70
+and 102.59 ms spent awaiting close. Both runs peaked at 12 sampled children
+and had zero in the first check after replies. That check took 36 and 37 ms
+respectively, including the diagnostic round trip and process scan.
+
+The 21 and 35 tree samples include the supervisor and exclude PostgreSQL
+and the driver. Sampling can miss brief peaks and count shared pages twice.
+Two slots held incomplete bodies, so only six reached verification. This
+does not establish headroom under the Linux two-CPU, 2 GiB quota. Keep the
+current limits pending a quota-controlled trial with all eight bodies ready.
+
 ### Concurrent uploads
 
 To measure two large requests at the same time, run the following commands

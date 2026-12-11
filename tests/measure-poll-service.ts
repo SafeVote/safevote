@@ -18,6 +18,7 @@ import { sqlitePollBackend } from "../scripts/dev/sqlite-poll.ts";
 import { AdmissionProfile } from "./measure-poll-profile.ts";
 import { pendingSlots } from "./measure-poll-slots.ts";
 import { signerStorage } from "./measure-poll-storage.ts";
+import { measurePreparations } from "./measure-poll-mixed.ts";
 import { preparedRoll } from "./measure-poll-roll.ts";
 
 export interface LoadFixture {
@@ -108,7 +109,10 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
       { ...checkpointKeys, intake: track("intake"), witness: track("witness") },
     );
     try {
-      const { voter } = electionService(poll.store, poll.witness);
+      const mixed = process.argv.includes("--mixed")
+        ? measurePreparations(poll.witness)
+        : undefined;
+      const { voter } = electionService(poll.store, mixed?.witness ?? poll.witness);
       const site = await startVoterServer({
         pins,
         voter: timing
@@ -124,7 +128,14 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
         if (count || process.argv.includes("--memory"))
           process.on("message", (request: unknown) => {
             if (request === "memory") process.send?.(process.resourceUsage().maxRSS);
-            else if (request === "report" && profile) process.send?.(profile.report());
+            else if (request === "beginMixed" && mixed) {
+              assert(calls.intake === 7 && calls.witness === 7);
+              mixed.begin();
+              process.send?.(true);
+            } else if (request === "finishMixed" && mixed) {
+              assert(calls.intake === 8 && calls.witness === 8);
+              process.send?.(mixed.finish());
+            } else if (request === "report" && profile) process.send?.(profile.report());
             else if (typeof request === "number" && slots) process.send?.(slots.report(request));
             else if (
               count &&

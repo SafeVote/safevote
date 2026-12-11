@@ -13,6 +13,9 @@ import { openCountSignerCheckpoint } from "../remote/format2/count-signer-checkp
 import { openWitnessStore } from "../remote/format2/witness-store.ts";
 import { signerStorage } from "./measure-poll-storage.ts";
 import { fileURLToPath } from "node:url";
+import { item } from "./helpers.ts";
+import type { Witness } from "../remote/format2/coordinator.ts";
+import { checkedPreparations, measurePreparations } from "./measure-poll-mixed.ts";
 import { pendingSlots } from "./measure-poll-slots.ts";
 import { AdmissionProfile } from "./measure-poll-profile.ts";
 import {
@@ -25,6 +28,7 @@ import {
 
 for (const count of [2, 3, 64]) assert.deepEqual(pollWorkload(["--new", String(count)]), { count });
 assert.deepEqual(pollWorkload(["--new", "2", "--uploads"]), { count: 2, uploads: true });
+assert.deepEqual(pollWorkload(["--new", "8", "--mixed"]), { count: 8, mixed: true });
 assert.deepEqual(pollWorkload(["--new", "8", "--profile"]), { count: 8, profile: true });
 assert.deepEqual(pollWorkload(["--new", "2", "--race", "2"]), { count: 2, race: 2 });
 assert.deepEqual(pollWorkload(["--new", "64", "--race", "8"]), { count: 64, race: 8 });
@@ -38,6 +42,10 @@ assert.deepEqual(pollWorkload(["8", "3"]), { workers: 8, rounds: 3, rate: undefi
 assert.deepEqual(pollWorkload(["16", "1", "--rate", "100"]), { workers: 16, rounds: 1, rate: 100 });
 for (const args of [
   ["--new"],
+  ["--new", "7", "--mixed"],
+  ["--new", "9", "--mixed"],
+  ["--new", "8", "--mixed", "--profile"],
+  ["--new", "8", "--mixed", "1"],
   ["--new", "25", "--arrivals", "4000"],
   ["--new", "24", "--arrivals"],
   ["--new", "24", "--arrivals", "4000", "--profile"],
@@ -64,6 +72,64 @@ for (const args of [
   ["2", "1", "--rate", "0"],
 ])
   assert.throws(() => pollWorkload(args), /Use --new/);
+
+// Six independent attempts can overlap. Their lifetimes sum, but only the
+// valid one is dispatched. Cleanup completes after awaiting all six closes.
+{
+  let clock = 0;
+  let calls = 0;
+  const done = Promise.withResolvers<void>();
+  let dispatched = 0;
+  const original: Witness = async (text) => {
+    dispatched++;
+    return text;
+  };
+  original.prepareBallot = () => ({
+    ready: ++calls === 1 ? Promise.reject(Error("interrupted")) : Promise.resolve(),
+    active() {},
+    witness: original,
+    close: () => done.promise,
+  });
+  const counter = measurePreparations(original, () => clock);
+  const port = counter.witness;
+  assert(typeof port.prepareBallot === "function");
+  counter.begin();
+  assert.throws(() => counter.begin());
+  const attempts = [];
+  for (let i = 0; i < 6; i++) attempts.push(port.prepareBallot(Buffer.alloc(1)));
+  const message = Buffer.of(1);
+  assert.equal(await item(attempts, 5).witness(message), message);
+  assert.equal(dispatched, 1);
+  clock = 10;
+  const closing = Promise.all(attempts.map((attempt) => attempt.close()));
+  assert.throws(() => counter.finish());
+  clock = 12;
+  done.resolve();
+  await closing;
+  const report = checkedPreparations(counter.finish());
+  assert.deepEqual(report, {
+    started: 6,
+    ready: 5,
+    dispatched: 1,
+    closed: 6,
+    peakOpen: 6,
+    sumLifetimeMs: 72,
+    sumCloseMs: 12,
+  });
+  for (const change of [
+    { started: 5 },
+    { ready: 0 },
+    { ready: 7 },
+    { dispatched: 2 },
+    { closed: 5 },
+    { peakOpen: 1 },
+    { sumLifetimeMs: Infinity },
+    { sumCloseMs: 73 },
+    { sumCloseMs: -1 },
+    { payload: "omitted" },
+  ])
+    assert.throws(() => checkedPreparations({ ...report, ...change }));
+}
 
 // Hold two dispatches without wall-clock sleeps. Later slots stay anchored
 // to the original start, even through saturation and a delayed timer.

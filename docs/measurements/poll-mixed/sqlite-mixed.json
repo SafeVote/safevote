@@ -1,0 +1,113 @@
+{
+  "binarySha256": "168041857687ba40280a12fb4a811a881e7f015ca3b108eebf34a7a0dddedc9e",
+  "host": {
+    "os": "darwin",
+    "arch": "arm64",
+    "release": "27.2.0",
+    "node": "v24.24.0",
+    "parallelism": 18
+  },
+  "backend": "sqlite",
+  "admissionSignerStorage": {
+    "files": 8,
+    "logicalBytes": 98304,
+    "fileChanges": 56
+  },
+  "supervisorMaxRssBytes": {
+    "ready": 119783424,
+    "beforeBatch": 123469824,
+    "afterBatch": 144850944,
+    "beforeUpload": 148406272,
+    "afterUpload": 265093120,
+    "recovered": 266878976
+  },
+  "sampledTreeRss": {
+    "idle": {
+      "bytes": 119767040,
+      "processes": 1
+    },
+    "mixedPeakBytes": 230326272,
+    "peak": {
+      "bytes": 669990912,
+      "processes": 13
+    },
+    "samples": 202
+  },
+  "lifetimeCpuSeconds": 28.63,
+  "openingBytes": 155267,
+  "committedBytes": 221388,
+  "newBallots": {
+    "accepted": 8,
+    "verifiedReceipts": 8,
+    "mixedWave": {
+      "reservedBytes": 33554432,
+      "heldUploads": 2,
+      "byteBusyMs": 1.13,
+      "headBusyMs": 1.02,
+      "elapsedMs": 1734.95,
+      "validMs": 1734.94,
+      "rejected": {
+        "completed": 5,
+        "p50Ms": 1290.43,
+        "p95Ms": 1303.66,
+        "maxMs": 1303.66
+      },
+      "preparations": {
+        "started": 6,
+        "ready": 6,
+        "dispatched": 1,
+        "closed": 6,
+        "peakOpen": 6,
+        "sumLifetimeMs": 8119.39,
+        "sumCloseMs": 11.7
+      },
+      "processSamples": 21,
+      "peakChildren": 12,
+      "peakTreeBytes": 669990912,
+      "remainingChildren": 0,
+      "cleanupCheckMs": 35.58,
+      "headMs": 2.18,
+      "ordinary": {
+        "elapsedMs": 7563.04,
+        "cast": {
+          "completed": 7,
+          "p50Ms": 1001.1,
+          "p95Ms": 1680.9,
+          "maxMs": 1680.9
+        },
+        "head": {
+          "completed": 7,
+          "p50Ms": 2.73,
+          "p95Ms": 3.72,
+          "maxMs": 3.72
+        }
+      }
+    }
+  },
+  "probes": {
+    "exactDuplicates": 2,
+    "refused409": 1,
+    "refused422": 2,
+    "busy503": 3,
+    "altered422Ms": 380.09,
+    "stale409Ms": 5.02,
+    "historicalDuplicateMs": 2456.49
+  },
+  "byteLimit": {
+    "wireBytes": 22369892,
+    "busyMs": 7.48,
+    "headMs": 4.57,
+    "refusalMs": 158.83
+  },
+  "activeLimit": {
+    "disconnected": 8,
+    "castBusyMs": 0.67,
+    "headBusyMs": 0.59
+  },
+  "recovery": {
+    "refused": 0,
+    "retryMs": 3429.17,
+    "headMs": 4.48,
+    "elapsedMs": 3433.89
+  }
+}

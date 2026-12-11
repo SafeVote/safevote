@@ -4,6 +4,7 @@
 // --new N --arrivals MS offers distinct ballots independently of completion.
 // Or use --new N --profile to time sequential service admission stages.
 // Use --new N --uploads for two concurrent cast bodies under the same byte budget.
+// --new 8 --mixed synchronizes the last valid ballot with five damaged submissions.
 // SV_LOAD_MEMORY=1 adds cumulative supervisor RSS high-water marks.
 // Run after make poll-cli wasm with lake and Node on PATH. The
 // disposable PostgreSQL launcher accepts the same arguments as SQLite.
@@ -24,6 +25,7 @@ import { confirmedTracker } from "../ui/format2-voter/pending.ts";
 import { boundedJson, voterTransport } from "../ui/format2-voter/transport.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 import { pollInterval, prepareLoadGroup } from "./poll-container.ts";
+import { checkedPreparations } from "./measure-poll-mixed.ts";
 import { checkedStorage } from "./measure-poll-storage.ts";
 import type { LoadFixture } from "./measure-poll-service.ts";
 
@@ -632,6 +634,102 @@ function receiptTimes(rows: readonly ReceiptTiming[]) {
   };
 }
 
+interface MixedSample {
+  diagnostic: (kind: "beginMixed" | "finishMixed") => Promise<unknown>;
+  children: () => Promise<number>;
+  measuring: boolean;
+  samples: number;
+  peakBytes: number;
+  peakChildren: number;
+}
+
+// Seven earlier admissions give both independent checks real history. Fill
+// the byte and request budgets before releasing just the six final bytes.
+// Only cast bodies from this local synthetic election enter the verifier.
+async function mixedWave(
+  { open, send, cast }: ReturnType<typeof loopback>,
+  latest: Head,
+  current: Reply,
+  submission: Buffer,
+  meter: MixedSample,
+) {
+  const valid = cast(latest, submission);
+  const bytes = 32 * 1024 * 1024;
+  const heldBytes = bytes / 2 - 3 * valid.length;
+  assert(heldBytes > 0);
+  const opened: ReturnType<typeof open>[] = [];
+  async function stage(length: number, first: string) {
+    const stream = open(true, length);
+    opened.push(stream);
+    void stream.reply.catch(() => {}); // Incomplete uploads are disconnected in finally.
+    const ready = once(stream.req, "continue");
+    stream.req.flushHeaders();
+    await ready;
+    await new Promise<void>((resolve, reject) =>
+      stream.req.write(first, (error) => (error ? reject(error) : resolve())),
+    );
+    return stream;
+  }
+  try {
+    await Promise.all([stage(heldBytes, "{"), stage(heldBytes, "{")]);
+    const bad = await Promise.all(
+      Array.from({ length: 5 }, async (_, i) => {
+        const packet = Buffer.from(submission);
+        packet.writeUInt8(packet.readUInt8(packet.length - 1) ^ (i + 1), packet.length - 1);
+        const body = cast(latest, packet);
+        assert(body.length === valid.length);
+        return stage(body.length, body.slice(0, -1));
+      }),
+    );
+    // Seven slots are in use. One byte more than the remaining capacity
+    // must fail while a head still succeeds. Then fill the eighth slot.
+    const byteBusyMs = busy(await send(valid + " "));
+    exact(await send(), current);
+    const good = await stage(valid.length, valid.slice(0, -1));
+    const headBusyMs = busy(await send());
+    assert((await meter.diagnostic("beginMixed")) === true);
+    const started = performance.now();
+    meter.measuring = true;
+    const wave = [...bad, good];
+    const replies = wave.map(({ reply }) =>
+      reply.then((r) => ({ ...r, ms: performance.now() - started })),
+    );
+    for (const { req } of wave) req.end("}");
+    const settled = await Promise.all(replies);
+    meter.measuring = false;
+    const elapsedMs = round(performance.now() - started);
+    const winner = item(settled, 5);
+    assert(winner.status === 200);
+    const refused = settled.slice(0, 5);
+    for (const r of refused) rejected(r);
+    const cleanup = performance.now();
+    const preparations = checkedPreparations(await meter.diagnostic("finishMixed"));
+    const remainingChildren = await meter.children();
+    assert(remainingChildren === 0 && meter.samples > 0, "Incomplete mixed trial");
+    return {
+      winner,
+      report: {
+        reservedBytes: bytes,
+        heldUploads: 2,
+        byteBusyMs,
+        headBusyMs,
+        elapsedMs,
+        validMs: round(winner.ms),
+        rejected: summarize(refused.map((r) => r.ms)),
+        preparations,
+        processSamples: meter.samples,
+        peakChildren: meter.peakChildren,
+        peakTreeBytes: meter.peakBytes,
+        remainingChildren,
+        cleanupCheckMs: round(performance.now() - cleanup),
+      },
+    };
+  } finally {
+    meter.measuring = false;
+    for (const { req } of opened) req.destroy();
+  }
+}
+
 async function growing(
   fixture: LoadFixture,
   count: number,
@@ -640,6 +738,7 @@ async function growing(
   sample?: () => Record<string, number>,
   uploads = false,
   intervalMs?: number,
+  mixed?: MixedSample,
 ) {
   const { pins, ballots } = fixture;
   assert.equal(ballots.length, count);
@@ -752,7 +851,7 @@ async function growing(
     assert.equal(wasm.length, scheduled);
   }
   const serialStart = performance.now();
-  while (remaining.length) {
+  while (remaining.length > (mixed ? 1 : 0)) {
     const batch = remaining.slice(0, width);
     const settled = await Promise.allSettled(batch.map((b) => send(cast(latest, b.submission))));
     const replies = settled.map((result) => {
@@ -772,6 +871,21 @@ async function growing(
   const pollCgroup = finishInterval?.();
   if (sampling.mark) await sampling.mark("afterBatch");
   assert(first && current);
+  let mixedWaveReport;
+  if (mixed) {
+    const ballot = item(remaining, 0);
+    const { winner, report } = await mixedWave(client, latest, current, ballot.submission, mixed);
+    await accept(latest, ballot, winner);
+    mixedWaveReport = {
+      ...report,
+      headMs: round(item(reads, 7)),
+      ordinary: {
+        elapsedMs: round(elapsed),
+        cast: summarize(casts.slice(0, 7)),
+        head: summarize(reads.slice(0, 7)),
+      },
+    };
+  }
   const serialCheckStart = performance.now();
   if (width === 1) for (const receipt of receipts.slice(scheduled)) await check(receipt);
   const replayStart = scheduled === receipts.length ? serialCheckStart : performance.now();
@@ -804,7 +918,8 @@ async function growing(
   const refusals = {
     refused409: refused409 - conflicts.length,
     ...other,
-    busy503: other.busy503 - (schedule?.busy503 ?? 0),
+    refused422: other.refused422 - (mixed ? 5 : 0),
+    busy503: other.busy503 - (schedule?.busy503 ?? 0) - (mixed ? 2 : 0),
   };
   // A duplicate before and after disconnect, and one 422 per large upload plus the altered cast.
   assert.equal(cast200, accepted + 2);
@@ -856,12 +971,16 @@ async function growing(
           receiptCheckMs: round(checks.reduce((sum, ms) => sum + ms, 0)),
         },
       }),
-      elapsedMs: round(elapsed),
-      ballotsPerSecond: round((count * 1000) / elapsed),
-      cast: summarize(casts),
-      head: summarize(reads),
-      firstHalfCast: summarize(casts.slice(0, Math.floor(count / 2))),
-      secondHalfCast: summarize(casts.slice(Math.floor(count / 2))),
+      ...(mixedWaveReport
+        ? { mixedWave: mixedWaveReport }
+        : {
+            elapsedMs: round(elapsed),
+            ballotsPerSecond: round((count * 1000) / elapsed),
+            cast: summarize(casts),
+            head: summarize(reads),
+            firstHalfCast: summarize(casts.slice(0, Math.floor(count / 2))),
+            secondHalfCast: summarize(casts.slice(Math.floor(count / 2))),
+          }),
     },
     probes: {
       exactDuplicates: cast200 - accepted,
@@ -874,10 +993,15 @@ async function growing(
   };
 }
 
-export function pollWorkload(
-  args: readonly string[],
-):
-  | { count: number; race?: number; profile?: true; uploads?: true; intervalMs?: number }
+export function pollWorkload(args: readonly string[]):
+  | {
+      count: number;
+      race?: number;
+      profile?: true;
+      uploads?: true;
+      mixed?: true;
+      intervalMs?: number;
+    }
   | { workers: number; rounds: number; rate: number | undefined } {
   const [width = "4", batches = "8", flag, frequency, ...extra] = args;
   const scheduled = flag === "--rate";
@@ -888,11 +1012,13 @@ export function pollWorkload(
   const profiling = flag === "--profile";
   const uploads = flag === "--uploads";
   const arrivals = flag === "--arrivals";
+  const mixed = flag === "--mixed";
   if (
     fresh
       ? !upTo100.test(batches) ||
         count < 2 ||
         count > 64 ||
+        (mixed && count !== 8) ||
         (arrivals
           ? args.length !== 4 ||
             count > 24 ||
@@ -901,7 +1027,7 @@ export function pollWorkload(
             Number(frequency) > 5000
           : racing
             ? args.length !== 4 || !/^[2-8]$/.test(frequency ?? "") || Number(frequency) > count
-            : args.length !== (profiling || uploads ? 3 : 2))
+            : args.length !== (profiling || uploads || mixed ? 3 : 2))
       : !(scheduled ? /^([1-9]|1[0-6])$/ : /^[1-8]$/).test(width) ||
         (flag !== undefined && (!scheduled || !upTo100.test(frequency ?? ""))) ||
         !upTo100.test(batches) ||
@@ -909,7 +1035,7 @@ export function pollWorkload(
         extra.length
   )
     throw Error(
-      "Use --new <voters 2..64> [--race <width 2..min(8,voters)> | --profile | --uploads | --arrivals <250..5000 ms, up to 24 voters>], [workers 1..8] [triples 1..100] or <in-flight cap 1..16> <triples 1..100> --rate <requests/s 1..100>",
+      "Use --new <voters 2..64> [--race <width 2..min(8,voters)> | --profile | --uploads | --arrivals <250..5000 ms, up to 24 voters> | --mixed (8 voters)], [workers 1..8] [triples 1..100] or <in-flight cap 1..16> <triples 1..100> --rate <requests/s 1..100>",
     );
   return fresh
     ? {
@@ -917,6 +1043,7 @@ export function pollWorkload(
         ...(racing && { race: Number(frequency) }),
         ...(profiling && { profile: true }),
         ...(uploads && { uploads: true }),
+        ...(mixed && { mixed: true }),
         ...(arrivals && { intervalMs: Number(frequency) }),
       }
     : {
@@ -947,6 +1074,7 @@ export async function measurePoll(
     [
       ...(postgres ? ["--postgres"] : []),
       ...(profiling ? ["--profile"] : []),
+      ...(fresh && workload.mixed ? ["--mixed"] : []),
       ...(fresh && workload.intervalMs ? ["--arrivals"] : []),
       ...(memoryEnabled ? ["--memory"] : []),
       ...(fresh ? ["--new", String(count)] : []),
@@ -984,7 +1112,9 @@ export async function measurePoll(
     samplePoll?.();
     const idle = await memory(fixture.pid, postgres?.pid, !fresh);
     // Only one request is outstanding at a time, outside every timed interval.
-    async function diagnostic(kind: "memory" | "report" | number | { storageFrom: number }) {
+    async function diagnostic(
+      kind: "memory" | "report" | "beginMixed" | "finishMixed" | number | { storageFrom: number },
+    ) {
       const reply = new Promise<unknown>((resolve) => child.once("message", resolve));
       child.send(kind);
       return Promise.race([
@@ -997,6 +1127,17 @@ export async function measurePoll(
     const highWater = memoryEnabled ? supervisorMemory(() => diagnostic("memory")) : undefined;
     await highWater?.mark("ready");
     const sampling: Sampling = { mixed: false, ...(highWater && { mark: highWater.mark }) };
+    const mixed: MixedSample | undefined =
+      fresh && workload.mixed
+        ? {
+            diagnostic,
+            children: async () => (await memory(fixture.pid, undefined, false)).poll.processes - 1,
+            measuring: false,
+            samples: 0,
+            peakBytes: 0,
+            peakChildren: 0,
+          }
+        : undefined;
     let mixedPeakBytes = 0;
     let peak = idle.poll,
       databasePeak = idle.database,
@@ -1005,8 +1146,14 @@ export async function measurePoll(
     const sampler = async () => {
       while (!stop.signal.aborted) {
         const inBatch = sampling.mixed;
+        const inWave = mixed?.measuring;
         const sample = await memory(fixture.pid, postgres?.pid, !fresh);
         if (inBatch && sampling.mixed) mixedPeakBytes = Math.max(mixedPeakBytes, sample.poll.bytes);
+        if (inWave && mixed?.measuring) {
+          mixed.samples++;
+          mixed.peakBytes = Math.max(mixed.peakBytes, sample.poll.bytes);
+          mixed.peakChildren = Math.max(mixed.peakChildren, sample.poll.processes - 1);
+        }
         samples++;
         if (sample.poll.bytes > peak.bytes) peak = sample.poll;
         if (sample.database && databasePeak && sample.database.bytes > databasePeak.bytes)
@@ -1025,6 +1172,7 @@ export async function measurePoll(
             samplePoll,
             workload.uploads,
             workload.intervalMs,
+            mixed,
           )
         : exercise(fixture, workload.workers, workload.rounds, sampling, workload.rate)
       ).finally(() => {

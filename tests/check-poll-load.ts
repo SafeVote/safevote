@@ -263,6 +263,8 @@ export function checkPollLoad(raw: unknown, backend: string, workload: string): 
   if ("admissionSignerStorage" in report)
     checkedStorage(report["admissionSignerStorage"], Number(count));
   const result = fieldsOf(report["newBallots"]);
+  // The local mixed trial times seven ordinary casts and a separate wave.
+  assert(!("mixedWave" in result));
   assert.equal(result["accepted"], Number(count));
   assert.equal(result["verifiedReceipts"], Number(count));
   if (mode === "race") assert.equal(fieldsOf(result["race"])["width"], 3);

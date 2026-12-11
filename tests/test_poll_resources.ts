@@ -409,6 +409,7 @@ for (const backend of ["sqlite", "postgres"]) {
       checkPollLoad(report, backend, workload.includes("-") ? String(count) : workload + "-race"),
     );
     for (const change of [
+      { mixedWave: {} },
       { verifiedReceipts: count - 1 },
       { accepted: count - 1 },
       { pollCgroup: {} },
