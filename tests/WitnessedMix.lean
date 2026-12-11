@@ -1,8 +1,8 @@
 import SafeVote.Format2.ShuffleChain
 import SafeVote.Format2.TallyWire
 
-/-! Attach a synthetic unit to a real, closed test history. Its three invented
-trackers and opaque proofs deliberately cannot authorize a tally. -/
+/-! Replay two signed shuffles and a guardian opening for a synthetic three-row
+unit anchored to a closed test history. The fixture supplies the original rows. -/
 open SafeVote SafeVote.Profile SafeVote.Format2
 
 private def expect {α} : Check α → IO α
@@ -20,13 +20,24 @@ private def digest (b : Bytes) : IO Digest := do
 
 private def fixed (x : UInt8) : Digest := ⟨⟨Array.replicate 32 x⟩,by simp [ByteArray.size]⟩
 
-def main : IO Unit := do
-  let generated ← IO.Process.run {cmd := "node", args := #["tests/generate-views.ts","--mix-opening"]}
+private def readRows (raw : Bytes) : IO ShuffleTranscript.Rows := do
+  let .ok (.array rows) := Cbor.decode ⟨16, 1024 * 1024⟩ raw
+    | throw (IO.userError "invalid original shuffle rows")
+  rows.mapM fun row => do
+    let .array pairs := row | throw (IO.userError "invalid shuffle row")
+    pairs.mapM fun pair => do
+      let .array [.bytes a, .bytes b] := pair | throw (IO.userError "invalid ciphertext pair")
+      return (a, b)
+
+private def checkFixture (withProofs : Bool) : IO Unit := do
+  let flag := if withProofs then "--witnessed-shuffle-opening" else "--mix-opening"
+  let generated ← IO.Process.run {cmd := "node", args := #["tests/generate-views.ts", flag]}
   let fields ← (generated.trimAscii.toString.splitOn "\n").mapM fun line => do
     let some raw := Log.readBase64 line.toUTF8 | throw (IO.userError "invalid base64")
     pure raw
+  let (common, extra) := fields.splitAt 22
   let [pin,code,closed,note,swapOpen,swapMix,m0,b0,c0,c1,m1,b1,c2,c3,
-      g1,d1,f0,f1,g2,d2,f2,f3] := fields | throw (IO.userError "bad mix fixture")
+      g1,d1,f0,f1,g2,d2,f2,f3] := common | throw (IO.userError "bad mix fixture")
   let (raw,base,unused) ← expect (TallyWire.read closed)
   unless unused.rows.isEmpty do throw (IO.userError "unexpected tally")
   let d ← expect (Definition.read {Definition.profileCaps with roll := 3} .test (← digest pin) raw)
@@ -39,6 +50,16 @@ def main : IO Unit := do
   let slot : WitnessedMix.Slot := ⟨1,1,⟨1,1,1⟩,1,0⟩
   let run := fun evidence => WitnessedMix.checkSlot v evidence slot
   let ok ← expect (run x)
+  if withProofs then
+    let [original] := extra | throw (IO.userError "missing original ciphertext rows")
+    let initial ← readRows original
+    let _ ← expect (ShuffleChain.witnessed ok initial)
+    refuse (ShuffleChain.witnessed ok initial.reverse) "proof.shuffle"
+    unless ok.opened.name == some "A" && ok.position == 2 &&
+        ok.stages.size == 2 && ok.anchored.log.checkpoint.size == 20 do
+      throw (IO.userError "expected both signed shuffles to lead to the guardian opening for A")
+    return
+  unless extra.isEmpty do throw (IO.userError "unexpected fields after opaque fixture")
   -- The fixture authenticates opaque proof bytes. Those bytes must fail replay.
   refuse (ShuffleChain.witnessed ok (ShuffleChain.rows ok.final)) "proof.shuffle"
   unless ok.opened.name == some "C" && ok.position == 2 && ok.anchored.log.checkpoint.size == 20 do
@@ -53,4 +74,8 @@ def main : IO Unit := do
   refuse (run {x with stages := [first,{last with body := b0}]}) "row.body-digest"
   refuse (run {x with openings := [one,{two with chunks := two.chunks.reverse}]}) "row.body-digest"
   refuse (run {x with openings := [one]}) "tally.quorum"
-  IO.println "Witnessed suffix bound two mix stages and both guardians to the closed history and selected slot."
+
+def main : IO Unit := do
+  checkFixture false
+  checkFixture true
+  IO.println "Replayed both witnessed shuffle stages, opened A, and refused reordered input and opaque proofs."
