@@ -45,6 +45,23 @@ To build from a separately retained Maven copy, run `python3 -IB scripts/android
 
 Both the SwiftUI and Kotlin builds run `make wasm-practice`. They bundle the page as `web/index.html` on Apple platforms and `assets/index.html` on Android. Lean runs in a WebAssembly worker inside the page. The native apps display it in a WebView without a native voting bridge.
 
+### Check the Mac review after hiding the app
+
+On an unlocked Mac, run the [foreground test](../scripts/test-swift-desk.sh)
+and leave its window in front. The test uses the same WebView controller
+and content rules as SafeVote Desk.
+
+```sh
+make wasm-practice
+scripts/test-swift-desk.sh
+```
+
+The test opens the practice ballot, chooses an answer, waits for review
+and hides its own app. It checks that the answer disappears while the app
+is hidden and that the next ballot opens with no selection. A hidden start
+screen returns status 77. This means the foreground check could not run.
+Keep the visibility guard enabled. Run the iOS check separately.
+
 ### Check the Android SDK inputs
 
 On a trusted builder, set `ANDROID_HOME` to an absolute path. Use a clean
