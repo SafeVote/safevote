@@ -30,6 +30,14 @@ file, its comment and the local allowed-signers policy are outside this
 calculation. Distribute a fresh trusted code when any of the three inputs
 changes. See [operator instructions](../hosting.md#authenticate-an-observers-copy).
 
+During rotation, an operator may authorize two keys for the same identity
+and source. A voter with the old code can still authenticate the old
+signature. The new signature needs the new code, even if both keys sign
+the same history at the same time. The [rotation test](../../tests/observer-fixture.ts)
+checks both directions with the five client bindings and with direct and
+worker Wasm. The election authority still needs a trusted way to announce
+which code is current and when an old one expires.
+
 ## Bundle and verifier input
 
 All lengths count bytes. `u32` is an unsigned four-byte big-endian integer.

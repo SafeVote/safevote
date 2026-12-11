@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { build } from "esbuild";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
 import { item } from "../tests/helpers.ts";
+import { observerRotation } from "../tests/observer-fixture.ts";
 import { observerCases } from "../tests/test_observer_native.ts";
 import { observerRecencyCases } from "../tests/test_observer_recency.ts";
 import type * as Client from "./format2.ts";
@@ -26,8 +27,9 @@ async function bundle(file: string, globalName: string): Promise<string> {
   return item(result.outputFiles, 0).text;
 }
 
-const historical = observerCases(true);
-const recency = observerRecencyCases();
+const rotation = observerRotation();
+const historical = observerCases(true, rotation);
+const recency = observerRecencyCases(rotation);
 const cases = [...historical, ...recency];
 const wasm = readFileSync("build/wasm/format2.wasm").toString("base64");
 const thread = await bundle("format2-thread", "Format2Thread");

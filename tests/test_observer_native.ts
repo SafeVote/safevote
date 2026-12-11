@@ -8,9 +8,8 @@ import { join } from "node:path";
 import { assessObserverHistory, verifyObserverHistory } from "../clients/typescript/safevote.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { frame } from "../remote/format2/recording.ts";
-import { amendedFixture } from "./amended-fixture.ts";
 import { fieldsOf, item, parse, textOf } from "./helpers.ts";
-import { observerFixture, signObserverStatement } from "./observer-fixture.ts";
+import { observerRotation, signObserverStatement } from "./observer-fixture.ts";
 import { badWitness } from "./pending-fixture.ts";
 
 interface ObserverCase {
@@ -26,13 +25,14 @@ function canonical(fields: Record<string, unknown>) {
   return Buffer.from(JSON.stringify(fields, Object.keys(fields).toSorted()) + "\n");
 }
 
-export function observerCases(browser = false): ObserverCase[] {
-  const { pin: definition, election, prefixes } = amendedFixture();
+export function observerCases(
+  browser = false,
+  rotation: ReturnType<typeof observerRotation> = observerRotation(),
+): ObserverCase[] {
+  const { definition, election, prefixes, first: f, original: input } = rotation;
   const history = item(prefixes, 0);
-  const f = observerFixture({ definition, election }, history);
   const packet = (attestation: Buffer, evidence = history, code = f.code) =>
     Buffer.concat([Buffer.from(code, "hex"), Buffer.from("SVJ1"), frame(attestation), evidence]);
-  const input = Buffer.concat([Buffer.from(f.code, "hex"), f.bundle]);
   assert(input.equals(packet(f.attestation)));
   const fields = fieldsOf(parse(f.attestation.toString()));
   const statement = { ...fields };
@@ -82,6 +82,9 @@ export function observerCases(browser = false): ObserverCase[] {
   }
 
   check("independent observer", input);
+  check("new approved key", rotation.rotated);
+  check("old code with new signature", rotation.oldCodeNewFile, "observer.identity");
+  check("new code with old signature", rotation.newCodeOldFile, "observer.identity");
   check("test evidence in live mode", input, "invalid-arguments", { mode: "live" });
   check("wrong definition", input, "row.body-digest", { definition: election });
   check("wrong election", input, "lock.code", { election: definition });
@@ -92,7 +95,7 @@ export function observerCases(browser = false): ObserverCase[] {
   );
   check(
     "changed collection time",
-    changed({ collectedAt: "2026-04-03T08:09:11Z" }),
+    changed({ collectedAt: "2027-01-15T08:00:10Z" }),
     "observer.signature",
   );
   check("impossible day", changed({ collectedAt: "2026-02-29T08:09:10Z" }), "observer.attestation");

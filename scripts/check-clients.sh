@@ -7,12 +7,17 @@ trap 'rm -rf "$out"' EXIT
 suite=all
 if [ "${1:-}" = --opening ]; then suite=opening; shift; fi
 if [ "${1:-}" = --observer ]; then suite=observer; shift; fi
+# Generate the signed files once so all five bindings see the same key change.
+if [ "$suite" != opening ]; then
+    mkdir "$out/observer"
+    node tests/observer-fixture.ts "$out/observer"
+fi
 compare() {
-    python3 - "$suite" "$client" "$@" <<'PY'
+    python3 - "$suite" "$client" "$out/observer" "$@" <<'PY'
 import base64, json, os, struct, subprocess, sys, tempfile
 from pathlib import Path
 
-suite, client, command = sys.argv[1], sys.argv[2], sys.argv[3:]
+suite, client, observer, command = sys.argv[1], sys.argv[2], Path(sys.argv[3]), sys.argv[4:]
 os.environ.pop("SAFEVOTE_TEST_RECORDING", None)
 os.environ.pop("SAFEVOTE_TEST_EXTENSION", None)
 os.environ.pop("SAFEVOTE_TEST_TALLY", None)
@@ -37,17 +42,12 @@ os.environ.pop("SAFEVOTE_TEST_AMENDED_AGREEMENT", None)
 if suite != "opening":
     with tempfile.TemporaryDirectory() as directory:
         files = Path(directory)
-        subprocess.run(["node", "--input-type=module", "-e", """
-            import { writeFileSync } from "node:fs";
-            import { amendedFixture } from "./tests/amended-fixture.ts";
-            import { observerFixture } from "./tests/observer-fixture.ts";
-            const {pin: definition, election, prefixes} = amendedFixture();
-            const {code, bundle} = observerFixture({definition, election}, prefixes[0], "2027-01-15T08:00:09Z");
-            for (const [name, value] of Object.entries({definition, election}))
-                writeFileSync(process.argv[1] + "/" + name + ".bin", Buffer.from(value, "hex"));
-            writeFileSync(process.argv[1] + "/signed.bin", Buffer.concat([Buffer.from(code, "hex"), bundle]));
-        """, directory], check=True)
-        good = (files / "signed.bin").read_bytes()
+        for pin in ("definition.bin", "election.bin"):
+            (files / pin).write_bytes((observer / pin).read_bytes())
+        good = (observer / "original.bin").read_bytes()
+        rotated = (observer / "rotated.bin").read_bytes()
+        old_code = (observer / "oldCodeNewFile.bin").read_bytes()
+        new_code = (observer / "newCodeOldFile.bin").read_bytes()
         wrong = bytes([good[0] ^ 1]) + good[1:]
         # The observer and the sole enrolled witness signed at 1800000009.
         # A one-second shift puts both outside an exact-instant policy.
@@ -55,9 +55,15 @@ if suite != "opening":
         later = struct.pack(">QQQ", 1800000010, 0, 0)
         for flag, packet, expected in (
                 ("OBSERVER", good, b'{"check":"authenticated"}'),
+                ("OBSERVER", rotated, b'{"check":"authenticated"}'),
+                ("OBSERVER", old_code, b"refuse observer.identity"),
+                ("OBSERVER", new_code, b"refuse observer.identity"),
                 ("OBSERVER", wrong, b"refuse observer.identity"),
                 ("OBSERVER", good[:39], b"refuse invalid-wire"),
                 ("OBSERVER_RECENCY", instant + good, b'{"check":"recent"}'),
+                ("OBSERVER_RECENCY", instant + rotated, b'{"check":"recent"}'),
+                ("OBSERVER_RECENCY", instant + old_code, b"refuse observer.identity"),
+                ("OBSERVER_RECENCY", instant + new_code, b"refuse observer.identity"),
                 ("OBSERVER_RECENCY", later + good, b'{"check":"outside-window"}'),
                 ("OBSERVER_RECENCY", instant + wrong, b"refuse observer.identity"),
                 ("OBSERVER_RECENCY", instant + good[:39], b"refuse invalid-wire")):

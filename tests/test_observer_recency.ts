@@ -9,9 +9,8 @@ import {
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { assessObserverHistory } from "../clients/typescript/safevote.ts";
 import { frame } from "../remote/format2/recording.ts";
-import { amendedFixture } from "./amended-fixture.ts";
 import { fieldsOf, item, parse } from "./helpers.ts";
-import { observerFixture, signObserverStatement } from "./observer-fixture.ts";
+import { observerRotation, signObserverStatement } from "./observer-fixture.ts";
 import { badWitness } from "./pending-fixture.ts";
 
 const executable = ".lake/build/bin/safevote";
@@ -33,13 +32,13 @@ function canonical(fields: Record<string, unknown>) {
   return Buffer.from(JSON.stringify(fields, Object.keys(fields).toSorted()) + "\n");
 }
 
-export function observerRecencyCases(): RecencyCase[] {
-  const { pin: definition, election, prefixes } = amendedFixture();
+export function observerRecencyCases(
+  rotation: ReturnType<typeof observerRotation> = observerRotation(),
+): RecencyCase[] {
+  const { definition, election, prefixes, first: f, original } = rotation;
   const history = item(prefixes, 0);
   // At size eight the intake signed at 1800000008. The one enrolled
   // witness signed one second later, exactly at the first policy's instant.
-  const f = observerFixture({ definition, election }, history, "2027-01-15T08:00:09Z");
-  const original = Buffer.concat([Buffer.from(f.code, "hex"), f.bundle]);
   const statement = fieldsOf(parse(f.attestation.toString()));
   delete statement["signature"];
   function signed(collectedAt: string, bytes = history) {
@@ -86,6 +85,9 @@ export function observerRecencyCases(): RecencyCase[] {
 
   const exact = packet(original);
   check("recent", exact, recent);
+  check("recent with new approved key", packet(rotation.rotated), recent);
+  check("old code with new signature", packet(rotation.oldCodeNewFile), "refuse observer.identity");
+  check("new code with old signature", packet(rotation.newCodeOldFile), "refuse observer.identity");
   check("stale observer", packet(before), outside);
   check("future observer", packet(after), outside);
   check("stale witness", packet(after, stamp + 1), outside);
