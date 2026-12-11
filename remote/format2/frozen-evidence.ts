@@ -22,7 +22,7 @@ import { promotionAnchors, signerProgress, type FrozenSignerSnapshot } from "./f
 import type { CloseBinding } from "./persistence.ts";
 import type { RetainedSnapshot } from "./recovery-snapshot.ts";
 import { frame, verifiedWindowHead, type Head, type Pins } from "./recording.ts";
-import { copyCustody, type CustodyState } from "./reservation-custody.ts";
+import { checkWinnerHistory, copyCustody, type CustodyState } from "./reservation-custody.ts";
 
 export interface FrozenPrimary extends CloseBinding {
   readonly source: string;
@@ -175,6 +175,7 @@ function inspect(scope: FrozenScope, input: FrozenEvidence) {
       (high === null || (Number.isSafeInteger(high) && high >= 0)),
   );
 
+  checkWinnerHistory(custody, binding.historyDigest);
   const rows = copyClosePrimary(primary.rows);
   const counts = ledger.counts;
   match(counts && partialCounts(ledger));
@@ -202,6 +203,7 @@ function inspect(scope: FrozenScope, input: FrozenEvidence) {
   // The approved bytes remain fixed while role markers and checkpoint
   // revisions advance. Normalize only the precisely checked transitions.
   const originalSerial = custody.serial - Number(custody.fenced) - 2 * custody.retired.length;
+  const { winner } = custody;
   // Each completed admission spent one reserve/ack pair. Freeze spent
   // another pair. A shorter restored chain can have the same signed tip.
   match(
@@ -229,6 +231,7 @@ function inspect(scope: FrozenScope, input: FrozenEvidence) {
         before.digest,
         after.revision,
         after.digest,
+        ...(winner ? [[winner.beforeDigest, hash(winner.note), winner.historyDigest]] : []),
       ]),
     )
     .digest("hex");

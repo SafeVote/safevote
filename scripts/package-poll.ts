@@ -221,10 +221,16 @@ terminal into the voter page before opening that private assignment file.
 Keep the code and original file for retries. Do not derive the expected
 code from a file you are trying to check.
 
-If voting stopped after a recording committed and before the reservation
-journal acknowledged it, keep the poll stopped. Use only the original
-current primary, current independent journal and retained history. Verify
-the saved definition pin (PIN) and election code (CODE) independently.
+Keep the original writer, database and journals. This package requires
+version 5 of reservation.sqlite. If PostgreSQL and the journal still show
+the same pending request, an exact retry rechecks and reuses any saved
+witness note. A stop before the note was saved may require another signature.
+
+If PostgreSQL committed the entry but the journal still shows it as
+pending, keep voting stopped. Stop the supervisor and all other writers.
+The command below requires the original pending request, saved note and
+matching histories. Do not use a restored backup or switch writers.
+Verify the saved definition pin (PIN) and election code (CODE) independently.
 Set PREFIX to the original private prefix.sqlite path. Keep all evidence.
 Once the operator has confirmed this exact interruption, run
 

@@ -13,6 +13,7 @@ import { withRetention } from "../../remote/format2/retained-store.ts";
 import { openPrefix } from "../../remote/format2/prefix.ts";
 import { encodeDelta } from "../../remote/format2/prefix-delta.ts";
 import { openSqliteCustody } from "../../remote/format2/sqlite-custody.ts";
+import { checkWinnerRestart } from "../../tests/custody-winner.ts";
 import { grantFormat2, openPostgresRecordingStore as open } from "./format2.ts";
 import {
   ballotNote,
@@ -264,6 +265,37 @@ try {
   await exercise("interrupted");
   await exercise("fenced");
   await exercise("unacknowledged");
+  const writer = "sv_winner";
+  await owner.query("CREATE ROLE sv_winner LOGIN");
+  await grantFormat2(owner, writer, "guarded");
+  await checkWinnerRestart(socket, writer, async (scope, opening, binding) => {
+    const pool = connect(writer);
+    const store = await open(pool, scope, opening, binding);
+    return {
+      store,
+      async interrupt(enabled) {
+        // This backend updates the note first. Fail the history insert.
+        await owner.query(
+          enabled
+            ? `CREATE FUNCTION sv_format2.stop_completion() RETURNS trigger LANGUAGE plpgsql AS $$
+               BEGIN RAISE EXCEPTION 'interrupted-completion'; END $$;
+             CREATE TRIGGER fail_completion BEFORE INSERT ON sv_format2.history
+               FOR EACH ROW EXECUTE FUNCTION sv_format2.stop_completion()`
+            : `DROP TRIGGER fail_completion ON sv_format2.history;
+             DROP FUNCTION sv_format2.stop_completion()`,
+        );
+      },
+      async inspect(position, note, histories) {
+        const { rows } = await pool.query(
+          `SELECT note, (SELECT count(*)::int FROM sv_format2.history) AS histories
+           FROM sv_format2.slots WHERE position=$1`,
+          [position],
+        );
+        assert.deepEqual(rows, [{ note, histories }]);
+      },
+      disconnect: () => pool.end(),
+    };
+  });
   await capacity();
   await ordinary();
   console.log(

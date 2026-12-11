@@ -18,7 +18,7 @@ import {
 import { closeContext, prepareClosed, type VotingJournal } from "./finalize.ts";
 import { checkCountKey, frame } from "./recording.ts";
 import { finishSum, rehearseSum } from "./sum.ts";
-import { guardFreeze } from "./reservation-custody.ts";
+import { checkWinnerHistory, guardFreeze } from "./reservation-custody.ts";
 import { keyVerifier, type KeyVerifier } from "./key-verifier.ts";
 import type { SQLiteCustody } from "./sqlite-custody.ts";
 
@@ -180,6 +180,7 @@ function policy(authority: Authority, ledger: CloseLedger, scope?: Scope): Count
     );
     const custody = authority.snapshot();
     guardFreeze(custody, bindingPin.pins, writer ?? custody.writer, bindingPin.head, "frozen");
+    checkWinnerHistory(custody, bindingPin.historyDigest);
     const state = ledger.snapshot();
     if ("compacted" in command) {
       guardCloseCandidate(state, custody, command.request, "counts");

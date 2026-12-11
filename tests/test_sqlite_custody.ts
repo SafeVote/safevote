@@ -119,7 +119,8 @@ async function exercise(dir: string) {
     "PRAGMA application_id=0",
     "PRAGMA user_version=2",
     "PRAGMA user_version=3",
-    "PRAGMA user_version=5",
+    "PRAGMA user_version=4",
+    "PRAGMA user_version=6",
     "ALTER TABLE custody DROP COLUMN freeze",
     "PRAGMA ignore_check_constraints=ON; UPDATE custody SET freeze='unknown'",
     "PRAGMA ignore_check_constraints=ON; UPDATE custody SET freeze=freeze||char(0)||'intent'",
@@ -177,20 +178,120 @@ async function exercise(dir: string) {
     chmodSync(path, 0o600);
     // Restore an older, internally coherent row without changing the inode.
     // The live handle remembers the later serial even when the checksum passes.
-    const restore = new DatabaseSync(path);
-    try {
-      restore.prepare("ATTACH DATABASE ? AS old").run(empty);
-      restore.exec(
-        "BEGIN IMMEDIATE; DELETE FROM custody; INSERT INTO custody SELECT * FROM old.custody; COMMIT",
-      );
-    } finally {
-      restore.close();
-    }
+    restoreRow(path, empty);
     assert.throws(() => live.snapshot(), mismatch);
     renameSync(empty, path);
     assert.throws(() => live.change(current, { kind: "fence" }), invalid);
   } finally {
     live.close();
+  }
+}
+
+function restoreRow(path: string, backup: string) {
+  const restore = new DatabaseSync(path);
+  try {
+    restore.prepare("ATTACH DATABASE ? AS old").run(backup);
+    restore.exec(
+      "BEGIN IMMEDIATE; DELETE FROM custody; INSERT INTO custody SELECT * FROM old.custody; COMMIT",
+    );
+  } finally {
+    restore.close();
+  }
+}
+
+// Two valid journals for one authority may have the same serial, request
+// and Merkle root but different witness replies. A live reader that saw a
+// winner cannot accept a competing reply or forget that one was chosen.
+function retainAcrossRestart(dir: string) {
+  const file = join(dir, "winner.sqlite");
+  const backup = join(dir, "before-winner.sqlite");
+  const rival = join(dir, "rival.sqlite");
+  const reservation = {
+    position: head.size,
+    payload: Buffer.of(4, 0, 5),
+    credential: Buffer.of(6),
+  };
+  const winner = {
+    beforeDigest: "05".repeat(32),
+    note: Buffer.of(9, 0, 8),
+    head: { size: 13, root: "04".repeat(32) },
+    historyDigest: "06".repeat(32),
+  };
+  const retain = { kind: "retain", reservation, winner } as const;
+  const first = openSqliteCustody(file, pins, seed);
+  const reader = openSqliteCustody(file, pins);
+  try {
+    const pending = first.change(initial, { kind: "reserve", reservation });
+    assert.deepEqual(reader.snapshot(), pending);
+    copyFileSync(file, backup);
+    copyFileSync(file, rival);
+    const fork = openSqliteCustody(rival, pins);
+    try {
+      fork.change(pending, {
+        ...retain,
+        winner: { ...winner, note: Buffer.of(7, 0, 6), historyDigest: "07".repeat(32) },
+      });
+    } finally {
+      fork.close();
+    }
+
+    edit(
+      file,
+      "CREATE TRIGGER rewrite AFTER UPDATE ON custody BEGIN UPDATE custody SET winner_note=x'01'; END",
+    );
+    assert.throws(() => first.change(pending, retain), invalid);
+    edit(file, "DROP TRIGGER rewrite");
+    assert.deepEqual(first.snapshot(), pending);
+    const chosen = first.change(pending, retain);
+    assert.deepEqual(chosen, { ...pending, winner });
+    assert.throws(() => reader.change(pending, { kind: "fence" }), mismatch);
+    assert.deepEqual(reader.snapshot(), chosen);
+    assert(chosen.winner);
+    chosen.winner.note.fill(0);
+    assert.deepEqual(first.snapshot().winner, winner);
+    for (const copy of [backup, rival]) {
+      restoreRow(file, copy);
+      assert.throws(() => reader.snapshot(), mismatch);
+    }
+    // A later serial from the fork still cannot overwrite the same winner.
+    const alternate = openSqliteCustody(file, pins);
+    try {
+      alternate.change(alternate.snapshot(), { kind: "fence" });
+    } finally {
+      alternate.close();
+    }
+    assert.throws(() => reader.snapshot(), mismatch);
+  } finally {
+    first.close();
+    reader.close();
+  }
+
+  for (const sql of [
+    "UPDATE custody SET winner_note=NULL",
+    "UPDATE custody SET winner_note=x'01'",
+    "UPDATE custody SET winner_note=zeroblob(1048577)",
+    "UPDATE custody SET winner_before=NULL",
+    "UPDATE custody SET winner_before=winner_history",
+    "UPDATE custody SET winner_history=winner_before",
+    "UPDATE custody SET winner_root=winner_history",
+    "UPDATE custody SET winner_before=NULL,winner_note=NULL,winner_root=NULL,winner_history=NULL",
+  ]) {
+    const damaged = join(dir, "damaged-winner.sqlite");
+    copyFileSync(rival, damaged);
+    edit(damaged, sql);
+    assert.throws(() => openSqliteCustody(damaged, pins), invalid, sql);
+  }
+  const resumed = openSqliteCustody(rival, pins);
+  try {
+    const saved = resumed.snapshot();
+    assert(saved.winner);
+    const next = resumed.change(saved, { kind: "acknowledge", reservation, head: winner.head });
+    assert.deepEqual(next.winner, saved.winner);
+    const ballot = { position: next.head.size, payload: Buffer.of(2), credential: Buffer.alloc(0) };
+    resumed.change(next, { kind: "reserve", reservation: ballot });
+    assert.equal(resumed.snapshot().winner, null);
+  } finally {
+    resumed.close();
   }
 }
 
@@ -285,6 +386,7 @@ if (channel) {
   const dir = mkdtempSync(join(tmpdir(), "sv-custody-"));
   try {
     await exercise(dir);
+    retainAcrossRestart(dir);
     freezeAcrossRestart(dir);
     console.log(
       "SQLite custody checked concurrent reservation, staged freeze, restart, fencing and interrupted writes.",

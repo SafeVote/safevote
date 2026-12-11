@@ -245,13 +245,23 @@ The [decision](../../SafeVote/Format2/AdmissionWindow.lean) takes no pins, histo
 
 1. Look for an exact recorded return. Recheck its original signed extension and return the same witnessed bytes on retry, even after the current head changes.
 2. Otherwise check the expected size and root and ask Lean for a proposal. In a write transaction, recheck the head and reserve that one candidate. Ballots and reissues compete for the same position. An exact reissue retry must match both the signed body and the replacement credential. A different pending candidate blocks a competing writer.
-3. Give the proposed text to the signing callback outside the transaction. After any interruption, `resume` rechecks the reserved ballot or reissue against the prior history and requests the same checkpoint. A refusal or missing witness leaves the reservation in place.
-4. Lean checks the signed extension. One transaction stores the new SVA1 and the note for that slot. Concurrent identical requests return the first committed history even if another signature set was also valid.
+3. On `resume`, recheck the reserved ballot or reissue against the prior history. If a guarded retry has a saved note, use it. Otherwise give the proposed text to the signing callback outside the transaction. A refusal or missing witness leaves the reservation in place.
+4. Lean checks the signed extension. One primary transaction stores the new SVA1 and the note for that slot. In ordinary mode the first primary commit selects the result.
 
 The [recording coordinator](../../remote/format2/coordinator.ts) uses this
 protocol with SQLite or [PostgreSQL](../../deploy/postgres/format2.ts). The
 [recording model](../../specs/README.md#format-2-recording) assumes a single
 durable primary without rollback or cloning.
+
+In [guarded mode](../recovery.md#guarded-intake-rehearsal), the reservation
+journal selects the first verified note **before** the primary commit.
+It binds the exact note and next head to SHA-256 of each complete SVA1
+packet, before and after the append. The active writer, pins, prior head,
+position, payload and credential must still match. Saving the note leaves
+the reservation serial unchanged, so a serial comparison alone is insufficient.
+An exact retry after transaction rollback verifies and reuses the saved
+note. [Concurrent calls](../../specs/append-winner.qnt) can start signing
+before a note is saved, but a delayed reply cannot replace it.
 
 For a scheduled poll the coordinator checks time at dispatch and again under the reservation lock after proposal verification. Both ballots and credential reissues must pass the second check. A time denial gives `outside-window` when no other refusal takes precedence. Stale heads and competing pending requests still record the observation. Exact pending retries can finish after cutoff, and committed retries can return their original evidence without making a new reservation.
 
@@ -262,8 +272,10 @@ In a supervised scheduled poll, every primary transaction compares the maximum w
 Both supervised polls also keep a [separate local copy](../../remote/format2/prefix.ts)
 of the witnessed history. The [retention adapter](../../remote/format2/retained-store.ts)
 checks continuity before signing and retains the committed history before
-acknowledging a change. If the primary commits first and retention fails,
-retry the exact signed bytes. The [voter site](../../ui/format2-voter/README.md)
+returning a result. If the primary commits but the reservation journal has
+not acknowledged the entry, startup stops for [explicit recovery](../recovery.md#acknowledge-one-committed-recording).
+If the journal acknowledged the entry but saving the full history failed,
+retry the exact signed bytes before freeze intent. The [voter site](../../ui/format2-voter/README.md)
 saves an encrypted pending return for this purpose. A retry for an older
 position must agree with the later retained log. It never moves the saved
 head backwards. See the [storage limits](../hosting.md) and

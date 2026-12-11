@@ -1,6 +1,7 @@
 // Recover the independent acknowledgement of a committed signed slot. The
 // ordinary recorder must refuse the same gap before any witness or receipt.
 import assert from "node:assert/strict";
+import { hash } from "node:crypto";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +16,7 @@ import {
 import { withRetention } from "../remote/format2/retained-store.ts";
 import { openSqliteCustody, type SQLiteCustody } from "../remote/format2/sqlite-custody.ts";
 import { openRecordingStore, recoverSQLiteAcknowledgment } from "../remote/format2/store.ts";
-import { amendedFixture, frameAdmissions } from "./amended-fixture.ts";
+import { amendedFixture } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
 import { item } from "./helpers.ts";
@@ -85,6 +86,13 @@ async function commitGap(reissue: boolean) {
       credential: reissue ? key : Buffer.alloc(0),
     });
     assert.equal(prior.serial, reissue ? 1 : 3);
+    const history = reissue ? replaced : valid;
+    assert.deepEqual(prior.winner, {
+      beforeDigest: hash("sha256", before),
+      note,
+      head: await verifyHead(pins, history),
+      historyDigest: hash("sha256", history),
+    });
     assert.deepEqual((await prefix.read()).history, before);
     return prior;
   } finally {
@@ -135,6 +143,7 @@ async function recover(prior: CustodyState, reissue: boolean) {
       assert.deepEqual((await prefix.read()).history, history);
     }
     assert.deepEqual(readFileSync(file), before);
+    assert.deepEqual(authority.snapshot().winner, prior.winner);
     const store = withRetention(await reopen(), pins, prefix);
     try {
       const receipt = reissue
@@ -152,6 +161,11 @@ async function recover(prior: CustodyState, reissue: boolean) {
     prefix.close();
     authority.close();
   }
+}
+
+function reorder(bytes: Buffer) {
+  const { text, lines } = readNote(bytes);
+  return Buffer.from(printNote({ text, lines: lines.toReversed() }));
 }
 
 async function refusals(prior: CustodyState) {
@@ -173,15 +187,59 @@ async function refusals(prior: CustodyState) {
     assert(stale.pending);
     stale.pending.payload = Buffer.of(1);
     await assert.rejects(attempt(file, stale), mismatch);
-    const note = readNote(view.rules.note);
-    const reordered = Buffer.from(printNote({ text: note.text, lines: note.lines.toReversed() }));
-    const alternate = frameAdmissions({ ...view, rules: { ...view.rules, note: reordered } });
+    // Even matching pending snapshots cannot authorize the primary to
+    // supply its own winner. This is the state before any note was retained.
+    const unchosen = { ...prior, winner: null };
+    await assert.rejects(
+      recoverSQLiteAcknowledgment(
+        file,
+        pins,
+        { writer, authority: { ...authority, snapshot: () => unchosen } },
+        prefix,
+        unchosen,
+      ),
+      mismatch,
+    );
+    assert.deepEqual(await prefix.state(), before);
+    assert.deepEqual(authority.snapshot(), prior);
+    // Reordering the two signatures makes another valid note on the same
+    // tree. Lean accepts either predecessor and produces the identical final
+    // ballot history, so the independent predecessor digest matters too.
+    const earlier = reorder(item(fields, 47));
+    const other = await checkReissue(pins, opening, body, key, earlier);
+    assert(!other.history.equals(replaced));
+    assert.deepEqual(
+      (await checkRecording(pins, other.history, submission, view.rules.note)).history,
+      valid,
+    );
+    const reordered = reorder(view.rules.note);
+    const { history: alternate } = await checkRecording(pins, replaced, submission, reordered);
     assert(!alternate.equals(valid));
     assert.deepEqual(await verifyHead(pins, alternate), await verifyHead(pins, valid));
 
-    // Use independent, closed primary copies. The same root with different
-    // verified checkpoint bytes cannot stand in for the committed winner.
+    // Replace both the slot and its exact result on independent, closed
+    // copies. Neither this append nor its predecessor may be substituted.
     const copy = join(dir, "copy.sqlite");
+    for (const [position, note, history] of [
+      [11, earlier, other.history],
+      [12, reordered, alternate],
+    ] as const) {
+      copyFileSync(file, copy);
+      const db = new DatabaseSync(copy);
+      try {
+        const slot = db.prepare("UPDATE slots SET note=? WHERE position=?");
+        const row = db.prepare("UPDATE history SET history=? WHERE size=?");
+        assert.equal(slot.run(note, position).changes, 1);
+        assert.equal(row.run(history, position + 1).changes, 1);
+      } finally {
+        db.close();
+      }
+      const substituted = readFileSync(copy);
+      await assert.rejects(attempt(copy), mismatch);
+      assert.deepEqual(readFileSync(copy), substituted);
+      assert.deepEqual(await prefix.state(), before);
+      assert.deepEqual(authority.snapshot(), prior);
+    }
     for (const [sql, args] of [
       ["UPDATE election SET custody_id=?", ["ab".repeat(32)]],
       ["UPDATE election SET high=1", []],

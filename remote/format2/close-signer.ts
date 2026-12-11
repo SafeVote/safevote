@@ -22,7 +22,12 @@ import {
 import { closeContext, type Mode } from "./finalize.ts";
 import type { Operators } from "./operator.ts";
 import { frame, verifyHead, type Head, type Pins } from "./recording.ts";
-import { copyCustody, guardFreeze, sameCustody } from "./reservation-custody.ts";
+import {
+  checkWinnerHistory,
+  copyCustody,
+  guardFreeze,
+  sameCustody,
+} from "./reservation-custody.ts";
 import type { SQLiteCustody } from "./sqlite-custody.ts";
 
 export interface CloseSignerScope {
@@ -197,6 +202,7 @@ export async function openCloseSigner(
   const frozen = frame(scope.frozen.history);
   const history = frozen.subarray(4);
   const historyDigest = hash(history);
+  checkWinnerHistory(generation, historyDigest);
   const checked = await verifyHead(pins, history);
   match(stage, checked.size === size && checked.root === root);
   const prior = stage === "canvass" ? await predecessor(ledger, pins, history, context) : undefined;

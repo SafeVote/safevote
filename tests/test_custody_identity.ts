@@ -15,6 +15,12 @@ import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
 const pins = { definition: "01".repeat(32), election: "02".repeat(32) };
 const head = { size: 12, root: "03".repeat(32) };
 const writer = "sv_first";
+const winner = {
+  beforeDigest: "05".repeat(32),
+  note: Buffer.of(1, 0, 2),
+  head: { size: 13, root: "04".repeat(32) },
+  historyDigest: "06".repeat(32),
+};
 const mismatch = { message: "custody-mismatch" };
 const invalid = { message: "invalid-custody" };
 const dir = mkdtempSync(join(tmpdir(), "sv-custody-identity-"));
@@ -83,8 +89,24 @@ try {
     copyFileSync(path, previous);
     edit(previous, "ALTER TABLE custody DROP COLUMN freeze; PRAGMA user_version=2");
     assert.throws(() => openSqliteCustody(previous, pins), invalid);
-    edit(previous, "PRAGMA user_version=4");
+    edit(previous, "PRAGMA user_version=5");
     assert.throws(() => openSqliteCustody(previous, pins), invalid);
+
+    // Version four had no independent copy of a chosen witness reply.
+    // Changing only the advertised version cannot make it safe to reopen.
+    const unguarded = join(dir, "pre-winner.sqlite");
+    copyFileSync(path, unguarded);
+    edit(
+      unguarded,
+      `ALTER TABLE custody DROP COLUMN winner_before;
+      ALTER TABLE custody DROP COLUMN winner_note;
+      ALTER TABLE custody DROP COLUMN winner_root;
+      ALTER TABLE custody DROP COLUMN winner_history;
+      PRAGMA user_version=4`,
+    );
+    assert.throws(() => openSqliteCustody(unguarded, pins), invalid);
+    edit(unguarded, "PRAGMA user_version=5");
+    assert.throws(() => openSqliteCustody(unguarded, pins), invalid);
 
     const opening = first.snapshot();
     edit(
@@ -119,8 +141,11 @@ try {
       head,
       pending: reservation,
     });
-    const next = { size: 13, root: "04".repeat(32) };
-    const done = first.change(promoted, { kind: "acknowledge", reservation, head: next });
+    const chosen = first.change(promoted, { kind: "retain", reservation, winner });
+    assert.equal(chosen.serial, promoted.serial);
+    const next = winner.head;
+    const done = first.change(chosen, { kind: "acknowledge", reservation, head: next });
+    assert.deepEqual(done.winner, winner);
     // Matching active writer, head and empty pending cannot erase prior use.
     assert.throws(
       () => initialCustodyId(pins, next, { writer: "sv_next", authority: first }),
@@ -141,6 +166,7 @@ try {
     assert.equal(reopened.snapshot().writer, "sv_next");
     const staged = reopened.snapshot();
     assert.equal(staged.serial, 5);
+    assert.deepEqual(staged.winner, winner);
     assert.equal(staged.freeze, "intent");
     reopened.change(staged, { kind: "acknowledge-freeze", head: staged.head });
   } finally {
@@ -153,6 +179,25 @@ try {
     assert.equal(copy.id, id);
     assert.equal(copy.snapshot().freeze, "frozen");
     assert.equal(copy.snapshot().serial, 6);
+    assert.deepEqual(copy.snapshot().winner, winner);
+    const closePin = {
+      id: "07".repeat(32),
+      reservationId: id,
+      head: winner.head,
+      pins,
+      historyDigest: winner.historyDigest,
+    };
+    assert.throws(
+      () => copy.bindClose({ ...closePin, historyDigest: winner.beforeDigest }, false),
+      mismatch,
+    );
+    assert.equal(copy.closeBinding(), null);
+    copy.bindClose(closePin, false);
+    copy.bindClose(closePin, true);
+    assert.deepEqual(copy.closeBinding(), { binding: closePin, acknowledged: true });
+    const fenced = copy.change(copy.snapshot(), { kind: "fence" });
+    assert.deepEqual(fenced.winner, winner);
+    assert.deepEqual(copy.snapshot(), fenced);
   } finally {
     copy.close();
   }

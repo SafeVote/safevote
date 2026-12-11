@@ -83,6 +83,14 @@ const voterSigningSafety = [
   "exactRetry",
   "receiptFirst",
 ];
+const appendWinnerSafety = [
+  "immutableWinner",
+  "verifiedWinner",
+  "noRedispatch",
+  "exactEvidence",
+  "currentWriter",
+  "safePromotion",
+];
 const appendAckSafety = [
   "exactRequest",
   "retainedFirst",
@@ -775,6 +783,48 @@ const relations: Relation[] = [
     enumerate: ["voterSigning"],
   },
   {
+    file: "append-winner",
+    step: "step",
+    holds: appendWinnerSafety,
+    simulate: ["appendWinner", 1000, 30],
+    enumerate: ["appendWinner"],
+  },
+  {
+    file: "append-winner",
+    step: "stepSerial",
+    holds: without(appendWinnerSafety, "immutableWinner"),
+    reaches: ["overwritten"],
+    enumerate: ["appendWinner"],
+  },
+  {
+    file: "append-winner",
+    step: "stepRepeat",
+    holds: without(appendWinnerSafety, "noRedispatch"),
+    reaches: ["calledAgain"],
+    enumerate: ["appendWinner"],
+  },
+  {
+    file: "append-winner",
+    step: "stepUnchecked",
+    holds: without(appendWinnerSafety, "verifiedWinner"),
+    reaches: ["unverified"],
+    enumerate: ["appendWinner"],
+  },
+  {
+    file: "append-winner",
+    step: "stepHead",
+    holds: without(appendWinnerSafety, "exactEvidence"),
+    reaches: ["changedCredential", "changedNote"],
+    enumerate: ["appendWinner"],
+  },
+  {
+    file: "append-winner",
+    step: "stepStale",
+    holds: without(appendWinnerSafety, "currentWriter", "safePromotion"),
+    reaches: ["fencedSave", "carriedPending"],
+    enumerate: ["appendWinner"],
+  },
+  {
     file: "append-ack",
     step: "step",
     holds: appendAckSafety,
@@ -1011,6 +1061,7 @@ const tests = [
   ["writer-transfer", "writerTransfer"],
   ["retention", "retention"],
   ["voter-signing", "voterSigning"],
+  ["append-winner", "appendWinner"],
   ["append-ack", "appendAck"],
   ["displacement-approval", "displacementApproval"],
   ["assignment-recovery", "assignmentRecovery"],
@@ -1027,6 +1078,7 @@ const tests = [
 const groups: [string[], string[], string[]] = [
   [
     "frozen-count-handoff",
+    "append-winner",
     "voter-signing",
     "signer-provisioning",
     "count-prefix-ack",

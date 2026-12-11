@@ -10,6 +10,7 @@ import type { CloseBinding } from "./persistence.ts";
 import type { Head, Pins } from "./recording.ts";
 import {
   advanceCustody,
+  checkWinnerHistory,
   copyCustody,
   guardFreeze,
   initialCustody,
@@ -37,12 +38,13 @@ const schema = `
     freeze TEXT NOT NULL CHECK(freeze IN ('open','intent','frozen')),
     size INTEGER NOT NULL, root TEXT NOT NULL, retired TEXT NOT NULL,
     position INTEGER, payload BLOB, credential BLOB,
+    winner_before TEXT, winner_note BLOB, winner_root TEXT, winner_history TEXT,
     close_id TEXT, close_history TEXT, close_ack INTEGER CHECK(close_ack IN (0,1)),
     checksum TEXT NOT NULL,
     CHECK ((position IS NULL) = (payload IS NULL) AND (position IS NULL) = (credential IS NULL))
   ) STRICT;
   PRAGMA application_id=${application};
-  PRAGMA user_version=4`;
+  PRAGMA user_version=5`;
 
 interface Row extends Head {
   authority_id: string;
@@ -56,6 +58,10 @@ interface Row extends Head {
   position: number | null;
   payload: Uint8Array | null;
   credential: Uint8Array | null;
+  winner_before: string | null;
+  winner_note: Uint8Array | null;
+  winner_root: string | null;
+  winner_history: string | null;
   close_id: string | null;
   close_history: string | null;
   close_ack: number | null;
@@ -86,7 +92,7 @@ function values(s: CustodyState, id: string, pin: ClosePin | null) {
     JSON.stringify(s.retired),
     s.pending?.position ?? null,
   ];
-  const hash = createHash("sha256").update("SVRC4\0").update(id).update(JSON.stringify(fields));
+  const hash = createHash("sha256").update("SVRC5\0").update(id).update(JSON.stringify(fields));
   if (s.pending) {
     const { payload, credential } = s.pending;
     hash
@@ -94,23 +100,45 @@ function values(s: CustodyState, id: string, pin: ClosePin | null) {
       .update(payload)
       .update(credential);
   }
+  // A pending winner is one position beyond the stored head. Acknowledging
+  // it advances that head but must preserve exactly the same witness bytes.
+  const winner = s.winner;
+  const winnerDigest = winner
+    ? createHash("sha256")
+        .update(
+          JSON.stringify([
+            winner.beforeDigest,
+            winner.head.size,
+            winner.head.root,
+            winner.historyDigest,
+            winner.note.length,
+          ]),
+        )
+        .update(winner.note)
+        .digest("hex")
+    : null;
   const close = [
     pin?.id ?? null,
     pin?.historyDigest ?? null,
     pin ? Number(pin.acknowledged) : null,
   ];
   const base = hash.copy().digest("hex");
-  const checksum = hash.update(JSON.stringify(close)).digest("hex");
+  const checksum = hash.update(JSON.stringify([winnerDigest, ...close])).digest("hex");
   return {
     args: [
       ...fields,
       s.pending?.payload ?? null,
       s.pending?.credential ?? null,
+      winner?.beforeDigest ?? null,
+      winner?.note ?? null,
+      winner?.head.root ?? null,
+      winner?.historyDigest ?? null,
       ...close,
       checksum,
     ],
     checksum,
     base,
+    winnerDigest,
   };
 }
 
@@ -137,6 +165,23 @@ function decode(row: Row) {
       credential: Buffer.from(row.credential),
     };
   } else if (row.payload !== null || row.credential !== null) throw Error("invalid-custody");
+  let winner = null;
+  if (row.winner_note !== null) {
+    if (
+      !(row.winner_note instanceof Uint8Array) ||
+      !digest(row.winner_before) ||
+      !digest(row.winner_root) ||
+      !digest(row.winner_history)
+    )
+      throw Error("invalid-custody");
+    winner = {
+      beforeDigest: row.winner_before,
+      note: Buffer.from(row.winner_note),
+      head: { size: row.size + Number(pending !== null), root: row.winner_root },
+      historyDigest: row.winner_history,
+    };
+  } else if (row.winner_before !== null || row.winner_root !== null || row.winner_history !== null)
+    throw Error("invalid-custody");
   const state = copyCustody({
     pins: { definition: row.definition, election: row.code },
     writer: row.writer,
@@ -146,6 +191,7 @@ function decode(row: Row) {
     retired,
     head: { size: row.size, root: row.root },
     pending,
+    winner,
   });
   let pin: ClosePin | null = null;
   if (row.close_id !== null || row.close_history !== null || row.close_ack !== null) {
@@ -158,13 +204,14 @@ function decode(row: Row) {
       throw Error("invalid-custody");
     pin = { id: row.close_id, historyDigest: row.close_history, acknowledged: row.close_ack === 1 };
   }
-  const { checksum, base } = values(state, row.authority_id, pin);
+  const { checksum, base, winnerDigest } = values(state, row.authority_id, pin);
   if (checksum !== row.checksum) throw Error("invalid-custody");
-  return { state, pin, checksum, base };
+  if (pin) checkWinnerHistory(state, pin.historyDigest);
+  return { state, pin, checksum, base, winnerDigest };
 }
 
 const columns =
-  "definition,code,writer,serial,fenced,freeze,size,root,retired,position,payload,credential,close_id,close_history,close_ack,checksum";
+  "definition,code,writer,serial,fenced,freeze,size,root,retired,position,payload,credential,winner_before,winner_note,winner_root,winner_history,close_id,close_history,close_ack,checksum";
 const params = columns
   .split(",")
   .map(() => "?")
@@ -173,18 +220,19 @@ const params = columns
 function custodyReader(db: DatabaseSync, schemaName: "main" | "reservation") {
   const app = statement<{ application_id: number }>(db, `PRAGMA ${schemaName}.application_id`);
   const version = statement<{ user_version: number }>(db, `PRAGMA ${schemaName}.user_version`);
-  // Earlier schemas cannot establish whether a close ledger was already chosen.
+  // Earlier schemas cannot establish whether a witnessed reply was already chosen.
   const layout = statement<{ names: string }>(
     db,
     `SELECT group_concat(name, ',' ORDER BY cid) AS names FROM pragma_table_info('custody','${schemaName}')
     WHERE (name <> 'freeze' OR (type='TEXT' AND "notnull"=1))
-      AND (name NOT IN ('close_id','close_history') OR type='TEXT')
+      AND (name NOT IN ('winner_before','winner_root','winner_history','close_id','close_history') OR type='TEXT')
+      AND (name <> 'winner_note' OR type='BLOB')
       AND (name <> 'close_ack' OR type='INTEGER')`,
   );
   function checkVersion() {
     if (
       app.get()?.application_id !== application ||
-      version.get()?.user_version !== 4 ||
+      version.get()?.user_version !== 5 ||
       layout.get()?.names !== "id,authority_id," + columns
     )
       throw Error("invalid-custody");
@@ -195,6 +243,10 @@ function custodyReader(db: DatabaseSync, schemaName: "main" | "reservation") {
     `SELECT authority_id,${columns}
     FROM ${schemaName}.custody WHERE id=1 AND (SELECT count(*) FROM ${schemaName}.custody)=1
     AND length(CAST(authority_id AS BLOB))=64
+    AND (winner_before IS NULL OR length(CAST(winner_before AS BLOB))=64)
+    AND (winner_note IS NULL OR length(winner_note) BETWEEN 1 AND 1048576)
+    AND (winner_root IS NULL OR length(CAST(winner_root AS BLOB))=64)
+    AND (winner_history IS NULL OR length(CAST(winner_history AS BLOB))=64)
     AND (close_id IS NULL OR length(CAST(close_id AS BLOB))=64)
     AND (close_history IS NULL OR length(CAST(close_history AS BLOB))=64)
     AND (close_ack IS NULL OR close_ack IN (0,1))
@@ -295,9 +347,24 @@ export function openSqliteCustody(
     // before returning an acknowledgement to the controller.
     const matches = db.prepare(`SELECT 1 FROM custody WHERE id=1 AND (${columns}) IS (${params})
       AND authority_id=? AND (SELECT count(*) FROM custody)=1`);
-    // Binding changes leave the admission serial untouched. Remember both
-    // orders so another handle may advance the pin but never erase or replace it.
-    let seen: { serial: number; base: string; pin: ClosePin | null; writer: string } | undefined;
+    // Both choosing a winner and pinning the close ledger leave the serial
+    // unchanged. A winner remains fixed through acknowledgment, fencing and
+    // freeze. Only reserving the next position can retire it.
+    function observation(
+      state: CustodyState,
+      pin: ClosePin | null,
+      data: { base: string; winnerDigest: string | null },
+    ) {
+      return {
+        serial: state.serial,
+        writer: state.writer,
+        base: data.base,
+        pin,
+        size: state.head.size + Number(state.pending !== null),
+        winner: data.winnerDigest,
+      };
+    }
+    let seen: ReturnType<typeof observation> | undefined;
     function observe() {
       if (!db.isOpen) throw Error("custody-closed");
       checkFile();
@@ -306,6 +373,7 @@ export function openSqliteCustody(
       if (!stored) throw Error("invalid-custody");
       const current = decode(stored);
       const { state, pin, base } = current;
+      const next = observation(state, pin, current);
       if (
         stored.authority_id !== id ||
         state.pins.definition !== trusted.definition ||
@@ -313,13 +381,16 @@ export function openSqliteCustody(
         (seen && state.freeze === "frozen" && state.writer !== seen.writer) ||
         (seen &&
           (state.serial < seen.serial || (state.serial === seen.serial && base !== seen.base))) ||
+        (seen &&
+          (next.size < seen.size ||
+            (seen.winner && next.size === seen.size && next.winner !== seen.winner))) ||
         (seen?.pin &&
           (pin?.id !== seen.pin.id ||
             pin.historyDigest !== seen.pin.historyDigest ||
             (seen.pin.acknowledged && !pin.acknowledged)))
       )
         throw Error("custody-mismatch");
-      seen = { serial: state.serial, base, pin, writer: state.writer };
+      seen = next;
       return current;
     }
     type Entry = { state: CustodyState; pin: ClosePin | null };
@@ -341,7 +412,7 @@ export function openSqliteCustody(
         checkFile();
         checkVersion();
         db.exec("COMMIT");
-        seen = { serial: state.serial, base: data.base, pin, writer: state.writer };
+        seen = observation(state, pin, data);
         return state;
       } catch (error) {
         if (db.isTransaction) db.exec("ROLLBACK");
@@ -382,6 +453,7 @@ export function openSqliteCustody(
         update((prior) => {
           const { state, pin } = prior;
           guardFreeze(state, scope, state.writer, head, "frozen");
+          checkWinnerHistory(state, historyDigest);
           if (pin) {
             if (
               pin.id !== ledger ||

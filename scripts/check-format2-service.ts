@@ -378,7 +378,10 @@ const allowed = new Map<string, readonly string[]>([
       recording,
     ],
   ],
-  ["remote/format2/custody-dispatch.ts", ["remote/format2/reservation-custody.ts", recording]],
+  [
+    "remote/format2/custody-dispatch.ts",
+    ["node:crypto", "remote/format2/reservation-custody.ts", recording],
+  ],
   ["remote/format2/reservation-custody.ts", []],
   [
     "remote/format2/recorder-close.ts",
@@ -394,7 +397,13 @@ const allowed = new Map<string, readonly string[]>([
   ],
   [
     "remote/format2/close-dispatch.ts",
-    ["node:crypto", "remote/format2/close-custody.ts", finalize, recording],
+    [
+      "node:crypto",
+      "remote/format2/close-custody.ts",
+      "remote/format2/reservation-custody.ts",
+      finalize,
+      recording,
+    ],
   ],
   ["remote/format2/close-custody.ts", ["remote/format2/reservation-custody.ts"]],
   ["remote/format2/count-signer-client.ts", []],

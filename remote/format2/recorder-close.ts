@@ -17,7 +17,7 @@ import type { Guardians, Operators, Outcome } from "./operator.ts";
 import type { CloseBinding, Persistence, RetainClock, Transaction } from "./persistence.ts";
 import type { PrefixStore } from "./prefix.ts";
 import { verifiedWindowHead, type Head, type Pins } from "./recording.ts";
-import { guardFreeze } from "./reservation-custody.ts";
+import { checkWinnerHistory, guardFreeze } from "./reservation-custody.ts";
 
 type RecorderTallyOperators = Omit<Operators, "count"> &
   (
@@ -92,14 +92,18 @@ async function frozenTransactions(
   if (!saved.frozen) throw Error("stale-prefix");
   if (!same(saved, head)) throw Error("stale-head");
   const frozen = { ...head, history: Buffer.from(saved.history) };
+  const historyDigest = createHash("sha256").update(frozen.history).digest("hex");
   const checked = await verifiedWindowHead(pins, frozen.history);
   match(same(checked, head));
   function guard() {
     confirm(frozen);
     if (ledger) match(ledger.id === id && ledger.reservationId === reservationId);
     match(authority.id === reservationId);
-    guardFreeze(authority.snapshot(), pins, writer, head, "frozen");
+    const state = authority.snapshot();
+    guardFreeze(state, pins, writer, head, "frozen");
+    checkWinnerHistory(state, historyDigest);
     match(authority.id === reservationId);
+    return state;
   }
   async function boundary(tx: Transaction) {
     const stop = await tx.frozen();
@@ -135,7 +139,7 @@ async function frozenTransactions(
     return result;
   }
 
-  return { locked, boundary, guard, frozen };
+  return { locked, boundary, guard, frozen, historyDigest };
 }
 
 export async function frozenReader(
@@ -176,7 +180,7 @@ export function recorderClose(
     if (!authority.bindClose || !authority.closeBinding) throw Error("custody-unsupported");
     const readPin = authority.closeBinding.bind(authority);
     const pin = authority.bindClose.bind(authority);
-    const { locked, boundary, guard, frozen } = await frozenTransactions(
+    const { locked, boundary, guard, frozen, historyDigest } = await frozenTransactions(
       pins,
       db,
       custody,
@@ -187,7 +191,6 @@ export function recorderClose(
       ledger,
     );
     match(ledger.id === id);
-    const historyDigest = createHash("sha256").update(frozen.history).digest("hex");
     const binding: CloseBinding = Object.freeze({ id, reservationId, pins, head, historyDigest });
 
     function bindingStatus() {
@@ -197,15 +200,13 @@ export function recorderClose(
       return current.acknowledged ? "acknowledged" : "intent";
     }
 
-    async function loadRows(tx: Transaction) {
+    function loadRows(tx: Transaction) {
       if (!tx.closeRows) throw Error("custody-unsupported");
-      const current = await tx.closeRows(binding);
-      guard();
-      return current;
+      return tx.closeRows(binding);
     }
     async function checkedRows(tx: Transaction) {
       const current = await loadRows(tx);
-      checkClosePrimary(ledger.snapshot(), authority.snapshot(), current);
+      checkClosePrimary(ledger.snapshot(), guard(), current);
       return current;
     }
     async function bind() {
@@ -214,7 +215,7 @@ export function recorderClose(
           if (!tx.bindClose) throw Error("custody-unsupported");
           const initial = ledger.snapshot();
           match(initial.serial === 0);
-          checkClosePrimary(initial, authority.snapshot(), emptyClosePrimary());
+          checkClosePrimary(initial, guard(), emptyClosePrimary());
           pin(binding, false);
           match(bindingStatus() === "intent");
           await tx.bindClose(binding);
@@ -244,6 +245,7 @@ export function recorderClose(
           // callback checks these rows against a fresh ledger snapshot before
           // doing any work. Binding and post-insert reads check independently.
           const current = await loadRows(tx);
+          guard();
           let queued: { stage: CloseStage; pair: ClosePair } | undefined;
           let active = true;
           const insert = (stage: CloseStage, pair: ClosePair) => {

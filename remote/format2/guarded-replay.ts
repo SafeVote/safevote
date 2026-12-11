@@ -15,7 +15,7 @@ import type { CloseBinding } from "./persistence.ts";
 import { readRetainedSnapshot } from "./prefix.ts";
 import { verifyPrimary, type PrimaryRows } from "./primary-snapshot.ts";
 import type { Head, Pins } from "./recording.ts";
-import { guardFreeze } from "./reservation-custody.ts";
+import { checkWinnerHistory, guardFreeze } from "./reservation-custody.ts";
 import { frozenLedgerRow } from "./sqlite-close-custody.ts";
 import { frozenReservationRow } from "./sqlite-custody.ts";
 import { stoppedSQLite } from "./stopped-sqlite.ts";
@@ -89,6 +89,7 @@ function checkAuthority(
     const { state: custody } = frozenReservationRow(db, binding);
     const { state: ledger } = frozenLedgerRow(db, binding);
     guardFreeze(custody, binding.pins, writer, binding.head, "frozen");
+    checkWinnerHistory(custody, binding.historyDigest);
     if (custody.retired.length || custody.serial !== 2 * (primary.rows.slots.length + 1))
       throw Error("custody-mismatch");
     const stages = emptyClosePrimary();

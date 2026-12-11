@@ -126,17 +126,26 @@ async function exercise() {
     await assert.rejects(resume(), mismatch);
     await owner.query("UPDATE sv_format2.slots SET credential=$1", [key]);
 
-    // A genuine second signature on the very same tree is still not the
-    // note in the committed packet. It also cannot replace the retained tip.
+    // A genuine second signature on the very same tree cannot replace
+    // the winner, even when the primary's slot and history agree.
     const otherNote = Buffer.from(await operators.witness(proposal.checkpoint));
     const alternate = await checkReissue(pins, history, reissue, key, otherNote);
     assert.equal(alternate.root, tip.root);
     assert(!alternate.history.equals(winner.history));
     await owner.query("UPDATE sv_format2.slots SET note=$1", [otherNote]);
     await assert.rejects(resume(), mismatch);
-    await owner.query("UPDATE sv_format2.slots SET note=$1", [note]);
+    async function setResult(bytes: Buffer, signed: Buffer) {
+      await owner.query("UPDATE sv_format2.slots SET note=$1", [signed]);
+      await owner.query("UPDATE sv_format2.history SET history=$1 WHERE size=$2", [
+        bytes,
+        tip.size,
+      ]);
+    }
+    await setResult(alternate.history, otherNote);
+    await assert.rejects(resume(), mismatch);
     assert.deepEqual(await kept.read(), { ...head, history });
     assert.deepEqual(authority.snapshot(), prior);
+    await setResult(winner.history, note);
     const different = await openPrefix(join(socket, "different.sqlite"), pins, history);
     try {
       assert(typeof different.retainClock === "function");
@@ -178,6 +187,18 @@ async function exercise() {
     assert.deepEqual(authority.snapshot(), acknowledged);
     await resume();
     assert.deepEqual(authority.snapshot(), acknowledged);
+    // On a lost ACK reply even substituting the same valid result in
+    // *both* databases must still disagree with the independent winner.
+    const substitute = await openPrefix(join(socket, "different.sqlite"), pins);
+    try {
+      await setResult(alternate.history, otherNote);
+      await assert.rejects(recover(pool, pins, binding, substitute, prior), mismatch);
+      assert.deepEqual(await substitute.read(), { ...tip, history: alternate.history });
+      assert.deepEqual(authority.snapshot(), acknowledged);
+      await setResult(winner.history, note);
+    } finally {
+      substitute.close();
+    }
     const recovered = withRetention(await open(pool, pins, undefined, binding), pins, kept);
     try {
       assert.deepEqual(await recovered.reissue(head, reissue, key, unexpected), winner);

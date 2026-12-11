@@ -4,13 +4,17 @@ import assert from "node:assert/strict";
 import {
   advanceCustody,
   checkCustody,
+  checkWinnerHistory,
   copyCustody,
+  guardCandidate,
   guardRelease,
   guardSigning,
   initialCustody,
   sameCustody,
+  sameWinner,
   type CustodyState,
   type Reservation,
+  type WitnessWinner,
 } from "../remote/format2/reservation-custody.ts";
 
 const pins = { definition: "01".repeat(32), election: "02".repeat(32) };
@@ -35,6 +39,7 @@ const invalid = { message: "invalid-custody" };
 const initial = initialCustody(pins, writer, head);
 assert.equal(initial.serial, 0);
 assert.equal(initial.pending, null);
+assert.equal(initial.winner, null);
 checkCustody(initial, pins, writer, head, null);
 for (const position of [head.size - 1, head.size + 1])
   assert.throws(
@@ -88,7 +93,13 @@ for (const rival of rivals) {
 
 // Absence of evidence from the authority cannot substitute for an attested
 // empty position. These values cross the untyped boundary on a failed read.
-for (const missing of [undefined, null, {}, { ...initial, pending: undefined }]) {
+for (const missing of [
+  undefined,
+  null,
+  {},
+  { ...initial, pending: undefined },
+  { ...initial, winner: undefined },
+]) {
   // @ts-expect-error Simulate a malformed response from an untyped adapter.
   const unknown: CustodyState = missing;
   assert.throws(() => checkCustody(unknown, pins, writer, head, null), invalid);
@@ -185,6 +196,101 @@ assert.throws(() => advanceCustody(stopped, empty), mismatch);
 const fresh = advanceCustody(stopped, { ...empty, writer: "sv_third" });
 assert.deepEqual(fresh.retired, [writer, successor]);
 guardRelease(fresh, pins, "sv_third", next);
+
+// A verified note belongs to this exact pending request. Two different
+// witness replies can name the same root. Only the first may be committed.
+const winner: WitnessWinner = {
+  beforeDigest: "ab".repeat(32),
+  note: Buffer.of(4, 2),
+  head: { ...next },
+  historyDigest: "cd".repeat(32),
+};
+// The abstract trace can acknowledge without a note. A real history check
+// must reject that gap, except when a fresh reservation cleared the old note.
+checkWinnerHistory(initial, winner.beforeDigest);
+checkWinnerHistory(reserved, winner.beforeDigest);
+assert.throws(() => checkWinnerHistory(saved, winner.historyDigest), mismatch);
+checkWinnerHistory(second, winner.historyDigest);
+const retain = { kind: "retain", reservation: slot, winner } as const;
+for (const state of [initial, saved, fenced])
+  assert.throws(() => advanceCustody(state, retain), mismatch);
+for (const rival of rivals)
+  assert.throws(() => advanceCustody(reserved, { ...retain, reservation: rival }), mismatch);
+for (const wrong of [head, { ...next, size: next.size + 1 }, { ...next, root: head.root }]) {
+  const bad = { ...winner, head: wrong };
+  assert.throws(() => advanceCustody(reserved, { ...retain, winner: bad }), mismatch);
+  assert.throws(() => copyCustody({ ...reserved, winner: bad }), invalid);
+}
+for (const bad of [
+  { ...winner, note: Buffer.alloc(0) },
+  { ...winner, note: Buffer.alloc(1048577) },
+  { ...winner, beforeDigest: winner.beforeDigest.toUpperCase() },
+  { ...winner, historyDigest: winner.historyDigest.slice(1) },
+  { ...winner, head: { ...next, root: "-" } },
+]) {
+  assert.throws(() => advanceCustody(reserved, { ...retain, winner: bad }), invalid);
+  assert.throws(() => copyCustody({ ...reserved, winner: bad }), invalid);
+}
+advanceCustody(reserved, { ...retain, winner: { ...winner, note: Buffer.alloc(1048576) } });
+assert.throws(() => copyCustody({ ...initial, winner: { ...winner, head } }), invalid);
+
+const supplied = { ...winner, head: { ...next }, note: Buffer.from(winner.note) };
+const retained = advanceCustody(reserved, { ...retain, winner: supplied });
+supplied.note.fill(0);
+supplied.head.root = head.root;
+assert.deepEqual(retained.winner, winner);
+assert.equal(retained.serial, reserved.serial);
+assert.equal(reserved.winner, null);
+assert(!sameCustody(reserved, retained));
+assert(sameCustody(retained, advanceCustody(retained, retain)));
+const detached = copyCustody(retained);
+assert(detached.winner);
+detached.winner.note.fill(0);
+assert(!sameCustody(detached, retained));
+assert.deepEqual(retained.winner, winner);
+guardCandidate(retained, pins, writer, head, slot);
+assert.throws(() => guardSigning(retained, pins, writer, head, slot), mismatch);
+assert.throws(() => guardRelease(retained, pins, writer, next), mismatch);
+checkWinnerHistory(retained, winner.beforeDigest);
+assert.throws(() => checkWinnerHistory(retained, winner.historyDigest), mismatch);
+for (const rival of [
+  { ...winner, note: Buffer.of(4, 3) },
+  { ...winner, head: { ...next, root: final.root } },
+  { ...winner, beforeDigest: head.root },
+  { ...winner, historyDigest: next.root },
+]) {
+  assert(!sameWinner(winner, rival));
+  assert(!sameCustody(retained, { ...retained, winner: rival }));
+  assert.throws(() => advanceCustody(retained, { ...retain, winner: rival }), mismatch);
+}
+const paused = advanceCustody(retained, { kind: "fence" });
+assert.deepEqual(paused.winner, winner);
+assert.throws(() => advanceCustody(paused, promote), mismatch);
+assert.throws(() => advanceCustody(paused, ack), mismatch);
+assert.throws(() => guardCandidate(paused, pins, writer, head, slot), mismatch);
+
+const otherHead = { ...next, root: final.root };
+assert.throws(() => advanceCustody(retained, { ...ack, head: otherHead }), mismatch);
+const acknowledged = advanceCustody(retained, ack);
+assert.deepEqual(acknowledged, { ...saved, winner });
+assert.throws(() => copyCustody({ ...acknowledged, head: otherHead }), invalid);
+checkWinnerHistory(acknowledged, winner.historyDigest);
+assert.throws(() => checkWinnerHistory(acknowledged, winner.beforeDigest), mismatch);
+const transferred = advanceCustody(advanceCustody(acknowledged, { kind: "fence" }), {
+  ...empty,
+  writer: successor,
+});
+assert.deepEqual(transferred.winner, winner);
+const intent = advanceCustody(transferred, { kind: "begin-freeze", head: next });
+assert.deepEqual(intent.winner, winner);
+const frozen = advanceCustody(intent, { kind: "acknowledge-freeze", head: next });
+assert.deepEqual(frozen.winner, winner);
+checkWinnerHistory(frozen, winner.historyDigest);
+assert.throws(
+  () => checkWinnerHistory({ ...frozen, winner: null }, winner.historyDigest),
+  mismatch,
+);
+assert.deepEqual(advanceCustody(acknowledged, { kind: "reserve", reservation: ballot }), second);
 console.log(
   "Reservation custody preserves the exact pending request through retry and fenced handoff.",
 );

@@ -31,7 +31,7 @@ Each invocation [verifies the stopped evidence](../../remote/format2/frozen-evid
 | Evidence | Required agreement |
 | --- | --- |
 | Primary | Initially A owns the election and B has no row for it. Check grants, role identities, history, completed reservation slots and journal bytes. The reservation serial must account for every completed slot and the freeze. |
-| Freeze | Verify the witnessed SVA1 under the supplied pins. Primary and retained bytes, head and freeze markers agree. Reservation custody confirms the frozen head with no pending reservation. Scheduled clocks agree at or beyond cutoff. Manual elections have no clock. |
+| Freeze | Verify the witnessed SVA1 under the supplied pins. Primary and retained bytes, head and freeze markers agree. Reservation custody confirms the frozen head with no pending reservation. If the journal holds a witness note for the last admission, its resulting history digest must match the frozen SVA1. Scheduled clocks agree at or beyond cutoff. Manual elections have no clock. |
 | Close | The primary and ledger agree byte for byte on all five acknowledged requests and responses through guardians. Rebuild the witnessed close and guardian-derived statements. |
 | Count | At ledger serial 16, the pending request matches the reconstruction, including guardian mode, signer policy, key digest and all *n* ordered statements derived from the verified guardian response. Verify canvass record key 0 and threshold one. The primary has neither counts nor count witness. |
 | Signer | Lean verifies the *k* signed rows and returns their unsigned statements. Check these against the first *k* reconstructed statements. Match every framed entry and body to its signer slot and require acknowledgment of exactly *k* rows before compaction. A fork can preserve the head, serial and last row while changing an earlier signature. |
@@ -41,7 +41,7 @@ Each invocation [verifies the stopped evidence](../../remote/format2/frozen-evid
 1. Set the signer gate for A/0 to `draining` to block new grants.
 2. Confirm the signer fence against its checkpoint. An uncertain key outcome blocks handoff.
 3. Fence A in reservation custody.
-4. Record one immutable decision digest covering the verified evidence, both writers, primary, signer instance and expected checkpoints before and after promotion.
+4. Record one immutable decision digest covering the verified evidence, both writers, primary, signer instance and expected checkpoints before and after promotion. For a saved admission note, include the SHA-256 digests of its predecessor history, the note itself and the resulting history.
 5. Reread every stopped copy against the approved digest. Rebind the original close ledger to B, preserving serial 16 and all *k* signed rows.
 6. Move the election history, slots and journal to B in one owner transaction. Leave A retired for this election.
 7. Promote the same signer to B/1 with its confirmed slots intact. Reservation custody still blocks the recorder.

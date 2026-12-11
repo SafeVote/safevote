@@ -247,7 +247,7 @@ If you see **Signing paused**, a key replacement or freeze may already have take
 | --- | --- |
 | `access.sqlite` | Organizer roles and handovers, checked against the approval journal. |
 | `prefix.sqlite` | The witnessed voting history, its freeze marker and, for scheduled polls, the [highest second observed](hosting.md#retaining-the-clock). |
-| `reservation.sqlite` | The writer, any pending ballot or key replacement, and the decision to stop voting. |
+| `reservation.sqlite` | The writer, any pending ballot or key replacement, the saved witness note and history digests, and the decision to stop voting. [Version 5 required](recovery.md#guarded-restarts). |
 | `close.sqlite` | The requests, chosen responses and acknowledgments for closing and counting. The supervisor creates it after voting freezes. |
 | `voting-signer.sqlite` | The pending voting-close operation or its saved, verified signature. |
 | `voting-checkpoint.sqlite` | The signer identity and state required for [safe recovery](recovery.md#voting-signature-rehearsal). |
@@ -258,7 +258,10 @@ If you see **Signing paused**, a key replacement or freeze may already have take
 | `count-witness-signer.sqlite` | The signing time, pending operation and verified signatures for the note covering the count. |
 | `count-witness-checkpoint.sqlite` | The identity and latest state of the signer for the final note. |
 
-The supervisor lets active requests finish and remembers the last record’s size, root and freeze status. It checks the opening, the saved history and the original reservation journal before resuming any pending request. A missing reservation matters even if the ballot history and clock still match.
+The supervisor lets active requests finish and remembers the last record’s size, root and freeze status. It checks the opening, the saved history and the original reservation journal before resuming any pending request.
+
+- **Both stores still show the same reservation.** The [recorder](recovery.md#guarded-intake-rehearsal) rechecks and reuses any witness note saved before the database write. If no note was saved, it may need to ask the witness again.
+- **The database recorded the entry but the journal still shows it as pending.** Keep voting stopped. Follow the [acknowledgment procedure](recovery.md#acknowledge-one-committed-recording) with the original writer and stores. A restart cannot resolve this discrepancy.
 
 **After a confirmed freeze**, restart restores the dashboard and any completed key replacement through read-only checks. Voting and key changes stay closed. The active operator can repeat the close at the same head to finish an interrupted count or download the same completed tally. Keep the terminal running until the count finishes.
 

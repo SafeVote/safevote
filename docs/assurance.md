@@ -80,11 +80,15 @@ The [Lean producer](../SafeVote/Format2/SumProducer.lean) derives occupied cells
 
 ### Interrupted recording acknowledgment
 
-A [stopped-poll recovery](recovery.md#acknowledge-one-committed-recording) can finish one outstanding acknowledgment. The [shared check](../remote/format2/recover-ack.ts) matches the original writer and journal identity, the reserved position, payload and credential, and the primary’s stored note. Lean reconstructs the signed extension and the host compares the complete result with the committed bytes. The operator retains the extension if needed. The final journal update requires the original pending state and the exact adjacent records in the independent copy.
+While a ballot or credential change is pending, the [guarded recorder](../remote/format2/custody-dispatch.ts) saves the first verified witness note in [reservation custody](../remote/format2/reservation-custody.ts) before the primary commits. The journal binds the note to the exact request, next head and SHA-256 digests of both signed histories. Saving the note leaves the reservation serial unchanged. Comparing the entire state keeps a delayed reply from replacing it. The journal keeps the note through acknowledgment and freeze. The next reservation clears it.
+
+[Rollback tests](../tests/custody-winner.ts) interrupt the primary write on both databases. After reopening the same stores, the coordinator checks the saved note with Lean, commits one extension and returns the original reply. The [model](../specs/README.md#saving-the-first-verified-witness-reply) allows concurrent calls before the first save. Starting a new call after that save violates its dispatch rule.
+
+A [stopped-poll recovery](recovery.md#acknowledge-one-committed-recording) can finish one outstanding acknowledgment. The [shared check](../remote/format2/recover-ack.ts) matches the original writer and journal identity, the reserved position, payload and credential, and the retained note and history digests against the primary. Lean reconstructs the signed extension and the host compares the complete result with the committed bytes. The operator retains the extension if needed. The final journal update requires the original pending state and the exact adjacent records in the independent copy.
 
 The [SQLite](../tests/test_recover_ack.ts) and [PostgreSQL](../deploy/postgres/test-recover-ack.ts) tests interrupt recovery and check clock agreement. The [command test](../tests/test_acknowledge_recording.ts) runs the packaged scripts on each backend. It checks the primary stays unchanged and that a later receipt retry needs no new signature. The [model replay](../specs/mbt/append-ack.ts) compares 20 states with SQLite and follows five more states up to a refused acknowledgment by a fenced writer.
 
-This procedure assumes current original stores and a stopped service. Before the first independent copy of the extension exists, the predecessor and pending request cannot identify which of two valid witness signatures on that same request was originally stored. A coordinated rollback of all copies is also outside these checks.
+Explicit acknowledgment requires current original stores and a stopped service. The tests reject a different valid signature even if the primary slot and its history both change and the log root stays the same. If a key call stops before the first verified reply reaches the journal, a retry may invoke that key again. A coordinated rollback of all stores can erase the evidence needed to detect an earlier call.
 
 ### How Quint and Lean work together
 

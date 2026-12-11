@@ -15,7 +15,7 @@ import {
   type CloseAction,
 } from "./close-custody.ts";
 import { closeContext, type VotingJournal } from "./finalize.ts";
-import type { CustodyState } from "./reservation-custody.ts";
+import { checkWinnerHistory, type CustodyState } from "./reservation-custody.ts";
 
 export type { ClosePair, ClosePrimary, CloseStage };
 export interface ClosePrimaryStore {
@@ -60,6 +60,11 @@ export function guardedVotingJournal(
   const id = ledger.id;
   const reservationId = ledger.reservationId;
   const digest = primary.historyDigest;
+  function checkedCustody() {
+    const custody = authority.snapshot();
+    checkWinnerHistory(custody, digest);
+    return custody;
+  }
   function binding() {
     requireMatch(
       id === ledger.id &&
@@ -84,7 +89,7 @@ export function guardedVotingJournal(
     return primary.atomic((rows, insert) => {
       binding();
       const state = ledger.snapshot();
-      const custody = authority.snapshot();
+      const custody = checkedCustody();
       const { pins, head } = primary;
       requireMatch(
         state.pins.definition === pins.definition &&
@@ -165,7 +170,7 @@ export function guardedVotingJournal(
         });
         // Never issue the next signature on the strength of a write reply.
         const confirmed = ledger.snapshot();
-        checkClosePrimary(confirmed, authority.snapshot(), rows);
+        checkClosePrimary(confirmed, checkedCustody(), rows);
         requireMatch(sameClose(saved, confirmed) && !!confirmed.counts?.request.equals(request));
         requirePrefix(confirmed, [...prior, pair]);
       });
@@ -203,7 +208,7 @@ export function guardedVotingJournal(
         // The final witness has no successor to catch a dropped write.
         // Read the ledger itself before releasing any derived result.
         const confirmed = ledger.snapshot();
-        checkClosePrimary(confirmed, authority.snapshot(), rows);
+        checkClosePrimary(confirmed, checkedCustody(), rows);
         requireMatch(confirmed[stage]?.acknowledged === true);
       });
     },

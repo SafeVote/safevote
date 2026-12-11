@@ -1,7 +1,7 @@
 // Stopped, guarded recorder only. The adapter locks the original primary
 // and checks its identity, physical row sequence and absence of close state.
 // This operation has no witness, append, freeze, release or promotion port.
-import { checkCustodyId, type CustodyBinding } from "./custody-dispatch.ts";
+import { checkCustodyId, witnessWinner, type CustodyBinding } from "./custody-dispatch.ts";
 import type { Persistence, Snapshot, Transaction } from "./persistence.ts";
 import type { PrefixStore } from "./prefix.ts";
 import {
@@ -18,6 +18,7 @@ import {
   completed,
   copyCustody,
   sameCustody,
+  sameWinner,
   type CustodyState,
 } from "./reservation-custody.ts";
 
@@ -39,7 +40,7 @@ function copy(row: Snapshot): Evidence {
 }
 
 /** A retry must name the original pending custody snapshot, including its
- * serial and both request fields. A settled snapshot cannot initiate recovery.
+ * retained winner. A settled snapshot cannot initiate recovery.
  * Independently retain the exact extension before changing custody. */
 export async function recoverAcknowledgment(
   db: Persistence,
@@ -53,8 +54,8 @@ export async function recoverAcknowledgment(
   const bound = { writer, authority };
   const id = authority.id;
   const prior = copyCustody(expected);
-  const reservation = prior.pending;
-  requireMatch(reservation);
+  const { pending: reservation, winner } = prior;
+  requireMatch(reservation && winner);
   checkCustody(prior, pins, writer, prior.head, reservation);
   const { position, payload, credential } = reservation;
   const clock = prefix.retainClock?.bind(prefix);
@@ -124,6 +125,10 @@ export async function recoverAcknowledgment(
     };
   }
   const { first, before, after, note } = await locked(read);
+  // A different valid signature can give a coherent slot and history at
+  // the same root. Bind both snapshots and the note before even a lost-ACK
+  // retry, then recheck these exact bytes under each subsequent lock.
+  requireMatch(sameWinner(winner, witnessWinner(before, note, after)));
   const action = {
     kind: "acknowledge",
     reservation,

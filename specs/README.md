@@ -18,6 +18,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | --- | --- | --- |
 | [release.qnt](release.qnt) | Proposed [release review and emergency repair](../docs/change-management.md) through the first resumption of voting | Authenticating the actors, implementing deployment, simultaneous loss of all retained copies and repeated incidents |
 | [voter-signing.qnt](voter-signing.qnt) | [Restarting a voter’s terminal](#restarting-a-voters-terminal) with a one-use signing key and an independent retry slot | One assignment and revision. Validation, encryption and durable commits are abstract. No reissue or coordination across devices. |
+| [append-winner.qnt](append-winner.qnt) | [Saving the first verified witness reply](#saving-the-first-verified-witness-reply) in [reservation custody](../remote/format2/reservation-custody.ts) before primary commit | One original writer, one reservation, two outstanding calls and one possible handoff. Verification and authentication are inputs. |
 | [append-ack.qnt](append-ack.qnt) | [Recovering a committed recording](#recovering-a-committed-recording) before the independent journal has acknowledged it | One exact reservation, one guarded writer and two adjacent signed histories. |
 | [displacement-approval.qnt](displacement-approval.qnt) | Proposed [one-time approval of a key change](../docs/spec/interrupted-recovery.md#approve-a-key-change-once) after a different ballot used the voter’s revision | One case, one handle and two callers in a scheduled or manual poll. The model assumes verified evidence, consent, independent review and a retained reservation that survives journal rollback. |
 | [assignment-recovery.qnt](assignment-recovery.qnt) | Proposed recovery of registrar and operator assignments from an independent checkpoint | Authentication, how the authority keeps its checkpoint durable and the implementation of the proposed service |
@@ -51,6 +52,7 @@ Each file describes its assumptions. The models include the following failures.
 | --- | --- |
 | release | An author approves their own change, a different diff, configuration or artifact is installed, a frozen baseline changes, or a stale restore happens after reconciliation. |
 | voterSigning | Two terminals open the same vault. A process stops before or after signing, saving or sending. The recorder can accept the ballot and lose its reply. A second reader can still hold the saved packet after the first clears it. |
+| appendWinner | A verified reply can be lost before custody saves it or the primary can stop after that save. Two different valid notes can race. A fence, a missing reservation, an altered credential or a substituted note can interrupt the operation. |
 | appendAck | A witness signs once. The primary commits and the process stops. The operator can lose the reply to either recovery write or lose writer authority before acknowledgment. |
 | displacementApproval | Two callers race to use one approval. The reviewed head, writer, credential, pending work or freeze state can change. A restart can expose an older decision journal. |
 | assignmentRecovery | A local copy can lag behind the authority, disappear or return with stale or conflicting assignments. A caller can try a retained grant after a restart. |
@@ -119,6 +121,21 @@ Suppose two recovery terminals have already read the packet. The first finds the
 
 The model assumes intact local storage, one atomic claim, one transmission at a time and correct verification of the assignment, ballot and receipt. It abstracts signed bytes as exact values. Restoring an older vault can allow a second signature, as the rollback scenario shows. Key protection, availability and coordination with credential reissue are outside this check. The [vault tests](../tests/test_device_vault.ts) exercise the storage operation. The [device restart tests](../tests/test_device_resume.ts) race two real signers against the same slot. The [terminal test](../tests/test_holder_recovery.ts) runs two keyless recovery processes and checks that they keep the same receipt file.
 
+### Saving the first verified witness reply
+
+Two calls to a witness can return different valid notes for the same checkpoint. The [model](append-winner.qnt) starts with one exact reservation in the original primary and the independent journal. If the recorder loses the reply before saving it, it can call again. Once the journal saves a verified note, a retry checks and installs those exact bytes. The reservation serial stays the same during that save, so another caller must check the saved bytes even when its serial still matches.
+
+| Invariant | Requirement |
+| --- | --- |
+| `immutableWinner` | Keep the first saved note through acknowledgment. Clear it on the next reservation. |
+| `verifiedWinner` | Only a verified reply can win. |
+| `noRedispatch` | Start no new witness call after selection. Earlier calls can still return. |
+| `exactEvidence` | Installation and acknowledgment require the original request, its credential and the exact winning note. |
+| `currentWriter` | A fenced writer cannot dispatch, save, install, acknowledge or reserve again. |
+| `safePromotion` | A saved winner blocks promotion while its reservation remains pending. Promotion after acknowledgment preserves the winner. |
+
+The model assumes an authenticated current journal, effective fencing, fixed pins, matching clocks and the original primary. An older copy can contain identical pending bytes. Matching them cannot establish freshness or authorize a restore. Old replies can still arrive after a handoff. The model leaves out work on the next reservation and calls by a successor. The [acknowledgment model](#recovering-a-committed-recording) separately checks explicit recovery after primary commit.
+
 ### Recovering a committed recording
 
 A voter sends a ballot and the primary stores the signed result. The process stops before the independent journal learns that the request succeeded. [Ordinary startup](../remote/format2/custody-dispatch.ts) pauses on the mismatch. The [operator](../docs/recovery.md#acknowledge-one-committed-recording) must first identify the original writer and current stores.
@@ -159,7 +176,7 @@ An amendment reserved in time can finish after approval expiry. If manual intake
 
 After freeze, `return` is a proposed read-only lookup of previously verified evidence in a private case journal. It cannot resubmit the amendment or call intake. The [guarded recorder](../remote/format2/custody-dispatch.ts) refuses even exact intake retries from freeze intent onward. Its separate [dashboard recovery check](../tests/test_custody_window.ts) requires a confirmed freeze to reconstruct a frozen poll.
 
-If the writer fails after reservation, [the proposed handoff](../docs/spec/interrupted-recovery.md#if-the-writer-changes-after-reservation) first revokes its authority. Until a successor is confirmed neither writer can recover the case. The successor needs the exact pending amendment, the matching head and a record that the approval was used. A backup with the right head and no pending request fails this check. The old writer stays fenced even if it receives a valid delayed reply.
+If the writer fails after reservation, [the proposed handoff](../docs/spec/interrupted-recovery.md#if-the-writer-changes-after-reservation) first revokes its authority. Until a successor is confirmed neither writer can recover the case. The successor needs the exact pending amendment, the matching head and a record that the approval was used. A backup with the right head and no pending request fails this check. The old writer stays fenced even if it receives a valid delayed reply. This model leaves out the [first saved witness reply](#saving-the-first-verified-witness-reply). Once the guarded recorder saves that reply, its pending reservation blocks promotion.
 
 The model separates the primary commit from the independent acknowledgment. If the process stops between them, the same writer must verify the exact reserved change, retain it and confirm the independent record. Until that happens the change cannot authorize a new ballot, a private result, a freeze or a transfer. The model permits one handoff before commit and ends the fresh ballot path at reservation. It assumes surviving independent evidence. The [PostgreSQL service](../deploy/postgres/transfer.ts) still refuses transfer of a guarded poll while voting is open. The approval process remains a proposal.
 
@@ -265,7 +282,7 @@ Can a backup show the right ballots and voting clock but still lose a vote in pr
 
 The [model](reservation-journal.qnt) gives the [reservation journal](../remote/format2/reservation-custody.ts) its own copy of the reservation. The [guarded recorder tests](../docs/recovery.md#guarded-intake-rehearsal) exercise this sequence. Both supervised poll backends require it on creation and restart. Guarded intake saves the exact packet in the journal before the primary commits the reservation. If the process stops between those writes, the discrepancy prevents signing. The journal never fills in a missing primary row. After a verified append, the journal must acknowledge that packet and the new signed head before a receipt can leave the service.
 
-A fence removes the old writer’s permission to act. A successor can start only if the head and the pending packet agree exactly, including when both copies say the slot is empty. A witness reply already in flight can still arrive. Its former writer cannot commit it. The successor can retry the original packet.
+A fence removes the old writer’s permission to act. A successor can start only if the head and the pending packet agree exactly, including when both copies say the slot is empty. A witness reply already in flight can still arrive. Its former writer cannot commit it. The successor can retry the original packet in this model. The [additional journal check](#saving-the-first-verified-witness-reply) blocks transfer of a pending packet with a saved witness reply.
 
 | Invariant | What the check requires |
 | --- | --- |
@@ -568,7 +585,7 @@ Seven further invariants describe the state each honest witness preserves. Toget
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-The 28 files define 289 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
+The 29 files define 307 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
 
 ### Simulated
 
@@ -578,6 +595,7 @@ Random walks from a fixed seed. None violated an invariant.
 | --- | --- | --- | --- | --- |
 | `release` | `step` | 1000 | 40 | 6 |
 | `voterSigning` | `step` | 1000 | 40 | 8 |
+| `appendWinner` | `step` | 1000 | 30 | 6 |
 | `appendAck` | `step` | 1000 | 30 | 5 |
 | `displacementApproval` | `step` | 1000 | 40 | 13 |
 | `assignmentRecovery` | `step` | 1000 | 40 | 7 |
@@ -618,6 +636,12 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `voterSigning` | `stepSplit` | 213 | All except `oneGrant` and `oneSignature` |
 | `voterSigning` | `stepRestore` | 247 | `spentFirst`, `cachedCopy`, `savedBeforeSend`, `exactRetry`, `receiptFirst` |
 | `voterSigning` | `stepSend` | 96 | All except `savedBeforeSend` |
+| `appendWinner` | `step` | 173 | All 6 |
+| `appendWinner` | `stepSerial` | 263 | All except `immutableWinner` |
+| `appendWinner` | `stepRepeat` | 237 | All except `noRedispatch` |
+| `appendWinner` | `stepUnchecked` | 207 | All except `verifiedWinner` |
+| `appendWinner` | `stepHead` | 257 | All except `exactEvidence` |
+| `appendWinner` | `stepStale` | 211 | All except `currentWriter` and `safePromotion` |
 | `appendAck` | `step` | 31 | All 5 |
 | `appendAck` | `stepHeadOnly` | 47 | All except `exactRequest` |
 | `appendAck` | `stepEarly` | 36 | All except `retainedFirst` |
@@ -731,6 +755,11 @@ These are searched for, and the check fails if one is not found.
 | Compare and spend in one transaction | `stepSplit` of voterSigning | In `doubleUse`, both openers rely on their earlier view of the unused slot and sign. |
 | Preserve the spent marker | `stepRestore` of voterSigning | In `doubleUse`, restoring an unused vault after a crash permits another signature. |
 | Save the retry packet before sending | `stepSend` of voterSigning | In `lostPacket`, the recorder has the ballot but a restart leaves the voter without a copy. |
+| Compare the saved winner as well as the reservation serial | `stepSerial` of appendWinner | `overwritten` lets a late reply replace the first valid note. |
+| Reuse the saved note | `stepRepeat` of appendWinner | `calledAgain` dispatches a fresh call after selection. |
+| Verify before saving | `stepUnchecked` of appendWinner | `unverified` retains an invalid reply. |
+| Compare the complete evidence | `stepHead` of appendWinner | `changedCredential` installs over an altered reservation. `changedNote` acknowledges a different valid note for the same checkpoint. |
+| Enforce the fence and block transfer of a pending winner | `stepStale` of appendWinner | `fencedSave` accepts a delayed reply after fencing. `carriedPending` promotes a writer with an unacknowledged winner. |
 | Check the saved request against the reservation | `stepHeadOnly` of appendAck | `alteredSlot` accepts a different credential under the same signed history. |
 | Retain both adjacent signed histories | `stepEarly` of appendAck | `missingRetention` acknowledges before the retained copy advances. |
 | Check the writer again at acknowledgment | `stepStale` of appendAck | `fencedAck` accepts a writer that lost authority after retaining the extension. |
@@ -828,6 +857,7 @@ node specs/check.ts verify                  # every state at the bounds, expecte
 node specs/check.ts verify --group=1        # repeat one of the three CI jobs (1, 2 or 3)
 node specs/check.ts verify release # proposed change controls
 node specs/check.ts verify voter-signing # one-use key and keyless retry
+node specs/check.ts verify append-winner # save a verified note before primary commit
 node specs/check.ts verify append-ack    # explicit acknowledgment after interruption
 node specs/check.ts verify displacement-approval # proposed one-time approval
 node specs/check.ts verify assignment-recovery # proposed design only

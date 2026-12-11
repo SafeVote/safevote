@@ -1,5 +1,6 @@
 // Custody is a separate commit domain for the supervised poll. Never infer
 // a missing reservation or acknowledgement from the other database.
+import { createHash } from "node:crypto";
 import type { PrefixStore } from "./prefix.ts";
 import type {
   CloseBinding,
@@ -21,14 +22,18 @@ import {
   advanceCustody,
   checkCustody,
   checkFreezeRetry,
+  checkWinnerHistory,
+  guardCandidate,
   guardFreeze,
   guardRelease,
   guardSigning,
   initialCustody,
   sameCustody,
+  sameWinner,
   type CustodyAction,
   type CustodyState,
   type Reservation,
+  type WitnessWinner,
 } from "./reservation-custody.ts";
 
 export interface CustodyBinding {
@@ -71,6 +76,29 @@ export function checkCustodyId(stored: unknown, binding?: CustodyBinding): void 
     throw Error("custody-mismatch");
 }
 
+function digest(row: Snapshot): string {
+  const { history } = row;
+  if (!(history instanceof Uint8Array) || !history.length || history.length > 16 * 1024 * 1024)
+    throw Error("custody-mismatch");
+  return createHash("sha256").update(history).digest("hex");
+}
+
+/** The signed checkpoint can vary even when the log root is identical. */
+export function witnessWinner(before: Snapshot, note: Uint8Array, next: Snapshot): WitnessWinner {
+  if (!(note instanceof Uint8Array) || !note.length || note.length > 1048576)
+    throw Error("custody-mismatch");
+  return {
+    beforeDigest: digest(before),
+    note: Buffer.from(note),
+    head: { size: next.size, root: next.root },
+    historyDigest: digest(next),
+  };
+}
+
+function checkHistory(state: CustodyState, row: Snapshot) {
+  if (state.winner || !state.pending) checkWinnerHistory(state, digest(row));
+}
+
 function request(slot: Slot): Reservation {
   if (slot.note !== null) throw Error("custody-mismatch");
   return {
@@ -90,6 +118,7 @@ async function observed(pins: Pins, tx: Transaction, binding: CustodyBinding) {
     if (pending) throw Error("custody-mismatch");
     guardFreeze(prior, pins, binding.writer, head, "intent");
   } else checkCustody(prior, pins, binding.writer, head, pending ? request(pending) : null, !!stop);
+  checkHistory(prior, head);
   return { head, prior, frozen: !!stop };
 }
 
@@ -128,9 +157,10 @@ export interface CustodyDispatch {
     prefix: PrefixStore,
     retain: RetainClock,
   ): Promise<Verified>;
+  retainedNote(head: Snapshot, reservation: Reservation): Buffer | undefined;
   signing(head: Head, reservation: Reservation): void;
   replay(result: Recording | Reissued, latest: Head & { history: Buffer }): Promise<void>;
-  release(head: Head): void;
+  release(head: Snapshot): void;
 }
 
 export function custodyDispatch(pins: Pins, binding: CustodyBinding): CustodyDispatch {
@@ -151,14 +181,24 @@ export function custodyDispatch(pins: Pins, binding: CustodyBinding): CustodyDis
     const saved = authority.change(prior, action);
     if (!sameCustody(saved, expected) || !sameCustody(snapshot(), expected))
       throw Error("custody-mismatch");
+    return expected;
+  }
+
+  function retainedNote(head: Snapshot, reservation: Reservation) {
+    const state = snapshot();
+    guardCandidate(state, pins, writer, head, reservation);
+    checkHistory(state, head);
+    return state.winner ? Buffer.from(state.winner.note) : undefined;
   }
 
   function signing(head: Head, reservation: Reservation) {
     guardSigning(snapshot(), pins, writer, head, reservation);
   }
 
-  function release(head: Head) {
-    guardRelease(snapshot(), pins, writer, head);
+  function release(head: Snapshot) {
+    const state = snapshot();
+    guardRelease(state, pins, writer, head);
+    checkHistory(state, head);
   }
 
   async function current(tx: Transaction) {
@@ -272,7 +312,7 @@ export function custodyDispatch(pins: Pins, binding: CustodyBinding): CustodyDis
           const { head, prior } = await current(tx);
           if (prior.freeze !== "open") throw Error("recording-frozen");
 
-          let ack: { kind: "acknowledge"; reservation: Reservation; head: Head } | undefined;
+          let committed: CustodyState | undefined;
           const value = await fn({
             ...tx,
             async reserve(position, payload, credential) {
@@ -284,23 +324,55 @@ export function custodyDispatch(pins: Pins, binding: CustodyBinding): CustodyDis
             },
             async commit(position, payload, credential, note, next) {
               const reservation = { position, payload, credential };
-              signing(head, reservation);
+              // The coordinator checked this exact extension with Lean. Pin
+              // its bytes independently while the primary is still pending.
+              guardCandidate(prior, pins, writer, head, reservation);
+              const winner = witnessWinner(head, note, next);
+              const chosen = prior.winner
+                ? prior
+                : change(prior, { kind: "retain", reservation, winner });
+              if (
+                !chosen.winner ||
+                !sameWinner(chosen.winner, winner) ||
+                !sameCustody(snapshot(), chosen)
+              )
+                throw Error("custody-mismatch");
               await tx.commit(position, payload, credential, note, next);
-              ack = {
-                kind: "acknowledge",
-                reservation,
-                head: { size: next.size, root: next.root },
-              };
+              if (!sameCustody(snapshot(), chosen)) throw Error("custody-mismatch");
+              committed = chosen;
             },
           });
-          return { value, prior, ack };
+          return { value, committed };
         });
 
-        // The coordinator validated the one-step extension with Lean before
-        // commit. Only a durable primary result can advance the authority.
-        if (outcome.ack) {
-          change(outcome.prior, outcome.ack);
-          release(outcome.ack.head);
+        // Reacquire the primary lock and clock after COMMIT. A changed
+        // slot, renewed signature or lost write cannot authorize an ACK.
+        const chosen = outcome.committed;
+        if (chosen) {
+          const { pending, winner } = chosen;
+          if (!pending || !winner) throw Error("custody-mismatch");
+          const latest = await db.atomic(async (tx) => {
+            const { position, payload, credential } = pending;
+            const before = await tx.at(position);
+            const after = await tx.latest();
+            const slot = await tx.existing(payload, credential);
+            if (
+              (await tx.frozen()) ||
+              (await tx.pending()) ||
+              !before ||
+              !same(before, chosen.head) ||
+              !slot?.note ||
+              slot.position !== position ||
+              !payload.equals(slot.payload) ||
+              !credential.equals(slot.credential) ||
+              !sameWinner(winner, witnessWinner(before, slot.note, after)) ||
+              !sameCustody(snapshot(), chosen)
+            )
+              throw Error("custody-mismatch");
+            change(chosen, { kind: "acknowledge", reservation: pending, head: winner.head });
+            return after;
+          });
+          release(latest);
         }
         return outcome.value;
       },
@@ -328,5 +400,15 @@ export function custodyDispatch(pins: Pins, binding: CustodyBinding): CustodyDis
     }
     release(latest);
   }
-  return { reservationId: id, binding: bound, protect, inspect, freeze, signing, replay, release };
+  return {
+    reservationId: id,
+    binding: bound,
+    protect,
+    inspect,
+    freeze,
+    retainedNote,
+    signing,
+    replay,
+    release,
+  };
 }

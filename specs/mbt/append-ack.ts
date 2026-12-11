@@ -1,6 +1,7 @@
 // A real 11 -> 12 signed reissue. Observe the primary, retained prefix and
 // reservation authority separately, without asking a recorder to repair them.
 import assert from "node:assert/strict";
+import { hash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +19,7 @@ import {
 import { amendedFixture } from "../../tests/amended-fixture.ts";
 import { definitionLines } from "../../tests/definition-fixture.ts";
 import { item } from "../../tests/helpers.ts";
-import { readNote } from "../../tests/reference/log.ts";
+import { printNote, readNote } from "../../tests/reference/log.ts";
 import { trace } from "./trace.ts";
 
 const fields = definitionLines("tests/fixtures/amended-audit.txt");
@@ -31,6 +32,12 @@ const note = item(fields, 47);
 const head = await verifyHead(pins, opening);
 const result = await checkReissue(pins, opening, payload, credential, note);
 assert.deepEqual(result.history, winner);
+const retainedWinner = {
+  beforeDigest: hash("sha256", opening),
+  note,
+  head: { size: position + 1, root: result.root },
+  historyDigest: hash("sha256", winner),
+};
 const damaged = Buffer.from(credential);
 damaged.writeUInt8(damaged.readUInt8(0) ^ 1);
 const writer = "sv_first";
@@ -82,7 +89,8 @@ async function replay(dir: string, name: "interruptedTest" | "mismatchedTest" | 
       const acknowledged = state.pending === null;
       assert.equal(state.serial, 1 + Number(acknowledged) + Number(state.fenced));
       assert.deepEqual(state.pending, acknowledged ? null : { position, payload, credential });
-      assert.deepEqual(state.head, acknowledged ? { size: position + 1, root: result.root } : head);
+      assert.deepEqual(state.head, acknowledged ? retainedWinner.head : head);
+      assert.deepEqual(state.winner, primary === "A" ? retainedWinner : null);
       assert.deepEqual(
         item(rows, i),
         {
@@ -171,6 +179,26 @@ async function replay(dir: string, name: "interruptedTest" | "mismatchedTest" | 
       await assert.rejects(recover(prefix, unexpected), mismatch);
       check("refused");
       assert.equal(i, rows.length);
+
+      // Additional byte-level control after the trace. Restore the original
+      // request but replace both the note and its matching signed history.
+      const { text, lines } = readNote(note);
+      const other = Buffer.from(printNote({ text, lines: lines.toReversed() }));
+      const alternate = await checkReissue(pins, opening, payload, credential, other);
+      assert.equal(alternate.root, result.root);
+      assert(!alternate.history.equals(winner));
+      const swapped = new DatabaseSync(path);
+      try {
+        const slot = swapped.prepare("UPDATE slots SET credential=?,note=?");
+        const row = swapped.prepare("UPDATE history SET history=? WHERE size=?");
+        assert.equal(slot.run(credential, other).changes, 1);
+        assert.equal(row.run(alternate.history, position + 1).changes, 1);
+      } finally {
+        swapped.close();
+      }
+      await assert.rejects(recover({ ...prefix, retain: unexpected }, unexpected), mismatch);
+      assert.deepEqual(authority.snapshot(), expected);
+      assert.deepEqual((await prefix.read()).history, opening);
       return i;
     } else {
       store.close();
@@ -199,7 +227,11 @@ async function replay(dir: string, name: "interruptedTest" | "mismatchedTest" | 
       // The weakened model writes despite an intervening fence.
       assert.equal(item(rows, i)["acknowledged"], true);
       assert.equal(rows.length, i + 1);
-      assert.deepEqual(authority.snapshot().pending, expected.pending);
+      assert.deepEqual(authority.snapshot(), {
+        ...expected,
+        fenced: true,
+        serial: expected.serial + 1,
+      });
       return i;
     }
     await reopen();

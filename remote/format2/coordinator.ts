@@ -116,6 +116,7 @@ function openView(
   retainClock?: RetainClock,
   custody?: CustodyDispatch,
   prefix?: PrefixStore,
+  checkRetained?: (expected: Head) => Promise<VerifiedSnapshot>,
 ): RecordingStore {
   const clocked: Persistence = retainClock
     ? {
@@ -261,18 +262,34 @@ function openView(
     if (typeof saved === "string") throw Error(saved);
     if ("payload" in saved) return replay(saved);
     const reservation = { position: before.size, payload, credential };
+    let chosen: Buffer | undefined;
     if (custody) {
       // Re-read after COMMIT. The guarded transaction compares the stored
       // pending bytes with custody, then we compare the proposed request.
       const latest = await db.atomic((tx) => tx.latest());
       if (!sameSnapshot(before, latest)) throw Error("custody-mismatch");
-      custody.signing(before, reservation);
+      if (checkRetained && !sameSnapshot(before, await checkRetained(target)))
+        throw Error("stale-prefix");
+      // No asynchronous retention work between this decision and dispatch.
+      chosen = custody.retainedNote(before, reservation);
+      if (!chosen) custody.signing(before, reservation);
     }
-    // A delayed reply from a fenced writer cannot complete the slot.
-    const signed = await witness(Buffer.from(proposal.checkpoint));
-    custody?.signing(before, reservation);
-    if (signed.byteLength > 1024 * 1024) throw Error("limits.exceeded");
+    // Revalidate a saved note exactly like a fresh response. A delayed
+    // signer cannot replace a winner chosen while it was running.
+    const signed = chosen ?? (await witness(Buffer.from(proposal.checkpoint)));
+    if (
+      !(signed instanceof Uint8Array) ||
+      signed.byteLength > 1048576 ||
+      (custody && !signed.byteLength)
+    )
+      throw Error("limits.exceeded");
     const note = Buffer.from(signed);
+    if (custody && !chosen) {
+      // A concurrent commit may have rolled back after retaining this
+      // exact note. It can still finish, but no other response can win.
+      const retained = custody.retainedNote(before, reservation);
+      if (retained && !retained.equals(note)) throw Error("custody-mismatch");
+    }
     const result = await validate(history, payload, credential, note);
     const matches =
       "tracker" in result
@@ -414,9 +431,9 @@ function openView(
       retainClock &&
       recorderClose(pins, primary, custody.binding, prefix, retainClock)),
     ...(custody &&
-      custodyRetention((copy, clock) => {
+      custodyRetention((copy, clock, check) => {
         if (retainClock) throw Error("already-retained");
-        return openView(pins, primary, scheduled, clock, custody, copy);
+        return openView(pins, primary, scheduled, clock, custody, copy, check);
       })),
     withClock(retain) {
       if (!scheduled) return this;

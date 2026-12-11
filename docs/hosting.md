@@ -9,7 +9,7 @@
 | File | What survives a voter-site restart |
 | --- | --- |
 | `prefix.sqlite` | Witnessed history, the freeze marker after closing and the [highest observed second](#retaining-the-clock) for scheduled polls |
-| `reservation.sqlite` | The authorized writer, exact pending request or its absence, freeze progress and the binding to the close ledger |
+| `reservation.sqlite` | The authorized writer, pending request if any, saved witness note and history digests, freeze progress and binding to the close ledger. [Version 5 required](recovery.md#guarded-restarts). |
 | `close.sqlite` | The verified replies and acknowledgements used to resume closing and counting. The host first creates it after freeze. |
 | `voting-signer.sqlite` | The pending voting-close operation or its saved, verified signature. |
 | `voting-checkpoint.sqlite` | The signer identity and state required for [safe recovery](recovery.md#voting-signature-rehearsal). |
@@ -22,7 +22,10 @@
 
 The primary pins the reservation journal’s identity. Matching signed histories alone cannot rule out a pending request. The [retention adapter](../remote/format2/retained-store.ts) checks history before signing and waits for the saved copy before acknowledging a vote. A [voter-site restart](organizer.md#restart-the-voter-site-during-a-poll) reuses existing files. Stop if a required file is missing or the copies disagree. Never seed a replacement from the primary. This rehearsal keeps the files and signing devices on one host, so they can still fail together.
 
-If the primary has committed a witnessed recording and the independent journal still holds the exact pending request, keep voting stopped. The [operator recovery procedure](recovery.md#acknowledge-one-committed-recording) verifies that single extension before acknowledging it. It requires the original active writer and current stores.
+**If a recording stops mid-write**, keep the original writer and stores. Check where the write stopped.
+
+- **The same reservation is pending in both stores.** An [exact retry](recovery.md#guarded-intake-rehearsal) rechecks and reuses the journal’s saved note. A witness may have to sign again if no note was saved.
+- **The primary committed the entry but the journal still shows it as pending.** Keep voting stopped. Use the [explicit acknowledgment procedure](recovery.md#acknowledge-one-committed-recording) only with the matching saved note and histories. Never promote another writer to resolve the mismatch.
 
 A new retention database stores the opening packet literally. For each later observation the [storage codec](../remote/format2/prefix-delta.ts) copies at most 32 spans from the prior packet and stores the intervening bytes. When matching would exceed the work limit, it stores a literal. The [reader](../remote/format2/prefix.ts) reconstructs the exact bytes and calls Lean to check every link on reopen. Older manual polls keep their existing encoding. A scheduled poll requires a clock record from creation. Both formats cap reconstructed histories at 16 MiB and aggregate stored history payloads at 64 MiB. Metadata, SQLite pages and journals require additional space. Reaching the cap stops acknowledgement. Preserve the primary and all journals and suspend the poll for review if retention cannot catch up. Never prune a row to free space.
 
@@ -54,7 +57,7 @@ A refused request can change the highest observed second (`high`) without adding
 2. When the value advances, the [SQLite](../remote/format2/store.ts) or [PostgreSQL](../deploy/postgres/format2.ts) adapter commits the new second in `prefix.sqlite` **before the primary commits**. This includes ordinary policy refusals. If saving the clock value fails, the primary transaction rolls back.
 3. An [interruption between commits](../tests/test_clock_interruption.ts) can leave the retained value ahead. Restoring either database can also leave one value behind. The next supervised check stops on any difference, even if the witnessed bytes match. Preserve both stores and suspend signing. There is no automatic clock repair.
 
-This order differs from saving witnessed history and the freeze marker, which follow the primary commit. A freeze retry also has to pass the clock check. Direct SQL calls and unwrapped storage adapters do not maintain the second copy. Don’t mix them with supervised writes. Both clock records reflect the same time source and can be lost or rolled back together.
+The reservation journal also saves the verified note before the primary commits the entry. The full witnessed history and freeze marker reach `prefix.sqlite` after their respective primary commits. A freeze retry also has to pass the clock check. Direct SQL calls and unwrapped storage adapters do not maintain the second copy. Don’t mix them with supervised writes. Both clock records reflect the same time source and can be lost or rolled back together.
 
 ## Format 2 writer handoff
 

@@ -6,14 +6,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { advanceCustody } from "../remote/format2/reservation-custody.ts";
-import { verifyHead } from "../remote/format2/recording.ts";
+import { checkRecording, verifyHead } from "../remote/format2/recording.ts";
 import { openSqliteCustody, type SQLiteCustody } from "../remote/format2/sqlite-custody.ts";
-import { openRecordingStore } from "../remote/format2/store.ts";
+import { openRecordingStore, type RecordingStore } from "../remote/format2/store.ts";
 import { amendedFixture } from "./amended-fixture.ts";
+import { checkWinnerRestart } from "./custody-winner.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
 import { item } from "./helpers.ts";
-import { readNote } from "./reference/log.ts";
+import { printNote, readNote } from "./reference/log.ts";
 
 const fields = definitionLines("tests/fixtures/amended-audit.txt");
 const { pin, election, view, prefixes } = amendedFixture(fields);
@@ -285,10 +286,114 @@ async function interruptedAcknowledgement(fault: "lost-reply" | "missing-write" 
   }
 }
 
+function interruptCompletion(db: DatabaseSync, enabled: boolean) {
+  // The new history has been inserted, but the note has not.
+  db.exec(
+    enabled
+      ? `CREATE TRIGGER fail_completion BEFORE UPDATE OF note ON slots BEGIN
+         SELECT RAISE(ABORT, 'interrupted-completion');
+       END`
+      : "DROP TRIGGER fail_completion",
+  );
+}
+
+// Both witness requests are in flight before either reply arrives. After
+// rollback, only a byte-identical reply can complete the retained request.
+async function delayedReply(identical: boolean) {
+  const run = await setup(identical ? "identical" : "different");
+  const { head, authority, inspect } = run;
+  const other = openSqliteCustody(run.journal, pins);
+  const first = await run.create();
+  const second = await openRecordingStore(run.path, pins, undefined, undefined, {
+    writer,
+    authority: other,
+  });
+  const db = new DatabaseSync(run.path);
+  const note = view.rules.note;
+  const { text, lines } = readNote(note);
+  const delayed = identical
+    ? Buffer.from(note)
+    : Buffer.from(printNote({ text, lines: lines.toReversed() }));
+  let calls = 0;
+  async function dispatch(store: RecordingStore) {
+    const called = Promise.withResolvers<void>();
+    const reply = Promise.withResolvers<Buffer>();
+    const result = store.record(head, submission, async (checkpoint) => {
+      assert(++calls <= 2);
+      assert.deepEqual(checkpoint, text);
+      called.resolve();
+      return reply.promise;
+    });
+    await Promise.race([called.promise, result.then(() => assert.fail("missing witness request"))]);
+    return { result, reply };
+  }
+  try {
+    const a = await dispatch(first);
+    const b = await dispatch(second);
+    interruptCompletion(db, true);
+    a.reply.resolve(note);
+    await assert.rejects(a.result, /interrupted-completion/);
+    interruptCompletion(db, false);
+    inspect("pending");
+    const retained = other.snapshot();
+    assert.deepEqual(retained.pending, ballot);
+    assert.deepEqual(retained.winner?.note, note);
+    if (!identical) {
+      // The alternate note is genuine and agrees on the checkpoint root.
+      const alternate = await checkRecording(pins, evidence, submission, delayed);
+      assert.equal(alternate.root, retained.winner?.head.root);
+      assert(!alternate.history.equals(changedEvidence));
+    }
+    b.reply.resolve(delayed);
+    if (!identical) {
+      await assert.rejects(b.result, mismatch);
+      assert.deepEqual(other.snapshot(), retained);
+      inspect("pending");
+    }
+    const receipt = identical ? await b.result : await second.resume(unexpected);
+    assert.deepEqual(receipt?.history, changedEvidence);
+    inspect("committed");
+    assert.equal(authority.snapshot().pending, null);
+    assert.deepEqual(authority.snapshot().winner, retained.winner);
+    assert.deepEqual(await first.record(head, submission, unexpected), receipt);
+    assert.equal(calls, 2);
+  } finally {
+    db.close();
+    first.close();
+    second.close();
+    authority.close();
+    other.close();
+  }
+}
+
 try {
   await interruptedReserve();
   await alteredReservation();
   await interruptedSigner();
+  await delayedReply(true);
+  await delayedReply(false);
+  const path = join(dir, "winner-primary.sqlite");
+  await checkWinnerRestart(dir, writer, async (scope, initial, binding) => {
+    const store = await openRecordingStore(path, scope, initial, undefined, binding);
+    const db = new DatabaseSync(path);
+    return {
+      store,
+      async interrupt(enabled) {
+        interruptCompletion(db, enabled);
+      },
+      async inspect(slot, note, histories) {
+        const row = db
+          .prepare(
+            "SELECT note, (SELECT count(*) FROM history) AS histories FROM slots WHERE position=?",
+          )
+          .get(slot);
+        assert.deepEqual({ ...row }, { note: note && new Uint8Array(note), histories });
+      },
+      async disconnect() {
+        db.close();
+      },
+    };
+  });
   await interruptedAcknowledgement("offline");
   await interruptedAcknowledgement("missing-write");
   await interruptedAcknowledgement("lost-reply");

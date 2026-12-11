@@ -25,19 +25,27 @@ const reservation = {
   credential: Buffer.of(0, 1, 0, 2),
 };
 const closeHead = { size: 13, root: "04".repeat(32) };
+const winner = {
+  beforeDigest: "05".repeat(32),
+  note: Buffer.of(1, 0, 2, 3),
+  head: closeHead,
+  historyDigest: "06".repeat(32),
+};
+const retain = { kind: "retain", reservation, winner } as const;
 const actions: CustodyAction[] = [
   { kind: "reserve", reservation },
   { kind: "fence" },
   { kind: "promote", writer: "sv_next", head, pending: reservation },
+  retain,
   { kind: "acknowledge", reservation, head: closeHead },
   { kind: "begin-freeze", head: closeHead },
   { kind: "acknowledge-freeze", head: closeHead },
 ];
 
-function interrupt(path: string, phase: string) {
+function interrupt(path: string, phase: string, step: number) {
   const authority = openSqliteCustody(path, pins);
   const prior = authority.snapshot();
-  const action = actions[prior.serial];
+  const action = actions[step];
   assert(action);
   const expected = advanceCustody(prior, action);
   // Each one-shot mock restores the real exec before entering the callback.
@@ -51,8 +59,12 @@ function interrupt(path: string, phase: string) {
     }
     assert.equal(sql, "COMMIT");
     assert(this.isTransaction);
-    const staged = this.prepare("SELECT serial, freeze FROM custody").get();
-    assert.equal(staged?.["serial"], prior.serial + 1);
+    const staged = this.prepare("SELECT serial, freeze, winner_note FROM custody").get();
+    assert.equal(staged?.["serial"], expected.serial);
+    assert.deepEqual(
+      staged?.["winner_note"],
+      expected.winner ? new Uint8Array(expected.winner.note) : null,
+    );
     assert.equal(staged?.["freeze"], expected.freeze);
     if (phase === "after") {
       this.exec(sql);
@@ -70,17 +82,27 @@ function interrupt(path: string, phase: string) {
   assert.fail("child returned a custody reply");
 }
 
-function crash(path: string, phase: "before" | "after") {
-  const result = spawnSync(process.execPath, [fileURLToPath(import.meta.url), path, phase], {
-    encoding: "utf8",
-    timeout: 10000,
-  });
+function crash(path: string, phase: "before" | "after", step: number) {
+  const result = spawnSync(
+    process.execPath,
+    [fileURLToPath(import.meta.url), path, phase, String(step)],
+    {
+      encoding: "utf8",
+      timeout: 10000,
+    },
+  );
   assert.ifError(result.error);
   assert.equal(result.signal, "SIGKILL", result.stderr);
   assert.equal(result.stdout, phase);
 }
 
-function reopened(path: string, id: string, expected: CustodyState, stale?: CustodyState) {
+function reopened(
+  path: string,
+  id: string,
+  expected: CustodyState,
+  stale?: CustodyState,
+  action: CustodyAction = { kind: "fence" },
+) {
   const authority = openSqliteCustody(path, pins);
   try {
     assert.equal(authority.id, id);
@@ -88,9 +110,20 @@ function reopened(path: string, id: string, expected: CustodyState, stale?: Cust
     if (stale) {
       // The action is legal against the new state. Only the stale prior
       // prevents it from replacing the unacknowledged winner.
-      const action = actions[expected.serial] ?? { kind: "fence" };
       advanceCustody(expected, action);
       assert.throws(() => authority.change(stale, action), /custody-mismatch/);
+      if (expected.pending && expected.winner) {
+        // The process died before returning the saved reply. A second note
+        // for the same position and root cannot replace that reply.
+        assert.equal(expected.serial, stale.serial);
+        const retry = authority.change(authority.snapshot(), retain);
+        assert.deepEqual(retry, expected);
+        const competing = { ...winner, note: Buffer.of(1, 0, 2, 4) };
+        assert.throws(
+          () => authority.change(retry, { ...retain, winner: competing }),
+          /custody-mismatch/,
+        );
+      }
       assert.deepEqual(authority.snapshot(), expected);
     }
   } finally {
@@ -98,9 +131,9 @@ function reopened(path: string, id: string, expected: CustodyState, stale?: Cust
   }
 }
 
-const [, , path, phase] = process.argv;
+const [, , path, phase, index] = process.argv;
 if (path && phase) {
-  interrupt(path, phase);
+  interrupt(path, phase, Number(index));
 } else {
   const dir = mkdtempSync(join(tmpdir(), "sv-custody-crash-"));
   try {
@@ -109,18 +142,20 @@ if (path && phase) {
     const id = journal.id;
     journal.close();
     let prior = initialCustody(pins, writer, head);
-    for (const action of actions) {
+    // Choosing a winner leaves the reservation serial unchanged.
+    for (const [step, action] of actions.entries()) {
       const next = advanceCustody(prior, action);
+      assert.equal(next.serial, prior.serial + Number(action.kind !== "retain"));
       if (action.kind === "begin-freeze") assert.equal(next.freeze, "intent");
       if (action.kind === "acknowledge-freeze") assert.equal(next.freeze, "frozen");
-      crash(file, "before");
+      crash(file, "before", step);
       reopened(file, id, prior);
-      crash(file, "after");
-      reopened(file, id, next, prior);
+      crash(file, "after", step);
+      reopened(file, id, next, prior, actions[step + 1]);
       prior = next;
     }
     console.log(
-      "SQLite custody survived process loss on both sides of each commit, including both freeze stages.",
+      "SQLite custody survived process loss on both sides of each commit, including witness retention and both freeze stages.",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

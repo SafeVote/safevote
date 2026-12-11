@@ -48,7 +48,9 @@ function readRows(file: string) {
   }
 }
 
-async function rehearsal(contests: number, stopAfter: number) {
+async function rehearsal(fixture: number | "districts", stopAfter: number) {
+  const populated = fixture === "districts";
+  const contests = populated ? 2 : fixture;
   const dir = mkdtempSync(join(tmpdir(), "sv-frozen-evidence-"));
   const path = (name: string) => join(dir, name);
   const resources = new Set<{ close(): void }>();
@@ -61,8 +63,8 @@ async function rehearsal(contests: number, stopAfter: number) {
       dir,
       (scope, initial, binding) =>
         openRecordingStore(path("primary"), scope, initial, undefined, binding),
-      "external",
-      contests,
+      populated ? "rehearsal" : "external",
+      fixture,
     );
     const recorder = keep(await session(true));
     const { binding, ledger } = recorder;
@@ -146,7 +148,7 @@ async function rehearsal(contests: number, stopAfter: number) {
       identity: primaryIdentity,
       digest: "cd".repeat(32),
       writer,
-      slots: 0,
+      slots: populated ? 4 : 0,
       history: Buffer.from(retained.history),
       high: null,
       rows: readRows(path("primary")),
@@ -210,6 +212,25 @@ async function rehearsal(contests: number, stopAfter: number) {
     assert(approvals.has(digest));
     const refuse = (patch: Partial<FrozenEvidence>, message = "custody-mismatch") =>
       assert.throws(() => frozenEvidenceDigest(scope, { ...start, ...patch }), { message });
+    const { winner } = start.custody;
+    if (populated) {
+      assert(winner);
+      assert.equal(winner.historyDigest, binding.historyDigest);
+      refuse({ custody: { ...start.custody, winner: null } });
+      const changed = (patch: Partial<typeof winner>) => ({
+        ...start.custody,
+        winner: { ...winner, ...patch },
+      });
+      // Same head and serial, but not the history retained by the authority.
+      const wrong = changed({ historyDigest: winner.beforeDigest });
+      refuse({ custody: wrong });
+      await assert.rejects(verifyFrozenEvidence(scope, { ...start, custody: wrong }), mismatch);
+      // A handoff approval also commits to the predecessor and exact witness bytes.
+      const note = Buffer.from(winner.note);
+      note.writeUInt8(note.readUInt8() ^ 1);
+      for (const altered of [changed({ beforeDigest: winner.historyDigest }), changed({ note })])
+        assert.notEqual(frozenEvidenceDigest(scope, { ...start, custody: altered }), digest);
+    } else assert.equal(winner, null);
     refuse({ retained: { ...retained, high: 1 } });
     // Agreement on a spurious clock still contradicts this signed manual election.
     await assert.rejects(
@@ -282,4 +303,5 @@ async function rehearsal(contests: number, stopAfter: number) {
 await rehearsal(2, 1);
 await rehearsal(3, 2);
 await rehearsal(4, 4);
+await rehearsal("districts", 1);
 console.log("Frozen handoff verified every partial prefix of two, three and four signed counts.");

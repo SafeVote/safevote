@@ -150,7 +150,10 @@ async function exercise() {
             );
             assert(recovered.replacement);
             receipt = recovered.replacement.result;
-            twin.change(saved, { kind: "acknowledge", reservation, head: recovered.head });
+            const { winner } = authority.snapshot();
+            assert(winner);
+            const chosen = twin.change(saved, { kind: "retain", reservation, winner });
+            twin.change(chosen, { kind: "acknowledge", reservation, head: recovered.head });
           } else {
             assert(receipt);
             assert.deepEqual(await store.reissue(head, reissue, key, unexpected), receipt);

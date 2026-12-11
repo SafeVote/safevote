@@ -14,7 +14,12 @@ import type { CloseSignerScope } from "./close-signer.ts";
 import type { CountSignerCheckpoint } from "./count-signer-checkpoint.ts";
 import { closeContext, pairAt } from "./finalize.ts";
 import { frame, operatorField, verifyHead, type Pins } from "./recording.ts";
-import { copyCustody, guardFreeze, sameCustody } from "./reservation-custody.ts";
+import {
+  checkWinnerHistory,
+  copyCustody,
+  guardFreeze,
+  sameCustody,
+} from "./reservation-custody.ts";
 import type { CheckpointKeys } from "./setup.ts";
 import { openWitnessStore } from "./witness-store.ts";
 
@@ -131,6 +136,7 @@ export async function openWitnessSigner(
   const frozen = frame(scope.frozen.history);
   const history = frozen.subarray(4);
   const historyDigest = digest(history);
+  checkWinnerHistory(generation, historyDigest);
   const keys = captureCheckpointKeys(scope.keys);
   const { origin, name, intake, witness } = keys;
   const checked = await verifyHead(pins, history);

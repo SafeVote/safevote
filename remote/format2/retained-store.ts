@@ -14,7 +14,11 @@ import {
 
 // A retained clock callback alone cannot authorize a guarded freeze.
 const attachCustodyRetention: unique symbol = Symbol("attachCustodyRetention");
-type Attach = (prefix: PrefixStore, retain: RetainClock) => RecordingStore;
+type Attach = (
+  prefix: PrefixStore,
+  retain: RetainClock,
+  check: (expected: Head) => Promise<Snapshot>,
+) => RecordingStore;
 export interface CustodyRetention {
   [attachCustodyRetention]?: Attach;
 }
@@ -46,7 +50,7 @@ export function withRetention(
     await retain(prior, next);
   };
   const attach = primary[attachCustodyRetention];
-  const store = attach ? attach(prefix, clock) : primary.withClock(clock);
+  const store = attach ? attach(prefix, clock, requireHead) : primary.withClock(clock);
 
   // Both stores authenticate their reads. Only the prefix store may advance
   // the retained tip, after checking the complete extension against its predecessor.
@@ -116,8 +120,10 @@ export function withRetention(
   // Recheck immediately before each external signer, including on a
   // partially completed journal where the first stages are skipped.
   function guard<A, B>(expected: Head, sign: (value: A) => B | Promise<B>) {
+    // Guarded intake performs this await before its final synchronous
+    // authority check, which may now find a retained witness response.
     return async (value: A): Promise<B> => {
-      await requireHead(expected);
+      if (!attach) await requireHead(expected);
       return sign(value);
     };
   }

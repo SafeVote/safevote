@@ -10,6 +10,14 @@ export interface Reservation {
   credential: Buffer;
 }
 
+/** The exact verified witness reply and the two histories it connects. */
+export interface WitnessWinner {
+  beforeDigest: string;
+  note: Buffer;
+  head: Head;
+  historyDigest: string;
+}
+
 export type FreezePhase = "open" | "intent" | "frozen";
 
 export interface CustodyState {
@@ -21,10 +29,12 @@ export interface CustodyState {
   freeze: FreezePhase;
   head: Head;
   pending: Reservation | null;
+  winner: WitnessWinner | null;
 }
 
 export type CustodyAction =
   | { kind: "reserve"; reservation: Reservation }
+  | { kind: "retain"; reservation: Reservation; winner: WitnessWinner }
   | { kind: "acknowledge"; reservation: Reservation; head: Head }
   | { kind: "begin-freeze"; head: Head }
   | { kind: "acknowledge-freeze"; head: Head }
@@ -83,6 +93,23 @@ function sameHead(a: Head, b: Head): boolean {
   return a.size === b.size && a.root === b.root;
 }
 
+function copyWinner(value: WitnessWinner): WitnessWinner {
+  valid(!!value);
+  const { beforeDigest, note, head, historyDigest } = value;
+  valid(digest(beforeDigest) && digest(historyDigest));
+  valid(Buffer.isBuffer(note) && note.length > 0 && note.length <= 1048576);
+  return { beforeDigest, note: Buffer.from(note), head: copyHead(head), historyDigest };
+}
+
+export function sameWinner(a: WitnessWinner, b: WitnessWinner): boolean {
+  return (
+    a.beforeDigest === b.beforeDigest &&
+    a.historyDigest === b.historyDigest &&
+    sameHead(a.head, b.head) &&
+    a.note.equals(b.note)
+  );
+}
+
 // Subtract the changes spent on handoffs, pending work and freeze.
 // Every remaining pair of changes must be one acknowledged append.
 export function completed(state: CustodyState): number {
@@ -99,7 +126,7 @@ export function completed(state: CustodyState): number {
 
 export function copyCustody(state: CustodyState): CustodyState {
   valid(!!state);
-  const { pins, writer, serial, fenced, freeze, pending } = state;
+  const { pins, writer, serial, fenced, freeze, pending, winner } = state;
   valid(freeze === "open" || freeze === "intent" || freeze === "frozen");
   valid(freeze === "open" || pending === null);
   valid(!!pins && digest(pins.definition) && digest(pins.election));
@@ -117,10 +144,19 @@ export function copyCustody(state: CustodyState): CustodyState {
     freeze,
     head,
     pending: pending === null ? null : copyReservation(pending),
+    winner: winner === null ? null : copyWinner(winner),
   };
   const count = completed(copy);
   valid(Number.isInteger(count) && count >= 0 && count < head.size);
   valid(copy.pending === null || copy.pending.position === head.size);
+  if (copy.winner) {
+    const after = copy.winner.head;
+    valid(
+      copy.pending
+        ? after.size === head.size + 1 && after.root !== head.root
+        : count > 0 && sameHead(after, head),
+    );
+  }
   return copy;
 }
 
@@ -135,6 +171,7 @@ export function initialCustody(pins: Pins, writer: string, head: Head): CustodyS
     fenced: false,
     freeze: "open",
     pending: null,
+    winner: null,
   });
 }
 
@@ -151,8 +188,25 @@ export function sameCustody(a: CustodyState, b: CustodyState): boolean {
     x.retired.length === y.retired.length &&
     x.retired.every((writer, i) => writer === y.retired[i]) &&
     sameHead(x.head, y.head) &&
-    samePending(x.pending, y.pending)
+    samePending(x.pending, y.pending) &&
+    (x.winner === null || y.winner === null
+      ? x.winner === y.winner
+      : sameWinner(x.winner, y.winner))
   );
+}
+
+/** The primary still holds the predecessor while the intent is pending.
+ * After acknowledgment, the retained reply names the current history. */
+export function checkWinnerHistory(state: CustodyState, historyDigest: string): void {
+  const current = copyCustody(state);
+  const { pending, winner } = current;
+  if (!winner) {
+    // Only the opening or a newly reserved position has no saved reply.
+    requireMatch(pending !== null || completed(current) === 0);
+    return;
+  }
+  valid(digest(historyDigest));
+  requireMatch(historyDigest === (pending ? winner.beforeDigest : winner.historyDigest));
 }
 
 function checkCopy(state: CustodyState, head: Head, pending: Reservation | null): void {
@@ -227,7 +281,21 @@ export function checkFreezeRetry(
   if (freeze === "frozen") requireMatch(retainedFrozen);
 }
 
-/** Require a fresh check at signing. A snapshot is not a transferable lease. */
+/** A delayed candidate may arrive after another reply has already won. */
+export function guardCandidate(
+  state: CustodyState,
+  pins: Pins,
+  writer: string,
+  head: Head,
+  reservation: Reservation,
+): CustodyState {
+  valid(!!reservation);
+  const current = active(state, pins, writer, head, reservation);
+  requireMatch(current.freeze === "open");
+  return current;
+}
+
+/** Require a fresh check before calling a key, even at the same serial. */
 export function guardSigning(
   state: CustodyState,
   pins: Pins,
@@ -235,8 +303,7 @@ export function guardSigning(
   head: Head,
   reservation: Reservation,
 ): void {
-  valid(!!reservation);
-  checkCustody(state, pins, writer, head, reservation);
+  requireMatch(guardCandidate(state, pins, writer, head, reservation).winner === null);
 }
 
 /** Use the durable acknowledgement result and verified append head. A lost
@@ -263,9 +330,28 @@ export function advanceCustody(state: CustodyState, action: CustodyAction): Cust
           reservation.position === next.head.size,
       );
       next.pending = reservation;
+      next.winner = null;
       break;
     }
+    case "retain": {
+      const reservation = copyReservation(action.reservation);
+      const winner = copyWinner(action.winner);
+      requireMatch(
+        next.freeze === "open" &&
+          !next.fenced &&
+          samePending(next.pending, reservation) &&
+          winner.head.size === next.head.size + 1 &&
+          winner.head.root !== next.head.root &&
+          (!next.winner || sameWinner(next.winner, winner)),
+      );
+      // This is still the same reservation. CAS compares the full state,
+      // including the winner, rather than relying on a serial increment.
+      next.winner = winner;
+      return next;
+    }
     case "acknowledge": {
+      // Abstract journal traces may omit the witness step. The guarded
+      // recorder separately requires a retained winner before acknowledgment.
       const head = copyHead(action.head);
       const reservation = copyReservation(action.reservation);
       requireMatch(
@@ -273,7 +359,8 @@ export function advanceCustody(state: CustodyState, action: CustodyAction): Cust
           !next.fenced &&
           samePending(next.pending, reservation) &&
           head.size === next.head.size + 1 &&
-          head.root !== next.head.root,
+          head.root !== next.head.root &&
+          (!next.winner || sameHead(next.winner.head, head)),
       );
       next.head = head;
       next.pending = null;
@@ -297,6 +384,7 @@ export function advanceCustody(state: CustodyState, action: CustodyAction): Cust
       requireMatch(
         next.freeze === "open" &&
           next.fenced &&
+          !(next.pending && next.winner) &&
           next.writer !== writer &&
           next.retired.length < 256 &&
           !next.retired.includes(writer),

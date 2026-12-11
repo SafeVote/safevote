@@ -26,6 +26,7 @@ import { backup, DatabaseSync } from "node:sqlite";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { closeStages, sameClose, type CloseState } from "../remote/format2/close-custody.ts";
 import { prepareEnrollment } from "../remote/format2/enrollment-proof.ts";
+import type { WitnessWinner } from "../remote/format2/reservation-custody.ts";
 import { openSqliteCloseCustody } from "../remote/format2/sqlite-close-custody.ts";
 import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
 import { openPrefix, type PrefixStore } from "../remote/format2/prefix.ts";
@@ -467,6 +468,7 @@ try {
   // Observe the journals through independent handles. Every admission spends
   // one reservation and one acknowledgment. Freezing spends another pair.
   const openingSize = retained.size;
+  let expectedWinner: WitnessWinner | null = null;
   let reservationId: string | undefined;
   let completed: { id: string; state: CloseState } | undefined;
   function expectCustody(frozen: boolean) {
@@ -483,6 +485,7 @@ try {
         head,
         retired: [],
         pending: null,
+        winner: expectedWinner,
         fenced: false,
         freeze: frozen ? "frozen" : "open",
         serial: 2 * (size - openingSize + Number(frozen)),
@@ -529,8 +532,24 @@ try {
   // against the public head after checking the retained size and custody.
   async function expectRetained(size: number, history?: string) {
     assert(prefix);
+    const prior = retained;
     retained = await prefix.read();
     assert.equal(retained.size, size);
+    assert.equal(size, prior.size + 1);
+    // Compare the journal with the checkpoint note in the independently
+    // retained SVA1 packet. In its SVD1 frame the note is the fourth field.
+    const rules = retained.history.subarray(20, 20 + retained.history.readUInt32BE(16));
+    assert.equal(rules.subarray(0, 4).toString(), "SVD1");
+    let offset = 20;
+    for (let i = 0; i < 3; ++i) offset += 4 + rules.readUInt32BE(offset);
+    const length = rules.readUInt32BE(offset);
+    assert(length > 0 && offset + 4 + length <= rules.length);
+    expectedWinner = {
+      beforeDigest: createHash("sha256").update(prior.history).digest("hex"),
+      note: rules.subarray(offset + 4, offset + 4 + length),
+      head: { size, root: retained.root },
+      historyDigest: createHash("sha256").update(retained.history).digest("hex"),
+    };
     expectCustody(false);
     if (history === undefined) await expectPublicHead();
     else assert(retained.history.toString("base64") === history);

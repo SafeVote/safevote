@@ -115,7 +115,10 @@ async function guarded() {
           } else if (stage === "pending") {
             const receipt = await store.resume(async () => view.rules.note);
             assert.deepEqual(receipt?.history, changedEvidence);
-            other.change(before, {
+            const { winner } = authority.snapshot();
+            assert(winner);
+            const chosen = other.change(before, { kind: "retain", reservation, winner });
+            other.change(chosen, {
               kind: "acknowledge",
               reservation,
               head: await verifyHead(pins, changedEvidence),
