@@ -273,7 +273,7 @@ If the service stops responding before signing, type `retry` when prompted to ch
 If `check` finds a signed history that leaves the ballot unconfirmed, you can compare it with a second copy on your device. Choose the command that matches the file you received.
 
 - **`compare`** — Enter the path to a voting history (`.sva`). The terminal checks the election signatures. The source of the file remains unconfirmed.
-- **`observer`** — Get the [observer code](hosting.md#authenticate-an-observers-copy) through a separate trusted channel. Enter the code first, then the path to the signed bundle (`.svj`). The terminal also checks the observer’s signature against that code. If the check fails, confirm the code and bundle with the observer before trying again.
+- **`observer`** — Get the [observer code](hosting.md#authenticate-an-observers-copy) through a separate trusted channel. Enter the code first, then the path to the signed bundle (`.svj`). The terminal also checks the observer’s signature against that code. If the check fails, confirm the code through that trusted channel and the bundle with the observer before trying again.
 
 The terminal marks a signed bundle as recent if the observer collected it and enough witnesses signed the record between 24 hours ago and five minutes ahead, according to your device clock. If the copy falls outside that window, check your clock and ask the observer for a newer copy.
 

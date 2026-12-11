@@ -167,7 +167,7 @@ python3 -IB scripts/observer_history.py notice "$DEFINITION" "$ELECTION" "$OBSER
   "$PUBLIC_KEY" "$OUT/observer-notice.json"
 ```
 
-[Check the distribution copy](observer-notices.md#check-the-copy-you-will-distribute) against a signed sample. Distribute this [notice](spec/observer-history.md#election-office-notice) through an authenticated election-office channel independent of the observer and the voting service. For a key change, confirm the new key independently, issue a fresh notice and tell voters which one is current. The file is unsigned. Anyone who can replace it and the signed bundle can choose their own observer key.
+[Check the copy](observer-notices.md#check-the-copy-you-will-distribute) against a signed sample. A distribution team can also [verify the office’s signed approval](observer-notices.md#approve-a-revision-for-distribution) before handing out the notice. Distribute this [notice](spec/observer-history.md#election-office-notice) through an authenticated election-office channel independent of the observer and the voting service. For a key change, confirm the new key independently, issue a fresh notice and tell voters which one is current. The file is unsigned. Anyone who can replace it and the signed bundle can choose their own observer key.
 
 **Sign and bundle the history.** After [exporting the history](#export-a-retained-voting-history), the observer sets `COLLECTED_AT` to the UTC time they obtained that copy, for example `2026-04-03T08:09:10Z`. Only the observer needs the private key file `KEY`.
 
@@ -178,7 +178,7 @@ python3 -IB scripts/observer_history.py bundle "$DEFINITION" "$ELECTION" "$OBSER
   "$POLICY" "$OUT/history.sva" "$OUT/observer.json" "$OUT/observer.svj"
 ```
 
-The bundle command checks the witnessed history in Lean and the observer signature against the local policy. It packages the exact signed statement and history together. Send only `observer.svj` to the voter. When comparison is available, choose **Compare an observer’s signed record** on the voter page or `observer` in the voter terminal. Enter the separately obtained code, then select the bundle. Browser users can also [review a notice](../ui/format2-voter/README.md#use-an-election-office-notice). If verification fails, keep the saved ballot and confirm the code and file with the observer.
+The bundle command checks the witnessed history in Lean and the observer signature against the local policy. It packages the exact signed statement and history together. Send only `observer.svj` to the voter. When comparison is available, choose **Compare an observer’s signed record** on the voter page or `observer` in the voter terminal. Enter the separately obtained code, then select the bundle. Browser users can also [review a notice](../ui/format2-voter/README.md#use-an-election-office-notice). If verification fails, keep the saved ballot. Recheck the code through the independent trusted channel and ask the observer to confirm the file.
 
 **Check the signed times.** The voter page and terminal [assess recency](spec/observer-history.md#check-recency) against the device clock. Both the collection time and a quorum of witness times must fall between 24 hours ago and five minutes ahead. A new export can still contain an older checkpoint. If the times fall outside that window, check the device clock and ask for a recent copy. Keep the original for comparison, especially if its entries disagree with the service.
 

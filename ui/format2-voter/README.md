@@ -59,7 +59,7 @@ The result describes that one copy. Even if it shows your exact ballot, it can�
 If **Check the record** verifies a history but can’t confirm your exact ballot, you can compare a second copy on your device. Keep your ballot and tracker private.
 
 - For a witnessed voting history (`.sva`), choose **Compare another record (optional)** and select the file.
-- For a signed observer file (`.svj`), get the observer code through a separate trusted channel. Open **Compare an observer’s signed record**, paste all 64 lowercase hexadecimal characters into **Observer code**, then choose the file. A match means the key identified by that code signed this history. If the check fails, confirm both the code and the file with the observer.
+- For a signed observer file (`.svj`), get the observer code through a separate trusted channel. Open **Compare an observer’s signed record**, paste all 64 lowercase hexadecimal characters into **Observer code**, then choose the file. A match means the key identified by that code signed this history. If the check fails, recheck the code through that separate channel. Ask the observer to confirm the file.
 
 For a signed observer file, the page checks the times given by the observer and the witnesses. A recent copy needs both a collection time and enough witness signatures between 24 hours ago and five minutes ahead on your device clock. If the file falls outside that window, check your clock and ask for a newer copy. Keep the original. The page still compares it so you can spot disagreements.
 

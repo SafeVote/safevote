@@ -207,8 +207,16 @@ tell us about a deployed poll.
 
 The [growing-history run](measurements/poll-load.md#distinct-ballots-and-a-growing-history)
 uses a different signed ballot for every admission. Both databases passed
-four sequential admissions, receipt replay, overload and recovery. Increase
-the roll and record the change in cast latency as more history is checked.
+[sixteen sequential admissions](measurements/poll-load.md#sixteen-voters-after-append-reuse-under-linux-limits)
+under Linux limits. Casts and head reads took 51.420 seconds on SQLite
+and 52.233 seconds on PostgreSQL after reusing the verified append.
+These serial timings do not establish a sustained arrival rate.
+
+In the [two-upload comparison](measurements/poll-load.md#upload-reader-comparison-under-linux-limits),
+the supervisor’s peak resident memory rose by 157.4 MiB on SQLite and
+134.0 MiB on PostgreSQL while the poll reserved 32 MiB of request data.
+Size the service for decoding and verification as well as the wire bytes.
+Repeat with the same verifier to separate the effect of the reader change.
 
 Before increasing load, measure whole-service peak memory, CPU and tail
 latency with sustained arrivals, maximum-size requests, late refusals,
