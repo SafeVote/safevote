@@ -16,7 +16,10 @@ import android_sdk as sdk
 
 class AndroidSdkTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
+        # The real check uses X_OK. A system temporary mount may be noexec.
+        build = ROOT / "build"
+        build.mkdir(exist_ok=True)
+        temp = tempfile.TemporaryDirectory(dir=build)
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name).resolve()
         self.home = self.base / "my sdk"

@@ -127,7 +127,13 @@ try {
   await control("toggle/city/no").check();
   await control("prepare").click();
   await phase("preparing");
-  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  // Preparation starts before the asynchronous seed check. Exercise the
+  // page exit with a live worker, after that check has succeeded.
+  await page.waitForFunction(() => window.practiceProbe.started === 7);
+  await page.evaluate(() => {
+    if (window.practiceProbe.stopped !== 6) throw Error("expected one live draft worker");
+    window.dispatchEvent(new Event("pagehide"));
+  });
   await phase("opening");
   await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
   await phase("opening");

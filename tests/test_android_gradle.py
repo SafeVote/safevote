@@ -16,7 +16,10 @@ import android_gradle as gradle
 
 class AndroidGradleTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
+        # The real check uses X_OK. A system temporary mount may be noexec.
+        build = SOURCE / "build"
+        build.mkdir(exist_ok=True)
+        temp = tempfile.TemporaryDirectory(dir=build)
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name).resolve()
         self.root = self.base / "gradle-8.10.2"

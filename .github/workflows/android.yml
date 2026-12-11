@@ -16,6 +16,7 @@ on:
       - tests/test_android_maven.py
       - tests/test_android_gradle.py
       - scripts/android_gradle.py
+      - scripts/dev/draft-seed.ts
       - scripts/kit_android.py
       - scripts/kit_toolchain.py
       - scripts/android_maven.py
