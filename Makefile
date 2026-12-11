@@ -13,6 +13,7 @@ proofs: build
 	"$(LAKE)" env lean --run scripts/check-format2-imports.lean
 	"$(LAKE)" env leanchecker --fresh SafeVote
 	"$(LAKE)" env lean scripts/check-axioms.lean
+	"$(LAKE)" env lean -DwarningAsError=true tests/ReviewedChallenge.lean
 
 .PHONY: independent-kernel
 independent-kernel:

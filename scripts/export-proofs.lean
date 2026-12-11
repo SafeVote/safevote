@@ -151,6 +151,13 @@ private def required : List Name := [
   `SafeVote.Format2.AmendedTally.View.reported_option,
   `SafeVote.Format2.AmendedDispute.reviewed_epoch,
   `SafeVote.Format2.DraftPresentation.Position.reviewed_amended_option,
+  `SafeVote.Format2.SumShares.Checked.honest_or_forced,
+  `SafeVote.Format2.Tally.GroupEvidence.reviewed_or_forced,
+  `SafeVote.Format2.AmendedTally.GroupEvidence.reviewed_or_forced,
+  `SafeVote.Format2.CeremonyKeys.Derived.share_keys,
+  `SafeVote.Format2.Ceremony.replayed_keys,
+  `SafeVote.Format2.Tally.GroupEvidence.reviewed_bits,
+  `SafeVote.Format2.AmendedTally.GroupEvidence.reviewed_bits,
   `SafeVote.Format2.Tally.bit_sum_lt_order,
   `SafeVote.Format2.TallyReport.View.IncludesMark.bit_total,
   `SafeVote.Format2.AmendedTally.View.NamedColumn.bit_total,
@@ -166,7 +173,7 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 155 && required.eraseDups == required do
+  unless required.length ≥ 162 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with
@@ -174,7 +181,7 @@ def main (args : List String) : IO Unit := do
       if (`SafeVote).isPrefixOf n && !isPrivateName n && !n.isInternal then acc.push n else acc
     | _ => acc
   let roots := publicTheorems.qsort Name.lt
-  unless roots.size ≥ 3224 do
+  unless roots.size ≥ 3233 do
     throw (IO.userError s!"Unexpected independent root count {roots.size}")
   for n in required do
     unless roots.contains n do throw (IO.userError s!"Missing required theorem {n}")
