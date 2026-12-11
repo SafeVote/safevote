@@ -93,6 +93,11 @@ module guardedFreeze {
              h == s.head and (s.ack or early))
       { ...s, event: "sign" } else refused,
   }
+  // Restore only the frozen dashboard. No signing or state repair.
+  action recover = all {
+    idle,
+    s' = if (live and sealed and s.ack) { ...s, event: "recover" } else refused,
+  }
   action restart = s' = { ...s, locked: false, writingClock: false, event: "restart" }
   action restore = all {
     idle, s.primary or s.slot != "",
@@ -105,7 +110,7 @@ module guardedFreeze {
   }
 
   action attempt(weak: str): bool = any {
-    cutoff, commitClock, drain, sync, commit, restart, restore, fence,
+    cutoff, commitClock, drain, sync, commit, restart, restore, fence, recover,
     outage(""), outage("journal"), outage("prefix"),
     { nondet p = Set("A","B").oneOf()
       reserve(p, weak == "ignoreIntent") },
@@ -127,6 +132,7 @@ module guardedFreeze {
   invariant ackAfterRetention = (s.ack implies s.retained) and (s.event == "ack" implies sealed)
   invariant currentWriter = Set("intent","commit","retain","ack","sign","reserve","drain","sync").contains(s.event)
     implies live
+  invariant frozenRecovery = s.event == "recover" implies live and sealed and s.ack
   invariant guardedClose = s.event == "sign" implies sealed and s.ack
   invariant rollbackStops = (s.retained and not(s.primary)) implies
     not(Set("intent","reserve","ack","sign").contains(s.event))
@@ -151,6 +157,11 @@ module guardedFreeze {
     .then(retain("A")).then(acknowledge("B")).expect(not(s.ack))
     .then(acknowledge("A")).then(sign("H",false,false)).expect(s.event == "refused")
     .then(sign("A",false,false)).expect(s.event == "sign")
+  run frozenRecoveryTest = start("manual").then(begin("H",false)).then(commit)
+    .then(retain("H")).then(restart).then(recover).expect(s.event == "refused")
+    .then(acknowledge("H")).then(restart).then(recover).expect(s.event == "recover" and sealed)
+    .then(reserve("A",false)).expect(s.event == "refused" and clear)
+    .then(restore).then(recover).expect(s.event == "refused")
   run lostSlotTest = start("manual").then(reserve("A",false)).then(restore)
     .then(begin("H",false)).expect(s.event == "refused" and s.pending == "A" and s.slot == "")
   run clockGapTest = start("open").then(begin("H",false)).expect(s.event == "refused")

@@ -88,6 +88,7 @@ function replay(name: string, actions: string[], weak = false) {
         if (prior.freeze === "intent") db.change(prior, { kind: "acknowledge-freeze", head });
         guardFreeze(db.snapshot(), pins, writer, head, "frozen");
         return;
+      case "recover":
       case "sign":
         checkFreezeRetry(prior, pins, writer, head, primary, retained);
         guardFreeze(prior, pins, writer, head, "frozen");
@@ -170,6 +171,17 @@ try {
     "restart",
     "ack",
     "sign",
+  ]);
+  replay("frozenRecovery", [
+    ...marked,
+    "restart",
+    "recover",
+    "ack",
+    "restart",
+    "recover",
+    "reserve",
+    "restore",
+    "recover",
   ]);
   replay("lostSlot", ["start", "reserve", "restore", "intent"]);
   replay("markerRollback", [...marked, "restore", "intent", "ack"]);

@@ -64,6 +64,101 @@ function equal(a: CloseBinding, b: CloseBinding) {
   );
 }
 
+// Recovery can inspect a completed freeze but cannot reserve, sign, or
+// write close rows. Ordinary intake still requires an open authority.
+export type RecoveryRead = <T>(
+  read: (
+    tx: Pick<Transaction, "first" | "latest" | "at" | "pending" | "frozen" | "existing">,
+  ) => Promise<T>,
+) => Promise<T>;
+
+// Closing and restoring the frozen dashboard use exactly the same checks.
+// Only close operations additionally require the original close ledger.
+async function frozenTransactions(
+  pins: Pins,
+  db: Persistence,
+  custody: CustodyBinding,
+  prefix: PrefixStore,
+  retain: RetainClock,
+  head: Head,
+  reservationId: string,
+  ledger?: Pick<Ledger, "id" | "reservationId">,
+) {
+  const { authority, writer } = custody;
+  const id = ledger?.id;
+  if (!prefix.confirmFrozen) throw Error("custody-unsupported");
+  const confirm = prefix.confirmFrozen.bind(prefix);
+  const saved = await prefix.state();
+  if (!saved.frozen) throw Error("stale-prefix");
+  if (!same(saved, head)) throw Error("stale-head");
+  const frozen = { ...head, history: Buffer.from(saved.history) };
+  const checked = await verifiedWindowHead(pins, frozen.history);
+  match(same(checked, head));
+  function guard() {
+    confirm(frozen);
+    if (ledger) match(ledger.id === id && ledger.reservationId === reservationId);
+    match(authority.id === reservationId);
+    guardFreeze(authority.snapshot(), pins, writer, head, "frozen");
+    match(authority.id === reservationId);
+  }
+  async function boundary(tx: Transaction) {
+    const stop = await tx.frozen();
+    const latest = await tx.latest();
+    match(
+      !!stop &&
+        same(stop, head) &&
+        same(latest, head) &&
+        frozen.history.equals(latest.history) &&
+        !(await tx.pending()),
+    );
+    guard();
+  }
+  async function locked<T>(work: (tx: Transaction) => Promise<T>) {
+    let cutoff = checked.window === null;
+    const result = await db.atomic(
+      async (tx) => {
+        if (!cutoff) throw Error("stale-prefix");
+        if (ledger && (!tx.closeRows || !tx.bindClose || !tx.saveClose))
+          throw Error("custody-unsupported");
+        await boundary(tx);
+        const answer = await work(tx);
+        guard();
+        return answer;
+      },
+      async (prior, next) => {
+        if (prior !== next) throw Error("stale-prefix");
+        await retain(prior, next);
+        cutoff = !checked.window || prior >= checked.window.closes;
+      },
+    );
+    guard();
+    return result;
+  }
+
+  return { locked, boundary, guard, frozen };
+}
+
+export async function frozenReader(
+  pins: Pins,
+  db: Persistence,
+  custody: CustodyBinding,
+  prefix: PrefixStore,
+  retain: RetainClock,
+  head: Head,
+  reservationId: string,
+): Promise<RecoveryRead> {
+  const { locked } = await frozenTransactions(
+    pins,
+    db,
+    custody,
+    prefix,
+    retain,
+    head,
+    reservationId,
+  );
+  return (read) => locked(read);
+}
+
 export function recorderClose(
   trusted: Pins,
   db: Persistence,
@@ -72,35 +167,29 @@ export function recorderClose(
   retain: RetainClock,
 ): RecorderClose {
   const pins = Object.freeze({ ...trusted });
-  const { authority, writer } = custody;
+  const { authority } = custody;
   const reservationId = authority.id;
 
   async function session(expected: Head, ledger: Ledger) {
     const head = Object.freeze({ size: expected.size, root: expected.root });
     const id = ledger.id;
-    if (!prefix.confirmFrozen || !authority.bindClose || !authority.closeBinding)
-      throw Error("custody-unsupported");
-    const confirm = prefix.confirmFrozen.bind(prefix);
+    if (!authority.bindClose || !authority.closeBinding) throw Error("custody-unsupported");
     const readPin = authority.closeBinding.bind(authority);
     const pin = authority.bindClose.bind(authority);
-    const saved = await prefix.state();
-    if (!saved.frozen) throw Error("stale-prefix");
-    if (!same(saved, head)) throw Error("stale-head");
-    const frozen = { ...head, history: Buffer.from(saved.history) };
-    const checked = await verifiedWindowHead(pins, frozen.history);
-    match(same(checked, head));
+    const { locked, boundary, guard, frozen } = await frozenTransactions(
+      pins,
+      db,
+      custody,
+      prefix,
+      retain,
+      head,
+      reservationId,
+      ledger,
+    );
+    match(ledger.id === id);
     const historyDigest = createHash("sha256").update(frozen.history).digest("hex");
     const binding: CloseBinding = Object.freeze({ id, reservationId, pins, head, historyDigest });
 
-    function guard() {
-      confirm(frozen);
-      match(
-        ledger.id === id &&
-          ledger.reservationId === reservationId &&
-          authority.id === reservationId,
-      );
-      guardFreeze(authority.snapshot(), pins, writer, head, "frozen");
-    }
     function bindingStatus() {
       const current = readPin();
       if (!current) return "absent";
@@ -108,38 +197,6 @@ export function recorderClose(
       return current.acknowledged ? "acknowledged" : "intent";
     }
 
-    async function boundary(tx: Transaction) {
-      const stop = await tx.frozen();
-      const latest = await tx.latest();
-      match(
-        !!stop &&
-          same(stop, head) &&
-          same(latest, head) &&
-          frozen.history.equals(latest.history) &&
-          !(await tx.pending()),
-      );
-      guard();
-    }
-    async function locked<T>(work: (tx: Transaction) => Promise<T>) {
-      let cutoff = checked.window === null;
-      const result = await db.atomic(
-        async (tx) => {
-          if (!cutoff) throw Error("stale-prefix");
-          if (!tx.closeRows || !tx.bindClose || !tx.saveClose) throw Error("custody-unsupported");
-          await boundary(tx);
-          const answer = await work(tx);
-          guard();
-          return answer;
-        },
-        async (prior, next) => {
-          if (prior !== next) throw Error("stale-prefix");
-          await retain(prior, next);
-          cutoff = !checked.window || prior >= checked.window.closes;
-        },
-      );
-      guard();
-      return result;
-    }
     async function loadRows(tx: Transaction) {
       if (!tx.closeRows) throw Error("custody-unsupported");
       const current = await tx.closeRows(binding);

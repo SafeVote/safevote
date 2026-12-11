@@ -151,6 +151,10 @@ async function interrupted(tip: Head) {
       const intent = authority.snapshot();
       assert.equal((await store.state()).frozen, after);
       await check("intent", after, false, 200);
+      await assert.rejects(
+        store.recoverPoll(history, reissue, key, unexpected),
+        after ? /stale-prefix/ : /recording-frozen/,
+      );
       await assert.rejects(store.reissue(opening, reissue, key, unexpected), /recording-frozen/);
       await assert.rejects(store.freeze(opening), /stale-head/);
       await noClose(store, tip);
@@ -175,6 +179,8 @@ async function acknowledge(tip: Head & { history: Buffer }) {
   try {
     const intent = authority.snapshot();
     await check("intent", true, true, 200);
+    await assert.rejects(store.recoverPoll(history, reissue, key, unexpected), mismatch);
+    assert.deepEqual(authority.snapshot(), intent);
     assert.deepEqual(await store.freeze(tip), tip);
     await check("frozen", true, true, 200);
     assert.equal(authority.snapshot().serial, intent.serial + 1);
@@ -190,11 +196,17 @@ async function acknowledge(tip: Head & { history: Buffer }) {
       reopened.store.reissue(opening, reissue, key, unexpected),
       /recording-frozen/,
     );
+    const recover = () => reopened.store.recoverPoll(history, reissue, key, unexpected);
+    const restored = await recover();
+    assert.equal(restored.frozen, true);
+    assert.deepEqual(restored.head, tip);
+    assert.deepEqual(restored.replacement?.result.history, tip.history);
     await noClose(reopened.store, tip);
     assert.deepEqual(reopened.authority.snapshot(), saved);
     await reopened.check("frozen", true, true, 200);
     // Roll back only the primary marker. Never reconstruct it from either copy.
     await owner.query("DELETE FROM sv_format2.frozen WHERE tenant=$1", [writer]);
+    await assert.rejects(recover(), mismatch);
     await assert.rejects(reopened.store.freeze(tip), mismatch);
     await assert.rejects(open(reopened.pool, pins, undefined, reopened.binding), mismatch);
     await reopened.check("frozen", false, true, 200);

@@ -1,4 +1,4 @@
-// Opt-in rehearsal only. Custody is a separate commit domain. Never infer
+// Custody is a separate commit domain for the supervised poll. Never infer
 // a missing reservation or acknowledgement from the other database.
 import type { PrefixStore } from "./prefix.ts";
 import type {
@@ -118,6 +118,7 @@ export async function checkCustodyStartup(
 }
 
 export interface CustodyDispatch {
+  readonly reservationId: string;
   readonly binding: CustodyBinding;
   protect(db: Persistence, clockReady: boolean): Persistence;
   inspect(db: Persistence, prefix?: PrefixStore): Promise<{ row: Snapshot; frozen: boolean }>;
@@ -327,5 +328,5 @@ export function custodyDispatch(pins: Pins, binding: CustodyBinding): CustodyDis
     }
     release(latest);
   }
-  return { binding: bound, protect, inspect, freeze, signing, replay, release };
+  return { reservationId: id, binding: bound, protect, inspect, freeze, signing, replay, release };
 }

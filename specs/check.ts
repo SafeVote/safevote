@@ -143,6 +143,7 @@ const guardedSafety = [
   "ackAfterRetention",
   "currentWriter",
   "guardedClose",
+  "frozenRecovery",
   "rollbackStops",
 ];
 const reservationSafety = [

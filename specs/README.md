@@ -214,8 +214,9 @@ For scheduled voting, a separate transaction first records the cutoff in the ret
 | `drainedIntent`, `windowBeforeIntent` | An intent fixes an agreed head with both slots empty. Scheduled polls have matching clocks at cutoff. |
 | `primaryAfterIntent`, `markerBound`, `ackAfterRetention` | The primary freezes under the intent. The retained marker follows the matching primary freeze. Acknowledgment requires both. |
 | `currentWriter`, `guardedClose`, `rollbackStops` | A fenced writer or an outage blocks signing. The signer requires the final acknowledgment. A restored open primary cannot override a retained marker. |
+| `frozenRecovery` | Restoring a frozen dashboard needs a current writer, the same verified history, both markers, a settled cutoff and the final acknowledgment. Recovery leaves those facts unchanged. |
 
-Run `node specs/check.ts guarded-freeze` for twelve scenarios and simulation, then `node specs/check.ts verify guarded-freeze` for the five relations and four [expected violations](#expected-violations). The model covers a single writer, an opening head and two rival requests for one position. It treats a verified append and its custody acknowledgment as one step. It assumes serialized changes, a working fence and independently durable stores. It checks permission to request a signature. Key custody, clock accuracy, promotion and eventual recovery are outside the bound.
+Run `node specs/check.ts guarded-freeze` for thirteen scenarios and simulation, then `node specs/check.ts verify guarded-freeze` for the five relations and four [expected violations](#expected-violations). The model covers a single writer, an opening head and two rival requests for one position. It treats a verified append and its custody acknowledgment as one step. It assumes serialized changes, a working fence and independently durable stores. It checks permission to request a signature. Key custody, clock accuracy, promotion and eventual recovery are outside the bound.
 
 ### Binding one close ledger
 
@@ -481,11 +482,11 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `reservationJournal` | `stepHeadOnly` | 707 | All except `intentPreserved` and `noRivalRequest` |
 | `reservationJournal` | `stepUnfenced` | 355 | All except `currentWriter` |
 | `reservationJournal` | `stepOffline` | 355 | All except `authorityRequired` |
-| `guardedFreeze` | `step` | 1,731 | All 8 |
-| `guardedFreeze` | `stepIgnoreIntent` | 1,825 | All except `drainedIntent` |
-| `guardedFreeze` | `stepIgnoreGap` | 1,803 | All except `windowBeforeIntent` |
-| `guardedFreeze` | `stepEarly` | 1,737 | All except `guardedClose` |
-| `guardedFreeze` | `stepUnfenced` | 1,737 | All except `currentWriter` |
+| `guardedFreeze` | `step` | 1,737 | All 9 |
+| `guardedFreeze` | `stepIgnoreIntent` | 1,831 | All except `drainedIntent` |
+| `guardedFreeze` | `stepIgnoreGap` | 1,809 | All except `windowBeforeIntent` |
+| `guardedFreeze` | `stepEarly` | 1,743 | All except `guardedClose` |
+| `guardedFreeze` | `stepUnfenced` | 1,743 | All except `currentWriter` |
 | `closeBinding` | `step` | 174 | All 6 |
 | `closeBinding` | `stepRebind` | 220 | All except `rollbackStops` |
 | `closeBinding` | `stepCached` | 206 | All except `freshAcknowledgment` |
@@ -660,7 +661,7 @@ For each of the two seven-state counterexamples, `primaryFirstTest` and `headOnl
 
 The [reservation replay](mbt/reservation-journal.ts) uses a real SQLite journal with a symbolic primary and witness. It follows 37 states across four normal scenarios. `sameHeadTest` refuses promotion after a restore loses the pending packet. `interruptedTest` stops between reserving in the journal and committing in the primary. `outageRetryTest` retries after outages before signing and before acknowledgement. `fencedSignerTest` refuses a delayed reply and lets the new writer finish the same reservation. The replay also checks the first unsafe step of each weakened scenario. Only Quint continues along those unsafe paths.
 
-The [guarded freeze replay](mbt/guarded-freeze.ts) compares 53 states across eight manual traces with a SQLite custody journal. It reopens the journal between writes, retries the exact freeze and checks for a lost reservation, a missing marker and primary rollback before and after acknowledgment. The guards reject a rival reservation after intent, a premature signing request and a signing request after fencing. The weaker models allow those steps. The primary and retained markers are symbolic. No key is used. Run `node specs/mbt/guarded-freeze.ts` to repeat the comparison.
+The [guarded freeze replay](mbt/guarded-freeze.ts) compares 65 states across nine manual traces with a SQLite custody journal. It reopens the journal between writes, retries the exact freeze and checks for a lost reservation, a missing marker and primary rollback before and after acknowledgment. The recovery trace checks a read before and after acknowledgment, a refused reservation and a lost primary marker. The guards reject a rival reservation after intent, a premature signing request and a signing request after fencing. The weaker models allow those steps. The primary and retained markers are symbolic. No key is used. Run `node specs/mbt/guarded-freeze.ts` to repeat the comparison.
 
 The [close binding replay](mbt/close-binding.ts) compares 56 states from eight traces through the [recorder](../remote/format2/recorder-close.ts). Lean verifies the history. SQLite holds the frozen prefix and reservation authority. The primary and two close ledgers are symbolic. The recorder rejects rebinding after rollback, acknowledgment from a stale read, ledger substitution and use by a fenced writer. The interruption trace stops at the second restart because the recorder has no separate acknowledgment call. The successful retry reaches the first close-ledger write and stops before signing. Run `node specs/mbt/close-binding.ts` to repeat the comparison.
 

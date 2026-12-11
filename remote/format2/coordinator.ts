@@ -1,7 +1,12 @@
 // One recording policy for local SQLite and hosted PostgreSQL. Database
 // transactions check the clock and persist its high-water mark. Proposals and signed
 // evidence are checked in Lean outside the lock and bound to the same bytes.
-import { recorderClose, type RecorderClose } from "./recorder-close.ts";
+import {
+  frozenReader,
+  recorderClose,
+  type RecorderClose,
+  type RecoveryRead,
+} from "./recorder-close.ts";
 import { custodyDispatch, type CustodyBinding, type CustodyDispatch } from "./custody-dispatch.ts";
 import { finalize as finalizeElection, type Journal } from "./finalize.ts";
 import type { Operators, Guardians, Outcome } from "./operator.ts";
@@ -184,10 +189,12 @@ function openView(
       ? checkReissue(pins, history, payload, credential, note)
       : checkRecording(pins, history, payload, note);
   }
+  const readOpen: RecoveryRead = (fn) => db.atomic(fn);
   // Re-check the original signed extension even after later appends. An
   // identical retry returns the first witnessed bytes, never a new signature.
-  async function replay(row: Slot, internal = false): Promise<Recording | Reissued> {
-    const { before, after } = await db.atomic(async (tx) => ({
+  async function replay(row: Slot, recovery?: RecoveryRead): Promise<Recording | Reissued> {
+    const read = recovery ?? readOpen;
+    const { before, after } = await read(async (tx) => ({
       before: await tx.at(row.position),
       after: await tx.at(row.position + 1),
     }));
@@ -204,7 +211,7 @@ function openView(
       !result.history.equals(after.history)
     )
       throw Error("damaged-history");
-    if (custody && !internal) await custody.replay(result, await head());
+    if (custody && !recovery) await custody.replay(result, await head());
     return result;
   }
   async function append(
@@ -314,10 +321,24 @@ function openView(
     const change = Buffer.from(body);
     const key = Buffer.from(credential);
 
+    let read = readOpen;
+    if (custody && boundary?.frozen) {
+      if (!prefix || !retainClock) throw Error("custody-unsupported");
+      read = await frozenReader(
+        pins,
+        primary,
+        custody.binding,
+        prefix,
+        retainClock,
+        boundary,
+        custody.reservationId,
+      );
+    }
+
     // Read one snapshot before any signer runs. After resuming a reservation,
     // take a new snapshot to verify the winner, including a concurrent commit.
     for (const canResume of [true, false]) {
-      const { first, latest, frozen, pending, slot } = await db.atomic(async (tx) => ({
+      const { first, latest, frozen, pending, slot } = await read(async (tx) => ({
         first: await tx.first(),
         latest: await tx.latest(),
         frozen: await tx.frozen(),
@@ -342,11 +363,11 @@ function openView(
       if (checked.replacements - checked.priorReplacements !== (slot?.note ? 1 : 0))
         throw Error("unexpected-replacement");
       if (slot?.note) {
-        const prior = await db.atomic((tx) => tx.at(slot.position));
+        const prior = await read((tx) => tx.at(slot.position));
         if (!prior || slot.position < first.size || slot.position >= latest.size)
           throw Error("damaged-history");
         const before = { size: prior.size, root: prior.root, history: Buffer.from(prior.history) };
-        const result = await replay(slot, true);
+        const result = await replay(slot, read);
         if (!("handle" in result)) throw Error("damaged-history");
         // A valid signature on a different branch is insufficient. The
         // replacement itself must be on the history being restored.
@@ -371,7 +392,7 @@ function openView(
         continue;
       }
       // A writer may have moved the boundary while Lean was checking it.
-      await db.atomic(async (tx) => {
+      await read(async (tx) => {
         const stop = await tx.frozen();
         if (
           !sameSnapshot(latest, await tx.latest()) ||
@@ -380,7 +401,9 @@ function openView(
         )
           throw Error("stale-head");
       });
-      if (state.replacement) custody?.release(latest);
+      // A frozen recovery restores the dashboard only. Its read guard
+      // rechecked both freeze markers and the active writer after replay.
+      if (state.replacement && !state.frozen) custody?.release(latest);
       return state;
     }
     throw Error("recording-pending");

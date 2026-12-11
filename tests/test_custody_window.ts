@@ -176,6 +176,21 @@ async function retry() {
     assert.equal(frozen.serial, saved.serial + 2);
     assert.deepEqual(await prefix.state(), { ...tip, frozen: true });
     await assert.rejects(store.reissue(head, reissue, key, unexpected), /recording-frozen/);
+    const boundary = { size: tip.size, root: tip.root, frozen: true };
+    assert.deepEqual(await store.recoverPoll(history, reissue, key, unexpected, boundary), {
+      frozen: true,
+      head: tip,
+      replacement: { before: { ...head, history }, result },
+    });
+    await assert.rejects(
+      raw.recoverPoll(history, reissue, key, unexpected, boundary),
+      /custody-unsupported/,
+    );
+    await assert.rejects(
+      store.recoverPoll(history, reissue, Buffer.of(1), unexpected, boundary),
+      /unexpected-replacement/,
+    );
+    await assert.rejects(store.resume(unexpected), /recording-frozen/);
     assert.deepEqual(authority.snapshot(), frozen);
   } finally {
     store.close();
