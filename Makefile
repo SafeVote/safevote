@@ -441,6 +441,7 @@ lint: node_modules/.safevote-stamp hosted-install browser-install screens-instal
 
 check: format-check lint typecheck
 	node scripts/check-format2-service.ts
+	node tests/test_provision_modules.ts
 
 .PHONY: help doctor dev verify
 help:

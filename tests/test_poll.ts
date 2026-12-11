@@ -85,6 +85,7 @@ for (const name of [
   "close-custody.ts",
   "close-dispatch.ts",
   "count-stream.ts",
+  "count-signer-client.ts",
   "recorder-close.ts",
 ])
   assert(lstatSync(join(root, "remote/format2", name)).isFile());
