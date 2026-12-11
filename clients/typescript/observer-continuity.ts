@@ -60,7 +60,7 @@ function frame(op: number, parts: (string | number | Uint8Array)[]): Uint8Array 
   return packet;
 }
 
-export const prepareApprovalPacket = (current: ApprovalRef) => frame(0, fields(current));
+export const prepareApprovalPacket = (current: ApprovalRef): Uint8Array => frame(0, fields(current));
 
 export function savedApprovalPacket(current: ApprovalRef, saved: string | null): Uint8Array {
   // Oversized or unreadable local state receives Lean's storage verdict.
