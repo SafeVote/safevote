@@ -1,4 +1,5 @@
 """Reconstruct change requests using only disposable repositories and public inputs."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -65,10 +66,12 @@ class ChangeTests(unittest.TestCase):
         (self.repo / "package-lock.json").write_text("{}")
         self.candidate = self.commit("candidate")
 
-    def cli(self, command="check", *options, base=None, candidate=None, record=None, error=None):
+    def cli(self, command="check", *options, base=None, candidate=None, record=None, error=None, raw=False):
         result = subprocess.run([sys.executable, "-IB", str(SCRIPT), command, base or self.base,
                                  candidate or self.candidate, self.details, record or self.record, *options],
                                 cwd=self.repo, capture_output=True, text=True)
+        if raw:
+            return result
         if error is None:
             self.assertEqual(result.returncode, 0, result.stderr)
             return result.stdout if command == "statement" else result.stdout.strip()
@@ -212,16 +215,69 @@ class ChangeTests(unittest.TestCase):
                                self.operator.with_suffix(".pub").read_text())
         self.challenge = "ab" * 32
 
-    def observe(self, *, sign=False, error=None, **changes):
+    def observe(self, *, sign=False, action=None, error=None, raw=False, **changes):
         params = dict(site="district-a", challenge=self.challenge, owner_uid=str(os.getuid()),
                       operator_identity="carol", operator_allowed_signers=self.policy,
                       observation=self.observation)
         if sign:
             params.update(installed=self.installed, operator_key=self.operator)
+        if action == "issue-challenge":
+            del params["challenge"], params["observation"]
         params.update(changes)
         options = [arg for k, v in params.items() for arg in ("--" + k.replace("_", "-"), v)]
-        return self.cli("attest-installed" if sign else "verify-observation",
-                        *self.names, *self.options, *options, error=error)
+        return self.cli(action or ("attest-installed" if sign else "verify-observation"),
+                        *self.names, *self.options, *options, error=error, raw=raw)
+
+    def test_examiner_records_exactly_one_acceptance(self):
+        self.observation_fixture()
+        store = self.root / "challenges"
+        store.mkdir(mode=0o700)
+        issue = dict(action="issue-challenge", challenge_store=store)
+        accept = dict(action="accept-observation", challenge_store=store)
+        self.challenge = self.observe(**issue)
+        self.assertRegex(self.challenge, "^[0-9a-f]{64}$")
+        self.assertNotEqual(self.challenge, self.observe(**issue))
+        accepted = store / (self.challenge + ".accepted")
+        # A valid signature for another site cannot use this challenge.
+        self.observe(sign=True, site="district-b")
+        self.observe(**accept, site="district-b", error="does not match the issued")
+        self.observation.unlink()
+        digest = self.observe(sign=True)
+        original = self.policy.read_bytes()
+        self.policy.write_bytes(original + b"\n")
+        self.observe(**accept, error="does not match the issued")
+        self.policy.write_bytes(original)
+        raw = self.observation.read_bytes()
+        self.observation.write_bytes(raw + b" ")
+        self.observe(**accept, error="unexpected installation observation")
+        self.assertFalse(accepted.exists())
+        self.observation.write_bytes(raw)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: self.observe(**accept, raw=True), range(2)))
+        winner, loser = sorted(results, key=lambda r: r.returncode)
+        self.assertEqual((winner.returncode, winner.stdout.strip()), (0, digest))
+        self.assertNotEqual(loser.returncode, 0)
+        self.assertIn("already recorded", loser.stderr)
+        self.assertEqual(accepted.read_bytes(), raw)
+        self.assertEqual(self.observe(), digest)  # Historical replay remains read-only.
+        self.observe(**accept, error="already recorded")
+        accepted.write_bytes(b"")  # Interrupted write leaves the reservation occupied.
+        self.observe(**accept, error="interrupted")
+
+    def test_examiner_requires_private_external_store_and_prior_issuance(self):
+        self.observation_fixture()
+        store = self.root / "challenges"
+        store.mkdir(mode=0o700)
+        self.observe(sign=True)
+        self.observe(action="accept-observation", challenge_store=store, error="expected a regular file")
+        self.assertFalse(list(store.iterdir()))
+        alias = self.root / "alias"
+        alias.symlink_to(store)
+        store.chmod(0o755)
+        internal = self.repo / "challenges"
+        internal.mkdir(mode=0o700)
+        for directory in (store, alias, internal):
+            self.observe(action="issue-challenge", challenge_store=directory, error="private examiner")
 
     def test_independent_installation_observation(self):
         self.observation_fixture()

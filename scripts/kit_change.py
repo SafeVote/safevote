@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import stat
 import subprocess
 import sys
@@ -235,8 +236,44 @@ def _verify_reviews(args, root, message):
     return keys
 
 
+def _retain(args, root, claim, policy, record=None):
+    """Record issuance or accept a single verified reply in the examiner's private directory."""
+    store = args.challenge_store
+    info = store.lstat()
+    directory = store.resolve(strict=True)
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077
+            or any(p.samefile(tree) for tree in (root, args.kit)
+                   for p in (directory, *directory.parents))):
+        raise ValueError("use a private examiner directory outside the checkout and kit")
+    request = _canonical(dict(claim=claim, policy_sha256=hashlib.sha256(_read(policy, MAX_DETAILS)).hexdigest()))
+    issued = directory / (args.challenge + ".issued")
+    if record is None:
+        target, content = issued, request
+    else:
+        if _read(issued, 8192) != request:
+            raise ValueError("observation does not match the issued challenge")
+        target, content = directory / (args.challenge + ".accepted"), record
+    # Reserve once, even across concurrent examiners. An interrupted write
+    # leaves the name occupied and must be investigated before proceeding.
+    try:
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        raise ValueError("challenge already recorded or interrupted") from None
+    with os.fdopen(fd, "wb") as output:
+        output.write(content)
+        output.flush()
+        os.fsync(output.fileno())
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _observation(args, root, report, statement, keys):
     """Reconstruct the signed observation entirely from independently checked inputs."""
+    if args.command == "issue-challenge":
+        args.challenge = secrets.token_hex(32)
     identity = args.operator_identity
     if (identity in (args.authority_identity, args.reviewer_identity) or
             not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9@._+-]{0,254}", identity)):
@@ -252,6 +289,10 @@ def _observation(args, root, report, statement, keys):
                  installation=report, configuration_sha256=statement["baseline"]["configuration_sha256"],
                  authority_key_sha256=hashlib.sha256(keys[0]).hexdigest(),
                  reviewer_key_sha256=hashlib.sha256(keys[1]).hexdigest())
+    if args.command == "issue-challenge":
+        _retain(args, root, claim, policy)
+        print(args.challenge)
+        return
     message = _canonical(claim)
     signing = args.command == "attest-installed"
     if signing:
@@ -278,6 +319,8 @@ def _observation(args, root, report, statement, keys):
     if signing:
         with output.open("xb") as stream:
             stream.write(record)
+    elif args.command == "accept-observation":
+        _retain(args, root, claim, policy, record)
     print(hashlib.sha256(record).hexdigest())
 
 
@@ -290,7 +333,7 @@ def _owner_uid(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    observations = ("attest-installed", "verify-observation")
+    observations = ("attest-installed", "verify-observation", "issue-challenge", "accept-observation")
     review_commands = ("statement", "verify-reviews", "verify-installed", *observations)
     for name in ("create", "check", *review_commands):
         cmd = commands.add_parser(name, allow_abbrev=False)
@@ -317,10 +360,14 @@ def main():
                                  help="expected POSIX owner UID from the installation policy")
             if name in observations:
                 cmd.add_argument("--site", required=True, help="independently assigned site label")
-                cmd.add_argument("--challenge", required=True, help="examiner's fresh 32-byte hex challenge")
+                if name in ("issue-challenge", "accept-observation"):
+                    cmd.add_argument("--challenge-store", type=Path, required=True,
+                                     help="private local directory held by the examiner")
+                if name != "issue-challenge":
+                    cmd.add_argument("--challenge", required=True, help="examiner's fresh 32-byte hex challenge")
+                    cmd.add_argument("--observation", type=Path, required=True, help="signed installation record")
                 cmd.add_argument("--operator-identity", required=True)
                 cmd.add_argument("--operator-allowed-signers", type=Path, required=True)
-                cmd.add_argument("--observation", type=Path, required=True, help="signed installation record")
                 if name == "attest-installed":
                     cmd.add_argument("--operator-key", type=Path, required=True)
     args = parser.parse_args()
@@ -350,7 +397,7 @@ def main():
             if args.command in ("verify-installed", *observations):
                 # An examiner needs the checked manifest and the signed observation,
                 # never access to the installation or to the operator's private key.
-                if args.command == "verify-observation":
+                if args.command in ("verify-observation", "issue-challenge", "accept-observation"):
                     count = sum(len(part) for part in files.values())
                 else:
                     count = kit_manifest.verify_installed(args.installed, files, args.owner_uid)

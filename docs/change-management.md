@@ -141,11 +141,7 @@ Check the mapping from UID to account, access control lists, extended attributes
 
 An examiner may need to check the installation record after the host has changed. Have the deployment operator sign a fresh inspection of the stopped files. Keep the same precautions as for `verify-installed`, including a stable tree and the effective configuration prepared for that site.
 
-Before inspection, the examiner assigns `SITE` (for example `district-a`) and generates a fresh challenge. Record both outside the deployment account alongside the expected owner UID, candidate and operator. Send the challenge to the operator. Never reuse one for another inspection. Site labels are 1–64 ASCII letters, digits, dots, underscores or hyphens and start with a letter or digit.
-
-```sh
-CHALLENGE=$(python3 -IB -c 'import secrets; print(secrets.token_hex(32))')
-```
+The examiner assigns a site label such as `district-a`. Use 1–64 ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit. Keep the examiner’s challenge directory on a private local filesystem under independent control, outside the checkout, kit and deployment account.
 
 Set `OPERATOR` to a third principal with a separate OpenSSH policy for `safevote-installation-observation-v1`. Use a plain Ed25519 key distinct from both review keys. The operator and examiner each define this function using their own trusted checkout, retained evidence and independent policy files.
 
@@ -159,25 +155,42 @@ check_installation_observation() {
     --authority-identity "$AUTHORITY" --reviewer-identity "$REVIEWER" \
     --authority-allowed-signers "$POLICY/authority.allowed" --authority-signature "$REVIEW/authority.sig" \
     --reviewer-allowed-signers "$POLICY/reviewer.allowed" --reviewer-signature "$REVIEW/reviewer.sig" \
-    --owner-uid "$OWNER_UID" --site "$SITE" --challenge "$CHALLENGE" \
+    --owner-uid "$OWNER_UID" --site "$SITE" \
     --operator-identity "$OPERATOR" --operator-allowed-signers "$POLICY/operator.allowed" \
-    --observation "$REVIEW/observation.json" "$@"
+    "$@"
 }
+```
+
+Before inspection, the examiner creates the directory once with `mkdir -m 700 "$CHALLENGE_STORE"`. Issue a challenge for the agreed site, owner, operator policy and reviewed build. The command saves those expectations locally before printing a fresh 32-byte random value. Send just the challenge to the operator.
+
+```sh
+CHALLENGE=$(check_installation_observation issue-challenge --challenge-store "$CHALLENGE_STORE")
 ```
 
 The operator supplies the private key file and stopped installation. This command repeats both reviews and checks the actual tree before signing. Use a new observation file outside the installation, checkout and kit.
 
 ```sh
-check_installation_observation attest-installed --installed "$INSTALLED" --operator-key "$OPERATOR_KEY"
+check_installation_observation attest-installed --installed "$INSTALLED" --operator-key "$OPERATOR_KEY" \
+  --challenge "$CHALLENGE" --observation "$REVIEW/observation.json"
 ```
 
-The examiner receives `observation.json` and replays it with the original site and challenge, without any private keys or access to the installed tree.
+The examiner receives `observation.json` and uses the original challenge. Acceptance requires the same reviewed proposal, owner, site, operator, review keys and operator policy. The examiner can complete this step offline with public keys after the installation is gone.
 
 ```sh
-check_installation_observation verify-observation
+check_installation_observation accept-observation --challenge-store "$CHALLENGE_STORE" \
+  --challenge "$CHALLENGE" --observation "$REVIEW/observation.json"
 ```
 
-Both commands print the SHA-256 of the signed file. Compare and retain it independently. The examiner reconstructs the expected installation report from the manifest, reviews and owner policy, checks the configuration digest and both actual review keys, and verifies the operator’s signature. A fresh challenge distinguishes this inspection from an older signed record only if the examiner tracks its use. The signature records the operator’s claim about that site. It cannot establish the physical host, time of inspection, subsequent activation or permission to resume voting.
+Compare the printed SHA-256 with the operator’s copy. The examiner retains the issued request and the exact signed reply. Only one concurrent acceptance can create the reply file. An interruption may leave an incomplete file. Preserve it for investigation and issue a fresh challenge. Protect this directory against deletion and rollback, since a stale copy can lose evidence of earlier use.
+
+For a later audit, `verify-observation` checks the signature and reconstructs the claim without recording an acceptance or establishing freshness.
+
+```sh
+check_installation_observation verify-observation --challenge "$CHALLENGE" \
+  --observation "$CHALLENGE_STORE/$CHALLENGE.accepted"
+```
+
+The signature records the operator’s claim about that site. It cannot establish the physical host, time of inspection, subsequent activation or permission to resume voting.
 
 ## Proposed approval and release freeze
 
