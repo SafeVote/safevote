@@ -27,12 +27,24 @@ The campaign reports two kinds of **profile priority** checks separately. The [g
 | 2 | 21 | 269 | 8 | 2 | 0 |
 | 3 | 21 | 269 | 7 | 3 | 0 |
 
-**Multiple faults.** Eight edits repeat an ID and disturb a credential replacement. The test decodes the edited entries, finds the repeated ID and compares the amendment positions with the [attachment position](../../docs/spec/tally-wire.md#byte-layout). It requires both builds to return exactly the same refusal and checks that the code describes one of the faults found.
+### Which fault should the verifier report first?
 
-- Five edits copy an amendment. Its body hashes to both entries’ digests, but the attachment still names only the original position. Seed 2, case 141 permits only `row.duplicate` or `row.missing`. Four copies also land in a ceremony slot before the [lock](../../docs/spec/07-log.md#71-entries-and-the-merkle-tree), adding `lock.order` and the profile’s `row.unknown-critical` to the alternatives.
-- Three edits overwrite the amendment. No remaining entry names the attachment’s digest. The test allows `row.duplicate` or the local [projection check](../RollAmendment.lean)’s `encoding.shape` for an attachment on another kind of entry. All three edits also put a ceremony entry after the lock, so `lock.order` applies too. Try seed 1, case 175.
+Eight edits repeat an ID and disturb a credential replacement at position 8. The test independently decodes each changed prefix and checks which entries have a matching [attachment position](../../docs/spec/tally-wire.md#byte-layout). It requires both builds to agree on a code from the resulting set of faults.
 
-[Chapter 12](../../docs/spec/12-verification.md#122-verification-steps-and-the-claim-each-establishes) puts missing bodies and duplicate IDs in the same step. It leaves their relative priority open. The SVT1 layout specifies errors for duplicate, decreasing or out-of-range positions, but leaves the code for an attachment on a different entry type open. Other seeds can still generate agreement-only cases, for example a bit flip outside a classified frame payload.
+These are the **observed** results. Each pair gives the seed and case number, so `2/141` means `--seed 2 --case 141`.
+
+| Seed/case | Change and competing faults | First refusal in both builds |
+| --- | --- | --- |
+| 1/209, 2/90, 3/175, 3/260 | Copy the amendment into a ceremony slot. The copy precedes the lock and lacks an attachment. Position 8 repeats its ID. | [Ceremony replay](../../SafeVote/Format2/Ceremony.lean) expects a commit or final and reports `row.unknown-critical`. |
+| 2/141 | Copy the amendment to position 7. Both entries name the same body digest, but only position 8 has an attachment. | The [prefix scan](../../SafeVote/Format2/RollPrefix.lean) reports `row.missing` at 7 before it sees the duplicate at 8. |
+| 1/175, 1/294, 3/226 | Copy a ceremony final to position 8. It repeats an ID after the lock and leaves the replacement attachment on a different kind of entry. | The [lock check](../../SafeVote/Format2/LockedLog.lean) reports `lock.order` before the prefix scan. |
+
+An exact independent prediction needs two decisions.
+
+1. Specify how [step 1](../../docs/spec/12-verification.md#122-verification-steps-and-the-claim-each-establishes) orders ID and attachment checks. Should a missing attachment at an earlier position win over a duplicate ID later in the log? Which code applies to an in-range attachment on a different entry type? The [isolated projection test](../RollAmendment.lean) expects `encoding.shape` for that attachment.
+2. Decide how the local SVT1 reader fits the draft’s step order. The draft checks duplicates during decoding and lock order at step 6. Its [registry](../../docs/spec/12-verification.md#121-refusal-code-registry) assigns `row.unknown-critical` to an unrecognised type or version. Here the reader recognises `roll-amend` but encounters it in a ceremony slot. Specify whether these slot and lock checks may precede decoding faults, and which code applies to a known type in the wrong slot.
+
+Other seeds can still generate agreement-only cases, for example a bit flip outside a classified frame payload.
 
 The Wasm test here runs in Node. [`make wasm-test`](../../wasm/README.md#try-it) runs 300 cases and separately exercises the browser workers in Chromium and WebKit.
 
