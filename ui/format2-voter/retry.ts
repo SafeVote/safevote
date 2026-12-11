@@ -204,6 +204,9 @@ export async function openRetry(
       raw.set(iv);
       raw.set(new Uint8Array(encrypted), ivSize);
       await storage.access({ add: raw });
+      // Closing a handle cannot cancel a committed transaction. Only the
+      // current review may act on its acknowledgement.
+      activeKey();
     },
     async clear(pending) {
       activeKey();
@@ -220,6 +223,7 @@ export async function openRetry(
       }
       activeKey();
       await storage.access({ remove: raw });
+      activeKey();
     },
     close() {
       secret = undefined;

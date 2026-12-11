@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { pack, pendingEvidence } from "../ui/format2-voter/pending.ts";
-import { openRetry } from "../ui/format2-voter/retry.ts";
+import { openRetry, type RetryStorage } from "../ui/format2-voter/retry.ts";
 
 const packet = {
   head: { size: 256, root: "ab".repeat(32) },
@@ -91,6 +91,57 @@ await reading.promise;
 waiting.close();
 releaseRead.resolve(undefined);
 await assert.rejects(result, /retry-unavailable/);
-console.log(
-  "One packet-sized allocation per replay and no stale retry reads or writes after close.",
-);
+// Storage can commit just before the old review closes. A new review must
+// see the committed state even if the old promise has yet to settle.
+for (const pause of ["add", "remove"]) {
+  const committed = Promise.withResolvers<void>();
+  const acknowledge = Promise.withResolvers<void>();
+  let stored: Uint8Array<ArrayBuffer> | undefined;
+  let commits = 0;
+  const storage: RetryStorage = {
+    async access(change) {
+      if (!change) return stored;
+      const adding = "add" in change;
+      if (adding) {
+        assert.equal(stored, undefined);
+        stored = change.add;
+      } else {
+        assert.deepEqual(stored, change.remove);
+        stored = undefined;
+      }
+      commits++;
+      if (commits === (pause === "add" ? 1 : 2)) {
+        committed.resolve();
+        await acknowledge.promise;
+      }
+      return undefined;
+    },
+    close() {},
+  };
+  const original = { ...packet, submission: one };
+  const replacement = { ...packet, submission: two };
+  const previous = await openRetry(scope, key, async () => storage);
+  if (pause === "remove") await previous.save(original);
+  const pending = pause === "add" ? previous.save(original) : previous.clear(original);
+  await committed.promise;
+  previous.close();
+  const reopened = await openRetry(scope, key, async () => storage);
+  try {
+    if (pause === "add") {
+      assert.deepEqual(await reopened.read(), original);
+      await reopened.clear(original);
+    } else {
+      assert.equal(await reopened.read(), undefined);
+    }
+    await reopened.save(replacement);
+    acknowledge.resolve();
+    await assert.rejects(pending, /retry-unavailable/);
+    assert.deepEqual(await reopened.read(), replacement);
+    assert.equal(commits, 3);
+  } finally {
+    acknowledge.resolve();
+    reopened.close();
+  }
+}
+
+console.log("One packet-sized allocation per replay and no stale retry completions after close.");
