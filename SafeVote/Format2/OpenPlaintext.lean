@@ -44,7 +44,12 @@ theorem checkMark_ok {scope keys weights row guardians t bound claimed}
   exact ⟨of_decide_eq_true (Profile.Checked.require_ok.mp bounded),mask,beta,checked,
     eq_of_beq (Profile.Checked.require_ok.mp matched)⟩
 
-private abbrev Slot := Nat × Nat × Option String
+abbrev Slot := Nat × Nat × Option String
+
+/-- Empty decoded names contribute no entry. An undecodable slot contributes an
+entry with absent text, so a failed opening cannot disappear as an empty name. -/
+def reportedSlot (contest slot : Nat) (name : Option String) : Option Slot :=
+  if name == some "" then none else some (contest,slot,name)
 
 private def checkBallot (scope : WriteInOpening.Scope) (keys : ElectionContext.Keys)
     (weights : List Nat) (row : WriteInOpening.Row) (guardians : List WriteInOpening.Guardian)
@@ -65,7 +70,7 @@ private def checkBallot (scope : WriteInOpening.Scope) (keys : ElectionContext.K
           words := words.push ((WriteInOpening.word mask beta).map Nat.toUInt16)
           t := t + 1
         let name := WriteInChunks.decodeName l.maxBytes words.toList
-        if name != some "" then writes := writes.push (ci,slot,name)
+        if let some item := reportedSlot ci slot name then writes := writes.push item
   require (t == row.size) "tally.opened"
   let reported := ballot.writeIns.val.map fun (ci,slot,name) =>
     (ci.toNat, slot.toNat, name.map Subtype.val)

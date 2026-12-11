@@ -127,6 +127,23 @@ private def openWord (s : Scope) (keys : ElectionContext.Keys) (weights : List N
   let (mask,b) ← checkedMask s keys weights row guardians t
   return (word mask b).map Nat.toUInt16
 
+private theorem checkedMask_ok {s keys weights row guardians t mask beta}
+    (ok : checkedMask s keys weights row guardians t = .ok (mask,beta)) :
+    ∃ a b ds, row[t]? = some (a,b) ∧ a.size = 512 ∧ b.size = 512 ∧
+      member (num a) = true ∧ member (num b) = true ∧
+      guardians.mapM (factorAt s keys t ⟨num a,num b⟩) = .ok ds ∧
+      mask = int4096.recombine weights ds ∧ beta = num b := by
+  unfold checkedMask at ok
+  split at ok
+  next a b h =>
+    obtain ⟨_,hw,rest⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_,hm,rest⟩ := Profile.Checked.bind_ok.mp rest
+    obtain ⟨ds,verified,eq⟩ := Profile.Checked.bind_ok.mp rest
+    simp only [Profile.Checked.require_ok, Bool.and_eq_true, beq_iff_eq] at hw hm
+    cases eq
+    exact ⟨a,b,ds,h,hw.1,hw.2,hm.1,hm.2,verified,rfl,rfl⟩
+  next => cases ok
+
 /-- The decoder sees the mask from the entire checked guardian column and the
 actual beta from the final row. Both coordinates have canonical width and membership. -/
 private theorem openWord_ok {s keys weights row guardians t out}
@@ -137,16 +154,8 @@ private theorem openWord_ok {s keys weights row guardians t out}
       (word (int4096.recombine weights ds) (num b)).map Nat.toUInt16 = out := by
   unfold openWord at ok
   obtain ⟨⟨mask,beta⟩,opened,decoded⟩ := Profile.Checked.bind_ok.mp ok
-  unfold checkedMask at opened
-  split at opened
-  next a b h =>
-    obtain ⟨_, hw, rest⟩ := Profile.Checked.bind_ok.mp opened
-    obtain ⟨_, hm, rest⟩ := Profile.Checked.bind_ok.mp rest
-    obtain ⟨ds, verified, eq⟩ := Profile.Checked.bind_ok.mp rest
-    simp only [Profile.Checked.require_ok, Bool.and_eq_true, beq_iff_eq] at hw hm
-    cases eq
-    exact ⟨a,b,ds,h,hw.1,hw.2,hm.1,hm.2,verified,Except.ok.inj decoded⟩
-  next => cases opened
+  obtain ⟨a,b,ds,h,aw,bw,am,bm,fs,rfl,rfl⟩ := checkedMask_ok opened
+  exact ⟨a,b,ds,h,aw,bw,am,bm,fs,Except.ok.inj decoded⟩
 
 def indices (guardians : List Guardian) := guardians.map (fun guardian => guardian.1.toNat)
 
@@ -183,6 +192,24 @@ private theorem map_positions {α β : Type} {f : α → Check β} {xs : List α
     cases i with
     | zero => cases found; exact ⟨b,rfl,firstOk⟩
     | succ i => exact next i a found
+
+/-- Every interpolated factor came from the matching guardian at the same
+absolute ciphertext position and passed the share equation there. -/
+theorem checkedMask_cell {s keys weights row guardians t mask beta}
+    (ok : checkedMask s keys weights row guardians t = .ok (mask,beta)) :
+    ∃ a b ds, row[t]? = some (a,b) ∧ member (num a) = true ∧ member (num b) = true ∧
+      ds.length = guardians.length ∧ mask = int4096.recombine weights ds ∧ beta = num b ∧
+      ∀ (gi : Nat) (guardian : Guardian), guardians[gi]? = some guardian → ∃ key f,
+        keys.shareBytes[guardian.1.toNat - 1]? = some key ∧ guardian.2[t]? = some f ∧
+        SumShares.valid f = true ∧ (SumShares.response f).c =
+          challenge s t.toUInt64 guardian.1 key ⟨num a,num b⟩ f ∧ ds[gi]? = some (num f.1) := by
+  obtain ⟨a,b,ds,ct,_,_,am,bm,fs,hm,hb⟩ := checkedMask_ok ok
+  obtain ⟨len,atGuardian⟩ := map_positions fs
+  refine ⟨a,b,ds,ct,am,bm,len,hm,hb,?_⟩
+  intro gi guardian hg
+  obtain ⟨d,hd,verified⟩ := atGuardian gi guardian hg
+  obtain ⟨key,f,hk,hf,valid,checked,rfl⟩ := factorAt_ok verified
+  exact ⟨key,f,hk,hf,valid,checked,hd⟩
 
 theorem Checked.width {s keys threshold layout first slot row guardians}
     (v : Checked s keys threshold layout first slot row guardians) : v.words.length = layout.width := by
