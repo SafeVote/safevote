@@ -73,6 +73,16 @@ const clockSafety = [
   "exactCommit",
   "noLateAdmission",
 ];
+const voterSigningSafety = [
+  "oneGrant",
+  "oneSignature",
+  "spentFirst",
+  "permanentSpend",
+  "cachedCopy",
+  "savedBeforeSend",
+  "exactRetry",
+  "receiptFirst",
+];
 const displacementSafety = [
   "displacementRequired",
   "reviewedContext",
@@ -719,6 +729,41 @@ const relations: Relation[] = [
     enumerate: ["retention"],
   },
   {
+    file: "voter-signing",
+    step: "step",
+    holds: voterSigningSafety,
+    simulate: ["voterSigning", 1000, 40],
+    enumerate: ["voterSigning"],
+  },
+  {
+    file: "voter-signing",
+    step: "stepLate",
+    holds: without(voterSigningSafety, "oneGrant", "oneSignature", "spentFirst", "permanentSpend"),
+    reaches: ["unspentSignature", "doubleUse"],
+    enumerate: ["voterSigning"],
+  },
+  {
+    file: "voter-signing",
+    step: "stepSplit",
+    holds: without(voterSigningSafety, "oneGrant", "oneSignature"),
+    reaches: ["doubleUse"],
+    enumerate: ["voterSigning"],
+  },
+  {
+    file: "voter-signing",
+    step: "stepRestore",
+    holds: without(voterSigningSafety, "oneGrant", "oneSignature", "permanentSpend"),
+    reaches: ["doubleUse"],
+    enumerate: ["voterSigning"],
+  },
+  {
+    file: "voter-signing",
+    step: "stepSend",
+    holds: without(voterSigningSafety, "savedBeforeSend"),
+    reaches: ["lostPacket"],
+    enumerate: ["voterSigning"],
+  },
+  {
     // Proposed approval of one exact amendment after a displaced ballot.
     file: "displacement-approval",
     step: "step",
@@ -898,6 +943,7 @@ const tests = [
   ["primary-loss", "primaryLoss"],
   ["writer-transfer", "writerTransfer"],
   ["retention", "retention"],
+  ["voter-signing", "voterSigning"],
   ["displacement-approval", "displacementApproval"],
   ["assignment-recovery", "assignmentRecovery"],
   ["release", "release"],
@@ -913,6 +959,7 @@ const tests = [
 const groups: [string[], string[], string[]] = [
   [
     "frozen-count-handoff",
+    "voter-signing",
     "signer-provisioning",
     "count-prefix-ack",
     "guarded-close",

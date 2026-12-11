@@ -253,7 +253,16 @@ export function voterSession(
         await ports.holder.saveReceipt(new TextEncoder().encode(JSON.stringify(verified)));
         if (epoch !== generation) return;
       }
-      await assignment.retry.clear(item);
+      try {
+        await assignment.retry.clear(item);
+      } catch (error) {
+        // Another session may already have cleared this ballot. We have
+        // verified the exact packet ourselves. Confirm the slot is empty
+        // without trying to clear a replacement packet.
+        if (epoch !== generation) return;
+        if (!(error instanceof Error && error.message === "retry-conflict")) throw error;
+        check((await assignment.retry.read()) === undefined);
+      }
       if (epoch !== generation) return;
       discard();
       admission = { evidence, position };

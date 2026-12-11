@@ -93,7 +93,12 @@ type Command =
   | { compare: string }
   | { observer: string; code: string };
 
-async function recover(folder: string, origin: string, commands: Command[], interrupt?: Interrupt) {
+async function recover(
+  folder: string,
+  origin: string,
+  commands: (Command | { retryAfter(): Promise<void> })[],
+  interrupt?: Interrupt,
+) {
   // Fail if recovery starts a device or a draft worker. For the publication
   // test, hold the real write's reply until the terminal has handled SIGINT.
   const guard =
@@ -144,7 +149,7 @@ async function recover(folder: string, origin: string, commands: Command[], inte
     await answer("Voter site", origin);
     const notices: string[] = [];
     let previous: Command | undefined;
-    for (const action of commands) {
+    for (const step of commands) {
       const notice = await line();
       notices.push(notice);
       assert.match(await line(), /^Check the history, retry the exact saved ballot/);
@@ -156,6 +161,11 @@ async function recover(folder: string, origin: string, commands: Command[], inte
             : "The second history could not be checked.",
         );
       if (notice === checkedPending) assert.match(await line(), /^Use compare .*observer .*\.svj/);
+      let action: Command;
+      if (typeof step === "object" && "retryAfter" in step) {
+        await step.retryAfter();
+        action = "retry";
+      } else action = step;
       const choice =
         typeof action === "string" ? action : "compare" in action ? "compare" : "observer";
       await answer(
@@ -205,6 +215,7 @@ async function exercise() {
     return signed;
   });
   const calls: string[] = [];
+  let dropFirstCastReply = true;
   let disconnect: (() => void) | undefined;
   let pauseHead: (() => Promise<void>) | undefined;
   const site = await startVoterServer({
@@ -227,8 +238,10 @@ async function exercise() {
     },
   });
   site.server.on("request", (request, response) => {
-    if (request.url === "/api/cast" && !calls.includes("/api/cast"))
+    if (request.url === "/api/cast" && dropFirstCastReply) {
+      dropFirstCastReply = false;
       disconnect = () => response.destroy();
+    }
     calls.push(request.url ?? "");
   });
   try {
@@ -320,11 +333,38 @@ async function exercise() {
     assert.equal(readFileSync(target, "utf8"), "another receipt");
     assert.deepEqual(await retrySlot(folder), saved);
     unlinkSync(target);
-    assert.deepEqual(await recover(folder, site.origin, ["check"]), [pending]);
+    // Both processes load the same encrypted slot after the lost reply.
+    // Hold the first at its prompt until the second finishes a read-only
+    // history check, publishes the receipt and clears the shared slot.
+    assert.deepEqual(calls, ["/api/head", "/api/cast", "/api/head"]);
+    calls.length = 0;
+    let published: bigint | undefined;
+    const retried = await recover(folder, site.origin, [
+      {
+        async retryAfter() {
+          assert.deepEqual(calls, []);
+          assert.deepEqual(await recover(folder, site.origin, ["check"]), [pending]);
+          assert.deepEqual(calls, ["/api/head"]);
+          assert.equal(readFileSync(target, "utf8"), receipt);
+          published = statSync(target, { bigint: true }).ino;
+          assert.equal(await retrySlot(folder), undefined);
+          assert.equal(notes, 1);
+          assert((await store.head()).history.equals(recorded));
+        },
+      },
+    ]);
+    // The first can only resend its cached bytes. The server checks the
+    // exact head and packet above, and must return the original signed log.
+    assert.deepEqual(retried, [pending]);
+    assert.deepEqual(calls, ["/api/head", "/api/cast"]);
+    assert.equal(notes, 1);
+    assert((await store.head()).history.equals(recorded));
+    assert.equal(statSync(target, { bigint: true }).ino, published);
     assert.equal(readFileSync(target, "utf8"), receipt);
     assert.equal(statSync(target).mode & 0o077, 0);
     assert.equal(await retrySlot(folder), undefined);
-    assert.deepEqual(calls, ["/api/head", "/api/cast", "/api/head", "/api/head"]);
+    assert.deepEqual(readdirSync(folder).toSorted(), ["receipt.json", "retry.sqlite"]);
+    calls.length = 0;
 
     // A second stopped copy models a crash after receipt publication
     // but before clear. Retrying the same signed packet is idempotent.
@@ -336,7 +376,7 @@ async function exercise() {
     assert.equal(readFileSync(existing, "utf8"), receipt);
     assert.equal(await retrySlot(other), undefined);
     assert.deepEqual(readdirSync(other).toSorted(), ["receipt.json", "retry.sqlite"]);
-    assert.deepEqual(calls, ["/api/head", "/api/cast", "/api/head", "/api/head", "/api/cast"]);
+    assert.deepEqual(calls, ["/api/cast"]);
 
     const cancelled = join(root, "cancelled");
     await retrySlot(cancelled, true);
@@ -384,5 +424,5 @@ try {
   rmSync(root, { force: true, recursive: true });
 }
 console.log(
-  "Keyless holder recovery: lost reply, protected receipt, raw and signed observer comparisons, exact retry",
+  "Keyless holder recovery: lost reply, protected receipt, raw and signed observer comparisons, concurrent exact retry",
 );

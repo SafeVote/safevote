@@ -40,6 +40,8 @@ Before a voter signs, the [terminal key host](../scripts/dev/holder-key.ts) can 
 
 The terminal and browser share the [encrypted retry format](../ui/format2-voter/retry.ts). IndexedDB and [SQLite](../scripts/dev/holder-retry.ts) implement the same single-slot operations. The terminal saves a verified receipt before clearing the matching packet. A recovery process opens only the original assignment and existing slot. It has no signing device or private draft reactor.
 
+Two sessions can have the same pending ballot open. Each verifies the exact ballot independently. If clearing the packet returns `retry-conflict`, the [session](../ui/format2-voter/session.ts) reads the slot again. A successful read of an empty slot lets it finish with its verified receipt. A different pending packet stays untouched. A storage error keeps recovery open. The view receives only the result.
+
 The [offline opening checker](../ui/opening/README.md) runs from a single HTML file. The [host](../ui/opening/host.tsx) reads the selected file locally and runs the public Lean verifier in a new worker. The [session](../ui/opening/session.ts) requires an explicit mode and two independent codes, clears the result on edits and ignores cancelled replies. The [view](../ui/opening/view.tsx) receives the file reference and checked display fields. The evidence bytes stay out of display state. Run `make wasm-opening-test` for the session and both browser engines.
 
 The [offline receipt checker](../ui/receipt/README.md) accepts two trusted codes, a saved receipt and an SVT1 record. It shares the bounded file reader with the comparison tool. Only the public Lean verifier enters its worker.

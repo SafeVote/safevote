@@ -17,6 +17,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | Model | Code or design it describes | Left out |
 | --- | --- | --- |
 | [release.qnt](release.qnt) | Proposed [release review and emergency repair](../docs/change-management.md) through the first resumption of voting | Authenticating the actors, implementing deployment, simultaneous loss of all retained copies and repeated incidents |
+| [voter-signing.qnt](voter-signing.qnt) | [Restarting a voter’s terminal](#restarting-a-voters-terminal) with a one-use signing key and an independent retry slot | One assignment and revision. Validation, encryption and durable commits are abstract. No reissue or coordination across devices. |
 | [displacement-approval.qnt](displacement-approval.qnt) | Proposed [one-time approval of a key change](../docs/spec/interrupted-recovery.md#approve-a-key-change-once) after a different ballot used the voter’s revision | One case, one handle and two callers in a scheduled or manual poll. The model assumes verified evidence, consent, independent review and a retained reservation that survives journal rollback. |
 | [assignment-recovery.qnt](assignment-recovery.qnt) | Proposed recovery of registrar and operator assignments from an independent checkpoint | Authentication, how the authority keeps its checkpoint durable and the implementation of the proposed service |
 | [management.qnt](management.qnt) | [Organizer access](../remote/organizer/management.ts) during role withdrawal and supervised restart | Account authentication, durable storage failures and the contents of a signed operation |
@@ -48,6 +49,7 @@ Each file describes its assumptions. The models include the following failures.
 | Model | Failure actions |
 | --- | --- |
 | release | An author approves their own change, a different diff, configuration or artifact is installed, a frozen baseline changes, or a stale restore happens after reconciliation. |
+| voterSigning | Two terminals open the same vault. A process stops before or after signing, saving or sending. The recorder can accept the ballot and lose its reply. A second reader can still hold the saved packet after the first clears it. |
 | displacementApproval | Two callers race to use one approval. The reviewed head, writer, credential, pending work or freeze state can change. A restart can expose an older decision journal. |
 | assignmentRecovery | A local copy can lag behind the authority, disappear or return with stale or conflicting assignments. A caller can try a retained grant after a restart. |
 | management | A lookup can finish after revocation. A request can retain an old grant while the binding drains. Work already started can finish. |
@@ -92,6 +94,28 @@ The [release model](release.qnt) follows one election through normal approval, f
 | `reconciledBeforeResume` | The restored state agrees with the suspension evidence and reconciliation covers the installed repair. Another restore invalidates the earlier comparison. |
 
 The model treats identities as authenticated and evidence as exact values. It assumes the retained copy survives independently. Voting history is represented by a small set of markers. These checks apply to the proposed process. The [retention model](#retaining-witnessed-histories) examines the storage protocol separately.
+
+### Restarting a voter’s terminal
+
+Two terminals can open the same [test vault](../remote/format2/device-vault.ts) before either signs. Each holds a different reviewed ballot. After the [device](../remote/format2/device-child.ts) checks the message, it compares the encrypted key with the stored copy and marks the slot spent in one transaction. Only the winner can sign, and only after that transaction commits. An invalid message fails before the claim. The same open device can then check a corrected message.
+
+The [model](voter-signing.qnt) separates three ways a restart can go.
+
+- Before the spend, `--resume` can open the original key again.
+- After the spend but before the signed packet is saved, a crash can leave neither a usable key nor a packet. The model stops there.
+- After the save, `--recover` can check the history or send the exact saved packet without opening the vault. The [voter session](../ui/format2-voter/session.ts) saves a verified receipt before clearing the [retry slot](../scripts/dev/holder-retry.ts). Clearing it leaves the signing key spent.
+
+Suppose two recovery terminals have already read the packet. The first finds the ballot in the record, writes the receipt and clears the slot. The second can still send its cached copy. In `cachedRetryTest` that copy matches the first durable packet byte for byte. The second reader verifies its own exact reply and saves the same receipt. Its attempt to clear the slot conflicts, so it reads the slot again and finishes only after finding it empty.
+
+| Invariant | What the check requires |
+| --- | --- |
+| `oneGrant`, `oneSignature` | At most one opener wins the claim and at most one composite ballot signing operation starts after enrollment, including across restarts. |
+| `spentFirst`, `permanentSpend` | Every ballot signing operation follows a durable spend. A successful claim never becomes available again. |
+| `cachedCopy` | A second reader retains only the original saved packet. If the slot has been cleared, the same ballot has a durable receipt. |
+| `savedBeforeSend`, `exactRetry` | Every transmission and recording matches the first durably saved packet, even after another reader clears it. |
+| `receiptFirst` | A receipt matches the recorded packet. Clearing a saved packet requires that exact receipt. |
+
+The model assumes intact local storage, one atomic claim, one transmission at a time and correct verification of the assignment, ballot and receipt. It abstracts signed bytes as exact values. Restoring an older vault can allow a second signature, as the rollback scenario shows. Key protection, availability and coordination with credential reissue are outside this check. The [vault tests](../tests/test_device_vault.ts) exercise the storage operation. The [device restart tests](../tests/test_device_resume.ts) race two real signers against the same slot. The [terminal test](../tests/test_holder_recovery.ts) runs two keyless recovery processes and checks that they keep the same receipt file.
 
 ### Proposed approval after displacement
 
@@ -520,7 +544,7 @@ Seven further invariants describe the state each honest witness preserves. Toget
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-The 26 files define 255 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
+The 27 files define 269 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
 
 ### Simulated
 
@@ -529,6 +553,7 @@ Random walks from a fixed seed. None violated an invariant.
 | Instance | Relation | Walks | Steps | Invariants |
 | --- | --- | --- | --- | --- |
 | `release` | `step` | 1000 | 40 | 6 |
+| `voterSigning` | `step` | 1000 | 40 | 8 |
 | `displacementApproval` | `step` | 1000 | 40 | 9 |
 | `assignmentRecovery` | `step` | 1000 | 40 | 7 |
 | `management` | `step` | 1000 | 40 | 5 |
@@ -563,6 +588,11 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | Instance | Relation | States | Invariants that hold |
 | --- | --- | --- | --- |
 | `release` | `step` | 525 | All 6 |
+| `voterSigning` | `step` | 78 | All 8 |
+| `voterSigning` | `stepLate` | 324 | `cachedCopy`, `savedBeforeSend`, `exactRetry`, `receiptFirst` |
+| `voterSigning` | `stepSplit` | 213 | All except `oneGrant` and `oneSignature` |
+| `voterSigning` | `stepRestore` | 247 | `spentFirst`, `cachedCopy`, `savedBeforeSend`, `exactRetry`, `receiptFirst` |
+| `voterSigning` | `stepSend` | 96 | All except `savedBeforeSend` |
 | `displacementApproval` | `step` | 3,188 | All 9 |
 | `displacementApproval` | `stepAbsence` | 5,120 | All except `displacementRequired` |
 | `displacementApproval` | `stepCached` | 15,764 | All except `reviewedContext` and `oneUse` |
@@ -664,6 +694,10 @@ These are searched for, and the check fails if one is not found.
 
 | Assumption removed | Relation | What is reached |
 | --- | --- | --- |
+| Spend before calling the key | `stepLate` of voterSigning | `unspentSignature` leaves an unused vault after signing. `doubleUse` invokes the key twice. |
+| Compare and spend in one transaction | `stepSplit` of voterSigning | In `doubleUse`, both openers rely on their earlier view of the unused slot and sign. |
+| Preserve the spent marker | `stepRestore` of voterSigning | In `doubleUse`, restoring an unused vault after a crash permits another signature. |
+| Save the retry packet before sending | `stepSend` of voterSigning | In `lostPacket`, the recorder has the ballot but a restart leaves the voter without a copy. |
 | Review requires verified displacement | `stepAbsence` of displacementApproval | `absenceApproved` accepts absence alone. `forkApproved` accepts incompatible histories. |
 | Recheck the decision under the recording lock | `stepCached` of displacementApproval | `doubleUse` reserves twice. `staleReview` reserves after the reviewed head changes. |
 | Only the approved amendment may finish | `stepSubstitute` of displacementApproval | `changedPacket` finishes with different amendment bytes. |
@@ -738,6 +772,7 @@ npm ci --prefix specs --ignore-scripts --no-audit --no-fund
 node specs/check.ts            # typecheck, scenario tests, simulation: Node only
 node specs/check.ts recording  # the same for one model
 node specs/mbt/assignment-recovery.ts  # four local assignment traces
+node specs/mbt/voter-signing.ts        # SQLite vault and encrypted retry slot
 make poll-cli                  # Format 2 verifier for retention and writer transfer
 node specs/mbt/retention.ts    # SQLite primary
 node specs/mbt/clock-retention.ts  # scheduled poll, separate SQLite clock record
@@ -751,6 +786,7 @@ node tests/test_revision_rival.ts
 node specs/check.ts verify                  # every state at the bounds, expected violations, the proof
 node specs/check.ts verify --group=1        # repeat one of the three CI jobs (1, 2 or 3)
 node specs/check.ts verify release # proposed change controls
+node specs/check.ts verify voter-signing # one-use key and keyless retry
 node specs/check.ts verify displacement-approval # proposed one-time approval
 node specs/check.ts verify assignment-recovery # proposed design only
 node specs/check.ts verify signer-provisioning # proposed recovery before the first request
@@ -758,7 +794,7 @@ node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 85 exhaustive checks and 85 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 92 exhaustive checks and 94 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
 
 The [exhaustive workflow](../.github/workflows/models.yml) assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 
@@ -782,6 +818,8 @@ PATH="$HOME/.elan/bin:$PATH" npx quint verify witness.qnt --backend veil --main 
 Put the model file before `--invariants`. Pass `--backend typescript` to `run` and `test`: the default backend downloads a separate evaluator.
 
 ## How the models are tied to the code
+
+The [voter signing replay](mbt/voter-signing.ts) compares 77 states across nine traces with the SQLite vault and encrypted retry slot. It drops volatile handles on restart and reopens the same assignment. A second reader keeps the exact packet after the first clears it, then encounters a conflict and confirms the slot is empty. In a separate comparison with `splitTest`, SQLite refuses the stale second claim that the weakened model allows. The replay uses opaque vault bytes and treats message validation, signing, recording and receipt checks as symbolic.
 
 [mbt/assignment-recovery.ts](mbt/assignment-recovery.ts) compares 42 states across four traces with the local approval journal, role checkpoint and organizer grant checks. `successionTest` covers a withdrawn account and its replacement, `competingUpdatesTest` rejects a stale write, `rollbackTest` restores an older journal, and `retirementTest` tries to reuse the former successor. The test uses local SQLite files to stand in for the authority. It does not exercise independent custody, recovery of signing keys or restoration of a lost host.
 

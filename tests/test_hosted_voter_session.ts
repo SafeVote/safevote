@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import type { BallotClient } from "../scripts/dev/ballot.ts";
 import { observerLimit, readObserver } from "../ui/format2-voter/observer.ts";
 import type { Pending } from "../ui/format2-voter/retry.ts";
@@ -53,13 +54,12 @@ function presentation(revision: number) {
 type Verdict = Awaited<ReturnType<BallotClient["checkPending"]>>;
 type Pair = Awaited<ReturnType<BallotClient["checkPendingPair"]>>;
 
-function harness(pause?: Step) {
+function harness(pause?: Step, saved = new Map<File, Pending>()) {
   const events: string[] = [];
   const screens: State[] = [];
   const opened: [File, string][] = [];
   const downloads: { name: string; bytes: Buffer }[] = [];
   const choices: State["choice"][] = [];
-  const saved = new Map<File, Pending>();
   const casts: unknown[] = [];
   const checks: Pending[] = [];
   const histories: File[] = [];
@@ -113,7 +113,8 @@ function harness(pause?: Step) {
             },
             async clear(item) {
               await step("clear");
-              assert.deepEqual(structuredClone(item), saved.get(assignment));
+              if (!isDeepStrictEqual(structuredClone(item), saved.get(assignment)))
+                throw Error("retry-conflict");
               saved.delete(assignment);
             },
             close() {
@@ -267,6 +268,9 @@ function harness(pause?: Step) {
     begin,
     submit,
     gate,
+    pauseAt(name: Step) {
+      pause = name;
+    },
     saved,
     casts,
     checks,
@@ -1297,8 +1301,95 @@ for (const [stage, signed] of [
   }
 }
 
+// Both sessions loaded the same packet. The first recovers from a witnessed
+// history and clears it. The second must still verify its own response before
+// accepting an empty slot, whether checking or resending the cached bytes.
+for (const action of ["retry", "checkRecording"] as const) {
+  const first = harness();
+  const second = harness(undefined, first.saved);
+  first.saved.set(file, structuredClone(packet));
+  for (const run of [first, second]) {
+    run.host.currentReply = { head: advanced, history: sample.changedEvidence };
+    run.host.reportedHead = advanced;
+    run.actions.open(file, digest);
+  }
+  await setImmediate();
+  assert.equal(first.current().phase, "retry");
+  assert.equal(second.current().phase, "retry");
+  first.actions.checkRecording();
+  await setImmediate();
+  assert.equal(first.current().phase, "recorded");
+  assert.equal(first.saved.size, 0);
+  if (action === "retry") delete second.host.reportedHead;
+  second.actions[action]();
+  await setImmediate();
+  assert.equal(second.current().phase, "recorded");
+  assert.deepEqual(second.events, [
+    ...reopening,
+    action === "retry" ? "cast" : "current",
+    "verify",
+    "clear",
+    "read",
+    "close:test",
+  ]);
+  assert.deepEqual(second.checks, [structuredClone(packet)]);
+  assert.deepEqual(
+    second.casts,
+    action === "retry"
+      ? [structuredClone({ scope: pins, expected: head, submission: packet.submission })]
+      : [],
+  );
+  assert.deepEqual(second.actions.admission(), {
+    position: size,
+    evidence: Uint8Array.from(action === "retry" ? sample.evidence : sample.changedEvidence),
+  });
+  first.actions.receipt();
+  second.actions.receipt();
+  assert.deepEqual(first.downloads, [
+    { name: "receipt-2.json", bytes: Buffer.from(JSON.stringify(receipt)) },
+  ]);
+  assert.deepEqual(second.downloads, first.downloads);
+  assert.equal(first.saved.size, 0);
+}
+
+// Absence is never a substitute for proof or permission to ignore I/O
+// failures. Reset while re-reading must also suppress the late receipt.
+for (const fault of ["verify", "wrong-revision", "clear", "read", "reset"] as const) {
+  const run = harness();
+  run.saved.set(file, structuredClone(packet));
+  run.actions.open(file, digest);
+  await setImmediate();
+  assert.equal(run.current().phase, "retry");
+  run.saved.delete(file);
+  if (fault === "reset") run.pauseAt("read");
+  else run.host.failure = fault;
+  run.actions.retry();
+  await setImmediate();
+  const verified = fault !== "verify" && fault !== "wrong-revision";
+  assert.deepEqual(run.events, [
+    ...reopening,
+    "cast",
+    "verify",
+    ...(verified ? ["clear"] : []),
+    ...(fault === "read" || fault === "reset" ? ["read"] : []),
+  ]);
+  if (fault === "reset") {
+    assert.equal(run.current().phase, "busy");
+    run.actions.reset();
+    run.gate.resolve();
+    await setImmediate();
+  }
+  assert.equal(run.current().phase, fault === "reset" ? "start" : "retry");
+  assert.equal(run.actions.admission(), undefined);
+  run.actions.receipt();
+  assert.deepEqual(run.downloads, []);
+}
+
 // Even an exact match cannot clear a different tab's newly saved ballot.
-{
+for (const newer of [
+  structuredClone({ ...packet, head: advanced }),
+  structuredClone({ ...packet, submission: Uint8Array.of(1) }),
+]) {
   const run = harness("verify");
   run.saved.set(file, structuredClone(packet));
   run.host.currentReply = { head: advanced, history: sample.changedEvidence };
@@ -1308,11 +1399,10 @@ for (const [stage, signed] of [
   run.actions.checkRecording();
   await setImmediate();
   assert.equal(run.events.at(-1), "verify");
-  const newer = structuredClone({ ...packet, head: advanced });
   run.saved.set(file, newer);
   run.gate.resolve();
   await setImmediate();
-  assert.equal(run.events.at(-1), "clear");
+  assert.deepEqual(run.events.slice(-2), ["clear", "read"]);
   assert.deepEqual(run.current(), {
     ...run.screens[0],
     phase: "retry",

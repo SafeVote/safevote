@@ -54,7 +54,11 @@ After Lean validates a signing request, the device [consumes the encrypted key](
 
 A second run drops the connection after the witness records the ballot. The test compares the saved submission, tracker and prior head with the original request, moves the unlock folder out of reach and starts a fresh terminal with `--recover`. Checking the history retrieves the receipt in one read. The voter makes no second submission. The test checks that the pending packet is gone and the spent key stays unavailable.
 
-A crash after that commit and before the signed packet reaches the retry database can strand the voter. Stop and preserve the evidence. After a successful save, keyless recovery can check or resend the exact packet. These guarantees assume intact local storage and a trusted host. Restoring a complete older copy can restore signing ability. Directory checks cannot establish independent physical custody. Clearing temporary buffers gives no guarantee of erasure from managed memory, storage media or backups.
+Two [recovery terminals](../tests/test_holder_recovery.ts) can load the same pending ballot. One may verify it in the history and clear the slot while the other still holds a copy. In the test the second terminal resends those exact bytes, verifies the same entry and finds the slot empty. Both finish with the original receipt and one witness call. The [session tests](../tests/test_hosted_voter_session.ts) also check two simultaneous readers, a different pending ballot and an unavailable store.
+
+The [restart model](../specs/README.md#restarting-a-voters-terminal) checks eight invariants across 78 states for two openers and one assignment. [Nine traces](../specs/mbt/voter-signing.ts) compare 77 states with the real SQLite claim and encrypted retry operations. The model represents a composite ballot signature as a single operation. Verification and delivery are symbolic in the replay.
+
+A crash after spending the grant and before the signed packet reaches the retry database can strand the voter. Stop and preserve the evidence. After a successful save, keyless recovery can check or resend the exact packet. These guarantees assume intact local storage and a trusted host. Restoring a complete older copy can restore signing ability. Directory checks cannot establish independent physical custody. Clearing temporary buffers gives no guarantee of erasure from managed memory, storage media or backups.
 
 ## Format 2 candidate validation
 
