@@ -95,6 +95,24 @@ across channels. The public verifier checks how the signed decisions affect
 the counted set. The running rehearsal uses automatic eligibility and no
 intervening decision rows.
 
+In the [private-to-public rehearsal](../../tests/private-canvass.ts), the office
+opens the signed roll's salted registration commitments against its synthetic
+voter file. The private checker uses the witnessed trackers and credential IDs
+with a separately pinned plan, inventory and reviews. Under the example plan,
+two agreeing reviewers can admit a higher-priority provisional return.
+A canvass member then signs `not-counted / reason.other-channel` for that
+handle, and the witnessed canvass selects only the other voter’s receipt.
+If both reviewers reject the provisional return, the remote replacement
+remains effective and the canvass selects its receipt as well.
+
+The public decision omits private registration IDs, salts, reviewers and
+provisional evidence. Its handle still links the original and replacement
+ballots, revisions and credential change. The public verifier also accepts
+a correctly signed ruling naming a different enrolled handle. Detecting that
+mistake requires the office’s private comparison. Identity, grant times,
+source completeness and the reviewers’ actual judgments remain office inputs.
+This exercise checks selection through the canvass close.
+
 VVSG 10.2.1-C to -F require that a ballot with any indirect link to the voter is
 not counted until eligibility is settled, that the link is removed first, and
 that the system can decrypt only after that removal. `sv2` honours this order:

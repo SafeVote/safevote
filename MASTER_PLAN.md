@@ -221,6 +221,8 @@ The [Format 2 desktop measurements](docs/shared-core.md#paired-backend-measureme
 
 **Next work.** Test the displayed rules, refresh after witness renewal and interrupted signing on physical devices. Verify that the signer independently checks the voter’s intended choices and current authorization. Review secret arithmetic, private share transport and platform key custody. Keep seeds out of the public verifier. Complete the text-slot mapping before accepting encrypted write-ins.
 
+**Private eligibility and canvass.** [CLOSE-03](docs/open-work.md#close-03) follows a provisional return from two private reviewers to its signed public ruling and final selection. A valid signature for a different handle passes public authorization but fails the [private comparison](tests/private-canvass.ts).
+
 **Anonymous eligibility.** [SECRECY-08](docs/open-work.md#secrecy-08) assesses blind issuance and hidden roll membership. The [design assessment](docs/private-replacement.md#can-someone-prove-eligibility-without-identifying-themselves-when-casting) explains what each exposes for duplicate detection, named participation, revocation and linked network activity. Anonymous eligibility remains reserved for the private-reconciliation profile.
 
 **Following milestone.** Bind private reconciliation to the complete inventory and verified encrypted aggregate while protecting replacement history. Continue to reject altered, omitted and conflicting evidence under the existing public format. Keep experiments versioned separately. [Design and rejection tests](docs/private-replacement.md) · [Next agent task](#next-agent-task)

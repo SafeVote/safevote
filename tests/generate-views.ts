@@ -37,7 +37,7 @@
 // Every run creates a new test election. No signing key is serialized.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,7 +56,7 @@ import {
 import { G, P, Q, pow } from "./reference/group.ts";
 import { bigEndian, fromBigEndian, hex } from "./sig/harness.ts";
 import { frameAmendedCanvass } from "./closed-amended-fixture.ts";
-import { frameAdmissions } from "./amended-fixture.ts";
+import { amendedFixture, frameAdmissions } from "./amended-fixture.ts";
 import {
   checkEmptyTally,
   freshCheckpoints,
@@ -98,7 +98,9 @@ const disputes =
 const restored = disputes || (options.length === 1 && options[0] === "--restored-amended-tally");
 const mixed = restored || (options.length === 1 && options[0] === "--mixed-amended-tally");
 const amendedTally = options.length === 1 && options[0] === "--amended-tally";
-const amendedClose = amendedTally || (options.length === 1 && options[0] === "--amended-close");
+const privateCanvass = options.length === 1 && options[0] === "--private-canvass";
+const amendedClose =
+  privateCanvass || amendedTally || (options.length === 1 && options[0] === "--amended-close");
 const practiceReissue = options.length === 1 && options[0] === "--practice-reissue";
 const freshEmpty = options.length === 1 && options[0] === "--fresh-empty";
 const freshRecording = freshEmpty || (options.length === 1 && options[0] === "--fresh-recording");
@@ -178,7 +180,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --opening-signatures, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
+  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --opening-signatures, --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -389,11 +391,22 @@ const oldKey = bytes(["voter-hybrid", voter.pk, []]),
   newKey = bytes(["voter-hybrid", replacement.pk, []]);
 const oldId = sha256(oldKey),
   newId = sha256(newKey);
+// Only this private rehearsal keeps openings for its synthetic voter-file records.
+const registrationOpenings = privateCanvass
+  ? ["file-west-294", "file-quiet-801", "file-east-763"].map((person) => ({
+      person,
+      salt: randomBytes(32),
+    }))
+  : [];
 function registration(n: bigint, style: string, id: Uint8Array) {
   const handle = scalar(n);
   const tag = ["public", handle];
   const unit = (districts || scanPolicy) && style === "east" ? "annex" : "ward";
-  const leaf = bytes([handle, id, style, unit, "voter", digest("reg-commit", scalar(n), "test")]);
+  const opening = registrationOpenings[Number(n - 1234n)];
+  const commitment = opening
+    ? digest("reg-commit", opening.salt, opening.person)
+    : digest("reg-commit", scalar(n), "test");
+  const leaf = bytes([handle, id, style, unit, "voter", commitment]);
   return { handle, tag, style, leaf };
 }
 function additional(n: bigint, style: string) {
@@ -1717,6 +1730,36 @@ if (amendments) {
       };
       const closedEntries = [...after, voting.entry];
       const closedStream = [...votingStream, ...pairBytes(voting)];
+      if (privateCanvass) {
+        const { view } = amendedFixture(fields.map((field) => Buffer.from(field)));
+        const { checkPrivateCanvass } = await import("./private-canvass.ts");
+        checkPrivateCanvass(
+          hex(pin),
+          hex(hk),
+          view,
+          registrationOpenings,
+          (salt, person) => Buffer.from(digest("reg-commit", salt, person)),
+          (target, status, reason, wrongKey) => {
+            const ruling = decision(
+              target,
+              [],
+              status,
+              reason,
+              wrongKey ? witness.row : authority.row,
+            );
+            const { canvass, checkpoint: witnessed } = finish(closedEntries, closedStream, ruling);
+            const entries = [...closedEntries, ruling.entry, canvass.entry].map((entry) =>
+              Buffer.from(entry),
+            );
+            const packet = frameAmendedCanvass(
+              { ...view, rules: { ...view.rules, entries, note: Buffer.from(witnessed) } },
+              [voting.body, ruling.body, canvass.body].map((body) => Buffer.from(body)),
+            );
+            return { packet, body: Buffer.from(ruling.body) };
+          },
+        );
+        process.exit(0);
+      }
       const full = finish(closedEntries, closedStream);
       fields.push(
         full.checkpoint,

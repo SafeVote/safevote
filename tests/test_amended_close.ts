@@ -116,3 +116,9 @@ for (const [index, reason] of results.entries()) {
   }
 }
 console.log("Replayed signed amendment permissions at the lock, voting close and canvass close.");
+
+// Same private inventory and witnessed returns, two adjudications, with
+// the authorized canvass role signing only the public consequence.
+execFileSync(process.execPath, ["tests/generate-views.ts", "--private-canvass"], {
+  stdio: "inherit",
+});
