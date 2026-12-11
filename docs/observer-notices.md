@@ -1,8 +1,10 @@
 # Check an observer notice before handing it to voters
 
 An election office can check that its browser notice works with a signed
-record from the approved observer. This rehearsal runs offline. It needs
-no private key, voter assignment, saved ballot or receipt.
+record from the approved observer. The office can also sign an approval
+for a distribution team. Both steps run offline. Only the person approving
+the notice needs an office signing key. No step requires a voter assignment,
+saved ballot or receipt.
 
 ## Prepare the notice
 
@@ -44,6 +46,56 @@ If the check fails, pause distribution. Check the approved inputs with
 the election office and request a fresh sample from the observer. Never
 take a replacement key from the sample.
 
+## Approve a revision for distribution
+
+Use a separate OpenSSH Ed25519 office key. Both the approving officer
+and the distributor must obtain `OFFICE_PUBLIC` from a trusted source
+independent of the notice, signed sample and approval file. Keep
+`OFFICE_KEY` with the officer. Use private output directories.
+
+The office keeps one revision sequence for the two election identifiers,
+observer identity and source, including across observer key changes.
+Serialize approvals. Set `PRIOR` to the last issued revision from the
+office register, starting at 0 only for a new sequence.
+
+```sh
+python3 -IB scripts/observer_authorization.py approve \
+  "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$PUBLIC_KEY" "$NOTICE" "$BUNDLE" \
+  "$OFFICE_PUBLIC" --prior-revision "$PRIOR" --signing-key "$OFFICE_KEY" \
+  --output "$OUT/approval.json"
+```
+
+Record the printed revision and SHA-256 of the complete approval file in
+the independent register before releasing it. Each invocation signs the
+supplied prior plus one, up to 9007199254740991. The tool keeps no counter.
+If the result is uncertain, stop and reconcile the last decision before
+issuing another. A second officer using the same prior could sign a
+conflicting approval at the same revision.
+
+## Make a checked distribution copy
+
+The distributor obtains `CURRENT` and `DIGEST` directly from the trusted
+current register for this election and observer. Never take either from
+the files awaiting distribution. Set `APPROVAL` to the office approval
+file and use a fresh output path.
+
+```sh
+python3 -IB scripts/observer_authorization.py distribute \
+  "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$PUBLIC_KEY" "$NOTICE" "$BUNDLE" \
+  "$OFFICE_PUBLIC" --current-revision "$CURRENT" --current-digest "$DIGEST" \
+  --authorization "$APPROVAL" --output "$OUT/handout.json"
+```
+
+Both commands repeat the signed sample check. The office signature in
+the `safevote-observer-authorization-v1` namespace covers the revision,
+the exact notice including its final newline, and both public keys without
+comments. It approves the notice, so another valid sample from the same
+observer and election may be used. The distributor checks both the
+revision and digest, including when two approvals share a revision.
+Only the original checked notice is written to the new handout file.
+The [regression test](../tests/test_observer_authorization.ts) uses two
+observer keys signing the same witnessed history.
+
 ## Keep delivery separate
 
 Give voters only the checked notice through an authenticated election-office
@@ -53,7 +105,9 @@ both files can substitute a different observer. Voters
 [review the observer and source](../ui/format2-voter/README.md#use-an-election-office-notice)
 and approve one check at a time.
 
-When a key changes, confirm the new public key independently, repeat both
-steps and tell voters which notice supersedes the old one. Withdraw the
-old copy from distribution. An old notice and matching signed sample can
-still pass with the old key. The check cannot detect revocation.
+When a key changes, confirm the new public key independently, issue the
+next revision and tell voters which notice supersedes the old one. Withdraw
+the old copy. The browser never receives the office approval and cannot
+detect an obsolete handout. Restoring the office register together with
+an earlier approval can also make that approval appear current. The office
+remains responsible for key custody, revocation and timely distribution.

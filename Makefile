@@ -238,6 +238,7 @@ retention-test: poll-cli
 	node tests/test_compare_poll.ts
 	node tests/test_export_history.ts
 	node tests/test_observer_history.ts
+	node tests/test_observer_authorization.ts
 	node tests/test_reservation_custody.ts
 	node tests/test_sqlite_custody.ts
 	node tests/test_close_binding.ts
