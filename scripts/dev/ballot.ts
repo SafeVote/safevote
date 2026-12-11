@@ -13,6 +13,7 @@ import {
   type PendingReport,
   type PendingPairReport,
 } from "../../ui/format2-voter/pending.ts";
+import { withDraftSeed } from "./draft-seed.ts";
 import { observerCheck } from "./observer-check.ts";
 import { snapshot } from "../../wasm/format2-input.ts";
 import { createFormat2Worker } from "../../wasm/format2-worker.ts";
@@ -111,26 +112,25 @@ export function prepareCity(
       } else {
         view = keep(snapshot(presentation, 16 * mib));
       }
-      const seed = keep(new Uint8Array(32));
-      crypto.getRandomValues(seed);
-      const preparing = beginSelection(
-        draft,
-        draftThread,
-        {
-          ...saved,
-          presentation: view,
-          seed,
-          selections: [["city", choice === null ? [] : [choice]]],
-        },
-        options,
-      );
-      // beginSelection snapshots synchronously. Finish needs only the pins
-      // and history, never the original seed, credential or presentation.
-      discard(seed);
-      discard(saved.handle);
-      discard(saved.credential);
-      discard(view);
-      const review = await preparing;
+      const review = await withDraftSeed(signal, (seed) => {
+        const preparing = beginSelection(
+          draft,
+          draftThread,
+          {
+            ...saved,
+            presentation: view,
+            seed,
+            selections: [["city", choice === null ? [] : [choice]]],
+          },
+          options,
+        );
+        // beginSelection snapshots synchronously. Finish needs only the pins
+        // and history, never the original seed, credential or presentation.
+        discard(saved.handle);
+        discard(saved.credential);
+        discard(view);
+        return preparing;
+      });
       if (!review.ok) throw Error(review.error);
       keep(review.tracker);
       let signature: Uint8Array;

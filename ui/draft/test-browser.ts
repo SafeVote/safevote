@@ -237,6 +237,29 @@ try {
   await phase("error");
   await checkPage(page, "practice failed");
   assert.deepEqual(await counts(), { started: 23, stopped: 23, draws: 9, forbidden: 0 });
+  // A faulty source repeats a whole, nonconstant seed across edits. The
+  // second review must fail before another private worker sees the draft.
+  await page.evaluate(() => {
+    crypto.getRandomValues = <T extends ArrayBufferView>(dest: T): T => {
+      if (!(dest instanceof Uint8Array) || dest.length !== 32) throw Error("unexpected draw");
+      window.practiceProbe.draws++;
+      for (let i = 0; i < dest.length; i++) dest[i] = i;
+      return dest;
+    };
+  });
+  await control("start").click();
+  await phase("choosing");
+  await yes.check();
+  await control("prepare").click();
+  await phase("review");
+  await control("edit").click();
+  await phase("choosing");
+  await control("toggle/city/no").check();
+  const beforeRepeat = await counts();
+  await control("prepare").click();
+  await phase("error");
+  assert.deepEqual(await counts(), { ...beforeRepeat, draws: beforeRepeat.draws + 1 });
+  assert.equal(await control("confirm").count(), 0);
   assert.equal(unexpected, 0);
   console.log(
     chosenEngine(),

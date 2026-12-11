@@ -1,5 +1,6 @@
 import { createSignal, onCleanup } from "solid-js";
 import { render } from "solid-js/web";
+import { withDraftSeed } from "../../scripts/dev/draft-seed.ts";
 import { onBackground } from "../../wasm/draft-lifecycle.ts";
 import {
   beginSelection,
@@ -135,23 +136,17 @@ const ports: Ports = {
   async prepare(presentation, selections, signal) {
     signal.throwIfAborted();
     const { account } = displayed(presentation);
-    const seed = crypto.getRandomValues(new Uint8Array(32));
-    try {
-      const pending = beginSelection(
+    const review = await withDraftSeed(signal, (seed) =>
+      beginSelection(
         binary,
         FORMAT2_THREAD,
         { ...account, presentation, selections, seed },
         { signal },
-      );
-      // The bridge takes an owned snapshot synchronously.
-      seed.fill(0);
-      const review = await pending;
-      if (!review.ok) throw Error("prepare");
-      // This host has no signing or submission port. Only retirement is exposed.
-      return { cancel: () => review.cancel() };
-    } finally {
-      seed.fill(0);
-    }
+      ),
+    );
+    if (!review.ok) throw Error("prepare");
+    // This host has no signing or submission port. Only retirement is exposed.
+    return { cancel: () => review.cancel() };
   },
 };
 const app = document.getElementById("app");

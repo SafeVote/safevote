@@ -184,8 +184,10 @@ for (const fault of ["abort", "worker", "malformed"] as const) {
 // A delayed worker must not extend the host seed's lifetime. A decline
 // releases the statement before the asynchronous cancellation completes.
 {
+  const posted = Promise.withResolvers<void>();
   const cancelling = Promise.withResolvers<void>();
   const host = transport((job) => {
+    if (job.kind === "select") posted.resolve();
     if (job.kind === "cancel") cancelling.resolve();
   });
   const prepare = prepareCity(binary, host.source);
@@ -202,6 +204,7 @@ for (const fault of ["abort", "worker", "malformed"] as const) {
     input.presentation,
   );
   try {
+    await posted.promise;
     const seed = random.mock.calls[0]?.result;
     assert(seed instanceof Uint8Array);
     cleared(seed);
@@ -215,6 +218,75 @@ for (const fault of ["abort", "worker", "malformed"] as const) {
   host.reply({ kind: "cancel", reply: new TextEncoder().encode("cancelled") });
   await assert.rejects(pending, (error) => error === declined);
   assert.equal(host.stopped(), 1);
+}
+
+// Fresh clients in the same host share the check. Even overlapping draws
+// and a cancelled review cannot pass the same seed on to another worker.
+{
+  let lastByte = 31;
+  let workers = 0;
+  let signatures = 0;
+  const random = mock.method(crypto, "getRandomValues", (dest: Uint8Array) => {
+    for (let i = 0; i < dest.length; i++) dest[i] = i;
+    dest[31] = lastByte;
+    return dest;
+  });
+  const prepare = (signal?: AbortSignal) => {
+    const host = transport((job, deliver) => {
+      assert(job.kind === "select" || job.kind === "finish");
+      const bytes = job.kind === "select" ? original.review : original.submission;
+      deliver({ kind: job.kind, reply: new Uint8Array(bytes) });
+    });
+    const run = prepareCity(
+      binary,
+      () => {
+        workers++;
+        return host.source();
+      },
+      signal,
+    );
+    return run(
+      input,
+      "yes",
+      async () => {
+        signatures++;
+        return input.signature;
+      },
+      input.presentation,
+    );
+  };
+  try {
+    const first = prepare();
+    const concurrent = assert.rejects(prepare(), /draft-entropy/);
+    await Promise.all([first, concurrent]);
+    const broken = mock.method(crypto.subtle, "digest", async () => {
+      throw Error("digest failed");
+    });
+    await assert.rejects(prepare(), /digest failed/);
+    broken.mock.restore();
+    await assert.rejects(prepare(), /draft-entropy/);
+    assert.deepEqual([workers, signatures], [1, 1]);
+    lastByte++;
+    const controller = new AbortController();
+    const cancelled = prepare(controller.signal);
+    controller.abort();
+    const seed = random.mock.calls.at(-1)?.result;
+    assert(seed instanceof Uint8Array);
+    cleared(seed);
+    await assert.rejects(cancelled, aborted);
+    await assert.rejects(prepare(), /draft-entropy/);
+    assert.deepEqual([workers, signatures], [1, 1]);
+    lastByte++;
+    await prepare();
+    assert.deepEqual([workers, signatures], [2, 2]);
+    assert.equal(random.mock.calls.length, 7);
+    for (const call of random.mock.calls) {
+      assert(call.result instanceof Uint8Array);
+      cleared(call.result);
+    }
+  } finally {
+    mock.reset();
+  }
 }
 
 // The application owns the statement until its signer settles. The signer

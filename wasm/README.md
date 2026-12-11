@@ -91,6 +91,15 @@ stops the worker and clears the received bytes. Callers own their original
 buffers and successful results, including
 the tracker and signing input returned by a direct review.
 
+The practice page, voter site and Node voter terminal [check each fresh
+draw](../scripts/dev/draft-seed.ts) before posting a selection. They keep
+only the previous seed’s SHA-256 digest in memory between draws. An
+immediate repeat stops preparation before a worker or signer receives
+the draft, even after an edit or cancellation. This check cannot detect
+longer cycles, predictable output or repeats across pages or processes.
+Direct callers of `beginDraft` and `beginSelection` supply their own seeds
+and remain responsible for freshness. Fixed test vectors still work.
+
 The shared [ballot helper](../scripts/dev/ballot.ts) clears its seed,
 credential, handle and presentation copies as soon as selection is posted.
 It lends the signing input to the signer until the callback settles, then

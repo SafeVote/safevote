@@ -5,6 +5,8 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { mock } from "node:test";
+import { Worker } from "node:worker_threads";
 import { openRehearsal } from "../scripts/dev/election.ts";
 import { holderDraft } from "../scripts/dev/holder-draft.ts";
 import { readPresentation } from "../ui/draft/session.ts";
@@ -41,14 +43,26 @@ try {
       /lock\.code/,
     );
 
-    // Supplying a presentation starts proof construction synchronously in a
-    // fresh worker. Abort before its reply and keep that host closed to signing.
+    // Interrupt only once the checked seed has reached the real worker.
     const controller = new AbortController();
     const interrupted = holderDraft(readFileSync(path), controller.signal);
-    const preparingProof = interrupted.prepare(input, "yes", unexpected, shown);
-    controller.abort();
     const cancelled = { name: "AbortError" };
-    await assert.rejects(preparingProof, cancelled);
+    // oxlint-disable-next-line typescript/unbound-method -- Forward the worker as the original receiver.
+    const post = Worker.prototype.postMessage;
+    const dispatch = mock.method(
+      Worker.prototype,
+      "postMessage",
+      function (this: Worker, ...args: Parameters<typeof post>) {
+        post.apply(this, args);
+        controller.abort();
+      },
+    );
+    try {
+      await assert.rejects(interrupted.prepare(input, "yes", unexpected, shown), cancelled);
+      assert.equal(dispatch.mock.callCount(), 1);
+    } finally {
+      mock.reset();
+    }
     await assert.rejects(interrupted.present(input), cancelled);
     await assert.rejects(interrupted.present(input, input.evidence), cancelled);
     await assert.rejects(interrupted.prepare(input, "yes", unexpected), cancelled);
