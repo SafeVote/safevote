@@ -10,6 +10,7 @@ import tempfile
 # Run from the trusted checkout with Python's isolated mode. Never import
 # bootstrap code or choose a verification policy from the unverified kit.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import kit_android
 import kit_inventory
 import kit_manifest
 import kit_npm
@@ -23,7 +24,7 @@ def check(kit: Path, digest: str, work: Path):
     if kit_source.verify(work, kit) != commit:
         raise ValueError("source and inventory name different commits")
     source = kit_source.prepare(work, kit, work)
-    for component in (kit_toolchain, kit_wasm, kit_npm):
+    for component in (kit_toolchain, kit_wasm, kit_npm, kit_android):
         component.verify(source, kit)
     return source, commit
 
@@ -50,7 +51,7 @@ def build(kit: Path, digest: str, output: Path, checks: bool, second: bool):
                       npm_config_globalconfig=str(home / "global-npmrc"))
     tempfile.tempdir = str(tmp)
     source, commit = check(kit, digest, output)
-    for component in (kit_toolchain, kit_npm, kit_wasm):
+    for component in (kit_toolchain, kit_npm, kit_wasm, kit_android):
         os.environ.update(component.prepare(source, kit, output))
     print(f"Building {commit} offline in {source}", flush=True)
     targets = ["manifest", "verify"]

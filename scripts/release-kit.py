@@ -12,6 +12,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import kit_approval
 import kit_build
+import kit_android
 import kit_inventory
 import kit_mirror
 import kit_npm
@@ -32,7 +33,7 @@ def create(target: Path) -> str:
         commit = kit_source.acquire(ROOT, stage)
         # Take pins from the exact archived tree even if the checkout moves.
         source = kit_source.prepare(ROOT, stage, Path(temp))
-        for component in (kit_toolchain, kit_npm, kit_wasm):
+        for component in (kit_toolchain, kit_npm, kit_wasm, kit_android):
             print("Collecting " + component.__name__, file=sys.stderr)
             component.acquire(source, stage)
             component.verify(source, stage)

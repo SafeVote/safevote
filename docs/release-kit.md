@@ -32,9 +32,16 @@ The inventory names the platform and commit, lists directories and hashes the fi
 | `source/` | The commit ID, raw commit object in `commit.raw` and `source.tar` made directly from tracked blobs |
 | `toolchain/` | Host Node and Lean release archives and their pinned SHA-256 sums |
 | `npm/` | An inventory covering all seven npm lockfiles and the registry tarballs checked against their SHA-512 values |
+| `android/` | Pinned Gradle 8.10.2 distribution and the exact local Maven repository, including plugin and dependency metadata |
 | `wasm/` | Git packs for the pinned Lean and Lean VIR revisions, the host WASI SDK archive and its inventory |
 
-For collection from existing downloads, `SAFEVOTE_KIT_DOWNLOADS` selects a directory containing both release archives under their original names. `LEAN4_SRC` and `LEAN_VIR_SRC` select clean Git checkouts at the pinned revisions. `WASI_SDK_ARCHIVE` names the compressed SDK file. The collector checks the npm cache for each tarball and fetches missing entries. Treat `create` as a networked operation.
+For collection from existing downloads, `SAFEVOTE_KIT_DOWNLOADS` selects a directory containing the Node, Lean and Gradle archives under their original names. Set `SAFEVOTE_KIT_ANDROID_MAVEN` to a complete [Android dependency directory](../ui/README.md) to collect it locally. Otherwise the collector fetches each file by its pinned digest. `LEAN4_SRC` and `LEAN_VIR_SRC` select clean Git checkouts at the pinned revisions. `WASI_SDK_ARCHIVE` names the compressed SDK file. The collector checks the npm cache for each tarball and fetches missing entries. Treat `create` as a networked operation.
+
+### Android inputs
+
+The [Android collector](../scripts/kit_android.py) reads [Gradle](../ui/kotlin/gradle.sha256) and [Maven](../ui/kotlin/maven.sha256) pins from the archived commit. Each build checks the original files and stages an independent copy of the Maven directory at `source/build/android-maven`. A missing, substituted or extra file stops verification. The Gradle ZIP remains in the kit. To inspect an older kit, use the trusted tools for its original revision.
+
+The kit rebuilds the core and web manifest. Android packaging is a [separate check](../.github/workflows/android.yml) that needs the JDK and Android SDK on the host. Keep those installations and their license records under separate control. The debug signature and device behavior are outside the manifest comparison.
 
 ## Transfer and verify
 

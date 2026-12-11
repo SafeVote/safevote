@@ -40,6 +40,24 @@ class KitCliTests(unittest.TestCase):
             cli.main([command, str(self.kit), *map(str, args)])
         return out.getvalue()
 
+    def test_create_requires_android_from_archived_source(self):
+        enter = self.stack.enter_context
+        enter(redirect_stderr(io.StringIO()))
+        enter(patch.object(cli.kit_source, "acquire", return_value=COMMIT))
+        archived = self.root / "archived"
+        enter(patch.object(cli.kit_source, "prepare", return_value=archived))
+        for component in (cli.kit_toolchain, cli.kit_npm, cli.kit_wasm):
+            enter(patch.object(component, "acquire"))
+            enter(patch.object(component, "verify"))
+        acquire = enter(patch.object(cli.kit_android, "acquire"))
+        verify = enter(patch.object(cli.kit_android, "verify", side_effect=ValueError("bad Android pin")))
+        with self.assertRaisesRegex(ValueError, "bad Android pin"):
+            cli.create(self.output)
+        self.assertFalse(self.output.exists())
+        acquire.assert_called_once()
+        self.assertEqual(acquire.call_args.args[0], archived)
+        self.assertEqual(verify.call_args_list, acquire.call_args_list)
+
     def test_missing_or_partial_trust(self):
         for command, args in [
             ("mirror", ["--output", self.output]), ("mirror", ["--digest", self.pin]),
@@ -175,7 +193,7 @@ class KitCliTests(unittest.TestCase):
         enter(patch.object(tempfile, "tempdir", None))
         enter(patch.object(os, "umask"))
         enter(redirect_stdout(io.StringIO()))
-        for component in (cli.kit_toolchain, cli.kit_npm, cli.kit_wasm):
+        for component in (cli.kit_toolchain, cli.kit_npm, cli.kit_wasm, cli.kit_android):
             enter(patch.object(component, "verify"))
             enter(patch.object(component, "prepare", return_value={}))
 
@@ -218,11 +236,16 @@ class KitCliTests(unittest.TestCase):
             enter(patch.object(component, "verify"))
             enter(patch.object(component, "prepare", return_value={"FIRST_BUILD_ONLY": "set"}))
 
+        check_android = enter(patch.object(cli.kit_android, "verify"))
+        stage_android = enter(patch.object(cli.kit_android, "prepare", return_value={}))
+
         def simulate(command, *, cwd, check):
             self.assertTrue(check)
             self.assertFalse((self.output / "manifest.json").exists())
             if command[0] == "make":
                 self.assertEqual(cwd, trees[-1])
+                check_android.assert_called_with(cwd, self.kit)
+                stage_android.assert_called_with(cwd, self.kit, cwd.parent)
                 self.assertIn("COMMIT=" + COMMIT, command)
                 self.assertIn("manifest", command)
                 self.assertIn("verify", command)

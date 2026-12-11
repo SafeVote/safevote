@@ -9,6 +9,9 @@ on:
       - scripts/reproduce.sh
       - scripts/release-kit.py
       - scripts/kit_*.py
+      - scripts/android_maven.py
+      - ui/kotlin/maven.sha256
+      - ui/kotlin/gradle.sha256
       - tests/test_kit_*.py
       - node-toolchain.sha256
       - deploy/package*.json
