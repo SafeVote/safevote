@@ -12,8 +12,9 @@ class SafeVote:
         for operation in (
             self._lib.safevote_verify_recorded_v1, self._lib.safevote_verify_tally_v1,
             self._lib.safevote_verify_definition_v1, self._lib.safevote_verify_amended_ballot_v1,
-            self._lib.safevote_verify_admissions_v1, self._lib.safevote_verify_amended_canvass_v1,
-            self._lib.safevote_verify_amended_tally_v1, self._lib.safevote_verify_disposition_v1,
+            self._lib.safevote_verify_opening_v1, self._lib.safevote_verify_admissions_v1,
+            self._lib.safevote_verify_amended_canvass_v1, self._lib.safevote_verify_amended_tally_v1,
+            self._lib.safevote_verify_disposition_v1,
         ):
             operation.argtypes = [*pins, *signature]
             operation.restype = c.c_int
@@ -62,6 +63,15 @@ class SafeVote:
                           evidence: bytes) -> bytes:
         """Verify the witnessed pre-close definition history with independent pins."""
         return self._verify(self._lib.safevote_verify_definition_v1, mode,
+                            definition_pin, election_code, evidence)
+
+    def verify_opening(self, mode: str, definition_pin: bytes, election_code: bytes,
+                       evidence: bytes) -> bytes:
+        """Verify SVO1 opening evidence. Return exact JSON or 'refuse <code>'.
+
+        A valid report can describe an incomplete opening. Inspect 'quorum'.
+        """
+        return self._verify(self._lib.safevote_verify_opening_v1, mode,
                             definition_pin, election_code, evidence)
 
     def verify_admissions(self, mode: str, definition_pin: bytes, election_code: bytes,

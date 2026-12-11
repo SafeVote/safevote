@@ -6,7 +6,46 @@ import { closedAmendedFixture } from "../tests/closed-amended-fixture.ts";
 import { amendedTallyFixture } from "../tests/amended-tally-fixture.ts";
 import { amendedFixture } from "../tests/amended-fixture.ts";
 import type { Page } from "../tests/browser.ts";
-import { item } from "../tests/helpers.ts";
+import { item, parse } from "../tests/helpers.ts";
+import { openingFixture } from "../tests/opening-fixture.ts";
+
+export async function testOpening(page: Page, wasm: string, thread: string): Promise<void> {
+  const f = openingFixture();
+  const pin = f.pin.toString("hex");
+  const election = f.code.toString("hex");
+  const empty = {
+    root: f.emptyRoot,
+    size: 7,
+    guardians: [],
+    threshold: 2,
+    quorum: false,
+    zeroReports: [],
+  };
+  await compare(page, wasm, thread, { pin, election }, "verifyOpening", [
+    [f.empty, empty],
+    [f.partial, { ...empty, root: f.partialRoot, size: 8, guardians: [1] }],
+    [
+      f.full,
+      {
+        root: f.fullRoot,
+        size: 10,
+        guardians: [1, 2],
+        threshold: 2,
+        quorum: true,
+        zeroReports: [{ position: 8, size: 8 }],
+      },
+    ],
+    [f.missing, "row.missing"],
+    [f.extra, "encoding.shape"],
+    [f.swapped, "row.body-digest"],
+    [f.wrongNote, "log.root"],
+    [f.admissions, "invalid-wire"],
+    [f.full.subarray(0, -1), "invalid-wire"],
+    [f.full, "definition.invalid", { mode: "live" }],
+    [f.full, "row.body-digest", { pin: election }],
+    [f.full, "lock.code", { election: pin }],
+  ]);
+}
 
 export async function testAdmissions(page: Page, wasm: string, thread: string): Promise<void> {
   const f = amendedFixture();
@@ -57,35 +96,43 @@ async function compare(
   wasm: string,
   thread: string,
   f: { pin: string; election: string },
-  method: "verifyAdmissions" | "verifyAmendedCanvass" | "verifyAmendedTally",
-  cases: [Buffer, string?][],
+  method: "verifyOpening" | "verifyAdmissions" | "verifyAmendedCanvass" | "verifyAmendedTally",
+  cases: [Buffer, (string | object)?, { mode?: "live"; pin?: string; election?: string }?][],
 ): Promise<void> {
   const command = {
+    verifyOpening: "verify-opening",
     verifyAdmissions: "verify-admissions",
     verifyAmendedCanvass: "verify-amended-canvass",
     verifyAmendedTally: "verify-amended-tally",
   }[method];
-  const expected = cases.map(([input, refusal]) => {
+  const requests = cases.map(([input, answer, other]) => ({
+    input,
+    answer,
+    mode: other?.mode ?? ("test" as const),
+    pin: other?.pin ?? f.pin,
+    code: other?.election ?? f.election,
+  }));
+  const expected = requests.map(({ input, answer, mode, pin, code }) => {
     const { status, error, stdout, stderr } = runPublicVerifier(
       ".lake/build/bin/safevote",
-      [command, "test", f.pin, f.election],
+      [command, mode, pin, code],
       input,
       1 << 20,
     );
     if (error) throw error;
-    assert.equal(status, refusal ? 1 : 0, stderr.toString());
+    assert.equal(status, typeof answer === "string" ? 1 : 0, stderr.toString());
     assert.match(stdout.toString(), /^[^\r\n]+\n$/);
     const raw = stdout.subarray(0, -1);
-    if (refusal) assert.equal(raw.toString(), "refuse " + refusal);
+    if (typeof answer === "string") assert.equal(raw.toString(), "refuse " + answer);
+    else if (answer) assert.deepEqual(parse(raw.toString()), answer);
     return [...raw];
   });
   const replies = await page.evaluate(
     async (data) => {
-      const bytes = (key: "wasm" | "pin" | "code") =>
-        Uint8Array.from(atob(data[key]), (c) => c.charCodeAt(0));
-      const binary = bytes("wasm");
-      const pin = bytes("pin"),
-        code = bytes("code");
+      const bytes = (text = data.wasm) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+      const binary = bytes();
+      const pin = bytes(data.pin),
+        code = bytes(data.code);
       const direct = await SafeVoteFormat2.createFormat2(binary);
       const worker = await Format2Worker.createFormat2Worker(binary, data.thread, {
         timeoutMs: 120000,
@@ -108,9 +155,14 @@ async function compare(
             }
           }
           const results: Uint8Array[] = [];
-          for (const encoded of data.packets) {
-            const packet = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
-            const pending = client[data.method]("test", pin, code, packet);
+          for (const request of data.packets) {
+            const packet = bytes(request.encoded);
+            const pending = client[data.method](
+              request.mode,
+              bytes(request.pin),
+              bytes(request.code),
+              packet,
+            );
             packet.fill(0);
             results.push(await pending);
           }
@@ -128,7 +180,12 @@ async function compare(
       method,
       pin: Buffer.from(f.pin, "hex").toString("base64"),
       code: Buffer.from(f.election, "hex").toString("base64"),
-      packets: cases.map(([input]) => input.toString("base64")),
+      packets: requests.map(({ mode, input, pin, code }) => ({
+        mode,
+        encoded: input.toString("base64"),
+        pin: Buffer.from(pin, "hex").toString("base64"),
+        code: Buffer.from(code, "hex").toString("base64"),
+      })),
     },
   );
   assert.deepEqual(replies, [expected, expected]);

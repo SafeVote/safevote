@@ -186,6 +186,69 @@ sys.stdout.buffer.write(api.verify_disposition(
         with self.assertRaises(TypeError):
             verify("test", pin.hex(), code, record)
 
+    def test_opening_public_evidence(self):
+        fixture = json.loads(subprocess.check_output(["node", "--input-type=module", "-e", """
+            import { openingFixture } from "./tests/opening-fixture.ts";
+            const fields = Object.entries(openingFixture()).map(([name, value]) =>
+                [name, Buffer.isBuffer(value) ? value.toString("base64") : value]);
+            process.stdout.write(JSON.stringify(Object.fromEntries(fields)));
+        """], cwd=ROOT))
+
+        def packet(name):
+            return base64.b64decode(fixture[name], validate=True)
+
+        pin, code = packet("pin"), packet("code")
+        lib = self.api._lib
+        # Exercise the C entry point directly, independently of the client wrapper.
+        call = lib["safevote_verify_opening_v1"]
+        call.argtypes = lib.safevote_verify_admissions_v1.argtypes
+        call.restype = c.c_int
+        self.check_packet_arguments(call)
+
+        def verify(data, mode=0, definition=pin, election=code):
+            out, size = c.c_void_p(), c.c_size_t()
+            status = call(mode, definition, 32, election, 32, data, len(data),
+                          c.byref(out), c.byref(size))
+            self.assertEqual(status, 0)
+            try:
+                self.assertTrue(out.value)
+                reply = c.string_at(out, size.value)
+                self.assertNotIn(b"\n", reply)
+                self.assertNotIn(b"\x00", reply)
+                return reply
+            finally:
+                lib.safevote_free_v1(out)
+
+        for name, size, guardians, quorum in (("empty", 7, [], False),
+                                              ("partial", 8, [1], False),
+                                              ("full", 10, [1, 2], True)):
+            with self.subTest(snapshot=name):
+                evidence = packet(name)
+                reply = verify(evidence)
+                self.assertEqual(subprocess.check_output(
+                    [CLI, "verify-opening", "test", pin.hex(), code.hex()], input=evidence),
+                    reply + b"\n")
+                report = json.loads(reply)
+                self.assertEqual(report, {
+                    "root": fixture[name + "Root"], "size": size, "guardians": guardians,
+                    "threshold": 2, "quorum": quorum,
+                    "zeroReports": [{"position": 8, "size": 8}] if name == "full" else [],
+                })
+                self.assertIs(report["quorum"], quorum)
+
+        full = packet("full")
+        for malformed in (full[:-1], full + b"\0", packet("admissions")):
+            self.assertEqual(verify(malformed), b"refuse invalid-wire")
+        for name, refusal in (("missing", b"refuse row.missing"),
+                              ("extra", b"refuse encoding.shape"),
+                              ("swapped", b"refuse row.body-digest"),
+                              ("wrongNote", b"refuse log.root")):
+            with self.subTest(snapshot=name):
+                self.assertEqual(verify(packet(name)), refusal)
+        self.assertEqual(verify(full, mode=1), b"refuse definition.invalid")
+        self.assertEqual(verify(full, definition=code), b"refuse row.body-digest")
+        self.assertEqual(verify(full, election=pin), b"refuse lock.code")
+
     def test_public_packet_arguments_and_ownership(self):
         for call in (self.api._lib.safevote_verify_tally_v1, self.api._lib.safevote_verify_disposition_v1,
                      self.api._lib.safevote_verify_definition_v1,

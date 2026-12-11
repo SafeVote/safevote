@@ -7,6 +7,7 @@ let operations: [(String, Verify)] = [
     ("SAFEVOTE_TEST_DEFINITION", SafeVote.verifyDefinition),
     ("SAFEVOTE_TEST_AMENDED_BALLOT", SafeVote.verifyAmendedBallot),
     ("SAFEVOTE_TEST_ADMISSIONS", SafeVote.verifyAdmissions),
+    ("SAFEVOTE_TEST_OPENING", SafeVote.verifyOpening),
     ("SAFEVOTE_TEST_AMENDED_CANVASS", SafeVote.verifyAmendedCanvass),
     ("SAFEVOTE_TEST_AMENDED_TALLY", SafeVote.verifyAmendedTally),
     ("SAFEVOTE_TEST_DISPOSITION", SafeVote.verifyDisposition),

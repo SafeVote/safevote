@@ -5,6 +5,7 @@ use std::io::{self, Write};
 fn main() {
     let definition = std::env::var_os("SAFEVOTE_TEST_DEFINITION");
     let amended = std::env::var_os("SAFEVOTE_TEST_AMENDED_BALLOT");
+    let opening = std::env::var_os("SAFEVOTE_TEST_OPENING");
     let admissions = std::env::var_os("SAFEVOTE_TEST_ADMISSIONS");
     let canvass = std::env::var_os("SAFEVOTE_TEST_AMENDED_CANVASS");
     let amended_tally = std::env::var_os("SAFEVOTE_TEST_AMENDED_TALLY");
@@ -45,12 +46,14 @@ fn main() {
         }
         Ok(result)
     } else if let Some(dir) = definition.as_ref().or(amended.as_ref())
-        .or(admissions.as_ref()).or(canvass.as_ref()).or(amended_tally.as_ref())
-        .or(disposition.as_ref()).or(tally.as_ref()) {
+        .or(opening.as_ref()).or(admissions.as_ref()).or(canvass.as_ref())
+        .or(amended_tally.as_ref()).or(disposition.as_ref()).or(tally.as_ref()) {
         let operation = if definition.is_some() {
             safevote::verify_definition
         } else if amended.is_some() {
             safevote::verify_amended_ballot
+        } else if opening.is_some() {
+            safevote::verify_opening
         } else if admissions.is_some() {
             safevote::verify_admissions
         } else if canvass.is_some() {

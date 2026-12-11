@@ -214,9 +214,9 @@ def build(work, lean, vir, sdk, jobs, kind, *, hacl=None, compare=False, measure
         module, driver = "BrowserDraft", "draft.c"
         target, exports = work / "draft.wasm", ["draft_present", "draft_refresh", "draft_reissue", "draft_begin", "draft_select", "draft_finish", "draft_cancel", "draft_size"]
     elif kind == "format2":
-        run("lake", "build", "SafeVote.Format2.Recorded", "SafeVote.Format2.TallyReport", "SafeVote.Format2.Disposition", "SafeVote.Format2.DefinitionReport", "SafeVote.Format2.AdmissionReport", "SafeVote.Format2.AmendedCanvass", "SafeVote.Format2.AmendedTally", "SafeVote.Format2.AmendedAgreement", "SafeVote.Format2.AgreementReport", "SafeVote.Format2.Review")
+        run("lake", "build", "SafeVote.Format2.Recorded", "SafeVote.Format2.TallyReport", "SafeVote.Format2.Disposition", "SafeVote.Format2.DefinitionReport", "SafeVote.Format2.AdmissionReport", "SafeVote.Format2.OpeningReport", "SafeVote.Format2.AmendedCanvass", "SafeVote.Format2.AmendedTally", "SafeVote.Format2.AmendedAgreement", "SafeVote.Format2.AgreementReport", "SafeVote.Format2.Review")
         module, driver = "BrowserFormat2", "format2.c"
-        target, exports = work / "format2.wasm", ["check_cbor", "verify_proof", "verify_checkpoint", "verify_receipt", "verify_recorded", "verify_extension", "verify_tally", "verify_disposition", "verify_agreement", "verify_definition", "verify_amended_ballot", "verify_admissions", "verify_amended_canvass", "verify_amended_tally", "verify_amended_agreement", "verify_agreement_report", "verify_amended_agreement_report", "verify_review"]
+        target, exports = work / "format2.wasm", ["check_cbor", "verify_proof", "verify_checkpoint", "verify_receipt", "verify_recorded", "verify_extension", "verify_tally", "verify_disposition", "verify_agreement", "verify_definition", "verify_amended_ballot", "verify_admissions", "verify_opening", "verify_amended_canvass", "verify_amended_tally", "verify_amended_agreement", "verify_agreement_report", "verify_amended_agreement_report", "verify_review"]
     else:
         module, driver = "BrowserCbor", "cbor.c"
         target, exports = work / "cbor.wasm", ["cbor_line", "log_line"]

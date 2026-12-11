@@ -3,6 +3,7 @@ import SafeVote.Format2.TallyReport
 import SafeVote.Format2.Disposition
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.AdmissionReport
+import SafeVote.Format2.OpeningReport
 import SafeVote.Format2.AmendedCanvass
 import SafeVote.Format2.AmendedTally
 import SafeVote.Format2.AmendedAgreement

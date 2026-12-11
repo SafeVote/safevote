@@ -4,18 +4,21 @@ cd "$(dirname "$0")/.."
 lib="$PWD/build"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
+opening_only=no
+if [ "${1:-}" = --opening ]; then opening_only=yes; shift; fi
 compare() {
-    python3 - "$client" "$@" <<'PY'
+    python3 - "$opening_only" "$client" "$@" <<'PY'
 import base64, json, os, struct, subprocess, sys, tempfile
 from pathlib import Path
 
-client, command = sys.argv[1], sys.argv[2:]
+opening_only, client, command = sys.argv[1], sys.argv[2], sys.argv[3:]
 os.environ.pop("SAFEVOTE_TEST_RECORDING", None)
 os.environ.pop("SAFEVOTE_TEST_EXTENSION", None)
 os.environ.pop("SAFEVOTE_TEST_TALLY", None)
 os.environ.pop("SAFEVOTE_TEST_DISPOSITION", None)
 os.environ.pop("SAFEVOTE_TEST_DEFINITION", None)
 os.environ.pop("SAFEVOTE_TEST_ADMISSIONS", None)
+os.environ.pop("SAFEVOTE_TEST_OPENING", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_TALLY", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_CANVASS", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_BALLOT", None)
@@ -23,6 +26,33 @@ os.environ.pop("SAFEVOTE_TEST_AGREEMENT", None)
 os.environ.pop("SAFEVOTE_TEST_REVIEW", None)
 os.environ.pop("SAFEVOTE_TEST_TIMES", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_AGREEMENT", None)
+
+# One set of independently witnessed checkpoints across every binding.
+# Keep the expected rejection codes independent of the executable under test.
+with tempfile.TemporaryDirectory() as directory:
+    files = Path(directory)
+    subprocess.run(["node", "--input-type=module", "-e", """
+        import { writeFileSync } from "node:fs";
+        import { openingFixture } from "./tests/opening-fixture.ts";
+        const {pin,code,empty,partial,full,missing,swapped,wrongNote} = openingFixture();
+        for (const [name, value] of Object.entries({
+            definition: pin, election: code, empty, partial, full, missing, swapped, wrongNote,
+        })) writeFileSync(process.argv[1] + "/" + name + ".bin", value);
+    """, directory], check=True)
+    pins = [(files / f"{name}.bin").read_bytes().hex() for name in ("definition", "election")]
+    for name, refusal in (("empty", None), ("partial", None), ("full", None),
+                          ("missing", "row.missing"), ("swapped", "row.body-digest"),
+                          ("wrongNote", "log.root")):
+        data = (files / f"{name}.bin").read_bytes()
+        (files / "evidence.bin").write_bytes(data)
+        expected = (("refuse " + refusal).encode() if refusal else subprocess.check_output(
+            [".lake/build/bin/safevote", "verify-opening", "test", *pins], input=data).removesuffix(b"\n"))
+        actual = subprocess.check_output(command, stdin=subprocess.DEVNULL,
+                                         env={**os.environ, "SAFEVOTE_TEST_OPENING": directory})
+        if actual != expected:
+            raise SystemExit(f"{client} returned a different opening reply for {name}")
+if opening_only == "yes":
+    sys.exit(0)
 
 # The same public, independently signed reissue under every binding.
 # Frame bytes for the host, leaving the protocol and every verdict to Lean.
@@ -325,7 +355,7 @@ if agreement:
         (root / "election.bin").read_bytes(), (root / "left.bin").read_bytes(),
         (root / "right.bin").read_bytes()))
     sys.exit(0)
-for op in ("definition", "amended_ballot", "admissions", "amended_canvass", "amended_tally",
+for op in ("definition", "amended_ballot", "admissions", "opening", "amended_canvass", "amended_tally",
            "tally", "disposition"):
     folder = os.getenv("SAFEVOTE_TEST_" + op.upper())
     if folder:

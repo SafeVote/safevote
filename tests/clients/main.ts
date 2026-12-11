@@ -5,6 +5,7 @@ import {
   verifyAmendedCanvass,
   verifyAmendedTally,
   verifyAdmissions,
+  verifyOpening,
   verifyDefinition,
   verifyAmendedBallot,
   verifyTally,
@@ -30,9 +31,10 @@ const agreement = amendedAgreement ?? process.env["SAFEVOTE_TEST_AGREEMENT"];
 const rules = process.env["SAFEVOTE_TEST_DEFINITION"];
 const amended = process.env["SAFEVOTE_TEST_AMENDED_BALLOT"];
 const admissions = process.env["SAFEVOTE_TEST_ADMISSIONS"];
+const opening = process.env["SAFEVOTE_TEST_OPENING"];
 const canvass = process.env["SAFEVOTE_TEST_AMENDED_CANVASS"];
 const amendedTally = process.env["SAFEVOTE_TEST_AMENDED_TALLY"];
-const folder = rules ?? amended ?? admissions ?? canvass ?? amendedTally;
+const folder = rules ?? amended ?? admissions ?? opening ?? canvass ?? amendedTally;
 const review = process.env["SAFEVOTE_TEST_REVIEW"];
 if (review !== undefined) {
   const read = (name: string): Buffer => readFileSync(join(review, name));
@@ -59,9 +61,11 @@ if (review !== undefined) {
         ? verifyAmendedCanvass
         : admissions !== undefined
           ? verifyAdmissions
-          : rules === undefined
-            ? verifyAmendedBallot
-            : verifyDefinition;
+          : opening !== undefined
+            ? verifyOpening
+            : rules === undefined
+              ? verifyAmendedBallot
+              : verifyDefinition;
   const pin = read("definition.bin"),
     code = read("election.bin"),
     packet = read("evidence.bin");

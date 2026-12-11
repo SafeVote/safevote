@@ -5,6 +5,7 @@ import {
   dispositionShape,
 } from "../clients/typescript/disposition-response.ts";
 import { canvassResponse, canvassShape } from "../clients/typescript/canvass-response.ts";
+import { openingResponse, openingShape } from "../clients/typescript/opening-response.ts";
 import { admissionResponse, admissionShape } from "../clients/typescript/admission-response.ts";
 import { definitionResponse, definitionShape } from "../clients/typescript/definition-response.ts";
 import { agreementReportResponse } from "../clients/typescript/agreement-report-response.ts";
@@ -61,6 +62,7 @@ export type Job =
         | AgreementKind
         | "definition"
         | "amended-ballot"
+        | "opening"
         | "admissions"
         | "amended-canvass"
         | "amended-tally";
@@ -367,6 +369,14 @@ export async function createFormat2Worker(
         (value) => canvassResponse(value, shape),
         [bytes.buffer],
       );
+    },
+    async verifyOpening(mode, definitionPin, electionCode, evidence) {
+      available();
+      const bytes = packetInput(mode, definitionPin, electionCode, evidence);
+      const shape = openingShape(bytes.subarray(64));
+      return request({ kind: "opening", mode, bytes }, (value) => openingResponse(value, shape), [
+        bytes.buffer,
+      ]);
     },
     async verifyAdmissions(mode, definitionPin, electionCode, evidence) {
       available();

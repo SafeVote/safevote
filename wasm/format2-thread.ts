@@ -50,6 +50,7 @@ async function execute(job: Job): Promise<unknown> {
     }
     case "amended-tally":
     case "amended-canvass":
+    case "opening":
     case "admissions":
     case "definition":
     case "amended-ballot":
@@ -64,6 +65,7 @@ async function execute(job: Job): Promise<unknown> {
       ] as const;
       if (job.kind === "amended-tally") return verifier.verifyAmendedTally(...args);
       if (job.kind === "amended-canvass") return verifier.verifyAmendedCanvass(...args);
+      if (job.kind === "opening") return verifier.verifyOpening(...args);
       if (job.kind === "admissions") return verifier.verifyAdmissions(...args);
       if (job.kind === "definition") return verifier.verifyDefinition(...args);
       if (job.kind === "amended-ballot") return verifier.verifyAmendedBallot(...args);

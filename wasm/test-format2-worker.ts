@@ -137,6 +137,13 @@ export async function testWorkerLifecycle(page: Page, wasm: string, thread: stri
         );
         await expect(badCanvass.verifyAmendedCanvass("test", digest, digest, input), "wasm-reply");
         await expect(badCanvass.check("item", limits, input), "wasm-closed");
+        const badOpening = await open(
+          binary,
+          `onmessage = ({data}) => postMessage({id:data.id,
+        value:data.job.kind === 'init' ? 'ready' : new TextEncoder().encode('{"quorum":true}')})`,
+        );
+        await expect(badOpening.verifyOpening("test", digest, digest, input), "wasm-reply");
+        await expect(badOpening.check("item", limits, input), "wasm-closed");
         const badAdmissions = await open(
           binary,
           `onmessage = ({data}) => postMessage({id:data.id,

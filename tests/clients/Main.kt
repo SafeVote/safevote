@@ -8,11 +8,12 @@ fun main() {
     val definition = System.getenv("SAFEVOTE_TEST_DEFINITION")
     val amended = System.getenv("SAFEVOTE_TEST_AMENDED_BALLOT")
     val admissions = System.getenv("SAFEVOTE_TEST_ADMISSIONS")
+    val opening = System.getenv("SAFEVOTE_TEST_OPENING")
     val canvass = System.getenv("SAFEVOTE_TEST_AMENDED_CANVASS")
     val amendedTally = System.getenv("SAFEVOTE_TEST_AMENDED_TALLY")
     val disposition = System.getenv("SAFEVOTE_TEST_DISPOSITION")
-    val packet = definition ?: amended ?: admissions ?: canvass ?: amendedTally ?: disposition ?:
-        System.getenv("SAFEVOTE_TEST_TALLY")
+    val packet = definition ?: amended ?: admissions ?: opening ?: canvass ?: amendedTally ?:
+        disposition ?: System.getenv("SAFEVOTE_TEST_TALLY")
     val extension = System.getenv("SAFEVOTE_TEST_EXTENSION")
     val directory = System.getenv("SAFEVOTE_TEST_RECORDING")
     val response = when {
@@ -61,6 +62,7 @@ fun main() {
                 definition != null -> SafeVote::verifyDefinition
                 amended != null -> SafeVote::verifyAmendedBallot
                 admissions != null -> SafeVote::verifyAdmissions
+                opening != null -> SafeVote::verifyOpening
                 canvass != null -> SafeVote::verifyAmendedCanvass
                 amendedTally != null -> SafeVote::verifyAmendedTally
                 disposition != null -> SafeVote::verifyDisposition

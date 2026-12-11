@@ -11,7 +11,12 @@ import { askLean, unhex } from "../tests/cbor/lines.ts";
 import { fieldsOf, item, itemsOf, parse, textOf } from "../tests/helpers.ts";
 import type * as Client from "./format2.ts";
 import type * as WorkerClient from "./format2-worker.ts";
-import { testAdmissions, testAmendedCanvass, testAmendedTally } from "./test-admissions.ts";
+import {
+  testAdmissions,
+  testAmendedCanvass,
+  testAmendedTally,
+  testOpening,
+} from "./test-admissions.ts";
 import { testAgreementReport } from "./test-agreement-report.ts";
 import { testAmendedAgreement } from "./test-amended-agreement.ts";
 import { testDefinition } from "./test-definition.ts";
@@ -259,6 +264,8 @@ try {
   console.log(chosenEngine() + ": verified amended tallies and rejected voided contributions.");
   await testAmendedCanvass(page, wasm, thread);
   console.log(chosenEngine() + ": verified witnessed closes and amended canvass selections.");
+  await testOpening(page, wasm, thread);
+  console.log(chosenEngine() + ": verified witnessed opening statements and zero reports.");
   await testAdmissions(page, wasm, thread);
   console.log(chosenEngine() + ": verified amended multi-voter admission reports and refusals.");
   await testDefinition(page, wasm, thread);

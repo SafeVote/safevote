@@ -5,6 +5,11 @@ import {
   dispositionShape,
 } from "../clients/typescript/disposition-response.ts";
 import { canvassResponse, canvassShape } from "../clients/typescript/canvass-response.ts";
+import {
+  MAX_OPENING_RESPONSE_BYTES,
+  openingResponse,
+  openingShape,
+} from "../clients/typescript/opening-response.ts";
 import { admissionResponse, admissionShape } from "../clients/typescript/admission-response.ts";
 import { definitionResponse, definitionShape } from "../clients/typescript/definition-response.ts";
 import {
@@ -90,6 +95,13 @@ export type Format2 = {
   ): Uint8Array;
   /** Verify the SVC1 closes and selections. Return the original Lean report or refusal bytes. */
   verifyAmendedCanvass(
+    mode: "test" | "live",
+    definitionPin: Uint8Array,
+    electionCode: Uint8Array,
+    evidence: Uint8Array,
+  ): Uint8Array;
+  /** Verify SVO1 witnessed opening evidence. The report can describe a partial quorum. */
+  verifyOpening(
     mode: "test" | "live",
     definitionPin: Uint8Array,
     electionCode: Uint8Array,
@@ -232,6 +244,7 @@ type Reactor = {
   verify_disposition(this: void, mode: number, address: number, length: number): number;
   verify_tally(this: void, mode: number, address: number, length: number): number;
   verify_definition(this: void, mode: number, address: number, length: number): number;
+  verify_opening(this: void, mode: number, address: number, length: number): number;
   verify_admissions(this: void, mode: number, address: number, length: number): number;
   verify_amended_canvass(this: void, mode: number, address: number, length: number): number;
   verify_amended_tally(this: void, mode: number, address: number, length: number): number;
@@ -285,6 +298,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_disposition",
     "verify_tally",
     "verify_definition",
+    "verify_opening",
     "verify_admissions",
     "verify_amended_canvass",
     "verify_amended_tally",
@@ -387,6 +401,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_disposition,
     verify_tally,
     verify_definition,
+    verify_opening,
     verify_admissions,
     verify_amended_canvass,
     verify_amended_tally,
@@ -520,6 +535,14 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
       return withInput(bytes, (address, length) => {
         const result = verify_amended_canvass(mode === "test" ? 0 : 1, address, length);
         return canvassResponse(replyView(result, tallyLimit + 1).slice(), shape);
+      });
+    },
+    verifyOpening(mode, definitionPin, electionCode, evidence) {
+      const bytes = packetInput(mode, definitionPin, electionCode, evidence);
+      const shape = openingShape(bytes.subarray(64));
+      return withInput(bytes, (address, length) => {
+        const result = verify_opening(mode === "test" ? 0 : 1, address, length);
+        return openingResponse(replyView(result, MAX_OPENING_RESPONSE_BYTES + 1).slice(), shape);
       });
     },
     verifyAdmissions(mode, definitionPin, electionCode, evidence) {

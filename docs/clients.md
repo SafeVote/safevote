@@ -107,6 +107,23 @@ revision. Its parts column only reflects changes in the definition. Do
 not sum these rows as votes. Run `make verify-admissions clients` for the
 shared synthetic history and signed alternate records.
 
+## Check opening evidence
+
+Supply the mode, original definition pin, election code and [SVO1 packet](spec/opening-wire.md).
+The C function is `safevote_verify_opening_v1`. Python and Rust expose
+`verify_opening`. Swift, Kotlin, Node and [both browser APIs](../wasm/README.md#check-witnessed-opening-evidence)
+expose `verifyOpening`. The packet limit is 16 MiB. Check for `refuse <code>`
+before decoding the returned UTF-8 bytes as JSON.
+
+The report identifies the witnessed checkpoint. Read `quorum` to see whether
+enough distinct guardians demonstrated that they held their shares. Read each
+zero report's `size` to see how many initial entries the canvass team checked.
+A report can appear later in the log than the prefix it covers.
+
+After `make build native`, run `./scripts/check-clients.sh --opening` for
+the five host bindings. Append a client name such as `swift` to check just
+that client. The same cases run in the full `make clients` suite.
+
 ## Check the amended canvass
 
 Use `verifyAmendedCanvass` in Swift, Kotlin, Node and the browser, or

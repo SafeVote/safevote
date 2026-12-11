@@ -32,6 +32,13 @@ unsafe extern "C" {
         evidence: *const u8, evidence_len: usize,
         output: *mut *mut u8, size: *mut usize,
     ) -> c_int;
+    fn safevote_verify_opening_v1(
+        mode: u32,
+        definition_pin: *const u8, definition_pin_len: usize,
+        election_code: *const u8, election_code_len: usize,
+        evidence: *const u8, evidence_len: usize,
+        output: *mut *mut u8, size: *mut usize,
+    ) -> c_int;
     fn safevote_verify_admissions_v1(
         mode: u32,
         definition_pin: *const u8, definition_pin_len: usize,
@@ -170,6 +177,17 @@ pub fn verify_definition(
     evidence: &[u8],
 ) -> Result<Vec<u8>, c_int> {
     verify_pinned(mode, definition_pin, election_code, evidence, safevote_verify_definition_v1)
+}
+
+/// Verify SVO1 opening evidence. Returns exact JSON or `refuse <code>`.
+/// A valid report can describe an incomplete opening. Inspect `quorum`.
+pub fn verify_opening(
+    mode: Mode,
+    definition_pin: &[u8; 32],
+    election_code: &[u8; 32],
+    evidence: &[u8],
+) -> Result<Vec<u8>, c_int> {
+    verify_pinned(mode, definition_pin, election_code, evidence, safevote_verify_opening_v1)
 }
 
 /// Verify every pre-close admission. Retained parts do not establish counting.

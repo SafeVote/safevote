@@ -33,6 +33,12 @@ object SafeVote {
                                     evidence: ByteArray): ByteArray =
         verifyAdmissionsNative(mode.code, definitionPin, electionCode, evidence)
 
+    /** Verify SVO1 evidence under independent pins. The UTF-8 reply is a
+     * refusal or a JSON report. Check quorum even on a verified report. */
+    @JvmStatic fun verifyOpening(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                                 evidence: ByteArray): ByteArray =
+        verifyOpeningNative(mode.code, definitionPin, electionCode, evidence)
+
     /** Verify both closes and the selected ballots. This does not verify tally totals. */
     @JvmStatic fun verifyAmendedCanvass(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
                                         evidence: ByteArray): ByteArray =
@@ -116,6 +122,9 @@ object SafeVote {
 
     @JvmStatic private external fun verifyAdmissionsNative(mode: Int, definitionPin: ByteArray,
                                                            electionCode: ByteArray, evidence: ByteArray): ByteArray
+
+    @JvmStatic private external fun verifyOpeningNative(mode: Int, definitionPin: ByteArray,
+                                                        electionCode: ByteArray, evidence: ByteArray): ByteArray
 
     @JvmStatic private external fun verifyAmendedCanvassNative(mode: Int, definitionPin: ByteArray,
                                                                electionCode: ByteArray, evidence: ByteArray): ByteArray

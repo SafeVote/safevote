@@ -294,6 +294,21 @@ On success, compare `tracker` with the independently saved bytes. The
 evidence. Each request allows 16 MiB of evidence. Both the direct and
 worker adapters run the [same tests](test-definition.ts) against native Lean.
 
+### Check witnessed opening evidence
+
+Call `await verifier.verifyOpening("test", pin, code, packet)` with the
+independent definition pin and election code. The [SVO1 packet](../docs/spec/opening-wire.md)
+contains a witnessed SVA1 history and the opening statements in log order.
+Both browser clients accept up to 16 MiB and return owned UTF-8 bytes.
+Handle `refuse <code>` before parsing JSON.
+
+A verified report identifies the checkpoint by root and size. It lists
+the guardians whose readiness statements were checked, their threshold
+and whether they reached quorum. Each zero report gives its log position
+and the size of the history it covers. A valid packet can contain no
+readiness statements or only some of them. Even a full quorum does not
+authorize opening the poll.
+
 ### Audit every admission
 
 Call `await verifier.verifyAdmissions("test", pin, code, bytes)` with

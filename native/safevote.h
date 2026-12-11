@@ -85,6 +85,16 @@ int safevote_verify_admissions_v1(uint32_t mode,
                                   const uint8_t *evidence, size_t evidence_len,
                                   uint8_t **response, size_t *response_len);
 
+/* Verify guardian readiness and zero reports in one witnessed SVO1 packet.
+   Same independent pins, mode, 16 MiB bound, status and reply ownership as
+   safevote_verify_admissions_v1. A valid snapshot may have no quorum.
+   The report does not establish timing or authorize opening. */
+int safevote_verify_opening_v1(uint32_t mode,
+                               const uint8_t *definition_pin, size_t definition_pin_len,
+                               const uint8_t *election_code, size_t election_code_len,
+                               const uint8_t *evidence, size_t evidence_len,
+                               uint8_t **response, size_t *response_len);
+
 /* Verify both closes and selection in one SVC1 packet of at most 16 MiB,
    excluding both pins. Same mode, status and ownership as safevote_verify_tally_v1.
    The report identifies selected ballots and surviving parts. It does not verify totals. */

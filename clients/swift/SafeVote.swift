@@ -45,6 +45,13 @@ public enum SafeVote {
         try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_admissions_v1)
     }
 
+    /// Verify SVO1 evidence under independent pins. The UTF-8 reply is a
+    /// refusal or a JSON report. Check quorum even on a verified report.
+    public static func verifyOpening(mode: Mode, definitionPin: Data, electionCode: Data,
+                                     evidence: Data) throws -> Data {
+        try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_opening_v1)
+    }
+
     /// Verify both closes and the selected ballots. This does not verify tally totals.
     public static func verifyAmendedCanvass(mode: Mode, definitionPin: Data, electionCode: Data,
                                             evidence: Data) throws -> Data {

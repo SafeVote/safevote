@@ -30,6 +30,7 @@ test: proofs native archive verify research-test publication-test reference-test
 	node tests/test_checkpoint_signing.ts
 	node tests/test_admission_prefix.ts
 	node tests/test_opening.ts
+	node tests/test_opening_client.ts
 	node tests/test_recording_store.ts
 	node tests/test_tally.ts
 	node tests/test_disposition.ts
@@ -583,6 +584,7 @@ check-submission: poll-cli diagnostics
 .PHONY: verify-opening
 verify-opening: poll-cli
 	node tests/test_opening.ts
+	node tests/test_opening_client.ts
 
 .PHONY: verify-admissions
 verify-admissions: poll-cli
