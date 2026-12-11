@@ -11,12 +11,14 @@ import {
 } from "../../remote/format2/reservation-custody.ts";
 import { withRetention } from "../../remote/format2/retained-store.ts";
 import { openPrefix } from "../../remote/format2/prefix.ts";
+import { encodeDelta } from "../../remote/format2/prefix-delta.ts";
 import { openSqliteCustody } from "../../remote/format2/sqlite-custody.ts";
-import { openPostgresRecordingStore as open } from "./format2.ts";
+import { grantFormat2, openPostgresRecordingStore as open } from "./format2.ts";
 import {
   ballotNote,
   before,
   body,
+  changedEvidence,
   connect,
   evidence,
   install,
@@ -148,6 +150,62 @@ async function exercise(mode: "interrupted" | "fenced" | "unacknowledged") {
   }
 }
 
+// PostgreSQL and reservation custody commit before the independent history
+// append. A one-byte shortfall must withhold even an exact retry's receipt.
+async function capacity() {
+  const writer = "sv_capacity";
+  await owner.query("CREATE ROLE sv_capacity LOGIN");
+  await grantFormat2(owner, writer, "guarded");
+  const journal = join(socket, "capacity-custody.sqlite");
+  const retained = join(socket, "capacity-prefix.sqlite");
+  const head = await verifyHead(pins, evidence);
+  const exact = evidence.length + encodeDelta(evidence, changedEvidence).length;
+  for (const phase of ["record", "blocked", "recover"]) {
+    const create = phase === "record";
+    const opening = create ? evidence : undefined;
+    const pool = connect(writer);
+    const authority = openSqliteCustody(journal, pins, create ? { writer, head } : undefined);
+    const prefix = await openPrefix(
+      retained,
+      pins,
+      opening,
+      phase === "recover" ? exact : exact - 1,
+    );
+    const raw = await open(pool, pins, opening, { writer, authority });
+    const store = withRetention(raw, pins, prefix);
+    try {
+      const request = store.record(head, submission, create ? signed(ballotNote) : unexpected);
+      if (phase === "recover") {
+        const receipt = await request;
+        assert.equal(receipt.position, head.size);
+        assert.deepEqual(receipt.history, changedEvidence);
+        assert.deepEqual(await prefix.read(), {
+          size: head.size + 1,
+          root: receipt.root,
+          history: changedEvidence,
+        });
+      } else {
+        await assert.rejects(request, { message: "limits.exceeded" });
+        assert.deepEqual(await prefix.read(), { ...head, history: evidence });
+      }
+      const committed = await raw.head();
+      assert.deepEqual(committed.history, changedEvidence);
+      const saved = authority.snapshot();
+      guardRelease(saved, pins, writer, committed);
+      assert.equal(saved.serial, 2);
+      assert.deepEqual(
+        (await pool.query("SELECT position,payload,note FROM sv_format2.slots")).rows,
+        [{ position: head.size, payload: submission, note: ballotNote }],
+      );
+    } finally {
+      store.close();
+      prefix.close();
+      authority.close();
+      await pool.end();
+    }
+  }
+}
+
 async function ordinary() {
   const login = "sv_ordinary";
   const pool = connect(login);
@@ -206,9 +264,10 @@ try {
   await exercise("interrupted");
   await exercise("fenced");
   await exercise("unacknowledged");
+  await capacity();
   await ordinary();
   console.log(
-    "PostgreSQL custody: interrupted reservations, fenced replies, acknowledgement and ordinary retries checked.",
+    "PostgreSQL custody: interrupted reservations, fenced replies, acknowledgement, capacity and ordinary retries checked.",
   );
 } finally {
   await owner.end();
