@@ -147,9 +147,9 @@ The [SQLite interruption test](../tests/test_guarded_freeze.ts), [scheduled repl
 
 What happens if the voting officer signs twice because the first reply was lost? Both signatures can be valid yet produce different log entries. The next officer must see the canvass statement derived from the one entry that won. The [voting close test](../tests/test_voting_close.ts) checks that two valid signatures lead to different statements and only the winning one is used.
 
-The [dispatch test](../tests/test_close_dispatch.ts) uses a voting signer and two SQLite journals with **a test double for the primary database**. It interrupts a commit and reopens both journals. The [process interruption test](../tests/test_sqlite_close_primary.ts) uses an [isolated SQLite database](../remote/format2/sqlite-close-primary.ts) for the two close stages. This file is separate from the poll’s recording database. Both rehearsals stop at the **unsigned canvass statement**. Neither calls a canvass officer, witness, guardian or count signer.
+The [dispatch test](../tests/test_close_dispatch.ts) uses a voting signer and two SQLite journals with **a test double for the primary database**. It interrupts a commit and reopens both journals. The [process interruption test](../tests/test_recorder_signature_crash.ts) runs the SQLite recorder and checks its write-ahead log through three forced exits. Both rehearsals stop at the **unsigned canvass statement**. Neither calls a canvass officer, witness, guardian or count signer.
 
-The rehearsal starts after the reservation authority has acknowledged the freeze. The [SQLite close ledger](../remote/format2/sqlite-close-custody.ts) has its own identifier and records the reservation journal’s identifier, the election pins, active writer and frozen head. Its file format is version 1, independent of the version 4 reservation journal. On restart the isolated primary checks both journal identifiers, the pins, frozen size and root, and the SHA-256 digest of the exact supplied history against its stored binding. Reopening a missing database fails. Creating a fresh one cannot establish what the earlier primary committed.
+The rehearsal starts after the reservation authority has acknowledged the freeze. The [SQLite close ledger](../remote/format2/sqlite-close-custody.ts) has its own identifier and records the reservation journal’s identifier, the election pins, active writer and frozen head. Its file format is version 1, independent of the version 4 reservation journal. On restart the recorder checks both journal identifiers, the pins, frozen size and root, and the SHA-256 digest of the exact supplied history against its stored binding. Reopening a missing database fails. Creating a fresh one cannot establish what the earlier primary committed.
 
 The [shared finalizer](../remote/format2/finalize.ts) verifies the supplied history against the pins and expected head. It reconstructs two requests in order. Each binds the election, frozen size and root, guardian mode, stage and exact input bytes.
 
@@ -158,7 +158,7 @@ The [shared finalizer](../remote/format2/finalize.ts) verifies the supplied hist
 
 For each stage the ledger saves the request before issuing it. The first verified response retained there wins. A concurrent caller that gets a different winner must verify that winner and use its result. The dispatcher inserts the winning pair in the primary, then reads the committed pair in a **new transaction** before acknowledging it in the ledger. Only then may the next stage start or the unsigned statement be returned.
 
-If the request survives but no winner has been saved, only that request may retry. The voting signer may be called again. To test what happens **after a winner is saved**, the SQLite test signs once and then terminates three successive child processes with `SIGKILL`. Each child reopens all three files without signing keys. Termination prevents normal cleanup.
+If the request survives but no winner has been saved, only that request may retry. The voting signer may be called again. To test what happens **after a winner is saved**, the SQLite test signs once and then terminates three successive child processes with `SIGKILL`. Each child reopens all four stores without signing keys. Termination prevents normal cleanup.
 
 | When the child stops | What survives and how the next process proceeds |
 | --- | --- |
@@ -166,11 +166,11 @@ If the request survives but no winner has been saved, only that request may retr
 | After the primary commit, before the ledger acknowledgement | The primary contains the exact winning pair. Reverify it, reread the committed bytes and acknowledge them without inserting a second row. |
 | After the ledger acknowledgement, before returning the statement | Both copies agree. Replay returns the same unsigned canvass statement without changing either copy. |
 
-The test then restores an earlier primary that lacks the acknowledged voting row. Replay stops and leaves the row missing. These checks exercise process termination with the files intact. They do not establish recovery after a disk failure or loss of one of the independent journals.
+The [rollback test](../tests/test_recorder_close.ts) restores an earlier primary that lacks the acknowledged voting row. Replay stops and leaves the row missing. These checks exercise process termination with the files intact. They do not establish recovery after a disk failure or loss of one of the independent journals.
 
 Replay also stops if the primary contains an unchosen or conflicting response, the mode changes, the writer is fenced or the frozen head differs. The [bounded model](../specs/guarded-close.qnt) explores interruption and competing replies under an independently preserved authority. The [ledger tests](../tests/test_close_custody.ts) compare all seven ledger states against the possible primary copies.
 
-The SQLite test also races two live callers. Both derive the same canvass statement from the winning signed entry. In a separate run, a database trigger changes an inserted row. Reading the row back catches the change before commit. A retry uses the independently retained winner.
+The [SQLite race test](../tests/test_recorder_close_race.ts) starts two live callers. Both derive the same canvass statement from the winning signed entry. In a separate run, a database trigger changes an inserted row. Reading the row back catches the change before commit. A retry uses the independently retained winner.
 
 ### Connecting the recorder to the close ledger
 

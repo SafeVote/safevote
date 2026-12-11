@@ -62,7 +62,6 @@ if (postgres) {
     "remote/format2/store.ts",
     "remote/format2/sqlite-custody.ts",
     "remote/format2/sqlite-close-custody.ts",
-    "remote/format2/sqlite-close-primary.ts",
     "remote/control",
     "deploy/postgres/provision-poll.ts",
     "deploy/node_modules/@aws-sdk",

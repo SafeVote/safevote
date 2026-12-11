@@ -2,7 +2,7 @@
 // authority and close ledger in separate files and reopen them independently.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -48,6 +48,7 @@ async function provision(path: string) {
   const store = withRetention(raw, pins, prefix);
   try {
     unavailable(raw);
+    if (process.platform !== "win32") assert.equal(statSync(path).mode & 0o077, 0);
     assert.deepEqual(await store.freeze(head), { ...head, history });
     assert.equal(authority.snapshot().freeze, "frozen");
     assert.equal(authority.closeBinding(), null);
@@ -251,6 +252,11 @@ async function resumeWinner(path: string) {
     first.close();
   }
 
+  // Copy only after the last WAL connection closes. The earlier snapshot
+  // has the right binding, frozen history and sentinel, but no voting row.
+  const earlier = path + ".earlier";
+  const altered = path + ".altered";
+  copyFileSync(path, earlier);
   assert(expected);
   for (const serial of [5, 6]) {
     const { store, db, ledger, rows, replay, close } = await connect(path);
@@ -280,8 +286,49 @@ async function resumeWinner(path: string) {
     } finally {
       close();
     }
+    if (serial === 5) copyFileSync(path, altered);
   }
+  await refuseRestored(path, earlier, altered);
   assert.equal(calls, 1);
+}
+
+async function refuseRestored(path: string, earlier: string, altered: string) {
+  // Change a byte after acknowledgment, preserving the response framing.
+  const edit = new DatabaseSync(altered);
+  try {
+    const row = edit.prepare("SELECT response FROM journal WHERE stage='voting'").get();
+    assert(row?.["response"] instanceof Uint8Array);
+    const bytes = Buffer.from(row["response"]);
+    bytes[bytes.length - 1] = bytes.readUInt8(bytes.length - 1) ^ 1;
+    assert.equal(
+      edit.prepare("UPDATE journal SET response=? WHERE stage='voting'").run(bytes).changes,
+      1,
+    );
+  } finally {
+    edit.close();
+  }
+  for (const file of [earlier, altered]) {
+    const { store, db, authority, ledger, rows, replay, close } = await connect(path, file);
+    try {
+      const complete = ledger.snapshot();
+      const pin = authority.closeBinding();
+      assert(complete.serial === 6 && complete.voting?.acknowledged && pin?.acknowledged);
+      assert.equal(
+        db.prepare("SELECT ledger_id FROM close_binding").get()?.["ledger_id"],
+        ledger.id,
+      );
+      assert.deepEqual(rows(), file === earlier ? ["freeze"] : ["freeze", "voting"]);
+      const saved = db.prepare("SELECT * FROM journal ORDER BY stage");
+      const before = saved.all();
+      await assert.rejects(replay(), mismatch);
+      await assert.rejects(store.bindClose(head, ledger), mismatch);
+      assert.deepEqual(saved.all(), before);
+      assert.deepEqual(ledger.snapshot(), complete);
+      assert.deepEqual(authority.closeBinding(), pin);
+    } finally {
+      close();
+    }
+  }
 }
 
 // The signature is valid, but its writer lost authority while waiting.
