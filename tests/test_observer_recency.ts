@@ -96,6 +96,18 @@ export function observerRecencyCases(
   check("observer on upper bound", packet(after, stamp, 0, 1), recent);
   check("witness on lower bound", packet(after, stamp + 1, 1), recent);
   check("witness on upper bound", packet(before, stamp - 1, 0, 1), recent);
+  // The connected rehearsal permits five minutes of age and 30 seconds of skew.
+  for (const [offset, verdict] of [
+    [300, recent],
+    [301, outside],
+    [-30, recent],
+    [-31, outside],
+  ] as const)
+    check(
+      "connected rehearsal clock " + offset,
+      packet(original, stamp + offset, 300, 30),
+      verdict,
+    );
   check("maximum policy", packet(original, max, max, max), recent);
   check("epoch", packet(signed("1970-01-01T00:00:00Z"), 0, max, stamp), recent);
   check("before epoch", packet(signed("1969-12-31T23:59:59Z"), 0, max, stamp), outside);

@@ -95,6 +95,30 @@ code. Success prints `{"check":"authenticated"}` and exits 0. Failure prints
 [Wasm API](../../wasm/format2.ts) takes the two pins and request as separate
 byte arrays in `verifyObserverHistory("test", pin, code, request)`.
 
+## Freshness policy for a connected rehearsal
+
+This policy specifies the connected host behavior tracked in [SHARED-09](../open-work.md#shared-09). The current command evaluates the window supplied by its caller.
+
+Before authorizing a signature, the rehearsal host needs a current office approval and an independently witnessed view of the ballot history. When checking a saved receipt, it can show what an authenticated older history proves and separately say when currency is unknown. Keep the original signed copies for either operation.
+
+**Time.** Use whole UTC seconds from the verifier host’s platform clock. The rehearsal operator synchronizes that clock to its configured time service before the session. The reference window permits collection and quorum signatures up to 300 seconds old or 30 seconds ahead. The host retains its highest trusted time for this session. On a fresh start it obtains independent time and the current approval again. If the clock moves backwards, loses its trusted status or makes a correction that the operator cannot validate, suspend freshness decisions. Re-establish time through the independent office channel and obtain a fresh checkpoint before resuming. The host obtains this time independently of the bundle. These tolerances are a project choice for the connected rehearsal. An election authority chooses and publishes its own clock sources, tolerances and availability requirements.
+
+**Observer authority.** The election office that approves the observer and its independent reviewer control the current approval fingerprint. A report of key compromise, a withdrawn approval or a disagreement between their retained copies stops use of that approval for new decisions. To resume with a replacement key, issue a new observer code and approval, verify the signed revision and predecessor under the office’s current policy, then deliver the current fingerprint independently of the voting service. Preserve earlier packets and the notice of withdrawal for audit. An old packet can still prove which key signed it. A historical validity determination after compromise also needs trusted evidence of when the compromise or withdrawal took effect. The [office procedure](../observer-notices.md#keep-delivery-separate) describes the separate confirmation channel.
+
+**History.** Authenticate the independently delivered checkpoint and compare its signed history to the voter’s saved position and the recorder’s view. A verified extension establishes which candidate history comes later. Refresh the ballot review if a relevant rule, credential or head changed. A fork, an unavailable source, a withheld current office confirmation or an unresolved clock correction stops new signing. In a receipt check, report the checkpoint outcome independently of ballot inclusion and counting. Two matching recent copies establish agreement at the observed positions. An unseen later head remains possible.
+
+| Worked case | Result under the rehearsal policy |
+| --- | --- |
+| At UTC second 1,000 the observer and required witnesses all signed at 700 or 1,030. | Both endpoints are included. Proceed with current approval and the history comparison. |
+| The observer signed at 699, or only a minority of the required quorum signed at or after 700. | The copy falls outside the window. Request a fresh collection and quorum. |
+| Enough witnesses signed at 1,030, but the observer signed at 1,031. | The copy falls outside the window. Check the clock before requesting another copy. |
+| The clock reads 995 after it previously read 1,000. An old packet would pass the resulting window. | Suspend the freshness decision until time and the checkpoint are re-established. |
+| The packet is recent and its signature verifies under an observer code the office has withdrawn. | Preserve the packet and report the withdrawn authority. Obtain the current approval before using a replacement observer. |
+| The recorder shows size 12. An independently delivered copy proves a consistent extension to size 14. | The shorter view omits two entries. Check the voter’s tracker against the longer chain and renew the review before signing. |
+| Both sources show size 12, one source is unavailable, or two authenticated copies disagree at the same position. | Report agreement at size 12, unknown currency, or conflict respectively. Preserve conflicting copies for review. |
+
+The [recency tests](../../tests/test_observer_recency.ts) exercise the inclusive window. The [authority tests](../../tests/test_observer_authorization.ts) cover the signed notice.
+
 ## Check recency
 
 Use `safevote assess-observer-history test PIN CODE` to authenticate the
