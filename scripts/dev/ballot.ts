@@ -13,6 +13,8 @@ import {
   type PendingReport,
   type PendingPairReport,
 } from "../../ui/format2-voter/pending.ts";
+import type { ReceiptLookup } from "../../clients/typescript/receipt-lookup-response.ts";
+import { receiptEvidence } from "../../ui/receipt/request.ts";
 import { withDraftSeed } from "./draft-seed.ts";
 import { approvalCheck, observerCheck } from "./observer-check.ts";
 import type { VerifiedApproval } from "../../clients/typescript/observer-input.ts";
@@ -47,6 +49,7 @@ interface Reports {
   checkPending: PendingReport;
   checkPendingPair: PendingPairReport;
   verifyDisposition: DispositionReport;
+  verifyReceiptLookup: ReceiptLookup;
   verifyTally: TallyReport;
 }
 export type ObserverRecency = "recent" | "outside-window";
@@ -72,6 +75,10 @@ export interface BallotClient {
   checkPending(input: Evidence, saved: Pending): Promise<Reports["checkPending"]>;
   checkPendingPair(input: Evidence, saved: Pending, second: Uint8Array): Promise<PendingPairReport>;
   verifyDisposition(input: Evidence): Promise<DispositionReport>;
+  verifyReceiptLookup(
+    input: Evidence,
+    saved: { tracker: string; revision: number },
+  ): Promise<ReceiptLookup>;
   verifyTally(input: Evidence): Promise<TallyReport>;
 }
 
@@ -185,7 +192,7 @@ export function createBallotClient(assets: BallotAssets): BallotClient {
     const definition = snapshot(pin, 32);
     const election = snapshot(code, 32);
     const packet =
-      kind === "checkPending" || kind === "checkPendingPair"
+      kind === "checkPending" || kind === "checkPendingPair" || kind === "verifyReceiptLookup"
         ? evidence
         : snapshot(evidence, 16 * mib);
     const worker = await createFormat2Worker(publicCore, publicThread, { timeoutMs: 120000 });
@@ -233,6 +240,14 @@ export function createBallotClient(assets: BallotAssets): BallotClient {
     },
     checkPendingPair(input, saved, second) {
       return replaySaved("checkPendingPair", input, saved, second);
+    },
+    async verifyReceiptLookup(input, saved) {
+      const packet = receiptEvidence(input.evidence, saved);
+      try {
+        return await replay("verifyReceiptLookup", { ...input, evidence: packet });
+      } finally {
+        packet.fill(0);
+      }
     },
     async verifyDisposition(input) {
       return replay("verifyDisposition", input);

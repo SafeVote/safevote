@@ -286,6 +286,9 @@ function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localM
           assert(host.pair);
           return host.pair;
         },
+        async verifyReceiptLookup() {
+          throw Error("unexpected");
+        },
         async verifyDisposition() {
           throw Error("unexpected");
         },

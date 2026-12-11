@@ -223,6 +223,19 @@ export function createJourney(request: Request) {
       const record = decode(reply["tally"]);
       const { pin, code } = enrollment.input;
       const report = await verify(() => client.verifyDisposition({ pin, code, evidence: record }));
+      // The rehearsal also checks that both witnessed positions survived the close.
+      // Each saved receipt's count status comes directly from its Lean lookup.
+      for (const [index, ballot] of saved.entries()) {
+        const result = await verify(() =>
+          client.verifyReceiptLookup({ pin, code, evidence: record }, ballot.receipt),
+        );
+        check(
+          result.root === report.root &&
+            result.size === report.size &&
+            result.status === (index === 0 ? "excluded" : "counted"),
+          "recount-mismatch",
+        );
+      }
       const [contest] = report.contests;
       const group = contest?.groups[0];
       check(
@@ -234,8 +247,7 @@ export function createJourney(request: Request) {
               s &&
               row.tracker === s.receipt.tracker &&
               row.position === s.position &&
-              row.revision === s.receipt.revision &&
-              row.counted === (i === 1)
+              row.revision === s.receipt.revision
             );
           }) &&
           report.contests.length === 1 &&
@@ -257,7 +269,7 @@ export function createJourney(request: Request) {
       const changed = record.slice();
       changed[changed.length - 1] = (changed.at(-1) ?? 0) ^ 1;
       try {
-        await client.verifyDisposition({ pin, code, evidence: changed });
+        await client.verifyTally({ pin, code, evidence: changed });
       } catch (error) {
         check(error instanceof Error && error.message === "row.body-digest", "control-mismatch");
         return { record, changed, totals, rejection: error.message };
