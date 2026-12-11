@@ -487,6 +487,7 @@ lint: node_modules/.safevote-stamp hosted-install browser-install screens-instal
 	npm run lint
 
 check: format-check lint typecheck
+	python3 -IB tests/test_android_device.py
 	python3 -IB tests/test_android_gradle.py
 	python3 -IB tests/test_android_maven.py
 	python3 -IB tests/test_android_sdk.py

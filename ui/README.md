@@ -45,6 +45,34 @@ To build from a separately retained Maven copy, run `python3 -IB scripts/android
 
 Both the SwiftUI and Kotlin builds run `make wasm-practice`. They bundle the page as `web/index.html` on Apple platforms and `assets/index.html` on Android. Lean runs in a WebAssembly worker inside the page. The native apps display it in a WebView without a native voting bridge.
 
+### Check the Android review on a test device
+
+Use an unlocked test device or emulator with an authorized ADB connection
+and no personal data. Run this on Android 15 (API 35) and an earlier supported
+version. The device must already have the exact debug APK from
+`make android-apk` installed. Keep that APK and the generated practice page
+in this checkout. Set `ANDROID_HOME` and put `adb` on your path.
+
+```sh
+python3 -IB tests/check_android_device.py --serial emulator-5554
+```
+
+Replace the example serial with your test device’s serial. Follow the prompts
+on the device and type `pass` in the terminal only after each check succeeds.
+Check status icon contrast, controls near the system bars and the sample
+review. Go Home during review, then return through Recents. The start screen
+should replace the review. A new ballot must be unmarked with review disabled.
+
+The [harness](../tests/check_android_device.py) checks the installed APK’s
+SHA-256 before and after the exercise. It uses diagnostics scoped to the
+practice activity to check that the same activity stops and resumes with
+the same WebView. A fresh launch, unavailable diagnostics or an ambiguous
+activity fails the check. You judge the visible result. Record the API level,
+WebView version and outcome without device identifiers or screenshots.
+The harness sends read-only ADB queries. It never installs or opens an app,
+changes settings or sends taps. Run `python3 -IB tests/test_android_device.py`
+to check the harness with synthetic responses and no device.
+
 ### Check the Mac review after hiding the app
 
 On an unlocked Mac, run the [foreground test](../scripts/test-swift-desk.sh)
