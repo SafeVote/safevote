@@ -154,6 +154,8 @@ All findings concern the supplied history. Even `exact` with `seen` can describe
 
 ## Compare two histories after an interrupted submission
 
+The [recovery decision table](interrupted-recovery.md) explains when to preserve both records, what can support a receipt and which questions need independent evidence.
+
 If you obtain a second witnessed history, check both copies locally against the same saved ballot. Keep any verified finding from the first check, the private saved packet and both original histories. Record where each history came from separately. This command accepts test elections only.
 
 ```sh
