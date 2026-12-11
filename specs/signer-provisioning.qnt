@@ -1,8 +1,9 @@
-// Proposed recovery before the first signing request. One frozen poll,
+// Explicit setup recovery before the first signing request. One frozen poll,
 // role, key roster, writer generation and bound close ledger. A and B
-// identify rival fresh signer instances. The proposed external decision
-// survives local restore and serializes issuance with fencing. The current
-// supervisor does not have this authority and refuses a partial file pair.
+// identify rival fresh signer instances. signer-provisioning.ts rehearses
+// the outside decision with its own SQLite file and a role fence. The
+// ordinary poll still refuses a partial pair. Independent custody and
+// authentication of all three stores remain deployment assumptions.
 module signerProvisioning {
   type State = {
     // outside: "" unprovisioned, "planned" reserves this scope, "unused"

@@ -149,6 +149,57 @@ Replay also stops if the primary contains an unchosen or conflicting response, t
 
 The [SQLite race test](../tests/test_recorder_close_race.ts) starts two live callers. Both derive the same canvass statement from the winning signed entry. In a separate run, a database trigger changes an inserted row. Reading the row back catches the change before commit. A retry uses the independently retained winner.
 
+### Resume setup before a signer has been issued
+
+A custodian can now rehearse interrupted setup with a [separate issuance
+record](../remote/format2/signer-provisioning.ts). The [close adapter](../remote/format2/provisioned-close.ts)
+uses the same Lean enrollment checks and verified messages as the supervised
+voting and canvass signers. The regular poll still stops on partial files.
+This procedure starts with custody arrangements made **before** setup.
+An existing pair of files cannot supply its own independent issuance history.
+
+The custodian approves one voting or canvass role, its public key, both
+election pins, the frozen history, the writer generation, the reservation
+and close journals, and three absolute file paths. For canvass the approved
+scope also includes the exact acknowledged voting request and response.
+Keep the decision file under separate control from the signer and checkpoint.
+Give the authenticated writer only the signing callback. The callback has
+no way to identify the person or process that invokes it.
+
+1. Call `openCloseProvisioning(stage, files, scope, true)` once to plan
+   issuance. Use `createCheckpoint()` to create an exclusive empty checkpoint
+   with the custodian’s random identifier. Call `confirmEmpty()` to verify
+   that identifier and record the unused authorization.
+2. If setup stops, open the original decision by omitting the last argument.
+   A planned decision with the original empty checkpoint can resume at
+   confirmation. An unused decision still requires that checkpoint, no
+   signer file and no request for the role. Only the custodian can choose
+   `issue(key)`. A normal `reopen(key)` requires a complete pair.
+3. The signer creates its file exclusively. The decision records the new
+   signer identity before the checkpoint and local signer commit revision
+   zero. Each later revision commits in the same order. Stop on a missing
+   registered file, a partial signer or any disagreement. Preserve all
+   copies for investigation. Never recreate the decision as a recovery step.
+4. The custodian can call `fence()` to withdraw the role. The handle that
+   already won a signing grant can retain its verified reply after withdrawal.
+   It must withhold that reply from the writer. Close each signer before
+   closing the custodian.
+
+The [close test](../tests/test_provisioned_close.ts) restores the empty local
+files before the first request, replays a lost voting reply and checks all
+three durable copies after fencing the canvass signer. The [process test](../tests/test_signer_provisioning_crash.ts)
+uses a real witness store with simulated authorization. It interrupts seven
+commits and starts two issuers together. Run these tests with
+`make retention-test`. The [Quint model](../specs/README.md#provisioning-a-signer-before-its-first-request)
+describes the assumptions.
+
+The role fence and issuance decisions share a transaction lock. The separate
+reservation authority is checked at each boundary. Its withdrawal and the
+local decision are separate database operations. Production still needs
+authenticated channels, a custodian protected against rollback and a common
+ordering for writer withdrawal and admission. Losing a signing result after
+the grant still leaves the operation unresolved.
+
 ### Recovering a partly signed checkpoint
 
 The supervised poll needs two signatures on each of two notes. The `close-witness` note covers the voting and canvass rows. The `count-witness` note covers the final count. At each stage the [signer](../remote/format2/witness-signer.ts) checks the enrolled keys and reconstructs the checkpoint from the frozen history and acknowledged rows. It saves one timestamp for that stage, then calls the intake key and the witness key in order.

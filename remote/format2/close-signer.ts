@@ -184,6 +184,28 @@ export async function openCloseSigner(
   key: Operators[Stage],
   create = false,
 ): Promise<CloseSigner> {
+  const bound = await bindCloseSigner(stage, scope);
+  return bound.open(path, checkpoint, key, create);
+}
+
+interface BoundCloseSigner {
+  readonly scopeDigest: string;
+  check(use: "provision" | "publish" | "admit"): void;
+  open(
+    path: string,
+    checkpoint: CountSignerCheckpoint,
+    key: Operators[Stage],
+    create: boolean,
+  ): CloseSigner;
+}
+
+/** Complete the same Lean and custody checks before a custodian reserves
+ * this scope or a signer touches its local files. The binding includes the
+ * exact acknowledged voting row for a canvass signer. */
+export async function bindCloseSigner(
+  stage: Stage,
+  scope: CloseSignerScope,
+): Promise<BoundCloseSigner> {
   if (stage !== "voting" && stage !== "canvass") throw Error("unexpected-role");
   const { authority, ledger, writer, mode, keyDigest } = scope;
   const { definition, election } = scope.pins;
@@ -192,10 +214,7 @@ export async function openCloseSigner(
   const head = { size, root };
   const reservation = authority.id;
   const close = ledger.id;
-  match(
-    stage,
-    digest(reservation) && digest(close) && digest(keyDigest) && typeof key === "function",
-  );
+  match(stage, digest(reservation) && digest(close) && digest(keyDigest));
   const generation = copyCustody(authority.snapshot());
   guardFreeze(generation, pins, writer, head, "frozen");
   const context = closeContext(pins, head, mode);
@@ -266,42 +285,57 @@ export async function openCloseSigner(
   function authorize() {
     guardCloseSigning(current(), generation, request, stage);
   }
-  const initial = current();
-  if (create) match(stage, !initial[stage] && checkpoint.snapshot() === null);
-  const slot = openSlot(stage, path, checkpoint, binding, create);
-  try {
-    const { anchor, result } = slot.inspect();
-    const own = current()[stage];
-    if (anchor.revision > 0) match(stage, own);
-    if (own?.response) match(stage, result && own.response.equals(packed(result)));
-    return {
-      async sign(input) {
-        match(stage, Buffer.isBuffer(input) && input.equals(message));
-        let row: SignedRow | null = slot.grant(authorize);
-        if (!row) {
-          // The pending operation is durable before touching the key. A
-          // crash or invalid response leaves an unresolved operation.
-          match(stage, slot.inspect().anchor.revision === 1);
-          authorize();
-          const candidate = await key(Buffer.from(message));
-          const entry = frame(candidate.entry, 65535).subarray(4);
-          const body = frame(candidate.body, 1048576).subarray(4);
-          row = { entry, body };
-          await verify(row);
-          // A fence can withhold a verified reply but must not erase it.
-          slot.retain(row);
-        } else {
-          await verify(row);
-        }
-        const saved = slot.inspect();
-        match(stage, saved.result && packed(saved.result).equals(packed(row)));
-        authorize();
-        return saved.result;
-      },
-      close: slot.close,
-    };
-  } catch (error) {
-    slot.close();
-    throw error;
-  }
+  current();
+  return {
+    scopeDigest: hash(
+      Buffer.from(JSON.stringify(["SafeVote/close-provisioning/v1", stage, binding])),
+    ),
+    check(use) {
+      if (use === "admit") return authorize();
+      const state = current();
+      if (use === "provision") match(stage, !state[stage]);
+      else match(stage, use === "publish");
+    },
+    open(path, checkpoint, key, create) {
+      match(stage, typeof key === "function");
+      const initial = current();
+      if (create) match(stage, !initial[stage] && checkpoint.snapshot() === null);
+      const slot = openSlot(stage, path, checkpoint, binding, create);
+      try {
+        const { anchor, result } = slot.inspect();
+        const own = current()[stage];
+        if (anchor.revision > 0) match(stage, own);
+        if (own?.response) match(stage, result && own.response.equals(packed(result)));
+        return {
+          async sign(input) {
+            match(stage, Buffer.isBuffer(input) && input.equals(message));
+            let row: SignedRow | null = slot.grant(authorize);
+            if (!row) {
+              // The pending operation is durable before touching the key. A
+              // crash or invalid response leaves an unresolved operation.
+              match(stage, slot.inspect().anchor.revision === 1);
+              authorize();
+              const candidate = await key(Buffer.from(message));
+              const entry = frame(candidate.entry, 65535).subarray(4);
+              const body = frame(candidate.body, 1048576).subarray(4);
+              row = { entry, body };
+              await verify(row);
+              // A fence can withhold a verified reply but must not erase it.
+              slot.retain(row);
+            } else {
+              await verify(row);
+            }
+            const saved = slot.inspect();
+            match(stage, saved.result && packed(saved.result).equals(packed(row)));
+            authorize();
+            return saved.result;
+          },
+          close: slot.close,
+        };
+      } catch (error) {
+        slot.close();
+        throw error;
+      }
+    },
+  };
 }
