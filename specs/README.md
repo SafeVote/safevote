@@ -1492,7 +1492,7 @@ The other three writer transfer scenarios run in Quint only. Separate PostgreSQL
 
 [tla/witness.tla](tla/witness.tla) is the generated TLA+ module for the `witness` instance. It uses Apalache’s `Variants` and `Apalache` modules and type annotations. The export job verifies the Apalache 0.62.4 and Temurin 21 runtime archives against their SHA-256 pins. It runs locked Quint in a fresh Linux network namespace with only private loopback available, compares the exact module bytes, and saves the generated file as the `tla` artifact. The three Veil jobs run separately. [Exhaustive workflow](../.github/workflows/models.yml)
 
-On macOS arm64, Quint 0.35.0 with Apalache 0.62.4, Temurin 21.0.13.1+2 and Node 24.24.0 reproduced all 18,343 bytes of the checked-in module. Its SHA-256 was `73b741db330a10abf3c0510052c822080c6bc72bf322ba477825789a7e73fa43`. That run used a macOS sandbox restricted to loopback.
+On macOS arm64, Quint 0.35.0 with Apalache 0.62.4, Temurin 21.0.13.1+2 and Node 24.24.0 reproduced all 18,343 bytes of the checked-in module. Its SHA-256 was `73b741db330a10abf3c0510052c822080c6bc72bf322ba477825789a7e73fa43`. That run used a macOS sandbox restricted to loopback. The [Ubuntu 26.04 run](https://github.com/SafeVote/safevote/actions/runs/48873433230/job/150295743787) produced the identical file in a fresh network namespace with only loopback enabled. To repeat this check on its own, run `gh workflow run models.yml --ref main -f export_only=true`.
 
 To repeat the comparison on macOS arm64, run from the repository root with the pinned Node on your path. This local command uses the host’s loopback interface.
 
