@@ -218,6 +218,37 @@ for (const [originalRow, changedRow, en, es] of [
     assert(lines.some((line) => line.includes(expected)));
   }
 }
+for (const [from, to, description, spanish] of [
+  [
+    '"sum",[],[],[]',
+    '"open",["city-unit"],["tw-rows"],[]',
+    "shuffle ballots",
+    "mezclen las papeletas",
+  ],
+  ['"draft-check"', '"draft-check","second-device"', "second device", "segundo dispositivo"],
+  ['["check",["0","0"]]', '["check",["60","2"]]', "download limit", "límite de descargas"],
+] as const) {
+  assert(text.includes(from));
+  const b = bench({ present: async () => encode(text.replace(from, to)) });
+  const state = await b.send({ type: "start" });
+  assert(state.ballot && !state.ballot.rules.known);
+  for (const [language, phrase] of [
+    ["en", description],
+    ["es", spanish],
+  ] as const) {
+    const line = describeRules(state.ballot.rules, language).lines.find((row) =>
+      row.includes(phrase),
+    );
+    assert(line, "missing voter explanation in " + language);
+    assert(line.includes(to), "preserve the exact signed rule fields in " + language);
+    assert(
+      line.includes(language === "en" ? "cannot seal a ballot" : "no puede sellar una papeleta"),
+    );
+  }
+  assert.equal(await b.send(yes), state);
+  assert.equal((await b.send({ type: "prepare" })).status, "choosing");
+  assert.equal(b.calls.length, 0);
+}
 for (const [from, to] of [
   ['"draft-check"', '"another-check"'],
   ['["cast-as-intended",', '["future-rule",'],

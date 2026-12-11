@@ -2,6 +2,12 @@ export const en = {
   heading: "Rules for this election",
   evidence:
     "Anyone with the record can check signatures, ballot proofs and the count. Anyone may keep a copy of the encrypted ballots and their proofs. The public log shows which voter handles returned ballots and how often. The office holds the link between handles and names. An official signature identifies who attested to eligibility or a decision. Future access to the record depends on the office keeping its promise.",
+  unavailableSecondDevice:
+    "The election calls for a second device to check that your ballot is in the record. This app cannot run that check. This app cannot seal a ballot for this election. {a}",
+  unavailableCheckWindow:
+    "You would have {a} seconds after receipt to check a tracker, with a download limit of {b}. This app cannot provide that service. This app cannot seal a ballot for this election. {c}",
+  unavailableOpenTally:
+    "The election calls for officials to shuffle ballots and publish each ballot’s marks. An unusual combination of choices could be recognizable. This app cannot verify that count. This app cannot seal a ballot for this election. {e}",
   unknown: "This app cannot explain this rule. Voting has stopped. {a}",
   suite:
     "Ballots use 4096-bit group encryption and SHA-256. Someone who can break that encryption later could read the choices on ballots kept today.",

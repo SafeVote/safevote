@@ -31,7 +31,12 @@ const ordered = [
   "preset",
 ] as const;
 const variations = ["plurality", "approval", "n-of-m"] as const;
-type Form = { key: string; fields: readonly Pattern[]; labels?: readonly string[] };
+type Form = {
+  key: string;
+  fields: readonly Pattern[];
+  labels?: readonly string[];
+  unavailable?: true;
+};
 const forms: Form[] = [
   { key: "suite", fields: ["suite", "sv2-int4096-sha256"] },
   { key: "mode", fields: ["mode", "test"] },
@@ -63,6 +68,34 @@ const forms: Form[] = [
   })),
   { key: "cast-as-intended", fields: ["cast-as-intended", ["draft-check"]] },
   { key: "check", fields: ["check", ["0", "0"]] },
+  ...[["second-device"], ["draft-check", "second-device"], ["second-device", "draft-check"]].map(
+    (methods) => ({
+      key: "unavailableSecondDevice",
+      fields: ["cast-as-intended", methods],
+      unavailable: true as const,
+    }),
+  ),
+  { key: "unavailableCheckWindow", fields: ["check", [uint, uint]], unavailable: true },
+  ...variations.map((value) => ({
+    key: "unavailableOpenTally",
+    fields: [
+      "contest",
+      id,
+      value,
+      uint,
+      uint,
+      "0",
+      "1",
+      "dl",
+      "open",
+      [id],
+      ["tw-rows"],
+      [],
+      ["plurality", []],
+      [],
+    ] as Pattern[],
+    unavailable: true as const,
+  })),
   ...["mismatch-threshold", "minimum-group-size"].map((key) => ({
     key,
     fields: [key, uint] as Pattern[],
@@ -128,6 +161,10 @@ export function readRules(rows: unknown): RuleList {
       for (const form of forms) {
         const args: string[] = [];
         if (match(form.fields, row, args)) {
+          if (form.unavailable) {
+            known = false;
+            args.push(JSON.stringify(row));
+          }
           if (form.labels) args.push(...form.labels);
           return Object.freeze({ key: form.key, args: Object.freeze(args) });
         }

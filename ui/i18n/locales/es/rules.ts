@@ -2,6 +2,12 @@ export const es = {
   heading: "Reglas de esta elección",
   evidence:
     "Quien tenga el registro puede comprobar las firmas, las pruebas de las papeletas y el recuento. Cualquier persona puede guardar una copia de las papeletas cifradas y sus pruebas. El registro público muestra qué identificadores de votante se usaron para enviar papeletas y cuántas veces. La oficina guarda la correspondencia entre los identificadores y los nombres. Una firma oficial identifica a quien avaló el derecho a votar o una decisión. El acceso futuro al registro depende de que la oficina cumpla su compromiso.",
+  unavailableSecondDevice:
+    "La elección requiere un segundo dispositivo para comprobar que tu papeleta está en el registro. Esta aplicación no puede realizar esa comprobación. Esta aplicación no puede sellar una papeleta para esta elección. {a}",
+  unavailableCheckWindow:
+    "Dispondrías de {a} segundos tras la recepción para consultar el localizador, con un límite de descargas de {b}. Esta aplicación no ofrece ese servicio. Esta aplicación no puede sellar una papeleta para esta elección. {c}",
+  unavailableOpenTally:
+    "La elección requiere que se mezclen las papeletas y se publiquen las marcas de cada una. Una combinación poco frecuente podría ser reconocible. Esta aplicación no puede verificar ese recuento. Esta aplicación no puede sellar una papeleta para esta elección. {e}",
   unknown: "Esta aplicación desconoce esta regla. Se ha detenido la votación. {a}",
   suite:
     "Las papeletas usan cifrado de grupo de 4096 bits y SHA-256. Si en el futuro alguien logra romper ese cifrado, podría leer las opciones marcadas en las papeletas que hoy se conservan.",
