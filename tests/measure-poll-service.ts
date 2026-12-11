@@ -136,6 +136,7 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
               assert(calls.intake === 8 && calls.witness === 8);
               process.send?.(mixed.finish());
             } else if (request === "report" && profile) process.send?.(profile.report());
+            else if (request === "admissionFaults" && slots) process.send?.(slots.diagnostic());
             else if (typeof request === "number" && slots) process.send?.(slots.report(request));
             else if (
               count &&

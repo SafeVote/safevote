@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { item } from "./helpers.ts";
 import type { Witness } from "../remote/format2/coordinator.ts";
 import { checkedPreparations, measurePreparations } from "./measure-poll-mixed.ts";
-import { pendingSlots } from "./measure-poll-slots.ts";
+import { admissionDiagnostic, pendingSlots } from "./measure-poll-slots.ts";
 import { AdmissionProfile } from "./measure-poll-profile.ts";
 import {
   countNewAdmissions,
@@ -208,6 +208,7 @@ for (const wave of [
   [pending, stale],
   [won, won],
   [won, { ...stale, status: 503 }],
+  [won, { ...stale, status: 500, text: '{"error":"service-failed"}' }],
   [won, { ...pending, text: '{"error":"outside-window"}' }],
   [won, { ...stale, text: '{"error":"stale-head","extra":true}' }],
   [won, { ...pending, text: pending.text + " " }],
@@ -414,6 +415,26 @@ function expectedStages(count: number, other: number) {
     }),
     /aborted/,
   );
+  for (const error of [
+    Error("recording-pending"),
+    Error("stale-head"),
+    Error("ballot.signature"),
+    Error("custody-mismatch"),
+    Error("witness-signer-unresolved"),
+    Object.assign(Error("private detail"), { code: "40001" }),
+    Object.assign(Error("private path"), { code: "private code" }),
+  ]) {
+    await assert.rejects(
+      aborted.cast(() => Promise.reject(error)),
+      (e) => e === error,
+    );
+  }
+  const counts = aborted.diagnostic();
+  assert.equal(
+    admissionDiagnostic({ ...counts, extra: "private" }),
+    'Scheduled admission totals {"reserved":1,"custody-mismatch":1,"witness-signer-unresolved":1,"other":2,"serialization":1}',
+  );
+  assert.throws(() => admissionDiagnostic({ ...counts, other: "private" }), /Invalid counters/);
   assert(!spawnEvent.hasSubscribers);
   for (const bad of ["reserve", "acknowledge"] as const) {
     const broken = pendingSlots(2);

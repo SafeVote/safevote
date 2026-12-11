@@ -26,6 +26,7 @@ import { boundedJson, voterTransport } from "../ui/format2-voter/transport.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 import { pollInterval, prepareLoadGroup } from "./poll-container.ts";
 import { checkedPreparations } from "./measure-poll-mixed.ts";
+import { admissionDiagnostic } from "./measure-poll-slots.ts";
 import { checkedStorage } from "./measure-poll-storage.ts";
 import type { LoadFixture } from "./measure-poll-service.ts";
 
@@ -272,6 +273,7 @@ const phases = [
 ] as const;
 type Phase = (typeof phases)[number];
 interface Sampling {
+  admissionFaults?: () => Promise<unknown>;
   storageFrom?: number;
   mixed: boolean;
   mark?: (phase: Phase) => Promise<void>;
@@ -838,7 +840,16 @@ async function growing(
   sampling.mixed = true;
   const start = performance.now();
   const schedule = intervalMs
-    ? await fixedRate(start, count, 1000 / intervalMs, 3, offer)
+    ? await fixedRate(start, count, 1000 / intervalMs, 3, offer).catch(async (error: unknown) => {
+        // All offers have settled. Keep the original failure even if the
+        // supervisor exited before we could read its aggregate counters.
+        try {
+          console.error(admissionDiagnostic(await sampling.admissionFaults?.()));
+        } catch {
+          console.error("Scheduled admission totals unavailable");
+        }
+        throw error;
+      })
     : undefined;
   const verifyStart = performance.now();
   const scheduled = receipts.length;
@@ -1113,9 +1124,19 @@ export async function measurePoll(
     const idle = await memory(fixture.pid, postgres?.pid, !fresh);
     // Only one request is outstanding at a time, outside every timed interval.
     async function diagnostic(
-      kind: "memory" | "report" | "beginMixed" | "finishMixed" | number | { storageFrom: number },
+      kind:
+        | "memory"
+        | "admissionFaults"
+        | "report"
+        | "beginMixed"
+        | "finishMixed"
+        | number
+        | { storageFrom: number },
     ) {
-      const reply = new Promise<unknown>((resolve) => child.once("message", resolve));
+      if (!child.connected) throw Error("Missing poll diagnostic");
+      const reply = once(child, "message", {
+        ...(kind === "admissionFaults" && { signal: AbortSignal.timeout(5000) }),
+      }).then(([message]) => message as unknown);
       child.send(kind);
       return Promise.race([
         reply,
@@ -1127,6 +1148,8 @@ export async function measurePoll(
     const highWater = memoryEnabled ? supervisorMemory(() => diagnostic("memory")) : undefined;
     await highWater?.mark("ready");
     const sampling: Sampling = { mixed: false, ...(highWater && { mark: highWater.mark }) };
+    if (fresh && workload.intervalMs)
+      sampling.admissionFaults = () => diagnostic("admissionFaults");
     const mixed: MixedSample | undefined =
       fresh && workload.mixed
         ? {
