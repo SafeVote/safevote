@@ -1,7 +1,8 @@
 import SafeVote.Format2.DraftChoices
 
-/-! Development-only native benchmark of named choice mapping.
-    Run `make signed-ballot-test drivers=BenchmarkChoiceNames`.
+/-! Development-only benchmark of named choice mapping.
+    Native: `make signed-ballot-test drivers=BenchmarkChoiceNames`.
+    Wasm: `python3 -IB wasm/build.py --benchmark-choices --fetch`.
 
     Times include checking the complete output. They exclude generating
     names, parsing, checking the election and sealing. Synthetic inputs only.
@@ -43,7 +44,7 @@ private def timeCalls (cases : Array Sample) (calls : Nat) : IO Nat := do
   let elapsed := (← IO.monoNanosNow) - start
   return (elapsed + calls / 2) / calls
 
-private def comparePositions (n k width : Nat) : IO Unit := do
+private def comparePositions (n k width : Nat) : IO String := do
   let inputs (last : Bool) : IO (Array Sample) := do
     return #[← sample n k width last, ← sample n k width last]
   let early ← inputs false
@@ -60,16 +61,20 @@ private def comparePositions (n k width : Nat) : IO Unit := do
     else
       right := (← timeCalls late calls) :: right
       left := (← timeCalls early calls) :: left
-  let report (order : String) (times : List Nat) : IO Unit := do
+  let report (order : String) (times : List Nat) : IO String := do
     let [lo, _, mid, _, hi] := times.mergeSort | throw (IO.userError "missing sample")
-    IO.println s!"{n},{k},{width},{order},{calls},{lo},{mid},{hi}"
-  report "first" left
-  report "last" right
+    return s!"{n},{k},{width},{order},{calls},{lo},{mid},{hi}"
+  return (← report "first" left) ++ "\n" ++ (← report "last" right)
 
-def main : IO Unit := do
-  IO.println "options,selected,name_bytes,order,calls_per_sample,min_ns,median_ns,max_ns"
+@[export sv_choice_benchmark]
+def benchmarkChoiceNames : IO String := do
+  let mut csv := "options,selected,name_bytes,order,calls_per_sample,min_ns,median_ns,max_ns"
   -- First k in ascending order vs last k in descending order. At full
   -- approval the two input orders produce exactly the same mark vector.
   for (n,k,width) in [(2,1,2), (12,3,12), (64,8,12), (1024,1,64),
                        (1024,512,64), (1024,1024,64)] do
-    comparePositions n k width
+    csv := csv ++ "\n" ++ (← comparePositions n k width)
+  return csv
+
+def main : IO Unit := do
+  IO.println (← benchmarkChoiceNames)

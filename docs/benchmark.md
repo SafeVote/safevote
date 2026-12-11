@@ -151,3 +151,30 @@ the unrolled code computes the same result as the 65-step loop. The
 [compiled Wasm inspection](measurements/named-choices.md) records the
 instructions separately. These native measurements cannot establish
 browser performance or constant-time execution.
+
+### Replay the mapping benchmark in Wasm
+
+Run `python3 -IB wasm/build.py --benchmark-choices --fetch` to compile the
+same Lean driver into a temporary reactor. With the pinned inputs already
+available, omit `--fetch`. Node supplies a WASI monotonic clock. The driver
+checks each mark vector, then prints CSV. The builder discards the reactor.
+The [browser workflow](../.github/workflows/wasm.yml) checks that the
+installed modules and notices keep their original digests.
+
+On the same host, Node 24.24.0 (V8 13.6) ran the loop and the unrolled
+version in four fresh processes in the order loop, unrolled, unrolled,
+loop. These ranges cover four medians per implementation across both
+selection orders. Apply the same benchmark driver to both revisions when
+repeating the comparison.
+
+| Options × selections | Fixed-width loop | Unrolled comparison |
+| --- | ---: | ---: |
+| 12 × 3 | 5.69–8.74 µs | 3.62–4.07 µs |
+| 64 × 8 | 53.39–65.80 µs | 23.43–24.26 µs |
+| 1,024 × 1 | 210–270 µs | 144–157 µs |
+| 1,024 × 512 | 39.92–48.55 ms | 10.06–10.63 ms |
+| 1,024 × 1,024 | 79.98–95.87 ms | 21.68–22.80 ms |
+
+The workload isolates mapping in local V8. Use the [private device
+page](../wasm/README.md#time-a-private-test-ballot-on-a-phone) to measure
+a complete ballot on a phone.

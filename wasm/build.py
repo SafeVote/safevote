@@ -125,7 +125,8 @@ def sdk_path(fetch):
 def dependencies(stdlib, adapters):
     # Follow generated initialization calls. Only the reachable C modules enter
     # the link. Project symbols carry the package prefix emitted by Lake.
-    files = {}
+    # Lean also emits a call to its own initializer for adapters defining main.
+    files = {path.stem: path for path in adapters}
     for base, prefix in [(stdlib, ""), (IR, "safevote_")]:
         for path in base.rglob("*.c"):
             key = "_".join(path.relative_to(base).with_suffix("").parts)
@@ -239,9 +240,9 @@ def notices(lean, vir, dist):
 
 def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False, measure_only=False,
           benchmark=False, profile_tally=False, tally_ballots=None, keep_link_map=False):
-    if (kind not in ("draft", "format2", "cbor") or (measure_only and not compare)
+    if (kind not in ("draft", "format2", "cbor", "choices") or (measure_only and not compare)
             or (compare and benchmark) or ((compare or benchmark) and not hacl)
-            or bool(hacl) != (kind != "cbor" and not profile_tally)):
+            or bool(hacl) != (kind not in ("cbor", "choices") and not profile_tally)):
         raise SystemExit("Invalid reactor configuration")
     if (profile_tally and kind != "format2") or (tally_ballots and not profile_tally):
         raise SystemExit("Tally profiling requires the Format 2 verifier")
@@ -252,7 +253,12 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
             notice = BUILD / name
             if not notice.is_file() or notice.read_bytes() != content:
                 raise SystemExit(f"Installed browser notice mismatch: {name}")
-    if kind == "draft":
+    source_dir = "wasm"
+    if kind == "choices":
+        run("lake", "build", "SafeVote.Format2.DraftChoices")
+        module, driver, source_dir = "BenchmarkChoiceNames", "benchmark-choices.c", "tests"
+        target, exports = work / "choices.wasm", []
+    elif kind == "draft":
         run("lake", "build", "SafeVote.Format2.PrivateDraft")
         module, driver = "BrowserDraft", "draft.c"
         target, exports = work / "draft.wasm", ["draft_present", "draft_refresh", "draft_reissue", "draft_begin", "draft_select", "draft_finish", "draft_cancel", "draft_size"]
@@ -270,7 +276,7 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
     elif profile_tally:
         run("lake", "build", "safevote")
     adapter = work / (module + ".c")
-    run("lake", "env", "lean", "-R", "wasm", "-c", adapter, Path("wasm") / f"{module}.lean")
+    run("lake", "env", "lean", "-R", source_dir, "-c", adapter, Path(source_dir) / f"{module}.lean")
 
     inc = work / "include"
     (inc / "lean").mkdir(parents=True)
@@ -370,6 +376,9 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
             raise SystemExit(f"Unexpected byte exponent adapter in {kind}: {name}")
         if (name in symbols) != (not use_hacl and kind == "draft"):
             raise SystemExit(f"Unexpected natural-number exponent fallback in {kind}: {name}")
+    if kind == "choices":
+        run("node", "wasm/benchmark-choices.ts", target)
+        return
     if profile_tally:
         # Function names are for local sampling only. Never install this module.
         if tally_ballots:
@@ -452,6 +461,8 @@ def main():
     for name in ("draft", "format2"):
         reactor.add_argument(f"--benchmark-hacl-{name}", type=Path, metavar="ARCHIVE",
                              help=f"check the disposable HACL* {name} module in both browsers")
+    reactor.add_argument("--benchmark-choices", action="store_true",
+                         help="time the Lean named-choice benchmark in disposable local V8 Wasm")
     reactor.add_argument("--profile-tally", action="store_true",
                          help="sample the signed synthetic SVT1 recount in local V8 and discard the module")
     parser.add_argument("--tally-ballots", type=int, metavar="N", action="append",
@@ -459,7 +470,8 @@ def main():
     args = parser.parse_args()
     compare = args.hacl_web or args.measure_hacl_pairs
     benchmark = args.benchmark_hacl_draft or args.benchmark_hacl_format2
-    if args.keep_link_map and (compare or benchmark or args.test_cbor or args.profile_tally):
+    portable_probe = args.test_cbor or args.profile_tally or args.benchmark_choices
+    if args.keep_link_map and (compare or benchmark or portable_probe):
         parser.error("--keep-link-map requires an installed draft or Format 2 build")
     if args.measure_hacl_pairs:
         os.environ.setdefault("SV_HACL_PAIRS", "4")
@@ -477,7 +489,7 @@ def main():
     # Parallel make targets share downloads, never partially populated inputs.
     with (DEPS / ".fetch.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        archive = None if args.test_cbor or args.profile_tally else benchmark or hacl_archive(args.fetch)
+        archive = None if portable_probe else benchmark or hacl_archive(args.fetch)
         lean = checkout("lean4", LEAN, "LEAN4_SRC", args.fetch)
         vir = checkout("lean-vir", VIR, "LEAN_VIR_SRC", args.fetch)
         sdk = sdk_path(args.fetch)
@@ -490,6 +502,8 @@ def main():
                 raise SystemExit("Run make wasm to build both HACL* reactors")
     elif args.draft or args.benchmark_hacl_draft:
         kinds = ("draft",)
+    elif args.benchmark_choices:
+        kinds = ("choices",)
     elif args.test_cbor:
         kinds = ("cbor",)
     else:

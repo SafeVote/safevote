@@ -159,7 +159,15 @@ The page measures elapsed time only. Use platform tools for process memory.
 `make wasm-draft-device-test` runs [offline tests](test-draft-device.ts)
 at 320 CSS pixels in both desktop engines. They check cancellation,
 retry, clearing on page exit, freeze and worker failure, and the absence of calls
-to storage or camera APIs. This cannot establish phone performance.
+to storage or camera APIs. One run sends a test signal at the call to
+`draft_finish` after filling Wasm memory. The test clicks Cancel, checks
+that the page clears and the host requests termination, then finishes the
+same ballot with two fresh workers. The reported interval ends when
+`terminate()` returns. Actual shutdown, erasure and phone timing require
+separate measurements.
+
+For the isolated cost of [mapping option names](../docs/benchmark.md#replay-the-mapping-benchmark-in-wasm),
+run `python3 -IB wasm/build.py --benchmark-choices --fetch`.
 
 ## Build
 

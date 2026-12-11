@@ -10,7 +10,36 @@ import { fieldsOf, parse } from "../tests/helpers.ts";
 declare global {
   interface Window {
     draftProbe: { started: number; stopped: number; forbidden: number };
+    interruptFinish?: { linearBytes: number; cancelToTerminateMs: number };
   }
+}
+
+// Prefix just the interrupted run's worker source. Signal at the actual
+// Wasm call boundary, after the review matched and the finish arguments
+// reached linear memory. Never send a pointer, input or result to the probe.
+function observeFinish(): void {
+  const post: (message: object) => void = self.postMessage.bind(self);
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- Serialized into the worker.
+  const callable = (f: unknown): f is (...args: number[]) => unknown => typeof f === "function";
+  const instantiate = WebAssembly.instantiate;
+  Object.defineProperty(WebAssembly, "instantiate", {
+    value: async (module: WebAssembly.Module, imports: WebAssembly.Imports) => {
+      const { exports } = await instantiate(module, imports);
+      const finish = exports["draft_finish"];
+      const memory = exports["memory"];
+      if (!callable(finish) || !(memory instanceof WebAssembly.Memory))
+        throw Error("missing-draft");
+      return {
+        exports: {
+          ...exports,
+          draft_finish(...args: number[]) {
+            post({ finishLinearBytes: memory.buffer.byteLength });
+            return finish(...args);
+          },
+        },
+      };
+    },
+  });
 }
 
 const file = pathToFileURL("build/device/draft.html").href;
@@ -29,7 +58,7 @@ try {
   page.on("console", () => unexpected++);
   page.on("pageerror", () => unexpected++);
   page.on("websocket", () => unexpected++);
-  await page.addInitScript(() => {
+  await page.addInitScript((observe) => {
     const probe = { started: 0, stopped: 0, forbidden: 0 };
     window.draftProbe = probe;
     // Detect attempted use even if permission would be denied or a write
@@ -47,17 +76,35 @@ try {
         Object.defineProperty(target, key, { get: deny, set: deny });
       }
     }
+    const create = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (blob) =>
+      window.interruptFinish && blob instanceof Blob && blob.type === "text/javascript"
+        ? create(new Blob(["(", observe, ")();\n", blob], { type: blob.type }))
+        : create(blob);
     globalThis.Worker = class extends Worker {
+      private stoppedAt = -1;
       constructor(url: URL | string, options?: WorkerOptions) {
         super(url, options);
         probe.started++;
+        const sample = window.interruptFinish;
+        if (!sample) return;
+        this.addEventListener("message", (event: MessageEvent<{ finishLinearBytes?: number }>) => {
+          const bytes = event.data?.finishLinearBytes;
+          if (!bytes) return;
+          event.stopImmediatePropagation();
+          const start = performance.now();
+          document.querySelector<HTMLButtonElement>("#cancel")?.click();
+          sample.linearBytes = bytes;
+          sample.cancelToTerminateMs = this.stoppedAt - start;
+        });
       }
       override terminate() {
         probe.stopped++;
         super.terminate();
+        this.stoppedAt = performance.now();
       }
     };
-  });
+  }, observeFinish.toString());
   await page.goto(file);
   const run = page.locator("#run");
   const repeat = page.locator("#repeat");
@@ -122,9 +169,38 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
   await state("cancelled");
 
+  // A visible phase or worker constructor alone does not show that a
+  // reactor got as far as finishing. Cancel on its signal, before a reply.
+  const baseline = await page.evaluate(() => {
+    window.interruptFinish = { linearBytes: 0, cancelToTerminateMs: -1 };
+    return window.draftProbe.started;
+  });
+  await run.click();
+  await page
+    .locator("output:is([data-state=cancelled],[data-state=failed],[data-state=passed])")
+    .waitFor({ timeout: 1_210_000 });
+  await state("cancelled");
+  const interrupted = await page.evaluate(() => {
+    const sample = window.interruptFinish;
+    delete window.interruptFinish;
+    return sample;
+  });
+  assert(interrupted && interrupted.linearBytes > 0 && interrupted.cancelToTerminateMs >= 0);
+  assert.deepEqual(await page.evaluate(() => window.draftProbe), {
+    started: baseline + 2,
+    stopped: baseline + 2,
+    forbidden: 0,
+  });
+
+  // The retry uses two fresh workers with their original sources.
   await run.click();
   for (const phase of phases) await state(phase);
   await state("passed");
+  assert.deepEqual(await page.evaluate(() => window.draftProbe), {
+    started: baseline + 4,
+    stopped: baseline + 4,
+    forbidden: 0,
+  });
   await page.locator("summary").click();
   assert(await report.isVisible());
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -234,6 +310,7 @@ try {
   console.log(
     chosenEngine(),
     "offline draft cancellation, exact retry and three-trial measurements passed",
+    interrupted,
   );
 } finally {
   await browser.close();

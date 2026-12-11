@@ -22,6 +22,7 @@ on:
       - SafeVote.lean
       - SafeVote/**
       - wasm/**
+      - tests/BenchmarkChoiceNames.lean
       # Inputs to the served and offline bundles and the developer rehearsal.
       - scripts/build-current-web.ts
       - scripts/build-organizer-review.ts
@@ -117,6 +118,7 @@ jobs:
         run: |
           sha256sum build/wasm/{format2.wasm,draft.wasm,HACL-LICENSE,KaRaMeL-NOTICE} > "$RUNNER_TEMP/installed.sha256"
           make wasm-hacl
+          python3 -IB wasm/build.py --benchmark-choices
           sha256sum --check "$RUNNER_TEMP/installed.sha256"
       - name: Check the Format 2 encoding and log corpora in both offline engines
         run: python3 wasm/build.py --test-cbor
