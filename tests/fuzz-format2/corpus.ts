@@ -2,11 +2,19 @@
 // Only trusted fixtures supply frame offsets and signed expectations.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { districtsFixture } from "../districts-fixture.ts";
 import { rngFor } from "../fuzz/prng.ts";
 import { fieldsOf, item, itemsOf, parse, textOf } from "../helpers.ts";
 import { decode } from "../reference/cbor.ts";
-import { LogError, printNote, readCheckpoint, readNote, sha256 } from "../reference/log.ts";
+import {
+  LogError,
+  printNote,
+  readCheckpoint,
+  readNote,
+  sha256,
+  treeHash,
+} from "../reference/log.ts";
 import { tallyFixture } from "../tally-fixture.ts";
 
 interface Pins {
@@ -23,6 +31,7 @@ interface Ballot {
 // Keep these separate from predictions of a single first diagnostic.
 interface Alternatives {
   oneOf: readonly string[];
+  profileFirst: string;
 }
 export interface Trial extends Pins {
   bytes: Buffer;
@@ -102,6 +111,7 @@ const valid = controls.slice();
 // ballot's part count, preserving the distinction between entries and bodies.
 function layout(bytes: Buffer) {
   let cursor = 32;
+  const lengths: number[] = [];
   function word() {
     const n = bytes.readUInt32BE(cursor);
     cursor += 4;
@@ -109,6 +119,7 @@ function layout(bytes: Buffer) {
   }
   function frame() {
     const start = cursor;
+    lengths.push(start);
     const n = word();
     cursor += n;
     assert(cursor <= bytes.length);
@@ -130,7 +141,7 @@ function layout(bytes: Buffer) {
   const lifecycle = section(24, frame);
   const counts = section(28, () => ({ entry: frame(), body: frame() }));
   assert.equal(cursor, bytes.length);
-  return { opening, prefix, ceremony, roll, changes, ballots, lifecycle, counts };
+  return { opening, prefix, ceremony, roll, changes, ballots, lifecycle, counts, lengths };
 }
 
 function payload(bytes: Buffer, offset: number) {
@@ -342,11 +353,68 @@ function noteRefusal(original: Buffer, edited: Buffer): string {
 
 // For a random bit flip, classify the original byte by its containing
 // frame. A signed digest binds opaque bodies before their contents are
-// interpreted. Framing words and unclassified edits still require parity.
+// interpreted. Leave ambiguous edits without a preselected refusal.
 function bitRefusal(original: Buffer, edited: Buffer, offset: number): string {
-  const { opening, ceremony, roll, changes, ballots, lifecycle, counts } = layout(original);
-  const inside = (start: number) =>
-    start + 4 <= offset && offset < start + 4 + original.readUInt32BE(start);
+  const { opening, prefix, ceremony, roll, changes, ballots, lifecycle, counts, lengths } =
+    layout(original);
+  // Framing precedes all signatures. Use the *original* word boundary:
+  // a damaged length may move every subsequent field.
+  const wordAt = (start: number) => start <= offset && offset < start + 4;
+  const start = lengths.find(wordAt);
+  if (start !== undefined) {
+    const n = edited.readUInt32BE(start);
+    const entry = prefix.includes(start) || counts.some((c) => c.entry === start);
+    const large =
+      start === opening[0] ||
+      start === opening[3] ||
+      counts.some((c) => c.body === start) ||
+      ballots.some((b) => b.parts.includes(start));
+    const limit = entry ? 65535 : large ? 16 * 1024 * 1024 : 1024 * 1024;
+    if (n > limit) return "limits.exceeded";
+    // Even charging every preceding byte, this cannot exhaust the shared
+    // payload budget. Otherwise a budget refusal may precede truncation.
+    if (start + 4 + n <= 4 * 1024 * 1024 && start + 4 + n > edited.length) return "invalid-wire";
+    return "";
+  }
+  for (const change of changes)
+    if (wordAt(change.body - 4) && edited.readUInt32BE(change.body - 4) >= prefix.length)
+      return "encoding.shape";
+  const inside = (at: number) => at + 4 <= offset && offset < at + 4 + original.readUInt32BE(at);
+  const entry = prefix.find(inside);
+  if (entry !== undefined) {
+    const decoded = decode({ depth: 16, size: 65535 }, payload(edited, entry));
+    if (!decoded.ok) return decoded.code;
+  }
+  const registration = roll.find((r) => inside(r.leaf));
+  if (registration) {
+    // §5.1. A change confined to the credential ID or registration
+    // commitment preserves every handle, unit, range and token. Check the
+    // resulting tree against the original authenticated roll head.
+    const limits = { depth: 16, size: 1024 * 1024 };
+    const before = decode(limits, payload(original, registration.leaf));
+    const after = decode(limits, payload(edited, registration.leaf));
+    assert(before.ok);
+    if (!after.ok || !Array.isArray(after.value)) return "";
+    const fields = itemsOf(after.value);
+    const prior = itemsOf(before.value);
+    const changedDigest = [1, 5].some((i) => {
+      const digest = fields[i];
+      return (
+        digest instanceof Uint8Array &&
+        digest.length === 32 &&
+        isDeepStrictEqual(prior.with(i, digest), fields)
+      );
+    });
+    if (!changedDigest) return "";
+    const head = decode(limits, payload(original, item(opening, 3)));
+    assert(head.ok);
+    const root = itemsOf(head.value)[1];
+    assert(root instanceof Uint8Array);
+    const hashRoll = (packet: Buffer) => treeHash(roll.map((r) => payload(packet, r.leaf)));
+    assert(Buffer.from(root).equals(hashRoll(original)));
+    assert(!Buffer.from(root).equals(hashRoll(edited)));
+    return "roll.root";
+  }
   const note = [item(opening, 1), item(opening, 4)].find(inside);
   if (note !== undefined) return noteRefusal(payload(original, note), payload(edited, note));
   if (ballots.some((b) => b.parts.some(inside))) return "ballot.part";
@@ -417,7 +485,17 @@ function copiedEntry(packet: Buffer, to: number): Pick<Trial, "expected" | "prof
       oneOf.push("encoding.shape");
       if (row.kind.startsWith("ceremony-")) oneOf.push("lock.order");
     }
-    return { expected: { oneOf } };
+    // Separately pin the local profile, independent of which seed made
+    // this edit. Ceremony slots and late ceremonies are checked before
+    // the prefix scan. At a given position the repeated ID is checked
+    // before the attachment. A mismatch at an earlier position wins.
+    const duplicate = rows.findLastIndex((r) => r.id === row.id);
+    let profileFirst = row.kind === "roll-amend" ? "row.missing" : "encoding.shape";
+    if (to < lock) profileFirst = "row.unknown-critical";
+    else if (row.kind.startsWith("ceremony-")) profileFirst = "lock.order";
+    else if (duplicate === to) profileFirst = "row.duplicate";
+    assert(oneOf.includes(profileFirst));
+    return { expected: { oneOf, profileFirst } };
   }
 
   if (to < lock) {

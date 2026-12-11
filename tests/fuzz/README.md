@@ -29,9 +29,9 @@ The campaign reports two kinds of **profile priority** checks separately. The [g
 
 ### Which fault should the verifier report first?
 
-Eight edits repeat an ID and disturb a credential replacement at position 8. The test independently decodes each changed prefix and checks which entries have a matching [attachment position](../../docs/spec/tally-wire.md#byte-layout). It requires both builds to agree on a code from the resulting set of faults.
+Eight edits repeat an ID and disturb a credential replacement at position 8. The test independently decodes each changed prefix and checks which entries have a matching [attachment position](../../docs/spec/tally-wire.md#byte-layout). It checks that the refusal belongs to the resulting set of faults. Separately, it requires the exact first code under the local SVT1 profile. The table counts each such case once under **Multiple faults**.
 
-These are the **observed** results. Each pair gives the seed and case number, so `2/141` means `--seed 2 --case 141`.
+The local profile checks ceremony slots and lock order first. It then scans the prefix in order, checking for an earlier occurrence of the ID before checking the attachment at each position. Each pair gives the seed and case number, so `2/141` means `--seed 2 --case 141`.
 
 | Seed/case | Change and competing faults | First refusal in both builds |
 | --- | --- | --- |
@@ -39,12 +39,16 @@ These are the **observed** results. Each pair gives the seed and case number, so
 | 2/141 | Copy the amendment to position 7. Both entries name the same body digest, but only position 8 has an attachment. | The [prefix scan](../../SafeVote/Format2/RollPrefix.lean) reports `row.missing` at 7 before it sees the duplicate at 8. |
 | 1/175, 1/294, 3/226 | Copy a ceremony final to position 8. It repeats an ID after the lock and leaves the replacement attachment on a different kind of entry. | The [lock check](../../SafeVote/Format2/LockedLog.lean) reports `lock.order` before the prefix scan. |
 
-An exact independent prediction needs two decisions.
+For a tie at position 8, compare `5/124` (an earlier ballot copied to 8, `row.duplicate`) with `8/192` (a later entry copied to 8, `encoding.shape` before the repeated ID). These regression checks pin local behavior. An exact prediction from the draft alone still needs two decisions.
 
 1. Specify how [step 1](../../docs/spec/12-verification.md#122-verification-steps-and-the-claim-each-establishes) orders ID and attachment checks. Should a missing attachment at an earlier position win over a duplicate ID later in the log? Which code applies to an in-range attachment on a different entry type? The [isolated projection test](../RollAmendment.lean) expects `encoding.shape` for that attachment.
 2. Decide how the local SVT1 reader fits the draft’s step order. The draft checks duplicates during decoding and lock order at step 6. Its [registry](../../docs/spec/12-verification.md#121-refusal-code-registry) assigns `row.unknown-critical` to an unrecognised type or version. Here the reader recognises `roll-amend` but encounters it in a ceremony slot. Specify whether these slot and lock checks may precede decoding faults, and which code applies to a known type in the wrong slot.
 
-Other seeds can still generate agreement-only cases, for example a bit flip outside a classified frame payload.
+### Other bit flips
+
+A damaged length can move every later frame. The test uses the original word boundary and the [field limits](../../docs/spec/tally-wire.md#local-bounds-and-verification) to predict an oversized entry (`5/187`) or a truncated frame within budget (`763/170`). An out-of-range replacement position gives `encoding.shape` (`15708/102`). The independent CBOR reader detects malformed prefix entries such as `392/187` and `591/136`.
+
+When only a registration commitment or credential ID changes, the test rehashes the [roll leaves](../../docs/spec/05-roll-credentials.md#51-the-roll) and compares both trees with the original head (`32/272`, `roll.root`). Other edits, such as an in-bounds length that changes later field boundaries, can still require agreement only.
 
 The Wasm test here runs in Node. [`make wasm-test`](../../wasm/README.md#try-it) runs 300 cases and separately exercises the browser workers in Chromium and WebKit.
 

@@ -113,6 +113,7 @@ function check(verifier: Format2, t: Trial) {
         t.expected.oneOf.includes(line.slice("refuse ".length)),
         line + " does not match any demonstrated fault: " + t.expected.oneOf.join(", "),
       );
+      assert.equal(line, "refuse " + t.expected.profileFirst, "local SVT1 fault priority");
     } else if (t.expected) assert.equal(line, "refuse " + t.expected);
     return line;
   }
