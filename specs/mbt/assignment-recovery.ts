@@ -2,9 +2,19 @@
 // An older approval journal stands in for a lagging host. Replaying its missing writes
 // models copyCurrent, not a recovery procedure. restartTest also closes the
 // original binding and withholds each of two required files in turn.
+// assignmentSigner instead keeps the role records current across a restart
+// with or without the original pending admission signer's file.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +22,7 @@ import { createTestAuthorities } from "../../remote/format2/authorities.ts";
 import { freshTestProposal, openTestRoll } from "../../remote/format2/enrollment.ts";
 import { electionService } from "../../remote/format2/service.ts";
 import { provisionTestElection } from "../../remote/format2/setup.ts";
+import { openSqliteCustody } from "../../remote/format2/sqlite-custody.ts";
 import { openAccessCheckpoint } from "../../remote/organizer/access-checkpoint.ts";
 import { openApprovalStore, type PollBinding } from "../../remote/organizer/approval-store.ts";
 import { assignedManagement } from "../../remote/organizer/assignments.ts";
@@ -24,7 +35,7 @@ import { openPollRecording } from "../../scripts/dev/poll-recording.ts";
 import { sqlitePollBackend } from "../../scripts/dev/sqlite-poll.ts";
 import { fieldsOf, item, itemsOf, parse } from "../../tests/helpers.ts";
 
-function trace(dir: string, scenario: string) {
+function trace(dir: string, scenario: string, signer: boolean) {
   const specs = fileURLToPath(new URL("..", import.meta.url));
   const path = join(dir, scenario + ".itf.json");
   execFileSync(
@@ -36,7 +47,7 @@ function trace(dir: string, scenario: string) {
       "--backend",
       "typescript",
       "--main",
-      "assignmentRecovery",
+      signer ? "assignmentSigner" : "assignmentRecovery",
       "--match",
       "^" + scenario + "$",
       "--out-itf",
@@ -44,9 +55,10 @@ function trace(dir: string, scenario: string) {
     ],
     { cwd: specs, timeout: 30000 },
   );
-  return itemsOf(fieldsOf(parse(readFileSync(path, "utf8")))["states"]).map((state) =>
-    fieldsOf(fieldsOf(state)["s"]),
-  );
+  return itemsOf(fieldsOf(parse(readFileSync(path, "utf8")))["states"]).map((entry) => {
+    const state = fieldsOf(entry);
+    return { roles: fieldsOf(state["s"]), saved: state["saved"] };
+  });
 }
 
 const accounts = ["A", "B", "C", "D"] as const;
@@ -110,15 +122,24 @@ async function forbidden(): Promise<never> {
   assert.fail("a stale grant reached the election");
 }
 
-function unavailable(): never {
-  throw Error("unexpected new signature or timestamp");
-}
-
 // Interrupt the original supervisor after both replies were saved but before
 // the recorder received the note. Reopening must find that signer's file.
-async function interrupted(folder: string) {
+async function interrupted(source: string) {
   const { pins, history, votingKeyDigest, canvassKeyDigest, checkpointKeys } = election;
-  function open(restart: boolean) {
+  let calls = 0;
+  function unavailable(): never {
+    calls++;
+    throw Error("unexpected new signature or timestamp");
+  }
+  function custody(folder: string) {
+    const authority = openSqliteCustody(join(folder, "reservation.sqlite"), pins);
+    try {
+      return authority.snapshot();
+    } finally {
+      authority.close();
+    }
+  }
+  function open(folder: string, restart: boolean) {
     const keys = restart
       ? {
           ...checkpointKeys,
@@ -138,7 +159,7 @@ async function interrupted(folder: string) {
       keys,
     );
   }
-  const original = await open(false);
+  const original = await open(source, false);
   try {
     const head = await original.store.head();
     let note: Uint8Array | undefined;
@@ -150,11 +171,29 @@ async function interrupted(folder: string) {
       /reply-lost/,
     );
     assert(note);
-    return {
-      signer: join(folder, "admission-" + head.size + "-signer.sqlite"),
-      reopen: () => open(true),
-      head,
-      note,
+    const anchor = custody(source);
+    assert.equal(anchor.signer?.revision, 5);
+    assert.equal(anchor.winner, null);
+    assert.deepEqual(anchor.pending, {
+      position: head.size,
+      payload: poll.body,
+      credential: poll.credential,
+    });
+    // Each scenario receives a private copy after all handles close. Start
+    // both controls with exactly the same reservation, signatures and clock.
+    return (folder: string) => {
+      cpSync(source, folder, { recursive: true, force: false, errorOnExist: true });
+      return {
+        unchanged() {
+          assert.deepEqual(custody(folder), anchor);
+          assert.equal(calls, 0);
+        },
+        calls: () => calls,
+        signer: join(folder, "admission-" + head.size + "-signer.sqlite"),
+        reopen: () => open(folder, true),
+        head,
+        note,
+      };
     };
   } finally {
     original.close();
@@ -172,13 +211,27 @@ async function withhold(path: string, attempt: () => Promise<unknown>, message: 
   }
 }
 
-async function replay(dir: string, scenario: string) {
-  const states = trace(dir, scenario);
+async function replay(
+  dir: string,
+  scenario: string,
+  snapshot: Awaited<ReturnType<typeof interrupted>>,
+) {
+  const signer = scenario.startsWith("signer");
+  const states = trace(dir, scenario, signer);
   const path = join(dir, scenario);
+  const pending = signer ? snapshot(path + ".recording") : undefined;
   let disk = journal(path + ".disk", path + ".backup");
   let writer = journal(path + ".journal");
-  let checkpoint = openAccessCheckpoint(path + ".access", true);
+  const separate = path + ".withdrawal";
+  let checkpoint = openAccessCheckpoint(
+    path + ".access",
+    true,
+    signer ? { path: separate } : undefined,
+  );
   checkpoint.initialize(poll);
+  const id = checkpoint.withdrawalId;
+  assert(!signer || id);
+  const protection = id ? { path: separate, id } : undefined;
   const initial = disk.snapshot(poll);
   const updates = pollAccess(checkpoint);
   const writes: { prior: Succession; role: Role; next: string | null }[] = [];
@@ -223,7 +276,8 @@ async function replay(dir: string, scenario: string) {
     };
   }
   function check(opened = false, admitted = false, original: PollBinding | null = poll) {
-    const state = item(states, index++);
+    const { roles: state, saved } = item(states, index++);
+    if (pending) assert.equal(existsSync(pending.signer), saved);
     const authority = checkpoint.snapshot(poll);
     assert.deepEqual(writer.snapshot(poll), authority);
     const roles = ["registrar", "operator"] as const;
@@ -316,7 +370,7 @@ async function replay(dir: string, scenario: string) {
     host++;
     disk.close();
     checkpoint.close();
-    checkpoint = openAccessCheckpoint(path + ".access", false);
+    checkpoint = openAccessCheckpoint(path + ".access", false, protection);
     access = pollAccess(checkpoint);
   }
   async function swapped() {
@@ -354,13 +408,27 @@ async function replay(dir: string, scenario: string) {
   }
   async function restart() {
     assert(binding);
+    const original = binding;
     const grant = await issue("registrar", "A");
     assert(grant?.role === "registrar");
-    // A retained registrar grant cannot invoke the operator's method.
-    assert(!("finish" in grant.port));
-    check();
-    const saved = await interrupted(mkdtempSync(join(dir, "poll-")));
+    const saved = pending ?? snapshot(path + ".recording");
+    if (pending) {
+      revoke("registrar");
+      assign("registrar", "C");
+    } else {
+      // A retained registrar grant cannot invoke the operator's method.
+      assert(!("finish" in grant.port));
+      check();
+    }
     await restartDirectory();
+    if (pending) {
+      // The supervisor restarts with the complete current journal. A role
+      // mismatch must not be the reason that the recording fails to open.
+      writer.close();
+      copyFileSync(path + ".journal", path + ".disk");
+      writer = openApprovalStore(path + ".journal", false);
+      if (scenario !== "signerRetainedTest") rmSync(saved.signer);
+    }
     disk = openApprovalStore(path + ".disk", false);
     check();
 
@@ -368,7 +436,7 @@ async function replay(dir: string, scenario: string) {
     // An unavailable checkpoint must stop even with unchanged assignments.
     const accessPath = path + ".access";
     async function reconnect() {
-      const held = openAccessCheckpoint(accessPath, false);
+      const held = openAccessCheckpoint(accessPath, false, protection);
       let recording: Awaited<ReturnType<typeof saved.reopen>> | undefined;
       try {
         const live = bindPollAccess(pollAccess(held), disk, poll);
@@ -417,28 +485,62 @@ async function replay(dir: string, scenario: string) {
         throw error;
       }
     }
-    checkpoint.close();
-    try {
-      await withhold(accessPath, reconnect, /ENOENT/);
-    } finally {
-      checkpoint = openAccessCheckpoint(accessPath, false);
+    const before = { size: saved.head.size, root: saved.head.root };
+    if (!pending) {
+      checkpoint.close();
+      try {
+        await withhold(accessPath, reconnect, /ENOENT/);
+      } finally {
+        checkpoint = openAccessCheckpoint(accessPath, false, protection);
+      }
+      check();
+      await withhold(saved.signer, reconnect, /witness-signer-mismatch/);
+      check();
+    } else if (!existsSync(saved.signer)) {
+      async function stopped() {
+        const live = bindPollAccess(access, disk, poll);
+        assert.equal(live.registrar, reference("C"));
+        assert(live.active("registrar"));
+        await assert.rejects(reconnect(), /witness-signer-mismatch/);
+        assert(!existsSync(saved.signer));
+        saved.unchanged();
+      }
+      await stopped();
+      if (scenario === "signerRolesOnlyTest") {
+        // The production path just refused. Only the weaker, role-only
+        // binding can grant C the port. Its election callback is forbidden.
+        binding = bind();
+        check(true);
+        assert(await issue("registrar", "C"));
+      } else {
+        check();
+        await assert.rejects(grant.port.replace(before), /stale-head/);
+        check();
+        await stopped();
+        check();
+        assert.equal(binding, undefined);
+        assert.equal(
+          await original.grant({ issuer: poll.issuer, subject: "C" }, "replace", reference("C")),
+          undefined,
+        );
+        check();
+      }
+      saved.unchanged();
+      return;
     }
-    check();
-    await withhold(saved.signer, reconnect, /witness-signer-mismatch/);
-    check();
     const resumed = await reconnect();
     try {
       checkpoint.close();
       checkpoint = resumed.held;
       binding = resumed.ready;
       check(true);
-      const before = { size: saved.head.size, root: saved.head.root };
       await assert.rejects(grant.port.replace(before), /stale-head/);
       check();
-      const fresh = await issue("registrar", "A");
+      const fresh = await issue("registrar", pending ? "C" : "A");
       assert(fresh?.role === "registrar" && fresh.review);
       assert.deepEqual(await fresh.review.head(), before);
       assert.deepEqual(await fresh.port.replace(before), resumed.expected);
+      assert.equal(saved.calls(), 0);
     } finally {
       await resumed.ready.drain();
       resumed.recording.close();
@@ -461,7 +563,7 @@ async function replay(dir: string, scenario: string) {
       check();
       await issue("registrar", "A");
       await issue("registrar", "C");
-    } else if (scenario === "restartTest") {
+    } else if (scenario === "restartTest" || signer) {
       await restart();
     } else if (scenario === "sameSerialTest") {
       await swapped();
@@ -524,6 +626,7 @@ async function replay(dir: string, scenario: string) {
 
 const dir = mkdtempSync(join(tmpdir(), "sv-assignment-"));
 try {
+  const snapshot = await interrupted(mkdtempSync(join(dir, "original-")));
   for (const scenario of [
     "successionTest",
     "competingUpdatesTest",
@@ -532,8 +635,11 @@ try {
     "lostCopyTest",
     "rollbackTest",
     "retirementTest",
+    "signerLostTest",
+    "signerRetainedTest",
+    "signerRolesOnlyTest",
   ])
-    await replay(dir, scenario);
+    await replay(dir, scenario, snapshot);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

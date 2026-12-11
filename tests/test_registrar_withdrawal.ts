@@ -1,8 +1,8 @@
-// Only the disposable child intercepts COMMIT. Every recovery starts with
-// fresh handles and no memory of the last approved assignment.
+// Only the disposable child intercepts COMMIT. A fresh process retains the
+// authority ID separately. The running supervisor also retains a role floor.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,7 @@ import { bindPollAccess } from "../remote/organizer/poll-access.ts";
 import { openRosterGroup } from "../remote/organizer/roster-authority.ts";
 import { bindRosterPoll, inspectRosterPoll } from "../remote/organizer/roster-enrollment.ts";
 import type { Role } from "../remote/organizer/succession.ts";
+import { openPollRoles, type RetainedRoles } from "../scripts/dev/poll-roles.ts";
 import { killAtCommit } from "./recorder-crash.ts";
 import { account, prepareBinding, reference } from "./roster-enrollment-fixture.ts";
 
@@ -177,6 +178,54 @@ async function handoff(path: string) {
   }
 }
 
+// Reopen using only the original supervisor's observation. The backup is
+// coherent even across all three files, so the in-memory floor matters.
+function rebind(dir: string) {
+  const folder = join(dir, "live");
+  const backup = join(dir, "backup");
+  mkdirSync(folder);
+  const journal = join(folder, "approvals.sqlite");
+  const setup = openApprovalStore(journal);
+  try {
+    setup.stage(poll.id, poll.registrar, poll.scope);
+    setup.approve(poll.id, poll.registrar, poll.scope);
+  } finally {
+    setup.close();
+  }
+  const open = (prior: "create" | RetainedRoles) =>
+    openPollRoles(folder, () => openApprovalStore(journal, false), poll, prior);
+  const start = open("create");
+  const initial = start.retain();
+  start.close();
+  cpSync(folder, backup, { recursive: true });
+
+  const live = open(initial);
+  assert.equal(live.id, initial.id);
+  live.access.revoke(live.directory, poll, "operator");
+  const vacancy = live.retain();
+  live.close();
+  const change = open(vacancy);
+  assert(!change.bound.active("operator"));
+  change.access.assign(change.directory, poll, vacancy.observed, "operator", code(3));
+  const assigned = change.retain();
+  change.close();
+  const next = open(assigned);
+  assert.equal(next.bound.operator, code(3));
+  assert(next.bound.active("operator"));
+  assert.deepEqual(next.retain(), assigned);
+  next.close();
+
+  // @ts-expect-error An ID by itself is insufficient for an in-process rebind.
+  assert.throws(() => open({ id: assigned.id }), /role-rollback/);
+  assert.throws(() => open({ ...assigned, id: "ff".repeat(32) }), mismatch);
+  cpSync(backup, folder, { recursive: true });
+  assert.throws(() => open(assigned), /role-rollback/);
+  // Outside a running supervisor the same all-file rollback is undetectable.
+  open(initial).close();
+  rmSync(join(folder, "withdrawal.sqlite"));
+  assert.throws(() => open(initial), { code: "ENOENT" });
+}
+
 function interrupt(path: string, id: string, file: string, point: string) {
   assert(point === "before" || point === "after");
   reopen(path, { path: path + ".independent", id }, (access, journal) => {
@@ -231,6 +280,7 @@ if (path && id && file && point) interrupt(path, id, file, point);
 else {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "sv-withdrawal-")));
   try {
+    rebind(dir);
     await handoff(join(dir, "bound"));
     for (const role of ["registrar", "operator"] as const) rollback(join(dir, role), role);
     for (const [index, suffix] of [".independent", ".access", ""].entries()) {

@@ -10,6 +10,7 @@ const entries = [
   "remote/format2/prefix.ts",
   "scripts/poll-archive.ts",
   "scripts/dev/poll-recording.ts",
+  "scripts/dev/poll-roles.ts",
   "scripts/dev/replay-poll.ts",
   "scripts/dev/acknowledge-recording.ts",
   "deploy/postgres/acknowledge-recording.ts",
@@ -323,6 +324,15 @@ const allowed = new Map<string, readonly string[]>([
     ],
   ],
   [stopped, ["node:fs", "node:url"]],
+  [
+    "scripts/dev/poll-roles.ts",
+    [
+      "node:path",
+      "remote/organizer/access-checkpoint.ts",
+      "remote/organizer/management.ts",
+      "remote/organizer/poll-access.ts",
+    ],
+  ],
   [
     "scripts/dev/poll-recording.ts",
     [

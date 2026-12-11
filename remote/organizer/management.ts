@@ -11,7 +11,10 @@ import {
 
 // Keep the last observed assignments across directory reopenings, even when
 // all grants retire. Neither a restored pair nor a fork may replace them.
-export function pollAccess(checkpoint: AccessCheckpoint): {
+export function pollAccess(
+  checkpoint: AccessCheckpoint,
+  floor?: Succession,
+): {
   snapshot(directory: PollDirectory, poll: PollBinding): Succession;
   active(directory: PollDirectory, poll: PollBinding, role: Role): boolean;
   revoke(directory: PollDirectory, poll: PollBinding, role: Role, prior?: Succession): void;
@@ -23,7 +26,7 @@ export function pollAccess(checkpoint: AccessCheckpoint): {
     reference: string,
   ): void;
 } {
-  let observed: Succession | undefined;
+  let observed = floor;
 
   function snapshot(directory: PollDirectory, poll: PollBinding): Succession {
     const current = directory.snapshot(poll);

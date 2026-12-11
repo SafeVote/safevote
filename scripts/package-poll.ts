@@ -116,6 +116,7 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
       "enrollment-files",
       "poll",
       "poll-recording",
+      "poll-roles",
       "role-terminal",
       "voter-assets",
     ].map((name) => "scripts/dev/" + name + ".ts"),

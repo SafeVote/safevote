@@ -1,7 +1,7 @@
 // One local synthetic election. Keep private test files away from both
 // origins and expose no device-signing route. Signers retire with the CLI.
 import { mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Head } from "../../remote/format2/recording.ts";
 import type { TestRoll } from "../../remote/format2/enrollment.ts";
@@ -9,11 +9,10 @@ import type { PublicElection } from "../../remote/format2/setup.ts";
 import { openPollRecording, type PollBackend } from "./poll-recording.ts";
 import { electionService } from "../../remote/format2/service.ts";
 import { startVoterServer } from "../../remote/format2/voter-server.ts";
-import { openAccessCheckpoint } from "../../remote/organizer/access-checkpoint.ts";
+import { openPollRoles, type RetainedRoles } from "./poll-roles.ts";
 import { handover } from "../../remote/organizer/handover.ts";
-import { bindPollAccess } from "../../remote/organizer/poll-access.ts";
 import { roleCommand, roleTerminal, roleMessage } from "./role-terminal.ts";
-import { management, pollAccess } from "../../remote/organizer/management.ts";
+import { management } from "../../remote/organizer/management.ts";
 import type { PollDirectory, PollBinding } from "../../remote/organizer/approval-store.ts";
 import { bindLifecycle } from "../../remote/organizer/lifecycle.ts";
 import type { ManageFormat2 } from "../../remote/organizer/format2.ts";
@@ -76,28 +75,17 @@ export async function runPoll(options: Options): Promise<void> {
   }
 
   const assets = voterAssets(fileURLToPath(new URL("../../build/format2-voter/", import.meta.url)));
-  // Keep the latest role decision across a restore of both local role files.
-  // The rehearsal keeps all three on the same host.
-  const checkpoint = openAccessCheckpoint(join(folder, "access.sqlite"), true, {
-    path: join(folder, "withdrawal.sqlite"),
-  });
-  try {
-    checkpoint.initialize(roles);
-    if (!checkpoint.withdrawalId) throw Error("missing-withdrawal-authority");
-    console.log("Role checkpoint ID " + checkpoint.withdrawalId);
-    await supervise(pollAccess(checkpoint));
-  } finally {
-    checkpoint.close();
-  }
+  await supervise();
 
-  async function supervise(access: ReturnType<typeof pollAccess>) {
+  async function supervise() {
     let port = 0;
     let retained: (Head & { frozen: boolean }) | undefined;
+    let prior: "create" | RetainedRoles = "create";
     for (;;) {
-      const directory = options.openDirectory();
+      const session = openPollRoles(folder, options.openDirectory, roles, prior);
       try {
-        if (!port) directory.bindPoll(roles);
-        const bound = bindPollAccess(access, directory, roles);
+        const { access, bound, directory } = session;
+        if (prior === "create") console.log("Role checkpoint ID " + session.id);
         const change = handover(access, directory, roles, options.recent, roleTerminal(prompt));
         for (const role of ["registrar", "operator"] as const)
           if (!bound.active(role)) console.log("Access remains revoked for " + role + ".");
@@ -260,14 +248,15 @@ export async function runPoll(options: Options): Promise<void> {
             install(undefined);
             await drainAll([binding.drain(), site.close()]);
           }
-          // Pin the last drained checkpoint across the storage handoff.
+          // Retain both observations only after the old callbacks have drained.
+          prior = session.retain();
           const { size, root } = await store.head();
           retained = { size, root, frozen: devices.closed() };
         } finally {
           recording.close();
         }
       } finally {
-        directory.close();
+        session.close();
       }
     }
   }

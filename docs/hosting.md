@@ -297,9 +297,11 @@ The [approval journal](../remote/organizer/approval-store.ts) and [local checkpo
 
 The [supervisor](../scripts/dev/poll.ts) commits each change in three steps. It records the full assignment digest in [withdrawal.sqlite](../remote/organizer/access-withdrawal.ts), updates the access checkpoint and then updates the approval journal. Each change checks its starting state. Earlier grants for both roles expire when the serial advances. The supervisor checks the current assignment when resolving a grant and again before work starts through a retained callback. After assignment the host drains work already started and reopens the poll automatically.
 
+On handover and supervised restart, the [role store](../scripts/dev/poll-roles.ts) retains the original authority ID and the last observed assignments after callbacks drain. It reopens all three files and checks that the new state can follow that observation before installing grants. Restoring all three files to an earlier consistent snapshot fails this check. The observation lives in the supervisor process.
+
 The [withdrawal tests](../tests/test_registrar_withdrawal.ts) interrupt the process before and after each commit. If a write is interrupted, a mismatch blocks further access. Restoring the journal and checkpoint together still leaves the withdrawal in force while the third file is current. The [model](../specs/README.md#what-if-both-role-files-roll-back) covers a successor for each role and each successor’s retirement.
 
-Retain the **Role checkpoint ID** separately. The ID identifies the authority. It cannot tell a new copy from an older backup of the same file. All three SQLite files share a host even when PostgreSQL records ballots. Restoring all three together can conceal a withdrawal. A deployment needs separate custody of the latest decision, serialized access during handover and independent verification of each successor.
+Retain the **Role checkpoint ID** separately. The ID identifies the authority. It cannot tell a new copy from an older backup of the same file. All three SQLite files share a host even when PostgreSQL records ballots. After process loss, restoring all three together can conceal a withdrawal. A deployment needs separate custody of the latest decision, serialized access during handover and independent verification of each successor.
 
 ### Review before enrollment
 

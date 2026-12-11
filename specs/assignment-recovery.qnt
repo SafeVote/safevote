@@ -175,3 +175,45 @@ module assignmentRecovery {
     .expect(s.authority.operator == "" and s.authority.serial == 4)
     .then(change(s.authority, "operator", "D")).expect(s.authority.operator == "D")
 }
+
+// One pending credential replacement. Both signature parts reached the
+// original signer file but the recorder has no winner. The independent
+// reservation still pins that file. A role change may finish before the
+// supervisor stops. All three role records survive and agree on restart.
+// Once lost, this file never returns. Completed and acknowledged appends
+// have no such pending obligation and are outside this refinement.
+module assignmentSigner {
+  import assignmentRecovery.*
+
+  var saved: bool
+  action initSigner = all { init, saved' = true }
+  action handover(account: str): bool = all {
+    s.host == 0, change(s.authority, "registrar", account), saved' = saved,
+  }
+  action stop(kept: bool): bool = all { restart(s.authority), saved' = kept }
+  action reconnect(rolesOnly: bool): bool = all {
+    s.host == 1, not(s.ready), recover(true, saved or rolesOnly), saved' = saved,
+  }
+  action grantTo(account: str): bool = all {
+    issue("registrar",account), saved' = saved,
+  }
+  action retainedGrant = all { invoke(old,"registrar"), saved' = saved }
+  action exercise(rolesOnly: bool): bool = any {
+    handover(""), handover("C"), stop(false), stop(true),
+    reconnect(rolesOnly), grantTo("A"), grantTo("C"), retainedGrant,
+  }
+  action stepSigner = exercise(false)
+  action stepRolesOnly = exercise(true)
+
+  invariant pendingEvidence = (s.ready or s.opened or s.admitted != Set()) implies saved
+  observation successorWithoutSigner = not(saved) and s.admitted.exists(g => g.account == "C")
+
+  run handedOver = initSigner.then(grantTo("A")).then(handover("")).then(handover("C"))
+  run signerLostTest = handedOver.then(stop(false)).then(reconnect(false)).expect(not(s.ready))
+    .then(retainedGrant).expect(s.admitted == Set()).then(reconnect(false)).expect(not(s.ready))
+    .then(grantTo("C")).expect(s.admitted == Set())
+  run signerRetainedTest = handedOver.then(stop(true)).then(reconnect(false)).expect(s.opened)
+    .then(retainedGrant).expect(s.admitted == Set()).then(grantTo("C")).expect(s.admitted != Set())
+  run signerRolesOnlyTest = handedOver.then(stop(false)).then(reconnect(true)).expect(s.opened)
+    .then(grantTo("C")).expect(successorWithoutSigner)
+}

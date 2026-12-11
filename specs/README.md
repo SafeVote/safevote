@@ -2,7 +2,7 @@
 
 Lean implements ballot preparation, admission and the public verifier. Its proofs cover specific computations, including how a signed append preserves the prior log. Quint models how the service coordinates those operations while requests arrive twice or at once, replies are lost, processes stop, the clock passes the deadline, a second writer appears or a witness loses its files.
 
-Most [Quint](https://quint-lang.org) models transcribe the checks in the running code. The [assignment recovery model](assignment-recovery.qnt) explores a proposed design for replacing an organizer after access is withdrawn. Its exhaustive results apply only to that design. All seven traces also exercise the local assignment stores. The tables distinguish three kinds of evidence.
+Most [Quint](https://quint-lang.org) models transcribe the checks in the running code. The [assignment recovery model](assignment-recovery.qnt) explores a proposed design for replacing an organizer after access is withdrawn. Its exhaustive results apply only to that design. Seven traces exercise the local assignment stores. Three more check a pending credential replacement during handover. The tables distinguish three kinds of evidence.
 
 | Result | Meaning |
 | --- | --- |
@@ -69,6 +69,7 @@ Each file describes its assumptions. The models include the following failures.
 | displacementApproval | Two callers race to use one approval. The reviewed head, writer, credential, pending work or freeze state can change. A restart can expose an older decision journal. |
 | displacementHandoff | An older journal still shows the exact reservation and spent approval. It can omit a signer checkpoint, a retained note or the successor’s authorization. |
 | assignmentRecovery | A local copy can lag behind the authority, disappear or return with stale or conflicting assignments. A caller can try a retained grant after a restart. |
+| assignmentSigner | After a registrar handover, both role files and their separate digest agree. The admission signer’s journal can be permanently lost before the recorder receives the note. |
 | accessWithdrawal | A supervisor can stop after either of the first two commits. Both local files can return to an earlier assignment or a different assignment at the same serial. |
 | observerReview | Another reviewer may advance the register first. The office can issue competing approvals or withhold one. A restart loses an unrecorded review. |
 | observerDistribution | The distributor can repeatedly restore an older copy. A crash can separate the two commits. The reviewer keeps the first commit independently. |
@@ -270,6 +271,8 @@ The design assumes authenticated accounts and an independent authority that surv
 | `onlyAssignedAccount` | Each admitted grant names the account currently assigned to the requested role. |
 | `permanentRetirement` | A retired successor stays recorded against a vacant role and cannot hold either role or start work. |
 | `serializedCheckpoints` | The serial number counts accepted writes. It equals the sum of the two role phases, from 0 for the original holder through 1 for withdrawal, 2 for takeover and 3 for final retirement. |
+
+The `assignmentSigner` model narrows the restart to one pending credential replacement. Both signatures are saved but the recorder has not selected a reply. The original signer file either survives the restart or remains missing on every retry. The new `pendingEvidence` invariant requires that file before the supervisor can open or admit a grant. This check applies while the reservation journal still binds the signer. A fully acknowledged append no longer needs that signer file.
 
 The [local trace replays](#how-the-models-are-tied-to-the-code) cover the SQLite stores and grant checks. Recovering lost signing keys and running an independent authority remain outside this rehearsal.
 
@@ -906,6 +909,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `displacementApproval` | `step` | 1000 | 40 | 13 |
 | `displacementHandoff` | `stepReplacement` | 1000 | 25 | 7 |
 | `assignmentRecovery` | `step` | 1000 | 40 | 7 |
+| `assignmentSigner` | `stepSigner` | 1000 | 20 | 4 |
 | `accessWithdrawal` | `step` | 1000 | 30 | 4 |
 | `observerReview` | `step` | 1000 | 30 | 5 |
 | `observerDistribution` | `step` | 1000 | 30 | 5 |
@@ -987,6 +991,8 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `displacementHandoff` | `stepTrustBackup` | 228 | All except `cleanTransfer` |
 | `displacementHandoff` | `stepIgnoreSuccessor` | 181 | All except `successorRecorded` |
 | `assignmentRecovery` | `step` | 9,064 | All 7 |
+| `assignmentSigner` | `stepSigner` | 46 | `currentServiceOnly`, `noStaleGrants`, `onlyAssignedAccount`, `pendingEvidence` |
+| `assignmentSigner` | `stepRolesOnly` | 66 | All except `pendingEvidence` |
 | `accessWithdrawal` | `step` | 942 | All 4 |
 | `accessWithdrawal` | `stepSerial` | 942 | `localChecks`, `withdrawalSurvives` |
 | `accessWithdrawal` | `stepRollback` | 5,025 | `localChecks`, `exactRecord` |
@@ -1141,6 +1147,7 @@ These are searched for, and the check fails if one is not found.
 | Require exact evidence after restart | `stepUncheckedAck` of displacementApproval | `uncheckedRecovery` accepts a result without checking the extension. |
 | Compare the restored journal with independent evidence before promotion | `stepTrustBackup` of displacementHandoff | `lostSignerTransfer` promotes despite a signer checkpoint. `lostNoteTransfer` promotes despite a retained witness note. |
 | Check the separate successor authorization at commit | `stepIgnoreSuccessor` of displacementHandoff | `missingSuccessorCommit` lets the current writer finish from a backup that predates its authorization. |
+| Reconnect the pending admission signer | `stepRolesOnly` of assignmentSigner | `successorWithoutSigner` admits the correct successor at the current serial despite the loss of the signer file. |
 | Compare both role histories | `stepSerial` of accessWithdrawal | `revived` admits the withdrawn registrar when both restored files instead show an operator withdrawal at the same serial. |
 | Protect the independent role record | `stepRollback` of accessWithdrawal | `revived` admits the original registrar after all three files roll back together. |
 | Check the exact predecessor | `stepRevision` of observerReview | `switched` accepts Alt’s successor after A, even though the two approvals have different digests. |
@@ -1231,7 +1238,7 @@ npm ci --prefix specs --ignore-scripts --no-audit --no-fund
 node specs/check.ts            # typecheck, scenario tests, simulation: Node only
 node specs/check.ts recording  # the same for one model
 node specs/mbt/roster-approval.ts      # signed enrollment claims and lost replies
-node specs/mbt/assignment-recovery.ts  # all seven local assignment traces
+node specs/mbt/assignment-recovery.ts  # seven assignment and three signer traces
 node specs/mbt/access-withdrawal.ts    # all ten three-file role traces
 node specs/mbt/admission-signer.ts     # supervised intake and witness grants, restart and acknowledgment
 node specs/mbt/append-ack.ts           # committed reissue, interrupted retention and acknowledgment
@@ -1262,14 +1269,14 @@ node specs/check.ts verify observer-pause # independent pause record
 node specs/check.ts verify roster-binding # independent binding and restored enrollment logs
 node specs/check.ts verify roster-enrollment # independent and local enrollment commits
 node specs/check.ts verify roster-recovery # proposed registrar rotation and recovery
-node specs/check.ts verify assignment-recovery # proposed design only
+node specs/check.ts verify assignment-recovery # assignment and pending signer recovery
 node specs/check.ts verify access-withdrawal # both local files restored
 node specs/check.ts verify signer-provisioning # proposed recovery before the first request
 node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 146 exhaustive checks and 151 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 151 exhaustive checks and 154 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
 
 The [exhaustive workflow](../.github/workflows/models.yml) runs during [Full CI](../docs/development.md#continuous-integration) or on demand. It assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 
@@ -1333,6 +1340,8 @@ A lost reply closes and reopens one connection, leaving the other caller's grant
 `sameSerialTest` substitutes a complete journal with the original roles reversed. Neither the original account pair nor the swapped one can pass both stores. A [separate test](../tests/test_access_checkpoint.ts) checks two journals that differ only in which successor retired. In `lostCopyTest`, the local journal disappears after the operator loses access. Reopening fails until the test supplies a complete copy saved after withdrawal. The registrar can then work, and the former operator remains blocked.
 
 `restartTest` drains a registrar grant and reopens an unchanged approval journal. It withholds the role checkpoint, then the signer file for a pending key replacement. Each absence stops reopening. Restoring both files lets the supervisor replay the saved witness note without signing again. Only the new grant can retrieve the exact replacement result. The test uses local SQLite files and retains the original supervisor’s public roster. It does not recover lost signing keys or establish independent custody after host loss.
+
+Three more traces compare 24 states after the registrar changes from A to C. They start from copies of the same stopped SQLite recording. In `signerLostTest` both local role files match the pinned withdrawal record. Removing the signer file still stops two fresh attempts to reopen, leaves the exact reservation and revision 5 signer checkpoint unchanged and blocks the old callback. In `signerRetainedTest` C retrieves the original result without a new signature or timestamp. In `signerRolesOnlyTest` the supervisor refuses to open. A separate test binding that checks only roles grants C a port with no working election callback.
 
 The [withdrawal replay](mbt/access-withdrawal.ts) compares 67 states in ten traces. Fresh readers check both SQLite assignment rows and ask the [independent store](../remote/organizer/access-withdrawal.ts) to verify the expected full assignment after each commit. Exceptions interrupt the writer after the first or second commit. A new supervisor refuses a missing or misidentified authority, stale successors and a substituted pair that passes the weaker serial-only check. Restoring all three files deliberately revives the old account. The model’s historical high-water marks exist only in the checker.
 

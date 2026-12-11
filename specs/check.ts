@@ -1309,6 +1309,22 @@ const relations: Relation[] = [
     enumerate: ["assignmentRecovery"],
   },
   {
+    file: "assignment-recovery",
+    init: "initSigner",
+    step: "stepSigner",
+    holds: ["currentServiceOnly", "noStaleGrants", "onlyAssignedAccount", "pendingEvidence"],
+    simulate: ["assignmentSigner", 1000, 20],
+    enumerate: ["assignmentSigner"],
+  },
+  {
+    file: "assignment-recovery",
+    init: "initSigner",
+    step: "stepRolesOnly",
+    holds: ["currentServiceOnly", "noStaleGrants", "onlyAssignedAccount"],
+    reaches: ["successorWithoutSigner"],
+    enumerate: ["assignmentSigner"],
+  },
+  {
     file: "access-withdrawal",
     step: "step",
     holds: ["localChecks", "exactRecord", "withdrawalSurvives", "currentOnly"],
@@ -1445,6 +1461,7 @@ const tests = [
   ["displacement-approval", "displacementApproval"],
   ["displacement-approval", "displacementHandoff"],
   ["assignment-recovery", "assignmentRecovery"],
+  ["assignment-recovery", "assignmentSigner"],
   ["access-withdrawal", "accessWithdrawal"],
   ["release", "release"],
   ["roster-approval", "rosterApproval"],
@@ -1577,6 +1594,7 @@ for (const [file, main] of relation === undefined ? tests : [])
       // Run only the new scenarios in modules that also import existing tests.
       ...(main === "frozenPrimaryLoss" ? ["--match", "^loss.*Test$"] : []),
       ...(main === "admissionSigner" ? ["--match", "^admission.*Test$"] : []),
+      ...(main === "assignmentSigner" ? ["--match", "^signer.*Test$"] : []),
       ...(main === "canvassSigner" ? ["--match", "^canvass.*Test$"] : []),
       ...(main === "displacementHandoff" ? ["--match", "^replacement.*Test$"] : []),
       ...(file === "freeze" ? ["--match", "^freeze.*Test$"] : []),

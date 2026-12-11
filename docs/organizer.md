@@ -314,7 +314,7 @@ Each role can have **one successor**. Choose an account that has never held eith
 
 Both code screens request `GET /manage/account-code`. Automatic dashboard checks on `GET /manage/reference` don’t qualify an account for handover. Better Auth checks each protected dashboard request.
 
-Save the terminal’s **Role checkpoint ID** separately from the poll files. The [supervisor](hosting.md#supervised-role-handover) checks `organizer-data/approvals.sqlite` and two private files, `access.sqlite` and `withdrawal.sqlite`. Keep all three private. If they disagree, suspend access and preserve the files for review. Never recreate a missing file or restore an older decision to reopen access. Restoring all three together can hide a withdrawal.
+Save the terminal’s **Role checkpoint ID** separately from the poll files. The [supervisor](hosting.md#supervised-role-handover) checks `organizer-data/approvals.sqlite` and two private files, `access.sqlite` and `withdrawal.sqlite`. Keep all three private. If they disagree, suspend access and preserve the files for review. Never recreate a missing file or restore an older decision to reopen access. During a supervised restart the host remembers the last assignments it saw. If the supervisor process is lost, restoring all three files together can hide a withdrawal.
 
 ### Restart the voter site during a poll
 
