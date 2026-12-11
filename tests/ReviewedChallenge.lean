@@ -1,4 +1,4 @@
-import SafeVote.Format2.ReviewedChallenge
+import SafeVote.Format2.ReviewedSelection
 
 open SafeVote SafeVote.Format2 SafeVote.Profile
 
@@ -40,8 +40,8 @@ example {f : TallyReport.View .test pin code}
         out.contest = shape.id ∧
         (e.verified.grouped.inputs.filter (fun a => group.1.cells.contains a.cell))[k]? = some b ∧
         b.ballot.position = s.position ∧ group.2[p.index]? = some n ∧
-        Tally.ColumnOrForced (Tally.parameters f.closed) out.contest gi group.1.ballots
-          e.matrix e.shares k p.index n (if id ∈ r.selected.val then 1 else 0)) ∨
+        Tally.ReviewedBinary (Tally.parameters f.closed) out.contest gi group.1.ballots
+          e.matrix e.shares k p.index n (if id ∈ r.selected.val then 1 else 0) (e.SelectionHit p.index)) ∨
     (∃ item, f.base.snapshot.ballots[Audit.headerIndex f.base.snapshot.rows s.position]? = some item ∧
       Log.CollideIn (s.ballot.body.header :: s.ballot.body.credential :: s.ballot.body.parts)
         (item.header :: item.credential :: item.parts)) ∨
@@ -55,7 +55,7 @@ example {f : TallyReport.View .test pin code}
   · rcases included.bit_total with
       ⟨ri, gi, out, group, e, k, b, _, n, name, slot, pos, _, _, _, _, _, claimed, total⟩ | collision
     · exact .inl ⟨r, choice, ri, gi, out, group, e, k, b, n, name, slot, pos, claimed,
-        e.reviewed_or_forced claimed total⟩
+        e.reviewed_binary claimed total⟩
     · exact .inr (.inl collision)
   · exact .inr (.inr collision)
 
@@ -78,8 +78,8 @@ example {f : AmendedTally.View .test pin code}
                 (fun a => group.1.cells.contains a.cell))[k]? = some b ∧
               b.ballot.position = s.position ∧ e.verified.grouped.contest.canonical[p.index]? = some id ∧
               group.2[p.index]? = some n ∧
-              Tally.ColumnOrForced (AmendedTally.parameters f.closed) out.contest gi group.1.ballots
-                e.matrix e.shares k p.index n (if id ∈ r.selected.val then 1 else 0))) ∨
+              Tally.ReviewedBinary (AmendedTally.parameters f.closed) out.contest gi group.1.ballots
+                e.matrix e.shares k p.index n (if id ∈ r.selected.val then 1 else 0) (e.SelectionHit p.index))) ∨
         Log.CollideIn (s.ballot.body.header :: s.ballot.body.credential :: s.ballot.body.parts)
           (item.header :: item.credential :: item.parts))) ∨
     Log.CollideIn (Log.mthInputs (y.rules.entries.take s.position)) (Log.mthInputs x.rules.entries) ∨
@@ -99,6 +99,6 @@ example {f : AmendedTally.View .test pin code}
   refine ⟨style, listed, name, present, fun survives => ?_⟩
   obtain ⟨gi, group, e, k, b, n, slot, pos, _, _, option, claimed, total⟩ :=
     (kept survives).bit_total
-  exact ⟨r, choice, gi, group, e, k, b, n, slot, pos, option, claimed, e.reviewed_or_forced claimed total⟩
+  exact ⟨r, choice, gi, group, e, k, b, n, slot, pos, option, claimed, e.reviewed_binary claimed total⟩
 
 end Reviewed

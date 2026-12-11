@@ -1,0 +1,238 @@
+import SafeVote.Format2.ReviewedSelection
+
+/-! # Finite digest counts for false statements
+
+The integer suite reduces a 32-byte SHA-256 output modulo q. Count the
+possible output strings, not preimages of SHA-256. The final counting
+lemma is conditional on an explicit finite experiment and coverage of
+the event by fixed queries. It supplies no distribution for SHA-256. -/
+namespace SafeVote.Format2.ChallengeCount
+open Profile
+
+private theorem digits_unique {xs ys : List UInt8} (len : xs.length = ys.length)
+    (same : Reduce256.value xs = Reduce256.value ys) : xs = ys := by
+  induction xs generalizing ys with
+  | nil => simpa using len.symm
+  | cons x xs ih =>
+    cases ys with
+    | nil => cases len
+    | cons y ys =>
+      have width := Nat.succ.inj len
+      rw [Reduce256.value, Reduce256.value] at same
+      have top := congrArg (· / 256 ^ xs.length) same
+      rw [Nat.add_comm, Nat.add_mul_div_right _ _ (Nat.pow_pos (by decide : 0 < 256)),
+        Nat.div_eq_of_lt (Reduce256.value_lt xs), width,
+        Nat.add_comm (y.toNat * _), Nat.add_mul_div_right _ _ (Nat.pow_pos (by decide : 0 < 256)),
+        Nat.div_eq_of_lt (Reduce256.value_lt ys)] at top
+      cases UInt8.toNat_inj.mp (Nat.add_left_cancel top)
+      rw [width] at same
+      exact congrArg (x :: ·) (ih width (Nat.add_left_cancel same))
+
+private theorem num_lt {d : Bytes} (size : d.size = 32) : num d < 256 ^ 32 := by
+  rw [Reduce256.num_value]
+  have h := Reduce256.value_lt d.data.toList
+  rwa [Array.length_toList, show d.data.size = 32 from size] at h
+
+private theorem bytes_iff {d : Bytes} {x : Nat} (size : d.size = 32)
+    (small : x < 256 ^ 32) : d = fixed 32 x ↔ num d = x := by
+  constructor
+  · rintro rfl
+    exact num_fixed small
+  · intro eq
+    refine ByteArray.ext (Array.toList_inj.mp (digits_unique ?_ ?_))
+    · rw [Array.length_toList, Array.length_toList]
+      exact size.trans (fixed_size _ _).symm
+    · rw [← Reduce256.num_value, ← Reduce256.num_value, num_fixed small, eq]
+
+/-- The candidate digest strings for one fixed reduced challenge. -/
+noncomputable def outputs (c : Nat) : List Bytes :=
+  if c < 189 then [fixed 32 c, fixed 32 (q + c)] else [fixed 32 c]
+
+private theorem values {x c : Nat} (lt : x < 256 ^ 32) :
+    x % q = c ↔ x = c ∧ c < q ∨ x = q + c ∧ c < 189 := by
+  have eq : 256 ^ 32 = q + 189 := by rw [q_value]
+  have large : 189 < q := by rw [q_value]; decide
+  by_cases h : x < q
+  · rw [Nat.mod_eq_of_lt h]; omega
+  · rw [Nat.mod_eq_sub_mod (Nat.le_of_not_lt h), Nat.mod_eq_of_lt (by omega)]
+    omega
+
+/-- Exact fibers of the reduction on all 32-byte strings, including leading
+    zero bytes. In particular a uniform digest would not give uniform residues. -/
+theorem outputs_exact {c : Nat} (valid : c < q) :
+    (outputs c).Nodup ∧ (outputs c).length = (if c < 189 then 2 else 1) ∧
+    ∀ d : Bytes, d ∈ outputs c ↔ d.size = 32 ∧ num d % q = c := by
+  have low := Nat.lt_of_lt_of_le valid q_le_scalar
+  have eq : 256 ^ 32 = q + 189 := by rw [q_value]
+  unfold outputs
+  split
+  · rename_i h
+    have high : q + c < 256 ^ 32 := by omega
+    have ne : fixed 32 c ≠ fixed 32 (q + c) := by
+      intro equal
+      have := fixed_injective low high equal
+      omega
+    refine ⟨by simp [ne], rfl, ?_⟩
+    intro d
+    constructor
+    · intro mem
+      rcases List.mem_cons.mp mem with rfl | m
+      · exact ⟨fixed_size _ _, by rw [num_fixed low, Nat.mod_eq_of_lt valid]⟩
+      · cases List.mem_singleton.mp m
+        exact ⟨fixed_size _ _, by rw [num_fixed high, values high]; exact .inr ⟨rfl, h⟩⟩
+    · rintro ⟨size, hit⟩
+      rw [List.mem_cons, List.mem_singleton, bytes_iff size low, bytes_iff size high]
+      exact ((values (num_lt size)).mp hit).imp And.left And.left
+  · rename_i h
+    refine ⟨by simp, rfl, ?_⟩
+    intro d
+    rw [List.mem_singleton]
+    constructor
+    · rintro rfl
+      exact ⟨fixed_size _ _, by rw [num_fixed low, Nat.mod_eq_of_lt valid]⟩
+    · rintro ⟨size, hit⟩
+      exact (bytes_iff size low).mpr
+        (((values (num_lt size)).mp hit).resolve_right (fun hz => h hz.2)).1
+
+/-- A verifier's actual digest belongs to the small set for this target.
+    Both the input and target are fixed in the conclusion. -/
+def Hit (input : Bytes) (target : Nat) : Prop :=
+  target < q ∧ sha input ∈ outputs target
+
+private theorem hit_of_challenge {input : Bytes} {target : Nat}
+    (hit : int4096.challenge input = target) : Hit input target := by
+  have valid : target < q := hit ▸ Nat.mod_lt (num (sha input)) q_pos
+  exact ⟨valid, ((outputs_exact valid).2.2 _).mpr ⟨Log.sha_size _, hit⟩⟩
+
+/-- Preserve the response array and its index in the original signed bytes.
+    Only the ciphertext, key and reconstructed commitments set the target. -/
+theorem selection {key j : Nat} {ballot : Digest} {contest : Cbor.Token}
+    {raw : Bytes} {ct : Cipher}
+    (forced : ContestProof.ForcedSelection key ballot contest raw j ct) :
+    ∃ columns proofs limits col proof rs,
+      raw = Cbor.encode (.array [.text contest.val, .array columns, .array proofs,
+        .array limits, .array []]) ∧
+      columns[j]? = some col ∧ ContestProof.readColumn col = .ok ct ∧
+      proofs[j]? = some proof ∧ ContestProof.readProof proof = .ok rs ∧
+      ¬ int4096.EncryptsUpTo key ct 1 ∧
+      let scope : ContestProof.Scope := ⟨ballot, contest, .selection j.toUInt64⟩
+      let commits := int4096.branchCommits key ct.a ct.b rs
+      Hit (scope.input ct 1 commits) (int4096.forcedLimit key ct commits) := by
+  obtain ⟨cols, proofs, limits, col, proof, rs, bytes, column, parsed, slot, read,
+    _, _, _, bad, _, hit⟩ := forced
+  exact ⟨cols, proofs, limits, col, proof, rs, bytes, column, parsed, slot, read, bad,
+    hit_of_challenge hit⟩
+
+/-- The factor comes from the indicated guardian in the reported group,
+    at exactly the checked column and with the registered share key. -/
+theorem guardian {code root : Digest} {contest : Cbor.Token} {gi j : Nat}
+    {keys : ElectionContext.Keys} {shares : List SumShares.Share} {ct : Cipher}
+    (forced : SumShares.ForcedFactor code root contest gi j keys shares ct) :
+    ∃ k : Nat, ∃ share key f,
+      shares[k]? = some share ∧ share.2[j]? = some f ∧
+      keys.shareBytes[share.1.toNat - 1]? = some key ∧
+      ¬ int4096.SameLog g ct.a (num key) (num f.1) ∧
+      let scope : SumShares.Scope := ⟨code, root, contest, gi.toUInt64, j.toUInt64, share.1⟩
+      let commits := int4096.commitments g ct.a (num key) (num f.1) (SumShares.response f)
+      Hit (scope.input key ct f.1 commits)
+        (int4096.forcedChallenge g ct.a (num key) (num f.1) commits) := by
+  obtain ⟨k, share, key, f, slot, cell, _, _, _, _, registered, _, bad, _, hit⟩ := forced
+  exact ⟨k, share, key, f, slot, cell, registered, bad, hit_of_challenge hit⟩
+
+variable {α β : Type}
+
+open Classical in
+/-- Occurrences in a finite experiment, counted with multiplicity. -/
+noncomputable def occurrences (trials : List α) (event : α → Prop) : Nat :=
+  trials.countP (fun x => decide (event x))
+
+private theorem split_count {trials : List α} {event first rest : α → Prop}
+    (covers : ∀ t ∈ trials, event t → first t ∨ rest t) :
+    occurrences trials event ≤ occurrences trials first + occurrences trials rest := by
+  induction trials with
+  | nil => exact Nat.le_refl 0
+  | cons t ts ih =>
+    have top := covers t List.mem_cons_self
+    have tail := ih (fun x h => covers x (List.mem_cons_of_mem _ h))
+    simp only [occurrences, List.countP_cons, decide_eq_true_eq] at tail ⊢
+    by_cases e : event t
+    · rcases top e with yes | yes <;> simp [e, yes] <;> omega
+    · simp [e]; omega
+
+private theorem union_count {trials : List α} {event : α → Prop}
+    (events : List β) (occurs : β → α → Prop) (cost : β → Nat)
+    (covers : ∀ t ∈ trials, event t → ∃ a ∈ events, occurs a t)
+    (bound : ∀ a ∈ events, occurrences trials (occurs a) ≤ cost a) :
+    occurrences trials event ≤ (events.map cost).sum := by
+  induction events generalizing event with
+  | nil =>
+    have none : ∀ t ∈ trials, ¬ event t := by simpa using covers
+    rw [occurrences, List.countP_eq_zero.mpr (by simpa using none)]
+    exact Nat.le_refl _
+  | cons a more ih =>
+    let later t := ∃ b ∈ more, occurs b t
+    have split : ∀ t ∈ trials, event t → occurs a t ∨ later t := by
+      intro t h e
+      obtain ⟨b, mem, hit⟩ := covers t h e
+      rcases List.mem_cons.mp mem with rfl | m
+      · exact .inl hit
+      · exact .inr ⟨b, m, hit⟩
+    exact Nat.le_trans (split_count split)
+      (Nat.add_le_add (bound a List.mem_cons_self) (ih (event := later)
+        (fun _ _ h => h) (fun b h => bound b (List.mem_cons_of_mem _ h))))
+
+
+/-- Count hits on a predetermined list of input/target pairs. No independence
+    across queries is needed. Repeated pairs may overcount. The experiment
+    must cover every bad trial and bound the multiplicity of each possible
+    output for each fixed input, including the second digest for low targets. -/
+theorem finite_bound (trials : List α) (draw : α → Bytes → Bytes)
+    (queries : List (Bytes × Nat)) (event : α → Prop) (k : Nat)
+    (targets : ∀ a ∈ queries, a.2 < q)
+    (width : ∀ t ∈ trials, ∀ a ∈ queries, (draw t a.1).size = 32)
+    (multiplicity : ∀ a ∈ queries, ∀ d : Bytes, d.size = 32 →
+      occurrences trials (fun t => draw t a.1 = d) ≤ k)
+    (covers : ∀ t ∈ trials, event t →
+      ∃ a ∈ queries, num (draw t a.1) % q = a.2) :
+    occurrences trials event ≤
+      (queries.length + queries.countP (fun a => decide (a.2 < 189))) * k := by
+  let cost (a : Bytes × Nat) := (if a.2 < 189 then 2 else 1) * k
+  have size : (queries.map cost).sum =
+      (queries.length + queries.countP (fun a => decide (a.2 < 189))) * k := by
+    clear targets width multiplicity covers
+    induction queries with
+    | nil => simp
+    | cons a more ih =>
+      rw [List.map_cons, List.sum_cons, ih, List.length_cons, List.countP_cons]
+      simp only [cost, decide_eq_true_eq, Nat.add_mul]
+      split <;> simp_all only [Nat.add_mul, Nat.one_mul, Nat.zero_mul] <;> omega
+  rw [← size]
+  apply union_count queries (fun a t => num (draw t a.1) % q = a.2) cost covers
+  intro a ha
+  obtain ⟨_, length, spec⟩ := outputs_exact (targets a ha)
+  have bound := union_count (trials := trials) (event := fun t => num (draw t a.1) % q = a.2)
+    (outputs a.2) (fun d t => draw t a.1 = d) (fun _ => k)
+    (fun t ht h => ⟨_, (spec _).mpr ⟨width t ht a ha, h⟩, rfl⟩)
+    (fun d hd => multiplicity a ha d ((spec d).mp hd).1)
+  simpa [cost, List.map_const', length] using bound
+
+/-- A fraction bound expressed by cross multiplication. The finite space
+    must contain k copies of each possible digest per listed input. This
+    hypothesis is not supplied by the signature or verification theorems.
+    The query list is fixed across trials, not chosen after seeing a draw. -/
+theorem uniform_bound (trials : List α) (draw : α → Bytes → Bytes)
+    (queries : List (Bytes × Nat)) (event : α → Prop) (k : Nat)
+    (space : trials.length = k * 2^256)
+    (targets : ∀ a ∈ queries, a.2 < q)
+    (width : ∀ t ∈ trials, ∀ a ∈ queries, (draw t a.1).size = 32)
+    (uniform : ∀ a ∈ queries, ∀ d : Bytes, d.size = 32 →
+      occurrences trials (fun t => draw t a.1 = d) = k)
+    (covers : ∀ t ∈ trials, event t →
+      ∃ a ∈ queries, num (draw t a.1) % q = a.2) :
+    occurrences trials event * 2^256 ≤
+      (queries.length + queries.countP (fun a => decide (a.2 < 189))) * trials.length := by
+  rw [space, ← Nat.mul_assoc]
+  exact Nat.mul_le_mul_right _ (finite_bound trials draw queries event k targets width
+    (fun a ha d hd => Nat.le_of_eq (uniform a ha d hd)) covers)
+
+end SafeVote.Format2.ChallengeCount

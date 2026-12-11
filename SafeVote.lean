@@ -54,6 +54,9 @@ import SafeVote.Format2.AmendedEpoch
 import SafeVote.Format2.ReviewedBits
 import SafeVote.Format2.ReviewedGuardians
 import SafeVote.Format2.ReviewedChallenge
+import SafeVote.Format2.ReviewedSelection
+import SafeVote.Format2.ChallengeCount
+import SafeVote.Format2.AdmissionReplay
 import SafeVote.Format2.SealComplete
 import SafeVote.Format2.DraftBallot
 import SafeVote.Format2.PrepareComplete
