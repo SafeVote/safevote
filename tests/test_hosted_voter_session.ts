@@ -76,6 +76,7 @@ type Step =
   | "history"
   | "pair"
   | "notice"
+  | "verify-approval"
   | "observer"
   | "authenticate"
   | "remember"
@@ -261,8 +262,11 @@ function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localM
           assert(reply, "unexpected observer-continuity request");
           return Buffer.from(reply);
         },
-        async verifyObserverApproval(_scope, fingerprint, bytes) {
-          assert.equal(hash("sha256", bytes), fingerprint);
+        async verifyObserverApproval(scope, fingerprint, bytes) {
+          await step("verify-approval");
+          assert.deepEqual(scope.pin, input.pin);
+          assert.deepEqual(scope.code, input.code);
+          if (hash("sha256", bytes) !== fingerprint) throw Error("observer-unavailable");
           const result = officeReplies.get(fingerprint);
           if (!result) throw Error("observer-unavailable");
           return result;
@@ -1350,12 +1354,14 @@ const serialize = (fields: object) => JSON.stringify(fields) + "\n";
   }
   assert(!invalid.events.includes("notice"));
   for (const untrusted of [first, first.replace("YWJj", "ZGVm"), rotated(2)]) {
+    const start = invalid.events.length;
     invalid.actions.reviewNotice(asFile(untrusted), untrusted === first ? different : fingerprint);
     await setImmediate();
+    assert.deepEqual(invalid.events.slice(start), ["notice", "verify-approval"]);
     assert.equal(invalid.current().handoutFailed, true);
     assert.equal(invalid.current().notice, undefined);
   }
-  invalid.host.failure = "digest";
+  invalid.host.failure = "verify-approval";
   invalid.actions.reviewNotice(valid, fingerprint);
   await setImmediate();
   delete invalid.host.failure;
@@ -1454,10 +1460,10 @@ const serialize = (fields: object) => JSON.stringify(fields) + "\n";
     assert.equal(run.current().phase, "retry");
     assertPrivate(run);
   }
-  // A file port may recycle its backing store while the hash is in flight.
+  // The verifier reads its snapshot after the file port has recycled the source buffer.
   const shared = await withoutService();
   shared.host.localBytes = Buffer.from(rotated(2));
-  shared.pauseAt("digest");
+  shared.pauseAt("verify-approval");
   shared.actions.reviewNotice(valid, hash("sha256", shared.host.localBytes));
   await setImmediate();
   assert.equal(shared.current().phase, "busy");
@@ -1475,7 +1481,7 @@ const serialize = (fields: object) => JSON.stringify(fields) + "\n";
   assertPrivate(shared);
   for (const stop of [
     "notice",
-    "digest",
+    "verify-approval",
     "approved",
     "observer",
     "authenticate",

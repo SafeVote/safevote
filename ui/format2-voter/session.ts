@@ -847,12 +847,8 @@ export function voterSession(
           const bytes = await ports.notice(file);
           if (generation !== epoch) return;
           check(bytes instanceof Uint8Array && bytes.length > 0 && bytes.length <= approvalLimit);
-          // Both the file port and the digest port may reuse their buffers.
-          // Send Lean the same snapshot that was handed to the digest port.
+          // The file port may reuse its buffer while Lean verifies the office fingerprint.
           const snapshot = new Uint8Array(bytes);
-          const actual = await ports.digest(snapshot.slice());
-          if (generation !== epoch) return;
-          check(actual === digest);
           const verified = await ports.client.verifyObserverApproval(scope, digest, snapshot);
           if (generation !== epoch) return;
           const review = await reviewApproval(
