@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build just the position-independent Lean modules for an Android arm64 client.
+"""Build the position-independent Lean modules for an Android arm64 client.
 
     LEAN4_SRC=/path/to/pinned/lean4 python3 -IB scripts/android_draft_object.py
 
@@ -9,10 +9,12 @@ The optional --runtime-reference checks only for Lean function names in
 one unstripped image (e.g. the portable iOS simulator's DraftBenchmark).
 It cannot establish ABI compatibility or loading on a device.
 
-build/android-draft/generated.o is a relocatable object. A final
-NDK build still needs native/safevote.c, matching portable Lean runtime and
-initialization, Android system libraries and compiler builtins. This step
-uses the generated scalar functions, not the optional private HACL* adapter.
+By default this writes only build/android-draft/generated.o. For an
+experimental serial probe, set LEAN_VIR_SRC to the pinned lean-vir checkout
+and CC_ANDROID to the NDK's aarch64-linux-android28-clang. --link-ndk
+also builds build/android-draft/portable/libsafevote.so with static libc++
+and checks both JNI links. No APK, installation, device run or private
+HACL* adapter. This test-only runtime must not be used concurrently.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -20,6 +22,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -104,7 +107,7 @@ def check_reference(imports: list[str], listing: str) -> int:
     return len(required)
 
 
-def combine(prefix, work, objects):
+def combine(prefix, work, objects, nm):
     # Root dead-section elimination in the same initializers and exports as
     # the eventual C bridge. Do not link unrelated entry points or host code.
     roots = required_symbols(BRIDGE.read_text())
@@ -121,20 +124,118 @@ def combine(prefix, work, objects):
     # Runtime symbols are deliberately unresolved. Never publish this trial link.
     subprocess.run([linker, "-flavor", "gnu", "-m", "aarch64elf", "-shared", "-z", "text",
                     "--fatal-warnings", "-o", os.devnull, obj.name], cwd=work, check=True)
-    listing = core.output(os.getenv("LLVM_NM", "llvm-nm"), "--format=posix", "--extern-only", obj)
+    listing = core.output(nm, "--format=posix", "--extern-only", obj)
     return obj, check_symbols(roots, listing)
+
+
+def ndk_tools(compiler):
+    # Do not resolve the driver symlink: its filename selects the API/ABI.
+    cc = Path(compiler).absolute()
+    cxx = cc.with_name(TARGET + "-clang++")
+    if cc.name != TARGET + "-clang" or not all(
+            p.is_file() and os.access(p, os.X_OK) for p in
+            (cc, cxx, cc.with_name("llvm-nm"), cc.with_name("llvm-readelf"))):
+        raise ValueError(f"Set CC_ANDROID to the NDK's {TARGET}-clang driver")
+    sysroot = cc.parent.parent / "sysroot/usr"
+    if not all((sysroot / path).is_file() for path in
+               ("include/android/api-level.h", "include/c++/v1/vector",
+                "lib/aarch64-linux-android/28/libc.so", "lib/aarch64-linux-android/libc++_static.a")):
+        raise ValueError("Missing NDK arm64 API 28 headers, stubs or static libc++")
+    return cc, cxx
+
+
+def portable_objects(lean, vir, work, cc, cxx, jobs):
+    # The serial startup used by the simulator benchmark is platform-neutral.
+    # No GMP, task pool or host Lean library. Use the generated object's config.
+    inc = work / "include"
+    (inc / "githash.h").write_text(f'#define LEAN_GITHASH "{core.LEAN}"\n')
+    modules = core.RUNTIME + ["thread", "interrupt", "stackinfo"]
+    sources = [lean / "src/runtime" / (name + ".cpp") for name in modules]
+    sources += [vir / "wasm/upstream_shim/runtime/io_stubs.cpp",
+                ROOT / "tests/clients/ios-runtime.cpp", BRIDGE]
+    flags = ["-O2", "-fPIC", "-ffunction-sections", "-fdata-sections", "-DNDEBUG",
+             "-DLEAN_BUILD_TYPE=Release", "-DLEAN_DEFAULT_INTERPRETER_PREFER_NATIVE=false",
+             "-I", inc, "-I", lean / "src/include", "-I", lean / "src",
+             f"-ffile-prefix-map={lean}=lean", f"-ffile-prefix-map={vir}=vir",
+             f"-ffile-prefix-map={ROOT}=.", f"-ffile-prefix-map={work}=generated"]
+
+    def compile_one(src):
+        obj = work / (src.name + ".o")
+        cpp = src.suffix == ".cpp"
+        extra = ["-std=c++20" if cpp else "-std=c11"]
+        if src.name == "io_stubs.cpp":
+            # Init.System.IO already supplies this function on Lean 4.36.
+            extra.append("-Dlean_io_eprintln=vir_unused_eprintln")
+        core.run(cxx if cpp else cc, *flags, *extra, "-c", src, "-o", obj)
+        return obj
+
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        return list(pool.map(compile_one, sources))
+
+
+def bridge_exports():
+    headers = [BRIDGE.with_name(name) for name in ("safevote.h", "safevote_draft.h")]
+    return {name for path in headers for name in re.findall(
+        r"^(?:int|void) (safevote_\w+_v1)\(", path.read_text(), re.MULTILINE)}
+
+
+def check_exports(listing):
+    # Only the C ABI may be visible. Internal Lean/stdlib symbols could
+    # otherwise interpose on the runtime of another library in the process.
+    expected = bridge_exports()
+    found = {line.split()[0] for line in listing.splitlines() if line.strip()}
+    functions = {line.split()[0] for line in listing.splitlines()
+                 if len(line.split()) >= 2 and line.split()[1] == "T"}
+    if not expected or found != expected or functions != expected:
+        raise ValueError(f"Unexpected Android exports: missing {sorted(expected - functions)}, "
+                         f"extra {sorted(found - expected)}")
+
+
+def link_ndk(lean, vir, work, tools, generated, jobs):
+    cc, cxx = tools
+    # Reject a host compiler simply renamed to look like an NDK driver.
+    target = work / "target.h"
+    target.write_text("#include <sys/cdefs.h>\n#include <android/api-level.h>\n"
+                      "#if !defined(__aarch64__) || !defined(__BIONIC__) || __ANDROID_API__ != 28\n"
+                      '#error "Expected Android arm64 API 28"\n#endif\n')
+    for driver, language in ((cc, "c"), (cxx, "c++")):
+        core.run(driver, "-x", language, "-fsyntax-only", target)
+    objects = portable_objects(lean, vir, work, cc, cxx, jobs)
+    exports = work / "exports.map"
+    exports.write_text("{ global: " + "; ".join(sorted(bridge_exports())) + "; local: *; };\n")
+    lib = work / "libsafevote.so"
+    core.run(cxx, "-shared", "-static-libstdc++", "-Wl,-z,defs,-z,text,-z,max-page-size=16384",
+             "-Wl,--gc-sections,--no-undefined-version,-soname,libsafevote.so",
+             "-Xlinker", f"--version-script={exports}", generated, *objects, "-o", lib)
+    check_exports(core.output(cc.with_name("llvm-nm"), "--dynamic", "--defined-only",
+                              "--extern-only", "--format=posix", lib))
+    # Exercise both JNI links and API 28 dependency checks without a device.
+    probe = runpy.run_path(str(ROOT / "scripts/check-android-jni.py"))
+    jni = work / "jni"
+    jni.mkdir()
+    probe["build_native"](jni, cc, [lib])
+    return lib
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--runtime-reference", type=Path, help="compare Lean imports with compiled names")
+    parser.add_argument("--link-ndk", action="store_true", help="also link the serial Android probe")
     args = parser.parse_args()
+    tools = None
+    if args.link_ndk:
+        try:
+            tools = ndk_tools(os.environ.get("CC_ANDROID", ""))
+        except ValueError as error:
+            parser.error(str(error))
+        vir = core.checkout("lean-vir", core.VIR, "LEAN_VIR_SRC", False)
     if args.jobs < 1:
         parser.error("--jobs must be positive")
     if core.output("lean", "--githash") != core.LEAN:
         parser.error("Use the pinned Lean toolchain")
-    if not shutil.which(os.getenv("LLVM_NM", "llvm-nm")):
+    nm = os.getenv("LLVM_NM", str(tools[0].with_name("llvm-nm")) if tools else "llvm-nm")
+    if not shutil.which(nm):
         parser.error("Set LLVM_NM to the path of llvm-nm")
     lean = core.checkout("lean4", core.LEAN, "LEAN4_SRC", False)
     prefix = Path(core.output("lean", "--print-prefix"))
@@ -146,16 +247,24 @@ def main():
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         work = Path(tmp)
         objects = compile_modules(lean, prefix, work, args.jobs)
-        obj, imports = combine(prefix, work, objects)
+        obj, imports = combine(prefix, work, objects, nm)
         if args.runtime_reference:
-            listing = core.output(os.getenv("LLVM_NM", "llvm-nm"), "--format=posix", "--extern-only",
+            listing = core.output(nm, "--format=posix", "--extern-only",
                                   "--defined-only", args.runtime_reference.resolve())
             print(f"Lean function names in reference: {check_reference(imports, listing)}")
+        if tools:
+            lib = link_ndk(lean, vir, work, tools, obj, args.jobs)
+            candidate = out / "portable"
+            candidate.mkdir(exist_ok=True)
+            library_digest = hashlib.sha256(lib.read_bytes()).hexdigest()
+            lib.replace(candidate / lib.name)
+            print(f"build/android-draft/portable/{lib.name} SHA-256 {library_digest}")
         digest = hashlib.sha256(obj.read_bytes()).hexdigest()
         obj.replace(out / obj.name)
         print(f"build/android-draft/{obj.name} SHA-256 {digest}")
-        print(f"Still needed by generated code ({len(imports)} symbols):")
-        print(*imports, sep="\n")
+        if not tools:
+            print(f"Still needed by generated code ({len(imports)} symbols):")
+            print(*imports, sep="\n")
 
 
 if __name__ == "__main__":

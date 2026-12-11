@@ -256,11 +256,30 @@ references were 117 Lean runtime names, `malloc` and `__aarch64_ldadd4_relax`.
 The optional `--runtime-reference FILE` found the Lean names in a portable
 iOS simulator build. That comparison covers names alone.
 
-The next step is to compile the matching portable C++ runtime, startup
-code and C bridge with the NDK, resolve the system and compiler imports and
-link `libsafevote.so`. This intermediate uses Lean’s own scalar arithmetic.
-The private HACL* adapter, ABI checks and execution on hardware need
-separate validation. The practice app continues to use Wasm.
+### Link the Android probe with the NDK
+
+The [Android workflow](../.github/workflows/android.yml) has an optional
+`native_link` input for manual runs. It uses the [Ubuntu runner’s NDK](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md)
+at version 27.3.13750724 and the pinned Lean and lean-vir sources from
+the practice build. To run locally, point `NDK_BIN` at the NDK’s LLVM
+bin directory for your host.
+
+```sh
+export CC_ANDROID="$NDK_BIN/aarch64-linux-android28-clang"
+export LEAN4_SRC=/path/to/lean4 LEAN_VIR_SRC=/path/to/lean-vir
+python3 -IB scripts/android_draft_object.py --link-ndk --jobs 3
+```
+
+The optional build compiles the portable Lean runtime, serial startup
+and C bridge. It links static libc++, checks all 28 exported functions
+against the C headers and links both JNI controls before writing
+`build/android-draft/portable/libsafevote.so`. This probe assumes a
+single caller. Keep it separate from the practice APK, which uses Wasm.
+
+An arm64 Mac build of the portable runtime passed presentation, selection,
+review, signed completion and cancellation. Check the Android link on the
+runner and run both controls on hardware. The native probe still uses
+Lean arithmetic. Validate the private HACL* adapter separately.
 
 ## Prepare the Android JNI cleanup probe
 

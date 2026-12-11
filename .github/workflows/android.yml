@@ -3,6 +3,11 @@ name: Android practice desk
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      native_link:
+        description: Also cross-link the serial Lean probe and both JNI controls
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -103,6 +108,14 @@ jobs:
           python3 -IB scripts/check-android-jni.py --dex-only
       - name: Prepare the offline practice ballot
         run: make wasm-practice
+      - name: Cross-link the arm64 API 28 client against the NDK
+        if: github.event_name == 'workflow_dispatch' && inputs.native_link
+        run: |
+          ndk="$ANDROID_HOME/ndk/27.3.13750724"
+          grep -F '27.3.13750724' "$ndk/source.properties"
+          export CC_ANDROID="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang"
+          python3 -IB tests/test_android_draft_object.py
+          python3 -IB scripts/android_draft_object.py --link-ndk --jobs 3
       - name: Build and inspect both APKs starting with an empty Gradle home
         env:
           APPROVED_JDK_SHA256: ${{ vars.SAFEVOTE_ANDROID_JDK_SHA256 }}
