@@ -127,6 +127,8 @@ Integers are unsigned 32-bit big-endian. A frame is a length followed by exactly
 
 The [reader](../../SafeVote/Format2/SubmissionWire.lean) requires exact EOF and uses the admission reader's ballot bounds. The prefix and candidate each have a 16 MiB wire limit. [Audit.fits](../../SafeVote/Format2/AuditReference.lean) also limits the projected audit payload to 4 MiB, 256 rows, 256 ballot bodies, 64 registrations and 4,096 parts across ballots. Passing these checks does not reserve space for later close or tally evidence.
 
+[Lean proves](../../SafeVote/Format2/SubmissionExact.lean) that appending any nonempty suffix to a valid SVB1 produces `invalid-wire` within the limit or `limits.exceeded` above it. Updating the enclosing frame length still cannot make the extended ballot pass `check-recording`.
+
 ## Result
 
 [Lean](../../SafeVote/Format2/Submission.lean) authenticates the history and uses the same account transition as the public audit. The response names `check` as `candidate`, the prior checkpoint `root`, the proposed zero-based `position`, the ballot `revision` and its `tracker`. A refusal returns `refuse CODE` and exits with status 1.
