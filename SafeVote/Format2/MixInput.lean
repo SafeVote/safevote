@@ -95,40 +95,52 @@ structure Prepared where
   trackers : List Digest
   initial : ShuffleTranscript.Rows
 
-private def tracker (b : MixUnits.Ballot Canvass.Ballot) : Check Digest :=
+def tracker (b : MixUnits.Ballot Canvass.Ballot) : Check Digest :=
   if size : b.ref.tracker.size = 32 then .ok ⟨b.ref.tracker, size⟩ else .error "tally.input"
 
-private def prepare (selections : List (Selection v)) (unit : MixUnits.Unit Canvass.Ballot) :
+def lookup (selections : List (Selection v)) (id : Token) : Check (Selection v) :=
+  match selections.find? (fun s => s.shape.id == id) with
+  | some s => .ok s
+  | none => .error "tally.unit"
+
+def row (chosen : List (Selection v)) (merged : Bool) (b : MixUnits.Ballot Canvass.Ballot) :
+    Check Row := do
+  return (← chosen.mapM (fun s => columns s merged b)).flatten
+
+def prepare (selections : List (Selection v)) (unit : MixUnits.Unit Canvass.Ballot) :
     Check Prepared := do
-  let chosen ← unit.contests.mapM fun id => do
-    let some s := selections.find? (fun s => s.shape.id == id) | throw "tally.unit"
-    return s
+  let chosen ← unit.contests.mapM (lookup selections)
   let width := (chosen.map fun s => s.shape.columns).sum
   require (unit.ballots.length ≤ 64 && unit.ballots.length * width ≤ 256) "limits.exceeded"
   let trackers ← unit.ballots.mapM tracker
-  let initial ← unit.ballots.mapM fun b => do
-    return (← chosen.mapM (fun s => columns s unit.merged b)).flatten
+  let initial ← unit.ballots.mapM (row chosen unit.merged)
   return ⟨unit.id, chosen.map Selection.shape, trackers, initial⟩
 
 def openContests (d : Definition.Checked caps mode pin raw) : List Definition.Contest :=
   d.election.contests.filter (fun c => c.mixGroup?.isSome)
 
+def groups (contests : List Definition.Contest) : List Token :=
+  (contests.filterMap Definition.Contest.mixGroup?).eraseDups
+
+def members (contests : List Definition.Contest) (group : Token) : List Definition.Contest :=
+  contests.filter (fun c => c.mixGroup? == some group)
+
+def eligible (v : Lifecycle.Checked d code base) (ids : List Token) (ballots : List Canvass.Ballot) :=
+  ballots.map fun b => MixUnits.Ballot.mk b (ids.filter fun id => SumInput.participates v id b)
+
+def deriveGroup (v : Lifecycle.Checked d code base) (contests : List Definition.Contest)
+    (ballots : List Canvass.Ballot) (group : Token) : Check (List Prepared) := do
+  let cs := members contests group
+  let ids := cs.map (fun c => c.shape.id)
+  let units ← MixUnits.derive code group ids d.election.policy.minimumGroupSize (eligible v ids ballots)
+  let selections ← cs.mapM (select v)
+  units.mapM (prepare selections)
+
 /-- Group order is first occurrence in the signed definition. Within a group
     short styles merge before any proof or claimed plaintext is consulted. -/
 def derive (v : Lifecycle.Checked d code base) : Check (List Prepared) := do
   let contests := openContests d
-  let groups := (contests.filterMap Definition.Contest.mixGroup?).eraseDups
-  let ballots := ordered v
-  let mut result := #[]
-  for group in groups do
-    let members := contests.filter (fun c => c.mixGroup? == some group)
-    let ids := members.map (fun c => c.shape.id)
-    let eligible := ballots.map fun b =>
-      MixUnits.Ballot.mk b (ids.filter fun id => SumInput.participates v id b)
-    let units ← MixUnits.derive code group ids d.election.policy.minimumGroupSize eligible
-    let selections ← members.mapM (select v)
-    for unit in units do
-      result := result.push (← prepare selections unit)
-  return result.toList
+  let batches ← (groups contests).mapM (deriveGroup v contests (ordered v))
+  return batches.flatten
 
 end SafeVote.Format2.MixInput
