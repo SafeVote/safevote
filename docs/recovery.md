@@ -6,7 +6,7 @@ The [Format 2 writer handoff](hosting.md#format-2-writer-handoff) changes the wr
 
 After storage loss, [compare stopped copies](hosting.md#compare-stopped-copies) before investigating custody and pending signatures. Keep admissions paused even when the copies agree.
 
-For the **Format 2 custody rehearsal**, see [independent reservation journal](#independent-reservation-journal) and [recovering an interrupted freeze](#recovering-an-interrupted-freeze). These tests cover a recording store that was explicitly bound to a separate authority when it was created. The organizer poll does not use this binding.
+For the **Format 2 custody rehearsal**, see [independent reservation journal](#independent-reservation-journal), [recovering an interrupted freeze](#recovering-an-interrupted-freeze) and [the voting signature rehearsal](#voting-signature-rehearsal). These tests cover a recording store that was explicitly bound to a separate authority when it was created. The organizer poll does not use this binding.
 
 The following sections describe a separate **Format 1 library regression test**. Its central question is whether a voter who retries an accepted ballot after a database change gets the **same signed receipt**. The [handoff rehearsal](../deploy/postgres/test-recovery.ts) preserves a contiguous prefix of encrypted returns, including superseded revisions, and checks that the original deadline survives the switch. The Format 1 HTTP listener and operator commands have been retired. The tests call the libraries directly.
 
@@ -143,11 +143,34 @@ Each retry requires matching pins, the active writer, the exact history and no p
 
 The [SQLite interruption test](../tests/test_guarded_freeze.ts), [scheduled replacement test](../tests/test_custody_window.ts) and [PostgreSQL rehearsal](../deploy/postgres/test-guarded-freeze.ts) exercise lost replies, interrupted writes and rollback. The [bounded model](../specs/guarded-freeze.qnt) explores the ordering and a [replay test](../specs/mbt/guarded-freeze.ts) checks its scenarios. None establishes that a recovered database is the latest copy.
 
+### Voting signature rehearsal
+
+What happens if the voting officer signs twice because the first reply was lost? Both signatures can be valid yet produce different log entries. The next officer must see the canvass statement derived from the one entry that won. The [voting close test](../tests/test_voting_close.ts) checks that two valid signatures lead to different statements and only the winning one is used.
+
+The [dispatch test](../tests/test_close_dispatch.ts) uses a voting signer and two SQLite journals with **a test double for the primary database**. It interrupts a commit and reopens both journals. Recovery stops at the **unsigned canvass statement**. No canvass officer, witness, guardian or count signer is called.
+
+This rehearsal starts after the authority has acknowledged the freeze. The [separate SQLite close ledger](../remote/format2/sqlite-close-custody.ts) has its own identifier and records the reservation journal’s identifier, the election pins, active writer and frozen head. Its file format is version 1, independent of the version 3 reservation journal. The primary must supply both identifiers and the SHA-256 digest of the exact frozen history.
+
+The [shared finalizer](../remote/format2/finalize.ts) verifies the supplied history against the pins and expected head. It reconstructs two requests in order. Each binds the election, frozen size and root, guardian mode, stage and exact input bytes.
+
+1. The `freeze` stage binds the complete frozen history to the chosen mode, `rehearsal` or `external`. Its response is the single byte `0x01`. This step needs no signer and cannot freeze an open poll.
+2. The `voting` stage uses the voting close statement derived by Lean. Only that statement goes to the signer. The [dispatcher](../remote/format2/close-dispatch.ts) checks the active writer and exact request before the call and again when the reply arrives. The signer and Lean run outside the primary transaction. Lean verifies the signed entry and body against the frozen history and derives the next statement.
+
+For each stage the ledger saves the request before issuing it. The first verified response retained there wins. A concurrent caller that gets a different winner must verify that winner and use its result. The dispatcher inserts the winning pair in the primary, then reads the committed pair in a **new transaction** before acknowledging it in the ledger. Only then may the next stage start or the unsigned statement be returned.
+
+| Interruption | Retry behavior |
+| --- | --- |
+| Request saved, no winner | Retry only that request. The voting signer may be called again. |
+| Winner retained, acknowledgement missing | Reverify the saved winner without signing again. Insert the pair only if absent, then reread and acknowledge the exact committed bytes. |
+| Acknowledgement saved, reply lost | Verify the stored result again. Stop if an acknowledged row is missing, the primary contains a response the ledger never chose or the bytes disagree. |
+
+A changed mode, a fenced writer or a different frozen head also stops replay. The [bounded model](../specs/guarded-close.qnt) explores interruption and competing replies under an independently preserved authority. The [ledger tests](../tests/test_close_custody.ts) compare all seven ledger states against the possible primary copies.
+
 ### Authority and signing limits
 
-The authority must authenticate writers and protect the journal independently of the primary. A copied journal retains its identifier. Its checksum detects damage, but only independent evidence can reveal a consistent rollback of all three stores. There is no automatic recovery from primary loss. The current recording adapters check the binding under lock. An operator with direct database or file access can bypass application checks. Checking a callback before dispatch cannot revoke an independent signer's keys or cancel an operation already in flight.
+The authority must authenticate writers and protect the journal independently of the primary. A copied journal retains its identifier. Its checksum detects damage, but only independent evidence can reveal a consistent rollback of all the stores. There is no automatic recovery from primary loss. The current recording adapters check the binding under lock. An operator with direct database or file access can bypass application checks. Checking a callback before dispatch cannot revoke an independent signer's keys or cancel an operation already in flight.
 
-**Guarded finalization is still disabled.** A successful freeze issues no close signature and grants no permission to decrypt. Both the raw and retained guarded stores refuse `finalize` with `custody-unsupported`. Before the poll can use this path, the authority must also protect the ordered close requests and their verified replies, and the signers must enforce the current writer and freeze decision across restarts. Keep the poll paused if custody or the latest signed history is uncertain.
+**Guarded finalization is still disabled on the real SQLite and PostgreSQL primaries.** Both raw and retained guarded stores refuse `finalize` with `custody-unsupported`. A successful freeze issues no close signature and grants no permission to decrypt. The real stores still need to connect the voting signature checks to the retained history, freeze markers and scheduled clocks under the primary lock. Custody must also cover every later signing step, including each count row. Signers must enforce the current writer and freeze decision across restarts. Keep the poll paused if custody or the latest signed history is uncertain.
 
 ## Stop conditions and remaining work
 

@@ -172,6 +172,7 @@ spec-test: build reference-cli guardian-replay specs/node_modules/.safevote-stam
 	node specs/mbt/intake-format2.ts
 	node specs/mbt/reservation-journal.ts
 	node specs/mbt/guarded-freeze.ts
+	node specs/mbt/guarded-close.ts
 	node specs/mbt/management.ts
 	node specs/mbt/assignment-recovery.ts
 	node specs/mbt/recording.ts
@@ -211,6 +212,10 @@ retention-test: poll-cli
 	node tests/test_custody_window.ts
 	node tests/test_freeze_custody.ts
 	node tests/test_guarded_freeze.ts
+	node tests/test_close_custody.ts
+	node tests/test_sqlite_close_custody.ts
+	node tests/test_voting_close.ts
+	node tests/test_close_dispatch.ts
 	node tests/test_retained_store.ts
 	node tests/test_poll_archive.ts
 	node tests/test_archive_command.ts

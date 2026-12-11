@@ -17,21 +17,27 @@ import { finishSum, prepareSum, rehearseSum, type SumResult } from "./sum.ts";
  * request at the same stage. save atomically inserts if absent and returns
  * the durable winner, which may differ from this caller's randomized reply.
  * Never hold a database transaction across a signer or verifier call. */
-export interface Journal {
-  read(stage: string, request: Buffer): Promise<Uint8Array | undefined>;
-  save(stage: string, request: Buffer, response: Buffer): Promise<Uint8Array>;
+export interface Journal<S extends string = string> {
+  readonly read: (stage: S, request: Buffer) => Promise<Uint8Array | undefined>;
+  readonly save: (stage: S, request: Buffer, response: Buffer) => Promise<Uint8Array>;
+}
+
+export type VotingStage = "freeze" | "voting";
+export type Mode = "rehearsal" | "external";
+
+/** read must reserve an absent request before returning undefined. The
+ * signing guards receive that same framed voting request. validated sees
+ * only a checked winner, including one returned by read, and must confirm
+ * both durable copies before the next stage or unsigned statement escapes. */
+export interface VotingJournal extends Journal<VotingStage> {
+  beforeSigning(request: Buffer): Promise<void>;
+  afterSigning(request: Buffer): Promise<void>;
+  validated(stage: VotingStage, request: Buffer, response: Buffer): Promise<void>;
 }
 
 const packet = 16 * 1024 * 1024;
 const header = 1024 * 1024;
-type Stage =
-  | "freeze"
-  | "voting"
-  | "canvass"
-  | "close-witness"
-  | "guardians"
-  | "counts"
-  | "count-witness";
+type Stage = VotingStage | "canvass" | "close-witness" | "guardians" | "counts" | "count-witness";
 
 function copy(data: Uint8Array, max = packet): Buffer {
   if (!(data instanceof Uint8Array) || !data.length || data.length > max)
@@ -41,22 +47,34 @@ function copy(data: Uint8Array, max = packet): Buffer {
   return result;
 }
 
-function steps(journal: Journal, context: Buffer) {
+function steps<S extends Stage>(journal: Journal<S>, context: Buffer, hooks?: VotingJournal) {
   return async function step<T>(
-    stage: Stage,
+    stage: S,
     raw: Buffer,
     issue: () => Promise<Uint8Array> | Uint8Array,
     validate: (bytes: Buffer) => Promise<T> | T,
   ): Promise<T> {
     const request = Buffer.concat([context, frame(Buffer.from(stage)), frame(raw)]);
-    const stored = await journal.read(stage, copy(request, packet + 1024));
-    if (stored !== undefined) return validate(copy(stored));
-    const candidate = copy(await issue());
-    // A signer failure must not poison a write-once stage. Never use a
-    // candidate as a predecessor until it has won the durable write.
-    const checked = await validate(candidate);
-    const winner = copy(await journal.save(stage, request, copy(candidate)));
-    return winner.equals(candidate) ? checked : validate(winner);
+    const key = () => copy(request, packet + 1024);
+    const stored = await journal.read(stage, key());
+    let winner: Buffer;
+    let checked: T;
+    if (stored !== undefined) {
+      winner = copy(stored);
+      checked = await validate(winner);
+    } else {
+      if (hooks && stage === "voting") await hooks.beforeSigning(key());
+      const candidate = copy(await issue());
+      if (hooks && stage === "voting") await hooks.afterSigning(key());
+      // No candidate may be chosen before validation. A concurrent winner
+      // determines the next statement, even when our own reply was valid.
+      checked = await validate(candidate);
+      winner = copy(await journal.save(stage, key(), copy(candidate)));
+      if (!winner.equals(candidate)) checked = await validate(winner);
+    }
+    if (hooks && (stage === "freeze" || stage === "voting"))
+      await hooks.validated(stage, key(), copy(winner));
+    return checked;
   };
 }
 
@@ -113,37 +131,31 @@ async function rows(
   return result;
 }
 
-/** Resume from the first missing response. The literal rehearsal option
- * uses only the public test exponents, never as fallback for an external
- * guardian failure. An already complete journal requires no signing keys. */
-export async function finalize(
+/** The first frame of every stage request. */
+export function closeContext(pins: Pins, head: Head, mode: Mode): Buffer {
+  if (mode !== "rehearsal" && mode !== "external") throw Error("invalid-guardians");
+  return frame(
+    Buffer.from(
+      JSON.stringify(["finalize-1", pins.definition, pins.election, head.size, head.root, mode]),
+    ),
+  );
+}
+
+async function votingStages(
   pins: Pins,
   frozen: Head & { history: Uint8Array },
-  ops: Operators,
-  journal: Journal,
-  guardians: Guardians | "rehearsal",
-): Promise<Outcome> {
+  mode: Mode,
+  voting: Operators["voting"],
+  journal: Journal<VotingStage>,
+  hooks?: VotingJournal,
+) {
   const trusted = { definition: pins.definition, election: pins.election };
   const { size, root } = frozen;
   const history = copy(frozen.history);
-  const { voting, canvass, count, witness } = ops;
-  if (guardians !== "rehearsal" && typeof guardians !== "function")
-    throw Error("invalid-guardians");
+  const context = closeContext(trusted, { size, root }, mode);
   const head = await verifyHead(trusted, history);
   if (head.size !== size || head.root !== root) throw Error("stale-head");
-  const context = frame(
-    Buffer.from(
-      JSON.stringify([
-        "finalize-1",
-        trusted.definition,
-        trusted.election,
-        size,
-        root,
-        guardians === "rehearsal" ? "rehearsal" : "external",
-      ]),
-    ),
-  );
-  const step = steps(journal, context);
+  const step = steps(journal, context, hooks);
   await step(
     "freeze",
     history,
@@ -164,6 +176,47 @@ export async function finalize(
       return { vote: row, second: await prepareCanvassClose(trusted, history, row) };
     },
   );
+  return { trusted, history, context, vote, second };
+}
+
+/** Stop after checking the winning voting close. No canvass signature
+ * is requested. The caller supplies the independent custody journal. */
+export async function prepareCanvass(
+  pins: Pins,
+  frozen: Head & { history: Uint8Array },
+  mode: Mode,
+  voting: Operators["voting"],
+  journal: VotingJournal,
+): Promise<Buffer> {
+  return (await votingStages(pins, frozen, mode, voting, journal, journal)).second;
+}
+
+/** Resume from the first missing response. The literal rehearsal option
+ * uses only the public test exponents, never as fallback for an external
+ * guardian failure. An already complete journal requires no signing keys. */
+export async function finalize(
+  pins: Pins,
+  frozen: Head & { history: Uint8Array },
+  ops: Operators,
+  journal: Journal,
+  guardians: Guardians | "rehearsal",
+): Promise<Outcome> {
+  // A two-stage journal requires its signing and acknowledgement hooks.
+  // Refuse untyped callers before the first read can reserve a request.
+  if ("beforeSigning" in journal || "afterSigning" in journal || "validated" in journal)
+    throw Error("custody-unsupported");
+  const { voting, canvass, count, witness } = ops;
+  if (guardians !== "rehearsal" && typeof guardians !== "function")
+    throw Error("invalid-guardians");
+  const mode = guardians === "rehearsal" ? "rehearsal" : "external";
+  const { trusted, history, context, vote, second } = await votingStages(
+    pins,
+    frozen,
+    mode,
+    voting,
+    journal,
+  );
+  const step = steps(journal, context);
   const { end, closeText } = await step(
     "canvass",
     second,
