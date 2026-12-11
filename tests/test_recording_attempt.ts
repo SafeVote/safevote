@@ -2,6 +2,8 @@
 // 12→13 replacement-ballot fixture against the ordinary and streaming verifier.
 import assert from "node:assert/strict";
 import { ChildProcess, type SpawnOptions } from "node:child_process";
+import { channel } from "node:diagnostics_channel";
+import { once } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
 import { setTimeout as timer } from "node:timers";
 import { fileURLToPath } from "node:url";
@@ -13,6 +15,8 @@ import {
   takeRecordingLink,
   type Recording,
 } from "../remote/format2/recording.ts";
+import { recordingStore } from "../remote/format2/coordinator.ts";
+import { initialCustody } from "../remote/format2/reservation-custody.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
 
@@ -350,6 +354,80 @@ async function host() {
   }
 }
 
+function unexpected(): never {
+  throw Error("Unexpected write or signing after verifier exit");
+}
+
+// The second existing() runs after the real proposal, inside the write
+// transaction. A database read can outlive the verifier (e.g. PostgreSQL).
+async function interruptedReservation() {
+  const { evidence, submission } = draftFixture();
+  const { pin, election } = amendedFixture();
+  const trusted = { definition: pin, election };
+  const { position: size, root } = await propose(trusted, evidence, submission);
+  const head = { size, root, history: evidence };
+  const writer = "supervisor";
+  const spawned = channel("tracing:child_process.spawn:start");
+  let stream: ChildProcess | undefined;
+  function observe(event: unknown) {
+    if (
+      event &&
+      typeof event === "object" &&
+      "process" in event &&
+      event.process instanceof ChildProcess &&
+      event.process.spawnargs[1] === "recording-stream"
+    )
+      stream = event.process;
+  }
+  let interrupted = false;
+  const store = recordingStore(
+    trusted,
+    {
+      atomic: (work) =>
+        work({
+          latest: async () => head,
+          existing: async () => {
+            if (stream) {
+              const closed = once(stream, "close");
+              assert(stream.kill("SIGKILL"));
+              await closed;
+              interrupted = true;
+            }
+            return undefined;
+          },
+          pending: async () => undefined,
+          frozen: async () => undefined,
+          observeWindow: async () => true,
+          first: unexpected,
+          at: unexpected,
+          reserve: unexpected,
+          commit: unexpected,
+          freeze: unexpected,
+          save: unexpected,
+          journal: unexpected,
+        }),
+      close() {},
+    },
+    false,
+    {
+      writer,
+      authority: {
+        id: "11".repeat(32),
+        snapshot: () => initialCustody(trusted, writer, head),
+        change: unexpected,
+      },
+    },
+  );
+  spawned.subscribe(observe);
+  try {
+    await assert.rejects(store.record(head, submission, unexpected), failure);
+    assert(interrupted);
+  } finally {
+    spawned.unsubscribe(observe);
+    store.close();
+  }
+}
+
 async function signed() {
   const { evidence, submission } = draftFixture();
   const { pin, election, view, valid } = amendedFixture();
@@ -398,5 +476,6 @@ if (mode) await child(mode);
 else {
   await host();
   await signed();
+  await interruptedReservation();
   console.log("One-shot recording attempts verified, refused and reaped.");
 }
