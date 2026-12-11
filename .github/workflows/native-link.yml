@@ -14,6 +14,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
       - name: Build and retain the inputs to the pinned link
         run: |
           export ELAN_HOME="$RUNNER_TEMP/elan"
@@ -23,6 +27,8 @@ jobs:
           ./scripts/build-native.sh --diagnose-linux
           lake build safevote
           python3 -IB tests/test_core.py CoreTests.test_relocated_library
+          sh .github/scripts/check-linux-hacl.sh
+          cp build/native-hacl/libsafevote.so build/linux-link/private-hacl.so
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -46,10 +52,11 @@ jobs:
           pattern: link-*
       - name: Compare the libraries and show the first differences
         run: |
-          sha256sum link-*/libsafevote.so
+          sha256sum link-*/*.so
           if ! cmp link-{current,previous}/inputs.txt || ! cmp link-{current,previous}/libsafevote.so; then
             for report in inputs elf driver; do
               diff -u "link-current/$report.txt" "link-previous/$report.txt" | head -80 || true
             done
             exit 1
           fi
+          cmp link-{current,previous}/private-hacl.so

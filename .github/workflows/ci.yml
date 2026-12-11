@@ -187,11 +187,7 @@ jobs:
         run: |
           # Exercise the normal client closure before the proof suite builds
           # the full archive. The later word-size probes reuse the pinned input.
-          sha256sum build/libsafevote.so build/libleanshared.so > "$RUNNER_TEMP/native-default.sha256"
-          ./scripts/build-native.sh --private-hacl --fetch
-          sha256sum --check "$RUNNER_TEMP/native-default.sha256"
-          python3 -IB scripts/check-linux-draft-routing.py build/native-hacl/libsafevote.so
-          python3 -IB tests/test_native_selection.py
+          sh .github/scripts/check-linux-hacl.sh
       - name: Kernel replay and core tests
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: make test
