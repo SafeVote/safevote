@@ -25,7 +25,7 @@ structure Stable (r s : Result mode) : Prop where
   size : r.checkpoint.checkpoint.size = s.checkpoint.checkpoint.size
   root : r.checkpoint.checkpoint.root = s.checkpoint.checkpoint.root
 
-private theorem replay_facts (ok : verifyRows mode pin code x rows closed = .ok r) :
+theorem replay_facts (ok : verifyRows mode pin code x rows closed = .ok r) :
     (∃ start, epoch mode pin x.locked = .ok start ∧ start.val = r.start) ∧
     (∃ drafts, DefinitionHistory.verify r.start.checked x.prior = .ok drafts ∧
       drafts.oldest = r.oldest) ∧

@@ -1,4 +1,5 @@
 import SafeVote.Format2.AmendedReviewedTotal
+import SafeVote.Format2.ReviewRenewal
 
 /-! # The option ID at a retained ciphertext column -/
 namespace SafeVote.Format2
@@ -271,25 +272,6 @@ private theorem forward {mode : Definition.Mode} {a code first} {start final : E
       exact ih (k := k) atState inside (by simpa [Nat.add_assoc, Nat.add_comm 1] using later)
   | header _ _ _ _ _ _ ih | skip _ _ _ _ ih => exact ih atState inside live
 
-private theorem audit_trace {mode : Definition.Mode} {pin code : Digest} {x : DefinitionWire.Input}
-    {rows : List RollPrefix.Row} {r : Result mode} {closed : Bool}
-    (ok : verifyRows mode pin code x rows closed = .ok r) :
-    ∃ rest, Trace r.start.checked.election.authorities code (r.ceremony.entries.length + 1)
-      r.start [] rest x.changes r.view.current r.view.ids r.view.changes r.view.headers
-      r.view.successors := by
-  iterate 3 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨_, eq, ok⟩ := Profile.Checked.bind_ok.mp ok
-  rw [← Profile.Checked.pure_ok.mp eq] at ok
-  obtain ⟨⟨_, _, _⟩, _, ok⟩ := Profile.Checked.bind_ok.mp ok
-  iterate 8 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
-  split at ok
-  · iterate 3 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
-    obtain ⟨_, scanned, ok⟩ := Profile.Checked.bind_ok.mp ok
-    obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
-    rw [← Profile.Checked.pure_ok.mp ok]
-    exact ⟨_, scan_trace scanned⟩
-  · cases ok
-
 private theorem unique_contest {cs : List Definition.Contest} {a b : Definition.Contest}
     (unique : (cs.map (fun c => c.shape.id)).Nodup) (left : a ∈ cs) (right : b ∈ cs)
     (same : a.shape.id = b.shape.id) : a = b := by
@@ -321,7 +303,7 @@ theorem GroupEvidence.option_at (e : GroupEvidence f.tally ri gi out reported)
     (named : out.contest = c.shape.id)
     (live : out.contest ∉ DefinitionSelection.voided state f.closed.audit.timeline.view.changes) :
     e.verified.grouped.contest.canonical[p.index]? = some id := by
-  obtain ⟨_, trace⟩ := DefinitionEffects.audit_trace f.closed.audit.replayed
+  have trace := scan_trace (replay_facts f.closed.audit.replayed).2.2.2
   obtain ⟨d, listed, key, columns⟩ := DefinitionEffects.forward trace (k := state) atState
     original (by simpa [named] using live)
   have same := DefinitionEffects.unique_contest
@@ -332,6 +314,22 @@ theorem GroupEvidence.option_at (e : GroupEvidence f.tally ri gi out reported)
   have found := p.found
   rw [List.getElem?_toArray] at found
   simp [Definition.Contest.canonical, found, p.named]
+
+/-- The same reported group supplies the column's option ID, the ballot's
+    occurrence and the conditional numerical contribution. -/
+def View.NamedColumn (f : View .test pin code) (ri : Nat) (out : Tally.Result)
+    (s : Pending.Saved) (part : Bytes) (j : Nat) (id : Token) (bit : Nat) : Prop :=
+  let timeline := f.closed.audit.timeline
+  ∃ gi reported, ∃ e : GroupEvidence f.tally ri gi out reported,
+    ∃ k : Nat, ∃ contribution : SumInput.Contribution, ∃ n : Nat,
+      (e.verified.grouped.collected.inputs.filter
+        (fun a => reported.1.cells.contains a.cell))[k]? = some contribution ∧
+      contribution.ballot.position = s.position ∧ contribution.ballot.tracker = s.tracker.val ∧
+      contribution.part = part ∧ e.verified.grouped.contest.canonical[j]? = some id ∧
+      reported.2[j]? = some n ∧
+      Tally.MarkedColumn timeline.ceremony.keys.joint
+        timeline.start.checked.election.authorities.threshold.toNat
+        reported.1.ballots e.matrix e.shares k j n bit
 
 /-- Specialize the numerical result to that same named column and ballot
     occurrence. The sum still requires the openings of the surrounding rows,
@@ -348,17 +346,7 @@ theorem View.reported_option {s : Pending.Saved} {part : Bytes} {nonce bit : Nat
     (live : out.contest ∉ DefinitionSelection.voided r.header.state.toNat
       f.closed.audit.timeline.view.changes)
     (included : f.IncludesMark ri out s part p.index nonce bit) :
-    let timeline := f.closed.audit.timeline
-    ∃ gi reported, ∃ e : GroupEvidence f.tally ri gi out reported,
-      ∃ k : Nat, ∃ contribution : SumInput.Contribution, ∃ n : Nat,
-        (e.verified.grouped.collected.inputs.filter
-          (fun a => reported.1.cells.contains a.cell))[k]? = some contribution ∧
-        contribution.ballot.position = s.position ∧ contribution.ballot.tracker = s.tracker.val ∧
-        contribution.part = part ∧ e.verified.grouped.contest.canonical[p.index]? = some id ∧
-        reported.2[p.index]? = some n ∧
-        Tally.MarkedColumn timeline.ceremony.keys.joint
-          timeline.start.checked.election.authorities.threshold.toNat
-          reported.1.ballots e.matrix e.shares k p.index n bit := by
+    f.NamedColumn ri out s part p.index id bit := by
   obtain ⟨gi, reported, e, k, contribution, _, n, slot, pos, tracker, signed, _, _, total, sum⟩ :=
     included
   have left := v.timeline.view.current.checked
