@@ -490,7 +490,40 @@ structure Accepted (shape : ContestShape) (ballot : Digest) (key : Nat)
           (int4096.product (draws.columns.map fun d => int4096.lifted key d.nonce.val d.mark))
           shape.votesAllowed rs = true
 
-theorem sealPart_proofs {shape : ContestShape} {budget : Budget} {ballot : Digest}
+/-- Keep the exact prover outputs that the sealer put in the two proof
+    arrays. Public acceptance alone would not identify those responses. -/
+structure Emitted (shape : ContestShape) (ballot : Digest) (key : Nat)
+    (draws : ContestRandomness.Contest .int4096 shape) (proofs limits : List Value) : Prop where
+  keyMember : member key = true
+  length : proofs.length = shape.columns
+  selection : ∀ {i : Nat} {d}, draws.columns[i]? = some d →
+    ∃ rs, proofs[i]? = some (responses rs) ∧
+      prove ⟨ballot, shape.id, .selection i.toUInt64⟩ key d = .ok rs
+  aggregate : match draws.limit with
+    | none => limits = []
+    | some d => ∃ rs, limits = [responses rs] ∧ prove ⟨ballot, shape.id, .limit⟩ key d = .ok rs
+
+theorem Emitted.accepted {shape : ContestShape} {budget : Budget} {ballot : Digest}
+    {key : Nat} {seed : Nonce.Seed} {marks : List Nat}
+    {draws : ContestRandomness.Contest .int4096 shape} {proofs limits : List Value}
+    (sent : Emitted shape ballot key draws proofs limits)
+    (prepared : ContestRandomness.prepare .int4096 ⟨seed, ballot, shape.id⟩ shape budget marks =
+      some draws) : Accepted shape ballot key draws proofs limits := by
+  refine ⟨sent.length, ?_, ?_⟩
+  · intro i d found
+    obtain ⟨rs, here, made⟩ := sent.selection found
+    exact ⟨rs, here, prove_accepted sent.keyMember made⟩
+  · have h := sent.aggregate
+    cases present : draws.limit with
+    | none => rw [present] at h; exact h
+    | some d =>
+      rw [present] at h
+      obtain ⟨rs, here, made⟩ := h
+      refine ⟨rs, here, ?_⟩
+      rw [ContestRandomness.prepare_product prepared present int4096_laws rfl sent.keyMember]
+      exact prove_accepted sent.keyMember made
+
+theorem sealPart_emitted {shape : ContestShape} {budget : Budget} {ballot : Digest}
     {key : Nat} {seed : Nonce.Seed} {marks : List Nat} {raw : Bytes}
     (ok : sealPart shape budget ballot key seed marks = .ok raw) :
     ∃ draws proofs limits,
@@ -498,7 +531,7 @@ theorem sealPart_proofs {shape : ContestShape} {budget : Budget} {ballot : Diges
       raw = Cbor.encode (.array [.text shape.id.val,
         .array (draws.columns.map fun d => ciphertext (int4096.lifted key d.nonce.val d.mark)),
         .array proofs, .array limits, .array []]) ∧
-      Accepted shape ballot key draws proofs limits := by
+      Emitted shape ballot key draws proofs limits := by
   unfold sealPart at ok
   obtain ⟨u, pre, ok⟩ := step_ok ok
   cases u
@@ -516,28 +549,37 @@ theorem sealPart_proofs {shape : ContestShape} {budget : Budget} {ballot : Diges
     rw [List.length_zipIdx, draws.count] at len
     have selections : ∀ {i : Nat} {d}, draws.columns[i]? = some d →
         ∃ rs, proofs[i]? = some (responses rs) ∧
-          PublicLimit.check (Scope.challenge ⟨ballot, shape.id, .selection i.toUInt64⟩)
-            key (int4096.lifted key d.nonce.val d.mark) shape.bound rs = true := by
+          prove ⟨ballot, shape.id, .selection i.toUInt64⟩ key d = .ok rs := by
       intro i d col
       have indexed : draws.columns.zipIdx[i]? = some (d, i) := by
         simp [List.getElem?_zipIdx, col]
       obtain ⟨v, here, produced⟩ := atProof indexed
       obtain ⟨rs, made, done⟩ := step_ok produced
       cases done
-      exact ⟨rs, here, prove_accepted hk made⟩
+      exact ⟨rs, here, made⟩
     split at built
     · rename_i absent
       cases built
-      exact ⟨draws, proofs, [], prepared, rfl, len, selections, by simp [absent]⟩
+      exact ⟨draws, proofs, [], prepared, rfl, hk, len, selections, by simp [absent]⟩
     · rename_i d present
       obtain ⟨rs, made, built⟩ := step_ok built
       cases built
-      refine ⟨draws, proofs, [responses rs], prepared, rfl, len, selections, ?_⟩
+      refine ⟨draws, proofs, [responses rs], prepared, rfl, hk, len, selections, ?_⟩
       rw [present]
-      refine ⟨rs, rfl, ?_⟩
-      rw [ContestRandomness.prepare_product prepared present int4096_laws rfl hk]
-      exact prove_accepted hk made
+      exact ⟨rs, rfl, made⟩
   · cases ok
+
+theorem sealPart_proofs {shape : ContestShape} {budget : Budget} {ballot : Digest}
+    {key : Nat} {seed : Nonce.Seed} {marks : List Nat} {raw : Bytes}
+    (ok : sealPart shape budget ballot key seed marks = .ok raw) :
+    ∃ draws proofs limits,
+      ContestRandomness.prepare .int4096 ⟨seed, ballot, shape.id⟩ shape budget marks = some draws ∧
+      raw = Cbor.encode (.array [.text shape.id.val,
+        .array (draws.columns.map fun d => ciphertext (int4096.lifted key d.nonce.val d.mark)),
+        .array proofs, .array limits, .array []]) ∧
+      Accepted shape ballot key draws proofs limits := by
+  obtain ⟨draws, proofs, limits, prepared, bytes, sent⟩ := sealPart_emitted ok
+  exact ⟨draws, proofs, limits, prepared, bytes, sent.accepted prepared⟩
 
 /-- Successful sealing returns the canonical contest bytes with precisely
     the lifted ciphertexts of the prepared draws, in their original order. -/
@@ -627,12 +669,10 @@ private theorem read_columns {key bound : Nat} (hk : member key = true)
     rw [List.map_cons, List.mapM_cons, read_lifted hk, ih]
     rfl
 
-private theorem Accepted.check {shape : ContestShape} {ballot : Digest} {key : Nat}
+theorem Accepted.readSelections {shape : ContestShape} {ballot : Digest} {key : Nat}
     {draws : ContestRandomness.Contest .int4096 shape} {proofs limits : List Value}
-    (h : Accepted shape ballot key draws proofs limits) (hk : member key = true) :
-    checkValue shape ballot key (.array [.text shape.id.val,
-      .array (draws.columns.map fun d => ciphertext (int4096.lifted key d.nonce.val d.mark)),
-      .array proofs, .array limits, .array []]) = .ok () := by
+    (h : Accepted shape ballot key draws proofs limits) :
+    ∃ rows, proofs.mapM readProof = .ok rows := by
   have aligned (i : Nat) (hi : i < proofs.length) : i < draws.columns.length := by
     rwa [draws.count, ← h.length]
   have readable : ∀ x ∈ proofs, ∃ rs, readProof x = .ok rs := by
@@ -642,7 +682,15 @@ private theorem Accepted.check {shape : ContestShape} {ballot : Digest} {key : N
     rw [List.getElem?_eq_getElem hi] at atRow
     rw [Option.some.inj atRow]
     exact ⟨rs, read_checked verified⟩
-  obtain ⟨rs, parsed⟩ := allM readable
+  exact allM readable
+
+private theorem Accepted.check {shape : ContestShape} {ballot : Digest} {key : Nat}
+    {draws : ContestRandomness.Contest .int4096 shape} {proofs limits : List Value}
+    (h : Accepted shape ballot key draws proofs limits) (hk : member key = true) :
+    checkValue shape ballot key (.array [.text shape.id.val,
+      .array (draws.columns.map fun d => ciphertext (int4096.lifted key d.nonce.val d.mark)),
+      .array proofs, .array limits, .array []]) = .ok () := by
+  obtain ⟨rs, parsed⟩ := h.readSelections
   have sum : ∃ sums, limits.mapM readProof = .ok sums ∧ ∀ r ∈ sums,
       PublicLimit.check (Scope.challenge ⟨ballot, shape.id, .limit⟩) key
         (int4096.product (draws.columns.map fun d => int4096.lifted key d.nonce.val d.mark))
