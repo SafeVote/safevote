@@ -166,7 +166,13 @@ the minimum, median and maximum in milliseconds for each phase and for
 the entire run, from the display request through comparison of the final
 candidate. The median total is measured independently of the phase medians.
 Switching away, cancelling or failing a comparison clears the whole batch.
-The page measures elapsed time only. Use platform tools for process memory.
+The single-build page also records one `linearBytes` entry per completed
+trial. Each entry gives the initial Wasm memory capacity and its size in
+bytes after display, preparation and completion. `highWater` is the larger
+capacity reached by either worker. Wasm linear memory can grow even after
+the program frees allocations. Use platform tools for live allocations,
+browser memory and memory retained after cancellation. The paired page
+keeps its original timing report and worker.
 
 `make wasm-draft-device-test` runs [offline tests](test-draft-device.ts)
 at 320 CSS pixels in both desktop engines. They check cancellation,

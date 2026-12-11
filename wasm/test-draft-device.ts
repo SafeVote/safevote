@@ -5,12 +5,14 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
-import { fieldsOf, parse } from "../tests/helpers.ts";
+import { fieldsOf, itemsOf, parse } from "../tests/helpers.ts";
+import { instantiate as loadReactor } from "./reactor.ts";
 import { checkPairs } from "./test-draft-pairs.ts";
 
 declare global {
   interface Window {
     draftProbe: { started: number; stopped: number; forbidden: number };
+    omitMeasurement?: boolean;
     interruptFinish?: { linearBytes: number; cancelToTerminateMs: number };
   }
 }
@@ -48,7 +50,42 @@ assert(process.argv.length === (paired ? 3 : 2));
 const file = pathToFileURL(
   paired ? "build/device/draft-pair.html" : "build/device/draft.html",
 ).href;
-const digest = createHash("sha256").update(readFileSync("build/wasm/draft.wasm")).digest("hex");
+const installed = readFileSync("build/wasm/draft.wasm");
+const digest = createHash("sha256").update(installed).digest("hex");
+// Read the initial memory independently from the exact installed module.
+const memory = (await loadReactor(installed))["memory"];
+assert(memory instanceof WebAssembly.Memory);
+const initial = memory.buffer.byteLength;
+function checkMemory(value: unknown, count: number, atFinish: number) {
+  const samples = itemsOf(value);
+  assert.equal(samples.length, count);
+  for (const sample of samples) {
+    const sizes = fieldsOf(sample);
+    assert.deepEqual(Object.keys(sizes).toSorted(), [
+      "display",
+      "finish",
+      "highWater",
+      "initial",
+      "prepare",
+    ]);
+    assert.equal(sizes["initial"], initial);
+    const bytes = (name: string) => {
+      const size = sizes[name];
+      assert(
+        typeof size === "number" &&
+          size >= initial &&
+          size <= 256 * 1024 * 1024 &&
+          size % 65536 === 0,
+      );
+      return size;
+    };
+    // Compare the completed measurement with the separate interrupted run
+    // of the same fixed fixture, sampled just before entering draft_finish.
+    assert(bytes("finish") >= atFinish);
+    assert(bytes("finish") >= bytes("prepare"));
+    assert.equal(bytes("highWater"), Math.max(bytes("display"), bytes("finish")));
+  }
+}
 const browser = await launchBrowser(process.env["CHROMIUM"]);
 async function check() {
   const context = await browser.newContext({
@@ -91,6 +128,10 @@ async function check() {
       constructor(url: URL | string, options?: WorkerOptions) {
         super(url, options);
         probe.started++;
+        if (window.omitMeasurement)
+          this.addEventListener("message", ({ data }: MessageEvent<{ linear?: number }>) => {
+            delete data.linear;
+          });
         const sample = window.interruptFinish;
         if (!sample) return;
         this.addEventListener("message", (event: MessageEvent<{ finishLinearBytes?: number }>) => {
@@ -220,6 +261,7 @@ async function check() {
     "beginMs",
     "finishMs",
     "fixture",
+    "linearBytes",
     "matched",
     "presentMs",
     "wasmSha256",
@@ -227,6 +269,7 @@ async function check() {
   assert.equal(result["fixture"], "synthetic-draft");
   assert.equal(result["wasmSha256"], digest);
   assert.equal(result["matched"], true);
+  checkMemory(result["linearBytes"], 1, interrupted.linearBytes);
   for (const key of ["presentMs", "beginMs", "finishMs"]) {
     const ms = result[key];
     assert(typeof ms === "number" && Number.isFinite(ms) && ms > 0);
@@ -265,6 +308,7 @@ async function check() {
     "beginMs",
     "finishMs",
     "fixture",
+    "linearBytes",
     "matched",
     "presentMs",
     "totalMs",
@@ -273,6 +317,7 @@ async function check() {
   ]);
   assert.equal(summary["trials"], 3);
   assert.equal(summary["matched"], true);
+  checkMemory(summary["linearBytes"], 3, interrupted.linearBytes);
   assert.equal(summary["fixture"], "synthetic-draft");
   assert.equal(summary["wasmSha256"], digest);
   for (const [i, key] of ["presentMs", "beginMs", "finishMs", "totalMs"].entries()) {
@@ -295,6 +340,15 @@ async function check() {
   await page.evaluate(() => document.dispatchEvent(new Event("freeze")));
   await state("ready");
 
+  // A valid ballot response alone must not yield a partial or stale report.
+  await page.evaluate(() => {
+    window.omitMeasurement = true;
+  });
+  await run.click();
+  await state("failed", 2);
+  await page.evaluate(() => {
+    delete window.omitMeasurement;
+  });
   // A second success must also disappear if a subsequent worker cannot start.
   await run.click();
   await state("passed");
@@ -313,8 +367,8 @@ async function check() {
   await run.click();
   await state("failed");
   assert.deepEqual(await page.evaluate(() => window.draftProbe), {
-    started: before + 10,
-    stopped: before + 10,
+    started: before + 11,
+    stopped: before + 11,
     forbidden: 0,
   });
   assert.equal(unexpected, 0);

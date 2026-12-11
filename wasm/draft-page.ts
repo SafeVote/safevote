@@ -1,8 +1,9 @@
 // Browser-only controller for the fixed offline test. No host files or network.
 import type { draftFixture } from "../tests/draft-fixture.ts";
+import { draftMemory, type LinearBytes } from "./draft-device-memory.ts";
 import { onBackground } from "./draft-lifecycle.ts";
 import { runPairs, type Timing } from "./draft-pairs.ts";
-import { beginDraft, presentDraft } from "./draft-worker.ts";
+import { beginDraft, presentDraft, type DraftSource } from "./draft-worker.ts";
 
 export type Sample = Record<
   Exclude<
@@ -148,7 +149,8 @@ export function install(data: Sample): void {
   async function measure(
     controller: AbortController,
     progress: string,
-    moduleBytes = installed,
+    moduleBytes: Uint8Array<ArrayBuffer>,
+    source: DraftSource = data.thread,
   ): Promise<Timing> {
     if (!presentTime || !beginTime || !finishTime) throw Error("missing-controls");
     clearDisplay();
@@ -163,7 +165,7 @@ export function install(data: Sample): void {
     const signature = decode("signature");
     const options = { signal: controller.signal, timeoutMs: 600000 };
     const reading = performance.now();
-    const shown = await presentDraft(moduleBytes, data.thread, input, options);
+    const shown = await presentDraft(moduleBytes, source, input, options);
     controller.signal.throwIfAborted();
     if (!shown.ok) throw Error("presentation");
     display(shown.presentation);
@@ -172,7 +174,7 @@ export function install(data: Sample): void {
     show("preparing", progress + "Preparing the built-in test choices…");
     const request = { ...input, seed: decode("seed"), choices: decode("choices") };
     const start = performance.now();
-    const candidate = await beginDraft(moduleBytes, data.thread, request, options);
+    const candidate = await beginDraft(moduleBytes, source, request, options);
     const midpoint = performance.now();
     controller.signal.throwIfAborted();
     if (
@@ -214,7 +216,19 @@ export function install(data: Sample): void {
     repeat.disabled = true;
     cancel.disabled = false;
     result.textContent = "";
-    const common = { fixture: "synthetic-draft", wasmSha256: data.wasmSha256, matched: true };
+    const linearBytes: LinearBytes[] = [];
+    const common = {
+      fixture: "synthetic-draft",
+      wasmSha256: data.wasmSha256,
+      matched: true,
+      linearBytes,
+    };
+    async function installedTrial(progress: string) {
+      const memory = draftMemory(data.thread, controller);
+      const time = await measure(controller, progress, installed, memory.open);
+      linearBytes.push(memory.report());
+      return time;
+    }
     try {
       // Timings belong to this click only. Each measurement repeats all
       // three independent byte comparisons and opens fresh workers.
@@ -245,7 +259,7 @@ export function install(data: Sample): void {
           `All ${pairs} pairs matched the signed sample. Open Test details for the full report.`,
         );
       } else if (count === 1) {
-        const { presentMs, beginMs, finishMs } = await measure(controller, "");
+        const { presentMs, beginMs, finishMs } = await installedTrial("");
         controller.signal.throwIfAborted();
         finishTime.textContent = seconds(finishMs);
         result.textContent = JSON.stringify({ ...common, presentMs, beginMs, finishMs }, null, 2);
@@ -256,7 +270,7 @@ export function install(data: Sample): void {
       } else {
         const timings: Timing[] = [];
         for (let i = 1; i <= count; i++) {
-          const measured = await measure(controller, "Test " + i + " of " + count + ". ");
+          const measured = await installedTrial("Test " + i + " of " + count + ". ");
           controller.signal.throwIfAborted();
           timings.push(measured);
         }

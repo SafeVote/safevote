@@ -67,6 +67,9 @@ so time app launch to usable controls separately.
 1. On the [draft page](../wasm/README.md#time-a-private-test-ballot-on-a-phone),
    run once, then choose **Run 3 tests**. Require `matched: true`. Save the
    reported ranges and medians for display, preparation, finish and total.
+   Save the `linearBytes` array as well. Each trial records the initial
+   Wasm capacity, the capacity after each of the three stages and the
+   largest capacity reached by either of the two successive workers.
    Workers start afresh each trial. Finish checks an existing signature,
    so the measurement excludes device signing.
 2. On the [paired draft page](../wasm/README.md#compare-draft-arithmetic-on-a-phone),

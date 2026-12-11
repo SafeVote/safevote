@@ -42,7 +42,7 @@ const sample: Sample = {
   ...fixture,
   wasm: wasm.toString("base64"),
   wasmSha256: createHash("sha256").update(wasm).digest("hex"),
-  thread: await bundle("thread"),
+  thread: await bundle(paired ? "thread" : "device-thread"),
   ...(pair
     ? {
         pair: {
@@ -96,7 +96,7 @@ ${pair ? `<table hidden><caption>Median times</caption><thead><tr><th scope="col
 <article id="ballot" aria-label="Sample ballot" hidden></article>
 <details><summary>Test details</summary>
 <p>Each test starts two new workers on this page. Display checks the election and updates the ballot before the screen paints. Prepare includes startup, replay, encryption and self-check. Finish verifies the built-in signature and completes the ballot. These times exclude signing on the device.</p>
-${pair ? `<p>A complete run gives each step and the total in milliseconds for both builds. Total includes time between steps. The report includes the module and fixture hashes and the browser version when available. Use Select report, then copy the text on your device.</p><button id="select-report" hidden>Select report</button>` : `<p>Run 3 tests for the median of each step. The report gives minimum, median and maximum times in milliseconds. Total runs from starting Display through checking the completed bytes. It includes time between steps. Only a complete set of three matches produces a report.</p>`}
+${pair ? `<p>A complete run gives each step and the total in milliseconds for both builds. Total includes time between steps. The report includes the module and fixture hashes and the browser version when available. Use Select report, then copy the text on your device.</p><button id="select-report" hidden>Select report</button>` : `<p>Run 3 tests for the median of each step. The report gives minimum, median and maximum times in milliseconds. Total runs from starting Display through checking the completed bytes. It includes time between steps. Only a complete set of three matches produces a report.</p><p>For each test, <code>linearBytes</code> shows WebAssembly memory in bytes before Lean starts and after each step. Display uses one worker. Prepare and Finish share a second. The high-water mark is the largest capacity of either worker. It includes freed space and excludes JavaScript and other browser memory.</p>`}
 <pre tabindex="0" aria-label="Test report"></pre></details>
 <footer>Format 2 · Synthetic data only</footer>
 </main><script>${script}</script></body></html>\n`;
