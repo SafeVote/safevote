@@ -8,6 +8,7 @@ import re
 import signal
 from statistics import median
 import subprocess
+import sys
 import tempfile
 from time import perf_counter_ns
 
@@ -160,6 +161,25 @@ def contest_routes(work, leanc, source, callers, scalars, libraries, parts):
           "143 ordinary powers for valid and altered proofs", flush=True)
 
 
+def link_verifier(work, injected):
+    # Use Lake's shipped verifier for the baseline. The test variant changes
+    # only Profile.Crypto and its HACL* dependencies in Lake's exact link.
+    binary = ROOT / ".lake/build/bin/safevote"
+    (work / "Main-lean").symlink_to(binary)
+    inputs = [json.loads(line) for line in binary.with_suffix(".rsp").read_text().splitlines()]
+    crypto = IR / "SafeVote/Profile/Crypto.c.o.export"
+    matches = [i for i, arg in enumerate(inputs) if ROOT / arg == crypto]
+    if len(matches) != 1:
+        raise SystemExit("Expected one Profile.Crypto object in the verifier link")
+    index = matches[0]
+    inputs[index:index + 1] = injected
+    env = os.environ.copy()
+    if sys.platform == "darwin":
+        env["MACOSX_DEPLOYMENT_TARGET"] = "99.0"
+    clang = Path(output("lean", "--print-prefix")) / "bin/clang"
+    subprocess.run([clang, "-o", work / "Main-hacl", *inputs], cwd=ROOT, env=env, check=True)
+
+
 def test(work, archive, trials, bits, draft_only, public_trials):
     if LEAN not in output("lake", "env", "lean", "--version"):
         raise SystemExit("Use the pinned Lean toolchain")
@@ -249,11 +269,11 @@ def test(work, archive, trials, bits, draft_only, public_trials):
     drivers = ("AuthenticatedDraft",) if draft_only else ("NativeContest", "AuthenticatedDraft", "Tally", "Main")
     for driver in drivers:
         if driver == "Main":
-            source = IR / "Main.c"
+            link_verifier(work, injected)
         else:
             source = work / f"{driver}.c"
             run("lake", "env", "lean", "-c", source, f"tests/{driver}.lean")
-        run(*leanc, "-o", work / f"{driver}-lean", source, *libraries)
+            run(*leanc, "-o", work / f"{driver}-lean", source, *libraries)
         if driver in ("NativeContest", "AuthenticatedDraft"):
             run(*leanc, "-o", work / f"{driver}-mixed", source, work / "scalar.o",
                 *scalars, *libraries)
@@ -280,8 +300,8 @@ def test(work, archive, trials, bits, draft_only, public_trials):
             print("AuthenticatedDraft: twelve exact private caller traces matched", flush=True)
             if draft_only:
                 return
-        run(*leanc, "-o", work / f"{driver}-hacl", source, *injected, *libraries)
         if driver != "Main":
+            run(*leanc, "-o", work / f"{driver}-hacl", source, *injected, *libraries)
             compare(driver, driver, [])
             continue
 
