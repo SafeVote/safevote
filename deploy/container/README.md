@@ -99,6 +99,13 @@ Or select **Run workflow** in [Container rehearsal](https://github.com/SafeVote/
 
 The [script](reproduce.py) archives `HEAD` once. Uncommitted edits stay out. Each round uses a new [BuildKit container](https://docs.docker.com/build/builders/drivers/docker-container/) pinned by digest. Only the two targets within a round share compiled stages. The [OCI exporter](https://docs.docker.com/build/exporters/oci-docker/) uses the commit time for `SOURCE_DATE_EPOCH` and rewrites layer timestamps. The script checks each image’s default command against the requested role. It checks the exact manifest, configuration and ordered layer blobs against their sizes and SHA-256 digests. Compare the two sets of digests in the log to locate a difference. The script removes its builders and temporary exports. It never publishes images or replaces the rehearsal tags.
 
+At [`62b37c3`](https://github.com/SafeVote/safevote/actions/runs/48763824097/job/149910320157), two fresh builders used the same source archive and pinned Debian snapshots. The image manifests, configurations and every ordered layer matched.
+
+| Target | Layers | Manifest SHA-256 |
+| --- | ---: | --- |
+| Poll | 9 | `87cd79d6936a9f004ed2b1d0d72c77de33fa01687a72e48468dce81ef52ed59d` |
+| Provision | 14 | `85267675cabcf3f1d30656c273d3d3110063423dad56f4107064722aa8a21f65` |
+
 A match covers the two unsigned Linux images on one host. It excludes the outer layout index, provenance and SBOM attestations, the upstream PostgreSQL image and the development container. Image signing, independent hosts and fully archived inputs remain open.
 
 ### Debian build packages
