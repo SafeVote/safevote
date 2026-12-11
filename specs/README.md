@@ -1488,6 +1488,12 @@ The other three writer transfer scenarios run in Quint only. Separate PostgreSQL
 - The voting window model remembers an observed deadline. If a clock passes the deadline and jumps back between observations, the recorder has no evidence of that change. The [clock retention model](clock-retention.qnt) studies restores after an observation.
 - When Veil reports a violated invariant, Quint downloads a small evaluator to `~/.quint` to name it. The expected violations here use `--observation`, which does not.
 
+## Compare model-checker installation costs
+
+Run the [manual toolchain comparison](../.github/workflows/model-toolchains.yml) on the revision under review. One runner installs the locked Quint checker and packages its complete managed toolchain. Three fresh runners each install their own checker. Three matching runners verify the producer’s archive digest before unpacking it. An individual [checker control](../.github/scripts/veil-trial.qnt) must both prove that a two-state model stays in bounds and find a counterexample to a false invariant. The restored controls and all six model-group runs execute with only private loopback available.
+
+The report compares the names of all checks and their explored state counts for each pair on the same source commit and runner image. It records model-checking seconds, total runner minutes for each job, and the separate cost of preparing the transferred checker. Rerun the whole workflow to obtain a new paired sample. Each result artifact contains the check list and state counts for one group and installation method.
+
 ## Generated files
 
 [tla/witness.tla](tla/witness.tla) is the generated TLA+ module for the `witness` instance. It uses Apalache’s `Variants` and `Apalache` modules and type annotations. The export job verifies the Apalache 0.62.4 and Temurin 21 runtime archives against their SHA-256 pins. It runs locked Quint in a fresh Linux network namespace with only private loopback available, compares the exact module bytes, and saves the generated file as the `tla` artifact. The three Veil jobs run separately. [Exhaustive workflow](../.github/workflows/models.yml)
