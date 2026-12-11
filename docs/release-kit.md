@@ -9,7 +9,7 @@ Use the same operating system and processor architecture for collection and veri
 Run every command from the root of an **independently trusted checkout** containing the reviewed kit scripts. Keep that checkout separate from the incoming kit. The examples use Python's isolated mode and disable bytecode writes.
 
 - Both machines need Python 3.9 or later and Git. Collection also uses curl and HTTPS access to the upstream repositories and package registries.
-- The builder needs a shell, Make, Python 3, Git, tar with gzip support, standard system utilities and native development headers. On macOS it also needs the selected Apple SDK, Swift compiler and code signing tools. The builder uses the kit’s Node, npm, Lean and Lake directly. It needs no installed Elan toolchain or zstd command.
+- The builder needs a shell, Make, Python 3, Git, standard system utilities and native development headers. Kits can [build tar and gzip from source](#bootstrap-tar-and-gzip) with the host C toolchain. Other kits use the host tar with gzip support. On macOS it also needs the selected Apple SDK, Swift compiler and code signing tools. The builder uses the kit’s Node, npm, Lean and Lake directly. It needs no installed Elan toolchain or zstd command.
 - The optional Veil check compiles the cvc5 C++17 interface. By default it uses a system Clang with libc++ headers. On macOS select the developer tools and SDK. On Linux install Clang, the libc++ development headers and `unzip`. The retained-header option below also supplies the compiler for this step on macOS arm64.
 - Signature approval requires OpenSSH `ssh-keygen` with `-Y sign` and `-Y verify`. Builder attestations also use `-Y check-novalidate` and `-O print-pubkey`. Digest verification alone needs no signing key.
 - Allow space for compressed inputs, unpacked compilers, two Git source snapshots and build outputs. A comparison keeps two complete working trees. Use private, writable storage that permits running the extracted tools.
@@ -31,6 +31,7 @@ The inventory names the platform and commit, lists directories and hashes the fi
 | Kit directory | Contents |
 | --- | --- |
 | `source/` | The commit ID, raw commit object in `commit.raw` and `source.tar` made directly from tracked blobs |
+| `archive-tools/` (optional) | Two GNU source archives and their detached signatures for building gzip and tar |
 | `toolchain/` | Host Node and Lean releases, the Elan bootstrap archive for Veil and their pinned SHA-256 sums |
 | `npm/` | An inventory of all seven npm lockfiles, Veil workspace pins and registry tarballs checked against their SHA-512 values |
 | `veil/` (optional) | One self-contained Git pack for each of the 12 Veil dependencies and their reviewed origins and commits |
@@ -59,6 +60,31 @@ The `roots` and `packages[].dependencies` entries in `npm/inventory.json` trace 
 This graph covers the seven SafeVote npm trees. The optional Veil widget locks, host tools and output-to-input links need separate review. A package's license declaration alone does not establish redistribution rights or upstream authorization.
 
 The collector allows 64 MiB of uncompressed tar data, 8,192 entries per archive and 1 MiB per required manifest. The [tests](../tests/test_kit_npm.py) include valid archive digests paired with incorrect package identities. Reviewers still need to establish who published the code and approve the pinned inputs.
+
+### Bootstrap tar and gzip
+
+Set `SAFEVOTE_KIT_ARCHIVE_SOURCES` before collection to include GNU gzip 1.15 and GNU tar 1.35. An ordinary `build` or `reproduce` with this profile builds both executables from source before extracting Node, Lean and the WASI SDK. The first two source archives are opened with the host Python standard library and zlib. The upstream builds also use the host C compiler, linker, SDK, shell, Make and standard utilities.
+
+On the collector, download the two source archives and their detached signatures to the same directory. Each archive contains its upstream license. The [reviewed source pins](../scripts/kit_archive_tools.sha256) bind all four files. The [tar release announcement](https://lists.gnu.org/archive/html/info-gnu/2023-07/msg00005.html) and [gzip release announcement](https://www.mail-archive.com/info-gnu%40gnu.org/msg03570.html) publish the archive checksums.
+
+```sh
+export SAFEVOTE_KIT_ARCHIVE_SOURCES="$PWD/build/archive-sources"
+mkdir -p "$SAFEVOTE_KIT_ARCHIVE_SOURCES"
+while read -r digest url; do
+  curl --fail --location --proto '=https' --proto-redir '=https' \
+    --output "$SAFEVOTE_KIT_ARCHIVE_SOURCES/${url##*/}" "$url" || exit 1
+done < scripts/kit_archive_tools.sha256
+python3 -IB scripts/release-kit.py create "$KIT"
+```
+
+The collector, verifier and builder each check the SHA-256 pins. A change to a source archive or signature fails before configure runs. For an independent signature check use the GNU maintainers’ OpenPGP keys. The kit replay checks the exact retained signature bytes against the pin.
+
+To exercise just the archive bootstrap on macOS, run the [focused replay](../tests/replay_kit_archive_tools.py) against the approved inventory. This command denies network access and execution of the host archive tools. The replay builds both upstream sources, restores the actual pinned Node and Lean distributions with their new executables and runs both restored runtimes.
+
+```sh
+/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)(deny process-exec (literal "/usr/bin/tar") (literal "/usr/bin/bsdtar") (literal "/usr/bin/gzip") (literal "/usr/bin/gunzip"))' \
+  python3 -IB tests/replay_kit_archive_tools.py "$KIT" --digest "$DIGEST"
+```
 
 ### Veil bootstrap
 
@@ -89,14 +115,14 @@ export SAFEVOTE_KIT_CVC5_SDK="$(xcrun --sdk macosx --show-sdk-path)"
 
 The collector packages `SDKSettings.json` and regular files from `usr/include`, including libc++ and in-tree header aliases. It checks the [reviewed archive digest](../scripts/kit_cvc5_sdk.sha256). Keep this private component in the operator’s authorized kit and follow the Apple SDK license for any copying or transfer. A mismatched SDK stops collection. For this profile, the Veil runner invokes Clang from the pinned Lean 4.35.0 archive, disables default include paths, and targets macOS 14 using the retained headers. It compiles the Lean binding against the separately pinned cvc5 1.3.2 static release. The upstream solver library itself is supplied in that ZIP.
 
-To exercise just this path from a kit with the header archive, run the following in a network-isolated environment. It restores fresh tools and sources, builds the upstream `ffi.o` target, checks the compiler’s dependency list for unexpected host paths, runs the upstream test library, and prints the object digest. The host supplies Python, Git and tar with gzip support.
+To exercise just this path from a kit with the header archive, run the following in a network-isolated environment. It restores fresh tools and sources, builds the upstream `ffi.o` target, checks the compiler’s dependency list for unexpected host paths, runs the upstream test library, and prints the object digest. The host supplies Python and Git. This check uses the archive tools supplied by the selected kit profile.
 
 ```sh
 /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
   python3 -IB tests/replay_kit_cvc5.py "$KIT" --digest "$DIGEST"
 ```
 
-Two clean macOS arm64 runs on one host, in different directories with the network disabled, built the same `ffi.o` (SHA-256 `36d6488b4b036409ef11f7ad74d8f0fc12511fc190c23907402ce36966e05a36`) and compiled the upstream solver tests. The compiler reported 846 input paths, including 812 from the restored SDK. This covers compilation of the binding on this host. Linux headers, upstream solver source reproduction and bootstrapping tar and gzip remain separate.
+Two clean macOS arm64 runs on one host, in different directories with the network disabled, built the same `ffi.o` (SHA-256 `36d6488b4b036409ef11f7ad74d8f0fc12511fc190c23907402ce36966e05a36`) and compiled the upstream solver tests. The compiler reported 846 input paths, including 812 from the restored SDK. This covers compilation of the binding on this host. Linux headers and upstream solver source reproduction remain separate.
 
 The optional profile installs [Lean 4.35.0](../scripts/kit_veil_lean.sha256) in `toolchain/veil-lean` and keeps `toolchain/lean` on the SafeVote version. If you set `SAFEVOTE_KIT_DOWNLOADS`, include that second compiler archive and the two [native downloads](../scripts/kit_veil_downloads.sha256) for your host. Lake uses a [local adapter](../scripts/kit_veil_downloads.py) that accepts just the two pinned requests and verifies the saved bytes. Both Zipperposition archives contain x86-64 executables. Extracting the archive on ARM does not establish that the solver runs there. Review the [redistribution notes](../third_party/README.md) before sharing a kit.
 

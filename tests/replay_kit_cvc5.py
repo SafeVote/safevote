@@ -10,6 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+import kit_archive_tools
 import kit_cvc5_sdk
 import kit_inventory
 import kit_toolchain
@@ -21,6 +22,7 @@ import kit_wasm
 def build(kit, work):
     if not (kit / kit_cvc5_sdk.DIRECTORY).is_dir():
         raise ValueError("this replay requires retained cvc5 SDK headers")
+    os.environ.update(kit_archive_tools.prepare(ROOT, kit, work))
     kit_toolchain.prepare(ROOT, kit, work)
     commands = work / "commands"
     commands.mkdir()
