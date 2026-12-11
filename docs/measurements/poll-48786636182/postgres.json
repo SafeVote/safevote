@@ -1,0 +1,137 @@
+{
+  "binarySha256": "791871706744ab7a1eab403c177965224f4412feb30ec38a9cd835ba7ec76dac",
+  "host": {
+    "os": "linux",
+    "arch": "x64",
+    "release": "7.0.0-1020-azure",
+    "node": "v24.24.0",
+    "parallelism": 4
+  },
+  "backend": "postgres",
+  "postgres": {
+    "version": "18.7 (Ubuntu 18.7-1.pgdg26.04+5)",
+    "idle": {
+      "bytes": 132325376,
+      "processes": 10
+    },
+    "peak": {
+      "bytes": 216653824,
+      "processes": 11
+    },
+    "combinedPeakBytes": 547991552
+  },
+  "pollCgroupBeforeShutdown": {
+    "cpuUsec": 28261790,
+    "periods": 289,
+    "throttledPeriods": 1,
+    "throttledUsec": 4593,
+    "peakMemoryBytes": 281530368,
+    "memoryMaxEvents": 0,
+    "oomEvents": 0,
+    "oomKills": 0,
+    "taskMaxEvents": 0
+  },
+  "supervisorMaxRssBytes": {
+    "ready": 118190080,
+    "beforeBatch": 124219392,
+    "afterBatch": 133640192,
+    "beforeUpload": 133640192,
+    "afterUpload": 306335744,
+    "recovered": 306335744
+  },
+  "sampledTreeRss": {
+    "idle": {
+      "bytes": 118513664,
+      "processes": 1
+    },
+    "mixedPeakBytes": 221147136,
+    "peak": {
+      "bytes": 382402560,
+      "processes": 2
+    },
+    "samples": 444
+  },
+  "lifetimeCpuSeconds": 28.26,
+  "openingBytes": 155267,
+  "committedBytes": 221388,
+  "newBallots": {
+    "accepted": 8,
+    "verifiedReceipts": 8,
+    "pollCgroup": {
+      "cpuUsec": 16414617,
+      "periods": 164,
+      "throttledPeriods": 0,
+      "throttledUsec": 0,
+      "memoryMaxEvents": 0,
+      "oomEvents": 0,
+      "oomKills": 0,
+      "taskMaxEvents": 0
+    },
+    "elapsedMs": 16416,
+    "ballotsPerSecond": 0.49,
+    "cast": {
+      "completed": 8,
+      "p50Ms": 1938.36,
+      "p95Ms": 2764.92,
+      "maxMs": 2764.92
+    },
+    "head": {
+      "completed": 8,
+      "p50Ms": 5.62,
+      "p95Ms": 9.71,
+      "maxMs": 9.71
+    },
+    "firstHalfCast": {
+      "completed": 4,
+      "p50Ms": 1592.06,
+      "p95Ms": 1938.36,
+      "maxMs": 1938.36
+    },
+    "secondHalfCast": {
+      "completed": 4,
+      "p50Ms": 2293.6,
+      "p95Ms": 2764.92,
+      "maxMs": 2764.92
+    }
+  },
+  "probes": {
+    "exactDuplicates": 2,
+    "refused409": 1,
+    "refused422": 3,
+    "busy503": 3,
+    "altered422Ms": 259.01,
+    "stale409Ms": 33.65,
+    "historicalDuplicateMs": 2169.86
+  },
+  "concurrentUploads": {
+    "streams": 2,
+    "wireBytes": 33554432,
+    "rejected": 2,
+    "busyMs": 3.28,
+    "headMs": 7.29,
+    "refusalMs": 413.29,
+    "pollCgroup": {
+      "cpuUsec": 567452,
+      "periods": 5,
+      "throttledPeriods": 0,
+      "throttledUsec": 0,
+      "memoryMaxEvents": 0,
+      "oomEvents": 0,
+      "oomKills": 0,
+      "taskMaxEvents": 0,
+      "beforePeakBytes": 211505152,
+      "afterPeakBytes": 281530368
+    }
+  },
+  "activeLimit": {
+    "disconnected": 8,
+    "castBusyMs": 0.75,
+    "headBusyMs": 0.55
+  },
+  "recovery": {
+    "refused": 0,
+    "retryMs": 2210.5,
+    "headMs": 6.41,
+    "elapsedMs": 2217.45
+  }
+}

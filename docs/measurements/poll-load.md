@@ -285,6 +285,29 @@ On 11 December 2026 UTC, a two-voter smoke run on macOS arm64 with Node
 The supervisor’s RSS high-water mark rose by 222.4 MiB on SQLite and
 198.4 MiB on PostgreSQL. The host did not enforce Linux poll limits.
 
+### Concurrent uploads under Linux limits
+
+The [11 December 2026 UTC run](https://github.com/SafeVote/safevote/actions/runs/48786636182/job/149988599404)
+at `a9d8b9b` verified all eight receipts and their order on both stores
+before the upload probe. The Linux x86-64 runner used Node 24.24.0 and
+verifier SHA-256 `791871706744ab7a1eab403c177965224f4412feb30ec38a9cd835ba7ec76dac`.
+
+The two requests reserved exactly 33,554,432 wire bytes. The eight-voter
+run reached log size 15, compared with 9 in the two-voter macOS run.
+The extra digit in each JSON envelope filled the last byte left by the
+four-byte base64 groups. Both runs used the same limit.
+
+| Store | Supervisor RSS peak increase | Poll cgroup peak before → after | Time to both 422 replies after final bytes | Retry and head read after disconnect |
+| --- | ---: | ---: | ---: | ---: |
+| [SQLite](poll-48786636182/sqlite.json) | 196.1 MiB | 198.0 → 300.5 MiB | 319 ms | 2.201 s |
+| [PostgreSQL 18.7](poll-48786636182/postgres.json) | 164.7 MiB | 201.7 → 268.5 MiB | 413 ms | 2.217 s |
+
+On each store the extra cast received 503 while a head read succeeded.
+Neither poll saw CPU throttling during the upload probe or recorded a
+memory or task limit event during the run. After eight stalled requests
+disconnected, the first retry succeeded without another signature.
+The two memory readings cover different resources and overlap.
+
 ### Eight sequential voters under Linux limits
 
 The [11 December 2026 run](https://github.com/SafeVote/safevote/actions/runs/48770731653/job/149933889683)
