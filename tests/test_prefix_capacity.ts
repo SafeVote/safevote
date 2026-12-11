@@ -1,10 +1,11 @@
 // Use the ordinary SQLite transactions and signed SVA1 packets. A smaller
 // per-handle budget puts the last delta exactly one byte over the limit.
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { mock } from "node:test";
 import { encodeDelta } from "../remote/format2/prefix-delta.ts";
 import { openPrefix, readFrozenPrefix } from "../remote/format2/prefix.ts";
 import { withRetention } from "../remote/format2/retained-store.ts";
@@ -105,6 +106,45 @@ async function exhaust() {
   }
 }
 
+async function diskFull(last: Awaited<ReturnType<typeof exhaust>>) {
+  // Repack this stopped test file with small pages so the ballot needs
+  // new pages regardless of the host SQLite page size or prior free space.
+  const db = new DatabaseSync(file);
+  try {
+    db.exec("PRAGMA page_size=1024; VACUUM");
+  } finally {
+    db.close();
+  }
+  const before = readFileSync(file);
+  // max_page_count is per connection. The one-shot hook restores exec
+  // before calling it and limits only the newly opened prefix handle.
+  function limit(this: DatabaseSync, sql: string) {
+    assert.equal(this.location(), realpathSync(file));
+    this.exec(sql);
+    assert.equal(this.prepare("PRAGMA page_size").get()?.["page_size"], 1024);
+    assert.equal(this.prepare("PRAGMA freelist_count").get()?.["freelist_count"], 0);
+    const pages = before.length / 1024;
+    assert.equal(this.prepare(`PRAGMA max_page_count=${pages}`).get()?.["max_page_count"], pages);
+  }
+  mock.method(DatabaseSync.prototype, "exec", limit, { times: 1 });
+  const limited = await guarded(ceiling);
+  try {
+    const failure = { code: "ERR_SQLITE_ERROR", errcode: 13 }; // SQLITE_FULL
+    await assert.rejects(limited.store.record(last, submission, unexpected), failure);
+    assert.deepEqual(await limited.prefix.read(), last);
+    // SQLite rolled the whole transaction back. The same connection can
+    // retry and must surface the original error again, without a receipt.
+    await assert.rejects(limited.prefix.retain(valid), failure);
+    assert.deepEqual(stored(), [opening, change]);
+    assert.equal(limited.authority.snapshot().serial, 4);
+    assert((await limited.primary.head()).history.equals(valid));
+  } finally {
+    limited.close();
+  }
+  assert.deepEqual(readFileSync(file), before);
+  assert(!existsSync(file + "-journal"));
+}
+
 async function exercise() {
   for (const limit of [-1, 0, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, ceiling + 1])
     await assert.rejects(openPrefix(file, pins, opening, limit), full);
@@ -132,6 +172,7 @@ async function exercise() {
     blocked.close();
   }
 
+  await diskFull(last);
   const recovered = await guarded(exact);
   const retry = recovered.store;
   try {
@@ -159,7 +200,7 @@ async function exercise() {
 try {
   await exercise();
   console.log(
-    "Retention refused an over-budget receipt and recovered the exact signed ballot without signing again.",
+    "Retention refused over-budget and SQLITE_FULL writes, then recovered the exact ballot without signing again.",
   );
 } finally {
   rmSync(dir, { recursive: true, force: true });

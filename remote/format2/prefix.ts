@@ -239,7 +239,8 @@ async function connect(
         db.exec("COMMIT");
         seenHigh = high;
       } catch (error) {
-        db.exec("ROLLBACK");
+        // SQLITE_FULL can roll back the transaction before reporting failure.
+        if (db.isTransaction) db.exec("ROLLBACK");
         throw error;
       }
     }
@@ -383,7 +384,7 @@ async function connect(
             );
             db.exec("COMMIT");
           } catch (error) {
-            db.exec("ROLLBACK");
+            if (db.isTransaction) db.exec("ROLLBACK");
             throw error;
           }
           cached = { ...before, frozen: true };
@@ -429,7 +430,7 @@ async function connect(
             write({ size, root }, stored, before.size);
             db.exec("COMMIT");
           } catch (error) {
-            db.exec("ROLLBACK");
+            if (db.isTransaction) db.exec("ROLLBACK");
             throw error;
           }
           cached = { size, root, history, stored, frozen: false };
