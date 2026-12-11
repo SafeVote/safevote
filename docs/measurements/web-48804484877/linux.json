@@ -1,0 +1,64 @@
+{
+  "format": "safevote-build-1",
+  "commit": "1e2a8c22d15a435581cca9f871b90fc56419c685cd79e075670efdbe786cb662",
+  "platform": "linux-x64",
+  "tools": {
+    "@tailwindcss/cli": "4.3.5",
+    "esbuild": "0.28.2",
+    "esbuild-plugin-solid": "0.6.0",
+    "lake": "Lake version 5.0.0-src+611c117 (Lean version 4.36.0)",
+    "lean": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+    "lean clang": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+    "node": "v24.24.0",
+    "npm": "11.21.3",
+    "solid-js": "1.9.20"
+  },
+  "files": {
+    "web": {
+      "build/format2-voter/HACL-LICENSE": "998ce04fb8ad9dedb0bc1b44938f8c3dcf1089780fa105ce1c8c30fb5554d78c",
+      "build/format2-voter/KaRaMeL-NOTICE": "a4b372730514a7e3fddbd8cae8a3cc60320897c8f050b9d74af803ef2b182d05",
+      "build/format2-voter/Lean-LICENSE": "8b28515ffffc5c0fe2807d8ae3735b00b324d9b7ce807dd63ff6ac8922fbce7e",
+      "build/format2-voter/Lean-LICENSES": "0b3a608e1a0026e69d27a994a57717e2a31d0540104a86b4cdd1134f46f304aa",
+      "build/format2-voter/SafeVote-LICENSE": "179bc28093fe4e03067b0faf812d4666dcf4d6d00be03d8b9a7f2cebaf601956",
+      "build/format2-voter/VIR-LICENSE": "6f306db6390c163410b41f6517867b756207212736b31e50b2639710ccd706d8",
+      "build/format2-voter/VIR-NOTICE": "ec9f9f0edffd4204177a59e36ae91454029334b410f2b87f4477bad349da23c2",
+      "build/format2-voter/app.js": "30927c5d6a0c8cc0d2a90c62b8e5d3bc4f4af9095d4f415fc1858f44c372d2d1",
+      "build/format2-voter/index.html": "ea366a5ed59fb9fee9541b73455381d6a6b7df7e79fd33ade39d444c280549da",
+      "build/format2-voter/lean4-hash-LICENSE": "c51d370d20b9c1b2906d5583a1e9c519eaaf5d2033010eecfc7788e399d8eecf",
+      "build/format2-voter/shadcn-solid-LICENSE.md": "d6789748868d8c4c0b98b305c538e6b641a223158f67b8482ba3e2784fd63f84",
+      "build/format2-voter/style.css": "c4f85fc907af5786b6b1fc70da3fb5e40dcb177cbaa756669f5202d49d88fa2f",
+      "build/organizer-review/index.html": "ecc23c6dd14ec1e8bf8e589a352e0c465b08b19b3f388b12c0a64755f139681e",
+      "build/organizer-review/organizer.css": "a54b49a271dc42b01bde60377b74cc4a07f97cc277f75c2a4c35a1bbeaaeec5b",
+      "build/organizer-review/organizer.js": "2e3521eba0e34d8e6dadc21aea1326637899f88bc89c35ffd09b0a895fc978fb",
+      "build/organizer-review/sans.woff2": "19143dca075972bc84e3fd9eab7416dd40cc565dccb2435a044bdfabe060c7d5",
+      "build/organizer-review/serif.woff2": "204888e44da6eecf702a33dc8324b367fb7548f1f6750a64d5860ea859715f83",
+      "build/organizer-review/shadcn-solid-LICENSE.md": "d6789748868d8c4c0b98b305c538e6b641a223158f67b8482ba3e2784fd63f84",
+      "build/organizer-review/source-sans-3-LICENSE.txt": "18aabf190848725e2576eefb5c29ba06aac1029d02132252a7f312eac2e50cf3",
+      "build/organizer-review/stix-two-text-LICENSE.txt": "9d80d69f6a70033f4d113604bed4a3038b6e5b700c0266e7fe9f4033365ff076",
+      "build/web/licenses/HACL-LICENSE": "998ce04fb8ad9dedb0bc1b44938f8c3dcf1089780fa105ce1c8c30fb5554d78c",
+      "build/web/licenses/KaRaMeL-NOTICE": "a4b372730514a7e3fddbd8cae8a3cc60320897c8f050b9d74af803ef2b182d05",
+      "build/web/licenses/Lean-LICENSE": "8b28515ffffc5c0fe2807d8ae3735b00b324d9b7ce807dd63ff6ac8922fbce7e",
+      "build/web/licenses/Lean-LICENSES": "0b3a608e1a0026e69d27a994a57717e2a31d0540104a86b4cdd1134f46f304aa",
+      "build/web/licenses/SafeVote-LICENSE": "179bc28093fe4e03067b0faf812d4666dcf4d6d00be03d8b9a7f2cebaf601956",
+      "build/web/licenses/VIR-LICENSE": "6f306db6390c163410b41f6517867b756207212736b31e50b2639710ccd706d8",
+      "build/web/licenses/VIR-NOTICE": "ec9f9f0edffd4204177a59e36ae91454029334b410f2b87f4477bad349da23c2",
+      "build/web/licenses/lean4-hash-LICENSE": "c51d370d20b9c1b2906d5583a1e9c519eaaf5d2033010eecfc7788e399d8eecf",
+      "build/web/remote/offline.html": "c1fc1174cebc62d8e2060f4cafa70ce3b6709a9c58c6c8bebe5233ec5161e792",
+      "build/web/scripts/dev/app.js": "cae3b37df5da441a58a1d1112a337c6747c72bc06cc5648c974cef913cab2aef",
+      "build/web/scripts/dev/index.html": "17175e0d19c93a32816c2357559e30f64f2d1213dc9d96fbcc7b7ea004a2c7b2",
+      "build/web/scripts/dev/style.css": "f049ac6cec43d48830f0b3066a846ec93190813a0b6ca430d0914b2623e3df06",
+      "build/web/ui/web/fonts/source-sans-3-LICENSE.txt": "18aabf190848725e2576eefb5c29ba06aac1029d02132252a7f312eac2e50cf3",
+      "build/web/ui/web/fonts/source-sans-3.woff2": "19143dca075972bc84e3fd9eab7416dd40cc565dccb2435a044bdfabe060c7d5",
+      "build/web/ui/web/fonts/stix-two-text-LICENSE.txt": "9d80d69f6a70033f4d113604bed4a3038b6e5b700c0266e7fe9f4033365ff076",
+      "build/web/ui/web/fonts/stix-two-text.woff2": "204888e44da6eecf702a33dc8324b367fb7548f1f6750a64d5860ea859715f83",
+      "build/web/ui/web/shadcn-solid-LICENSE.md": "d6789748868d8c4c0b98b305c538e6b641a223158f67b8482ba3e2784fd63f84"
+    },
+    "verifier": {
+      ".lake/build/bin/safevote": "fda8767e6f5c45d7fe76bc8605906bb107b4e2e546306c3e8a9c2c7817629689"
+    },
+    "native": {
+      "build/libleanshared.so": "e2c403b411497bbc325d0a26bf57ba0132271750bf6d84e32cd61a9db4777252",
+      "build/libsafevote.so": "8d28b90508aea9083bd07a5e2984c5b1defbd9d839d470de8c43c6bc5e39d0e1"
+    }
+  }
+}

@@ -59,9 +59,12 @@ Prepare `$REVIEW/baseline.json` outside the checkout and the kit from independen
   "election": "<approved election code>",
   "inventory_sha256": "<verified kit inventory digest>",
   "manifest_sha256": "<agreed build manifest digest>",
+  "peer_manifest_sha256": "<independently obtained other platform manifest digest>",
   "configuration_sha256": "<digest of the effective configuration record>"
 }
 ```
+
+Set `PEER_MANIFEST` to the build report obtained independently from the other operating system. Record its SHA-256 in the reviewed baseline. The review and installation commands compare every web path and digest with the validated host release manifest for the named candidate. A missing file, a different hash or a different commit stops the command before it emits a signable review. After a discrepancy is resolved, the two builders supply fresh evidence for review.
 
 Set `KIT` to the [complete retained kit](release-kit.md#retain-a-mirror-and-rehearse-recovery) outside the checkout. Run on the kit’s operating system and CPU architecture. Set `MANIFEST` to an exact copy of the agreed [build manifest](release-kit.md#build-and-compare-offline), for example `$REVIEW/manifest.json`. Keep this regular file outside the kit and checkout, without links. Use the original bytes, including the final newline. The inventory limit is 8 MiB and the manifest limit is 1 MiB.
 
@@ -78,7 +81,7 @@ Create the unsigned statement for the two roles. Use the election authority’s 
 ```sh
 python3 -IB scripts/kit_change.py statement "$BASE" "$CANDIDATE" \
   "$REVIEW/details.json" "$REVIEW/request.json" --baseline "$REVIEW/baseline.json" \
-  --kit "$KIT" --manifest "$MANIFEST" --configuration "$REVIEW/effective-config" \
+  --kit "$KIT" --manifest "$MANIFEST" --peer-manifest "$PEER_MANIFEST" --configuration "$REVIEW/effective-config" \
   --authority-identity "$AUTHORITY" --reviewer-identity "$REVIEWER" \
   > "$REVIEW/statement.json"
 ```
@@ -97,7 +100,7 @@ Use separate, independently provisioned OpenSSH allowed-signers files for the tw
 ```sh
 python3 -IB scripts/kit_change.py verify-reviews "$BASE" "$CANDIDATE" \
   "$REVIEW/details.json" "$REVIEW/request.json" --baseline "$REVIEW/baseline.json" \
-  --kit "$KIT" --manifest "$MANIFEST" --configuration "$REVIEW/effective-config" \
+  --kit "$KIT" --manifest "$MANIFEST" --peer-manifest "$PEER_MANIFEST" --configuration "$REVIEW/effective-config" \
   --authority-identity "$AUTHORITY" --reviewer-identity "$REVIEWER" \
   --authority-allowed-signers "$POLICY/authority.allowed" --authority-signature "$REVIEW/authority.sig" \
   --reviewer-allowed-signers "$POLICY/reviewer.allowed" --reviewer-signature "$REVIEW/reviewer.sig"
@@ -126,7 +129,7 @@ On Linux or macOS, set `OWNER_UID` to the expected numeric user ID from the inst
 ```sh
 python3 -IB scripts/kit_change.py verify-installed "$BASE" "$CANDIDATE" \
   "$REVIEW/details.json" "$REVIEW/request.json" --baseline "$REVIEW/baseline.json" \
-  --kit "$KIT" --manifest "$MANIFEST" --configuration "$REVIEW/effective-config" \
+  --kit "$KIT" --manifest "$MANIFEST" --peer-manifest "$PEER_MANIFEST" --configuration "$REVIEW/effective-config" \
   --authority-identity "$AUTHORITY" --reviewer-identity "$REVIEWER" \
   --authority-allowed-signers "$POLICY/authority.allowed" --authority-signature "$REVIEW/authority.sig" \
   --reviewer-allowed-signers "$POLICY/reviewer.allowed" --reviewer-signature "$REVIEW/reviewer.sig" \
@@ -151,7 +154,7 @@ check_installation_observation() {
   shift
   python3 -IB scripts/kit_change.py "$action" "$BASE" "$CANDIDATE" \
     "$REVIEW/details.json" "$REVIEW/request.json" --baseline "$REVIEW/baseline.json" \
-    --kit "$KIT" --manifest "$MANIFEST" --configuration "$REVIEW/effective-config" \
+    --kit "$KIT" --manifest "$MANIFEST" --peer-manifest "$PEER_MANIFEST" --configuration "$REVIEW/effective-config" \
     --authority-identity "$AUTHORITY" --reviewer-identity "$REVIEWER" \
     --authority-allowed-signers "$POLICY/authority.allowed" --authority-signature "$REVIEW/authority.sig" \
     --reviewer-allowed-signers "$POLICY/reviewer.allowed" --reviewer-signature "$REVIEW/reviewer.sig" \

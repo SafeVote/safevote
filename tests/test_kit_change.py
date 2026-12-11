@@ -199,18 +199,23 @@ class ChangeTests(unittest.TestCase):
         digest = self.cli("create")
         self.configuration = self.root / "private-effective.cfg"
         self.configuration.write_bytes(b"private-fixture-setting=true\r\n")
-        self.inputs = dict(tag="poll-1", definition="1" * 64, election="2" * 64,
+        self.peer_manifest = self.root / "peer-manifest.json"
+        report = json.loads(self.manifest.read_bytes())
+        peer = "darwin-arm64" if report["platform"].startswith("linux-") else "linux-x64"
+        self.peer_manifest.write_bytes(encode(dict(report, platform=peer, files={"web": report["files"]["web"]})))
+        self.inputs = dict(peer_manifest_sha256=hashlib.sha256(self.peer_manifest.read_bytes()).hexdigest(),
+                           tag="poll-1", definition="1" * 64, election="2" * 64,
                            inventory_sha256=inventory_digest,
                            manifest_sha256=hashlib.sha256(self.manifest.read_bytes()).hexdigest(),
                            configuration_sha256=hashlib.sha256(self.configuration.read_bytes()).hexdigest())
         self.baseline = self.root / "baseline.json"
         self.baseline.write_bytes(canonical(self.inputs))
         self.names = ["--baseline", self.baseline, "--configuration", self.configuration,
-                      "--kit", self.kit, "--manifest", self.manifest, "--authority-identity", "alice",
+                      "--kit", self.kit, "--manifest", self.manifest, "--peer-manifest", self.peer_manifest, "--authority-identity", "alice",
                       "--reviewer-identity", "bob"]
         self.statement = self.cli("statement", *self.names).encode("ascii")
         self.assertEqual(self.statement, canonical(dict(
-            format="safevote-change-review-v1", baseline=self.inputs, tag_object=self.candidate,
+            format="safevote-change-review-v2", baseline=self.inputs, tag_object=self.candidate,
             base=self.base, candidate=self.candidate, request_sha256=digest,
             authority="alice", reviewer="bob")))
         self.options = []
@@ -962,6 +967,23 @@ class ChangeTests(unittest.TestCase):
             else:
                 self.cli("statement", *self.names)
                 self.verify(reason)
+
+    def test_web_comparison_precedes_review(self):
+        self.review_fixture()
+        original = json.loads(self.peer_manifest.read_bytes())
+        files = original["files"]["web"]
+        name = next(iter(files))
+        for changed in (
+            dict(original, commit=self.base),
+            dict(original, platform=json.loads(self.manifest.read_bytes())["platform"]),
+            dict(original, files={"web": {k: v for k, v in files.items() if k != name}}),
+            dict(original, files={"web": dict(files, **{name: "f" * 64})}),
+        ):
+            raw = encode(changed)
+            self.peer_manifest.write_bytes(raw)
+            self.baseline.write_bytes(canonical(dict(
+                self.inputs, peer_manifest_sha256=hashlib.sha256(raw).hexdigest())))
+            self.refuse_evidence("peer build differs")
 
     def test_review_external_evidence(self):
         self.review_fixture()

@@ -187,11 +187,11 @@ def _review_statement(args, root, data):
     raw = _read(_review_file(root, kit, args.baseline), MAX_DETAILS)
     baseline = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
     digests = {"definition", "election", "inventory_sha256", "manifest_sha256",
-               "configuration_sha256"}
+               "configuration_sha256", "peer_manifest_sha256"}
     if (not isinstance(baseline, dict) or set(baseline) != digests | {"tag"} or
             any(not isinstance(baseline[k], str) or not re.fullmatch("[0-9a-f]{64}", baseline[k])
                 for k in digests)):
-        raise ValueError("expected a release tag, both pins and three SHA-256 digests")
+        raise ValueError("expected a release tag, both pins and four SHA-256 digests")
     _checked_bytes(root, kit, args.configuration, baseline["configuration_sha256"],
                    MAX_CONFIGURATION, "effective configuration")
     tag = baseline["tag"]
@@ -218,7 +218,20 @@ def _review_statement(args, root, data):
     report = json.loads(manifest)
     if report["commit"] != args.candidate:
         raise ValueError("release evidence does not identify the candidate")
-    statement = dict(format="safevote-change-review-v1", baseline=baseline, tag_object=oid,
+    # The host release checker above fixes the candidate's complete web inventory.
+    # Compare those exact bytes with the report obtained from the other builder.
+    peer_bytes = _checked_bytes(root, kit, args.peer_manifest, baseline["peer_manifest_sha256"],
+                                kit_manifest.MAX_BYTES, "peer manifest")
+    peer = json.loads(peer_bytes.decode("utf-8"), object_pairs_hook=_unique)
+    platforms = {"linux": "darwin", "darwin": "linux"}
+    peer_system = platforms[report["platform"].split("-")[0]]
+    if (not isinstance(peer, dict) or peer.get("format") != report["format"] or
+            peer.get("commit") != args.candidate or
+            peer.get("platform") not in {peer_system + "-x64", peer_system + "-arm64"} or
+            not isinstance(peer.get("files"), dict) or
+            peer["files"].get("web") != report["files"]["web"]):
+        raise ValueError("peer build differs in candidate, platform or web inventory")
+    statement = dict(format="safevote-change-review-v2", baseline=baseline, tag_object=oid,
                      base=args.base, candidate=args.candidate,
                      request_sha256=hashlib.sha256(data).hexdigest(),
                      authority=identities[0], reviewer=identities[1])
@@ -446,6 +459,7 @@ def main():
             cmd.add_argument("--baseline", type=Path, required=True, help="expected release inputs")
             cmd.add_argument("--kit", type=Path, required=True, help="complete offline release kit directory")
             cmd.add_argument("--manifest", type=Path, required=True, help="agreed release manifest file")
+            cmd.add_argument("--peer-manifest", type=Path, required=True, help="other platform’s build manifest")
             cmd.add_argument("--configuration", type=Path, required=True,
                              help="effective configuration file outside the checkout (1 byte to 1 MiB)")
             for role in ("authority", "reviewer"):

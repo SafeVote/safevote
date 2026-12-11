@@ -197,6 +197,12 @@ try {
   put("second.json", serialize(mac));
   const cross = run("compare", first, second, "web");
   assert.equal(cross.code, 0, cross.err);
+  const candidate = (revision: string, linuxPath = first, macPath = second) =>
+    run("check-web-candidate", revision, linuxPath, macPath);
+  assert.equal(candidate(manifest.commit).code, 0);
+  assert.equal(candidate("d".repeat(64)).code, 1);
+  assert.equal(candidate(manifest.commit, first, first).code, 1);
+  assert.equal(candidate(manifest.commit, second, first).code, 1);
   assert.match(cross.out, /37 files of web/);
   assert.equal(run("compare", first, second).code, 1);
   put("second.json", serialize({ ...mac, commit: "d".repeat(64) }));
@@ -214,6 +220,7 @@ try {
     put("second.json", serialize({ ...mac, files: { web: files } }));
     const invalid = run("compare", second, second, "web");
     assert.equal(invalid.code, 1);
+    assert.equal(candidate(manifest.commit).code, 1);
     assert.match(invalid.err, diagnostic);
     assert.equal(run("compare", second, second).code, 1);
     assert.equal(run("compare", first, second, "web").code, 1);

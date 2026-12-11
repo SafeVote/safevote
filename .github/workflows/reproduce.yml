@@ -174,4 +174,4 @@ jobs:
           name: linux-manifests
           path: build/linux
       - name: Require the same commit, file names and web hashes
-        run: node scripts/manifest.ts compare build/linux/manifest.json build/macos-web.json web
+        run: node scripts/manifest.ts check-web-candidate "$GITHUB_SHA" build/linux/manifest.json build/macos-web.json

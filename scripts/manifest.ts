@@ -305,9 +305,19 @@ function load(file: string): { text: string; manifest: Manifest } {
 const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** Compares two manifest files, names what differs and returns whether they agree. */
-function compare(first: string, second: string, named: Part[]): boolean {
+function compare(first: string, second: string, named: Part[], candidate?: string): boolean {
   const [{ text: a, manifest }, { text: b, manifest: other }] = [load(first), load(second)];
   const found = differences(manifest, other, named);
+  if (candidate !== undefined) {
+    if (
+      !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(candidate) ||
+      manifest.commit !== candidate ||
+      other.commit !== candidate
+    )
+      found.push("Both manifests must name the full candidate commit.");
+    if (!manifest.platform.startsWith("linux-") || !other.platform.startsWith("darwin-"))
+      found.push("Supply the Linux builder manifest followed by the macOS builder manifest.");
+  }
   // Two manifests of the same build must also be the same bytes.
   if (found.length === 0 && named.length === 0 && a !== b)
     found.push("The two manifests list the same build but are not the same bytes.");
@@ -336,6 +346,11 @@ function compare(first: string, second: string, named: Part[]): boolean {
 
 function main(args: string[]): number {
   const [command, ...rest] = args;
+  if (command === "check-web-candidate") {
+    const [candidate, linux, mac] = rest;
+    if (rest.length !== 3 || !candidate || !linux || !mac) return usage();
+    return compare(linux, mac, ["web"], candidate) ? 0 : 1;
+  }
   const at = rest.indexOf("--commit");
   const commit = at === -1 ? undefined : rest[at + 1];
   const plain = at === -1 ? rest : rest.toSpliced(at, 2);
@@ -355,6 +370,7 @@ function usage(): number {
   console.error(
     `Usage: node scripts/manifest.ts write <file> [--commit <id>] [<part> ...]\n` +
       `       node scripts/manifest.ts compare <first> <second> [<part> ...]\n` +
+      `       node scripts/manifest.ts check-web-candidate <commit> <linux> <macos>\n` +
       `Parts: ${parts.join(", ")}. Without parts, write lists every part this platform builds\n` +
       `and compare checks everything, the tools included.`,
   );
