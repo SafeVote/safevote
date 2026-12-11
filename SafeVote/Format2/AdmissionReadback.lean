@@ -62,6 +62,12 @@ private theorem layout (x : AdmissionWire.Input) :
   simp only [field, head, framed, show "SVA1".toUTF8 = fixed 4 0x53564131 by decide +kernel,
     ByteArray.append_assoc]
 
+theorem encoded_rules_le (x : AdmissionWire.Input) :
+    (encodeRules x.rules).size ≤ (encode x).size := by
+  rw [layout]
+  simp only [framed, ByteArray.size_append]
+  omega
+
 private theorem step {α β : Type} {first : Reader α} {a : α} {s t : Cursor}
     {k : α → Reader β} {goal : β × Cursor} (h : first.run s = .ok (a, t))
     (next : (k a).run t = .ok goal) : (first >>= k).run s = .ok goal := by
