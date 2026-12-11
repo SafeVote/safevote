@@ -293,6 +293,18 @@ With the original definition pin and election code, call `verifyAmendedReceipt` 
 
 A successful recount tells the voter which contests from that receipt contributed to the result. The [cross-client fixtures](../tests/clients/amended-receipt.ts) cover all five statuses and four refusals, including a signed incorrect total and a caller-supplied pin that differs from the record.
 
+## Look up one saved receipt locally
+
+Use `verifyReceiptLookup` in Node or the browser for a closed SVT1 test election. Node also exposes `verifyAdmissionReceipt` for a witnessed SVA1 history. The corresponding local commands are `verify-receipt-lookup` and `verify-admission-receipt`. Each takes the mode, independently trusted definition pin and election code as arguments. Send the [selector and record](../ui/receipt/request.ts) on standard input. Keep the receipt on the voter’s device.
+
+| Evidence | What Lean checks | Possible outcomes |
+| --- | --- | --- |
+| [SVA1](../SafeVote/Format2/AdmissionReceipt.lean) | The signed admissions at that checkpoint | `present`, `missing`, `mismatch` |
+| [SVT1](../SafeVote/Format2/Receipt.lean) | Both closes and the full count | `counted`, `excluded`, `missing`, `mismatch` |
+| [SVX1](../SafeVote/Format2/AmendedReceipt.lean) | The amended count and retained contest parts | `selected`, `selected-empty`, `excluded`, `missing`, `mismatch` |
+
+All three use the same 32-byte tracker, four-byte big-endian revision from 1 to 256, then the original record. Each successful reply includes the signed checkpoint root and size. A missing tracker gives `missing`. A repeated tracker or wrong revision gives `mismatch`. A failed record check returns a refusal, so the caller has no verified receipt status. [Native cases](../tests/format2-receipt-cases.ts) · [Browser comparisons](../wasm/selector-cases.ts)
+
 ## Check final ballot status
 
 For an SVT1 **test** record, use the same arguments as the recount above.

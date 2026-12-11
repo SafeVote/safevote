@@ -89,13 +89,13 @@ The running service uses Lean for the Format 2 codec, log and election rules. Th
 
 ### Checking a saved receipt
 
-The [offline checker](../ui/receipt/README.md) replays a signed Format 2 record in a disposable worker. Supply the definition pin and election code independently. The [session](../ui/receipt/session.ts) matches the tracker and revision only after verification. A missing tracker and a recorded ballot that did not count are separate outcomes.
+The [offline checker](../ui/receipt/README.md) replays a signed Format 2 record in a disposable worker. Supply the definition pin and election code independently. The [session](../ui/receipt/session.ts) asks [Lean](../SafeVote/Format2/Receipt.lean) for the outcome of the saved tracker and revision. The same selector works for [admissions and amended records](clients.md#look-up-one-saved-receipt-locally). A missing tracker and a recorded ballot that did not count are separate outcomes.
 
 Run `make receipt-test` for [session checks](../ui/receipt/test-session.ts) and [browser checks](../ui/receipt/test-browser.ts) in Chromium and WebKit.
 
 ## What crosses the boundary
 
-- **Recount.** Supply the independently obtained definition pin and election code with the original signed Format 2 record. Lean verifies the history, close and tally. For a [saved receipt](#checking-a-saved-receipt), match the tracker and revision against the verified ballot dispositions. Reject malformed replies, worker failures and exhausted budgets without displaying a server total as verified.
+- **Recount.** Supply the independently obtained definition pin and election code with the original signed Format 2 record. Lean verifies the history, close and tally. For a [saved receipt](#checking-a-saved-receipt), pass the separate tracker and revision into the local verifier with the record. Reject malformed replies, worker failures and exhausted budgets without displaying a server total as verified.
 - **Seal.** Supply the [private draft](clients.md#private-format-2-test-sessions) with a fresh 32-byte seed from the platform, the witnessed history, credential and choices. Lean validates the context and choices, derives the randomness, and prepares and checks the encrypted ballot. Keep the seed and marks out of requests to the service, persistent UI state and logs.
 - **Authorize.** The platform signs the exact input returned with the tracker under the ballot-header context. A tracker alone cannot authorize the ballot. Complete the one-shot draft with the signature and a fresh copy of the witnessed history. After uncertain delivery, retry with the same signed submission.
 

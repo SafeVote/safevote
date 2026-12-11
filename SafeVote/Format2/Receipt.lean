@@ -16,7 +16,7 @@ structure Request where
   revision : UInt64
   record : Bytes
 
-/-- Both lookup commands use the same 32-byte tracker and unsigned big-endian
+/-- All three lookup commands use the same 32-byte tracker and unsigned big-endian
     four-byte revision before the original self-identifying evidence packet. -/
 def request (definitionPin electionCode input : Bytes) : Check Request := do
   require (input.size ≤ maxBytes) "limits.exceeded"
