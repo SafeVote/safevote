@@ -97,7 +97,8 @@ available simulator. Omit `--standalone` for a booted simulator.
 
 ```sh
 xcrun simctl list devices available
-python3 -IB scripts/benchmark-ios-draft.py --compare-hacl --simulator "$UDID" --standalone
+python3 -IB scripts/benchmark-ios-draft.py --compare-all --simulator "$UDID" --standalone
+python3 -IB scripts/check-ios-draft-routing.py
 ```
 
 Use `--build-only` in place of `--simulator "$UDID" --standalone` to
@@ -105,18 +106,19 @@ cross-compile and sign locally without running. The [driver](../scripts/benchmar
 writes binaries and link maps under `build/ios-draft-benchmark/`.
 It compiles the [C bridge](../native/safevote.c), its Lean dependencies
 and a [single-threaded test runtime](../tests/clients/ios-runtime.cpp).
-Both executables use Lean's portable integers for public verification.
-The mixed build redirects just the private scalar powers and products
-to the pinned 64-bit HACL* adapter. The host GMP comparison below
-uses a different runtime.
+The portable build uses Lean's portable integers. The mixed build sends
+private scalar powers and products to the pinned 64-bit HACL* adapter.
+The third build also sends public group powers in `Profile.Crypto`
+to HACL*. Use `--compare-hacl` for the original portable and mixed pair.
+The host GMP comparison below uses a different runtime.
 
 The [Swift replay](../tests/clients/SwiftDraftBenchmark.swift) receives
 the same [signed fixture](../tests/clients/draft-benchmark.ts) in each
 process. It checks the presentation, review and submission byte for byte.
-Finish verifies a supplied signature. After four pairs it checks stale
+Finish verifies a supplied signature. After four rounds it checks stale
 input, cancellation and reuse of a consumed session. The driver checks
-15 single powers and 75 products in the mixed build including controls.
-It prints JSON only after both processes pass.
+15 single powers and 75 products in each accelerated build including controls.
+It prints JSON only after all selected processes pass.
 
 On 11 December 2026 an Apple M5 Max ran the iOS 27.0 simulator with
 SDK 27.2 in standalone mode. Both processes stayed alive and took turns
@@ -132,9 +134,44 @@ milliseconds. The last column uses each trial's sum before taking the median.
 
 Preparation took less time in all four mixed trials. Its warm median
 fell by 12.3%. Presentation and finish still consumed about 7.4 seconds
-together. Profile their shared verification work before optimizing the
-private powers again. These trials used one synthetic ballot on a shared
-Mac. Phone speed, device signing, memory use and timing safety remain open.
+together. The follow-up below tests how much of that work depends on
+the public arithmetic backend.
+
+### Accelerating public group powers
+
+In a second run on the same simulator, each warm process went first,
+second and third once. All three produced identical fixture bytes. Host
+load differed between runs. Compare rows within this table.
+
+| Build | Trial | Present | Select and prepare | Finish | Sum |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Portable Lean | First | 3,239 | 5,221 | 5,739 | 14,199 |
+| Private HACL* | First | 3,909 | 5,121 | 6,138 | 15,168 |
+| Private and public HACL* | First | 1,657 | 1,839 | 1,666 | 5,162 |
+| Portable Lean | Median of next three | 3,681 | 5,459 | 5,964 | 15,212 |
+| Private HACL* | Median of next three | 3,970 | 4,912 | 5,823 | 14,854 |
+| Private and public HACL* | Median of next three | 1,269 | 1,570 | 1,516 | 4,405 |
+
+Adding public group powers cut the warm median of presentation plus finish
+from 9,942 to 2,835 ms. The median of the three-phase sum fell by 70%.
+A separate diagnostic counted 82, 111 and 139 group calls in the first
+round and 81, 111 and 139 in each warm round. With 192 calls in the controls,
+that matches the timed driver's check of 1,517 calls.
+
+The [routing check](../scripts/check-ios-draft-routing.py) reads direct
+branches and symbols in the two unstripped arm64 simulator executables.
+It checks the scalar adapter, public routes and remaining ordinary powers,
+including Ed25519 decoding. The SHA-256 digests in this run were
+`acaa67054551c8c53e7078e6e0e704604b9f1305588b6eaf8fea994c5642e766`
+for the private adapter and
+`1591d0568daaba54adbc95274b34722c5cbde8557b6a5b86e062a5745192a491`
+with public group powers enabled. The checks depend on the pinned compiler's
+symbol names and cover direct calls. They establish neither execution of
+every branch nor timing safety.
+
+Start physical phone trials with both HACL* routes enabled alongside the
+portable baseline. These results cover one synthetic ballot on a shared
+Mac. Device signing, memory use and performance on real phones remain open.
 
 ## Establish a native comparison
 

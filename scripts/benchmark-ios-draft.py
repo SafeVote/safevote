@@ -8,6 +8,7 @@ source checkouts used by wasm/build.py (LEAN4_SRC and LEAN_VIR_SRC):
     xcrun simctl list devices available
     python3 scripts/benchmark-ios-draft.py --simulator BOOTED_SIMULATOR_UDID
     python3 scripts/benchmark-ios-draft.py --simulator BOOTED_SIMULATOR_UDID --compare-hacl
+    python3 scripts/benchmark-ios-draft.py --simulator BOOTED_SIMULATOR_UDID --compare-all
 
 Use --standalone with a specific simulator UDID for an unbooted runtime
 where supported. SIMCTL may name an existing matching simctl executable.
@@ -19,8 +20,12 @@ does stdout include ordered timings in nanoseconds.
 --compare-hacl needs the same pinned HACL archive as wasm/build.py. The
 paired run alternates first place across four pairs, keeping both processes
 alive. Only private Scalar256 powers change. Both programs keep Lean portable
-integer arithmetic for verification. No GMP, application install, voter keys,
-device signing or physical phone measurement.
+integer arithmetic for verification. --compare-all adds a third process
+using that same private adapter plus HACL* for Profile.Crypto group powers.
+It rotates the order so each warm process goes first, second and third once.
+Both comparisons use the same signed fixture and check dispatch counts.
+No GMP, app installation, voter keys, device signing or physical phone
+measurement.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -44,7 +49,7 @@ import build as core  # noqa: E402
 TARGET = "arm64-apple-ios16.0-simulator"
 
 
-def mixed_objects(work, dist, cc, flags, sources, objects):
+def hacl_objects(work, dist, cc, flags, sources, objects, include_public):
     # As in wasm/test-native-hacl.py, preserve the module initializer and
     # rename only the two private operations and their boxed thunks.
     scalar = core.IR / "SafeVote/Profile/ScalarPower.c"
@@ -65,10 +70,25 @@ def mixed_objects(work, dist, cc, flags, sources, objects):
     adapter = work / "adapter.o"
     core.run(*common, "-DSAFEVOTE_NATIVE_HACL", "-DSV_HACL_SCALARS_ONLY=1", "-c",
              core.SRC / "benchmark-hacl.c", "-o", adapter)
-    return [*mixed, adapter]
+    mixed.append(adapter)
+    if not include_public:
+        return mixed, None
+
+    # Keep the exact mixed private objects and their independent counters.
+    # Only Profile.Crypto calls the second adapter. It delegates other moduli
+    # (in particular RSA signature verification) to the ordinary runtime.
+    full = mixed.copy()
+    crypto = core.IR / "SafeVote/Profile/Crypto.c"
+    public = work / "public.o"
+    core.run(cc, *flags, "-std=c11", "-Dlean_nat_powmod=sv_hacl_powmod",
+             "-c", crypto, "-o", public)
+    full[sources.index(crypto)] = public
+    group = work / "group.o"
+    core.run(*common, "-DSAFEVOTE_NATIVE_HACL", "-c", core.SRC / "benchmark-hacl.c", "-o", group)
+    return mixed, [*full, group]
 
 
-def executables(work, jobs, compare):
+def executables(work, jobs, compare, include_public):
     lean = core.checkout("lean4", core.LEAN, "LEAN4_SRC", False)
     vir = core.checkout("lean-vir", core.VIR, "LEAN_VIR_SRC", False)
     if core.output("lean", "--githash") != core.LEAN:
@@ -128,8 +148,10 @@ def executables(work, jobs, compare):
 
     programs = {"portable": link("DraftBenchmark", objects)}
     if dist:
-        mixed = mixed_objects(work, dist, cc, flags, sources, objects)
+        mixed, full = hacl_objects(work, dist, cc, flags, sources, objects, include_public)
         programs["mixed64"] = link("DraftBenchmarkHACL", mixed)
+        if full:
+            programs["full64"] = link("DraftBenchmarkFullHACL", full)
         for name, content in core.notices(lean, vir, dist).items():
             (work / name).write_bytes(content)
     return programs
@@ -151,10 +173,10 @@ def simulator(udid, standalone):
 
 
 def replay(programs, command):
-    # Generate once. Both processes receive the exact same synthetic bytes
+    # Generate once. Each process receives the exact same synthetic bytes
     # by anonymous pipe. A single one-byte command starts each timed trial.
     fixture = subprocess.check_output(["node", "tests/clients/draft-benchmark.ts"], cwd=ROOT)
-    pairs = []
+    rounds = []
     with ExitStack() as stack:
         children = {}
         for name, program in programs.items():
@@ -169,9 +191,11 @@ def replay(programs, command):
             child.stdin.flush()
             children[name] = child
 
+        names = list(children)
         for i in range(4):
-            pair = []
-            for name in (reversed(children) if i % 2 else children):
+            trials = []
+            first = i % len(names)
+            for name in names[first:] + names[:first]:
                 child = children[name]
                 child.stdin.write(bytes([i + 1]))
                 child.stdin.flush()
@@ -179,20 +203,32 @@ def replay(programs, command):
                 if (not isinstance(trial, dict) or set(trial) != {"present", "select", "finish"} or
                         any(type(v) is not int or v <= 0 for v in trial.values())):
                     raise SystemExit("Invalid simulator timing report")
-                pair.append({"backend": name, "ns": trial})
-            pairs.append(pair)
+                trials.append({"backend": name, "ns": trial})
+            rounds.append(trials)
 
-        # Do all untimed control operations after the last pair. Four selects
-        # and one cancelled review each use 3 single powers and 15 products.
+        # Four selects and one cancelled review each use 3 single powers and
+        # 15 products. Exit handlers run in reverse adapter initialization order.
+        scalars = b"SafeVote scalar calls: power=15 powerProduct=75\n"
+        # A separate counter probe saw one extra call on the first present,
+        # then 81 present, 111 select and 139 finish calls per trial, plus
+        # 192 in the controls. The timed build checks only their total.
+        groups = 1 + 4 * (81 + 111 + 139) + 192
+        expected = {
+            "portable": b"",
+            "mixed64": scalars,
+            "full64": scalars + f"HACL* group powers: {groups}\n".encode(),
+        }
         for name, child in children.items():
             extra, trace = child.communicate(input=b"\x05")
-            expected = (b"SafeVote scalar calls: power=15 powerProduct=75\n"
-                        if name == "mixed64" else b"")
-            if child.returncode or extra or trace != expected:
-                raise SystemExit(f"{name}: simulator checks or scalar call counts failed")
+            if child.returncode or extra or trace != expected[name]:
+                raise SystemExit(f"{name}: simulator checks or power counts failed")
     if len(children) == 1:
-        return {"trialsNs": [pair[0]["ns"] for pair in pairs]}
-    return {"pairs": pairs, "mixed64CallsIncludingControls": {"power": 15, "powerProduct": 75}}
+        return {"trialsNs": [row[0]["ns"] for row in rounds]}
+    calls = {"power": 15, "powerProduct": 75}
+    if "full64" in children:
+        return {"rounds": rounds, "mixed64CallsIncludingControls": calls,
+                "full64CallsIncludingControls": {**calls, "groupPowers": groups}}
+    return {"pairs": rounds, "mixed64CallsIncludingControls": calls}
 
 
 def main():
@@ -202,8 +238,11 @@ def main():
     action.add_argument("--simulator", type=uuid.UUID, metavar="UDID")
     parser.add_argument("--standalone", action="store_true",
                         help="Use simctl's standalone mode without booting the simulator")
-    parser.add_argument("--compare-hacl", action="store_true",
-                        help="Compare portable Lean with 64-bit HACL* scalar operations")
+    comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--compare-hacl", action="store_true",
+                            help="Compare portable Lean with 64-bit HACL* scalar operations")
+    comparison.add_argument("--compare-all", action="store_true",
+                            help="Also compare 64-bit HACL* for public group powers")
     parser.add_argument("--jobs", type=int, choices=range(1, 9), default=3)
     args = parser.parse_args()
     if args.standalone and args.build_only:
@@ -216,23 +255,26 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         work = Path(tmp)
-        programs = executables(work, args.jobs, args.compare_hacl)
+        compare = args.compare_hacl or args.compare_all
+        programs = executables(work, args.jobs, compare, args.compare_all)
         report = {
             "target": TARGET,
             "sdk": core.output("xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"),
             "arithmetic": "Lean portable",
             "executableSha256": hashlib.sha256(programs["portable"].read_bytes()).hexdigest(),
         }
-        if args.compare_hacl:
+        if compare:
             report["mixed64Sha256"] = hashlib.sha256(programs["mixed64"].read_bytes()).hexdigest()
             report["haclSourceSha256"] = core.HACL_SHA256
+        if args.compare_all:
+            report["full64Sha256"] = hashlib.sha256(programs["full64"].read_bytes()).hexdigest()
         if args.simulator:
             report.update(runtime=runtime, standalone=args.standalone,
                           matched=True, **replay(programs, command))
         for program in programs.values():
             program.with_suffix(".map").replace(out / program.with_suffix(".map").name)
             program.replace(out / program.name)
-        if args.compare_hacl:
+        if compare:
             for notice in [*work.glob("*-LICENSE*"), *work.glob("*-NOTICE")]:
                 notice.replace(out / notice.name)
         print(json.dumps(report))
