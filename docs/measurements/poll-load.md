@@ -789,6 +789,11 @@ each store retried after a pending reservation. PostgreSQL needed one
 more retry after a stale head. All 48 receipts verified after the retries.
 The two schedules used the same native executable on separate runners.
 
+[Four local pairs](poll-signer-pairs/README.md) then compared the
+serial and parallel independent checks. Median cast time fell in every
+pair. Poll CPU rose in three. The two-second Linux schedule measures
+whether faster individual casts reduce the number of retries.
+
 ### One recorder process per ballot
 
 Keeping the checked prefix alive cut median recorder time by 48–50% on

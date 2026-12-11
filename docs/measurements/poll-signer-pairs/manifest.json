@@ -1,0 +1,57 @@
+{
+  "base": "c36720389cece80eebea3c6d6c99bd406d4d6c402ad0b06b033747f71422f1c9",
+  "host": "Apple M5 Max, 18 logical CPUs, 128 GiB, macOS 27.2.1 arm64, Node 24.24.0, PostgreSQL 17.12",
+  "commands": {
+    "sqlite": "SV_LOAD_MEMORY=1 node tests/measure-poll.ts --new 8",
+    "postgres": "SV_LOAD_MEMORY=1 PG_BINDIR=<PostgreSQL 17.12 bin> sh deploy/test-postgres.sh deploy/postgres/measure-poll.ts --new 8"
+  },
+  "inputs": {
+    ".lake/build/bin/safevote": "168041857687ba40280a12fb4a811a881e7f015ca3b108eebf34a7a0dddedc9e",
+    "build/wasm/draft.wasm": "c944f3508a538535d02e81cab9bd2a63e56677d3e4486067402c7fb765098ef9",
+    "build/wasm/format2.wasm": "be686d7616b55970815af784d01be9b1b3a68d09ccda9df0dd8315720c6e8d25",
+    "remote/format2/recording-attempt.ts": "d0b2a75f381c97e10e0dbe55773c913977f3ea3d40773d545ecc800e85444676",
+    "remote/format2/recording.ts": "b90c73244060f968e77fd0d688531a75280793d1be9d6c727dbbd5964a23a48b",
+    "build/measurement/overlap.patch": "613759299e1de177893e022f903ceb6cd4a03a89cc9b326dde1e2860e2aa0bb1"
+  },
+  "executionOrder": [
+    {
+      "sha256": "b4bedcdc7939f9a65914b62b1c1e175a2c95277695f0f44051c6dec35be5e2bb",
+      "filename": "sqlite-independent.json"
+    },
+    {
+      "sha256": "8fa0fae40b613c7c68bfa3714d2b1de87d37a24ba5d22bf2c94e24d9603bd4cc",
+      "filename": "sqlite-overlap.json"
+    },
+    {
+      "sha256": "f4575508f5cac8a65c21ba2eb30ea7bbabc302bb03f2c7e16ac8459ac136cbdd",
+      "filename": "postgres-overlap.json"
+    },
+    {
+      "sha256": "f7e86ecc9ae76dc32e9684ba9fd3fe51298d1fb39c99e2377bf86ddd5b463a39",
+      "filename": "postgres-independent.json"
+    },
+    {
+      "sha256": "c00494b8c77e9647b0aa10ea7cb1908fed82e6b1d084fd4a17f7c34f4c304579",
+      "filename": "sqlite-overlap-2.json"
+    },
+    {
+      "sha256": "9c02f6d0c3f655b58528e53e03aa487e0e5913c0840ac3bf59e45ad97e6bef22",
+      "filename": "sqlite-independent-2.json"
+    },
+    {
+      "sha256": "5523cecbc1a3b3f528bf82bb757cc28f49d5de0005df834afc63b7c72aec92a0",
+      "filename": "postgres-independent-2.json"
+    },
+    {
+      "sha256": "8e679349a7853fa8c363f0d2eba231944443835636e9d69a1959dd26ac67d6f8",
+      "filename": "postgres-overlap-2.json"
+    }
+  ],
+  "notes": [
+    "Shared machine, no CPU controls. One fresh election and eight newly generated ballots in each trial.",
+    "Both arms have the same transport patches and native CLI. Only overlap.patch differs. No profile.",
+    "Elapsed is eight sequential casts and matching head reads. Receipt checks run after that timer. No standalone receipt timing.",
+    "Cast p50 is the fourth order statistic. Mixed peak is sampled poll process tree RSS, excluding PostgreSQL and driver. It can miss short-lived peaks.",
+    "Lifetime CPU includes preparation and overload/retry probes, excluding PostgreSQL."
+  ]
+}

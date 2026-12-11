@@ -1,0 +1,107 @@
+{
+  "binarySha256": "168041857687ba40280a12fb4a811a881e7f015ca3b108eebf34a7a0dddedc9e",
+  "host": {
+    "os": "darwin",
+    "arch": "arm64",
+    "release": "27.2.0",
+    "node": "v24.24.0",
+    "parallelism": 18
+  },
+  "backend": "postgres",
+  "postgres": {
+    "version": "17.12",
+    "idle": {
+      "bytes": 72597504,
+      "processes": 7
+    },
+    "peak": {
+      "bytes": 160153600,
+      "processes": 7
+    },
+    "combinedPeakBytes": 467681280
+  },
+  "admissionSignerStorage": {
+    "files": 8,
+    "logicalBytes": 98304,
+    "fileChanges": 56
+  },
+  "supervisorMaxRssBytes": {
+    "ready": 126517248,
+    "beforeBatch": 136495104,
+    "afterBatch": 156123136,
+    "beforeUpload": 158482432,
+    "afterUpload": 261816320,
+    "recovered": 264077312
+  },
+  "sampledTreeRss": {
+    "idle": {
+      "bytes": 126500864,
+      "processes": 1
+    },
+    "mixedPeakBytes": 238714880,
+    "peak": {
+      "bytes": 307527680,
+      "processes": 2
+    },
+    "samples": 187
+  },
+  "lifetimeCpuSeconds": 21.8,
+  "openingBytes": 155267,
+  "committedBytes": 221388,
+  "newBallots": {
+    "accepted": 8,
+    "verifiedReceipts": 8,
+    "elapsedMs": 7656.42,
+    "ballotsPerSecond": 1.04,
+    "cast": {
+      "completed": 8,
+      "p50Ms": 825.54,
+      "p95Ms": 1399.54,
+      "maxMs": 1399.54
+    },
+    "head": {
+      "completed": 8,
+      "p50Ms": 4.7,
+      "p95Ms": 9.1,
+      "maxMs": 9.1
+    },
+    "firstHalfCast": {
+      "completed": 4,
+      "p50Ms": 729.5,
+      "p95Ms": 825.54,
+      "maxMs": 825.54
+    },
+    "secondHalfCast": {
+      "completed": 4,
+      "p50Ms": 954.59,
+      "p95Ms": 1399.54,
+      "maxMs": 1399.54
+    }
+  },
+  "probes": {
+    "exactDuplicates": 2,
+    "refused409": 1,
+    "refused422": 2,
+    "busy503": 3,
+    "altered422Ms": 284.73,
+    "stale409Ms": 31.86,
+    "historicalDuplicateMs": 2260.56
+  },
+  "byteLimit": {
+    "wireBytes": 22369892,
+    "busyMs": 1.58,
+    "headMs": 6.02,
+    "refusalMs": 367.94
+  },
+  "activeLimit": {
+    "disconnected": 8,
+    "castBusyMs": 2.34,
+    "headBusyMs": 1.14
+  },
+  "recovery": {
+    "refused": 0,
+    "retryMs": 2183.65,
+    "headMs": 5.39,
+    "elapsedMs": 2189.28
+  }
+}
