@@ -11,7 +11,7 @@ import type { Sample } from "./draft-page.ts";
 
 async function bundle(name: string) {
   const output = await build({
-    entryPoints: ["wasm/draft-" + name + ".ts"],
+    entryPoints: ["wasm/" + name + ".ts"],
     write: false,
     bundle: true,
     format: "iife",
@@ -42,7 +42,7 @@ const sample: Sample = {
   ...fixture,
   wasm: wasm.toString("base64"),
   wasmSha256: createHash("sha256").update(wasm).digest("hex"),
-  thread: await bundle(paired ? "thread" : "device-thread"),
+  thread: (paired ? "" : await bundle("device-memory-thread")) + (await bundle("draft-thread")),
   ...(pair
     ? {
         pair: {
@@ -54,7 +54,7 @@ const sample: Sample = {
     : {}),
 };
 const script =
-  (await bundle("page")) +
+  (await bundle("draft-page")) +
   "\n;PrivateDraft.install(" +
   JSON.stringify(sample).replaceAll("<", "\\u003c") +
   ");";

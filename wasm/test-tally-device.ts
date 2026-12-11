@@ -6,11 +6,19 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
 import { fieldsOf, parse } from "../tests/helpers.ts";
+import { instantiate } from "./reactor.ts";
 import type { Job } from "./format2-worker.ts";
 
 declare global {
   interface Window {
-    tallyProbe: { wasm: Promise<string>; workload?: Promise<string>; bytes?: number };
+    tallyProbe: {
+      wasm: Promise<string>;
+      workload?: Promise<string>;
+      bytes?: number;
+      samples: number[];
+      refused?: boolean;
+    };
+    tallyFault?: "tally" | "agreement" | "missing";
   }
 }
 
@@ -20,7 +28,11 @@ assert(
   "Usage: node wasm/test-tally-device.ts [1–64]",
 );
 const file = pathToFileURL("build/device/tally-" + size + ".html").href;
-const digest = createHash("sha256").update(readFileSync("build/wasm/format2.wasm")).digest("hex");
+const installed = readFileSync("build/wasm/format2.wasm");
+const digest = createHash("sha256").update(installed).digest("hex");
+const memory = (await instantiate(installed))["memory"];
+assert(memory instanceof WebAssembly.Memory);
+const initial = memory.buffer.byteLength;
 const browser = await launchBrowser(process.env["CHROMIUM"]);
 try {
   const context = await browser.newContext({
@@ -43,12 +55,29 @@ try {
       return Array.from(new Uint8Array(sum), (b) => b.toString(16).padStart(2, "0")).join("");
     }
     globalThis.Worker = class extends Worker {
+      constructor(url: URL | string, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener(
+          "message",
+          ({ data }: MessageEvent<{ linear?: number; value: unknown }>) => {
+            if (data?.linear) window.tallyProbe.samples.push(data.linear);
+            if (window.tallyFault === "missing" && data?.value === "ready") delete data.linear;
+            if (
+              data?.value instanceof Uint8Array &&
+              new TextDecoder().decode(data.value.subarray(0, 7)) === "refuse "
+            )
+              window.tallyProbe.refused = true;
+          },
+        );
+      }
       override postMessage(
         message: { job: Job },
         options: Transferable[] | StructuredSerializeOptions = [],
       ) {
         const { job } = message;
-        if (job.kind === "init") window.tallyProbe = { wasm: hash(job.binary) };
+        if (job.kind === "init") window.tallyProbe = { wasm: hash(job.binary), samples: [] };
+        if ((job.kind === "tally" || job.kind === "agreement") && window.tallyFault === job.kind)
+          job.bytes[0] = (job.bytes[0] ?? 0) ^ 1;
         if (job.kind === "tally") {
           window.tallyProbe.workload = hash(job.bytes);
           window.tallyProbe.bytes = job.bytes.length - 64;
@@ -79,6 +108,24 @@ try {
   assert.equal(await result.textContent(), "");
   assert((await run.isEnabled()) && (await cancel.isDisabled()));
 
+  // A refused verification or a missing startup measurement must not
+  // publish a partial report, even after a successful tally.
+  for (const fault of ["tally", "agreement", "missing"] as const) {
+    await page.evaluate((value) => {
+      window.tallyFault = value;
+    }, fault);
+    await compare.setChecked(fault === "agreement");
+    await run.click();
+    await page
+      .getByText(fault === "missing" ? /^Incomplete test/ : /^The result differed/)
+      .waitFor({ timeout: 1_810_000 });
+    if (fault !== "missing") assert(await page.evaluate(() => window.tallyProbe.refused));
+    assert.equal(await result.textContent(), "");
+    assert(await run.isEnabled());
+  }
+  await page.evaluate(() => {
+    delete window.tallyFault;
+  });
   for (const withPair of [false, true]) {
     await compare.setChecked(withPair);
     await run.click();
@@ -94,7 +141,20 @@ try {
       wasm: await window.tallyProbe.wasm,
       workload: await window.tallyProbe.workload,
       bytes: window.tallyProbe.bytes,
+      samples: window.tallyProbe.samples,
     }));
+    const [ready, tally, agreement] = probe.samples;
+    assert.equal(probe.samples.length, withPair ? 3 : 2);
+    assert(ready && tally && ready >= initial && tally >= ready);
+    if (withPair) assert(agreement && agreement >= tally);
+    for (const bytes of probe.samples) assert(bytes % 65536 === 0 && bytes <= 256 * 1024 * 1024);
+    assert.deepEqual(report["linearBytes"], {
+      initial,
+      ready,
+      tally,
+      ...(withPair ? { agreement } : {}),
+      highWater: Math.max(...probe.samples),
+    });
     assert.equal(probe.wasm, digest);
     assert(probe.workload && probe.bytes && probe.bytes > 0);
     assert.equal(report["wasmSha256"], digest);

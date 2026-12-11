@@ -81,7 +81,9 @@ so time app launch to usable controls separately.
 3. On each [tally page](../wasm/README.md#test-a-signed-tally-on-a-phone),
    enable agreement and run once plus three repeats. Require
    `nativeMatch: true`. Record evidence bytes, startup, recount and
-   agreement times and the 30-second warning flags. Agreement replays
+   agreement times and the 30-second warning flags. Save `linearBytes`
+   to compare the worker’s starting capacity with its size after each
+   check. Both checks share a single Wasm memory. Agreement replays
    the same record twice. Record any ten-minute timeout as a failed step.
 4. Separately, cancel during each operation and retry to a full match.
    Record unsupported workers, crashes and mismatches even when retry

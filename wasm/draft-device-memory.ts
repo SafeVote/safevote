@@ -1,6 +1,7 @@
 // Test-page transport only. A display worker and a separate review worker
 // run in sequence. Wasm linear memory can grow but cannot shrink, so the
 // last reading includes growth since instantiation, even across free().
+import { sampleMemory } from "./device-memory.ts";
 import type { DraftPort } from "./draft-worker.ts";
 
 export interface LinearBytes {
@@ -9,12 +10,6 @@ export interface LinearBytes {
   prepare: number;
   finish: number;
   highWater: number;
-}
-
-function capacity(bytes: unknown): bytes is number {
-  return (
-    typeof bytes === "number" && bytes > 0 && bytes <= 256 * 1024 * 1024 && bytes % 65536 === 0
-  );
 }
 
 export function draftMemory(
@@ -47,19 +42,10 @@ export function draftMemory(
         worker.addEventListener("messageerror", fail);
         worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
           if (!foreground()) return;
-          if (
-            !data ||
-            typeof data !== "object" ||
-            !("initial" in data) ||
-            !("linear" in data) ||
-            !capacity(data.initial) ||
-            !capacity(data.linear) ||
-            data.linear < data.initial ||
-            (initial !== undefined && initial !== data.initial)
-          )
-            return fail();
-          initial = data.initial;
-          samples.push(data.linear);
+          const sample = sampleMemory(data);
+          if (!sample || (initial !== undefined && initial !== sample.initial)) return fail();
+          initial = sample.initial;
+          samples.push(sample.linear);
           reply(data);
         });
       },

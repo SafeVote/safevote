@@ -1,7 +1,5 @@
-// Only the single-build phone benchmark bundles this entry point. Keep the
-// draft worker's existing job handling, cleanup and transfer of its reply.
-export { disposeDraft, runDraftJob } from "./draft-thread.ts";
-
+// Offline device pages only. Add byte counts to the existing reply envelope
+// without changing the operation result or its transfer list.
 const instantiate = WebAssembly.instantiate;
 const post = globalThis.postMessage.bind(globalThis);
 let memory: WebAssembly.Memory | undefined;

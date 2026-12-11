@@ -9,10 +9,12 @@ import { join } from "node:path";
 import { build } from "esbuild";
 import { verifyAgreement } from "../clients/typescript/safevote.ts";
 import { item } from "../tests/helpers.ts";
+import type * as TallyMeter from "./tally-device-memory.ts";
 import type * as WorkerClient from "./format2-worker.ts";
 
 declare global {
-  var Format2Worker: typeof WorkerClient;
+  var TallyMemory: typeof TallyMeter;
+  function measuredClient(worker: typeof Worker): typeof WorkerClient;
 }
 
 interface Sample {
@@ -67,6 +69,8 @@ function install(data: Sample): void {
     status.textContent = "Starting a fresh worker…";
     let client: WorkerClient.WorkerFormat2 | undefined;
     try {
+      const memory = TallyMemory.tallyMemory();
+      const Format2Worker = measuredClient(memory.worker);
       const begin = performance.now();
       client = await Format2Worker.createFormat2Worker(binary, data.thread, {
         signal: controller.signal,
@@ -95,6 +99,7 @@ function install(data: Sample): void {
           wasmSha256: data.wasmSha256,
           workloadSha256: data.workloadSha256,
           nativeMatch: true,
+          linearBytes: memory.report(includeAgreement),
           timeoutMs,
           defaultTimeoutMs,
           initMs: Math.round(initMs),
@@ -175,6 +180,7 @@ input{width:1.1rem;height:1.1rem;accent-color:#10493e}button{font:inherit;font-w
 <h1>Check a synthetic tally</h1>
 <p>${sample.ballots} synthetic ${sample.ballots === 1 ? "ballot" : "ballots"} · Signed test election</p>
 <p>Keep this page in the foreground. The test runs offline and compares the output with native Lean. Each step can take up to 10 minutes. Results stay on this page.</p>
+<p>The report shows Wasm linear memory in bytes at startup and after each check. Its peak covers one worker and excludes the rest of the browser.</p>
 <label><input id="compare" type="checkbox"> Also check agreement between two copies of this record</label>
 <p>This measures the time to verify both copies. They come from the same source.</p>
 <button id="run" disabled>Run test</button> <button id="cancel" disabled>Cancel</button>
@@ -188,8 +194,16 @@ assert(
   "Usage: node wasm/tally-device.ts [1–64]",
 );
 const wasm = readFileSync("build/wasm/format2.wasm");
-const worker = await bundle("format2-worker", "Format2Worker");
-const thread = await bundle("format2-thread", "Format2Thread");
+// Give the unmodified host a constructor scoped to this trial. The page's
+// global Worker and the worker sources used by shipping clients stay intact.
+const worker =
+  (await bundle("tally-device-memory", "TallyMemory")) +
+  "\nfunction measuredClient(Worker) {\n" +
+  (await bundle("format2-worker", "Format2Worker")) +
+  "\nreturn Format2Worker;\n}\n";
+const thread =
+  (await bundle("device-memory-thread", "DeviceMemoryThread")) +
+  (await bundle("format2-thread", "Format2Thread"));
 const parent = mkdtempSync(join(tmpdir(), "safevote-tally-device-"));
 try {
   const directory = join(parent, "sample");

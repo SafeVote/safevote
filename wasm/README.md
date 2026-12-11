@@ -732,8 +732,12 @@ exact signed SVT1 packet. Compare runs with the same workload hash when
 measuring a change of device or module. A new election with the same
 turnout can produce a different packet. The page flags steps
 over the usual 30 seconds and allows ten minutes per step. Cancel during
-each operation and confirm a retry works. Collect peak process memory
-separately with device tools. The page does not upload or persist results.
+each operation and confirm a retry works. The `linearBytes` object gives the
+capacity of one Wasm memory after instantiation, startup, tally verification
+and optional agreement verification. `highWater` is the largest reading.
+Only a complete trial matching every selected native reply produces a
+report. Collect peak process memory separately with device tools. The page
+keeps results local and discards them on exit.
 
 Run `make wasm-tally-device-test` for [offline checks](test-tally-device.ts)
 in Chromium and WebKit at a 320-pixel viewport. They exercise cancellation,
