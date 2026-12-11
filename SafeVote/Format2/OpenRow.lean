@@ -111,6 +111,22 @@ private def column : Value → Check SumShares.Factor
     return (f,c,v)
   | _ => throw "encoding.shape"
 
+abbrev FactorChunk := Array (Array SumShares.Factor)
+
+private def readFactorChunk (digest : Digest) (chunk : Bytes) (expected : Array WriteInOpening.Row)
+    (width : Nat) : Check FactorChunk := do
+  require (chunk.size ≤ maxChunk) "row.oversize"
+  require (sha chunk == digest.val) "row.body-digest"
+  require (withinNodes chunk (6 * (maxChunk / 512) + 1) 1 0) "limits.exceeded"
+  let .ok (.array rows) := Cbor.decode ⟨16,maxChunk⟩ chunk | throw "encoding.shape"
+  require (!rows.isEmpty && rows.length == expected.size) "tally.quorum"
+  let mut result := #[]
+  for value in rows, cts in expected do
+    let .array cols := value | throw "encoding.shape"
+    require (!cols.isEmpty && cols.length == cts.size && cts.size == width) "tally.quorum"
+    result := result.push (← cols.mapM column).toArray
+  return result
+
 /-- All ordered chunk bytes, row counts and column counts are checked; only the requested
     row of factors survives. Group membership and share equations are checked by the consumer. -/
 def factors (s : SuppliedStage) (hashes : List Digest) (raw : Array Bytes) (k r : Nat) :
@@ -119,16 +135,8 @@ def factors (s : SuppliedStage) (hashes : List Digest) (raw : Array Bytes) (k r 
   let some target := s.chunks[k]? >>= (·[r]?) | throw "tally.quorum"
   let mut selected := none
   for digest in hashes, chunk in raw, expected in s.chunks, ci in [:raw.size] do
-    require (chunk.size ≤ maxChunk) "row.oversize"
-    require (sha chunk == digest.val) "row.body-digest"
-    require (withinNodes chunk (6 * (maxChunk / 512) + 1) 1 0) "limits.exceeded"
-    let .ok (.array rows) := Cbor.decode ⟨16,maxChunk⟩ chunk | throw "encoding.shape"
-    require (!rows.isEmpty && rows.length == expected.size) "tally.quorum"
-    for value in rows, cts in expected, ri in [:expected.size] do
-      let .array cols := value | throw "encoding.shape"
-      require (!cols.isEmpty && cols.length == cts.size && cts.size == target.size) "tally.quorum"
-      let fs ← cols.mapM column
-      if ci == k && ri == r then selected := some fs.toArray
+    let fs ← readFactorChunk digest chunk expected target.size
+    if ci == k then selected := fs[r]?
   let some fs := selected | throw "tally.quorum"
   return fs
 
@@ -165,6 +173,30 @@ def fits (raw : List Attachment) : Bool := Id.run do
       total := total + max 1 c.size
       if total > CountRow.maxBytes then return false
   return true
+
+structure GuardianTable where
+  guardian : UInt64
+  chunks : Array FactorChunk
+
+/-- Authenticate the threshold's signatures and all signed chunks once for
+a complete unit. Each cell proof is checked when its ciphertext is opened. -/
+def verifyTables (a : Authorities.Block) (code : Digest) (s : SuppliedStage)
+    (raw : List Attachment) : Check (List GuardianTable) := do
+  Authorities.validate a
+  require (a.guardians.length ≤ 64 && a.threshold.toNat ≥ 2 &&
+    (raw.take 65).length == a.threshold.toNat) "tally.quorum"
+  require (fits raw) "limits.exceeded"
+  let some initial := s.chunks[0]? >>= (·[0]?) | throw "tally.quorum"
+  let tables ← raw.mapM fun x => do
+    let signed ← authenticate a code s x
+    let hashes := signed.body.chunks.val
+    require (hashes.length == s.chunks.size && x.chunks.size == s.chunks.size) "tally.quorum"
+    let mut chunks := #[]
+    for digest in hashes, chunk in x.chunks, expected in s.chunks do
+      chunks := chunks.push (← readFactorChunk digest chunk expected initial.size)
+    return (⟨signed.body.guardian, chunks⟩ : GuardianTable)
+  require (tables.map GuardianTable.guardian).Nodup "tally.quorum"
+  return tables
 
 private def asGuardian (m : Member a code s k r raw) : WriteInOpening.Guardian :=
   (m.checked.body.guardian,m.values)

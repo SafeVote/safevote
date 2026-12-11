@@ -111,14 +111,21 @@ theorem honest_word {keys : ElectionContext.Keys} {rest quorum ds : List Nat} {r
   exact int4096_laws.honest_column keys.member members inRange distinct degree count honest small
     (Nat.lt_trans bounded (by change 65536 < q; rw [q_value]; decide)) eq
 
-private def openWord (s : Scope) (keys : ElectionContext.Keys) (weights : List Nat)
-    (row : Row) (guardians : List Guardian) (t : Nat) : Check (Option UInt16) := do
+/-- Check every guardian's proof at the absolute row/column position and combine
+the factors with the supplied quorum weights. Both marks and text use this mask. -/
+def checkedMask (s : Scope) (keys : ElectionContext.Keys) (weights : List Nat)
+    (row : Row) (guardians : List Guardian) (t : Nat) : Check (Nat × Nat) := do
   let some (a,b) := row[t]? | throw "tally.opened"
   require (a.size == 512 && b.size == 512) "suite.element"
   let ct : Cipher := ⟨num a, num b⟩
   require (PublicProof.publicMember ct.a && PublicProof.publicMember ct.b) "suite.element"
   let ds ← guardians.mapM (factorAt s keys t ct)
-  return (word (int4096.recombine weights ds) ct.b).map Nat.toUInt16
+  return (int4096.recombine weights ds, ct.b)
+
+private def openWord (s : Scope) (keys : ElectionContext.Keys) (weights : List Nat)
+    (row : Row) (guardians : List Guardian) (t : Nat) : Check (Option UInt16) := do
+  let (mask,b) ← checkedMask s keys weights row guardians t
+  return (word mask b).map Nat.toUInt16
 
 /-- The decoder sees the mask from the entire checked guardian column and the
 actual beta from the final row. Both coordinates have canonical width and membership. -/
@@ -129,14 +136,17 @@ private theorem openWord_ok {s keys weights row guardians t out}
       guardians.mapM (factorAt s keys t ⟨num a,num b⟩) = .ok ds ∧
       (word (int4096.recombine weights ds) (num b)).map Nat.toUInt16 = out := by
   unfold openWord at ok
-  split at ok
+  obtain ⟨⟨mask,beta⟩,opened,decoded⟩ := Profile.Checked.bind_ok.mp ok
+  unfold checkedMask at opened
+  split at opened
   next a b h =>
-    obtain ⟨_, hw, rest⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, hw, rest⟩ := Profile.Checked.bind_ok.mp opened
     obtain ⟨_, hm, rest⟩ := Profile.Checked.bind_ok.mp rest
     obtain ⟨ds, verified, eq⟩ := Profile.Checked.bind_ok.mp rest
     simp only [Profile.Checked.require_ok, Bool.and_eq_true, beq_iff_eq] at hw hm
-    exact ⟨a,b,ds,h,hw.1,hw.2,hm.1,hm.2,verified,Except.ok.inj eq⟩
-  next => cases ok
+    cases eq
+    exact ⟨a,b,ds,h,hw.1,hw.2,hm.1,hm.2,verified,Except.ok.inj decoded⟩
+  next => cases opened
 
 def indices (guardians : List Guardian) := guardians.map (fun guardian => guardian.1.toNat)
 
