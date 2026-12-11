@@ -151,6 +151,74 @@ for (const start of ["0", "h'", '"', "["])
 }
 
 // ---------------------------------------------------------------------------
+// Hand-written first refusals for competing faults. These expectations are
+// independent of both decoders and of the generated vector corpus. Each case
+// checks identical bytes through the whole-item and prefix entry points.
+{
+  const size = "refuse encoding.size";
+  const cut = "refuse encoding.truncated";
+  const depth = "refuse encoding.depth";
+  const shortest = "refuse encoding.not-shortest";
+  const utf8 = "refuse encoding.bad-utf8";
+  const major = "refuse encoding.major-type";
+  const extra = "refuse encoding.trailing";
+  const indefinite = "refuse encoding.indefinite";
+  const reserved = "refuse encoding.reserved";
+  const cases: readonly [number, number, string, string, string][] = [
+    // Even an illegal major type with an indefinite head needs a readable first byte.
+    [0, 0, "ff", size, size],
+    [0, 1, "ff00", size, major],
+    [0, 2, "ff00", major, major],
+    // Reserved and indefinite heads precede depth and child inspection.
+    [0, 2, "9cfe", reserved, reserved],
+    [0, 1, "9ffe", size, indefinite],
+    // Argument availability, then shortest form, then depth or payload.
+    [0, 2, "9900", cut, cut],
+    [0, 2, "990000ff", size, size],
+    [0, 3, "990000ff", size, shortest],
+    [0, 4, "990000ff", shortest, shortest],
+    [0, 3, "7801ff", shortest, shortest],
+    [0, 3, "5801ff", shortest, shortest],
+    // The text begins with invalid UTF-8, but its declared end comes first.
+    [0, 2, "62ff", cut, cut],
+    [0, 2, "62ffff", size, size],
+    [0, 3, "62ffffff", size, utf8],
+    [0, 4, "62ffffff", utf8, utf8],
+    // Overlong encodings, a surrogate, and a scalar above U+10FFFF each
+    // precede trailing bytes when the declared text is fully available.
+    [1, 4, "62c0afff", utf8, utf8],
+    [1, 5, "63eda080ff", utf8, utf8],
+    [1, 6, "64f4908080ff", utf8, utf8],
+    [1, 4, "64f4908080ff", size, size],
+    // Identical contents under the byte-string major type are opaque.
+    [0, 2, "42ff", cut, cut],
+    [0, 3, "42ffffff", size, "accept 3 h'ffff'"],
+    [0, 4, "42ffffff", extra, "accept 3 h'ffff'"],
+    // Exhausted depth precedes an absent or malformed child.
+    [0, 1, "81", depth, depth],
+    [1, 1, "81", cut, cut],
+    [1, 3, "8181ff", depth, depth],
+    [2, 3, "8181ff", major, major],
+    // First failure wins after the preceding siblings, even inside a nested array.
+    [2, 6, "82008261ffff", utf8, utf8],
+    [2, 6, "820082ff61ff", major, major],
+    [2, 4, "82008261ffff", size, size],
+    [1, 6, "82008261ffff", depth, depth],
+    // A complete prefix can leave malformed bytes untouched.
+    [1, 2, "80ff", extra, "accept 1 []"],
+    [1, 1, "80ff", size, "accept 1 []"],
+  ];
+  const requests = cases.flatMap(([d, s, bytes]) => [
+    `item ${d} ${s} ${bytes}`,
+    `prefix ${d} ${s} ${bytes}`,
+  ]);
+  assert.deepEqual(
+    agree("competing CBOR faults", requests),
+    cases.flatMap(([, , , whole, prefix]) => [whole, prefix]),
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Heads: every first byte before a choice of bytes that may follow it, and every
 // boundary of the argument in every form that can hold it.
 {

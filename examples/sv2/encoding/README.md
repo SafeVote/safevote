@@ -49,6 +49,8 @@ The value is in one spelling of the diagnostic notation of RFC 8949 section 8, i
 
 ## The refusals
 
+The [Lean refusal proofs](../../../SafeVote/Cbor/Refusal.lean) cover whole-item and prefix size checks, malformed length heads, byte-string bounds, UTF-8 validity and the first failed array child after any number of correctly encoded siblings. The array theorem applies to readable windows below 2⁶⁴ bytes. The [native parity test](../../../tests/test_cbor.ts) gives both readers hand-written expected answers for competing faults, including a nested bad child and a valid prefix followed by malformed bytes.
+
 A refused input gets one code. When more than one thing is wrong with it, the code is for the first that a reader meets if it decides in this order.
 
 1. For `item`, `token` and `text`: the input is longer than `size`. The code is `encoding.size`.
